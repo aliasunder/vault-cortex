@@ -81,6 +81,84 @@ export const portsOfOtherContainers = (
   return buildPortsInUse(otherContainersPorts)
 }
 
+/** Host addresses that mean "every address", by the family they cover. */
+const EVERY_ADDRESS_FAMILY: ReadonlyMap<string, "both" | "ipv4" | "ipv6"> = new Map([
+  ["", "both"],
+  ["0.0.0.0", "ipv4"],
+  ["::", "ipv6"],
+  ["[::]", "ipv6"],
+])
+
+/** An IPv6 address as Docker prints it: BIND_ADDRESS writes `[::1]`, inspect prints `::1`. */
+export const withoutBrackets = (hostAddress: string): string => {
+  return hostAddress.startsWith("[") && hostAddress.endsWith("]")
+    ? hostAddress.slice(1, -1)
+    : hostAddress
+}
+
+/** The address family of a specific host address, IPv6 with or without brackets. */
+const addressFamily = (hostAddress: string): "ipv4" | "ipv6" => {
+  return hostAddress.includes(":") ? "ipv6" : "ipv4"
+}
+
+/**
+ * Whether two host addresses can't both publish one port:
+ * - an empty address (every IPv4 and IPv6 address) overlaps any address;
+ * - 0.0.0.0 overlaps every IPv4 address, and :: (or [::]) every IPv6 address,
+ *   so 0.0.0.0 and :: do not overlap each other;
+ * - two specific addresses overlap only when they are the same, brackets aside.
+ */
+const addressesOverlap = (firstAddress: string, secondAddress: string): boolean => {
+  const firstEvery = EVERY_ADDRESS_FAMILY.get(firstAddress)
+  const secondEvery = EVERY_ADDRESS_FAMILY.get(secondAddress)
+
+  if (firstEvery === "both" || secondEvery === "both") return true
+  if (firstEvery) return firstEvery === (secondEvery ?? addressFamily(secondAddress))
+  if (secondEvery) return secondEvery === addressFamily(firstAddress)
+  return withoutBrackets(firstAddress) === withoutBrackets(secondAddress)
+}
+
+/**
+ * The running container, other than the install's own, whose TCP port would
+ * stop `docker run` from publishing the install's port on its address, or
+ * undefined. A stopped container holds no port, and a UDP publication or one
+ * on another specific address does not collide with the install's TCP port.
+ */
+export const findConflictingContainer = (params: {
+  publishedPorts: ReadonlyArray<PublishedPort>
+  instanceName: string
+  port: number
+  bindAddress: string
+}): string | undefined => {
+  const { publishedPorts, instanceName, port, bindAddress } = params
+  const conflictingPort = publishedPorts.find((publishedPort) => {
+    return (
+      publishedPort.running &&
+      publishedPort.containerName !== instanceName &&
+      publishedPort.hostPort === port &&
+      publishedPort.protocol === "tcp" &&
+      addressesOverlap(publishedPort.hostAddress, bindAddress)
+    )
+  })
+  return conflictingPort?.containerName
+}
+
+/** Whether the install's own container is running and publishes this host port. */
+export const ownContainerHoldsPort = (params: {
+  publishedPorts: ReadonlyArray<PublishedPort>
+  instanceName: string
+  port: number
+}): boolean => {
+  const { publishedPorts, instanceName, port } = params
+  return publishedPorts.some((publishedPort) => {
+    return (
+      publishedPort.running &&
+      publishedPort.containerName === instanceName &&
+      publishedPort.hostPort === port
+    )
+  })
+}
+
 /**
  * Returns the decision as data, without prompting, so the caller chooses how
  * to act on it: --yes refuses a taken port, while an interactive run asks.

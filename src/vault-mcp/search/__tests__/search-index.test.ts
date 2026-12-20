@@ -4418,6 +4418,12 @@ describe("rebuildFromVault deferred PDF content", () => {
       readText: async () => {
         throw new Error("index test must not read a PDF asset")
       },
+      renderPages: async () => {
+        throw new Error("index test must not render a PDF asset")
+      },
+      fitImage: async () => {
+        throw new Error("index test must not read an image asset")
+      },
       close: async () => {},
       startIndexing,
     }
@@ -5096,6 +5102,12 @@ describe("rebuildFromVault PDF embedding completion", () => {
       readText: async () => {
         throw new Error("index test must not read a PDF asset")
       },
+      renderPages: async () => {
+        throw new Error("index test must not render a PDF asset")
+      },
+      fitImage: async () => {
+        throw new Error("index test must not read an image asset")
+      },
       close: async () => {},
       startIndexing: () => {},
     }
@@ -5148,6 +5160,12 @@ describe("rebuildFromVault PDF embedding completion", () => {
       })),
       readText: async () => {
         throw new Error("index test must not read a PDF asset")
+      },
+      renderPages: async () => {
+        throw new Error("index test must not render a PDF asset")
+      },
+      fitImage: async () => {
+        throw new Error("index test must not read an image asset")
       },
       close: async () => {},
       startIndexing: () => {},

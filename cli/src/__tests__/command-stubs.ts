@@ -5,6 +5,7 @@ import {
   type DockerRunParams,
 } from "../adapters/docker.js"
 import type { Prompts, SelectOption } from "../adapters/prompts.js"
+import { vi } from "vitest"
 
 /**
  * One canned reply for one interactive prompt, in ask order: string for
@@ -172,10 +173,12 @@ export const dockerReady: DockerRunner = {
   dockerRun: () => true,
   pullImage: () => true,
   stopAndRemoveContainer: () => true,
-  containerImage: () => LOCAL_IMAGE,
+  findContainer: () => ({ id: "own-container-id", image: LOCAL_IMAGE }),
   volumeExists: () => true,
   publishedHostPorts: () => [],
   streamLogs: async () => 0,
+  containerState: async () => undefined,
+  earlierRunLogLines: async () => undefined,
 }
 
 /**
@@ -184,7 +187,7 @@ export const dockerReady: DockerRunner = {
  */
 export const dockerReadyEmptyHost: DockerRunner = {
   ...dockerReady,
-  containerImage: () => undefined,
+  findContainer: () => undefined,
   volumeExists: () => false,
 }
 
@@ -209,9 +212,10 @@ export const createRecordingDocker = (): {
   const logsParams: DockerLogsParams[] = []
   const docker: DockerRunner = {
     ...dockerReady,
-    containerImage: (instanceName) => {
+    // The ID is the name, so a removal by ID records the same `rm:<name>`.
+    findContainer: (instanceName) => {
       calls.push(`inspect:${instanceName}`)
-      return LOCAL_IMAGE
+      return { id: instanceName, image: LOCAL_IMAGE }
     },
     stopAndRemoveContainer: (instanceName) => {
       calls.push(`rm:${instanceName}`)
@@ -237,10 +241,12 @@ export const dockerDown: DockerRunner = {
   dockerRun: () => false,
   pullImage: () => false,
   stopAndRemoveContainer: () => false,
-  containerImage: () => undefined,
+  findContainer: () => undefined,
   volumeExists: () => false,
   publishedHostPorts: () => [],
   streamLogs: async () => 1,
+  containerState: async () => undefined,
+  earlierRunLogLines: async () => undefined,
 }
 
 /** Docker binary absent entirely — every operation fails. */
@@ -249,16 +255,68 @@ export const dockerNotInstalled: DockerRunner = {
   daemonStatus: () => "not-installed",
 }
 
+/** The install docs line the messages give on the platform the tests run on. */
+const INSTALL_LINE =
+  process.platform === "darwin" || process.platform === "win32"
+    ? "Install Docker Desktop: https://docs.docker.com/get-docker/"
+    : "Install Docker Engine: https://docs.docker.com/engine/install/"
+
 /**
- * The guidance a command gives under dockerNotInstalled. Its install line
- * depends on the platform the tests run on, as the message's does.
+ * The guidance a command gives under dockerDown, ending with the start
+ * command when there is one. On Linux it adds the Docker Engine line before
+ * the start command, as the message does on the platform the tests run on.
  */
+export const notRunningGuidance = (startCommand?: string): string => {
+  const startRuntimeLines =
+    "Container runtime not running — start Docker Desktop, Colima,\n" +
+    "OrbStack, or another Docker-compatible runtime"
+
+  if (process.platform === "linux") {
+    const thenRunLines = startCommand ? `\nThen run:\n  ${startCommand}` : ""
+    return (
+      `${startRuntimeLines}.\n` +
+      `With Docker Engine on Linux: sudo systemctl start docker${thenRunLines}`
+    )
+  }
+  const nextStep = startCommand ? `, then run:\n  ${startCommand}` : "."
+  return `${startRuntimeLines}${nextStep}`
+}
+
+/** The access fix the refusal message gives on the platform the tests run on. */
+const permissionFixLinesForTestPlatform = (): string => {
+  if (process.platform === "linux") {
+    return (
+      "With Docker Engine, add your user to the docker group, then log out and back in:\n" +
+      "  sudo usermod -aG docker $USER\n" +
+      "Details: https://docs.docker.com/engine/install/linux-postinstall/"
+    )
+  }
+  if (process.platform === "win32") {
+    return (
+      "With Docker Desktop, add your user to the docker-users group, then sign out and back in:\n" +
+      "  net localgroup docker-users <your user name> /add\n" +
+      "Details: https://docs.docker.com/desktop/setup/install/windows-install/"
+    )
+  }
+  return `Check that your user may use your container runtime.\n${INSTALL_LINE}`
+}
+
+/**
+ * The guidance a command gives when the runtime refuses this user, with no
+ * start command. Its fix depends on the platform the tests run on, as the
+ * message's does.
+ */
+export const permissionDeniedGuidance = (): string => {
+  return (
+    "The container runtime refused access to this user (permission denied).\n" +
+    permissionFixLinesForTestPlatform()
+  )
+}
+
+/** The guidance a command gives under dockerNotInstalled. */
 export const NO_RUNTIME_GUIDANCE =
   "No container runtime found — the server runs in Docker, so you need\n" +
-  "Docker or a Docker-compatible runtime (OrbStack, Colima, Podman).\n" +
-  (process.platform === "darwin" || process.platform === "win32"
-    ? "Install Docker Desktop: https://docs.docker.com/get-docker/"
-    : "Install Docker Engine: https://docs.docker.com/engine/install/")
+  `Docker or a Docker-compatible runtime (OrbStack, Colima, Podman).\n${INSTALL_LINE}`
 
 /**
  * Daemon up but every operation fails — the spread base for per-test
@@ -269,10 +327,31 @@ export const dockerDaemonOnly: DockerRunner = {
   daemonStatus: () => "running",
 }
 
+/**
+ * Runs a command to its end on fake timers, so a health wait that never gets
+ * an answer reaches its deadline at once instead of after minutes.
+ */
+export const runOnFakeTimers = async <Result>(
+  runCommand: () => Promise<Result>,
+): Promise<Result> => {
+  vi.useFakeTimers()
+  try {
+    const commandResult = runCommand()
+    await vi.runAllTimersAsync()
+    return await commandResult
+  } finally {
+    vi.useRealTimers()
+  }
+}
+
 /** Health check passes immediately. */
 export const fetchOk: typeof fetch = async () => new Response(null, { status: 200 })
 
-/** Fails the test if the flow under test reaches the network at all. */
+/**
+ * Throws on every request. A flow that reaches the network outside a health
+ * probe fails the test; a health probe catches the throw and reads it as a
+ * server that is down.
+ */
 export const fetchNever: typeof fetch = async () => {
   throw new Error("fetch must not be called")
 }

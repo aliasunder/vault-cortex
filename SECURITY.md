@@ -155,16 +155,14 @@ These effects are by design:
   files of every device that has **Sync all other types** turned on.
   `SYNC_FILE_TYPES=image,audio,video,pdf` keeps new ones off the server.
 - `vault_write_file` lets any signed-in client create or replace a visible
-  non-markdown text file, image (PNG, JPEG, GIF, WebP) or PDF — the same
-  reach `vault_write_note` has over notes:
-  - That includes a script a community plugin runs from a visible folder
-    (Templater's user scripts, Dataview's `dv.view()`), just as
-    `vault_write_note` can write a `dataviewjs` block that Dataview runs.
-  - An image or PDF it writes must be the format its extension names;
-    beyond that, the client chooses its bytes, as it chooses a note's text.
-    `vault_move_file` can rename a file to any non-note name, so the format
-    check holds for writes only. While [upload links](#upload-links) are on,
-    a large image or PDF keeps an image or PDF extension.
+  non-markdown file, as `vault_write_note` does a note. That includes an
+  image or PDF whose bytes the client chooses, and a script a plugin runs
+  (Templater's user scripts, Dataview's `dv.view()`), just as a note's
+  `dataviewjs` block runs. A write checks only that an image's or PDF's
+  bytes match the extension's format. `vault_move_file` gives a file any
+  non-markdown extension with no format check, except that while
+  [upload links](#upload-links) are on, a large image or PDF keeps an image
+  or PDF extension.
 - A delete follows the vault's "Deleted files" setting, for notes and files
   alike. Under Obsidian Sync it is permanent on the server, and Sync's
   version history is the recovery path.
@@ -304,7 +302,7 @@ The server, and the `:remote` image's setup mode, set these headers:
   message, plus one remedy sentence for a raw filesystem or search-index
   error, an over-long path or a properties-block refusal — no stack traces
   reach the client
-- An image sharp cannot decode, a password-protected PDF, a damaged PDF,
+- An image sharp cannot read, a password-protected PDF, a damaged PDF,
   and a PDF reader that fails to start each return the server's own
   message; the library's error, which can quote the server's install paths,
   stays in the server log
@@ -364,14 +362,18 @@ The server, and the `:remote` image's setup mode, set these headers:
   before the embedding model or the reranker reads it
 - Chunks embed one note or file at a time, so the server holds one note's
   or file's chunks in memory at a time
-- PDF text extraction (reads and indexing) runs in one child process
-  the server can lose without going down: memory limits, a 20 s deadline
-  per request, and a new child for the next request after a crash. The
-  child receives only `PATH`, `HOME`, `TMPDIR`, `TZ` and `LANG` from the
-  server's environment, never a token or vault setting
+- PDF text extraction (reads and indexing), PDF page rendering
+  (`raw: true`) and image decoding run in one child process the server
+  can lose without going down: memory limits, a 20 s deadline per
+  request, and a new child for the next request after a crash or a missed
+  deadline. The child
+  receives only `PATH`, `HOME`, `TMPDIR`, `TZ` and `LANG` from the
+  server's environment, never a token or vault setting. Its limits bound
+  memory and time, not code execution: it runs as the server's user
+- Image decoding uses only libvips' JPEG, PNG, GIF and WebP loaders,
+  whatever a file's name; a file in another format fails as undecodable
 - Index extraction stops at 100 KiB of text or 500 pages per PDF and
-  starts after the HTTP server listens. PDF page rendering (`raw: true`)
-  runs in the server process, outside the child's limits
+  starts after the HTTP server listens
 
 ### Container hardening
 

@@ -37,7 +37,7 @@ export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): 
   if (!initialized) return 1
   const { targetDir, envFilePath, envContent, mode, instanceName } = initialized
   const daemonRunning = docker.daemonStatus() === "running"
-  const publishedPorts = daemonRunning ? docker.publishedHostPorts() : []
+  const publishedPorts = daemonRunning ? (docker.publishedHostPorts() ?? []) : []
   const portsInUse = portsOfOtherContainers(publishedPorts, instanceName)
   const pickedSettings = await askOptionalSettings({ mode, envContent, portsInUse }, prompts)
 
@@ -65,7 +65,7 @@ export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): 
   const restartDaemonStatus = docker.daemonStatus()
 
   if (restartDaemonStatus !== "running") {
-    // Settings are already saved, so both non-running states degrade to the hint.
+    // Settings are already saved, so every non-running state degrades to the hint.
     prompts.warn(
       buildSettingsSavedWithoutRuntimeMessage({ daemonStatus: restartDaemonStatus, restartHint }),
     )
@@ -96,11 +96,14 @@ export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): 
     )
     return 1
   }
-  const exitCode = await containerStart.recreate({ deployment }, { prompts, docker, fetchFn })
-
-  if (exitCode !== 0) return exitCode
-
-  prompts.log("Applied the current .env settings.")
-  prompts.outro("Configure complete.")
-  return 0
+  return containerStart.recreate(
+    {
+      deployment,
+      completionWhenRunning: {
+        log: "Applied the current .env settings.",
+        outro: "Configure complete.",
+      },
+    },
+    { prompts, docker, fetchFn },
+  )
 }

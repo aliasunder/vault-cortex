@@ -55,7 +55,7 @@ export const runDown = async (flags: DownFlags, deps: DownDeps): Promise<number>
   if (!resolved) return 1
   const { instanceName, targetDir } = resolved.initialized
 
-  if (resolved.instanceContainer === "none") {
+  if (resolved.instanceContainer.kind === "none") {
     prompts.log(`No ${instanceName} container found — nothing to stop.`)
     prompts.outro("Done.")
     return 0
@@ -88,7 +88,7 @@ export const runLogs = async (flags: LogsFlags, deps: LogsDeps): Promise<number>
   if (!resolved) return 1
   const { instanceName, targetDir } = resolved.initialized
 
-  if (resolved.instanceContainer === "none") {
+  if (resolved.instanceContainer.kind === "none") {
     prompts.error(
       `No ${instanceName} container — start it with: ${vaultCortexCommand("start", targetDir)}`,
     )
@@ -121,13 +121,13 @@ const runRecreateFromEnv = async (
   if (!deployment) return 1
   if (!requireDaemonRunning(docker, prompts)) return 1
 
-  const exitCode = await containerStart.recreate({ deployment }, { prompts, docker, fetchFn })
-
-  if (exitCode !== 0) return exitCode
-
-  prompts.log(labels.successLog)
-  prompts.outro(labels.outroMessage)
-  return 0
+  return containerStart.recreate(
+    {
+      deployment,
+      completionWhenRunning: { log: labels.successLog, outro: labels.outroMessage },
+    },
+    { prompts, docker, fetchFn },
+  )
 }
 
 /**

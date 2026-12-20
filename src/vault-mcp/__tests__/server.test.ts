@@ -45,6 +45,8 @@ describe("startServer", () => {
       close: pdfClose,
       extractForIndex: vi.fn(),
       readText: vi.fn(),
+      renderPages: vi.fn(),
+      fitImage: vi.fn(),
       startIndexing: vi.fn(),
     })
     vi.mocked(createBodyTagParser).mockReturnValue({ close: parserClose, parse: vi.fn() })
@@ -90,6 +92,8 @@ describe("startServer", () => {
       close: pdfClose,
       extractForIndex: vi.fn(),
       readText: vi.fn(),
+      renderPages: vi.fn(),
+      fitImage: vi.fn(),
       startIndexing: vi.fn(),
     })
     vi.mocked(createBodyTagParser).mockReturnValue({ close: parserClose, parse: vi.fn() })

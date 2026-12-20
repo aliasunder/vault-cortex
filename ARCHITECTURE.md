@@ -62,7 +62,7 @@ The constraints that shaped every decision below:
 
 - **One vault, always current** — the server operates on the same vault your Obsidian apps edit: bind-mounted locally, kept current by bidirectional Obsidian Sync remotely. Writes made over MCP appear in Obsidian and vice versa. No export step, no copy.
 - **Design for the Obsidian user** — anything that mirrors an Obsidian concept (links, tags, properties, tasks, daily notes) must match what Obsidian itself does; recognizing a strict subset of Obsidian's behavior is a bug, not a limitation.
-- **Personal scale, zero services** — one user's vault, not a multi-tenant platform. SQLite for the index and OAuth state and the ONNX embedding models run in-process; PDF text extraction runs in a managed child process. No external APIs, no second datastore, no per-query cost.
+- **Personal scale, zero services** — one user's vault, not a multi-tenant platform. SQLite for the index and OAuth state and the ONNX embedding models run in-process; PDF and image parsing runs in one managed child process. No external APIs, no second datastore, no per-query cost.
 - **Low operational overhead** — always-on with no manual intervention; free to run locally, a modest VPS remotely; infrastructure as code.
 - **Secure by default** — the MCP endpoint requires OAuth 2.1 or a bearer token in every deployment, and remote setups put HTTPS in front of it (see [Auth](#auth-oauth-21--defense-in-depth)).
 - **Portable** — nothing depends on the author's machine: any Docker host works, and the reference AWS deployment is one option, not a requirement.
@@ -79,7 +79,7 @@ Each rule below holds everywhere in the server, as a deliberate absence or a bou
 - **No vault write truncates its target.** Every write stages to a temp file, then renames or hard-links it into place, so Obsidian Sync and the watcher see old content or new content, never a partial file; without hard links, a newly created file can be seen empty for an instant ([Data integrity](#data-integrity)).
 - **Every vault-relative path a tool names passes through `resolveSafePath`, or `resolveStoredPath` for `vault_read_file`, before any filesystem access.** The two exceptions are the `.obsidian/` config readers, which read fixed paths the server composes, and the memory store, which checks each file name itself ([Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
 - **A guard that cannot engage fails closed.** An `.obsidian/` settings file that a delete or move depends on, such as `daily-notes.json` for the protected folders, refuses that delete or move when it exists but cannot be read, and a PDF child whose memory limit cannot be applied serves no request, so a guard is never silently skipped ([Vault read/write](#vault-readwrite), [Files](#files), [Data integrity](#data-integrity)).
-- **No token or vault setting reaches the child that extracts PDF text.** The PDF child receives a fixed allowlist of environment variables and is limited, replaced and outlived by the server, because pdfjs parses untrusted input; page rendering for `raw: true` runs in the server process, outside the child's limits ([Files](#files)).
+- **No token or vault setting reaches the child that parses PDFs and images.** The PDF child receives a fixed allowlist of environment variables and is limited, replaced and outlived by the server, because pdfjs and libvips parse untrusted input; the server itself decodes no image and renders no PDF page ([Files](#files)).
 - **A note-content parser does no I/O and does bounded work.** The `obsidian-markdown/` parsers take strings and return data, with the pdfjs bootstrap in `pdf-engine.ts` as the one side-effect exception; their work grows linearly with input size apart from the documented bounds, and AGENTS.md's lint rules keep the folder free of filesystem, SQLite and MCP imports, so one crafted note cannot stall the server ([Note-content parsers](#note-content-parsers)).
 - **Model inference runs on the server's one JavaScript thread.** Background embedding therefore yields to tool calls under a bounded wait rather than running beside them, and the embedding and reranking models share that thread with every request ([Indexing](#indexing)).
 - **Filters apply inside SQL on every retrieval leg (each ranked query whose results RRF fuses), before that leg's candidate limit,** so a leg's top candidates always come from the notes that pass, and no leg is filled by matches the filters exclude ([Query fusion](#query-fusion)).
@@ -116,7 +116,7 @@ graph TB
             MCP_SERVER["MCP server :8000<br/>MCP streamable-http"]
             SQLITE[("SQLite\nFTS5 + sqlite-vec")]
             WATCHER["chokidar watcher"]
-            PDF_READER["PDF text child<br/>reads + deferred indexing"]
+            PDF_READER["PDF child<br/>PDF text, page images, image decoding<br/>+ deferred indexing"]
         end
     end
 
@@ -134,10 +134,10 @@ graph TB
     WATCHER -->|index + embed| SQLITE
     MCP_SERVER -->|read/write| VAULT_FS
     MCP_SERVER -->|FTS5 + vector| SQLITE
-    MCP_SERVER -->|text read requests| PDF_READER
+    MCP_SERVER -->|read requests| PDF_READER
     WATCHER -->|index requests after listen| PDF_READER
     PDF_READER -->|bounded file read| VAULT_FS
-    PDF_READER -->|text via IPC| MCP_SERVER
+    PDF_READER -->|text and images via IPC| MCP_SERVER
     CC -->|OAuth 2.1| APIGW
     CD -->|OAuth 2.1| APIGW
     CU -->|OAuth 2.1 / Bearer token| APIGW
@@ -156,7 +156,7 @@ graph TB
 
 ### MCP requests and sessions
 
-`/mcp` speaks two MCP protocols, with the same tools, prompts and guards. After the guards, `mcp-core/mcp-router.ts` reads the protocol version a request names and hands it to that protocol's handler:
+`/mcp` speaks two MCP protocols, with the same tools, prompts and guards. After the guards, `mcp-core/mcp-routes.ts` reads the protocol version a request names and hands it to that protocol's handler:
 
 - **2026-07-28** has no sessions. `mcp-core/sessionless-handler.ts` gives each request its own server instance and drops it once the answer is sent, so a client has nothing to reopen after a restart. The request acts under the sign-in its token names.
 - **2025-11-25 and earlier** open with `initialize`, which gets a server instance and a session in `mcp-core/session-handler.ts`.
@@ -429,7 +429,9 @@ Link queries use a `links` table populated during indexing:
 
 `vault_read_file` reads non-markdown vault files, dispatching on the file's kind to the most useful representation per type. `obsidian-markdown/file-kinds.ts` maps the lowercased extension to a kind, so `Report.PDF` is a PDF, and reads, writes, indexing, the mover and the link tools all take the kind from it. The representations are these:
 
-1. **Images** (`.png`/`.jpg`/`.jpeg`/`.gif`/`.webp`) return an MCP `image` content block plus a one-line metadata text block: the path, the delivered format, dimensions and bytes, and, when recompressed, the original dimensions and bytes. Oversized images go through a deterministic, terminating fit-to-byte-budget pipeline (`utils/fit-image-to-byte-budget.ts`, on sharp): auto-orient, cap the long edge at 1568px, walk a fixed quality ladder, then shrink dimensions down to a 64px floor; sharp's default `limitInputPixels` stays active as the decompression-bomb guard. The budget (`MAX_IMAGE_OUTPUT_BYTES`, default 48 KiB binary) is sized for the tightest mainstream client cap.
+1. **Images** (`.png`/`.jpg`/`.jpeg`/`.gif`/`.webp`) return an MCP `image` content block plus a one-line metadata text block: the path, the delivered format, dimensions and bytes, and, when recompressed, the original dimensions and bytes.
+   - **Fit:** an oversized image goes through a deterministic, terminating fit-to-byte-budget pipeline (`utils/fit-image-to-byte-budget.ts`, on sharp): auto-orient, cap the long edge at 1568px, walk a fixed quality ladder, then shrink dimensions down to a 64px floor. The budget (`MAX_IMAGE_OUTPUT_BYTES`, default 48 KiB binary) is sized for the tightest mainstream client cap.
+   - **Decoding:** the image is decoded and fitted in the PDF child (see **PDF extraction** below), under its memory limits, because sharp's default `limitInputPixels` bounds pixels, not the memory a decode needs. There, sharp decodes only JPEG, PNG, GIF and WebP, whatever the file's name, so an image in another format fails as undecodable.
 2. **Canvas** (`.canvas`) linearizes to markdown via the pure `obsidian-markdown/canvas.ts` parser ([JSON Canvas 1.0](https://jsoncanvas.org)): group membership by spatial rect containment within the [nesting limit](#note-content-parsers) (innermost group wins; equal rects tiebreak deterministically by id), nodes in reading order (y, then x), and an edge list with node ids resolved to display names, each cut at 100 code points. Parsing is lenient — a leading byte-order mark is skipped, unknown properties are ignored and malformed entries are skipped. `raw: true` skips the linearizer and returns the JSON source verbatim for full structural fidelity. The outline is indexed and the cards' links go to the link graph (table below).
 3. **Text formats** (`.svg`/`.json`/`.txt`/`.csv`/`.xml`/`.log`/`.yaml`/`.yml`/`.base`) pass through as text, byte-exact when read whole, capped at a fixed 100 KiB output size (explicit error over silent truncation). A text-format file is not tested for NUL bytes, unlike the unlisted kinds in item 5, so a NUL-padded log still reads. `start_line`/`limit` page any text result — text files, canvas renditions, PDF-extracted text — as a 1-based line window, and the cap applies to the window.
 4. **PDFs** (`.pdf`) return structured markdown reconstructed from layout-aware extraction (`unpdf`, based on Mozilla's PDF.js):
@@ -444,15 +446,15 @@ Link queries use a `links` table populated during indexing:
 
    Extraction runs in the PDF child process (see **PDF extraction** below), and the text it returns is paged and capped like any other text read.
 
-   `raw: true` switches to page-image mode, which runs in the server process: each page is rendered at 2× scale via `unpdf`'s `renderPageAsImage` with `@napi-rs/canvas` (prebuilt Skia, no system deps), then fitted through the same byte-budget pipeline as regular images. The total image budget is divided evenly across rendered pages (capped at `MAX_PDF_RENDER_PAGES`, default 5). Scanned or image-only PDFs with no extractable text work in raw mode — the model's own vision handles recognition.
+   `raw: true` switches to page-image mode, which runs in the PDF child: each page is rendered at 2× scale via `unpdf`'s `renderPageAsImage` with `@napi-rs/canvas` (prebuilt Skia, no system deps), then fitted through the same byte-budget pipeline as regular images. The total image budget is divided evenly across the pages the render plans (at most `MAX_PDF_RENDER_PAGES`, default 5), so pages delivered before an early stop keep that share. After the first page, a page is rendered only when the render predicts it will finish before the request's deadline; otherwise the result holds the pages finished so far and says it stopped early. Scanned or image-only PDFs with no extractable text work in raw mode — the model's own vision handles recognition.
 
-   **Fonts:** every PDF read, the child's text extraction and the server's page
-   rendering alike, goes through `obsidian-markdown/pdf-engine.ts`, which swaps
-   unpdf's bundled build for the `pdfjs-dist` legacy Node build and opens
-   documents with `disableFontFace` plus the bundled standard fonts and cMaps,
-   so glyphs come from font data, never host fonts. unpdf's own defaults fall
-   back to system fonts when its `pdfjs-dist` lookup fails, silently, which in
-   the fontless container drops every text glyph while vector graphics still draw.
+   **Fonts:** every PDF read, text extraction and page rendering alike, goes
+   through `obsidian-markdown/pdf-engine.ts`, which swaps unpdf's bundled build
+   for the `pdfjs-dist` legacy Node build and opens documents with
+   `disableFontFace` plus the bundled standard fonts and cMaps, so glyphs come
+   from font data, never host fonts. unpdf's own defaults fall back to system
+   fonts when its `pdfjs-dist` lookup fails, silently, which in the fontless
+   container drops every text glyph while vector graphics still draw.
 
 5. **Every other file** — HTML pages, scripts, and files with an unlisted extension or none — returns its source as text, with the same cap and paging. `utils/decode-text-buffer.ts` refuses two cases:
    - a NUL byte in the first 8,000 bytes, git's test for binary data, which also catches UTF-16 text; the error names the readable types
@@ -460,13 +462,16 @@ Link queries use a `links` table populated during indexing:
 
 The routing above is the `vault-operations/asset-operations.ts` use-case. Before it routes, the use-case turns a caller's `\` into `/` and runs the stored-entry checks (see [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)), refusing a hidden entry or one stored under a note's name. Beneath it, every read goes through `vaultFs.readAsset`, which applies `resolveStoredPath`'s traversal and hidden-path checks, enforces a stat-before-read cap (`MAX_FILE_BYTES`, default 50 MiB), and reads one byte more than the statted size, so a file that grows during the read (an Obsidian Sync download can) fills that byte and fails with "file changed while reading".
 
-`vault_write_file` creates a non-markdown file, or with `overwrite` replaces one, through `assetOperations.writeAssetContent`, the read side's use-case, so the read and write type rules sit in one module. The path's extension decides how `content` is read: base64 for an image or PDF, text otherwise. Its checks run in this order:
+`vault_write_file` creates a non-markdown file, or with `overwrite` replaces one, through `assetOperations.writeAssetContent`, the read side's use-case, so the read and write type rules sit in one module. The path's extension decides how `content` is read: as text, or as base64 for an image or PDF. Its checks run in this order:
 
 1. **By path:** a note path is refused in any letter case.
 2. **By content, before any file access:**
-   - Text: control characters other than tab and line breaks, and broken `.canvas`, `.json` or `.base` syntax, are refused.
+   - Text: control characters other than tab and line breaks, and broken `.canvas`, `.json` or `.base` syntax (`obsidian-markdown/text-file-syntax.ts`), are refused.
    - Images and PDFs: the base64 must decode strictly, match the extension's format and reach the end the format declares (`utils/binary-file-format.ts`). A changed byte inside the file passes, so the result returns the size and SHA-256 for the caller to compare.
-3. **Inside the fail-fast write lock:** the names the path's entries are stored under get items 1 and 2 again and the hidden-name check (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)), and a new name some filesystems would store as a note is refused (`SAVED_AS_NOTE_NAME_RE`). An existing file is refused without `overwrite`, and with it when the read side's item 5 treats the file as binary.
+3. **Inside the fail-fast write lock:**
+   - Items 1 and 2 and the hidden-name check run again on the names the path's entries are stored under (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
+   - A new name some filesystems would store as a note is refused (`SAVED_AS_NOTE_NAME_RE`).
+   - An existing file is refused without `overwrite`, and with it when the path is of item 5's kinds and the file holds the NUL byte item 5 refuses.
 4. **The save follows [Data Integrity](#data-integrity).** A path missing at the existence check is created exclusively even with `overwrite`, so a file Obsidian Sync delivers between the check and the save fails the create rather than being replaced unchecked. Without hard links, the reserve-then-rename fallback holds the path from the reserve on, so a delivery that lands after the reserve is replaced by the rename. An existing file is replaced by rename, and the last writer wins, as for notes.
 
 `vault_get_upload_link` and `PUT /upload` (`src/vault-mcp/uploads/`) let a file too large for base64 reach the vault without passing through the model. Both exist only while the link tool is served (**Tool gating** item 4 under [MCP Tools](#mcp-tools)). The tool checks the path as item 1 above does and returns the link's URL and a `curl` command; the route writes the body through `assetOperations.writeAssetBytes`, which runs items 2–4 above on the raw bytes. [SECURITY.md → Upload links](./SECURITY.md#upload-links) states the code's strength, the attempt limit and why the route has no rate limit.
@@ -510,12 +515,15 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content and gives every ot
   - A file other than a PDF whose read fails, and a canvas whose JSON does not parse, get no row. A zero-byte canvas gets a row with no text.
 - **Scripts are searched by keyword only.** The markdown chunker reads a script's `# comment` lines as headings and turns `snake_case` names into one word, so embedding skips scripts before their text loads.
 
-**PDF extraction:** pdfjs parses untrusted input, and one crafted PDF can exhaust a process's memory, so every PDF text extraction, for a tool read or for indexing, runs in one child process that the server can limit, replace and outlive. `vault-operations/pdf-extractor.ts` queues the requests and owns the child, `pdf-extraction-child.ts` is the child's entry point, and `pdf-extraction-protocol.ts` validates every message between them.
+**PDF extraction:** pdfjs and libvips parse untrusted input, so every PDF text extraction, raw page render and image fit runs in one child process the server can limit, replace and outlive. The child reads the file itself, so the server holds only the result. `vault-operations/pdf-extractor.ts` owns the child; `pdf-extraction-child.ts` is its entry, `pdf-extraction-requests.ts` its request handling and `pdf-extraction-protocol.ts` its messages.
 
-- **Limits:** a 512 MiB V8 heap, a 20 s deadline per request and, on Linux, a data limit of 512 MiB above the child's startup footprint. Neither memory limit is an RSS ceiling. When the data limit cannot be applied, every PDF request fails rather than run unlimited.
-- **Environment:** the child receives a fixed allowlist of environment variables, so no token or vault setting reaches it.
-- **Scheduling:** one request runs at a time. Tool reads go ahead of queued indexing, and indexing waits until the server listens.
-- **Failures:** when the child crashes, the request it was serving fails and the next request starts a new child.
+- **Limits:** a 512 MiB V8 heap, a 20 s deadline per request and, on Linux, a data limit of 512 MiB above the startup footprint. Neither memory limit is an RSS ceiling. When the data limit cannot be applied, every request fails. The limits bound memory and time, not code execution: the child runs as the server's user, and a fixed allowlist of environment variables keeps every token and vault setting out of it.
+- **Replacement:** a child that crashes, misses its deadline or is left holding over three quarters of its data limit is replaced on the next request.
+- **Scheduling:** one request at a time, tool reads ahead of queued indexing.
+- **Visible limits:**
+  - A PDF page whose images decode past the data limit fails the read, or renders partly white with no error.
+  - A progressive JPEG above roughly 80 to 100 megapixels fails.
+  - The server holds about 3.7 times the delivered image bytes per read, so a raised `MAX_IMAGE_OUTPUT_BYTES` costs that much more.
 
 How extracted text reaches the index, and when, is under [Indexing](#indexing).
 
@@ -865,7 +873,7 @@ unauthenticated probe. A Lambda deny is a fixed, uncustomizable **403** on HTTP
 APIs, which MCP clients treat as a broken server rather than a sign-in prompt.
 
 **Layer 2 — Express middleware** (MCP SDK's `requireBearerAuth`, applied to the
-`/mcp` routes in `mcp-core/mcp-router.ts`):
+`/mcp` routes in `mcp-core/mcp-routes.ts`):
 The OAuth provider's `verifyAccessToken()` accepts both static tokens and
 JWTs. It independently verifies JWT signature and binding, then enforces expiry
 and revocation. An expired token stops here with **401** and
@@ -1071,7 +1079,7 @@ ORIGIN_URL** callout under
 gives each topology's values.
 
 Each limiter keys on `ipKeyGenerator` of the client IP that
-`createClientIpResolver` (`src/client-ip.ts`) resolves, in place of
+`createClientIpResolver` (`http/client-ip.ts`) resolves, in place of
 express-rate-limit's default key generator, so the library's proxy-header
 checks, which live in that default, do not fire behind the reverse proxy;
 its other validators still run. A tripped OAuth limiter emits an
@@ -1677,12 +1685,13 @@ Docker hardening, and durability seatbelts above.
   `deleteAsset`) and `moveNoteOrFile` (behind `moveNote` and `moveFile`)
   check existence inside the lock, so a missing note or file returns the
   "not found" error the tools document instead of Node's ENOENT text.
-- **Request bodies** (`src/http-error-middleware.ts`): `POST /mcp` parses
-  JSON up to 5 MB only after the token check, so a request without a valid
-  token is refused before its body is read, and checks the token again once
-  the body has arrived, so a token revoked during a slow upload runs nothing.
-  A malformed or oversized body gets its 4xx and a one-line warning; other
-  failures answer 500 and log their stack.
+- **Request bodies** (`mcp-core/mcp-routes.ts`,
+  `http/middleware/error-handler.ts`): `POST /mcp` parses JSON up to 5 MB only
+  after the token check, so a request without a valid token is refused before
+  its body is read, and checks the token again once the body has arrived, so a
+  token revoked during a slow upload runs nothing. A malformed or oversized
+  body gets its 4xx and a one-line warning; other failures answer 500 and log
+  their stack.
 
 #### Memory layer safety
 
@@ -1718,7 +1727,7 @@ Docker hardening, and durability seatbelts above.
 
 **Local-only** is free — Docker on your machine, vault bind-mounted. No VPS, no Sync subscription.
 
-**Remote** adds a VPS (the reference deployment uses Lightsail) and [Obsidian Sync](https://obsidian.md/sync) ($4 USD/mo); the [remote guide's Prerequisites](./deploy/remote/README.md#prerequisites) size the instance. The keyword-only footprint (`EMBEDDING_ENABLED=false`) is under 200 MiB without a running PDF text child, and PDF extraction adds a child process with [separate allocation limits](#files).
+**Remote** adds a VPS (the reference deployment uses Lightsail) and [Obsidian Sync](https://obsidian.md/sync) ($4 USD/mo); the [remote guide's Prerequisites](./deploy/remote/README.md#prerequisites) size the instance. The keyword-only footprint (`EMBEDDING_ENABLED=false`) is under 200 MiB without a running PDF child; the first PDF or image request, for a read or for indexing, starts a child with [separate allocation limits](#files).
 
 | Component          | Cost                                               |
 | ------------------ | -------------------------------------------------- |

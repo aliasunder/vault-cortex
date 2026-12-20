@@ -5,6 +5,9 @@ import {
   buildDaemonUnavailableMessage,
   buildLocalConnectMessage,
   buildRemoteConnectMessage,
+  buildServerAddressMessage,
+  buildSetupModeMessage,
+  mcpUrlFor,
   vaultCortexCommand,
 } from "../messages.js"
 
@@ -451,7 +454,10 @@ Start the server:
 Until it's signed in to Obsidian Sync, it shows a sign-in page instead of
 syncing. Open the page:
   https://vault.example.com
-It asks for the auth token below and your Obsidian password.
+It asks for the auth token below and your Obsidian password,
+and the server restarts itself when you finish.
+Or sign in from this terminal:
+  npx vault-cortex@latest get-sync-token --dir '/srv/vault-cortex'
 
 ${expectedSectionRule("MCP client")}
 
@@ -585,11 +591,37 @@ ${expectedBottomRule()}`)
         "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
         "syncing. Open the page:\n" +
         "  https://vault.example.com\n" +
-        "It asks for the auth token below and your Obsidian password.\n\n",
+        "It asks for the auth token below and your Obsidian password,\n" +
+        "and the server restarts itself when you finish.\n" +
+        "Or sign in from this terminal:\n" +
+        `  npx vault-cortex@latest get-sync-token --dir '${remoteDefaults.targetDir}'\n\n`,
     )
   })
 
-  it("follows the running line with the sign-in steps when .env has no Sync token", () => {
+  it("follows the setup-mode line with the sign-in steps whatever .env holds, and keeps the any-device health check", () => {
+    const message = buildRemoteConnectMessage({
+      ...remoteDefaults,
+      publicUrl: "https://vault.example.com",
+      startStatus: "setup",
+      obsidianTokenMissing: false,
+    })
+
+    expect(message).toContain(
+      "The server is running and waiting at its Obsidian Sync sign-in page.\n" +
+        "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
+        "syncing. Open the page:\n" +
+        "  https://vault.example.com\n",
+    )
+    // The server is up, so the health check is one that works from anywhere,
+    // not the smoke test for a server that may not be running.
+    expect(message).toContain(
+      "Health check — works from any device that can reach the URL:\n" +
+        "  curl https://vault.example.com/healthz",
+    )
+    expect(message).not.toContain("Smoke test:")
+  })
+
+  it("drops the sign-in steps once the full server answers, even with no Sync token in .env", () => {
     const message = buildRemoteConnectMessage({
       ...remoteDefaults,
       publicUrl: "https://vault.example.com",
@@ -597,20 +629,41 @@ ${expectedBottomRule()}`)
       obsidianTokenMissing: true,
     })
 
-    expect(message).toContain(
-      "The server is running.\n" +
-        "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
-        "syncing. Open the page:\n" +
-        "  https://vault.example.com\n" +
-        "It asks for the auth token below and your Obsidian password.\n\n",
-    )
+    // A container signed in through the page answers as the full server
+    // although .env holds no token.
+    expect(message).toContain("The server is running.\n\n")
+    expect(message).not.toContain("sign-in page")
+  })
+
+  it("points at the lines above and the smoke test when the container keeps exiting", () => {
+    const message = buildRemoteConnectMessage({
+      ...remoteDefaults,
+      startStatus: "restarting",
+      obsidianTokenMissing: false,
+    })
+
+    expect(message).toContain("The container keeps exiting — the lines above say why.\n\n")
+    expect(message).toContain("Smoke test:\n  curl https://vault.example.com/healthz")
+    expect(message).not.toContain("npx vault-cortex@latest start")
+  })
+
+  it("drops the sign-in steps when the container keeps exiting, even with no Sync token in .env", () => {
+    const message = buildRemoteConnectMessage({
+      ...remoteDefaults,
+      publicUrl: "https://vault.example.com",
+      startStatus: "restarting",
+      obsidianTokenMissing: true,
+    })
+
+    expect(message).toContain("The container keeps exiting — the lines above say why.\n\n")
+    expect(message).not.toContain("sign-in page")
   })
 
   it("gives the token command in place of the sign-in page when PUBLIC_URL is http", () => {
     const message = buildRemoteConnectMessage({
       ...remoteDefaults,
       publicUrl: "http://localhost:8000",
-      startStatus: "running",
+      startStatus: "setup",
       obsidianTokenMissing: true,
     })
 
@@ -757,7 +810,7 @@ describe("buildDaemonUnavailableMessage", () => {
     "Docker or a Docker-compatible runtime (OrbStack, Colima, Podman).\n"
 
   it("tells the user to start a stopped runtime and ends at the guidance without a start command", () => {
-    expect(buildDaemonUnavailableMessage({ daemonStatus: "not-running" })).toBe(
+    expect(buildDaemonUnavailableMessage({ daemonStatus: "not-running", platform: "darwin" })).toBe(
       "Container runtime not running — start Docker Desktop, Colima,\n" +
         "OrbStack, or another Docker-compatible runtime.",
     )
@@ -768,11 +821,80 @@ describe("buildDaemonUnavailableMessage", () => {
       buildDaemonUnavailableMessage({
         daemonStatus: "not-running",
         startCommand: "npx vault-cortex@latest start --dir '/srv/vault'",
+        platform: "darwin",
       }),
     ).toBe(
       "Container runtime not running — start Docker Desktop, Colima,\n" +
         "OrbStack, or another Docker-compatible runtime, then run:\n" +
         "  npx vault-cortex@latest start --dir '/srv/vault'",
+    )
+  })
+
+  it("gives the Docker Engine start command before the start command on Linux", () => {
+    expect(
+      buildDaemonUnavailableMessage({
+        daemonStatus: "not-running",
+        startCommand: "npx vault-cortex@latest start --dir '/srv/vault'",
+        platform: "linux",
+      }),
+    ).toBe(
+      "Container runtime not running — start Docker Desktop, Colima,\n" +
+        "OrbStack, or another Docker-compatible runtime.\n" +
+        "With Docker Engine on Linux: sudo systemctl start docker\n" +
+        "Then run:\n" +
+        "  npx vault-cortex@latest start --dir '/srv/vault'",
+    )
+  })
+
+  it("ends a stopped runtime's guidance at the Docker Engine line on Linux without a start command", () => {
+    expect(buildDaemonUnavailableMessage({ daemonStatus: "not-running", platform: "linux" })).toBe(
+      "Container runtime not running — start Docker Desktop, Colima,\n" +
+        "OrbStack, or another Docker-compatible runtime.\n" +
+        "With Docker Engine on Linux: sudo systemctl start docker",
+    )
+  })
+
+  it("gives a Linux user the docker group fix when the runtime refuses access", () => {
+    expect(
+      buildDaemonUnavailableMessage({
+        daemonStatus: "permission-denied",
+        startCommand: "npx vault-cortex@latest start --dir '/srv/vault'",
+        platform: "linux",
+      }),
+    ).toBe(
+      "The container runtime refused access to this user (permission denied).\n" +
+        "With Docker Engine, add your user to the docker group, then log out and back in:\n" +
+        "  sudo usermod -aG docker $USER\n" +
+        "Details: https://docs.docker.com/engine/install/linux-postinstall/\n" +
+        "Then start the server with:\n" +
+        "  npx vault-cortex@latest start --dir '/srv/vault'",
+    )
+  })
+
+  it("gives a Windows user the docker-users group fix when the runtime refuses access", () => {
+    expect(
+      buildDaemonUnavailableMessage({
+        daemonStatus: "permission-denied",
+        startCommand: "npx vault-cortex@latest start",
+        platform: "win32",
+      }),
+    ).toBe(
+      "The container runtime refused access to this user (permission denied).\n" +
+        "With Docker Desktop, add your user to the docker-users group, then sign out and back in:\n" +
+        "  net localgroup docker-users <your user name> /add\n" +
+        "Details: https://docs.docker.com/desktop/setup/install/windows-install/\n" +
+        "Then start the server with:\n" +
+        "  npx vault-cortex@latest start",
+    )
+  })
+
+  it("names no docker group on macOS when the runtime refuses access", () => {
+    expect(
+      buildDaemonUnavailableMessage({ daemonStatus: "permission-denied", platform: "darwin" }),
+    ).toBe(
+      "The container runtime refused access to this user (permission denied).\n" +
+        "Check that your user may use your container runtime.\n" +
+        "Install Docker Desktop: https://docs.docker.com/get-docker/",
     )
   })
 
@@ -809,6 +931,66 @@ describe("buildDaemonUnavailableMessage", () => {
       `${NOT_INSTALLED_LEAD}Install Docker Engine: https://docs.docker.com/engine/install/\n` +
         "Then start the server with:\n" +
         "  npx vault-cortex@latest start --dir '/srv/vault'",
+    )
+  })
+})
+
+describe("mcpUrlFor", () => {
+  it("appends /mcp to a remote PUBLIC_URL", () => {
+    expect(mcpUrlFor({ mode: "remote", publicUrl: "https://vault.example.com" })).toBe(
+      "https://vault.example.com/mcp",
+    )
+  })
+
+  it("uses a local PUBLIC_URL's origin, dropping a stray path", () => {
+    expect(mcpUrlFor({ mode: "local", publicUrl: "http://localhost:8001/extra" })).toBe(
+      "http://localhost:8001/mcp",
+    )
+  })
+})
+
+describe("buildServerAddressMessage", () => {
+  it("names the MCP address and where the auth token is", () => {
+    expect(
+      buildServerAddressMessage({
+        mode: "local",
+        publicUrl: "http://localhost:8000",
+        targetDir: "/srv/vault-cortex",
+      }),
+    ).toBe(
+      "MCP address: http://localhost:8000/mcp\n" +
+        "Auth token:  MCP_AUTH_TOKEN in /srv/vault-cortex/.env",
+    )
+  })
+})
+
+describe("buildSetupModeMessage", () => {
+  it("offers the sign-in page, which needs no command after it, and the terminal route over https", () => {
+    expect(
+      buildSetupModeMessage({ publicUrl: "https://vault.example.com", targetDir: "/srv/vc" }),
+    ).toBe(
+      "The server is waiting at its Obsidian Sync sign-in page, so no vault tools\n" +
+        "work yet.\n" +
+        "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
+        "syncing. Open the page:\n" +
+        "  https://vault.example.com\n" +
+        "It asks for the auth token (MCP_AUTH_TOKEN in .env) and your Obsidian password,\n" +
+        "and the server restarts itself when you finish.\n" +
+        "Or sign in from this terminal:\n" +
+        "  npx vault-cortex@latest get-sync-token --dir '/srv/vc'",
+    )
+  })
+
+  it("offers only the terminal route over http", () => {
+    expect(
+      buildSetupModeMessage({ publicUrl: "http://203.0.113.5:8000", targetDir: "/srv/vc" }),
+    ).toBe(
+      "The server is waiting at its Obsidian Sync sign-in page, so no vault tools\n" +
+        "work yet.\n" +
+        "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
+        "syncing. Over http your Obsidian password would reach that page\n" +
+        "unencrypted, so add a token instead:\n" +
+        "  npx vault-cortex@latest get-sync-token --dir '/srv/vc'",
     )
   })
 })

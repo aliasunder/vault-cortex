@@ -20,11 +20,11 @@ import { createSessionHandler } from "./session-handler.js"
 import { createSessionlessHandler } from "./sessionless-handler.js"
 import { logger } from "../../logger.js"
 import { describeErrorForLog } from "../../utils/describe-error.js"
-import { headerAsString } from "../../auth.js"
-import type { ClientIpResolver } from "../../client-ip.js"
+import { headerAsString } from "../http/utils/header-as-string.js"
+import type { ClientIpResolver } from "../http/client-ip.js"
 import { MCP_JSON_BODY_LIMIT_BYTES } from "./utils/mcp-request-limits.js"
 
-type McpRouterOptions = {
+type McpRoutesOptions = {
   vaultPath: string
   search: SearchIndex
   pdfExtractor: PdfExtractor
@@ -49,7 +49,7 @@ type McpRouterOptions = {
 const MCP_FAILED_AUTH_LIMIT = 30
 const MCP_FAILED_AUTH_WINDOW_MS = 60 * 1000
 
-export const createMcpRouter = ({
+export const createMcpRoutes = ({
   vaultPath,
   search,
   pdfExtractor,
@@ -60,7 +60,7 @@ export const createMcpRouter = ({
   resolveClientIp,
   serverUrl,
   failedAuthLimiterEnabled,
-}: McpRouterOptions): Router => {
+}: McpRoutesOptions): Router => {
   const router = Router()
   const createMcpServer = createMcpServerFactory({
     vaultPath,
@@ -156,6 +156,7 @@ export const createMcpRouter = ({
    *  the SDK transport gives a non-JSON Content-Type. The transport would
    *  otherwise read that body itself, after both token checks. */
   const requireParsedJsonBody = (req: Request, res: Response, next: NextFunction): void => {
+    // Express 5's json parser leaves req.body undefined when the Content-Type is not JSON.
     const bodyWasParsed = Boolean(req.body)
 
     if (bodyWasParsed) {

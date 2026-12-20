@@ -8,7 +8,7 @@
 import { Router } from "express"
 import type { Request, Response } from "express"
 import type { Logger } from "../../logger.js"
-import type { ClientIpResolver } from "../../client-ip.js"
+import type { ClientIpResolver } from "../http/client-ip.js"
 import { parseBearer } from "../../auth.js"
 import { describeErrorForLog, describeErrorRelativeTo } from "../../utils/describe-error.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"

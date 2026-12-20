@@ -17,12 +17,12 @@ import { trashSweeper } from "./vault-operations/trash-sweeper.js"
 import { watchVaultAndBuildIndex } from "./search/file-watcher.js"
 import { createOAuthProvider } from "./oauth/oauth-provider.js"
 import { createOAuthRoutes } from "./oauth/oauth-routes.js"
-import { createMcpRouter } from "./mcp-core/mcp-router.js"
+import { createMcpRoutes } from "./mcp-core/mcp-routes.js"
 import { computeEnabledToolNames } from "./mcp-core/tool-definitions.js"
 import { TOOL_NAMES } from "./mcp-core/tool-registry.js"
 import { createUploadLinks } from "./uploads/upload-links.js"
 import { createUploadRoutes, UPLOAD_ROUTE_PATH } from "./uploads/upload-routes.js"
-import { renderSetupPage } from "./setup/setup-page.js"
+import { renderSetupPage } from "./setup/pages/setup-page.js"
 import {
   loadConfig,
   MIN_UNGUESSABLE_TOKEN_LENGTH,
@@ -31,11 +31,12 @@ import {
   type VaultConfig,
 } from "./config.js"
 import { logger } from "../logger.js"
-import { createClientIpResolver } from "../client-ip.js"
-import { createErrorMiddleware } from "../http-error-middleware.js"
+import { createClientIpResolver } from "./http/client-ip.js"
+import { createErrorHandler } from "./http/middleware/error-handler.js"
+import { forbidCaching } from "./http/middleware/forbid-caching.js"
 import { describeError, describeErrorForLog } from "../utils/describe-error.js"
 import { statOrNull } from "../utils/fs.js"
-import { securityHeaders } from "../utils/security-headers.js"
+import { securityHeaders } from "./http/middleware/security-headers.js"
 import env from "env-var"
 
 type ShutdownResources = {
@@ -56,14 +57,13 @@ type ShutdownResources = {
  * - The fallback forces exit if a connection hangs the drain longer than
  *   `forceExitMs`.
  */
-export const createShutdownHandler =
-  ({
-    httpServer,
-    bodyTagParser,
-    pdfExtractor,
-    forceExitMs = 10_000,
-  }: ShutdownResources): (() => void) =>
-  (): void => {
+export const createShutdownHandler = ({
+  httpServer,
+  bodyTagParser,
+  pdfExtractor,
+  forceExitMs = 10_000,
+}: ShutdownResources): (() => void) => {
+  return (): void => {
     logger.info("SIGTERM received, draining")
 
     // Close extraction before draining HTTP so active reads get a defined error immediately.
@@ -89,6 +89,7 @@ export const createShutdownHandler =
       process.exit(1)
     }, forceExitMs).unref()
   }
+}
 
 /**
  * Runs the memory template bootstrap unless config forbids it — memory
@@ -310,13 +311,11 @@ export const startServer = async (): Promise<void> => {
     // The :remote image serves the Sync sign-in page here while it has no
     // token (setup/setup-server.ts); once configured, the same address says so
     // instead of 404ing on a link from that flow or a guide.
-    app.get("/setup", (_req: Request, res: Response) => {
-      // Not cached, so the address shows setup mode's page again if the
-      // container returns to setup mode.
-      res
-        .set("Cache-Control", "no-store")
-        .type("html")
-        .send(renderSetupPage({ kind: "configured" }))
+    //
+    // Not cached, so the address shows setup mode's page again if the
+    // container returns to setup mode.
+    app.get("/setup", forbidCaching, (_req: Request, res: Response) => {
+      res.type("html").send(renderSetupPage({ kind: "configured" }))
     })
 
     app.use(
@@ -367,7 +366,7 @@ export const startServer = async (): Promise<void> => {
       )
     }
     app.use(
-      createMcpRouter({
+      createMcpRoutes({
         vaultPath,
         search,
         pdfExtractor,
@@ -381,7 +380,7 @@ export const startServer = async (): Promise<void> => {
       }),
     )
 
-    app.use(createErrorMiddleware({ resolveClientIp }))
+    app.use(createErrorHandler({ resolveClientIp }))
 
     // Express 5 reports a bind failure (EADDRINUSE, EACCES) through the
     // callback's error argument instead of throwing, so an unchecked callback

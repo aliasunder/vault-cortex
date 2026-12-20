@@ -41,7 +41,10 @@ export const runUpgrade = async (flags: UpgradeFlags, deps: UpgradeDeps): Promis
     { prompts, docker },
   )
 
-  if (instanceContainer === "foreign") return 1
+  if (instanceContainer.kind === "foreign") return 1
+  // Checked before the pull too, so a taken port never costs a download;
+  // the start checks again after it, since the pull can take minutes.
+  if (!(await containerStart.checkPort({ deployment }, { prompts, docker }))) return 1
 
   const spinner = prompts.spinner()
   spinner.start(`Pulling ${image}`)
@@ -53,11 +56,14 @@ export const runUpgrade = async (flags: UpgradeFlags, deps: UpgradeDeps): Promis
   }
   spinner.stop("Image pulled.")
 
-  const exitCode = await containerStart.recreate({ deployment }, { prompts, docker, fetchFn })
-
-  if (exitCode !== 0) return exitCode
-
-  prompts.log("Your vault data, search index, and settings are preserved.")
-  prompts.outro("Upgrade complete.")
-  return 0
+  return containerStart.recreate(
+    {
+      deployment,
+      completionWhenRunning: {
+        log: "Your vault data, search index, and settings are preserved.",
+        outro: "Upgrade complete.",
+      },
+    },
+    { prompts, docker, fetchFn },
+  )
 }

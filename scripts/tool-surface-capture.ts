@@ -139,6 +139,12 @@ export const captureToolSurface = async (combo: SurfaceCombo): Promise<SurfaceCa
       readText: async () => {
         throw new Error("registration must not read PDFs")
       },
+      renderPages: async () => {
+        throw new Error("registration must not render PDFs")
+      },
+      fitImage: async () => {
+        throw new Error("registration must not read images")
+      },
       close: async () => {},
       startIndexing: () => {},
     },

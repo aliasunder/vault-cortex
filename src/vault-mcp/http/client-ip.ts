@@ -6,8 +6,8 @@ import type { Request } from "express"
 
 /**
  * Whether a character is the optional whitespace of RFC 9110 §5.6.3: a space
- * or a tab. Other whitespace, such as a no-break space, is text, so a
- * no-break space before `for` makes another parameter's name.
+ * or a tab. Other whitespace, such as a no-break space, is part of the text,
+ * so a parameter written with a no-break space before `for` is not named `for`.
  */
 const isOptionalWhitespace = (character: string): boolean => character === " " || character === "\t"
 
@@ -26,8 +26,8 @@ const trimOptionalWhitespace = (text: string): string => {
   return text.slice(start, end)
 }
 
-const elementHasText = (parameters: ReadonlyArray<string>): boolean => {
-  return parameters.some((parameter) => trimOptionalWhitespace(parameter) !== "")
+const elementHasText = (elementParameters: ReadonlyArray<string>): boolean => {
+  return elementParameters.some((parameter) => trimOptionalWhitespace(parameter) !== "")
 }
 
 /** Whether an odd run of backslashes precedes the quote at `quoteIndex`, which escapes it inside a quoted-string. */
@@ -68,6 +68,8 @@ const trailingForwardedElements = (forwarded: string, count: number): string[][]
     const character = forwarded.charAt(index)
     const isBoundary = !insideQuotes && (character === "," || character === ";")
 
+    // A backslash escapes a quote only inside a quoted-string, so a quote
+    // outside one always opens or closes it.
     if (character === '"' && !(insideQuotes && isEscapedQuote(forwarded, index))) {
       insideQuotes = !insideQuotes
     }
@@ -126,6 +128,7 @@ const forwardedForValue = (parameters: ReadonlyArray<string>): string | undefine
   const hasOneForParameter = forValues.length === 1
 
   if (!hasOneForParameter) return undefined
+  // An empty `for=` names no node, so it reports no peer.
   return forValues[0] || undefined
 }
 
@@ -152,6 +155,13 @@ const OBFUSCATED_NODE_NAME = /^_[A-Za-z0-9._-]+$/
  */
 const UNREPORTED_CLIENT_KEY = "unknown"
 
+/** The address in a node value, without its brackets and port. A value that
+ *  matches no node form, such as an unbracketed IPv6 address, comes back whole. */
+const nodeAddress = (value: string): string => {
+  const node = FORWARDED_NODE.exec(value)?.groups
+  return node?.ipv6 ?? node?.name ?? value
+}
+
 /**
  * The rate-limit key for a trusted `for=` node:
  *
@@ -162,9 +172,8 @@ const UNREPORTED_CLIENT_KEY = "unknown"
  * - any other text → undefined, because it is not a node
  */
 const forwardedNodeKey = (forValue: string): string | undefined => {
-  const node = FORWARDED_NODE.exec(forValue)?.groups
   // "[2001:db8::17]:4711" → "2001:db8::17", "203.0.113.7:4711" → "203.0.113.7"
-  const address = node?.ipv6 ?? node?.name ?? forValue
+  const address = nodeAddress(forValue)
 
   // isIP returns 4 or 6 for an address and 0 for anything else.
   if (isIP(address) !== 0) return address
@@ -182,10 +191,9 @@ const forwardedNodeKey = (forValue: string): string | undefined => {
  * address included, is returned unchanged.
  */
 const addressWithoutPort = (ip: string): string => {
-  const node = FORWARDED_NODE.exec(ip)?.groups
-  const address = node?.ipv6 ?? node?.name
+  const address = nodeAddress(ip)
 
-  if (address && isIP(address) !== 0) return address
+  if (isIP(address) !== 0) return address
   return ip
 }
 
