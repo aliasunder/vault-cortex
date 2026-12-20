@@ -53,7 +53,7 @@ export const isCanvasTooLargeToIndex = (fileBytes: number): boolean => {
 const MAX_SVG_SOURCE_BYTES = 4 * 1024 * 1024
 
 /** True for an HTML page or script over MAX_INDEXED_HTML_OR_SCRIPT_BYTES.
- *  Indexing never reads such a file, so search finds it by its name only. */
+ *  Search never decodes or extracts such a file's text, so it is found by its name only. */
 export const isHtmlOrScriptTooLargeToRead = (params: {
   filePath: string
   fileBytes: number
