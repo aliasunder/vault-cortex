@@ -353,13 +353,13 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
 
   if (identityResult.kind === "exit") return 1
 
-  const token = generateToken()
+  const mcpAuthToken = generateToken()
   // A vault on a Windows drive needs WINDOWS_MODE for re-indexing and for
   // creating and moving files through Docker Desktop.
   // Under WSL, Node reports linux, so a WSL user sets it by hand.
   const windowsMode = platform === "win32"
   const identityEnv = applyInstanceIdentity(
-    buildLocalEnv({ mcpAuthToken: token, vaultPath, windowsMode }),
+    buildLocalEnv({ mcpAuthToken, vaultPath, windowsMode }),
     identityResult.identity,
   )
 
@@ -416,7 +416,7 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
     buildLocalConnectMessage({
       targetDir,
       instanceName,
-      token,
+      token: mcpAuthToken,
       startStatus,
       publicUrl,
       tokenWritten: envWritten,
@@ -472,10 +472,10 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
   // The same token the generated .env holds lists the vaults to pick from.
   const { vaultName, vaultPassword } = await chooseVault({ syncToken }, { prompts, fetchFn })
 
-  const token = generateToken()
+  const mcpAuthToken = generateToken()
   const identityEnv = applyInstanceIdentity(
     buildRemoteEnv({
-      mcpAuthToken: token,
+      mcpAuthToken,
       publicUrl,
       obsidianAuthToken: syncToken,
       vaultName,
@@ -523,7 +523,7 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
     buildRemoteConnectMessage({
       targetDir,
       instanceName,
-      token,
+      token: mcpAuthToken,
       publicUrl: effectivePublicUrl,
       startStatus,
       // From the file, like PUBLIC_URL: a token captured this run is not in a kept .env.

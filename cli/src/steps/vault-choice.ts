@@ -30,12 +30,13 @@ const toShownName = (vaultName: string): string => {
 /** Re-prompts until non-empty. */
 const askVaultName = async (prompts: Prompts): Promise<string> => {
   const answer = await prompts.text("Exact name of your Obsidian vault (case-sensitive):")
+  const vaultName = answer.trim()
 
-  if (answer.trim() === "") {
+  if (!vaultName) {
     prompts.error("VAULT_NAME is required — it must match your vault name in Obsidian Sync.")
     return askVaultName(prompts)
   }
-  return answer.trim()
+  return vaultName
 }
 
 /** The typed name and an unchecked password, for when no vault list is available. */
@@ -71,9 +72,11 @@ const fetchVaults = async (
 }
 
 /** A listed vault the server's Sync client can set up, with its key when encrypted. */
-type SyncableVault = { name: string; keyMaterial: VaultKeyMaterial | undefined }
+type SyncableVault =
+  | { name: string; encrypted: false }
+  | { name: string; encrypted: true; keyMaterial: VaultKeyMaterial }
 
-type VaultCheck =
+type VaultSyncability =
   { kind: "syncable"; vault: SyncableVault } | { kind: "unsyncable"; reason: string }
 
 /**
@@ -81,30 +84,36 @@ type VaultCheck =
  * vault by name, so it refuses a name two vaults share, and it cannot open a
  * vault whose key it cannot derive.
  */
-const checkVaultSyncable = (vault: RemoteVault, vaults: ReadonlyArray<RemoteVault>): VaultCheck => {
+const getVaultSyncability = (
+  vault: RemoteVault,
+  vaults: ReadonlyArray<RemoteVault>,
+): VaultSyncability => {
   const sameNameCount = vaults.filter((listedVault) => listedVault.name === vault.name).length
 
   if (sameNameCount > 1) {
     return {
       kind: "unsyncable",
-      reason: `${sameNameCount} vaults in your account are named "${toShownName(vault.name)}", and the server finds its vault by name. Rename one of them in Obsidian and run init again`,
+      reason: `${sameNameCount} vaults in your account are named "${toShownName(vault.name)}", and the server finds its vault by name. Rename one of them in Obsidian and run init again.`,
     }
   }
   if (!vault.encrypted) {
-    return { kind: "syncable", vault: { name: vault.name, keyMaterial: undefined } }
+    return { kind: "syncable", vault: { name: vault.name, encrypted: false } }
   }
   switch (vault.key.kind) {
     case "derivable":
-      return { kind: "syncable", vault: { name: vault.name, keyMaterial: vault.key.material } }
+      return {
+        kind: "syncable",
+        vault: { name: vault.name, encrypted: true, keyMaterial: vault.key.material },
+      }
     case "unsupported-version":
       return {
         kind: "unsyncable",
-        reason: `"${toShownName(vault.name)}" uses an encryption version (${vault.key.encryptionVersion ?? "unknown"}) the server's Sync client can't open`,
+        reason: `"${toShownName(vault.name)}" uses an encryption version (${vault.key.encryptionVersion ?? "unknown"}) the server's Sync client can't open.`,
       }
     case "incomplete-listing":
       return {
         kind: "unsyncable",
-        reason: `Obsidian's listing for "${toShownName(vault.name)}" lacks the details the server's Sync client needs to open it`,
+        reason: `Obsidian's listing for "${toShownName(vault.name)}" lacks the details the server's Sync client needs to open it.`,
       }
   }
 }
@@ -128,17 +137,22 @@ const pickVault = async (
   vaults: ReadonlyArray<RemoteVault>,
   prompts: Prompts,
 ): Promise<SyncableVault> => {
-  const options = vaults.map(toSelectOption)
-  const pickedPosition = await prompts.select("Which vault should this server sync?", options, "0")
+  const options = vaults.map((vault, position) => toSelectOption(vault, position))
+  const firstVaultPosition = "0"
+  const pickedPosition = await prompts.select(
+    "Which vault should this server sync?",
+    options,
+    firstVaultPosition,
+  )
   const pickedVault = vaults[Number(pickedPosition)]
 
   if (!pickedVault) {
     throw new Error(`select returned a position outside the listing: ${pickedPosition}`)
   }
-  const check = checkVaultSyncable(pickedVault, vaults)
+  const syncability = getVaultSyncability(pickedVault, vaults)
 
-  if (check.kind === "syncable") return check.vault
-  prompts.error(`${check.reason}. Pick another vault, or press Ctrl-C to stop.`)
+  if (syncability.kind === "syncable") return syncability.vault
+  prompts.error(`${syncability.reason} Pick another vault, or press Ctrl-C to stop.`)
   return pickVault(vaults, prompts)
 }
 
@@ -154,20 +168,20 @@ const askCheckedPassword = async (
   const { prompts, fetchFn } = deps
   const password = await prompts.password(PASSWORD_QUESTION)
 
-  if (password === "") {
+  if (!password) {
     prompts.error(
       `"${toShownName(vaultName)}" is end-to-end encrypted, so the server needs its password.`,
     )
     return askCheckedPassword(params, deps)
   }
 
-  const spinner = prompts.spinner()
-  spinner.start("Checking the password with Obsidian...")
   const keyHash = await deriveVaultKeyHash({
     password,
     salt: keyMaterial.salt,
     encryptionVersion: keyMaterial.encryptionVersion,
   })
+  const spinner = prompts.spinner()
+  spinner.start("Checking the password with Obsidian...")
 
   try {
     await obsidianApi.validateVaultKey({ token: syncToken, keyMaterial, keyHash }, fetchFn)
@@ -211,9 +225,13 @@ export const chooseVault = async (
     return askVaultByName(prompts)
   }
 
-  const { name: vaultName, keyMaterial } = await pickVault(vaults, prompts)
+  const pickedVault = await pickVault(vaults, prompts)
+  const vaultName = pickedVault.name
 
-  if (!keyMaterial) return { vaultName, vaultPassword: undefined }
-  const vaultPassword = await askCheckedPassword({ syncToken, vaultName, keyMaterial }, deps)
+  if (!pickedVault.encrypted) return { vaultName, vaultPassword: undefined }
+  const vaultPassword = await askCheckedPassword(
+    { syncToken, vaultName, keyMaterial: pickedVault.keyMaterial },
+    deps,
+  )
   return { vaultName, vaultPassword }
 }

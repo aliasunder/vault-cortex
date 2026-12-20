@@ -8,7 +8,7 @@
  */
 
 // The env override lets the PTY tests point the CLI at a local stub server.
-const OBSIDIAN_API_URL = process.env.OBSIDIAN_API_URL ?? "https://api.obsidian.md"
+const OBSIDIAN_API_ORIGIN = process.env.OBSIDIAN_API_URL ?? "https://api.obsidian.md"
 const REQUEST_TIMEOUT_MS = 30_000
 
 /**
@@ -23,16 +23,18 @@ export class ObsidianApiError extends Error {
 }
 
 /** Encryption scheme versions the pinned Sync client can derive a key for. */
-export type SupportedEncryptionVersion = 0 | 2 | 3
+const SUPPORTED_ENCRYPTION_VERSIONS = [0, 2, 3] as const
+
+export type SupportedEncryptionVersion = (typeof SUPPORTED_ENCRYPTION_VERSIONS)[number]
 
 /**
  * The newest version the pinned Sync client supports, which the vault listing
  * is asked for. A vault above it needs a newer client.
  */
-const NEWEST_SUPPORTED_ENCRYPTION_VERSION = 3
+const NEWEST_SUPPORTED_ENCRYPTION_VERSION = Math.max(...SUPPORTED_ENCRYPTION_VERSIONS)
 
 const isSupportedEncryptionVersion = (value: unknown): value is SupportedEncryptionVersion => {
-  return value === 0 || value === 2 || value === 3
+  return SUPPORTED_ENCRYPTION_VERSIONS.some((version) => version === value)
 }
 
 /**
@@ -70,21 +72,27 @@ const isJsonObject = (value: unknown): value is Record<string, unknown> => {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-const describeError = (error: unknown): string => {
+const errorToMessage = (error: unknown): string => {
   return error instanceof Error ? error.message : String(error)
 }
 
-const readJsonObject = async (response: Response): Promise<Record<string, unknown>> => {
+const readJsonBody = async (response: Response): Promise<unknown> => {
   try {
-    const body: unknown = await response.json()
-
-    if (!isJsonObject(body)) throw new Error("not a JSON object")
-    return body
+    return await response.json()
   } catch (error) {
-    throw new Error(`Unexpected response from Obsidian API (${describeError(error)})`, {
+    throw new Error(`Unexpected response from Obsidian API (${errorToMessage(error)})`, {
       cause: error,
     })
   }
+}
+
+const readJsonObject = async (response: Response): Promise<Record<string, unknown>> => {
+  const body = await readJsonBody(response)
+
+  if (!isJsonObject(body)) {
+    throw new Error("Unexpected response from Obsidian API (not a JSON object)")
+  }
+  return body
 }
 
 /**
@@ -96,7 +104,7 @@ const postJson = async (
   params: { path: string; body: Record<string, unknown>; headers?: Record<string, string> },
   fetchFn: typeof fetch,
 ): Promise<Record<string, unknown>> => {
-  const response = await fetchFn(new URL(params.path, OBSIDIAN_API_URL).href, {
+  const response = await fetchFn(new URL(params.path, OBSIDIAN_API_ORIGIN).href, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...params.headers },
     body: JSON.stringify(params.body),
@@ -154,7 +162,9 @@ const listingEntryToKeyStatus = (entry: Record<string, unknown>): VaultKeyStatus
   }
 }
 
-const listingToRemoteVaults = (entries: unknown, shared: boolean): RemoteVault[] => {
+const listingToRemoteVaults = (params: { entries: unknown; shared: boolean }): RemoteVault[] => {
+  const { entries, shared } = params
+
   if (!Array.isArray(entries)) return []
   return entries.filter(isJsonObject).flatMap((entry): RemoteVault[] => {
     if (typeof entry.name !== "string") return []
@@ -181,7 +191,10 @@ const listVaults = async (token: string, fetchFn: typeof fetch): Promise<RemoteV
     },
     fetchFn,
   )
-  return [...listingToRemoteVaults(body.vaults, false), ...listingToRemoteVaults(body.shared, true)]
+  return [
+    ...listingToRemoteVaults({ entries: body.vaults, shared: false }),
+    ...listingToRemoteVaults({ entries: body.shared, shared: true }),
+  ]
 }
 
 /**
@@ -214,7 +227,7 @@ export const describeApiFailure = (error: unknown): string => {
   if (error instanceof Error && error.name === "TimeoutError") {
     return "Obsidian's servers did not answer in time"
   }
-  return describeError(error)
+  return errorToMessage(error)
 }
 
 export const obsidianApi = { signIn, listVaults, validateVaultKey }

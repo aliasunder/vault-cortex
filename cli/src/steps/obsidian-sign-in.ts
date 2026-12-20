@@ -2,6 +2,19 @@ import { describeApiFailure, obsidianApi, ObsidianApiError } from "../adapters/o
 import type { Prompts } from "../adapters/prompts.js"
 
 /**
+ * The API's errors about the 2FA code contain "2FA code": a missing code or a
+ * wrong one. Mirrors the obsidian-headless v0.0.14 logic.
+ */
+const isMfaCodeError = (error: unknown): error is ObsidianApiError => {
+  return error instanceof ObsidianApiError && error.message.includes("2FA code")
+}
+
+/** "2FA code is incorrect" is a wrong-code rejection, not a prompt-for-code signal. */
+const isMfaRequiredError = (error: unknown): boolean => {
+  return isMfaCodeError(error) && !error.message.includes("2FA code is incorrect")
+}
+
+/**
  * Warns the user about a signin failure with a message tailored to the
  * error type. Called by both the initial signin and MFA retry paths.
  */
@@ -16,8 +29,8 @@ const warnSigninError = (
     return
   }
 
-  const isMfaError = error instanceof ObsidianApiError && error.message.includes("2FA code")
-  const mfaHint = isMfaRetry && isMfaError ? "\n  Check your 2FA code and try again." : ""
+  const mfaHint =
+    isMfaRetry && isMfaCodeError(error) ? "\n  Check your 2FA code and try again." : ""
 
   prompts.warn(`Could not sign in: ${describeApiFailure(error)}${mfaHint}`)
 }
@@ -46,15 +59,7 @@ export const captureObsidianToken = async (deps: {
     spinner.stop(`Signed in as ${email}.`)
     return token
   } catch (error) {
-    // MFA required: the API returns an error containing "2FA code" — prompt
-    // and retry. "2FA code is incorrect" is a wrong-code rejection, not a
-    // prompt-for-code signal. Mirrors the obsidian-headless v0.0.14 logic.
-    const needsMfa =
-      error instanceof ObsidianApiError &&
-      error.message.includes("2FA code") &&
-      !error.message.includes("2FA code is incorrect")
-
-    if (!needsMfa) {
+    if (!isMfaRequiredError(error)) {
       spinner.stop("Sign-in failed.")
       warnSigninError({ error, isMfaRetry: false }, prompts)
       return undefined
