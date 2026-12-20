@@ -62,7 +62,7 @@ The constraints that shaped every decision below:
 
 - **One vault, always current** — the server operates on the same vault your Obsidian apps edit: bind-mounted locally, kept current by bidirectional Obsidian Sync remotely. Writes made over MCP appear in Obsidian and vice versa. No export step, no copy.
 - **Design for the Obsidian user** — anything that mirrors an Obsidian concept (links, tags, properties, tasks, daily notes) must match what Obsidian itself does; recognizing a strict subset of Obsidian's behavior is a bug, not a limitation.
-- **Personal scale, zero services** — one user's vault, not a multi-tenant platform. SQLite for the index and OAuth state and the ONNX embedding models run in-process; PDF text extraction runs in a managed child process. No external APIs, no second datastore, no per-query cost.
+- **Personal scale, zero services** — one user's vault, not a multi-tenant platform. SQLite for the index and OAuth state and the ONNX embedding models run in-process; PDF text extraction, raw PDF page rendering and image decoding run in a managed child process. No external APIs, no second datastore, no per-query cost.
 - **Low operational overhead** — always-on with no manual intervention; free to run locally, a modest VPS remotely; infrastructure as code.
 - **Secure by default** — the MCP endpoint requires OAuth 2.1 or a bearer token in every deployment, and remote setups put HTTPS in front of it (see [Auth](#auth-oauth-21--defense-in-depth)).
 - **Portable** — nothing depends on the author's machine: any Docker host works, and the reference AWS deployment is one option, not a requirement.
@@ -79,7 +79,7 @@ Each rule below holds everywhere in the server, as a deliberate absence or a bou
 - **No vault write truncates its target.** Every write stages to a temp file, then renames or hard-links it into place, so Obsidian Sync and the watcher see old content or new content, never a partial file; without hard links, a newly created file can be seen empty for an instant ([Data integrity](#data-integrity)).
 - **Every vault-relative path a tool names passes through `resolveSafePath`, or `resolveStoredPath` for `vault_read_file`, before any filesystem access.** The two exceptions are the `.obsidian/` config readers, which read fixed paths the server composes, and the memory store, which checks each file name itself ([Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
 - **A guard that cannot engage fails closed.** An `.obsidian/` settings file that a delete or move depends on, such as `daily-notes.json` for the protected folders, refuses that delete or move when it exists but cannot be read, and a PDF child whose memory limit cannot be applied serves no request, so a guard is never silently skipped ([Vault read/write](#vault-readwrite), [Files](#files), [Data integrity](#data-integrity)).
-- **No token or vault setting reaches the child that extracts PDF text.** The PDF child receives a fixed allowlist of environment variables and is limited, replaced and outlived by the server, because pdfjs parses untrusted input; page rendering for `raw: true` runs in the server process, outside the child's limits ([Files](#files)).
+- **No token or vault setting reaches the child that parses PDFs and images.** The PDF child receives a fixed allowlist of environment variables and is limited, replaced and outlived by the server, because pdfjs and libvips parse untrusted input; the server itself decodes no image and renders no PDF page ([Files](#files)).
 - **A note-content parser does no I/O and does bounded work.** The `obsidian-markdown/` parsers take strings and return data, with the pdfjs bootstrap in `pdf-engine.ts` as the one side-effect exception; their work grows linearly with input size apart from the documented bounds, and AGENTS.md's lint rules keep the folder free of filesystem, SQLite and MCP imports, so one crafted note cannot stall the server ([Note-content parsers](#note-content-parsers)).
 - **Model inference runs on the server's one JavaScript thread.** Background embedding therefore yields to tool calls under a bounded wait rather than running beside them, and the embedding and reranking models share that thread with every request ([Indexing](#indexing)).
 - **Filters apply inside SQL on every retrieval leg (each ranked query whose results RRF fuses), before that leg's candidate limit,** so a leg's top candidates always come from the notes that pass, and no leg is filled by matches the filters exclude ([Query fusion](#query-fusion)).
@@ -116,7 +116,7 @@ graph TB
             MCP_SERVER["MCP server :8000<br/>MCP streamable-http"]
             SQLITE[("SQLite\nFTS5 + sqlite-vec")]
             WATCHER["chokidar watcher"]
-            PDF_READER["PDF text child<br/>reads + deferred indexing"]
+            PDF_READER["PDF child<br/>PDF text, page images, image fits<br/>+ deferred indexing"]
         end
     end
 
@@ -427,7 +427,7 @@ Link queries use a `links` table populated during indexing:
 
 `vault_read_file` reads non-markdown vault files, dispatching on the file's kind to the most useful representation per type. `obsidian-markdown/file-kinds.ts` maps the lowercased extension to a kind, so `Report.PDF` is a PDF, and reads, writes, indexing, the mover and the link tools all take the kind from it. The representations are these:
 
-1. **Images** (`.png`/`.jpg`/`.jpeg`/`.gif`/`.webp`) return an MCP `image` content block plus a one-line metadata text block: the path, the delivered format, dimensions and bytes, and, when recompressed, the original dimensions and bytes. Oversized images go through a deterministic, terminating fit-to-byte-budget pipeline (`utils/fit-image-to-byte-budget.ts`, on sharp): auto-orient, cap the long edge at 1568px, walk a fixed quality ladder, then shrink dimensions down to a 64px floor; sharp's default `limitInputPixels` stays active as the decompression-bomb guard. The budget (`MAX_IMAGE_OUTPUT_BYTES`, default 48 KiB binary) is sized for the tightest mainstream client cap.
+1. **Images** (`.png`/`.jpg`/`.jpeg`/`.gif`/`.webp`) return an MCP `image` content block plus a one-line metadata text block: the path, the delivered format, dimensions and bytes, and, when recompressed, the original dimensions and bytes. Oversized images go through a deterministic, terminating fit-to-byte-budget pipeline (`utils/fit-image-to-byte-budget.ts`, on sharp): auto-orient, cap the long edge at 1568px, walk a fixed quality ladder, then shrink dimensions down to a 64px floor. The fit runs in the PDF child (see **PDF extraction** below), because an image under sharp's default `limitInputPixels` of about 268 megapixels can still need gigabytes to decode. The budget (`MAX_IMAGE_OUTPUT_BYTES`, default 48 KiB binary) is sized for the tightest mainstream client cap.
 2. **Canvas** (`.canvas`) linearizes to markdown via the pure `obsidian-markdown/canvas.ts` parser ([JSON Canvas 1.0](https://jsoncanvas.org)): group membership by spatial rect containment within the [nesting limit](#note-content-parsers) (innermost group wins; equal rects tiebreak deterministically by id), nodes in reading order (y, then x), and an edge list with node ids resolved to display names, each cut at 100 code points. Parsing is lenient — a leading byte-order mark is skipped, unknown properties are ignored and malformed entries are skipped. `raw: true` skips the linearizer and returns the JSON source verbatim for full structural fidelity. The outline is indexed and the cards' links go to the link graph (table below).
 3. **Text formats** (`.svg`/`.json`/`.txt`/`.csv`/`.xml`/`.log`/`.yaml`/`.yml`/`.base`) pass through as text, byte-exact when read whole, capped at a fixed 100 KiB output size (explicit error over silent truncation). A text-format file is not tested for NUL bytes, unlike the unlisted kinds in item 5, so a NUL-padded log still reads. `start_line`/`limit` page any text result — text files, canvas renditions, PDF-extracted text — as a 1-based line window, and the cap applies to the window.
 4. **PDFs** (`.pdf`) return structured markdown reconstructed from layout-aware extraction (`unpdf`, based on Mozilla's PDF.js):
@@ -442,7 +442,7 @@ Link queries use a `links` table populated during indexing:
 
    Extraction runs in the PDF child process (see **PDF extraction** below), and the text it returns is paged and capped like any other text read.
 
-   `raw: true` switches to page-image mode, which runs in the server process: each page is rendered at 2× scale via `unpdf`'s `renderPageAsImage` with `@napi-rs/canvas` (prebuilt Skia, no system deps), then fitted through the same byte-budget pipeline as regular images. The total image budget is divided evenly across rendered pages (capped at `MAX_PDF_RENDER_PAGES`, default 5). Scanned or image-only PDFs with no extractable text work in raw mode — the model's own vision handles recognition.
+   `raw: true` switches to page-image mode, which runs in the PDF child: each page is rendered at 2× scale via `unpdf`'s `renderPageAsImage` with `@napi-rs/canvas` (prebuilt Skia, no system deps), then fitted through the same byte-budget pipeline as regular images. The total image budget is divided evenly across rendered pages (capped at `MAX_PDF_RENDER_PAGES`, default 5). The child frees each page's decoded images before the next, and starts a page only when it would likely finish before the request's deadline, so a slow render returns the pages it finished and says it stopped early. Scanned or image-only PDFs with no extractable text work in raw mode — the model's own vision handles recognition.
 
    **Fonts:** every PDF read, the child's text extraction and the server's page
    rendering alike, goes through `obsidian-markdown/pdf-engine.ts`, which swaps
@@ -497,12 +497,16 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content and gives every ot
   - A file other than a PDF whose read fails, and a canvas whose JSON does not parse, get no row.
 - **Scripts are searched by keyword only.** The markdown chunker reads a script's `# comment` lines as headings and turns `snake_case` names into one word, so embedding skips scripts before their text loads.
 
-**PDF extraction:** pdfjs parses untrusted input, and one crafted PDF can exhaust a process's memory, so every PDF text extraction, for a tool read or for indexing, runs in one child process that the server can limit, replace and outlive. `vault-operations/pdf-extractor.ts` queues the requests and owns the child, `pdf-extraction-child.ts` is the child's entry point, and `pdf-extraction-protocol.ts` validates every message between them.
+**PDF extraction:** pdfjs and libvips parse untrusted input, and one crafted PDF or image can exhaust a process's memory or stall it, so every PDF text extraction, raw page render and image fit, for a tool read or for indexing, runs in one child process that the server can limit, replace and outlive. The child reads the file itself, so the server holds only the result. `vault-operations/pdf-extractor.ts` queues the requests and owns the child, `pdf-extraction-child.ts` is the child's entry point, and `pdf-extraction-protocol.ts` validates every message between them.
 
-- **Limits:** a 512 MiB V8 heap, a 20 s deadline per request and, on Linux, a data limit of 512 MiB above the child's startup footprint. Neither memory limit is an RSS ceiling. When the data limit cannot be applied, every PDF request fails rather than run unlimited.
-- **Environment:** the child receives a fixed allowlist of environment variables, so no token or vault setting reaches it.
-- **Scheduling:** one request runs at a time. Tool reads go ahead of queued indexing, and indexing waits until the server listens.
-- **Failures:** when the child crashes, the request it was serving fails and the next request starts a new child.
+- **Limits:** a 512 MiB V8 heap, a 20 s deadline per request and, on Linux, a data limit of 512 MiB above the child's startup footprint. Neither memory limit is an RSS ceiling. When the data limit cannot be applied, every request to the child fails rather than run unlimited.
+- **Environment:** the child receives a fixed allowlist of environment variables, so no token or vault setting reaches it. The limits bound memory and time, not code execution: the child runs as the server's user and reads the same files.
+- **Scheduling:** one request runs at a time. Tool reads go ahead of queued indexing in the order they arrive, and indexing waits until the server listens. Image fits therefore run one at a time, and a long read holds back the reads queued behind it.
+- **Failures:** when the child crashes or misses its deadline, the request it was serving fails with a message naming the kind of read, and the next request starts a new child.
+- **Visible limits:**
+  - A PDF page whose images decode past the data limit fails the read, or can render partly white with no error.
+  - Progressive JPEGs above roughly 80 to 100 megapixels fail with libvips' out-of-memory error.
+  - While answering an image read the server holds about 3.7 times the delivered image bytes, so a raised `MAX_IMAGE_OUTPUT_BYTES` costs that much per read.
 
 How extracted text reaches the index, and when, is under [Indexing](#indexing).
 
@@ -1704,7 +1708,7 @@ Docker hardening, and durability seatbelts above.
 
 **Local-only** is free — Docker on your machine, vault bind-mounted. No VPS, no Sync subscription.
 
-**Remote** adds a VPS (the reference deployment uses Lightsail) and [Obsidian Sync](https://obsidian.md/sync) ($4 USD/mo); the [remote guide's Prerequisites](./deploy/remote/README.md#prerequisites) size the instance. The keyword-only footprint (`EMBEDDING_ENABLED=false`) is under 200 MiB without a running PDF text child, and PDF extraction adds a child process with [separate allocation limits](#files).
+**Remote** adds a VPS (the reference deployment uses Lightsail) and [Obsidian Sync](https://obsidian.md/sync) ($4 USD/mo); the [remote guide's Prerequisites](./deploy/remote/README.md#prerequisites) size the instance. The keyword-only footprint (`EMBEDDING_ENABLED=false`) is under 200 MiB without a running PDF child, and the first PDF or image read starts a child process with [separate allocation limits](#files).
 
 | Component          | Cost                                               |
 | ------------------ | -------------------------------------------------- |
