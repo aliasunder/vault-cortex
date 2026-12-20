@@ -472,7 +472,8 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Before
 `vault_get_upload_link` and `PUT /upload` (`src/vault-mcp/uploads/`) exist only while the link tool is served (**Tool gating** item 4 under [MCP Tools](#mcp-tools)), so a file too large for base64 reaches the vault without passing through the model. The tool checks the path as item 1 above does and returns the link's URL and a `curl` command; the route writes the body through `assetOperations.writeAssetBytes`, which runs items 2–4 above on the raw bytes. [SECURITY.md → Upload links](./SECURITY.md#upload-links) states the code's strength, the attempt limit and why the route has no rate limit.
 
 - **The credential:** the code travels as `Authorization: Bearer <code>`, never in the URL, and the store keeps only its SHA-256.
-- **One upload per claim:** the route claims a code in one synchronous step before it reads the body, so two requests with one code cannot both be admitted, and a written file uses the link up even when the answer never reaches the client.
+- **One upload per claim:** the route claims a code before it reads the body, so two requests with one code cannot both be admitted.
+- **Settling:** a written file uses the link up, even when the answer never reaches the client.
 - **Body size:** a text file is capped at the 5 MB of a `/mcp` request, because the server parses it whole; an image or PDF at `MAX_FILE_BYTES`.
 - **Restart:** links live in memory, so a restart drops them.
 
