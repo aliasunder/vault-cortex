@@ -507,7 +507,7 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content and gives every ot
 - **HTML pages and scripts are read as bytes** and indexed only when `utils/decode-text-buffer.ts` accepts them, the test `vault_read_file` applies, so search never holds text a read refuses as binary or as not UTF-8. That test needs the whole file, so indexing reads a page or script whole and skips one over 16 MiB, which bounds one read's memory. Search finds such a file by name, even when `vault_read_file` would refuse it.
 - **Name-only rows** hold a file's title (its name without the extension), size and modified time, with no text, chunks or vectors:
   - A query matches the row only when every term is in the title, and the reranker scores it on that title.
-  - A file other than a PDF whose read fails, and a canvas whose JSON does not parse, get no row. An empty canvas gets a row with no text, since Obsidian opens it as an empty board.
+  - A file other than a PDF whose read fails, and a canvas whose JSON does not parse, get no row. An empty canvas gets a row with no text.
 - **Scripts are searched by keyword only.** The markdown chunker reads a script's `# comment` lines as headings and turns `snake_case` names into one word, so embedding skips scripts before their text loads.
 
 **PDF extraction:** pdfjs parses untrusted input, and one crafted PDF can exhaust a process's memory, so every PDF text extraction, for a tool read or for indexing, runs in one child process that the server can limit, replace and outlive. `vault-operations/pdf-extractor.ts` queues the requests and owns the child, `pdf-extraction-child.ts` is the child's entry point, and `pdf-extraction-protocol.ts` validates every message between them.
