@@ -5895,7 +5895,7 @@ describe("a damaged index row carries the index remedy", () => {
 
 // ── Upload links ─────────────────────────────────────────────
 
-describe("vault_get_upload_link refusals", () => {
+describe("refusals on a server that serves upload links", () => {
   let linkClient: Client
   let linkCleanup: (() => Promise<void>) | undefined
   let linkVaultPath: string
@@ -5984,4 +5984,26 @@ describe("vault_get_upload_link refusals", () => {
       isError: true,
     })
   }, 30_000)
+
+  it("refuses a move that gives an image over the text-write limit another kind", async () => {
+    // One byte over 5 MiB, the largest file a client can write as text
+    const imageBytes = Buffer.alloc(5 * 1024 * 1024 + 1)
+    await writeFile(join(linkVaultPath, "large-photo.png"), imageBytes)
+
+    const result = await callTool({
+      client: linkClient,
+      name: "vault_move_file",
+      args: { old_path: "large-photo.png", new_path: "large-photo.txt" },
+    })
+
+    expect(result).toEqual({
+      content: [
+        {
+          type: "text",
+          text: '[Error]: cannot move "large-photo.png" to "large-photo.txt": it is 5242881 bytes, and an image or PDF over 5242880 bytes keeps an image or PDF extension',
+        },
+      ],
+      isError: true,
+    })
+  })
 })

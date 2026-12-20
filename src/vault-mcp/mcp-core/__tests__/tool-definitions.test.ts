@@ -3799,6 +3799,55 @@ describe("vault_move_file handler", () => {
         pruneEmptyFolders: true,
         windowsBindMount: true,
         syncClient: { kind: "in-container", stateDbPath: "/sync/state.db" },
+        // registerWithConfig serves upload links, so the move gets the text-write
+        // limit: min(MAX_FILE_BYTES, the 5 MiB JSON body limit) with the defaults
+        maxTextBytes: 5_242_880,
+      },
+      // The request logger is a child the handler builds, which the test cannot construct.
+      expect.anything(),
+    )
+  })
+
+  it("hands the move no text-write limit while upload links are not served", async () => {
+    const tempVault = await mkdtemp(join(tmpdir(), "tool-definitions-move-file-"))
+    onTestFinished(() => rm(tempVault, { recursive: true, force: true }))
+    await writeFile(join(tempVault, "scan.pdf"), Buffer.from("%PDF-"))
+    const moveResult = {
+      moved_to: "scan.canvas",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    }
+    // The move is stubbed, so the test sees the inputs the handler resolves
+    const moveSpy = vi.spyOn(mover, "moveFile").mockResolvedValueOnce(moveResult)
+    onTestFinished(() => moveSpy.mockRestore())
+    const search = stubSearchIndex({ getBacklinks: vi.fn().mockReturnValue([]) })
+    const moveCall = registerWithConfig(
+      { UPLOAD_LINKS_ENABLED: "false" },
+      { vaultPath: tempVault, search },
+    ).find(([toolName]) => toolName === TOOL_NAMES.VAULT_MOVE_FILE)
+
+    if (!moveCall) throw new Error("vault_move_file was not registered")
+    const [, , moveHandler] = moveCall
+
+    await moveHandler(
+      { old_path: "scan.pdf", new_path: "scan.canvas", prune_empty_folders: false },
+      requestContext,
+    )
+
+    expect(moveSpy).toHaveBeenCalledTimes(1)
+    expect(moveSpy).toHaveBeenCalledWith(
+      {
+        vaultPath: tempVault,
+        oldPath: "scan.pdf",
+        newPath: "scan.canvas",
+        protectedPaths: ["About Me", "Daily Notes"],
+        backlinkSources: [],
+        allNotePaths: [],
+        allAssetPaths: ["scan.pdf"],
+        pruneEmptyFolders: false,
+        windowsBindMount: false,
+        syncClient: { kind: "unknown" },
       },
       // The request logger is a child the handler builds, which the test cannot construct.
       expect.anything(),

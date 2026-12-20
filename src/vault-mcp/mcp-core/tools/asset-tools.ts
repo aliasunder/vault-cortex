@@ -513,6 +513,12 @@ Returns: ${deleteFileText.returns} Notes how many empty folders were pruned when
     "vault_move_note",
     " For .md notes use vault_move_note.",
   )
+  // Only an upload link places an image or PDF over the text-write limit, so the
+  // move refuses to give such a file another kind only while links are served.
+  const uploadLinksServed = isToolEnabled(TOOL_NAMES.VAULT_GET_UPLOAD_LINK)
+  const imageOrPdfKindErrorEntry = uploadLinksServed
+    ? `\n- "cannot move … keeps an image or PDF extension" — new_path gives an image or PDF over ${uploadLinks.limits.maxTextBytes} bytes another kind; keep an image or PDF extension, or ask the vault's owner to rename it in Obsidian.`
+    : ""
   const moveMarkdownNoteRemedy = isToolEnabled("vault_move_note")
     ? "move a note with vault_move_note, and ask the vault's owner to move a .MD file in Obsidian"
     : "ask the vault's owner to move it in Obsidian"
@@ -544,7 +550,7 @@ Errors:
 - "source and destination are the same path" — pass a different new_path.
 - "cannot move protected path …" / "cannot move into protected path …" — pick a new_path outside the protected folder, or leave the file where it is.${describeDailyNotesConfigErrorEntry(config)}
 - "not a file: … is a markdown note" — a path ends in .md in any letter case; ${moveMarkdownNoteRemedy}.
-- "cannot move symlinked file …" — the file is a symlink whose target is relative to its folder; rename it in place, or ask the vault's owner to move it.
+- "cannot move symlinked file …" — the file is a symlink whose target is relative to its folder; rename it in place, or ask the vault's owner to move it.${imageOrPdfKindErrorEntry}
 ${FOLDER_LETTER_CASE_ERROR_ENTRY}
 ${PATH_SAFETY_ERROR_ENTRY}
 - "concurrent write in progress" — a write is in flight; retry the move.
@@ -601,7 +607,14 @@ Returns: JSON with moved_to (the file's new vault-relative path), links_updated 
                 reqLogger,
               )
               return mover.moveFile(
-                { vaultPath, oldPath, newPath, ...moveInputs, pruneEmptyFolders },
+                {
+                  vaultPath,
+                  oldPath,
+                  newPath,
+                  ...moveInputs,
+                  pruneEmptyFolders,
+                  ...(uploadLinksServed && { maxTextBytes: uploadLinks.limits.maxTextBytes }),
+                },
                 reqLogger,
               )
             },
