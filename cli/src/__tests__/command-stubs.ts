@@ -269,7 +269,7 @@ const INSTALL_LINE =
 export const noEnvFoundMessage = (targetDir: string): string => {
   return (
     `No .env found in ${targetDir}.\n` +
-    "If you set up Vault Cortex in another folder, pass that folder with --dir; `npx vault-cortex@latest list` shows each install's folder.\n" +
+    "If you set up Vault Cortex in another folder, `npx vault-cortex@latest list` shows each install's folder; manage it from there: --dir for a CLI install, docker compose there for a Compose install.\n" +
     `To set up a new install here, run \`npx vault-cortex@latest init --dir '${targetDir}'\`.`
   )
 }
