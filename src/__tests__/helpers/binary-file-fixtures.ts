@@ -1,6 +1,6 @@
 /** A one-pixel PNG in base64; its last 12 bytes are the IEND chunk. */
 export const ONE_PIXEL_PNG_BASE64 =
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg=="
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 
 /** A GIF whose screen descriptor is followed by 0x99, a byte that starts no
  *  GIF block, so the write checks refuse it as malformed rather than cut. */

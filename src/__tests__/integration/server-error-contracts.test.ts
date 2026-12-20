@@ -4545,10 +4545,7 @@ describe("isolated PDF extraction error contracts", () => {
 })
 
 // A 1×1 PNG, so an image read reaches the child with a file that decodes.
-const ONE_PIXEL_PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-  "base64",
-)
+const ONE_PIXEL_PNG = Buffer.from(ONE_PIXEL_PNG_BASE64, "base64")
 
 describe("isolated image decoding and page rendering error contracts", () => {
   it.each([
