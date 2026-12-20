@@ -224,7 +224,7 @@ describe("buildInstallList", () => {
 })
 
 describe("formatInstallTable", () => {
-  it("pads each column to its widest cell, with unknown for a container with no folder and a dash for what a data-only row lacks", () => {
+  it("pads each column to its widest cell, with unknown for a container with no folder and a dash for a missing port and what a data-only row lacks", () => {
     const installRows: InstallRow[] = [
       {
         kind: "container",
@@ -234,14 +234,23 @@ describe("formatInstallTable", () => {
         hostPort: 8000,
         installDir: "/home/jane/vault-cortex",
       },
+      {
+        kind: "container",
+        instanceName: "work",
+        mode: "unknown",
+        state: "stopped",
+        hostPort: undefined,
+        installDir: undefined,
+      },
       { kind: "data-only", instanceName: "old", mode: "remote" },
     ]
 
     expect(formatInstallTable(installRows)).toBe(
       [
-        "NAME          MODE    STATE      PORT  FOLDER",
-        "vault-cortex  local   running    8000  /home/jane/vault-cortex",
-        "old           remote  data only  —     —",
+        "NAME          MODE     STATE      PORT  FOLDER",
+        "vault-cortex  local    running    8000  /home/jane/vault-cortex",
+        "work          unknown  stopped    —     unknown",
+        "old           remote   data only  —     —",
       ].join("\n"),
     )
   })
