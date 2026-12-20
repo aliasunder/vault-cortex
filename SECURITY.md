@@ -505,9 +505,11 @@ credential, sent as `Authorization: Bearer <code>`. The route exists only with
 - **The code can't be guessed and isn't logged** — 256 random bits. The server
   keeps only its SHA-256 and logs a 12-character prefix of that hash. It
   travels in a header, never the URL, so proxy and gateway access logs never
-  record it
+  record it. The link's address is `PUBLIC_URL`, so an agent on another
+  computer sends the code to the server only when `PUBLIC_URL` names an
+  address that computer reaches, not `localhost`
 - **What a leaked code allows** — one write of the one path the link names,
-  within 5 minutes, up to `MAX_FILE_BYTES` for an image or PDF and 5 MB for
+  started within 5 minutes, up to `MAX_FILE_BYTES` for an image or PDF and 5 MB for
   a text file, with every check `vault_write_file` makes, and over an
   existing file only if the client asked for the link with `overwrite: true`.
   The code sits in the agent's transcript and, once the command runs, in its
