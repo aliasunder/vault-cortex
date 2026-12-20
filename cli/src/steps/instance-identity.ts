@@ -122,8 +122,10 @@ const noteOtherInstalls = (
 }
 
 const findInstallDir = (instanceName: string, docker: DockerRunner): string | undefined => {
-  return readContainerInstalls(docker).find((install) => install.instanceName === instanceName)
-    ?.installDir
+  const sameNameInstall = readContainerInstalls(docker).find((install) => {
+    return install.instanceName === instanceName
+  })
+  return sameNameInstall?.installDir
 }
 
 /** The host ports containers publish, where a runtime that can't list them counts as publishing none. */
