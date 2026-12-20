@@ -398,19 +398,16 @@ reading files but turn off writing, deleting and moving them.
 
 Set `UPLOAD_LINKS_ENABLED=true` in your `.env` to let an agent that can run
 `curl` save a large image, PDF or text file without sending its bytes through
-the conversation: it asks `vault_get_upload_link` for a link to one path and
-runs the `curl` command the tool returns, which sends the file to `/upload` at
-your `PUBLIC_URL`.
+the conversation: `vault_get_upload_link` gives it a one-time link, and the
+`curl` command it returns sends the file to `/upload` at your `PUBLIC_URL`.
 
-- Each link writes that one file, once, within 5 minutes.
-- The upload gets the same checks as a `vault_write_file` write, and replaces
-  an existing file only when the agent asked for `overwrite`.
-- The link's code is its only credential, so `/upload` answers without your
-  `MCP_AUTH_TOKEN`, and anyone who copies the code from the agent's transcript
-  in those 5 minutes can write that one file.
-- While `PUBLIC_URL` is a `localhost` address, the `curl` command the tool
-  returns works only on this computer, even after
-  [Other computers on your network](#other-computers-on-your-network).
+That route answers without your `MCP_AUTH_TOKEN`: the link's code is its only
+credential, good for one write of that one file, started within 5 minutes (see
+[SECURITY.md](../../SECURITY.md#upload-links)).
+
+While `PUBLIC_URL` is a `localhost` address, the `curl` command works only on
+this computer, even after
+[Other computers on your network](#other-computers-on-your-network).
 
 A tunnel or proxy in front of the server (see
 [Sharing](#sharing-a-vault-with-several-people)) must accept a body up to

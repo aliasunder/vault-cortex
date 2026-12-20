@@ -162,7 +162,8 @@ These effects are by design:
     `vault_write_note` can write a `dataviewjs` block that Dataview runs.
   - An image or PDF it writes must be the format its extension names;
     beyond that, the client chooses its bytes, as it chooses a note's text.
-    `vault_move_file` can rename a file to any non-note name, so the format
+    `vault_move_file` can rename a file to any non-note name, except a large
+    image or PDF while [upload links](#upload-links) are on, so the format
     check holds for writes only.
 - A delete follows the vault's "Deleted files" setting, for notes and files
   alike. Under Obsidian Sync it is permanent on the server, and Sync's
@@ -510,8 +511,8 @@ credential, sent as `Authorization: Bearer <code>`. The route exists only while
 - **Where the code goes** — the `curl` command sends it to `PUBLIC_URL`; with a
   `localhost` address, an agent on another computer sends it to whatever
   answers there on its own machine
-- **What a leaked code allows** — one write of the link's path within 5 minutes,
-  up to `MAX_FILE_BYTES` for an image or PDF and 5 MB for a text file, with
+- **What a leaked code allows** — one write of the link's path, started within
+  5 minutes, up to `MAX_FILE_BYTES` for an image or PDF and 5 MB for a text file, with
   every check `vault_write_file` makes, replacing a file only if the link was
   asked for with `overwrite: true`. The code sits in the agent's transcript and
   shell history
