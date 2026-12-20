@@ -2188,7 +2188,7 @@ describe("vault_get_upload_link", () => {
     })
 
     expect(behaviorLine).toBe(
-      "Behavior: The link writes one file at path, once, within 5 minutes, up to 1000000 bytes for an image or a PDF and 1000000 bytes for any other file. The upload gets the checks of a write: an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text. A refused upload can be sent again; 3 refusals end the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost, so check with vault_list_files before asking for another.",
+      "Behavior: The link writes one file at path, once, within 5 minutes, up to 1000000 bytes for an image or a PDF and 1000000 bytes for any other file. The upload gets the checks of a write: an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text, and a .canvas, .json or .base file must parse. A refused upload can be sent again; 3 refusals end the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost, so check with vault_list_files before asking for another.",
     )
   })
 })

@@ -5948,6 +5948,23 @@ describe("vault_get_upload_link refusals", () => {
     expect(result).toEqual({ content: [{ type: "text", text: text() }], isError: true })
   })
 
+  it("refuses a path longer than any filesystem accepts", async () => {
+    // 4,096 bytes, one more than the longest path Linux accepts
+    const pathOverLimit = `${"a".repeat(4096 - 4)}.pdf`
+
+    const result = await requestLink(pathOverLimit)
+
+    expect(result).toEqual({
+      content: [
+        {
+          type: "text",
+          text: `[Error]: ENAMETOOLONG: name too long, '${pathOverLimit}'. ${PATH_TOO_LONG_REMEDY}`,
+        },
+      ],
+      isError: true,
+    })
+  })
+
   it("refuses a 101st link while 100 wait to be used", async () => {
     for (let linkIndex = 0; linkIndex < 100; linkIndex += 1) {
       const result = await requestLink(`Scratch/upload-${linkIndex}.png`)

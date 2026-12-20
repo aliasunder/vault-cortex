@@ -370,14 +370,15 @@ Example: vault_get_upload_link({ path: "attachments/photo.jpg", overwrite: true 
 
 When to use: The file is on a machine where you can run curl, and is more than a few KB, too large to send as base64${whenToolEnabledText("vault_write_file", " to vault_write_file")}.${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
 
-Behavior: The link writes one file at path, once, within ${uploadLinks.limits.ttlMinutes} minutes, up to ${config.maxFileBytes} bytes for an image or a PDF and ${uploadLinks.limits.maxTextBytes} bytes for any other file. The upload gets the checks of a write: an image (${imageExtensions}) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text. A refused upload can be sent again; ${uploadLinks.limits.maxAttempts} refusals end the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost${whenToolEnabledText("vault_list_files", ", so check with vault_list_files before asking for another")}.
+Behavior: The link writes one file at path, once, within ${uploadLinks.limits.ttlMinutes} minutes, up to ${config.maxFileBytes} bytes for an image or a PDF and ${uploadLinks.limits.maxTextBytes} bytes for any other file. The upload gets the checks of a write: an image (${imageExtensions}) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text, and a .canvas, .json or .base file must parse. A refused upload can be sent again; ${uploadLinks.limits.maxAttempts} refusals end the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost${whenToolEnabledText("vault_list_files", ", so check with vault_list_files before asking for another")}.
 
 Errors:
 - "not a file: … is a markdown note" — the path ends in .md; ${writeMarkdownNoteRemedy}
 ${PATH_SAFETY_ERROR_ENTRY}
 - "… upload links are already waiting to be used" — use one, or wait for one to expire
+${FILESYSTEM_ERROR_ENTRY}
 
-Returns: JSON with url, headers (the Authorization header the upload needs), expires_at, max_bytes, and command: a curl command to run after replacing <local file> with the file's path. curl prints the upload's answer: "Wrote <path>", with bytes and SHA-256 for an image or PDF, or the reason it was refused; after "file already exists", ask for a new link with overwrite: true.`,
+Returns: JSON with url, method (PUT), headers (the Authorization header the upload needs), expires_at, max_bytes, and command: a curl command to run after replacing <local file> with the file's path. curl prints the upload's answer: "Wrote <path>", with bytes and SHA-256 for an image or PDF, or the reason it was refused; after "file already exists", ask for a new link with overwrite: true.`,
       inputSchema: {
         path: z
           .string()
