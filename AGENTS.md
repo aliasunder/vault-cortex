@@ -61,7 +61,7 @@ cli/src/ # npx vault-cortex CLI, run on the host: bin (entry) → main (wiring) 
   adapters/ # The outside world: docker, health, host-port, prompts, env-file (.env read and write), vault, token
   rules/ # Decisions and text, with no file, Docker or prompt I/O: env-values, env-edits, ports, bind-address, install-folder, health-wait, messages, env-templates, node-version
   steps/ # Workflow pieces commands compose: deployment, container-start, port-prompt, instance-identity, optional-settings, obsidian-sign-in
-  commands/ # One module per command: init, configure, upgrade, get-sync-token; lifecycle holds start, restart, logs, and down
+  commands/ # A module per command: init, configure, upgrade, list, get-sync-token; lifecycle holds start, restart, logs, down
   __tests__/integration/ # Interactive flows through node-pty in a real PTY: pty-harness, the cli-pty tests, and a fake docker binary in fixtures/
 src/
   logger.ts # Root logger (structured JSON, source location)
