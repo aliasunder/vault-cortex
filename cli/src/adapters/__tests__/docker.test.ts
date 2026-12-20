@@ -1366,6 +1366,12 @@ describe("listVolumeNames", () => {
     expect(createDockerRunner().listVolumeNames()).toEqual(["work_mcp_data", "app_mcp_data"])
   })
 
+  it("answers an empty list on a machine with no volumes", () => {
+    installFakeDocker("exit 0")
+
+    expect(createDockerRunner().listVolumeNames()).toEqual([])
+  })
+
   it("answers undefined when docker cannot list the volumes", () => {
     installFakeDocker("exit 1")
 

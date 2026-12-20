@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 import type { DockerRunner, InspectedContainer } from "../../adapters/docker.js"
 import type { InstallSources } from "../../rules/install-list.js"
@@ -125,6 +125,19 @@ describe("runList", () => {
     expect(scripted.logs).toEqual([UNKNOWN_FOLDER_NOTE])
   })
 
+  it("lists the data-only installs of a machine with no containers", async () => {
+    const scripted = createScriptedPrompts()
+    const docker = dockerListing({ containers: [], volumeNames: ["old_mcp_data"] })
+
+    const exitCode = await runList({ prompts: scripted.prompts, docker })
+
+    expect(exitCode).toBe(0)
+    expect(scripted.prints).toEqual([
+      ["NAME  MODE   STATE      PORT  FOLDER", "old   local  data only  —     —"].join("\n"),
+    ])
+    expect(scripted.logs).toEqual([DATA_ONLY_NOTE])
+  })
+
   it("says so when the machine has no installs", async () => {
     const scripted = createScriptedPrompts()
     const docker = dockerListing({
@@ -160,6 +173,16 @@ describe("runList", () => {
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual(["Docker could not list its containers and volumes."])
     expect(scripted.outros).toEqual([])
+  })
+
+  it("reads no volume names once the container list fails, so a hung Docker costs one wait", async () => {
+    const listVolumeNames = vi.fn(() => ["old_mcp_data"])
+    const docker = { ...dockerReady, listContainers: () => undefined, listVolumeNames }
+
+    const exitCode = await runList({ prompts: createScriptedPrompts().prompts, docker })
+
+    expect(exitCode).toBe(1)
+    expect(listVolumeNames).not.toHaveBeenCalled()
   })
 
   it("exits 1 when Docker lists the containers but not the volumes", async () => {

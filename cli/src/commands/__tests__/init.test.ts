@@ -4097,6 +4097,7 @@ describe("runInit names the installs already on the machine", () => {
 
   it("reads no volume names, since leftover data volumes have no folder to go back to", async () => {
     const targetDir = makeTargetDir()
+    const listContainers = vi.fn(() => [])
     const listVolumeNames = vi.fn(() => ["old_mcp_data"])
     const scripted = createScriptedPrompts([[], false])
 
@@ -4104,11 +4105,12 @@ describe("runInit names the installs already on the machine", () => {
       { mode: "local", vaultPath: makeVault(), dir: targetDir, instanceName: "work" },
       {
         prompts: scripted.prompts,
-        docker: { ...dockerReadyEmptyHost, listVolumeNames },
+        docker: { ...dockerReadyEmptyHost, listContainers, listVolumeNames },
         fetchFn: fetchNever,
       },
     )
 
+    expect(listContainers).toHaveBeenCalledTimes(1)
     expect(listVolumeNames).not.toHaveBeenCalled()
     expect(scripted.logs).toEqual([
       `${join(targetDir, ".env")} — created`,
