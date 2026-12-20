@@ -101,6 +101,25 @@ describe("runList", () => {
     expect(scripted.logs).toEqual([DATA_ONLY_NOTE])
   })
 
+  it("gives only the folder note when no data-only row shows", async () => {
+    const scripted = createScriptedPrompts()
+    const docker = dockerListing({
+      containers: [container({ name: "vault-cortex", status: "exited" })],
+      volumeNames: [],
+    })
+
+    const exitCode = await runList({ prompts: scripted.prompts, docker })
+
+    expect(exitCode).toBe(0)
+    expect(scripted.prints).toEqual([
+      [
+        "NAME          MODE   STATE    PORT  FOLDER",
+        "vault-cortex  local  stopped  8000  unknown",
+      ].join("\n"),
+    ])
+    expect(scripted.logs).toEqual([UNKNOWN_FOLDER_NOTE])
+  })
+
   it("says so when the machine has no installs", async () => {
     const scripted = createScriptedPrompts()
     const docker = dockerListing({
