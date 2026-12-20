@@ -407,8 +407,8 @@ credential, so `/upload` answers without your `MCP_AUTH_TOKEN`, and anyone who
 copies the code from the agent's transcript in those 5 minutes can write that
 one file.
 
-While `PUBLIC_URL` is a `localhost` address, only an agent on this computer can
-use a link, even after
+While `PUBLIC_URL` is a `localhost` address, the `curl` command the tool returns
+works only on this computer, even after
 [Other computers on your network](#other-computers-on-your-network). A tunnel
 or proxy in front of the server (see
 [Sharing](#sharing-a-vault-with-several-people)) must accept a body up to
