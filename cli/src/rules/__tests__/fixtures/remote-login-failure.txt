@@ -1,0 +1,45 @@
+s6-rc: info: service s6rc-oneshot-runner: starting
+s6-rc: info: service s6rc-oneshot-runner successfully started
+s6-rc: info: service fix-attrs: starting
+s6-rc: info: service fix-attrs successfully started
+s6-rc: info: service legacy-cont-init: starting
+s6-rc: info: service legacy-cont-init successfully started
+s6-rc: info: service init-derive-env: starting
+[vault-cortex] VAULT_PATH=/vault
+[vault-cortex] INDEX_DB_PATH=/data/index.db
+s6-rc: info: service init-derive-env successfully started
+s6-rc: info: service init-setup-user: starting
+[obsidian-sync] Ownership IDs changed (unrecorded → 1000:1000) — fixing ownership recursively...
+[obsidian-sync] Running as UID=1000 GID=1000
+s6-rc: info: service init-setup-user successfully started
+s6-rc: info: service init-check-auth: starting
+[obsidian-sync] Auth token present.
+s6-rc: info: service init-check-auth successfully started
+s6-rc: info: service init-obsidian-login: starting
+[obsidian-sync] Authenticating with Obsidian...
+Login failed: stub rejecting the stored token (OB_STUB_LOGIN_FAIL=1)
+[obsidian-sync] Login failed (attempt 1/5) — retrying in 5s...
+Login failed: stub rejecting the stored token (OB_STUB_LOGIN_FAIL=1)
+[obsidian-sync] Login failed (attempt 2/5) — retrying in 10s...
+Login failed: stub rejecting the stored token (OB_STUB_LOGIN_FAIL=1)
+[obsidian-sync] Login failed (attempt 3/5) — retrying in 20s...
+Login failed: stub rejecting the stored token (OB_STUB_LOGIN_FAIL=1)
+[obsidian-sync] Login failed (attempt 4/5) — retrying in 40s...
+Login failed: stub rejecting the stored token (OB_STUB_LOGIN_FAIL=1)
+[obsidian-sync] ERROR: could not log in to Obsidian after 5 attempts.
+[obsidian-sync] An "HTTP Error 5xx" or a network failure in the errors above means Obsidian's login service failed or could not be reached; the container's restart policy retries.
+[obsidian-sync] An error message from Obsidian itself, such as 'Not logged in', means the auth token was rejected. Generate a fresh one with get-sync-token.
+s6-rc: warning: unable to start service init-obsidian-login: command exited 1
+/run/s6/basedir/scripts/rc.init: warning: s6-rc failed to properly bring all the services up! Check your logs (in /run/uncaught-logs/current if you have in-container logging) for more information.
+/run/s6/basedir/scripts/rc.init: fatal: stopping the container.
+s6-rc: info: service init-check-auth: stopping
+s6-rc: info: service init-check-auth successfully stopped
+s6-rc: info: service init-setup-user: stopping
+s6-rc: info: service init-setup-user successfully stopped
+s6-rc: info: service init-derive-env: stopping
+s6-rc: info: service init-derive-env successfully stopped
+s6-rc: info: service legacy-cont-init: stopping
+s6-rc: info: service legacy-cont-init successfully stopped
+s6-rc: info: service fix-attrs: stopping
+s6-rc: info: service fix-attrs successfully stopped
+s6-rc: warning: service s6rc-oneshot-runner is marked as essential, not stopping it

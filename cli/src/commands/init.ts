@@ -177,8 +177,9 @@ const askPublicUrl = async (prompts: Prompts): Promise<string> => {
 const neverOverwrite = async (): Promise<boolean> => false
 
 /** Interactive conflict policy: ask about a differing .env, defaulting to keep. */
-const confirmOverwrite = (prompts: Prompts) => (): Promise<boolean> =>
-  prompts.confirm(".env already exists and differs — overwrite?", false)
+const confirmOverwrite = (prompts: Prompts): (() => Promise<boolean>) => {
+  return () => prompts.confirm(".env already exists and differs — overwrite?", false)
+}
 
 /** The target folder's .env values, or undefined when it has no .env yet. */
 const readTargetEnvValues = (targetDir: string): EnvValues | undefined => {
@@ -277,9 +278,9 @@ const writeGeneratedEnv = async (
  * Offers to start the container, walking a gate ladder where each failed
  * gate degrades to instructions instead of an error: daemon running → no
  * other image's container holds the name → user consents → the shared start
- * sequence. Returns "running" when the server is confirmed up, "starting"
- * when the container launched but the health check timed out, or
- * "not-started" when a gate failed.
+ * sequence. It calls start, not recreate, because init prints the outcome in
+ * its connect message, setup mode included. Returns the start sequence's
+ * outcome (StartStatus), or "not-started" when a gate failed.
  */
 const offerDockerRun = async (deployment: Deployment, deps: InitDeps): Promise<StartStatus> => {
   const { targetDir, instanceName } = deployment
@@ -300,11 +301,11 @@ const offerDockerRun = async (deployment: Deployment, deps: InitDeps): Promise<S
     { prompts, docker },
   )
 
-  if (instanceContainer === "foreign") return "not-started"
+  if (instanceContainer.kind === "foreign") return "not-started"
   // docker run refuses a name an existing container already holds, so a yes
   // replaces that container the way `start` does, and the question says so.
   const startQuestion =
-    instanceContainer === "own"
+    instanceContainer.kind === "own"
       ? `Start the server now? This stops and replaces the existing "${instanceName}" container. Its data volumes are kept.`
       : "Start the server now?"
   const startNow = await prompts.confirm(startQuestion, true)
@@ -463,7 +464,7 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
 
   if (!syncToken) {
     prompts.log(
-      "No Sync token in .env — the steps printed at the end say how to sign in, or add a token with:\n" +
+      "No Sync token in .env — if the server asks for a sign-in, the steps printed at the end say how, or add a token with:\n" +
         `  ${vaultCortexCommand("get-sync-token", targetDir)}`,
     )
   }

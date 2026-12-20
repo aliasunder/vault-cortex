@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
@@ -6,20 +6,18 @@ import { describe, expect, it, onTestFinished, vi } from "vitest"
 import {
   buildDockerLogsArgs,
   buildDockerRunArgs,
+  buildEarlierRunLogsArgs,
   classifyDaemonStatus,
   createDockerRunner,
   isContainerNamed,
   isVaultCortexImage,
   LOCAL_IMAGE,
-  parseContainerImage,
+  mergeTimestampedLogLines,
+  parseFoundContainer,
+  parseContainerState,
   parsePublishedHostPorts,
-  pollHealth,
-  probeHealth,
   REMOTE_IMAGE,
 } from "../docker.js"
-
-const okResponse = new Response(null, { status: 200 })
-const failResponse = new Response(null, { status: 500 })
 
 /** The container health check: an in-container fetch of /healthz on the container's own port. */
 const HEALTH_CMD =
@@ -430,58 +428,6 @@ describe("buildDockerRunArgs", () => {
   })
 })
 
-describe("pollHealth", () => {
-  it("returns true as soon as the endpoint responds ok", async () => {
-    const fetchStub = async (): Promise<Response> => okResponse
-
-    const healthy = await pollHealth(
-      { url: "http://127.0.0.1:8000/healthz", timeoutMs: 100, intervalMs: 1 },
-      fetchStub,
-    )
-
-    expect(healthy).toBe(true)
-  })
-
-  it("keeps polling through connection errors until the endpoint comes up", async () => {
-    const responses: Array<() => Promise<Response>> = [
-      () => Promise.reject(new Error("ECONNREFUSED")),
-      () => Promise.resolve(failResponse),
-      () => Promise.resolve(okResponse),
-    ]
-    const fetchStub: typeof fetch = () => {
-      const nextResponse = responses.shift()
-
-      if (nextResponse === undefined) throw new Error("fetch called after success")
-      return nextResponse()
-    }
-
-    const healthy = await pollHealth(
-      {
-        url: "http://127.0.0.1:8000/healthz",
-        timeoutMs: 1_000,
-        intervalMs: 1,
-      },
-      fetchStub,
-    )
-
-    expect(healthy).toBe(true)
-    expect(responses).toHaveLength(0)
-  })
-
-  it("returns false when the endpoint never responds within the timeout", async () => {
-    const fetchStub = async (): Promise<Response> => {
-      throw new Error("ECONNREFUSED")
-    }
-
-    const healthy = await pollHealth(
-      { url: "http://127.0.0.1:8000/healthz", timeoutMs: 20, intervalMs: 1 },
-      fetchStub,
-    )
-
-    expect(healthy).toBe(false)
-  })
-})
-
 describe("buildDockerLogsArgs", () => {
   it("targets the container with no flags by default", () => {
     expect(buildDockerLogsArgs({ instanceName: "vault-cortex", follow: false })).toEqual([
@@ -523,11 +469,34 @@ describe("buildDockerLogsArgs with a custom instance", () => {
 
 describe("classifyDaemonStatus", () => {
   it("classifies a zero exit as running", () => {
-    expect(classifyDaemonStatus({ status: 0 })).toBe("running")
+    expect(classifyDaemonStatus({ status: 0, stderr: "" })).toBe("running")
   })
 
-  it("classifies a non-zero exit as not-running", () => {
-    expect(classifyDaemonStatus({ status: 1 })).toBe("not-running")
+  it("classifies a non-zero exit with Docker 29's no-daemon text as not-running", () => {
+    const stderr =
+      "failed to connect to the docker API at unix:///nonexistent.sock; check if the path is correct and if the daemon is running: dial unix /nonexistent.sock: connect: no such file or directory\n"
+
+    expect(classifyDaemonStatus({ status: 1, stderr })).toBe("not-running")
+  })
+
+  it("classifies Docker 29's refusal of a user outside the docker group as permission-denied", () => {
+    const stderr =
+      "permission denied while trying to connect to the docker API at unix:///var/run/docker.sock\n"
+
+    expect(classifyDaemonStatus({ status: 1, stderr })).toBe("permission-denied")
+  })
+
+  it("classifies an older engine's socket refusal as permission-denied", () => {
+    const stderr =
+      "Got Permission Denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock\n"
+
+    expect(classifyDaemonStatus({ status: 1, stderr })).toBe("permission-denied")
+  })
+
+  it("classifies Docker Desktop's pipe refusal on Windows as permission-denied", () => {
+    const stderr = "open //./pipe/docker_engine: Access is denied.\n"
+
+    expect(classifyDaemonStatus({ status: 1, stderr })).toBe("permission-denied")
   })
 
   it("classifies a missing docker binary (ENOENT) as not-installed", () => {
@@ -535,7 +504,19 @@ describe("classifyDaemonStatus", () => {
       code: "ENOENT",
     })
 
-    expect(classifyDaemonStatus({ status: null, error: spawnError })).toBe("not-installed")
+    expect(classifyDaemonStatus({ status: null, error: spawnError, stderr: "" })).toBe(
+      "not-installed",
+    )
+  })
+
+  it("classifies ENOENT as not-installed even when the error text says permission denied", () => {
+    const spawnError = Object.assign(new Error("spawn docker ENOENT: permission denied"), {
+      code: "ENOENT",
+    })
+
+    expect(
+      classifyDaemonStatus({ status: null, error: spawnError, stderr: "permission denied" }),
+    ).toBe("not-installed")
   })
 
   it("classifies a spawn timeout as not-running, not not-installed", () => {
@@ -545,43 +526,139 @@ describe("classifyDaemonStatus", () => {
       code: "ETIMEDOUT",
     })
 
-    expect(classifyDaemonStatus({ status: null, error: spawnError })).toBe("not-running")
+    expect(
+      classifyDaemonStatus({ status: null, error: spawnError, stderr: "permission denied" }),
+    ).toBe("not-running")
   })
 })
 
 describe("parsePublishedHostPorts", () => {
-  it("lists each published host port with its container, with or without a leading slash", () => {
+  it("lists each binding's host port, address and protocol with its container", () => {
     const inspectOutput = [
-      "/vault-cortex 8000",
-      "/work 8001 9443",
-      "podman-app 7000",
-      "/no-ports",
-      "/runtime-picked ",
+      '/vault-cortex true {"8000/tcp":[{"HostIp":"127.0.0.1","HostPort":"8000"}]}',
+      '/work false {"8000/tcp":[{"HostIp":"","HostPort":"8001"}],"9443/udp":[{"HostIp":"::1","HostPort":"9443"}]}',
+      'podman-app true {"80/tcp":[{"HostIp":"0.0.0.0","HostPort":"7000"}]}',
       "",
     ].join("\n")
 
     expect(parsePublishedHostPorts(inspectOutput)).toEqual([
-      { hostPort: 8000, containerName: "vault-cortex" },
-      { hostPort: 8001, containerName: "work" },
-      { hostPort: 9443, containerName: "work" },
-      { hostPort: 7000, containerName: "podman-app" },
+      {
+        hostPort: 8000,
+        containerName: "vault-cortex",
+        hostAddress: "127.0.0.1",
+        protocol: "tcp",
+        running: true,
+      },
+      { hostPort: 8001, containerName: "work", hostAddress: "", protocol: "tcp", running: false },
+      {
+        hostPort: 9443,
+        containerName: "work",
+        hostAddress: "::1",
+        protocol: "udp",
+        running: false,
+      },
+      {
+        hostPort: 7000,
+        containerName: "podman-app",
+        hostAddress: "0.0.0.0",
+        protocol: "tcp",
+        running: true,
+      },
     ])
   })
 
   it("counts every port of a published host-port range", () => {
-    expect(parsePublishedHostPorts("/ranged 18690-18692\n")).toEqual([
-      { hostPort: 18690, containerName: "ranged" },
-      { hostPort: 18691, containerName: "ranged" },
-      { hostPort: 18692, containerName: "ranged" },
+    const inspectOutput = '/ranged true {"8000/tcp":[{"HostIp":"","HostPort":"18690-18692"}]}\n'
+
+    expect(parsePublishedHostPorts(inspectOutput)).toEqual([
+      { hostPort: 18690, containerName: "ranged", hostAddress: "", protocol: "tcp", running: true },
+      { hostPort: 18691, containerName: "ranged", hostAddress: "", protocol: "tcp", running: true },
+      { hostPort: 18692, containerName: "ranged", hostAddress: "", protocol: "tcp", running: true },
     ])
   })
 
   it("keeps every container that publishes the same host port", () => {
-    const inspectOutput = ["/vault-cortex 8000", "/stopped-test 8000"].join("\n")
+    const inspectOutput = [
+      '/vault-cortex true {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}',
+      '/stopped-test false {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}',
+    ].join("\n")
 
     expect(parsePublishedHostPorts(inspectOutput)).toEqual([
-      { hostPort: 8000, containerName: "vault-cortex" },
-      { hostPort: 8000, containerName: "stopped-test" },
+      {
+        hostPort: 8000,
+        containerName: "vault-cortex",
+        hostAddress: "",
+        protocol: "tcp",
+        running: true,
+      },
+      {
+        hostPort: 8000,
+        containerName: "stopped-test",
+        hostAddress: "",
+        protocol: "tcp",
+        running: false,
+      },
+    ])
+  })
+
+  it("lists no port for a container whose bindings print as {} or null", () => {
+    const inspectOutput = [
+      "/empty-bindings true {}",
+      "/null-bindings false null",
+      '/published true {"8000/tcp":[{"HostIp":"127.0.0.1","HostPort":"8000"}]}',
+    ].join("\n")
+
+    expect(parsePublishedHostPorts(inspectOutput)).toEqual([
+      {
+        hostPort: 8000,
+        containerName: "published",
+        hostAddress: "127.0.0.1",
+        protocol: "tcp",
+        running: true,
+      },
+    ])
+  })
+
+  it("lists no port for a binding whose host port the runtime picks", () => {
+    const inspectOutput = '/runtime-picked true {"8000/tcp":[{"HostIp":"127.0.0.1","HostPort":""}]}'
+
+    expect(parsePublishedHostPorts(inspectOutput)).toEqual([])
+  })
+
+  it("skips a line whose bindings are not JSON and still reads the next line", () => {
+    const inspectOutput = [
+      "/old-template true 8000/tcp|127.0.0.1|8000",
+      '/truncated true {"8000/tcp":[{"HostIp":"","HostPort":"8000"}',
+      '/published true {"8001/tcp":[{"HostIp":"","HostPort":"8001"}]}',
+    ].join("\n")
+
+    expect(parsePublishedHostPorts(inspectOutput)).toEqual([
+      {
+        hostPort: 8001,
+        containerName: "published",
+        hostAddress: "",
+        protocol: "tcp",
+        running: true,
+      },
+    ])
+  })
+
+  it("skips a key that names no protocol and a binding without string HostIp and HostPort", () => {
+    const inspectOutput = [
+      '/odd-shapes true {"8000":[{"HostIp":"","HostPort":"8000"}],',
+      '"8001/tcp":[{"HostIP":"","HostPort":"8001"},{"HostIp":"","HostPort":8002}],',
+      '"8003/tcp":{"HostIp":"","HostPort":"8003"},',
+      '"8004/tcp":[{"HostIp":"","HostPort":"8004"}]}',
+    ].join("")
+
+    expect(parsePublishedHostPorts(inspectOutput)).toEqual([
+      {
+        hostPort: 8004,
+        containerName: "odd-shapes",
+        hostAddress: "",
+        protocol: "tcp",
+        running: true,
+      },
     ])
   })
 })
@@ -601,22 +678,28 @@ describe("isContainerNamed", () => {
   })
 })
 
-describe("parseContainerImage", () => {
-  it("reads the image of the container with the exact name", () => {
+describe("parseFoundContainer", () => {
+  it("reads the image and ID of the container with the exact name", () => {
     expect(
-      parseContainerImage({
-        inspectOutput: "/work ghcr.io/aliasunder/vault-cortex:remote\n",
+      parseFoundContainer({
+        inspectOutput: "/work ghcr.io/aliasunder/vault-cortex:remote 3f9c2b\n",
         instanceName: "work",
       }),
-    ).toBe("ghcr.io/aliasunder/vault-cortex:remote")
+    ).toEqual({ id: "3f9c2b", image: "ghcr.io/aliasunder/vault-cortex:remote" })
   })
 
   it("returns undefined for a container that inspect found by an ID prefix", () => {
     expect(
-      parseContainerImage({
-        inspectOutput: "/remote-boot-relative-index-db postgres:16\n",
+      parseFoundContainer({
+        inspectOutput: "/remote-boot-relative-index-db postgres:16 2025ab\n",
         instanceName: "2025",
       }),
+    ).toBeUndefined()
+  })
+
+  it("returns undefined when the output has no ID", () => {
+    expect(
+      parseFoundContainer({ inspectOutput: "/work postgres:16\n", instanceName: "work" }),
     ).toBeUndefined()
   })
 })
@@ -645,80 +728,28 @@ describe("isVaultCortexImage", () => {
   })
 })
 
-describe("probeHealth", () => {
-  it("returns true when the endpoint responds ok", async () => {
-    const probeResult = await probeHealth(
-      { url: "http://example.test/healthz" },
-      async () => okResponse,
-    )
-
-    expect(probeResult).toBe(true)
+/**
+ * Puts a stand-in docker binary with the given sh body first, and only, on
+ * PATH, and returns the folder it is in.
+ */
+const installFakeDocker = (scriptBody: string): string => {
+  const binDir = mkdtempSync(join(tmpdir(), "vault-cli-docker-"))
+  onTestFinished(() => {
+    rmSync(binDir, { recursive: true, force: true })
   })
-
-  it("returns false on a non-2xx response", async () => {
-    const probeResult = await probeHealth(
-      { url: "http://example.test/healthz" },
-      async () => failResponse,
-    )
-
-    expect(probeResult).toBe(false)
+  const fakeDockerPath = join(binDir, "docker")
+  writeFileSync(fakeDockerPath, `#!/bin/sh\n${scriptBody}\n`)
+  chmodSync(fakeDockerPath, 0o755)
+  vi.stubEnv("PATH", binDir)
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
   })
-
-  it("returns false when the fetch throws", async () => {
-    const failingFetch: typeof fetch = async () => {
-      throw new Error("ECONNREFUSED")
-    }
-
-    const probeResult = await probeHealth({ url: "http://example.test/healthz" }, failingFetch)
-
-    expect(probeResult).toBe(false)
-  })
-
-  it("passes an abort signal so a black-holed request cannot hang", async () => {
-    const seenSignals: (AbortSignal | null | undefined)[] = []
-    const recordingFetch: typeof fetch = async (_input, init) => {
-      seenSignals.push(init?.signal)
-      return okResponse
-    }
-
-    await probeHealth({ url: "http://example.test/healthz" }, recordingFetch)
-
-    expect(seenSignals).toHaveLength(1)
-    expect(seenSignals[0]).toBeInstanceOf(AbortSignal)
-  })
-})
-
-describe("pollHealth deadline accuracy", () => {
-  it("never sleeps past the deadline after a failed attempt", async () => {
-    // timeoutMs 30 with intervalMs 1000: an uncapped pause would resolve
-    // after ~1s; the deadline-capped pause resolves in well under 500ms.
-    // Real timers with a generous margin — no scheduling internals mocked.
-    const startedAt = Date.now()
-    const healthy = await pollHealth(
-      { url: "http://example.test/healthz", timeoutMs: 30, intervalMs: 1000 },
-      async () => failResponse,
-    )
-    const elapsedMs = Date.now() - startedAt
-
-    expect(healthy).toBe(false)
-    expect(elapsedMs).toBeLessThan(500)
-  })
-})
+  return binDir
+}
 
 describe("streamLogs", () => {
   it("removes its ctrl-C keep-alive listener once the stream ends", async () => {
-    // A stand-in docker binary on PATH that exits at once with code 3.
-    const binDir = mkdtempSync(join(tmpdir(), "vault-cli-docker-"))
-    onTestFinished(() => {
-      rmSync(binDir, { recursive: true, force: true })
-    })
-    const fakeDockerPath = join(binDir, "docker")
-    writeFileSync(fakeDockerPath, "#!/bin/sh\nexit 3\n")
-    chmodSync(fakeDockerPath, 0o755)
-    vi.stubEnv("PATH", binDir)
-    onTestFinished(() => {
-      vi.unstubAllEnvs()
-    })
+    installFakeDocker("exit 3")
     const sigintListenersBefore = process.listenerCount("SIGINT")
 
     const logsStream = createDockerRunner().streamLogs({
@@ -733,5 +764,226 @@ describe("streamLogs", () => {
     expect(sigintListenersWhileStreaming).toBe(sigintListenersBefore + 1)
     expect(exitCode).toBe(3)
     expect(process.listenerCount("SIGINT")).toBe(sigintListenersBefore)
+  })
+})
+
+describe("publishedHostPorts", () => {
+  it("answers undefined when docker cannot list the containers", () => {
+    installFakeDocker("exit 1")
+
+    expect(createDockerRunner().publishedHostPorts()).toBeUndefined()
+  })
+
+  it("asks docker inspect for each listed container's name, running flag and port bindings", () => {
+    // The stand-in lists two IDs, then writes the inspect's arguments, one
+    // per line, to an args file in its folder.
+    const binDir = installFakeDocker(
+      [
+        'if [ "$2" = "ls" ]; then echo id-one; echo id-two; exit 0; fi',
+        'printf "%s\\n" "$@" > "${0%/*}/args"',
+      ].join("\n"),
+    )
+
+    createDockerRunner().publishedHostPorts()
+
+    expect(readFileSync(join(binDir, "args"), "utf8")).toBe(
+      "container\n" +
+        "inspect\n" +
+        "--format\n" +
+        "{{.Name}} {{.State.Running}} {{json .HostConfig.PortBindings}}\n" +
+        "id-one\n" +
+        "id-two\n",
+    )
+  })
+
+  it("keeps the ports inspect printed when it exits 1 for a container removed after the listing", () => {
+    installFakeDocker(
+      [
+        'if [ "$2" = "ls" ]; then echo kept-id; echo removed-id; exit 0; fi',
+        'echo \'/kept true {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}\'',
+        "echo 'Error: No such container: removed-id' >&2",
+        "exit 1",
+      ].join("\n"),
+    )
+
+    expect(createDockerRunner().publishedHostPorts()).toEqual([
+      { hostPort: 8000, containerName: "kept", hostAddress: "", protocol: "tcp", running: true },
+    ])
+  })
+})
+
+describe("the start wait's docker reads", () => {
+  it("reads the container state docker prints", async () => {
+    installFakeDocker('echo "true 2 2026-12-19T14:33:43.629243585Z 2026-12-19T14:33:42.1Z"')
+
+    const containerState = await createDockerRunner().containerState({
+      instanceName: "vault-cortex",
+      timeoutMs: 5_000,
+    })
+
+    expect(containerState).toEqual({
+      running: true,
+      restartCount: 2,
+      startedAt: "2026-12-19T14:33:43.629243585Z",
+      finishedAt: "2026-12-19T14:33:42.1Z",
+    })
+  })
+
+  it("asks docker for the run state by Status, with the last run's end", async () => {
+    // The stand-in writes each argument it receives on its own line to an
+    // args file in its folder.
+    const binDir = installFakeDocker(
+      'printf "%s\\n" "$@" > "${0%/*}/args"\necho "true 0 2026-12-19T14:00:00Z 0001-01-01T00:00:00Z"',
+    )
+
+    await createDockerRunner().containerState({ instanceName: "work", timeoutMs: 5_000 })
+
+    expect(readFileSync(join(binDir, "args"), "utf8")).toBe(
+      "container\n" +
+        "inspect\n" +
+        "--format\n" +
+        '{{eq .State.Status "running"}} {{.RestartCount}} {{.State.StartedAt}} {{.State.FinishedAt}}\n' +
+        "work\n",
+    )
+  })
+
+  it("reads the earlier run's lines from both streams in time order", async () => {
+    // stdout holds the later line, so only a merge by time puts "first" first.
+    installFakeDocker(
+      'echo "2026-12-19T14:33:40.2Z second"\necho "2026-12-19T14:33:40.1Z first" >&2',
+    )
+
+    const reasonLines = await createDockerRunner().earlierRunLogLines({
+      instanceName: "vault-cortex",
+      until: "2026-12-19T14:33:43Z",
+      timeoutMs: 5_000,
+    })
+
+    expect(reasonLines).toEqual(["first", "second"])
+  })
+
+  it("answers undefined for both reads when docker exits non-zero", async () => {
+    installFakeDocker('echo "true 2 2026-12-19T14:33:43Z 2026-12-19T14:33:42Z"\nexit 1')
+    const dockerRunner = createDockerRunner()
+
+    const containerState = await dockerRunner.containerState({
+      instanceName: "vault-cortex",
+      timeoutMs: 5_000,
+    })
+    const reasonLines = await dockerRunner.earlierRunLogLines({
+      instanceName: "vault-cortex",
+      until: "2026-12-19T14:33:43Z",
+      timeoutMs: 5_000,
+    })
+
+    expect(containerState).toBeUndefined()
+    expect(reasonLines).toBeUndefined()
+  })
+
+  it("answers undefined for both reads when docker outlasts the time limit", async () => {
+    // PATH holds only the stand-in, so sleep is named by its full path; exec
+    // replaces the shell, so the kill on timeout reaches the sleeping process.
+    installFakeDocker('echo "true 2 2026-12-19T14:33:43Z 2026-12-19T14:33:42Z"\nexec /bin/sleep 5')
+    const dockerRunner = createDockerRunner()
+
+    const containerState = await dockerRunner.containerState({
+      instanceName: "vault-cortex",
+      timeoutMs: 200,
+    })
+    const reasonLines = await dockerRunner.earlierRunLogLines({
+      instanceName: "vault-cortex",
+      until: "2026-12-19T14:33:43Z",
+      timeoutMs: 200,
+    })
+
+    expect(containerState).toBeUndefined()
+    expect(reasonLines).toBeUndefined()
+  })
+})
+
+describe("buildEarlierRunLogsArgs", () => {
+  it("asks for timestamped lines before the run start, with a tail long enough for a whole boot", () => {
+    expect(
+      buildEarlierRunLogsArgs({ instanceName: "work", until: "2026-12-19T14:33:43.629243585Z" }),
+    ).toEqual([
+      "logs",
+      "--timestamps",
+      "--until",
+      "2026-12-19T14:33:43.629243585Z",
+      "--tail",
+      "1000",
+      "work",
+    ])
+  })
+})
+
+describe("parseContainerState", () => {
+  it("reads the running flag, restart count, run start and last run end", () => {
+    expect(
+      parseContainerState("true 2 2026-12-19T14:33:43.629243585Z 2026-12-19T14:33:42.1Z\n"),
+    ).toEqual({
+      running: true,
+      restartCount: 2,
+      startedAt: "2026-12-19T14:33:43.629243585Z",
+      finishedAt: "2026-12-19T14:33:42.1Z",
+    })
+  })
+
+  it("reads a container waiting to restart", () => {
+    expect(parseContainerState("false 1 2026-12-19T14:00:00Z 2026-12-19T14:00:01Z")).toEqual({
+      running: false,
+      restartCount: 1,
+      startedAt: "2026-12-19T14:00:00Z",
+      finishedAt: "2026-12-19T14:00:01Z",
+    })
+  })
+
+  it.each([
+    { label: "empty output", inspectOutput: "" },
+    {
+      label: "a running flag that is not a boolean",
+      inspectOutput: "yes 1 2026-12-19T14:00:00Z 2026-12-19T13:59:00Z",
+    },
+    {
+      label: "a count that is not a number",
+      inspectOutput: "true <no value> 2026-12-19T14:00:00Z 2026-12-19T13:59:00Z",
+    },
+    { label: "no run start", inspectOutput: "true 1" },
+    { label: "no run end", inspectOutput: "true 1 2026-12-19T14:00:00Z" },
+  ])("returns undefined for $label", ({ inspectOutput }) => {
+    expect(parseContainerState(inspectOutput)).toBeUndefined()
+  })
+})
+
+describe("mergeTimestampedLogLines", () => {
+  it("interleaves the two streams in time order and drops the timestamps", () => {
+    expect(
+      mergeTimestampedLogLines({
+        stdout:
+          "2026-12-19T14:33:40.1Z [vault-cortex] VAULT_PATH=/vault\n" +
+          "2026-12-19T14:33:42.5Z s6-rc: info: service init-check-auth: stopping\n",
+        stderr:
+          "2026-12-19T14:33:40.45Z [obsidian-sync] Login failed\n" +
+          "2026-12-19T14:33:41Z [obsidian-sync] ERROR: could not log in\n",
+      }),
+    ).toEqual([
+      "[vault-cortex] VAULT_PATH=/vault",
+      "[obsidian-sync] Login failed",
+      "[obsidian-sync] ERROR: could not log in",
+      "s6-rc: info: service init-check-auth: stopping",
+    ])
+  })
+
+  it("orders a shorter fraction by its value, not its length", () => {
+    expect(
+      mergeTimestampedLogLines({
+        stdout: "2026-12-19T14:33:40.5Z later\n",
+        stderr: "2026-12-19T14:33:40.45Z earlier\n",
+      }),
+    ).toEqual(["earlier", "later"])
+  })
+
+  it("drops lines without a timestamp, such as the empty line after the last newline", () => {
+    expect(mergeTimestampedLogLines({ stdout: "no timestamp here\n", stderr: "" })).toEqual([])
   })
 })

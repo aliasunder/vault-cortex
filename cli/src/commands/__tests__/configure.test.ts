@@ -4,10 +4,8 @@ import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { runConfigure } from "../configure.js"
-import { pollHealth, type DockerRunner } from "../../adapters/docker.js"
+import { type DockerRunner } from "../../adapters/docker.js"
 
-// Spy mode keeps the real adapter, so a test can make one health wait time out.
-vi.mock("../../adapters/docker.js", { spy: true })
 import {
   createRecordingDocker,
   createScriptedPrompts,
@@ -16,7 +14,11 @@ import {
   dockerReady,
   fetchNever,
   fetchOk,
+  runOnFakeTimers,
 } from "../../__tests__/command-stubs.js"
+
+// The port check listens on the host; these tests treat every port as free.
+vi.mock("../../adapters/host-port.js", () => ({ hostPort: { isInUse: vi.fn(async () => false) } }))
 
 // Creates a temp target dir and registers its removal at creation time, so
 // the suite self-cleans even when an assertion throws mid-test.
@@ -191,6 +193,32 @@ describe("runConfigure with picked settings", () => {
     ])
   })
 
+  it("saves the changes and names the refusal when the runtime refuses this user", async () => {
+    const targetDir = makeTempTargetDir()
+    const envFilePath = writeLocalEnv(targetDir)
+    const scripted = createScriptedPrompts([
+      ["MEMORY_ENABLED"],
+      false, // disable the memory layer
+    ])
+
+    const exitCode = await runConfigure(
+      { dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: { ...dockerDown, daemonStatus: () => "permission-denied" },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(readFileSync(envFilePath, "utf8")).toBe(
+      LOCAL_ENV_CONTENT.replace("MEMORY_ENABLED=true", "MEMORY_ENABLED=false"),
+    )
+    expect(scripted.warnings).toEqual([
+      `The container runtime refused access to this user — settings saved.\nApply the new settings with: npx vault-cortex@latest restart --dir '${targetDir}'`,
+    ])
+  })
+
   it("saves the changes and prints the restart hint when the restart is declined", async () => {
     const targetDir = makeTempTargetDir()
     const envFilePath = writeLocalEnv(targetDir)
@@ -295,6 +323,7 @@ describe("runConfigure with picked settings", () => {
     expect(scripted.logs).toEqual([
       `Updated PORT, PUBLIC_URL in ${targetDir}/.env.`,
       "Starting container...",
+      `MCP address: http://localhost:9100/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env`,
       "Applied the current .env settings.",
     ])
     expect(scripted.outros).toEqual(["Configure complete."])
@@ -327,8 +356,20 @@ describe("runConfigure with picked settings", () => {
       ...createRecordingDocker().docker,
       publishedHostPorts: () => {
         return [
-          { hostPort: 8000, containerName: "vault-cortex" },
-          { hostPort: 9100, containerName: "other-app" },
+          {
+            hostPort: 8000,
+            containerName: "vault-cortex",
+            hostAddress: "",
+            protocol: "tcp",
+            running: true,
+          },
+          {
+            hostPort: 9100,
+            containerName: "other-app",
+            hostAddress: "",
+            protocol: "tcp",
+            running: true,
+          },
         ]
       },
     }
@@ -554,7 +595,6 @@ describe("runConfigure with picked settings", () => {
   })
 
   it("exits 1 when the restarted container never becomes healthy", async () => {
-    vi.mocked(pollHealth).mockResolvedValueOnce(false)
     const targetDir = makeTempTargetDir()
     writeLocalEnv(targetDir)
     const { docker } = createRecordingDocker()
@@ -564,10 +604,12 @@ describe("runConfigure with picked settings", () => {
       true, // restart now
     ])
 
-    const exitCode = await runConfigure(
-      { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
-    )
+    const exitCode = await runOnFakeTimers(() => {
+      return runConfigure(
+        { dir: targetDir },
+        { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+      )
+    })
 
     expect(exitCode).toBe(1)
     // Pins the exit to the health check, not an earlier bail-out — the
@@ -583,7 +625,7 @@ describe("runConfigure with picked settings", () => {
     writeLocalEnv(targetDir)
     const dockerRunFails: DockerRunner = {
       ...dockerReady,
-      containerImage: () => undefined,
+      findContainer: () => undefined,
       dockerRun: () => false,
     }
     const scripted = createScriptedPrompts([
@@ -598,6 +640,10 @@ describe("runConfigure with picked settings", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual(["docker run failed — see output above."])
+    expect(scripted.errors).toEqual([
+      "docker run failed — see output above.\n" +
+        "If it says the port is in use or already allocated, choose another with:\n" +
+        `  npx vault-cortex@latest configure --dir '${targetDir}'`,
+    ])
   })
 })
