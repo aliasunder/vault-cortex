@@ -200,7 +200,7 @@ describe("renderPdfPageImages — pages", () => {
       totalPages: 3,
       pageFailures: [
         {
-          page: 2,
+          pageNumber: 2,
           error: "[Error]: could not decode image",
           cause: "[Error]: Input image exceeds pixel limit",
         },
@@ -222,8 +222,8 @@ describe("renderPdfPageImages — pages", () => {
       title: undefined,
       totalPages: 2,
       pageFailures: [
-        { page: 1, error: "[Error]: render failed" },
-        { page: 2, error: "[Error]: render failed" },
+        { pageNumber: 1, error: "[Error]: render failed" },
+        { pageNumber: 2, error: "[Error]: render failed" },
       ],
     })
     expect(mockDestroy).toHaveBeenCalledOnce()

@@ -566,7 +566,7 @@ describe("PDF extraction child", () => {
       fileBytes: pdf.length,
       pageFailures: [
         {
-          page: 1,
+          pageNumber: 1,
           error:
             "[Error]: Rendering would hold more than 33554432 canvas pixels at once, the maxCanvasPixels of the renders running on the document.",
         },
@@ -1955,7 +1955,9 @@ describe("image and raw page requests", () => {
         title: "Scan",
         totalPages: 4,
         fileBytes: 700,
-        pageFailures: [{ page: 2, error: "[Error]: page failed", cause: "[Error]: inner reason" }],
+        pageFailures: [
+          { pageNumber: 2, error: "[Error]: page failed", cause: "[Error]: inner reason" },
+        ],
         stop: { reason: "time", afterPage: 2 },
       },
     })
@@ -1971,7 +1973,9 @@ describe("image and raw page requests", () => {
       title: "Scan",
       totalPages: 4,
       fileBytes: 700,
-      pageFailures: [{ page: 2, error: "[Error]: page failed", cause: "[Error]: inner reason" }],
+      pageFailures: [
+        { pageNumber: 2, error: "[Error]: page failed", cause: "[Error]: inner reason" },
+      ],
       stop: { reason: "time", afterPage: 2 },
     })
     expect(child.kill).not.toHaveBeenCalled()

@@ -78,7 +78,7 @@ const pageImagesSchema = z.object({
   title: z.string().optional(),
   totalPages: z.number(),
   fileBytes: z.number(),
-  pageFailures: z.array(z.object({ page: z.number(), ...errorFields })),
+  pageFailures: z.array(z.object({ pageNumber: z.number(), ...errorFields })),
   /** Present only when rendering ended before the last page it was asked for. */
   stop: z
     .discriminatedUnion("reason", [

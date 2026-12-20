@@ -134,45 +134,47 @@ type FailureCode =
 
 type RequestKind = QueuedPdfRequest["kind"]
 
-const PDF_TEXT_WORDING = {
-  reader: "PDF reader",
-  work: "PDF text extraction",
-  resourceRemedy: "split or re-export the PDF, or provide a text copy",
-}
+type FailureMessages = Readonly<{ start: string; resource: string; retry: string }>
 
-/** The words each kind of request's failure messages use. */
-const FAILURE_WORDING: Record<
-  RequestKind,
-  Readonly<{ reader: string; work: string; resourceRemedy: string }>
-> = {
-  index: PDF_TEXT_WORDING,
-  read: PDF_TEXT_WORDING,
-  pages: {
-    reader: "PDF reader",
-    work: "PDF page rendering",
-    resourceRemedy: "split or re-export the PDF",
-  },
-  image: {
-    reader: "image reader",
-    work: "image decoding",
-    resourceRemedy: "provide a smaller copy of the image",
-  },
+const failureMessagesFor = (request: QueuedPdfRequest): FailureMessages => {
+  const { path } = request
+
+  switch (request.kind) {
+    case "index":
+    case "read":
+      return {
+        start: `PDF reader could not start: "${path}"; retry later`,
+        resource: `PDF text extraction stopped: "${path}" could not be completed; split or re-export the PDF, or provide a text copy`,
+        retry: `PDF text extraction stopped: "${path}" could not be completed; retry later`,
+      }
+    case "pages":
+      return {
+        start: `PDF reader could not start: "${path}"; retry later`,
+        resource: `PDF page rendering stopped: "${path}" could not be completed; split or re-export the PDF`,
+        retry: `PDF page rendering stopped: "${path}" could not be completed; retry later`,
+      }
+    case "image":
+      return {
+        start: `image reader could not start: "${path}"; retry later`,
+        resource: `image decoding stopped: "${path}" could not be completed; provide a smaller copy of the image`,
+        retry: `image decoding stopped: "${path}" could not be completed; retry later`,
+      }
+  }
 }
 
 const extractionFailureMessage = (request: QueuedPdfRequest, code: FailureCode): string => {
-  const { reader, work, resourceRemedy } = FAILURE_WORDING[request.kind]
-  const { path } = request
+  const failureMessages = failureMessagesFor(request)
 
   switch (code) {
     case "pdf-start":
-      return `${reader} could not start: "${path}"; retry later`
+      return failureMessages.start
     case "pdf-resource":
-      return `${work} stopped: "${path}" could not be completed; ${resourceRemedy}`
+      return failureMessages.resource
     case "pdf-protocol":
     case "pdf-queue":
     case "pdf-closed":
     case "pdf-superseded":
-      return `${work} stopped: "${path}" could not be completed; retry later`
+      return failureMessages.retry
   }
 }
 
@@ -408,17 +410,20 @@ const EXPECTED_REPLY_KIND = {
   pages: "pages-result",
 } as const satisfies Record<RequestKind, PdfReply["kind"]>
 
-/** The base64 characters that `images` images within `outputBytes` in total can take: four per
- *  three bytes, plus up to four characters of padding per image. */
-const maxBase64Characters = (params: { outputBytes: number; images: number }): number => {
-  return 4 * Math.ceil(params.outputBytes / 3) + 4 * params.images
+/** The base64 characters that `imageCount` images within `outputBytes` in total can take: four
+ *  per three bytes, plus up to four characters of padding per image. */
+const maxBase64Characters = (params: { outputBytes: number; imageCount: number }): number => {
+  return 4 * Math.ceil(params.outputBytes / 3) + 4 * params.imageCount
 }
 
 /** True when a result carries more than its request allows: more pages than requested, or more
  *  image bytes than the output budget. Only a misbehaving child sends one. */
 const isOversizedResult = (reply: PdfReply, request: PdfRequest): boolean => {
   if (reply.kind === "image-result" && request.kind === "image") {
-    const allowed = maxBase64Characters({ outputBytes: request.maxImageOutputBytes, images: 1 })
+    const allowed = maxBase64Characters({
+      outputBytes: request.maxImageOutputBytes,
+      imageCount: 1,
+    })
     return reply.result.fitted.data.length > allowed
   }
   if (reply.kind === "pages-result" && request.kind === "pages") {
@@ -426,7 +431,7 @@ const isOversizedResult = (reply: PdfReply, request: PdfRequest): boolean => {
     const base64Characters = pages.reduce((total, page) => total + page.fitted.data.length, 0)
     const allowed = maxBase64Characters({
       outputBytes: request.maxImageOutputBytes,
-      images: pages.length,
+      imageCount: pages.length,
     })
     return pages.length > request.maxPdfRenderPages || base64Characters > allowed
   }
@@ -459,7 +464,7 @@ const awaitReply = async (child: ExtractionChild, request: PdfRequest): Promise<
  * Readies the child when it is new, then sends the request and reads the reply. The caller
  * aborts `signal` once the request has settled another way, which stops the memory limit step.
  */
-const serveRequest = async (
+const serveOnChild = async (
   child: ExtractionChild,
   request: PdfRequest,
   signal: AbortSignal,
@@ -643,7 +648,7 @@ export const createPdfExtractor = (params: {
     interruptActiveRequest = interruption.resolve
     try {
       const outcome = await Promise.race([
-        serveRequest(child, { ...request, deadlineAt }, requestAbort.signal, logger),
+        serveOnChild(child, { ...request, deadlineAt }, requestAbort.signal, logger),
         interruption.promise,
       ])
       // Aborted before settleRequest awaits the child's exit, so a memory limit step that fails
@@ -720,25 +725,22 @@ export const createPdfExtractor = (params: {
     const { startupDataKiB } = child
     const childPid = child.process.pid
 
-    if (startupDataKiB === undefined || !childPid) return
+    if (!startupDataKiB || !childPid) return
     try {
       const currentDataKiB = await readVmDataKiB(childPid)
-      const dataUseKiB = currentDataKiB === undefined ? undefined : currentDataKiB - startupDataKiB
-      const isWithinRetireLimit =
-        dataUseKiB !== undefined && dataUseKiB <= RETIRE_DATA_USE_MIB * 1024
+      const dataUseKiB = currentDataKiB ? currentDataKiB - startupDataKiB : undefined
+      const retireAboveKiB = RETIRE_DATA_USE_MIB * 1024
+      const isWithinRetireLimit = dataUseKiB !== undefined && dataUseKiB <= retireAboveKiB
 
       if (isWithinRetireLimit) return
-      logger.info("PDF child retired", {
-        childPid,
-        dataUseKiB,
-        retireAboveKiB: RETIRE_DATA_USE_MIB * 1024,
-      })
+      logger.info("PDF child retired", { childPid, dataUseKiB, retireAboveKiB })
     } catch (error) {
       logger.warn("PDF child data use could not be read", {
         childPid,
         ...describeErrorForLog(error),
       })
     }
+
     // The queue waits for the old child to be gone, as after a failure, so the next request's
     // child never overlaps it.
     await stopChild()

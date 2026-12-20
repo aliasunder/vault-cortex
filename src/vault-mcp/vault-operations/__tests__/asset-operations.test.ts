@@ -289,7 +289,7 @@ describe("readAssetContent — PDF page rendering (raw: true)", () => {
       fileBytes: 50_000,
       pageFailures: [
         {
-          page: 1,
+          pageNumber: 1,
           error: "[Error]: could not decode image",
           cause: "[Error]: Input image exceeds pixel limit",
         },
@@ -325,8 +325,8 @@ describe("readAssetContent — PDF page rendering (raw: true)", () => {
       totalPages: 2,
       fileBytes: 50_000,
       pageFailures: [
-        { page: 1, error: "[Error]: render failed" },
-        { page: 2, error: "[Error]: render failed again" },
+        { pageNumber: 1, error: "[Error]: render failed" },
+        { pageNumber: 2, error: "[Error]: render failed again" },
       ],
     })
     const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})

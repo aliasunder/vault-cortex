@@ -234,7 +234,9 @@ describe("PDF extraction protocol", () => {
         title: "Visual Doc",
         totalPages: 5,
         fileBytes: 50_000,
-        pageFailures: [{ page: 1, error: "[Error]: render failed", cause: "[Error]: bad image" }],
+        pageFailures: [
+          { pageNumber: 1, error: "[Error]: render failed", cause: "[Error]: bad image" },
+        ],
         stop: { reason: "cleanup", afterPage: 2, error: "[Error]: page 2 is still rendering" },
       },
     }

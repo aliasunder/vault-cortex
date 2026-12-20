@@ -188,8 +188,6 @@ export const fitImageToByteBudget = async (params: {
     // is a real reduction even when the overshoot is marginal. Descent clamps
     // to the 64px floor and encodes there before giving up — breaking only
     // when no further reduction is possible.
-    // Past the last rung, so later attempts fall back to mid-ladder quality.
-    qualityLadderIndex = QUALITY_LADDER.length
     const areaScale = Math.sqrt(params.budgetBytes / lastEncodedBytes)
     const nextLongEdgePx = Math.max(
       MIN_LONG_EDGE_PX,
@@ -197,6 +195,9 @@ export const fitImageToByteBudget = async (params: {
     )
 
     if (nextLongEdgePx >= longEdgePx) break
+
+    // Past the last rung, so later attempts fall back to mid-ladder quality.
+    qualityLadderIndex = QUALITY_LADDER.length
     longEdgePx = nextLongEdgePx
   }
 

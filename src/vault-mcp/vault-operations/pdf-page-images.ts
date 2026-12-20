@@ -23,7 +23,7 @@ export type RenderedPdfPage = Readonly<{
 }>
 
 /** A page that failed, with its error as describeErrorForLog writes it. */
-type PdfPageFailure = Readonly<{ page: number; error: string; cause?: string | undefined }>
+type PdfPageFailure = Readonly<{ pageNumber: number; error: string; cause?: string | undefined }>
 
 /** Why rendering ended before the last page it was asked for. */
 type PdfRenderStop =
@@ -156,7 +156,7 @@ const renderPdfPageImages = async (params: {
       } catch (error) {
         // fitImageToByteBudget wraps a page it cannot decode in a generic message, so the
         // decoder's reason is only in the cause, which describeErrorForLog keeps too
-        pageFailures.push({ page: pageNumber, ...describeErrorForLog(error) })
+        pageFailures.push({ pageNumber, ...describeErrorForLog(error) })
       }
       slowestPageMs = Math.max(slowestPageMs, now() - pageStartedAt)
 

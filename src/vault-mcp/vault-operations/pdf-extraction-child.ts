@@ -86,6 +86,7 @@ const readRequestedFile = async (request: PdfRequest) => {
     const storedPath = await readVisibleStoredPath({ vaultPath, fullPath })
     assertNotMarkdownNote({ resolvedPath: storedPath.names.join("/"), path })
   }
+
   // readAsset requires a logger; this one writes nowhere (see the header).
   const requestLogger = logger.child({ extractionRequestId: request.requestId })
   return vaultFs.readAsset({ vaultPath, path, maxBytes: request.maxFileBytes }, requestLogger)

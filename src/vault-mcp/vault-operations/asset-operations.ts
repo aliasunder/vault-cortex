@@ -140,8 +140,8 @@ const toPagesResult = (
   const { rendered, path } = params
   const { pages, pageFailures, stop, totalPages, fileBytes } = rendered
 
-  for (const { page, ...failure } of pageFailures) {
-    logger.warn("pdf_page_render_failed", { page, ...failure })
+  for (const { pageNumber, ...failure } of pageFailures) {
+    logger.warn("pdf_page_render_failed", { page: pageNumber, ...failure })
   }
   if (stop?.reason === "time") logger.info("pdf_page_render_stopped", { ...stop, totalPages })
   if (stop?.reason === "cleanup") logger.warn("pdf_page_render_stopped", { ...stop, totalPages })
