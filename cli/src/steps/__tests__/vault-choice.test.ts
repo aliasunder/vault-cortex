@@ -198,7 +198,7 @@ describe("chooseVault with the account's vaults", () => {
 
     expect(choice).toEqual({ vaultName: "Journal", vaultPassword: undefined })
     expect(scripted.errors).toEqual([
-      '2 vaults in your account are named "Notes", and the server finds its vault by name. To sync either, rename one in Obsidian and run init again. Pick another vault, or press Ctrl-C to stop.',
+      '2 vaults in your account are named "Notes", and the server finds its vault by name. To sync one of them, give it a name of its own in Obsidian and run init again. Pick another vault, or press Ctrl-C to stop.',
     ])
   })
 
@@ -267,7 +267,7 @@ describe("chooseVault with the account's vaults", () => {
         { id: "c", name: "Journal", password: "server-held" },
       ],
       picks: ["0", "2"],
-      refusal: `2 vaults in your account are named "${SHOWN_NAME_WITH_CONTROLS}", and the server finds its vault by name. To sync either, rename one in Obsidian and run init again. Pick another vault, or press Ctrl-C to stop.`,
+      refusal: `2 vaults in your account are named "${SHOWN_NAME_WITH_CONTROLS}", and the server finds its vault by name. To sync one of them, give it a name of its own in Obsidian and run init again. Pick another vault, or press Ctrl-C to stop.`,
     },
     {
       label: "an encryption version the Sync client can't open",

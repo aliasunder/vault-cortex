@@ -94,7 +94,7 @@ const getVaultSyncability = (
   if (sameNameCount > 1) {
     return {
       kind: "unsyncable",
-      reason: `${sameNameCount} vaults in your account are named "${toShownName(vault.name)}", and the server finds its vault by name. To sync either, rename one in Obsidian and run init again.`,
+      reason: `${sameNameCount} vaults in your account are named "${toShownName(vault.name)}", and the server finds its vault by name. To sync one of them, give it a name of its own in Obsidian and run init again.`,
     }
   }
   if (!vault.encrypted) {
