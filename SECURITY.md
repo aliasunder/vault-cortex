@@ -160,7 +160,7 @@ These effects are by design:
   (Templater's user scripts, Dataview's `dv.view()`), just as a note's
   `dataviewjs` block runs. A write checks only that an image's or PDF's
   bytes match the extension's format. `vault_move_file` can rename a file to
-  any non-markdown extension with no format check, except that while
+  any non-markdown extension with no format check; while
   [upload links](#upload-links) are on, a large image or PDF keeps an image
   or PDF extension.
 - A delete follows the vault's "Deleted files" setting, for notes and files
