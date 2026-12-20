@@ -41,9 +41,8 @@ export const runList = async (deps: ListDeps): Promise<number> => {
   // Plain output, so a folder path in the table stays copyable.
   prompts.print(formatInstallTable(installRows))
 
-  const hasContainerWithUnknownFolder = installRows.some((row) => {
-    return row.state !== "data only" && !row.installDir
-  })
+  const containerRows = installRows.filter((row) => row.state !== "data only")
+  const hasContainerWithUnknownFolder = containerRows.some((row) => !row.installDir)
   const hasDataOnlyRow = installRows.some((row) => row.state === "data only")
 
   if (hasContainerWithUnknownFolder) prompts.log(UNKNOWN_FOLDER_NOTE)

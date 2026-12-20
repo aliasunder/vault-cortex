@@ -102,6 +102,10 @@ const noteOtherInstalls = (deps: { prompts: Prompts; docker: DockerRunner }): vo
   if (installRows.length > 0) deps.prompts.log(describeOtherInstalls(installRows))
 }
 
+const findInstallDir = (instanceName: string, docker: DockerRunner): string | undefined => {
+  return readInstallRows(docker).find((row) => row.instanceName === instanceName)?.installDir
+}
+
 /** The host ports containers publish, where a runtime that can't list them counts as publishing none. */
 const readPublishedPorts = (docker: DockerRunner): ReadonlyArray<PublishedPort> => {
   return docker.publishedHostPorts() ?? []
@@ -144,8 +148,9 @@ const suggestInstanceName = (
   docker: DockerRunner,
 ): string | undefined => {
   const folderName = basename(params.targetDir).toLowerCase()
+  const invalidNameReason = describeInvalidInstanceName(folderName)
 
-  if (describeInvalidInstanceName(folderName)) return undefined
+  if (invalidNameReason) return undefined
   if (isInstanceNameInUse({ mode: params.mode, instanceName: folderName }, docker)) return undefined
   return folderName
 }
@@ -201,10 +206,11 @@ const nameInUseWithYesFlagMessage = (instanceName: string): string => {
  * existing install's folder, it names it, so a user who ran init from the
  * wrong folder can stop and use that install.
  */
-const inUseNameQuestion = (requestedName: string, docker: DockerRunner): string => {
-  const existingInstallDir = readInstallRows(docker).find((row) => {
-    return row.instanceName === requestedName
-  })?.installDir
+const inUseNameQuestion = (params: {
+  requestedName: string
+  existingInstallDir: string | undefined
+}): string => {
+  const { requestedName, existingInstallDir } = params
 
   if (!existingInstallDir) {
     return `An install named "${requestedName}" already exists on this machine (its container or data volumes are here). What should this install do?`
@@ -238,8 +244,10 @@ const chooseInUseNameAction = async (
     return "reuse"
   }
   if (otherAppImage) return "own-name"
+  const existingInstallDir = findInstallDir(requestedName, docker)
+
   return prompts.select(
-    inUseNameQuestion(requestedName, docker),
+    inUseNameQuestion({ requestedName, existingInstallDir }),
     [
       {
         value: "own-name",

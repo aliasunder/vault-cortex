@@ -4005,7 +4005,7 @@ describe("runInit names the installs already on the machine", () => {
       containers: [
         {
           name: "vault-cortex",
-          vaultCortexImage: true,
+          usesVaultCortexImage: true,
           status: "running",
           hostPort: 8000,
           installDir,

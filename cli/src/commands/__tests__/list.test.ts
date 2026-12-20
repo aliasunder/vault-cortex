@@ -13,7 +13,7 @@ const container = (
   overrides: Partial<InspectedContainer> & Pick<InspectedContainer, "name">,
 ): InspectedContainer => {
   return {
-    vaultCortexImage: true,
+    usesVaultCortexImage: true,
     status: "running",
     hostPort: 8000,
     installDir: undefined,
@@ -75,7 +75,7 @@ describe("runList", () => {
   it("says so when the machine has no installs", async () => {
     const scripted = createScriptedPrompts()
     const docker = dockerListing({
-      containers: [container({ name: "postgres", vaultCortexImage: false })],
+      containers: [container({ name: "postgres", usesVaultCortexImage: false })],
       volumeNames: ["pgdata"],
     })
 

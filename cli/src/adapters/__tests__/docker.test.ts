@@ -1044,7 +1044,7 @@ describe("parseInspectedContainers", () => {
     expect(parseInspectedContainers(inspectOutput)).toEqual([
       {
         name: "work",
-        vaultCortexImage: true,
+        usesVaultCortexImage: true,
         status: "running",
         hostPort: 8001,
         installDir: "/Users/Jane Doe/vaults/work",
@@ -1055,7 +1055,7 @@ describe("parseInspectedContainers", () => {
       },
       {
         name: "vault-cortex",
-        vaultCortexImage: true,
+        usesVaultCortexImage: true,
         status: "exited",
         hostPort: 8000,
         installDir: "/srv/vault-cortex",
@@ -1063,7 +1063,7 @@ describe("parseInspectedContainers", () => {
       },
       {
         name: "postgres",
-        vaultCortexImage: false,
+        usesVaultCortexImage: false,
         status: "running",
         hostPort: undefined,
         installDir: undefined,
@@ -1103,7 +1103,7 @@ describe("parseInspectedContainers", () => {
     expect(parseInspectedContainers(inspectOutput)).toEqual([
       {
         name: "work",
-        vaultCortexImage: true,
+        usesVaultCortexImage: true,
         status: "created",
         hostPort: undefined,
         installDir: undefined,

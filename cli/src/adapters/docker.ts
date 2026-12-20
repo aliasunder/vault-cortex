@@ -77,18 +77,20 @@ const VOLUME_MOUNTS: Readonly<Record<Mode, ReadonlyArray<{ volume: string; mount
     ],
   }
 
-const volumeName = (instanceName: string, volume: string): string => `${instanceName}_${volume}`
+const buildVolumeName = (instanceName: string, volume: string): string => {
+  return `${instanceName}_${volume}`
+}
 
 /** The named volumes an install of this mode and name mounts. */
 export const instanceVolumeNames = (params: { mode: Mode; instanceName: string }): string[] => {
   const { mode, instanceName } = params
-  return VOLUME_MOUNTS[mode].map(({ volume }) => volumeName(instanceName, volume))
+  return VOLUME_MOUNTS[mode].map(({ volume }) => buildVolumeName(instanceName, volume))
 }
 
 const volumeMountArgs = (mode: Mode, instanceName: string): string[] => {
   return VOLUME_MOUNTS[mode].flatMap(({ volume, mountPath }) => [
     "-v",
-    `${volumeName(instanceName, volume)}:${mountPath}`,
+    `${buildVolumeName(instanceName, volume)}:${mountPath}`,
   ])
 }
 
@@ -130,7 +132,7 @@ export type InspectedMount = {
 export type InspectedContainer = {
   name: string
   /** Whether it runs any tag or digest of the Vault Cortex image. */
-  vaultCortexImage: boolean
+  usesVaultCortexImage: boolean
   /** Docker's `.State.Status`: "running", "restarting", "exited", "created", … */
   status: string
   /** The first host port published for the server's port, when there is one. */
@@ -455,15 +457,18 @@ export const classifyDaemonStatus = (spawnResult: {
 }
 
 /**
- * Whether the name `docker container inspect` printed is this name. Docker
- * prints it with a leading slash; Podman and nerdctl print it bare.
+ * The container name in what `docker container inspect` printed for `.Name`.
+ * Docker prints it with a leading slash; Podman and nerdctl print it bare.
  */
+const readContainerName = (inspectedName: string): string => inspectedName.replace(/^\//, "")
+
+/** Whether the name `docker container inspect` printed is this name. */
 export const isContainerNamed = (params: {
   inspectedName: string
   instanceName: string
 }): boolean => {
   const { inspectedName, instanceName } = params
-  return inspectedName.trim().replace(/^\//, "") === instanceName
+  return readContainerName(inspectedName.trim()) === instanceName
 }
 
 /**
@@ -511,15 +516,16 @@ const CONTAINER_PORT_KEY_PATTERN = /^\d+\/(?<protocol>\w+)$/
  * A published host port ("8000"), or a range ("8000-8010") the runtime picks one
  * port from at start. An empty HostPort means the runtime picks any port.
  */
-const HOST_PORT_PATTERN = /^(\d+)(?:-(\d+))?$/
+const HOST_PORT_PATTERN = /^(?<firstPortText>\d+)(?:-(?<lastPortText>\d+))?$/
 
 /** Every port a HostPort value can claim; a range counts whole, since any of its ports may be the one in use. */
 const expandHostPort = (hostPort: string): number[] => {
-  const match = HOST_PORT_PATTERN.exec(hostPort)
+  const portFields = HOST_PORT_PATTERN.exec(hostPort)?.groups
 
-  if (!match) return []
-  const firstPort = Number(match[1])
-  const lastPort = match[2] ? Number(match[2]) : firstPort
+  if (!portFields) return []
+  const { firstPortText, lastPortText } = portFields
+  const firstPort = Number(firstPortText)
+  const lastPort = lastPortText ? Number(lastPortText) : firstPort
   return Array.from({ length: lastPort - firstPort + 1 }, (_, offset) => firstPort + offset)
 }
 
@@ -581,9 +587,8 @@ export const parsePublishedHostPorts = (inspectOutput: string): ReadonlyArray<Pu
     const portBindings = parseJsonOrUndefined(bindingsJson)
 
     if (!isJsonObject(portBindings)) return []
-    // Docker prints the name with a leading slash; Podman and nerdctl print it bare.
     const container = {
-      containerName: inspectedName.replace(/^\//, ""),
+      containerName: readContainerName(inspectedName),
       running: runningText === "true",
     }
     return Object.entries(portBindings).flatMap(([containerPort, bindings]) => {
@@ -657,9 +662,8 @@ const readInspectedContainer = (line: string): InspectedContainer | undefined =>
     return undefined
   }
   return {
-    // Docker prints the name with a leading slash; Podman and nerdctl print it bare.
-    name: name.replace(/^\//, ""),
-    vaultCortexImage: isVaultCortexImage(image),
+    name: readContainerName(name),
+    usesVaultCortexImage: isVaultCortexImage(image),
     status,
     hostPort: readServerHostPort(ports),
     installDir: readInstallDir(labels),
@@ -694,6 +698,7 @@ const CONTAINER_INSPECT_MAX_BUFFER_BYTES = 16 * 1024 * 1024
 const inspectContainers = (
   containerIds: ReadonlyArray<string>,
 ): ReadonlyArray<InspectedContainer> | undefined => {
+  if (containerIds.length === 0) return []
   const inspectResult = spawnSync(
     "docker",
     ["container", "inspect", "--format", INSPECTED_CONTAINER_FORMAT, ...containerIds],
@@ -749,9 +754,18 @@ const readDockerOutput = async (params: {
   }
 }
 
+/**
+ * How long `docker info` may wait for the daemon. A daemon that has not
+ * answered by then counts as not running (classifyDaemonStatus, step 3), so a
+ * hung daemon cannot stall the check.
+ */
+const DAEMON_STATUS_TIMEOUT_MS = 5_000
+
 export const createDockerRunner = (): DockerRunner => ({
   daemonStatus: () => {
-    return classifyDaemonStatus(spawnSync("docker", ["info"], { timeout: 5_000, encoding: "utf8" }))
+    return classifyDaemonStatus(
+      spawnSync("docker", ["info"], { timeout: DAEMON_STATUS_TIMEOUT_MS, encoding: "utf8" }),
+    )
   },
   // stdout is discarded: `docker run -d` prints only the container ID there,
   // which lands as a raw hex line between the wizard's prompts. stderr stays
@@ -784,11 +798,9 @@ export const createDockerRunner = (): DockerRunner => ({
     return spawnSync("docker", ["volume", "inspect", volumeName]).status === 0
   },
   publishedHostPorts: () => {
-    const listResult = spawnSync("docker", ["container", "ls", "-aq"], { encoding: "utf8" })
+    const containerIds = listContainerIds()
 
-    if (listResult.status !== 0) return undefined
-    const containerIds = listResult.stdout.split("\n").filter(Boolean)
-
+    if (!containerIds) return undefined
     if (containerIds.length === 0) return []
     const inspectResult = spawnSync(
       "docker",
@@ -805,7 +817,7 @@ export const createDockerRunner = (): DockerRunner => ({
     const containerIds = listContainerIds()
 
     if (!containerIds) return undefined
-    const containers = containerIds.length === 0 ? [] : inspectContainers(containerIds)
+    const containers = inspectContainers(containerIds)
 
     if (!containers) return undefined
     const volumeNames = listVolumeNames()

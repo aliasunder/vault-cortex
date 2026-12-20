@@ -13,7 +13,7 @@ const vaultCortexContainer = (
   overrides: Partial<InspectedContainer> & Pick<InspectedContainer, "name">,
 ): InspectedContainer => {
   return {
-    vaultCortexImage: true,
+    usesVaultCortexImage: true,
     status: "running",
     hostPort: 8000,
     installDir: undefined,
@@ -105,7 +105,7 @@ describe("buildInstallList", () => {
   it("leaves out containers of other images", () => {
     const installRows = buildInstallList({
       containers: [
-        vaultCortexContainer({ name: "postgres", vaultCortexImage: false }),
+        vaultCortexContainer({ name: "postgres", usesVaultCortexImage: false }),
         vaultCortexContainer({ name: "work", mounts: [bindVault] }),
       ],
       volumeNames: [],
@@ -165,7 +165,7 @@ describe("buildInstallList", () => {
       containers: [
         vaultCortexContainer({
           name: "other-app",
-          vaultCortexImage: false,
+          usesVaultCortexImage: false,
           mounts: [{ type: "volume", name: "app_mcp_data", destination: "/data" }],
         }),
       ],
