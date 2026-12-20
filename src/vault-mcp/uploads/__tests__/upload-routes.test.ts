@@ -402,8 +402,10 @@ describe("PUT /upload", () => {
       code,
       headers: { "Content-Length": pngBytes.length },
     })
-    answer.catch(() => {
-      // The aborted request ends with a socket error, which this test expects.
+    // Attached now, so the rejection the destroy below causes is never unhandled.
+    const answerRejected = expect(answer).rejects.toMatchObject({
+      message: "socket hang up",
+      code: "ECONNRESET",
     })
 
     clientRequest.write(pngBytes.subarray(0, 10))
@@ -417,7 +419,8 @@ describe("PUT /upload", () => {
       laterAnswers.push(await upload({ port: server.port, code, body: jpegBytes }))
     }
 
-    expect(settleUpload).toHaveBeenCalledWith({ upload: expect.anything(), written: false })
+    await answerRejected
+    expect(settleUpload).toHaveBeenCalledWith({ upload: expect.anything(), outcome: "refused" })
     expect(laterAnswers.map((laterAnswer) => laterAnswer.status)).toEqual([400, 400, 404])
     expect(await listVault(server.vaultPath)).toEqual([])
   })
@@ -444,8 +447,10 @@ describe("PUT /upload", () => {
         code,
         headers: { "Content-Length": csvBytes.length },
       })
-      answer.catch(() => {
-        // The destroyed request ends with a socket error, which this test expects.
+      // Attached now, so the rejection the destroy below causes is never unhandled.
+      const answerRejected = expect(answer).rejects.toMatchObject({
+        message: "socket hang up",
+        code: "ECONNRESET",
       })
       const writeAssetBytes = vi
         .spyOn(assetOperations, "writeAssetBytes")
@@ -460,7 +465,8 @@ describe("PUT /upload", () => {
       await vi.waitFor(() => expect(settleUpload).toHaveBeenCalledTimes(1))
       const retryAnswer = await upload({ port: server.port, code, body: csvBytes })
 
-      expect(settleUpload).toHaveBeenCalledWith({ upload: expect.anything(), written: true })
+      await answerRejected
+      expect(settleUpload).toHaveBeenCalledWith({ upload: expect.anything(), outcome: "written" })
       expect(retryAnswer.status).toBe(404)
       expect(await readFile(join(server.vaultPath, path))).toEqual(csvBytes)
     },
@@ -496,23 +502,46 @@ describe("PUT /upload", () => {
     expect(await listVault(server.vaultPath)).toEqual([])
   })
 
-  it("answers 500 to a failure of the server's own disk", async () => {
+  it("answers 500 with the remedy to a failure of the server's own disk, charging no attempt", async () => {
     const server = await startUploadServer()
     const code = server.createLink("attachments/dot.png")
     const diskError = Object.assign(new Error("ENOSPC: no space left on device, write"), {
       code: "ENOSPC",
+      syscall: "write",
     })
-    const writeAssetBytes = vi
-      .spyOn(assetOperations, "writeAssetBytes")
-      .mockRejectedValueOnce(diskError)
+    const writeAssetBytes = vi.spyOn(assetOperations, "writeAssetBytes")
     onTestFinished(() => writeAssetBytes.mockRestore())
+    for (let failure = 1; failure <= 3; failure += 1)
+      writeAssetBytes.mockRejectedValueOnce(diskError)
 
-    const answer = await upload({ port: server.port, code, body: pngBytes })
+    const failedAnswers = []
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      failedAnswers.push(await upload({ port: server.port, code, body: pngBytes }))
+    }
+    const laterAnswer = await upload({ port: server.port, code, body: pngBytes })
 
-    expect({ status: answer.status, text: answer.text }).toEqual({
-      status: 500,
-      text: "[Error]: ENOSPC: no space left on device, write\n",
+    expect(failedAnswers.map((answer) => ({ status: answer.status, text: answer.text }))).toEqual(
+      Array.from({ length: 3 }, () => ({
+        status: 500,
+        text: "[Error]: ENOSPC: no space left on device, write. The disk is full; ask the vault's owner to free space.\n",
+      })),
+    )
+    // Three refusals would have ended the link; three failures leave it usable.
+    expect(laterAnswer.status).toBe(200)
+  })
+
+  it("takes the Bearer scheme in any letter case", async () => {
+    const server = await startUploadServer()
+    const code = server.createLink("attachments/dot.png")
+
+    const answer = await upload({
+      port: server.port,
+      code: undefined,
+      body: pngBytes,
+      headers: { Authorization: `bearer ${code}` },
     })
+
+    expect(answer.status).toBe(200)
   })
 
   it("logs no upload code, for a write, a 413, an aborted body or a disk failure", async () => {
@@ -535,13 +564,16 @@ describe("PUT /upload", () => {
       code: abortedCode,
       headers: { "Content-Length": pngBytes.length },
     })
-    aborted.answer.catch(() => {
-      // The aborted request ends with a socket error, which this test expects.
+    // Attached now, so the rejection the destroy below causes is never unhandled.
+    const abortedRejected = expect(aborted.answer).rejects.toMatchObject({
+      message: "socket hang up",
+      code: "ECONNRESET",
     })
     aborted.clientRequest.write(pngBytes.subarray(0, 10))
     await vi.waitFor(() => expect(claimUpload).toHaveBeenCalledTimes(3))
     aborted.clientRequest.destroy()
     await vi.waitFor(() => expect(settleUpload).toHaveBeenCalledTimes(3))
+    await abortedRejected
     writeAssetBytes.mockRejectedValueOnce(
       Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" }),
     )

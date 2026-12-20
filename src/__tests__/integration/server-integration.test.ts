@@ -2661,21 +2661,16 @@ describe("UPLOAD_LINKS_ENABLED=true", () => {
     headers: z.object({ Authorization: z.string() }),
   })
 
-  it("lists 37 tools, vault_get_upload_link among them", async () => {
-    const names = await toolNames(client)
-
-    expect(names).toHaveLength(37)
-    expect(names).toContain("vault_get_upload_link")
+  it("lists the default tools and vault_get_upload_link", async () => {
+    expect(await toolNames(client)).toEqual(
+      [...DEFAULT_TOOL_NAMES, "vault_get_upload_link"].toSorted(),
+    )
   })
 
   it("writes a PNG sent to the link vault_get_upload_link returns, byte for byte, once", async () => {
     const path = "Scratch/uploaded.png"
     onTestFinished(() => rm(join(vaultPath, path), { force: true }))
-    // A one-pixel PNG
-    const pngBytes = Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==",
-      "base64",
-    )
+    const pngBytes = Buffer.from(ONE_PIXEL_PNG_BASE64, "base64")
     const sha256 = createHash("sha256").update(pngBytes).digest("hex")
 
     const linkResult = await callTool({ client, name: "vault_get_upload_link", args: { path } })

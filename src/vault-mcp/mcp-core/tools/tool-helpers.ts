@@ -19,6 +19,7 @@ import { appendRemedy, remedyForCodedError } from "../utils/coded-error-remedy.j
 import { isTagsKey } from "../../obsidian-markdown/tags.js"
 import { vaultFs } from "../../vault-operations/vault-filesystem.js"
 import type { MoveParams } from "../../vault-operations/mover.js"
+import type { AssetWriteResult } from "../../vault-operations/asset-operations.js"
 import { resolveEffectiveProtectedPaths } from "../../vault-operations/vault-folder-config.js"
 import {
   OverwriteBlockedError,
@@ -180,6 +181,22 @@ export const dateFilterSchema = createStrictInputObject({
 /** One-line, model-facing summary of a paged text read: the window served,
  *  the paged text's total line count, and the next start_line when more
  *  remains — shared by vault_read_note and vault_read_file. */
+/** The answer to a file write, from vault_write_file or an upload link: the
+ *  size and SHA-256 of an image or PDF let the caller check its bytes. */
+export const formatAssetWriteResult = (params: {
+  path: string
+  writeResult: AssetWriteResult
+}): string => {
+  const { path, writeResult } = params
+
+  switch (writeResult.kind) {
+    case "text":
+      return `Wrote ${path}`
+    case "binary":
+      return `Wrote ${path} (${writeResult.bytes} bytes, SHA-256 ${writeResult.sha256})`
+  }
+}
+
 export const formatTextWindow = (path: string, lineWindow: LineWindow): string => {
   const { startLine, endLine, totalLines } = lineWindow
 

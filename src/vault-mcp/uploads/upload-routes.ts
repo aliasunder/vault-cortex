@@ -8,11 +8,13 @@ import { Router } from "express"
 import type { Request, Response } from "express"
 import type { Logger } from "../../logger.js"
 import type { ClientIpResolver } from "../../client-ip.js"
+import { parseBearer } from "../../auth.js"
 import { describeErrorForLog, describeErrorRelativeTo } from "../../utils/describe-error.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { assetOperations } from "../vault-operations/asset-operations.js"
-import type { AssetWriteResult } from "../vault-operations/asset-operations.js"
-import type { ClaimedUpload, UploadLinks } from "./upload-links.js"
+import { formatAssetWriteResult } from "../mcp-core/tools/tool-helpers.js"
+import { appendRemedy, remedyForCodedError } from "../mcp-core/utils/coded-error-remedy.js"
+import type { ClaimedUpload, UploadLinks, UploadOutcome } from "./upload-links.js"
 
 export const UPLOAD_ROUTE_PATH = "/upload"
 
@@ -21,20 +23,10 @@ export const UPLOAD_ROUTE_PATH = "/upload"
 // connection takes longer, but most uploads are small images.
 const BUSY_RETRY_AFTER_S = 5
 
-const BEARER_PREFIX = "Bearer "
-
 type BodyReadOutcome =
   | Readonly<{ status: "read"; bytes: Uint8Array }>
   | Readonly<{ status: "too_large" }>
   | Readonly<{ status: "aborted" }>
-
-/** The code a request carries in `Authorization: Bearer <code>`, or undefined. */
-const readUploadCode = (req: Request): string | undefined => {
-  const authorization = req.get("authorization")
-
-  if (!authorization?.startsWith(BEARER_PREFIX)) return undefined
-  return authorization.slice(BEARER_PREFIX.length).trim() || undefined
-}
 
 /** Reads the request body into memory, stopping at maxBytes so an oversized
  *  body is never held whole. A body that stops before its end (the client
@@ -81,15 +73,6 @@ const sendText = (res: Response, status: number, text: string): void => {
   res.status(status).set("Cache-Control", "no-store").type("text/plain").send(`${text}\n`)
 }
 
-const formatUploadResult = (path: string, result: AssetWriteResult): string => {
-  switch (result.kind) {
-    case "text":
-      return `Wrote ${path}`
-    case "binary":
-      return `Wrote ${path} (${result.bytes} bytes, SHA-256 ${result.sha256})`
-  }
-}
-
 /** Builds PUT /upload. Mounted only when the link tool is enabled. */
 export const createUploadRoutes = (params: {
   vaultPath: string
@@ -101,26 +84,26 @@ export const createUploadRoutes = (params: {
   const { vaultPath, windowsBindMount, uploadLinks, resolveClientIp } = params
   const router = Router()
 
-  /** Writes a claimed upload's body. Returns whether the file was written:
-   *  once the save resolves the file is published, so the link is used even
-   *  when the answer never reaches the client. */
+  /** Writes a claimed upload's body and answers the request. Once the save
+   *  resolves the file is published, so the outcome is "written" even when the
+   *  answer never reaches the client. */
   const writeClaimedUpload = async (
     upload: ClaimedUpload,
     req: Request,
     res: Response,
     uploadLogger: Logger,
-  ): Promise<boolean> => {
+  ): Promise<UploadOutcome> => {
     const body = await readRequestBody(req, upload.maxBytes)
 
     if (body.status === "too_large") {
       uploadLogger.warn("upload_received", { outcome: "too_large" })
       res.set("Connection", "close")
       sendText(res, 413, `the file is larger than this link's limit of ${upload.maxBytes} bytes`)
-      return false
+      return "refused"
     }
     if (body.status === "aborted") {
       uploadLogger.warn("upload_received", { outcome: "aborted" })
-      return false
+      return "refused"
     }
 
     const writeParams = {
@@ -134,25 +117,32 @@ export const createUploadRoutes = (params: {
     try {
       const result = await assetOperations.writeAssetBytes(writeParams, uploadLogger)
       uploadLogger.info("upload_received", { outcome: "written", bytes: body.bytes.length })
-      sendText(res, 200, formatUploadResult(upload.path, result))
-      return true
+      sendText(res, 200, formatAssetWriteResult({ path: upload.path, writeResult: result }))
+      return "written"
     } catch (error) {
       // An error the server throws itself is a refusal of this upload (a
       // wrong format, a cut file, an existing file); a coded Node error is a
-      // failure of the server's own disk.
-      const refused = !isErrnoException(error)
+      // failure of the server's own disk. Either answer carries the remedy
+      // vault_write_file gives for the same error.
+      const outcome = isErrnoException(error) ? "failed" : "refused"
+      const message = describeErrorRelativeTo({ error, directory: vaultPath })
+
       uploadLogger.warn("upload_received", {
-        outcome: refused ? "refused" : "failed",
+        outcome,
         bytes: body.bytes.length,
         ...describeErrorForLog(error),
       })
-      sendText(res, refused ? 400 : 500, describeErrorRelativeTo({ error, directory: vaultPath }))
-      return false
+      sendText(
+        res,
+        outcome === "failed" ? 500 : 400,
+        appendRemedy({ message, remedy: remedyForCodedError(error) }),
+      )
+      return outcome
     }
   }
 
   router.put(UPLOAD_ROUTE_PATH, async (req, res) => {
-    const code = readUploadCode(req)
+    const code = parseBearer(req.get("authorization"))
     const claim = code ? uploadLinks.claimUpload(code) : { status: "not_found" as const }
 
     switch (claim.status) {
@@ -176,17 +166,18 @@ export const createUploadRoutes = (params: {
     })
 
     // writeClaimedUpload answers its own errors; this catch is for a fault in
-    // that answer itself, and the finally settles the claim whatever happens,
-    // so a slot is never held and a link never stays claimed.
-    let written = false
+    // that answer itself, a failure of the server's, and the finally settles
+    // the claim whatever happens, so a slot is never held and a link never
+    // stays claimed.
+    let outcome: UploadOutcome = "failed"
 
     try {
-      written = await writeClaimedUpload(upload, req, res, uploadLogger)
+      outcome = await writeClaimedUpload(upload, req, res, uploadLogger)
     } catch (error) {
       uploadLogger.error("upload_failed", describeErrorForLog(error))
       if (!res.headersSent) sendText(res, 500, "the upload failed on the server")
     } finally {
-      uploadLinks.settleUpload({ upload, written })
+      uploadLinks.settleUpload({ upload, outcome })
     }
   })
 

@@ -513,7 +513,7 @@ credential, sent as `Authorization: Bearer <code>`. The route exists only with
   sits in the agent's transcript and, once the command runs, in its shell
   history
 - **One write, few tries** — a written file uses the link up, even when the
-  answer never reaches the client; a third failed upload ends it; a code
+  answer never reaches the client; a third refused upload ends it; a code
   claimed by a running upload, used, expired or unknown gets one identical 404
 - **No rate limit** — a limiter that counted requests before checking the
   code would let anyone sharing the owner's IP block valid uploads, and an

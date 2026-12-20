@@ -13,8 +13,10 @@ import { assetOperations } from "../vault-operations/asset-operations.js"
 // the file and running the returned command, and expiry is judged only when an
 // upload starts, so a slow upload begun in time still finishes.
 const UPLOAD_LINK_TTL_S = 5 * 60
-// A refused upload (a wrong format, a cut file, a body over the limit) can be
-// sent again after a fix; the third failure ends the link.
+// A refused upload (a wrong format, a cut file, a body over the limit, a body
+// that stops early) can be sent again after a fix; the third refusal ends the
+// link. A failure of the server's own disk is not counted, so the returned
+// curl command's retries of a 500 leave the link usable and end on its cause.
 const MAX_UPLOAD_ATTEMPTS = 3
 // Bodies are held in memory while they arrive, so this many uploads at once
 // hold up to this many times MAX_FILE_BYTES.
@@ -54,6 +56,10 @@ export type ClaimedUpload = Readonly<{
   approvedBy: string | undefined
 }>
 
+/** How a claimed upload ended: the file was saved, the upload was refused (its
+ *  content, its size, or a body that stopped early), or the server failed. */
+export type UploadOutcome = "written" | "refused" | "failed"
+
 /** The result of presenting a code: claimed for this request, unknown (or used,
  *  expired, or claimed by another request that is still running), or valid with
  *  both upload slots busy. */
@@ -79,7 +85,7 @@ export type UploadLinks = {
     logger: Logger,
   ) => UploadLink
   claimUpload: (code: string) => ClaimOutcome
-  settleUpload: (params: { upload: ClaimedUpload; written: boolean }) => void
+  settleUpload: (params: { upload: ClaimedUpload; outcome: UploadOutcome }) => void
 }
 
 const hashCode = (code: string): string => {
@@ -167,7 +173,6 @@ export const createUploadLinks = ({
 
     activeUploads += 1
     record.state = "uploading"
-    record.attempts += 1
     return {
       status: "claimed",
       upload: {
@@ -181,17 +186,20 @@ export const createUploadLinks = ({
     }
   }
 
-  /** Ends a claimed upload. A written file uses the link up; a failure returns
-   *  it to pending while it has attempts left and has not expired. Called only
-   *  after the save has resolved, so a save still running never frees the link
-   *  for another request. */
-  const settleUpload: UploadLinks["settleUpload"] = ({ upload, written }) => {
+  /** Ends a claimed upload. A written file uses the link up. A refusal counts
+   *  one attempt; a refused or failed upload returns the link to pending while
+   *  it has attempts left and has not expired. Called only after the save has
+   *  resolved, so a save still running never frees the link for another
+   *  request. */
+  const settleUpload: UploadLinks["settleUpload"] = ({ upload, outcome }) => {
     const record = records.get(upload.codeHash)
 
     activeUploads -= 1
     if (!record) return
+    if (outcome === "refused") record.attempts += 1
 
-    const linkUsable = !written && record.attempts < MAX_UPLOAD_ATTEMPTS && !isExpired(record)
+    const linkUsable =
+      outcome !== "written" && record.attempts < MAX_UPLOAD_ATTEMPTS && !isExpired(record)
 
     if (!linkUsable) {
       records.delete(upload.codeHash)

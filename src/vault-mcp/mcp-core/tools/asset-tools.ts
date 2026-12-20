@@ -4,7 +4,7 @@ import { z } from "zod"
 import type { CallToolResult } from "@modelcontextprotocol/server"
 import { MAX_TEXT_OUTPUT_BYTES } from "../../vault-operations/asset-text.js"
 import { assetOperations } from "../../vault-operations/asset-operations.js"
-import type { AssetReadResult, AssetWriteResult } from "../../vault-operations/asset-operations.js"
+import type { AssetReadResult } from "../../vault-operations/asset-operations.js"
 import {
   resolveVaultRelativePath,
   vaultFs,
@@ -17,6 +17,7 @@ import { TOOL_NAMES } from "../tool-registry.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import { MAX_TEXT_UPLOAD_BYTES, type UploadLink } from "../../uploads/upload-links.js"
 import {
+  formatAssetWriteResult,
   formatDeleteResult,
   formatTextWindow,
   MAX_GLOB_LENGTH,
@@ -96,20 +97,6 @@ const formatAssetReadResult = (result: AssetReadResult): CallToolResult["content
       const contentBlock = { type: "text" as const, text: result.text }
       return [metadataBlock, contentBlock]
     }
-  }
-}
-
-const formatAssetWriteResult = (params: {
-  path: string
-  writeResult: AssetWriteResult
-}): string => {
-  const { path, writeResult } = params
-
-  switch (writeResult.kind) {
-    case "text":
-      return `Wrote ${path}`
-    case "binary":
-      return `Wrote ${path} (${writeResult.bytes} bytes, SHA-256 ${writeResult.sha256})`
   }
 }
 
@@ -379,7 +366,7 @@ Example: vault_get_upload_link({ path: "attachments/photo.jpg", overwrite: true 
 
 When to use: The file is on a machine where you can run curl, and is more than a few KB, too large to send as base64${whenToolEnabledText("vault_write_file", " to vault_write_file")}.${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
 
-Behavior: The link writes one file at path, once, within 5 minutes, up to ${config.maxFileBytes} bytes for an image or a PDF and ${Math.min(config.maxFileBytes, MAX_TEXT_UPLOAD_BYTES)} bytes for any other file. The upload gets the checks of a write: an image (${imageExtensions}) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text. A refused upload can be sent again; the third failure ends the link. Once the file is written the link is used, even if curl's answer is lost${whenToolEnabledText("vault_list_files", ", so check with vault_list_files before asking for another")}.
+Behavior: The link writes one file at path, once, within 5 minutes, up to ${config.maxFileBytes} bytes for an image or a PDF and ${Math.min(config.maxFileBytes, MAX_TEXT_UPLOAD_BYTES)} bytes for any other file. The upload gets the checks of a write: an image (${imageExtensions}) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text. A refused upload can be sent again; the third refusal ends the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost${whenToolEnabledText("vault_list_files", ", so check with vault_list_files before asking for another")}.
 
 Errors:
 - "not a file: … is a markdown note" — the path ends in .md; ${writeMarkdownNoteRemedy}

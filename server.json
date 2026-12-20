@@ -137,7 +137,7 @@
         },
         {
           "name": "FILE_TOOLS_ENABLED",
-          "description": "Enable or disable file tools (vault_read_file, vault_write_file, vault_delete_file, vault_move_file, vault_list_files). When false, file tools are hidden and server metadata omits file tool references.",
+          "description": "Enable or disable file tools (vault_read_file, vault_write_file, vault_delete_file, vault_move_file, vault_list_files, and vault_get_upload_link with UPLOAD_LINKS_ENABLED). When false, file tools are hidden and server metadata omits file tool references.",
           "default": "true"
         },
         {
@@ -248,7 +248,7 @@
         },
         {
           "name": "MAX_FILE_BYTES",
-          "description": "Largest file vault_read_file will read, in bytes. Reading a larger file returns an error instead of content.",
+          "description": "Largest file vault_read_file will read, and largest image or PDF an upload link takes, in bytes. Reading a larger file returns an error instead of content.",
           "default": "52428800",
           "format": "number"
         },

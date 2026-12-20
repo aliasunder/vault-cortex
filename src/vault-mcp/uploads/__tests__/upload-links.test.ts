@@ -138,7 +138,7 @@ describe("createLink", () => {
     for (let linkIndex = 1; linkIndex < 100; linkIndex += 1) {
       createTestLink(uploadLinks, `attachments/file-${linkIndex}.png`)
     }
-    uploadLinks.settleUpload({ upload: requireClaim(uploadLinks, firstCode), written: true })
+    uploadLinks.settleUpload({ upload: requireClaim(uploadLinks, firstCode), outcome: "written" })
 
     expect(createTestLink(uploadLinks)).toMatch(/^[A-Za-z0-9_-]{43}$/)
   })
@@ -220,7 +220,7 @@ describe("claimUpload", () => {
     const uploadLinks = createTestLinks()
     const code = createTestLink(uploadLinks)
 
-    uploadLinks.settleUpload({ upload: requireClaim(uploadLinks, code), written: true })
+    uploadLinks.settleUpload({ upload: requireClaim(uploadLinks, code), outcome: "written" })
 
     expect(uploadLinks.claimUpload(code)).toEqual({ status: "not_found" })
   })
@@ -252,11 +252,11 @@ describe("claimUpload", () => {
     const thirdCode = createTestLink(uploadLinks, "c.png")
 
     const busyClaim = uploadLinks.claimUpload(thirdCode)
-    uploadLinks.settleUpload({ upload: firstUpload, written: true })
-    // Three failures end a link; had the busy answer counted, the third
+    uploadLinks.settleUpload({ upload: firstUpload, outcome: "written" })
+    // Three refusals end a link; had the busy answer counted, the third
     // claim below would find nothing.
     for (let attempt = 1; attempt <= 2; attempt += 1) {
-      uploadLinks.settleUpload({ upload: requireClaim(uploadLinks, thirdCode), written: false })
+      uploadLinks.settleUpload({ upload: requireClaim(uploadLinks, thirdCode), outcome: "refused" })
     }
 
     expect(busyClaim).toEqual({ status: "busy" })
@@ -269,41 +269,52 @@ describe("claimUpload", () => {
     requireClaim(uploadLinks, createTestLink(uploadLinks, "b.png"))
     const thirdCode = createTestLink(uploadLinks, "c.png")
 
-    uploadLinks.settleUpload({ upload: firstUpload, written: false })
+    uploadLinks.settleUpload({ upload: firstUpload, outcome: "refused" })
 
     expect(uploadLinks.claimUpload(thirdCode).status).toBe("claimed")
   })
 })
 
 describe("settleUpload", () => {
-  it("returns a link to pending after a failed upload", () => {
+  it("returns a link to pending after a refused upload", () => {
     const uploadLinks = createTestLinks()
     const code = createTestLink(uploadLinks)
 
-    uploadLinks.settleUpload({ upload: requireClaim(uploadLinks, code), written: false })
+    uploadLinks.settleUpload({ upload: requireClaim(uploadLinks, code), outcome: "refused" })
 
     expect(uploadLinks.claimUpload(code).status).toBe("claimed")
   })
 
-  it("ends a link at its third failed upload", () => {
+  it("ends a link at its third refused upload", () => {
     const uploadLinks = createTestLinks()
     const code = createTestLink(uploadLinks)
 
     for (let attempt = 1; attempt <= 3; attempt += 1) {
-      uploadLinks.settleUpload({ upload: requireClaim(uploadLinks, code), written: false })
+      uploadLinks.settleUpload({ upload: requireClaim(uploadLinks, code), outcome: "refused" })
     }
 
     expect(uploadLinks.claimUpload(code)).toEqual({ status: "not_found" })
   })
 
-  it("ends a link whose upload failed after it expired", () => {
+  it("charges no attempt when the server itself fails", () => {
+    const uploadLinks = createTestLinks()
+    const code = createTestLink(uploadLinks)
+
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      uploadLinks.settleUpload({ upload: requireClaim(uploadLinks, code), outcome: "failed" })
+    }
+
+    expect(uploadLinks.claimUpload(code).status).toBe("claimed")
+  })
+
+  it("ends a link whose upload was refused after it expired", () => {
     useFakeClock()
     const uploadLinks = createTestLinks()
     const code = createTestLink(uploadLinks)
     const upload = requireClaim(uploadLinks, code)
 
     vi.advanceTimersByTime(5 * 60 * 1000)
-    uploadLinks.settleUpload({ upload, written: false })
+    uploadLinks.settleUpload({ upload, outcome: "refused" })
     vi.setSystemTime(new Date("2026-12-19T12:00:00.000Z"))
 
     // With the clock back inside the window, only a deleted record can answer
@@ -318,7 +329,7 @@ describe("settleUpload", () => {
     const upload = requireClaim(uploadLinks, code)
 
     vi.advanceTimersByTime(8 * 60 * 1000)
-    uploadLinks.settleUpload({ upload, written: true })
+    uploadLinks.settleUpload({ upload, outcome: "written" })
 
     expect(uploadLinks.claimUpload(code)).toEqual({ status: "not_found" })
     expect(uploadLinks.claimUpload(createTestLink(uploadLinks)).status).toBe("claimed")

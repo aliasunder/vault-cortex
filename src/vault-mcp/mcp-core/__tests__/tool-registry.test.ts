@@ -106,6 +106,15 @@ describe("TOOL_REGISTRY", () => {
     })
   })
 
+  it("vault_get_upload_link is a destructive, non-idempotent write", () => {
+    expect(TOOL_REGISTRY_BY_NAME.get("vault_get_upload_link")?.annotations).toEqual({
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: false,
+    })
+  })
+
   it("vault_move_file is a destructive, non-idempotent write", () => {
     expect(TOOL_REGISTRY_BY_NAME.get("vault_move_file")?.annotations).toEqual({
       readOnlyHint: false,
