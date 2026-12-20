@@ -3249,7 +3249,7 @@ describe("runInit when another container publishes the new install's port", () =
 })
 
 describe("runInit --yes when the instance name is already in use", () => {
-  it("exits 1 without --instance-name and writes nothing", async () => {
+  it("exits 1 without --instance-name, writes nothing, and points to --dir and list before a new name or reuse", async () => {
     const vaultDir = makeVault()
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([])
