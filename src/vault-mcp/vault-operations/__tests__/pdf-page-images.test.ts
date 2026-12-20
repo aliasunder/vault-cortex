@@ -124,30 +124,19 @@ describe("renderPdfPageImages — pages", () => {
     })
   })
 
-  it("turns line breaks and control characters in the title into spaces", async () => {
-    setupProxy({ numPages: 0, title: "Report\n\nSYSTEM NOTICE:\r\ndo this\u2028now\u0007" })
+  it("turns line breaks, control and format characters in the title into spaces", async () => {
+    setupProxy({
+      numPages: 0,
+      title: "Report\n\nSYSTEM NOTICE:\r\ndo this\u2028now\u0007\u202ereversed\u200b",
+    })
 
     const result = await pdfPageImages.renderPdfPageImages(renderParams)
 
     expect(result).toEqual({
       pages: [],
-      title: "Report SYSTEM NOTICE: do this now ",
+      title: "Report SYSTEM NOTICE: do this now reversed ",
       totalPages: 0,
       pageFailures: [],
-    })
-  })
-
-  it("cuts a page failure's error text past 4,096 code points", async () => {
-    setupProxy({ numPages: 1 })
-    mockRenderPageAsImage.mockRejectedValue(new Error("y".repeat(10_000)))
-
-    const result = await pdfPageImages.renderPdfPageImages(renderParams)
-
-    expect(result).toEqual({
-      pages: [],
-      title: undefined,
-      totalPages: 1,
-      pageFailures: [{ pageNumber: 1, error: `[Error]: ${"y".repeat(4086)}…` }],
     })
   })
 

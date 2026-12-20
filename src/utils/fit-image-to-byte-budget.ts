@@ -23,8 +23,9 @@ import type { Metadata, OutputInfo } from "sharp"
  * `failOn: "none"` tolerates slightly-corrupt files. Sharp's default
  * limitInputPixels (~268 megapixels) refuses larger images, but a smaller one
  * can still need gigabytes to decode, so the server runs this only in a child
- * process with memory and time limits. limitSharpMemoryUse sets the sharp
- * options such a process needs before it runs the fit.
+ * process with memory and time limits. limitSharpMemoryUse and
+ * allowOnlyModelFormatLoaders set the sharp options such a process needs
+ * before it runs the fit.
  */
 
 /** Models downscale images beyond ~1568px on the long edge anyway, so pixels
@@ -100,6 +101,24 @@ const encodeAttempt = async (params: {
 export const limitSharpMemoryUse = (): void => {
   sharp.cache(false)
   sharp.concurrency(1)
+}
+
+// libvips' loaders for the formats in MODEL_SUPPORTED_FORMATS, the only ones the fit reads.
+const MODEL_FORMAT_LOADERS = [
+  "VipsForeignLoadJpegBuffer",
+  "VipsForeignLoadPngBuffer",
+  "VipsForeignLoadWebpBuffer",
+  "VipsForeignLoadNsgifBuffer",
+]
+
+/**
+ * Lets sharp decode only the formats a model accepts. sharp picks its loader from the bytes, not
+ * the file name, so without this an image named .png can reach libvips' SVG, TIFF or HEIF
+ * loaders, and the native parsers behind them.
+ */
+export const allowOnlyModelFormatLoaders = (): void => {
+  sharp.block({ operation: ["VipsForeignLoad"] })
+  sharp.unblock({ operation: MODEL_FORMAT_LOADERS })
 }
 
 /** One message for every image sharp cannot read the size and format of. */

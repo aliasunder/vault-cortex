@@ -636,6 +636,28 @@ describe("PDF extraction child", () => {
     60_000,
   )
 
+  it("refuses an SVG saved under an image name and serves the next image on the same child", async () => {
+    const { vaultPath, extractor, callerLogger } = await startRealExtractor("probe-pdf-child-svg-")
+    const png = await writeSmallPng(vaultPath)
+    await writeFile(
+      join(vaultPath, "drawing.png"),
+      '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="red"/></svg>',
+    )
+    const imageRead = { maxImageOutputBytes: IMAGE_BUDGET_BYTES }
+
+    const svgRead = extractor.fitImage({ path: "drawing.png", ...imageRead }, callerLogger)
+    expect(await svgRead.catch(errorRecord)).toEqual({
+      name: "Error",
+      message:
+        "could not decode image (the file is empty, damaged, not an image, or over about 268 million pixels)",
+      cause: "[Error]: Input buffer contains unsupported image format",
+    })
+    expect(await extractor.fitImage({ path: "small.png", ...imageRead }, callerLogger)).toEqual(
+      smallPngFit(png),
+    )
+    expect(spawn).toHaveBeenCalledTimes(1)
+  }, 60_000)
+
   it.skipIf(process.platform !== "linux")(
     "stops rendering a page of two million drawing operators and renders the next PDF on a new child",
     async () => {

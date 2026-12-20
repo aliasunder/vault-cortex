@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { buildMinimalPdf } from "../../obsidian-markdown/__tests__/pdf-fixture.js"
 import { pdfExtractionRequests } from "../pdf-extraction-requests.js"
+import { pdfPageImages } from "../pdf-page-images.js"
 import type { PdfRequest } from "../pdf-extraction-protocol.js"
 import { vaultFs } from "../vault-filesystem.js"
 import { stubLstatAliases } from "./helpers/stub-entry-identity.js"
@@ -158,6 +159,47 @@ describe("failure replies", () => {
       requestId: 9,
       name: "Error",
       message: `${"x".repeat(4095)}…`,
+    })
+  })
+
+  it("cuts a page failure's and a render stop's error text past 4,096 code points", async () => {
+    const vaultPath = await mkdtemp(join(tmpdir(), "probe-pdf-requests-page-errors-"))
+    onTestFinished(() => rm(vaultPath, { recursive: true, force: true }))
+    await writeFile(join(vaultPath, "doc.pdf"), buildMinimalPdf())
+    const renderSpy = vi.spyOn(pdfPageImages, "renderPdfPageImages").mockResolvedValueOnce({
+      pages: [],
+      title: undefined,
+      totalPages: 3,
+      pageFailures: [{ pageNumber: 1, error: "y".repeat(10_000), cause: "z".repeat(10_000) }],
+      stop: { reason: "cleanup", afterPage: 1, error: "w".repeat(10_000) },
+    })
+    onTestFinished(() => {
+      renderSpy.mockRestore()
+    })
+    const request: PdfRequest = {
+      kind: "pages",
+      requestId: 10,
+      vaultPath,
+      path: "doc.pdf",
+      maxFileBytes: 1_000_000,
+      maxImageOutputBytes: 49_152,
+      maxPdfRenderPages: 5,
+      deadlineAt: Date.now() + DISTANT_DEADLINE_MS,
+    }
+
+    expect(await pdfExtractionRequests.serveRequest(request)).toEqual({
+      kind: "pages-result",
+      requestId: 10,
+      result: {
+        pages: [],
+        title: undefined,
+        totalPages: 3,
+        fileBytes: buildMinimalPdf().length,
+        pageFailures: [
+          { pageNumber: 1, error: `${"y".repeat(4095)}…`, cause: `${"z".repeat(4095)}…` },
+        ],
+        stop: { reason: "cleanup", afterPage: 1, error: `${"w".repeat(4095)}…` },
+      },
     })
   })
 })

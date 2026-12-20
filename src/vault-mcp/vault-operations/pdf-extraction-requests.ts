@@ -80,6 +80,19 @@ const readRequestedFile = async (request: PdfRequest) => {
   return vaultFs.readAsset({ vaultPath, path, maxBytes: request.maxFileBytes }, requestLogger)
 }
 
+/** A page failure or render stop with its error text cut by capErrorText. */
+const capRenderErrorText = <Described extends { error: string; cause?: string | undefined }>(
+  described: Described,
+): Described => {
+  const { cause } = described
+
+  return {
+    ...described,
+    error: capErrorText(described.error),
+    ...(cause === undefined ? {} : { cause: capErrorText(cause) }),
+  }
+}
+
 const toFittedImageReply = (fitted: FittedImage): FittedImageReply => {
   return { ...fitted, data: fitted.data.toString("base64") }
 }
@@ -144,14 +157,15 @@ const replyToRequest = async (request: PdfRequest): Promise<PdfReply> => {
         ...page,
         fitted: toFittedImageReply(page.fitted),
       }))
+      const { stop } = pageImages
       return {
         kind: "pages-result",
         requestId,
         result: {
           ...pageImages,
           pages,
-          // The reply type's arrays are mutable, so the read-only list is copied into one.
-          pageFailures: [...pageImages.pageFailures],
+          pageFailures: pageImages.pageFailures.map(capRenderErrorText),
+          ...(stop?.reason === "cleanup" ? { stop: capRenderErrorText(stop) } : {}),
           fileBytes: asset.bytes,
         },
       }

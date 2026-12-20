@@ -1,6 +1,9 @@
 import { writeFile } from "node:fs/promises"
 import { describeError } from "../../utils/describe-error.js"
-import { limitSharpMemoryUse } from "../../utils/fit-image-to-byte-budget.js"
+import {
+  allowOnlyModelFormatLoaders,
+  limitSharpMemoryUse,
+} from "../../utils/fit-image-to-byte-budget.js"
 import { pdfExtractionRequests } from "./pdf-extraction-requests.js"
 import { capErrorText, pdfRequestSchema, type PdfReply } from "./pdf-extraction-protocol.js"
 
@@ -42,6 +45,7 @@ const requestOomPreference = async (): Promise<
 const main = async (): Promise<void> => {
   // Before the first request, so every image this process decodes runs with them.
   limitSharpMemoryUse()
+  allowOnlyModelFormatLoaders()
   const preference = await requestOomPreference()
   // With the parent gone, nobody would kill this process at the parent's deadline, so it exits.
   process.on("disconnect", () => process.exit(0))

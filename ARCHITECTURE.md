@@ -500,9 +500,12 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content and gives every ot
 **PDF extraction:** pdfjs and libvips parse untrusted input, and one crafted file can exhaust or stall a process, so every PDF text extraction, raw page render and image fit runs in one child process the server can limit, replace and outlive. The child reads each file itself, so the server holds only the result. `vault-operations/pdf-extractor.ts` owns the child; `pdf-extraction-child.ts` is its entry, `pdf-extraction-requests.ts` its request handling and `pdf-extraction-protocol.ts` its messages.
 
 - **Limits:** a 512 MiB V8 heap, a 20 s deadline per request and, on Linux, a data limit of 512 MiB above the startup footprint; neither memory limit is an RSS ceiling, and when the data limit cannot be applied every request fails. They bound memory and time, not code execution: the child runs as the server's user, with no token in its environment.
-- **Replacement:** a child that crashes, misses its deadline or is left holding most of its data limit is replaced on the next request.
-- **Scheduling:** one request at a time, tool reads ahead of indexing, so a long read delays the reads behind it.
-- **Visible limits:** a page whose images decode past the limit fails or renders partly white; progressive JPEGs above roughly 80 to 100 megapixels fail; the server holds copies of the result totalling about 3.7 times the delivered image bytes, so a raised `MAX_IMAGE_OUTPUT_BYTES` costs that much per read.
+- **Replacement:** a child that crashes, misses its deadline or is left holding more than three quarters of its data limit is replaced on the next request.
+- **Scheduling:** one request runs at a time, and tool reads go ahead of queued indexing, so a long read delays the reads behind it.
+- **Visible limits:**
+  - A PDF page whose images decode past the data limit fails the read, or renders partly white with no error.
+  - Progressive JPEGs above roughly 80 to 100 megapixels fail.
+  - The server holds copies of the result totalling about 3.7 times the delivered image bytes, so a raised `MAX_IMAGE_OUTPUT_BYTES` costs that much per read.
 
 How extracted text reaches the index, and when, is under [Indexing](#indexing).
 

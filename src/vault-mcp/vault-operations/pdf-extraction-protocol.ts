@@ -1,4 +1,5 @@
-/** The zod schemas of the IPC requests and replies between the PDF extractor and its child. */
+/** The zod schemas of the IPC requests and replies between the PDF extractor and its child, and
+ *  the helpers that keep a message within them. */
 
 import { z } from "zod"
 import { truncateToCodePointLimit } from "../../utils/truncate-to-code-point-limit.js"
@@ -6,7 +7,8 @@ import { truncateToCodePointLimit } from "../../utils/truncate-to-code-point-lim
 const requestIdSchema = z.number().int().nonnegative()
 
 // A PDF can make pdf.js quote any string it holds in an error, so error text from the child is cut
-// to this length before it is sent; a longer one breaks the protocol.
+// to this length before it is sent; a longer one breaks the protocol. The logger keeps an error's
+// description to the same length, so a cut message loses nothing the parent's log would keep.
 const MAX_ERROR_TEXT_CODE_POINTS = 4096
 // A code point takes at most two UTF-16 units, which is what zod's max counts.
 const errorTextSchema = z.string().max(MAX_ERROR_TEXT_CODE_POINTS * 2)

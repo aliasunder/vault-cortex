@@ -63,7 +63,7 @@ const formatAssetReadResult = (result: AssetReadResult): CallToolResult["content
         { type: "text", text: describeDeliveredImage(result) },
       ]
     case "pages": {
-      const titleSegment = result.title ? `, "${result.title}"` : ""
+      const titleSegment = result.title ? `, ${JSON.stringify(result.title)}` : ""
       const pluralizePages = (count: number): string => `${count} page${count === 1 ? "" : "s"}`
       const stoppedSegment = result.stoppedEarly
         ? " (rendering stopped early to stay within the server's limits)"
