@@ -17,6 +17,9 @@ import type { QueuedPdfRequest } from "../pdf-extraction-protocol.js"
 
 const CHILD_ENTRY = fileURLToPath(new URL("../pdf-extraction-child.ts", import.meta.url))
 const TSX_LOADER = createRequire(import.meta.url).resolve("tsx")
+const FAIL_OOM_PREFERENCE_WRITE = fileURLToPath(
+  new URL("./helpers/fail-oom-preference-write.ts", import.meta.url),
+)
 const PDF_TEXT = "Title: (untitled) | Pages: 1\n\nHello PDF"
 type ChildRequest =
   | Omit<Extract<QueuedPdfRequest, { kind: "read" }>, "vaultPath">
@@ -41,6 +44,13 @@ const nextReply = (child: ChildProcess): Promise<unknown> => {
   })
 }
 
+const killChildIfRunning = async (child: ChildProcess): Promise<void> => {
+  if (child.exitCode !== null || child.signalCode !== null) return
+  const closed = once(child, "close")
+  child.kill("SIGKILL")
+  await Promise.race([closed, delay(2_000)])
+}
+
 const startPdfChild = async () => {
   const vaultPath = await mkdtemp(join(tmpdir(), "probe-pdf-child-"))
   const child = spawn(process.execPath, ["--import", TSX_LOADER, CHILD_ENTRY], {
@@ -49,11 +59,7 @@ const startPdfChild = async () => {
     stdio: ["ignore", "pipe", "pipe", "ipc"],
   })
   onTestFinished(async () => {
-    if (child.exitCode === null && child.signalCode === null) {
-      const closed = once(child, "close")
-      child.kill("SIGKILL")
-      await Promise.race([closed, delay(2_000)])
-    }
+    await killChildIfRunning(child)
     await rm(vaultPath, { recursive: true, force: true })
   })
   // Output can arrive in several chunks before or after the IPC reply.
@@ -96,6 +102,27 @@ describe("PDF extraction child admission", () => {
 
     expect(await exited).toEqual([0, null])
   }, 15_000)
+
+  it.skipIf(process.platform !== "linux")(
+    "cuts an OOM preference error past 4,096 code points in its ready reply",
+    async () => {
+      const child = spawn(
+        process.execPath,
+        ["--import", TSX_LOADER, "--import", FAIL_OOM_PREFERENCE_WRITE, CHILD_ENTRY],
+        { env: { ...process.env, LOG_DIR: "none" }, stdio: ["ignore", "ignore", "ignore", "ipc"] },
+      )
+      onTestFinished(() => killChildIfRunning(child))
+
+      // The error is described as "[Error]: …" before the cut, so its first 4,095 code points
+      // hold the 9-code-point prefix and 4,086 of the message's own.
+      expect(await nextReply(child)).toEqual({
+        kind: "ready",
+        oomPreference: "unavailable",
+        oomPreferenceError: `[Error]: ${"e".repeat(4086)}…`,
+      })
+    },
+    15_000,
+  )
 
   it.each([
     {

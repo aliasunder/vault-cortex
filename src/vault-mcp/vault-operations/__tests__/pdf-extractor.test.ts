@@ -658,6 +658,65 @@ describe("PDF extraction child", () => {
     expect(spawn).toHaveBeenCalledTimes(1)
   }, 60_000)
 
+  it("refuses a TIFF saved under an image name instead of re-encoding it", async () => {
+    const { vaultPath, extractor, callerLogger } = await startRealExtractor("probe-pdf-child-tiff-")
+    // Without the child's loader allowlist, sharp reads this TIFF and the fit re-encodes it as a
+    // JPEG, so only the allowlist can refuse it.
+    const tiff = await sharp({
+      create: { width: 40, height: 30, channels: 3, background: { r: 10, g: 20, b: 30 } },
+    })
+      .tiff()
+      .toBuffer()
+    await writeFile(join(vaultPath, "scan.png"), tiff)
+
+    const tiffRead = extractor.fitImage(
+      { path: "scan.png", maxImageOutputBytes: IMAGE_BUDGET_BYTES },
+      callerLogger,
+    )
+    expect(await tiffRead.catch(errorRecord)).toEqual({
+      name: "Error",
+      message:
+        "could not decode image (the file is empty, damaged, not an image, or over about 268 million pixels)",
+      cause: "[Error]: Input buffer contains unsupported image format",
+    })
+  }, 60_000)
+
+  it.each([
+    { label: "JPEG", format: "jpeg" as const, mimeType: "image/jpeg" },
+    { label: "WebP", format: "webp" as const, mimeType: "image/webp" },
+    { label: "GIF", format: "gif" as const, mimeType: "image/gif" },
+  ])(
+    "fits a small $label image in a real child, keeping its size, type and bytes",
+    async ({ format, mimeType }) => {
+      const { vaultPath, extractor } = await startRealExtractor(`probe-pdf-child-${format}-`)
+      const image = await sharp({
+        create: { width: 40, height: 30, channels: 3, background: { r: 10, g: 20, b: 30 } },
+      })
+        .toFormat(format)
+        .toBuffer()
+      await writeFile(join(vaultPath, `small.${format}`), image)
+
+      expect(
+        await extractor.fitImage(
+          { path: `small.${format}`, maxImageOutputBytes: IMAGE_BUDGET_BYTES },
+          logger,
+        ),
+      ).toEqual({
+        fitted: {
+          data: image,
+          mimeType,
+          width: 40,
+          height: 30,
+          originalWidth: 40,
+          originalHeight: 30,
+          recompressed: false,
+        },
+        fileBytes: image.length,
+      })
+    },
+    60_000,
+  )
+
   it.skipIf(process.platform !== "linux")(
     "stops rendering a page of two million drawing operators and renders the next PDF on a new child",
     async () => {

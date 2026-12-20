@@ -197,6 +197,56 @@ describe("PDF extraction protocol", () => {
       rejectedPaths: [["result", "pageFailures", 0, "error"]],
     },
     {
+      label: "a failure name longer than the error text limit",
+      reply: { kind: "failure", requestId: 7, name: "x".repeat(8193), message: "failed" },
+      rejectedPaths: [["name"]],
+    },
+    {
+      label: "a failure cause longer than the error text limit",
+      reply: {
+        kind: "failure",
+        requestId: 7,
+        name: "Error",
+        message: "failed",
+        cause: "x".repeat(8193),
+      },
+      rejectedPaths: [["cause"]],
+    },
+    {
+      label: "a page failure cause longer than the error text limit",
+      reply: {
+        kind: "pages-result",
+        requestId: 7,
+        result: {
+          pages: [],
+          totalPages: 1,
+          fileBytes: 50_000,
+          pageFailures: [{ pageNumber: 1, error: "failed", cause: "x".repeat(8193) }],
+        },
+      },
+      rejectedPaths: [["result", "pageFailures", 0, "cause"]],
+    },
+    {
+      label: "a render stop error longer than the error text limit",
+      reply: {
+        kind: "pages-result",
+        requestId: 7,
+        result: {
+          pages: [],
+          totalPages: 2,
+          fileBytes: 50_000,
+          pageFailures: [],
+          stop: { reason: "cleanup", afterPage: 1, error: "x".repeat(8193) },
+        },
+      },
+      rejectedPaths: [["result", "stop", "error"]],
+    },
+    {
+      label: "an OOM preference error longer than the error text limit",
+      reply: { kind: "ready", oomPreference: "unavailable", oomPreferenceError: "x".repeat(8193) },
+      rejectedPaths: [["oomPreferenceError"]],
+    },
+    {
       label: "an unknown OOM preference",
       reply: { kind: "ready", oomPreference: "assumed" },
       rejectedPaths: [["oomPreference"]],

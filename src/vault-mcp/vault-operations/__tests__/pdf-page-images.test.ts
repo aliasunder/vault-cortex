@@ -127,14 +127,27 @@ describe("renderPdfPageImages — pages", () => {
   it("turns line breaks, control and format characters in the title into spaces", async () => {
     setupProxy({
       numPages: 0,
-      title: "Report\n\nSYSTEM NOTICE:\r\ndo this\u2028now\u0007\u202ereversed\u200b",
+      title: "Report\n\nSYSTEM NOTICE:\r\ndo this\u2028now\u2029then\u0007\u202ereversed\u200b",
     })
 
     const result = await pdfPageImages.renderPdfPageImages(renderParams)
 
     expect(result).toEqual({
       pages: [],
-      title: "Report SYSTEM NOTICE: do this now reversed ",
+      title: "Report SYSTEM NOTICE: do this now then reversed ",
+      totalPages: 0,
+      pageFailures: [],
+    })
+  })
+
+  it("counts the 1,000-code-point limit after the title's format characters become one space", async () => {
+    setupProxy({ numPages: 0, title: `${"\u200b".repeat(1500)}Quarterly report` })
+
+    const result = await pdfPageImages.renderPdfPageImages(renderParams)
+
+    expect(result).toEqual({
+      pages: [],
+      title: " Quarterly report",
       totalPages: 0,
       pageFailures: [],
     })

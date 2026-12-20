@@ -140,8 +140,10 @@ describe("tool reads re-check the entry a path opens", () => {
 })
 
 describe("failure replies", () => {
-  it("cuts an error message past 4,096 code points before it is sent", async () => {
-    vi.mocked(vaultFs.readAsset).mockRejectedValueOnce(new Error("x".repeat(10_000)))
+  it("cuts an error's name, message and cause past 4,096 code points before they are sent", async () => {
+    const error = new Error("x".repeat(10_000), { cause: new Error("c".repeat(10_000)) })
+    error.name = "N".repeat(10_000)
+    vi.mocked(vaultFs.readAsset).mockRejectedValueOnce(error)
     onTestFinished(() => {
       vi.mocked(vaultFs.readAsset).mockReset()
     })
@@ -157,11 +159,16 @@ describe("failure replies", () => {
     expect(await pdfExtractionRequests.serveRequest(request)).toEqual({
       kind: "failure",
       requestId: 9,
-      name: "Error",
+      name: `${"N".repeat(4095)}…`,
       message: `${"x".repeat(4095)}…`,
+      // The cause is described as "[Error]: …" before the cut, so its first 4,095 code points
+      // hold the 9-code-point prefix and 4,086 of the cause's own.
+      cause: `[Error]: ${"c".repeat(4086)}…`,
     })
   })
+})
 
+describe("page replies", () => {
   it("cuts a page failure's and a render stop's error text past 4,096 code points", async () => {
     const vaultPath = await mkdtemp(join(tmpdir(), "probe-pdf-requests-page-errors-"))
     onTestFinished(() => rm(vaultPath, { recursive: true, force: true }))
@@ -199,6 +206,45 @@ describe("failure replies", () => {
           { pageNumber: 1, error: `${"y".repeat(4095)}…`, cause: `${"z".repeat(4095)}…` },
         ],
         stop: { reason: "cleanup", afterPage: 1, error: `${"w".repeat(4095)}…` },
+      },
+    })
+  })
+
+  it("sends a render stop for time as the renderer gave it", async () => {
+    const vaultPath = await mkdtemp(join(tmpdir(), "probe-pdf-requests-time-stop-"))
+    onTestFinished(() => rm(vaultPath, { recursive: true, force: true }))
+    await writeFile(join(vaultPath, "doc.pdf"), buildMinimalPdf())
+    const renderSpy = vi.spyOn(pdfPageImages, "renderPdfPageImages").mockResolvedValueOnce({
+      pages: [],
+      title: "Report",
+      totalPages: 3,
+      pageFailures: [],
+      stop: { reason: "time", afterPage: 2 },
+    })
+    onTestFinished(() => {
+      renderSpy.mockRestore()
+    })
+    const request: PdfRequest = {
+      kind: "pages",
+      requestId: 11,
+      vaultPath,
+      path: "doc.pdf",
+      maxFileBytes: 1_000_000,
+      maxImageOutputBytes: 49_152,
+      maxPdfRenderPages: 5,
+      deadlineAt: Date.now() + DISTANT_DEADLINE_MS,
+    }
+
+    expect(await pdfExtractionRequests.serveRequest(request)).toEqual({
+      kind: "pages-result",
+      requestId: 11,
+      result: {
+        pages: [],
+        title: "Report",
+        totalPages: 3,
+        fileBytes: buildMinimalPdf().length,
+        pageFailures: [],
+        stop: { reason: "time", afterPage: 2 },
       },
     })
   })
