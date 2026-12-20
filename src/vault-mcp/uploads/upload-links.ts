@@ -18,8 +18,9 @@ const UPLOAD_LINK_TTL_S = 5 * 60
 // link. A failure of the server's own disk is not counted, so the returned
 // curl command's retries of a 500 leave the link usable and end on its cause.
 const MAX_UPLOAD_ATTEMPTS = 3
-// Bodies are held in memory while they arrive, so this many uploads at once
-// hold up to this many times MAX_FILE_BYTES.
+// Bodies are held in memory while they arrive, and joining a body's pieces
+// briefly holds a second copy, so this many uploads at once hold up to twice
+// this many times MAX_FILE_BYTES.
 const MAX_CONCURRENT_UPLOADS = 2
 // Only keeps a looping client from growing the map without bound: a record
 // holds a path of at most 4,095 bytes, and 100 links in 5 minutes is beyond

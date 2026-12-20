@@ -401,8 +401,8 @@ large image, PDF or other file without sending its bytes through the
 conversation. The agent asks `vault_get_upload_link` for a link to one path,
 then runs the `curl` command it returns. Each link writes one file, once,
 within 5 minutes: an image or PDF up to `MAX_FILE_BYTES`, any other file up
-to 5 MB. The file gets the same checks as a `vault_write_file` write. The link's one-time code is its only
-credential, so `/upload` answers without your `MCP_AUTH_TOKEN`: anyone who
+to 5 MB. The file gets the same checks as a `vault_write_file` write. The
+link's one-time code is its only credential, so `/upload` answers without your `MCP_AUTH_TOKEN`: anyone who
 copies a code from the agent's transcript within those 5 minutes can write
 that one file.
 
