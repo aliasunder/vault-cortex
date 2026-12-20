@@ -185,10 +185,10 @@ export const fileTextToIndexedText = (params: {
 }): string => {
   switch (getFileKind(params.filePath)) {
     case "canvas":
-      // A canvas over the limit is never parsed, whatever text a caller passes:
-      // upsertFileNameOnly indexes such a canvas with an empty text, which the JSON parse
-      // would refuse with an error
-      if (isCanvasTooLargeToIndex(params.fileBytes)) return ""
+      // A canvas over the limit is never parsed, whatever text a caller passes, and neither is
+      // an empty text, which the JSON parse would refuse. upsertFileNameOnly passes one, with a
+      // size within the limit when the canvas grew past it after its caller statted it.
+      if (!params.fileText || isCanvasTooLargeToIndex(params.fileBytes)) return ""
       return linearizeCanvas(params.fileText)
     case "html":
       // Extraction blocks the main thread, so a page over the limit is never

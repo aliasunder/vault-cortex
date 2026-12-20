@@ -4,7 +4,8 @@ import { createHash } from "node:crypto"
 import { once } from "node:events"
 import { createRequire } from "node:module"
 import { Worker } from "node:worker_threads"
-import { mkdtemp, rm, writeFile, mkdir, symlink, readFile } from "node:fs/promises"
+import { Stats } from "node:fs"
+import { mkdtemp, rm, writeFile, mkdir, symlink, readFile, stat } from "node:fs/promises"
 import { execFileSync } from "node:child_process"
 import { dirname, join, posix } from "node:path"
 import { tmpdir } from "node:os"
@@ -13702,6 +13703,47 @@ describe("files indexed by name only", () => {
     expect(database.prepare("SELECT source, target FROM links ORDER BY source").all()).toEqual([
       { source: "small.canvas", target: "Plan.pdf" },
     ])
+  })
+
+  it("indexes a canvas that grew past 5 MiB after the rebuild statted it by its name only", async () => {
+    const planCard = {
+      id: "plan",
+      type: "file",
+      file: "Plan.pdf",
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+    }
+    // A text card of 6 MiB puts the file past the 5 MiB canvas limit, a test-owned copy of it
+    const paddingCard = { id: "pad", type: "text", text: "x".repeat(6 * 1024 * 1024) }
+    const grownCanvas = JSON.stringify({
+      nodes: [planCard, { ...paddingCard, x: 0, y: 100, width: 100, height: 100 }],
+      edges: [],
+    })
+    // The size the canvas had when the rebuild statted it, before it grew
+    const sizeAtStat = 1000
+    const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+    vi.mocked(stat).mockImplementation(async (requestedPath, options) => {
+      const fileStat = await actualFs.stat(requestedPath, options)
+      const isGrownCanvas = String(requestedPath).endsWith("/grown.canvas")
+
+      if (isGrownCanvas && fileStat instanceof Stats) fileStat.size = sizeAtStat
+      return fileStat
+    })
+    onTestFinished(() => vi.mocked(stat).mockRestore())
+    const warnSpy = vi.spyOn(logger, "warn")
+    onTestFinished(() => warnSpy.mockRestore())
+
+    const { database } = await createVaultIndex({
+      files: [{ path: "grown.canvas", content: grownCanvas }],
+    })
+
+    expect(
+      database.prepare("SELECT path, title, content, bytes FROM file_content ORDER BY path").all(),
+    ).toEqual([{ path: "grown.canvas", title: "grown", content: "", bytes: sizeAtStat }])
+    expect(database.prepare("SELECT source, target FROM links").all()).toEqual([])
+    expect(warnSpy).not.toHaveBeenCalled()
   })
 
   it("embeds a content-bearing file but no name-only file after a rebuild", async () => {
