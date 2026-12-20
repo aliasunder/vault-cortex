@@ -28,7 +28,7 @@ const dockerListing = (sources: ReturnType<DockerRunner["listInstallSources"]>):
 
 const UNKNOWN_FOLDER_NOTE =
   "Folder unknown: a CLI install records its folder each time start, restart or upgrade re-creates it.\n" +
-  "Its folder is where its .env is, by default vault-cortex inside the folder you first ran init from."
+  "A CLI install's folder is where its .env is: by default vault-cortex inside the folder you first ran init from."
 
 const DATA_ONLY_NOTE =
   "Data only: volumes named like an install's data, with no container using them.\n" +

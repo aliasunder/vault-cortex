@@ -23,7 +23,7 @@ export type ContainerInstall = {
   installDir: string | undefined
 }
 
-/** Data volumes named like an install's, with no container using them: nothing more is known. */
+/** Data volumes named like an install's, with no container using them. */
 type DataOnlyInstall = {
   kind: "data-only"
   instanceName: string
@@ -140,7 +140,7 @@ const compareInstanceNames = (first: InstallRow, second: InstallRow): number => 
   return 0
 }
 
-/** One row per Vault Cortex container and one per name with unused data volumes, all sorted together by name. */
+/** One row per Vault Cortex container, and one per other name with unused data volumes, all sorted together by name. */
 export const buildInstallList = (sources: InstallSources): InstallRow[] => {
   const containerRows = sources.containers
     .filter((container) => container.usesVaultCortexImage)

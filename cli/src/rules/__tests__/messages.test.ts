@@ -14,7 +14,7 @@ import {
 } from "../messages.js"
 
 describe("describeOtherInstalls", () => {
-  it("names each install with its folder or an unknown folder", () => {
+  it("names each install with its folder, and where a CLI install's folder is when one is unknown", () => {
     const message = describeOtherInstalls([
       {
         kind: "container",
@@ -36,6 +36,25 @@ describe("describeOtherInstalls", () => {
 
     expect(message).toBe(
       "This machine already has Vault Cortex installs: vault-cortex (folder unknown), work (/vaults/work).\n" +
+        "To manage one of them instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
+        "A CLI install's folder is where its .env is: by default vault-cortex inside the folder you first ran init from.",
+    )
+  })
+
+  it("leaves out the folder hint when every install's folder is known", () => {
+    const message = describeOtherInstalls([
+      {
+        kind: "container",
+        instanceName: "work",
+        mode: "local",
+        state: "running",
+        hostPort: 8001,
+        installDir: "/vaults/work",
+      },
+    ])
+
+    expect(message).toBe(
+      "This machine already has Vault Cortex installs: work (/vaults/work).\n" +
         "To manage one of them instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install.",
     )
   })

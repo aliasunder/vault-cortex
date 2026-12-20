@@ -688,6 +688,15 @@ export const parseInspectedContainers = (
 }
 
 /**
+ * How long one listing read (the container list, a container inspect, the
+ * volume list) may take. Docker can answer `docker info` and then hang on a
+ * later call; a read that has not finished by then counts as one Docker could
+ * not answer, so `list`, init and the start path's port check never wait with
+ * no end. A machine with hundreds of containers answers in a few seconds.
+ */
+const DOCKER_LISTING_TIMEOUT_MS = 30_000
+
+/**
  * The most output the container inspect keeps. Each container's line carries
  * its image's labels, about 1.7 KB for the Vault Cortex image, so Node's 1 MiB
  * default would fail on a machine with a few hundred containers.
@@ -713,7 +722,11 @@ const inspectContainers = (
   const inspectResult = spawnSync(
     "docker",
     ["container", "inspect", "--format", INSPECTED_CONTAINER_FORMAT, ...containerIds],
-    { encoding: "utf8", maxBuffer: CONTAINER_INSPECT_MAX_BUFFER_BYTES },
+    {
+      encoding: "utf8",
+      maxBuffer: CONTAINER_INSPECT_MAX_BUFFER_BYTES,
+      timeout: DOCKER_LISTING_TIMEOUT_MS,
+    },
   )
 
   if (inspectResult.error) return undefined
@@ -722,7 +735,10 @@ const inspectContainers = (
 }
 
 const listContainerIds = (): string[] | undefined => {
-  const listResult = spawnSync("docker", ["container", "ls", "-aq"], { encoding: "utf8" })
+  const listResult = spawnSync("docker", ["container", "ls", "-aq"], {
+    encoding: "utf8",
+    timeout: DOCKER_LISTING_TIMEOUT_MS,
+  })
 
   if (listResult.status !== 0) return undefined
   return listResult.stdout.split("\n").filter(Boolean)
@@ -731,6 +747,7 @@ const listContainerIds = (): string[] | undefined => {
 const listVolumeNames = (): string[] | undefined => {
   const listResult = spawnSync("docker", ["volume", "ls", "--format", "{{.Name}}"], {
     encoding: "utf8",
+    timeout: DOCKER_LISTING_TIMEOUT_MS,
   })
 
   if (listResult.status !== 0) return undefined
@@ -816,7 +833,7 @@ export const createDockerRunner = (): DockerRunner => ({
     const inspectResult = spawnSync(
       "docker",
       ["container", "inspect", "--format", PUBLISHED_PORTS_FORMAT, ...containerIds],
-      { encoding: "utf8" },
+      { encoding: "utf8", timeout: DOCKER_LISTING_TIMEOUT_MS },
     )
 
     if (inspectResult.error) return undefined

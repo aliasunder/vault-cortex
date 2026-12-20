@@ -106,10 +106,11 @@ const readContainerInstalls = (docker: DockerRunner): ContainerInstall[] => {
 /**
  * Before a new install is set up, names the installs already on the machine,
  * since a user in the wrong folder reaches this point without being asked
- * anything when their install has its own name. With Docker not answering, it
- * reads nothing: a daemon that timed out on `docker info` could leave the
- * listing waiting with no end. The flag stays a parameter because the caller,
- * resolveInstanceIdentity, takes no new branch (its complexity disable).
+ * anything when their install has its own name.
+ * - With Docker not answering, it reads nothing: a daemon that timed out on
+ *   `docker info` would only make each listing read wait out its own timeout.
+ * - `daemonRunning` comes from the caller because resolveInstanceIdentity
+ *   carries a complexity disable and takes no new branch.
  */
 const noteOtherInstalls = (
   params: { daemonRunning: boolean },

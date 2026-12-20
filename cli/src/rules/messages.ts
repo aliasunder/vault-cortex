@@ -229,13 +229,21 @@ export const NO_INSTALLS_FOUND_MESSAGE =
 export const INSTALL_LIST_FAILED_MESSAGE = "Docker could not list its containers and volumes."
 
 /**
+ * Where a CLI install's .env is, for a reader shown an install with no folder.
+ * Only the CLI writes it there; a container started with `docker run` by hand
+ * has its .env wherever that command ran.
+ */
+const CLI_DEFAULT_FOLDER_HINT =
+  "A CLI install's folder is where its .env is: by default vault-cortex inside the folder you first ran init from."
+
+/**
  * Said under the table when a container carries neither the CLI's folder label
  * nor Compose's: one an older CLI version created, or one started with
  * `docker run` by hand.
  */
 export const UNKNOWN_FOLDER_NOTE =
   "Folder unknown: a CLI install records its folder each time start, restart or upgrade re-creates it.\n" +
-  "Its folder is where its .env is, by default vault-cortex inside the folder you first ran init from."
+  CLI_DEFAULT_FOLDER_HINT
 
 /** Said under the table when it shows volumes with no container. */
 export const DATA_ONLY_NOTE =
@@ -243,7 +251,7 @@ export const DATA_ONLY_NOTE =
   "Another app's volumes can match, so check them with docker volume inspect before removing any."
 
 /**
- * How to manage an install `list` or init found in another folder. Running a
+ * How to manage an install that `list` or init finds in another folder. Running a
  * CLI command on a Compose install's folder would turn its container into a
  * CLI one, which `docker compose up` then refuses, so the two are told apart.
  */
@@ -262,10 +270,14 @@ export const describeOtherInstalls = (
   const installList = containerInstalls.map((install) => {
     return `${install.instanceName} (${install.installDir ?? "folder unknown"})`
   })
-  return (
-    `This machine already has Vault Cortex installs: ${installList.join(", ")}.\n` +
-    `To manage one of them instead, press Ctrl-C and use its folder: ${MANAGE_FROM_FOLDER}.`
-  )
+  const lines = [
+    `This machine already has Vault Cortex installs: ${installList.join(", ")}.`,
+    `To manage one of them instead, press Ctrl-C and use its folder: ${MANAGE_FROM_FOLDER}.`,
+  ]
+  // An install shown with no folder leaves the Ctrl-C route nowhere to go
+  // unless the note says where a CLI install's folder usually is.
+  const hasInstallWithUnknownFolder = containerInstalls.some((install) => !install.installDir)
+  return [...lines, ...(hasInstallWithUnknownFolder ? [CLI_DEFAULT_FOLDER_HINT] : [])].join("\n")
 }
 
 /**
