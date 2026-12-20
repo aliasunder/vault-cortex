@@ -155,6 +155,24 @@ describe("chooseVault with the account's vaults", () => {
     ])
   })
 
+  it("shows a control character in a listed name as a replacement character", async () => {
+    const { fetchFn } = createAccountFetch({
+      shared: [{ id: "a", name: "Notes\u001b[2K\rMine", password: "server-held" }],
+    })
+    const scripted = createScriptedPrompts(["0"])
+
+    const choice = await chooseVault(
+      { syncToken: "sync-token" },
+      { prompts: scripted.prompts, fetchFn },
+    )
+
+    // The server's Sync client still gets the name as listed.
+    expect(choice).toEqual({ vaultName: "Notes\u001b[2K\rMine", vaultPassword: undefined })
+    expect(scripted.selectCalls.map((selectCall) => selectCall.options)).toEqual([
+      [{ value: "0", label: "Notes\uFFFD[2K\uFFFDMine", hint: "shared with you" }],
+    ])
+  })
+
   it("refuses a name two vaults share, even when the second is picked, and asks again", async () => {
     const { fetchFn } = createAccountFetch({
       vaults: [

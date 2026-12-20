@@ -15,6 +15,18 @@ type VaultChoiceDeps = { prompts: Prompts; fetchFn: typeof fetch }
 
 const PASSWORD_QUESTION = "Vault encryption password:"
 
+/** Matches a control character, such as an escape or a carriage return. */
+const CONTROL_CHARACTER = /\p{Cc}/gu
+
+/**
+ * A vault name as the terminal shows it. The listing includes vaults other
+ * Obsidian users share, and a terminal acts on a control character in a name
+ * instead of showing it, so a name could restyle the choices around it.
+ */
+const toShownName = (vaultName: string): string => {
+  return vaultName.replaceAll(CONTROL_CHARACTER, "\uFFFD")
+}
+
 /** Re-prompts until non-empty. */
 const askVaultName = async (prompts: Prompts): Promise<string> => {
   const answer = await prompts.text("Exact name of your Obsidian vault (case-sensitive):")
@@ -75,7 +87,7 @@ const checkVaultSyncable = (vault: RemoteVault, vaults: ReadonlyArray<RemoteVaul
   if (sameNameCount > 1) {
     return {
       kind: "unsyncable",
-      reason: `${sameNameCount} vaults in your account are named "${vault.name}", and the server finds its vault by name. Rename one of them in Obsidian and run init again`,
+      reason: `${sameNameCount} vaults in your account are named "${toShownName(vault.name)}", and the server finds its vault by name. Rename one of them in Obsidian and run init again`,
     }
   }
   if (!vault.encrypted) {
@@ -87,12 +99,12 @@ const checkVaultSyncable = (vault: RemoteVault, vaults: ReadonlyArray<RemoteVaul
     case "unsupported-version":
       return {
         kind: "unsyncable",
-        reason: `"${vault.name}" uses an encryption version (${vault.key.encryptionVersion ?? "unknown"}) the server's Sync client can't open`,
+        reason: `"${toShownName(vault.name)}" uses an encryption version (${vault.key.encryptionVersion ?? "unknown"}) the server's Sync client can't open`,
       }
     case "incomplete-listing":
       return {
         kind: "unsyncable",
-        reason: `Obsidian's listing for "${vault.name}" lacks the details the server's Sync client needs to open it`,
+        reason: `Obsidian's listing for "${toShownName(vault.name)}" lacks the details the server's Sync client needs to open it`,
       }
   }
 }
@@ -106,7 +118,7 @@ const toSelectOption = (vault: RemoteVault, position: number): SelectOption => {
   // share a name and the pick must keep its own key material.
   return {
     value: String(position),
-    label: vault.name,
+    label: toShownName(vault.name),
     ...(traits.length > 0 ? { hint: traits.join(", ") } : {}),
   }
 }
@@ -143,7 +155,9 @@ const askCheckedPassword = async (
   const password = await prompts.password(PASSWORD_QUESTION)
 
   if (password === "") {
-    prompts.error(`"${vaultName}" is end-to-end encrypted, so the server needs its password.`)
+    prompts.error(
+      `"${toShownName(vaultName)}" is end-to-end encrypted, so the server needs its password.`,
+    )
     return askCheckedPassword(params, deps)
   }
 
