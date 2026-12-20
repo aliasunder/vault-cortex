@@ -302,7 +302,7 @@ Example: vault_write_file({ path: "attachments/chart.png", content: "<the PNG's 
 
 When to use: Editing a canvas, a Base or a data file (.json, .csv, .svg, .txt, a script), or saving a small image or PDF, from a client without local file tools.${whenToolEnabledText("vault_read_file", " Read the current source first with vault_read_file (raw: true for a canvas), then write the whole file back with overwrite: true.")}${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
 
-Behavior: For an image (${imageExtensions}) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token and a request is limited to 5 MB, so shrink a large image first. An overwrite keeps no copy of the replaced file.
+Behavior: For an image (${imageExtensions}) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first. An overwrite keeps no copy of the replaced file.
 
 Errors:
 - "file already exists" — set overwrite: true to replace it
