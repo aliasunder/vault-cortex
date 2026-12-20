@@ -81,53 +81,57 @@ describe("readFileSearchText on a canvas", () => {
   const canvasLimitBytes = 5 * 1024 * 1024
   const canvasJson = '{"nodes":[{"id":"a","type":"text","text":"amberlabel"}],"edges":[]}'
 
-  /** Writes a small canvas and reads it as the watcher does, with fileBytes standing in for
-   *  the size the watcher stats, so a test sets the size without writing that many bytes. */
-  const readCanvasSearchText = async (fileBytes: number) => {
+  /** Valid canvas JSON of exactly totalBytes, padded with ASCII. */
+  const paddedCanvasJson = (totalBytes: number): string => {
+    const emptyCanvasBytes = Buffer.byteLength('{"nodes":[],"edges":[],"pad":""}')
+
+    return `{"nodes":[],"edges":[],"pad":"${"a".repeat(totalBytes - emptyCanvasBytes)}"}`
+  }
+
+  /** Writes the canvas to a temporary file and reads it as the watcher does, with fileBytes
+   *  standing in for the size the watcher statted before the read. */
+  const readCanvasSearchText = async (params: { content: string; fileBytes: number }) => {
     const folder = await mkdtemp(join(tmpdir(), "canvas-reader-"))
     onTestFinished(() => rm(folder, { recursive: true }))
     const absolutePath = join(folder, "board.canvas")
-    await writeFile(absolutePath, canvasJson)
+    await writeFile(absolutePath, params.content)
 
     return readFileSearchText({
       absolutePath,
-      fileBytes,
+      fileBytes: params.fileBytes,
       searchRowReader: "canvas",
       maxTextFileBytes: 4 * 1024 * 1024,
     })
   }
 
   it("reads a canvas at the limit whole", async () => {
-    expect(await readCanvasSearchText(canvasLimitBytes)).toEqual({
-      status: "text",
-      text: canvasJson,
-    })
+    // Both the statted size and the bytes read sit exactly at the limit
+    const canvasAtLimit = paddedCanvasJson(canvasLimitBytes)
+
+    expect(Buffer.byteLength(canvasAtLimit)).toBe(canvasLimitBytes)
+    expect(
+      await readCanvasSearchText({ content: canvasAtLimit, fileBytes: canvasLimitBytes }),
+    ).toEqual({ status: "text", text: canvasAtLimit })
   })
 
   it("keeps only the name of a canvas over the limit, without reading it", async () => {
     // The file on disk is small, so a read would return its text: a name-only result shows the
     // size alone decided it
-    expect(await readCanvasSearchText(canvasLimitBytes + 1)).toEqual({
-      status: "name-only",
-      reason: "too-large",
-    })
+    expect(
+      await readCanvasSearchText({ content: canvasJson, fileBytes: canvasLimitBytes + 1 }),
+    ).toEqual({ status: "name-only", reason: "too-large" })
   })
 
   it("keeps only the name of a canvas that grew past the limit after its caller statted it", async () => {
-    const folder = await mkdtemp(join(tmpdir(), "canvas-reader-"))
-    onTestFinished(() => rm(folder, { recursive: true }))
-    const absolutePath = join(folder, "board.canvas")
-    // Valid JSON one byte over the limit, so only the size of the bytes read can refuse it
-    const grownCanvasJson = `{"nodes":[],"edges":[],"pad":"${"a".repeat(canvasLimitBytes - 31)}"}`
-    await writeFile(absolutePath, grownCanvasJson)
+    // Valid JSON one byte over the limit, read with a small statted size, so only the size of
+    // the bytes read can refuse it
+    const grownCanvasJson = paddedCanvasJson(canvasLimitBytes + 1)
 
     expect(Buffer.byteLength(grownCanvasJson)).toBe(canvasLimitBytes + 1)
     expect(
-      await readFileSearchText({
-        absolutePath,
+      await readCanvasSearchText({
+        content: grownCanvasJson,
         fileBytes: Buffer.byteLength(canvasJson),
-        searchRowReader: "canvas",
-        maxTextFileBytes: 4 * 1024 * 1024,
       }),
     ).toEqual({ status: "name-only", reason: "too-large" })
   })
@@ -137,12 +141,16 @@ describe("readFileSearchText on an HTML page or script", () => {
   // Test-owned copy of the limit, so a changed constant fails these tests
   const htmlLimitBytes = 16 * 1024 * 1024
 
-  /** Writes the content to a temporary file and reads it with fileBytes standing in for the
-   *  size its caller statted. */
-  const readHtmlSearchText = async (params: { content: string; fileBytes: number }) => {
+  /** Writes the content to a temporary file named fileName and reads it with fileBytes
+   *  standing in for the size its caller statted. */
+  const readHtmlSearchText = async (params: {
+    fileName: string
+    content: string
+    fileBytes: number
+  }) => {
     const folder = await mkdtemp(join(tmpdir(), "html-reader-"))
     onTestFinished(() => rm(folder, { recursive: true }))
-    const absolutePath = join(folder, "page.html")
+    const absolutePath = join(folder, params.fileName)
     await writeFile(absolutePath, params.content)
 
     return readFileSearchText({
@@ -157,21 +165,28 @@ describe("readFileSearchText on an HTML page or script", () => {
     const page = `<p>amberlabel</p>${"a".repeat(htmlLimitBytes - 17)}`
 
     expect(Buffer.byteLength(page)).toBe(htmlLimitBytes)
-    expect(await readHtmlSearchText({ content: page, fileBytes: htmlLimitBytes })).toEqual({
-      status: "text",
-      text: page,
-    })
+    expect(
+      await readHtmlSearchText({ fileName: "page.html", content: page, fileBytes: htmlLimitBytes }),
+    ).toEqual({ status: "text", text: page })
   })
 
-  it("keeps only the name of a page that grew past the limit after its caller statted it", async () => {
-    const page = `<p>amberlabel</p>${"a".repeat(htmlLimitBytes - 16)}`
+  it.each([
+    { label: "page", fileName: "page.html", source: "<p>amberlabel</p>" },
+    { label: "script", fileName: "tool.py", source: "print('amberlabel')\n" },
+  ])(
+    "keeps only the name of a $label that grew past the limit after its caller statted it",
+    async ({ fileName, source }) => {
+      // UTF-8 one byte over the limit, read with a small statted size, so only the size of the
+      // bytes read can refuse it
+      const content = `${source}${"a".repeat(htmlLimitBytes + 1 - Buffer.byteLength(source))}`
 
-    expect(Buffer.byteLength(page)).toBe(htmlLimitBytes + 1)
-    expect(await readHtmlSearchText({ content: page, fileBytes: 100 })).toEqual({
-      status: "name-only",
-      reason: "too-large",
-    })
-  })
+      expect(Buffer.byteLength(content)).toBe(htmlLimitBytes + 1)
+      expect(await readHtmlSearchText({ fileName, content, fileBytes: 100 })).toEqual({
+        status: "name-only",
+        reason: "too-large",
+      })
+    },
+  )
 })
 
 describe("isCanvasTooLargeToIndex", () => {
