@@ -500,33 +500,23 @@ error:
 ### Upload links
 
 `PUT /upload` takes no MCP access token: a link's one-time code is its only
-credential, sent as `Authorization: Bearer <code>`. The route exists only with
-`UPLOAD_LINKS_ENABLED=true` and while `vault_get_upload_link` is served, so
-`READONLY_MODE` and a disabled `vault_write_file` remove it too.
+credential, sent as `Authorization: Bearer <code>`. The route exists only while
+`vault_get_upload_link` is served, so it is off by default and in
+`READONLY_MODE`.
 
-- **The code can't be guessed and isn't logged** — 256 random bits. The server
-  keeps only its SHA-256 and logs a 12-character prefix of that hash. It
-  travels in a header, never the URL, so proxy and gateway access logs never
-  record it
-- **Where the code goes** — the `curl` command sends the code to `PUBLIC_URL`.
-  When that is a `localhost` address, an agent on another computer sends it to
-  whatever answers at that address on its own machine, never to the server
-- **What a leaked code allows** — one write of the one path the link names,
-  started within 5 minutes, up to `MAX_FILE_BYTES` for an image or PDF and
-  5 MB for a text file, with every check `vault_write_file` makes, and over an
-  existing file only if the client asked for the link with `overwrite: true`.
-  The code sits in the agent's transcript and, once the command runs, in its
-  shell history
+- **The code can't be guessed and isn't logged** — 256 random bits, kept only as
+  a SHA-256 and sent in a header, never the URL
+- **What a leaked code allows** — one write of the link's path within 5 minutes,
+  up to `MAX_FILE_BYTES` for an image or PDF and 5 MB for a text file, with
+  every check `vault_write_file` makes, replacing a file only if the link was
+  asked for with `overwrite: true`
 - **Large uploads stay images or PDFs** — `vault_move_file` refuses to rename an
-  image or PDF over 5 MB to an extension of another kind, so a client can't turn
-  an upload into a canvas, page or text file larger than a text write allows
-- **One write, few tries** — a written file uses the link up, even when the
-  answer never reaches the client; a third refused upload ends it; a code
-  claimed by a running upload, used, expired or unknown gets one identical 404
-- **No rate limit** — a limiter that counted requests before checking the
-  code would let anyone sharing the owner's IP block valid uploads, and an
-  unguessable code needs none. At most 100 links wait at once, and the tool
-  refuses another until one is used or expires
+  image or PDF over 5 MB to an extension of another kind
+- **One write, few tries** — a written file uses the link up; a third refused
+  upload ends it; a used, expired or unknown code gets one identical 404
+- **No rate limit** — a limiter that counted requests before checking the code
+  would let anyone sharing the owner's IP block valid uploads. At most 100 links
+  wait at once
 
 ### Client metadata documents
 
