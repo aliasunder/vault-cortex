@@ -1816,11 +1816,12 @@ const moveFile = async (
 
     // Read under the move's lock, so an upload that overwrites the source
     // waits until the move has renamed it.
-    const { size: sourceBytes } = await stat(source.oldFullPath)
+    const sourceStats = await statOrNull(source.oldFullPath)
 
-    if (sourceBytes <= maxTextBytes) return
+    // A missing source or a folder is left to the move's not-found refusal.
+    if (!sourceStats?.isFile() || sourceStats.size <= maxTextBytes) return
     throw new Error(
-      `cannot move "${oldPath}" to "${newPath}": it is ${sourceBytes} bytes, and an image or PDF over ${maxTextBytes} bytes keeps an image or PDF extension`,
+      `cannot move "${oldPath}" to "${newPath}": it is ${sourceStats.size} bytes, and an image or PDF over ${maxTextBytes} bytes keeps an image or PDF extension`,
     )
   }
   return moveNoteOrFile({ ...params, movedKind: "file", checkSourceEntry }, logger)

@@ -6018,6 +6018,28 @@ describe("moveFile — an image or PDF over the text limit given another kind", 
     expect(sourceLockHeldAtStat).toEqual([true])
   })
 
+  it("reports a missing image as not found", async () => {
+    const { moveFile, noteExists } = setupVault()
+
+    await expect(
+      moveFile({ oldPath: "missing.png", newPath: "missing.txt", maxTextBytes: TEXT_LIMIT_BYTES }),
+    ).rejects.toThrow(new Error('file not found: "missing.png"'))
+    expect(await noteExists("missing.txt")).toBe(false)
+  })
+
+  it("reports a folder named like a PDF as not found, whatever its size", async () => {
+    const { writeFixture, moveFile, folderExists } = setupVault()
+    // The child gives the folder a size over 1 byte on every filesystem,
+    // btrfs included, where an empty folder's size is 0.
+    await writeFixture("Scans.pdf/page.txt", "page")
+
+    await expect(
+      moveFile({ oldPath: "Scans.pdf", newPath: "Scans.txt", maxTextBytes: 1 }),
+    ).rejects.toThrow(new Error('file not found: "Scans.pdf"'))
+    expect(await folderExists("Scans.pdf/page.txt")).toBe(true)
+    expect(await folderExists("Scans.txt")).toBe(false)
+  })
+
   it("moves a PDF exactly at the limit to another kind", async () => {
     const { writeBytes, readBytes, moveFile } = setupVault()
     const atLimitBytes = Buffer.alloc(TEXT_LIMIT_BYTES, "x")
