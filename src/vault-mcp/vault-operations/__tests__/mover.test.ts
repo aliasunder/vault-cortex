@@ -6056,6 +6056,25 @@ describe("moveFile — an image or PDF over the text limit given another kind", 
     expect(await readBytes(newPath)).toEqual(OVER_LIMIT_BYTES)
   })
 
+  it("moves a file that is not an image or PDF over the limit to another kind", async () => {
+    const { writeBytes, readBytes, moveFile } = setupVault()
+    await writeBytes("rows.csv", OVER_LIMIT_BYTES)
+
+    const result = await moveFile({
+      oldPath: "rows.csv",
+      newPath: "rows.txt",
+      maxTextBytes: TEXT_LIMIT_BYTES,
+    })
+
+    expect(result).toEqual({
+      moved_to: "rows.txt",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+    expect(await readBytes("rows.txt")).toEqual(OVER_LIMIT_BYTES)
+  })
+
   it("moves an image over the limit to another kind when no limit is given", async () => {
     const { writeBytes, readBytes, moveFile } = setupVault()
     await writeBytes("photo.png", OVER_LIMIT_BYTES)
