@@ -11,6 +11,7 @@ import { describe, expect, it, onTestFinished } from "vitest"
 import {
   createPtyWorkDir,
   drivePty,
+  findFreePort,
   killHealthServer,
   seedEnv,
   type PtyPrompt,
@@ -120,6 +121,8 @@ describe("init local", () => {
 
   it("accepts start and passes health check", async () => {
     const { vaultDir, configDir } = createPtyWorkDir()
+    // init tests the host port before it starts, so the scenario takes its own.
+    const port = await findFreePort()
     const pidFile = join(configDir, "health-server.pid")
     onTestFinished(() => killHealthServer(pidFile))
 
@@ -144,11 +147,11 @@ describe("init local", () => {
     ]
 
     const result = await drivePty({
-      args: ["init"],
+      args: ["init", "--port", String(port)],
       workDir: vaultDir,
       prompts,
       timeoutMs: 45_000,
-      env: { DOCKER_SHIM_PID_FILE: pidFile, DOCKER_SHIM_HEALTH_PORT: "8000" },
+      env: { DOCKER_SHIM_PID_FILE: pidFile, DOCKER_SHIM_HEALTH_PORT: String(port) },
     })
 
     expect(result.exitCode).toBe(0)
@@ -388,7 +391,8 @@ describe("non-interactive commands", () => {
     const { vaultDir, configDir } = createPtyWorkDir()
     const pidFile = join(configDir, "health-server.pid")
     onTestFinished(() => killHealthServer(pidFile))
-    seedEnv({ configDir, vaultDir })
+    const port = await findFreePort()
+    seedEnv({ configDir, vaultDir, port })
 
     const result = await drivePty({
       args: ["upgrade", "--dir", configDir],
@@ -396,7 +400,7 @@ describe("non-interactive commands", () => {
       prompts: [],
       env: {
         DOCKER_SHIM_PID_FILE: pidFile,
-        DOCKER_SHIM_HEALTH_PORT: "8000",
+        DOCKER_SHIM_HEALTH_PORT: String(port),
         DOCKER_SHIM_PRESENT: "vault-cortex",
       },
     })
@@ -434,11 +438,12 @@ describe("non-interactive commands", () => {
     expect(result.transcript).toContain("Container stopped and removed")
   })
 
-  it("restart completes the full cycle", async () => {
+  it("restart completes the full cycle and prints the server's address", async () => {
     const { vaultDir, configDir } = createPtyWorkDir()
     const pidFile = join(configDir, "health-server.pid")
     onTestFinished(() => killHealthServer(pidFile))
-    seedEnv({ configDir, vaultDir })
+    const port = await findFreePort()
+    seedEnv({ configDir, vaultDir, port })
 
     const result = await drivePty({
       args: ["restart", "--dir", configDir],
@@ -446,18 +451,69 @@ describe("non-interactive commands", () => {
       prompts: [],
       env: {
         DOCKER_SHIM_PID_FILE: pidFile,
-        DOCKER_SHIM_HEALTH_PORT: "8000",
+        DOCKER_SHIM_HEALTH_PORT: String(port),
         DOCKER_SHIM_PRESENT: "vault-cortex",
       },
     })
 
     expect(result.exitCode).toBe(0)
+    expect(result.transcript).toContain(`MCP address: http://localhost:${port}/mcp`)
     expect(result.transcript).toContain("Restart complete")
+  })
+
+  it("start reports a server waiting at its Obsidian Sync sign-in page", async () => {
+    const { vaultDir, configDir } = createPtyWorkDir()
+    const pidFile = join(configDir, "health-server.pid")
+    onTestFinished(() => killHealthServer(pidFile))
+    const port = await findFreePort()
+    mkdirSync(configDir, { recursive: true })
+    writeFileSync(
+      join(configDir, ".env"),
+      `MCP_AUTH_TOKEN=test-token\nOBSIDIAN_AUTH_TOKEN=\nVAULT_NAME=TestVault\nPORT=${port}\nPUBLIC_URL=http://localhost:${port}\n`,
+    )
+
+    const result = await drivePty({
+      args: ["start", "--dir", configDir],
+      workDir: vaultDir,
+      prompts: [],
+      env: {
+        DOCKER_SHIM_PID_FILE: pidFile,
+        DOCKER_SHIM_HEALTH_PORT: String(port),
+        DOCKER_SHIM_HEALTH_MODE: "setup",
+      },
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.transcript).toContain("waiting at its Obsidian Sync sign-in page")
+    expect(result.transcript).toContain("get-sync-token --dir")
+    expect(result.transcript).not.toContain("health check passed")
+    expect(result.transcript).not.toContain("Start complete")
+  })
+
+  it("start names the docker group fix when the runtime refuses this user", async () => {
+    const { vaultDir, configDir } = createPtyWorkDir()
+    seedEnv({ configDir, vaultDir, port: await findFreePort() })
+
+    const result = await drivePty({
+      args: ["start", "--dir", configDir],
+      workDir: vaultDir,
+      prompts: [],
+      env: { DOCKER_SHIM_INFO_DENIED: "1" },
+    })
+
+    // The docker group fix is Docker Engine's on Linux; other platforms get the general line.
+    const accessFixLine =
+      process.platform === "linux"
+        ? "sudo usermod -aG docker $USER"
+        : "Check that your user may use your container runtime."
+    expect(result.exitCode).toBe(1)
+    expect(result.transcript).toContain("refused access to this user (permission denied)")
+    expect(result.transcript).toContain(accessFixLine)
   })
 
   it("reports docker run failure", async () => {
     const { vaultDir, configDir } = createPtyWorkDir()
-    seedEnv({ configDir, vaultDir })
+    seedEnv({ configDir, vaultDir, port: await findFreePort() })
 
     const result = await drivePty({
       args: ["restart", "--dir", configDir],

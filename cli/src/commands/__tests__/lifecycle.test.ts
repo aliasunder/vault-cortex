@@ -3,12 +3,10 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 
-import { pollHealth, type DockerLogsParams, type DockerRunner } from "../../adapters/docker.js"
+import { type DockerLogsParams, type DockerRunner } from "../../adapters/docker.js"
 import { envFile } from "../../adapters/env-file.js"
 import { runDown, runLogs, runRestart, runStart } from "../lifecycle.js"
 
-// Spy mode keeps the real adapter, so a test can make one health wait time out.
-vi.mock("../../adapters/docker.js", { spy: true })
 import {
   createRecordingDocker,
   mountedVaultPath,
@@ -19,7 +17,13 @@ import {
   fetchNever,
   fetchOk,
   NO_RUNTIME_GUIDANCE,
+  notRunningGuidance,
+  permissionDeniedGuidance,
+  runOnFakeTimers,
 } from "../../__tests__/command-stubs.js"
+
+// The port check listens on the host; these tests treat every port as free.
+vi.mock("../../adapters/host-port.js", () => ({ hostPort: { isInUse: vi.fn(async () => false) } }))
 
 // Creates a temp target dir and registers its removal at creation time, so
 // the suite self-cleans even when an assertion throws mid-test.
@@ -139,10 +143,7 @@ describe("runDown", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual([
-      "Container runtime not running — start Docker Desktop, Colima,\n" +
-        "OrbStack, or another Docker-compatible runtime.",
-    ])
+    expect(scripted.errors).toEqual([notRunningGuidance()])
   })
 
   // Each platform's install line is pinned in messages.test.ts.
@@ -166,7 +167,7 @@ describe("runDown", () => {
     const removeCalls: string[] = []
     const dockerNoContainer: DockerRunner = {
       ...dockerReady,
-      containerImage: () => undefined,
+      findContainer: () => undefined,
       stopAndRemoveContainer: () => {
         removeCalls.push("called")
         return true
@@ -304,10 +305,7 @@ describe("runLogs", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual([
-      "Container runtime not running — start Docker Desktop, Colima,\n" +
-        "OrbStack, or another Docker-compatible runtime.",
-    ])
+    expect(scripted.errors).toEqual([notRunningGuidance()])
   })
 
   it("exits 1 with a restart hint when no container exists", async () => {
@@ -316,7 +314,7 @@ describe("runLogs", () => {
     const streamCalls: DockerLogsParams[] = []
     const dockerNoContainer: DockerRunner = {
       ...dockerReady,
-      containerImage: () => undefined,
+      findContainer: () => undefined,
       streamLogs: async (params) => {
         streamCalls.push(params)
         return 0
@@ -416,7 +414,11 @@ describe("runStart", () => {
       "start: Waiting for the server to come up",
       "stop: Server is up — health check passed.",
     ])
-    expect(scripted.logs).toEqual(["Starting container...", "Started with the settings from .env."])
+    expect(scripted.logs).toEqual([
+      "Starting container...",
+      `MCP address: http://localhost:8000/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env`,
+      "Started with the settings from .env.",
+    ])
     expect(scripted.outros).toEqual(["Start complete."])
   })
 
@@ -431,10 +433,31 @@ describe("runStart", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual([
-      "Container runtime not running — start Docker Desktop, Colima,\n" +
-        "OrbStack, or another Docker-compatible runtime.",
-    ])
+    expect(scripted.errors).toEqual([notRunningGuidance()])
+  })
+
+  it("exits 1 with the access message, removing nothing, when the runtime refuses this user", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-start-")
+    writeLocalEnv(targetDir)
+    const scripted = createScriptedPrompts()
+    const removedContainers: string[] = []
+    const dockerRefusing: DockerRunner = {
+      ...dockerDown,
+      daemonStatus: () => "permission-denied",
+      stopAndRemoveContainer: (instanceName) => {
+        removedContainers.push(instanceName)
+        return true
+      },
+    }
+
+    const exitCode = await runStart(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerRefusing, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([permissionDeniedGuidance()])
+    expect(removedContainers).toEqual([])
   })
 
   it("exits 1 when no .env exists in the target directory", async () => {
@@ -601,10 +624,7 @@ describe("runRestart", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual([
-      "Container runtime not running — start Docker Desktop, Colima,\n" +
-        "OrbStack, or another Docker-compatible runtime.",
-    ])
+    expect(scripted.errors).toEqual([notRunningGuidance()])
   })
 
   it("never pulls an image", async () => {
@@ -662,7 +682,11 @@ describe("runRestart", () => {
         },
       ],
     ])
-    expect(scripted.logs).toEqual(["Starting container...", "Applied the current .env settings."])
+    expect(scripted.logs).toEqual([
+      "Starting container...",
+      `MCP address: http://localhost:8000/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env`,
+      "Applied the current .env settings.",
+    ])
     expect(scripted.outros).toEqual(["Restart complete."])
   })
 
@@ -746,6 +770,86 @@ describe("runRestart", () => {
         },
       ],
     ])
+  })
+
+  it("prints the remote MCP address after a remote restart answers", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-restart-")
+    writeRemoteEnv(targetDir)
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runRestart(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchOk },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.logs).toEqual([
+      "Starting container...",
+      `MCP address: https://vault.example.com/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env`,
+      "Applied the current .env settings.",
+    ])
+  })
+
+  it("exits 0 with the sign-in steps and no 'Restart complete.' when the server waits in setup mode", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-restart-")
+    writeRemoteEnv(targetDir)
+    const scripted = createScriptedPrompts()
+    const fetchSetupMode: typeof fetch = async () => Response.json({ ok: true, mode: "setup" })
+
+    const exitCode = await runRestart(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchSetupMode },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.warnings).toEqual([
+      "The server is waiting at its Obsidian Sync sign-in page, so no vault tools\n" +
+        "work yet.\n" +
+        "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
+        "syncing. Open the page:\n" +
+        "  https://vault.example.com\n" +
+        "It asks for the auth token (MCP_AUTH_TOKEN in .env) and your Obsidian password,\n" +
+        "and the server restarts itself when you finish.\n" +
+        "Or sign in from this terminal:\n" +
+        `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`,
+    ])
+    expect(scripted.outros).toEqual(["Started — waiting for Obsidian Sync sign-in."])
+    expect(scripted.logs).toEqual(["Starting container..."])
+    // The setup page answers on the public URL too, so a remote install in
+    // setup mode still gets the public-URL check.
+    expect(scripted.spinnerMessages).toEqual([
+      "start: Waiting for the server to come up",
+      "stop: Server is up — waiting at its Obsidian Sync sign-in page.",
+      "start: Checking the public URL (https://vault.example.com/healthz)",
+      "stop: Public URL responds — https://vault.example.com/healthz answered from this machine.",
+    ])
+  })
+
+  it("exits 1 with no outro when the container keeps exiting", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-restart-")
+    writeLocalEnv(targetDir)
+    const scripted = createScriptedPrompts()
+    const dockerRestarting: DockerRunner = {
+      ...dockerReady,
+      containerState: async () => ({
+        running: true,
+        restartCount: 2,
+        startedAt: "T2",
+        finishedAt: "F1",
+      }),
+      earlierRunLogLines: async () => ["Error: PUBLIC_URL is not reachable"],
+    }
+
+    const exitCode = await runOnFakeTimers(() => {
+      return runRestart(
+        { dir: targetDir },
+        { prompts: scripted.prompts, docker: dockerRestarting, fetchFn: fetchNever },
+      )
+    })
+
+    expect(exitCode).toBe(1)
+    expect(scripted.prints).toEqual(["Error: PUBLIC_URL is not reachable"])
+    expect(scripted.outros).toEqual([])
   })
 
   it("probes the public URL after a confirmed remote start", async () => {
@@ -845,7 +949,11 @@ describe("runRestart", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual(["docker run failed — see output above."])
+    expect(scripted.errors).toEqual([
+      "docker run failed — see output above.\n" +
+        "If it says the port is in use or already allocated, choose another with:\n" +
+        `  npx vault-cortex@latest configure --dir '${targetDir}'`,
+    ])
   })
 
   it("exits 1 without starting when an existing container cannot be removed", async () => {
@@ -886,7 +994,7 @@ describe("runRestart", () => {
     const removeCalls: string[] = []
     const dockerFirstStart: DockerRunner = {
       ...dockerReady,
-      containerImage: () => undefined,
+      findContainer: () => undefined,
       stopAndRemoveContainer: () => {
         removeCalls.push("called")
         return false
@@ -905,15 +1013,16 @@ describe("runRestart", () => {
   })
 
   it("reports failure when the health check times out", async () => {
-    vi.mocked(pollHealth).mockResolvedValueOnce(false)
     const targetDir = makeTempTargetDir("vault-cli-restart-")
     writeLocalEnv(targetDir)
     const scripted = createScriptedPrompts()
 
-    const exitCode = await runRestart(
-      { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchNever },
-    )
+    const exitCode = await runOnFakeTimers(() => {
+      return runRestart(
+        { dir: targetDir },
+        { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchNever },
+      )
+    })
 
     expect(exitCode).toBe(1)
     expect(scripted.spinnerMessages).toEqual([
@@ -1167,7 +1276,7 @@ describe("commands on an install with a custom INSTANCE_NAME", () => {
 
     const dockerNoContainer: DockerRunner = {
       ...dockerReady,
-      containerImage: () => undefined,
+      findContainer: () => undefined,
     }
 
     const exitCode = await runDown(
@@ -1221,7 +1330,7 @@ describe("commands on an install with a custom INSTANCE_NAME", () => {
 
     const exitCode = await runLogs(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: { ...dockerReady, containerImage: () => undefined } },
+      { prompts: scripted.prompts, docker: { ...dockerReady, findContainer: () => undefined } },
     )
 
     expect(exitCode).toBe(1)
@@ -1281,15 +1390,16 @@ describe("commands on an install with a custom INSTANCE_NAME", () => {
   })
 
   it("restart names the instance in the logs hint when the health check times out", async () => {
-    vi.mocked(pollHealth).mockResolvedValueOnce(false)
     const targetDir = makeTempTargetDir("vault-cli-named-")
     writeNamedLocalEnv(targetDir)
     const scripted = createScriptedPrompts()
 
-    const exitCode = await runRestart(
-      { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchNever },
-    )
+    const exitCode = await runOnFakeTimers(() => {
+      return runRestart(
+        { dir: targetDir },
+        { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchNever },
+      )
+    })
 
     expect(exitCode).toBe(1)
     expect(scripted.spinnerMessages).toEqual([
@@ -1330,9 +1440,9 @@ describe("a container under the install's name that runs another image", () => {
     const recording = createRecordingDocker()
     const docker: DockerRunner = {
       ...recording.docker,
-      containerImage: (instanceName) => {
+      findContainer: (instanceName) => {
         recording.calls.push(`inspect:${instanceName}`)
-        return "postgres:16"
+        return { id: "db", image: "postgres:16" }
       },
     }
     return { docker, calls: recording.calls }

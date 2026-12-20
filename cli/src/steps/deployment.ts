@@ -190,10 +190,10 @@ export const resolveDeployment = (
     return undefined
   }
   const { bindAddress } = bindAddressRead
-  const vaultPathRead = mode === "local" ? readLocalVaultPath(envValues) : undefined
+  const localVaultPathRead = mode === "local" ? readLocalVaultPath(envValues) : undefined
 
-  if (vaultPathRead?.kind === "invalid") {
-    prompts.error(describeEnvFix({ problem: vaultPathRead.message, targetDir }))
+  if (localVaultPathRead?.kind === "invalid") {
+    prompts.error(describeEnvFix({ problem: localVaultPathRead.message, targetDir }))
     return undefined
   }
   const publicUrl = readEnvPublicUrl(envValues)
@@ -224,8 +224,10 @@ export const resolveDeployment = (
   if (unreachablePublicUrlWarning) prompts.warn(unreachablePublicUrlWarning)
   const settings = { instanceName, targetDir, envFilePath, port, bindAddress, publicUrl }
 
-  // vaultPathRead exists exactly when the mode is local.
-  if (vaultPathRead) return { ...settings, mode: "local", vaultPath: vaultPathRead.vaultPath }
+  // localVaultPathRead exists exactly when the mode is local.
+  if (localVaultPathRead) {
+    return { ...settings, mode: "local", vaultPath: localVaultPathRead.vaultPath }
+  }
   return { ...settings, mode: "remote" }
 }
 
@@ -241,29 +243,36 @@ export const requireDaemonRunning = (docker: DockerRunner, prompts: Prompts): bo
   return false
 }
 
-/** Who holds the install's container name: nobody, a Vault Cortex container, or another app. */
-export type InstanceContainer = "none" | "own" | "foreign"
+/**
+ * Who holds the install's container name: nobody, a Vault Cortex container
+ * (with its ID, so a later removal targets the container that was checked),
+ * or another app.
+ */
+export type InstanceContainer =
+  { kind: "none" } | { kind: "own"; containerId: string } | { kind: "foreign" }
 
 /**
  * Looks up the container that holds the install's name. One running another
  * image is someone else's, so no command may stop, remove or stream it: this
- * reports the refusal, and callers stop on "foreign".
+ * reports the refusal, and callers stop on a foreign one.
  */
 export const classifyInstanceContainer = (
   params: { instanceName: string; envFilePath: string },
   deps: { prompts: Prompts; docker: DockerRunner },
 ): InstanceContainer => {
   const { instanceName, envFilePath } = params
-  const image = deps.docker.containerImage(instanceName)
+  const foundContainer = deps.docker.findContainer(instanceName)
 
-  if (!image) return "none"
-  if (isVaultCortexImage(image)) return "own"
+  if (!foundContainer) return { kind: "none" }
+  const { id: containerId, image } = foundContainer
+
+  if (isVaultCortexImage(image)) return { kind: "own", containerId }
   deps.prompts.error(
     `A container named "${instanceName}" runs ${image}, not Vault Cortex, so this command leaves it alone.\n` +
       `To keep this install's data, rename that container: docker rename ${instanceName} <new-name>\n` +
       `Or change INSTANCE_NAME in ${envFilePath}: the install then starts on new, empty volumes.`,
   )
-  return "foreign"
+  return { kind: "foreign" }
 }
 
 /**
@@ -274,7 +283,12 @@ export const classifyInstanceContainer = (
 export const resolveInstanceContainer = (
   requestedDir: string | undefined,
   deps: { prompts: Prompts; docker: DockerRunner },
-): { initialized: InitializedDir; instanceContainer: "own" | "none" } | undefined => {
+):
+  | {
+      initialized: InitializedDir
+      instanceContainer: Exclude<InstanceContainer, { kind: "foreign" }>
+    }
+  | undefined => {
   const { prompts, docker } = deps
   const initialized = requireInitializedDir(requestedDir, prompts)
 
@@ -283,6 +297,6 @@ export const resolveInstanceContainer = (
   const { instanceName, envFilePath } = initialized
   const instanceContainer = classifyInstanceContainer({ instanceName, envFilePath }, deps)
 
-  if (instanceContainer === "foreign") return undefined
+  if (instanceContainer.kind === "foreign") return undefined
   return { initialized, instanceContainer }
 }

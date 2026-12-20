@@ -12,10 +12,9 @@ import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { runInit } from "../init.js"
-import { LOCAL_IMAGE, pollHealth, type DockerRunner } from "../../adapters/docker.js"
+import { LOCAL_IMAGE, type DockerRunner } from "../../adapters/docker.js"
 import { parseEnvValues, readEnvInstanceName } from "../../rules/env-values.js"
 
-vi.mock("../../adapters/docker.js", { spy: true })
 import {
   createRecordingDocker,
   mountedVaultPath,
@@ -28,7 +27,12 @@ import {
   fetchOk,
   fetchSigninSuccess,
   NO_RUNTIME_GUIDANCE,
+  notRunningGuidance,
+  runOnFakeTimers,
 } from "../../__tests__/command-stubs.js"
+
+// The port check listens on the host; these tests treat every port as free.
+vi.mock("../../adapters/host-port.js", () => ({ hostPort: { isInUse: vi.fn(async () => false) } }))
 
 // Creates a temp folder and registers its removal at creation time, so the
 // suite self-cleans even when an assertion throws mid-test.
@@ -748,9 +752,7 @@ describe("runInit interactive local flow", () => {
     expect(scripted.asked).not.toContain("Start the server now?")
     expect(scripted.warnings).toEqual([
       nameCheckSkippedWarning("vault-cortex"),
-      "Container runtime not running — start Docker Desktop, Colima,\n" +
-        "OrbStack, or another Docker-compatible runtime, then run:\n" +
-        `  npx vault-cortex@latest start --dir '${targetDir}'`,
+      notRunningGuidance(`npx vault-cortex@latest start --dir '${targetDir}'`),
     ])
   })
 
@@ -853,7 +855,7 @@ describe("runInit remote flow", () => {
     expect(scripted.logs).toEqual([
       "Your server needs an Obsidian Sync token to access your vault.\n" +
         "You can sign in to your Obsidian account now to generate one.",
-      "No Sync token in .env — the steps printed at the end say how to sign in, or add a token with:\n" +
+      "No Sync token in .env — if the server asks for a sign-in, the steps printed at the end say how, or add a token with:\n" +
         `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`,
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
@@ -951,7 +953,8 @@ describe("runInit remote flow", () => {
     const fetchedUrls: string[] = []
     const fetchRecorder: typeof fetch = async (input) => {
       fetchedUrls.push(String(input))
-      return new Response(null, { status: 200 })
+      // With no token anywhere, the :remote image serves its sign-in page.
+      return Response.json({ ok: true, mode: "setup" })
     }
     const scripted = createScriptedPrompts([
       "https://vault.example.com", // public URL
@@ -981,11 +984,14 @@ describe("runInit remote flow", () => {
     })
 
     expect(connectMessage).toContain(
-      "The server is running.\n" +
+      "The server is running and waiting at its Obsidian Sync sign-in page.\n" +
         "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
         "syncing. Open the page:\n" +
         "  https://vault.example.com\n" +
-        "It asks for the auth token below and your Obsidian password.\n\n",
+        "It asks for the auth token below and your Obsidian password,\n" +
+        "and the server restarts itself when you finish.\n" +
+        "Or sign in from this terminal:\n" +
+        `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'\n\n`,
     )
   })
 
@@ -1117,9 +1123,7 @@ describe("runInit remote flow", () => {
     expect(scripted.asked).not.toContain("Start the server now?")
     expect(scripted.warnings).toEqual([
       nameCheckSkippedWarning("vault-cortex"),
-      "Container runtime not running — start Docker Desktop, Colima,\n" +
-        "OrbStack, or another Docker-compatible runtime, then run:\n" +
-        `  npx vault-cortex@latest start --dir '${targetDir}'`,
+      notRunningGuidance(`npx vault-cortex@latest start --dir '${targetDir}'`),
     ])
   })
 
@@ -1945,7 +1949,9 @@ describe("runInit remote with a kept existing .env", () => {
         "PUBLIC_URL=https://persisted.example.com\n",
     )
     const fetchSigninSuccess: typeof fetch = async (input) => {
-      if (!String(input).includes("api.obsidian.md")) return new Response(null, { status: 200 })
+      // The kept .env has no token, so the :remote image serves its sign-in page.
+      if (!String(input).includes("api.obsidian.md"))
+        return Response.json({ ok: true, mode: "setup" })
       return new Response(
         JSON.stringify({ token: "sync-token-xyz", name: "User", email: "user@example.com" }),
         { status: 200, headers: { "Content-Type": "application/json" } },
@@ -1996,11 +2002,14 @@ describe("runInit remote with a kept existing .env", () => {
       "OBSIDIAN_AUTH_TOKEN=",
     )
     expect(scripted.prints[0]).toContain(
-      "The server is running.\n" +
+      "The server is running and waiting at its Obsidian Sync sign-in page.\n" +
         "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
         "syncing. Open the page:\n" +
         "  https://persisted.example.com\n" +
-        "It asks for the auth token below and your Obsidian password.\n\n",
+        "It asks for the auth token below and your Obsidian password,\n" +
+        "and the server restarts itself when you finish.\n" +
+        "Or sign in from this terminal:\n" +
+        `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'\n\n`,
     )
   })
 })
@@ -2037,7 +2046,7 @@ describe("runInit sync-token auto-capture fallback", () => {
     expect(scripted.logs).toEqual([
       "Your server needs an Obsidian Sync token to access your vault.\n" +
         "You can sign in to your Obsidian account now to generate one.",
-      "No Sync token in .env — the steps printed at the end say how to sign in, or add a token with:\n" +
+      "No Sync token in .env — if the server asks for a sign-in, the steps printed at the end say how, or add a token with:\n" +
         `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`,
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
@@ -2281,7 +2290,6 @@ describe("runInit guided optional settings", () => {
 
 describe("runInit health-timeout returns starting status", () => {
   it("shows 'starting in the background' when the local health check times out", async () => {
-    vi.mocked(pollHealth).mockResolvedValueOnce(false)
     const vaultDir = makeVault()
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
@@ -2292,14 +2300,16 @@ describe("runInit health-timeout returns starting status", () => {
       true, // start the server now
     ])
 
-    const exitCode = await runInit(
-      {},
-      {
-        prompts: scripted.prompts,
-        docker: dockerReadyEmptyHost,
-        fetchFn: fetchNever,
-      },
-    )
+    const exitCode = await runOnFakeTimers(() => {
+      return runInit(
+        {},
+        {
+          prompts: scripted.prompts,
+          docker: dockerReadyEmptyHost,
+          fetchFn: fetchNever,
+        },
+      )
+    })
 
     expect(exitCode).toBe(0)
     // The connect message must show the "starting" copy, not "Start the server:".
@@ -2308,7 +2318,6 @@ describe("runInit health-timeout returns starting status", () => {
   })
 
   it("skips the public URL probe when the remote health check times out", async () => {
-    vi.mocked(pollHealth).mockResolvedValueOnce(false)
     const targetDir = makeTargetDir()
     const fetchedUrls: string[] = []
     const fetchWithSignin: typeof fetch = async (input) => {
@@ -2324,8 +2333,9 @@ describe("runInit health-timeout returns starting status", () => {
           { status: 200, headers: { "Content-Type": "application/json" } },
         )
       }
+      // The server never answers, so the health wait runs out.
       fetchedUrls.push(requestUrl)
-      return new Response(null, { status: 200 })
+      throw new Error("ECONNREFUSED")
     }
     const scripted = createScriptedPrompts([
       "https://vault.example.com", // public URL
@@ -2338,19 +2348,21 @@ describe("runInit health-timeout returns starting status", () => {
       true, // start the server now
     ])
 
-    const exitCode = await runInit(
-      { mode: "remote", dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        docker: dockerReadyEmptyHost,
-        fetchFn: fetchWithSignin,
-      },
-    )
+    const exitCode = await runOnFakeTimers(() => {
+      return runInit(
+        { mode: "remote", dir: targetDir },
+        {
+          prompts: scripted.prompts,
+          docker: dockerReadyEmptyHost,
+          fetchFn: fetchWithSignin,
+        },
+      )
+    })
 
     expect(exitCode).toBe(0)
-    // pollHealth was mocked — the public URL probe only runs for "running",
-    // not "starting", so no non-signin URLs were fetched.
-    expect(fetchedUrls).toEqual([])
+    // The public URL probe only runs once the server answers, so every
+    // request after sign-in went to the local health URL.
+    expect([...new Set(fetchedUrls)]).toEqual(["http://127.0.0.1:8000/healthz"])
     // The connect message must show "starting", not the running or not-started copy.
     expect(scripted.prints[0]).toContain("starting in the background")
     expect(scripted.prints[0]).not.toContain("Start the server:")
@@ -2364,8 +2376,10 @@ describe("runInit health-timeout returns starting status", () => {
 const dockerWithExisting = (existingNames: ReadonlyArray<string>): DockerRunner => {
   return {
     ...dockerDaemonOnly,
-    containerImage: (instanceName) => {
-      return existingNames.includes(instanceName) ? LOCAL_IMAGE : undefined
+    findContainer: (instanceName) => {
+      return existingNames.includes(instanceName)
+        ? { id: instanceName, image: LOCAL_IMAGE }
+        : undefined
     },
     volumeExists: (volumeName) => existingNames.includes(volumeName),
   }
@@ -2379,7 +2393,9 @@ const dockerWithPorts = (params: {
   return {
     ...dockerWithExisting(params.existingNames),
     publishedHostPorts: () => {
-      return params.publishedPorts.map(([hostPort, containerName]) => ({ hostPort, containerName }))
+      return params.publishedPorts.map(([hostPort, containerName]) => {
+        return { hostPort, containerName, hostAddress: "", protocol: "tcp", running: true }
+      })
     },
   }
 }
@@ -2909,8 +2925,8 @@ describe("runInit when the instance name is already in use", () => {
     ])
     const docker: DockerRunner = {
       ...dockerWithExisting([]),
-      containerImage: (instanceName) => {
-        return instanceName === "vault-cortex" ? "postgres:16" : undefined
+      findContainer: (instanceName) => {
+        return instanceName === "vault-cortex" ? { id: "db", image: "postgres:16" } : undefined
       },
     }
 
@@ -2942,8 +2958,8 @@ describe("runInit when the instance name is already in use", () => {
     const scripted = createScriptedPrompts()
     const docker: DockerRunner = {
       ...dockerWithExisting([]),
-      containerImage: (instanceName) => {
-        return instanceName === "work" ? "postgres:16" : undefined
+      findContainer: (instanceName) => {
+        return instanceName === "work" ? { id: "db", image: "postgres:16" } : undefined
       },
     }
 
@@ -2976,9 +2992,9 @@ describe("runInit when the instance name is already in use", () => {
     const recording = createRecordingDocker()
     const docker: DockerRunner = {
       ...recording.docker,
-      containerImage: (instanceName) => {
+      findContainer: (instanceName) => {
         recording.calls.push(`inspect:${instanceName}`)
-        return "postgres:16"
+        return { id: "db", image: "postgres:16" }
       },
     }
 
@@ -3332,7 +3348,7 @@ describe("runInit --yes when the instance name is already in use", () => {
       'Reusing the data of the existing "work" install.',
       "Your server needs an Obsidian Sync token to access your vault.\n" +
         "You can sign in to your Obsidian account now to generate one.",
-      "No Sync token in .env — the steps printed at the end say how to sign in, or add a token with:\n" +
+      "No Sync token in .env — if the server asks for a sign-in, the steps printed at the end say how, or add a token with:\n" +
         `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`,
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
