@@ -723,30 +723,10 @@ ones an agent writes reach only those devices (see `SYNC_FILE_TYPES` under
 ### Upload links
 
 Set `UPLOAD_LINKS_ENABLED=true` in your `.env` to let an agent that can run
-`curl` save a large image, PDF or text file without sending its bytes through
-the conversation. The agent asks `vault_get_upload_link` for a link to one
-path, then runs the `curl` command the tool returns, which sends the file to
-`/upload` at your `PUBLIC_URL`.
-
-- Each link writes one file, once, within 5 minutes: an image or PDF up to
-  `MAX_FILE_BYTES` (50 MiB by default), a text file up to 5 MB.
-- The upload gets the same checks as a `vault_write_file` write, and replaces
-  an existing file only when the agent asked for the link with `overwrite`.
-- The link's one-time code is its only credential, so `/upload` answers
-  without your `MCP_AUTH_TOKEN`: anyone who copies a code from the agent's
-  transcript within those 5 minutes can write that one file.
-
-In claude.ai, first add your server's domain under Settings → Capabilities →
-Allowed websites, so the agent's `curl` can reach it.
-
-Obsidian Sync carries files up to 5 MB on Sync Standard and 200 MB on Sync
-Plus ([Obsidian Sync plans](https://obsidian.md/sync)). An upload larger than
-your plan's limit is saved on the server, and Obsidian does not document
-whether Sync then skips it or reports an error.
-
-A proxy in front of the server must accept a body up to `MAX_FILE_BYTES`:
-API Gateway refuses a request over 10 MB or one that takes over 30 seconds,
-and nginx refuses a body over 1 MB until you raise `client_max_body_size`.
+`curl` save a large image, PDF or text file through a one-time link from
+`vault_get_upload_link`, without sending its bytes through the conversation.
+Each link writes one file, once, within 5 minutes, and its code works without
+your `MCP_AUTH_TOKEN`.
 
 ## Read-only mode
 
