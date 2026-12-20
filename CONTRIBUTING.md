@@ -596,9 +596,12 @@ regression and re-verify each contract against the new source before merging:
 
 - The setup page (`src/vault-mcp/setup/`) and the npm CLI
   (`cli/src/adapters/`) mirror `ob login` and the `/vault/list` and
-  `/vault/access` calls `ob sync-setup` makes. On a bump, recompute the
-  key-hash vectors in both `vault-key.test.ts` files with the pinned CLI's
-  own functions; `obsidian-api-parity.test.ts` fails until the server and the
+  `/vault/access` calls `ob sync-setup` makes. No test runs the new
+  `cli.js`, so check by hand that it still reads the sign-in error "2FA
+  code" as a request for a code ("2FA code is incorrect" as a wrong one) and
+  a listed `password: ""` as an end-to-end encrypted vault. Then recompute
+  the key-hash vectors in both `vault-key.test.ts` files with its own
+  functions; `obsidian-api-parity.test.ts` fails until the server and the
   CLI agree.
 
 The remote-boot scenarios never run the real CLI — they run the stub
