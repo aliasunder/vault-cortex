@@ -51,9 +51,8 @@ const MID_LADDER_QUALITY = 45
  *  reported unfittable. */
 const MAX_ENCODE_ATTEMPTS = 8
 
-/** Formats the Claude API accepts as image input, keyed by sharp's format name,
- *  each with its MIME type and the libvips loader that decodes it. Anything else
- *  must be re-encoded even when it fits the budget. */
+/** Formats the Claude API accepts as image input, keyed by sharp's format name.
+ *  Anything else must be re-encoded even when it fits the budget. */
 const MODEL_FORMATS = new Map<string, Readonly<{ mimeType: string; loader: string }>>([
   ["jpeg", { mimeType: "image/jpeg", loader: "VipsForeignLoadJpegBuffer" }],
   ["png", { mimeType: "image/png", loader: "VipsForeignLoadPngBuffer" }],
@@ -110,8 +109,10 @@ export const limitSharpMemoryUse = (): void => {
  * loaders, and the native parsers behind them.
  */
 export const allowOnlyModelFormatLoaders = (): void => {
+  const modelFormatLoaders = [...MODEL_FORMATS.values()].map(({ loader }) => loader)
+
   sharp.block({ operation: ["VipsForeignLoad"] })
-  sharp.unblock({ operation: [...MODEL_FORMATS.values()].map(({ loader }) => loader) })
+  sharp.unblock({ operation: modelFormatLoaders })
 }
 
 /** One message for every image sharp cannot read the size and format of. */

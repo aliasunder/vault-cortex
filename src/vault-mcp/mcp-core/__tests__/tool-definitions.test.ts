@@ -3140,6 +3140,32 @@ describe("file tool handlers", () => {
     })
   })
 
+  it("keeps the zero-width joiner and non-joiner in the PDF's title", async () => {
+    const { readAsset } = await setupAssetHarness()
+    const pageImage = Buffer.from("page-one")
+    const readContentSpy = vi.spyOn(assetOperations, "readAssetContent").mockResolvedValueOnce({
+      kind: "pages",
+      path: "report.pdf",
+      title: "می\u200cخواهم \u{1F468}\u200d\u{1F469}",
+      totalPages: 1,
+      pagesRendered: 1,
+      pages: [buildRenderedPage(1, pageImage)],
+    })
+    onTestFinished(() => readContentSpy.mockRestore())
+
+    const result = await readAsset({ path: "report.pdf", raw: true })
+    expect(result).toEqual({
+      content: [
+        {
+          type: "text",
+          text: 'report.pdf — PDF, 1 page, "می\u200cخواهم \u{1F468}\u200d\u{1F469}" — rendered 1 page as images',
+        },
+        { type: "image", data: pageImage.toString("base64"), mimeType: "image/jpeg" },
+        { type: "text", text: "Page 1 — image/jpeg, 800×1036, 8 bytes" },
+      ],
+    })
+  })
+
   it("rejects a file holding NUL bytes, naming the readable types", async () => {
     const { vault, readAsset } = await setupAssetHarness()
     // An ID3v2.4 tag header, which opens most MP3 files and holds NUL bytes

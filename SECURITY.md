@@ -354,8 +354,9 @@ The server, and the `:remote` image's setup mode, set these headers:
   receives only `PATH`, `HOME`, `TMPDIR`, `TZ` and `LANG` from the
   server's environment, never a token or vault setting. Its limits bound
   memory and time, not code execution: it runs as the server's user
-- Image decoding loads only the JPEG, PNG, GIF and WebP decoders, whatever
-  a file's name, so a file in another format fails as undecodable
+- Image decoding can use only libvips' JPEG, PNG, GIF and WebP loaders,
+  whatever a file's name; the others are blocked, so a file in another
+  format fails as undecodable
 - Index extraction stops at 100 KiB of text or 500 pages per PDF and
   starts after the HTTP server listens
 
