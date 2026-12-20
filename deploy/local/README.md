@@ -397,10 +397,10 @@ reading files but turn off writing, deleting and moving them.
 ### Upload links
 
 Set `UPLOAD_LINKS_ENABLED=true` in your `.env` to let an agent that can run
-`curl` save a large image, PDF or text file without sending its bytes through
-the conversation. The agent asks `vault_get_upload_link` for a link to one
-path, then runs the `curl` command the tool returns, which sends the file to
-`/upload` at your `PUBLIC_URL`.
+`curl` and reach your `PUBLIC_URL` save a large image, PDF or text file without
+sending its bytes through the conversation. The agent asks
+`vault_get_upload_link` for a link to one path, then runs the `curl` command
+the tool returns, which sends the file to `/upload` at your `PUBLIC_URL`.
 
 - Each link writes one file, once, within 5 minutes: an image or PDF up to
   `MAX_FILE_BYTES` (50 MiB by default), a text file up to 5 MB.

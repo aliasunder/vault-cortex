@@ -195,10 +195,10 @@ Three rules keep this honest:
   block re-allows by name, never an I/O helper such as `utils/fs.ts`;
   re-allow another pure helper when a parser needs it, rather than copying
   it. `vault-operations/` and `search/` depend on those;
-  `mcp-core/` depends on every layer below it (on `uploads/` for types only),
-  and the top-level wiring on everything. A _search_ module
-  importing a _parser_ should read as "uses the shared parser," never as reaching
-  sideways into `vault-operations/`.
+  `mcp-core/` depends on every layer below it and on the types in `uploads/`,
+  the layer above it; the top-level wiring depends on everything. A _search_
+  module importing a _parser_ should read as "uses the shared parser," never
+  as reaching sideways into `vault-operations/`.
 - **Group operations by shared dependency layer, not by topic.** A domain's
   operations live together only when they share a layer: asset read + browse
   are both filesystem work, so `asset-operations.ts` holds both. Task list
