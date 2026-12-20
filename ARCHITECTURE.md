@@ -134,10 +134,10 @@ graph TB
     WATCHER -->|index + embed| SQLITE
     MCP_SERVER -->|read/write| VAULT_FS
     MCP_SERVER -->|FTS5 + vector| SQLITE
-    MCP_SERVER -->|text read requests| PDF_READER
+    MCP_SERVER -->|read requests| PDF_READER
     WATCHER -->|index requests after listen| PDF_READER
     PDF_READER -->|bounded file read| VAULT_FS
-    PDF_READER -->|text via IPC| MCP_SERVER
+    PDF_READER -->|text and images via IPC| MCP_SERVER
     CC -->|OAuth 2.1| APIGW
     CD -->|OAuth 2.1| APIGW
     CU -->|OAuth 2.1 / Bearer token| APIGW
@@ -442,9 +442,10 @@ Link queries use a `links` table populated during indexing:
 
    Extraction runs in the PDF child process (see **PDF extraction** below), and the text it returns is paged and capped like any other text read.
 
-   `raw: true` switches to page-image mode, which runs in the PDF child: each page is rendered at 2× scale via `unpdf`'s `renderPageAsImage` with `@napi-rs/canvas` (prebuilt Skia, no system deps), then fitted through the same byte-budget pipeline as regular images. The total image budget is divided evenly across rendered pages (capped at `MAX_PDF_RENDER_PAGES`, default 5). The child frees each page's decoded images before the next, and starts a page only when it would likely finish before the request's deadline, so a slow render returns the pages it finished and says it stopped early. Scanned or image-only PDFs with no extractable text work in raw mode — the model's own vision handles recognition.
+   `raw: true` switches to page-image mode, which runs in the PDF child: each page is rendered at 2× scale via `unpdf`'s `renderPageAsImage` with `@napi-rs/canvas` (prebuilt Skia, no system deps), then fitted through the same byte-budget pipeline as regular images. The total image budget is divided evenly across rendered pages (capped at `MAX_PDF_RENDER_PAGES`, default 5). A render that would run past the request's deadline returns the pages it finished and says it stopped early. Scanned or image-only PDFs with no extractable text work in raw mode — the model's own vision handles recognition.
 
-   **Fonts:** every PDF read, text extraction and page rendering alike, goes through `obsidian-markdown/pdf-engine.ts`, which swaps
+   **Fonts:** every PDF read, text extraction and page rendering alike, goes
+   through `obsidian-markdown/pdf-engine.ts`, which swaps
    unpdf's bundled build for the `pdfjs-dist` legacy Node build and opens
    documents with `disableFontFace` plus the bundled standard fonts and cMaps,
    so glyphs come from font data, never host fonts. unpdf's own defaults fall
@@ -496,17 +497,11 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content and gives every ot
   - A file other than a PDF whose read fails, and a canvas whose JSON does not parse, get no row.
 - **Scripts are searched by keyword only.** The markdown chunker reads a script's `# comment` lines as headings and turns `snake_case` names into one word, so embedding skips scripts before their text loads.
 
-**PDF extraction:** pdfjs and libvips parse untrusted input, and one crafted PDF or image can exhaust a process's memory or stall it, so every PDF text extraction, raw page render and image fit, for a tool read or for indexing, runs in one child process that the server can limit, replace and outlive. The child reads the file itself, so the server holds only the result. `vault-operations/pdf-extractor.ts` queues the requests and owns the child, `pdf-extraction-child.ts` is the child's entry point, `pdf-extraction-requests.ts` serves each request inside it, and `pdf-extraction-protocol.ts` validates every message between them.
+**PDF extraction:** pdfjs and libvips parse untrusted input, and one crafted file can exhaust or stall a process, so every PDF text extraction, raw page render and image fit runs in one child process the server can limit, replace and outlive. `vault-operations/pdf-extractor.ts` owns the child; `pdf-extraction-child.ts` is its entry, `pdf-extraction-requests.ts` its request handling and `pdf-extraction-protocol.ts` its messages.
 
-- **Limits:** a 512 MiB V8 heap, a 20 s deadline per request and, on Linux, a data limit of 512 MiB above the child's startup footprint. Neither memory limit is an RSS ceiling. When the data limit cannot be applied, every request to the child fails rather than run unlimited.
-- **Environment:** the child receives a fixed allowlist of environment variables, so no token or vault setting reaches it. The limits bound memory and time, not code execution: the child runs as the server's user and reads the same files.
-- **Scheduling:** one request runs at a time. Tool reads go ahead of queued indexing in the order they arrive, and indexing waits until the server listens. Image fits therefore run one at a time, and a long read holds back the reads queued behind it.
-- **Failures:** when the child crashes or misses its deadline, the request it was serving fails with a message naming the kind of read, and the next request starts a new child.
-- **Replacement after a heavy read:** a child that a read leaves holding more than three quarters of its data limit is replaced before the next request, because memory a crafted file leaves held would fail every read after it.
-- **Visible limits:**
-  - A PDF page whose images decode past the data limit fails the read, or can render partly white with no error.
-  - Progressive JPEGs above roughly 80 to 100 megapixels fail with libvips' out-of-memory error.
-  - While answering an image read the server holds about 3.7 times the delivered image bytes, so a raised `MAX_IMAGE_OUTPUT_BYTES` costs that much per read.
+- **Limits:** a 512 MiB V8 heap, a 20 s deadline per request and, on Linux, a data limit of 512 MiB above the startup footprint. They bound memory and time, not code execution: the child runs as the server's user, with no token in its environment.
+- **Scheduling:** one request at a time, tool reads ahead of indexing.
+- **Visible limits:** a page whose images decode past the limit fails or renders partly white; progressive JPEGs above roughly 80 to 100 megapixels fail; the server holds about 3.7 times the delivered image bytes.
 
 How extracted text reaches the index, and when, is under [Indexing](#indexing).
 
@@ -1709,7 +1704,7 @@ Docker hardening, and durability seatbelts above.
 
 **Local-only** is free — Docker on your machine, vault bind-mounted. No VPS, no Sync subscription.
 
-**Remote** adds a VPS (the reference deployment uses Lightsail) and [Obsidian Sync](https://obsidian.md/sync) ($4 USD/mo); the [remote guide's Prerequisites](./deploy/remote/README.md#prerequisites) size the instance. The keyword-only footprint (`EMBEDDING_ENABLED=false`) is under 200 MiB without a running PDF child, and the first PDF or image read starts a child process with [separate allocation limits](#files).
+**Remote** adds a VPS (the reference deployment uses Lightsail) and [Obsidian Sync](https://obsidian.md/sync) ($4 USD/mo); the [remote guide's Prerequisites](./deploy/remote/README.md#prerequisites) size the instance. The keyword-only footprint (`EMBEDDING_ENABLED=false`) is under 200 MiB without a running PDF child, and PDF indexing or the first PDF or image read starts a child process with [separate allocation limits](#files).
 
 | Component          | Cost                                               |
 | ------------------ | -------------------------------------------------- |
