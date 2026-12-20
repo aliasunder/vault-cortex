@@ -42,14 +42,12 @@ const readRequestBody = (req: Request, maxBytes: number): Promise<BodyReadOutcom
 
   return new Promise((resolve) => {
     const chunks: Buffer[] = []
-    // Both change as chunks arrive: the running size, and whether the
-    // promise has already resolved, since "close" follows "end" and "error".
+    // The running size, which changes as chunks arrive
     let receivedBytes = 0
-    let settled = false
 
+    // "close" follows "end" and "error", so finish can run twice; the promise
+    // keeps the first outcome
     const finish = (outcome: BodyReadOutcome): void => {
-      if (settled) return
-      settled = true
       req.off("data", onData)
       resolve(outcome)
     }
@@ -219,7 +217,7 @@ export const createUploadRoutes = ({
       uploadLinks.settleUpload({ upload, outcome: result.outcome })
     }
 
-    if (!result.answer || res.headersSent) return
+    if (!result.answer) return
     if (result.answer.closeConnection) res.set("Connection", "close")
     sendText(res, result.answer.status, result.answer.text)
   }

@@ -116,11 +116,14 @@ export const createUploadLinks = ({
   }
 
   const records = new Map<string, UploadLinkRecord>()
-  // Changed by every claim and settle: each claim takes one slot and each
-  // settle releases one.
-  let activeUploads = 0
 
   const isExpired = (record: UploadLinkRecord): boolean => record.expiresAt <= DateTime.now()
+
+  /** The slots claims hold: one per record being uploaded. The store holds at
+   *  most MAX_STORED_LINKS records, so the count stays cheap. */
+  const countActiveUploads = (): number => {
+    return [...records.values()].filter((record) => record.state === "uploading").length
+  }
 
   /** Deletes expired records that no request holds. A record being uploaded
    *  stays: its upload was admitted before expiry and finishes. */
@@ -181,9 +184,8 @@ export const createUploadLinks = ({
       records.delete(codeHash)
       return { status: "not_found" }
     }
-    if (activeUploads >= MAX_CONCURRENT_UPLOADS) return { status: "busy" }
+    if (countActiveUploads() >= MAX_CONCURRENT_UPLOADS) return { status: "busy" }
 
-    activeUploads += 1
     record.state = "uploading"
     return {
       status: "claimed",
@@ -206,7 +208,6 @@ export const createUploadLinks = ({
   const settleUpload: UploadLinks["settleUpload"] = ({ upload, outcome }) => {
     const record = records.get(upload.codeHash)
 
-    activeUploads -= 1
     if (!record) return
     if (outcome === "refused") record.attempts += 1
 
