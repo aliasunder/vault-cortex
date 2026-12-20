@@ -1,6 +1,7 @@
 /**
  * Reads host paths the user gives the CLI: tilde expansion, a vault path's
- * absolute folder, and the folder checks init and start share.
+ * absolute folder, the folder checks init and start share, and init's
+ * reading of a pasted or dragged path.
  */
 
 import { existsSync, statSync } from "node:fs"
@@ -73,30 +74,87 @@ export const validateVaultFolder = (absolutePath: string): VaultPathValidation =
   return { kind: "ok", path: absolutePath }
 }
 
+/** Matches a path wrapped in one matching pair of double or single quotes. */
+const QUOTED_PATH = /^(?<quote>["'])(?<path>.*)\k<quote>$/
+
+/** Matches a backslash and the one character it escapes. */
+const BACKSLASH_ESCAPE = /\\(?<escaped>.)/g
+
 /**
- * Validates a vault path typed at init. Beyond validateVaultFolder, it refuses:
+ * The path a trimmed terminal paste or drag meant, or the input unchanged:
+ * - a quoted path (a Windows "Copy as path", a GNOME or KDE drag) loses its
+ *   quotes and keeps any backslash inside them;
+ * - off Windows, an unquoted absolute path (a macOS Terminal or iTerm2 drag)
+ *   loses its backslash escapes.
+ */
+const unwrapPastedPath = (input: string, platform: NodeJS.Platform): string => {
+  const quotedPathParts = QUOTED_PATH.exec(input)?.groups
+  // An empty pair ("") is a quoted path too, so the check is for undefined.
+  const quotedPath = quotedPathParts?.path
+
+  // GNOME and KDE drags write a ' inside single quotes as '\''.
+  if (quotedPath !== undefined && quotedPathParts?.quote === "'") {
+    return quotedPath.replaceAll("'\\''", "'")
+  }
+  if (quotedPath !== undefined) return quotedPath
+  // On Windows a backslash is a folder separator, never an escape.
+  if (platform === "win32") return input
+  // A relative path keeps its escapes, so a typed `\~` never becomes the home folder.
+  if (!input.startsWith("/")) return input
+  return input.replace(BACKSLASH_ESCAPE, "$<escaped>")
+}
+
+/**
+ * Validates one form of a typed vault path. Beyond validateVaultFolder, it
+ * refuses:
  * - an empty answer;
+ * - a space at the end, which reading .env back would trim off, or at the
+ *   start, which would put the path under the working folder;
  * - a line break, because the path is written into .env as one line;
  * - glob characters, which the setup guides say VAULT_PATH must not hold.
  */
-export const validateVaultPath = (input: string): VaultPathValidation => {
-  const typedPath = input.trim()
-
-  if (typedPath === "") return { kind: "error", message: "Vault path is required." }
+const validateVaultPathCandidate = (candidatePath: string): VaultPathValidation => {
+  if (candidatePath === "") return { kind: "error", message: "Vault path is required." }
   // - The line-break and folder checks read the resolved path, which is what
   //   .env and the messages hold.
-  // - The glob check reads the typed path, because the home or working folder
-  //   that resolution adds may hold a glob character.
-  const absolutePath = toAbsoluteVaultPath(typedPath)
+  // - The glob check reads the candidate path, because the home or working
+  //   folder that resolution adds may hold a glob character.
+  // - The space check reads the candidate path's start and the resolved path's
+  //   end, because resolving drops a trailing slash, so "My Vault /" ends in a
+  //   space only once resolved.
+  const absolutePath = toAbsoluteVaultPath(candidatePath)
+  const hasSpaceAtEitherEnd =
+    candidatePath !== candidatePath.trimStart() || absolutePath !== absolutePath.trimEnd()
 
+  if (hasSpaceAtEitherEnd) {
+    return { kind: "error", message: "Vault path must not start or end with a space." }
+  }
   if (LINE_BREAK.test(absolutePath)) {
     return { kind: "error", message: "Vault path must not contain a line break." }
   }
-  if (GLOB_CHARACTER.test(typedPath)) {
+  if (GLOB_CHARACTER.test(candidatePath)) {
     return {
       kind: "error",
       message: "Vault path must not contain glob characters (*, ?, [).",
     }
   }
   return validateVaultFolder(absolutePath)
+}
+
+/**
+ * Validates a vault path typed or pasted at init, or given to --vault-path.
+ * The path as typed is tried first, so a folder whose real name holds a
+ * backslash or a quote keeps working. Only when it fails is its pasted form
+ * tried, and that result, whose error names the path the user meant, is
+ * returned.
+ */
+export const validateVaultPath = (
+  input: string,
+  platform: NodeJS.Platform,
+): VaultPathValidation => {
+  const typedPath = input.trim()
+  const typedValidation = validateVaultPathCandidate(typedPath)
+
+  if (typedValidation.kind !== "error") return typedValidation
+  return validateVaultPathCandidate(unwrapPastedPath(typedPath, platform))
 }

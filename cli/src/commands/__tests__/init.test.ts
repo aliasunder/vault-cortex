@@ -227,6 +227,188 @@ describe("runInit .env write report", () => {
   })
 })
 
+describe("runInit pasted vault paths", () => {
+  // A vault whose folder name holds a space, as every iCloud vault path does.
+  const makeVaultWithSpace = (): string => {
+    const vaultDir = join(makeTempDir("vault-cli-vault-"), "My Vault")
+    mkdirSync(join(vaultDir, ".obsidian"), { recursive: true })
+    return vaultDir
+  }
+
+  it("stores the plain path for a backslash-escaped answer at the prompt", async () => {
+    const vaultDir = makeVaultWithSpace()
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts([
+      "local",
+      vaultDir.replaceAll(" ", "\\ "),
+      targetDir,
+      [], // no optional settings
+    ])
+
+    const exitCode = await runInit(
+      {},
+      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever, platform: "linux" },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.errors).toEqual([])
+    expect(readActiveLines(targetDir, "VAULT_PATH")).toEqual([`VAULT_PATH=${vaultDir}`])
+  })
+
+  it.each([
+    {
+      label: "a Windows path on Windows",
+      platform: "win32" as const,
+      placeholder: "C:\\Users\\you\\Documents\\MyVault",
+    },
+    {
+      label: "a POSIX path elsewhere",
+      platform: "linux" as const,
+      placeholder: "/Users/you/Documents/MyVault",
+    },
+  ])("shows $label as the vault prompt's placeholder", async ({ platform, placeholder }) => {
+    const scripted = createScriptedPrompts([
+      "local",
+      makeVault(),
+      makeTargetDir(),
+      [], // no optional settings
+    ])
+
+    const exitCode = await runInit(
+      {},
+      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever, platform },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.textCalls[0]).toEqual({
+      message: "Path to your Obsidian vault:",
+      defaultValue: undefined,
+      placeholder,
+    })
+  })
+
+  it("stores the plain path for a quoted --vault-path", async () => {
+    const vaultDir = makeVaultWithSpace()
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts([])
+
+    const exitCode = await runInit(
+      { yes: true, vaultPath: `"${vaultDir}"`, dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever, platform: "win32" },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(readActiveLines(targetDir, "VAULT_PATH")).toEqual([`VAULT_PATH=${vaultDir}`])
+  })
+
+  it("keeps backslashes on Windows at the prompt and at its re-prompt", async () => {
+    const vaultDir = makeVaultWithSpace()
+    const targetDir = makeTargetDir()
+    const draggedPath = vaultDir.replaceAll(" ", "\\ ")
+    const scripted = createScriptedPrompts([
+      "local",
+      draggedPath,
+      draggedPath,
+      vaultDir,
+      targetDir,
+      [], // no optional settings
+    ])
+
+    const exitCode = await runInit(
+      {},
+      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever, platform: "win32" },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.errors).toEqual([
+      `Path does not exist: ${draggedPath}.`,
+      `Path does not exist: ${draggedPath}.`,
+    ])
+  })
+
+  it("keeps backslashes on Windows in --vault-path", async () => {
+    const draggedPath = makeVaultWithSpace().replaceAll(" ", "\\ ")
+    const scripted = createScriptedPrompts([])
+
+    const exitCode = await runInit(
+      { yes: true, vaultPath: draggedPath, dir: makeTargetDir() },
+      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever, platform: "win32" },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([`Path does not exist: ${draggedPath}.`])
+  })
+})
+
+describe("runInit WINDOWS_MODE", () => {
+  const WINDOWS_MODE_LOG =
+    "Wrote WINDOWS_MODE=true to .env, because init is running on Windows: a vault on a C: drive needs it for file watching and moves through Docker Desktop."
+
+  it("writes WINDOWS_MODE=true on Windows and says so", async () => {
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts([])
+
+    const exitCode = await runInit(
+      { yes: true, vaultPath: makeVault(), dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever, platform: "win32" },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(readActiveLines(targetDir, "WINDOWS_MODE")).toEqual(["WINDOWS_MODE=true"])
+    expect(scripted.logs).toEqual([
+      `${targetDir}/.env — created`,
+      "Generated MCP auth token (saved to .env).",
+      WINDOWS_MODE_LOG,
+    ])
+  })
+
+  it("writes WINDOWS_MODE=false off Windows and says nothing about it", async () => {
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts([])
+
+    const exitCode = await runInit(
+      { yes: true, vaultPath: makeVault(), dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever, platform: "linux" },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(readActiveLines(targetDir, "WINDOWS_MODE")).toEqual(["WINDOWS_MODE=false"])
+    expect(scripted.logs).toEqual([
+      `${targetDir}/.env — created`,
+      "Generated MCP auth token (saved to .env).",
+    ])
+  })
+
+  it("says nothing about WINDOWS_MODE on Windows when the existing .env is kept", async () => {
+    const vaultDir = makeVault()
+    const targetDir = makeTargetDir()
+    mkdirSync(targetDir, { recursive: true })
+    const existingEnv = `MCP_AUTH_TOKEN=existing\nVAULT_PATH=${vaultDir}\nPUBLIC_URL=http://localhost:8000\n`
+    writeFileSync(join(targetDir, ".env"), existingEnv)
+    const scripted = createScriptedPrompts([
+      "local",
+      vaultDir,
+      targetDir,
+      true, // existing deployment found — re-run setup anyway
+      [], // no optional settings
+      false, // .env differs — keep it
+    ])
+
+    const exitCode = await runInit(
+      {},
+      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever, platform: "win32" },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.errors).toEqual([])
+    expect(readFileSync(join(targetDir, ".env"), "utf8")).toBe(existingEnv)
+    expect(scripted.logs).toEqual([
+      `Found an existing deployment in ${targetDir}.`,
+      `${targetDir}/.env — kept existing file (new content NOT written)`,
+    ])
+  })
+})
+
 describe("local connect message client routing", () => {
   it("routes Claude Code to claude mcp add and Claude Desktop to the mcp-remote bridge", async () => {
     const vaultDir = makeVault()
