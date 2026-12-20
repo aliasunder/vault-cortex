@@ -94,9 +94,12 @@ const getVaultSyncability = (
   // A shared vault's name is chosen by another Obsidian user, and a line
   // break in it would end the VAULT_NAME line of the .env.
   if (containsEnvLineBreak(vault.name)) {
+    const remedy = vault.shared
+      ? "Ask its owner to rename it in Obsidian, then run init again."
+      : "Rename it in Obsidian and run init again."
     return {
       kind: "unsyncable",
-      reason: `"${toShownName(vault.name)}" has a line break in its name, which the server's settings file cannot hold. Rename it in Obsidian and run init again.`,
+      reason: `"${toShownName(vault.name)}" has a line break in its name, which the server's settings file cannot hold. ${remedy}`,
     }
   }
   const sameNameCount = vaults.filter((listedVault) => listedVault.name === vault.name).length
@@ -211,8 +214,9 @@ const askCheckedPassword = async (
 /**
  * VAULT_NAME and VAULT_PASSWORD for a remote install. With a Sync token, the
  * user picks from the account's vaults and an encrypted vault's password is
- * checked with Obsidian; without one, or when the account lists no vault,
- * the user types the name and the password goes unchecked.
+ * checked with Obsidian; without one, when the listing fails, or when the
+ * account lists no vault, the user types the name and the password goes
+ * unchecked.
  */
 export const chooseVault = async (
   params: { syncToken: string | undefined },

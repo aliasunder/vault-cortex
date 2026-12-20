@@ -195,7 +195,7 @@ describe("chooseVault with the account's vaults", () => {
     ])
   })
 
-  it("refuses a listed name with a line break, so it never reaches the .env", async () => {
+  it("refuses a shared name with a line break, so it never reaches the .env, and points at its owner", async () => {
     const { fetchFn } = createAccountFetch({
       shared: [
         { id: "a", name: "Notes\nMCP_AUTH_TOKEN=chosen", password: "server-held" },
@@ -211,7 +211,27 @@ describe("chooseVault with the account's vaults", () => {
 
     expect(choice).toEqual({ vaultName: "Team", vaultPassword: undefined })
     expect(scripted.errors).toEqual([
-      `"Notes\uFFFDMCP_AUTH_TOKEN=chosen" has a line break in its name, which the server's settings file cannot hold. Rename it in Obsidian and run init again. Pick another vault, or press Ctrl-C to stop.`,
+      `"Notes\uFFFDMCP_AUTH_TOKEN=chosen" has a line break in its name, which the server's settings file cannot hold. Ask its owner to rename it in Obsidian, then run init again. Pick another vault, or press Ctrl-C to stop.`,
+    ])
+  })
+
+  it("asks the user to rename their own vault whose name holds a line break", async () => {
+    const { fetchFn } = createAccountFetch({
+      vaults: [
+        { id: "a", name: "Notes\rDraft", password: "server-held" },
+        { id: "b", name: "Journal", password: "server-held" },
+      ],
+    })
+    const scripted = createScriptedPrompts(["0", "1"])
+
+    const choice = await chooseVault(
+      { syncToken: "sync-token" },
+      { prompts: scripted.prompts, fetchFn },
+    )
+
+    expect(choice).toEqual({ vaultName: "Journal", vaultPassword: undefined })
+    expect(scripted.errors).toEqual([
+      `"Notes\uFFFDDraft" has a line break in its name, which the server's settings file cannot hold. Rename it in Obsidian and run init again. Pick another vault, or press Ctrl-C to stop.`,
     ])
   })
 
