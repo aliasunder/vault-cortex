@@ -1,4 +1,9 @@
-import { spawn, spawnSync } from "node:child_process"
+/** Runs the docker CLI for one install and reads what it prints. */
+
+import { execFile, spawn, spawnSync } from "node:child_process"
+import { promisify } from "node:util"
+
+const execFileAsync = promisify(execFile)
 
 /** The deployment mode, which picks the image and its volumes. */
 export type Mode = "local" | "remote"
@@ -88,43 +93,92 @@ const volumeMountArgs = (mode: Mode, instanceName: string): string[] => {
 
 /**
  * Container-runtime reachability: "running" (daemon answered), "not-running"
- * (binary exists but the daemon didn't answer), or "not-installed" (no docker
- * binary on PATH) — the split decides whether guidance says "start it" or
+ * (binary exists but the daemon didn't answer), "permission-denied" (the
+ * runtime refused this user), or "not-installed" (no docker binary on PATH).
+ * The split decides whether guidance says "start it", "get access" or
  * "install one".
  */
-export type DaemonStatus = "running" | "not-running" | "not-installed"
+export type DaemonStatus = "running" | "not-running" | "permission-denied" | "not-installed"
 
-export type PublishedPort = { hostPort: number; containerName: string }
+/** One host port a container publishes, from its run settings. */
+export type PublishedPort = {
+  hostPort: number
+  containerName: string
+  /** The host address it is published on; empty for every address. */
+  hostAddress: string
+  /** "tcp" or "udp". */
+  protocol: string
+  /** Whether the container is running now, so the port is held. */
+  running: boolean
+}
+
+/** The container that holds an install's name. */
+export type FoundContainer = { id: string; image: string }
+
+/** A container's current run, from `docker container inspect`. */
+export type ContainerState = {
+  /**
+   * Whether a run is in progress. False while Docker waits to restart the
+   * container: restartCount already counts the exit, but startedAt still
+   * names the run that exited.
+   */
+  running: boolean
+  /** How many times Docker has restarted the container since `docker run`. */
+  restartCount: number
+  /** When the current run started, as Docker prints it (RFC 3339, UTC). */
+  startedAt: string
+  /** When the last run that exited ended, in the same format. */
+  finishedAt: string
+}
 
 export type DockerRunner = {
-  /** Whether the container runtime is reachable, stopped, or absent. */
+  /** Whether the container runtime is reachable, stopped, refusing this user, or absent. */
   daemonStatus: () => DaemonStatus
   /** Runs `docker run -d` with mode-specific flags. */
   dockerRun: (params: DockerRunParams) => boolean
   /** Pulls the latest image from the registry. */
   pullImage: (image: string) => boolean
   /**
-   * Stops and removes the named container. False when that fails, which
-   * engines older than 23 also report when no container has the name.
+   * Stops and removes a container by name or ID. False when that fails,
+   * which engines older than 23 also report when no container matches.
    */
-  stopAndRemoveContainer: (instanceName: string) => boolean
+  stopAndRemoveContainer: (nameOrId: string) => boolean
   /**
-   * The image the container with this exact name was created from, running
-   * or stopped, or undefined when no container has the name.
+   * The container with this exact name, running or stopped: its full ID and
+   * the image it was created from. Undefined when no container has the name.
    */
-  containerImage: (instanceName: string) => string | undefined
+  findContainer: (instanceName: string) => FoundContainer | undefined
   /** True when a named volume exists. */
   volumeExists: (volumeName: string) => boolean
   /**
    * Host ports that existing containers publish, stopped ones included: one
-   * entry per container and port. Empty when the runtime can't list them.
+   * entry per container and port. Undefined when the runtime can't list them.
    */
-  publishedHostPorts: () => ReadonlyArray<PublishedPort>
+  publishedHostPorts: () => ReadonlyArray<PublishedPort> | undefined
   /**
    * Streams `docker logs` to the terminal; resolves with the docker
    * process's exit code once the stream ends.
    */
   streamLogs: (params: DockerLogsParams) => Promise<number>
+  /**
+   * The named container's current run, or undefined when no container has
+   * the name, the inspect fails, or it outlasts timeoutMs. It runs
+   * asynchronously, so a spinner keeps turning while it waits.
+   */
+  containerState: (params: {
+    instanceName: string
+    timeoutMs: number
+  }) => Promise<ContainerState | undefined>
+  /**
+   * The log lines the container printed before `until` (its earlier runs),
+   * stdout and stderr in the order they were printed, without timestamps.
+   * Undefined when the read fails or outlasts timeoutMs.
+   */
+  earlierRunLogLines: (params: {
+    instanceName: string
+    until: string
+    timeoutMs: number
+  }) => Promise<ReadonlyArray<string> | undefined>
 }
 
 /** The port the server listens on inside the container; the host port maps to it. */
@@ -239,20 +293,118 @@ export const buildDockerLogsArgs = (params: DockerLogsParams): string[] => {
 }
 
 /**
- * Classifies a `docker info` spawnSync result. ENOENT on the spawn itself
- * means the `docker` binary is absent (not installed); any other failure —
- * non-zero exit, timeout, signal kill — means the binary exists but the
- * daemon isn't answering. `status` alone can't make that call: it is null
- * for ENOENT *and* for timeouts, so the split keys on the error code.
+ * How many log lines the earlier-run read asks for. Docker takes the tail of
+ * the whole log before it applies `--until`, so the tail must hold the
+ * current run's lines as well as the earlier run's; one boot of the image
+ * prints well under a thousand.
+ */
+const EARLIER_RUN_LOG_TAIL = "1000"
+
+export const buildEarlierRunLogsArgs = (params: {
+  instanceName: string
+  until: string
+}): string[] => {
+  const { instanceName, until } = params
+  return ["logs", "--timestamps", "--until", until, "--tail", EARLIER_RUN_LOG_TAIL, instanceName]
+}
+
+/**
+ * Go template that prints a container's run state:
+ * "true 2 2026-12-19T14:33:43.629243585Z 2026-12-19T14:33:42.1Z".
+ * The first field reads Status, not State.Running, which Docker keeps true
+ * while the container waits to restart.
+ */
+const CONTAINER_STATE_FORMAT =
+  '{{eq .State.Status "running"}} {{.RestartCount}} {{.State.StartedAt}} {{.State.FinishedAt}}'
+
+/** Reads CONTAINER_STATE_FORMAT output, or undefined when it has another shape. */
+export const parseContainerState = (inspectOutput: string): ContainerState | undefined => {
+  const [runningText, restartCountText, startedAt, finishedAt] = inspectOutput.trim().split(/\s+/)
+  const restartCount = Number(restartCountText)
+  const runningKnown = runningText === "true" || runningText === "false"
+
+  if (!runningKnown || !Number.isInteger(restartCount) || !startedAt || !finishedAt) {
+    return undefined
+  }
+  return { running: runningText === "true", restartCount, startedAt, finishedAt }
+}
+
+/**
+ * A `docker logs --timestamps` line: an RFC 3339 timestamp, whose fraction
+ * Docker trims of trailing zeros, then a space and the text.
+ */
+const TIMESTAMPED_LINE_PATTERN =
+  /^(?<seconds>\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(?<fraction>\d+))?Z (?<text>.*)$/
+
+type TimestampedLine = { sortKey: string; text: string }
+
+/**
+ * A line's timestamp as a string that sorts in time order: the fraction is
+ * padded to nanoseconds, so "…40.5Z" sorts after "…40.45Z".
+ */
+const readTimestampedLine = (line: string): TimestampedLine | undefined => {
+  const match = TIMESTAMPED_LINE_PATTERN.exec(line)
+
+  if (!match?.groups) return undefined
+  const { seconds, fraction = "", text } = match.groups
+  return { sortKey: `${seconds}.${fraction.padEnd(9, "0")}`, text }
+}
+
+/** Orders two lines by timestamp, by code unit rather than locale, so digits compare as digits. */
+const compareTimestamps = (first: TimestampedLine, second: TimestampedLine): number => {
+  if (first.sortKey < second.sortKey) return -1
+  if (first.sortKey > second.sortKey) return 1
+  return 0
+}
+
+/**
+ * Merges what `docker logs --timestamps` printed to stdout and stderr (the
+ * container's two streams) into one list in time order, without the
+ * timestamps. A line with no timestamp is dropped.
+ */
+export const mergeTimestampedLogLines = (output: { stdout: string; stderr: string }): string[] => {
+  const timestampedLines = [...output.stdout.split("\n"), ...output.stderr.split("\n")]
+    .map(readTimestampedLine)
+    .filter((line) => line !== undefined)
+  // The CLI's TypeScript lib predates toSorted, so this sorts the fresh
+  // array built above in place.
+  return timestampedLines.sort(compareTimestamps).map((line) => line.text)
+}
+
+/**
+ * Matches what `docker info` prints when the runtime refuses this user:
+ * - Docker 29 says "permission denied while trying to connect to the docker API";
+ * - older engines say "Got permission denied while trying to connect to the
+ *   Docker daemon socket";
+ * - Docker Desktop on Windows, for a user outside docker-users, says
+ *   "open //./pipe/docker_engine: Access is denied."
+ */
+const PERMISSION_DENIED_PATTERN = /permission denied|access is denied/i
+
+/**
+ * Classifies a `docker info` spawnSync result, in this order:
+ * 1. exit 0 is "running";
+ * 2. ENOENT on the spawn itself means the `docker` binary is absent;
+ * 3. no exit status (a timeout or a signal kill) means the binary exists but
+ *    the daemon isn't answering. `status` alone can't tell this from ENOENT,
+ *    which is null too, so step 2 keys on the error code;
+ * 4. a non-zero exit whose stderr says permission or access is denied is a
+ *    runtime that refuses this user;
+ * 5. any other non-zero exit is a daemon that isn't answering.
  */
 export const classifyDaemonStatus = (spawnResult: {
   status: number | null
   error?: Error
+  stderr: string
 }): DaemonStatus => {
   if (spawnResult.status === 0) return "running"
   const spawnErrorCode =
     spawnResult.error && "code" in spawnResult.error ? spawnResult.error.code : undefined
-  return spawnErrorCode === "ENOENT" ? "not-installed" : "not-running"
+
+  if (spawnErrorCode === "ENOENT") return "not-installed"
+  if (spawnResult.status === null) return "not-running"
+  if (PERMISSION_DENIED_PATTERN.test(spawnResult.stderr)) return "permission-denied"
+  return "not-running"
 }
 
 /**
@@ -267,33 +419,46 @@ export const isContainerNamed = (params: {
   return inspectedName.trim().replace(/^\//, "") === instanceName
 }
 
-/** Go template that prints a container's name and image: "/work ghcr.io/aliasunder/vault-cortex:latest". */
-const NAME_AND_IMAGE_FORMAT = "{{.Name}} {{.Config.Image}}"
+/**
+ * Go template that prints a container's name, image and full ID:
+ * "/work ghcr.io/aliasunder/vault-cortex:latest 3f9c…".
+ */
+const NAME_IMAGE_AND_ID_FORMAT = "{{.Name}} {{.Config.Image}} {{.Id}}"
 
-/** Reads NAME_AND_IMAGE_FORMAT output into the image, or undefined when it names another container. */
-export const parseContainerImage = (params: {
+/** Reads NAME_IMAGE_AND_ID_FORMAT output, or undefined when it names another container. */
+export const parseFoundContainer = (params: {
   inspectOutput: string
   instanceName: string
-}): string | undefined => {
-  const [inspectedName, image] = params.inspectOutput.trim().split(/\s+/)
+}): FoundContainer | undefined => {
+  const [inspectedName, image, id] = params.inspectOutput.trim().split(/\s+/)
 
-  if (!image || !isContainerNamed({ inspectedName, instanceName: params.instanceName })) {
+  if (!image || !id || !isContainerNamed({ inspectedName, instanceName: params.instanceName })) {
     return undefined
   }
-  return image
+  return { id, image }
 }
 
 /**
- * Go template that prints a container's name, then each host port it
- * publishes: "/work 8001".
+ * Go template that prints a container's name, whether it runs, and its port
+ * bindings as JSON:
+ * `/work true {"8000/tcp":[{"HostIp":"127.0.0.1","HostPort":"8001"}]}`.
+ * - The bindings print through `json` because Podman's Go field is HostIP
+ *   where Docker's is HostIp, so a template naming either field fails on the
+ *   other runtime; both marshal the field to the JSON key HostIp.
  * - PortBindings is the container's run setting, so a stopped container's
- *   ports print too.
- * - The bind address is left out, so a port counts as taken whatever address
- *   it is published on: a port published on every address also blocks it on
- *   127.0.0.1, where a local install publishes by default.
+ *   ports print too. A container with none prints `{}` or `null`.
  */
-const PUBLISHED_PORTS_FORMAT =
-  "{{.Name}}{{range $containerPort, $bindings := .HostConfig.PortBindings}}{{range $bindings}} {{.HostPort}}{{end}}{{end}}"
+const PUBLISHED_PORTS_FORMAT = "{{.Name}} {{.State.Running}} {{json .HostConfig.PortBindings}}"
+
+/**
+ * Splits one PUBLISHED_PORTS_FORMAT line into the container's name, its
+ * running flag, and the rest of the line, which holds the bindings' JSON.
+ */
+const PUBLISHED_PORTS_LINE_PATTERN =
+  /^(?<inspectedName>\S+)\s+(?<runningText>\S+)\s+(?<bindingsJson>.+)$/
+
+/** Matches a PortBindings key, which names the container port and its protocol ("8000/tcp"). */
+const CONTAINER_PORT_KEY_PATTERN = /^\d+\/(?<protocol>\w+)$/
 
 /**
  * A published host port ("8000"), or a range ("8000-8010") the runtime picks one
@@ -311,23 +476,107 @@ const expandHostPort = (hostPort: string): number[] => {
   return Array.from({ length: lastPort - firstPort + 1 }, (_, offset) => firstPort + offset)
 }
 
-/**
- * Reads PUBLISHED_PORTS_FORMAT output into one entry per container and port,
- * so a port two containers publish keeps both.
- */
-export const parsePublishedHostPorts = (inspectOutput: string): ReadonlyArray<PublishedPort> => {
-  return inspectOutput.split("\n").flatMap((line) => {
-    const [inspectedName, ...hostPorts] = line.trim().split(/\s+/)
+/** One host binding of a container port, under the JSON keys both runtimes print. */
+type HostPortBinding = { HostIp: string; HostPort: string }
 
-    if (!inspectedName) return []
-    // Docker prints the name with a leading slash; Podman and nerdctl print it bare.
-    const containerName = inspectedName.replace(/^\//, "")
-    return hostPorts.flatMap(expandHostPort).map((hostPort) => ({ hostPort, containerName }))
+const isJsonObject = (value: unknown): value is Record<string, unknown> => {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+const isHostPortBinding = (value: unknown): value is HostPortBinding => {
+  return (
+    isJsonObject(value) && typeof value.HostIp === "string" && typeof value.HostPort === "string"
+  )
+}
+
+/** The parsed value, or undefined when the text is not JSON. */
+const parseJsonOrUndefined = (text: string): unknown => {
+  try {
+    return JSON.parse(text)
+  } catch {
+    // A line whose bindings do not parse names no port, so the caller skips it.
+    return undefined
+  }
+}
+
+/**
+ * Reads one PortBindings entry into its host ports. A key that is not
+ * `<port>/<protocol>`, a value that is not an array, and an element without
+ * string HostIp and HostPort give nothing.
+ */
+const readContainerPortBindings = (params: {
+  containerPort: string
+  bindings: unknown
+  container: { containerName: string; running: boolean }
+}): PublishedPort[] => {
+  const { containerPort, bindings, container } = params
+  const protocol = CONTAINER_PORT_KEY_PATTERN.exec(containerPort)?.groups?.protocol
+
+  if (!protocol || !Array.isArray(bindings)) return []
+  return bindings.filter(isHostPortBinding).flatMap((binding) => {
+    return expandHostPort(binding.HostPort).map((hostPort) => {
+      return { hostPort, hostAddress: binding.HostIp, protocol, ...container }
+    })
   })
 }
 
+/**
+ * Reads PUBLISHED_PORTS_FORMAT output into one entry per container and port,
+ * so a port two containers publish keeps both. A line that does not match
+ * the format gives nothing.
+ */
+export const parsePublishedHostPorts = (inspectOutput: string): ReadonlyArray<PublishedPort> => {
+  return inspectOutput.split("\n").flatMap((line) => {
+    const lineFields = PUBLISHED_PORTS_LINE_PATTERN.exec(line.trim())?.groups
+
+    if (!lineFields) return []
+    const { inspectedName = "", runningText = "", bindingsJson = "" } = lineFields
+    const portBindings = parseJsonOrUndefined(bindingsJson)
+
+    if (!isJsonObject(portBindings)) return []
+    // Docker prints the name with a leading slash; Podman and nerdctl print it bare.
+    const container = {
+      containerName: inspectedName.replace(/^\//, ""),
+      running: runningText === "true",
+    }
+    return Object.entries(portBindings).flatMap(([containerPort, bindings]) => {
+      return readContainerPortBindings({ containerPort, bindings, container })
+    })
+  })
+}
+
+/**
+ * The most output one asynchronous docker read keeps. A thousand log lines
+ * from the server, which caps each line it logs, fit well inside it.
+ */
+const ASYNC_READ_MAX_BUFFER_BYTES = 16 * 1024 * 1024
+
+/**
+ * Runs a docker command that only reads, without blocking the event loop.
+ * Undefined when it exits non-zero, fails to start, or outlasts timeoutMs
+ * (the child is then killed): every caller treats that as "no answer".
+ */
+const readDockerOutput = async (params: {
+  args: ReadonlyArray<string>
+  timeoutMs: number
+}): Promise<{ stdout: string; stderr: string } | undefined> => {
+  const { args, timeoutMs } = params
+  try {
+    return await execFileAsync("docker", args, {
+      encoding: "utf8",
+      timeout: timeoutMs,
+      maxBuffer: ASYNC_READ_MAX_BUFFER_BYTES,
+    })
+  } catch {
+    // A failed read has no outcome but "no answer", which the callers handle.
+    return undefined
+  }
+}
+
 export const createDockerRunner = (): DockerRunner => ({
-  daemonStatus: () => classifyDaemonStatus(spawnSync("docker", ["info"], { timeout: 5_000 })),
+  daemonStatus: () => {
+    return classifyDaemonStatus(spawnSync("docker", ["info"], { timeout: 5_000, encoding: "utf8" }))
+  },
   // stdout is discarded: `docker run -d` prints only the container ID there,
   // which lands as a raw hex line between the wizard's prompts. stderr stays
   // inherited — image-pull progress and error output print live, which the
@@ -340,20 +589,20 @@ export const createDockerRunner = (): DockerRunner => ({
     )
   },
   pullImage: (image) => spawnSync("docker", ["pull", image], { stdio: "inherit" }).status === 0,
-  stopAndRemoveContainer: (instanceName) => {
-    return spawnSync("docker", ["rm", "-f", instanceName]).status === 0
+  stopAndRemoveContainer: (nameOrId) => {
+    return spawnSync("docker", ["rm", "-f", nameOrId]).status === 0
   },
   // The printed name is compared because Docker falls back to container-ID
   // prefixes, so an all-hex name ("2025") could match another container.
-  containerImage: (instanceName) => {
+  findContainer: (instanceName) => {
     const inspectResult = spawnSync(
       "docker",
-      ["container", "inspect", "--format", NAME_AND_IMAGE_FORMAT, instanceName],
+      ["container", "inspect", "--format", NAME_IMAGE_AND_ID_FORMAT, instanceName],
       { encoding: "utf8" },
     )
 
     if (inspectResult.status !== 0) return undefined
-    return parseContainerImage({ inspectOutput: inspectResult.stdout, instanceName })
+    return parseFoundContainer({ inspectOutput: inspectResult.stdout, instanceName })
   },
   volumeExists: (volumeName) => {
     return spawnSync("docker", ["volume", "inspect", volumeName]).status === 0
@@ -361,7 +610,7 @@ export const createDockerRunner = (): DockerRunner => ({
   publishedHostPorts: () => {
     const listResult = spawnSync("docker", ["container", "ls", "-aq"], { encoding: "utf8" })
 
-    if (listResult.status !== 0) return []
+    if (listResult.status !== 0) return undefined
     const containerIds = listResult.stdout.split("\n").filter(Boolean)
 
     if (containerIds.length === 0) return []
@@ -371,7 +620,7 @@ export const createDockerRunner = (): DockerRunner => ({
       { encoding: "utf8" },
     )
 
-    if (inspectResult.error) return []
+    if (inspectResult.error) return undefined
     // Read whatever the exit status: a container removed after the listing
     // makes inspect exit 1, but it still prints the others.
     return parsePublishedHostPorts(inspectResult.stdout)
@@ -406,64 +655,22 @@ export const createDockerRunner = (): DockerRunner => ({
       child.once("close", (code) => finish(code ?? 130))
     })
   },
-})
-
-/** Default bound on a single health request (shared by probe and poll). */
-const PROBE_TIMEOUT_MS = 10_000
-
-/**
- * One-shot health probe: true on an HTTP 2xx, false on any error, non-2xx,
- * or timeout — false IS the handled outcome for a boolean probe, so the
- * catch maps rather than logs. Unlike the localhost poll target (which fails
- * fast with ECONNREFUSED), a public URL behind a dropped firewall rule can
- * black-hole the TCP handshake for minutes — the abort timeout bounds every
- * caller.
- */
-export const probeHealth = async (
-  params: { url: string; timeoutMs?: number },
-  fetchFn: typeof fetch,
-): Promise<boolean> => {
-  const { url, timeoutMs = PROBE_TIMEOUT_MS } = params
-  try {
-    const response = await fetchFn(url, {
-      signal: AbortSignal.timeout(timeoutMs),
+  containerState: async ({ instanceName, timeoutMs }) => {
+    const inspectOutput = await readDockerOutput({
+      args: ["container", "inspect", "--format", CONTAINER_STATE_FORMAT, instanceName],
+      timeoutMs,
     })
-    return response.ok
-  } catch {
-    return false
-  }
-}
 
-/**
- * Polls the health endpoint until it responds OK or the timeout elapses.
- *
- * Native Date.now() rather than the server's Luxon convention: the published
- * CLI deliberately keeps its dependency set to two packages, and this is an
- * elapsed-time deadline, not date manipulation.
- */
-export const pollHealth = async (
-  params: { url: string; timeoutMs: number; intervalMs?: number },
-  fetchFn: typeof fetch,
-): Promise<boolean> => {
-  const { url, timeoutMs, intervalMs = 2_000 } = params
-  const deadline = Date.now() + timeoutMs
+    if (!inspectOutput) return undefined
+    return parseContainerState(inspectOutput.stdout)
+  },
+  earlierRunLogLines: async ({ instanceName, until, timeoutMs }) => {
+    const logsOutput = await readDockerOutput({
+      args: buildEarlierRunLogsArgs({ instanceName, until }),
+      timeoutMs,
+    })
 
-  // Each attempt is bounded by the per-request cap AND the remaining budget
-  // (a bare remaining-budget bound would let one black-holed request consume
-  // the whole window with no retries), and the pause never sleeps past the
-  // deadline — so the loop can't overshoot timeoutMs and the caller's
-  // "did not respond within N minutes" message stays accurate.
-  while (Date.now() < deadline) {
-    const attemptTimeoutMs = Math.min(PROBE_TIMEOUT_MS, deadline - Date.now())
-
-    if (await probeHealth({ url, timeoutMs: attemptTimeoutMs }, fetchFn)) {
-      return true
-    }
-    const pauseMs = Math.min(intervalMs, deadline - Date.now())
-
-    if (pauseMs > 0) {
-      await new Promise((resolvePause) => setTimeout(resolvePause, pauseMs))
-    }
-  }
-  return false
-}
+    if (!logsOutput) return undefined
+    return mergeTimestampedLogLines(logsOutput)
+  },
+})

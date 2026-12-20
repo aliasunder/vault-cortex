@@ -89,7 +89,7 @@ describe("validateVaultFolder", () => {
 
 describe("validateVaultPath", () => {
   it("returns an error for an empty answer", () => {
-    const validation = validateVaultPath("   ")
+    const validation = validateVaultPath("   ", "linux")
 
     expect(validation).toEqual({
       kind: "error",
@@ -98,7 +98,7 @@ describe("validateVaultPath", () => {
   })
 
   it("rejects a path containing an asterisk glob character", () => {
-    const validation = validateVaultPath("/path/to/my*vault")
+    const validation = validateVaultPath("/path/to/my*vault", "linux")
 
     expect(validation).toEqual({
       kind: "error",
@@ -107,7 +107,7 @@ describe("validateVaultPath", () => {
   })
 
   it("rejects a path containing a question-mark glob character", () => {
-    const validation = validateVaultPath("/path/to/my?vault")
+    const validation = validateVaultPath("/path/to/my?vault", "linux")
 
     expect(validation).toEqual({
       kind: "error",
@@ -116,7 +116,7 @@ describe("validateVaultPath", () => {
   })
 
   it("rejects a path containing a bracket glob character", () => {
-    const validation = validateVaultPath("/path/to/my[vault")
+    const validation = validateVaultPath("/path/to/my[vault", "linux")
 
     expect(validation).toEqual({
       kind: "error",
@@ -127,7 +127,7 @@ describe("validateVaultPath", () => {
   it("returns an error when the path does not exist", () => {
     const missingPath = join(tmpdir(), "vault-cortex-test-does-not-exist")
 
-    const validation = validateVaultPath(missingPath)
+    const validation = validateVaultPath(missingPath, "linux")
 
     expect(validation).toEqual({
       kind: "error",
@@ -141,7 +141,7 @@ describe("validateVaultPath", () => {
     { label: "a Unicode line separator", lineBreak: String.fromCodePoint(0x2028) },
     { label: "a Unicode paragraph separator", lineBreak: String.fromCodePoint(0x2029) },
   ])("rejects a path containing $label", ({ lineBreak }) => {
-    const validation = validateVaultPath(`/home/user/notes${lineBreak}MCP_AUTH_TOKEN=x`)
+    const validation = validateVaultPath(`/home/user/notes${lineBreak}MCP_AUTH_TOKEN=x`, "linux")
 
     expect(validation).toEqual({
       kind: "error",
@@ -155,7 +155,7 @@ describe("validateVaultPath", () => {
       vi.restoreAllMocks()
     })
 
-    expect(validateVaultPath("notes")).toEqual({
+    expect(validateVaultPath("notes", "linux")).toEqual({
       kind: "error",
       message: "Vault path must not contain a line break.",
     })
@@ -166,7 +166,7 @@ describe("validateVaultPath", () => {
     { label: "a tab", controlCharacter: String.fromCodePoint(0x09) },
     { label: "a C1 control character", controlCharacter: String.fromCodePoint(0x9b) },
   ])("rejects a path containing $label", ({ controlCharacter }) => {
-    expect(validateVaultPath(`/home/user/no${controlCharacter}tes`)).toEqual({
+    expect(validateVaultPath(`/home/user/no${controlCharacter}tes`, "linux")).toEqual({
       kind: "error",
       message: "Vault path must not contain a control character.",
     })
@@ -181,7 +181,7 @@ describe("validateVaultPath", () => {
       const pathBehindLockedDir = join(lockedDir, "MyVault")
 
       try {
-        expect(validateVaultPath(pathBehindLockedDir)).toEqual({
+        expect(validateVaultPath(pathBehindLockedDir, "linux")).toEqual({
           kind: "error",
           message: `Path does not exist: ${pathBehindLockedDir}.`,
         })
@@ -198,7 +198,7 @@ describe("validateVaultPath", () => {
     writeFileSync(filePath, "# hi")
     const pathThroughFile = join(filePath, "MyVault")
 
-    const validation = validateVaultPath(pathThroughFile)
+    const validation = validateVaultPath(pathThroughFile, "linux")
 
     expect(validation).toEqual({
       kind: "error",
@@ -211,7 +211,7 @@ describe("validateVaultPath", () => {
     const filePath = join(tempDir, "note.md")
     writeFileSync(filePath, "# hi")
 
-    const validation = validateVaultPath(filePath)
+    const validation = validateVaultPath(filePath, "linux")
 
     expect(validation).toEqual({
       kind: "error",
@@ -222,7 +222,7 @@ describe("validateVaultPath", () => {
   it("warns when the directory has no .obsidian folder", () => {
     const tempDir = makeTempDir()
 
-    const validation = validateVaultPath(tempDir)
+    const validation = validateVaultPath(tempDir, "linux")
 
     expect(validation).toEqual({
       kind: "warn",
@@ -235,15 +235,148 @@ describe("validateVaultPath", () => {
     const tempDir = makeTempDir()
     mkdirSync(join(tempDir, ".obsidian"))
 
-    expect(validateVaultPath(`  ${tempDir}  `)).toEqual({ kind: "ok", path: tempDir })
+    expect(validateVaultPath(`  ${tempDir}  `, "linux")).toEqual({ kind: "ok", path: tempDir })
+  })
+
+  it("refuses a folder ending in a space when the path ends in a slash", () => {
+    const vaultDir = join(makeTempDir(), "My Vault ")
+    mkdirSync(join(vaultDir, ".obsidian"), { recursive: true })
+
+    expect(validateVaultPath(`${vaultDir}/`, "linux")).toEqual({
+      kind: "error",
+      message: "Vault path must not start or end with a space.",
+    })
   })
 
   it("returns ok for a directory containing .obsidian", () => {
     const tempDir = makeTempDir()
     mkdirSync(join(tempDir, ".obsidian"))
 
-    const validation = validateVaultPath(tempDir)
+    const validation = validateVaultPath(tempDir, "linux")
 
     expect(validation).toEqual({ kind: "ok", path: tempDir })
+  })
+})
+
+describe("validateVaultPath with a pasted or dragged path", () => {
+  // Creates a vault folder with the given name inside a fresh temp folder.
+  const makeNamedVault = (folderName: string): { tempDir: string; vaultDir: string } => {
+    const tempDir = makeTempDir()
+    const vaultDir = join(tempDir, folderName)
+    mkdirSync(join(vaultDir, ".obsidian"), { recursive: true })
+    return { tempDir, vaultDir }
+  }
+
+  it.each([
+    { label: "double quotes on Linux", quote: '"', platform: "linux" as const },
+    { label: "single quotes on Linux", quote: "'", platform: "linux" as const },
+    { label: "double quotes on Windows", quote: '"', platform: "win32" as const },
+    { label: "single quotes on Windows", quote: "'", platform: "win32" as const },
+  ])("accepts a folder in $label", ({ quote, platform }) => {
+    const { vaultDir } = makeNamedVault("My Vault")
+
+    expect(validateVaultPath(`${quote}${vaultDir}${quote} `, platform)).toEqual({
+      kind: "ok",
+      path: vaultDir,
+    })
+  })
+
+  it("accepts a backslash-escaped folder off Windows", () => {
+    const { vaultDir } = makeNamedVault("Mobile Documents")
+    const draggedPath = vaultDir.replaceAll(" ", "\\ ")
+
+    expect(validateVaultPath(draggedPath, "linux")).toEqual({ kind: "ok", path: vaultDir })
+  })
+
+  it("ignores whitespace typed before a dragged path", () => {
+    const { vaultDir } = makeNamedVault("Mobile Documents")
+    const draggedPath = `  ${vaultDir.replaceAll(" ", "\\ ")}`
+
+    expect(validateVaultPath(draggedPath, "linux")).toEqual({ kind: "ok", path: vaultDir })
+  })
+
+  it("reports an empty pair of quotes as a missing answer", () => {
+    expect(validateVaultPath('""', "linux")).toEqual({
+      kind: "error",
+      message: "Vault path is required.",
+    })
+  })
+
+  it("drops the drag's trailing space after a folder name ending in an escaped backslash", () => {
+    const { vaultDir } = makeNamedVault("Notes\\")
+    const draggedPath = `${vaultDir.replaceAll("\\", "\\\\")} `
+
+    expect(validateVaultPath(draggedPath, "darwin")).toEqual({ kind: "ok", path: vaultDir })
+  })
+
+  it("refuses a quoted path that ends in a space, which .env cannot hold", () => {
+    const { vaultDir } = makeNamedVault("My Vault ")
+
+    expect(validateVaultPath(`'${vaultDir}'`, "linux")).toEqual({
+      kind: "error",
+      message: "Vault path must not start or end with a space.",
+    })
+  })
+
+  it("refuses a quoted path that starts with a space", () => {
+    const { vaultDir } = makeNamedVault("My Vault")
+
+    expect(validateVaultPath(`" ${vaultDir}"`, "linux")).toEqual({
+      kind: "error",
+      message: "Vault path must not start or end with a space.",
+    })
+  })
+
+  it("reads an apostrophe that a GNOME or KDE drag writes as '\\'' inside single quotes", () => {
+    const { vaultDir } = makeNamedVault("John's Vault")
+    const draggedPath = `'${vaultDir.replaceAll("'", "'\\''")}' `
+
+    expect(validateVaultPath(draggedPath, "linux")).toEqual({ kind: "ok", path: vaultDir })
+  })
+
+  it("keeps backslashes on Windows, where they separate folders", () => {
+    const { vaultDir } = makeNamedVault("Mobile Documents")
+    const draggedPath = vaultDir.replaceAll(" ", "\\ ")
+
+    expect(validateVaultPath(draggedPath, "win32")).toEqual({
+      kind: "error",
+      message: `Path does not exist: ${draggedPath}.`,
+    })
+  })
+
+  it("keeps a backslash inside quotes as part of the folder name", () => {
+    const { tempDir, vaultDir } = makeNamedVault("A\\B")
+    mkdirSync(join(tempDir, "AB", ".obsidian"), { recursive: true })
+
+    expect(validateVaultPath(`'${vaultDir}'`, "linux")).toEqual({ kind: "ok", path: vaultDir })
+  })
+
+  it("picks the folder as typed when its unescaped twin also exists", () => {
+    const { tempDir, vaultDir } = makeNamedVault("My\\ Vault")
+    mkdirSync(join(tempDir, "My Vault", ".obsidian"), { recursive: true })
+
+    expect(validateVaultPath(vaultDir, "linux")).toEqual({ kind: "ok", path: vaultDir })
+  })
+
+  it("does not unescape a relative path, so an escaped ~ never names the home folder", () => {
+    const workingDir = makeTempDir()
+    vi.spyOn(process, "cwd").mockReturnValue(workingDir)
+    onTestFinished(() => {
+      vi.restoreAllMocks()
+    })
+
+    expect(validateVaultPath("\\~/My Vault", "linux")).toEqual({
+      kind: "error",
+      message: `Path does not exist: ${join(workingDir, "\\~/My Vault")}.`,
+    })
+  })
+
+  it("names the unwrapped path when a pasted path does not exist", () => {
+    const missingPath = join(makeTempDir(), "Missing Vault")
+
+    expect(validateVaultPath(`"${missingPath}"`, "linux")).toEqual({
+      kind: "error",
+      message: `Path does not exist: ${missingPath}.`,
+    })
   })
 })

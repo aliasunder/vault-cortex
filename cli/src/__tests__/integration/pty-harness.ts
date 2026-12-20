@@ -11,6 +11,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs"
+import { createServer as createNetServer } from "node:net"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -200,13 +201,30 @@ const createPtyWorkDir = (): { vaultDir: string; configDir: string } => {
  * Simulate an already-initialized deployment for lifecycle commands. The
  * vault folder must exist, because start refuses a VAULT_PATH that names none.
  */
-const seedEnv = (params: { configDir: string; vaultDir: string }): void => {
-  const { configDir, vaultDir } = params
+const seedEnv = (params: { configDir: string; vaultDir: string; port?: number }): void => {
+  const { configDir, vaultDir, port = 8000 } = params
   mkdirSync(configDir, { recursive: true })
   writeFileSync(
     join(configDir, ".env"),
-    `MCP_AUTH_TOKEN=test-token\nVAULT_PATH=${vaultDir}\nPUBLIC_URL=http://localhost:8000\n`,
+    `MCP_AUTH_TOKEN=test-token\nVAULT_PATH=${vaultDir}\nPORT=${port}\nPUBLIC_URL=http://localhost:${port}\n`,
   )
+}
+
+/**
+ * A port nothing on this machine holds right now. Start, restart and upgrade
+ * test their host port before they run, so each scenario that starts the
+ * fake server takes its own, and a server on 8000 cannot refuse it.
+ */
+const findFreePort = async (): Promise<number> => {
+  const server = createNetServer()
+  await new Promise<void>((resolveListen) => {
+    server.listen({ host: "127.0.0.1", port: 0 }, resolveListen)
+  })
+  const serverAddress = server.address()
+  await new Promise((resolveClose) => server.close(resolveClose))
+
+  if (typeof serverAddress !== "object" || !serverAddress) throw new Error("no port assigned")
+  return serverAddress.port
 }
 
 /** Stop the fake health server the docker shim starts on "docker run". */
@@ -225,5 +243,5 @@ const killHealthServer = (pidFile: string): void => {
   }
 }
 
-export { drivePty, createPtyWorkDir, seedEnv, killHealthServer }
+export { drivePty, createPtyWorkDir, seedEnv, findFreePort, killHealthServer }
 export type { PtyPrompt }

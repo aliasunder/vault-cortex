@@ -299,7 +299,7 @@ The server, and the `:remote` image's setup mode, set these headers:
   message, plus one remedy sentence for a raw filesystem or search-index
   error, an over-long path or a properties-block refusal — no stack traces
   reach the client
-- An image sharp cannot decode, a password-protected PDF, a damaged PDF,
+- An image sharp cannot read, a password-protected PDF, a damaged PDF,
   and a PDF reader that fails to start each return the server's own
   message; the library's error, which can quote the server's install paths,
   stays in the server log
@@ -352,14 +352,18 @@ The server, and the `:remote` image's setup mode, set these headers:
   before the embedding model or the reranker reads it
 - Chunks embed one note or file at a time, so the server holds one note's
   or file's chunks in memory at a time
-- PDF text extraction (reads and indexing) runs in one child process
-  the server can lose without going down: memory limits, a 20 s deadline
-  per request, and a new child for the next request after a crash. The
-  child receives only `PATH`, `HOME`, `TMPDIR`, `TZ` and `LANG` from the
-  server's environment, never a token or vault setting
+- PDF text extraction (reads and indexing), PDF page rendering
+  (`raw: true`) and image decoding run in one child process the server
+  can lose without going down: memory limits, a 20 s deadline per
+  request, and a new child for the next request after a crash or a missed
+  deadline. The child
+  receives only `PATH`, `HOME`, `TMPDIR`, `TZ` and `LANG` from the
+  server's environment, never a token or vault setting. Its limits bound
+  memory and time, not code execution: it runs as the server's user
+- Image decoding uses only libvips' JPEG, PNG, GIF and WebP loaders,
+  whatever a file's name; a file in another format fails as undecodable
 - Index extraction stops at 100 KiB of text or 500 pages per PDF and
-  starts after the HTTP server listens. PDF page rendering (`raw: true`)
-  runs in the server process, outside the child's limits
+  starts after the HTTP server listens
 
 ### Container hardening
 

@@ -3,8 +3,8 @@
  *  the MCP token comes from, and what happens next. Same visual shell as the
  *  OAuth consent page. */
 
-import { escapeHtml } from "../../utils/escape-html.js"
-import { NEWEST_SUPPORTED_ENCRYPTION_VERSION } from "./vault-key.js"
+import { escapeHtml } from "../../../utils/escape-html.js"
+import { NEWEST_SUPPORTED_ENCRYPTION_VERSION } from "../utils/vault-key.js"
 
 /** Why sign-in cannot finish: the deployment's own settings would make the
  *  next boot fail, so the token is not written until they are fixed. */
@@ -16,8 +16,8 @@ export type PreflightProblem =
   /** Obsidian refused the key derived from VAULT_PASSWORD; `apiMessage` is
    *  the API's own text, the same line `ob sync-setup` would print. */
   | { kind: "vault-access-rejected"; vaultName: string; apiMessage: string }
-  /** This server cannot derive the vault's key: the vault's encryption
-   *  version is newer than the Sync client the image ships, or the listing
+  /** This server cannot derive the vault's key: the Sync client the image
+   *  ships does not support the vault's encryption version, or the listing
    *  entry lacks a field the check needs (`encryptionVersion` undefined). */
   | {
       kind: "vault-key-underivable"
@@ -49,7 +49,7 @@ export type SetupView =
       insecureTransport: boolean
       hostingPlatform?: HostingPlatform | undefined
     }
-  | { kind: "mfa"; requestId: string; error?: string | undefined }
+  | { kind: "mfa"; pendingSignInId: string; error?: string | undefined }
   | {
       kind: "blocked"
       accountEmail: string
@@ -124,8 +124,8 @@ const renderSignIn = ({
   savedLoginFailed,
   insecureTransport,
   hostingPlatform,
-}: Extract<SetupView, { kind: "sign-in" }>): string =>
-  shell(
+}: Extract<SetupView, { kind: "sign-in" }>): string => {
+  return shell(
     "Connect Obsidian Sync",
     `<h1>Connect Obsidian Sync</h1>
   ${
@@ -153,15 +153,16 @@ const renderSignIn = ({
   <button type="submit" class="primary">Sign in</button>
   </form>`,
   )
+}
 
-const renderMfa = ({ requestId, error }: Extract<SetupView, { kind: "mfa" }>): string =>
-  shell(
+const renderMfa = ({ pendingSignInId, error }: Extract<SetupView, { kind: "mfa" }>): string => {
+  return shell(
     "Two-factor code",
     `<h1>Two-factor code</h1>
   ${errorBox(error)}
   <p>Your Obsidian account uses two-factor authentication. Enter the code from your authenticator app.</p>
   <form method="POST" action="/setup">
-  <input type="hidden" name="request_id" value="${escapeHtml(requestId)}">
+  <input type="hidden" name="request_id" value="${escapeHtml(pendingSignInId)}">
   <div class="field">
     <label class="label" for="mfa">Code</label>
     <input type="text" id="mfa" name="mfa" inputmode="numeric" autocomplete="one-time-code" required autofocus>
@@ -169,6 +170,26 @@ const renderMfa = ({ requestId, error }: Extract<SetupView, { kind: "mfa" }>): s
   <button type="submit" class="primary">Verify</button>
   </form>`,
   )
+}
+
+const underivableKeyCopy = ({
+  vaultName,
+  encryptionVersion,
+}: Extract<PreflightProblem, { kind: "vault-key-underivable" }>): string => {
+  if (encryptionVersion === undefined) {
+    return `<p>Obsidian's vault listing did not include what this server needs to check the password for <code>${escapeHtml(vaultName)}</code>, so syncing it would fail on the next start.</p>
+  <p>Try again in a few minutes. If it keeps happening, report it with the vault's Obsidian Sync settings.</p>`
+  }
+  // A newer server helps only with a version above the newest the Sync client
+  // supports. An older unsupported version, such as 1, needs no newer client,
+  // so the person reports it.
+  const remedy =
+    encryptionVersion > NEWEST_SUPPORTED_ENCRYPTION_VERSION
+      ? "Update the server to a newer release, redeploy, then sign in here again."
+      : "Report it with the vault's Obsidian Sync settings."
+  return `<p>The vault <code>${escapeHtml(vaultName)}</code> uses encryption version ${escapeHtml(String(encryptionVersion))}, which the Obsidian Sync client this server ships does not support, so syncing it would fail on the next start.</p>
+  <p>${remedy}</p>`
+}
 
 const problemCopy = (problem: PreflightProblem, settingsLocationPhrase: string): string => {
   switch (problem.kind) {
@@ -199,34 +220,19 @@ const problemCopy = (problem: PreflightProblem, settingsLocationPhrase: string):
   }
 }
 
-const underivableKeyCopy = ({
-  vaultName,
-  encryptionVersion,
-}: Extract<PreflightProblem, { kind: "vault-key-underivable" }>): string => {
-  if (encryptionVersion === undefined) {
-    return `<p>Obsidian's vault listing did not include what this server needs to check the password for <code>${escapeHtml(vaultName)}</code>, so syncing it would fail on the next start.</p>
-  <p>Try again in a few minutes. If it keeps happening, report it with the vault's Obsidian Sync settings.</p>`
-  }
-  const remedy =
-    encryptionVersion > NEWEST_SUPPORTED_ENCRYPTION_VERSION
-      ? "Update the server to a newer release, redeploy, then sign in here again."
-      : "Report it with the vault's Obsidian Sync settings."
-  return `<p>The vault <code>${escapeHtml(vaultName)}</code> uses encryption version ${escapeHtml(String(encryptionVersion))}, which the Obsidian Sync client this server ships does not support, so syncing it would fail on the next start.</p>
-  <p>${remedy}</p>`
-}
-
 const renderBlocked = ({
   accountEmail,
   problem,
   hostingPlatform,
-}: Extract<SetupView, { kind: "blocked" }>): string =>
-  shell(
+}: Extract<SetupView, { kind: "blocked" }>): string => {
+  return shell(
     "One more setting",
     `<h1>One more setting</h1>
   <p>Signed in as <strong>${escapeHtml(accountEmail)}</strong>.</p>
   ${problemCopy(problem, settingsLocation(hostingPlatform))}
   <p class="muted">Nothing was saved this time; the sign-in only takes a moment to repeat.</p>`,
   )
+}
 
 /** Polls /healthz until the full server answers (no <code>mode: setup</code>
  *  in the body), tolerating the connection failures of the restart. */
@@ -235,8 +241,8 @@ const COMPLETE_SCRIPT = `(function(){function ready(){document.getElementById('w
 const renderComplete = ({
   accountEmail,
   mcpUrl,
-}: Extract<SetupView, { kind: "complete" }>): string =>
-  shell(
+}: Extract<SetupView, { kind: "complete" }>): string => {
+  return shell(
     "Setup complete",
     `<h1>Setup complete</h1>
   <div id="waiting">
@@ -254,13 +260,15 @@ const renderComplete = ({
   </div>
   <script>${COMPLETE_SCRIPT}</script>`,
   )
+}
 
-const renderConfigured = (): string =>
-  shell(
+const renderConfigured = (): string => {
+  return shell(
     "Already set up",
     `<h1>Already set up</h1>
   <p>This server is set up and running — there is nothing to do on this page.</p>`,
   )
+}
 
 export const renderSetupPage = (view: SetupView): string => {
   switch (view.kind) {

@@ -6,8 +6,12 @@
  *  (cli/src/steps/obsidian-sign-in.ts) carries its own copy of the sign-in
  *  call; the two packages share no code. */
 
-import { NEWEST_SUPPORTED_ENCRYPTION_VERSION, isSupportedEncryptionVersion } from "./vault-key.js"
-import type { SupportedEncryptionVersion } from "./vault-key.js"
+import {
+  NEWEST_SUPPORTED_ENCRYPTION_VERSION,
+  isSupportedEncryptionVersion,
+} from "../utils/vault-key.js"
+import type { SupportedEncryptionVersion } from "../utils/vault-key.js"
+import { isRecord } from "../../../utils/is-record.js"
 
 const REQUEST_TIMEOUT_MS = 30_000
 
@@ -30,9 +34,6 @@ export const isMfaCodeError = (error: unknown): error is ObsidianApiError =>
 /** "2FA code is incorrect" is a wrong code, not a request for one. */
 export const isMfaRequiredError = (error: unknown): boolean =>
   isMfaCodeError(error) && !error.message.includes("2FA code is incorrect")
-
-const isJsonObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
 
 const postJson = async ({
   apiBaseUrl,
@@ -57,7 +58,7 @@ const postJson = async ({
   }
   const parsed: unknown = await response.json()
 
-  if (!isJsonObject(parsed)) {
+  if (!isRecord(parsed)) {
     throw new Error("Obsidian API response is not a JSON object")
   }
   if (typeof parsed.error === "string") throw new ObsidianApiError(parsed.error)
@@ -111,7 +112,7 @@ type VaultKeyMaterial = {
  *  fails the same way on the next boot when it cannot. */
 export type VaultKeyStatus =
   | { kind: "derivable"; material: VaultKeyMaterial }
-  /** The vault uses an encryption scheme newer than the pinned Sync client. */
+  /** The vault uses an encryption scheme the pinned Sync client does not support: a newer one, or an older one such as 1. */
   | { kind: "unsupported-version"; encryptionVersion: number | undefined }
   /** The listing entry lacks a field the check needs. */
   | { kind: "incomplete-listing" }
@@ -121,13 +122,12 @@ export type RemoteVault =
   /** End-to-end encrypted: `ob sync-setup` needs VAULT_PASSWORD. */
   | { name: string; encrypted: true; key: VaultKeyStatus }
 
-const keyStatusOf = (entry: Record<string, unknown>): VaultKeyStatus => {
+const listingEntryToKeyStatus = (entry: Record<string, unknown>): VaultKeyStatus => {
   const { id, salt, host, encryption_version } = entry
+  const hasKeyFields =
+    typeof id === "string" && typeof salt === "string" && typeof host === "string"
 
-  if (typeof id !== "string" || typeof salt !== "string") {
-    return { kind: "incomplete-listing" }
-  }
-  if (typeof host !== "string") return { kind: "incomplete-listing" }
+  if (!hasKeyFields) return { kind: "incomplete-listing" }
   if (!isSupportedEncryptionVersion(encryption_version)) {
     return {
       kind: "unsupported-version",
@@ -147,14 +147,14 @@ const keyStatusOf = (entry: Record<string, unknown>): VaultKeyStatus => {
 
 const remoteVaultsOf = (entries: unknown): RemoteVault[] => {
   if (!Array.isArray(entries)) return []
-  return entries.filter(isJsonObject).flatMap((entry): RemoteVault[] => {
+  return entries.filter(isRecord).flatMap((entry): RemoteVault[] => {
     if (typeof entry.name !== "string") return []
-    // Same test as `ob sync-setup`: the API sends `password: ""` (not an
-    // absent field) for an end-to-end encrypted vault.
+    // Same test as `ob sync-setup`. The API sends `password: ""` for an
+    // end-to-end encrypted vault, and a missing field reads as encrypted too.
     const endToEndEncrypted = !entry.password
 
     if (!endToEndEncrypted) return [{ name: entry.name, encrypted: false }]
-    return [{ name: entry.name, encrypted: true, key: keyStatusOf(entry) }]
+    return [{ name: entry.name, encrypted: true, key: listingEntryToKeyStatus(entry) }]
   })
 }
 

@@ -1,14 +1,17 @@
 import js from "@eslint/js"
 import stylistic from "@stylistic/eslint-plugin"
+import type { Linter } from "eslint"
 import { defineConfig } from "eslint/config"
 import tseslint from "typescript-eslint"
 import eslintConfigPrettier from "eslint-config-prettier"
 
 // A rule's options replace rather than merge across overlapping config blocks,
 // so any block that narrows the file set has to restate every selector or
-// pattern it still wants. The two no-restricted-syntax selector arrays below are
-// spread into each such block so a new restriction can't silently lapse in the
-// narrower one.
+// pattern it still wants. The selector arrays below are spread into each such
+// block, and restrictedSyntaxBlocks and layerImportBlocks build the narrower
+// blocks, so a new restriction can't silently lapse in one of them.
+
+const TEST_FILES = ["**/__tests__/**", "**/*.test.ts"]
 
 /** AGENTS.md → Code style: Luxon DateTime over the native Date API. */
 const LUXON_OVER_DATE_RESTRICTIONS = [
@@ -42,13 +45,16 @@ const ENABLED_SET_OVER_READONLY_FLAG_RESTRICTIONS = [
 /** utils/ and obsidian-markdown/ never import these src/ modules outside
  *  vault-mcp/ at runtime. A new top-level src/ module goes here, so both
  *  layer blocks ban it. */
-const SRC_INFRASTRUCTURE_MODULES = [
-  "**/functions/**",
-  "**/auth.js",
-  "**/client-ip.js",
-  "**/jwt.js",
-  "**/http-error-middleware.js",
-  "**/logger.js",
+const SRC_INFRASTRUCTURE_MODULES = ["**/functions/**", "**/auth.js", "**/jwt.js", "**/logger.js"]
+
+/** The protocol folders and vault-mcp/'s wiring files. Every layer below them
+ *  bans their runtime import, so a new protocol folder or wiring file goes here. */
+const PROTOCOL_AND_WIRING = [
+  "**/mcp-core/**",
+  "**/oauth/**",
+  "**/setup/**",
+  "**/config.js",
+  "**/server.js",
 ]
 
 /**
@@ -81,6 +87,178 @@ const CLI_WIRING_RESTRICTION = {
   allowTypeImports: true,
   message:
     "CLI steps and commands never import the wiring (program, main, bin) or any loose file under cli/src — the wiring imports the layers, never the reverse (AGENTS.md → CLI layering)",
+}
+
+type SyntaxRestriction = { selector: string; message: string }
+
+/** An exported const, the only way this codebase exports a function (func-style). */
+const EXPORTED_DECLARATOR = "ExportNamedDeclaration > VariableDeclaration > VariableDeclarator"
+
+/** Matches when the type annotation at `annotationPath` names `typeName`,
+ *  written plainly (`Router`) or qualified (`express.Router`). */
+const namesType = (annotationPath: string, typeName: string): string => {
+  return `:matches([${annotationPath}.typeName.name=${typeName}], [${annotationPath}.typeName.right.name=${typeName}])`
+}
+
+/** `RequestHandler` or `ErrorRequestHandler`. */
+const REQUEST_HANDLER_TYPE = "/^(Error)?RequestHandler$/"
+
+const MIDDLEWARE_FOLDER = "**/middleware/**"
+
+/**
+ * AGENTS.md → Module layering: an export's kind matches its file's name or
+ * folder. Each kind is allowed only in the files its `allowedIn` patterns match.
+ */
+const FILE_KIND_RULES: ReadonlyArray<{
+  allowedIn: ReadonlyArray<string>
+  restrictions: ReadonlyArray<SyntaxRestriction>
+}> = [
+  {
+    allowedIn: ["**/*-handler.ts", "**/*-handlers.ts", MIDDLEWARE_FOLDER],
+    restrictions: [
+      `${EXPORTED_DECLARATOR} > ArrowFunctionExpression.init${namesType("returnType.typeAnnotation", REQUEST_HANDLER_TYPE)}`,
+      `${EXPORTED_DECLARATOR}${namesType("id.typeAnnotation.typeAnnotation", REQUEST_HANDLER_TYPE)}`,
+    ].map((selector) => ({
+      selector,
+      message:
+        "An exported request handler goes in a file ending -handler.ts or -handlers.ts at the top of its domain folder; middleware goes in a middleware/ folder (AGENTS.md → Module layering)",
+    })),
+  },
+  {
+    allowedIn: [MIDDLEWARE_FOLDER],
+    restrictions: [
+      {
+        selector: `${EXPORTED_DECLARATOR} > ArrowFunctionExpression.init > Identifier.params${namesType("typeAnnotation.typeAnnotation", "NextFunction")}`,
+        message:
+          "Exported middleware goes in vault-mcp/http/middleware/ when any route can use it, otherwise in its domain's middleware/ (AGENTS.md → Module layering)",
+      },
+    ],
+  },
+  {
+    allowedIn: ["**/*-routes.ts"],
+    restrictions: [
+      {
+        selector: `${EXPORTED_DECLARATOR} > ArrowFunctionExpression.init${namesType("returnType.typeAnnotation", "Router")}`,
+        message:
+          "A function returning a Router goes in a file ending -routes.ts at the top of its domain folder (AGENTS.md → Module layering)",
+      },
+    ],
+  },
+  {
+    allowedIn: ["**/pages/*-page.ts"],
+    restrictions: [
+      {
+        // A string return keeps out a helper that renders, say, a PDF page.
+        selector: `${EXPORTED_DECLARATOR}[id.name=/^render.*Page$/] > ArrowFunctionExpression.init[returnType.typeAnnotation.type="TSStringKeyword"]`,
+        message:
+          "A page goes in its domain's pages/ folder, in a file ending -page.ts (AGENTS.md → Module layering)",
+      },
+    ],
+  },
+]
+
+const ALL_FILE_KIND_RESTRICTIONS = FILE_KIND_RULES.flatMap((rule) => rule.restrictions)
+
+const NON_MIDDLEWARE_PATTERNS = FILE_KIND_RULES.flatMap((rule) => rule.allowedIn).filter(
+  (pattern) => pattern !== MIDDLEWARE_FOLDER,
+)
+
+/**
+ * Every pattern a file-kind rule allows, middleware/ last: a file that matches
+ * two patterns takes the later block's restrictions, and a -handler.ts file in
+ * middleware/ keeps middleware's wider exemption.
+ */
+const ALLOWED_PATTERNS = [...NON_MIDDLEWARE_PATTERNS, MIDDLEWARE_FOLDER]
+
+/**
+ * The no-restricted-syntax blocks for one set of files and its own selectors:
+ * one block with every file-kind rule, then one block per allowed pattern
+ * that drops the rules that pattern allows. Each block restates the set's own
+ * selectors, because a later block replaces an earlier one's options.
+ */
+const restrictedSyntaxBlocks = ({
+  files,
+  ignores = [],
+  restrictions,
+}: {
+  files: ReadonlyArray<string>
+  ignores?: ReadonlyArray<string>
+  restrictions: ReadonlyArray<SyntaxRestriction>
+}): ReadonlyArray<Linter.Config> => {
+  const blockIgnores = [...TEST_FILES, ...ignores]
+  const allFilesBlock = {
+    files: [...files],
+    ignores: blockIgnores,
+    rules: {
+      "no-restricted-syntax": ["error", ...restrictions, ...ALL_FILE_KIND_RESTRICTIONS],
+    },
+  } satisfies Linter.Config
+
+  const allowedPatternBlocks = ALLOWED_PATTERNS.map((allowedPattern) => {
+    const kindRestrictions = FILE_KIND_RULES.filter(
+      (rule) => !rule.allowedIn.includes(allowedPattern),
+    ).flatMap((rule) => rule.restrictions)
+
+    return {
+      // A nested array in `files` matches a file only when every pattern in it does.
+      files: files.map((scope) => [scope, allowedPattern]),
+      ignores: blockIgnores,
+      rules: { "no-restricted-syntax": ["error", ...restrictions, ...kindRestrictions] },
+    } satisfies Linter.Config
+  })
+
+  return [allFilesBlock, ...allowedPatternBlocks]
+}
+
+type ImportPattern = { allowTypeImports: boolean; message: string } & (
+  { group: ReadonlyArray<string> } | { regex: string }
+)
+
+/**
+ * AGENTS.md → Module layering: utils/ and pages/ support the files above them,
+ * so they never import those files at runtime. The pattern matches a file of
+ * the folder directly above ("../x.js"), never a sibling folder ("../db/x.js").
+ */
+const PARENT_FOLDER_IMPORT_RESTRICTION: ImportPattern = {
+  regex: "^\\.\\./[^/]+$",
+  allowTypeImports: true,
+  message:
+    "utils/ and pages/ never import the folder above them at runtime — pass the value in, or move the shared piece into utils/ (AGENTS.md → Module layering)",
+}
+
+/**
+ * A layer's no-restricted-imports blocks: one for the layer, and one for any
+ * utils/ or pages/ folder inside it that keeps the layer's patterns and adds
+ * the parent-folder rule, since a later block replaces an earlier one's
+ * patterns.
+ */
+const layerImportBlocks = ({
+  files,
+  patterns,
+}: {
+  files: string
+  patterns: ReadonlyArray<ImportPattern>
+}): ReadonlyArray<Linter.Config> => {
+  return [
+    {
+      files: [files],
+      ignores: TEST_FILES,
+      rules: { "@typescript-eslint/no-restricted-imports": ["error", { patterns }] },
+    },
+    {
+      files: [
+        [files, "**/utils/**"],
+        [files, "**/pages/**"],
+      ],
+      ignores: TEST_FILES,
+      rules: {
+        "@typescript-eslint/no-restricted-imports": [
+          "error",
+          { patterns: [...patterns, PARENT_FOLDER_IMPORT_RESTRICTION] },
+        ],
+      },
+    },
+  ]
 }
 
 export default defineConfig(
@@ -146,21 +324,18 @@ export default defineConfig(
       "no-console": "error",
     },
   },
-  {
-    // AGENTS.md → Code style: Luxon DateTime over the native Date API.
-    // Tests are exempt — they build Date fixtures for fs interop (utimes)
-    // and fake timers.
+  // AGENTS.md → Code style: Luxon DateTime over the native Date API; and the
+  // file-kind rules. Tests are exempt — they build Date fixtures for fs
+  // interop (utimes) and fake timers.
+  ...restrictedSyntaxBlocks({
     files: ["src/**/*.ts"],
-    ignores: ["**/__tests__/**", "**/*.test.ts"],
-    rules: {
-      "no-restricted-syntax": ["error", ...LUXON_OVER_DATE_RESTRICTIONS],
-    },
-  },
+    restrictions: LUXON_OVER_DATE_RESTRICTIONS,
+  }),
   {
     // Env access goes through the env-var package at the sanctioned read
     // site (config.ts) — never raw process.env scattered through the code.
     files: ["src/**/*.ts"],
-    ignores: ["**/__tests__/**", "**/*.test.ts", "src/vault-mcp/config.ts"],
+    ignores: [...TEST_FILES, "src/vault-mcp/config.ts"],
     rules: {
       "no-restricted-properties": [
         "error",
@@ -185,128 +360,144 @@ export default defineConfig(
       "@typescript-eslint/triple-slash-reference": "off",
     },
   },
+  {
+    // AGENTS.md → Module layering: a utils/ helper knows no Express. Core
+    // no-restricted-imports reports a type-only import too, and no other block
+    // sets it, so it cannot lapse under the layer blocks below.
+    files: ["src/**/utils/**/*.ts"],
+    ignores: TEST_FILES,
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "express",
+              message:
+                "utils/ holds helpers that know no Express — an Express-typed step goes at the top of its domain folder, and middleware in a middleware/ folder (AGENTS.md → Module layering)",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // utils/ and pages/ folders outside a layer block below; a layer's own
+    // utils/ and pages/ get the same rule from layerImportBlocks.
+    files: ["src/**/utils/**/*.ts", "src/**/pages/**/*.ts"],
+    ignores: TEST_FILES,
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        { patterns: [PARENT_FOLDER_IMPORT_RESTRICTION] },
+      ],
+    },
+  },
   // Layering boundaries (see AGENTS.md → Module layering): lower layers never
   // import upward or sideways at runtime. Type-only imports are allowed — they
   // are erased at compile time. Tests are exempt (they may compose layers to
   // build fixtures).
-  {
-    // obsidian-markdown/ is a layer of pure parsers: no I/O, no SDKs, and no
-    // runtime imports of other internal modules except the pure utils/
-    // helpers the group below re-allows one by one. Naming each helper keeps
-    // an I/O helper such as utils/fs.ts out of reach.
-    files: ["src/vault-mcp/obsidian-markdown/**/*.ts"],
-    ignores: ["**/__tests__/**", "**/*.test.ts"],
-    rules: {
-      "@typescript-eslint/no-restricted-imports": [
-        "error",
-        {
-          patterns: [
-            {
-              group: [
-                "**/vault-operations/**",
-                "**/search/**",
-                "**/mcp-core/**",
-                "**/oauth/**",
-                "**/setup/**",
-                "**/config.js",
-                "**/server.js",
-                ...SRC_INFRASTRUCTURE_MODULES,
-                "**/utils/**",
-                // A "!" pattern re-allows what an earlier pattern bans, so each
-                // pure helper a parser needs is listed after "**/utils/**".
-                "!**/utils/apply-text-edits.js",
-                "!**/utils/assert-path-within-max-length.js",
-                "!**/utils/batched-text.js",
-                "!**/utils/compare-utf8-bytes.js",
-                "!**/utils/is-record.js",
-                "!**/utils/levenshtein-distance.js",
-                "!**/utils/truncate-to-code-point-limit.js",
-              ],
-              allowTypeImports: true,
-              message:
-                "obsidian-markdown/ imports no other internal module at runtime, except the pure utils/ helpers this rule re-allows (AGENTS.md → Module layering)",
-            },
-            {
-              group: [
-                "node:fs",
-                "node:fs/**",
-                "fs",
-                "fs/**",
-                "better-sqlite3",
-                "sqlite-vec",
-                "@modelcontextprotocol/**",
-              ],
-              allowTypeImports: true,
-              message:
-                "pure parsers do no I/O — no fs, SQLite, or MCP SDK in obsidian-markdown/ (AGENTS.md → Module layering)",
-            },
-          ],
-        },
-      ],
-    },
-  },
-  {
-    // utils/ is generic with zero domain knowledge; type-only imports from
-    // infrastructure modules (Logger, config types) are fine.
-    files: ["src/utils/**/*.ts"],
-    ignores: ["**/__tests__/**", "**/*.test.ts"],
-    rules: {
-      "@typescript-eslint/no-restricted-imports": [
-        "error",
-        {
-          patterns: [
-            {
-              group: ["**/vault-mcp/**", ...SRC_INFRASTRUCTURE_MODULES],
-              allowTypeImports: true,
-              message:
-                "utils/ has zero domain knowledge — no runtime imports of domain or infrastructure modules (AGENTS.md → utils/ admission)",
-            },
-          ],
-        },
-      ],
-    },
-  },
-  {
-    // vault-operations/ builds on the parsers and utils only.
-    files: ["src/vault-mcp/vault-operations/**/*.ts"],
-    ignores: ["**/__tests__/**", "**/*.test.ts"],
-    rules: {
-      "@typescript-eslint/no-restricted-imports": [
-        "error",
-        {
-          patterns: [
-            {
-              group: ["**/search/**", "**/mcp-core/**", "**/oauth/**", "**/setup/**"],
-              allowTypeImports: true,
-              message:
-                "vault-operations/ builds on parsers and utils only — no runtime imports of search/, mcp-core/, oauth/, or setup/ (AGENTS.md → Module layering)",
-            },
-          ],
-        },
-      ],
-    },
-  },
-  {
-    // search/ uses the shared parsers — it never reaches sideways into
-    // vault-operations/ or up into the protocol layer.
-    files: ["src/vault-mcp/search/**/*.ts"],
-    ignores: ["**/__tests__/**", "**/*.test.ts"],
-    rules: {
-      "@typescript-eslint/no-restricted-imports": [
-        "error",
-        {
-          patterns: [
-            {
-              group: ["**/vault-operations/**", "**/mcp-core/**", "**/oauth/**", "**/setup/**"],
-              allowTypeImports: true,
-              message:
-                "search/ builds on parsers and utils only — no runtime imports of vault-operations/, mcp-core/, oauth/, or setup/ (AGENTS.md → Module layering)",
-            },
-          ],
-        },
-      ],
-    },
-  },
+  // obsidian-markdown/ is a layer of pure parsers: no I/O, no SDKs, and no
+  // runtime imports of other internal modules except the pure utils/ helpers
+  // the group below re-allows one by one. Naming each helper keeps an I/O
+  // helper such as utils/fs.ts out of reach.
+  ...layerImportBlocks({
+    files: "src/vault-mcp/obsidian-markdown/**/*.ts",
+    patterns: [
+      {
+        group: [
+          ...PROTOCOL_AND_WIRING,
+          "**/vault-operations/**",
+          "**/search/**",
+          "**/http/**",
+          ...SRC_INFRASTRUCTURE_MODULES,
+          "**/utils/**",
+          // A "!" pattern re-allows what an earlier pattern bans, so each
+          // pure helper a parser needs is listed after "**/utils/**".
+          "!**/utils/apply-text-edits.js",
+          "!**/utils/assert-path-within-max-length.js",
+          "!**/utils/batched-text.js",
+          "!**/utils/compare-utf8-bytes.js",
+          "!**/utils/is-record.js",
+          "!**/utils/levenshtein-distance.js",
+          "!**/utils/truncate-to-code-point-limit.js",
+        ],
+        allowTypeImports: true,
+        message:
+          "obsidian-markdown/ imports no other internal module at runtime, except the pure utils/ helpers this rule re-allows (AGENTS.md → Module layering)",
+      },
+      {
+        group: [
+          "node:fs",
+          "node:fs/**",
+          "fs",
+          "fs/**",
+          "better-sqlite3",
+          "sqlite-vec",
+          "@modelcontextprotocol/**",
+        ],
+        allowTypeImports: true,
+        message:
+          "pure parsers do no I/O — no fs, SQLite, or MCP SDK in obsidian-markdown/ (AGENTS.md → Module layering)",
+      },
+    ],
+  }),
+  // utils/ is generic with zero domain knowledge; type-only imports from
+  // infrastructure modules (Logger, config types) are fine.
+  ...layerImportBlocks({
+    files: "src/utils/**/*.ts",
+    patterns: [
+      {
+        group: ["**/vault-mcp/**", ...SRC_INFRASTRUCTURE_MODULES],
+        allowTypeImports: true,
+        message:
+          "utils/ has zero domain knowledge — no runtime imports of domain or infrastructure modules (AGENTS.md → utils/ admission)",
+      },
+    ],
+  }),
+  // vault-operations/ builds on the parsers and utils only.
+  ...layerImportBlocks({
+    files: "src/vault-mcp/vault-operations/**/*.ts",
+    patterns: [
+      {
+        group: [...PROTOCOL_AND_WIRING, "**/search/**", "**/http/**"],
+        allowTypeImports: true,
+        message:
+          "vault-operations/ builds on parsers and utils only — no runtime imports of search/, mcp-core/, oauth/, setup/, http/, config.js or server.js (AGENTS.md → Module layering)",
+      },
+    ],
+  }),
+  // search/ uses the shared parsers — it never reaches sideways into
+  // vault-operations/ or up into the protocol layer.
+  ...layerImportBlocks({
+    files: "src/vault-mcp/search/**/*.ts",
+    patterns: [
+      {
+        group: [...PROTOCOL_AND_WIRING, "**/vault-operations/**", "**/http/**"],
+        allowTypeImports: true,
+        message:
+          "search/ builds on parsers and utils only — no runtime imports of vault-operations/, mcp-core/, oauth/, setup/, http/, config.js or server.js (AGENTS.md → Module layering)",
+      },
+    ],
+  }),
+  // http/ is request code any route can use: it builds on utils/ and the loose
+  // files in src/, never on a domain folder or vault-mcp/'s wiring.
+  ...layerImportBlocks({
+    files: "src/vault-mcp/http/**/*.ts",
+    patterns: [
+      {
+        group: [
+          ...PROTOCOL_AND_WIRING,
+          "**/search/**",
+          "**/vault-operations/**",
+          "**/obsidian-markdown/**",
+        ],
+        allowTypeImports: true,
+        message:
+          "http/ builds on utils/ and the loose files in src/ only — no runtime imports of a domain folder, config.js or server.js (AGENTS.md → Module layering)",
+      },
+    ],
+  }),
   // CLI layering (see AGENTS.md → CLI layering): adapters → rules → steps →
   // commands, with bin, main and program at cli/src/ as wiring. Patterns match
   // the specifier as written, so a sibling import is "./x.js" and an import
@@ -315,7 +506,7 @@ export default defineConfig(
     // Adapters wrap the outside world (Docker, the terminal, files) and import
     // nothing internal, not even another adapter.
     files: ["cli/src/adapters/**/*.ts"],
-    ignores: ["**/__tests__/**", "**/*.test.ts"],
+    ignores: TEST_FILES,
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
@@ -335,7 +526,7 @@ export default defineConfig(
     // Rules are pure decisions and text: other rules at runtime, and adapters
     // for their types only.
     files: ["cli/src/rules/**/*.ts"],
-    ignores: ["**/__tests__/**", "**/*.test.ts"],
+    ignores: TEST_FILES,
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
@@ -358,7 +549,7 @@ export default defineConfig(
     // Steps are the shared workflow pieces commands compose; they never
     // reach up into a command, and they reach the outside world through adapters.
     files: ["cli/src/steps/**/*.ts"],
-    ignores: ["**/__tests__/**", "**/*.test.ts"],
+    ignores: TEST_FILES,
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
@@ -383,7 +574,7 @@ export default defineConfig(
     // a step, so a fix lands in one place. Commands reach the outside world
     // through adapters.
     files: ["cli/src/commands/**/*.ts"],
-    ignores: ["**/__tests__/**", "**/*.test.ts"],
+    ignores: TEST_FILES,
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
@@ -407,91 +598,63 @@ export default defineConfig(
   // Tool-surface boundaries (see AGENTS.md → Module layering): the registry
   // owns tool identity and annotations, and gating is derived from the enabled
   // set — not re-decided downstream.
-  {
-    // mcp-core outside the group modules: the server factory and prompt orchestrator
-    // consume the enabled set. tool-definitions.ts is the sanctioned home of
-    // the READONLY_MODE predicate, so it is exempt.
+  // mcp-core outside the group modules: the server factory and prompt
+  // orchestrator consume the enabled set. tool-definitions.ts is the sanctioned
+  // home of the READONLY_MODE predicate, so it is exempt.
+  ...restrictedSyntaxBlocks({
     files: ["src/vault-mcp/mcp-core/**/*.ts"],
     ignores: [
-      "**/__tests__/**",
-      "**/*.test.ts",
       "src/vault-mcp/mcp-core/tool-definitions.ts",
       "src/vault-mcp/mcp-core/tools/**",
       "src/vault-mcp/mcp-core/prompts/**",
     ],
-    rules: {
-      "no-restricted-syntax": [
-        "error",
-        ...LUXON_OVER_DATE_RESTRICTIONS,
-        ...ENABLED_SET_OVER_READONLY_FLAG_RESTRICTIONS,
-      ],
-    },
-  },
-  {
-    // The tool and prompt group modules. Same enabled-set rule, plus: tool
-    // names live in the registry alone. Per-group name constants were a real
-    // duplicate source of truth before the registry replaced them — a local
-    // TOOL_NAMES would compile and pass tests while drifting from it.
+    restrictions: [...LUXON_OVER_DATE_RESTRICTIONS, ...ENABLED_SET_OVER_READONLY_FLAG_RESTRICTIONS],
+  }),
+  // The tool and prompt group modules. Same enabled-set rule, plus: tool
+  // names live in the registry alone. Per-group name constants were a real
+  // duplicate source of truth before the registry replaced them — a local
+  // TOOL_NAMES would compile and pass tests while drifting from it.
+  ...restrictedSyntaxBlocks({
     files: ["src/vault-mcp/mcp-core/tools/**/*.ts", "src/vault-mcp/mcp-core/prompts/**/*.ts"],
-    ignores: ["**/__tests__/**", "**/*.test.ts"],
-    rules: {
-      "no-restricted-syntax": [
-        "error",
-        ...LUXON_OVER_DATE_RESTRICTIONS,
-        ...ENABLED_SET_OVER_READONLY_FLAG_RESTRICTIONS,
-        {
-          selector: 'VariableDeclarator[id.name="TOOL_NAMES"]',
-          message:
-            "Import TOOL_NAMES from tool-registry.js — the registry is the only source of tool names (AGENTS.md → Module layering)",
-        },
-      ],
-    },
-  },
-  {
-    // Tool and prompt group modules are sibling surfaces, not a layer stack:
-    // neither builds on the other. A helper both need goes in src/utils/ when it
-    // is generic, and otherwise in mcp-core/utils/.
-    files: ["src/vault-mcp/mcp-core/prompts/**/*.ts"],
-    ignores: ["**/__tests__/**", "**/*.test.ts"],
-    rules: {
-      "@typescript-eslint/no-restricted-imports": [
-        "error",
-        {
-          patterns: [
-            {
-              // Patterns match the import string as written, not the resolved
-              // path, so they key on the folder segment a sibling specifier
-              // actually carries ("../tools/…") — not the mcp-core prefix.
-              group: ["**/tools/**"],
-              allowTypeImports: true,
-              message:
-                "prompts/ and tools/ are sibling surfaces — share via src/utils/ when generic, otherwise a module in mcp-core/utils/ (AGENTS.md → Module layering)",
-            },
-          ],
-        },
-      ],
-    },
-  },
-  {
-    files: ["src/vault-mcp/mcp-core/tools/**/*.ts"],
-    ignores: ["**/__tests__/**", "**/*.test.ts"],
-    rules: {
-      "@typescript-eslint/no-restricted-imports": [
-        "error",
-        {
-          patterns: [
-            {
-              // See the sibling block: matched against the written specifier.
-              group: ["**/prompts/**"],
-              allowTypeImports: true,
-              message:
-                "prompts/ and tools/ are sibling surfaces — share via src/utils/ when generic, otherwise a module in mcp-core/utils/ (AGENTS.md → Module layering)",
-            },
-          ],
-        },
-      ],
-    },
-  },
+    restrictions: [
+      ...LUXON_OVER_DATE_RESTRICTIONS,
+      ...ENABLED_SET_OVER_READONLY_FLAG_RESTRICTIONS,
+      {
+        selector: 'VariableDeclarator[id.name="TOOL_NAMES"]',
+        message:
+          "Import TOOL_NAMES from tool-registry.js — the registry is the only source of tool names (AGENTS.md → Module layering)",
+      },
+    ],
+  }),
+  // Tool and prompt group modules are sibling surfaces, not a layer stack:
+  // neither builds on the other. A helper both need goes in src/utils/ when it
+  // is generic, and otherwise in mcp-core/utils/.
+  ...layerImportBlocks({
+    files: "src/vault-mcp/mcp-core/prompts/**/*.ts",
+    patterns: [
+      {
+        // Patterns match the import string as written, not the resolved
+        // path, so they key on the folder segment a sibling specifier
+        // actually carries ("../tools/…") — not the mcp-core prefix.
+        group: ["**/tools/**"],
+        allowTypeImports: true,
+        message:
+          "prompts/ and tools/ are sibling surfaces — share via src/utils/ when generic, otherwise a module in mcp-core/utils/ (AGENTS.md → Module layering)",
+      },
+    ],
+  }),
+  ...layerImportBlocks({
+    files: "src/vault-mcp/mcp-core/tools/**/*.ts",
+    patterns: [
+      {
+        // See the sibling block: matched against the written specifier.
+        group: ["**/prompts/**"],
+        allowTypeImports: true,
+        message:
+          "prompts/ and tools/ are sibling surfaces — share via src/utils/ when generic, otherwise a module in mcp-core/utils/ (AGENTS.md → Module layering)",
+      },
+    ],
+  }),
   {
     ignores: ["dist/", "cli/dist/", ".sst/", "sst-env.d.ts"],
   },

@@ -20,8 +20,12 @@ import type { Metadata, OutputInfo } from "sharp"
  *
  * Throws when the attempt cap is reached without fitting — callers surface
  * that as a structured error rather than silently sending an oversized image.
- * Sharp's default limitInputPixels (~268 megapixels) stays active as the
- * decompression-bomb guard; `failOn: "none"` tolerates slightly-corrupt files.
+ * `failOn: "none"` tolerates slightly-corrupt files. Sharp's default
+ * limitInputPixels (~268 megapixels) refuses larger images, but a smaller one
+ * can still need gigabytes to decode, so the server runs this only in a child
+ * process with memory and time limits. limitSharpMemoryUse and
+ * allowOnlyModelFormatLoaders set the sharp options such a process needs
+ * before it runs the fit.
  */
 
 /** Models downscale images beyond ~1568px on the long edge anyway, so pixels
@@ -47,13 +51,13 @@ const MID_LADDER_QUALITY = 45
  *  reported unfittable. */
 const MAX_ENCODE_ATTEMPTS = 8
 
-/** Formats the Claude API accepts as image input; anything else must be
- *  re-encoded even when it fits the budget. */
-const MODEL_SUPPORTED_FORMATS = new Map<string, string>([
-  ["jpeg", "image/jpeg"],
-  ["png", "image/png"],
-  ["gif", "image/gif"],
-  ["webp", "image/webp"],
+/** Formats the Claude API accepts as image input, keyed by sharp's format name.
+ *  Anything else must be re-encoded even when it fits the budget. */
+const MODEL_FORMATS = new Map<string, Readonly<{ mimeType: string; loader: string }>>([
+  ["jpeg", { mimeType: "image/jpeg", loader: "VipsForeignLoadJpegBuffer" }],
+  ["png", { mimeType: "image/png", loader: "VipsForeignLoadPngBuffer" }],
+  ["gif", { mimeType: "image/gif", loader: "VipsForeignLoadNsgifBuffer" }],
+  ["webp", { mimeType: "image/webp", loader: "VipsForeignLoadWebpBuffer" }],
 ])
 
 export type FittedImage = Readonly<{
@@ -87,9 +91,33 @@ const encodeAttempt = async (params: {
   return encoded.toBuffer({ resolveWithObject: true })
 }
 
+/**
+ * Sets sharp's process-wide options for a process with a memory limit:
+ * - no libvips operation cache, which otherwise keeps a progressive JPEG's whole decode alive
+ *   across the fit's encode attempts;
+ * - a single libvips thread per image; sharp defaults to one on glibc but raises it to the CPU
+ *   count when `MALLOC_ARENA_MAX` is set, which a memory-limited process sets.
+ */
+export const limitSharpMemoryUse = (): void => {
+  sharp.cache(false)
+  sharp.concurrency(1)
+}
+
+/**
+ * Lets sharp decode only the formats a model accepts. sharp picks its loader from the bytes, not
+ * the file name, so without this an image named .png can reach libvips' SVG, TIFF or HEIF
+ * loaders, and the native parsers behind them.
+ */
+export const allowOnlyModelFormatLoaders = (): void => {
+  const modelFormatLoaders = [...MODEL_FORMATS.values()].map(({ loader }) => loader)
+
+  sharp.block({ operation: ["VipsForeignLoad"] })
+  sharp.unblock({ operation: modelFormatLoaders })
+}
+
 /** One message for every image sharp cannot read the size and format of. */
 const UNDECODABLE_IMAGE_MESSAGE =
-  "could not decode image (the file is empty, damaged, not an image, or over about 268 million pixels)"
+  "could not decode image (the file is empty, damaged, not a JPEG, PNG, GIF or WebP image, or over about 268 million pixels)"
 
 /** The decoder's own message names its internals and can repeat over several
  *  lines, so a failure is rethrown as one sentence, with the decoder's error
@@ -119,7 +147,7 @@ export const fitImageToByteBudget = async (params: {
   }
 
   const longEdge = Math.max(width, height)
-  const passthroughMime = MODEL_SUPPORTED_FORMATS.get(format)
+  const passthroughMime = MODEL_FORMATS.get(format)?.mimeType
   const fitsAsIs = params.buffer.length <= params.budgetBytes && longEdge <= MAX_LONG_EDGE_PX
 
   if (fitsAsIs && passthroughMime) {
@@ -174,8 +202,6 @@ export const fitImageToByteBudget = async (params: {
     // is a real reduction even when the overshoot is marginal. Descent clamps
     // to the 64px floor and encodes there before giving up — breaking only
     // when no further reduction is possible.
-    // Past the last rung, so later attempts fall back to mid-ladder quality.
-    qualityLadderIndex = QUALITY_LADDER.length
     const areaScale = Math.sqrt(params.budgetBytes / lastEncodedBytes)
     const nextLongEdgePx = Math.max(
       MIN_LONG_EDGE_PX,
@@ -183,6 +209,9 @@ export const fitImageToByteBudget = async (params: {
     )
 
     if (nextLongEdgePx >= longEdgePx) break
+
+    // Past the last rung, so later attempts fall back to mid-ladder quality.
+    qualityLadderIndex = QUALITY_LADDER.length
     longEdgePx = nextLongEdgePx
   }
 

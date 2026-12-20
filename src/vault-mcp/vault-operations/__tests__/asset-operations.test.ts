@@ -35,42 +35,7 @@ vi.mock("../../../utils/fs.js", { spy: true })
 vi.mock("node:fs/promises", { spy: true })
 import { stubFolderListing, stubLstatAliases } from "./helpers/stub-entry-identity.js"
 
-const {
-  mockDestroy,
-  mockCanvasImport,
-  mockCreatePdfDocumentProxy,
-  mockGetMeta,
-  mockRenderPageAsImage,
-} = vi.hoisted(() => {
-  const mockDestroy = vi.fn()
-  return {
-    mockDestroy,
-    mockCanvasImport: vi.fn(),
-    mockCreatePdfDocumentProxy: vi.fn(() => ({
-      loadingTask: { destroy: mockDestroy },
-      numPages: 1,
-    })),
-    mockGetMeta: vi.fn(),
-    mockRenderPageAsImage: vi.fn(),
-  }
-})
-
-vi.mock("unpdf", () => ({
-  getMeta: mockGetMeta,
-  renderPageAsImage: mockRenderPageAsImage,
-}))
-
-vi.mock("../../obsidian-markdown/pdf-engine.js", () => ({
-  createPdfDocumentProxy: mockCreatePdfDocumentProxy,
-  canvasImport: mockCanvasImport,
-}))
-
-vi.mock("../../../utils/fit-image-to-byte-budget.js", () => ({
-  fitImageToByteBudget: vi.fn(),
-}))
-
 import { atomicWriteFileExclusive, vaultFs } from "../vault-filesystem.js"
-import { fitImageToByteBudget } from "../../../utils/fit-image-to-byte-budget.js"
 import { readFileBytePrefixOrNull, statOrNull } from "../../../utils/fs.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
 import {
@@ -81,7 +46,6 @@ import {
 const mockedReadAsset = vi.mocked(vaultFs.readAsset)
 const mockedListAssets = vi.mocked(vaultFs.listAssets)
 const mockedStatAssets = vi.mocked(vaultFs.statAssets)
-const mockedFitImage = vi.mocked(fitImageToByteBudget)
 
 // Every test sets the mock values it relies on, so none passes on values an
 // earlier test left behind
@@ -90,8 +54,12 @@ beforeEach(() => {
 })
 
 const mockReadPdfText = vi.fn<PdfExtractor["readText"]>()
+const mockRenderPages = vi.fn<PdfExtractor["renderPages"]>()
+const mockFitImage = vi.fn<PdfExtractor["fitImage"]>()
 const pdfExtractor: PdfExtractor = {
   readText: mockReadPdfText,
+  renderPages: mockRenderPages,
+  fitImage: mockFitImage,
   extractForIndex: vi.fn(),
   startIndexing: vi.fn(),
   close: vi.fn(),
@@ -133,7 +101,7 @@ describe("readAssetContent — isolated PDF text", () => {
       logger,
     )
     expect(mockedReadAsset).not.toHaveBeenCalled()
-    expect(mockCreatePdfDocumentProxy).not.toHaveBeenCalled()
+    expect(mockRenderPages).not.toHaveBeenCalled()
   })
 
   it("passes the isolated extractor's failure through unchanged", async () => {
@@ -150,7 +118,7 @@ describe("readAssetContent — isolated PDF text", () => {
       logger,
     )
     expect(mockedReadAsset).not.toHaveBeenCalled()
-    expect(mockCreatePdfDocumentProxy).not.toHaveBeenCalled()
+    expect(mockRenderPages).not.toHaveBeenCalled()
   })
 })
 
@@ -281,118 +249,21 @@ const buildFittedImage = (overrides?: {
   recompressed: true,
 })
 
-/** Rendering opens the parent process's proxy with the file's bytes. */
-const setupPdfMocks = (params: { numPages: number; title?: string }) => {
-  mockedReadAsset.mockResolvedValue({
-    buffer: Buffer.from("fake-pdf-bytes"),
-    bytes: 50_000,
-    extension: ".pdf",
-  })
-  mockCreatePdfDocumentProxy.mockResolvedValue({
-    loadingTask: { destroy: mockDestroy },
-    numPages: params.numPages,
-  })
-  mockGetMeta.mockResolvedValue({
-    info: params.title ? { Title: params.title } : {},
-  })
-}
-
 describe("readAssetContent — PDF page rendering (raw: true)", () => {
-  it.each([
-    {
-      label: "password-protected",
-      errorName: "PasswordException",
-      message:
-        'PDF is password-protected: "papers/locked.pdf" exists (14 bytes) but cannot be opened without its password',
-    },
-    {
-      label: "damaged",
-      errorName: "InvalidPDFException",
-      message:
-        'PDF is damaged or not a PDF: "papers/locked.pdf" exists (14 bytes) but cannot be parsed',
-    },
-  ])("retains the $label PDF open error", async ({ errorName, message }) => {
-    mockedReadAsset.mockResolvedValue({
-      buffer: Buffer.from("not-a-real-pdf"),
-      bytes: 14,
-      extension: ".pdf",
-    })
-    const pdfError = Object.assign(new Error("pdf.js refused the file"), { name: errorName })
-    mockCreatePdfDocumentProxy.mockRejectedValue(pdfError)
-
-    await expect(
-      assetOperations.readAssetContent(
-        { ...defaultParams, path: "papers/locked.pdf", raw: true },
-        logger,
-      ),
-    ).rejects.toEqual(new Error(message, { cause: pdfError }))
-
-    expect(mockReadPdfText).not.toHaveBeenCalled()
-  })
-
-  it("returns kind pages with rendered images", async () => {
-    setupPdfMocks({ numPages: 2, title: "Visual Doc" })
-    const fakePng = new Uint8Array(10_000)
-    mockRenderPageAsImage.mockResolvedValue(fakePng)
-    const fittedResult = buildFittedImage()
-    mockedFitImage.mockResolvedValue(fittedResult)
-
-    const result = await assetOperations.readAssetContent(
-      { ...defaultParams, path: "doc.pdf", raw: true },
-      logger,
-    )
-
-    expect(result).toEqual({
-      kind: "pages",
-      pages: [
-        { pageNumber: 1, fitted: fittedResult, originalBytes: 10_000 },
-        { pageNumber: 2, fitted: fittedResult, originalBytes: 10_000 },
-      ],
+  it("delegates to the extraction child with the image budget and never reads the PDF itself", async () => {
+    const fitted = buildFittedImage()
+    mockRenderPages.mockResolvedValue({
+      pages: [{ pageNumber: 1, fitted, originalBytes: 10_000 }],
       title: "Visual Doc",
-      totalPages: 2,
-      pagesRendered: 2,
-      path: "doc.pdf",
+      totalPages: 3,
+      fileBytes: 50_000,
+      pageFailures: [],
     })
-  })
-
-  it("respects maxPdfRenderPages cap", async () => {
-    setupPdfMocks({ numPages: 10, title: "Long PDF" })
-    mockRenderPageAsImage.mockResolvedValue(new Uint8Array(5_000))
-    const fittedResult = buildFittedImage()
-    mockedFitImage.mockResolvedValue(fittedResult)
 
     const result = await assetOperations.readAssetContent(
-      { ...defaultParams, path: "long.pdf", raw: true, maxPdfRenderPages: 3 },
-      logger,
-    )
-
-    expect(result).toEqual({
-      kind: "pages",
-      pages: [
-        { pageNumber: 1, fitted: fittedResult, originalBytes: 5_000 },
-        { pageNumber: 2, fitted: fittedResult, originalBytes: 5_000 },
-        { pageNumber: 3, fitted: fittedResult, originalBytes: 5_000 },
-      ],
-      title: "Long PDF",
-      totalPages: 10,
-      pagesRendered: 3,
-      path: "long.pdf",
-    })
-    expect(mockRenderPageAsImage).toHaveBeenCalledTimes(3)
-  })
-
-  it("fits each rendered page's PNG within an even share of the image budget", async () => {
-    setupPdfMocks({ numPages: 4 })
-    // Each page renders to bytes naming its page number
-    mockRenderPageAsImage.mockImplementation(async (_proxy: unknown, pageNumber: number) => {
-      return new Uint8Array([pageNumber, 0x50, 0x4e, 0x47])
-    })
-    mockedFitImage.mockResolvedValue(buildFittedImage())
-
-    await assetOperations.readAssetContent(
       {
         ...defaultParams,
-        path: "budget.pdf",
+        path: "doc.pdf",
         raw: true,
         maxPdfRenderPages: 4,
         maxImageOutputBytes: 40_000,
@@ -400,180 +271,220 @@ describe("readAssetContent — PDF page rendering (raw: true)", () => {
       logger,
     )
 
-    // 40,000 / 4 pages = 10,000 per page
-    expect(mockedFitImage).toHaveBeenCalledTimes(4)
-    for (const pageNumber of [1, 2, 3, 4]) {
-      expect(mockedFitImage).toHaveBeenNthCalledWith(pageNumber, {
-        buffer: Buffer.from([pageNumber, 0x50, 0x4e, 0x47]),
-        budgetBytes: 10_000,
-      })
-    }
-  })
-
-  it("skips failed pages and returns the rest", async () => {
-    setupPdfMocks({ numPages: 3, title: "Partial" })
-    mockRenderPageAsImage
-      .mockResolvedValueOnce(new Uint8Array(5_000))
-      .mockRejectedValueOnce(new Error("render failed"))
-      .mockResolvedValueOnce(new Uint8Array(5_000))
-    const fittedResult = buildFittedImage()
-    mockedFitImage.mockResolvedValue(fittedResult)
-
-    const result = await assetOperations.readAssetContent(
-      {
-        ...defaultParams,
-        path: "partial.pdf",
-        raw: true,
-        maxPdfRenderPages: 3,
-      },
-      logger,
-    )
-
     expect(result).toEqual({
       kind: "pages",
-      pages: [
-        { pageNumber: 1, fitted: fittedResult, originalBytes: 5_000 },
-        { pageNumber: 3, fitted: fittedResult, originalBytes: 5_000 },
-      ],
-      title: "Partial",
+      pages: [{ pageNumber: 1, fitted, originalBytes: 10_000 }],
+      title: "Visual Doc",
       totalPages: 3,
-      pagesRendered: 2,
-      path: "partial.pdf",
+      pagesRendered: 1,
+      path: "doc.pdf",
     })
+    expect(mockRenderPages).toHaveBeenCalledExactlyOnceWith(
+      { path: "doc.pdf", maxImageOutputBytes: 40_000, maxPdfRenderPages: 4 },
+      logger,
+    )
+    expect(mockedReadAsset).not.toHaveBeenCalled()
+    expect(mockReadPdfText).not.toHaveBeenCalled()
   })
 
-  it("logs a skipped page's wrapped decode failure with the decoder's error as the cause", async () => {
-    setupPdfMocks({ numPages: 2 })
-    mockRenderPageAsImage.mockResolvedValue(new Uint8Array(5_000))
-    const fittedResult = buildFittedImage()
-    mockedFitImage
-      .mockRejectedValueOnce(
-        new Error("could not decode image", {
-          cause: new Error("Input image exceeds pixel limit"),
-        }),
-      )
-      .mockResolvedValueOnce(fittedResult)
+  it("logs a failed page with its page number, error and cause", async () => {
+    const fitted = buildFittedImage()
+    mockRenderPages.mockResolvedValue({
+      pages: [{ pageNumber: 2, fitted, originalBytes: 5_000 }],
+      title: undefined,
+      totalPages: 2,
+      fileBytes: 50_000,
+      pageFailures: [
+        {
+          pageNumber: 1,
+          error: "[Error]: could not decode image",
+          cause: "[Error]: Input image exceeds pixel limit",
+        },
+      ],
+    })
     const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
     onTestFinished(() => warnSpy.mockRestore())
 
     const result = await assetOperations.readAssetContent(
-      { ...defaultParams, path: "huge-page.pdf", raw: true, maxPdfRenderPages: 2 },
+      { ...defaultParams, path: "huge-page.pdf", raw: true },
       logger,
     )
 
-    // Page 2 rendering proves the failure was skipped, not fatal
     expect(result).toEqual({
       kind: "pages",
-      pages: [{ pageNumber: 2, fitted: fittedResult, originalBytes: 5_000 }],
+      pages: [{ pageNumber: 2, fitted, originalBytes: 5_000 }],
       title: undefined,
       totalPages: 2,
       pagesRendered: 1,
       path: "huge-page.pdf",
     })
-    expect(warnSpy).toHaveBeenCalledTimes(1)
-    expect(warnSpy).toHaveBeenCalledWith("pdf_page_render_failed", {
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("pdf_page_render_failed", {
       page: 1,
       error: "[Error]: could not decode image",
       cause: "[Error]: Input image exceeds pixel limit",
     })
   })
 
-  it("throws when all pages fail to render", async () => {
-    setupPdfMocks({ numPages: 2 })
-    mockRenderPageAsImage.mockRejectedValue(new Error("render failed"))
+  it("logs every page's failure before refusing a PDF where no page rendered", async () => {
+    mockRenderPages.mockResolvedValue({
+      pages: [],
+      title: undefined,
+      totalPages: 2,
+      fileBytes: 50_000,
+      pageFailures: [
+        { pageNumber: 1, error: "[Error]: render failed" },
+        { pageNumber: 2, error: "[Error]: render failed again" },
+      ],
+    })
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
+    onTestFinished(() => warnSpy.mockRestore())
 
     await expect(
-      assetOperations.readAssetContent(
-        {
-          ...defaultParams,
-          path: "broken.pdf",
-          raw: true,
-          maxPdfRenderPages: 2,
-        },
-        logger,
-      ),
+      assetOperations.readAssetContent({ ...defaultParams, path: "broken.pdf", raw: true }, logger),
     ).rejects.toThrow(
       new Error(
-        'PDF page rendering failed: "broken.pdf" exists ' +
-          "(50000 bytes, 2 pages) but no pages could be rendered",
+        'PDF page rendering failed: "broken.pdf" exists (50000 bytes, 2 pages) but no pages could be rendered',
       ),
     )
-  })
-
-  it("renders through the configured document proxy, not raw bytes", async () => {
-    setupPdfMocks({ numPages: 1, title: "Proxy Flow" })
-    const configuredProxy = {
-      loadingTask: { destroy: mockDestroy },
-      numPages: 1,
-    }
-    mockCreatePdfDocumentProxy.mockResolvedValue(configuredProxy)
-    mockRenderPageAsImage.mockResolvedValue(new Uint8Array(1_000))
-    mockedFitImage.mockResolvedValue(buildFittedImage())
-
-    await assetOperations.readAssetContent(
-      { ...defaultParams, path: "flow.pdf", raw: true },
-      logger,
-    )
-
-    // The proxy carries the font configuration — rendering from raw bytes
-    // instead would silently rebuild an unconfigured document.
-    expect(mockRenderPageAsImage).toHaveBeenCalledWith(configuredProxy, 1, {
-      canvasImport: mockCanvasImport,
-      scale: 2,
+    expect(warnSpy).toHaveBeenCalledTimes(2)
+    expect(warnSpy).toHaveBeenNthCalledWith(1, "pdf_page_render_failed", {
+      page: 1,
+      error: "[Error]: render failed",
+    })
+    expect(warnSpy).toHaveBeenNthCalledWith(2, "pdf_page_render_failed", {
+      page: 2,
+      error: "[Error]: render failed again",
     })
   })
 
-  it("destroys the proxy after successful page rendering", async () => {
-    setupPdfMocks({ numPages: 1 })
-    mockRenderPageAsImage.mockResolvedValue(new Uint8Array(1_000))
-    mockedFitImage.mockResolvedValue(buildFittedImage())
-
-    await assetOperations.readAssetContent(
-      { ...defaultParams, path: "cleanup.pdf", raw: true },
-      logger,
-    )
-
-    expect(mockDestroy).toHaveBeenCalledOnce()
-  })
-
-  it("destroys the proxy even when all pages fail", async () => {
-    setupPdfMocks({ numPages: 1 })
-    mockRenderPageAsImage.mockRejectedValue(new Error("render failed"))
+  it("refuses a PDF that has no pages", async () => {
+    mockRenderPages.mockResolvedValue({
+      pages: [],
+      title: undefined,
+      totalPages: 0,
+      fileBytes: 321,
+      pageFailures: [],
+    })
 
     await expect(
-      assetOperations.readAssetContent(
-        { ...defaultParams, path: "fail.pdf", raw: true, maxPdfRenderPages: 1 },
-        logger,
-      ),
+      assetOperations.readAssetContent({ ...defaultParams, path: "empty.pdf", raw: true }, logger),
     ).rejects.toThrow(
-      new Error(
-        'PDF page rendering failed: "fail.pdf" exists ' +
-          "(50000 bytes, 1 pages) but no pages could be rendered",
-      ),
+      new Error('PDF page rendering failed: "empty.pdf" exists (321 bytes) but has 0 pages'),
     )
-
-    expect(mockDestroy).toHaveBeenCalledOnce()
   })
 
-  it("omits title from pages result when PDF has no title metadata", async () => {
-    setupPdfMocks({ numPages: 1 })
-    mockRenderPageAsImage.mockResolvedValue(new Uint8Array(1_000))
-    const fittedResult = buildFittedImage()
-    mockedFitImage.mockResolvedValue(fittedResult)
+  it("marks a render that stopped for time and logs the stop as info", async () => {
+    const fitted = buildFittedImage()
+    mockRenderPages.mockResolvedValue({
+      pages: [{ pageNumber: 1, fitted, originalBytes: 7_000 }],
+      title: undefined,
+      totalPages: 5,
+      fileBytes: 50_000,
+      pageFailures: [],
+      stop: { reason: "time", afterPage: 1 },
+    })
+    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
+    onTestFinished(() => infoSpy.mockRestore())
 
     const result = await assetOperations.readAssetContent(
-      { ...defaultParams, path: "notitle.pdf", raw: true },
+      { ...defaultParams, path: "slow.pdf", raw: true },
       logger,
     )
 
     expect(result).toEqual({
       kind: "pages",
-      pages: [{ pageNumber: 1, fitted: fittedResult, originalBytes: 1_000 }],
+      pages: [{ pageNumber: 1, fitted, originalBytes: 7_000 }],
       title: undefined,
-      totalPages: 1,
+      totalPages: 5,
       pagesRendered: 1,
-      path: "notitle.pdf",
+      path: "slow.pdf",
+      stoppedEarly: true,
     })
+    expect(infoSpy).toHaveBeenCalledExactlyOnceWith("pdf_page_render_stopped", {
+      reason: "time",
+      afterPage: 1,
+      totalPages: 5,
+    })
+  })
+
+  it("marks a render that stopped after a cleanup refusal and logs the stop as a warning", async () => {
+    const fitted = buildFittedImage()
+    mockRenderPages.mockResolvedValue({
+      pages: [{ pageNumber: 1, fitted, originalBytes: 7_000 }],
+      title: undefined,
+      totalPages: 3,
+      fileBytes: 50_000,
+      pageFailures: [],
+      stop: {
+        reason: "cleanup",
+        afterPage: 1,
+        error: "[Error]: startCleanup: Page 1 is currently rendering.",
+      },
+    })
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
+    onTestFinished(() => warnSpy.mockRestore())
+
+    const result = await assetOperations.readAssetContent(
+      { ...defaultParams, path: "stuck.pdf", raw: true },
+      logger,
+    )
+
+    expect(result).toEqual({
+      kind: "pages",
+      pages: [{ pageNumber: 1, fitted, originalBytes: 7_000 }],
+      title: undefined,
+      totalPages: 3,
+      pagesRendered: 1,
+      path: "stuck.pdf",
+      stoppedEarly: true,
+    })
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("pdf_page_render_stopped", {
+      reason: "cleanup",
+      afterPage: 1,
+      error: "[Error]: startCleanup: Page 1 is currently rendering.",
+      totalPages: 3,
+    })
+  })
+
+  it("passes the extraction child's failure through unchanged", async () => {
+    const failure = new Error(
+      'PDF page rendering stopped: "bomb.pdf" could not be completed; split or re-export the PDF',
+    )
+    mockRenderPages.mockRejectedValue(failure)
+
+    await expect(
+      assetOperations.readAssetContent({ ...defaultParams, path: "bomb.pdf", raw: true }, logger),
+    ).rejects.toBe(failure)
+  })
+})
+
+describe("readAssetContent — images", () => {
+  it("fits an image in the extraction child and never reads it itself", async () => {
+    const fitted = buildFittedImage()
+    mockFitImage.mockResolvedValue({ fitted, fileBytes: 14 })
+
+    const result = await assetOperations.readAssetContent(
+      { ...defaultParams, path: "Scans/receipt.png" },
+      logger,
+    )
+
+    expect(result).toEqual({ kind: "image", fitted, originalBytes: 14, path: "Scans/receipt.png" })
+    expect(mockFitImage).toHaveBeenCalledExactlyOnceWith(
+      { path: "Scans/receipt.png", maxImageOutputBytes: defaultParams.maxImageOutputBytes },
+      logger,
+    )
+    expect(mockedReadAsset).not.toHaveBeenCalled()
+  })
+
+  it("passes the extraction child's failure through unchanged", async () => {
+    const failure = new Error(
+      'image decoding stopped: "bomb.gif" could not be completed; provide a smaller copy of the image',
+    )
+    mockFitImage.mockRejectedValue(failure)
+
+    await expect(
+      assetOperations.readAssetContent({ ...defaultParams, path: "bomb.gif" }, logger),
+    ).rejects.toBe(failure)
   })
 })
 
@@ -845,10 +756,8 @@ describe("readAssetContent — uppercase extensions", () => {
   })
 
   it("fits an image whose extension is uppercase to the image budget", async () => {
-    const imageBuffer = Buffer.from("fake-png-bytes")
     const fitted = buildFittedImage()
-    mockedReadAsset.mockResolvedValue({ buffer: imageBuffer, bytes: 14, extension: ".png" })
-    mockedFitImage.mockResolvedValue(fitted)
+    mockFitImage.mockResolvedValue({ fitted, fileBytes: 14 })
 
     const result = await assetOperations.readAssetContent(
       { ...defaultParams, path: "Scans/Receipt.PNG" },
@@ -861,10 +770,10 @@ describe("readAssetContent — uppercase extensions", () => {
       originalBytes: 14,
       path: "Scans/Receipt.PNG",
     })
-    expect(mockedFitImage).toHaveBeenCalledExactlyOnceWith({
-      buffer: imageBuffer,
-      budgetBytes: defaultParams.maxImageOutputBytes,
-    })
+    expect(mockFitImage).toHaveBeenCalledExactlyOnceWith(
+      { path: "Scans/Receipt.PNG", maxImageOutputBytes: defaultParams.maxImageOutputBytes },
+      logger,
+    )
   })
 })
 
@@ -1083,24 +992,30 @@ describe("readAssetContent — line paging", () => {
   it.each([
     { label: "a start line", lineWindow: { startLine: 1 } },
     { label: "a line limit", lineWindow: { limit: 1 } },
-  ])("rejects $label combined with raw PDF page rendering", async ({ lineWindow }) => {
-    stubReadAsset("fake-pdf-bytes", ".pdf")
+  ])(
+    "rejects $label combined with raw PDF page rendering before the file is read",
+    async ({ lineWindow }) => {
+      // The file is missing, so the refusal is the only error that can come back first
+      mockRenderPages.mockRejectedValue(new Error('file not found: "doc.pdf"'))
 
-    await expect(
-      assetOperations.readAssetContent(
-        { ...defaultParams, path: "doc.pdf", raw: true, ...lineWindow },
-        logger,
-      ),
-    ).rejects.toThrow(
-      new Error(
-        'line range is not available for rendered PDF pages: "doc.pdf" ' +
-          "delivers page images, not text",
-      ),
-    )
-  })
+      await expect(
+        assetOperations.readAssetContent(
+          { ...defaultParams, path: "doc.pdf", raw: true, ...lineWindow },
+          logger,
+        ),
+      ).rejects.toThrow(
+        new Error(
+          'line range is not available for rendered PDF pages: "doc.pdf" ' +
+            "delivers page images, not text",
+        ),
+      )
+      expect(mockRenderPages).not.toHaveBeenCalled()
+      expect(mockedReadAsset).not.toHaveBeenCalled()
+    },
+  )
 
-  it("rejects paging for an image", async () => {
-    stubReadAsset("fake-png-bytes", ".png")
+  it("rejects paging for an image before the file is read", async () => {
+    mockFitImage.mockRejectedValue(new Error('file not found: "pic.png"'))
 
     await expect(
       assetOperations.readAssetContent({ ...defaultParams, path: "pic.png", limit: 10 }, logger),
@@ -1110,6 +1025,23 @@ describe("readAssetContent — line paging", () => {
           "its image block is the delivered form",
       ),
     )
+    expect(mockFitImage).not.toHaveBeenCalled()
+    expect(mockedReadAsset).not.toHaveBeenCalled()
+  })
+
+  it("rejects raw for an image before the file is read", async () => {
+    mockFitImage.mockRejectedValue(new Error('file not found: "pic.png"'))
+
+    await expect(
+      assetOperations.readAssetContent({ ...defaultParams, path: "pic.png", raw: true }, logger),
+    ).rejects.toThrow(
+      new Error(
+        'raw source is not available for images: "pic.png" is binary — ' +
+          "its image block is the delivered form",
+      ),
+    )
+    expect(mockFitImage).not.toHaveBeenCalled()
+    expect(mockedReadAsset).not.toHaveBeenCalled()
   })
 })
 

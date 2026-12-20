@@ -58,17 +58,15 @@ scripts/ # Dev and ops helpers in TypeScript (not shipped in Docker); most open 
   tool-surface-capture.ts # Boots one server per settings combination for the tool-surface snapshot test, size report, and LobeHub manifest; an on/off setting that gates tools goes in its SURFACE_AXES
   obsidian-tag-oracle.ts, generate-body-tag-vectors.ts, compare-body-tags-random.ts # Check body tags, stored links and the %% comment rule against Obsidian's own parser (see CONTRIBUTING.md → Upgrading remark-parse)
 cli/src/ # npx vault-cortex CLI, run on the host: bin (entry) → main (wiring) → program (Commander), the only loose files; layers under "CLI layering"
-  adapters/ # The outside world: docker, prompts, env-file (.env read and write), vault, token
-  rules/ # Decisions and text, with no file, Docker or prompt I/O: env-values (.env parse and typed getters), env-edits, ports, bind-address, install-folder, health-wait, messages, env-templates, node-version
+  adapters/ # The outside world: docker, health, host-port, prompts, env-file (.env read and write), vault, token
+  rules/ # Decisions and text, with no file, Docker or prompt I/O: env-values, env-edits, ports, bind-address, install-folder, health-wait, messages, env-templates, node-version
   steps/ # Workflow pieces commands compose: deployment, container-start, port-prompt, instance-identity, optional-settings, obsidian-sign-in
   commands/ # One module per command: init, configure, upgrade, get-sync-token; lifecycle holds start, restart, logs, and down
   __tests__/integration/ # Interactive flows through node-pty in a real PTY: pty-harness, the cli-pty tests, and a fake docker binary in fixtures/
 src/
   logger.ts # Root logger (structured JSON, source location)
   auth.ts # Auth helpers shared by the Lambda authorizer and vault-mcp/
-  client-ip.ts # A request's client IP behind the configured proxies and CDN, for the full server and setup mode, not the Lambda authorizer
   jwt.ts # Minimal HS256 JWT sign and verify for the Lambda authorizer and the OAuth server
-  http-error-middleware.ts # Express error handler shared by the full server and setup mode: short 4xx for bad request bodies, 500 with a stack otherwise
   utils/ # Generic helpers with no domain logic (admission rules under Module layering)
   functions/authorizer.ts # Lambda: validates the static token or a JWT on every protected route
   functions/clients/ssm-parameter-store.ts # Client for AWS SSM Parameter Store, where the authorizer reads the server token
@@ -79,22 +77,23 @@ src/
     server.ts, config.ts # Entry point and env-var loader, the only loose files here
     obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, properties-block-edits, callouts, headings, links, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, memory-sections, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, vault-paths, text-file-syntax
     vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), vault-patcher, mover, letter-case-renamer, sync-client-record (the Sync client's list of files), memory-store, daily-notes, delete-options, vault-folder-config, task-mutations, task-format-config, trash-config, trash-sweeper, asset-operations, asset-text
-      pdf-extractor.ts, pdf-extraction-child.ts, pdf-extraction-protocol.ts # One shared child owns PDF text reads and deferred indexing; raw page rendering stays in the server
-    mcp-core/ # MCP protocol surface: mcp-router (the guards and the choice of handler), session-handler (the 2025 protocol's sessions), sessionless-handler (protocol 2026-07-28), mcp-server-factory (each client's server), server-metadata (the instructions and description every client gets), tool-registry, tool-definitions, prompt-definitions
+      pdf-extractor.ts, pdf-extraction-child.ts, pdf-extraction-requests.ts, pdf-extraction-protocol.ts, pdf-page-images.ts # One shared child parses PDFs and images: PDF text reads, raw page images, image fits and deferred indexing
+    http/ # Request code any route can use: client-ip; middleware/ error-handler, security-headers, allow-methods, forbid-caching; utils/ header-as-string
+    mcp-core/ # MCP protocol surface: mcp-routes (the guards and the choice of handler), session-handler (the 2025 protocol's sessions), sessionless-handler (protocol 2026-07-28), mcp-server-factory (each client's server), server-metadata (the instructions and description every client gets), tool-registry, tool-definitions, prompt-definitions
       tools/ # One <domain>-tools module per data-layer domain (vault-crud, search, task, memory, daily-note, asset), plus tool-helpers (registration plumbing and per-call result text) and tool-description-text (text two or more descriptions share)
       prompts/ # One <name>-prompt module per prompt (vault-orientation, memory-review, daily-review), plus prompt-helpers
       utils/ # Supporting files for the modules above: describe-mcp-request (a request's log fields, for both handlers), tool-availability, coded-error-remedy
     search/ # SQLite FTS5, hybrid search, file watching, embedding: search-index, search-row-text (the text a file contributes to search: its search row and deep parts), search-queries, fts-query, hybrid-search, memory-recall, search-helpers, rrf, embedder, reranker, search-models, chunker, file-watcher, body-tag-parser + body-tag-worker (body tags parsed in a worker thread)
-    oauth/ # OAuth 2.1: oauth-provider, the route modules and the endpoint handlers; apps/ holds who is asking, sign-ins/ a sign-in from request to tokens, db/ the SQL stores, pages/ the pages a person sees, utils/ the guarded download, the public-address check and the error helper
-    setup/ # Setup mode (browser sign-in to Obsidian Sync while the :remote image has no working token): setup-server (entry), setup-routes, setup-page, obsidian-api, vault-key, sync-token-store
+    oauth/ # OAuth 2.1: oauth-provider, the route modules and the endpoint handlers; apps/ holds who is asking, sign-ins/ a sign-in from request to tokens, db/ the SQL stores, pages/ the pages a person sees, middleware/ the error handler, utils/ the guarded download, the public-address check and the errors
+    setup/ # Setup mode (browser sign-in to Obsidian Sync while the :remote image has no working token): setup-server (entry), setup-routes, sync-token-store; clients/obsidian-api, pages/setup-page, utils/vault-key
 ```
 
 ### Module layering
 
 The `vault-mcp/` tree is organized in dependency layers — the leaf layer
 `src/utils/` → `obsidian-markdown/` parsers → I/O and use-cases
-(`vault-operations/`, `search/`) → protocol (`mcp-core/`, `oauth/`, `setup/`)
-→ wiring (`server.ts`).
+(`vault-operations/`, `search/`) → protocol (`mcp-core/`, `oauth/`, `setup/`,
+which share `http/`) → wiring (`server.ts`).
 A module's folder is decided by **what it depends on**, not just its topic:
 
 - **`obsidian-markdown/`** — pure parsers/transforms over Obsidian's file
@@ -176,17 +175,13 @@ A module's folder is decided by **what it depends on**, not just its topic:
 - **`search/`** — SQLite FTS5 + sqlite-vec index, embedding pipeline, file watcher.
 - **`oauth/`** — the OAuth 2.1 server (distinct from the shared `src/auth.ts`
   token utilities).
-- **`setup/`** — the `:remote` image's setup mode. Contains the sign-in
-  page served while the container has no working Obsidian Sync token, the
-  Obsidian account API client, and the token store. A sibling surface to
-  `oauth/`, not a layer below it: builds on `config.ts`, `src/auth.ts`,
-  `src/client-ip.ts` and `utils/`; nothing lower imports it (lint-enforced:
-  each lower layer's `no-restricted-imports` bans `setup/` and `oauth/`).
-  The container starts `setup-server.ts` instead of `server.ts` when the
-  init chain sets `SETUP_MODE` (ARCHITECTURE.md → Setup mode).
-- **`utils/`** (at `src/`) — generic cross-cutting helpers. A wrapper around an
-  outside service's SDK is not one: it goes in a `clients/` folder, in a file
-  named for the service.
+- **`setup/`** — the `:remote` image's setup mode (ARCHITECTURE.md → Setup
+  mode). A sibling surface to `oauth/`, not a layer below it: builds on
+  `config.ts`, `src/auth.ts`, `http/` and `utils/`; nothing lower imports it
+  (lint-enforced).
+- **`http/`** — request code any route can use. It builds on the loose files and
+  `utils/` in `src/`, never on a domain folder, `config.ts` or `server.ts`
+  (lint-enforced).
 
 Three rules keep this honest:
 
@@ -210,9 +205,8 @@ Three rules keep this honest:
   `vault-mcp/` are the entry point (`server.ts`) and its `config.ts` — the
   setup-mode entry point stays inside `setup/`.
 
-The dependency-direction rule is lint-enforced: `eslint.config.ts` bans runtime
-cross-layer imports per folder via `@typescript-eslint/no-restricted-imports`
-(type-only imports allowed — erased at compile time; tests exempt).
+The dependency-direction rule is lint-enforced per folder, type-only imports
+and tests exempt.
 
 **Tool-surface rules are lint-enforced too** — the registry owns tool identity,
 and gating is derived once rather than re-decided per call site:
@@ -235,25 +229,33 @@ violation.
 
 **A file's name and folder show what kind of file it is.** This covers every new
 file and every file a change already touches; never reorganise a folder on its
-own.
+own. Lint checks the handler, route and page endings, where middleware and pages
+go, and that `utils/` and `pages/` never import the folder above them.
 
-- **Files of one kind share one ending,** the word the code uses for that kind:
-  `-handler` or `-handlers` for a file whose main export is a `create…Handler`,
-  `-routes` for one whose main export returns a `Router`, `-page` for one that
-  renders a page.
-- **Supporting files go in a subfolder named for their kind** (`utils/`,
-  `pages/`, `db/` for the SQL of a folder's tables) when a folder mixes them
-  with its main logic. Main logic stays at the top of the folder, or, when the
-  folder covers more than one subject, goes in a subfolder named for its subject
-  (`oauth/apps/` for who is asking, `oauth/sign-ins/` for what a person
-  approved). A file is main logic when it is a step you would name while
-  explaining to a newcomer how the folder does its job. In `oauth/`, checking an
-  app's document against the rules is such a step, and telling whether an IP
-  address is public is a detail inside one, so it goes in `oauth/utils/`.
+- **Main logic** stays at the top of the folder, or, when the folder covers more
+  than one subject, goes in a subfolder named for its subject (`oauth/apps/` for
+  who is asking, `oauth/sign-ins/` for what a person approved). A file is main
+  logic when it is a step you would name while explaining to a newcomer how the
+  folder does its job. In `oauth/`, checking an app's document against the rules
+  is such a step, and telling whether an IP address is public is a detail inside
+  one, so it goes in `oauth/utils/`.
+- **Request handlers** (`-handler`, `-handlers`) and **functions returning a
+  `Router`** (`-routes`): the top of the domain folder.
+- **Express middleware:** `http/middleware/` when any route can use it, else the
+  domain's `middleware/`.
+- **Pages:** the domain's `pages/`, ending `-page`.
+- **Service wrappers:** the domain's `clients/`, named for the service.
+- **SQL:** the domain's `db/`, ending `-store` for a table's reads and writes; a
+  schema or database file is named for what it sets up.
+- **Helpers without Express:** `src/utils/` with no domain (admission below),
+  named for their function; `http/utils/` when any route can use them; else the
+  domain's `utils/`. A small domain helper used in one place goes in the file
+  that uses it.
+- **What the Lambda shares:** `src/`, outside `vault-mcp/`.
 
 **`src/utils/` admission:** a helper belongs here only if it is **generic with zero
-domain knowledge** (no vault, Markdown, or MCP concepts) **and** clears one of two
-bars:
+domain knowledge** (no vault, Markdown, MCP, HTTP or sign-in concepts) **and**
+clears one of two bars:
 
 - **(1) It removes real duplication** — already called from more than one place
   (`describeError`, `readFileOrNull`).

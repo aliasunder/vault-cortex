@@ -81,7 +81,7 @@ describe("renderSetupPage — sign-in", () => {
 
 describe("renderSetupPage — mfa", () => {
   it("carries the request id as a hidden field and asks for the code only", () => {
-    const html = renderSetupPage({ kind: "mfa", requestId: 'id"1' })
+    const html = renderSetupPage({ kind: "mfa", pendingSignInId: 'id"1' })
 
     expect(html).toContain('<input type="hidden" name="request_id" value="id&quot;1">')
     expect(html).toContain('name="mfa"')

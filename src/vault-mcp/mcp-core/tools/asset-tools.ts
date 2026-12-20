@@ -35,6 +35,12 @@ import {
   SEARCHED_FILE_KINDS_TEXT,
 } from "./tool-description-text.js"
 
+/** Matches runs of control characters, line breaks and format characters (bidi overrides,
+ *  zero-width spaces), which in a PDF's title would add lines to the metadata text or reorder how
+ *  it reads. The zero-width joiner and non-joiner stay, because Persian, Indic scripts and emoji
+ *  need them to render. */
+const TITLE_CONTROL_FORMAT_AND_BREAK_RUNS = /[[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]--[\u200C\u200D]]+/gv
+
 /** One-line, model-facing summary accompanying an image block: what file it
  *  is, what was delivered, and whether/how it was shrunk to fit. */
 const describeDeliveredImage = (result: {
@@ -63,12 +69,20 @@ const formatAssetReadResult = (result: AssetReadResult): CallToolResult["content
         { type: "text", text: describeDeliveredImage(result) },
       ]
     case "pages": {
-      const titleSegment = result.title ? `, "${result.title}"` : ""
+      // The title is the file's own text, so it is quoted as one JSON string. JSON.stringify
+      // leaves line separators, DEL, C1 controls and bidi overrides as they are, so those become
+      // spaces first.
+      const singleLineTitle = result.title?.replace(TITLE_CONTROL_FORMAT_AND_BREAK_RUNS, " ")
+      const titleSegment = singleLineTitle ? `, ${JSON.stringify(singleLineTitle)}` : ""
       const pluralizePages = (count: number): string => `${count} page${count === 1 ? "" : "s"}`
+      const stoppedSegment = result.stoppedEarly
+        ? " (rendering stopped early to stay within the server's limits)"
+        : ""
       const metadataLine =
         `${result.path} — PDF, ${pluralizePages(result.totalPages)}` +
         titleSegment +
-        ` — rendered ${pluralizePages(result.pagesRendered)} as images`
+        ` — rendered ${pluralizePages(result.pagesRendered)} as images` +
+        stoppedSegment
       const pageBlocks = result.pages.flatMap((page) => [
         {
           type: "image" as const,
@@ -160,7 +174,7 @@ Example: vault_read_file({ path: "papers/research.pdf" }) — structured text wi
 When to use: whenever a note references a file you need to actually see or read — an embedded diagram, a linked canvas, data file, or PDF.${whenToolEnabledText("vault_get_outgoing_links", " Find the files a note links to (with byte sizes) via vault_get_outgoing_links.")}${whenToolEnabledText("vault_list_files", " Browse a folder's files via vault_list_files.")}${whenToolEnabledText("vault_search", ` vault_search finds files by name and also indexes the content of ${SEARCHED_FILE_KINDS_TEXT}.`)}${whenToolEnabledText("vault_read_note", " For .md notes use vault_read_note.")} To check a large file's line count before reading it whole, request start_line: 1 with limit: 1 — one line plus the total.
 
 Parameters:
-- raw: true switches a canvas or PDF to its other form. A canvas returns its exact JSON source (geometry, ids, colors) instead of the outline. A PDF returns each page rendered as an image instead of extracted text, showing layout, diagrams, tables, and formatting; only the first ${config.maxPdfRenderPages} pages are rendered, and later pages are readable only as text, without raw.
+- raw: true switches a canvas or PDF to its other form. A canvas returns its exact JSON source (geometry, ids, colors) instead of the outline. A PDF returns each page rendered as an image instead of extracted text, showing layout, diagrams, tables, and formatting; at most the first ${config.maxPdfRenderPages} pages are rendered, and later pages are readable only as text, without raw.
 - start_line and limit page any text result as a line window. The text output cap (a fixed ${MAX_TEXT_OUTPUT_BYTES / 1024} KiB) applies to each window, so one very long line can still overflow it; paging never gets around the file-size cap.
 
 Behavior: A paged window comes back with \\n line endings and no trailing newline, preceded by a metadata line stating the window, the total line count, and where to continue ("data.csv — lines 51–100 of 400 (continue with start_line: 101)"); an unpaged read of a text file returns the file byte-exact.
@@ -177,13 +191,13 @@ ${PATH_SAFETY_ERROR_ENTRY}
 - "invalid .canvas JSON" — the canvas file is empty or not valid JSON; set raw: true to read its source as text
 - "PDF has no extractable text" — the PDF contains no text (scanned or image-only); the error states the page count. Set raw: true to render pages as images instead
 - "PDF is password-protected" — read an unprotected copy instead
-- "PDF is damaged or not a PDF" / "could not decode image" — the PDF does not parse, or the image is empty, damaged, not an image despite its extension, or over about 268 million pixels; any other PDF or image error comes back in the reading library's own words. Replace or re-export the file
-- "PDF page rendering failed" — read it without raw: true to get its text instead; if that read also finds no text, this tool can't read the PDF
+- "PDF is damaged or not a PDF" / "could not decode image" — the PDF or image does not parse, or the image is over about 268 million pixels; other PDF or image errors come back in the reading library's own words. Replace or re-export the file
+- "PDF page rendering failed" / "PDF page rendering stopped" — retry later when the message says to; otherwise read without raw: true; if that finds no text, this tool can't read the PDF
 - "image cannot be fitted into …" — the image is over the image output budget even after shrinking; ask the server's operator to raise MAX_IMAGE_OUTPUT_BYTES
 ${FILESYSTEM_ERROR_ENTRY}
 - "file changed while reading" — retry the read
-- "PDF reader could not start" / "PDF text extraction stopped" — split or re-export the PDF, or provide a text copy, when the message says to; otherwise retry later, and when "could not start" repeats, ask the server's operator to check the server log
-- "unsupported file type …" — the file holds binary data (audio, archives, UTF-16 text, …); the error names the readable types plus the file's existence and size. Ask for a UTF-8 copy of UTF-16 text
+- "PDF reader could not start" / "image reader could not start" / "PDF text extraction stopped" / "image decoding stopped" — split or re-export the PDF, or provide a text copy or a smaller image, when the message says to; otherwise retry later, and when "could not start" repeats, ask the server's operator to check the server log
+- "unsupported file type …" — the file holds binary data (audio, archives, UTF-16 text, …); ask for a UTF-8 copy of UTF-16 text
 
 Returns: by file type:
 - Images (${imageExtensions}): an image content block plus a one-line metadata text block. The image is downscaled and recompressed when it exceeds the image output budget (${config.maxImageOutputBytes} bytes) or has a longer side over 1568 pixels; an animated GIF is reduced to its first frame when recompressed.

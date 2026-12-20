@@ -1,13 +1,21 @@
 import { ChildProcess, spawn } from "node:child_process"
-import { mkdir, mkdtemp, readFile, writeFile, rm } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readFile, writeFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { DateTime } from "luxon"
+import sharp from "sharp"
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { logger } from "../../../logger.js"
 import { buildMinimalPdf } from "../../obsidian-markdown/__tests__/pdf-fixture.js"
-import { createPdfExtractor } from "../pdf-extractor.js"
+import { createPdfExtractor, type PdfExtractor } from "../pdf-extractor.js"
 import { createSafeHandlers } from "../../mcp-core/tools/tool-helpers.js"
+import {
+  buildInterlacedRgba16Png,
+  buildManyOperatorPdf,
+  buildOversizedFrameGif,
+  buildPdfFromPages,
+} from "./helpers/crafted-media.js"
 
 vi.mock("node:child_process", { spy: true })
 vi.mock("node:fs/promises", { spy: true })
@@ -76,6 +84,7 @@ const captureChildLaunch = (child: ChildProcess) => {
       logDir: options?.env?.LOG_DIR,
       nodeOptions: options?.env?.NODE_OPTIONS,
       esbuildWorkerThreads: options?.env?.ESBUILD_WORKER_THREADS,
+      mallocArenaMax: options?.env?.MALLOC_ARENA_MAX,
     })
     return child
   })
@@ -105,6 +114,170 @@ const pdfFailureError = (message: string, code: string): Error => {
 const errorRecord = (error: unknown) => {
   if (!(error instanceof Error)) throw error
   return { ...error, name: error.name, message: error.message, cause: error.cause }
+}
+
+/** An image or raw-page tool read, as the request a test starts. */
+type ImageOrPagesRead =
+  | Readonly<{ kind: "image"; path: string; maxImageOutputBytes: number }>
+  | Readonly<{
+      kind: "pages"
+      path: string
+      maxImageOutputBytes: number
+      maxPdfRenderPages: number
+    }>
+
+const startImageOrPagesRead = (extractor: PdfExtractor, read: ImageOrPagesRead) => {
+  switch (read.kind) {
+    case "image":
+      return extractor.fitImage(
+        { path: read.path, maxImageOutputBytes: read.maxImageOutputBytes },
+        logger,
+      )
+    case "pages":
+      return extractor.renderPages(
+        {
+          path: read.path,
+          maxImageOutputBytes: read.maxImageOutputBytes,
+          maxPdfRenderPages: read.maxPdfRenderPages,
+        },
+        logger,
+      )
+  }
+}
+
+const IMAGE_READ: ImageOrPagesRead = { kind: "image", path: "photo.png", maxImageOutputBytes: 3 }
+const PAGES_READ: ImageOrPagesRead = {
+  kind: "pages",
+  path: "scan.pdf",
+  maxImageOutputBytes: 3,
+  maxPdfRenderPages: 2,
+}
+
+// "hello" in base64: eight characters, the most one image may carry for a three-byte budget
+// (four characters per three bytes, plus four of padding).
+const BASE64_AT_BUDGET = "aGVsbG8="
+// "hello!!" in base64: twelve characters, four past that budget.
+const BASE64_OVER_BUDGET = "aGVsbG8hIQ=="
+
+const fittedImageReply = (data: string) => {
+  return {
+    data,
+    mimeType: "image/png",
+    width: 4,
+    height: 3,
+    originalWidth: 8,
+    originalHeight: 6,
+    recompressed: true,
+  }
+}
+
+/** How a test ends the image or pages request the child holds. */
+type ActiveRequestFailure =
+  "exit before readiness" | "exit after readiness" | "reply outside the protocol" | "close"
+
+const failActiveRequest = async (params: {
+  failure: ActiveRequestFailure
+  extractor: PdfExtractor
+  child: ChildProcess
+}): Promise<void> => {
+  const { failure, extractor, child } = params
+
+  switch (failure) {
+    case "exit before readiness":
+      child.emit("exit", 1, null)
+      return
+    case "exit after readiness":
+      await ready(child)
+      child.emit("exit", 1, null)
+      return
+    case "reply outside the protocol":
+      await ready(child)
+      child.emit("message", { kind: "image-result", requestId: 0, result: "invalid" })
+      return
+    case "close":
+      await ready(child)
+      // close() settles once the child exits, which the test's cleanup emits.
+      void extractor.close()
+      return
+  }
+}
+
+// Above the crafted files the real-child tests write, which reach a few megabytes.
+const CRAFTED_FILE_CAP_BYTES = 50_000_000
+// Large enough that a small PNG passes through untouched.
+const IMAGE_BUDGET_BYTES = 200_000
+const DATA_LIMIT_LOG = "PDF child data limit applied"
+
+/** Starts a real extractor over a fresh temporary vault. Its caller logger reports each child's
+ *  data-limit line into `dataLimitLogs`, which on Linux names every child that served a request. */
+const startRealExtractor = async (prefix: string) => {
+  const vaultPath = await mkdtemp(join(tmpdir(), prefix))
+  const extractor = createPdfExtractor({ vaultPath, maxFileBytes: CRAFTED_FILE_CAP_BYTES })
+  onTestFinished(async () => {
+    await extractor.close()
+    await rm(vaultPath, { recursive: true, force: true })
+  })
+  // Filled by the logger as each child's limit is applied, in the order the children start.
+  const dataLimitLogs: Array<{ childPid: number; startupDataKiB: number }> = []
+  const info = vi.fn((message: string, data?: Record<string, unknown>) => {
+    if (message !== DATA_LIMIT_LOG) return
+    const { childPid, startupDataKiB } = data ?? {}
+
+    if (typeof childPid !== "number" || typeof startupDataKiB !== "number") {
+      throw new Error("PDF data limit log is missing numeric fields")
+    }
+    dataLimitLogs.push({ childPid, startupDataKiB })
+  })
+  const requestLogger = { ...logger, info }
+  const callerLogger = { ...logger, child: () => requestLogger }
+  return { vaultPath, extractor, callerLogger, dataLimitLogs }
+}
+
+const writeSmallPng = async (vaultPath: string): Promise<Buffer> => {
+  const png = await sharp({
+    create: { width: 40, height: 30, channels: 3, background: { r: 10, g: 20, b: 30 } },
+  })
+    .png()
+    .toBuffer()
+  await writeFile(join(vaultPath, "small.png"), png)
+  return png
+}
+
+/** The small PNG fits the budget, so its bytes pass through untouched. */
+const smallPngFit = (png: Buffer) => {
+  return {
+    fitted: {
+      data: png,
+      mimeType: "image/png",
+      width: 40,
+      height: 30,
+      originalWidth: 40,
+      originalHeight: 30,
+      recompressed: false,
+    },
+    fileBytes: png.length,
+  }
+}
+
+// A black rectangle over about half of a US Letter page.
+const FILLED_RECTANGLE_CONTENT = "0 0 0 rg 100 100 400 600 re f"
+
+/** A rendered US Letter page, fitted down to the 1568-pixel long edge as WebP (the canvas's PNG
+ *  has an alpha channel). */
+const renderedLetterPage = (pageNumber: number) => {
+  return {
+    pageNumber,
+    fitted: {
+      data: expect.any(Buffer),
+      mimeType: "image/webp",
+      width: 1212,
+      height: 1568,
+      originalWidth: 1224,
+      originalHeight: 1584,
+      recompressed: true,
+    },
+    originalBytes: expect.any(Number),
+  }
 }
 
 describe("PDF extraction child", () => {
@@ -334,6 +507,312 @@ describe("PDF extraction child", () => {
     )
     expect(spawn).not.toHaveBeenCalled()
   }, 15_000)
+
+  it("fits a small PNG in a real child, keeping its size, type and bytes", async () => {
+    const { vaultPath, extractor } = await startRealExtractor("probe-pdf-child-image-")
+    const png = await writeSmallPng(vaultPath)
+
+    expect(
+      await extractor.fitImage(
+        { path: "small.png", maxImageOutputBytes: IMAGE_BUDGET_BYTES },
+        logger,
+      ),
+    ).toEqual(smallPngFit(png))
+  }, 15_000)
+
+  it("renders a PDF page that draws a filled rectangle as a non-blank image in a real child", async () => {
+    const { vaultPath, extractor } = await startRealExtractor("probe-pdf-child-pages-")
+    const pdf = buildPdfFromPages([{ content: FILLED_RECTANGLE_CONTENT }])
+    await writeFile(join(vaultPath, "rectangle.pdf"), pdf)
+
+    const rendered = await extractor.renderPages(
+      { path: "rectangle.pdf", maxImageOutputBytes: IMAGE_BUDGET_BYTES, maxPdfRenderPages: 5 },
+      logger,
+    )
+    expect(rendered).toEqual({
+      pages: [renderedLetterPage(1)],
+      title: undefined,
+      totalPages: 1,
+      fileBytes: pdf.length,
+      pageFailures: [],
+    })
+    const pageImage = rendered.pages[0]?.fitted.data
+
+    if (!pageImage) throw new Error("the rendered page has no image")
+    const { channels } = await sharp(pageImage).stats()
+    const colourMeans = channels.slice(0, 3).map((channel) => channel.mean)
+    // A blank white page has a mean of 255 in each colour channel.
+    expect(Math.max(...colourMeans)).toBeLessThan(250)
+  }, 15_000)
+
+  it("skips a page whose image exceeds the canvas pixel cap and renders the next page", async () => {
+    const { vaultPath, extractor } = await startRealExtractor("probe-pdf-child-canvas-cap-")
+    // 6000 × 6000 is 36 million pixels, just over unpdf's default cap of 2^25 canvas pixels.
+    const pdf = buildPdfFromPages([
+      { content: "q 400 0 0 400 72 200 cm /Im1 Do Q", image: { width: 6000, height: 6000 } },
+      { content: FILLED_RECTANGLE_CONTENT },
+    ])
+    await writeFile(join(vaultPath, "large-image.pdf"), pdf)
+
+    expect(
+      await extractor.renderPages(
+        { path: "large-image.pdf", maxImageOutputBytes: IMAGE_BUDGET_BYTES, maxPdfRenderPages: 5 },
+        logger,
+      ),
+    ).toEqual({
+      pages: [renderedLetterPage(2)],
+      title: undefined,
+      totalPages: 2,
+      fileBytes: pdf.length,
+      pageFailures: [
+        {
+          pageNumber: 1,
+          error:
+            "[Error]: Rendering would hold more than 33554432 canvas pixels at once, the maxCanvasPixels of the renders running on the document.",
+        },
+      ],
+    })
+  }, 15_000)
+
+  it.skipIf(process.platform !== "linux")(
+    "stops decoding a GIF frame that outgrows the data limit and serves the next image on a new child",
+    async () => {
+      const { vaultPath, extractor, callerLogger, dataLimitLogs } = await startRealExtractor(
+        "probe-pdf-child-gif-frame-",
+      )
+      const png = await writeSmallPng(vaultPath)
+      await writeFile(join(vaultPath, "frame.gif"), buildOversizedFrameGif(16383))
+      const imageRead = { maxImageOutputBytes: IMAGE_BUDGET_BYTES }
+
+      await expect(
+        extractor.fitImage({ path: "frame.gif", ...imageRead }, callerLogger),
+      ).rejects.toThrow(
+        pdfFailureError(
+          'image decoding stopped: "frame.gif" could not be completed; provide a smaller copy of the image',
+          "pdf-resource",
+        ),
+      )
+      expect(await extractor.fitImage({ path: "small.png", ...imageRead }, callerLogger)).toEqual(
+        smallPngFit(png),
+      )
+      expect(spawn).toHaveBeenCalledTimes(2)
+      const childPids = dataLimitLogs.map((dataLimitLog) => dataLimitLog.childPid)
+      expect(new Set(childPids).size).toBe(2)
+    },
+    60_000,
+  )
+
+  it.skipIf(process.platform !== "linux")(
+    "returns sharp's out-of-memory error for an interlaced 16-bit PNG and keeps the child",
+    async () => {
+      const { vaultPath, extractor, callerLogger, dataLimitLogs } =
+        await startRealExtractor("probe-pdf-child-png-")
+      const png = await writeSmallPng(vaultPath)
+      await writeFile(
+        join(vaultPath, "interlaced.png"),
+        await buildInterlacedRgba16Png({ width: 16383, height: 16383 }),
+      )
+      const imageRead = { maxImageOutputBytes: IMAGE_BUDGET_BYTES }
+
+      // The data limit fails libvips' allocation for the decode, which libvips reports as an
+      // error, so the child lives.
+      const interlacedRead = extractor.fitImage(
+        { path: "interlaced.png", ...imageRead },
+        callerLogger,
+      )
+      expect(await interlacedRead.catch(errorRecord)).toEqual({
+        name: "Error",
+        message: "vips_tracked: out of memory -- size == 2047MB",
+        cause: undefined,
+      })
+      expect(await extractor.fitImage({ path: "small.png", ...imageRead }, callerLogger)).toEqual(
+        smallPngFit(png),
+      )
+      expect(spawn).toHaveBeenCalledTimes(1)
+      expect(dataLimitLogs).toEqual([
+        { childPid: expect.any(Number), startupDataKiB: expect.any(Number) },
+      ])
+    },
+    60_000,
+  )
+
+  it("refuses an SVG saved under an image name and serves the next image on the same child", async () => {
+    const { vaultPath, extractor, callerLogger } = await startRealExtractor("probe-pdf-child-svg-")
+    const png = await writeSmallPng(vaultPath)
+    await writeFile(
+      join(vaultPath, "drawing.png"),
+      '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="red"/></svg>',
+    )
+    const imageRead = { maxImageOutputBytes: IMAGE_BUDGET_BYTES }
+
+    const svgRead = extractor.fitImage({ path: "drawing.png", ...imageRead }, callerLogger)
+    expect(await svgRead.catch(errorRecord)).toEqual({
+      name: "Error",
+      message:
+        "could not decode image (the file is empty, damaged, not a JPEG, PNG, GIF or WebP image, or over about 268 million pixels)",
+      cause: "[Error]: Input buffer contains unsupported image format",
+    })
+    expect(await extractor.fitImage({ path: "small.png", ...imageRead }, callerLogger)).toEqual(
+      smallPngFit(png),
+    )
+    expect(spawn).toHaveBeenCalledTimes(1)
+  }, 60_000)
+
+  it("refuses a TIFF saved under an image name instead of re-encoding it", async () => {
+    const { vaultPath, extractor, callerLogger } = await startRealExtractor("probe-pdf-child-tiff-")
+    // Without the child's loader allowlist, sharp reads this TIFF and the fit re-encodes it as a
+    // JPEG, so only the allowlist can refuse it.
+    const tiff = await sharp({
+      create: { width: 40, height: 30, channels: 3, background: { r: 10, g: 20, b: 30 } },
+    })
+      .tiff()
+      .toBuffer()
+    await writeFile(join(vaultPath, "scan.png"), tiff)
+
+    const tiffRead = extractor.fitImage(
+      { path: "scan.png", maxImageOutputBytes: IMAGE_BUDGET_BYTES },
+      callerLogger,
+    )
+    expect(await tiffRead.catch(errorRecord)).toEqual({
+      name: "Error",
+      message:
+        "could not decode image (the file is empty, damaged, not a JPEG, PNG, GIF or WebP image, or over about 268 million pixels)",
+      cause: "[Error]: Input buffer contains unsupported image format",
+    })
+  }, 60_000)
+
+  it.each([
+    { label: "JPEG", format: "jpeg" as const, mimeType: "image/jpeg" },
+    { label: "WebP", format: "webp" as const, mimeType: "image/webp" },
+    { label: "GIF", format: "gif" as const, mimeType: "image/gif" },
+  ])(
+    "fits a small $label image in a real child, keeping its size, type and bytes",
+    async ({ format, mimeType }) => {
+      const { vaultPath, extractor } = await startRealExtractor(`probe-pdf-child-${format}-`)
+      const image = await sharp({
+        create: { width: 40, height: 30, channels: 3, background: { r: 10, g: 20, b: 30 } },
+      })
+        .toFormat(format)
+        .toBuffer()
+      await writeFile(join(vaultPath, `small.${format}`), image)
+
+      expect(
+        await extractor.fitImage(
+          { path: `small.${format}`, maxImageOutputBytes: IMAGE_BUDGET_BYTES },
+          logger,
+        ),
+      ).toEqual({
+        fitted: {
+          data: image,
+          mimeType,
+          width: 40,
+          height: 30,
+          originalWidth: 40,
+          originalHeight: 30,
+          recompressed: false,
+        },
+        fileBytes: image.length,
+      })
+    },
+    60_000,
+  )
+
+  it.skipIf(process.platform !== "linux")(
+    "stops rendering a page of two million drawing operators and renders the next PDF on a new child",
+    async () => {
+      const { vaultPath, extractor, callerLogger, dataLimitLogs } = await startRealExtractor(
+        "probe-pdf-child-operators-",
+      )
+      await writeFile(join(vaultPath, "operators.pdf"), buildManyOperatorPdf(2_000_000))
+      const rectanglePdf = buildPdfFromPages([{ content: FILLED_RECTANGLE_CONTENT }])
+      await writeFile(join(vaultPath, "rectangle.pdf"), rectanglePdf)
+      const pagesRead = { maxImageOutputBytes: IMAGE_BUDGET_BYTES, maxPdfRenderPages: 5 }
+
+      await expect(
+        extractor.renderPages({ path: "operators.pdf", ...pagesRead }, callerLogger),
+      ).rejects.toThrow(
+        pdfFailureError(
+          'PDF page rendering stopped: "operators.pdf" could not be completed; split or re-export the PDF',
+          "pdf-resource",
+        ),
+      )
+      expect(
+        await extractor.renderPages({ path: "rectangle.pdf", ...pagesRead }, callerLogger),
+      ).toEqual({
+        pages: [renderedLetterPage(1)],
+        title: undefined,
+        totalPages: 1,
+        fileBytes: rectanglePdf.length,
+        pageFailures: [],
+      })
+      expect(spawn).toHaveBeenCalledTimes(2)
+      const childPids = dataLimitLogs.map((dataLimitLog) => dataLimitLog.childPid)
+      expect(new Set(childPids).size).toBe(2)
+    },
+    60_000,
+  )
+
+  it.skipIf(process.platform !== "linux")(
+    "fits a 48-megapixel progressive JPEG through several decodes within the data limit",
+    async () => {
+      const { vaultPath, extractor } = await startRealExtractor("probe-pdf-child-progressive-")
+      // Decoding it keeps every coefficient of the image. The budget is one no 1568-pixel encode
+      // fits, so the fit decodes it again for each smaller size; with libvips' operation cache on,
+      // earlier decodes stay alive and pass the data limit, so this read succeeds only when the
+      // child turned the cache off before it.
+      const smallBudgetBytes = 5_000
+      const jpeg = await sharp({
+        create: { width: 8000, height: 6000, channels: 3, background: { r: 200, g: 100, b: 50 } },
+      })
+        .jpeg({ progressive: true })
+        .toBuffer()
+      await writeFile(join(vaultPath, "progressive.jpg"), jpeg)
+
+      expect(
+        await extractor.fitImage(
+          { path: "progressive.jpg", maxImageOutputBytes: smallBudgetBytes },
+          logger,
+        ),
+      ).toEqual({
+        fitted: {
+          data: expect.any(Buffer),
+          mimeType: "image/jpeg",
+          width: 1097,
+          height: 823,
+          originalWidth: 8000,
+          originalHeight: 6000,
+          recompressed: true,
+        },
+        fileBytes: jpeg.length,
+      })
+      expect(spawn).toHaveBeenCalledTimes(1)
+    },
+    60_000,
+  )
+
+  it.skipIf(process.platform !== "linux")(
+    "starts a child whose data footprint stays below 1,200 MiB",
+    async () => {
+      const { vaultPath, extractor, callerLogger, dataLimitLogs } = await startRealExtractor(
+        "probe-pdf-child-footprint-",
+      )
+      const png = await writeSmallPng(vaultPath)
+
+      expect(
+        await extractor.fitImage(
+          { path: "small.png", maxImageOutputBytes: IMAGE_BUDGET_BYTES },
+          callerLogger,
+        ),
+      ).toEqual(smallPngFit(png))
+      expect(dataLimitLogs).toEqual([
+        { childPid: expect.any(Number), startupDataKiB: expect.any(Number) },
+      ])
+      // Loading the PDF canvas before the limit is applied would add about 1 GiB of reserved data
+      // to this footprint, and the limit is set above it.
+      expect(dataLimitLogs[0]?.startupDataKiB).toBeLessThan(1200 * 1024)
+    },
+    15_000,
+  )
 })
 
 describe("PDF extraction ownership", () => {
@@ -454,7 +933,7 @@ describe("PDF extraction ownership", () => {
     await result
 
     expect(spawn).toHaveBeenCalledTimes(1)
-    // The child's environment is the process-level names the test host has set, plus the two
+    // The child's environment is the process-level names the test host has set, plus the three
     // the extractor sets itself.
     const inheritedNames = ["HOME", "LANG", "PATH", "TMPDIR", "TZ"].filter(
       (name) => process.env[name] !== undefined,
@@ -468,10 +947,16 @@ describe("PDF extraction ownership", () => {
         fileURLToPath(new URL("../pdf-extraction-child.ts", import.meta.url)),
       ],
       stdio: ["ignore", "ignore", "ignore", "ipc"],
-      envNames: [...inheritedNames, "ESBUILD_WORKER_THREADS", "LOG_DIR"].toSorted(),
+      envNames: [
+        ...inheritedNames,
+        "ESBUILD_WORKER_THREADS",
+        "LOG_DIR",
+        "MALLOC_ARENA_MAX",
+      ].toSorted(),
       logDir: "none",
       nodeOptions: undefined,
       esbuildWorkerThreads: "0",
+      mallocArenaMax: "2",
     })
   })
 
@@ -541,12 +1026,14 @@ describe("PDF extraction ownership", () => {
       await vi.waitFor(() => expect(requestLogger.warn).toHaveBeenCalledTimes(2))
       expect(requestLogger.warn).toHaveBeenNthCalledWith(1, "PDF extraction child failed", {
         path: "failed.pdf",
+        kind: "read",
         reason: "exit",
         exitCode: null,
         signal,
       })
       expect(requestLogger.warn).toHaveBeenNthCalledWith(2, "PDF extraction reader discarded", {
         path: "failed.pdf",
+        kind: "read",
         exitCode: null,
         signal,
       })
@@ -586,6 +1073,170 @@ describe("PDF extraction ownership", () => {
     child.emit("exit", null, "SIGKILL")
   })
 
+  describe("retiring a child by its data use after a reply", () => {
+    // Above the kernel's largest process ID, so a prlimit that escaped its mock reaches no process.
+    const UNUSED_PID = 4_194_400
+    const STARTUP_DATA_KIB = 100_000
+    const RETIRE_ABOVE_KIB = 384 * 1024
+
+    const procStatus = (vmDataKiB: number): string => {
+      return `Name:\tnode\nVmData:\t  ${vmDataKiB} kB\nVmRSS:\t  40000 kB\n`
+    }
+
+    /** Puts a `prlimit` that succeeds without acting first on PATH, so the limit step passes for
+     *  a controlled child that has no real process. */
+    const stubPrlimit = async (): Promise<void> => {
+      const binPath = await mkdtemp(join(tmpdir(), "probe-pdf-prlimit-stub-"))
+      onTestFinished(() => rm(binPath, { recursive: true, force: true }))
+      await writeFile(join(binPath, "prlimit"), "#!/bin/sh\nexit 0\n")
+      await chmod(join(binPath, "prlimit"), 0o755)
+      vi.stubEnv("PATH", [binPath, process.env.PATH].filter(Boolean).join(":"))
+      onTestFinished(() => {
+        vi.unstubAllEnvs()
+      })
+    }
+
+    /** A controlled Linux child whose limit step succeeds, and which reads `afterReply` as its
+     *  proc status once it has replied: the status text, or the error its read fails with. */
+    const startLinuxChild = async (afterReply: string | Error) => {
+      const descriptor = Object.getOwnPropertyDescriptor(process, "platform")
+
+      if (!descriptor) throw new Error("process.platform has no descriptor")
+      await stubPrlimit()
+      const { extractor, child, children } = startControlledExtractor()
+      Object.assign(child, { pid: UNUSED_PID })
+      Object.defineProperty(process, "platform", { value: "linux" })
+      onTestFinished(() => {
+        Object.defineProperty(process, "platform", descriptor)
+      })
+      vi.mocked(readFile).mockResolvedValueOnce(procStatus(STARTUP_DATA_KIB))
+      if (afterReply instanceof Error) {
+        vi.mocked(readFile).mockRejectedValueOnce(afterReply)
+      } else {
+        vi.mocked(readFile).mockResolvedValueOnce(afterReply)
+      }
+      const requestLogger = { ...logger, info: vi.fn(), warn: vi.fn() }
+      const callerLogger = { ...logger, child: vi.fn(() => requestLogger) }
+      return { extractor, child, children, requestLogger, callerLogger }
+    }
+
+    it("replaces a child that a reply leaves above three quarters of its data budget", async () => {
+      const { extractor, child, children, requestLogger, callerLogger } = await startLinuxChild(
+        procStatus(STARTUP_DATA_KIB + RETIRE_ABOVE_KIB + 1),
+      )
+      const replacement = createControlledChild(UNUSED_PID + 1)
+      children.push(replacement)
+
+      const read = extractor.readText({ path: "held.pdf" }, callerLogger)
+      await ready(child)
+      finishRead(child, 0, "held.pdf")
+      expect(await read).toEqual({ kind: "text", path: "held.pdf", text: "read text" })
+      await vi.waitFor(() => expect(child.kill).toHaveBeenCalledExactlyOnceWith("SIGKILL"))
+      expect(requestLogger.info).toHaveBeenCalledWith("PDF child retired", {
+        childPid: UNUSED_PID,
+        dataUseKiB: RETIRE_ABOVE_KIB + 1,
+        retireAboveKiB: RETIRE_ABOVE_KIB,
+      })
+      child.emit("exit", null, "SIGKILL")
+      vi.mocked(spawn).mockReturnValue(replacement)
+      vi.mocked(readFile)
+        .mockResolvedValueOnce(procStatus(STARTUP_DATA_KIB))
+        .mockResolvedValueOnce(procStatus(STARTUP_DATA_KIB))
+      const next = extractor.readText({ path: "next.pdf" }, callerLogger)
+      await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(2))
+      await ready(replacement)
+      finishRead(replacement, 1, "next.pdf")
+      expect(await next).toEqual({ kind: "text", path: "next.pdf", text: "read text" })
+    })
+
+    it("keeps a child that a reply leaves at three quarters of its data budget", async () => {
+      const { extractor, child, requestLogger, callerLogger } = await startLinuxChild(
+        procStatus(STARTUP_DATA_KIB + RETIRE_ABOVE_KIB),
+      )
+
+      const read = extractor.readText({ path: "kept.pdf" }, callerLogger)
+      await ready(child)
+      finishRead(child, 0, "kept.pdf")
+      expect(await read).toEqual({ kind: "text", path: "kept.pdf", text: "read text" })
+      const next = extractor.readText({ path: "next.pdf" }, callerLogger)
+      await vi.waitFor(() => expect(child.send).toHaveBeenCalledTimes(2))
+      finishRead(child, 1, "next.pdf")
+      expect(await next).toEqual({ kind: "text", path: "next.pdf", text: "read text" })
+      expect(spawn).toHaveBeenCalledTimes(1)
+      expect(child.kill).not.toHaveBeenCalled()
+      // The only info line is the limit step's, so no retirement was logged.
+      expect(requestLogger.info).toHaveBeenCalledExactlyOnceWith("PDF child data limit applied", {
+        childPid: UNUSED_PID,
+        startupDataKiB: STARTUP_DATA_KIB,
+        dataLimitKiB: STARTUP_DATA_KIB + 512 * 1024,
+      })
+    })
+
+    it("replaces a child whose data use cannot be read after a reply", async () => {
+      const { extractor, child, requestLogger, callerLogger } = await startLinuxChild(
+        Object.assign(new Error("ENOENT: no such file"), { code: "ENOENT" }),
+      )
+
+      const read = extractor.readText({ path: "unread.pdf" }, callerLogger)
+      await ready(child)
+      finishRead(child, 0, "unread.pdf")
+      expect(await read).toEqual({ kind: "text", path: "unread.pdf", text: "read text" })
+      await vi.waitFor(() => expect(child.kill).toHaveBeenCalledExactlyOnceWith("SIGKILL"))
+      expect(requestLogger.warn).toHaveBeenCalledExactlyOnceWith(
+        "PDF child data use could not be read",
+        { childPid: UNUSED_PID, error: "[Error]: ENOENT: no such file" },
+      )
+      child.emit("exit", null, "SIGKILL")
+    })
+
+    it("replaces a child whose proc status has no data line after a reply", async () => {
+      const { extractor, child, requestLogger, callerLogger } = await startLinuxChild(
+        "Name:\tnode\nVmRSS:\t  40000 kB\n",
+      )
+
+      const read = extractor.readText({ path: "unmeasured.pdf" }, callerLogger)
+      await ready(child)
+      finishRead(child, 0, "unmeasured.pdf")
+      expect(await read).toEqual({ kind: "text", path: "unmeasured.pdf", text: "read text" })
+      await vi.waitFor(() => expect(child.kill).toHaveBeenCalledExactlyOnceWith("SIGKILL"))
+      expect(requestLogger.info).toHaveBeenCalledWith("PDF child retired", {
+        childPid: UNUSED_PID,
+        dataUseKiB: undefined,
+        retireAboveKiB: RETIRE_ABOVE_KIB,
+      })
+      expect(requestLogger.warn).not.toHaveBeenCalled()
+      child.emit("exit", null, "SIGKILL")
+    })
+
+    it("replaces a child that a failure reply leaves above three quarters of its data budget", async () => {
+      const { extractor, child, requestLogger, callerLogger } = await startLinuxChild(
+        procStatus(STARTUP_DATA_KIB + RETIRE_ABOVE_KIB + 1),
+      )
+
+      const read = extractor.readText({ path: "failed.pdf" }, callerLogger)
+      const rejected = expect(read.catch(errorRecord)).resolves.toEqual({
+        name: "Error",
+        message: "controlled parser failure",
+        cause: undefined,
+      })
+      await ready(child)
+      child.emit("message", {
+        kind: "failure",
+        requestId: 0,
+        name: "Error",
+        message: "controlled parser failure",
+      })
+      await rejected
+      await vi.waitFor(() => expect(child.kill).toHaveBeenCalledExactlyOnceWith("SIGKILL"))
+      expect(requestLogger.info).toHaveBeenCalledWith("PDF child retired", {
+        childPid: UNUSED_PID,
+        dataUseKiB: RETIRE_ABOVE_KIB + 1,
+        retireAboveKiB: RETIRE_ABOVE_KIB,
+      })
+      child.emit("exit", null, "SIGKILL")
+    })
+  })
+
   it("rejects the job but logs no limit error when close() lands during the Linux limit step", async () => {
     const descriptor = Object.getOwnPropertyDescriptor(process, "platform")
 
@@ -623,6 +1274,7 @@ describe("PDF extraction ownership", () => {
     await vi.waitFor(() => expect(requestLogger.warn).toHaveBeenCalledTimes(1))
     expect(requestLogger.warn).toHaveBeenCalledExactlyOnceWith("PDF extraction reader discarded", {
       path: "one.pdf",
+      kind: "read",
       exitCode: null,
       signal: null,
     })
@@ -659,6 +1311,7 @@ describe("PDF extraction ownership", () => {
         vaultPath: "/vault",
         maxFileBytes: 1_000_000,
         requestId: 1,
+        deadlineAt: expect.any(Number),
       },
       expect.any(Function),
     )
@@ -675,6 +1328,7 @@ describe("PDF extraction ownership", () => {
         vaultPath: "/vault",
         maxFileBytes: 1_000_000,
         requestId: 0,
+        deadlineAt: expect.any(Number),
       },
       expect.any(Function),
     )
@@ -701,6 +1355,7 @@ describe("PDF extraction ownership", () => {
         vaultPath: "/vault",
         maxFileBytes: 1_000_000,
         requestId: 2,
+        deadlineAt: expect.any(Number),
       },
       expect.any(Function),
     )
@@ -741,6 +1396,7 @@ describe("PDF extraction ownership", () => {
         vaultPath: "/vault",
         maxFileBytes: 1_000_000,
         requestId: 1,
+        deadlineAt: expect.any(Number),
       },
       expect.any(Function),
     )
@@ -775,6 +1431,7 @@ describe("PDF extraction ownership", () => {
         vaultPath: "/vault",
         maxFileBytes: 1_000_000,
         requestId: 2,
+        deadlineAt: expect.any(Number),
       },
       expect.any(Function),
     )
@@ -788,6 +1445,7 @@ describe("PDF extraction ownership", () => {
         vaultPath: "/vault",
         maxFileBytes: 1_000_000,
         requestId: 1,
+        deadlineAt: expect.any(Number),
       },
       expect.any(Function),
     )
@@ -804,6 +1462,7 @@ describe("PDF extraction ownership", () => {
         vaultPath: "/vault",
         maxFileBytes: 1_000_000,
         requestId: 4,
+        deadlineAt: expect.any(Number),
       },
       expect.any(Function),
     )
@@ -1108,5 +1767,400 @@ describe("PDF extraction ownership", () => {
       ),
     )
     expect(spawn).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("image and raw page requests", () => {
+  it("serves an image read queued behind an active index request before a queued index request", async () => {
+    const { extractor, child } = startControlledExtractor()
+    const active = extractor.extractForIndex({ path: "active.pdf" }, logger)
+    const queuedIndex = extractor.extractForIndex({ path: "queued.pdf" }, logger)
+    const image = startImageOrPagesRead(extractor, IMAGE_READ)
+    await ready(child)
+    expect(child.send).toHaveBeenCalledTimes(1)
+    finishIndex(child, 0)
+    await active
+    await vi.waitFor(() => expect(child.send).toHaveBeenCalledTimes(2))
+    expect(child.send).toHaveBeenLastCalledWith(
+      {
+        kind: "image",
+        path: "photo.png",
+        vaultPath: "/vault",
+        maxFileBytes: 1_000_000,
+        maxImageOutputBytes: 3,
+        requestId: 2,
+        deadlineAt: expect.any(Number),
+      },
+      expect.any(Function),
+    )
+    child.emit("message", {
+      kind: "image-result",
+      requestId: 2,
+      result: { fitted: fittedImageReply(BASE64_AT_BUDGET), fileBytes: 5 },
+    })
+    expect(await image).toEqual({
+      fitted: { ...fittedImageReply(BASE64_AT_BUDGET), data: Buffer.from("hello") },
+      fileBytes: 5,
+    })
+    await vi.waitFor(() => expect(child.send).toHaveBeenCalledTimes(3))
+    expect(child.send).toHaveBeenLastCalledWith(
+      {
+        kind: "index",
+        path: "queued.pdf",
+        vaultPath: "/vault",
+        maxFileBytes: 1_000_000,
+        requestId: 1,
+        deadlineAt: expect.any(Number),
+      },
+      expect.any(Function),
+    )
+    finishIndex(child, 1, "queued")
+    expect(await queuedIndex).toEqual({
+      status: "extracted",
+      result: { text: "queued", totalPages: 1 },
+    })
+  })
+
+  it.each([
+    {
+      label: "page rendering",
+      read: { ...PAGES_READ, path: "expired.pdf" },
+      message: 'PDF page rendering stopped: "expired.pdf" could not be completed; retry later',
+    },
+    {
+      label: "image",
+      read: { ...IMAGE_READ, path: "expired.png" },
+      message: 'image decoding stopped: "expired.png" could not be completed; retry later',
+    },
+  ])(
+    "expires a $label request that waits sixty seconds behind earlier reads",
+    async ({ read, message }) => {
+      vi.useFakeTimers()
+      const { extractor, child } = startControlledExtractor()
+      const active = extractor.extractForIndex({ path: "active.pdf" }, logger)
+      const first = extractor.readText({ path: "first.pdf" }, logger)
+      const second = extractor.readText({ path: "second.pdf" }, logger)
+      const third = extractor.readText({ path: "third.pdf" }, logger)
+      const expired = startImageOrPagesRead(extractor, read)
+      const rejection = expect(expired).rejects.toThrow(pdfFailureError(message, "pdf-queue"))
+      await ready(child)
+      await vi.advanceTimersByTimeAsync(19_000)
+      finishIndex(child, 0)
+      await active
+      await vi.advanceTimersByTimeAsync(19_000)
+      finishRead(child, 1, "first.pdf")
+      await first
+      await vi.advanceTimersByTimeAsync(19_000)
+      finishRead(child, 2, "second.pdf")
+      await second
+      await vi.advanceTimersByTimeAsync(3_000)
+      await rejection
+      finishRead(child, 3, "third.pdf")
+      await third
+      await vi.advanceTimersByTimeAsync(0)
+      expect(child.send).toHaveBeenCalledTimes(4)
+      expect(child.kill).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    {
+      label: "an image read whose ready child exits",
+      read: IMAGE_READ,
+      failure: "exit after readiness" as const,
+      message:
+        'image decoding stopped: "photo.png" could not be completed; provide a smaller copy of the image',
+      code: "pdf-resource",
+    },
+    {
+      label: "a page rendering whose ready child exits",
+      read: PAGES_READ,
+      failure: "exit after readiness" as const,
+      message:
+        'PDF page rendering stopped: "scan.pdf" could not be completed; split or re-export the PDF',
+      code: "pdf-resource",
+    },
+    {
+      label: "an image read whose child exits before readiness",
+      read: IMAGE_READ,
+      failure: "exit before readiness" as const,
+      message: 'image reader could not start: "photo.png"; retry later',
+      code: "pdf-start",
+    },
+    {
+      label: "a page rendering whose child exits before readiness",
+      read: PAGES_READ,
+      failure: "exit before readiness" as const,
+      message: 'PDF reader could not start: "scan.pdf"; retry later',
+      code: "pdf-start",
+    },
+    {
+      label: "an image read answered outside the protocol",
+      read: IMAGE_READ,
+      failure: "reply outside the protocol" as const,
+      message: 'image decoding stopped: "photo.png" could not be completed; retry later',
+      code: "pdf-protocol",
+    },
+    {
+      label: "a page rendering answered outside the protocol",
+      read: PAGES_READ,
+      failure: "reply outside the protocol" as const,
+      message: 'PDF page rendering stopped: "scan.pdf" could not be completed; retry later',
+      code: "pdf-protocol",
+    },
+    {
+      label: "an image read active at close",
+      read: IMAGE_READ,
+      failure: "close" as const,
+      message: 'image decoding stopped: "photo.png" could not be completed; retry later',
+      code: "pdf-closed",
+    },
+    {
+      label: "a page rendering active at close",
+      read: PAGES_READ,
+      failure: "close" as const,
+      message: 'PDF page rendering stopped: "scan.pdf" could not be completed; retry later',
+      code: "pdf-closed",
+    },
+  ])("rejects $label with that kind's message", async ({ read, failure, message, code }) => {
+    const { extractor, child } = startControlledExtractor()
+    const request = startImageOrPagesRead(extractor, read)
+    const rejection = expect(request).rejects.toThrow(pdfFailureError(message, code))
+    await failActiveRequest({ failure, extractor, child })
+    await rejection
+  })
+
+  // 4,096 bytes, one more than any Linux filesystem accepts.
+  const OVER_LONG_PNG_PATH = `${"a".repeat(4092)}.png`
+  const OVER_LONG_PDF_PATH = `${"a".repeat(4092)}.pdf`
+
+  it.each([
+    {
+      label: "an image read of an absolute path",
+      read: { ...IMAGE_READ, path: "/photo.png" },
+      message: 'absolute path blocked: "/photo.png" must be vault-relative',
+    },
+    {
+      label: "a page rendering of an absolute path",
+      read: { ...PAGES_READ, path: "/scan.pdf" },
+      message: 'absolute path blocked: "/scan.pdf" must be vault-relative',
+    },
+    {
+      label: "an image read of an over-long path",
+      read: { ...IMAGE_READ, path: OVER_LONG_PNG_PATH },
+      message: `ENAMETOOLONG: name too long, '${OVER_LONG_PNG_PATH}'`,
+    },
+    {
+      label: "a page rendering of an over-long path",
+      read: { ...PAGES_READ, path: OVER_LONG_PDF_PATH },
+      message: `ENAMETOOLONG: name too long, '${OVER_LONG_PDF_PATH}'`,
+    },
+  ])("refuses $label before starting a child", async ({ read, message }) => {
+    const { extractor } = startControlledExtractor()
+
+    const request = startImageOrPagesRead(extractor, read)
+    const rejection = expect(request).rejects.toThrow(new Error(message))
+    await settleEvents()
+    expect(spawn).not.toHaveBeenCalled()
+    await rejection
+  })
+
+  it("stamps each request's deadline twenty seconds after it is dispatched, not queued", async () => {
+    vi.useFakeTimers()
+    const queuedAt = DateTime.fromISO("2026-03-02T09:00:00Z").toMillis()
+    vi.setSystemTime(queuedAt)
+    const { extractor, child } = startControlledExtractor()
+    const active = extractor.readText({ path: "active.pdf" }, logger)
+    const pages = startImageOrPagesRead(extractor, PAGES_READ)
+    // The test closes the extractor while the pages request is still in the child.
+    const closedRejection = expect(pages).rejects.toThrow(
+      pdfFailureError(
+        'PDF page rendering stopped: "scan.pdf" could not be completed; retry later',
+        "pdf-closed",
+      ),
+    )
+    await ready(child)
+    await vi.advanceTimersByTimeAsync(5_000)
+    finishRead(child, 0, "active.pdf")
+    await active
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(child.send).toHaveBeenCalledTimes(2)
+    expect(child.send).toHaveBeenNthCalledWith(
+      1,
+      {
+        kind: "read",
+        path: "active.pdf",
+        startLine: undefined,
+        limit: undefined,
+        vaultPath: "/vault",
+        maxFileBytes: 1_000_000,
+        requestId: 0,
+        deadlineAt: queuedAt + 20_000,
+      },
+      expect.any(Function),
+    )
+    expect(child.send).toHaveBeenNthCalledWith(
+      2,
+      {
+        kind: "pages",
+        path: "scan.pdf",
+        vaultPath: "/vault",
+        maxFileBytes: 1_000_000,
+        maxImageOutputBytes: 3,
+        maxPdfRenderPages: 2,
+        requestId: 1,
+        deadlineAt: queuedAt + 5_000 + 20_000,
+      },
+      expect.any(Function),
+    )
+    const closing = extractor.close()
+    child.emit("exit", null, "SIGKILL")
+    await closing
+    await closedRejection
+  })
+
+  it.each([
+    {
+      label: "an image reply over the byte budget",
+      read: IMAGE_READ,
+      reply: {
+        kind: "image-result",
+        requestId: 0,
+        result: { fitted: fittedImageReply(BASE64_OVER_BUDGET), fileBytes: 7 },
+      },
+      message: 'image decoding stopped: "photo.png" could not be completed; retry later',
+    },
+    {
+      label: "a pages reply over the byte budget",
+      read: PAGES_READ,
+      reply: {
+        kind: "pages-result",
+        requestId: 0,
+        result: {
+          // Each page is at the one-image allowance, but two pages share one budget.
+          pages: [1, 2].map((pageNumber) => {
+            return { pageNumber, fitted: fittedImageReply(BASE64_AT_BUDGET), originalBytes: 90 }
+          }),
+          totalPages: 2,
+          fileBytes: 700,
+          pageFailures: [],
+        },
+      },
+      message: 'PDF page rendering stopped: "scan.pdf" could not be completed; retry later',
+    },
+    {
+      label: "a pages reply with more pages than requested",
+      // A budget the two pages' bytes fit, so only their count is over.
+      read: { ...PAGES_READ, maxImageOutputBytes: 30, maxPdfRenderPages: 1 },
+      reply: {
+        kind: "pages-result",
+        requestId: 0,
+        result: {
+          pages: [1, 2].map((pageNumber) => {
+            return { pageNumber, fitted: fittedImageReply(BASE64_AT_BUDGET), originalBytes: 90 }
+          }),
+          totalPages: 2,
+          fileBytes: 700,
+          pageFailures: [],
+        },
+      },
+      message: 'PDF page rendering stopped: "scan.pdf" could not be completed; retry later',
+    },
+    {
+      label: "a pages reply to an image read",
+      read: IMAGE_READ,
+      reply: {
+        kind: "pages-result",
+        requestId: 0,
+        result: { pages: [], totalPages: 1, fileBytes: 700, pageFailures: [] },
+      },
+      message: 'image decoding stopped: "photo.png" could not be completed; retry later',
+    },
+    {
+      label: "an image reply to a page rendering",
+      read: PAGES_READ,
+      reply: {
+        kind: "image-result",
+        requestId: 0,
+        result: { fitted: fittedImageReply(BASE64_AT_BUDGET), fileBytes: 700 },
+      },
+      message: 'PDF page rendering stopped: "scan.pdf" could not be completed; retry later',
+    },
+  ])(
+    "discards a child that sends $label and starts a new one for the next request",
+    async ({ read, reply, message }) => {
+      const { extractor, child, children } = startControlledExtractor()
+      const replacement = createControlledChild(5678)
+      children.push(replacement)
+      const request = startImageOrPagesRead(extractor, read)
+      const rejection = expect(request).rejects.toThrow(pdfFailureError(message, "pdf-protocol"))
+      await ready(child)
+      child.emit("message", reply)
+      await rejection
+      expect(child.kill).toHaveBeenCalledExactlyOnceWith("SIGKILL")
+      vi.mocked(spawn).mockReturnValueOnce(replacement)
+      child.emit("exit", null, "SIGKILL")
+      const recovery = extractor.readText({ path: "next.pdf" }, logger)
+      await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(2))
+      await ready(replacement)
+      finishRead(replacement, 1, "next.pdf")
+      expect(await recovery).toEqual({ kind: "text", path: "next.pdf", text: "read text" })
+    },
+  )
+
+  it("decodes an image reply at the byte budget into the image's bytes", async () => {
+    const { extractor, child } = startControlledExtractor()
+    const image = startImageOrPagesRead(extractor, IMAGE_READ)
+    await ready(child)
+    child.emit("message", {
+      kind: "image-result",
+      requestId: 0,
+      result: { fitted: fittedImageReply(BASE64_AT_BUDGET), fileBytes: 5 },
+    })
+
+    expect(await image).toEqual({
+      fitted: { ...fittedImageReply(BASE64_AT_BUDGET), data: Buffer.from("hello") },
+      fileBytes: 5,
+    })
+    expect(child.kill).not.toHaveBeenCalled()
+  })
+
+  it("decodes each page of a pages reply and keeps its failures and stop", async () => {
+    const { extractor, child } = startControlledExtractor()
+    const pages = startImageOrPagesRead(extractor, PAGES_READ)
+    await ready(child)
+    child.emit("message", {
+      kind: "pages-result",
+      requestId: 0,
+      result: {
+        pages: [{ pageNumber: 1, fitted: fittedImageReply(BASE64_AT_BUDGET), originalBytes: 90 }],
+        title: "Scan",
+        totalPages: 4,
+        fileBytes: 700,
+        pageFailures: [
+          { pageNumber: 2, error: "[Error]: page failed", cause: "[Error]: inner reason" },
+        ],
+        stop: { reason: "time", afterPage: 2 },
+      },
+    })
+
+    expect(await pages).toEqual({
+      pages: [
+        {
+          pageNumber: 1,
+          fitted: { ...fittedImageReply(BASE64_AT_BUDGET), data: Buffer.from("hello") },
+          originalBytes: 90,
+        },
+      ],
+      title: "Scan",
+      totalPages: 4,
+      fileBytes: 700,
+      pageFailures: [
+        { pageNumber: 2, error: "[Error]: page failed", cause: "[Error]: inner reason" },
+      ],
+      stop: { reason: "time", afterPage: 2 },
+    })
+    expect(child.kill).not.toHaveBeenCalled()
   })
 })
