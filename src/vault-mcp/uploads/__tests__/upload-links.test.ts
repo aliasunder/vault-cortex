@@ -1,5 +1,7 @@
+import { DateTime } from "luxon"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { createUploadLinks, type ClaimedUpload, type UploadLinks } from "../upload-links.js"
+import { uploadCodeHash, uploadLinkId } from "./helpers/upload-code-hash.js"
 import {
   recordingLogger,
   type LogCall,
@@ -11,6 +13,7 @@ const UPLOAD_URL = "https://vault.example.com/upload"
 const TEST_MAX_FILE_BYTES = 52_428_800
 // 5 MiB, the request limit on /mcp that a text upload keeps.
 const TEXT_UPLOAD_MAX_BYTES = 5_242_880
+const CLOCK_START_MS = DateTime.fromISO("2026-12-19T12:00:00.000Z").toMillis()
 
 const createTestLinks = (maxFileBytes = TEST_MAX_FILE_BYTES): UploadLinks => {
   return createUploadLinks({ vaultPath: "/test-vault", uploadUrl: UPLOAD_URL, maxFileBytes })
@@ -30,7 +33,7 @@ const requireClaim = (uploadLinks: UploadLinks, code: string): ClaimedUpload => 
 
 /** Fakes only Date, which Luxon's clock reads, from a fixed start. */
 const useFakeClock = (): void => {
-  vi.useFakeTimers({ now: new Date("2026-12-19T12:00:00.000Z"), toFake: ["Date"] })
+  vi.useFakeTimers({ now: CLOCK_START_MS, toFake: ["Date"] })
   onTestFinished(() => {
     vi.useRealTimers()
   })
@@ -176,7 +179,7 @@ describe("createLink", () => {
         level: "info",
         message: "upload_link_created",
         data: {
-          linkId: expect.stringMatching(/^[0-9a-f]{12}$/),
+          linkId: uploadLinkId(code),
           path: "attachments/scan.pdf",
           overwrite: true,
           approvedBy: "Robin",
@@ -198,8 +201,8 @@ describe("claimUpload", () => {
     expect(uploadLinks.claimUpload(code)).toEqual({
       status: "claimed",
       upload: {
-        codeHash: expect.stringMatching(/^[0-9a-f]{64}$/),
-        linkId: expect.stringMatching(/^[0-9a-f]{12}$/),
+        codeHash: uploadCodeHash(code),
+        linkId: uploadLinkId(code),
         path: "attachments/photo.jpg",
         maxBytes: TEST_MAX_FILE_BYTES,
         overwrite: true,
@@ -322,23 +325,30 @@ describe("settleUpload", () => {
 
     vi.advanceTimersByTime(5 * 60 * 1000)
     uploadLinks.settleUpload({ upload, outcome: "refused" })
-    vi.setSystemTime(new Date("2026-12-19T12:00:00.000Z"))
+    vi.setSystemTime(CLOCK_START_MS)
 
     // With the clock back inside the window, only a deleted record can answer
     // not_found here.
     expect(uploadLinks.claimUpload(code)).toEqual({ status: "not_found" })
   })
 
-  it("keeps a link's upload admitted before expiry: it settles as written after the 5 minutes pass", () => {
+  it("ends the link and frees its slot when an upload admitted before expiry is written after it", () => {
     useFakeClock()
     const uploadLinks = createTestLinks()
-    const code = createTestLink(uploadLinks)
+    const code = createTestLink(uploadLinks, "a.png")
     const upload = requireClaim(uploadLinks, code)
+    requireClaim(uploadLinks, createTestLink(uploadLinks, "b.png"))
 
     vi.advanceTimersByTime(8 * 60 * 1000)
     uploadLinks.settleUpload({ upload, outcome: "written" })
+    const laterCode = createTestLink(uploadLinks, "c.png")
+    vi.setSystemTime(CLOCK_START_MS)
 
+    // With the clock back inside the window, a claimed or pending record would
+    // not answer not_found; only a deleted one does.
     expect(uploadLinks.claimUpload(code)).toEqual({ status: "not_found" })
-    expect(uploadLinks.claimUpload(createTestLink(uploadLinks)).status).toBe("claimed")
+    // b.png still holds one of the two slots, so this claim needs the slot the
+    // settle released.
+    expect(uploadLinks.claimUpload(laterCode).status).toBe("claimed")
   })
 })

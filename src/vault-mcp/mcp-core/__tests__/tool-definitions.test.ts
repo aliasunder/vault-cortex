@@ -23,6 +23,7 @@ import { vaultFs } from "../../vault-operations/vault-filesystem.js"
 import { logger, type Logger } from "../../../logger.js"
 import { withBodyTags } from "../../search/__tests__/body-tag-test-helpers.js"
 import { createUploadLinks, type UploadLinks } from "../../uploads/upload-links.js"
+import { uploadCodeHash, uploadLinkId } from "../../uploads/__tests__/helpers/upload-code-hash.js"
 
 const TEST_UPLOAD_URL = "http://localhost:8000/upload"
 
@@ -1966,9 +1967,9 @@ describe("UPLOAD_LINKS_ENABLED", () => {
     expect(registeredNamesFor({}).toSorted()).toEqual(namesWithoutUploadLink.toSorted())
   })
 
-  it("serves vault_get_upload_link when on", () => {
-    expect(registeredNamesFor({ UPLOAD_LINKS_ENABLED: "true" })).toContain(
-      TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
+  it("serves vault_get_upload_link, with every other tool, when on", () => {
+    expect(registeredNamesFor({ UPLOAD_LINKS_ENABLED: "true" }).toSorted()).toEqual(
+      ALL_TOOL_NAMES.toSorted(),
     )
   })
 
@@ -2082,11 +2083,14 @@ describe("vault_get_upload_link", () => {
     expect(code).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect(claim).toEqual({
       status: "claimed",
-      upload: expect.objectContaining({
+      upload: {
+        codeHash: uploadCodeHash(code),
+        linkId: uploadLinkId(code),
         path: "attachments/scan.pdf",
+        maxBytes: 52_428_800,
         overwrite: true,
         approvedBy: "Robin",
-      }),
+      },
     })
   })
 
@@ -2109,14 +2113,13 @@ describe("vault_get_upload_link", () => {
     expect(payload.max_bytes).toBe(5_242_880)
   })
 
-  it("refuses a markdown note path and records no link", async () => {
-    const createLink = vi.fn()
-    const [, , handler] = uploadLinkCallWith({
-      uploadLinks: { createLink, claimUpload: vi.fn(), settleUpload: vi.fn() },
+  it("answers a markdown note path with the link store's refusal", async () => {
+    const uploadLinks = createUploadLinks({
+      vaultPath: "/test-vault",
+      uploadUrl: TEST_UPLOAD_URL,
+      maxFileBytes: 52_428_800,
     })
-    createLink.mockImplementation(() => {
-      throw new Error('not a file: "Plan.md" is a markdown note')
-    })
+    const [, , handler] = uploadLinkCallWith({ uploadLinks })
 
     const result = toToolResult(
       await handler(
@@ -2131,7 +2134,7 @@ describe("vault_get_upload_link", () => {
     })
   })
 
-  it("logs the call without the link's code", async () => {
+  it("logs the call, the link's ID and the result, never the link's code", async () => {
     const logs: LogCall[] = []
     const uploadLinks = createUploadLinks({
       vaultPath: "/test-vault",
@@ -2149,14 +2152,44 @@ describe("vault_get_upload_link", () => {
     )
     const payload = uploadLinkPayloadSchema.parse(JSON.parse(requireTextContent(result)))
     const code = payload.headers.Authorization.replace(/^Bearer /, "")
-    const callLogs = logs.slice(registrationLogCount)
+    const requestFields = { requestId: "test-1", tool: TOOL_NAMES.VAULT_GET_UPLOAD_LINK }
 
-    expect(callLogs.map((logCall) => logCall.message)).toEqual([
-      "tool_call",
-      "upload_link_created",
-      "tool_result",
+    expect(logs.slice(registrationLogCount)).toEqual([
+      {
+        level: "info",
+        message: "tool_call",
+        data: { ...requestFields, path: "attachments/scan.pdf", overwrite: false },
+      },
+      {
+        level: "info",
+        message: "upload_link_created",
+        data: {
+          ...requestFields,
+          linkId: uploadLinkId(code),
+          path: "attachments/scan.pdf",
+          overwrite: false,
+          approvedBy: "Robin",
+        },
+      },
+      {
+        level: "info",
+        message: "tool_result",
+        data: { ...requestFields, outcome: "link_created" },
+      },
     ])
     expect(JSON.stringify(logs)).not.toContain(code)
+  })
+
+  it("states MAX_FILE_BYTES as every link's limit when it is under 5 MiB", () => {
+    const behaviorLine = findDescriptionLine({
+      registeredCalls: registerWithConfig({ MAX_FILE_BYTES: "1000000" }),
+      toolName: TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
+      linePrefix: "Behavior:",
+    })
+
+    expect(behaviorLine).toBe(
+      "Behavior: The link writes one file at path, once, within 5 minutes, up to 1000000 bytes for an image or a PDF and 1000000 bytes for any other file. The upload gets the checks of a write: an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text. A refused upload can be sent again; 3 refusals end the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost, so check with vault_list_files before asking for another.",
+    )
   })
 })
 

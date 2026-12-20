@@ -7,8 +7,9 @@ import { join } from "node:path"
 import express from "express"
 import sharp from "sharp"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
-import { createUploadLinks, type UploadLinks } from "../upload-links.js"
+import { createUploadLinks, type ClaimedUpload, type UploadLinks } from "../upload-links.js"
 import { createUploadRoutes } from "../upload-routes.js"
+import { uploadCodeHash, uploadLinkId } from "./helpers/upload-code-hash.js"
 import { assetOperations } from "../../vault-operations/asset-operations.js"
 import {
   recordingLogger,
@@ -28,14 +29,17 @@ const pngBytes = await sharp({
 
 const sha256Of = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex")
 
-/** The claim a link made by startUploadServer's createLink settles: its code
- *  hash and link ID are random, so they are matched by shape. */
-const claimedUploadFor = (path: string, overwrite = false): Record<string, unknown> => ({
-  codeHash: expect.stringMatching(/^[0-9a-f]{64}$/),
-  linkId: expect.stringMatching(/^[0-9a-f]{12}$/),
-  path,
+/** The claim a link made by startUploadServer's createLink settles. */
+const claimedUploadFor = (params: {
+  code: string
+  path: string
+  overwrite?: boolean
+}): ClaimedUpload => ({
+  codeHash: uploadCodeHash(params.code),
+  linkId: uploadLinkId(params.code),
+  path: params.path,
   maxBytes: TEST_MAX_FILE_BYTES,
-  overwrite,
+  overwrite: params.overwrite ?? false,
   approvedBy: undefined,
 })
 
@@ -193,12 +197,16 @@ describe("PUT /upload", () => {
     const unknownAnswer = await upload({ port: server.port, code: "not-a-code", body: pngBytes })
     const missingAnswer = await upload({ port: server.port, code: undefined, body: pngBytes })
 
-    expect([unknownAnswer, missingAnswer].map((answer) => answer.text)).toEqual([
-      NOT_FOUND_TEXT,
-      NOT_FOUND_TEXT,
+    expect(
+      [unknownAnswer, missingAnswer].map((answer) => ({
+        status: answer.status,
+        text: answer.text,
+        cacheControl: answer.headers["cache-control"],
+      })),
+    ).toEqual([
+      { status: 404, text: NOT_FOUND_TEXT, cacheControl: "no-store" },
+      { status: 404, text: NOT_FOUND_TEXT, cacheControl: "no-store" },
     ])
-    expect([unknownAnswer, missingAnswer].map((answer) => answer.status)).toEqual([404, 404])
-    expect(unknownAnswer.headers["cache-control"]).toBe("no-store")
     expect(await listVault(server.vaultPath)).toEqual([])
   })
 
@@ -261,8 +269,15 @@ describe("PUT /upload", () => {
     first.clientRequest.end(pngBytes.subarray(10))
     const firstAnswer = await first.answer
 
-    expect([firstAnswer.status, secondAnswer.status]).toEqual([200, 404])
-    expect(secondAnswer.text).toBe(NOT_FOUND_TEXT)
+    expect(
+      [firstAnswer, secondAnswer].map((answer) => ({ status: answer.status, text: answer.text })),
+    ).toEqual([
+      {
+        status: 200,
+        text: `Wrote attachments/dot.png (${pngBytes.length} bytes, SHA-256 ${sha256Of(pngBytes)})\n`,
+      },
+      { status: 404, text: NOT_FOUND_TEXT },
+    ])
     expect(writeAssetBytes).toHaveBeenCalledTimes(1)
   })
 
@@ -286,7 +301,10 @@ describe("PUT /upload", () => {
     const secondAnswer = await upload({ port: server.port, code, body: pngBytes })
     letSaveFinish(undefined)
 
-    expect(secondAnswer.status).toBe(404)
+    expect({ status: secondAnswer.status, text: secondAnswer.text }).toEqual({
+      status: 404,
+      text: NOT_FOUND_TEXT,
+    })
     expect((await firstAnswer).status).toBe(200)
   })
 
@@ -321,7 +339,7 @@ describe("PUT /upload", () => {
     expect(laterAnswer.status).toBe(200)
   })
 
-  it("leaves a refused upload's link usable until its third failure", async () => {
+  it("leaves a refused upload's link usable until its third refusal", async () => {
     const server = await startUploadServer()
     const code = server.createLink("attachments/dot.png")
     const jpegBytes = await sharp(pngBytes).jpeg().toBuffer()
@@ -353,9 +371,14 @@ describe("PUT /upload", () => {
       laterAnswers.push(await upload({ port: server.port, code, body: Buffer.from("\u0001") }))
     }
 
-    expect({ status: tooLargeAnswer.status, text: tooLargeAnswer.text }).toEqual({
+    expect({
+      status: tooLargeAnswer.status,
+      text: tooLargeAnswer.text,
+      connection: tooLargeAnswer.headers.connection,
+    }).toEqual({
       status: 413,
       text: `the file is larger than this link's limit of ${TEST_MAX_FILE_BYTES} bytes\n`,
+      connection: "close",
     })
     // The 413 was attempt 1, so two refusals end the link and the third answer is a 404.
     expect(laterAnswers.map((answer) => answer.status)).toEqual([400, 400, 404])
@@ -398,9 +421,32 @@ describe("PUT /upload", () => {
 
     clientRequest.write(Buffer.alloc(TEST_MAX_FILE_BYTES, "a"))
     clientRequest.end(Buffer.alloc(16, "a"))
+    const tooLargeAnswer = await answer
 
-    expect((await answer).status).toBe(413)
+    expect({
+      status: tooLargeAnswer.status,
+      text: tooLargeAnswer.text,
+      connection: tooLargeAnswer.headers.connection,
+    }).toEqual({
+      status: 413,
+      text: `the file is larger than this link's limit of ${TEST_MAX_FILE_BYTES} bytes\n`,
+      connection: "close",
+    })
     expect(await listVault(server.vaultPath)).toEqual([])
+  })
+
+  it("writes a body of exactly the link's limit", async () => {
+    const server = await startUploadServer()
+    const code = server.createLink("data/full.csv")
+    const fullBody = Buffer.alloc(TEST_MAX_FILE_BYTES, "a")
+
+    const answer = await upload({ port: server.port, code, body: fullBody })
+
+    expect({ status: answer.status, text: answer.text }).toEqual({
+      status: 200,
+      text: "Wrote data/full.csv\n",
+    })
+    expect(await readFile(join(server.vaultPath, "data/full.csv"))).toEqual(fullBody)
   })
 
   it("counts an aborted body as one attempt and writes nothing", async () => {
@@ -432,7 +478,7 @@ describe("PUT /upload", () => {
 
     await answerRejected
     expect(settleUpload).toHaveBeenCalledWith({
-      upload: claimedUploadFor("attachments/dot.png"),
+      upload: claimedUploadFor({ code, path: "attachments/dot.png" }),
       outcome: "refused",
     })
     expect(laterAnswers.map((laterAnswer) => laterAnswer.status)).toEqual([400, 400, 404])
@@ -481,7 +527,7 @@ describe("PUT /upload", () => {
 
       await answerRejected
       expect(settleUpload).toHaveBeenCalledWith({
-        upload: claimedUploadFor(path, Boolean(existingBytes)),
+        upload: claimedUploadFor({ code, path, overwrite: Boolean(existingBytes) }),
         outcome: "written",
       })
       expect(retryAnswer.status).toBe(404)
@@ -518,7 +564,7 @@ describe("PUT /upload", () => {
     const retryAnswer = await upload({ port: server.port, code, body: pngBytes })
 
     expect(settleUpload).toHaveBeenCalledWith({
-      upload: claimedUploadFor("attachments/dot.png"),
+      upload: claimedUploadFor({ code, path: "attachments/dot.png" }),
       outcome: "written",
     })
     expect(retryAnswer.status).toBe(404)
@@ -595,6 +641,31 @@ describe("PUT /upload", () => {
     })
 
     expect(answer.status).toBe(200)
+  })
+
+  it("logs an upload under its link ID, path, approver and client IP", async () => {
+    const server = await startUploadServer()
+    const { code } = server.uploadLinks.createLink(
+      { path: "attachments/dot.png", overwrite: false, approvedBy: "Robin" },
+      logger,
+    )
+
+    await upload({ port: server.port, code, body: pngBytes })
+
+    expect(server.logs.filter((logCall) => logCall.message === "upload_received")).toEqual([
+      {
+        level: "info",
+        message: "upload_received",
+        data: {
+          linkId: uploadLinkId(code),
+          path: "attachments/dot.png",
+          approvedBy: "Robin",
+          clientIp: "203.0.113.7",
+          outcome: "written",
+          bytes: pngBytes.length,
+        },
+      },
+    ])
   })
 
   it("logs no upload code, for a write, a 413, an aborted body or a disk failure", async () => {

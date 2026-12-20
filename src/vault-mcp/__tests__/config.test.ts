@@ -681,6 +681,22 @@ describe("loadConfig", () => {
     })
   })
 
+  describe("UPLOAD_LINKS_ENABLED", () => {
+    it("defaults to false", () => {
+      expect(loadConfig(EMPTY_ENV).uploadLinksEnabled).toBe(false)
+    })
+
+    it("turns upload links on with true", () => {
+      expect(loadConfig({ UPLOAD_LINKS_ENABLED: "true" }).uploadLinksEnabled).toBe(true)
+    })
+
+    it("refuses a value that is not a boolean", () => {
+      expect(() => loadConfig({ UPLOAD_LINKS_ENABLED: "yes" })).toThrow(
+        new EnvVarError(`"UPLOAD_LINKS_ENABLED" ${BOOLEAN_REQUIREMENT}`),
+      )
+    })
+  })
+
   describe("READONLY_MODE", () => {
     it("defaults to false when unset", () => {
       const config = loadConfig(EMPTY_ENV)

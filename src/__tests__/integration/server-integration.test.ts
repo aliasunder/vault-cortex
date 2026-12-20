@@ -2325,13 +2325,18 @@ describe("READONLY_MODE=true", () => {
   let client: Client
   let cleanup: (() => Promise<void>) | undefined
   let vaultPath: string
+  let port: number
 
   beforeAll(async () => {
     const server = await startServer(await freePort(), {
       READONLY_MODE: "true",
+      // On as well, so these tests show read-only mode hides the link tool and
+      // mounts no upload route even when upload links are turned on.
+      UPLOAD_LINKS_ENABLED: "true",
     })
     cleanup = server.cleanup
     vaultPath = server.vaultPath
+    port = server.port
     client = await createTestClient(server.port)
   }, 30_000)
 
@@ -2368,6 +2373,19 @@ describe("READONLY_MODE=true", () => {
     const names = await promptNames(client)
     expect(names).toHaveLength(2)
     expect(names).toEqual(["daily-review", "vault-orientation"])
+  })
+
+  it("serves no upload route, though upload links are on", async () => {
+    const response = await fetch(`http://127.0.0.1:${port}/upload`, {
+      method: "PUT",
+      headers: { Authorization: "Bearer made-up-code" },
+      body: "text",
+    })
+
+    expect(response.status).toBe(404)
+    // Express's own 404 page, not the upload route's answer: its HTML wrapper
+    // is Express's to change, so only the line it names is pinned.
+    expect(await response.text()).toContain("Cannot PUT /upload")
   })
 
   it("read tools work", async () => {
