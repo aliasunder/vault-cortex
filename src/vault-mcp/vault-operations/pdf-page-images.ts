@@ -7,6 +7,7 @@ import { truncateToCodePointLimit } from "../../utils/truncate-to-code-point-lim
 import type { FittedImage } from "../../utils/fit-image-to-byte-budget.js"
 import { canvasImport, createPdfDocumentProxy } from "../obsidian-markdown/pdf-engine.js"
 import { describePdfOpenFailure } from "./asset-text.js"
+import { capErrorText } from "./pdf-extraction-protocol.js"
 
 /**
  * This module renders a PDF's first pages as images fitted to a byte budget, the work behind a
@@ -24,7 +25,7 @@ export type RenderedPdfPage = Readonly<{
   originalBytes: number
 }>
 
-/** A page that failed, with its error as describeErrorForLog writes it. */
+/** A page that failed, with its error as describeErrorForLog writes it, cut by capErrorText. */
 type PdfPageFailure = Readonly<{ pageNumber: number; error: string; cause?: string | undefined }>
 
 /** Why rendering ended before the last page it was asked for. */
@@ -59,9 +60,22 @@ const NEXT_PAGE_TIME_FACTOR = 1.5
 // No real document title comes near this length.
 const PDF_TITLE_CODE_POINT_LIMIT = 1000
 
+/** Matches control characters and line breaks, which would let a title add lines to the read's
+ *  metadata text. */
+const TITLE_BREAKS_PATTERN = /[\p{Cc}\p{Zl}\p{Zp}]+/gu
+
 // Time kept back from the deadline for the reply to reach the server and for the document to be
 // destroyed after the last page.
 const REPLY_RESERVE_MS = 500
+
+/** The error as describeErrorForLog writes it, each part cut by capErrorText. */
+const describeRenderError = (error: unknown): { error: string; cause?: string } => {
+  const { error: errorText, cause } = describeErrorForLog(error)
+
+  return cause === undefined
+    ? { error: capErrorText(errorText) }
+    : { error: capErrorText(errorText), cause: capErrorText(cause) }
+}
 
 /** pdf.js's refusal to open the file is rethrown as the server's own message,
  *  with pdf.js's error as the cause. */
@@ -164,7 +178,7 @@ const renderPdfPageImages = async (params: {
       } catch (error) {
         // fitImageToByteBudget wraps a page it cannot decode in a generic message, so the
         // decoder's reason is only in the cause, which describeErrorForLog keeps too
-        pageFailures.push({ pageNumber, ...describeErrorForLog(error) })
+        pageFailures.push({ pageNumber, ...describeRenderError(error) })
       }
       slowestPageMs = Math.max(slowestPageMs, now() - pageStartedAt)
 
@@ -175,7 +189,7 @@ const renderPdfPageImages = async (params: {
       try {
         await proxy.cleanup()
       } catch (error) {
-        stop = { reason: "cleanup", afterPage: pageNumber, ...describeErrorForLog(error) }
+        stop = { reason: "cleanup", afterPage: pageNumber, ...describeRenderError(error) }
         break
       }
     }
@@ -186,7 +200,10 @@ const renderPdfPageImages = async (params: {
       pages,
       title:
         typeof title === "string"
-          ? truncateToCodePointLimit(title, PDF_TITLE_CODE_POINT_LIMIT)
+          ? truncateToCodePointLimit(
+              title.replace(TITLE_BREAKS_PATTERN, " "),
+              PDF_TITLE_CODE_POINT_LIMIT,
+            )
           : undefined,
       totalPages,
       pageFailures,

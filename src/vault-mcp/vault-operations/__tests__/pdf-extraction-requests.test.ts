@@ -137,3 +137,27 @@ describe("tool reads re-check the entry a path opens", () => {
     )
   })
 })
+
+describe("failure replies", () => {
+  it("cuts an error message past 4,096 code points before it is sent", async () => {
+    vi.mocked(vaultFs.readAsset).mockRejectedValueOnce(new Error("x".repeat(10_000)))
+    onTestFinished(() => {
+      vi.mocked(vaultFs.readAsset).mockReset()
+    })
+    const request: PdfRequest = {
+      kind: "index",
+      requestId: 9,
+      vaultPath: "/vault",
+      path: "crafted.pdf",
+      maxFileBytes: 1_000_000,
+      deadlineAt: Date.now() + DISTANT_DEADLINE_MS,
+    }
+
+    expect(await pdfExtractionRequests.serveRequest(request)).toEqual({
+      kind: "failure",
+      requestId: 9,
+      name: "Error",
+      message: `${"x".repeat(4095)}…`,
+    })
+  })
+})

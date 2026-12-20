@@ -1,8 +1,21 @@
 /** The zod schemas of the IPC requests and replies between the PDF extractor and its child. */
 
 import { z } from "zod"
+import { truncateToCodePointLimit } from "../../utils/truncate-to-code-point-limit.js"
 
 const requestIdSchema = z.number().int().nonnegative()
+
+// A PDF can make pdf.js quote any string it holds in an error, so error text from the child is cut
+// to this length before it is sent; a longer one breaks the protocol.
+const MAX_ERROR_TEXT_CODE_POINTS = 4096
+// A code point takes at most two UTF-16 units, which is what zod's max counts.
+const errorTextSchema = z.string().max(MAX_ERROR_TEXT_CODE_POINTS * 2)
+
+/** Error text the child sends, cut to MAX_ERROR_TEXT_CODE_POINTS with an ellipsis when longer. */
+export const capErrorText = (text: string): string => {
+  if (truncateToCodePointLimit(text, MAX_ERROR_TEXT_CODE_POINTS) === text) return text
+  return truncateToCodePointLimit(text, MAX_ERROR_TEXT_CODE_POINTS - 1) + "…"
+}
 
 // The child has no environment of its own, so the vault path and byte cap travel with each request.
 const requestFields = {
@@ -65,8 +78,8 @@ const fittedImageSchema = z.object({
 })
 
 const errorFields = {
-  error: z.string(),
-  cause: z.string().optional(),
+  error: errorTextSchema,
+  cause: errorTextSchema.optional(),
 }
 
 /** The child's PdfPageImages (pdf-page-images.ts) with each image as base64, plus the file's size
@@ -127,9 +140,9 @@ export const pdfReplySchema = z.discriminatedUnion("kind", [
     requestId: requestIdSchema,
     /** The error's class name, so the parent rebuilds the error an MCP tool handler would have
      *  seen had the extraction run in the server process. */
-    name: z.string(),
-    message: z.string(),
-    cause: z.string().optional(),
+    name: errorTextSchema,
+    message: errorTextSchema,
+    cause: errorTextSchema.optional(),
     /** The errno code and syscall of a Node error, so the rebuilt error gets the same
      *  vault-relative path and remedy text as an in-process one. */
     systemError: z.object({ code: z.string(), syscall: z.string() }).optional(),

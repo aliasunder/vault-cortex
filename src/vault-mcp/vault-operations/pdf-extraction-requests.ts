@@ -15,6 +15,7 @@ import { assertNotMarkdownNote, resolveStoredPath, vaultFs } from "./vault-files
 import { buildPdfTextResult, describePdfOpenFailure } from "./asset-text.js"
 import { pdfPageImages } from "./pdf-page-images.js"
 import {
+  capErrorText,
   isToolRead,
   type FittedImageReply,
   type PdfRequest,
@@ -170,9 +171,9 @@ const errorToFailureReply = (params: { error: unknown; request: PdfRequest }): P
   return {
     kind: "failure",
     requestId: request.requestId,
-    name: error instanceof Error ? error.name : "Error",
-    message: description.replace(FORMATTED_ERROR_NAME_PREFIX, ""),
-    ...(errorCause !== undefined ? { cause: describeError(errorCause) } : {}),
+    name: capErrorText(error instanceof Error ? error.name : "Error"),
+    message: capErrorText(description.replace(FORMATTED_ERROR_NAME_PREFIX, "")),
+    ...(errorCause !== undefined ? { cause: capErrorText(describeError(errorCause)) } : {}),
     ...(systemError ? { systemError } : {}),
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { pdfReplySchema, pdfRequestSchema } from "../pdf-extraction-protocol.js"
+import { capErrorText, pdfReplySchema, pdfRequestSchema } from "../pdf-extraction-protocol.js"
 
 const requestFields = {
   requestId: 7,
@@ -178,6 +178,25 @@ describe("PDF extraction protocol", () => {
       rejectedPaths: [["message"]],
     },
     {
+      label: "a failure message longer than the error text limit",
+      reply: { kind: "failure", requestId: 7, name: "Error", message: "x".repeat(8193) },
+      rejectedPaths: [["message"]],
+    },
+    {
+      label: "a page failure longer than the error text limit",
+      reply: {
+        kind: "pages-result",
+        requestId: 7,
+        result: {
+          pages: [],
+          totalPages: 1,
+          fileBytes: 50_000,
+          pageFailures: [{ pageNumber: 1, error: "x".repeat(8193) }],
+        },
+      },
+      rejectedPaths: [["result", "pageFailures", 0, "error"]],
+    },
+    {
       label: "an unknown OOM preference",
       reply: { kind: "ready", oomPreference: "assumed" },
       rejectedPaths: [["oomPreference"]],
@@ -210,6 +229,21 @@ describe("PDF extraction protocol", () => {
     const parsed = pdfReplySchema.safeParse(reply)
 
     expect(parsed.error?.issues.map((issue) => issue.path)).toEqual(rejectedPaths)
+  })
+
+  it("keeps error text within 4,096 code points as it is", () => {
+    expect(capErrorText("😀".repeat(4096))).toBe("😀".repeat(4096))
+  })
+
+  it("cuts error text past 4,096 code points to 4,095 and an ellipsis", () => {
+    expect(capErrorText("😀".repeat(4097))).toBe(`${"😀".repeat(4095)}…`)
+  })
+
+  it("accepts a failure message at the error text limit, cut by capErrorText", () => {
+    const message = capErrorText("😀".repeat(10_000))
+    const reply = { kind: "failure", requestId: 7, name: "Error", message }
+
+    expect(pdfReplySchema.parse(reply)).toEqual(reply)
   })
 
   it("carries image and page requests with their output budgets across serialization", () => {
