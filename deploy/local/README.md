@@ -412,8 +412,7 @@ your `PUBLIC_URL`.
   returns works only on this computer, even after
   [Other computers on your network](#other-computers-on-your-network).
 
-A tunnel
-or proxy in front of the server (see
+A tunnel or proxy in front of the server (see
 [Sharing](#sharing-a-vault-with-several-people)) must accept a body up to
 `MAX_FILE_BYTES`; nginx refuses a body over 1 MB until you raise
 `client_max_body_size`.

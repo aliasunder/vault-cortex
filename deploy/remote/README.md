@@ -740,8 +740,8 @@ Allowed websites, or the agent's `curl` cannot reach it.
 
 A proxy in front of the server must accept a body up to `MAX_FILE_BYTES`:
 
-- API Gateway stops at 10 MB and 30 seconds.
-- nginx stops at 1 MB until you raise `client_max_body_size`.
+- API Gateway refuses a request over 10 MB, or one that takes over 30 seconds.
+- nginx refuses a body over 1 MB until you raise `client_max_body_size`.
 
 Obsidian Sync carries a saved file to your other devices only up to your plan's
 limit ([5 MB on Standard, 200 MB on Plus](https://obsidian.md/sync)).
