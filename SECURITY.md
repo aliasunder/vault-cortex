@@ -155,8 +155,8 @@ These effects are by design:
   image or PDF whose bytes the client chooses, and a script a plugin runs
   (Templater's user scripts, Dataview's `dv.view()`), just as a note's
   `dataviewjs` block runs. A write checks only that an image's or PDF's
-  bytes match the extension's format, and `vault_move_file` gives a file any
-  non-markdown extension with no format check.
+  bytes match the extension's format, and `vault_move_file` can rename a file
+  to any non-markdown extension with no format check.
 - A delete follows the vault's "Deleted files" setting, for notes and files
   alike. Under Obsidian Sync it is permanent on the server, and Sync's
   version history is the recovery path.
