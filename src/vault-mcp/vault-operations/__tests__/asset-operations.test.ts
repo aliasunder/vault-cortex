@@ -1727,7 +1727,7 @@ describe("writeAssetContent — images and PDFs", () => {
       ),
     ).rejects.toThrow(
       new Error(
-        'cannot write "alias-of-photo.png" as PNG: the name it is stored under is not a PNG file',
+        'cannot write "alias-of-photo.png" as PNG: the name it is stored under has another extension',
       ),
     )
     expect(await readdir(vaultPath)).toEqual(["photo.jpg"])
@@ -1752,7 +1752,7 @@ describe("writeAssetContent — images and PDFs", () => {
       ),
     ).rejects.toThrow(
       new Error(
-        'cannot write "alias-of-data.png" as PNG: the name it is stored under is not a PNG file',
+        'cannot write "alias-of-data.png" as PNG: the name it is stored under has another extension',
       ),
     )
     expect(await readdir(vaultPath)).toEqual(["data.dat"])
@@ -2044,7 +2044,9 @@ describe("guards on the entry a path opens", () => {
         logger,
       ),
     ).rejects.toThrow(
-      new Error('cannot write "alias-of-report" as text: images and PDFs are binary files'),
+      new Error(
+        'cannot write "alias-of-report" as text: the name it is stored under is an image or PDF',
+      ),
     )
     expect(await readdir(vaultPath)).toEqual(["report.pdf"])
     expect(await readFile(join(vaultPath, "report.pdf"), "utf8")).toBe("%PDF-1.4")

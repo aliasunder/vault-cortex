@@ -381,13 +381,15 @@ const assertExistingFileNotRefusedAsBinary = async (params: {
   )
 }
 
-/** Refuses text for an image or a PDF, judged by kindPath's extension and
- *  reported for path. */
+/** Refuses text when kindPath, the name a file is stored under, has an image
+ *  or PDF extension; the message names path, the spelling sent. */
 const assertNotImageOrPdf = (params: { kindPath: string; path: string }): void => {
   const fileKind = getFileKind(params.kindPath)
 
   if (fileKind !== "image" && fileKind !== "pdf") return
-  throw new Error(`cannot write "${params.path}" as text: images and PDFs are binary files`)
+  throw new Error(
+    `cannot write "${params.path}" as text: the name it is stored under is an image or PDF`,
+  )
 }
 
 /** The format each image and PDF extension holds; these paths take their
@@ -514,7 +516,7 @@ const assertStoredKindMatches = (params: {
 
       const formatName = BINARY_FILE_FORMAT_NAMES[prepared.format]
       throw new Error(
-        `cannot write "${path}" as ${formatName}: the name it is stored under is not a ${formatName} file`,
+        `cannot write "${path}" as ${formatName}: the name it is stored under has another extension`,
       )
     }
   }
