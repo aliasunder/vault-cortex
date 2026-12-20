@@ -167,8 +167,8 @@ ${PATH_SAFETY_ERROR_ENTRY}
 - "invalid .canvas JSON" — the canvas file is empty or not valid JSON; set raw: true to read its source as text
 - "PDF has no extractable text" — the PDF contains no text (scanned or image-only); the error states the page count. Set raw: true to render pages as images instead
 - "PDF is password-protected" — read an unprotected copy instead
-- "PDF is damaged or not a PDF" / "could not decode image" — the PDF or image does not parse, or the image is over about 268 million pixels; any other PDF or image error comes back in the reading library's own words. Replace or re-export the file
-- "PDF page rendering failed" / "PDF page rendering stopped" — read it without raw: true to get its text instead; if that read also finds no text, this tool can't read the PDF
+- "PDF is damaged or not a PDF" / "could not decode image" — the PDF or image does not parse, or the image is over about 268 million pixels; other PDF or image errors come back in the reading library's own words. Replace or re-export the file
+- "PDF page rendering failed" / "PDF page rendering stopped" — retry later when the message says to; otherwise read without raw: true; if that finds no text, this tool can't read the PDF
 - "image cannot be fitted into …" — the image is over the image output budget even after shrinking; ask the server's operator to raise MAX_IMAGE_OUTPUT_BYTES
 ${FILESYSTEM_ERROR_ENTRY}
 - "file changed while reading" — retry the read

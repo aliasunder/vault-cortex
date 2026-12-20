@@ -444,8 +444,7 @@ Link queries use a `links` table populated during indexing:
 
    `raw: true` switches to page-image mode, which runs in the PDF child: each page is rendered at 2× scale via `unpdf`'s `renderPageAsImage` with `@napi-rs/canvas` (prebuilt Skia, no system deps), then fitted through the same byte-budget pipeline as regular images. The total image budget is divided evenly across rendered pages (capped at `MAX_PDF_RENDER_PAGES`, default 5). The child frees each page's decoded images before the next, and starts a page only when it would likely finish before the request's deadline, so a slow render returns the pages it finished and says it stopped early. Scanned or image-only PDFs with no extractable text work in raw mode — the model's own vision handles recognition.
 
-   **Fonts:** every PDF read, the child's text extraction and the server's page
-   rendering alike, goes through `obsidian-markdown/pdf-engine.ts`, which swaps
+   **Fonts:** every PDF read, text extraction and page rendering alike, goes through `obsidian-markdown/pdf-engine.ts`, which swaps
    unpdf's bundled build for the `pdfjs-dist` legacy Node build and opens
    documents with `disableFontFace` plus the bundled standard fonts and cMaps,
    so glyphs come from font data, never host fonts. unpdf's own defaults fall
