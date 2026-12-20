@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { chooseVault } from "../vault-choice.js"
-import { createScriptedPrompts, fetchNever } from "../../__tests__/command-stubs.js"
+import { createScriptedPrompts, fetchNever, jsonResponse } from "../../__tests__/command-stubs.js"
 
 // The pinned obsidian-headless CLI derives this hash for the password
 // "correct horse battery" and the salt "vault-salt-1" at encryption version 3
@@ -22,13 +22,6 @@ const ENCRYPTED_ENTRY = {
 // An escape sequence that erases the line, then a carriage return.
 const LISTED_NAME_WITH_CONTROLS = "Notes\u001b[2K\rMine"
 const SHOWN_NAME_WITH_CONTROLS = "Notes\uFFFD[2K\uFFFDMine"
-
-const jsonResponse = (body: unknown): Response => {
-  return new Response(JSON.stringify(body), {
-    status: 200,
-    headers: { "Content-Type": "application/json" },
-  })
-}
 
 const readRequestBody = (init: RequestInit | undefined): Record<string, unknown> => {
   const body: unknown = JSON.parse(String(init?.body))

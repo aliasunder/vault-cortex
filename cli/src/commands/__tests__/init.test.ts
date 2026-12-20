@@ -25,6 +25,7 @@ import {
   dockerReadyEmptyHost,
   fetchNever,
   fetchOk,
+  jsonResponse,
   NO_RUNTIME_GUIDANCE,
   notRunningGuidance,
   runOnFakeTimers,
@@ -58,13 +59,6 @@ const readEnvLines = (targetDir: string): string[] => {
 /** Every uncommented line that sets the var, so a duplicate fails the assertion too. */
 const readActiveLines = (targetDir: string, name: string): string[] => {
   return readEnvLines(targetDir).filter((line) => line.startsWith(`${name}=`))
-}
-
-const jsonResponse = (body: unknown): Response => {
-  return new Response(JSON.stringify(body), {
-    status: 200,
-    headers: { "Content-Type": "application/json" },
-  })
 }
 
 const readRequestToken = (init: RequestInit | undefined): unknown => {
