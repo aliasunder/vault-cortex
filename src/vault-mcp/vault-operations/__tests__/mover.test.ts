@@ -5969,6 +5969,55 @@ describe("moveFile — an image or PDF over the text limit given another kind", 
     expect(await readNote("Hub.md")).toBe("![[Scans/scan.pdf]]\n")
   })
 
+  it("refuses the move of an image whose extension is in upper case", async () => {
+    const { writeBytes, readBytes, moveFile, noteExists } = setupVault()
+    await writeBytes("Photo.PNG", OVER_LIMIT_BYTES)
+
+    await expect(
+      moveFile({ oldPath: "Photo.PNG", newPath: "Photo.txt", maxTextBytes: TEXT_LIMIT_BYTES }),
+    ).rejects.toThrow(
+      new Error(
+        'cannot move "Photo.PNG" to "Photo.txt": it is 17 bytes, and an image or PDF over 16 bytes keeps an image or PDF extension',
+      ),
+    )
+    expect(await readBytes("Photo.PNG")).toEqual(OVER_LIMIT_BYTES)
+    expect(await noteExists("Photo.txt")).toBe(false)
+  })
+
+  it("reads the source's size while the move holds the source's lock", async () => {
+    const { vault, writeBytes, moveFile } = setupVault()
+    await writeBytes("scan.pdf", OVER_LIMIT_BYTES)
+    const sourceFullPath = join(vault, "scan.pdf")
+    const actualFsPromises =
+      await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+    // An upload that took the source's lock between the size read and the
+    // rename could grow the file after the check passed, so each stat of the
+    // source records whether a write could take that lock at that moment.
+    const sourceLockHeldAtStat: boolean[] = []
+    const isSourceLockHeld = (): boolean => {
+      try {
+        void withExclusiveFileLock(sourceFullPath, async () => {})
+        return false
+      } catch {
+        return true
+      }
+    }
+    vi.mocked(stat).mockImplementation(async (path, options) => {
+      if (path === sourceFullPath) sourceLockHeldAtStat.push(isSourceLockHeld())
+      return actualFsPromises.stat(path, options)
+    })
+    onTestFinished(() => vi.mocked(stat).mockRestore())
+
+    await expect(
+      moveFile({ oldPath: "scan.pdf", newPath: "scan.txt", maxTextBytes: TEXT_LIMIT_BYTES }),
+    ).rejects.toThrow(
+      new Error(
+        'cannot move "scan.pdf" to "scan.txt": it is 17 bytes, and an image or PDF over 16 bytes keeps an image or PDF extension',
+      ),
+    )
+    expect(sourceLockHeldAtStat).toEqual([true])
+  })
+
   it("moves a PDF exactly at the limit to another kind", async () => {
     const { writeBytes, readBytes, moveFile } = setupVault()
     const atLimitBytes = Buffer.alloc(TEXT_LIMIT_BYTES, "x")
@@ -5992,7 +6041,7 @@ describe("moveFile — an image or PDF over the text limit given another kind", 
   it.each([
     { label: "another PDF name", newPath: "Archive/scan-2026.pdf" },
     { label: "an image extension", newPath: "scan.png" },
-  ])("moves an image or PDF over the limit to $label", async ({ newPath }) => {
+  ])("moves a PDF over the limit to $label", async ({ newPath }) => {
     const { writeBytes, readBytes, moveFile } = setupVault()
     await writeBytes("scan.pdf", OVER_LIMIT_BYTES)
 

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import { request, type ClientRequest, type IncomingMessage } from "node:http"
 import type { AddressInfo } from "node:net"
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import express from "express"
@@ -649,6 +649,43 @@ describe("PUT /upload", () => {
     // A failure of the server would leave the link usable; three refusals end it.
     expect(laterAnswer.status).toBe(404)
   })
+
+  it.each([
+    {
+      label: "a grandparent folder that is a file",
+      path: "attachments/2026/dot.png",
+      breakPath: async (vaultPath: string): Promise<void> => {
+        await writeFile(join(vaultPath, "attachments"), "a file, not a folder")
+      },
+      text: "[Error]: ENOTDIR: not a directory, mkdir 'attachments/2026'. A folder in the path is an existing file; choose a path whose folders are folders.\n",
+    },
+    {
+      label: "a symlink loop",
+      path: "loop/dot.png",
+      breakPath: async (vaultPath: string): Promise<void> => {
+        await symlink("loop", join(vaultPath, "loop"))
+      },
+      text: "[Error]: ELOOP: too many symbolic links encountered, lstat 'loop/dot.png'. The path goes through a symbolic-link loop; ask the vault's owner to fix the link.\n",
+    },
+  ])(
+    "refuses an upload through $label, and the third such refusal ends the link",
+    async ({ path, breakPath, text }) => {
+      const server = await startUploadServer()
+      const code = server.createLink(path)
+      await breakPath(server.vaultPath)
+
+      const refusedAnswers = []
+      for (let attempt = 1; attempt <= 3; attempt += 1) {
+        refusedAnswers.push(await upload({ port: server.port, code, body: pngBytes }))
+      }
+      const laterAnswer = await upload({ port: server.port, code, body: pngBytes })
+
+      expect(
+        refusedAnswers.map((answer) => ({ status: answer.status, text: answer.text })),
+      ).toEqual(Array.from({ length: 3 }, () => ({ status: 400, text })))
+      expect(laterAnswer.status).toBe(404)
+    },
+  )
 
   it("takes the Bearer scheme in any letter case", async () => {
     const server = await startUploadServer()
