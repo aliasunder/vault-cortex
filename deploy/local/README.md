@@ -341,8 +341,8 @@ For each install:
   `docker volume rm work_mcp_data`.
 
 **Lost track of an install?** `npx vault-cortex@latest list` shows every
-install on this machine, set up with the CLI or Compose, with its name, state,
-port and folder. An install built from source isn't listed.
+install on this machine with its name, state, port and folder. An install
+built from source isn't listed.
 
 ## Windows (Docker Desktop)
 

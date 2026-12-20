@@ -247,14 +247,12 @@ npx vault-cortex@latest list
 
 Each row gives the install's name, mode, state, host port and folder. The
 state is running, restarting or stopped, or `data only` for a CLI or Compose
-install's data volumes left without a container. Pass a CLI install's folder
-with `--dir` to its other commands, and run a Compose install's
-`docker compose` commands from its folder.
+install's data volumes left without a container. Manage an install from its
+folder: pass a CLI install's folder as `--dir` to its other commands, and run a
+Compose install's `docker compose` commands there.
 
-- Installs set up with the CLI or Docker Compose show their folder.
-- A `data only` row can be another app's volume with a matching name, so
-  check it with `docker volume inspect` before you remove it.
-- An install built from source, with `docker-compose.local.yml`, isn't listed.
+A `data only` row can be another app's volume with a matching name, so check it
+with `docker volume inspect` before you remove it.
 
 ## get-sync-token
 
