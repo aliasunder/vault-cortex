@@ -9,7 +9,7 @@
  * The header a CDN writes the visitor's address into, which the server trusts
  * when TRUST_CDN_CLIENT_IP_HEADER is true. Only the client-certificate
  * requirement keeps clients from sending it to the gateway themselves.
- * src/client-ip.ts reads it under the same name.
+ * src/vault-mcp/http/client-ip.ts reads it under the same name.
  */
 const CDN_CLIENT_IP_HEADER = "CDN-Client-IP"
 
@@ -54,9 +54,9 @@ export const resolveGatewayDomain = ({
   /** The DISABLE_EXECUTE_API_ENDPOINT value; only "true", in any letter case, turns it on. */
   disableExecuteApiEndpointSetting: string | undefined
 }): GatewayDomain => {
-  const closesDefaultHostname = disableExecuteApiEndpointSetting?.toLowerCase() === "true"
+  const disableExecuteApiEndpoint = disableExecuteApiEndpointSetting?.toLowerCase() === "true"
 
-  if (customDomainTruststoreUri && !closesDefaultHostname) {
+  if (customDomainTruststoreUri && !disableExecuteApiEndpoint) {
     throw new Error(
       "CUSTOM_DOMAIN_TRUSTSTORE_URI requires DISABLE_EXECUTE_API_ENDPOINT=true — " +
         "the default execute-api hostname would still accept clients without a " +
@@ -64,7 +64,7 @@ export const resolveGatewayDomain = ({
     )
   }
 
-  if (closesDefaultHostname && !customDomain) {
+  if (disableExecuteApiEndpoint && !customDomain) {
     throw new Error(
       "DISABLE_EXECUTE_API_ENDPOINT requires CUSTOM_DOMAIN — without a " +
         "custom domain the API would have no hostname left.",
@@ -92,7 +92,7 @@ export const resolveGatewayDomain = ({
     // external DNS provider) and requires the pre-issued cert instead of
     // provisioning one.
     domain: { name: customDomain, dns: false, cert: customDomainCertArn },
-    disableExecuteApiEndpoint: closesDefaultHostname,
+    disableExecuteApiEndpoint,
     mutualTlsAuthentication: customDomainTruststoreUri
       ? { truststoreUri: customDomainTruststoreUri }
       : undefined,

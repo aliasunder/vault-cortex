@@ -170,7 +170,7 @@ describe("setup-server entry point", () => {
     expect(rejectionRecords).toEqual([
       {
         timestamp: expect.any(String),
-        source: expect.stringMatching(/^http-error-middleware\.ts:\d+$/),
+        source: expect.stringMatching(/^error-handler\.ts:\d+$/),
         level: "warn",
         name: "vault-cortex",
         message: "request_body_rejected",

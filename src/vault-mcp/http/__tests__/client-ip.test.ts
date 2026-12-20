@@ -4,7 +4,7 @@ import {
   TIMING_FLOOR_MS,
   assertLinearGrowth,
   measureCpuMedians,
-} from "../vault-mcp/obsidian-markdown/__tests__/helpers/linear-timing.js"
+} from "../../obsidian-markdown/__tests__/helpers/linear-timing.js"
 
 describe("createClientIpResolver Forwarded header fallback with the CDN header setting off", () => {
   const requestWith = (

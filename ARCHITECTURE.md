@@ -156,7 +156,7 @@ graph TB
 
 ### MCP requests and sessions
 
-`/mcp` speaks two MCP protocols, with the same tools, prompts and guards. After the guards, `mcp-core/mcp-router.ts` reads the protocol version a request names and hands it to that protocol's handler:
+`/mcp` speaks two MCP protocols, with the same tools, prompts and guards. After the guards, `mcp-core/mcp-routes.ts` reads the protocol version a request names and hands it to that protocol's handler:
 
 - **2026-07-28** has no sessions. `mcp-core/sessionless-handler.ts` gives each request its own server instance and drops it once the answer is sent, so a client has nothing to reopen after a restart. The request acts under the sign-in its token names.
 - **2025-11-25 and earlier** open with `initialize`, which gets a server instance and a session in `mcp-core/session-handler.ts`.
@@ -851,7 +851,7 @@ unauthenticated probe. A Lambda deny is a fixed, uncustomizable **403** on HTTP
 APIs, which MCP clients treat as a broken server rather than a sign-in prompt.
 
 **Layer 2 — Express middleware** (MCP SDK's `requireBearerAuth`, applied to the
-`/mcp` routes in `mcp-core/mcp-router.ts`):
+`/mcp` routes in `mcp-core/mcp-routes.ts`):
 The OAuth provider's `verifyAccessToken()` accepts both static tokens and
 JWTs. It independently verifies JWT signature and binding, then enforces expiry
 and revocation. An expired token stops here with **401** and
@@ -1057,7 +1057,7 @@ ORIGIN_URL** callout under
 gives each topology's values.
 
 Each limiter keys on `ipKeyGenerator` of the client IP that
-`createClientIpResolver` (`src/client-ip.ts`) resolves, in place of
+`createClientIpResolver` (`http/client-ip.ts`) resolves, in place of
 express-rate-limit's default key generator, so the library's proxy-header
 checks, which live in that default, do not fire behind the reverse proxy;
 its other validators still run. A tripped OAuth limiter emits an
@@ -1663,12 +1663,13 @@ Docker hardening, and durability seatbelts above.
   `deleteAsset`) and `moveNoteOrFile` (behind `moveNote` and `moveFile`)
   check existence inside the lock, so a missing note or file returns the
   "not found" error the tools document instead of Node's ENOENT text.
-- **Request bodies** (`src/http-error-middleware.ts`): `POST /mcp` parses
-  JSON up to 5 MB only after the token check, so a request without a valid
-  token is refused before its body is read, and checks the token again once
-  the body has arrived, so a token revoked during a slow upload runs nothing.
-  A malformed or oversized body gets its 4xx and a one-line warning; other
-  failures answer 500 and log their stack.
+- **Request bodies** (`mcp-core/mcp-routes.ts`,
+  `http/middleware/error-handler.ts`): `POST /mcp` parses JSON up to 5 MB only
+  after the token check, so a request without a valid token is refused before
+  its body is read, and checks the token again once the body has arrived, so a
+  token revoked during a slow upload runs nothing. A malformed or oversized
+  body gets its 4xx and a one-line warning; other failures answer 500 and log
+  their stack.
 
 #### Memory layer safety
 

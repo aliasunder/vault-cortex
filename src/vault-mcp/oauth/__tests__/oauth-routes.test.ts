@@ -13,8 +13,8 @@ import {
 } from "@modelcontextprotocol/core"
 import { createOAuthProvider } from "../oauth-provider.js"
 import type { OAuthProvider } from "../oauth-provider.js"
-import { createClientIpResolver } from "../../../client-ip.js"
-import { createErrorMiddleware } from "../../../http-error-middleware.js"
+import { createClientIpResolver } from "../../http/client-ip.js"
+import { createErrorHandler } from "../../http/middleware/error-handler.js"
 import { createOAuthRoutes } from "../oauth-routes.js"
 import { renderClosedRequestPage } from "../pages/closed-request-page.js"
 import { renderUnknownClientPage } from "../pages/unknown-client-page.js"
@@ -1545,7 +1545,7 @@ describe("OAuth refresh over HTTP", () => {
     })
     const app = express()
     app.use(router)
-    app.use(createErrorMiddleware({ resolveClientIp }))
+    app.use(createErrorHandler({ resolveClientIp }))
     const server = await new Promise<Server>((resolve) => {
       const listening = app.listen(0, () => resolve(listening))
     })

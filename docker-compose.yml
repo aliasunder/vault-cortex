@@ -8,7 +8,7 @@
 #
 # API Gateway handles TLS + auth upstream. vault-cortex ALSO validates
 # the bearer token in-process (Express middleware) as defense in
-# depth — see src/vault-mcp/mcp-core/mcp-router.ts. Port 8000 is published
+# depth — see src/vault-mcp/mcp-core/mcp-routes.ts. Port 8000 is published
 # on every IPv4 address unless BIND_ADDRESS says otherwise (see the ports
 # line), and unauthenticated requests are rejected at the application layer.
 

@@ -11,8 +11,8 @@ import Database from "better-sqlite3"
 import express from "express"
 import { onTestFinished, vi } from "vitest"
 import { OAuthClientInformationFullSchema, OAuthTokensSchema } from "@modelcontextprotocol/core"
-import { createClientIpResolver } from "../../../../client-ip.js"
-import { createErrorMiddleware } from "../../../../http-error-middleware.js"
+import { createClientIpResolver } from "../../../http/client-ip.js"
+import { createErrorHandler } from "../../../http/middleware/error-handler.js"
 import { logger } from "../../../../logger.js"
 import type { MemberSecret } from "../../../config.js"
 import { createOAuthProvider } from "../../oauth-provider.js"
@@ -163,7 +163,7 @@ export const startOAuthServer = async ({
       logger,
     }),
   )
-  app.use(createErrorMiddleware({ resolveClientIp }))
+  app.use(createErrorHandler({ resolveClientIp }))
   const server = await new Promise<Server>((resolve) => {
     const listening = app.listen(0, () => resolve(listening))
   })

@@ -5,8 +5,8 @@ import { randomUUID } from "node:crypto"
 import type { Request, Response } from "express"
 import { toNodeHandler } from "@modelcontextprotocol/node"
 import { createMcpHandler } from "@modelcontextprotocol/server"
-import type { ClientIpResolver } from "../../client-ip.js"
-import { headerAsString } from "../../auth.js"
+import type { ClientIpResolver } from "../http/client-ip.js"
+import { headerAsString } from "../http/utils/header-as-string.js"
 import { logger } from "../../logger.js"
 import type { Logger } from "../../logger.js"
 import { describeErrorForLog } from "../../utils/describe-error.js"
@@ -113,7 +113,8 @@ export const createSessionlessHandler = ({
     // The adapter has a callback of its own, for a request it cannot convert.
     // Its promise resolves once the answer is sent or the client has gone, so
     // the status and the errors are final for the log line below.
-    await toNodeHandler(mcpHandler, { onerror: collectError })(req, res, req.body)
+    const nodeHandler = toNodeHandler(mcpHandler, { onerror: collectError })
+    await nodeHandler(req, res, req.body)
 
     logMcpResponse({ requestLogger, status: res.statusCode, reportedErrors })
   }
