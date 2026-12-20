@@ -10,7 +10,9 @@ import {
 } from "../../obsidian-markdown/__tests__/helpers/linear-timing.js"
 import { getUtf8BytePrefix } from "../../../utils/get-utf8-byte-prefix.js"
 import { svgPathData } from "./helpers/svg-path-data.js"
+import { MCP_JSON_BODY_LIMIT_BYTES } from "../../mcp-core/utils/mcp-request-limits.js"
 import {
+  isCanvasTooLargeToIndex,
   isHtmlOrScriptTooLargeToRead,
   readFileSearchText,
   splitDeepTextParts,
@@ -98,6 +100,12 @@ describe("readFileSearchText on a canvas", () => {
       status: "text",
       text: canvasJson,
     })
+  })
+
+  it("indexes a canvas whole up to the largest text file a client can write, and no larger", () => {
+    // Ties the two limits together: a client-written canvas must stay fully indexed
+    expect(isCanvasTooLargeToIndex(MCP_JSON_BODY_LIMIT_BYTES)).toBe(false)
+    expect(isCanvasTooLargeToIndex(MCP_JSON_BODY_LIMIT_BYTES + 1)).toBe(true)
   })
 
   it("keeps only the name of a canvas over the limit, without reading it", async () => {

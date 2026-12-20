@@ -27,13 +27,14 @@ export const MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES = 4 * 1024 * 1024
  *    request meanwhile, and attribute-heavy pages at 16 MiB took up to 1.7 s. */
 export const MAX_INDEXED_HTML_OR_SCRIPT_BYTES = 16 * 1024 * 1024
 
-/** A canvas larger than this is indexed by its name only, with no text and no links. A canvas
- *  is read and parsed whole on the main thread, and its parse holds about 30 times its size in
- *  memory: a 49 MiB canvas kept the server from answering for 9 seconds and took 1.7 GB, at
- *  every start too.
- *  The limit is the largest text file a client can write (MCP_JSON_BODY_LIMIT_BYTES in
- *  mcp-core/utils/mcp-request-limits.ts, which this layer cannot import), so any canvas a
- *  client writes stays fully indexed; change the two together. */
+/** A canvas larger than this is indexed by its name only, with no text and no links. The limit
+ *  bounds one cost and matches one other limit:
+ *  - a canvas is read and parsed whole on the main thread, and its parse holds about 30 times
+ *    its size in memory: a 49 MiB canvas kept the server from answering for 9 seconds and took
+ *    1.7 GB, at every start too;
+ *  - it equals the largest text file a client can write (MCP_JSON_BODY_LIMIT_BYTES in
+ *    mcp-core/utils/mcp-request-limits.ts, which this layer cannot import), so any canvas a
+ *    client writes stays fully indexed. Change the two together. */
 const MAX_INDEXED_CANVAS_BYTES = 5 * 1024 * 1024
 
 /** True for a canvas over MAX_INDEXED_CANVAS_BYTES. Search never reads or parses such a
@@ -164,8 +165,9 @@ export const fileTextToIndexedText = (params: {
 }): string => {
   switch (getFileKind(params.filePath)) {
     case "canvas":
-      // A canvas over the limit is never parsed, even when a caller passes its text in
-      // directly, as upsertFileNameOnly does with an empty text
+      // A canvas over the limit is never parsed, whatever text a caller passes:
+      // upsertFileNameOnly indexes such a canvas with an empty text, which the JSON parse
+      // would refuse with an error
       if (isCanvasTooLargeToIndex(params.fileBytes)) return ""
       return linearizeCanvas(params.fileText)
     case "html":

@@ -1890,7 +1890,8 @@ export const createSearchIndex = (
     logger: Logger,
   ): symbol => {
     const isCanvas = isCanvasPath(params.filePath)
-    // A canvas over the index limit is never parsed, so its row keeps no links
+    // A canvas over the index limit is never parsed, so it adds no links: upsertFileNameOnly
+    // passes such a canvas an empty text, which extractCanvasLinks would refuse
     const needsCanvasLinkExtraction = isCanvas && !isCanvasTooLargeToIndex(params.fileStat.size)
     const canvasLinks = needsCanvasLinkExtraction
       ? extractCanvasLinks(params.rawContent)
