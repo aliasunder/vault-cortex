@@ -211,17 +211,10 @@ export const vaultCortexCommand = (
 }
 
 /**
- * How to manage an install that `list` or init finds in another folder. Running a
- * CLI command on a Compose install's folder would turn its container into a
- * CLI one, which `docker compose up` then refuses, so the two are told apart.
- */
-const MANAGE_FROM_FOLDER = "--dir for a CLI install, docker compose there for a Compose install"
-
-/**
  * Sends a user who may be in the wrong folder back to their install before a
  * message suggests a new one, which would get a new token and port.
  */
-export const OTHER_FOLDER_HINT = `If you set up Vault Cortex in another folder, \`${vaultCortexCommand("list")}\` shows each install's folder; manage it from there: ${MANAGE_FROM_FOLDER}.`
+export const OTHER_FOLDER_HINT = `If you set up Vault Cortex in another folder, \`${vaultCortexCommand("list")}\` shows each install's folder. Pass that folder with --dir to manage a CLI install, or run docker compose in it to manage a Compose install.`
 
 /** Said when a command finds no .env in its folder. */
 export const buildNoEnvFoundMessage = (targetDir: string): string => {
@@ -258,6 +251,14 @@ export const UNKNOWN_FOLDER_NOTE =
 export const DATA_ONLY_NOTE =
   "Data only: volumes named like an install's data, with no container using them.\n" +
   "Another app's volumes can match, so check them with docker volume inspect before removing any."
+
+/**
+ * How to manage an install that `list` or init finds in another folder.
+ * Running start, restart, upgrade or configure's restart on a Compose install's
+ * folder re-creates its container as a CLI one, which `docker compose up` then
+ * refuses, so the two are told apart.
+ */
+const MANAGE_FROM_FOLDER = "--dir for a CLI install, docker compose there for a Compose install"
 
 export const LIST_OUTRO = `Manage an install from its folder: ${MANAGE_FROM_FOLDER}.`
 
