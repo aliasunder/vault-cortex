@@ -40,7 +40,8 @@ import {
  * 4. The request is sent with its deadline, and the child answers with a result or a failure
  *    reply.
  * 5. A child that exits, loses its IPC channel, breaks the protocol or has not answered by the
- *    deadline is killed; the next request starts a fresh one.
+ *    deadline is killed, and so is one that a reply leaves holding most of its data limit; the
+ *    next request starts a fresh one.
  *
  * The module-level functions below start the child and ready it (step 3), serve one request
  * (step 4) and report the failures of step 5. The queue (steps 1 and 2) and the kill in step 5
@@ -183,9 +184,6 @@ const extractionError = (request: QueuedPdfRequest, code: FailureCode): Error =>
   const message = extractionFailureMessage(request, code)
   return Object.assign(new Error(message), { pdfFailure: code })
 }
-
-/** A tool read answers a client, so it goes ahead of index requests and expires when queued too
- *  long; an index request does neither. */
 
 const isCancelledExtraction = (error: unknown): boolean => {
   return (
@@ -510,7 +508,8 @@ const errorFromFailureReply = (reply: Extract<PdfReply, { kind: "failure" }>): E
   })
 }
 
-/** One process owns all PDF text work; a failed child is reaped before the queue resumes. */
+/** One process does every PDF and image read; a failed or retired child is reaped before the
+ *  queue resumes. */
 export const createPdfExtractor = (params: {
   vaultPath: string
   maxFileBytes: number
@@ -527,8 +526,9 @@ export const createPdfExtractor = (params: {
   // deadline. Set per request: a promise that outlived the requests it was raced against would
   // keep every request's outcome, PDF text included, in memory.
   let interruptActiveRequest: ((outcome: RequestOutcome) => void) | undefined
-  // The child's lifecycle. One child serves every request until it fails; stopChild then kills it
-  // and records its exit, which a request failure and close() both await before moving on.
+  // The child's lifecycle. One child serves every request until it fails or a reply leaves it over
+  // RETIRE_DATA_USE_MIB; stopChild then kills it and records its exit, which the queue and close()
+  // both await before moving on.
   let currentChild: ExtractionChild | undefined
   let childStopped: Promise<void> = Promise.resolve()
 
