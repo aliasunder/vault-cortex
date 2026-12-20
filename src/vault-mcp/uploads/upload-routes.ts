@@ -91,6 +91,23 @@ const SERVER_FAULT_RESULT: UploadResult = {
   answer: { status: 500, text: "the upload failed on the server", closeConnection: false },
 }
 
+/** Error codes a save gets from the path the link names, not from the
+ *  server, so every send to that link fails the same way: a parent that is a
+ *  file (EEXIST, ENOTDIR), a folder at the path (EISDIR), a name too long
+ *  (ENAMETOOLONG) or a symlink loop (ELOOP). */
+const PATH_ERROR_CODES: ReadonlySet<string> = new Set([
+  "EEXIST",
+  "ENOTDIR",
+  "EISDIR",
+  "ENAMETOOLONG",
+  "ELOOP",
+])
+
+/** True for a coded Node error the path does not cause, such as a full disk. */
+const isServerFailure = (error: unknown): boolean => {
+  return isErrnoException(error) && !PATH_ERROR_CODES.has(error.code)
+}
+
 /** Builds PUT /upload. Mounted only when the link tool is enabled. */
 export const createUploadRoutes = ({
   vaultPath,
@@ -107,10 +124,11 @@ export const createUploadRoutes = ({
 }): Router => {
   const router = Router()
 
-  /** Saves an upload's bytes. An error the server throws itself is a refusal
-   *  of this upload (a wrong format, a cut file, an existing file); a coded
-   *  Node error is a failure of the server. Either answer carries the remedy
-   *  vault_write_file gives for the same error. */
+  /** Saves an upload's bytes. An error the server throws itself, or one the
+   *  path causes, is a refusal of this upload (a wrong format, a cut file, an
+   *  existing file, a parent that is a file), so it counts an attempt; any
+   *  other coded Node error is a failure of the server. Either answer carries
+   *  the remedy vault_write_file gives for the same error. */
   const saveUploadBytes = async (
     upload: ClaimedUpload,
     bytes: Uint8Array,
@@ -128,7 +146,7 @@ export const createUploadRoutes = ({
       const writeResult = await assetOperations.writeAssetBytes(writeParams, uploadLogger)
       return { status: "written", writeResult }
     } catch (error) {
-      const status = isErrnoException(error) ? "failed" : "refused"
+      const status = isServerFailure(error) ? "failed" : "refused"
       const message = describeErrorRelativeTo({ error, directory: vaultPath })
 
       uploadLogger.warn("upload_received", {

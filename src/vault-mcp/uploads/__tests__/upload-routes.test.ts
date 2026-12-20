@@ -629,6 +629,27 @@ describe("PUT /upload", () => {
     expect(laterAnswer.status).toBe(200)
   })
 
+  it("refuses an upload whose parent folder is a file, and the third such refusal ends the link", async () => {
+    const server = await startUploadServer()
+    const code = server.createLink("attachments/dot.png")
+    await writeFile(join(server.vaultPath, "attachments"), "a file, not a folder")
+
+    const refusedAnswers = []
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      refusedAnswers.push(await upload({ port: server.port, code, body: pngBytes }))
+    }
+    const laterAnswer = await upload({ port: server.port, code, body: pngBytes })
+
+    expect(refusedAnswers.map((answer) => ({ status: answer.status, text: answer.text }))).toEqual(
+      Array.from({ length: 3 }, () => ({
+        status: 400,
+        text: "[Error]: EEXIST: file already exists, mkdir 'attachments'. A folder in the path is an existing file; choose a path whose folders are folders.\n",
+      })),
+    )
+    // A failure of the server would leave the link usable; three refusals end it.
+    expect(laterAnswer.status).toBe(404)
+  })
+
   it("takes the Bearer scheme in any letter case", async () => {
     const server = await startUploadServer()
     const code = server.createLink("attachments/dot.png")
