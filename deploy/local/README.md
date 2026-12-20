@@ -404,6 +404,9 @@ the tool returns, which sends the file to `/upload` at your `PUBLIC_URL`.
 
 - Each link writes one file, once, within 5 minutes: an image or PDF up to
   `MAX_FILE_BYTES` (50 MiB by default), a text file up to 5 MB.
+- While `PUBLIC_URL` is a `localhost` address, only an agent on this computer
+  can use a link, even after
+  [Other computers on your network](#other-computers-on-your-network).
 - The upload gets the same checks as a `vault_write_file` write, and replaces
   an existing file only when the agent asked for the link with `overwrite`.
 - The link's one-time code is its only credential, so `/upload` answers

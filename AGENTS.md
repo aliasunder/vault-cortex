@@ -145,8 +145,9 @@ A module's folder is decided by **what it depends on**, not just its topic:
     tests read it without loading the tool layer.
   - **`tool-definitions.ts`** computes the enabled tool set by filtering the
     registry through one AND-chain of predicates: group flags
-    (`MEMORY_ENABLED`, `FILE_TOOLS_ENABLED`), read-only mode via each tool's
-    own `readOnlyHint`, and the subtractive `DISABLED_TOOLS` list. Each group
+    (`MEMORY_ENABLED`, `FILE_TOOLS_ENABLED`), the upload-link setting,
+    read-only mode via each tool's own `readOnlyHint`, and the subtractive
+    `DISABLED_TOOLS` list. Each group
     registers through its gated `registerTool`, which skips disabled names and
     injects the annotations. A new gating axis is one new predicate, never new
     branching in group modules.
@@ -195,10 +196,10 @@ Three rules keep this honest:
   block re-allows by name, never an I/O helper such as `utils/fs.ts`;
   re-allow another pure helper when a parser needs it, rather than copying
   it. `vault-operations/` and `search/` depend on those;
-  `mcp-core/` depends on every layer below it and on the types in `uploads/`,
-  the layer above it; the top-level wiring depends on everything. A _search_
-  module importing a _parser_ should read as "uses the shared parser," never
-  as reaching sideways into `vault-operations/`.
+  `mcp-core/` depends on every layer below it and on the types in `uploads/`
+  above it; the wiring depends on everything. A _search_ module importing a
+  _parser_ should read as "uses the shared parser," never as reaching
+  sideways into `vault-operations/`.
 - **Group operations by shared dependency layer, not by topic.** A domain's
   operations live together only when they share a layer: asset read + browse
   are both filesystem work, so `asset-operations.ts` holds both. Task list
