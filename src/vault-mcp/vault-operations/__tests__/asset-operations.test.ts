@@ -1873,6 +1873,22 @@ describe("writeAssetBytes", () => {
     expect(await readdir(vaultPath)).toEqual([])
   })
 
+  it("refuses UTF-8 text bytes that hold a NUL and writes nothing", async () => {
+    const vaultPath = await makeTempVault()
+
+    const rejectionMessage = await findRejectionMessage(
+      assetOperations.writeAssetBytes(
+        { ...writeDefaults, vaultPath, path: "data/padded.csv", bytes: Buffer.from("a,b\u0000\n") },
+        logger,
+      ),
+    )
+
+    expect(rejectionMessage).toBe(
+      "Error: content contains a control character (U+0000 at position 3) — control characters other than tab, LF, and CR are not allowed",
+    )
+    expect(await readdir(vaultPath)).toEqual([])
+  })
+
   it("runs a text format's syntax check on uploaded bytes", async () => {
     const vaultPath = await makeTempVault()
 

@@ -373,7 +373,7 @@ Errors:
 ${PATH_SAFETY_ERROR_ENTRY}
 - "… upload links are already waiting to be used" — use one, or wait for one to expire
 
-Returns: JSON with url, headers (the Authorization header the upload needs), expires_at, max_bytes, and command: a curl command to run after replacing <local file> with the file's path. curl prints the upload's answer: "Wrote <path>", with bytes and SHA-256 for an image or PDF, or the reason it was refused.`,
+Returns: JSON with url, headers (the Authorization header the upload needs), expires_at, max_bytes, and command: a curl command to run after replacing <local file> with the file's path. curl prints the upload's answer: "Wrote <path>", with bytes and SHA-256 for an image or PDF, or the reason it was refused; after "file already exists", ask for a new link with overwrite: true.`,
       inputSchema: {
         path: z
           .string()

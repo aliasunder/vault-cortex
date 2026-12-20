@@ -101,6 +101,11 @@ describe("createLink", () => {
     expect(() => createTestLink(uploadLinks, "Projects/Plan.MD")).toThrow(
       new Error('not a file: "Projects/Plan.MD" is a markdown note'),
     )
+    // Had the refused call recorded a link, the 100th link below would find
+    // the store full.
+    for (let linkNumber = 1; linkNumber <= 100; linkNumber += 1) {
+      createTestLink(uploadLinks, `attachments/${linkNumber}.png`)
+    }
   })
 
   it("refuses a path outside the vault", () => {
