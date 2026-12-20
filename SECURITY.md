@@ -323,11 +323,11 @@ The server, and the `:remote` image's setup mode, set these headers:
   without a valid token is refused before its body is read, and validates the
   token again once the body has arrived, so a token revoked during a slow
   upload runs nothing
-- `PUT /upload` reads a body only after it has accepted the request's code,
-  refuses a declared length over the link's limit ([Upload
-  links](#upload-links)) before reading, and stops reading once a body passes
-  it. At most two upload bodies are held in memory at a time; a third upload is
-  refused with 503 before its body is read
+- `PUT /upload` reads a body only after it has accepted the request's code
+  ([Upload links](#upload-links)), refuses a declared length over the link's
+  limit before reading, and stops reading once a body passes it. At most two
+  bodies are held in memory at a time; a third upload is answered 503 before
+  its body is read
 - A `vault_list_notes` or `vault_list_files` glob in a `/mcp` request body is
   matched in a worker thread stopped after 2 seconds, so no glob can hold the
   server's main thread
@@ -509,8 +509,8 @@ credential, sent as `Authorization: Bearer <code>`. The route exists only with
   travels in a header, never the URL, so proxy and gateway access logs never
   record it
 - **Where the code goes** — the `curl` command sends the code to `PUBLIC_URL`.
-  With a `localhost` address, an agent on another computer sends it to
-  whatever answers at that address on its own computer, not to the server
+  When that is a `localhost` address, an agent on another computer sends it to
+  its own machine, never to the server
 - **What a leaked code allows** — one write of the one path the link names,
   started within 5 minutes, up to `MAX_FILE_BYTES` for an image or PDF and
   5 MB for a text file, with every check `vault_write_file` makes, and over an

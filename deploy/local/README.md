@@ -397,23 +397,20 @@ reading files but turn off writing, deleting and moving them.
 ### Upload links
 
 Set `UPLOAD_LINKS_ENABLED=true` in your `.env` to let an agent that can run
-`curl` and reach your `PUBLIC_URL` save a large image, PDF or text file without
-sending its bytes through the conversation. The agent asks
-`vault_get_upload_link` for a link to one path, then runs the `curl` command
-the tool returns, which sends the file to `/upload` at your `PUBLIC_URL`.
+`curl` save a large image, PDF or text file without sending its bytes through
+the conversation: it asks `vault_get_upload_link` for a link to one path and
+runs the `curl` command the tool returns, which sends the file to `/upload` at
+your `PUBLIC_URL`. Each link writes that one file, once, within 5 minutes, with
+the same checks as a `vault_write_file` write, and replaces an existing file
+only when the agent asked for `overwrite`. The link's code is its only
+credential, so `/upload` answers without your `MCP_AUTH_TOKEN`, and anyone who
+copies the code from the agent's transcript in those 5 minutes can write that
+one file.
 
-- Each link writes one file, once, within 5 minutes: an image or PDF up to
-  `MAX_FILE_BYTES` (50 MiB by default), a text file up to 5 MB.
-- While `PUBLIC_URL` is a `localhost` address, only an agent on this computer
-  can use a link, even after
-  [Other computers on your network](#other-computers-on-your-network).
-- The upload gets the same checks as a `vault_write_file` write, and replaces
-  an existing file only when the agent asked for the link with `overwrite`.
-- The link's one-time code is its only credential, so `/upload` answers
-  without your `MCP_AUTH_TOKEN`: anyone who copies a code from the agent's
-  transcript within those 5 minutes can write that one file.
-
-A tunnel or proxy in front of the server (see
+While `PUBLIC_URL` is a `localhost` address, only an agent on this computer can
+use a link, even after
+[Other computers on your network](#other-computers-on-your-network). A tunnel
+or proxy in front of the server (see
 [Sharing](#sharing-a-vault-with-several-people)) must accept a body up to
 `MAX_FILE_BYTES`; nginx refuses a body over 1 MB until you raise
 `client_max_body_size`.
