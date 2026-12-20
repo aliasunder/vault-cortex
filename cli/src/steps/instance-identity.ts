@@ -26,6 +26,7 @@ import {
   buildInUseNameQuestion,
   describeEnvFix,
   describeOtherInstalls,
+  OTHER_FOLDER_HINT,
   vaultCortexCommand,
 } from "../rules/messages.js"
 import {
@@ -215,7 +216,8 @@ const requestReusedInstallPort = (flags: InstanceIdentityFlags): PortRequest => 
 const nameInUseWithYesFlagMessage = (instanceName: string): string => {
   return (
     `An install named "${instanceName}" already exists on this machine (its container or data volumes are here).\n` +
-    `Re-run with --instance-name <name> (and --port <port> if ${instanceName}'s port is taken) to give this install its own name,\n` +
+    `${OTHER_FOLDER_HINT}\n` +
+    `Otherwise, re-run with --instance-name <name> (and --port <port> if ${instanceName}'s port is taken) to give this install its own name,\n` +
     `or with --instance-name ${instanceName} (and --port <port> unless that install uses ${DEFAULT_PORT}) to reuse its data for the same vault.`
   )
 }

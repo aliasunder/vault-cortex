@@ -211,14 +211,16 @@ export const vaultCortexCommand = (
 }
 
 /**
- * Said when a command finds no .env in its folder. The install may live in
- * another folder, so the message names that case and `list` before it
- * suggests a new install, which would get a new token and port.
+ * Sends a user who may be in the wrong folder back to their install before a
+ * message suggests a new one, which would get a new token and port.
  */
+export const OTHER_FOLDER_HINT = `If you set up Vault Cortex in another folder, pass that folder with --dir; \`${vaultCortexCommand("list")}\` shows each install's folder.`
+
+/** Said when a command finds no .env in its folder. */
 export const buildNoEnvFoundMessage = (targetDir: string): string => {
   return (
     `No .env found in ${targetDir}.\n` +
-    `If you set up Vault Cortex in another folder, pass that folder with --dir; \`${vaultCortexCommand("list")}\` shows each install's folder.\n` +
+    `${OTHER_FOLDER_HINT}\n` +
     `To set up a new install here, run \`${vaultCortexCommand("init", targetDir)}\`.`
   )
 }

@@ -3267,7 +3267,8 @@ describe("runInit --yes when the instance name is already in use", () => {
     expect(existsSync(targetDir)).toBe(false)
     expect(scripted.errors).toEqual([
       'An install named "vault-cortex" already exists on this machine (its container or data volumes are here).\n' +
-        "Re-run with --instance-name <name> (and --port <port> if vault-cortex's port is taken) to give this install its own name,\n" +
+        "If you set up Vault Cortex in another folder, pass that folder with --dir; `npx vault-cortex@latest list` shows each install's folder.\n" +
+        "Otherwise, re-run with --instance-name <name> (and --port <port> if vault-cortex's port is taken) to give this install its own name,\n" +
         "or with --instance-name vault-cortex (and --port <port> unless that install uses 8000) to reuse its data for the same vault.",
     ])
   })
