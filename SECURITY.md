@@ -510,7 +510,7 @@ credential, sent as `Authorization: Bearer <code>`. The route exists only with
   record it
 - **Where the code goes** — the `curl` command sends the code to `PUBLIC_URL`.
   When that is a `localhost` address, an agent on another computer sends it to
-  its own machine, never to the server
+  whatever answers at that address on its own machine, never to the server
 - **What a leaked code allows** — one write of the one path the link names,
   started within 5 minutes, up to `MAX_FILE_BYTES` for an image or PDF and
   5 MB for a text file, with every check `vault_write_file` makes, and over an

@@ -725,19 +725,26 @@ ones an agent writes reach only those devices (see `SYNC_FILE_TYPES` under
 Set `UPLOAD_LINKS_ENABLED=true` in your `.env` to let an agent that can run
 `curl` save a large image, PDF or text file without sending its bytes through
 the conversation: it asks `vault_get_upload_link` for a link to one path and
-runs the `curl` command the tool returns. Each link writes that one file, once,
-within 5 minutes, with the same checks as a `vault_write_file` write, and
-replaces an existing file only when the agent asked for `overwrite`. The link's
-code is its only credential, so `/upload` answers without your
-`MCP_AUTH_TOKEN`, and anyone who copies the code from the agent's transcript in
-those 5 minutes can write that one file.
+runs the `curl` command the tool returns, which sends the file to `/upload` at
+your `PUBLIC_URL`.
+
+- Each link writes that one file, once, within 5 minutes.
+- The upload gets the same checks as a `vault_write_file` write, and replaces
+  an existing file only when the agent asked for `overwrite`.
+- The link's code is its only credential, so `/upload` answers without your
+  `MCP_AUTH_TOKEN`, and anyone who copies the code from the agent's transcript
+  in those 5 minutes can write that one file.
 
 In claude.ai, first add your server's domain under Settings → Capabilities →
-Allowed websites, or the agent's `curl` cannot reach it. A proxy in front of
-the server must accept a body up to `MAX_FILE_BYTES` (API Gateway stops at
-10 MB and 30 seconds; nginx at 1 MB until you raise `client_max_body_size`),
-and Obsidian Sync carries a saved file to your other devices only up to your
-plan's limit ([5 MB on Standard, 200 MB on Plus](https://obsidian.md/sync)).
+Allowed websites, or the agent's `curl` cannot reach it.
+
+A proxy in front of the server must accept a body up to `MAX_FILE_BYTES`:
+
+- API Gateway stops at 10 MB and 30 seconds.
+- nginx stops at 1 MB until you raise `client_max_body_size`.
+
+Obsidian Sync carries a saved file to your other devices only up to your plan's
+limit ([5 MB on Standard, 200 MB on Plus](https://obsidian.md/sync)).
 
 ## Read-only mode
 
