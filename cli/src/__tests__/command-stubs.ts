@@ -365,9 +365,11 @@ export const jsonResponse = (body: unknown): Response => {
 }
 
 /** Builds a mock fetch that returns a successful signin response. */
-export const fetchSigninSuccess = (token = "test-sync-token"): typeof fetch =>
-  (async () => jsonResponse({ token })) as typeof fetch
+export const fetchSigninSuccess = (token = "test-sync-token"): typeof fetch => {
+  return async () => jsonResponse({ token })
+}
 
 /** Builds a mock fetch that returns an API error (200 with error field). */
-export const fetchApiError = (errorMessage: string): typeof fetch =>
-  (async () => jsonResponse({ error: errorMessage })) as typeof fetch
+export const fetchApiError = (errorMessage: string): typeof fetch => {
+  return async () => jsonResponse({ error: errorMessage })
+}

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import { parsePublicUrl } from "../../../../src/vault-mcp/config.js"
 import {
+  containsEnvLineBreak,
   detectMode,
   parseEnvValues,
   readEnvBindAddress,
@@ -682,5 +683,24 @@ describe("validatePublicUrl", () => {
       kind: "ok",
       url: "https://vault.example.com",
     })
+  })
+})
+
+describe("containsEnvLineBreak", () => {
+  it.each([
+    { label: "a line feed", value: "Notes\nMCP_AUTH_TOKEN=chosen" },
+    { label: "a carriage return", value: "Notes\rMine" },
+    { label: "a Unicode line separator", value: `Notes${String.fromCodePoint(0x2028)}Mine` },
+    { label: "a Unicode paragraph separator", value: `Notes${String.fromCodePoint(0x2029)}Mine` },
+  ])("is true for a value holding $label", ({ value }) => {
+    expect(containsEnvLineBreak(value)).toBe(true)
+  })
+
+  it.each([
+    { label: "plain text with spaces", value: "My Notes" },
+    { label: "a tab", value: "My\tNotes" },
+    { label: "an escape sequence and a bell", value: "Notes\u001b[2K\u0007Mine" },
+  ])("is false for a value holding $label", ({ value }) => {
+    expect(containsEnvLineBreak(value)).toBe(false)
   })
 })
