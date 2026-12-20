@@ -1800,19 +1800,22 @@ const moveFile = async (
   assertNotMarkdownNote({ resolvedPath: canonicalNewPath.toLowerCase(), path: newPath })
   assertNewNameNotSavedAsNote({ createdPath: canonicalNewPath, path: newPath })
 
-  const leavesImageOrPdfKind =
-    assetOperations.isImageOrPdfPath(canonicalOldPath) &&
-    !assetOperations.isImageOrPdfPath(canonicalNewPath)
+  const destinationIsImageOrPdf = assetOperations.isImageOrPdfPath(canonicalNewPath)
 
   const checkSourceEntry = async (source: {
     oldStoredPath: StoredPath
     oldFullPath: string
   }): Promise<void> => {
-    assertNotMarkdownNote({
-      resolvedPath: source.oldStoredPath.names.join("/").toLowerCase(),
-      path: oldPath,
-    })
-    if (!maxTextBytes || !leavesImageOrPdfKind) return
+    const storedOldPath = source.oldStoredPath.names.join("/")
+    assertNotMarkdownNote({ resolvedPath: storedOldPath.toLowerCase(), path: oldPath })
+    // A mount that folds letter case can open an image under a spelling that is
+    // no image name ("big.gıf" opens "big.gif" on NTFS), so the stored name
+    // counts as well as the one sent.
+    const sourceIsImageOrPdf =
+      assetOperations.isImageOrPdfPath(canonicalOldPath) ||
+      assetOperations.isImageOrPdfPath(storedOldPath)
+
+    if (!maxTextBytes || !sourceIsImageOrPdf || destinationIsImageOrPdf) return
 
     // Read under the move's lock, so an upload over the source is refused
     // until the move has renamed it.

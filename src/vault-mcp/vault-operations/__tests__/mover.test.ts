@@ -5947,6 +5947,24 @@ describe("moveFile — an image or PDF over the text limit given another kind", 
   const TEXT_LIMIT_BYTES = 16
   const OVER_LIMIT_BYTES = Buffer.alloc(TEXT_LIMIT_BYTES + 1, "x")
 
+  it("refuses a spelling that is no image name but opens a stored image", async () => {
+    // "ı" (dotless i) upper-cases to "I", so a disk that compares names in upper
+    // case (NTFS) opens "big.gif" for "big.gıf"; the stub plays that disk
+    const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()
+    await writeBytes("big.gif", OVER_LIMIT_BYTES)
+    stubLstatAliases(new Map([[join(vault, "big.gıf"), join(vault, "big.gif")]]))
+
+    await expect(
+      moveFile({ oldPath: "big.gıf", newPath: "big.canvas", maxTextBytes: TEXT_LIMIT_BYTES }),
+    ).rejects.toThrow(
+      new Error(
+        'cannot move "big.gıf" to "big.canvas": it is 17 bytes, and an image or PDF over 16 bytes keeps an image or PDF extension',
+      ),
+    )
+    expect(await readBytes("big.gif")).toEqual(OVER_LIMIT_BYTES)
+    expect(await noteExists("big.canvas")).toBe(false)
+  })
+
   it("refuses the move and leaves the file and its links as they were", async () => {
     const { writeBytes, writeFixture, readBytes, readNote, moveFile, noteExists } = setupVault()
     await writeBytes("Scans/scan.pdf", OVER_LIMIT_BYTES)
