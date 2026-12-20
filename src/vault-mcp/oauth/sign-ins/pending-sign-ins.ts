@@ -222,7 +222,7 @@ export const createPendingSignIns = ({
     }
     const tokenMatch = memberApprovals.matchConsentToken(submittedToken)
 
-    if (tokenMatch.status === "wrong_token") return tokenMatch
+    if (tokenMatch.status === "wrong_token") return { status: "wrong_token" }
     pendingRequests.delete(requestId)
 
     const code = randomBytes(32).toString("hex")

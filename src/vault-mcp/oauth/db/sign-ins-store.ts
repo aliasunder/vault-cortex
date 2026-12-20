@@ -115,9 +115,10 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
         row.data,
       )
       const isRegistration = Boolean(clientSecret) && appId === undefined
+      const isSignIn = !clientSecret && typeof appId === "string"
 
       if (isRegistration) return { appId: ownerId, mayHoldSeveralSignIns: true }
-      if (clientSecret || typeof appId !== "string") return undefined
+      if (!isSignIn) return undefined
       return { appId, mayHoldSeveralSignIns: false }
     },
 
