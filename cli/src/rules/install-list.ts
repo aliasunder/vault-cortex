@@ -11,15 +11,29 @@ import { describeInvalidInstanceName } from "./env-values.js"
 /** "unknown" when a container has neither layout's vault mount. */
 type InstallMode = Mode | "unknown"
 
-/** A container's state, or "data only" for volumes with no container. */
-type InstallState = "running" | "restarting" | "stopped" | "data only"
+type ContainerState = "running" | "restarting" | "stopped"
 
-export type InstallRow = {
+/** A Vault Cortex container, running or not. */
+export type ContainerInstall = {
+  kind: "container"
   instanceName: string
   mode: InstallMode
-  state: InstallState
+  state: ContainerState
   hostPort: number | undefined
   installDir: string | undefined
+}
+
+/** Data volumes named like an install's, with no container using them: nothing more is known. */
+type DataOnlyInstall = {
+  kind: "data-only"
+  instanceName: string
+  mode: Mode
+}
+
+export type InstallRow = ContainerInstall | DataOnlyInstall
+
+export const isContainerInstall = (row: InstallRow): row is ContainerInstall => {
+  return row.kind === "container"
 }
 
 /**
@@ -56,13 +70,14 @@ const readContainerMode = (mounts: ReadonlyArray<InspectedMount>): InstallMode =
 }
 
 /** Every status that is neither running nor restarting (created, exited, paused, dead) reads as stopped. */
-const readContainerState = (status: string): InstallState => {
+const readContainerState = (status: string): ContainerState => {
   if (status === "running" || status === "restarting") return status
   return "stopped"
 }
 
-const buildContainerRow = (container: InspectedContainer): InstallRow => {
+const buildContainerRow = (container: InspectedContainer): ContainerInstall => {
   return {
+    kind: "container",
     instanceName: container.name,
     mode: readContainerMode(container.mounts),
     state: readContainerState(container.status),
@@ -93,7 +108,7 @@ const splitDataVolumeName = (
 const buildDataOnlyRows = (
   sources: InstallSources,
   namesWithContainerRow: ReadonlySet<string>,
-): InstallRow[] => {
+): DataOnlyInstall[] => {
   const mountedVolumeNames = new Set(
     sources.containers.flatMap((container) => container.mounts.map((mount) => mount.name)),
   )
@@ -111,11 +126,9 @@ const buildDataOnlyRows = (
 
   return [...dataOnlyNames].map((instanceName) => {
     return {
+      kind: "data-only",
       instanceName,
       mode: remoteNames.has(instanceName) ? "remote" : "local",
-      state: "data only",
-      hostPort: undefined,
-      installDir: undefined,
     }
   })
 }
@@ -139,38 +152,22 @@ export const buildInstallList = (sources: InstallSources): InstallRow[] => {
   return [...containerRows, ...dataOnlyRows].sort(compareInstanceNames)
 }
 
-/**
- * Said by init before it sets up a new install on a machine that already has
- * some, so a user who ran it from the wrong folder can stop and use the one
- * they meant. The caller passes container rows only: a data-only row has no
- * folder to go back to.
- */
-export const describeOtherInstalls = (containerRows: ReadonlyArray<InstallRow>): string => {
-  const installList = containerRows.map((row) => {
-    return `${row.instanceName} (${row.installDir ?? "folder unknown"})`
-  })
-  return (
-    `This machine already has Vault Cortex installs: ${installList.join(", ")}.\n` +
-    "To manage one of them instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install."
-  )
-}
-
 const TABLE_HEADINGS = ["NAME", "MODE", "STATE", "PORT", "FOLDER"]
 
-/** A data-only row has no folder at all, so it gets the dash a missing port gets, not "unknown". */
-const formatFolderCell = (row: InstallRow): string => {
-  if (row.state === "data only") return "—"
-  return row.installDir ?? "unknown"
-}
-
+/** A data-only row has no port or folder at all, so both cells take the dash a container's missing port takes. */
 const formatRowCells = (row: InstallRow): string[] => {
-  return [
-    row.instanceName,
-    row.mode,
-    row.state,
-    row.hostPort ? String(row.hostPort) : "—",
-    formatFolderCell(row),
-  ]
+  switch (row.kind) {
+    case "container":
+      return [
+        row.instanceName,
+        row.mode,
+        row.state,
+        row.hostPort ? String(row.hostPort) : "—",
+        row.installDir ?? "unknown",
+      ]
+    case "data-only":
+      return [row.instanceName, row.mode, "data only", "—", "—"]
+  }
 }
 
 /** The rows as a table with a heading line, each column padded to its widest cell. */

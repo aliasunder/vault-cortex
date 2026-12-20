@@ -4,6 +4,7 @@
 import { styleText } from "node:util"
 
 import type { DaemonStatus, Mode } from "../adapters/docker.js"
+import type { ContainerInstall } from "./install-list.js"
 
 /**
  * How a start ended:
@@ -241,8 +242,52 @@ export const DATA_ONLY_NOTE =
   "Data only: volumes named like an install's data, with no container using them.\n" +
   "Another app's volumes can match, so check them with docker volume inspect before removing any."
 
-export const LIST_OUTRO =
-  "Manage an install from its folder: pass it with --dir to the CLI's commands, or run docker compose there for a Compose install."
+/**
+ * How to manage an install `list` or init found in another folder. Running a
+ * CLI command on a Compose install's folder would turn its container into a
+ * CLI one, which `docker compose up` then refuses, so the two are told apart.
+ */
+const MANAGE_FROM_FOLDER = "--dir for a CLI install, docker compose there for a Compose install"
+
+export const LIST_OUTRO = `Manage an install from its folder: ${MANAGE_FROM_FOLDER}.`
+
+/**
+ * Said by init before it sets up a new install on a machine that already has
+ * some, so a user who ran it from the wrong folder can stop and use the one
+ * they meant.
+ */
+export const describeOtherInstalls = (
+  containerInstalls: ReadonlyArray<ContainerInstall>,
+): string => {
+  const installList = containerInstalls.map((install) => {
+    return `${install.instanceName} (${install.installDir ?? "folder unknown"})`
+  })
+  return (
+    `This machine already has Vault Cortex installs: ${installList.join(", ")}.\n` +
+    `To manage one of them instead, press Ctrl-C and use its folder: ${MANAGE_FROM_FOLDER}.`
+  )
+}
+
+/**
+ * The question init asks when the name is taken. When Docker knows the
+ * existing install's folder, it names it, so a user who ran init from the
+ * wrong folder can stop and use that install.
+ */
+export const buildInUseNameQuestion = (params: {
+  requestedName: string
+  existingInstallDir: string | undefined
+}): string => {
+  const { requestedName, existingInstallDir } = params
+
+  if (!existingInstallDir) {
+    return `An install named "${requestedName}" already exists on this machine (its container or data volumes are here). What should this install do?`
+  }
+  return (
+    `An install named "${requestedName}" already exists on this machine, in ${existingInstallDir}.\n` +
+    `To use that install instead, press Ctrl-C and use that folder: ${MANAGE_FROM_FOLDER}.\n` +
+    "What should this install do?"
+  )
+}
 
 /** A problem in a .env value, with where to fix it. */
 export const describeEnvFix = (params: { problem: string; targetDir: string }): string => {

@@ -7,9 +7,38 @@ import {
   buildRemoteConnectMessage,
   buildServerAddressMessage,
   buildSetupModeMessage,
+  describeOtherInstalls,
   mcpUrlFor,
   vaultCortexCommand,
 } from "../messages.js"
+
+describe("describeOtherInstalls", () => {
+  it("names each install with its folder or an unknown folder", () => {
+    const message = describeOtherInstalls([
+      {
+        kind: "container",
+        instanceName: "vault-cortex",
+        mode: "local",
+        state: "stopped",
+        hostPort: 8000,
+        installDir: undefined,
+      },
+      {
+        kind: "container",
+        instanceName: "work",
+        mode: "local",
+        state: "running",
+        hostPort: 8001,
+        installDir: "/vaults/work",
+      },
+    ])
+
+    expect(message).toBe(
+      "This machine already has Vault Cortex installs: vault-cortex (folder unknown), work (/vaults/work).\n" +
+        "To manage one of them instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install.",
+    )
+  })
+})
 
 describe("vaultCortexCommand", () => {
   it("prints the command alone when no folder is given", () => {

@@ -58,7 +58,7 @@ describe("runList", () => {
     ])
     expect(scripted.logs).toEqual([UNKNOWN_FOLDER_NOTE, DATA_ONLY_NOTE])
     expect(scripted.outros).toEqual([
-      "Manage an install from its folder: pass it with --dir to the CLI's commands, or run docker compose there for a Compose install.",
+      "Manage an install from its folder: --dir for a CLI install, docker compose there for a Compose install.",
     ])
   })
 
@@ -77,7 +77,7 @@ describe("runList", () => {
     ])
     expect(scripted.logs).toEqual([])
     expect(scripted.outros).toEqual([
-      "Manage an install from its folder: pass it with --dir to the CLI's commands, or run docker compose there for a Compose install.",
+      "Manage an install from its folder: --dir for a CLI install, docker compose there for a Compose install.",
     ])
   })
 

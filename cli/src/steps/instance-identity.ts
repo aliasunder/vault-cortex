@@ -21,8 +21,17 @@ import {
   type EnvValues,
 } from "../rules/env-values.js"
 import { withPublicUrlOverride, type InstanceIdentity } from "../rules/env-edits.js"
-import { buildInstallList, describeOtherInstalls, type InstallRow } from "../rules/install-list.js"
-import { describeEnvFix, vaultCortexCommand } from "../rules/messages.js"
+import {
+  buildInstallList,
+  isContainerInstall,
+  type ContainerInstall,
+} from "../rules/install-list.js"
+import {
+  buildInUseNameQuestion,
+  describeEnvFix,
+  describeOtherInstalls,
+  vaultCortexCommand,
+} from "../rules/messages.js"
 import {
   DEFAULT_PORT,
   buildPortsInUse,
@@ -85,32 +94,36 @@ const isInstanceNameInUse = (
   return Boolean(docker.findContainer(params.instanceName)) || hasInstanceVolumes(params, docker)
 }
 
-/** The Vault Cortex installs Docker shows; none when Docker isn't running or can't list them. */
-const readInstallRows = (docker: DockerRunner): InstallRow[] => {
+/**
+ * The Vault Cortex containers Docker shows, without leftover data volumes,
+ * which have no folder to go back to; none when Docker can't list them.
+ */
+const readContainerInstalls = (docker: DockerRunner): ContainerInstall[] => {
   const installSources = docker.listInstallSources()
-  return installSources ? buildInstallList(installSources) : []
+  return installSources ? buildInstallList(installSources).filter(isContainerInstall) : []
 }
 
 /**
  * Before a new install is set up, names the installs already on the machine,
  * since a user in the wrong folder reaches this point without being asked
- * anything when their install has its own name.
- * - With Docker not answering, it reads nothing: a daemon that timed out on
- *   `docker info` could leave the listing waiting with no end.
- * - Data-only rows are left out, since they have no folder to go back to.
+ * anything when their install has its own name. With Docker not answering, it
+ * reads nothing: a daemon that timed out on `docker info` could leave the
+ * listing waiting with no end. The flag stays a parameter because the caller,
+ * resolveInstanceIdentity, takes no new branch (its complexity disable).
  */
 const noteOtherInstalls = (
   params: { daemonRunning: boolean },
   deps: { prompts: Prompts; docker: DockerRunner },
 ): void => {
   if (!params.daemonRunning) return
-  const containerRows = readInstallRows(deps.docker).filter((row) => row.state !== "data only")
+  const containerInstalls = readContainerInstalls(deps.docker)
 
-  if (containerRows.length > 0) deps.prompts.log(describeOtherInstalls(containerRows))
+  if (containerInstalls.length > 0) deps.prompts.log(describeOtherInstalls(containerInstalls))
 }
 
 const findInstallDir = (instanceName: string, docker: DockerRunner): string | undefined => {
-  return readInstallRows(docker).find((row) => row.instanceName === instanceName)?.installDir
+  return readContainerInstalls(docker).find((install) => install.instanceName === instanceName)
+    ?.installDir
 }
 
 /** The host ports containers publish, where a runtime that can't list them counts as publishing none. */
@@ -209,27 +222,6 @@ const nameInUseWithYesFlagMessage = (instanceName: string): string => {
 }
 
 /**
- * The question init asks when the name is taken. When Docker knows the
- * existing install's folder, it names it, so a user who ran init from the
- * wrong folder can stop and use that install.
- */
-const inUseNameQuestion = (params: {
-  requestedName: string
-  existingInstallDir: string | undefined
-}): string => {
-  const { requestedName, existingInstallDir } = params
-
-  if (!existingInstallDir) {
-    return `An install named "${requestedName}" already exists on this machine (its container or data volumes are here). What should this install do?`
-  }
-  return (
-    `An install named "${requestedName}" already exists on this machine, in ${existingInstallDir}.\n` +
-    "To use that install instead, press Ctrl-C and use that folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
-    "What should this install do?"
-  )
-}
-
-/**
  * How a new install goes on when its name is already in use:
  * - --instance-name names the install whose data to reuse;
  * - another app's container holds no install's data, so the install takes its own name;
@@ -254,7 +246,7 @@ const chooseInUseNameAction = async (
   const existingInstallDir = findInstallDir(requestedName, docker)
 
   return prompts.select(
-    inUseNameQuestion({ requestedName, existingInstallDir }),
+    buildInUseNameQuestion({ requestedName, existingInstallDir }),
     [
       {
         value: "own-name",

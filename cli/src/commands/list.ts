@@ -1,6 +1,6 @@
 import type { DockerRunner } from "../adapters/docker.js"
 import type { Prompts } from "../adapters/prompts.js"
-import { buildInstallList, formatInstallTable } from "../rules/install-list.js"
+import { buildInstallList, formatInstallTable, isContainerInstall } from "../rules/install-list.js"
 import {
   DATA_ONLY_NOTE,
   INSTALL_LIST_FAILED_MESSAGE,
@@ -42,9 +42,9 @@ export const runList = async (deps: ListDeps): Promise<number> => {
   // copied folder path would carry.
   prompts.print(formatInstallTable(installRows))
 
-  const containerRows = installRows.filter((row) => row.state !== "data only")
-  const hasContainerWithUnknownFolder = containerRows.some((row) => !row.installDir)
-  const hasDataOnlyRow = installRows.some((row) => row.state === "data only")
+  const containerInstalls = installRows.filter(isContainerInstall)
+  const hasContainerWithUnknownFolder = containerInstalls.some((install) => !install.installDir)
+  const hasDataOnlyRow = containerInstalls.length < installRows.length
 
   if (hasContainerWithUnknownFolder) prompts.log(UNKNOWN_FOLDER_NOTE)
   if (hasDataOnlyRow) prompts.log(DATA_ONLY_NOTE)

@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest"
 import { instanceVolumeNames, type InspectedContainer } from "../../adapters/docker.js"
 import {
   buildInstallList,
-  describeOtherInstalls,
   formatInstallTable,
   INSTALL_VOLUME_SUFFIXES,
   type InstallRow,
@@ -62,6 +61,7 @@ describe("buildInstallList", () => {
 
     expect(installRows).toEqual([
       {
+        kind: "container",
         instanceName: "plain",
         mode: "unknown",
         state: "running",
@@ -69,6 +69,7 @@ describe("buildInstallList", () => {
         installDir: undefined,
       },
       {
+        kind: "container",
         instanceName: "remote-one",
         mode: "remote",
         state: "stopped",
@@ -76,6 +77,7 @@ describe("buildInstallList", () => {
         installDir: undefined,
       },
       {
+        kind: "container",
         instanceName: "work",
         mode: "local",
         state: "restarting",
@@ -140,20 +142,8 @@ describe("buildInstallList", () => {
     })
 
     expect(installRows).toEqual([
-      {
-        instanceName: "old-local",
-        mode: "local",
-        state: "data only",
-        hostPort: undefined,
-        installDir: undefined,
-      },
-      {
-        instanceName: "old-remote",
-        mode: "remote",
-        state: "data only",
-        hostPort: undefined,
-        installDir: undefined,
-      },
+      { kind: "data-only", instanceName: "old-local", mode: "local" },
+      { kind: "data-only", instanceName: "old-remote", mode: "remote" },
     ])
   })
 
@@ -169,9 +159,7 @@ describe("buildInstallList", () => {
   it("lists a set that has only its vault_data volume left", () => {
     const installRows = buildInstallList({ containers: [], volumeNames: ["lone_vault_data"] })
 
-    expect(installRows.map((row) => [row.instanceName, row.mode, row.state])).toEqual([
-      ["lone", "remote", "data only"],
-    ])
+    expect(installRows).toEqual([{ kind: "data-only", instanceName: "lone", mode: "remote" }])
   })
 
   it("leaves out a data volume that a container of any image mounts", () => {
@@ -201,7 +189,7 @@ describe("buildInstallList", () => {
       volumeNames: ["work_mcp_data"],
     })
 
-    expect(installRows.map((row) => [row.instanceName, row.state])).toEqual([["work", "stopped"]])
+    expect(installRows.map((row) => [row.instanceName, row.kind])).toEqual([["work", "container"]])
   })
 
   it("gives a name with a container one row, even when unused data volumes share its name", () => {
@@ -215,7 +203,7 @@ describe("buildInstallList", () => {
       volumeNames: ["work_mcp_data", "work_vault_data"],
     })
 
-    expect(installRows.map((row) => [row.instanceName, row.state])).toEqual([["work", "running"]])
+    expect(installRows.map((row) => [row.instanceName, row.kind])).toEqual([["work", "container"]])
   })
 
   it("leaves out volumes whose name is not an install name, and other volume names", () => {
@@ -239,19 +227,14 @@ describe("formatInstallTable", () => {
   it("pads each column to its widest cell, with unknown for a container with no folder and a dash for what a data-only row lacks", () => {
     const installRows: InstallRow[] = [
       {
+        kind: "container",
         instanceName: "vault-cortex",
         mode: "local",
         state: "running",
         hostPort: 8000,
         installDir: "/home/jane/vault-cortex",
       },
-      {
-        instanceName: "old",
-        mode: "remote",
-        state: "data only",
-        hostPort: undefined,
-        installDir: undefined,
-      },
+      { kind: "data-only", instanceName: "old", mode: "remote" },
     ]
 
     expect(formatInstallTable(installRows)).toBe(
@@ -260,32 +243,6 @@ describe("formatInstallTable", () => {
         "vault-cortex  local   running    8000  /home/jane/vault-cortex",
         "old           remote  data only  —     —",
       ].join("\n"),
-    )
-  })
-})
-
-describe("describeOtherInstalls", () => {
-  it("names each install with its folder or an unknown folder", () => {
-    const installRows: InstallRow[] = [
-      {
-        instanceName: "vault-cortex",
-        mode: "local",
-        state: "stopped",
-        hostPort: 8000,
-        installDir: undefined,
-      },
-      {
-        instanceName: "work",
-        mode: "local",
-        state: "running",
-        hostPort: 8001,
-        installDir: "/vaults/work",
-      },
-    ]
-
-    expect(describeOtherInstalls(installRows)).toBe(
-      "This machine already has Vault Cortex installs: vault-cortex (folder unknown), work (/vaults/work).\n" +
-        "To manage one of them instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install.",
     )
   })
 })
