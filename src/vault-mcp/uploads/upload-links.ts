@@ -114,6 +114,7 @@ export const createUploadLinks = ({
     maxAttempts: MAX_UPLOAD_ATTEMPTS,
     maxTextBytes: Math.min(maxFileBytes, MCP_JSON_BODY_LIMIT_BYTES),
   }
+
   const records = new Map<string, UploadLinkRecord>()
   // Changed by every claim and settle: each claim takes one slot and each
   // settle releases one.

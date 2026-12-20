@@ -83,6 +83,18 @@ const CLI_WIRING_RESTRICTION = {
     "CLI steps and commands never import the wiring (program, main, bin) or any loose file under cli/src — the wiring imports the layers, never the reverse (AGENTS.md → CLI layering)",
 }
 
+/**
+ * uploads/ builds on mcp-core/ (the route answers with its write-result text
+ * and remedies), so mcp-core/ reads the upload store's types only; the link
+ * tool takes its limits from the store it is handed.
+ */
+const UPLOADS_TYPES_ONLY_RESTRICTION = {
+  group: ["**/uploads/**"],
+  allowTypeImports: true,
+  message:
+    "uploads/ builds on mcp-core/ — mcp-core/ imports its types only, and the link tool reads its limits from the store (AGENTS.md → Module layering)",
+}
+
 export default defineConfig(
   js.configs.recommended,
   tseslint.configs.strict,
@@ -474,18 +486,7 @@ export default defineConfig(
       "@typescript-eslint/no-restricted-imports": [
         "error",
         {
-          patterns: [
-            {
-              // uploads/ builds on mcp-core/ (the route answers with its
-              // write-result text and remedies), so mcp-core/ reads the
-              // upload store's types only; the link tool takes its limits
-              // from the store it is handed.
-              group: ["**/uploads/**"],
-              allowTypeImports: true,
-              message:
-                "uploads/ builds on mcp-core/ — mcp-core/ imports its types only, and the link tool reads its limits from the store (AGENTS.md → Module layering)",
-            },
-          ],
+          patterns: [UPLOADS_TYPES_ONLY_RESTRICTION],
         },
       ],
     },
@@ -510,16 +511,7 @@ export default defineConfig(
               message:
                 "prompts/ and tools/ are sibling surfaces — share via src/utils/ when generic, otherwise a module in mcp-core/utils/ (AGENTS.md → Module layering)",
             },
-            {
-              // uploads/ builds on mcp-core/ (the route answers with its
-              // write-result text and remedies), so mcp-core/ reads the
-              // upload store's types only; the link tool takes its limits
-              // from the store it is handed.
-              group: ["**/uploads/**"],
-              allowTypeImports: true,
-              message:
-                "uploads/ builds on mcp-core/ — mcp-core/ imports its types only, and the link tool reads its limits from the store (AGENTS.md → Module layering)",
-            },
+            UPLOADS_TYPES_ONLY_RESTRICTION,
           ],
         },
       ],
@@ -540,16 +532,7 @@ export default defineConfig(
               message:
                 "prompts/ and tools/ are sibling surfaces — share via src/utils/ when generic, otherwise a module in mcp-core/utils/ (AGENTS.md → Module layering)",
             },
-            {
-              // uploads/ builds on mcp-core/ (the route answers with its
-              // write-result text and remedies), so mcp-core/ reads the
-              // upload store's types only; the link tool takes its limits
-              // from the store it is handed.
-              group: ["**/uploads/**"],
-              allowTypeImports: true,
-              message:
-                "uploads/ builds on mcp-core/ — mcp-core/ imports its types only, and the link tool reads its limits from the store (AGENTS.md → Module layering)",
-            },
+            UPLOADS_TYPES_ONLY_RESTRICTION,
           ],
         },
       ],

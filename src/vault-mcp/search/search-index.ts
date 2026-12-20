@@ -1891,8 +1891,8 @@ export const createSearchIndex = (
   ): symbol => {
     const isCanvas = isCanvasPath(params.filePath)
     // A canvas over the index limit is never parsed, so its row keeps no links
-    const canvasLinksParsed = isCanvas && !isCanvasTooLargeToIndex(params.fileStat.size)
-    const canvasLinks = canvasLinksParsed
+    const needsCanvasLinkExtraction = isCanvas && !isCanvasTooLargeToIndex(params.fileStat.size)
+    const canvasLinks = needsCanvasLinkExtraction
       ? extractCanvasLinks(params.rawContent)
       : { fileCardPaths: [], textCardLinks: [] }
 
