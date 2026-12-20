@@ -38,6 +38,7 @@ import {
 import { tempDiskIgnoresLetterCase } from "../helpers/temp-disk-ignores-letter-case.js"
 import { createSyncClientDb } from "../helpers/sync-client-db.js"
 import { runsAsRoot } from "../runs-as-root.js"
+import { MALFORMED_GIF_BYTES, ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -3733,11 +3734,7 @@ describe("vault_write_file refusals", () => {
     expect(result).toEqual(toolError('not a file: "Projects/alpha.md" is a markdown note'))
   })
 
-  // A one-pixel PNG; its last 12 bytes are the IEND chunk
-  const onePixelPng = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==",
-    "base64",
-  )
+  const onePixelPng = Buffer.from(ONE_PIXEL_PNG_BASE64, "base64")
 
   it.each([
     {
@@ -3761,10 +3758,7 @@ describe("vault_write_file refusals", () => {
     {
       label: "a GIF with an unknown block",
       path: "broken.gif",
-      content: Buffer.concat([
-        Buffer.from("GIF89a", "latin1"),
-        Buffer.from([0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x99]),
-      ]).toString("base64"),
+      content: MALFORMED_GIF_BYTES.toString("base64"),
       message: 'content for "broken.gif" is not a valid GIF file',
     },
   ])("refuses $label", async ({ path, content, message }) => {

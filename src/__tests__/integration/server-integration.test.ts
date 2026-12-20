@@ -42,6 +42,7 @@ import {
 } from "./test-harness.js"
 import type { TestProtocolVersion } from "./test-harness.js"
 import { createSyncClientDb } from "../helpers/sync-client-db.js"
+import { MINIMAL_PDF_TEXT, ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -1636,17 +1637,12 @@ describe.each([
       {
         label: "a PNG",
         path: "Scratch/written.png",
-        // A one-pixel PNG
-        base64:
-          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==",
+        base64: ONE_PIXEL_PNG_BASE64,
       },
       {
         label: "a PDF",
         path: "Scratch/written.pdf",
-        base64: Buffer.from(
-          "%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n",
-          "latin1",
-        ).toString("base64"),
+        base64: Buffer.from(MINIMAL_PDF_TEXT, "latin1").toString("base64"),
       },
     ])(
       "vault_write_file — saves $label from base64 byte for byte and reports its SHA-256",

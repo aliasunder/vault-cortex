@@ -73,6 +73,10 @@ import { atomicWriteFileExclusive, vaultFs } from "../vault-filesystem.js"
 import { fitImageToByteBudget } from "../../../utils/fit-image-to-byte-budget.js"
 import { readFileBytePrefixOrNull, statOrNull } from "../../../utils/fs.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
+import {
+  MALFORMED_GIF_BYTES,
+  MINIMAL_PDF_TEXT,
+} from "../../../__tests__/helpers/binary-file-fixtures.js"
 
 const mockedReadAsset = vi.mocked(vaultFs.readAsset)
 const mockedListAssets = vi.mocked(vaultFs.listAssets)
@@ -1615,10 +1619,7 @@ const pngBytes = await sharp({
   .png()
   .toBuffer()
 const jpegBytes = await sharp(pngBytes).jpeg().toBuffer()
-const pdfBytes = Buffer.from(
-  "%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n",
-  "latin1",
-)
+const pdfBytes = Buffer.from(MINIMAL_PDF_TEXT, "latin1")
 
 const sha256Of = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex")
 
@@ -1641,6 +1642,18 @@ describe("writeAssetContent — images and PDFs", () => {
       expect(await readFile(join(vaultPath, path))).toEqual(bytes)
     },
   )
+
+  it("accepts base64 with line breaks inside a group of four", async () => {
+    const vaultPath = await makeTempVault()
+    const breakEveryFiveCharacters = pngBytes.toString("base64").replace(/(.{5})/g, "$1\n")
+
+    await assetOperations.writeAssetContent(
+      { ...writeDefaults, vaultPath, path: "chart.png", content: breakEveryFiveCharacters },
+      logger,
+    )
+
+    expect(await readFile(join(vaultPath, "chart.png"))).toEqual(pngBytes)
+  })
 
   it("accepts a data: URL prefix and base64 wrapped at 76 columns", async () => {
     const vaultPath = await makeTempVault()
@@ -1750,11 +1763,7 @@ describe("writeAssetContent — images and PDFs", () => {
     {
       label: "a GIF with an unknown block",
       path: "anim.gif",
-      content: Buffer.concat([
-        Buffer.from("GIF89a", "latin1"),
-        Buffer.from([0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00]),
-        Buffer.from([0x99]),
-      ]).toString("base64"),
+      content: MALFORMED_GIF_BYTES.toString("base64"),
       message: 'content for "anim.gif" is not a valid GIF file',
     },
   ])("refuses $label and writes nothing", async ({ path, content, message }) => {
@@ -1791,6 +1800,31 @@ describe("writeAssetContent — images and PDFs", () => {
     )
     expect(await readdir(vaultPath)).toEqual(["photo.jpg"])
     expect(await readFile(join(vaultPath, "photo.jpg"))).toEqual(jpegBytes)
+  })
+
+  it("refuses an image whose stored name is a text file and leaves the file", async () => {
+    const vaultPath = await makeTempVault()
+    await writeFile(join(vaultPath, "data.dat"), "plain text")
+    stubLstatAliases(new Map([[join(vaultPath, "alias-of-data.png"), join(vaultPath, "data.dat")]]))
+
+    await expect(
+      assetOperations.writeAssetContent(
+        {
+          ...writeDefaults,
+          vaultPath,
+          path: "alias-of-data.png",
+          content: pngBytes.toString("base64"),
+          overwrite: true,
+        },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new Error(
+        'cannot write "alias-of-data.png" as PNG: the name it is stored under is not a PNG file',
+      ),
+    )
+    expect(await readdir(vaultPath)).toEqual(["data.dat"])
+    expect(await readFile(join(vaultPath, "data.dat"), "utf8")).toBe("plain text")
   })
 })
 
