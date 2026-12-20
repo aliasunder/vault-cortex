@@ -2950,8 +2950,8 @@ export const createSearchIndex = (
       mapper: (fileToRead) => readRebuildFileText(fileToRead, logger),
     })
 
-    // A file whose text search keeps gets a content row, and a page or script whose text it does
-    // not keep gets a name-only row.
+    // A file whose text search keeps gets a content row, and a file read here whose text it does
+    // not keep (a page or script, or a canvas over its limit) gets a name-only row.
     const fileContents: RebuildFileContent[] = []
     const filesWithoutText: RebuildFileStat[] = []
 

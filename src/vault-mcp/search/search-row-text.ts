@@ -31,8 +31,9 @@ export const MAX_INDEXED_HTML_OR_SCRIPT_BYTES = 16 * 1024 * 1024
  *  is read and parsed whole on the main thread, and its parse holds about 30 times its size in
  *  memory: a 49 MiB canvas kept the server from answering for 9 seconds and took 1.7 GB, at
  *  every start too.
- *  The limit is the largest text file a client can write, so any canvas a client writes stays
- *  fully indexed. */
+ *  The limit is the largest text file a client can write (MCP_JSON_BODY_LIMIT_BYTES in
+ *  mcp-core/utils/mcp-request-limits.ts, which this layer cannot import), so any canvas a
+ *  client writes stays fully indexed; change the two together. */
 const MAX_INDEXED_CANVAS_BYTES = 5 * 1024 * 1024
 
 /** True for a canvas over MAX_INDEXED_CANVAS_BYTES. Search never reads or parses such a
