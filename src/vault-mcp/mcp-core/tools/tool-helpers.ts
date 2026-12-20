@@ -178,9 +178,6 @@ export const dateFilterSchema = createStrictInputObject({
     .describe("Exclusive lower bound (YYYY-MM-DD) — strictly later dates"),
 }).optional()
 
-/** One-line, model-facing summary of a paged text read: the window served,
- *  the paged text's total line count, and the next start_line when more
- *  remains — shared by vault_read_note and vault_read_file. */
 /** The answer to a file write, from vault_write_file or an upload link: the
  *  size and SHA-256 of an image or PDF let the caller check its bytes. */
 export const formatAssetWriteResult = (params: {
@@ -197,6 +194,9 @@ export const formatAssetWriteResult = (params: {
   }
 }
 
+/** One-line, model-facing summary of a paged text read: the window served,
+ *  the paged text's total line count, and the next start_line when more
+ *  remains — shared by vault_read_note and vault_read_file. */
 export const formatTextWindow = (path: string, lineWindow: LineWindow): string => {
   const { startLine, endLine, totalLines } = lineWindow
 

@@ -472,6 +472,22 @@ describe("PUT /upload", () => {
     },
   )
 
+  it("refuses to replace an existing file through a link made without overwrite", async () => {
+    const server = await startUploadServer()
+    const existingBytes = Buffer.from("old")
+    await mkdir(join(server.vaultPath, "data"))
+    await writeFile(join(server.vaultPath, "data/rows.csv"), existingBytes)
+    const code = server.createLink("data/rows.csv")
+
+    const answer = await upload({ port: server.port, code, body: Buffer.from("a,b\n") })
+
+    expect({ status: answer.status, text: answer.text }).toEqual({
+      status: 400,
+      text: '[Error]: file already exists: "data/rows.csv"\n',
+    })
+    expect(await readFile(join(server.vaultPath, "data/rows.csv"))).toEqual(existingBytes)
+  })
+
   it("checks a .canvas upload's JSON", async () => {
     const server = await startUploadServer()
     const code = server.createLink("Boards/Plan.canvas")

@@ -111,14 +111,16 @@ describe("createLink", () => {
   it("refuses a path outside the vault", () => {
     const uploadLinks = createTestLinks()
 
-    expect(() => createTestLink(uploadLinks, "../outside.png")).toThrow(/^path traversal blocked/)
+    expect(() => createTestLink(uploadLinks, "../outside.png")).toThrow(
+      new Error('path traversal blocked: "../outside.png" escapes vault root'),
+    )
   })
 
   it("refuses a path inside a hidden folder", () => {
     const uploadLinks = createTestLinks()
 
     expect(() => createTestLink(uploadLinks, ".obsidian/plugin.json")).toThrow(
-      /^hidden path blocked/,
+      new Error('hidden path blocked: ".obsidian/plugin.json" targets a hidden file or folder'),
     )
   })
 

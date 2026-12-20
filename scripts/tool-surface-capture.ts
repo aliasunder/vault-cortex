@@ -235,16 +235,17 @@ export const measureErrorsSectionChars = (tool: Tool): number => {
 }
 
 /** The combos the size cap in `tool-surface-snapshot.test.ts` checks, which
- *  hold the four largest tool lists:
+ *  hold the five largest tool lists:
  *  - default registers every tool a fresh install serves.
  *  - embedding-off renders the search tools' keyword-only text, which default
  *    never shows.
  *  - author-property adds vault_write_note's author bullet to default.
  *  - upload-links adds vault_get_upload_link and vault_write_file's sentence
  *    naming it.
+ *  - embedding-off+upload-links holds both of the two before it.
  *
  *  Every other combo drops tools, cross-references, or Errors entries from one
- *  of these four, so its total is smaller than a checked total. Its average per
+ *  of these five, so its total is smaller than a checked total. Its average per
  *  tool can still exceed that cap's `CHARS_PER_TOOL_ALLOWANCE` (memory-off
  *  drops five small tools), so the allowance bounds the checked lists, not
  *  every combo's average. */
@@ -253,6 +254,7 @@ export const SIZE_CAPPED_COMBO_NAMES = [
   "embedding-off",
   "author-property",
   "upload-links",
+  "embedding-off+upload-links",
 ] as const
 
 /** Byte-exact committed form: pre-serialized so vitest writes the file
