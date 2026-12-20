@@ -294,7 +294,7 @@ The server, and the `:remote` image's setup mode, set these headers:
   message, plus one remedy sentence for a raw filesystem or search-index
   error, an over-long path or a properties-block refusal — no stack traces
   reach the client
-- An image sharp cannot decode, a password-protected PDF, a damaged PDF,
+- An image sharp cannot read, a password-protected PDF, a damaged PDF,
   and a PDF reader that fails to start each return the server's own
   message; the library's error, which can quote the server's install paths,
   stays in the server log
