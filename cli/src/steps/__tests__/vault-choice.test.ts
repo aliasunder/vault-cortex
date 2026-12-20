@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 
+import { deriveVaultKeyHash } from "../../adapters/vault-key.js"
 import { chooseVault } from "../vault-choice.js"
 import { createScriptedPrompts, fetchNever, jsonResponse } from "../../__tests__/command-stubs.js"
 
@@ -174,7 +175,7 @@ describe("chooseVault with the account's vaults", () => {
     ])
   })
 
-  it("refuses a name two vaults share, even when the second is picked, and asks again", async () => {
+  it("refuses a name two vaults share, even when the shared one is picked, and asks the user to rename the one they own", async () => {
     const { fetchFn } = createAccountFetch({
       vaults: [
         { id: "a", name: "Notes", password: "server-held" },
@@ -195,7 +196,7 @@ describe("chooseVault with the account's vaults", () => {
     ])
   })
 
-  it("asks an owner to rename one when every vault sharing the name is shared with the user", async () => {
+  it("sends the user to an owner when every vault sharing the name is shared with them", async () => {
     const { fetchFn } = createAccountFetch({
       vaults: [{ id: "b", name: "Journal", password: "server-held" }],
       shared: [
@@ -388,7 +389,14 @@ describe("chooseVault with an end-to-end encrypted vault", () => {
 
   it("asks again after a password Obsidian rejects", async () => {
     const { fetchFn, keyChecks } = createAccountFetch({ vaults: [ENCRYPTED_ENTRY] })
-    const scripted = createScriptedPrompts(["0", "wrong horse battery", CORRECT_PASSWORD])
+    const wrongPassword = "wrong horse battery"
+    // vault-key.test.ts pins deriveVaultKeyHash to the Sync client's own vectors.
+    const wrongKeyHash = await deriveVaultKeyHash({
+      password: wrongPassword,
+      salt: ENCRYPTED_ENTRY.salt,
+      encryptionVersion: 3,
+    })
+    const scripted = createScriptedPrompts(["0", wrongPassword, CORRECT_PASSWORD])
 
     const choice = await chooseVault(
       { syncToken: "sync-token" },
@@ -399,7 +407,7 @@ describe("chooseVault with an end-to-end encrypted vault", () => {
     expect(scripted.errors).toEqual([`Obsidian did not accept that password: ${REJECTION}`])
     // The second check carries the second password's hash, not a reused one.
     expect(keyChecks).toEqual([
-      { ...PRIVATE_VAULT_CHECK, keyhash: expect.not.stringMatching(CORRECT_KEY_HASH) },
+      { ...PRIVATE_VAULT_CHECK, keyhash: wrongKeyHash },
       { ...PRIVATE_VAULT_CHECK, keyhash: CORRECT_KEY_HASH },
     ])
     expect(scripted.spinnerMessages).toEqual([

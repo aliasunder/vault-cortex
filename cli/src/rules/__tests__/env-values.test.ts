@@ -703,4 +703,22 @@ describe("containsEnvLineBreak", () => {
   ])("is false for a value holding $label", ({ value }) => {
     expect(containsEnvLineBreak(value)).toBe(false)
   })
+
+  it("is true for exactly the characters at which parseEnvValues ends a line", () => {
+    // Every JavaScript line terminator is below U+10000, so these code points cover them all.
+    const codePoints = Array.from({ length: 0x10000 }, (_, codePoint) => codePoint)
+    const valueHolding = (codePoint: number): string => `A${String.fromCodePoint(codePoint)}B`
+    const endsEnvLine = (codePoint: number): boolean => {
+      const value = valueHolding(codePoint)
+      return parseEnvValues(`VAULT_NAME=${value}`).get("VAULT_NAME") !== value
+    }
+
+    const lineEndingCodePoints = codePoints.filter(endsEnvLine)
+    const flaggedCodePoints = codePoints.filter((codePoint) => {
+      return containsEnvLineBreak(valueHolding(codePoint))
+    })
+
+    expect(lineEndingCodePoints).toEqual([0x0a, 0x0d, 0x2028, 0x2029])
+    expect(flaggedCodePoints).toEqual(lineEndingCodePoints)
+  })
 })
