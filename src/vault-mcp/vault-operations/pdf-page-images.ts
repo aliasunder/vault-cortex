@@ -55,13 +55,9 @@ const PDF_RENDER_SCALE = 2.0
 // runs past the prediction is still stopped by the deadline.
 const NEXT_PAGE_TIME_FACTOR = 1.5
 
-// The title goes into the read's result text unmetered, and a PDF can carry a title of megabytes.
-// No real document title comes near this length.
+// A PDF can carry a title of megabytes, and the title travels in the reply to the server and into
+// the read's metadata text, so it is cut here. No real document title comes near this length.
 const PDF_TITLE_CODE_POINT_LIMIT = 1000
-
-/** Matches control and format characters (bidi overrides, zero-width joiners) and line breaks,
- *  which would let a title add lines to the read's metadata text or reorder how it reads. */
-const CONTROL_FORMAT_AND_LINE_BREAK_RUNS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu
 
 // Time kept back from the deadline for the reply to reach the server and for the document to be
 // destroyed after the last page.
@@ -185,17 +181,14 @@ const renderPdfPageImages = async (params: {
     }
 
     const title: unknown = meta.info.Title
-    const singleLineTitle =
+    const boundedTitle =
       typeof title === "string"
-        ? truncateToCodePointLimit(
-            title.replace(CONTROL_FORMAT_AND_LINE_BREAK_RUNS, " "),
-            PDF_TITLE_CODE_POINT_LIMIT,
-          )
+        ? truncateToCodePointLimit(title, PDF_TITLE_CODE_POINT_LIMIT)
         : undefined
 
     return {
       pages,
-      title: singleLineTitle,
+      title: boundedTitle,
       totalPages,
       pageFailures,
       ...(stop ? { stop } : {}),

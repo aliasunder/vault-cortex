@@ -166,7 +166,7 @@ describe("fitImageToByteBudget", () => {
       // enumerable message, which an Error built here never equals
       await expect(fitImageToByteBudget({ buffer, budgetBytes: 49152 })).rejects.toMatchObject({
         message:
-          "could not decode image (the file is empty, damaged, not an image, or over about 268 million pixels)",
+          "could not decode image (the file is empty, damaged, not a JPEG, PNG, GIF or WebP image, or over about 268 million pixels)",
         cause: { message: decoderMessage },
       })
     },

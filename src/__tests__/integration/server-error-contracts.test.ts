@@ -3916,7 +3916,7 @@ describe("undecodable image", () => {
       content: [
         {
           type: "text",
-          text: "[Error]: could not decode image (the file is empty, damaged, not an image, or over about 268 million pixels)",
+          text: "[Error]: could not decode image (the file is empty, damaged, not a JPEG, PNG, GIF or WebP image, or over about 268 million pixels)",
         },
       ],
       isError: true,

@@ -649,7 +649,7 @@ describe("PDF extraction child", () => {
     expect(await svgRead.catch(errorRecord)).toEqual({
       name: "Error",
       message:
-        "could not decode image (the file is empty, damaged, not an image, or over about 268 million pixels)",
+        "could not decode image (the file is empty, damaged, not a JPEG, PNG, GIF or WebP image, or over about 268 million pixels)",
       cause: "[Error]: Input buffer contains unsupported image format",
     })
     expect(await extractor.fitImage({ path: "small.png", ...imageRead }, callerLogger)).toEqual(
@@ -676,7 +676,7 @@ describe("PDF extraction child", () => {
     expect(await tiffRead.catch(errorRecord)).toEqual({
       name: "Error",
       message:
-        "could not decode image (the file is empty, damaged, not an image, or over about 268 million pixels)",
+        "could not decode image (the file is empty, damaged, not a JPEG, PNG, GIF or WebP image, or over about 268 million pixels)",
       cause: "[Error]: Input buffer contains unsupported image format",
     })
   }, 60_000)

@@ -51,13 +51,14 @@ const MID_LADDER_QUALITY = 45
  *  reported unfittable. */
 const MAX_ENCODE_ATTEMPTS = 8
 
-/** Formats the Claude API accepts as image input; anything else must be
- *  re-encoded even when it fits the budget. */
-const MODEL_SUPPORTED_FORMATS = new Map<string, string>([
-  ["jpeg", "image/jpeg"],
-  ["png", "image/png"],
-  ["gif", "image/gif"],
-  ["webp", "image/webp"],
+/** Formats the Claude API accepts as image input, keyed by sharp's format name,
+ *  each with its MIME type and the libvips loader that decodes it. Anything else
+ *  must be re-encoded even when it fits the budget. */
+const MODEL_FORMATS = new Map<string, Readonly<{ mimeType: string; loader: string }>>([
+  ["jpeg", { mimeType: "image/jpeg", loader: "VipsForeignLoadJpegBuffer" }],
+  ["png", { mimeType: "image/png", loader: "VipsForeignLoadPngBuffer" }],
+  ["gif", { mimeType: "image/gif", loader: "VipsForeignLoadNsgifBuffer" }],
+  ["webp", { mimeType: "image/webp", loader: "VipsForeignLoadWebpBuffer" }],
 ])
 
 export type FittedImage = Readonly<{
@@ -103,14 +104,6 @@ export const limitSharpMemoryUse = (): void => {
   sharp.concurrency(1)
 }
 
-// libvips' loaders for the formats in MODEL_SUPPORTED_FORMATS, the only ones the fit reads.
-const MODEL_FORMAT_LOADERS = [
-  "VipsForeignLoadJpegBuffer",
-  "VipsForeignLoadPngBuffer",
-  "VipsForeignLoadWebpBuffer",
-  "VipsForeignLoadNsgifBuffer",
-]
-
 /**
  * Lets sharp decode only the formats a model accepts. sharp picks its loader from the bytes, not
  * the file name, so without this an image named .png can reach libvips' SVG, TIFF or HEIF
@@ -118,12 +111,12 @@ const MODEL_FORMAT_LOADERS = [
  */
 export const allowOnlyModelFormatLoaders = (): void => {
   sharp.block({ operation: ["VipsForeignLoad"] })
-  sharp.unblock({ operation: MODEL_FORMAT_LOADERS })
+  sharp.unblock({ operation: [...MODEL_FORMATS.values()].map(({ loader }) => loader) })
 }
 
 /** One message for every image sharp cannot read the size and format of. */
 const UNDECODABLE_IMAGE_MESSAGE =
-  "could not decode image (the file is empty, damaged, not an image, or over about 268 million pixels)"
+  "could not decode image (the file is empty, damaged, not a JPEG, PNG, GIF or WebP image, or over about 268 million pixels)"
 
 /** The decoder's own message names its internals and can repeat over several
  *  lines, so a failure is rethrown as one sentence, with the decoder's error
@@ -153,7 +146,7 @@ export const fitImageToByteBudget = async (params: {
   }
 
   const longEdge = Math.max(width, height)
-  const passthroughMime = MODEL_SUPPORTED_FORMATS.get(format)
+  const passthroughMime = MODEL_FORMATS.get(format)?.mimeType
   const fitsAsIs = params.buffer.length <= params.budgetBytes && longEdge <= MAX_LONG_EDGE_PX
 
   if (fitsAsIs && passthroughMime) {

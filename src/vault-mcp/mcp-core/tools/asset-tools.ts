@@ -35,6 +35,10 @@ import {
   SEARCHED_FILE_KINDS_TEXT,
 } from "./tool-description-text.js"
 
+/** Matches runs of control and format characters (bidi overrides, zero-width joiners) and line
+ *  breaks; in a PDF's title they would add lines to the metadata text or reorder how it reads. */
+const TITLE_BREAK_AND_FORMAT_RUNS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu
+
 /** One-line, model-facing summary accompanying an image block: what file it
  *  is, what was delivered, and whether/how it was shrunk to fit. */
 const describeDeliveredImage = (result: {
@@ -63,7 +67,10 @@ const formatAssetReadResult = (result: AssetReadResult): CallToolResult["content
         { type: "text", text: describeDeliveredImage(result) },
       ]
     case "pages": {
-      const titleSegment = result.title ? `, ${JSON.stringify(result.title)}` : ""
+      // The title is the file's own text, so it is quoted as one JSON string on one line.
+      const titleSegment = result.title
+        ? `, ${JSON.stringify(result.title.replace(TITLE_BREAK_AND_FORMAT_RUNS, " "))}`
+        : ""
       const pluralizePages = (count: number): string => `${count} page${count === 1 ? "" : "s"}`
       const stoppedSegment = result.stoppedEarly
         ? " (rendering stopped early to stay within the server's limits)"
