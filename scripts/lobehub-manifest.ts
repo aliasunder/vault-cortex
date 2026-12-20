@@ -101,7 +101,7 @@ export const buildLobehubManifest = async (): Promise<LobehubManifest> => {
   // advertises the full surface and whoever runs the sync can't narrow what
   // gets published with their own shell exports.
   const capture = await captureToolSurface({
-    name: "default",
+    name: "upload-links",
     env: { UPLOAD_LINKS_ENABLED: "true" },
   })
 

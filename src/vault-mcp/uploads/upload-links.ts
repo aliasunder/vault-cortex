@@ -25,7 +25,7 @@ const MAX_CONCURRENT_UPLOADS = 2
 // Only keeps a looping client from growing the map without bound: a record
 // holds a path of at most 4,095 bytes, and 100 links in 5 minutes is beyond
 // any batch the tool's use calls for.
-const MAX_PENDING_LINKS = 100
+const MAX_STORED_LINKS = 100
 // Any file but an image or a PDF is text the server parses whole when it
 // indexes or reads it, so it keeps the 5 MB a vault_write_file request carries
 // (MCP_JSON_BODY_LIMIT in mcp-router.ts; body-parser counts 1 MB as 1,024 KB),
@@ -89,7 +89,7 @@ export type UploadLinks = {
   settleUpload: (params: { upload: ClaimedUpload; outcome: UploadOutcome }) => void
 }
 
-const hashCode = (code: string): string => {
+const hashUploadCode = (code: string): string => {
   return createHash("sha256").update(code).digest("hex")
 }
 
@@ -122,20 +122,20 @@ export const createUploadLinks = ({
    *  The size limit follows the kind the write reads the resolved path as. */
   const createLink: UploadLinks["createLink"] = ({ path, overwrite, approvedBy }, logger) => {
     const fullPath = assetOperations.resolveWritableFilePath({ vaultPath, path })
-    const maxBytes = assetOperations.isBinaryFilePath(fullPath)
+    const maxBytes = assetOperations.isImageOrPdfPath(fullPath)
       ? maxFileBytes
       : Math.min(maxFileBytes, MAX_TEXT_UPLOAD_BYTES)
 
     purgeExpiredLinks()
 
-    if (records.size >= MAX_PENDING_LINKS) {
+    if (records.size >= MAX_STORED_LINKS) {
       throw new Error(
-        `${MAX_PENDING_LINKS} upload links are already waiting to be used; use one, or wait for one to expire`,
+        `${MAX_STORED_LINKS} upload links are already waiting to be used; use one, or wait for one to expire`,
       )
     }
 
     const code = randomBytes(CODE_BYTES).toString("base64url")
-    const codeHash = hashCode(code)
+    const codeHash = hashUploadCode(code)
     const expiresAt = DateTime.now().plus({ seconds: UPLOAD_LINK_TTL_S })
 
     records.set(codeHash, {
@@ -162,7 +162,7 @@ export const createUploadLinks = ({
    *  arrives. A valid code that finds both slots busy is not admitted and
    *  costs no attempt. */
   const claimUpload: UploadLinks["claimUpload"] = (code) => {
-    const codeHash = hashCode(code)
+    const codeHash = hashUploadCode(code)
     const record = records.get(codeHash)
 
     if (!record || record.state === "uploading") return { status: "not_found" }

@@ -469,7 +469,7 @@ const findBinaryFormatForPath = (kindPath: string): BinaryFileFormat | undefined
 
 /** Whether a write to kindPath takes an image's or a PDF's bytes rather than
  *  text. */
-const isBinaryFilePath = (kindPath: string): boolean => {
+const isImageOrPdfPath = (kindPath: string): boolean => {
   return findBinaryFormatForPath(kindPath) !== undefined
 }
 
@@ -934,6 +934,6 @@ export const assetOperations = {
   writeAssetContent,
   writeAssetBytes,
   resolveWritableFilePath,
-  isBinaryFilePath,
+  isImageOrPdfPath,
   buildAssetListing,
 }

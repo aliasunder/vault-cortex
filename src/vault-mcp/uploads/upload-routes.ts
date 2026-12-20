@@ -32,9 +32,11 @@ type BodyReadOutcome =
  *  body is never held whole. A body that stops before its end (the client
  *  disconnects, or Node's request timeout ends it) reads as aborted. */
 const readRequestBody = (req: Request, maxBytes: number): Promise<BodyReadOutcome> => {
-  const declaredLength = Number(req.get("content-length"))
+  const declaredLength = req.get("content-length")
 
-  if (declaredLength > maxBytes) return Promise.resolve({ status: "too_large" })
+  if (declaredLength && Number(declaredLength) > maxBytes) {
+    return Promise.resolve({ status: "too_large" })
+  }
 
   return new Promise((resolve) => {
     const chunks: Buffer[] = []
@@ -74,14 +76,19 @@ const sendText = (res: Response, status: number, text: string): void => {
 }
 
 /** Builds PUT /upload. Mounted only when the link tool is enabled. */
-export const createUploadRoutes = (params: {
+export const createUploadRoutes = ({
+  vaultPath,
+  windowsBindMount,
+  uploadLinks,
+  resolveClientIp,
+  logger,
+}: {
   vaultPath: string
   windowsBindMount: boolean
   uploadLinks: UploadLinks
   resolveClientIp: ClientIpResolver
   logger: Logger
 }): Router => {
-  const { vaultPath, windowsBindMount, uploadLinks, resolveClientIp } = params
   const router = Router()
 
   /** Writes a claimed upload's body and answers the request. Once the save
@@ -158,7 +165,7 @@ export const createUploadRoutes = (params: {
     }
 
     const { upload } = claim
-    const uploadLogger = params.logger.child({
+    const uploadLogger = logger.child({
       linkId: upload.linkId,
       path: upload.path,
       approvedBy: upload.approvedBy,
