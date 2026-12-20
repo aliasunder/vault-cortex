@@ -686,7 +686,8 @@ const saveAsset = async (
  * path saves `content` encoded as UTF-8. Refuses, before touching the vault:
  * - a markdown note path;
  * - for an image or PDF: base64 that does not decode strictly, bytes of
- *   another format than the extension's, or a file cut off before its end;
+ *   another format than the extension's, or a file whose structure breaks
+ *   its format or stops before its end;
  * - for text: a control character other than tab, LF or CR, and `.canvas`,
  *   `.json` or `.base` content that would break its format.
  *
