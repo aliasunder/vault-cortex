@@ -41,14 +41,8 @@ npx vault-cortex@latest init --mode remote
 ```
 
 The CLI asks for that public URL, then offers to sign in to your Obsidian
-account and [capture the Sync token](../../cli/#get-sync-token) for you.
-
-- **Once you sign in,** you pick the vault from your account's list, and the
-  CLI checks an encrypted vault's password with Obsidian before saving it.
-- **If you skip the sign-in,** you type the vault name and, for an encrypted
-  vault, its password.
-
-The CLI then writes the config files and the MCP token (`MCP_AUTH_TOKEN`) to
+account and [capture the Sync token](../../cli/#get-sync-token) for you, so
+you can pick the vault from your account's list. The CLI then writes the config files and the MCP token (`MCP_AUTH_TOKEN`) to
 a new `vault-cortex` folder, starts the server and prints the token with the
 connection details for your MCP client ([CLI reference →](../../cli/)).
 
