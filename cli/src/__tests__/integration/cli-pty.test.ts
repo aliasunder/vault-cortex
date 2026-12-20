@@ -226,14 +226,14 @@ describe("init remote", () => {
         label: "public URL",
       },
       {
-        match: "Exact name of your Obsidian vault",
-        send: "MyVault\r",
-        label: "vault name",
-      },
-      {
         match: "Generate the token now",
         send: "n\r",
         label: "auto-capture → no",
+      },
+      {
+        match: "Exact name of your Obsidian vault",
+        send: "MyVault\r",
+        label: "vault name",
       },
       { match: "end-to-end encryption", send: "n\r", label: "E2E → no" },
       {
@@ -253,12 +253,61 @@ describe("init remote", () => {
     expect(result.exitCode).toBe(0)
     expect(result.promptsAnswered).toBe(result.totalPrompts)
     expect(result.transcript).toContain("Done.")
-    expect(result.transcript).toContain("No Sync token in .env")
+    expect(result.transcript).toContain("No Sync token to save in .env")
 
     const envContent = readFileSync(join(configDir, ".env"), "utf8")
     expect(envContent).toContain("PUBLIC_URL=https://vault.example.com")
     expect(envContent).toContain("VAULT_NAME=MyVault")
     expect(envContent).toMatch(/^OBSIDIAN_AUTH_TOKEN=$/m)
+  })
+
+  it("signs in, picks an encrypted vault and asks again after a rejected password", async () => {
+    const { vaultDir, configDir } = createPtyWorkDir()
+    const { url, server } = await startObsidianApiServer("pty-remote-token")
+    onTestFinished(() => {
+      server.close()
+    })
+
+    const prompts: PtyPrompt[] = [
+      { match: "How do you want to run", send: `${DOWN}\r`, label: "mode → remote" },
+      { match: "Where should I put the config", send: `${configDir}\r`, label: "config dir" },
+      { match: "Public base URL", send: "https://vault.example.com\r", label: "public URL" },
+      { match: "Generate the token now", send: "y\r", label: "auto-capture → yes" },
+      { match: "Obsidian account email", send: "user@example.com\r", label: "email" },
+      { match: "Password", send: "secret123\r", label: "account password" },
+      { match: "Which vault should this server sync", send: "\r", label: "pick Private" },
+      {
+        match: "Vault encryption password",
+        send: "wrong horse battery\r",
+        label: "vault password → wrong",
+      },
+      {
+        match: "did not accept that password",
+        send: `${VAULT_PASSWORD}\r`,
+        label: "vault password → right",
+      },
+      { match: "Any optional settings", send: "\r", label: "optional settings → skip" },
+      { match: "Start the server now", send: "n\r", label: "start → no" },
+    ]
+
+    const result = await drivePty({
+      args: ["init"],
+      workDir: vaultDir,
+      prompts,
+      env: { OBSIDIAN_API_URL: url },
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.promptsAnswered).toBe(result.totalPrompts)
+    expect(result.transcript).toContain(
+      "Obsidian did not accept that password: Invalid encryption password",
+    )
+    expect(result.transcript).toContain("Password accepted.")
+
+    const envContent = readFileSync(join(configDir, ".env"), "utf8")
+    expect(envContent).toMatch(/^VAULT_NAME=Private$/m)
+    expect(envContent).toMatch(new RegExp(`^VAULT_PASSWORD=${VAULT_PASSWORD}$`, "m"))
+    expect(envContent).toMatch(/^OBSIDIAN_AUTH_TOKEN=pty-remote-token$/m)
   })
 })
 
@@ -295,18 +344,52 @@ describe("configure", () => {
   })
 })
 
+// The pinned obsidian-headless CLI derives this hash for the password
+// "correct horse battery" and the salt "vault-salt-1" at encryption version 3
+// (the server's vault-key test pins the same vector). It is not a secret.
+const VAULT_PASSWORD = "correct horse battery"
+const VAULT_KEY_HASH = "60aa76a8ebdc3bd3fff0670081c08bc8056407f765a1c7b0918cc7077639a398" // gitleaks:allow
+
+/** The stub's answer to one request path and JSON body. */
+const answerObsidianRequest = (params: { path: string; body: unknown; token: string }): unknown => {
+  const { path, body, token } = params
+
+  if (path === "/user/signin") return { token }
+  if (path === "/vault/list") {
+    return {
+      vaults: [
+        {
+          id: "vault-private",
+          name: "Private",
+          password: "",
+          salt: "vault-salt-1",
+          host: "sync-1.obsidian.md",
+          encryption_version: 3,
+        },
+      ],
+      shared: [],
+    }
+  }
+  // /vault/access accepts only the Sync CLI's hash of VAULT_PASSWORD.
+  const keyHash = typeof body === "object" && body !== null && "keyhash" in body ? body.keyhash : ""
+  return keyHash === VAULT_KEY_HASH ? {} : { error: "Invalid encryption password" }
+}
+
 /**
- * Starts a local HTTP server that returns a successful Obsidian signin
- * response. Used with the OBSIDIAN_SIGNIN_URL env var seam in get-sync-token.
+ * Starts a local stand-in for Obsidian's API: sign-in returns `token`, the
+ * listing holds one encrypted vault, and the key check accepts only
+ * VAULT_PASSWORD. Used with the OBSIDIAN_API_URL env var seam.
  */
-const startSigninServer = (token: string): Promise<{ url: string; server: Server }> =>
-  new Promise((resolvePromise) => {
+const startObsidianApiServer = (token: string): Promise<{ url: string; server: Server }> => {
+  return new Promise((resolvePromise) => {
     const server = createServer((req, res) => {
       const chunks: Buffer[] = []
       req.on("data", (chunk: Buffer) => chunks.push(chunk))
       req.on("end", () => {
+        if (!req.url) throw new Error("stub request has no URL")
+        const body: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"))
         res.writeHead(200, { "Content-Type": "application/json" })
-        res.end(JSON.stringify({ token }))
+        res.end(JSON.stringify(answerObsidianRequest({ path: req.url, body, token })))
       })
     })
     server.listen(0, "127.0.0.1", () => {
@@ -315,11 +398,12 @@ const startSigninServer = (token: string): Promise<{ url: string; server: Server
       resolvePromise({ url: `http://127.0.0.1:${port}`, server })
     })
   })
+}
 
 describe("get-sync-token", () => {
   it("signs in and prints the token", async () => {
     const { vaultDir } = createPtyWorkDir()
-    const { url, server } = await startSigninServer("pty-test-token")
+    const { url, server } = await startObsidianApiServer("pty-test-token")
     onTestFinished(() => {
       server.close()
     })
@@ -337,7 +421,7 @@ describe("get-sync-token", () => {
       args: ["get-sync-token"],
       workDir: vaultDir,
       prompts,
-      env: { OBSIDIAN_SIGNIN_URL: url },
+      env: { OBSIDIAN_API_URL: url },
     })
 
     expect(result.exitCode).toBe(0)
@@ -348,7 +432,7 @@ describe("get-sync-token", () => {
 
   it("writes the token to .env with --dir", async () => {
     const { vaultDir, configDir } = createPtyWorkDir()
-    const { url, server } = await startSigninServer("pty-dir-token")
+    const { url, server } = await startObsidianApiServer("pty-dir-token")
     onTestFinished(() => {
       server.close()
     })
@@ -372,7 +456,7 @@ describe("get-sync-token", () => {
       args: ["get-sync-token", "--dir", configDir],
       workDir: vaultDir,
       prompts,
-      env: { OBSIDIAN_SIGNIN_URL: url },
+      env: { OBSIDIAN_API_URL: url },
     })
 
     expect(result.exitCode).toBe(0)
@@ -592,14 +676,14 @@ describe("input validation re-prompts", () => {
         label: "re-prompt → valid URL",
       },
       {
-        match: "Exact name of your Obsidian vault",
-        send: "TestVault\r",
-        label: "vault name",
-      },
-      {
         match: "Generate the token now",
         send: "n\r",
         label: "auto-capture → no",
+      },
+      {
+        match: "Exact name of your Obsidian vault",
+        send: "TestVault\r",
+        label: "vault name",
       },
       { match: "end-to-end encryption", send: "n\r", label: "E2E → no" },
       {
@@ -646,14 +730,14 @@ describe("input validation re-prompts", () => {
         label: "re-prompt → valid URL",
       },
       {
-        match: "Exact name of your Obsidian vault",
-        send: "TestVault\r",
-        label: "vault name",
-      },
-      {
         match: "Generate the token now",
         send: "n\r",
         label: "auto-capture → no",
+      },
+      {
+        match: "Exact name of your Obsidian vault",
+        send: "TestVault\r",
+        label: "vault name",
       },
       { match: "end-to-end encryption", send: "n\r", label: "E2E → no" },
       {

@@ -23,10 +23,15 @@ const ENV_ASSIGNMENT_LINES = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/gm
  */
 const ENV_LINE_BREAK = /[\r\n\u2028\u2029]/
 
+/** True when the value would not stay on its own .env line. */
+export const containsEnvLineBreak = (value: string): boolean => {
+  return ENV_LINE_BREAK.test(value)
+}
+
 /**
  * Throws when a value would not stay on its own .env line: a line break
- * would split it into two lines. The vault path and PUBLIC_URL checks refuse
- * a line break first, with a clearer message.
+ * would split it into two lines. The vault path, PUBLIC_URL and listed vault
+ * name checks refuse a line break first, with a clearer message.
  */
 export const assertSingleLineEnvValues = (
   values: Readonly<Record<string, string | undefined>>,
