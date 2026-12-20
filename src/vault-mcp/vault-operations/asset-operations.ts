@@ -48,7 +48,8 @@ import type { Logger } from "../../logger.js"
 /**
  * Asset operations use-case — the grouped read/write/browse surface over the
  * vault's non-markdown files, composing vaultFs primitives with the parsers
- * and the image pipeline. Three operations share the domain:
+ * and the image pipeline. Four operations share the domain, and two path
+ * checks let an upload link judge a path before it has content:
  *
  * - `readAssetContent` dispatches one file to its most useful representation:
  *   images fitted to a byte budget, canvases linearized (or their raw JSON
@@ -59,11 +60,16 @@ import type { Logger } from "../../logger.js"
  *   base64 checked against its format, any other file from text, refusing
  *   malformed `.canvas`/`.json`/`.base` content and never saving text over an
  *   existing file the read side refuses as binary data.
+ * - `writeAssetBytes` does the same from an upload's raw bytes: an image or PDF
+ *   as it is, any other file as UTF-8 text.
  * - `buildAssetListing` browses many: extension- and glob-filtered, counted
  *   per extension over the full filtered set, and capped to a statted slice.
  *   There is no pagination — `limit` caps the returned entries, and
  *   counts/total over the full set tell the caller to narrow with
  *   folder, extensions or glob when the cap is hit.
+ * - `resolveWritableFilePath` refuses a path no file write may take, and
+ *   `isImageOrPdfPath` says whether a path takes raw bytes, which sets an
+ *   upload link's size limit.
  *
  * The tool layer maps results to MCP content blocks / wire JSON.
  */
@@ -563,12 +569,12 @@ const prepareWrite = (params: {
   return prepareBinaryWrite({ path, format, bytes: decodeBase64Content({ path, content }) })
 }
 
-/** Resolves a path a file write may target, refusing a markdown note. The type
- *  checks read the resolved path, the file the save writes, so a trailing "/"
- *  or "/." on the path cannot hide a note, an image or a canvas. The note check
- *  also ignores letter case: on a macOS or Windows bind mount, "Plan.MD" opens
- *  the note "Plan.md". Reads keep the exact match, so a "README.MD" that is not
- *  a note stays readable. */
+/** Resolves a path a file write may target, refusing a markdown note. Callers
+ *  judge the file's type by the returned path, the file the save writes, so a
+ *  trailing "/" or "/." on the path cannot hide a note, an image or a canvas.
+ *  The note check also ignores letter case: on a macOS or Windows bind mount,
+ *  "Plan.MD" opens the note "Plan.md". Reads keep the exact match, so a
+ *  "README.MD" that is not a note stays readable. */
 const resolveWritableFilePath = (params: { vaultPath: string; path: string }): string => {
   const fullPath = resolveSafePath(params.vaultPath, params.path)
 
@@ -812,7 +818,9 @@ const writeAssetContent = async (
 
 /** Creates or replaces a non-markdown file from an upload's raw bytes, with
  *  writeAssetContent's checks: an image or PDF is checked as it is, any other
- *  file as UTF-8 text, and the bytes are saved as received. */
+ *  file as UTF-8 text. The bytes are saved as received: decodeUtf8OrNull keeps
+ *  a byte-order mark and refuses bytes that are not UTF-8, so the decoded text
+ *  re-encodes byte for byte. */
 const writeAssetBytes = async (
   params: {
     vaultPath: string

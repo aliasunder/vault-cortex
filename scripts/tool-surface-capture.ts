@@ -3,7 +3,8 @@
  *  over a real in-process server. It feeds `tool-surface-snapshot.test.ts` in
  *  `src/vault-mcp/mcp-core/__tests__/`, which pins the committed baseline and
  *  caps the tool list's size; `tool-surface-size.ts`, the size report; and
- *  `lobehub-manifest.ts`, which publishes the default combo's surface. */
+ *  `lobehub-manifest.ts`, which publishes the upload-links combo's surface,
+ *  every tool a server can serve. */
 
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client"
 import type { Prompt, Tool } from "@modelcontextprotocol/client"

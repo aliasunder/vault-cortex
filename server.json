@@ -248,7 +248,7 @@
         },
         {
           "name": "MAX_FILE_BYTES",
-          "description": "Largest file vault_read_file will read and an upload link takes, in bytes. Reading a larger file returns an error instead of content.",
+          "description": "Largest file vault_read_file will read and an upload link takes, in bytes (5 MB at most for a file other than an image or PDF). Reading a larger file returns an error instead of content.",
           "default": "52428800",
           "format": "number"
         },

@@ -64,7 +64,8 @@ PUBLIC_URL=http://localhost:8000
 CIMD_ENABLED=true
 
 # Largest file vault_read_file will read and an upload link takes, in bytes
-# (default: 52428800 = 50 MiB). Reading a larger file returns an error instead
+# (5 MB at most for a file other than an image or PDF; default: 52428800 =
+# 50 MiB). Reading a larger file returns an error instead
 # of content, and a larger PDF is found in search by name only.
 MAX_FILE_BYTES=52428800
 
@@ -359,7 +360,8 @@ RERANK_MODE=blended
 WINDOWS_MODE=false
 
 # Largest file vault_read_file will read and an upload link takes, in bytes
-# (default: 52428800 = 50 MiB). Reading a larger file returns an error instead
+# (5 MB at most for a file other than an image or PDF; default: 52428800 =
+# 50 MiB). Reading a larger file returns an error instead
 # of content, and a larger PDF is found in search by name only.
 MAX_FILE_BYTES=52428800
 

@@ -10,21 +10,22 @@ import { assetOperations } from "../vault-operations/asset-operations.js"
 
 // The code is a credential on its own and sits in the agent's transcript and
 // shell history, so its window is short: 5 minutes covers an agent preparing
-// the file and running the returned command, and expiry is judged only when an
-// upload starts, so a slow upload begun in time still finishes.
-const UPLOAD_LINK_TTL_S = 5 * 60
+// the file and running the returned command, and expiry decides only whether an
+// upload is admitted, so a slow upload begun in time still finishes.
+export const UPLOAD_LINK_TTL_MINUTES = 5
 // A refused upload (a wrong format, a cut file, a body over the limit, a body
 // that stops early) can be sent again after a fix; the third refusal ends the
-// link. A failure of the server's own disk is not counted, so the returned
-// curl command's retries of a 500 leave the link usable and end on its cause.
-const MAX_UPLOAD_ATTEMPTS = 3
+// link. A failure of the server's own disk is not counted: curl's --retry
+// re-sends after a 500, so the retries cannot use the link up, and the last
+// answer curl prints names the failure.
+export const MAX_UPLOAD_ATTEMPTS = 3
 // Bodies are held in memory while they arrive, and joining a body's pieces
-// briefly holds a second copy, so this many uploads at once hold up to twice
-// this many times MAX_FILE_BYTES.
+// briefly holds a second copy, so the uploads running at once hold at most
+// 2 × MAX_CONCURRENT_UPLOADS × MAX_FILE_BYTES bytes.
 const MAX_CONCURRENT_UPLOADS = 2
 // Only keeps a looping client from growing the map without bound: a record
-// holds a path of at most 4,095 bytes, and 100 links in 5 minutes is beyond
-// any batch the tool's use calls for.
+// holds a path resolveSafePath has capped at MAX_PATH_BYTES (4,095), and 100
+// links in 5 minutes is beyond any batch the tool's use calls for.
 const MAX_STORED_LINKS = 100
 // Any file but an image or a PDF is text the server parses whole when it
 // indexes or reads it, so it keeps the 5 MB a vault_write_file request carries
@@ -63,7 +64,7 @@ export type UploadOutcome = "written" | "refused" | "failed"
 
 /** The result of presenting a code: claimed for this request, unknown (or used,
  *  expired, or claimed by another request that is still running), or valid with
- *  both upload slots busy. */
+ *  every upload slot busy. */
 type ClaimOutcome =
   | Readonly<{ status: "claimed"; upload: ClaimedUpload }>
   | Readonly<{ status: "not_found" }>
@@ -117,9 +118,9 @@ export const createUploadLinks = ({
     }
   }
 
-  /** Records a link for one write of a path, after the checks a write of that
-   *  path runs before it has content: a safe, visible path that is not a note.
-   *  The size limit follows the kind the write reads the resolved path as. */
+  /** Records a link for one write of a path, after the path checks a write
+   *  runs before it has content (resolveWritableFilePath refuses a traversing,
+   *  hidden or over-long path and a note). */
   const createLink: UploadLinks["createLink"] = ({ path, overwrite, approvedBy }, logger) => {
     const fullPath = assetOperations.resolveWritableFilePath({ vaultPath, path })
     const maxBytes = assetOperations.isImageOrPdfPath(fullPath)
@@ -136,7 +137,7 @@ export const createUploadLinks = ({
 
     const code = randomBytes(CODE_BYTES).toString("base64url")
     const codeHash = hashUploadCode(code)
-    const expiresAt = DateTime.now().plus({ seconds: UPLOAD_LINK_TTL_S })
+    const expiresAt = DateTime.now().plus({ minutes: UPLOAD_LINK_TTL_MINUTES })
 
     records.set(codeHash, {
       path,
@@ -157,9 +158,9 @@ export const createUploadLinks = ({
   }
 
   /** Looks a code up and claims it in one synchronous step, so two requests
-   *  with one code cannot both be admitted. Expiry is judged here only: an
-   *  admitted upload finishes even when its link expires while the body
-   *  arrives. A valid code that finds both slots busy is not admitted and
+   *  with one code cannot both be admitted. Expiry decides admission only here:
+   *  an admitted upload finishes even when its link expires while the body
+   *  arrives. A valid code that finds every slot busy is not admitted and
    *  costs no attempt. */
   const claimUpload: UploadLinks["claimUpload"] = (code) => {
     const codeHash = hashUploadCode(code)
@@ -189,9 +190,9 @@ export const createUploadLinks = ({
 
   /** Ends a claimed upload. A written file uses the link up. A refusal counts
    *  one attempt; a refused or failed upload returns the link to pending while
-   *  it has attempts left and has not expired. Called only after the save has
-   *  resolved, so a save still running never frees the link for another
-   *  request. */
+   *  it has attempts left and has not expired. The route calls it once per
+   *  claim, in a finally after the save has resolved, so a save still running
+   *  never frees the link for another request. */
   const settleUpload: UploadLinks["settleUpload"] = ({ upload, outcome }) => {
     const record = records.get(upload.codeHash)
 

@@ -28,6 +28,17 @@ const pngBytes = await sharp({
 
 const sha256Of = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex")
 
+/** The claim a link made by startUploadServer's createLink settles: its code
+ *  hash and link ID are random, so they are matched by shape. */
+const claimedUploadFor = (path: string, overwrite = false): Record<string, unknown> => ({
+  codeHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+  linkId: expect.stringMatching(/^[0-9a-f]{12}$/),
+  path,
+  maxBytes: TEST_MAX_FILE_BYTES,
+  overwrite,
+  approvedBy: undefined,
+})
+
 type UploadServer = {
   vaultPath: string
   uploadLinks: UploadLinks
@@ -305,7 +316,7 @@ describe("PUT /upload", () => {
     }).toEqual({
       status: 503,
       retryAfter: "5",
-      text: "two uploads are already running; send again shortly\n",
+      text: "the server is busy with other uploads; send again shortly\n",
     })
     expect(laterAnswer.status).toBe(200)
   })
@@ -420,7 +431,10 @@ describe("PUT /upload", () => {
     }
 
     await answerRejected
-    expect(settleUpload).toHaveBeenCalledWith({ upload: expect.anything(), outcome: "refused" })
+    expect(settleUpload).toHaveBeenCalledWith({
+      upload: claimedUploadFor("attachments/dot.png"),
+      outcome: "refused",
+    })
     expect(laterAnswers.map((laterAnswer) => laterAnswer.status)).toEqual([400, 400, 404])
     expect(await listVault(server.vaultPath)).toEqual([])
   })
@@ -466,7 +480,10 @@ describe("PUT /upload", () => {
       const retryAnswer = await upload({ port: server.port, code, body: csvBytes })
 
       await answerRejected
-      expect(settleUpload).toHaveBeenCalledWith({ upload: expect.anything(), outcome: "written" })
+      expect(settleUpload).toHaveBeenCalledWith({
+        upload: claimedUploadFor(path, Boolean(existingBytes)),
+        outcome: "written",
+      })
       expect(retryAnswer.status).toBe(404)
       expect(await readFile(join(server.vaultPath, path))).toEqual(csvBytes)
     },
@@ -486,6 +503,26 @@ describe("PUT /upload", () => {
       text: '[Error]: file already exists: "data/rows.csv"\n',
     })
     expect(await readFile(join(server.vaultPath, "data/rows.csv"))).toEqual(existingBytes)
+  })
+
+  it("uses the link once the file is written, even when sending the answer throws", async () => {
+    const server = await startUploadServer()
+    const settleUpload = vi.spyOn(server.uploadLinks, "settleUpload")
+    const code = server.createLink("attachments/dot.png")
+    const send = vi.spyOn(express.response, "send").mockImplementationOnce(() => {
+      throw new Error("the answer could not be sent")
+    })
+    onTestFinished(() => send.mockRestore())
+
+    await upload({ port: server.port, code, body: pngBytes })
+    const retryAnswer = await upload({ port: server.port, code, body: pngBytes })
+
+    expect(settleUpload).toHaveBeenCalledWith({
+      upload: claimedUploadFor("attachments/dot.png"),
+      outcome: "written",
+    })
+    expect(retryAnswer.status).toBe(404)
+    expect(await readFile(join(server.vaultPath, "attachments/dot.png"))).toEqual(pngBytes)
   })
 
   it("checks a .canvas upload's JSON", async () => {

@@ -49,6 +49,8 @@ const MCP_FAILED_AUTH_LIMIT = 30
 const MCP_FAILED_AUTH_WINDOW_MS = 60 * 1000
 
 // Large note writes need room; this parser is reachable only with a valid token.
+// uploads/upload-links.ts holds a text upload to the same 5 MB
+// (MAX_TEXT_UPLOAD_BYTES), so change both together.
 const MCP_JSON_BODY_LIMIT = "5mb"
 
 export const createMcpRouter = ({

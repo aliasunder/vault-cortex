@@ -344,6 +344,8 @@ export const startServer = async (): Promise<void> => {
         `MCP_AUTH_TOKEN is shorter than ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters, so failed sign-in attempts on /mcp are rate-limited; a generated token needs no limiter`,
       )
     }
+    // Built even when the tool is not served, because every tool context
+    // carries the store; it then stays empty.
     const uploadLinks = createUploadLinks({
       vaultPath,
       uploadUrl: `${serverUrl.origin}${UPLOAD_ROUTE_PATH}`,

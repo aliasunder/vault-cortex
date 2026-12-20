@@ -1,8 +1,9 @@
 /** PUT /upload: writes one file to the vault with a code from
  *  vault_get_upload_link, so an agent with a shell sends a file's bytes
- *  without them passing through its context. The route takes no bearer token:
- *  the code is the credential, so it answers every error itself and nothing
- *  about an upload reaches the shared error handler, which logs paths. */
+ *  without them passing through its context. The route takes no MCP access
+ *  token: the link's one-time code, sent as a bearer token, is the credential.
+ *  The route answers every error itself, with the text and remedy
+ *  vault_write_file gives. */
 
 import { Router } from "express"
 import type { Request, Response } from "express"
@@ -12,13 +13,14 @@ import { parseBearer } from "../../auth.js"
 import { describeErrorForLog, describeErrorRelativeTo } from "../../utils/describe-error.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { assetOperations } from "../vault-operations/asset-operations.js"
-import { formatAssetWriteResult } from "../mcp-core/tools/tool-helpers.js"
+import type { AssetWriteResult } from "../vault-operations/asset-operations.js"
+import { formatAssetWriteResult } from "../mcp-core/utils/asset-write-result.js"
 import { appendRemedy, remedyForCodedError } from "../mcp-core/utils/coded-error-remedy.js"
 import type { ClaimedUpload, UploadLinks, UploadOutcome } from "./upload-links.js"
 
 export const UPLOAD_ROUTE_PATH = "/upload"
 
-// Tells a client that found both upload slots busy when to send again; curl's
+// Tells a client that found every upload slot busy when to send again; curl's
 // --retry honours it. One upload of the default 50 MiB limit at a slow
 // connection takes longer, but most uploads are small images.
 const BUSY_RETRY_AFTER_S = 5
@@ -75,6 +77,22 @@ const sendText = (res: Response, status: number, text: string): void => {
   res.status(status).set("Cache-Control", "no-store").type("text/plain").send(`${text}\n`)
 }
 
+/** What a claimed upload answers: no answer when the client is gone. */
+type UploadAnswer = Readonly<{ status: number; text: string; closeConnection: boolean }>
+
+/** How a claimed upload ended, which settles its link, and what to answer. */
+type UploadResult = Readonly<{ outcome: UploadOutcome; answer: UploadAnswer | undefined }>
+
+/** How a save ended: the file was written, or the error's text to answer with. */
+type SaveResult =
+  | Readonly<{ status: "written"; writeResult: AssetWriteResult }>
+  | Readonly<{ status: "refused" | "failed"; message: string }>
+
+const SERVER_FAULT_RESULT: UploadResult = {
+  outcome: "failed",
+  answer: { status: 500, text: "the upload failed on the server", closeConnection: false },
+}
+
 /** Builds PUT /upload. Mounted only when the link tool is enabled. */
 export const createUploadRoutes = ({
   vaultPath,
@@ -91,61 +109,119 @@ export const createUploadRoutes = ({
 }): Router => {
   const router = Router()
 
-  /** Writes a claimed upload's body and answers the request. Once the save
-   *  resolves the file is published, so the outcome is "written" even when the
-   *  answer never reaches the client. */
-  const writeClaimedUpload = async (
+  /** Saves an upload's bytes. An error the server throws itself is a refusal
+   *  of this upload (a wrong format, a cut file, an existing file); a coded
+   *  Node error is a failure of the server. Either answer carries the remedy
+   *  vault_write_file gives for the same error. */
+  const saveUploadBytes = async (
     upload: ClaimedUpload,
-    req: Request,
-    res: Response,
+    bytes: Uint8Array,
     uploadLogger: Logger,
-  ): Promise<UploadOutcome> => {
-    const body = await readRequestBody(req, upload.maxBytes)
-
-    if (body.status === "too_large") {
-      uploadLogger.warn("upload_received", { outcome: "too_large" })
-      res.set("Connection", "close")
-      sendText(res, 413, `the file is larger than this link's limit of ${upload.maxBytes} bytes`)
-      return "refused"
-    }
-    if (body.status === "aborted") {
-      uploadLogger.warn("upload_received", { outcome: "aborted" })
-      return "refused"
-    }
-
+  ): Promise<SaveResult> => {
     const writeParams = {
       vaultPath,
       path: upload.path,
-      bytes: body.bytes,
+      bytes,
       overwrite: upload.overwrite,
       windowsBindMount,
     }
 
     try {
-      const result = await assetOperations.writeAssetBytes(writeParams, uploadLogger)
-      uploadLogger.info("upload_received", { outcome: "written", bytes: body.bytes.length })
-      sendText(res, 200, formatAssetWriteResult({ path: upload.path, writeResult: result }))
-      return "written"
+      const writeResult = await assetOperations.writeAssetBytes(writeParams, uploadLogger)
+      return { status: "written", writeResult }
     } catch (error) {
-      // An error the server throws itself is a refusal of this upload (a
-      // wrong format, a cut file, an existing file); a coded Node error is a
-      // failure of the server's own disk. Either answer carries the remedy
-      // vault_write_file gives for the same error.
-      const outcome = isErrnoException(error) ? "failed" : "refused"
+      const status = isErrnoException(error) ? "failed" : "refused"
       const message = describeErrorRelativeTo({ error, directory: vaultPath })
 
       uploadLogger.warn("upload_received", {
-        outcome,
-        bytes: body.bytes.length,
+        outcome: status,
+        bytes: bytes.length,
         ...describeErrorForLog(error),
       })
-      sendText(
-        res,
-        outcome === "failed" ? 500 : 400,
-        appendRemedy({ message, remedy: remedyForCodedError(error) }),
-      )
-      return outcome
+      return { status, message: appendRemedy({ message, remedy: remedyForCodedError(error) }) }
     }
+  }
+
+  /** Reads and saves a claimed upload's body. Once the save resolves the file
+   *  is published, so the outcome is "written" whatever then happens to the
+   *  answer. */
+  const receiveUpload = async (
+    upload: ClaimedUpload,
+    req: Request,
+    uploadLogger: Logger,
+  ): Promise<UploadResult> => {
+    const body = await readRequestBody(req, upload.maxBytes)
+
+    switch (body.status) {
+      case "too_large":
+        uploadLogger.warn("upload_received", { outcome: "too_large" })
+        return {
+          outcome: "refused",
+          // The rest of the body is never read, so the connection closes
+          // after the 413 instead of staying open for it.
+          answer: {
+            status: 413,
+            text: `the file is larger than this link's limit of ${upload.maxBytes} bytes`,
+            closeConnection: true,
+          },
+        }
+      case "aborted":
+        uploadLogger.warn("upload_received", { outcome: "aborted" })
+        return { outcome: "refused", answer: undefined }
+      case "read":
+        break
+    }
+
+    const saved = await saveUploadBytes(upload, body.bytes, uploadLogger)
+
+    if (saved.status !== "written") {
+      const status = saved.status === "failed" ? 500 : 400
+      return {
+        outcome: saved.status,
+        answer: { status, text: saved.message, closeConnection: false },
+      }
+    }
+    uploadLogger.info("upload_received", { outcome: "written", bytes: body.bytes.length })
+    return {
+      outcome: "written",
+      answer: {
+        status: 200,
+        text: formatAssetWriteResult({ path: upload.path, writeResult: saved.writeResult }),
+        closeConnection: false,
+      },
+    }
+  }
+
+  /** Receives a claimed upload, settles its claim, then answers. Settling
+   *  comes first and in a finally, so no upload slot stays taken, no link
+   *  stays claimed, and a written file uses its link up even when sending
+   *  the answer fails. */
+  const answerClaimedUpload = async (
+    upload: ClaimedUpload,
+    req: Request,
+    res: Response,
+  ): Promise<void> => {
+    const uploadLogger = logger.child({
+      linkId: upload.linkId,
+      path: upload.path,
+      approvedBy: upload.approvedBy,
+      clientIp: resolveClientIp(req),
+    })
+    // Replaced by receiveUpload's result; stays the server-fault result when
+    // receiveUpload throws, so the finally always has an outcome to settle.
+    let result = SERVER_FAULT_RESULT
+
+    try {
+      result = await receiveUpload(upload, req, uploadLogger)
+    } catch (error) {
+      uploadLogger.error("upload_failed", describeErrorForLog(error))
+    } finally {
+      uploadLinks.settleUpload({ upload, outcome: result.outcome })
+    }
+
+    if (!result.answer || res.headersSent) return
+    if (result.answer.closeConnection) res.set("Connection", "close")
+    sendText(res, result.answer.status, result.answer.text)
   }
 
   router.put(UPLOAD_ROUTE_PATH, async (req, res) => {
@@ -158,33 +234,11 @@ export const createUploadRoutes = ({
         return
       case "busy":
         res.set("Retry-After", String(BUSY_RETRY_AFTER_S))
-        sendText(res, 503, "two uploads are already running; send again shortly")
+        sendText(res, 503, "the server is busy with other uploads; send again shortly")
         return
       case "claimed":
-        break
-    }
-
-    const { upload } = claim
-    const uploadLogger = logger.child({
-      linkId: upload.linkId,
-      path: upload.path,
-      approvedBy: upload.approvedBy,
-      clientIp: resolveClientIp(req),
-    })
-
-    // writeClaimedUpload answers its own errors; this catch is for a fault in
-    // that answer itself, a failure of the server's, and the finally settles
-    // the claim whatever happens, so a slot is never held and a link never
-    // stays claimed.
-    let outcome: UploadOutcome = "failed"
-
-    try {
-      outcome = await writeClaimedUpload(upload, req, res, uploadLogger)
-    } catch (error) {
-      uploadLogger.error("upload_failed", describeErrorForLog(error))
-      if (!res.headersSent) sendText(res, 500, "the upload failed on the server")
-    } finally {
-      uploadLinks.settleUpload({ upload, outcome })
+        await answerClaimedUpload(claim.upload, req, res)
+        return
     }
   })
 
