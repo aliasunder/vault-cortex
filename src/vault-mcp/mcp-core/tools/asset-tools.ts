@@ -321,7 +321,7 @@ ${FILESYSTEM_ERROR_ENTRY}
 
 Obsidian syntax: .canvas is JSON Canvas 1.0: nodes carry id, type (text, file, link or group), x, y, width and height, plus text, file, url or label; edges carry id, fromNode and toNode. .base is Obsidian Bases YAML (filters, formulas, properties, views).
 
-Returns: "Wrote <path>"; for an image or PDF, "Wrote <path> (<bytes> bytes, SHA-256 <hex>)" to compare with the source's hash.`,
+Returns: "Wrote <path>"; for an image or PDF, "Wrote <path> (<bytes> bytes, SHA-256 <hex>)" to compare with the source.`,
       inputSchema: {
         path: z
           .string()
