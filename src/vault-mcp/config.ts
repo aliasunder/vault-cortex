@@ -373,8 +373,8 @@ export type VaultConfig = Readonly<{
   /** When true, vault_get_upload_link hands out one-time upload links and the
    *  server answers PUT /upload, so an agent with curl can send a file whose
    *  bytes never pass through its context. Off by default because the route
-   *  takes requests without a bearer token: the link's code is the credential.
-   *  Set via UPLOAD_LINKS_ENABLED. */
+   *  takes requests without an MCP access token: the link's code, sent as a
+   *  bearer token, is the credential. Set via UPLOAD_LINKS_ENABLED. */
   uploadLinksEnabled: boolean
   /** When true, an app can sign in with a Client ID Metadata Document in place
    *  of registering, and the server downloads that document from the address
