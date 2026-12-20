@@ -1,5 +1,7 @@
-/** The sign-ins in the `clients` table. A sign-in is one person's approval of one
- *  app, and its row ID is the `sub` of every access token that follows from it.
+/** The sign-ins in the `clients` table, which also holds the apps' registrations
+ *  (clients-table.ts says how the two kinds of row differ). A sign-in is one
+ *  person's approval of one app, and its row ID is the `sub` of every access
+ *  token that follows from it.
  *
  *  Every copy of an app can send the same app ID, so a row per sign-in is what
  *  lets one sign-in end without ending anyone else's. */
@@ -8,9 +10,29 @@ import type Database from "better-sqlite3"
 import { randomUUID } from "node:crypto"
 import { DateTime } from "luxon"
 
-/** The member who approved a sign-in: their name, and a keyed fingerprint of
- *  their secret, so a secret replaced under the same name no longer matches. */
+/** The member who approved a sign-in, by name and an HMAC of their secret under
+ *  MCP_AUTH_TOKEN, so a secret replaced under the same name no longer matches. */
 export type MemberApproval = { name: string; secretFingerprint: string }
+
+/** Who approved a sign-in, the server's own token (MCP_AUTH_TOKEN) or a member
+ *  with one of the MEMBER_SECRETS entries. */
+export type SignInApproval =
+  { approver: "server_token" } | ({ approver: "member" } & MemberApproval)
+
+const approvalToColumns = (
+  approval: SignInApproval,
+): { approvedBy: string | null; approvedKey: string | null } => {
+  switch (approval.approver) {
+    case "server_token":
+      return { approvedBy: null, approvedKey: null }
+    case "member":
+      return { approvedBy: approval.name, approvedKey: approval.secretFingerprint }
+    default: {
+      const unhandledApproval: never = approval
+      throw new Error(`unhandled sign-in approver: ${JSON.stringify(unhandledApproval)}`)
+    }
+  }
+}
 
 /** The row a token names as its owner: a sign-in, or the registration that
  *  earlier versions kept all of an app's sign-ins under. */
@@ -22,7 +44,7 @@ type TokenOwner = {
 }
 
 export type SignInsStore = {
-  addSignIn: (signIn: { appId: string; approval: MemberApproval | null }) => string
+  addSignIn: (signIn: { appId: string; approval: SignInApproval }) => string
   findTokenOwner: (ownerId: string) => TokenOwner | undefined
   stampSignedInIfStored: (ownerId: string) => boolean
   getApprovedBy: (ownerId: string) => string | undefined
@@ -54,6 +76,8 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
   const selectApprovedByStmt = db.prepare<[string], { approved_by: string | null }>(
     "SELECT approved_by FROM clients WHERE client_id = ?",
   )
+  // Every writer sets both approval columns or neither. Testing both keeps the
+  // declared row type true for any row.
   const selectMemberApprovalsStmt = db.prepare<
     [],
     { client_id: string; approved_by: string; approved_key: string }
@@ -65,10 +89,9 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
   )
 
   return {
-    /** Adds a sign-in and returns its ID. `approval` is null for MCP_AUTH_TOKEN.
-     *  Call it in the transaction that saves the sign-in's refresh token.
-     *  Nothing deletes sign-in rows, so one left without a token would stay
-     *  forever. */
+    /** Adds a sign-in and returns its ID. Call it in the transaction that saves
+     *  the sign-in's refresh token. Nothing deletes sign-in rows, so one left
+     *  without a token would stay forever. */
     addSignIn: ({ appId, approval }) => {
       const signInId = randomUUID()
       const signedInAt = DateTime.now().toUnixInteger()
@@ -76,12 +99,12 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
         signInId,
         data: JSON.stringify({ app_id: appId }),
         signedInAt,
-        approvedBy: approval?.name ?? null,
-        approvedKey: approval?.secretFingerprint ?? null,
+        ...approvalToColumns(approval),
       })
 
-      // Keeps the app's registration out of the sweep of those that never signed
-      // in. A metadata document's address matches no row.
+      // Keeps the app's registration out of the sweep of registrations that never
+      // signed in (registrations-store.ts). An app known by its metadata
+      // document's address has no registration, so this changes no row for it.
       stampSignedInStmt.run(signedInAt, appId)
       return signInId
     },
@@ -97,9 +120,10 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
         row.data,
       )
       const isRegistration = Boolean(clientSecret) && appId === undefined
+      const isSignIn = !clientSecret && typeof appId === "string"
 
       if (isRegistration) return { appId: ownerId, mayHoldSeveralSignIns: true }
-      if (clientSecret || typeof appId !== "string") return undefined
+      if (!isSignIn) return undefined
       return { appId, mayHoldSeveralSignIns: false }
     },
 
