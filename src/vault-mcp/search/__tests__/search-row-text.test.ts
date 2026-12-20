@@ -81,7 +81,8 @@ describe("readFileSearchText on a canvas", () => {
   const canvasLimitBytes = 5 * 1024 * 1024
   const canvasJson = '{"nodes":[{"id":"a","type":"text","text":"amberlabel"}],"edges":[]}'
 
-  /** Writes a small canvas and reads it as the watcher does, with the size its caller stats. */
+  /** Writes a small canvas and reads it as the watcher does, with fileBytes standing in for
+   *  the size the watcher stats, so a test sets the size without writing that many bytes. */
   const readCanvasSearchText = async (fileBytes: number) => {
     const folder = await mkdtemp(join(tmpdir(), "canvas-reader-"))
     onTestFinished(() => rm(folder, { recursive: true }))
