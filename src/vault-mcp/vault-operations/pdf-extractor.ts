@@ -5,27 +5,39 @@ import { env as inheritedEnvironment } from "node:process"
 import { setImmediate as setImmediateAsync } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
+import { DateTime } from "luxon"
 import type { Logger } from "../../logger.js"
 import { assertPathWithinMaxLength } from "../../utils/assert-path-within-max-length.js"
 import { assertRelativePath } from "./vault-filesystem.js"
 import { describeErrorForLog } from "../../utils/describe-error.js"
+import type { FittedImage } from "../../utils/fit-image-to-byte-budget.js"
 import { siblingModuleUrl } from "../../utils/sibling-module-url.js"
 import type { AssetTextResult } from "./asset-text.js"
 import type { PdfTextResult } from "../obsidian-markdown/pdf.js"
-import { pdfReplySchema, type PdfReply, type PdfRequest } from "./pdf-extraction-protocol.js"
+import type { PdfPageImages } from "./pdf-page-images.js"
+import {
+  pdfReplySchema,
+  type FittedImageReply,
+  type PdfReply,
+  type PdfRequest,
+  type QueuedPdfRequest,
+} from "./pdf-extraction-protocol.js"
 
 /**
- * Runs every PDF text extraction in one child process that the server can limit, replace and
- * outlive, because pdfjs parses untrusted input and one crafted PDF can exhaust a process.
+ * Runs every PDF text extraction, raw PDF page rendering and image fit in one child process that
+ * the server can limit, replace and outlive, because pdfjs and libvips parse untrusted input and
+ * one crafted file can exhaust or stall a process.
  *
  * A request's journey:
- * 1. `readText` (a tool read) or `extractForIndex` (the index) queues it.
- * 2. The queue serves one request at a time. A read goes ahead of every queued index request
- *    but never interrupts the request already in the child. Index requests wait until
- *    `startIndexing` is called, which the server does after it listens.
+ * 1. A tool read (`readText`, `renderPages`, `fitImage`) or the index (`extractForIndex`) queues
+ *    it.
+ * 2. The queue serves one request at a time. Tool reads go ahead of every queued index request,
+ *    in the order they arrived, but never interrupt the request already in the child. Index
+ *    requests wait until `startIndexing` is called, which the server does after it listens.
  * 3. When no child is alive, one is started. It sends `ready`; on Linux its memory limit is then
  *    applied with prlimit, and only after that does the child count as ready.
- * 4. The request is sent, and the child answers with a result or a failure reply.
+ * 4. The request is sent with its deadline, and the child answers with a result or a failure
+ *    reply.
  * 5. A child that exits, loses its IPC channel, breaks the protocol or has not answered by the
  *    deadline is killed; the next request starts a fresh one.
  *
@@ -85,41 +97,88 @@ export type PdfExtractor = {
     params: { path: string; startLine?: number | undefined; limit?: number | undefined },
     logger: Logger,
   ) => Promise<AssetTextResult>
+  /** Renders the PDF's first pages as images fitted to the budget, for a raw read. */
+  renderPages: (
+    params: { path: string; maxImageOutputBytes: number; maxPdfRenderPages: number },
+    logger: Logger,
+  ) => Promise<RenderedPdf>
+  fitImage: (
+    params: { path: string; maxImageOutputBytes: number },
+    logger: Logger,
+  ) => Promise<FittedImageFile>
   /** Lets queued index requests reach the child. Reads are never held. */
   startIndexing: () => void
   close: () => Promise<void>
 }
 
+export type RenderedPdf = PdfPageImages & Readonly<{ fileBytes: number }>
+type FittedImageFile = Readonly<{ fitted: FittedImage; fileBytes: number }>
+
 /** Why a request failed, which picks the caller's message:
  *  - `pdf-start`: the child was not ready when it failed or when the deadline passed, or the
  *    request never reached it;
- *  - `pdf-resource`: a ready child died or missed the deadline on this PDF, so the PDF itself
+ *  - `pdf-resource`: a ready child died or missed the deadline on this file, so the file itself
  *    is suspect;
  *  - `pdf-protocol`: a ready child answered outside the protocol, which says nothing about
- *    the PDF;
- *  - `pdf-queue`: a read waited QUEUE_TIMEOUT_MS behind other reads;
- *  - `pdf-closed`: the extractor closed; `pdf-superseded`: a newer request for the same path
- *    replaced this queued one. */
+ *    the file;
+ *  - `pdf-queue`: a tool read waited QUEUE_TIMEOUT_MS behind other tool reads;
+ *  - `pdf-closed`: the extractor closed; `pdf-superseded`: a newer index request for the same
+ *    path replaced this queued one. */
 type FailureCode =
   "pdf-resource" | "pdf-start" | "pdf-protocol" | "pdf-queue" | "pdf-closed" | "pdf-superseded"
 
-const extractionFailureMessage = (path: string, code: FailureCode): string => {
+type RequestKind = QueuedPdfRequest["kind"]
+
+const PDF_TEXT_WORDING = {
+  reader: "PDF reader",
+  work: "PDF text extraction",
+  resourceRemedy: "split or re-export the PDF, or provide a text copy",
+}
+
+/** The words each kind of request's failure messages use. */
+const FAILURE_WORDING: Record<
+  RequestKind,
+  Readonly<{ reader: string; work: string; resourceRemedy: string }>
+> = {
+  index: PDF_TEXT_WORDING,
+  read: PDF_TEXT_WORDING,
+  pages: {
+    reader: "PDF reader",
+    work: "PDF page rendering",
+    resourceRemedy: "split or re-export the PDF",
+  },
+  image: {
+    reader: "image reader",
+    work: "image decoding",
+    resourceRemedy: "provide a smaller copy of the image",
+  },
+}
+
+const extractionFailureMessage = (request: QueuedPdfRequest, code: FailureCode): string => {
+  const { reader, work, resourceRemedy } = FAILURE_WORDING[request.kind]
+  const { path } = request
+
   switch (code) {
     case "pdf-start":
-      return `PDF reader could not start: "${path}"; retry later`
+      return `${reader} could not start: "${path}"; retry later`
     case "pdf-resource":
-      return `PDF text extraction stopped: "${path}" could not be completed; split or re-export the PDF, or provide a text copy`
+      return `${work} stopped: "${path}" could not be completed; ${resourceRemedy}`
     case "pdf-protocol":
     case "pdf-queue":
     case "pdf-closed":
     case "pdf-superseded":
-      return `PDF text extraction stopped: "${path}" could not be completed; retry later`
+      return `${work} stopped: "${path}" could not be completed; retry later`
   }
 }
 
-const extractionError = (path: string, code: FailureCode): Error => {
-  return Object.assign(new Error(extractionFailureMessage(path, code)), { pdfFailure: code })
+const extractionError = (request: QueuedPdfRequest, code: FailureCode): Error => {
+  const message = extractionFailureMessage(request, code)
+  return Object.assign(new Error(message), { pdfFailure: code })
 }
+
+/** A tool read answers a client, so it goes ahead of index requests and expires when queued too
+ *  long; an index request does neither. */
+const isToolRead = (request: QueuedPdfRequest): boolean => request.kind !== "index"
 
 const isCancelledExtraction = (error: unknown): boolean => {
   return (
@@ -130,10 +189,10 @@ const isCancelledExtraction = (error: unknown): boolean => {
 }
 
 type QueuedRequest = {
-  request: PdfRequest
+  request: QueuedPdfRequest
   logger: Logger
   reply: PromiseWithResolvers<PdfReply>
-  /** For a read, the timer that rejects it when it is still queued after QUEUE_TIMEOUT_MS. */
+  /** For a tool read, the timer that rejects it when it is still queued after QUEUE_TIMEOUT_MS. */
   queueExpiry?: ReturnType<typeof setTimeout>
 }
 
@@ -197,6 +256,9 @@ const startChild = (): ExtractionChild => {
       // A run from source loads esbuild in the child, and esbuild's worker isolate would count
       // against the Linux data limit. Nothing loads esbuild in a compiled child.
       ESBUILD_WORKER_THREADS: "0",
+      // Caps glibc's malloc arenas, which libvips' and the canvas's threads otherwise multiply
+      // inside the data limit; the child pins sharp to one thread, which this setting would raise.
+      MALLOC_ARENA_MAX: "2",
     },
     stdio: ["ignore", "ignore", "ignore", "ipc"],
   })
@@ -326,6 +388,38 @@ const sendRequest = (child: ExtractionChild, request: PdfRequest): Promise<Reque
   })
 }
 
+const EXPECTED_REPLY_KIND = {
+  index: "index-result",
+  read: "read-result",
+  image: "image-result",
+  pages: "pages-result",
+} as const satisfies Record<RequestKind, PdfReply["kind"]>
+
+/** The base64 characters that `images` images within `outputBytes` in total can take: four per
+ *  three bytes, plus up to four characters of padding per image. */
+const maxBase64Characters = (params: { outputBytes: number; images: number }): number => {
+  return 4 * Math.ceil(params.outputBytes / 3) + 4 * params.images
+}
+
+/** True when a result carries more than its request allows: more pages than requested, or more
+ *  image bytes than the output budget. Only a misbehaving child sends one. */
+const isOversizedResult = (reply: PdfReply, request: PdfRequest): boolean => {
+  if (reply.kind === "image-result" && request.kind === "image") {
+    const allowed = maxBase64Characters({ outputBytes: request.maxImageOutputBytes, images: 1 })
+    return reply.result.fitted.data.length > allowed
+  }
+  if (reply.kind === "pages-result" && request.kind === "pages") {
+    const { pages } = reply.result
+    const base64Characters = pages.reduce((total, page) => total + page.fitted.data.length, 0)
+    const allowed = maxBase64Characters({
+      outputBytes: request.maxImageOutputBytes,
+      images: pages.length,
+    })
+    return pages.length > request.maxPdfRenderPages || base64Characters > allowed
+  }
+  return false
+}
+
 /** Reads the child's reply to the request and checks that it answers that request. */
 const awaitReply = async (child: ExtractionChild, request: PdfRequest): Promise<RequestOutcome> => {
   const reply = await nextReply(child)
@@ -339,10 +433,11 @@ const awaitReply = async (child: ExtractionChild, request: PdfRequest): Promise<
   }
   // A failure reply means the child caught the error itself and can take the next request.
   if (reply.kind === "failure") return { kind: "reply", reply }
-  const expectedReplyKind = request.kind === "index" ? "index-result" : "read-result"
-
-  if (reply.kind !== expectedReplyKind) {
+  if (reply.kind !== EXPECTED_REPLY_KIND[request.kind]) {
     return { kind: "failed", reason: "unexpected result", failure: "pdf-protocol" }
+  }
+  if (isOversizedResult(reply, request)) {
+    return { kind: "failed", reason: "oversized result", failure: "pdf-protocol" }
   }
   return { kind: "reply", reply }
 }
@@ -369,6 +464,20 @@ const serveRequest = async (
   })
   // sendRequest settles only on a send failure, so this is the reply unless the send failed.
   return Promise.race([sendRequest(child, request), awaitReply(child, request)])
+}
+
+/** Refuses a tool read's path before it is queued. The absolute-path check comes first, as in
+ *  resolveSafePath, so an absolute path gets that refusal whatever its length. The child would
+ *  refuse an over-long path too, but its refusal comes back as a plain Error, which gets no remedy
+ *  at the tool boundary. extractForIndex skips the checks: its paths name files already in the
+ *  vault, and its failures go to the log, not to a client. */
+const assertToolReadPath = (path: string): void => {
+  assertRelativePath(path)
+  assertPathWithinMaxLength(path)
+}
+
+const toFittedImage = (fitted: FittedImageReply): FittedImage => {
+  return { ...fitted, data: Buffer.from(fitted.data, "base64") }
 }
 
 /** The error the MCP tool handler would have seen had the extraction run in this process. */
@@ -406,14 +515,14 @@ export const createPdfExtractor = (params: {
   let childStopped: Promise<void> = Promise.resolve()
 
   const enqueue = (
-    { request, coalesce = false }: { request: PdfRequest; coalesce?: boolean | undefined },
+    { request, coalesce = false }: { request: QueuedPdfRequest; coalesce?: boolean | undefined },
     logger: Logger,
   ): Promise<PdfReply> => {
-    if (closed) return Promise.reject(extractionError(request.path, "pdf-closed"))
+    if (closed) return Promise.reject(extractionError(request, "pdf-closed"))
     if (coalesce) supersedeQueuedIndexRequests(request.path)
     const queued: QueuedRequest = { request, logger, reply: Promise.withResolvers<PdfReply>() }
 
-    if (request.kind === "read") {
+    if (isToolRead(request)) {
       queued.queueExpiry = setTimeout(() => expireQueuedRead(queued), QUEUE_TIMEOUT_MS)
     }
     queue.push(queued)
@@ -434,7 +543,7 @@ export const createPdfExtractor = (params: {
 
     for (const supersededRequest of superseded) {
       queue.splice(queue.indexOf(supersededRequest), 1)
-      supersededRequest.reply.reject(extractionError(path, "pdf-superseded"))
+      supersededRequest.reply.reject(extractionError(supersededRequest.request, "pdf-superseded"))
     }
   }
 
@@ -447,7 +556,7 @@ export const createPdfExtractor = (params: {
       path: queued.request.path,
       extractionRequestId: queued.request.requestId,
     })
-    queued.reply.reject(extractionError(queued.request.path, "pdf-queue"))
+    queued.reply.reject(extractionError(queued.request, "pdf-queue"))
   }
 
   const runQueue = async (): Promise<void> => {
@@ -469,7 +578,7 @@ export const createPdfExtractor = (params: {
             path: queued.request.path,
             ...describeErrorForLog(error),
           })
-          queued.reply.reject(extractionError(queued.request.path, "pdf-start"))
+          queued.reply.reject(extractionError(queued.request, "pdf-start"))
         }
       }
     } finally {
@@ -479,7 +588,7 @@ export const createPdfExtractor = (params: {
 
   /** A queued read, else the oldest queued index request once indexing has started. */
   const takeNextRequest = (): QueuedRequest | undefined => {
-    const readPosition = queue.findIndex((queued) => queued.request.kind === "read")
+    const readPosition = queue.findIndex((queued) => isToolRead(queued.request))
 
     if (readPosition >= 0) return queue.splice(readPosition, 1)[0]
     if (!indexingStarted) return undefined
@@ -508,6 +617,9 @@ export const createPdfExtractor = (params: {
     }
 
     const deadlineTimer = setTimeout(() => void passDeadline(), ACTIVE_TIMEOUT_MS)
+    // The same instant the timer fires, sent with the request so page rendering can stop
+    // starting pages it would not finish.
+    const deadlineAt = DateTime.now().plus({ milliseconds: ACTIVE_TIMEOUT_MS }).toMillis()
     const requestAbort = new AbortController()
     const failRequest = ({ reason, error }: ChildFailure): void => {
       interruption.resolve({ kind: "failed", reason, failure: failureCodeFor(child), error })
@@ -518,7 +630,7 @@ export const createPdfExtractor = (params: {
     interruptActiveRequest = interruption.resolve
     try {
       const outcome = await Promise.race([
-        serveRequest(child, request, requestAbort.signal, logger),
+        serveRequest(child, { ...request, deadlineAt }, requestAbort.signal, logger),
         interruption.promise,
       ])
       // Aborted before settleRequest awaits the child's exit, so a memory limit step that fails
@@ -553,24 +665,26 @@ export const createPdfExtractor = (params: {
 
     switch (outcome.kind) {
       case "closed":
-        queued.reply.reject(extractionError(request.path, "pdf-closed"))
+        queued.reply.reject(extractionError(request, "pdf-closed"))
         break
       case "deadline":
         logger.warn("PDF extraction deadline exceeded", {
           path: request.path,
+          kind: request.kind,
           timeoutMs: ACTIVE_TIMEOUT_MS,
         })
-        queued.reply.reject(extractionError(request.path, outcome.failure))
+        queued.reply.reject(extractionError(request, outcome.failure))
         break
       case "failed":
         logger.warn("PDF extraction child failed", {
           path: request.path,
+          kind: request.kind,
           reason: outcome.reason,
           exitCode: child.process.exitCode,
           signal: child.process.signalCode,
           ...(outcome.error ? describeErrorForLog(outcome.error) : {}),
         })
-        queued.reply.reject(extractionError(request.path, outcome.failure))
+        queued.reply.reject(extractionError(request, outcome.failure))
         break
     }
     // The caller already has its error. The queue waits for the child to be gone, so the next
@@ -579,6 +693,7 @@ export const createPdfExtractor = (params: {
     await stopChild()
     logger.warn("PDF extraction reader discarded", {
       path: request.path,
+      kind: request.kind,
       exitCode: child.process.exitCode,
       signal: child.process.signalCode,
     })
@@ -610,7 +725,7 @@ export const createPdfExtractor = (params: {
 
   return {
     extractForIndex: async ({ path, coalesce }, logger) => {
-      const request: PdfRequest = {
+      const request: QueuedPdfRequest = {
         kind: "index",
         vaultPath,
         maxFileBytes,
@@ -629,17 +744,9 @@ export const createPdfExtractor = (params: {
       }
     },
     readText: async ({ path, startLine, limit }, logger) => {
-      // The absolute-path check comes first, as in resolveSafePath, so an absolute path gets that
-      // refusal whatever its length.
-      assertRelativePath(path)
+      assertToolReadPath(path)
 
-      // The child's refusal of an over-long path comes back as a plain Error, which gets no remedy
-      // at the tool boundary, so this process refuses the path before the request is sent.
-      // extractForIndex skips the check: its paths name files already in the vault, and its
-      // failures go to the log, not to a client.
-      assertPathWithinMaxLength(path)
-
-      const request: PdfRequest = {
+      const request: QueuedPdfRequest = {
         kind: "read",
         vaultPath,
         maxFileBytes,
@@ -656,6 +763,41 @@ export const createPdfExtractor = (params: {
       const { lineWindow, ...result } = reply.result
       return lineWindow ? { ...result, lineWindow } : result
     },
+    renderPages: async ({ path, maxImageOutputBytes, maxPdfRenderPages }, logger) => {
+      assertToolReadPath(path)
+
+      const request: QueuedPdfRequest = {
+        kind: "pages",
+        vaultPath,
+        maxFileBytes,
+        path,
+        maxImageOutputBytes,
+        maxPdfRenderPages,
+        requestId: nextRequestId++,
+      }
+      const reply = await enqueue({ request }, logger)
+
+      if (reply.kind !== "pages-result") throw new Error("unexpected PDF pages result")
+      const { title, pages, ...result } = reply.result
+      const renderedPages = pages.map((page) => ({ ...page, fitted: toFittedImage(page.fitted) }))
+      return { ...result, title, pages: renderedPages }
+    },
+    fitImage: async ({ path, maxImageOutputBytes }, logger) => {
+      assertToolReadPath(path)
+
+      const request: QueuedPdfRequest = {
+        kind: "image",
+        vaultPath,
+        maxFileBytes,
+        path,
+        maxImageOutputBytes,
+        requestId: nextRequestId++,
+      }
+      const reply = await enqueue({ request }, logger)
+
+      if (reply.kind !== "image-result") throw new Error("unexpected image result")
+      return { fitted: toFittedImage(reply.result.fitted), fileBytes: reply.result.fileBytes }
+    },
     startIndexing: () => {
       indexingStarted = true
       void runQueue()
@@ -664,7 +806,7 @@ export const createPdfExtractor = (params: {
       closed = true
       for (const queued of queue.splice(0)) {
         clearTimeout(queued.queueExpiry)
-        queued.reply.reject(extractionError(queued.request.path, "pdf-closed"))
+        queued.reply.reject(extractionError(queued.request, "pdf-closed"))
       }
       interruptActiveRequest?.({ kind: "closed" })
       await stopChild()

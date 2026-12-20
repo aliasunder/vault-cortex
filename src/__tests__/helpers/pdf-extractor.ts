@@ -14,6 +14,12 @@ export const unusedPdfExtractor: PdfExtractor = {
   readText: async () => {
     throw new Error("unexpected PDF read")
   },
+  renderPages: async () => {
+    throw new Error("unexpected PDF render")
+  },
+  fitImage: async () => {
+    throw new Error("unexpected image read")
+  },
   close: async () => {},
   startIndexing: () => {},
 }
@@ -39,6 +45,12 @@ export const createInProcessPdfExtractor = (vaultPath: string): PdfExtractor => 
   },
   readText: async () => {
     throw new Error("an index test must not read a PDF asset")
+  },
+  renderPages: async () => {
+    throw new Error("an index test must not render a PDF asset")
+  },
+  fitImage: async () => {
+    throw new Error("an index test must not read an image asset")
   },
   close: async () => {},
   startIndexing: () => {},

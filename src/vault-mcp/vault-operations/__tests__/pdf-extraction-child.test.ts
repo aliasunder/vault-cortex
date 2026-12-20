@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process"
 import type { ChildProcess } from "node:child_process"
 import { once } from "node:events"
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createRequire } from "node:module"
@@ -13,14 +13,26 @@ import {
   buildPasswordProtectedPdf,
   buildPdf,
 } from "../../obsidian-markdown/__tests__/pdf-fixture.js"
-import type { PdfRequest } from "../pdf-extraction-protocol.js"
+import { serveRequest } from "../pdf-extraction-child.js"
+import type { PdfRequest, QueuedPdfRequest } from "../pdf-extraction-protocol.js"
+import { vaultFs } from "../vault-filesystem.js"
+import { stubLstatAliases } from "./helpers/stub-entry-identity.js"
+
+// The stored-path stubs replace lstat for the module the child's checks import, and the
+// readAsset spy shows whether a request got past them.
+vi.mock("node:fs/promises", { spy: true })
+vi.mock("../vault-filesystem.js", { spy: true })
 
 const CHILD_ENTRY = fileURLToPath(new URL("../pdf-extraction-child.ts", import.meta.url))
 const TSX_LOADER = createRequire(import.meta.url).resolve("tsx")
 const PDF_TEXT = "Title: (untitled) | Pages: 1\n\nHello PDF"
 type ChildRequest =
-  | Omit<Extract<PdfRequest, { kind: "read" }>, "vaultPath">
-  | Omit<Extract<PdfRequest, { kind: "index" }>, "vaultPath">
+  | Omit<Extract<QueuedPdfRequest, { kind: "read" }>, "vaultPath">
+  | Omit<Extract<QueuedPdfRequest, { kind: "index" }>, "vaultPath">
+  | Omit<Extract<QueuedPdfRequest, { kind: "image" }>, "vaultPath">
+  | Omit<Extract<QueuedPdfRequest, { kind: "pages" }>, "vaultPath">
+// The parent's deadline is far off, so no page rendering stops for time.
+const DISTANT_DEADLINE_MS = 60_000
 
 const nextReply = (child: ChildProcess): Promise<unknown> => {
   return new Promise((resolveReply, reject) => {
@@ -67,7 +79,7 @@ const startPdfChild = async () => {
   })
   const request = async (params: ChildRequest): Promise<unknown> => {
     const reply = nextReply(child)
-    child.send({ ...params, vaultPath })
+    child.send({ ...params, vaultPath, deadlineAt: Date.now() + DISTANT_DEADLINE_MS })
     return reply
   }
   return { child, vaultPath, request, stdout: () => stdout }
@@ -283,4 +295,122 @@ describe("PDF extraction child admission", () => {
       message: 'start line past the end: "long.pdf" renders to 130 lines',
     })
   }, 15_000)
+})
+
+describe("tool reads re-check the entry a path opens", () => {
+  // Each alias is a spelling no folder lists, whose lstat the stub answers with another entry's
+  // identity, as a mount that opens one entry under two spellings would.
+  const makeAliasedVault = async (): Promise<string> => {
+    const vaultPath = await mkdtemp(join(tmpdir(), "probe-pdf-child-alias-"))
+    onTestFinished(async () => {
+      vi.mocked(vaultFs.readAsset).mockClear()
+      await rm(vaultPath, { recursive: true, force: true })
+    })
+    await mkdir(join(vaultPath, ".obsidian"))
+    await writeFile(join(vaultPath, ".obsidian", "guide.pdf"), buildMinimalPdf())
+    await mkdir(join(vaultPath, "Open"))
+    await writeFile(join(vaultPath, "Open", "note.md"), "note")
+    stubLstatAliases(
+      new Map([
+        [join(vaultPath, "alias-of-obsidian"), join(vaultPath, ".obsidian")],
+        [join(vaultPath, "Open", "alias-of-note"), join(vaultPath, "Open", "note.md")],
+      ]),
+    )
+    return vaultPath
+  }
+
+  const HIDDEN_ALIAS_PATH = "alias-of-obsidian/guide.pdf"
+  const NOTE_ALIAS_PATH = "Open/alias-of-note"
+
+  const buildRequest = (params: {
+    kind: PdfRequest["kind"]
+    vaultPath: string
+    path: string
+  }): PdfRequest => {
+    const { kind, vaultPath, path } = params
+    const requestFields = {
+      requestId: 4,
+      vaultPath,
+      path,
+      maxFileBytes: 1_000_000,
+      deadlineAt: Date.now() + DISTANT_DEADLINE_MS,
+    }
+
+    switch (kind) {
+      case "index":
+      case "read":
+        return { kind, ...requestFields }
+      case "image":
+        return { kind, ...requestFields, maxImageOutputBytes: 100_000 }
+      case "pages":
+        return { kind, ...requestFields, maxImageOutputBytes: 100_000, maxPdfRenderPages: 2 }
+    }
+  }
+
+  it.each([
+    {
+      label: "a text read of a hidden folder's alias",
+      kind: "read" as const,
+      path: HIDDEN_ALIAS_PATH,
+      message: `hidden path blocked: "${HIDDEN_ALIAS_PATH}" targets a hidden file or folder`,
+    },
+    {
+      label: "an image read of a hidden folder's alias",
+      kind: "image" as const,
+      path: HIDDEN_ALIAS_PATH,
+      message: `hidden path blocked: "${HIDDEN_ALIAS_PATH}" targets a hidden file or folder`,
+    },
+    {
+      label: "a page rendering of a hidden folder's alias",
+      kind: "pages" as const,
+      path: HIDDEN_ALIAS_PATH,
+      message: `hidden path blocked: "${HIDDEN_ALIAS_PATH}" targets a hidden file or folder`,
+    },
+    {
+      label: "a text read of a note's alias",
+      kind: "read" as const,
+      path: NOTE_ALIAS_PATH,
+      message: `not a file: "${NOTE_ALIAS_PATH}" is a markdown note`,
+    },
+    {
+      label: "an image read of a note's alias",
+      kind: "image" as const,
+      path: NOTE_ALIAS_PATH,
+      message: `not a file: "${NOTE_ALIAS_PATH}" is a markdown note`,
+    },
+    {
+      label: "a page rendering of a note's alias",
+      kind: "pages" as const,
+      path: NOTE_ALIAS_PATH,
+      message: `not a file: "${NOTE_ALIAS_PATH}" is a markdown note`,
+    },
+  ])("refuses $label before reading the file", async ({ kind, path, message }) => {
+    const vaultPath = await makeAliasedVault()
+
+    expect(await serveRequest(buildRequest({ kind, vaultPath, path }))).toEqual({
+      kind: "failure",
+      requestId: 4,
+      name: "Error",
+      message,
+    })
+    expect(vaultFs.readAsset).not.toHaveBeenCalled()
+  })
+
+  it("reads an index request's path without re-checking its stored names", async () => {
+    const vaultPath = await makeAliasedVault()
+
+    // The alias exists only for lstat, so the read finds no file at it.
+    expect(
+      await serveRequest(buildRequest({ kind: "index", vaultPath, path: HIDDEN_ALIAS_PATH })),
+    ).toEqual({
+      kind: "failure",
+      requestId: 4,
+      name: "Error",
+      message: `file not found: "${HIDDEN_ALIAS_PATH}"`,
+    })
+    expect(vaultFs.readAsset).toHaveBeenCalledExactlyOnceWith(
+      { vaultPath, path: HIDDEN_ALIAS_PATH, maxBytes: 1_000_000 },
+      expect.anything(),
+    )
+  })
 })

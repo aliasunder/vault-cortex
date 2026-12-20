@@ -1,7 +1,7 @@
-import { describe, it, expect } from "vitest"
+import { describe, it, expect, onTestFinished, vi } from "vitest"
 import { crc32 } from "node:zlib"
 import sharp from "sharp"
-import { fitImageToByteBudget } from "../fit-image-to-byte-budget.js"
+import { fitImageToByteBudget, limitSharpMemoryUse } from "../fit-image-to-byte-budget.js"
 
 /** Gaussian-noise fixture — noise resists compression, so size assertions
  *  exercise the real descent logic instead of trivially fitting. */
@@ -180,4 +180,24 @@ describe("fitImageToByteBudget", () => {
       })
     },
   )
+})
+
+describe("limitSharpMemoryUse", () => {
+  it("turns off sharp's operation cache and runs libvips on one thread", () => {
+    // The setters are stubbed with today's values, so this file's other tests keep running sharp
+    // with its defaults.
+    const currentCache = sharp.cache()
+    const currentConcurrency = sharp.concurrency()
+    const cache = vi.spyOn(sharp, "cache").mockReturnValue(currentCache)
+    const concurrency = vi.spyOn(sharp, "concurrency").mockReturnValue(currentConcurrency)
+    onTestFinished(() => {
+      cache.mockRestore()
+      concurrency.mockRestore()
+    })
+
+    limitSharpMemoryUse()
+
+    expect(cache).toHaveBeenCalledExactlyOnceWith(false)
+    expect(concurrency).toHaveBeenCalledExactlyOnceWith(1)
+  })
 })

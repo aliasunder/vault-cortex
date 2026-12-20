@@ -1,6 +1,4 @@
 import { posix } from "node:path"
-import { getMeta, renderPageAsImage } from "unpdf"
-import type { PDFDocumentProxy } from "unpdf/pdfjs"
 import {
   atomicWriteFile,
   assertNewNameNotSavedAsNote,
@@ -14,14 +12,13 @@ import {
 } from "./vault-filesystem.js"
 import { readVisibleStoredPath } from "./stored-path.js"
 import type { StoredPath } from "./stored-path.js"
-import { buildTextResult, requestsLineWindow, describePdfOpenFailure } from "./asset-text.js"
+import { buildTextResult, requestsLineWindow } from "./asset-text.js"
 import type { AssetTextResult } from "./asset-text.js"
-import type { PdfExtractor } from "./pdf-extractor.js"
+import type { PdfExtractor, RenderedPdf } from "./pdf-extractor.js"
+import type { RenderedPdfPage } from "./pdf-page-images.js"
 import { linearizeCanvas } from "../obsidian-markdown/canvas.js"
 import { getExtensionsOfKind, getFileKind } from "../obsidian-markdown/file-kinds.js"
 import type { FileKind } from "../obsidian-markdown/file-kinds.js"
-import { canvasImport, createPdfDocumentProxy } from "../obsidian-markdown/pdf-engine.js"
-import { toPdfData } from "../obsidian-markdown/pdf.js"
 import { assertTextFileSyntax } from "../obsidian-markdown/text-file-syntax.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import {
@@ -29,11 +26,9 @@ import {
   decodeUtf8OrNull,
   NUL_SEARCH_WINDOW_BYTES,
 } from "../../utils/decode-text-buffer.js"
-import { describeErrorForLog } from "../../utils/describe-error.js"
 import { withExclusiveFileLock } from "../../utils/file-write-lock.js"
 import { lstatOrNull, readFileBytePrefixOrNull, statOrNull } from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
-import { fitImageToByteBudget } from "../../utils/fit-image-to-byte-budget.js"
 import type { FittedImage } from "../../utils/fit-image-to-byte-budget.js"
 import { toForwardSlashes } from "../obsidian-markdown/vault-paths.js"
 import type { Logger } from "../../logger.js"
@@ -62,14 +57,6 @@ import type { Logger } from "../../logger.js"
 
 // ── Reading ─────────────────────────────────────────────────────
 
-type RenderedPdfPage = Readonly<{
-  fitted: FittedImage
-  pageNumber: number
-  /** The page's PNG rendering before fitting, in bytes; an image result's
-   *  originalBytes is instead the file's size on disk. */
-  originalBytes: number
-}>
-
 /** The computed result of one asset read, before content-block formatting:
  *  an image (fitted to the byte budget), a text rendition (whole, or a line
  *  window when paging params were supplied), or multiple sequential page
@@ -90,6 +77,9 @@ export type AssetReadResult =
       totalPages: number
       pagesRendered: number
       path: string
+      /** Present when rendering stopped before the last page it would have rendered, to stay
+       *  within the child's time limit or after pdf.js could not free a page. */
+      stoppedEarly?: true
     }>
 
 const notValidUtf8Message = (path: string): string => {
@@ -139,131 +129,61 @@ const buildTextResultRefusingBinary = (params: {
   }
 }
 
-// ── PDF reading ───────────────────────────────────────────────
+// ── Raw PDF pages ─────────────────────────────────────────────
 
-/** pdf.js's refusal to open the file is rethrown as the server's own message,
- *  with pdf.js's error as the cause. */
-const openPdfDocument = async (params: { pdfData: Uint8Array; path: string; bytes: number }) => {
-  try {
-    return await createPdfDocumentProxy(params.pdfData)
-  } catch (error) {
-    const openFailureMessage = describePdfOpenFailure({
-      error,
-      path: params.path,
-      fileBytes: params.bytes,
-    })
-
-    if (!openFailureMessage) throw error
-    throw new Error(openFailureMessage, { cause: error })
-  }
-}
-
-// ── PDF page rendering ────────────────────────────────────────
-
-/** Render scale for PDF page images — 2.0 produces 1224×1584px for US Letter
- *  (close to fitImageToByteBudget's 1568px long-edge cap), giving sharp text
- *  after JPEG compression without wasting pixels that fitImageToByteBudget
- *  would discard anyway. */
-const PDF_RENDER_SCALE = 2.0
-
-/** Renders `pagesToRender` pages of a PDF as fitted images, one at a time, so
- *  only one full-size page image is in memory.
- *  Individual page failures are logged and skipped — the caller checks whether
- *  any pages succeeded.
- *  Takes the shared proxy from createPdfDocumentProxy, so every page renders
- *  with the engine's bundled fonts and the document is parsed once. */
-const renderPdfPages = async (
-  params: {
-    proxy: PDFDocumentProxy
-    pagesToRender: number
-    perPageBudget: number
-  },
+/** Turns the child's rendering into the pages result: logs each page that failed and why the
+ *  render stopped early, then refuses a PDF that has no pages or rendered none. */
+const toPagesResult = (
+  params: { rendered: RenderedPdf; path: string },
   logger: Logger,
-): Promise<RenderedPdfPage[]> => {
-  const results: RenderedPdfPage[] = []
+): AssetReadResult => {
+  const { rendered, path } = params
+  const { pages, pageFailures, stop, totalPages, fileBytes } = rendered
 
-  for (let pageNumber = 1; pageNumber <= params.pagesToRender; pageNumber++) {
-    try {
-      const pngBytes = await renderPageAsImage(params.proxy, pageNumber, {
-        canvasImport,
-        scale: PDF_RENDER_SCALE,
-      })
-      const pngBuffer = Buffer.from(pngBytes)
-      const fitted = await fitImageToByteBudget({
-        buffer: pngBuffer,
-        budgetBytes: params.perPageBudget,
-      })
-      results.push({ pageNumber, fitted, originalBytes: pngBuffer.length })
-    } catch (error) {
-      // fitImageToByteBudget wraps a page it cannot decode in a generic
-      // message, so the decoder's reason is only in the cause, which
-      // describeErrorForLog logs too
-      logger.warn("pdf_page_render_failed", { page: pageNumber, ...describeErrorForLog(error) })
-    }
+  for (const { page, ...failure } of pageFailures) {
+    logger.warn("pdf_page_render_failed", { page, ...failure })
   }
-  return results
-}
+  if (stop?.reason === "time") logger.info("pdf_page_render_stopped", { ...stop, totalPages })
+  if (stop?.reason === "cleanup") logger.warn("pdf_page_render_stopped", { ...stop, totalPages })
 
-/** Renders up to `maxPdfRenderPages` pages as images sharing the image
- *  budget; throws when no page renders. */
-const readPdfPages = async (
-  params: {
-    pdfData: Uint8Array
-    path: string
-    bytes: number
-    maxPdfRenderPages: number
-    maxImageOutputBytes: number
-  },
-  logger: Logger,
-): Promise<AssetReadResult> => {
-  const { pdfData, path, bytes } = params
-  const proxy = await openPdfDocument({ pdfData, path, bytes })
-  try {
-    const meta = await getMeta(proxy)
-    const totalPages = proxy.numPages
-    const pagesToRender = Math.min(totalPages, params.maxPdfRenderPages)
-
-    // Config rejects MAX_PDF_RENDER_PAGES=0 at boot, so 0 here means the PDF has no pages.
-    if (pagesToRender === 0) {
-      throw new Error(
-        `PDF page rendering failed: "${path}" exists (${bytes} bytes) but has 0 pages`,
-      )
-    }
-
-    const perPageBudget = Math.floor(params.maxImageOutputBytes / pagesToRender)
-    const pages = await renderPdfPages({ proxy, pagesToRender, perPageBudget }, logger)
-
-    if (pages.length === 0) {
-      throw new Error(
-        `PDF page rendering failed: "${path}" exists ` +
-          `(${bytes} bytes, ${totalPages} pages) but no ` +
-          `pages could be rendered`,
-      )
-    }
-
-    return {
-      kind: "pages",
-      pages,
-      title: meta.info.Title,
-      totalPages,
-      pagesRendered: pages.length,
-      path,
-    }
-  } finally {
-    await proxy.loadingTask.destroy()
+  // Config rejects MAX_PDF_RENDER_PAGES=0 at boot, so 0 here means the PDF has no pages.
+  if (totalPages === 0) {
+    throw new Error(
+      `PDF page rendering failed: "${path}" exists (${fileBytes} bytes) but has 0 pages`,
+    )
+  }
+  if (pages.length === 0) {
+    throw new Error(
+      `PDF page rendering failed: "${path}" exists ` +
+        `(${fileBytes} bytes, ${totalPages} pages) but no ` +
+        `pages could be rendered`,
+    )
+  }
+  return {
+    kind: "pages",
+    pages,
+    title: rendered.title,
+    totalPages,
+    pagesRendered: pages.length,
+    path,
+    ...(stop ? { stoppedEarly: true } : {}),
   }
 }
 
 /** Images have no raw source or line range, because the fitted image block is
- *  the only form delivered. */
-const readImageAsset = async (params: {
-  asset: ReadAsset
-  path: string
-  raw: boolean | undefined
-  isPagedRead: boolean
-  maxImageOutputBytes: number
-}): Promise<AssetReadResult> => {
-  const { asset, path } = params
+ *  the only form delivered. The refusals come before the child reads the file,
+ *  so they precede every file error. */
+const readImageAsset = async (
+  params: {
+    path: string
+    raw: boolean | undefined
+    isPagedRead: boolean
+    maxImageOutputBytes: number
+    pdfExtractor: PdfExtractor
+  },
+  logger: Logger,
+): Promise<AssetReadResult> => {
+  const { path } = params
 
   if (params.raw) {
     throw new Error(
@@ -278,11 +198,46 @@ const readImageAsset = async (params: {
     )
   }
 
-  const fitted = await fitImageToByteBudget({
-    buffer: asset.buffer,
-    budgetBytes: params.maxImageOutputBytes,
-  })
-  return { kind: "image", fitted, originalBytes: asset.bytes, path }
+  const { fitted, fileBytes } = await params.pdfExtractor.fitImage(
+    { path, maxImageOutputBytes: params.maxImageOutputBytes },
+    logger,
+  )
+  return { kind: "image", fitted, originalBytes: fileBytes, path }
+}
+
+/** A PDF's text, or with `raw` its first pages as images. A raw read has no line range, and its
+ *  refusal comes before the child reads the file, so it precedes every file error. */
+const readPdfAsset = async (
+  params: {
+    path: string
+    raw?: boolean | undefined
+    startLine?: number | undefined
+    limit?: number | undefined
+    maxImageOutputBytes: number
+    maxPdfRenderPages: number
+    pdfExtractor: PdfExtractor
+  },
+  logger: Logger,
+): Promise<AssetReadResult> => {
+  const { path, startLine, limit, pdfExtractor } = params
+
+  if (!params.raw) return pdfExtractor.readText({ path, startLine, limit }, logger)
+  if (requestsLineWindow({ startLine, limit })) {
+    throw new Error(
+      `line range is not available for rendered PDF pages: ` +
+        `"${path}" delivers page images, not text`,
+    )
+  }
+
+  const rendered = await pdfExtractor.renderPages(
+    {
+      path,
+      maxImageOutputBytes: params.maxImageOutputBytes,
+      maxPdfRenderPages: params.maxPdfRenderPages,
+    },
+    logger,
+  )
+  return toPagesResult({ rendered, path }, logger)
 }
 
 /**
@@ -309,7 +264,8 @@ const readAssetContent = async (
     maxFileBytes: number
     maxImageOutputBytes: number
     maxPdfRenderPages: number
-    /** Reads a PDF's text in place of readAsset, so it carries its own vault path and byte cap. */
+    /** Reads PDFs and images in place of readAsset, so it carries its own vault path and byte
+     *  cap. */
     pdfExtractor: PdfExtractor
   },
   logger: Logger,
@@ -336,9 +292,22 @@ const readAssetContent = async (
   // The kind comes from the file the read opens, as readAsset's extension
   // does, so "papers/report.pdf/." reads as a PDF, not an extensionless file.
   const fileKind = getFileKind(fullPath)
-  const isPdfTextRead = fileKind === "pdf" && !raw
 
-  if (isPdfTextRead) return params.pdfExtractor.readText({ path, startLine, limit }, logger)
+  // The extraction child decodes images and PDFs and reads their bytes itself, so neither kind
+  // loads its file into the server.
+  if (fileKind === "image") {
+    return readImageAsset(
+      {
+        path,
+        raw,
+        isPagedRead: requestsLineWindow({ startLine, limit }),
+        maxImageOutputBytes: params.maxImageOutputBytes,
+        pdfExtractor: params.pdfExtractor,
+      },
+      logger,
+    )
+  }
+  if (fileKind === "pdf") return readPdfAsset({ ...params, path }, logger)
 
   const asset = await vaultFs.readAsset(
     { vaultPath: params.vaultPath, path, maxBytes: params.maxFileBytes },
@@ -346,39 +315,10 @@ const readAssetContent = async (
   )
 
   switch (fileKind) {
-    case "image":
-      return readImageAsset({
-        asset,
-        path,
-        raw,
-        isPagedRead: requestsLineWindow({ startLine, limit }),
-        maxImageOutputBytes: params.maxImageOutputBytes,
-      })
     case "canvas": {
       const canvasSource = decodeUtf8AcceptingNul({ buffer: asset.buffer, path })
       const text = raw ? canvasSource : linearizeCanvas(canvasSource)
       return buildTextResult({ text, path, startLine, limit })
-    }
-    // Only a raw read reaches this case; a text read returned above.
-    case "pdf": {
-      if (requestsLineWindow({ startLine, limit })) {
-        throw new Error(
-          `line range is not available for rendered PDF pages: ` +
-            `"${path}" delivers page images, not text`,
-        )
-      }
-
-      const pdfData = toPdfData(asset.buffer)
-      return readPdfPages(
-        {
-          pdfData,
-          path,
-          bytes: asset.bytes,
-          maxPdfRenderPages: params.maxPdfRenderPages,
-          maxImageOutputBytes: params.maxImageOutputBytes,
-        },
-        logger,
-      )
     }
     case "text":
     case "svg": {

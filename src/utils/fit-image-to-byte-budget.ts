@@ -20,8 +20,10 @@ import type { Metadata, OutputInfo } from "sharp"
  *
  * Throws when the attempt cap is reached without fitting — callers surface
  * that as a structured error rather than silently sending an oversized image.
- * Sharp's default limitInputPixels (~268 megapixels) stays active as the
- * decompression-bomb guard; `failOn: "none"` tolerates slightly-corrupt files.
+ * `failOn: "none"` tolerates slightly-corrupt files. Sharp's default
+ * limitInputPixels (~268 megapixels) refuses larger images, but a smaller one
+ * can still need gigabytes to decode, so the server runs this only in a child
+ * process with memory and time limits.
  */
 
 /** Models downscale images beyond ~1568px on the long edge anyway, so pixels
@@ -85,6 +87,18 @@ const encodeAttempt = async (params: {
     ? resized.webp({ quality: params.quality })
     : resized.jpeg({ quality: params.quality, mozjpeg: true })
   return encoded.toBuffer({ resolveWithObject: true })
+}
+
+/**
+ * Sets sharp's process-wide options for a process with a memory limit:
+ * - no libvips operation cache, which otherwise keeps a progressive JPEG's whole decode alive
+ *   across the fit's encode attempts;
+ * - a single libvips thread per image; sharp defaults to one on glibc but raises it to the CPU
+ *   count when `MALLOC_ARENA_MAX` is set, which a memory-limited process sets.
+ */
+export const limitSharpMemoryUse = (): void => {
+  sharp.cache(false)
+  sharp.concurrency(1)
 }
 
 /** One message for every image sharp cannot read the size and format of. */

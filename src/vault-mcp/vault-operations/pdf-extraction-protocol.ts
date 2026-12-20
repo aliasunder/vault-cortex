@@ -10,7 +10,12 @@ const requestFields = {
   maxFileBytes: z.number().nonnegative(),
 }
 
-export const pdfRequestSchema = z.discriminatedUnion("kind", [
+const imageOutputFields = {
+  maxImageOutputBytes: z.number().int().positive(),
+}
+
+/** A request as a caller queues it, before the parent sends it to the child. */
+const queuedRequestSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("index"), ...requestFields }),
   z.object({
     kind: z.literal("read"),
@@ -18,7 +23,18 @@ export const pdfRequestSchema = z.discriminatedUnion("kind", [
     startLine: z.number().optional(),
     limit: z.number().optional(),
   }),
+  z.object({ kind: z.literal("image"), ...requestFields, ...imageOutputFields }),
+  z.object({
+    kind: z.literal("pages"),
+    ...requestFields,
+    ...imageOutputFields,
+    maxPdfRenderPages: z.number().int().positive(),
+  }),
 ])
+
+// The parent stamps each request with the deadline it enforces, as a time on the shared clock,
+// when it sends it; page rendering stops starting pages it would not finish by then.
+export const pdfRequestSchema = queuedRequestSchema.and(z.object({ deadlineAt: z.number() }))
 
 const textResultSchema = z.object({
   kind: z.literal("text"),
@@ -30,6 +46,45 @@ const textResultSchema = z.object({
       endLine: z.number(),
       totalLines: z.number(),
     })
+    .optional(),
+})
+
+/** A fitted image, its bytes as base64: Node's JSON IPC would send a Buffer as an array of
+ *  numbers. */
+const fittedImageSchema = z.object({
+  data: z.string(),
+  mimeType: z.string(),
+  width: z.number(),
+  height: z.number(),
+  originalWidth: z.number(),
+  originalHeight: z.number(),
+  recompressed: z.boolean(),
+})
+
+const errorFields = {
+  error: z.string(),
+  cause: z.string().optional(),
+}
+
+const pageImagesSchema = z.object({
+  pages: z.array(
+    z.object({
+      pageNumber: z.number(),
+      fitted: fittedImageSchema,
+      /** The page's PNG rendering before fitting, in bytes. */
+      originalBytes: z.number(),
+    }),
+  ),
+  title: z.string().optional(),
+  totalPages: z.number(),
+  fileBytes: z.number(),
+  pageFailures: z.array(z.object({ page: z.number(), ...errorFields })),
+  /** Present only when rendering ended before the last page it was asked for. */
+  stop: z
+    .discriminatedUnion("reason", [
+      z.object({ reason: z.literal("time"), afterPage: z.number() }),
+      z.object({ reason: z.literal("cleanup"), afterPage: z.number(), ...errorFields }),
+    ])
     .optional(),
 })
 
@@ -53,6 +108,16 @@ export const pdfReplySchema = z.discriminatedUnion("kind", [
     result: textResultSchema,
   }),
   z.object({
+    kind: z.literal("image-result"),
+    requestId: requestIdSchema,
+    result: z.object({ fitted: fittedImageSchema, fileBytes: z.number() }),
+  }),
+  z.object({
+    kind: z.literal("pages-result"),
+    requestId: requestIdSchema,
+    result: pageImagesSchema,
+  }),
+  z.object({
     kind: z.literal("failure"),
     requestId: requestIdSchema,
     /** The error's class name, so the parent rebuilds the error an MCP tool handler would have
@@ -66,5 +131,7 @@ export const pdfReplySchema = z.discriminatedUnion("kind", [
   }),
 ])
 
+export type QueuedPdfRequest = z.infer<typeof queuedRequestSchema>
 export type PdfRequest = z.infer<typeof pdfRequestSchema>
 export type PdfReply = z.infer<typeof pdfReplySchema>
+export type FittedImageReply = z.infer<typeof fittedImageSchema>

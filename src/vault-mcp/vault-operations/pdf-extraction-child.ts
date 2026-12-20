@@ -1,6 +1,8 @@
 import { writeFile } from "node:fs/promises"
 import { logger } from "../../logger.js"
 import { describeError, describeErrorRelativeTo } from "../../utils/describe-error.js"
+import { fitImageToByteBudget, limitSharpMemoryUse } from "../../utils/fit-image-to-byte-budget.js"
+import type { FittedImage } from "../../utils/fit-image-to-byte-budget.js"
 import { getUtf8BytePrefix } from "../../utils/get-utf8-byte-prefix.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import {
@@ -9,16 +11,24 @@ import {
   MAX_INDEXED_PDF_BYTES,
   toPdfData,
 } from "../obsidian-markdown/pdf.js"
-import { vaultFs } from "./vault-filesystem.js"
+import { readVisibleStoredPath } from "./stored-path.js"
+import { assertNotMarkdownNote, resolveStoredPath, vaultFs } from "./vault-filesystem.js"
 import { buildPdfTextResult, describePdfOpenFailure } from "./asset-text.js"
-import { pdfRequestSchema, type PdfRequest, type PdfReply } from "./pdf-extraction-protocol.js"
+import { pdfPageImages } from "./pdf-page-images.js"
+import {
+  pdfRequestSchema,
+  type FittedImageReply,
+  type PdfRequest,
+  type PdfReply,
+} from "./pdf-extraction-protocol.js"
 
 /**
- * The PDF extraction child process. The parent (`pdf-extractor.ts`) spawns it, sends one request
- * at a time over IPC and waits for the reply before sending the next; this process reads the PDF,
- * extracts its text and replies with the result or the error. The parent discards this process's
- * stdout and stderr and sets `LOG_DIR=none`, so its logger writes nowhere; anything worth logging
- * travels in a reply for the parent to log.
+ * The PDF extraction child process: it extracts PDF text, renders raw PDF pages and fits images,
+ * the work that parses untrusted files. The parent (`pdf-extractor.ts`) spawns it, sends one
+ * request at a time over IPC and waits for the reply before sending the next; this process reads
+ * the file, does the work and replies with the result or the error. The parent discards this
+ * process's stdout and stderr and sets `LOG_DIR=none`, so its logger writes nowhere; anything
+ * worth logging travels in a reply for the parent to log.
  */
 
 // Prefer the disposable child as a victim during host memory pressure.
@@ -48,51 +58,115 @@ const sendReply = (reply: PdfReply): void => {
 /** Extracts the PDF's text. When pdfjs cannot open the file at all (password-protected, or not
  *  a PDF), the error becomes the server's own message; other failures pass through. */
 const extractTextOrDescribeOpenFailure = async (params: {
-  request: PdfRequest
+  extractText: typeof extractPdfText
+  path: string
   pdfData: Uint8Array
   fileBytes: number
 }) => {
-  const { request, pdfData, fileBytes } = params
-  const extractText = request.kind === "index" ? extractPdfIndexText : extractPdfText
+  const { extractText, path, pdfData, fileBytes } = params
   try {
     return await extractText(pdfData)
   } catch (error) {
-    const openFailureMessage = describePdfOpenFailure({ error, path: request.path, fileBytes })
+    const openFailureMessage = describePdfOpenFailure({ error, path, fileBytes })
 
     if (openFailureMessage) throw new Error(openFailureMessage, { cause: error })
     throw error
   }
 }
 
-const extractAndReply = async (request: PdfRequest): Promise<void> => {
+/** Reads the file a request names. A tool read first judges again the names its entries are
+ *  stored under, as the parent did before queueing it: the request can wait a minute in the
+ *  queue, and a mount can open a hidden entry or a note under another spelling. An index read's
+ *  path comes from the vault's own listing. */
+const readRequestedFile = async (request: PdfRequest) => {
+  const { vaultPath, path } = request
+
+  if (request.kind !== "index") {
+    const fullPath = resolveStoredPath(vaultPath, path)
+    const storedPath = await readVisibleStoredPath({ vaultPath, fullPath })
+    assertNotMarkdownNote({ resolvedPath: storedPath.names.join("/"), path })
+  }
   // readAsset requires a logger; this one writes nowhere (see the header).
   const requestLogger = logger.child({ extractionRequestId: request.requestId })
-  const asset = await vaultFs.readAsset(
-    { vaultPath: request.vaultPath, path: request.path, maxBytes: request.maxFileBytes },
-    requestLogger,
-  )
-  const result = await extractTextOrDescribeOpenFailure({
-    request,
-    pdfData: toPdfData(asset.buffer),
-    fileBytes: asset.bytes,
-  })
+  return vaultFs.readAsset({ vaultPath, path, maxBytes: request.maxFileBytes }, requestLogger)
+}
 
-  if (request.kind === "index") {
-    // Index extraction stops after the page that reaches MAX_INDEXED_PDF_BYTES, so its text can
-    // run past the cap by one page. The cut happens here so the parent never receives more than
-    // it indexes.
-    const text = getUtf8BytePrefix(result.text, MAX_INDEXED_PDF_BYTES)
-    sendReply({ kind: "index-result", requestId: request.requestId, result: { ...result, text } })
-    return
+const toFittedImageReply = (fitted: FittedImage): FittedImageReply => {
+  return { ...fitted, data: fitted.data.toString("base64") }
+}
+
+/** Does the request's work and returns its reply. A failure throws; serveRequest turns it into a
+ *  failure reply. */
+const replyToRequest = async (request: PdfRequest): Promise<PdfReply> => {
+  const { requestId } = request
+  const asset = await readRequestedFile(request)
+
+  switch (request.kind) {
+    case "index": {
+      const result = await extractTextOrDescribeOpenFailure({
+        extractText: extractPdfIndexText,
+        path: request.path,
+        pdfData: toPdfData(asset.buffer),
+        fileBytes: asset.bytes,
+      })
+      // Index extraction stops after the page that reaches MAX_INDEXED_PDF_BYTES, so its text can
+      // run past the cap by one page. The cut happens here so the parent never receives more than
+      // it indexes.
+      const text = getUtf8BytePrefix(result.text, MAX_INDEXED_PDF_BYTES)
+      return { kind: "index-result", requestId, result: { ...result, text } }
+    }
+    case "read": {
+      const result = await extractTextOrDescribeOpenFailure({
+        extractText: extractPdfText,
+        path: request.path,
+        pdfData: toPdfData(asset.buffer),
+        fileBytes: asset.bytes,
+      })
+      const textResult = buildPdfTextResult({
+        ...result,
+        path: request.path,
+        fileBytes: asset.bytes,
+        startLine: request.startLine,
+        limit: request.limit,
+      })
+      return { kind: "read-result", requestId, result: textResult }
+    }
+    case "image": {
+      const fitted = await fitImageToByteBudget({
+        buffer: asset.buffer,
+        budgetBytes: request.maxImageOutputBytes,
+      })
+      return {
+        kind: "image-result",
+        requestId,
+        result: { fitted: toFittedImageReply(fitted), fileBytes: asset.bytes },
+      }
+    }
+    case "pages": {
+      const pageImages = await pdfPageImages.renderPdfPageImages({
+        pdfData: toPdfData(asset.buffer),
+        path: request.path,
+        fileBytes: asset.bytes,
+        maxPdfRenderPages: request.maxPdfRenderPages,
+        maxImageOutputBytes: request.maxImageOutputBytes,
+        deadlineAt: request.deadlineAt,
+      })
+      const pages = pageImages.pages.map((page) => ({
+        ...page,
+        fitted: toFittedImageReply(page.fitted),
+      }))
+      return {
+        kind: "pages-result",
+        requestId,
+        result: {
+          ...pageImages,
+          pages,
+          pageFailures: [...pageImages.pageFailures],
+          fileBytes: asset.bytes,
+        },
+      }
+    }
   }
-  const textResult = buildPdfTextResult({
-    ...result,
-    path: request.path,
-    fileBytes: asset.bytes,
-    startLine: request.startLine,
-    limit: request.limit,
-  })
-  sendReply({ kind: "read-result", requestId: request.requestId, result: textResult })
 }
 
 /** The error as a reply the parent can rebuild into the error a tool handler would have seen. */
@@ -114,6 +188,15 @@ const errorToFailureReply = (params: { error: unknown; request: PdfRequest }): P
   }
 }
 
+/** Never throws, because every error becomes a failure reply the parent can rebuild. */
+export const serveRequest = async (request: PdfRequest): Promise<PdfReply> => {
+  try {
+    return await replyToRequest(request)
+  } catch (error) {
+    return errorToFailureReply({ error, request })
+  }
+}
+
 const requestOomPreference = async (): Promise<
   | { oomPreference: "applied" | "unsupported" }
   | { oomPreference: "unavailable"; oomPreferenceError: string }
@@ -129,6 +212,8 @@ const requestOomPreference = async (): Promise<
 }
 
 const main = async (): Promise<void> => {
+  // Before the first request, so every image this process decodes runs with them.
+  limitSharpMemoryUse()
   const preference = await requestOomPreference()
   // With the parent gone, nobody would kill this process at the parent's deadline, so it exits.
   process.on("disconnect", () => process.exit(0))
@@ -139,15 +224,12 @@ const main = async (): Promise<void> => {
     // A message outside the protocol did not come from this module's parent; exit 1, and the
     // parent fails its active request on the exit.
     if (!parsed.success) process.exit(1)
-    const request = parsed.data
-    try {
-      await extractAndReply(request)
-    } catch (error) {
-      sendReply(errorToFailureReply({ error, request }))
-    }
+    sendReply(await serveRequest(parsed.data))
   })
   // Sent after the listeners exist, so a request that follows it at once is not missed.
   sendReply({ kind: "ready", ...preference })
 }
 
-await main()
+// Only when this file is the process's entry, so tests can import serveRequest without starting a
+// child's message loop.
+if (import.meta.main) await main()
