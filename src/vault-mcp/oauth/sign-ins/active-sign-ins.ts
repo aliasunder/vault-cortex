@@ -16,8 +16,9 @@ import { ACCESS_TOKEN_TTL_S, type AccessTokens } from "./access-tokens.js"
 // dormant client re-auths after 60 days. Bounds the blast radius of
 // a leaked refresh token without inconveniencing active sessions.
 const REFRESH_TOKEN_TTL_S = 60 * 24 * 60 * 60
-// Prepended to the token before hashing. JWTs are signed with HMAC-SHA256
-// under the same key (see jwt.ts), and the label keeps the two uses apart:
+// Prepended to the token before hashing. Access-token JWTs are signed with
+// HMAC-SHA256 under the same key, MCP_AUTH_TOKEN (see jwt.ts), and the label
+// keeps the two uses apart:
 // no refresh-token storage key is ever computed over a JWT's signing input.
 const REFRESH_TOKEN_KEY_LABEL = "refresh-token:"
 // A consumed refresh token shown again gets the same message as an unknown one,
@@ -174,8 +175,9 @@ export const createActiveSignIns = ({
    *  revokes every access token issued for it.
    *  - One transaction, because a partial write would leave the refresh tokens
    *    deleted and the access tokens still valid.
-   *  - The row stays, so its approval is cleared. A restart after its member is
-   *    removed would otherwise end the sign-in again.
+   *  - The row stays, so its approval is cleared. Otherwise every later start
+   *    would find the removed member's approval on the row and end the sign-in
+   *    again.
    *  - Given the ID of a registration from an earlier version, it ends every
    *    sign-in kept under that registration. */
   const endSignIn = db.transaction((signInId: string): void => {
@@ -303,9 +305,9 @@ export const createActiveSignIns = ({
     const requestedScopeWidens = grantedScopes.some((scope) => !consumed.scopes.includes(scope))
 
     if (requestedScopeWidens) {
-      // A widening request consumes the token (misbehaving client), so the app
-      // has to sign in again. Delete the consumed record so a retry is a plain
-      // miss, not a reuse signal.
+      // consumeRefreshToken has already consumed the token, so an app that asks
+      // for a wider scope (a misbehaving client) has to sign in again. Deleting
+      // the consumed record makes a retry a plain miss, not a reuse signal.
       refreshTokens.deleteConsumedToken(consumed.storageKey)
       oauthLogger.warn("oauth_token_refresh_failed", {
         reason: "scope_exceeds_grant",
@@ -337,9 +339,9 @@ export const createActiveSignIns = ({
     })
   }
 
-  /** Only a currently-valid access JWT counts as an access token, so
-   *  revoked_tokens never holds a refresh token or an arbitrary string in
-   *  plaintext. */
+  /** Only a currently-valid access JWT counts as an access token. A revoked
+   *  access token is stored in revoked_tokens as it is, so this keeps a refresh
+   *  token or an arbitrary string out of that table. */
   const identifyToken = (token: string): PresentedToken => {
     const storageKey = refreshTokenStorageKey(token)
     const liveRow = refreshTokens.findToken(storageKey)

@@ -9,8 +9,8 @@ import type { MemberApproval, SignInApproval, SignInsStore } from "../db/sign-in
 import type { ActiveSignIns } from "./active-sign-ins.js"
 
 // Prepended to a member secret before hashing. Refresh-token storage keys and JWT
-// signatures are made with HMAC-SHA256 under the same key, and the label keeps a
-// fingerprint from ever equaling one of them.
+// signatures are made with HMAC-SHA256 under the same key, MCP_AUTH_TOKEN, and
+// the label keeps a fingerprint from ever equaling one of them.
 const MEMBER_SECRET_FINGERPRINT_LABEL = "member-secret:"
 
 type ConsentTokenMatch = { status: "matched"; approval: SignInApproval } | { status: "wrong_token" }
@@ -55,7 +55,8 @@ export const createMemberApprovals = ({
   }
 
   /** Whose token a consent submission holds. MCP_AUTH_TOKEN is checked before
-   *  the MEMBER_SECRETS entries, and an empty submission matches neither. */
+   *  the MEMBER_SECRETS entries, and an empty submission matches neither, even
+   *  if a configured value were empty. */
   const matchConsentToken = (submittedToken: string): ConsentTokenMatch => {
     if (!submittedToken) return { status: "wrong_token" }
     if (safeEqual(submittedToken, authToken)) {
@@ -72,8 +73,8 @@ export const createMemberApprovals = ({
   }
 
   /** Ends every sign-in approved with a member secret MEMBER_SECRETS no longer
-   *  lists: a removed name, or a name whose secret changed. Runs once per boot,
-   *  before any route is mounted. */
+   *  lists: a removed name, or a name whose secret changed. createOAuthProvider
+   *  calls it once, before it returns, so it runs before any route is mounted. */
   const endSignInsOfUnlistedMemberSecrets = (): void => {
     const currentApprovals = memberSecrets.map(memberSecretToMemberApproval)
     const isStillListed = (approval: MemberApproval): boolean => {

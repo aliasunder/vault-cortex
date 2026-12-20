@@ -170,8 +170,9 @@ export const createPendingSignIns = ({
       throw new OAuthError("invalid_request", "Authorization request parameters are too large")
     }
     pendingRequests.set(requestId, {
-      // A deep copy of `heldRequest`, so the stored request shares no object
-      // with the caller's.
+      // A deep copy of `heldRequest`, whose `app` is the caller's object, so a
+      // later change to that object cannot change the app the person is asked
+      // to approve.
       ...structuredClone(heldRequest),
       expiresAt: DateTime.now().plus({ seconds: PENDING_REQUEST_TTL_S }),
     })
