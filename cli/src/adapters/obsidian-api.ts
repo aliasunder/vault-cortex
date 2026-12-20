@@ -91,13 +91,16 @@ const errorToMessage = (error: unknown): string => {
   return error instanceof Error ? error.message : String(error)
 }
 
+/** An answer the client cannot read, worded the same for every call. */
+const unexpectedResponseError = (detail: string, cause?: unknown): Error => {
+  return new Error(`Unexpected response from Obsidian API (${detail})`, { cause })
+}
+
 const readJsonBody = async (response: Response): Promise<unknown> => {
   try {
     return await response.json()
   } catch (error) {
-    throw new Error(`Unexpected response from Obsidian API (${errorToMessage(error)})`, {
-      cause: error,
-    })
+    throw unexpectedResponseError(errorToMessage(error), error)
   }
 }
 
@@ -105,7 +108,7 @@ const readJsonObject = async (response: Response): Promise<Record<string, unknow
   const body = await readJsonBody(response)
 
   if (!isJsonObject(body)) {
-    throw new Error("Unexpected response from Obsidian API (not a JSON object)")
+    throw unexpectedResponseError("not a JSON object")
   }
   return body
 }
@@ -154,7 +157,7 @@ const signIn = async (
   )
 
   if (typeof body.token !== "string" || !body.token) {
-    throw new Error("Unexpected response from Obsidian API (no token field)")
+    throw unexpectedResponseError("no token field")
   }
   return body.token
 }
