@@ -61,12 +61,11 @@ What it does:
 
 **Remote setups:** init offers to sign in to your Obsidian account and
 generate your [Obsidian Sync token](#get-sync-token) during the flow. Signed
-in, you pick
-your vault from your account's list, and init checks an encrypted vault's
-password with Obsidian. If you skip sign-in, you type the vault name, and init
-still offers to start the server, which then shows a sign-in page at your
-`PUBLIC_URL`. Set up HTTPS first: the page sends your Obsidian password to the
-server.
+in, you pick your vault from your account's list, and init checks an
+encrypted vault's password with Obsidian. If you skip sign-in, you type the
+vault name, and init still offers to start the server, which then shows a
+sign-in page at your `PUBLIC_URL`. Set up HTTPS first: the page sends your
+Obsidian password to the server.
 
 **Re-running init** where a setup already exists:
 

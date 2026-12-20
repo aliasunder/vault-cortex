@@ -598,8 +598,8 @@ regression and re-verify each contract against the new source before merging:
   (`cli/src/adapters/obsidian-api.ts`, `vault-key.ts`) each mirror the
   request `ob login` makes and two calls `ob sync-setup` makes on the next
   boot:
-  - `/user/signin`, and the "2FA code" error text both copies read to ask for
-    a code;
+  - `/user/signin`, whose "2FA code" error text both copies read to ask for a
+    code;
   - `/vault/list`, where an end-to-end encrypted vault comes back with
     `password: ""`;
   - `/vault/access` with the key hash: scrypt over the NFKC-normalized
