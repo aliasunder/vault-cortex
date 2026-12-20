@@ -518,7 +518,7 @@ Returns: ${deleteFileText.returns} Notes how many empty folders were pruned when
   // are served.
   const uploadLinksServed = isToolEnabled(TOOL_NAMES.VAULT_GET_UPLOAD_LINK)
   const imageOrPdfKindErrorEntry = uploadLinksServed
-    ? `\n- "cannot move … keeps an image or PDF extension" — old_path is an image or PDF over ${uploadLinks.limits.maxTextBytes} bytes and new_path ends in another extension; keep an image or PDF extension, or ask the vault's owner to rename it in Obsidian.`
+    ? `\n- "cannot move … keeps an image or PDF extension" — old_path is an image or PDF over ${uploadLinks.limits.maxTextBytes} bytes and new_path does not end in an image or PDF extension; keep an image or PDF extension, or ask the vault's owner to rename it in Obsidian.`
     : ""
   const moveMarkdownNoteRemedy = isToolEnabled("vault_move_note")
     ? "move a note with vault_move_note, and ask the vault's owner to move a .MD file in Obsidian"

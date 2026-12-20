@@ -724,8 +724,8 @@ ones an agent writes reach only those devices (see `SYNC_FILE_TYPES` under
 
 Set `UPLOAD_LINKS_ENABLED=true` in your `.env` to let an agent that can run
 `curl` save a large image, PDF or text file without sending its bytes through
-the conversation: `vault_get_upload_link` gives it a one-time link, and the
-`curl` command it returns sends the file to `/upload` at your `PUBLIC_URL`.
+the conversation: `vault_get_upload_link` gives the agent a one-time link and a
+`curl` command that sends the file to `/upload` at your `PUBLIC_URL`.
 
 That route answers without your `MCP_AUTH_TOKEN`: the link's code is its only
 credential, good for one write of that one file, started within 5 minutes (see
