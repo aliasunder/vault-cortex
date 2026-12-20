@@ -1,7 +1,11 @@
+import { spawnSync } from "node:child_process"
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
+
+// The real spawnSync runs; the spy only records the options each read passes.
+vi.mock("node:child_process", { spy: true })
 
 import {
   buildDockerLogsArgs,
@@ -777,6 +781,18 @@ describe("streamLogs", () => {
 })
 
 describe("publishedHostPorts", () => {
+  it("waits on Docker with no limit, since a timed-out port read would let start remove a running container", () => {
+    installFakeDocker('if [ "$2" = "ls" ]; then echo id-one; exit 0; fi')
+    vi.mocked(spawnSync).mockClear()
+
+    createDockerRunner().publishedHostPorts()
+
+    expect(vi.mocked(spawnSync).mock.calls.map((call) => call[2])).toEqual([
+      { encoding: "utf8" },
+      { encoding: "utf8" },
+    ])
+  })
+
   it("answers undefined when docker cannot list the containers", () => {
     installFakeDocker("exit 1")
 
@@ -1192,6 +1208,30 @@ describe("listInstallSources", () => {
       ].join("\n"),
     )
   }
+
+  it("gives each of its reads a 30-second limit, so a Docker that hangs after docker info cannot stall list", () => {
+    installListingDocker(`echo '${CLI_LOCAL_LINE}'`)
+    vi.mocked(spawnSync).mockClear()
+
+    createDockerRunner().listInstallSources()
+
+    expect(vi.mocked(spawnSync).mock.calls.map((call) => [call[1], call[2]])).toEqual([
+      [["container", "ls", "-aq"], { encoding: "utf8", timeout: 30_000 }],
+      [
+        [
+          "container",
+          "inspect",
+          "--format",
+          '{"name":{{json .Name}},"image":{{json .Config.Image}},"status":{{json .State.Status}},' +
+            '"ports":{{json .HostConfig.PortBindings}},"labels":{{json .Config.Labels}},"mounts":{{json .Mounts}}}',
+          "id-one",
+          "id-two",
+        ],
+        { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 30_000 },
+      ],
+      [["volume", "ls", "--format", "{{.Name}}"], { encoding: "utf8", timeout: 30_000 }],
+    ])
+  })
 
   it("returns every listed container and volume", () => {
     installListingDocker(`echo '${CLI_LOCAL_LINE}'; echo '${FOREIGN_LINE}'`)

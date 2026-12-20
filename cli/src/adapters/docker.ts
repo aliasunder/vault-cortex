@@ -688,11 +688,12 @@ export const parseInspectedContainers = (
 }
 
 /**
- * How long one listing read (the container list, a container inspect, the
- * volume list) may take. Docker can answer `docker info` and then hang on a
- * later call; a read that has not finished by then counts as one Docker could
- * not answer, so `list`, init and the start path's port check never wait with
- * no end. A machine with hundreds of containers answers in a few seconds.
+ * How long one read behind `list` and init's note of the other installs (the
+ * container list, the container inspect, the volume list) may take:
+ * - Docker can answer `docker info` and then hang on a later call. A read
+ *   still running at this limit counts as one Docker could not answer, and
+ *   both callers then show less, with nothing removed.
+ * - A machine with hundreds of containers answers in a few seconds.
  */
 const DOCKER_LISTING_TIMEOUT_MS = 30_000
 
@@ -825,15 +826,21 @@ export const createDockerRunner = (): DockerRunner => ({
   volumeExists: (volumeName) => {
     return spawnSync("docker", ["volume", "inspect", volumeName]).status === 0
   },
+  // These reads take no timeout, unlike listContainerIds: the port checks
+  // let a start through when the ports can't be listed, so a timed-out read
+  // would let start remove the running container before docker run fails on
+  // the taken port. Waiting on a hung Docker removes nothing.
   publishedHostPorts: () => {
-    const containerIds = listContainerIds()
+    const listResult = spawnSync("docker", ["container", "ls", "-aq"], { encoding: "utf8" })
 
-    if (!containerIds) return undefined
+    if (listResult.status !== 0) return undefined
+    const containerIds = listResult.stdout.split("\n").filter(Boolean)
+
     if (containerIds.length === 0) return []
     const inspectResult = spawnSync(
       "docker",
       ["container", "inspect", "--format", PUBLISHED_PORTS_FORMAT, ...containerIds],
-      { encoding: "utf8", timeout: DOCKER_LISTING_TIMEOUT_MS },
+      { encoding: "utf8" },
     )
 
     if (inspectResult.error) return undefined
