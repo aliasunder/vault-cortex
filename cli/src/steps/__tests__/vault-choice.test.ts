@@ -19,6 +19,10 @@ const ENCRYPTED_ENTRY = {
   encryption_version: 3,
 }
 
+// An escape sequence that erases the line, then a carriage return.
+const LISTED_NAME_WITH_CONTROLS = "Notes\u001b[2K\rMine"
+const SHOWN_NAME_WITH_CONTROLS = "Notes\uFFFD[2K\uFFFDMine"
+
 const jsonResponse = (body: unknown): Response => {
   return new Response(JSON.stringify(body), {
     status: 200,
@@ -128,7 +132,10 @@ describe("chooseVault with the account's vaults", () => {
   it("offers each vault with a hint for shared and encrypted ones", async () => {
     const { fetchFn } = createAccountFetch({
       vaults: [{ id: "a", name: "Notes", password: "server-held" }, ENCRYPTED_ENTRY],
-      shared: [{ id: "c", name: "Team", password: "server-held" }],
+      shared: [
+        { id: "c", name: "Team", password: "server-held" },
+        { ...ENCRYPTED_ENTRY, id: "d", name: "Team Private" },
+      ],
     })
     const scripted = createScriptedPrompts(["0"])
 
@@ -145,19 +152,20 @@ describe("chooseVault with the account's vaults", () => {
           { value: "0", label: "Notes" },
           { value: "1", label: "Private", hint: "end-to-end encrypted" },
           { value: "2", label: "Team", hint: "shared with you" },
+          { value: "3", label: "Team Private", hint: "shared with you, end-to-end encrypted" },
         ],
         initialValue: "0",
       },
     ])
     expect(scripted.spinnerMessages).toEqual([
       "start: Looking up the vaults in your Obsidian account...",
-      "stop: Found 3 vaults.",
+      "stop: Found 4 vaults.",
     ])
   })
 
   it("shows a control character in a listed name as a replacement character", async () => {
     const { fetchFn } = createAccountFetch({
-      shared: [{ id: "a", name: "Notes\u001b[2K\rMine", password: "server-held" }],
+      shared: [{ id: "a", name: LISTED_NAME_WITH_CONTROLS, password: "server-held" }],
     })
     const scripted = createScriptedPrompts(["0"])
 
@@ -167,9 +175,9 @@ describe("chooseVault with the account's vaults", () => {
     )
 
     // The server's Sync client still gets the name as listed.
-    expect(choice).toEqual({ vaultName: "Notes\u001b[2K\rMine", vaultPassword: undefined })
+    expect(choice).toEqual({ vaultName: LISTED_NAME_WITH_CONTROLS, vaultPassword: undefined })
     expect(scripted.selectCalls.map((selectCall) => selectCall.options)).toEqual([
-      [{ value: "0", label: "Notes\uFFFD[2K\uFFFDMine", hint: "shared with you" }],
+      [{ value: "0", label: SHOWN_NAME_WITH_CONTROLS, hint: "shared with you" }],
     ])
   })
 
@@ -214,6 +222,24 @@ describe("chooseVault with the account's vaults", () => {
     ])
   })
 
+  it("names the encryption version as unknown when the listing omits it", async () => {
+    const { encryption_version: _encryptionVersion, ...entryWithoutVersion } = ENCRYPTED_ENTRY
+    const { fetchFn } = createAccountFetch({
+      vaults: [entryWithoutVersion, { id: "b", name: "Notes", password: "server-held" }],
+    })
+    const scripted = createScriptedPrompts(["0", "1"])
+
+    const choice = await chooseVault(
+      { syncToken: "sync-token" },
+      { prompts: scripted.prompts, fetchFn },
+    )
+
+    expect(choice).toEqual({ vaultName: "Notes", vaultPassword: undefined })
+    expect(scripted.errors).toEqual([
+      `"Private" uses an encryption version (unknown) the server's Sync client can't open. Pick another vault, or press Ctrl-C to stop.`,
+    ])
+  })
+
   it("refuses an encrypted vault whose listing lacks its salt", async () => {
     const { salt: _salt, ...entryWithoutSalt } = ENCRYPTED_ENTRY
     const { fetchFn } = createAccountFetch({
@@ -231,6 +257,51 @@ describe("chooseVault with the account's vaults", () => {
       `Obsidian's listing for "Private" lacks the details the server's Sync client needs to open it. Pick another vault, or press Ctrl-C to stop.`,
     ])
   })
+
+  it.each([
+    {
+      label: "a name two vaults share",
+      vaults: [
+        { id: "a", name: LISTED_NAME_WITH_CONTROLS, password: "server-held" },
+        { id: "b", name: LISTED_NAME_WITH_CONTROLS, password: "server-held" },
+        { id: "c", name: "Journal", password: "server-held" },
+      ],
+      picks: ["0", "2"],
+      refusal: `2 vaults in your account are named "${SHOWN_NAME_WITH_CONTROLS}", and the server finds its vault by name. To sync either, rename one in Obsidian and run init again. Pick another vault, or press Ctrl-C to stop.`,
+    },
+    {
+      label: "an encryption version the Sync client can't open",
+      vaults: [
+        { ...ENCRYPTED_ENTRY, name: LISTED_NAME_WITH_CONTROLS, encryption_version: 4 },
+        { id: "c", name: "Journal", password: "server-held" },
+      ],
+      picks: ["0", "1"],
+      refusal: `"${SHOWN_NAME_WITH_CONTROLS}" uses an encryption version (4) the server's Sync client can't open. Pick another vault, or press Ctrl-C to stop.`,
+    },
+    {
+      label: "a listing that lacks the vault's key details",
+      vaults: [
+        { id: "a", name: LISTED_NAME_WITH_CONTROLS, password: "", encryption_version: 3 },
+        { id: "c", name: "Journal", password: "server-held" },
+      ],
+      picks: ["0", "1"],
+      refusal: `Obsidian's listing for "${SHOWN_NAME_WITH_CONTROLS}" lacks the details the server's Sync client needs to open it. Pick another vault, or press Ctrl-C to stop.`,
+    },
+  ])(
+    "shows a control character as a replacement character when it refuses $label",
+    async ({ vaults, picks, refusal }) => {
+      const { fetchFn } = createAccountFetch({ vaults })
+      const scripted = createScriptedPrompts(picks)
+
+      const choice = await chooseVault(
+        { syncToken: "sync-token" },
+        { prompts: scripted.prompts, fetchFn },
+      )
+
+      expect(choice).toEqual({ vaultName: "Journal", vaultPassword: undefined })
+      expect(scripted.errors).toEqual([refusal])
+    },
+  )
 })
 
 describe("chooseVault with an end-to-end encrypted vault", () => {
@@ -275,6 +346,14 @@ describe("chooseVault with an end-to-end encrypted vault", () => {
     // The second check carries the second password's hash, not a reused one.
     const sentCorrectHash = keyChecks.map((keyCheck) => keyCheck.keyhash === CORRECT_KEY_HASH)
     expect(sentCorrectHash).toEqual([false, true])
+    expect(scripted.spinnerMessages).toEqual([
+      "start: Looking up the vaults in your Obsidian account...",
+      "stop: Found 1 vault.",
+      "start: Checking the password with Obsidian...",
+      "stop: Password not accepted.",
+      "start: Checking the password with Obsidian...",
+      "stop: Password accepted.",
+    ])
   })
 
   it("asks again for an empty password without checking it", async () => {
@@ -290,7 +369,27 @@ describe("chooseVault with an end-to-end encrypted vault", () => {
     expect(scripted.errors).toEqual([
       '"Private" is end-to-end encrypted, so the server needs its password.',
     ])
-    expect(keyChecks).toHaveLength(1)
+    expect(keyChecks.map((keyCheck) => keyCheck.keyhash)).toEqual([CORRECT_KEY_HASH])
+  })
+
+  it("shows a control character in the vault's name as a replacement character when it asks again", async () => {
+    const { fetchFn } = createAccountFetch({
+      vaults: [{ ...ENCRYPTED_ENTRY, name: LISTED_NAME_WITH_CONTROLS }],
+    })
+    const scripted = createScriptedPrompts(["0", "", CORRECT_PASSWORD])
+
+    const choice = await chooseVault(
+      { syncToken: "sync-token" },
+      { prompts: scripted.prompts, fetchFn },
+    )
+
+    expect(choice).toEqual({
+      vaultName: LISTED_NAME_WITH_CONTROLS,
+      vaultPassword: CORRECT_PASSWORD,
+    })
+    expect(scripted.errors).toEqual([
+      `"${SHOWN_NAME_WITH_CONTROLS}" is end-to-end encrypted, so the server needs its password.`,
+    ])
   })
 
   it("keeps the password unchecked, with a warning, when the check can't reach Obsidian", async () => {
@@ -310,6 +409,12 @@ describe("chooseVault with an end-to-end encrypted vault", () => {
     expect(choice).toEqual({ vaultName: "Private", vaultPassword: "unchecked-password" })
     expect(scripted.warnings).toEqual([
       "Couldn't check the password with Obsidian (fetch failed). It is saved unchecked, and a wrong password stops the server's first sync.",
+    ])
+    expect(scripted.spinnerMessages).toEqual([
+      "start: Looking up the vaults in your Obsidian account...",
+      "stop: Found 1 vault.",
+      "start: Checking the password with Obsidian...",
+      "stop: Could not check the password.",
     ])
   })
 })

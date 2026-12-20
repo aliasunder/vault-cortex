@@ -109,7 +109,7 @@ describe("the CLI's Obsidian API copy", () => {
   ] as const)(
     "derives the server's key hash at encryption $label",
     async ({ encryptionVersion }) => {
-      const inputs = { password: "pa\u0308ssword", salt: "vault-salt-1", encryptionVersion }
+      const inputs = { password: "pa\u0308ssword", salt: "va\u0308ult-salt-1", encryptionVersion }
 
       await expect(deriveVaultKeyHash(inputs)).resolves.toBe(await deriveServerKeyHash(inputs))
     },

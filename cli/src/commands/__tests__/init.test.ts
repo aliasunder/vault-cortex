@@ -25,7 +25,6 @@ import {
   dockerReadyEmptyHost,
   fetchNever,
   fetchOk,
-  fetchSigninSuccess,
   NO_RUNTIME_GUIDANCE,
   notRunningGuidance,
   runOnFakeTimers,
@@ -1091,27 +1090,18 @@ describe("runInit remote flow", () => {
       true, // generate the token now
       "user@example.com", // email
       "password", // password
-      "MyVault",
-      false, // no end-to-end encryption
+      "0", // pick MyVault, the only listed vault
       [], // no optional settings
       false, // don't start the server
     ])
-    const fetchSigninSuccess: typeof fetch = async () =>
-      new Response(
-        JSON.stringify({
-          token: "captured-token",
-          name: "User",
-          email: "user@example.com",
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      )
+    const { fetchFn } = createObsidianAccountFetch("captured-token")
 
     const exitCode = await runInit(
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
         docker: dockerDaemonOnly,
-        fetchFn: fetchSigninSuccess,
+        fetchFn,
       },
     )
 
@@ -1213,8 +1203,7 @@ describe("runInit remote flow", () => {
       true, // generate the token now
       "user@example.com", // email
       "password", // password
-      "MyVault",
-      false, // no encryption
+      "0", // pick MyVault, the only listed vault
       [], // no optional settings
       true, // overwrite the existing file
       false, // don't start the server
@@ -1225,7 +1214,7 @@ describe("runInit remote flow", () => {
       {
         prompts: scripted.prompts,
         docker: dockerDaemonOnly,
-        fetchFn: fetchSigninSuccess("captured-token"),
+        fetchFn: createObsidianAccountFetch("captured-token").fetchFn,
       },
     )
 
@@ -1234,6 +1223,35 @@ describe("runInit remote flow", () => {
       return line.startsWith("OBSIDIAN_AUTH_TOKEN=")
     })
     expect(syncTokenLines).toEqual(["OBSIDIAN_AUTH_TOKEN=captured-token"])
+  })
+
+  it("lists the vaults with the token captured on re-init, not the existing one", async () => {
+    const targetDir = makeTargetDir()
+    mkdirSync(targetDir, { recursive: true })
+    writeFileSync(
+      join(targetDir, ".env"),
+      "MCP_AUTH_TOKEN=old\nOBSIDIAN_AUTH_TOKEN=existing-token\nPUBLIC_URL=https://vault.example.com\nVAULT_NAME=MyVault\n",
+    )
+    const { fetchFn, listingTokens } = createObsidianAccountFetch("captured-token")
+    const scripted = createScriptedPrompts([
+      true, // re-run setup
+      "https://vault.example.com",
+      true, // generate the token now
+      "user@example.com", // email
+      "password", // password
+      "0", // pick MyVault, the only listed vault
+      [], // no optional settings
+      true, // overwrite the existing file
+      false, // don't start the server
+    ])
+
+    const exitCode = await runInit(
+      { mode: "remote", dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerDaemonOnly, fetchFn },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(listingTokens).toEqual(["captured-token"])
   })
 
   it("asks the config dir first, then the mode-specific inputs", async () => {
@@ -1880,21 +1898,14 @@ describe("runInit remote with a kept existing .env", () => {
       join(targetDir, ".env"),
       "MCP_AUTH_TOKEN=existing\nOBSIDIAN_AUTH_TOKEN=persisted-tok\nVAULT_NAME=MyVault\n",
     )
-    const fetchSigninSuccess: typeof fetch = async (input) => {
-      if (!String(input).includes("api.obsidian.md")) return new Response(null, { status: 200 })
-      return new Response(
-        JSON.stringify({ token: "sync-token-xyz", name: "User", email: "user@example.com" }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      )
-    }
+    const { fetchFn } = createObsidianAccountFetch("sync-token-xyz")
     const scripted = createScriptedPrompts([
       true, // existing deployment found — re-run setup anyway
       "https://prompted.example.com", // public URL
       true, // generate the token now
       "user@example.com", // email
       "password", // password
-      "MyVault", // vault name
-      false, // no end-to-end encryption
+      "0", // pick MyVault, the only listed vault
       [], // no optional settings
       false, // .env differs — keep the existing file
       true, // start the server now
@@ -1903,7 +1914,7 @@ describe("runInit remote with a kept existing .env", () => {
 
     const exitCode = await runInit(
       { mode: "remote", dir: targetDir },
-      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchSigninSuccess },
+      { prompts: scripted.prompts, docker: recording.docker, fetchFn },
     )
 
     expect(exitCode).toBe(1)
@@ -2326,30 +2337,17 @@ describe("runInit health-timeout returns starting status", () => {
   it("skips the public URL probe when the remote health check times out", async () => {
     const targetDir = makeTargetDir()
     const fetchedUrls: string[] = []
-    const fetchWithSignin: typeof fetch = async (input) => {
-      const requestUrl = String(input)
-
-      if (requestUrl.includes("api.obsidian.md")) {
-        return new Response(
-          JSON.stringify({
-            token: "sync-token-xyz",
-            name: "User",
-            email: "user@example.com",
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        )
-      }
+    const { fetchFn } = createObsidianAccountFetch("sync-token-xyz", async (requestUrl) => {
       // The server never answers, so the health wait runs out.
       fetchedUrls.push(requestUrl)
       throw new Error("ECONNREFUSED")
-    }
+    })
     const scripted = createScriptedPrompts([
       "https://vault.example.com", // public URL
       true, // generate the token now
       "user@example.com", // email
       "password", // password
-      "MyVault", // vault name
-      false, // no end-to-end encryption
+      "0", // pick MyVault, the only listed vault
       [], // no optional settings
       true, // start the server now
     ])
@@ -2360,7 +2358,7 @@ describe("runInit health-timeout returns starting status", () => {
         {
           prompts: scripted.prompts,
           docker: dockerReadyEmptyHost,
-          fetchFn: fetchWithSignin,
+          fetchFn,
         },
       )
     })

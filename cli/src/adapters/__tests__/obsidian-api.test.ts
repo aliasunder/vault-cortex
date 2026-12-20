@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest"
 
-import { describeApiFailure, obsidianApi, ObsidianApiError } from "../obsidian-api.js"
+import {
+  describeApiFailure,
+  isMfaCodeError,
+  isMfaRequiredError,
+  obsidianApi,
+  ObsidianApiError,
+} from "../obsidian-api.js"
 
 type RecordedRequest = {
   url: string
@@ -246,6 +252,33 @@ describe("obsidianApi.validateVaultKey", () => {
 
     await expect(failure).rejects.toThrow(new Error("HTTP Error 502"))
     await expect(failure).rejects.not.toBeInstanceOf(ObsidianApiError)
+  })
+})
+
+describe("isMfaCodeError", () => {
+  it("matches the API's errors about a missing or wrong 2FA code", () => {
+    expect(isMfaCodeError(new ObsidianApiError("2FA code is required"))).toBe(true)
+    expect(isMfaCodeError(new ObsidianApiError("2FA code is incorrect"))).toBe(true)
+  })
+
+  it("does not match other API errors, or the same text in an error the API did not send", () => {
+    expect(isMfaCodeError(new ObsidianApiError("Invalid password"))).toBe(false)
+    expect(isMfaCodeError(new Error("2FA code is incorrect"))).toBe(false)
+  })
+})
+
+describe("isMfaRequiredError", () => {
+  it("reads a missing 2FA code as the API asking for one", () => {
+    expect(isMfaRequiredError(new ObsidianApiError("2FA code is required"))).toBe(true)
+  })
+
+  it("does not read a wrong 2FA code as a request for one", () => {
+    expect(isMfaRequiredError(new ObsidianApiError("2FA code is incorrect"))).toBe(false)
+  })
+
+  it("does not match other API errors, or the same text in an error the API did not send", () => {
+    expect(isMfaRequiredError(new ObsidianApiError("Invalid password"))).toBe(false)
+    expect(isMfaRequiredError(new Error("2FA code is required"))).toBe(false)
   })
 })
 
