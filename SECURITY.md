@@ -517,6 +517,9 @@ credential, sent as `Authorization: Bearer <code>`. The route exists only with
   existing file only if the client asked for the link with `overwrite: true`.
   The code sits in the agent's transcript and, once the command runs, in its
   shell history
+- **Large uploads stay images or PDFs** — `vault_move_file` refuses to give an
+  image or PDF over 5 MB another extension, so a client can't turn an upload
+  into a canvas, page or text file larger than a text write allows
 - **One write, few tries** — a written file uses the link up, even when the
   answer never reaches the client; a third refused upload ends it; a code
   claimed by a running upload, used, expired or unknown gets one identical 404
