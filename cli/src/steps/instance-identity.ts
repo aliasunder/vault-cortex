@@ -272,6 +272,91 @@ const chooseInUseNameAction = async (
 }
 
 /**
+ * Decides the identity of a re-run over an existing .env: it keeps the
+ * install's name, port, BIND_ADDRESS and a local PUBLIC_URL or remote
+ * DEVICE_NAME, and exits when one of them is invalid or --instance-name asks
+ * for another name.
+ */
+const resolveRerunIdentity = async (
+  params: {
+    mode: Mode
+    targetDir: string
+    flags: InstanceIdentityFlags
+    flagOverrides: Record<string, string>
+    existingEnvContent: string
+  },
+  deps: { prompts: Prompts; docker: DockerRunner },
+): Promise<InstanceIdentityResult> => {
+  const { mode, targetDir, flags, flagOverrides, existingEnvContent } = params
+  const { prompts, docker } = deps
+
+  const existingEnvValues = parseEnvValues(existingEnvContent)
+  const carried = readCarriedIdentity(existingEnvValues, mode)
+  const carriedNameRead = readEnvInstanceName(existingEnvValues)
+
+  // An invalid kept name gets the error every other command gives it before
+  // init asks anything more, since the re-run would carry it into the new .env.
+  if (carriedNameRead.kind === "invalid") {
+    prompts.error(describeEnvFix({ problem: carriedNameRead.message, targetDir }))
+    return { kind: "exit" }
+  }
+  const carriedName = carriedNameRead.instanceName
+  // The same holds for a kept port, unless --port replaces it.
+  const carriedPortRead = readEnvPort(existingEnvValues)
+
+  if (carriedPortRead.kind === "invalid" && !flags.port) {
+    prompts.error(describeEnvFix({ problem: carriedPortRead.message, targetDir }))
+    return { kind: "exit" }
+  }
+  // The same holds for a kept bind address, which no flag replaces. Without
+  // this check, start refuses it only after the overwrite has already
+  // replaced the old .env and its token.
+  const carriedBindAddressRead = readEnvBindAddress(existingEnvValues, mode)
+
+  if (carriedBindAddressRead.kind === "invalid") {
+    prompts.error(describeEnvFix({ problem: carriedBindAddressRead.message, targetDir }))
+    return { kind: "exit" }
+  }
+  // The same holds for a kept local PUBLIC_URL that --port does not rewrite,
+  // because the server refuses to boot on a malformed one or on plain http at
+  // another address. withPublicUrlOverride rewrites a localhost URL that names
+  // the kept port, even http://localhost:80a beside PORT=80a.
+  const publicUrlFollowsFlagPort = Boolean(
+    withPublicUrlOverride({ overrides: flagOverrides, envContent: existingEnvContent }).PUBLIC_URL,
+  )
+  const carriedPublicUrlValidation =
+    carried.PUBLIC_URL && !publicUrlFollowsFlagPort
+      ? validatePublicUrl(carried.PUBLIC_URL)
+      : undefined
+
+  if (carriedPublicUrlValidation?.kind === "error") {
+    prompts.error(describeEnvFix({ problem: carriedPublicUrlValidation.message, targetDir }))
+    return { kind: "exit" }
+  }
+  // Renaming here would leave the old container running and could point
+  // the folder at another install's volumes, so the name stays.
+  if (flags.instanceName && flags.instanceName !== carriedName) {
+    prompts.error(renameOnRerunMessage({ carriedName, targetDir }))
+    return { kind: "exit" }
+  }
+  const daemonRunning = docker.daemonStatus() === "running"
+  const publishedPorts = daemonRunning ? readPublishedPorts(docker) : []
+  const portsInUse = portsOfOtherContainers(publishedPorts, carriedName)
+
+  // A kept port is the install's own; only a new --port can collide.
+  const portSetting = flags.port
+    ? await choosePort(
+        { request: { kind: "flag", port: flags.port }, portsInUse, interactive: !flags.yes },
+        prompts,
+      )
+    : { kind: "ok" as const, settings: {} }
+
+  if (portSetting.kind === "exit") return { kind: "exit" }
+  const chosen = { ...flagOverrides, ...portSetting.settings }
+  return { kind: "ok", identity: { carried, chosen }, portsInUse }
+}
+
+/**
  * Decides this install's name and port before init writes .env:
  * - a re-run over an existing .env keeps its name, port and BIND_ADDRESS, plus
  *   a local PUBLIC_URL or a remote DEVICE_NAME (`carried`), and exits when the
@@ -319,71 +404,7 @@ export const resolveInstanceIdentity = async (
   // and its own container and volumes would always count as in use, so a
   // re-run skips the name check.
   if (existingEnvContent !== undefined) {
-    const existingEnvValues = parseEnvValues(existingEnvContent)
-    const carried = readCarriedIdentity(existingEnvValues, mode)
-    const carriedNameRead = readEnvInstanceName(existingEnvValues)
-
-    // An invalid kept name gets the error every other command gives it before
-    // init asks anything more, since the re-run would carry it into the new .env.
-    if (carriedNameRead.kind === "invalid") {
-      prompts.error(describeEnvFix({ problem: carriedNameRead.message, targetDir }))
-      return { kind: "exit" }
-    }
-    const carriedName = carriedNameRead.instanceName
-    // The same holds for a kept port, unless --port replaces it.
-    const carriedPortRead = readEnvPort(existingEnvValues)
-
-    if (carriedPortRead.kind === "invalid" && !flags.port) {
-      prompts.error(describeEnvFix({ problem: carriedPortRead.message, targetDir }))
-      return { kind: "exit" }
-    }
-    // The same holds for a kept bind address, which no flag replaces. Without
-    // this check, start refuses it only after the overwrite has already
-    // replaced the old .env and its token.
-    const carriedBindAddressRead = readEnvBindAddress(existingEnvValues, mode)
-
-    if (carriedBindAddressRead.kind === "invalid") {
-      prompts.error(describeEnvFix({ problem: carriedBindAddressRead.message, targetDir }))
-      return { kind: "exit" }
-    }
-    // The same holds for a kept local PUBLIC_URL that --port does not rewrite,
-    // because the server refuses to boot on a malformed one or on plain http at
-    // another address. withPublicUrlOverride rewrites a localhost URL that names
-    // the kept port, even http://localhost:80a beside PORT=80a.
-    const publicUrlFollowsFlagPort = Boolean(
-      withPublicUrlOverride({ overrides: flagOverrides, envContent: existingEnvContent })
-        .PUBLIC_URL,
-    )
-    const carriedPublicUrlValidation =
-      carried.PUBLIC_URL && !publicUrlFollowsFlagPort
-        ? validatePublicUrl(carried.PUBLIC_URL)
-        : undefined
-
-    if (carriedPublicUrlValidation?.kind === "error") {
-      prompts.error(describeEnvFix({ problem: carriedPublicUrlValidation.message, targetDir }))
-      return { kind: "exit" }
-    }
-    // Renaming here would leave the old container running and could point
-    // the folder at another install's volumes, so the name stays.
-    if (flags.instanceName && flags.instanceName !== carriedName) {
-      prompts.error(renameOnRerunMessage({ carriedName, targetDir }))
-      return { kind: "exit" }
-    }
-    const daemonRunning = docker.daemonStatus() === "running"
-    const publishedPorts = daemonRunning ? readPublishedPorts(docker) : []
-    const portsInUse = portsOfOtherContainers(publishedPorts, carriedName)
-
-    // A kept port is the install's own; only a new --port can collide.
-    const portSetting = flags.port
-      ? await choosePort(
-          { request: { kind: "flag", port: flags.port }, portsInUse, interactive: !flags.yes },
-          prompts,
-        )
-      : { kind: "ok" as const, settings: {} }
-
-    if (portSetting.kind === "exit") return { kind: "exit" }
-    const chosen = { ...flagOverrides, ...portSetting.settings }
-    return { kind: "ok", identity: { carried, chosen }, portsInUse }
+    return resolveRerunIdentity({ mode, targetDir, flags, flagOverrides, existingEnvContent }, deps)
   }
 
   const requestedName = flags.instanceName ?? DEFAULT_INSTANCE_NAME
