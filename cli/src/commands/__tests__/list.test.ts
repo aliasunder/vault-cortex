@@ -67,9 +67,34 @@ describe("runList", () => {
       volumeNames: [],
     })
 
-    await runList({ prompts: scripted.prompts, docker })
+    const exitCode = await runList({ prompts: scripted.prompts, docker })
 
+    expect(exitCode).toBe(0)
+    expect(scripted.prints).toEqual([
+      ["NAME  MODE   STATE    PORT  FOLDER", "work  local  running  8000  /vaults/work"].join("\n"),
+    ])
     expect(scripted.logs).toEqual([])
+    expect(scripted.outros).toEqual(["Pass an install's folder with --dir to manage it."])
+  })
+
+  it("gives only the data-only note when every container has its folder", async () => {
+    const scripted = createScriptedPrompts()
+    const docker = dockerListing({
+      containers: [container({ name: "work", installDir: "/vaults/work" })],
+      volumeNames: ["old_mcp_data"],
+    })
+
+    const exitCode = await runList({ prompts: scripted.prompts, docker })
+
+    expect(exitCode).toBe(0)
+    expect(scripted.prints).toEqual([
+      [
+        "NAME  MODE   STATE      PORT  FOLDER",
+        "old   local  data only  —     —",
+        "work  local  running    8000  /vaults/work",
+      ].join("\n"),
+    ])
+    expect(scripted.logs).toEqual([DATA_ONLY_NOTE])
   })
 
   it("says so when the machine has no installs", async () => {

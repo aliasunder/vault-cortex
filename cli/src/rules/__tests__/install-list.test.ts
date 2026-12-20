@@ -102,6 +102,20 @@ describe("buildInstallList", () => {
     expect(installRows.map((row) => row.mode)).toEqual(["remote"])
   })
 
+  it("reads a container with a /persist mount and no /vault mount as remote", () => {
+    const installRows = buildInstallList({
+      containers: [
+        vaultCortexContainer({
+          name: "vault-cortex",
+          mounts: [{ type: "volume", name: "vault-cortex_storage", destination: "/persist" }],
+        }),
+      ],
+      volumeNames: ["vault-cortex_storage"],
+    })
+
+    expect(installRows.map((row) => row.mode)).toEqual(["remote"])
+  })
+
   it("leaves out containers of other images", () => {
     const installRows = buildInstallList({
       containers: [
@@ -190,13 +204,34 @@ describe("buildInstallList", () => {
     expect(installRows.map((row) => [row.instanceName, row.state])).toEqual([["work", "stopped"]])
   })
 
+  it("gives a name with a container one row, even when unused data volumes share its name", () => {
+    const installRows = buildInstallList({
+      containers: [
+        vaultCortexContainer({
+          name: "work",
+          mounts: [bindVault, { type: "volume", name: "work_mcp_data", destination: "/data" }],
+        }),
+      ],
+      volumeNames: ["work_mcp_data", "work_vault_data"],
+    })
+
+    expect(installRows.map((row) => [row.instanceName, row.state])).toEqual([["work", "running"]])
+  })
+
   it("leaves out volumes whose name is not an install name, and other volume names", () => {
     const installRows = buildInstallList({
       containers: [],
-      volumeNames: ["_mcp_data", "-bad_mcp_data", "Work_mcp_data", "work_storage", "pgdata"],
+      volumeNames: [
+        "_mcp_data",
+        "-bad_mcp_data",
+        "Work_mcp_data",
+        "work_storage",
+        "pgdata",
+        "kept_mcp_data",
+      ],
     })
 
-    expect(installRows).toEqual([])
+    expect(installRows.map((row) => row.instanceName)).toEqual(["kept"])
   })
 })
 

@@ -1037,22 +1037,33 @@ const FOREIGN_LINE = inspectedLine({
   mounts: [{ Type: "volume", Name: "app_mcp_data", Destination: "/var/lib/postgresql/data" }],
 })
 
+const CLI_LOCAL_CONTAINER = {
+  name: "work",
+  usesVaultCortexImage: true,
+  status: "running",
+  hostPort: 8001,
+  installDir: "/Users/Jane Doe/vaults/work",
+  mounts: [
+    { type: "bind", name: "", destination: "/vault" },
+    { type: "volume", name: "work_mcp_data", destination: "/data" },
+  ],
+}
+
+const FOREIGN_CONTAINER = {
+  name: "postgres",
+  usesVaultCortexImage: false,
+  status: "running",
+  hostPort: undefined,
+  installDir: undefined,
+  mounts: [{ type: "volume", name: "app_mcp_data", destination: "/var/lib/postgresql/data" }],
+}
+
 describe("parseInspectedContainers", () => {
   it("reads every container, whatever its image, with its folder, port and mounts", () => {
     const inspectOutput = [CLI_LOCAL_LINE, COMPOSE_REMOTE_LINE, FOREIGN_LINE].join("\n")
 
     expect(parseInspectedContainers(inspectOutput)).toEqual([
-      {
-        name: "work",
-        usesVaultCortexImage: true,
-        status: "running",
-        hostPort: 8001,
-        installDir: "/Users/Jane Doe/vaults/work",
-        mounts: [
-          { type: "bind", name: "", destination: "/vault" },
-          { type: "volume", name: "work_mcp_data", destination: "/data" },
-        ],
-      },
+      CLI_LOCAL_CONTAINER,
       {
         name: "vault-cortex",
         usesVaultCortexImage: true,
@@ -1061,14 +1072,7 @@ describe("parseInspectedContainers", () => {
         installDir: "/srv/vault-cortex",
         mounts: [{ type: "volume", name: "vault-cortex_vault_data", destination: "/vault" }],
       },
-      {
-        name: "postgres",
-        usesVaultCortexImage: false,
-        status: "running",
-        hostPort: undefined,
-        installDir: undefined,
-        mounts: [{ type: "volume", name: "app_mcp_data", destination: "/var/lib/postgresql/data" }],
-      },
+      FOREIGN_CONTAINER,
     ])
   })
 
@@ -1112,6 +1116,37 @@ describe("parseInspectedContainers", () => {
     ])
   })
 
+  it("gives the first port of a published range, and none for a port other than the server's", () => {
+    const inspectOutput = [
+      inspectedLine({
+        name: "/ranged",
+        image: LOCAL_IMAGE,
+        status: "running",
+        ports: { "8000/tcp": [{ HostIp: "", HostPort: "8005-8010" }] },
+        labels: {},
+        mounts: [],
+      }),
+      inspectedLine({
+        name: "/other-port",
+        image: LOCAL_IMAGE,
+        status: "running",
+        ports: { "9000/tcp": [{ HostIp: "", HostPort: "9000" }] },
+        labels: {},
+        mounts: [],
+      }),
+    ].join("\n")
+
+    expect(
+      parseInspectedContainers(inspectOutput).map((container) => [
+        container.name,
+        container.hostPort,
+      ]),
+    ).toEqual([
+      ["ranged", 8005],
+      ["other-port", undefined],
+    ])
+  })
+
   it("skips lines that are not the template's JSON object", () => {
     const inspectOutput = [
       "/work ghcr.io/aliasunder/vault-cortex:latest id",
@@ -1141,7 +1176,7 @@ describe("listInstallSources", () => {
     installListingDocker(`echo '${CLI_LOCAL_LINE}'; echo '${FOREIGN_LINE}'`)
 
     expect(createDockerRunner().listInstallSources()).toEqual({
-      containers: parseInspectedContainers([CLI_LOCAL_LINE, FOREIGN_LINE].join("\n")),
+      containers: [CLI_LOCAL_CONTAINER, FOREIGN_CONTAINER],
       volumeNames: ["work_mcp_data", "app_mcp_data"],
     })
   })
@@ -1164,13 +1199,54 @@ describe("listInstallSources", () => {
     )
   })
 
+  it("asks docker for the volumes' names only", () => {
+    const binDir = installFakeDocker(
+      [
+        'if [ "$1 $2" = "container ls" ]; then exit 0; fi',
+        'if [ "$1 $2" = "volume ls" ]; then printf "%s\\n" "$@" > "${0%/*}/args"; exit 0; fi',
+      ].join("\n"),
+    )
+
+    createDockerRunner().listInstallSources()
+
+    expect(readFileSync(join(binDir, "args"), "utf8")).toBe("volume\nls\n--format\n{{.Name}}\n")
+  })
+
   it("keeps the containers inspect printed when it exits 1 for a container removed after the listing", () => {
     installListingDocker(
       `echo '${CLI_LOCAL_LINE}'; echo 'Error: No such container: id-two' >&2; exit 1`,
     )
 
     expect(createDockerRunner().listInstallSources()).toEqual({
-      containers: parseInspectedContainers(CLI_LOCAL_LINE),
+      containers: [CLI_LOCAL_CONTAINER],
+      volumeNames: ["work_mcp_data", "app_mcp_data"],
+    })
+  })
+
+  it("reads an inspect output larger than Node's 1 MiB default buffer", () => {
+    // 600 containers of about 2.2 KB each, which is past 1 MiB.
+    const paddedLine = inspectedLine({
+      name: "/work",
+      image: LOCAL_IMAGE,
+      status: "running",
+      ports: {},
+      labels: { padding: "x".repeat(2_000) },
+      mounts: [],
+    })
+    installListingDocker(
+      `count=0; while [ "$count" -lt 600 ]; do echo '${paddedLine}'; count=$((count + 1)); done`,
+    )
+    const paddedContainer = {
+      name: "work",
+      usesVaultCortexImage: true,
+      status: "running",
+      hostPort: undefined,
+      installDir: undefined,
+      mounts: [],
+    }
+
+    expect(createDockerRunner().listInstallSources()).toEqual({
+      containers: Array.from({ length: 600 }, () => paddedContainer),
       volumeNames: ["work_mcp_data", "app_mcp_data"],
     })
   })
@@ -1182,7 +1258,13 @@ describe("listInstallSources", () => {
   })
 
   it("answers undefined when docker cannot list the containers", () => {
-    installFakeDocker("exit 1")
+    installFakeDocker(
+      [
+        'if [ "$1 $2" = "container ls" ]; then exit 1; fi',
+        'if [ "$1 $2" = "volume ls" ]; then echo work_mcp_data; exit 0; fi',
+        `echo '${CLI_LOCAL_LINE}'`,
+      ].join("\n"),
+    )
 
     expect(createDockerRunner().listInstallSources()).toBeUndefined()
   })
