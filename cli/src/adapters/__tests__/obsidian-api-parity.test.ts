@@ -7,13 +7,23 @@
  */
 import { describe, expect, it, onTestFinished } from "vitest"
 
-import { obsidianApi as serverObsidianApi } from "../../../../src/vault-mcp/setup/clients/obsidian-api.js"
+import {
+  isMfaCodeError as isServerMfaCodeError,
+  isMfaRequiredError as isServerMfaRequiredError,
+  ObsidianApiError as ServerObsidianApiError,
+  obsidianApi as serverObsidianApi,
+} from "../../../../src/vault-mcp/setup/clients/obsidian-api.js"
 import { deriveVaultKeyHash as deriveServerKeyHash } from "../../../../src/vault-mcp/setup/utils/vault-key.js"
 import {
   startFakeObsidianApi,
   type FakeObsidianApi,
 } from "../../../../src/vault-mcp/setup/__tests__/fake-obsidian-api.js"
-import { obsidianApi } from "../obsidian-api.js"
+import {
+  isMfaCodeError,
+  isMfaRequiredError,
+  ObsidianApiError,
+  obsidianApi,
+} from "../obsidian-api.js"
 import { deriveVaultKeyHash } from "../vault-key.js"
 
 const OBSIDIAN_API_URL = "https://api.obsidian.md"
@@ -32,8 +42,9 @@ const startFakeApi = async (responseBody: unknown): Promise<FakeObsidianApi> => 
 
 /** Sends the CLI's requests, which name api.obsidian.md, to the fake API instead. */
 const fetchThrough = (fakeApi: FakeObsidianApi): typeof fetch => {
-  return async (input, init) =>
-    fetch(String(input).replace(OBSIDIAN_API_URL, fakeApi.baseUrl), init)
+  return async (input, init) => {
+    return fetch(String(input).replace(OBSIDIAN_API_URL, fakeApi.baseUrl), init)
+  }
 }
 
 /** The parts of a request Obsidian reads, without transport headers such as Host. */
@@ -100,6 +111,42 @@ describe("the CLI's Obsidian API copy", () => {
     )
 
     expect(readSentParts(cliApi)).toEqual(readSentParts(serverApi))
+  })
+
+  it("reads Obsidian's sign-in errors the way the server does", () => {
+    const signInErrors = [
+      "Your account requires a 2FA code",
+      "2FA code is incorrect",
+      "Invalid email or password",
+    ]
+    const readWith = (predicates: {
+      ApiError: new (message: string) => Error
+      isMfaCodeError: (error: unknown) => boolean
+      isMfaRequiredError: (error: unknown) => boolean
+    }) => {
+      return signInErrors.map((message) => {
+        const error = new predicates.ApiError(message)
+        return {
+          message,
+          isCodeError: predicates.isMfaCodeError(error),
+          asksForCode: predicates.isMfaRequiredError(error),
+        }
+      })
+    }
+
+    const cliReading = readWith({ ApiError: ObsidianApiError, isMfaCodeError, isMfaRequiredError })
+    const serverReading = readWith({
+      ApiError: ServerObsidianApiError,
+      isMfaCodeError: isServerMfaCodeError,
+      isMfaRequiredError: isServerMfaRequiredError,
+    })
+
+    expect(cliReading).toEqual(serverReading)
+    expect(cliReading).toEqual([
+      { message: "Your account requires a 2FA code", isCodeError: true, asksForCode: true },
+      { message: "2FA code is incorrect", isCodeError: true, asksForCode: false },
+      { message: "Invalid email or password", isCodeError: false, asksForCode: false },
+    ])
   })
 
   it.each([

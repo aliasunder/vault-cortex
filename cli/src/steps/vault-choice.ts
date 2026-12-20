@@ -102,12 +102,16 @@ const getVaultSyncability = (
       reason: `"${toShownName(vault.name)}" has a line break in its name, which the server's settings file cannot hold. ${remedy}`,
     }
   }
-  const sameNameCount = vaults.filter((listedVault) => listedVault.name === vault.name).length
+  const sameNameVaults = vaults.filter((listedVault) => listedVault.name === vault.name)
 
-  if (sameNameCount > 1) {
+  if (sameNameVaults.length > 1) {
+    // Only an owner can rename a vault, so point at one the user owns when there is one.
+    const remedy = sameNameVaults.some((listedVault) => !listedVault.shared)
+      ? "To sync one of them, rename a vault you own in Obsidian and run init again."
+      : "To sync one of them, ask its owner to rename it in Obsidian, then run init again."
     return {
       kind: "unsyncable",
-      reason: `${sameNameCount} vaults in your account are named "${toShownName(vault.name)}", and the server finds its vault by name. To sync one of them, give it a name of its own in Obsidian and run init again.`,
+      reason: `${sameNameVaults.length} vaults in your account are named "${toShownName(vault.name)}", and the server finds its vault by name. ${remedy}`,
     }
   }
   if (!vault.encrypted) {

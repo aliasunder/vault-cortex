@@ -191,7 +191,28 @@ describe("chooseVault with the account's vaults", () => {
 
     expect(choice).toEqual({ vaultName: "Journal", vaultPassword: undefined })
     expect(scripted.errors).toEqual([
-      '2 vaults in your account are named "Notes", and the server finds its vault by name. To sync one of them, give it a name of its own in Obsidian and run init again. Pick another vault, or press Ctrl-C to stop.',
+      '2 vaults in your account are named "Notes", and the server finds its vault by name. To sync one of them, rename a vault you own in Obsidian and run init again. Pick another vault, or press Ctrl-C to stop.',
+    ])
+  })
+
+  it("asks an owner to rename one when every vault sharing the name is shared with the user", async () => {
+    const { fetchFn } = createAccountFetch({
+      vaults: [{ id: "b", name: "Journal", password: "server-held" }],
+      shared: [
+        { id: "c", name: "Notes", password: "server-held" },
+        { id: "d", name: "Notes", password: "server-held" },
+      ],
+    })
+    const scripted = createScriptedPrompts(["1", "0"])
+
+    const choice = await chooseVault(
+      { syncToken: "sync-token" },
+      { prompts: scripted.prompts, fetchFn },
+    )
+
+    expect(choice).toEqual({ vaultName: "Journal", vaultPassword: undefined })
+    expect(scripted.errors).toEqual([
+      '2 vaults in your account are named "Notes", and the server finds its vault by name. To sync one of them, ask its owner to rename it in Obsidian, then run init again. Pick another vault, or press Ctrl-C to stop.',
     ])
   })
 
@@ -300,7 +321,7 @@ describe("chooseVault with the account's vaults", () => {
         { id: "c", name: "Journal", password: "server-held" },
       ],
       picks: ["0", "2"],
-      refusal: `2 vaults in your account are named "${SHOWN_NAME_WITH_CONTROLS}", and the server finds its vault by name. To sync one of them, give it a name of its own in Obsidian and run init again. Pick another vault, or press Ctrl-C to stop.`,
+      refusal: `2 vaults in your account are named "${SHOWN_NAME_WITH_CONTROLS}", and the server finds its vault by name. To sync one of them, rename a vault you own in Obsidian and run init again. Pick another vault, or press Ctrl-C to stop.`,
     },
     {
       label: "an encryption version the Sync client can't open",
