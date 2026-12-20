@@ -1,64 +1,5 @@
+import { describeApiFailure, obsidianApi, ObsidianApiError } from "../adapters/obsidian-api.js"
 import type { Prompts } from "../adapters/prompts.js"
-
-// The env override lets the PTY tests point sign-in at a local stub server.
-const OBSIDIAN_SIGNIN_URL = process.env.OBSIDIAN_SIGNIN_URL ?? "https://api.obsidian.md/user/signin"
-const SIGNIN_TIMEOUT_MS = 30_000
-
-const describeError = (error: unknown): string => {
-  return error instanceof Error ? error.message : String(error)
-}
-
-class ObsidianApiError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = "ObsidianApiError"
-  }
-}
-
-const isJsonObject = (value: unknown): value is Record<string, unknown> => {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-}
-
-/**
- * Calls the Obsidian Sync signin API. Returns the session token on success,
- * or throws on HTTP/network errors. The API returns { error: string } for
- * auth failures (200 with an error field), and non-200 for server errors.
- */
-const callSigninApi = async (
-  params: { email: string; password: string; mfa: string },
-  fetchFn: typeof fetch,
-): Promise<string> => {
-  const response = await fetchFn(OBSIDIAN_SIGNIN_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Origin: "https://obsidian.md",
-    },
-    body: JSON.stringify({
-      email: params.email,
-      password: params.password,
-      mfa: params.mfa,
-    }),
-    signal: AbortSignal.timeout(SIGNIN_TIMEOUT_MS),
-  })
-
-  if (!response.ok) throw new Error(`HTTP Error ${response.status}`)
-
-  try {
-    const body = await response.json()
-
-    if (!isJsonObject(body)) throw new Error("not a JSON object")
-    if (typeof body.error === "string") throw new ObsidianApiError(body.error)
-    if (typeof body.token !== "string" || !body.token) throw new Error("no token field")
-
-    return body.token
-  } catch (error) {
-    if (error instanceof ObsidianApiError) throw error
-    throw new Error(`Unexpected response from Obsidian API (${describeError(error)})`, {
-      cause: error,
-    })
-  }
-}
 
 /**
  * Warns the user about a signin failure with a message tailored to the
@@ -78,7 +19,7 @@ const warnSigninError = (
   const isMfaError = error instanceof ObsidianApiError && error.message.includes("2FA code")
   const mfaHint = isMfaRetry && isMfaError ? "\n  Check your 2FA code and try again." : ""
 
-  prompts.warn(`Could not sign in: ${describeError(error)}${mfaHint}`)
+  prompts.warn(`Could not sign in: ${describeApiFailure(error)}${mfaHint}`)
 }
 
 /**
@@ -101,7 +42,7 @@ export const captureObsidianToken = async (deps: {
   spinner.start("Signing in to Obsidian...")
 
   try {
-    const token = await callSigninApi({ email, password, mfa: "" }, fetchFn)
+    const token = await obsidianApi.signIn({ email, password, mfa: "" }, fetchFn)
     spinner.stop(`Signed in as ${email}.`)
     return token
   } catch (error) {
@@ -124,7 +65,7 @@ export const captureObsidianToken = async (deps: {
 
     spinner.start("Verifying...")
     try {
-      const token = await callSigninApi({ email, password, mfa: mfaCode }, fetchFn)
+      const token = await obsidianApi.signIn({ email, password, mfa: mfaCode }, fetchFn)
       spinner.stop(`Signed in as ${email}.`)
       return token
     } catch (retryError) {

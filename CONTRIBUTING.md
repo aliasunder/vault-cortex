@@ -594,14 +594,18 @@ regression and re-verify each contract against the new source before merging:
   5. Pending rows load once, when the engine starts, in `uid` order, and a
      later row for the same path supersedes an earlier one.
 
-- The setup page's pre-flight (`src/vault-mcp/setup/`) mirrors two calls
-  `ob sync-setup` makes on the next boot: `/vault/list` (an
-  end-to-end encrypted vault comes back with `password: ""`) and
-  `/vault/access` with the key hash — scrypt over the NFKC-normalized
-  password and salt (N 32768, r 8, p 1, 32 bytes), then HKDF-SHA256 with
-  info `ObsidianKeyHash` for `encryption_version` 2 and 3, SHA-256 for 0. The
-  vectors in `vault-key.test.ts` were produced by the pinned CLI's own
-  functions; recompute them on a bump.
+- The setup page's pre-flight (`src/vault-mcp/setup/`) and the npm CLI's
+  remote `init` (`cli/src/adapters/obsidian-api.ts`, `vault-key.ts`) each
+  mirror two calls `ob sync-setup` makes on the next boot:
+  - `/vault/list`, where an end-to-end encrypted vault comes back with
+    `password: ""`;
+  - `/vault/access` with the key hash: scrypt over the NFKC-normalized
+    password and salt (N 32768, r 8, p 1, 32 bytes), then HKDF-SHA256 with
+    info `ObsidianKeyHash` for `encryption_version` 2 and 3, SHA-256 for 0.
+
+  The vectors in both `vault-key.test.ts` files were produced by the pinned
+  CLI's own functions; recompute them on a bump and update both copies
+  together. `obsidian-api-parity.test.ts` fails while the copies differ.
 
 The remote-boot scenarios never run the real CLI — they run the stub
 (`src/__tests__/docker/fixtures/ob`), which imitates the behaviour listed

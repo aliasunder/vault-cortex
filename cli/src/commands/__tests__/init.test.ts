@@ -57,6 +57,47 @@ const readActiveLines = (targetDir: string, name: string): string[] => {
   return readEnvLines(targetDir).filter((line) => line.startsWith(`${name}=`))
 }
 
+const jsonResponse = (body: unknown): Response => {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  })
+}
+
+const readRequestToken = (init: RequestInit | undefined): unknown => {
+  const body: unknown = JSON.parse(String(init?.body))
+  return typeof body === "object" && body !== null && "token" in body ? body.token : undefined
+}
+
+/**
+ * Obsidian's API for an account holding one unencrypted vault, MyVault: sign-in
+ * returns `token` and the listing returns the vault. Every other URL (the
+ * health checks) goes to `respondOther`. Records each URL and the token each
+ * listing request carried.
+ */
+const createObsidianAccountFetch = (
+  token: string,
+  respondOther: (url: string) => Promise<Response> = async () =>
+    new Response(null, { status: 200 }),
+): { fetchFn: typeof fetch; fetchedUrls: string[]; listingTokens: unknown[] } => {
+  const fetchedUrls: string[] = []
+  const listingTokens: unknown[] = []
+  const fetchFn: typeof fetch = async (input, init) => {
+    const url = String(input)
+    fetchedUrls.push(url)
+
+    if (url === "https://api.obsidian.md/user/signin") return jsonResponse({ token })
+    if (url !== "https://api.obsidian.md/vault/list") return respondOther(url)
+    listingTokens.push(readRequestToken(init))
+    // A listing marks an unencrypted vault with a non-empty password field.
+    return jsonResponse({
+      vaults: [{ id: "vault-1", name: "MyVault", password: "server-held" }],
+      shared: [],
+    })
+  }
+  return { fetchFn, fetchedUrls, listingTokens }
+}
+
 describe("runInit flag validation", () => {
   const invalidFlagScenarios = [
     {
@@ -492,8 +533,8 @@ describe("remote connect message https routing", () => {
   const runRemoteInit = async (publicUrl: string) => {
     const scripted = createScriptedPrompts([
       publicUrl,
-      "MyVault",
       false, // don't generate the token now (declined auto-capture)
+      "MyVault",
       false, // no encryption
       [], // no optional settings
     ])
@@ -519,8 +560,8 @@ describe("remote connect message https routing", () => {
   it("suggests an https address when it asks for PUBLIC_URL", async () => {
     const scripted = createScriptedPrompts([
       "https://vault.example.com",
-      "MyVault",
       false, // don't generate the token now (declined auto-capture)
+      "MyVault",
       false, // no encryption
       [], // no optional settings
     ])
@@ -574,8 +615,8 @@ describe("remote connect message https routing", () => {
     const scripted = createScriptedPrompts([
       "https://vault.example.com/mcp", // re-included the /mcp path — rejected
       "https://vault.example.com", // base origin — accepted on re-prompt
-      "MyVault",
       false, // don't generate the token now (declined auto-capture)
+      "MyVault",
       false, // no encryption
       [], // no optional settings
     ])
@@ -607,8 +648,8 @@ describe("remote connect message https routing", () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       "https://vault.example.com/", // trailing slash — trimmed, not rejected
-      "MyVault",
       false, // don't generate the token now (declined auto-capture)
+      "MyVault",
       false, // no encryption
       [], // no optional settings
     ])
@@ -635,8 +676,8 @@ describe("remote connect message https routing", () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       "https://vault.example.com",
-      "MyVault",
       false, // don't generate the token now (declined auto-capture)
+      "MyVault",
       false, // no encryption
       [], // no optional settings
     ])
@@ -819,8 +860,8 @@ describe("runInit remote flow", () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       "https://vault.example.com/", // public URL (trailing slash trimmed)
-      "MyVault", // vault name
       false, // don't generate the token now (declined auto-capture)
+      "MyVault", // vault name
       false, // no end-to-end encryption
       [], // no optional settings
       false, // don't start the server
@@ -837,8 +878,8 @@ describe("runInit remote flow", () => {
     expect(exitCode).toBe(0)
     expect(scripted.asked).toEqual([
       "Public base URL clients will use to reach this server (no /mcp — it's added for you):",
-      "Exact name of your Obsidian vault (case-sensitive):",
       "Generate the token now?",
+      "Exact name of your Obsidian vault (case-sensitive):",
       "Does your vault use end-to-end encryption?",
       "Any optional settings to change? (press enter to skip)",
       "Start the server now?",
@@ -864,8 +905,8 @@ describe("runInit remote flow", () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       "https://vault.example.com", // public URL
-      "MyVault", // vault name
       false, // don't generate the token now (declined auto-capture)
+      "MyVault", // vault name
       false, // no end-to-end encryption
       [], // no optional settings
     ])
@@ -883,8 +924,8 @@ describe("runInit remote flow", () => {
     expect(exitCode).toBe(0)
     expect(scripted.asked).toEqual([
       "Public base URL clients will use to reach this server (no /mcp — it's added for you):",
-      "Exact name of your Obsidian vault (case-sensitive):",
       "Generate the token now?",
+      "Exact name of your Obsidian vault (case-sensitive):",
       "Does your vault use end-to-end encryption?",
       "Any optional settings to change? (press enter to skip)",
     ])
@@ -892,30 +933,13 @@ describe("runInit remote flow", () => {
 
   it("probes the public URL after a confirmed start and reports success", async () => {
     const targetDir = makeTargetDir()
-    const fetchedUrls: string[] = []
-    const fetchRecorder: typeof fetch = async (input) => {
-      const url = String(input)
-      fetchedUrls.push(url)
-      // Signin API call succeeds; health/probe calls succeed
-      if (url.includes("api.obsidian.md")) {
-        return new Response(
-          JSON.stringify({
-            token: "sync-token-xyz",
-            name: "User",
-            email: "user@example.com",
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        )
-      }
-      return new Response(null, { status: 200 })
-    }
+    const { fetchFn, fetchedUrls } = createObsidianAccountFetch("sync-token-xyz")
     const scripted = createScriptedPrompts([
       "https://vault.example.com", // public URL
-      "MyVault", // vault name
       true, // generate the token now
       "user@example.com", // email
       "password", // password
-      false, // no end-to-end encryption
+      "0", // pick MyVault, the only listed vault
       [], // no optional settings
       true, // start the server now
     ])
@@ -924,20 +948,25 @@ describe("runInit remote flow", () => {
       {
         prompts: scripted.prompts,
         docker: dockerReadyEmptyHost,
-        fetchFn: fetchRecorder,
+        fetchFn,
       },
     )
 
     expect(exitCode).toBe(0)
-    // Signin first (auto-capture), then health poll, then public URL probe.
+    // Signin first (auto-capture), the vault listing, then health poll, then
+    // public URL probe.
     expect(fetchedUrls).toEqual([
       "https://api.obsidian.md/user/signin",
+      "https://api.obsidian.md/vault/list",
       "http://127.0.0.1:8000/healthz",
       "https://vault.example.com/healthz",
     ])
+    expect(readActiveLines(targetDir, "VAULT_NAME")).toEqual(["VAULT_NAME=MyVault"])
     expect(scripted.spinnerMessages).toEqual([
       "start: Signing in to Obsidian...",
       "stop: Signed in as user@example.com.",
+      "start: Looking up the vaults in your Obsidian account...",
+      "stop: Found 1 vault.",
       "start: Waiting for the server to come up (first run may take a moment)",
       "stop: Server is up — health check passed.",
       "start: Checking the public URL (https://vault.example.com/healthz)",
@@ -955,8 +984,8 @@ describe("runInit remote flow", () => {
     }
     const scripted = createScriptedPrompts([
       "https://vault.example.com", // public URL
-      "MyVault", // vault name
       false, // don't generate the token now
+      "MyVault", // vault name
       false, // no end-to-end encryption
       [], // no optional settings
       true, // start the server now
@@ -991,32 +1020,21 @@ describe("runInit remote flow", () => {
 
   it("keeps a successful start at exit 0 when the public URL does not answer", async () => {
     const targetDir = makeTargetDir()
-    const fetchedUrls: string[] = []
     // Localhost (the container check) answers; the public URL is unreachable
     // — the state every remote init is in before HTTPS/ingress is set up.
-    const fetchPublicUrlDownWithSignin: typeof fetch = async (input) => {
-      const requestUrl = String(input)
-      fetchedUrls.push(requestUrl)
-      if (requestUrl.includes("api.obsidian.md")) {
-        return new Response(
-          JSON.stringify({
-            token: "sync-token-xyz",
-            name: "User",
-            email: "user@example.com",
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        )
-      }
-      if (requestUrl.includes("127.0.0.1")) return new Response(null, { status: 200 })
-      throw new Error("ECONNREFUSED")
-    }
+    const { fetchFn, fetchedUrls } = createObsidianAccountFetch(
+      "sync-token-xyz",
+      async (requestUrl) => {
+        if (requestUrl.includes("127.0.0.1")) return new Response(null, { status: 200 })
+        throw new Error("ECONNREFUSED")
+      },
+    )
     const scripted = createScriptedPrompts([
       "https://vault.example.com", // public URL
-      "MyVault", // vault name
       true, // generate the token now
       "user@example.com", // email
       "password", // password
-      false, // no end-to-end encryption
+      "0", // pick MyVault, the only listed vault
       [], // no optional settings
       true, // start the server now
     ])
@@ -1025,7 +1043,7 @@ describe("runInit remote flow", () => {
       {
         prompts: scripted.prompts,
         docker: dockerReadyEmptyHost,
-        fetchFn: fetchPublicUrlDownWithSignin,
+        fetchFn,
       },
     )
 
@@ -1034,13 +1052,17 @@ describe("runInit remote flow", () => {
     expect(exitCode).toBe(0)
     expect(fetchedUrls).toEqual([
       "https://api.obsidian.md/user/signin",
+      "https://api.obsidian.md/vault/list",
       "http://127.0.0.1:8000/healthz",
       "https://vault.example.com/healthz",
     ])
-    // Signin spinner from auto-capture, then container health, then URL probe.
+    // Signin spinner from auto-capture, the vault listing, then container
+    // health, then URL probe.
     expect(scripted.spinnerMessages).toEqual([
       "start: Signing in to Obsidian...",
       "stop: Signed in as user@example.com.",
+      "start: Looking up the vaults in your Obsidian account...",
+      "stop: Found 1 vault.",
       "start: Waiting for the server to come up (first run may take a moment)",
       "stop: Server is up — health check passed.",
       "start: Checking the public URL (https://vault.example.com/healthz)",
@@ -1060,10 +1082,10 @@ describe("runInit remote flow", () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       "https://vault.example.com",
-      "MyVault",
       true, // generate the token now
       "user@example.com", // email
       "password", // password
+      "MyVault",
       false, // no end-to-end encryption
       [], // no optional settings
       false, // don't start the server
@@ -1098,8 +1120,8 @@ describe("runInit remote flow", () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       "https://vault.example.com",
-      "MyVault",
       false, // don't generate the token now (declined auto-capture)
+      "MyVault",
       false, // no encryption
       [], // no optional settings
     ])
@@ -1130,12 +1152,12 @@ describe("runInit remote flow", () => {
       join(targetDir, ".env"),
       "MCP_AUTH_TOKEN=old\nOBSIDIAN_AUTH_TOKEN=existing-token\nPUBLIC_URL=https://vault.example.com\nVAULT_NAME=MyVault\n",
     )
+    const { fetchFn, listingTokens } = createObsidianAccountFetch("unused-sign-in-token")
     const scripted = createScriptedPrompts([
       true, // re-run setup
       "https://vault.example.com",
-      "MyVault",
       false, // don't generate the token now
-      false, // no encryption
+      "0", // pick MyVault, the only listed vault
       [], // no optional settings
       true, // overwrite .env (content differs due to new MCP_AUTH_TOKEN)
       false, // don't start the server
@@ -1146,17 +1168,18 @@ describe("runInit remote flow", () => {
       {
         prompts: scripted.prompts,
         docker: dockerDaemonOnly,
-        fetchFn: fetchNever,
+        fetchFn,
       },
     )
 
     expect(exitCode).toBe(0)
+    // The kept Sync token lists the vaults to pick from.
+    expect(listingTokens).toEqual(["existing-token"])
     expect(scripted.asked).toEqual([
       "Re-run setup for this directory anyway?",
       "Public base URL clients will use to reach this server (no /mcp — it's added for you):",
-      "Exact name of your Obsidian vault (case-sensitive):",
       "Generate the token now?",
-      "Does your vault use end-to-end encryption?",
+      "Which vault should this server sync?",
       "Any optional settings to change? (press enter to skip)",
       ".env already exists and differs — overwrite?",
       "Start the server now?",
@@ -1183,10 +1206,10 @@ describe("runInit remote flow", () => {
     const scripted = createScriptedPrompts([
       true, // re-run setup
       "https://vault.example.com",
-      "MyVault",
       true, // generate the token now
       "user@example.com", // email
       "password", // password
+      "MyVault",
       false, // no encryption
       [], // no optional settings
       true, // overwrite the existing file
@@ -1214,8 +1237,8 @@ describe("runInit remote flow", () => {
     const scripted = createScriptedPrompts([
       configDir, // config dir — prompted, not passed as a flag
       "https://vault.example.com", // public URL
-      "MyVault", // vault name
       false, // don't generate the token now (declined auto-capture)
+      "MyVault", // vault name
       false, // no encryption
       [], // no optional settings
     ])
@@ -1233,8 +1256,8 @@ describe("runInit remote flow", () => {
     expect(scripted.asked).toEqual([
       "Where should I put the config files?",
       "Public base URL clients will use to reach this server (no /mcp — it's added for you):",
-      "Exact name of your Obsidian vault (case-sensitive):",
       "Generate the token now?",
+      "Exact name of your Obsidian vault (case-sensitive):",
       "Does your vault use end-to-end encryption?",
       "Any optional settings to change? (press enter to skip)",
     ])
@@ -1768,8 +1791,8 @@ describe("runInit remote encryption password", () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       "https://vault.example.com",
-      "MyVault",
       false, // decline auto-capture
+      "MyVault",
       true, // vault uses end-to-end encryption
       "hunter2", // password (masked prompt)
       [], // no optional settings
@@ -1787,8 +1810,8 @@ describe("runInit remote encryption password", () => {
     expect(exitCode).toBe(0)
     expect(scripted.asked).toEqual([
       "Public base URL clients will use to reach this server (no /mcp — it's added for you):",
-      "Exact name of your Obsidian vault (case-sensitive):",
       "Generate the token now?",
+      "Exact name of your Obsidian vault (case-sensitive):",
       "Does your vault use end-to-end encryption?",
       "Vault encryption password:",
       "Any optional settings to change? (press enter to skip)",
@@ -1811,30 +1834,14 @@ describe("runInit remote with a kept existing .env", () => {
         "VAULT_NAME=MyVault\n" +
         "PUBLIC_URL=https://persisted.example.com\n",
     )
-    const fetchedUrls: string[] = []
-    const fetchRecorder: typeof fetch = async (input) => {
-      const requestUrl = String(input)
-      fetchedUrls.push(requestUrl)
-      if (requestUrl.includes("api.obsidian.md")) {
-        return new Response(
-          JSON.stringify({
-            token: "sync-token-xyz",
-            name: "User",
-            email: "user@example.com",
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        )
-      }
-      return new Response(null, { status: 200 })
-    }
+    const { fetchFn, fetchedUrls } = createObsidianAccountFetch("sync-token-xyz")
     const scripted = createScriptedPrompts([
       true, // existing deployment found — re-run setup anyway
       "https://prompted.example.com", // public URL prompt — differs from disk
-      "MyVault", // vault name
       true, // generate the token now
       "user@example.com", // email
       "password", // password
-      false, // no end-to-end encryption
+      "0", // pick MyVault, the only listed vault
       [], // settings chooser — consented re-runs get the full setup
       false, // .env differs — keep the existing file
       true, // start the server now
@@ -1845,14 +1852,16 @@ describe("runInit remote with a kept existing .env", () => {
       {
         prompts: scripted.prompts,
         docker: dockerReadyEmptyHost,
-        fetchFn: fetchRecorder,
+        fetchFn,
       },
     )
 
     expect(exitCode).toBe(0)
-    // The signin URL is first (auto-capture), then health + public URL probe.
+    // The signin URL is first (auto-capture), then the vault listing, then
+    // health + public URL probe.
     expect(fetchedUrls).toEqual([
       "https://api.obsidian.md/user/signin",
+      "https://api.obsidian.md/vault/list",
       "http://127.0.0.1:8000/healthz",
       "https://persisted.example.com/healthz",
     ])
@@ -1877,10 +1886,10 @@ describe("runInit remote with a kept existing .env", () => {
     const scripted = createScriptedPrompts([
       true, // existing deployment found — re-run setup anyway
       "https://prompted.example.com", // public URL
-      "MyVault", // vault name
       true, // generate the token now
       "user@example.com", // email
       "password", // password
+      "MyVault", // vault name
       false, // no end-to-end encryption
       [], // no optional settings
       false, // .env differs — keep the existing file
@@ -1912,9 +1921,8 @@ describe("runInit remote with a kept existing .env", () => {
     const scripted = createScriptedPrompts([
       true, // re-run setup anyway
       "https://vault.example.com", // public URL
-      "MyVault", // vault name
       false, // don't generate a new token
-      false, // no end-to-end encryption
+      "0", // pick MyVault, the only listed vault
       ["PORT"], // change the host port
       "9000",
       false, // keep the existing file
@@ -1923,7 +1931,11 @@ describe("runInit remote with a kept existing .env", () => {
 
     const exitCode = await runInit(
       { mode: "remote", dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReadyEmptyHost, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: dockerReadyEmptyHost,
+        fetchFn: createObsidianAccountFetch("unused-sign-in-token").fetchFn,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -1944,21 +1956,13 @@ describe("runInit remote with a kept existing .env", () => {
         "VAULT_NAME=MyVault\n" +
         "PUBLIC_URL=https://persisted.example.com\n",
     )
-    const fetchSigninSuccess: typeof fetch = async (input) => {
-      if (!String(input).includes("api.obsidian.md")) return new Response(null, { status: 200 })
-      return new Response(
-        JSON.stringify({ token: "sync-token-xyz", name: "User", email: "user@example.com" }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      )
-    }
     const scripted = createScriptedPrompts([
       true, // existing deployment found — re-run setup anyway
       "https://prompted.example.com", // public URL
-      "MyVault", // vault name
       true, // generate the token now
       "user@example.com", // email
       "password", // password
-      false, // no end-to-end encryption
+      "0", // pick MyVault, the only listed vault
       [], // no optional settings
       false, // .env differs — keep the existing file
       true, // start the server now
@@ -1968,7 +1972,7 @@ describe("runInit remote with a kept existing .env", () => {
       {
         prompts: scripted.prompts,
         docker: dockerReadyEmptyHost,
-        fetchFn: fetchSigninSuccess,
+        fetchFn: createObsidianAccountFetch("sync-token-xyz").fetchFn,
       },
     )
     return { exitCode, scripted }
@@ -2015,10 +2019,10 @@ describe("runInit sync-token auto-capture fallback", () => {
       })
     const scripted = createScriptedPrompts([
       "https://vault.example.com",
-      "MyVault",
       true, // try to generate the token
       "user@example.com", // email
       "bad-password", // password
+      "MyVault",
       false, // no encryption
       [], // no optional settings
       false, // don't start the server
@@ -2215,8 +2219,8 @@ describe("runInit guided optional settings", () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       "https://vault.example.com", // public URL
-      "MyVault", // vault name
       false, // don't generate the token now
+      "MyVault", // vault name
       false, // no end-to-end encryption
       ["PORT"], // change the host port
       "9000",
@@ -2244,8 +2248,8 @@ describe("runInit guided optional settings", () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       "https://vault.example.com",
-      "MyVault",
       false, // don't generate the token now (declined auto-capture)
+      "MyVault",
       false, // no encryption
       ["SYNC_MODE"],
       "pull-only",
@@ -2329,10 +2333,10 @@ describe("runInit health-timeout returns starting status", () => {
     }
     const scripted = createScriptedPrompts([
       "https://vault.example.com", // public URL
-      "MyVault", // vault name
       true, // generate the token now
       "user@example.com", // email
       "password", // password
+      "MyVault", // vault name
       false, // no end-to-end encryption
       [], // no optional settings
       true, // start the server now
@@ -2475,8 +2479,8 @@ describe("runInit when the instance name is already in use", () => {
       "work",
       "8001",
       "https://work.example.com", // public URL
-      "Work", // vault name
       false, // don't generate the token now
+      "Work", // vault name
       false, // no encryption
       [], // no optional settings
       false, // don't start the server
@@ -2510,8 +2514,8 @@ describe("runInit when the instance name is already in use", () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       "https://work.example.com", // public URL
-      "Work", // vault name
       false, // don't generate the token now
+      "Work", // vault name
       false, // no encryption
       [], // no optional settings
       false, // don't start the server
@@ -2529,8 +2533,8 @@ describe("runInit when the instance name is already in use", () => {
     expect(exitCode).toBe(0)
     expect(scripted.asked).toEqual([
       "Public base URL clients will use to reach this server (no /mcp — it's added for you):",
-      "Exact name of your Obsidian vault (case-sensitive):",
       "Generate the token now?",
+      "Exact name of your Obsidian vault (case-sensitive):",
       "Does your vault use end-to-end encryption?",
       "Any optional settings to change? (press enter to skip)",
       "Start the server now?",
@@ -3002,8 +3006,8 @@ describe("runInit when the instance name is already in use", () => {
       "reuse",
       "8000",
       "https://vault.example.com",
-      "MyVault",
       false,
+      "MyVault",
       false,
       [],
       false,
@@ -3023,8 +3027,8 @@ describe("runInit when the instance name is already in use", () => {
       IN_USE_QUESTION,
       PORT_QUESTION,
       "Public base URL clients will use to reach this server (no /mcp — it's added for you):",
-      "Exact name of your Obsidian vault (case-sensitive):",
       "Generate the token now?",
+      "Exact name of your Obsidian vault (case-sensitive):",
       "Does your vault use end-to-end encryption?",
       "Any optional settings to change? (press enter to skip)",
       "Start the server now?",
@@ -3311,8 +3315,8 @@ describe("runInit --yes when the instance name is already in use", () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       "https://work.example.com", // public URL
-      "Work", // vault name
       false, // don't generate the token now
+      "Work", // vault name
       false, // no encryption
       [], // no optional settings
       false, // don't start the server
@@ -3892,8 +3896,8 @@ describe("runInit re-run keeps the instance identity", () => {
     const scripted = createScriptedPrompts([
       true, // re-run setup anyway
       "https://new.example.com", // a remote PUBLIC_URL is asked again, not carried
-      "Work",
       false, // don't generate a new token
+      "Work",
       false, // no encryption
       [], // no optional settings
       true, // overwrite the existing file
@@ -3929,8 +3933,8 @@ describe("runInit re-run keeps the instance identity", () => {
     const scripted = createScriptedPrompts([
       true, // re-run setup anyway
       "https://work.example.com",
-      "Work",
       false, // don't generate a new token
+      "Work",
       false, // no encryption
       [], // no optional settings
       true, // overwrite the existing file

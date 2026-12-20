@@ -33,6 +33,7 @@ import {
 import { resolveInstanceIdentity } from "../steps/instance-identity.js"
 import { captureObsidianToken } from "../steps/obsidian-sign-in.js"
 import { askOptionalSettings } from "../steps/optional-settings.js"
+import { chooseVault } from "../steps/vault-choice.js"
 
 export type InitFlags = {
   mode?: string
@@ -170,17 +171,6 @@ const askPublicUrl = async (prompts: Prompts): Promise<string> => {
     return askPublicUrl(prompts)
   }
   return result.url
-}
-
-/** Re-prompts until non-empty. */
-const askVaultName = async (prompts: Prompts): Promise<string> => {
-  const answer = await prompts.text("Exact name of your Obsidian vault (case-sensitive):")
-
-  if (answer.trim() === "") {
-    prompts.error("VAULT_NAME is required — it must match your vault name in Obsidian Sync.")
-    return askVaultName(prompts)
-  }
-  return answer.trim()
 }
 
 /** Non-interactive conflict policy: always keep the existing file. */
@@ -435,10 +425,10 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
 }
 
 // Remote flow (VPS + Obsidian Sync): resolve target dir → PUBLIC_URL →
-// VAULT_NAME → Obsidian Sync token (sign in via the Obsidian API) → optional
-// E2E vault password → generate token → write .env → optionally start → print
-// connect instructions. Always interactive — the sync-token step can't be
-// defaulted.
+// Obsidian Sync token (sign in via the Obsidian API) → VAULT_NAME and any
+// E2E vault password, picked from the account's vaults when a token is at
+// hand → generate token → write .env → optionally start → print connect
+// instructions. Always interactive — the sync-token step can't be defaulted.
 const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> => {
   const { prompts, fetchFn } = deps
 
@@ -463,7 +453,6 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
   if (identityResult.kind === "exit") return 1
 
   const publicUrl = await askPublicUrl(prompts)
-  const vaultName = await askVaultName(prompts)
 
   // Sign in to Obsidian and capture the Sync token directly via the API.
   // When the user declines or capture fails, fall back to any token already
@@ -479,10 +468,8 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
     )
   }
 
-  const usesEncryption = await prompts.confirm("Does your vault use end-to-end encryption?", false)
-  const vaultPassword = usesEncryption
-    ? await prompts.password("Vault encryption password:")
-    : undefined
+  // The same token the generated .env holds lists the vaults to pick from.
+  const { vaultName, vaultPassword } = await chooseVault({ syncToken }, { prompts, fetchFn })
 
   const token = generateToken()
   const identityEnv = applyInstanceIdentity(

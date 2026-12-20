@@ -2,9 +2,10 @@
  *  it: sign in (the `ob login` request), list the account's vaults, and
  *  check a vault key (the two `ob sync-setup` calls). The pinned CLI in
  *  obsidian-headless/ is the contract — re-verify every call on every bump
- *  (CONTRIBUTING.md → Upgrading obsidian-headless). The npm CLI's sign-in step
- *  (cli/src/steps/obsidian-sign-in.ts) carries its own copy of the sign-in
- *  call; the two packages share no code. */
+ *  (CONTRIBUTING.md → Upgrading obsidian-headless). The npm CLI carries its
+ *  own copy of all three calls (cli/src/adapters/obsidian-api.ts); the two
+ *  packages share no code, and a CLI test checks the copies send the same
+ *  requests. */
 
 import {
   NEWEST_SUPPORTED_ENCRYPTION_VERSION,
