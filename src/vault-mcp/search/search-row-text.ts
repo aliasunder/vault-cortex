@@ -27,6 +27,14 @@ export const MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES = 4 * 1024 * 1024
  *    request meanwhile, and attribute-heavy pages at 16 MiB took up to 1.7 s. */
 export const MAX_INDEXED_HTML_OR_SCRIPT_BYTES = 16 * 1024 * 1024
 
+/** A canvas larger than this is indexed by its name only, with no text and no links. A canvas
+ *  is read and parsed whole on the main thread, and its parse holds about 30 times its size in
+ *  memory: a 49 MiB canvas kept the server from answering for 9 seconds and took 1.7 GB, at
+ *  every start too.
+ *  The limit is the largest text file a client can write, so any canvas a client writes stays
+ *  fully indexed. */
+const MAX_INDEXED_CANVAS_BYTES = 5 * 1024 * 1024
+
 /** How much of an SVG file's source search reads, the same 4 MiB keyword search reaches in a
  *  text file:
  *  - the SVG's text is extracted as the file is read, so the rebuild, which holds every file's
@@ -105,6 +113,9 @@ export const readFileSearchText = async (params: {
     // A canvas is read whole, because its links need the whole JSON, and it decodes leniently
     // like a text file.
     case "canvas":
+      if (params.fileBytes > MAX_INDEXED_CANVAS_BYTES) {
+        return { status: "name-only", reason: "too-large" }
+      }
       return { status: "text", text: await readFile(absolutePath, "utf8") }
     // The read stops at the caller's limit, and decodes leniently, so a stray invalid byte or
     // NUL padding keeps the file in search.

@@ -73,6 +73,43 @@ describe("readFileSearchText on an SVG", () => {
   })
 })
 
+describe("readFileSearchText on a canvas", () => {
+  // Test-owned copy of the limit, so a changed constant fails these tests
+  const canvasLimitBytes = 5 * 1024 * 1024
+  const canvasJson = '{"nodes":[{"id":"a","type":"text","text":"amberlabel"}],"edges":[]}'
+
+  /** Writes a small canvas and reads it as the watcher does, with the size its caller stats. */
+  const readCanvasSearchText = async (fileBytes: number) => {
+    const folder = await mkdtemp(join(tmpdir(), "canvas-reader-"))
+    onTestFinished(() => rm(folder, { recursive: true }))
+    const absolutePath = join(folder, "board.canvas")
+    await writeFile(absolutePath, canvasJson)
+
+    return readFileSearchText({
+      absolutePath,
+      fileBytes,
+      searchRowReader: "canvas",
+      maxTextFileBytes: 4 * 1024 * 1024,
+    })
+  }
+
+  it("reads a canvas at the limit whole", async () => {
+    expect(await readCanvasSearchText(canvasLimitBytes)).toEqual({
+      status: "text",
+      text: canvasJson,
+    })
+  })
+
+  it("keeps only the name of a canvas over the limit, without reading it", async () => {
+    // The file on disk is small, so a read would return its text: a name-only result shows the
+    // size alone decided it
+    expect(await readCanvasSearchText(canvasLimitBytes + 1)).toEqual({
+      status: "name-only",
+      reason: "too-large",
+    })
+  })
+})
+
 describe("isHtmlOrScriptTooLargeToRead", () => {
   const limitBytes = 16 * 1024 * 1024
 
