@@ -18,8 +18,8 @@ import { ACCESS_TOKEN_TTL_S, type AccessTokens } from "./access-tokens.js"
 const REFRESH_TOKEN_TTL_S = 60 * 24 * 60 * 60
 // Prepended to the token before hashing. Access-token JWTs are signed with
 // HMAC-SHA256 under the same key, MCP_AUTH_TOKEN (see jwt.ts), and the label
-// keeps the two uses apart:
-// no refresh-token storage key is ever computed over a JWT's signing input.
+// keeps the two uses apart: no refresh-token storage key is ever computed over
+// a JWT's signing input.
 const REFRESH_TOKEN_KEY_LABEL = "refresh-token:"
 // A consumed refresh token shown again gets the same message as an unknown one,
 // because a different one would tell an attacker the replay was noticed.
@@ -175,7 +175,7 @@ export const createActiveSignIns = ({
    *  revokes every access token issued for it.
    *  - One transaction, because a partial write would leave the refresh tokens
    *    deleted and the access tokens still valid.
-   *  - The row stays, so its approval is cleared. Otherwise every later start
+   *  - The row stays, so its approval is cleared. Otherwise every later boot
    *    would find the removed member's approval on the row and end the sign-in
    *    again.
    *  - Given the ID of a registration from an earlier version, it ends every
