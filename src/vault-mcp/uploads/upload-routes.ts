@@ -77,10 +77,10 @@ const sendText = (res: Response, status: number, text: string): void => {
   res.status(status).set("Cache-Control", "no-store").type("text/plain").send(`${text}\n`)
 }
 
-/** What a claimed upload answers: no answer when the client is gone. */
 type UploadAnswer = Readonly<{ status: number; text: string; closeConnection: boolean }>
 
-/** How a claimed upload ended, which settles its link, and what to answer. */
+/** How a claimed upload ended, which settles its link, and what to answer:
+ *  nothing when the client is gone. */
 type UploadResult = Readonly<{ outcome: UploadOutcome; answer: UploadAnswer | undefined }>
 
 /** How a save ended: the file was written, or the error's text to answer with. */
