@@ -62,7 +62,7 @@ const PDF_TITLE_CODE_POINT_LIMIT = 1000
 
 /** Matches control characters and line breaks, which would let a title add lines to the read's
  *  metadata text. */
-const TITLE_BREAKS_PATTERN = /[\p{Cc}\p{Zl}\p{Zp}]+/gu
+const CONTROL_CHARACTER_AND_LINE_BREAK_RUNS = /[\p{Cc}\p{Zl}\p{Zp}]+/gu
 
 // Time kept back from the deadline for the reply to reach the server and for the document to be
 // destroyed after the last page.
@@ -195,16 +195,17 @@ const renderPdfPageImages = async (params: {
     }
 
     const title: unknown = meta.info.Title
+    const singleLineTitle =
+      typeof title === "string"
+        ? truncateToCodePointLimit(
+            title.replace(CONTROL_CHARACTER_AND_LINE_BREAK_RUNS, " "),
+            PDF_TITLE_CODE_POINT_LIMIT,
+          )
+        : undefined
 
     return {
       pages,
-      title:
-        typeof title === "string"
-          ? truncateToCodePointLimit(
-              title.replace(TITLE_BREAKS_PATTERN, " "),
-              PDF_TITLE_CODE_POINT_LIMIT,
-            )
-          : undefined,
+      title: singleLineTitle,
       totalPages,
       pageFailures,
       ...(stop ? { stop } : {}),
