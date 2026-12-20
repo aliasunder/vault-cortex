@@ -631,17 +631,19 @@ const readInspectedMounts = (mountsJson: unknown): InspectedMount[] => {
 }
 
 /**
- * The host port the run settings publish the server's port on. For a range
- * it is the range's first port, which may not be the one Docker picked; an
- * empty HostPort (a random port) gives none.
+ * The host port the run settings publish the server's port on, from the first
+ * binding that names one. For a range it is the range's first port, which may
+ * not be the one Docker picked; an empty HostPort (a random port) names none.
  */
 const readServerHostPort = (portsJson: unknown): number | undefined => {
   if (!isJsonObject(portsJson)) return undefined
   const bindings = portsJson[SERVER_PORT_KEY]
 
   if (!Array.isArray(bindings)) return undefined
-  const firstBinding = bindings.find(isHostPortBinding)
-  return firstBinding ? expandHostPort(firstBinding.HostPort).at(0) : undefined
+  const publishedPorts = bindings
+    .filter(isHostPortBinding)
+    .flatMap((binding) => expandHostPort(binding.HostPort))
+  return publishedPorts.at(0)
 }
 
 /** The install folder from the CLI's label, else Compose's. Empty values count as missing. */

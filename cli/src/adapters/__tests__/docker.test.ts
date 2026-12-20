@@ -1147,6 +1147,27 @@ describe("parseInspectedContainers", () => {
     ])
   })
 
+  it("gives a later binding's port when the first binding's host port is random", () => {
+    // Docker 29 printed these bindings for `-p 8000 -p 127.0.0.1:8001:8000`.
+    const inspectOutput = inspectedLine({
+      name: "/work",
+      image: LOCAL_IMAGE,
+      status: "running",
+      ports: {
+        "8000/tcp": [
+          { HostIp: "", HostPort: "" },
+          { HostIp: "127.0.0.1", HostPort: "8001" },
+        ],
+      },
+      labels: {},
+      mounts: [],
+    })
+
+    expect(parseInspectedContainers(inspectOutput).map((container) => container.hostPort)).toEqual([
+      8001,
+    ])
+  })
+
   it("skips lines that are not the template's JSON object", () => {
     const inspectOutput = [
       "/work ghcr.io/aliasunder/vault-cortex:latest id",
