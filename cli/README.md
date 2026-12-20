@@ -245,14 +245,12 @@ Show every Vault Cortex install on this machine, from any folder:
 npx vault-cortex@latest list
 ```
 
-Each row gives the install's name, mode, state (running, restarting,
-stopped, or `data only` for data volumes left without a container), host port
-and folder. Pass a CLI install's folder with `--dir` to its other commands, and
-run a Compose install's `docker compose` commands from its folder.
+Each row gives the install's name, mode, state, host port and folder. The
+state is running, restarting or stopped, or `data only` for data volumes left
+without a container. Pass a CLI install's folder with `--dir` to its other
+commands, and run a Compose install's `docker compose` commands from its folder.
 
-- Installs set up with the CLI or Docker Compose show their folder. A
-  container an older CLI version created shows `unknown` until its next
-  `start`, `restart` or `upgrade`.
+- Installs set up with the CLI or Docker Compose show their folder.
 - A `data only` row can be another app's volume with a matching name, so
   check it with `docker volume inspect` before you remove it.
 - An install built from source, with `docker-compose.local.yml`, isn't listed.

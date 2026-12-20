@@ -323,10 +323,6 @@ under [Setup](#setup), with its own `MCP_AUTH_TOKEN` and `VAULT_PATH`. In its
 [`.env.example`](./.env.example) describes each setting. Run each install's
 `docker compose` commands from its own folder.
 
-**Lost track of an install?** `npx vault-cortex@latest list` shows every
-install on this machine, set up with the CLI or Compose, with its name, state,
-port and folder. An install built from source isn't listed.
-
 For each install:
 
 - **Connect it as its own server** in your MCP client, under its own name and
@@ -343,6 +339,10 @@ For each install:
   `docker volume rm vault-cortex_mcp_data`) take the install's
   `INSTANCE_NAME` instead, for example `docker logs work` and
   `docker volume rm work_mcp_data`.
+
+**Lost track of an install?** `npx vault-cortex@latest list` shows every
+install on this machine, set up with the CLI or Compose, with its name, state,
+port and folder. An install built from source isn't listed.
 
 ## Windows (Docker Desktop)
 

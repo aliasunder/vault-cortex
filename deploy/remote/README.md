@@ -597,10 +597,6 @@ health check both expect `8000`. Then run the command from [Setup](#setup)
 with `vault-cortex` replaced by the new name in `--name`, `--hostname` and the
 volume names, and with the new host port on the left of `-p` (`-p 8001:8000`).
 
-**Lost track of an install?** `npx vault-cortex@latest list` shows every
-install on this server with its name, state and port, and the folder of each
-one set up with the CLI or Compose. An install built from source isn't listed.
-
 For each install:
 
 - **Give it its own address.** In your [HTTPS access](#https-access) setup,
@@ -629,6 +625,10 @@ For each install:
   `docker restart vault-cortex`, `docker rm -f vault-cortex`,
   `vault-cortex_vault_data`) take the install's name instead, for example
   `docker logs work`.
+
+**Lost track of an install?** `npx vault-cortex@latest list` shows every
+install on this server with its name, state and port, and the folder of each
+one set up with the CLI or Compose.
 
 ### Another vault's Sync setup
 
