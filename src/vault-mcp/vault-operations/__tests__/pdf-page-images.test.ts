@@ -268,7 +268,24 @@ describe("renderPdfPageImages — freeing each page", () => {
 
     await pdfPageImages.renderPdfPageImages({ ...renderParams, maxPdfRenderPages: 3 })
 
-    expect(calls).toEqual(["render 1", "cleanup", "render 2", "cleanup", "render 3", "cleanup"])
+    expect(calls).toEqual(["render 1", "cleanup", "render 2", "cleanup", "render 3"])
+  })
+
+  it("leaves the last page to the document's destroy, so a refused cleanup there stops nothing", async () => {
+    setupProxy({ numPages: 2 })
+    mockRenderPageAsImage.mockResolvedValue(new Uint8Array(1_000))
+    mockedFitImage.mockResolvedValue(buildFittedImage())
+    mockCleanup.mockRejectedValue(new Error("startCleanup: Page 2 is currently rendering."))
+
+    const result = await pdfPageImages.renderPdfPageImages({
+      ...renderParams,
+      maxPdfRenderPages: 1,
+    })
+
+    expect(result.pages.map((page) => page.pageNumber)).toEqual([1])
+    expect(result).not.toHaveProperty("stop")
+    expect(mockCleanup).not.toHaveBeenCalled()
+    expect(mockDestroy).toHaveBeenCalledOnce()
   })
 
   it("ends the render after a refused cleanup, keeping the page it fitted", async () => {

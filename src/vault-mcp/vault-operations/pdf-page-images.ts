@@ -109,7 +109,7 @@ const renderPage = async (params: {
 /**
  * Renders up to `maxPdfRenderPages` pages, one at a time, so only one page's images are in
  * memory: pdf.js keeps a page's decoded images until the document is cleaned up, so the document
- * is cleaned up after every page.
+ * is cleaned up before every page after the first.
  * - A page that fails is recorded in pageFailures and the next page still renders.
  * - Page 1 is always tried; a later page starts only when hasTimeForNextPage says it would finish
  *   before `deadlineAt`, a time on the clock `now` reads.
@@ -159,6 +159,10 @@ const renderPdfPageImages = async (params: {
         pageFailures.push({ page: pageNumber, ...describeErrorForLog(error) })
       }
       slowestPageMs = Math.max(slowestPageMs, now() - pageStartedAt)
+
+      // The last page needs no cleanup: the document is destroyed next, which frees it, and a
+      // refused cleanup here would report a stop although no page was left to render.
+      if (pageNumber === pagesToRender) break
 
       try {
         await proxy.cleanup()
