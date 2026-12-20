@@ -6,6 +6,7 @@ import {
   chmod,
   lstat,
   mkdir,
+  mkdtemp,
   readdir,
   readFile,
   rename,
@@ -13,6 +14,7 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { execFile } from "node:child_process"
@@ -4075,6 +4077,8 @@ const extractionLogSchema = z.object({
   kind: z.string().optional(),
   extractionRequestId: z.number().optional(),
   childPid: z.number().optional(),
+  dataUseKiB: z.number().optional(),
+  retireAboveKiB: z.number().optional(),
   reason: z.string().optional(),
   signal: z.string().nullable().optional(),
 })
@@ -4150,15 +4154,69 @@ const expectedStoppedExtraction = (params: {
   }
 }
 
+// A child whose data use is over the retire limit after a read is replaced on the next request.
+// Under tsx a fresh child's first PDF read comes close to that limit, so a warm-up read can retire
+// its child, and the next attempt warms the replacement.
+const WARM_READ_ATTEMPTS = 3
+
+const isWarmReadDispatch = (entry: ExtractionLog): boolean =>
+  entry.message === "PDF extraction dispatched" &&
+  entry.path === "Recovery.pdf" &&
+  entry.kind === "read"
+
+/** Reads Recovery.pdf until a child keeps running after the read, and returns that child's PID. */
+const warmPdfChild = async (params: {
+  stdout: () => string
+  client: Client
+  attemptsLeft: number
+}): Promise<number> => {
+  const earlierReadIds = new Set(
+    readExtractionLogs(params.stdout)
+      .filter(isWarmReadDispatch)
+      .map((entry) => entry.extractionRequestId),
+  )
+  expect(
+    await callTool({
+      client: params.client,
+      name: "vault_read_file",
+      args: { path: "Recovery.pdf" },
+    }),
+  ).toEqual(expectedPdfRead)
+  const { extractionRequestId, childPid } = await waitForExtractionLog({
+    stdout: params.stdout,
+    matches: (entry) => isWarmReadDispatch(entry) && !earlierReadIds.has(entry.extractionRequestId),
+  })
+
+  if (extractionRequestId === undefined || !childPid) {
+    throw new Error("warm read's dispatch has no request ID or child PID")
+  }
+  const { dataUseKiB, retireAboveKiB } = await waitForExtractionLog({
+    stdout: params.stdout,
+    matches: (entry) =>
+      entry.message === "PDF child data use" && entry.extractionRequestId === extractionRequestId,
+  })
+  const isKept =
+    dataUseKiB !== undefined && retireAboveKiB !== undefined && dataUseKiB <= retireAboveKiB
+
+  if (isKept) return childPid
+  if (params.attemptsLeft <= 1) throw new Error("no PDF child kept running after its warm read")
+  return warmPdfChild({ ...params, attemptsLeft: params.attemptsLeft - 1 })
+}
+
 const startPdfFailureServer = async (
   paths: readonly string[],
   envOverrides: Record<string, string> = {},
 ) => {
   const port = await freePort()
+  // The replacement-stopping preloads act only once this file exists; armReplacements creates it.
+  const markerFolder = await mkdtemp(join(tmpdir(), "probe-pdf-replacements-"))
+  onTestFinished(() => rm(markerFolder, { recursive: true, force: true }))
+  const armedMarkerPath = join(markerFolder, "armed")
   const server = await startServer(port, {
     LOG_LEVEL: "debug",
     LOG_DIR: "none",
     CHOKIDAR_USEPOLLING: "true",
+    PDF_REPLACEMENTS_ARMED_MARKER: armedMarkerPath,
     ...envOverrides,
   })
   onTestFinished(server.cleanup)
@@ -4179,15 +4237,14 @@ const startPdfFailureServer = async (
       matches: (entry) => entry.message === "indexed non-md file" && entry.path === path,
     })
   }
-  expect(
-    await callTool({ client: ownClient, name: "vault_read_file", args: { path: "Recovery.pdf" } }),
-  ).toEqual(expectedPdfRead)
-  const children = await findPdfChildren(serverPid)
-  expect(children).toHaveLength(1)
-  const childPid = children[0]
-
-  if (!childPid) throw new Error("warmed PDF child is absent")
+  const childPid = await warmPdfChild({
+    stdout: server.stdout,
+    client: ownClient,
+    attemptsLeft: WARM_READ_ATTEMPTS,
+  })
+  expect(await findPdfChildren(serverPid)).toEqual([childPid])
   controlledPids.add(childPid)
+  const armReplacements = (): Promise<void> => writeFile(armedMarkerPath, "")
   const assertRecovery = async (): Promise<void> => {
     expect(server.child.pid).toBe(serverPid)
     expect(server.child.exitCode).toBeNull()
@@ -4202,7 +4259,7 @@ const startPdfFailureServer = async (
     ).toEqual(expectedPdfRead)
     expect((await findPdfChildren(serverPid)).includes(childPid)).toBe(false)
   }
-  return { server, ownClient, serverPid, childPid, assertRecovery }
+  return { server, ownClient, serverPid, childPid, armReplacements, assertRecovery }
 }
 
 describe("isolated PDF extraction error contracts", () => {
@@ -4278,11 +4335,12 @@ describe("isolated PDF extraction error contracts", () => {
 
   it("returns the start failure when a replacement child dies before it is ready, then recovers", async () => {
     const preloadUrl = new URL("./helpers/kill-first-pdf-replacement.ts", import.meta.url)
-    const { server, ownClient, childPid, assertRecovery } = await startPdfFailureServer(
-      ["Stopped.pdf", "Start.pdf"],
-      { NODE_OPTIONS: `--import=${preloadUrl.href}` },
-    )
+    const { server, ownClient, childPid, armReplacements, assertRecovery } =
+      await startPdfFailureServer(["Stopped.pdf", "Start.pdf"], {
+        NODE_OPTIONS: `--import=${preloadUrl.href}`,
+      })
     // The warmed child is reaped under an active read, so the next read must start a replacement.
+    await armReplacements()
     signalPdfChild(childPid, "SIGSTOP")
     const stopped = callTool({
       client: ownClient,
@@ -4338,9 +4396,11 @@ describe("isolated PDF extraction error contracts", () => {
   it("returns retry later for a read that spends sixty seconds queued", async () => {
     const paths = ["Blocker1.pdf", "Blocker2.pdf", "Blocker3.pdf", "Blocker4.pdf", "Expired.pdf"]
     const preloadUrl = new URL("./helpers/stop-ready-pdf-replacements.ts", import.meta.url)
-    const { server, ownClient, childPid, assertRecovery } = await startPdfFailureServer(paths, {
-      NODE_OPTIONS: `--import=${preloadUrl.href}`,
-    })
+    const { server, ownClient, childPid, armReplacements, assertRecovery } =
+      await startPdfFailureServer(paths, {
+        NODE_OPTIONS: `--import=${preloadUrl.href}`,
+      })
+    await armReplacements()
     signalPdfChild(childPid, "SIGSTOP")
     const blockers: Promise<CallToolResult>[] = []
     // Observe each enqueue before sending the next HTTP call, so blocker order is fixed.
@@ -4516,12 +4576,11 @@ describe("isolated image decoding and page rendering error contracts", () => {
 
   it("returns the image start failure when a replacement child dies before it is ready, then recovers", async () => {
     const preloadUrl = new URL("./helpers/kill-first-pdf-replacement.ts", import.meta.url)
-    const { server, ownClient, childPid, assertRecovery } = await startPdfFailureServer(
-      ["Stopped.pdf"],
-      { NODE_OPTIONS: `--import=${preloadUrl.href}` },
-    )
+    const { server, ownClient, childPid, armReplacements, assertRecovery } =
+      await startPdfFailureServer(["Stopped.pdf"], { NODE_OPTIONS: `--import=${preloadUrl.href}` })
     await writeFile(join(server.vaultPath, "Start.png"), ONE_PIXEL_PNG)
     // The warmed child is reaped under an active read, so the next read must start a replacement.
+    await armReplacements()
     signalPdfChild(childPid, "SIGSTOP")
     const stopped = callTool({
       client: ownClient,

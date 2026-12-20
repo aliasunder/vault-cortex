@@ -733,6 +733,7 @@ export const createPdfExtractor = (params: {
       // A data use of 0 or below is within the limit, so this tests for undefined, not falsiness.
       const isWithinRetireLimit = dataUseKiB !== undefined && dataUseKiB <= retireAboveKiB
 
+      logger.debug("PDF child data use", { childPid, dataUseKiB, retireAboveKiB })
       if (isWithinRetireLimit) return
       logger.info("PDF child retired", { childPid, dataUseKiB, retireAboveKiB })
     } catch (error) {
