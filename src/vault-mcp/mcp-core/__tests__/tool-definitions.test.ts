@@ -2041,6 +2041,8 @@ describe("vault_get_upload_link", () => {
     if (!uploadLinkCall) throw new Error("vault_get_upload_link was not registered")
     return uploadLinkCall
   }
+  /** The scheme word and space that precede the code in the Authorization header. */
+  const BEARER_SCHEME_PREFIX = /^Bearer /
   const uploadLinkPayloadSchema = z.strictObject({
     url: z.string(),
     method: z.string(),
@@ -2069,7 +2071,7 @@ describe("vault_get_upload_link", () => {
       ),
     )
     const payload = uploadLinkPayloadSchema.parse(JSON.parse(requireTextContent(result)))
-    const code = payload.headers.Authorization.replace(/^Bearer /, "")
+    const code = payload.headers.Authorization.replace(BEARER_SCHEME_PREFIX, "")
     const claim = uploadLinks.claimUpload(code)
 
     expect(payload).toEqual({
@@ -2089,6 +2091,36 @@ describe("vault_get_upload_link", () => {
         path: "attachments/scan.pdf",
         maxBytes: 52_428_800,
         overwrite: true,
+        approvedBy: "Robin",
+      },
+    })
+  })
+
+  it("mints a link that cannot replace an existing file when overwrite is left out", async () => {
+    const uploadLinks = createUploadLinks({
+      vaultPath: "/test-vault",
+      uploadUrl: TEST_UPLOAD_URL,
+      maxFileBytes: 52_428_800,
+    })
+    const [, config, handler] = uploadLinkCallWith({ uploadLinks })
+
+    if (!config.inputSchema) throw new Error("vault_get_upload_link registered without a schema")
+    // The SDK applies the schema's defaults before the handler runs, so the test does too
+    const args = config.inputSchema.parse({ path: "attachments/scan.pdf" })
+    const result = toToolResult(
+      await handler(args, { mcpReq: { id: "test-1" }, sessionId: "session-1" }),
+    )
+    const payload = uploadLinkPayloadSchema.parse(JSON.parse(requireTextContent(result)))
+    const code = payload.headers.Authorization.replace(BEARER_SCHEME_PREFIX, "")
+
+    expect(uploadLinks.claimUpload(code)).toEqual({
+      status: "claimed",
+      upload: {
+        codeHash: uploadCodeHash(code),
+        linkId: uploadLinkId(code),
+        path: "attachments/scan.pdf",
+        maxBytes: 52_428_800,
+        overwrite: false,
         approvedBy: "Robin",
       },
     })
@@ -2151,7 +2183,7 @@ describe("vault_get_upload_link", () => {
       ),
     )
     const payload = uploadLinkPayloadSchema.parse(JSON.parse(requireTextContent(result)))
-    const code = payload.headers.Authorization.replace(/^Bearer /, "")
+    const code = payload.headers.Authorization.replace(BEARER_SCHEME_PREFIX, "")
     const requestFields = { requestId: "test-1", tool: TOOL_NAMES.VAULT_GET_UPLOAD_LINK }
 
     expect(logs.slice(registrationLogCount)).toEqual([

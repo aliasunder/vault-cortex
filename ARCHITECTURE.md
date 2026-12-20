@@ -479,10 +479,11 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Before
 
 `vault_delete_file` deletes any non-markdown file, images and PDFs included, through `vaultFs.deleteAsset`. It and `vault_delete_note` wrap one core, `deleteCanonicalPath` in `vault-filesystem.ts`, so the two tools share one protected-path rule, one fail-fast lock, one trash move with its retention bookkeeping, and one pruning step. Each wrapper checks its own side of the `.md` boundary first. The note wrapper checks the path as sent; the file wrapper checks the canonical path in any letter case, because canonicalizing drops a trailing separator, so `owned.md\` as sent would pass as a file and delete the note, and a case-insensitive mount opens `Plan.MD` as the note `Plan.md`. The file wrapper then checks the name the entry is stored under (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
 
-`vault_move_file` moves or renames any non-markdown file. It shares its core and its link rewriting with `vault_move_note` (see [Vault read/write](#vault-readwrite)) and refuses a markdown note by the same two checks as `vault_delete_file`. A file move differs from a note move in two ways:
+`vault_move_file` moves or renames any non-markdown file. It shares its core and its link rewriting with `vault_move_note` (see [Vault read/write](#vault-readwrite)) and refuses a markdown note by the same two checks as `vault_delete_file`. A file move differs from a note move in three ways:
 
 - **The file's content never changes,** so a moved canvas keeps its own links as they were. The file is hard-linked to its new name, or copied where a hard link isn't possible (under `WINDOWS_MODE`, to another filesystem, or on a disk without hard links).
 - **A symlink moves as a link.** One with a relative target can't move to another folder, because the target is read from the folder the link is in.
+- **A large upload keeps its kind.** While upload links are served, an image or PDF over the 5 MB text cap can't be renamed to another kind, because the readers of other kinds parse a file whole.
 
 A file tool is a separate tool from its note counterpart (`vault_delete_file` beside `vault_delete_note`) because `FILE_TOOLS_ENABLED` is a registry-group switch (see the tool gating paragraph under [MCP Tools](#mcp-tools)): a single tool serving notes and files would need a branch on that flag inside its handler.
 

@@ -513,8 +513,9 @@ Returns: ${deleteFileText.returns} Notes how many empty folders were pruned when
     "vault_move_note",
     " For .md notes use vault_move_note.",
   )
-  // Only an upload link places an image or PDF over the text-write limit, so the
-  // move refuses to give such a file another kind only while links are served.
+  // Only an upload link lets a client place an image or PDF over the text-write
+  // limit, so the move refuses to give such a file another kind only while links
+  // are served.
   const uploadLinksServed = isToolEnabled(TOOL_NAMES.VAULT_GET_UPLOAD_LINK)
   const imageOrPdfKindErrorEntry = uploadLinksServed
     ? `\n- "cannot move … keeps an image or PDF extension" — new_path gives an image or PDF over ${uploadLinks.limits.maxTextBytes} bytes another kind; keep an image or PDF extension, or ask the vault's owner to rename it in Obsidian.`

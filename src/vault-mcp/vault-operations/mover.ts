@@ -1316,7 +1316,7 @@ export type MoveParams = {
  *  checkSourceEntry runs inside the lock after the hidden and protected
  *  checks, with the names the source's entry is stored under and its full
  *  path, so a wrapper can judge the kind and size of the entry that spelling
- *  opens while no other write can change it. */
+ *  opens while no other server write can change it. */
 const moveNoteOrFile = async (
   params: MoveParams & {
     movedKind: MovedKind
@@ -1814,8 +1814,8 @@ const moveFile = async (
     })
     if (!maxTextBytes || !leavesImageOrPdfKind) return
 
-    // Read under the move's lock, so an upload that overwrites the source
-    // waits until the move has renamed it.
+    // Read under the move's lock, so an upload over the source is refused
+    // until the move has renamed it.
     const sourceStats = await statOrNull(source.oldFullPath)
 
     // A missing source or a folder is left to the move's not-found refusal.
