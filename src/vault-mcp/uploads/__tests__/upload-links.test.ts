@@ -39,8 +39,22 @@ const useFakeClock = (): void => {
   })
 }
 
+describe("limits", () => {
+  it("gives every link 5 minutes, 3 refusals and 5 MiB for a text file", () => {
+    expect(createTestLinks().limits).toEqual({
+      ttlMinutes: 5,
+      maxAttempts: 3,
+      maxTextBytes: TEXT_UPLOAD_MAX_BYTES,
+    })
+  })
+
+  it("holds a text file to MAX_FILE_BYTES when that is under 5 MiB", () => {
+    expect(createTestLinks(1_000_000).limits.maxTextBytes).toBe(1_000_000)
+  })
+})
+
 describe("createLink", () => {
-  it("returns a 43-character base64url code, the upload address and the path, expiring in 5 minutes", () => {
+  it("returns a 43-character base64url code, and the upload address, expiring in 5 minutes", () => {
     useFakeClock()
     const uploadLinks = createTestLinks()
 
@@ -52,12 +66,10 @@ describe("createLink", () => {
     expect(link.code).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect({
       url: link.url,
-      path: link.path,
       maxBytes: link.maxBytes,
       expiresAt: link.expiresAt.toUTC().toISO(),
     }).toEqual({
       url: UPLOAD_URL,
-      path: "attachments/scan.pdf",
       maxBytes: TEST_MAX_FILE_BYTES,
       expiresAt: "2026-12-19T12:05:00.000Z",
     })

@@ -22,6 +22,7 @@ import { logger } from "../../logger.js"
 import { describeErrorForLog } from "../../utils/describe-error.js"
 import { headerAsString } from "../../auth.js"
 import type { ClientIpResolver } from "../../client-ip.js"
+import { MCP_JSON_BODY_LIMIT_BYTES } from "./utils/mcp-request-limits.js"
 
 type McpRouterOptions = {
   vaultPath: string
@@ -47,11 +48,6 @@ type McpRouterOptions = {
 // token rotation, so thirty a minute is far above any honest rate.
 const MCP_FAILED_AUTH_LIMIT = 30
 const MCP_FAILED_AUTH_WINDOW_MS = 60 * 1000
-
-// Large note writes need room; this parser is reachable only with a valid token.
-// uploads/upload-links.ts holds a text upload to the same 5 MB
-// (MAX_TEXT_UPLOAD_BYTES), so change both together.
-const MCP_JSON_BODY_LIMIT = "5mb"
 
 export const createMcpRouter = ({
   vaultPath,
@@ -154,7 +150,7 @@ export const createMcpRouter = ({
   })
   const guards = failedAuthLimiterEnabled ? [originCheck, failedAuthLimiter] : [originCheck]
 
-  const parseMcpJson = express.json({ limit: MCP_JSON_BODY_LIMIT })
+  const parseMcpJson = express.json({ limit: MCP_JSON_BODY_LIMIT_BYTES })
 
   /** Refuses a POST whose body express.json did not parse, with the answer
    *  the SDK transport gives a non-JSON Content-Type. The transport would
@@ -183,7 +179,7 @@ export const createMcpRouter = ({
 
   // The token is checked twice:
   // - before the body parser, so a caller who is not signed in never makes
-  //   the server read a body of up to MCP_JSON_BODY_LIMIT;
+  //   the server read a body of up to MCP_JSON_BODY_LIMIT_BYTES;
   // - again once the body has arrived, because a body can take minutes to
   //   arrive and a token revoked meanwhile must not run the call.
   const checkedJsonRequest = [bearerAuth, parseMcpJson, bearerAuth, requireParsedJsonBody]

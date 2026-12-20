@@ -131,7 +131,7 @@ const registerToolsCaptured = (
     createUploadLinks({
       vaultPath: params.vaultPath,
       uploadUrl: TEST_UPLOAD_URL,
-      maxFileBytes: 52_428_800,
+      maxFileBytes: params.config.maxFileBytes,
     })
   registerTools({ ...params, uploadLinks, server })
 

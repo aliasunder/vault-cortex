@@ -7,18 +7,19 @@ import { createHash, randomBytes } from "node:crypto"
 import { DateTime } from "luxon"
 import type { Logger } from "../../logger.js"
 import { assetOperations } from "../vault-operations/asset-operations.js"
+import { MCP_JSON_BODY_LIMIT_BYTES } from "../mcp-core/utils/mcp-request-limits.js"
 
 // The code is a credential on its own and sits in the agent's transcript and
 // shell history, so its window is short: 5 minutes covers an agent preparing
 // the file and running the returned command, and expiry decides only whether an
 // upload is admitted, so a slow upload begun in time still finishes.
-export const UPLOAD_LINK_TTL_MINUTES = 5
+const UPLOAD_LINK_TTL_MINUTES = 5
 // A refused upload (a wrong format, a cut file, a body over the limit, a body
 // that stops early) can be sent again after a fix; the third refusal ends the
 // link. A failure of the server's own disk is not counted: curl's --retry
 // re-sends after a 500, so the retries cannot use the link up, and the last
 // answer curl prints names the failure.
-export const MAX_UPLOAD_ATTEMPTS = 3
+const MAX_UPLOAD_ATTEMPTS = 3
 // Bodies are held in memory while they arrive, and joining a body's pieces
 // briefly holds a second copy, so the uploads running at once hold at most
 // 2 × MAX_CONCURRENT_UPLOADS × MAX_FILE_BYTES bytes.
@@ -27,11 +28,6 @@ const MAX_CONCURRENT_UPLOADS = 2
 // holds a path resolveSafePath has capped at MAX_PATH_BYTES (4,095), and 100
 // links in 5 minutes is beyond any batch the tool's use calls for.
 const MAX_STORED_LINKS = 100
-// Any file but an image or a PDF is text the server parses whole when it
-// indexes or reads it, so it keeps the 5 MB a vault_write_file request carries
-// (MCP_JSON_BODY_LIMIT in mcp-router.ts; body-parser counts 1 MB as 1,024 KB),
-// and a link writes no larger text file than a client already could.
-export const MAX_TEXT_UPLOAD_BYTES = 5 * 1024 * 1024
 // 32 random bytes cannot be guessed, so the route needs no rate limit.
 const CODE_BYTES = 32
 // Long enough to tell links apart in a log, too short to rebuild a code from.
@@ -74,14 +70,24 @@ export type UploadLink = Readonly<{
   code: string
   /** The address PUT /upload answers at, on this server's PUBLIC_URL. */
   url: string
-  path: string
   /** The most bytes the upload may hold: MAX_FILE_BYTES for an image or a
-   *  PDF, at most MAX_TEXT_UPLOAD_BYTES for any other file. */
+   *  PDF, `limits.maxTextBytes` for any other file. */
   maxBytes: number
   expiresAt: DateTime
 }>
 
+/** The limits every link carries, for the link tool's description. */
+type UploadLimits = Readonly<{
+  ttlMinutes: number
+  maxAttempts: number
+  /** Any file but an image or a PDF is text the server parses whole when it
+   *  indexes or reads it, so it keeps the size of a /mcp request (or
+   *  MAX_FILE_BYTES, when that is lower). */
+  maxTextBytes: number
+}>
+
 export type UploadLinks = {
+  limits: UploadLimits
   createLink: (
     params: { path: string; overwrite: boolean; approvedBy: string | undefined },
     logger: Logger,
@@ -103,6 +109,11 @@ export const createUploadLinks = ({
   uploadUrl: string
   maxFileBytes: number
 }): UploadLinks => {
+  const limits: UploadLimits = {
+    ttlMinutes: UPLOAD_LINK_TTL_MINUTES,
+    maxAttempts: MAX_UPLOAD_ATTEMPTS,
+    maxTextBytes: Math.min(maxFileBytes, MCP_JSON_BODY_LIMIT_BYTES),
+  }
   const records = new Map<string, UploadLinkRecord>()
   // Changed by every claim and settle: each claim takes one slot and each
   // settle releases one.
@@ -123,9 +134,7 @@ export const createUploadLinks = ({
    *  hidden or over-long path and a note). */
   const createLink: UploadLinks["createLink"] = ({ path, overwrite, approvedBy }, logger) => {
     const fullPath = assetOperations.resolveWritableFilePath({ vaultPath, path })
-    const maxBytes = assetOperations.isImageOrPdfPath(fullPath)
-      ? maxFileBytes
-      : Math.min(maxFileBytes, MAX_TEXT_UPLOAD_BYTES)
+    const maxBytes = assetOperations.isImageOrPdfPath(fullPath) ? maxFileBytes : limits.maxTextBytes
 
     purgeExpiredLinks()
 
@@ -154,7 +163,7 @@ export const createUploadLinks = ({
       overwrite,
       approvedBy,
     })
-    return { code, url: uploadUrl, path, maxBytes, expiresAt }
+    return { code, url: uploadUrl, maxBytes, expiresAt }
   }
 
   /** Looks a code up and claims it in one synchronous step, so two requests
@@ -210,5 +219,5 @@ export const createUploadLinks = ({
     record.state = "pending"
   }
 
-  return { createLink, claimUpload, settleUpload }
+  return { limits, createLink, claimUpload, settleUpload }
 }
