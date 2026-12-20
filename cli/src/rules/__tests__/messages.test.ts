@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   buildDaemonUnavailableMessage,
+  buildInUseNameQuestion,
   buildLocalConnectMessage,
   buildRemoteConnectMessage,
   buildServerAddressMessage,
@@ -36,6 +37,32 @@ describe("describeOtherInstalls", () => {
     expect(message).toBe(
       "This machine already has Vault Cortex installs: vault-cortex (folder unknown), work (/vaults/work).\n" +
         "To manage one of them instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install.",
+    )
+  })
+})
+
+describe("buildInUseNameQuestion", () => {
+  it("names the existing install's folder and how to manage it from there", () => {
+    const question = buildInUseNameQuestion({
+      requestedName: "vault-cortex",
+      existingInstallDir: "/home/jane/vault-cortex",
+    })
+
+    expect(question).toBe(
+      'An install named "vault-cortex" already exists on this machine, in /home/jane/vault-cortex.\n' +
+        "To use that install instead, press Ctrl-C and use that folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
+        "What should this install do?",
+    )
+  })
+
+  it("asks the plain question when the existing install's folder is unknown", () => {
+    const question = buildInUseNameQuestion({
+      requestedName: "work",
+      existingInstallDir: undefined,
+    })
+
+    expect(question).toBe(
+      'An install named "work" already exists on this machine (its container or data volumes are here). What should this install do?',
     )
   })
 })
