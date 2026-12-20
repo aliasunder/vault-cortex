@@ -113,7 +113,7 @@ export const pdfReplySchema = z.discriminatedUnion("kind", [
      *  runs out. */
     oomPreference: z.enum(["applied", "unavailable", "unsupported"]),
     /** Why the preference is unavailable, for the parent to log. */
-    oomPreferenceError: z.string().optional(),
+    oomPreferenceError: errorTextSchema.optional(),
   }),
   z.object({
     kind: z.literal("index-result"),

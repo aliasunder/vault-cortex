@@ -442,7 +442,7 @@ Link queries use a `links` table populated during indexing:
 
    Extraction runs in the PDF child process (see **PDF extraction** below), and the text it returns is paged and capped like any other text read.
 
-   `raw: true` switches to page-image mode, which runs in the PDF child: each page is rendered at 2× scale via `unpdf`'s `renderPageAsImage` with `@napi-rs/canvas` (prebuilt Skia, no system deps), then fitted through the same byte-budget pipeline as regular images. The total image budget is divided evenly across rendered pages (capped at `MAX_PDF_RENDER_PAGES`, default 5). A render that would run past the request's deadline returns the pages it finished and says it stopped early. Scanned or image-only PDFs with no extractable text work in raw mode — the model's own vision handles recognition.
+   `raw: true` switches to page-image mode, which runs in the PDF child: each page is rendered at 2× scale via `unpdf`'s `renderPageAsImage` with `@napi-rs/canvas` (prebuilt Skia, no system deps), then fitted through the same byte-budget pipeline as regular images. The total image budget is divided evenly across rendered pages (capped at `MAX_PDF_RENDER_PAGES`, default 5). A render starts a page only when it predicts the page will finish before the request's deadline; otherwise it returns the pages it finished and says it stopped early. Scanned or image-only PDFs with no extractable text work in raw mode — the model's own vision handles recognition.
 
    **Fonts:** every PDF read, text extraction and page rendering alike, goes
    through `obsidian-markdown/pdf-engine.ts`, which swaps

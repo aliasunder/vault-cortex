@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises"
 import { describeError } from "../../utils/describe-error.js"
 import { limitSharpMemoryUse } from "../../utils/fit-image-to-byte-budget.js"
 import { pdfExtractionRequests } from "./pdf-extraction-requests.js"
-import { pdfRequestSchema, type PdfReply } from "./pdf-extraction-protocol.js"
+import { capErrorText, pdfRequestSchema, type PdfReply } from "./pdf-extraction-protocol.js"
 
 /**
  * The PDF extraction child process: it extracts PDF text, renders raw PDF pages and fits images,
@@ -35,7 +35,7 @@ const requestOomPreference = async (): Promise<
     return { oomPreference: "applied" }
   } catch (error) {
     // Reported through the ready reply, for the parent to log.
-    return { oomPreference: "unavailable", oomPreferenceError: describeError(error) }
+    return { oomPreference: "unavailable", oomPreferenceError: capErrorText(describeError(error)) }
   }
 }
 
