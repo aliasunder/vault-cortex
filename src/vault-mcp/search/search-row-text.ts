@@ -37,8 +37,8 @@ export const MAX_INDEXED_HTML_OR_SCRIPT_BYTES = 16 * 1024 * 1024
  *    client writes stays fully indexed. Change the two together. */
 const MAX_INDEXED_CANVAS_BYTES = 5 * 1024 * 1024
 
-/** True for a canvas over MAX_INDEXED_CANVAS_BYTES. Search never reads or parses such a
- *  canvas, so it is found by its name only and adds no links. */
+/** True for a canvas over MAX_INDEXED_CANVAS_BYTES. Search never parses such a canvas, so it
+ *  is found by its name only and adds no links. */
 export const isCanvasTooLargeToIndex = (fileBytes: number): boolean => {
   return fileBytes > MAX_INDEXED_CANVAS_BYTES
 }
@@ -83,7 +83,7 @@ export type FileSearchText =
   | { status: "name-only"; reason: "too-large" | "binary" | "invalid-utf8" }
 
 /** Reads an HTML page's or script's text, or says why its search row keeps only its name:
- *  - a page or script over MAX_INDEXED_HTML_OR_SCRIPT_BYTES is never read;
+ *  - a page or script over MAX_INDEXED_HTML_OR_SCRIPT_BYTES keeps only its name;
  *  - its text is kept only when its bytes are UTF-8 with no NUL byte in the first
  *    NUL_SEARCH_WINDOW_BYTES, the test
  *    vault_read_file applies, so search never holds text that a read refuses. */
@@ -98,7 +98,18 @@ const readHtmlOrScriptText = async (params: {
 
   if (tooLargeToRead) return { status: "name-only", reason: "too-large" }
 
-  const decodedSource = decodeTextBuffer(await readFile(params.absolutePath))
+  const sourceBytes = await readFile(params.absolutePath)
+
+  // The file can grow between the caller's stat and this read, so the bytes read are judged
+  // again before their text is kept or a page's text is extracted
+  const grewTooLargeToRead = isHtmlOrScriptTooLargeToRead({
+    filePath: params.absolutePath,
+    fileBytes: sourceBytes.length,
+  })
+
+  if (grewTooLargeToRead) return { status: "name-only", reason: "too-large" }
+
+  const decodedSource = decodeTextBuffer(sourceBytes)
 
   if (decodedSource.status !== "text") return { status: "name-only", reason: decodedSource.status }
   return { status: "text", text: decodedSource.text }
@@ -120,11 +131,20 @@ export const readFileSearchText = async (params: {
   switch (params.searchRowReader) {
     // A canvas is read whole, because its links need the whole JSON, and it decodes leniently
     // like a text file.
-    case "canvas":
+    case "canvas": {
       if (isCanvasTooLargeToIndex(params.fileBytes)) {
         return { status: "name-only", reason: "too-large" }
       }
-      return { status: "text", text: await readFile(absolutePath, "utf8") }
+
+      const canvasBytes = await readFile(absolutePath)
+
+      // The file can grow between the caller's stat and this read, so the bytes read are
+      // judged again before anything parses them
+      if (isCanvasTooLargeToIndex(canvasBytes.length)) {
+        return { status: "name-only", reason: "too-large" }
+      }
+      return { status: "text", text: canvasBytes.toString("utf8") }
+    }
     // The read stops at the caller's limit, and decodes leniently, so a stray invalid byte or
     // NUL padding keeps the file in search.
     case "text": {

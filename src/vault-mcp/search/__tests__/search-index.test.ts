@@ -5598,7 +5598,8 @@ describe("rebuildFromVault filesystem failures", () => {
       await rebuilt.pdfPass
 
       expect(rebuilt.count).toBe(1)
-      expect(readSpy).toHaveBeenCalledWith(filePath, ...(fileName.endsWith(".pdf") ? [] : ["utf8"]))
+      // A note is read as UTF-8 text; a canvas and a PDF are read as bytes
+      expect(readSpy).toHaveBeenCalledWith(filePath, ...(fileName.endsWith(".md") ? ["utf8"] : []))
       expect(warnSpy).toHaveBeenCalledExactlyOnceWith(warning, {
         path: fileName,
         error: "[Error]: controlled read failure",
