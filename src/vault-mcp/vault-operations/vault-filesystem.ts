@@ -1600,7 +1600,7 @@ const listAssets = async (
  *  one sentinel byte — a file that grows between stat and read (a sync race)
  *  is rejected instead of ballooning memory or serving torn content.
  *  The path is read as a stored name (resolveStoredPath), because
- *  pdf-extraction-child.ts also passes names from the vault when it indexes
+ *  pdf-extraction-requests.ts also passes names from the vault when it indexes
  *  PDFs; assetOperations.readAssetContent turns a client's "\" into "/" first. */
 const readAsset = async (
   params: { vaultPath: string; path: string; maxBytes: number },

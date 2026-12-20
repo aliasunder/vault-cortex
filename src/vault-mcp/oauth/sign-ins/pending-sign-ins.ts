@@ -5,6 +5,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto"
 import { DateTime } from "luxon"
 import { safeEqual } from "../../../auth.js"
 import type { Logger } from "../../../logger.js"
+import type { SignInApproval } from "../db/sign-ins-store.js"
 import { OAuthError } from "../utils/oauth-error.js"
 import { VAULT_SCOPE, type AccessTokens } from "./access-tokens.js"
 import type { ApprovedSignIn } from "./active-sign-ins.js"
@@ -91,6 +92,21 @@ const verifierMatchesChallenge = (pkce: {
   return safeEqual(verifierHash, pkce.codeChallenge)
 }
 
+/** The member's name for the consent log line, or undefined for the server's
+ *  token, so the line leaves the field out. */
+const approvingMemberName = (approval: SignInApproval): string | undefined => {
+  switch (approval.approver) {
+    case "server_token":
+      return undefined
+    case "member":
+      return approval.name
+    default: {
+      const unhandledApproval: never = approval
+      throw new Error(`unhandled sign-in approver: ${JSON.stringify(unhandledApproval)}`)
+    }
+  }
+}
+
 export const createPendingSignIns = ({
   accessTokens,
   memberApprovals,
@@ -154,8 +170,9 @@ export const createPendingSignIns = ({
       throw new OAuthError("invalid_request", "Authorization request parameters are too large")
     }
     pendingRequests.set(requestId, {
-      // A deep copy of `heldRequest`, so the stored request shares no object
-      // with the caller's.
+      // A deep copy of `heldRequest`, whose `app` is the caller's object, so a
+      // later change to that object cannot change the app the person is asked
+      // to approve.
       ...structuredClone(heldRequest),
       expiresAt: DateTime.now().plus({ seconds: PENDING_REQUEST_TTL_S }),
     })
@@ -206,7 +223,7 @@ export const createPendingSignIns = ({
     }
     const tokenMatch = memberApprovals.matchConsentToken(submittedToken)
 
-    if (tokenMatch.status === "wrong_token") return tokenMatch
+    if (tokenMatch.status === "wrong_token") return { status: "wrong_token" }
     pendingRequests.delete(requestId)
 
     const code = randomBytes(32).toString("hex")
@@ -220,7 +237,7 @@ export const createPendingSignIns = ({
       codeChallenge: pending.params.codeChallenge,
       expiresAt: DateTime.now().plus({ seconds: AUTH_CODE_TTL_S }),
     })
-    const approvedBy = tokenMatch.approval?.name
+    const approvedBy = approvingMemberName(tokenMatch.approval)
     reqLogger.info("oauth_consent_approved", { approvedBy })
     return { status: "approved", code }
   }

@@ -1,11 +1,22 @@
 import { describe, expect, it } from "vitest"
-import { pdfReplySchema, pdfRequestSchema } from "../pdf-extraction-protocol.js"
+import { capErrorText, pdfReplySchema, pdfRequestSchema } from "../pdf-extraction-protocol.js"
 
 const requestFields = {
   requestId: 7,
   vaultPath: "/vault",
   path: "paper.pdf",
   maxFileBytes: 1_000_000,
+  deadlineAt: 1_700_000_020_000,
+}
+
+const fittedImage = {
+  data: Buffer.from("fitted").toString("base64"),
+  mimeType: "image/webp",
+  width: 245,
+  height: 317,
+  originalWidth: 1224,
+  originalHeight: 1584,
+  recompressed: true,
 }
 
 describe("PDF extraction protocol", () => {
@@ -63,7 +74,13 @@ describe("PDF extraction protocol", () => {
     },
     {
       label: "a missing budget",
-      request: { kind: "index", requestId: 0, vaultPath: "/vault", path: "paper.pdf" },
+      request: {
+        kind: "index",
+        requestId: 0,
+        vaultPath: "/vault",
+        path: "paper.pdf",
+        deadlineAt: 1_700_000_020_000,
+      },
       rejectedPath: ["maxFileBytes"],
     },
     {
@@ -80,6 +97,27 @@ describe("PDF extraction protocol", () => {
       label: "a nonnumeric window",
       request: { ...requestFields, kind: "read", startLine: "10" },
       rejectedPath: ["startLine"],
+    },
+    {
+      label: "a request with no deadline",
+      request: {
+        kind: "read",
+        requestId: 0,
+        vaultPath: "/vault",
+        path: "paper.pdf",
+        maxFileBytes: 1,
+      },
+      rejectedPath: ["deadlineAt"],
+    },
+    {
+      label: "an image request with no output budget",
+      request: { ...requestFields, kind: "image" },
+      rejectedPath: ["maxImageOutputBytes"],
+    },
+    {
+      label: "a page request with no page cap",
+      request: { ...requestFields, kind: "pages", maxImageOutputBytes: 49_152 },
+      rejectedPath: ["maxPdfRenderPages"],
     },
   ])("rejects $label before the child can dispatch it", ({ request, rejectedPath }) => {
     const parsed = pdfRequestSchema.safeParse(request)
@@ -140,14 +178,154 @@ describe("PDF extraction protocol", () => {
       rejectedPaths: [["message"]],
     },
     {
+      label: "a failure message longer than the error text limit",
+      reply: { kind: "failure", requestId: 7, name: "Error", message: "x".repeat(8193) },
+      rejectedPaths: [["message"]],
+    },
+    {
+      label: "a page failure longer than the error text limit",
+      reply: {
+        kind: "pages-result",
+        requestId: 7,
+        result: {
+          pages: [],
+          totalPages: 1,
+          fileBytes: 50_000,
+          pageFailures: [{ pageNumber: 1, error: "x".repeat(8193) }],
+        },
+      },
+      rejectedPaths: [["result", "pageFailures", 0, "error"]],
+    },
+    {
+      label: "a failure name longer than the error text limit",
+      reply: { kind: "failure", requestId: 7, name: "x".repeat(8193), message: "failed" },
+      rejectedPaths: [["name"]],
+    },
+    {
+      label: "a failure cause longer than the error text limit",
+      reply: {
+        kind: "failure",
+        requestId: 7,
+        name: "Error",
+        message: "failed",
+        cause: "x".repeat(8193),
+      },
+      rejectedPaths: [["cause"]],
+    },
+    {
+      label: "a page failure cause longer than the error text limit",
+      reply: {
+        kind: "pages-result",
+        requestId: 7,
+        result: {
+          pages: [],
+          totalPages: 1,
+          fileBytes: 50_000,
+          pageFailures: [{ pageNumber: 1, error: "failed", cause: "x".repeat(8193) }],
+        },
+      },
+      rejectedPaths: [["result", "pageFailures", 0, "cause"]],
+    },
+    {
+      label: "a render stop error longer than the error text limit",
+      reply: {
+        kind: "pages-result",
+        requestId: 7,
+        result: {
+          pages: [],
+          totalPages: 2,
+          fileBytes: 50_000,
+          pageFailures: [],
+          stop: { reason: "cleanup", afterPage: 1, error: "x".repeat(8193) },
+        },
+      },
+      rejectedPaths: [["result", "stop", "error"]],
+    },
+    {
+      label: "an OOM preference error longer than the error text limit",
+      reply: { kind: "ready", oomPreference: "unavailable", oomPreferenceError: "x".repeat(8193) },
+      rejectedPaths: [["oomPreferenceError"]],
+    },
+    {
       label: "an unknown OOM preference",
       reply: { kind: "ready", oomPreference: "assumed" },
       rejectedPaths: [["oomPreference"]],
+    },
+    {
+      label: "an image whose bytes are not a string",
+      reply: {
+        kind: "image-result",
+        requestId: 7,
+        result: { fitted: { ...fittedImage, data: [1, 2, 3] }, fileBytes: 14 },
+      },
+      rejectedPaths: [["result", "fitted", "data"]],
+    },
+    {
+      label: "a render stop with an unknown reason",
+      reply: {
+        kind: "pages-result",
+        requestId: 7,
+        result: {
+          pages: [],
+          totalPages: 2,
+          fileBytes: 50_000,
+          pageFailures: [],
+          stop: { reason: "memory", afterPage: 1 },
+        },
+      },
+      rejectedPaths: [["result", "stop", "reason"]],
     },
   ])("rejects $label instead of accepting another result shape", ({ reply, rejectedPaths }) => {
     const parsed = pdfReplySchema.safeParse(reply)
 
     expect(parsed.error?.issues.map((issue) => issue.path)).toEqual(rejectedPaths)
+  })
+
+  it("keeps error text within 4,096 code points as it is", () => {
+    expect(capErrorText("😀".repeat(4096))).toBe("😀".repeat(4096))
+  })
+
+  it("cuts error text past 4,096 code points to 4,095 and an ellipsis", () => {
+    expect(capErrorText("😀".repeat(4097))).toBe(`${"😀".repeat(4095)}…`)
+  })
+
+  it("accepts a failure message at the error text limit, cut by capErrorText", () => {
+    const message = capErrorText("😀".repeat(10_000))
+    const reply = { kind: "failure", requestId: 7, name: "Error", message }
+
+    expect(pdfReplySchema.parse(reply)).toEqual(reply)
+  })
+
+  it("carries image and page requests with their output budgets across serialization", () => {
+    const imageRequest = { ...requestFields, kind: "image", maxImageOutputBytes: 49_152 }
+    const pagesRequest = {
+      ...requestFields,
+      kind: "pages",
+      maxImageOutputBytes: 49_152,
+      maxPdfRenderPages: 5,
+    }
+
+    expect(pdfRequestSchema.parse(JSON.parse(JSON.stringify(imageRequest)))).toEqual(imageRequest)
+    expect(pdfRequestSchema.parse(JSON.parse(JSON.stringify(pagesRequest)))).toEqual(pagesRequest)
+  })
+
+  it("carries a page result's pages, failures and stop across serialization", () => {
+    const reply = {
+      kind: "pages-result",
+      requestId: 7,
+      result: {
+        pages: [{ pageNumber: 2, fitted: fittedImage, originalBytes: 508_679 }],
+        title: "Visual Doc",
+        totalPages: 5,
+        fileBytes: 50_000,
+        pageFailures: [
+          { pageNumber: 1, error: "[Error]: render failed", cause: "[Error]: bad image" },
+        ],
+        stop: { reason: "cleanup", afterPage: 2, error: "[Error]: page 2 is still rendering" },
+      },
+    }
+
+    expect(pdfReplySchema.parse(JSON.parse(JSON.stringify(reply)))).toEqual(reply)
   })
 
   it("keeps only controlled failure fields when the child adds internal details", () => {

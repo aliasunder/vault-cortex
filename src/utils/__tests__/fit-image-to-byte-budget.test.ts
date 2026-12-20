@@ -1,7 +1,7 @@
-import { describe, it, expect } from "vitest"
-import { crc32 } from "node:zlib"
+import { describe, it, expect, onTestFinished, vi } from "vitest"
 import sharp from "sharp"
-import { fitImageToByteBudget } from "../fit-image-to-byte-budget.js"
+import { buildPngChunk } from "../../__tests__/helpers/png-chunk.js"
+import { fitImageToByteBudget, limitSharpMemoryUse } from "../fit-image-to-byte-budget.js"
 
 /** Gaussian-noise fixture — noise resists compression, so size assertions
  *  exercise the real descent logic instead of trivially fitting. */
@@ -28,15 +28,6 @@ const noiseImage = (params: {
  *  read the size and refuse an image over its pixel limit (about 268 million
  *  pixels) without the test allocating one. */
 const pngHeaderOnly = (params: { width: number; height: number }): Buffer => {
-  const buildChunk = (chunkType: string, chunkData: Buffer): Buffer => {
-    const lengthField = Buffer.alloc(4)
-    lengthField.writeUInt32BE(chunkData.length)
-    const typeAndData = Buffer.concat([Buffer.from(chunkType, "ascii"), chunkData])
-    const checksumField = Buffer.alloc(4)
-    checksumField.writeUInt32BE(crc32(typeAndData))
-    return Buffer.concat([lengthField, typeAndData, checksumField])
-  }
-
   const imageHeader = Buffer.alloc(13)
   imageHeader.writeUInt32BE(params.width, 0)
   imageHeader.writeUInt32BE(params.height, 4)
@@ -47,9 +38,9 @@ const pngHeaderOnly = (params: { width: number; height: number }): Buffer => {
   const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
   return Buffer.concat([
     pngSignature,
-    buildChunk("IHDR", imageHeader),
-    buildChunk("IDAT", Buffer.alloc(0)),
-    buildChunk("IEND", Buffer.alloc(0)),
+    buildPngChunk("IHDR", imageHeader),
+    buildPngChunk("IDAT", Buffer.alloc(0)),
+    buildPngChunk("IEND", Buffer.alloc(0)),
   ])
 }
 
@@ -175,9 +166,29 @@ describe("fitImageToByteBudget", () => {
       // enumerable message, which an Error built here never equals
       await expect(fitImageToByteBudget({ buffer, budgetBytes: 49152 })).rejects.toMatchObject({
         message:
-          "could not decode image (the file is empty, damaged, not an image, or over about 268 million pixels)",
+          "could not decode image (the file is empty, damaged, not a JPEG, PNG, GIF or WebP image, or over about 268 million pixels)",
         cause: { message: decoderMessage },
       })
     },
   )
+})
+
+describe("limitSharpMemoryUse", () => {
+  it("turns off sharp's operation cache and runs libvips on one thread", () => {
+    // The setters are stubbed with today's values, so this file's other tests keep running sharp
+    // with its defaults.
+    const currentCache = sharp.cache()
+    const currentConcurrency = sharp.concurrency()
+    const cache = vi.spyOn(sharp, "cache").mockReturnValue(currentCache)
+    const concurrency = vi.spyOn(sharp, "concurrency").mockReturnValue(currentConcurrency)
+    onTestFinished(() => {
+      cache.mockRestore()
+      concurrency.mockRestore()
+    })
+
+    limitSharpMemoryUse()
+
+    expect(cache).toHaveBeenCalledExactlyOnceWith(false)
+    expect(concurrency).toHaveBeenCalledExactlyOnceWith(1)
+  })
 })
