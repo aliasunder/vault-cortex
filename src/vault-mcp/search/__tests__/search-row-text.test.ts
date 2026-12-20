@@ -12,6 +12,7 @@ import { getUtf8BytePrefix } from "../../../utils/get-utf8-byte-prefix.js"
 import { svgPathData } from "./helpers/svg-path-data.js"
 import { MCP_JSON_BODY_LIMIT_BYTES } from "../../mcp-core/utils/mcp-request-limits.js"
 import {
+  fileTextToIndexedText,
   isCanvasTooLargeToIndex,
   isHtmlOrScriptTooLargeToRead,
   readFileSearchText,
@@ -102,12 +103,6 @@ describe("readFileSearchText on a canvas", () => {
     })
   })
 
-  it("indexes a canvas whole up to the largest text file a client can write, and no larger", () => {
-    // Ties the two limits together: a client-written canvas must stay fully indexed
-    expect(isCanvasTooLargeToIndex(MCP_JSON_BODY_LIMIT_BYTES)).toBe(false)
-    expect(isCanvasTooLargeToIndex(MCP_JSON_BODY_LIMIT_BYTES + 1)).toBe(true)
-  })
-
   it("keeps only the name of a canvas over the limit, without reading it", async () => {
     // The file on disk is small, so a read would return its text: a name-only result shows the
     // size alone decided it
@@ -115,6 +110,46 @@ describe("readFileSearchText on a canvas", () => {
       status: "name-only",
       reason: "too-large",
     })
+  })
+})
+
+describe("isCanvasTooLargeToIndex", () => {
+  it("indexes a canvas whole up to the largest text file a client can write, and no larger", () => {
+    // Ties the two limits together: a client-written canvas must stay fully indexed
+    expect(isCanvasTooLargeToIndex(MCP_JSON_BODY_LIMIT_BYTES)).toBe(false)
+    expect(isCanvasTooLargeToIndex(MCP_JSON_BODY_LIMIT_BYTES + 1)).toBe(true)
+  })
+})
+
+describe("fileTextToIndexedText on a canvas", () => {
+  // Test-owned copy of the limit, so a changed constant fails these tests
+  const canvasLimitBytes = 5 * 1024 * 1024
+  const canvasJson = JSON.stringify({
+    nodes: [{ id: "a", type: "text", text: "amberlabel", x: 0, y: 0, width: 100, height: 100 }],
+    edges: [],
+  })
+
+  it("indexes a canvas at the limit by its outline", () => {
+    expect(
+      fileTextToIndexedText({
+        filePath: "board.canvas",
+        fileText: canvasJson,
+        fileBytes: canvasLimitBytes,
+      }),
+    ).toBe("# Canvas: 1 node, 0 edges\n\n[text]\namberlabel")
+  })
+
+  it.each([
+    { label: "its JSON", fileText: canvasJson },
+    { label: "the empty text a name-only row passes", fileText: "" },
+  ])("indexes no text for a canvas over the limit, passed $label", ({ fileText }) => {
+    expect(
+      fileTextToIndexedText({
+        filePath: "board.canvas",
+        fileText,
+        fileBytes: canvasLimitBytes + 1,
+      }),
+    ).toBe("")
   })
 })
 

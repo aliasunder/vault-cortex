@@ -63,12 +63,8 @@ describe("createLink", () => {
       logger,
     )
 
-    expect(link.code).toMatch(/^[A-Za-z0-9_-]{43}$/)
-    expect({
-      url: link.url,
-      maxBytes: link.maxBytes,
-      expiresAt: link.expiresAt.toUTC().toISO(),
-    }).toEqual({
+    expect({ ...link, expiresAt: link.expiresAt.toUTC().toISO() }).toEqual({
+      code: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
       url: UPLOAD_URL,
       maxBytes: TEST_MAX_FILE_BYTES,
       expiresAt: "2026-12-19T12:05:00.000Z",

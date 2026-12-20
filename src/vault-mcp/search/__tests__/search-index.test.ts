@@ -7966,6 +7966,16 @@ describe("link rows", () => {
     // One byte over 5 MiB, a test-owned copy of the limit
     const overLimitBytes = 5 * 1024 * 1024 + 1
 
+    expect(readLinkRows()).toEqual([
+      {
+        source: "board.canvas",
+        target: "Plan.pdf",
+        link_text: "Plan.pdf",
+        link_kind: "file-card",
+        link_name: "plan.pdf",
+      },
+    ])
+
     searchIndex.upsertFileNameOnly(
       { filePath: "board.canvas", fileStat: testStat(6000, overLimitBytes) },
       logger,
@@ -13651,6 +13661,46 @@ describe("files indexed by name only", () => {
     ).toEqual([[], []])
     // A file inside a hidden folder gets no row, so its name never matches either
     expect(await searchPaths("hiddenshot")).toEqual([])
+  })
+
+  it("indexes a canvas over 5 MiB by its name only after a rebuild, with no links", async () => {
+    const planCard = {
+      id: "plan",
+      type: "file",
+      file: "Plan.pdf",
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+    }
+    const smallCanvas = JSON.stringify({ nodes: [planCard], edges: [] })
+    // A text card of 6 MiB puts the file past the 5 MiB canvas limit, a test-owned copy of it
+    const paddingCard = { id: "pad", type: "text", text: "x".repeat(6 * 1024 * 1024) }
+    const bigCanvas = JSON.stringify({
+      nodes: [planCard, { ...paddingCard, x: 0, y: 100, width: 100, height: 100 }],
+      edges: [],
+    })
+    const { database } = await createVaultIndex({
+      files: [
+        { path: "big.canvas", content: bigCanvas },
+        { path: "small.canvas", content: smallCanvas },
+      ],
+    })
+
+    expect(
+      database.prepare("SELECT path, title, content, bytes FROM file_content ORDER BY path").all(),
+    ).toEqual([
+      { path: "big.canvas", title: "big", content: "", bytes: Buffer.byteLength(bigCanvas) },
+      {
+        path: "small.canvas",
+        title: "small",
+        content: "# Canvas: 1 node, 0 edges\n\n[file] → Plan.pdf",
+        bytes: Buffer.byteLength(smallCanvas),
+      },
+    ])
+    expect(database.prepare("SELECT source, target FROM links ORDER BY source").all()).toEqual([
+      { source: "small.canvas", target: "Plan.pdf" },
+    ])
   })
 
   it("embeds a content-bearing file but no name-only file after a rebuild", async () => {
