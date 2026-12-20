@@ -74,14 +74,17 @@ describe("buildInUseNameQuestion", () => {
     )
   })
 
-  it("asks the plain question when the existing install's folder is unknown", () => {
+  it("says where a CLI install's folder usually is when the existing install's folder is unknown", () => {
     const question = buildInUseNameQuestion({
       requestedName: "work",
       existingInstallDir: undefined,
     })
 
     expect(question).toBe(
-      'An install named "work" already exists on this machine (its container or data volumes are here). What should this install do?',
+      'An install named "work" already exists on this machine (its container or data volumes are here).\n' +
+        "To use that install instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
+        "A CLI install's folder is where its .env is: by default vault-cortex inside the folder you first ran init from.\n" +
+        "What should this install do?",
     )
   })
 })

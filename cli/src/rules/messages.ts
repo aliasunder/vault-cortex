@@ -283,9 +283,10 @@ export const describeOtherInstalls = (
 }
 
 /**
- * The question init asks when the name is taken. When Docker knows the
- * existing install's folder, it names it, so a user who ran init from the
- * wrong folder can stop and use that install.
+ * The question init asks when the name is taken, with how a user who ran init
+ * from the wrong folder can stop and use that install instead. It names the
+ * existing install's folder when Docker knows it, and otherwise says where a
+ * CLI install's folder usually is.
  */
 export const buildInUseNameQuestion = (params: {
   requestedName: string
@@ -294,7 +295,12 @@ export const buildInUseNameQuestion = (params: {
   const { requestedName, existingInstallDir } = params
 
   if (!existingInstallDir) {
-    return `An install named "${requestedName}" already exists on this machine (its container or data volumes are here). What should this install do?`
+    return (
+      `An install named "${requestedName}" already exists on this machine (its container or data volumes are here).\n` +
+      `To use that install instead, press Ctrl-C and use its folder: ${MANAGE_FROM_FOLDER}.\n` +
+      `${CLI_DEFAULT_FOLDER_HINT}\n` +
+      "What should this install do?"
+    )
   }
   return (
     `An install named "${requestedName}" already exists on this machine, in ${existingInstallDir}.\n` +

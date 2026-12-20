@@ -21,11 +21,7 @@ import {
   type EnvValues,
 } from "../rules/env-values.js"
 import { withPublicUrlOverride, type InstanceIdentity } from "../rules/env-edits.js"
-import {
-  buildInstallList,
-  isContainerInstall,
-  type ContainerInstall,
-} from "../rules/install-list.js"
+import { buildContainerInstalls, type ContainerInstall } from "../rules/install-list.js"
 import {
   buildInUseNameQuestion,
   describeEnvFix,
@@ -95,12 +91,12 @@ const isInstanceNameInUse = (
 }
 
 /**
- * The Vault Cortex containers Docker shows, without leftover data volumes,
- * which have no folder to go back to; none when Docker can't list them.
+ * The Vault Cortex containers Docker shows; none when Docker can't list them.
+ * Leftover data volumes are not read: they have no folder to go back to.
  */
 const readContainerInstalls = (docker: DockerRunner): ContainerInstall[] => {
-  const installSources = docker.listInstallSources()
-  return installSources ? buildInstallList(installSources).filter(isContainerInstall) : []
+  const containers = docker.listContainers()
+  return containers ? buildContainerInstalls(containers) : []
 }
 
 /**

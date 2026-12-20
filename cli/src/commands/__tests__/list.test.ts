@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import type { DockerRunner, InspectedContainer } from "../../adapters/docker.js"
+import type { InstallSources } from "../../rules/install-list.js"
 import {
   createScriptedPrompts,
   dockerDown,
@@ -22,8 +23,12 @@ const container = (
   }
 }
 
-const dockerListing = (sources: ReturnType<DockerRunner["listInstallSources"]>): DockerRunner => {
-  return { ...dockerReady, listInstallSources: () => sources }
+const dockerListing = (sources: InstallSources): DockerRunner => {
+  return {
+    ...dockerReady,
+    listContainers: () => sources.containers,
+    listVolumeNames: () => sources.volumeNames,
+  }
 }
 
 const UNKNOWN_FOLDER_NOTE =
@@ -146,13 +151,29 @@ describe("runList", () => {
     expect(scripted.prints).toEqual([])
   })
 
-  it("exits 1 when Docker answers but cannot list its containers and volumes", async () => {
+  it("exits 1 when Docker answers but cannot list its containers", async () => {
     const scripted = createScriptedPrompts()
+    const docker = { ...dockerReady, listContainers: () => undefined }
 
-    const exitCode = await runList({ prompts: scripted.prompts, docker: dockerListing(undefined) })
+    const exitCode = await runList({ prompts: scripted.prompts, docker })
 
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual(["Docker could not list its containers and volumes."])
     expect(scripted.outros).toEqual([])
+  })
+
+  it("exits 1 when Docker lists the containers but not the volumes", async () => {
+    const scripted = createScriptedPrompts()
+    const docker = {
+      ...dockerReady,
+      listContainers: () => [container({ name: "work", installDir: "/home/jane/work" })],
+      listVolumeNames: () => undefined,
+    }
+
+    const exitCode = await runList({ prompts: scripted.prompts, docker })
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual(["Docker could not list its containers and volumes."])
+    expect(scripted.prints).toEqual([])
   })
 })

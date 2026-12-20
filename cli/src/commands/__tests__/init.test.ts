@@ -2419,7 +2419,10 @@ const readIdentityLines = (targetDir: string): string[] => {
 }
 
 const IN_USE_QUESTION =
-  'An install named "vault-cortex" already exists on this machine (its container or data volumes are here). What should this install do?'
+  'An install named "vault-cortex" already exists on this machine (its container or data volumes are here).\n' +
+  "To use that install instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
+  "A CLI install's folder is where its .env is: by default vault-cortex inside the folder you first ran init from.\n" +
+  "What should this install do?"
 const NAME_QUESTION = "Name for this install (lowercase letters, digits, - and _):"
 const PORT_QUESTION = "Host port for the server:"
 const nameCheckSkippedWarning = (instanceName: string): string => {
@@ -3998,22 +4001,17 @@ describe("runInit re-run keeps the instance identity", () => {
 })
 
 describe("runInit names the installs already on the machine", () => {
-  const listingOneInstall = (
-    installDir: string | undefined,
-  ): DockerRunner["listInstallSources"] => {
-    return () => ({
-      containers: [
-        {
-          name: "vault-cortex",
-          usesVaultCortexImage: true,
-          status: "running",
-          hostPort: 8000,
-          installDir,
-          mounts: [{ type: "bind", name: "", destination: "/vault" }],
-        },
-      ],
-      volumeNames: ["vault-cortex_mcp_data"],
-    })
+  const listingOneInstall = (installDir: string | undefined): DockerRunner["listContainers"] => {
+    return () => [
+      {
+        name: "vault-cortex",
+        usesVaultCortexImage: true,
+        status: "running",
+        hostPort: 8000,
+        installDir,
+        mounts: [{ type: "bind", name: "", destination: "/vault" }],
+      },
+    ]
   }
 
   it("names the existing install's folder in the name-in-use question", async () => {
@@ -4025,7 +4023,7 @@ describe("runInit names the installs already on the machine", () => {
         prompts: scripted.prompts,
         docker: {
           ...dockerWithExisting(["vault-cortex"]),
-          listInstallSources: listingOneInstall("/home/jane/vault-cortex"),
+          listContainers: listingOneInstall("/home/jane/vault-cortex"),
         },
         fetchFn: fetchNever,
       },
@@ -4039,7 +4037,7 @@ describe("runInit names the installs already on the machine", () => {
     )
   })
 
-  it("keeps the plain name-in-use question when Docker knows no folder", async () => {
+  it("says where a CLI install's folder usually is when Docker knows no folder", async () => {
     const scripted = createScriptedPrompts(["own-name", "work", "8001", [], false])
 
     await runInit(
@@ -4048,7 +4046,7 @@ describe("runInit names the installs already on the machine", () => {
         prompts: scripted.prompts,
         docker: {
           ...dockerWithExisting(["vault-cortex"]),
-          listInstallSources: listingOneInstall(undefined),
+          listContainers: listingOneInstall(undefined),
         },
         fetchFn: fetchNever,
       },
@@ -4067,7 +4065,7 @@ describe("runInit names the installs already on the machine", () => {
         prompts: scripted.prompts,
         docker: {
           ...dockerReadyEmptyHost,
-          listInstallSources: listingOneInstall("/home/jane/vault-cortex"),
+          listContainers: listingOneInstall("/home/jane/vault-cortex"),
         },
         fetchFn: fetchNever,
       },
@@ -4097,22 +4095,21 @@ describe("runInit names the installs already on the machine", () => {
     ])
   })
 
-  it("leaves data-only volumes out of the note, since they have no folder to go back to", async () => {
+  it("reads no volume names, since leftover data volumes have no folder to go back to", async () => {
     const targetDir = makeTargetDir()
+    const listVolumeNames = vi.fn(() => ["old_mcp_data"])
     const scripted = createScriptedPrompts([[], false])
 
     await runInit(
       { mode: "local", vaultPath: makeVault(), dir: targetDir, instanceName: "work" },
       {
         prompts: scripted.prompts,
-        docker: {
-          ...dockerReadyEmptyHost,
-          listInstallSources: () => ({ containers: [], volumeNames: ["old_mcp_data"] }),
-        },
+        docker: { ...dockerReadyEmptyHost, listVolumeNames },
         fetchFn: fetchNever,
       },
     )
 
+    expect(listVolumeNames).not.toHaveBeenCalled()
     expect(scripted.logs).toEqual([
       `${join(targetDir, ".env")} — created`,
       "Generated MCP auth token (saved to .env).",
@@ -4120,19 +4117,19 @@ describe("runInit names the installs already on the machine", () => {
   })
 
   it("reads no install list when Docker is not running", async () => {
-    const listInstallSources = vi.fn(listingOneInstall("/home/jane/vault-cortex"))
+    const listContainers = vi.fn(listingOneInstall("/home/jane/vault-cortex"))
     const scripted = createScriptedPrompts([[], false])
 
     const exitCode = await runInit(
       { mode: "local", vaultPath: makeVault(), dir: makeTargetDir(), instanceName: "work" },
       {
         prompts: scripted.prompts,
-        docker: { ...dockerDown, listInstallSources },
+        docker: { ...dockerDown, listContainers },
         fetchFn: fetchNever,
       },
     )
 
     expect(exitCode).toBe(0)
-    expect(listInstallSources).not.toHaveBeenCalled()
+    expect(listContainers).not.toHaveBeenCalled()
   })
 })

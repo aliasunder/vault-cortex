@@ -142,12 +142,6 @@ export type InspectedContainer = {
   mounts: ReadonlyArray<InspectedMount>
 }
 
-/** Every container and every volume name on the machine, for working out its installs. */
-export type InstallSources = {
-  containers: ReadonlyArray<InspectedContainer>
-  volumeNames: ReadonlyArray<string>
-}
-
 /** A container's current run, from `docker container inspect`. */
 export type ContainerState = {
   /**
@@ -189,10 +183,12 @@ export type DockerRunner = {
    */
   publishedHostPorts: () => ReadonlyArray<PublishedPort> | undefined
   /**
-   * Every container (any image, running or stopped) and every volume name.
-   * Undefined when the runtime can't list them.
+   * Every container on the machine, any image, running or stopped. Undefined
+   * when the runtime can't list them.
    */
-  listInstallSources: () => InstallSources | undefined
+  listContainers: () => ReadonlyArray<InspectedContainer> | undefined
+  /** Every volume's name. Undefined when the runtime can't list them. */
+  listVolumeNames: () => ReadonlyArray<string> | undefined
   /**
    * Streams `docker logs` to the terminal; resolves with the docker
    * process's exit code once the stream ends.
@@ -688,19 +684,23 @@ export const parseInspectedContainers = (
 }
 
 /**
- * How long one read behind `list` and init's note of the other installs (the
- * container list, the container inspect, the volume list) may take:
+ * How long one read behind `list`, init's note of the other installs and the
+ * folder its name-in-use question names (the container list, the container
+ * inspect, the volume list) may take:
  * - Docker can answer `docker info` and then hang on a later call. A read
  *   still running at this limit counts as one Docker could not answer, and
- *   both callers then show less, with nothing removed.
+ *   each caller then shows less, with nothing removed.
  * - A machine with hundreds of containers answers in a few seconds.
  */
 const DOCKER_LISTING_TIMEOUT_MS = 30_000
 
 /**
- * The most output the container inspect keeps. Each container's line carries
- * its image's labels, about 1.7 KB for the Vault Cortex image, so Node's 1 MiB
- * default would fail on a machine with a few hundred containers.
+ * The most output an inspect of every container keeps. Node's 1 MiB default
+ * fails on a machine with a few hundred containers, or a few that publish
+ * port ranges:
+ * - The list template's line carries the image's labels, about 1.7 KB for the
+ *   Vault Cortex image.
+ * - The port template's line carries one entry per published port.
  */
 const CONTAINER_INSPECT_MAX_BUFFER_BYTES = 16 * 1024 * 1024
 
@@ -737,16 +737,6 @@ const inspectContainers = (
 
 const listContainerIds = (): string[] | undefined => {
   const listResult = spawnSync("docker", ["container", "ls", "-aq"], {
-    encoding: "utf8",
-    timeout: DOCKER_LISTING_TIMEOUT_MS,
-  })
-
-  if (listResult.status !== 0) return undefined
-  return listResult.stdout.split("\n").filter(Boolean)
-}
-
-const listVolumeNames = (): string[] | undefined => {
-  const listResult = spawnSync("docker", ["volume", "ls", "--format", "{{.Name}}"], {
     encoding: "utf8",
     timeout: DOCKER_LISTING_TIMEOUT_MS,
   })
@@ -840,7 +830,7 @@ export const createDockerRunner = (): DockerRunner => ({
     const inspectResult = spawnSync(
       "docker",
       ["container", "inspect", "--format", PUBLISHED_PORTS_FORMAT, ...containerIds],
-      { encoding: "utf8" },
+      { encoding: "utf8", maxBuffer: CONTAINER_INSPECT_MAX_BUFFER_BYTES },
     )
 
     if (inspectResult.error) return undefined
@@ -848,17 +838,20 @@ export const createDockerRunner = (): DockerRunner => ({
     // makes inspect exit 1, but it still prints the others.
     return parsePublishedHostPorts(inspectResult.stdout)
   },
-  listInstallSources: () => {
+  listContainers: () => {
     const containerIds = listContainerIds()
 
     if (!containerIds) return undefined
-    const containers = inspectContainers(containerIds)
+    return inspectContainers(containerIds)
+  },
+  listVolumeNames: () => {
+    const listResult = spawnSync("docker", ["volume", "ls", "--format", "{{.Name}}"], {
+      encoding: "utf8",
+      timeout: DOCKER_LISTING_TIMEOUT_MS,
+    })
 
-    if (!containers) return undefined
-    const volumeNames = listVolumeNames()
-
-    if (!volumeNames) return undefined
-    return { containers, volumeNames }
+    if (listResult.status !== 0) return undefined
+    return listResult.stdout.split("\n").filter(Boolean)
   },
   // Async spawn, not spawnSync: --follow streams until interrupted, and the
   // exit code must be observable after the stream closes.

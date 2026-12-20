@@ -4,7 +4,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 
-// The real spawnSync runs; the spy only records the options each read passes.
+// The real child_process functions run; the spy lets a test check the
+// command, arguments and options of each spawnSync call.
 vi.mock("node:child_process", { spy: true })
 
 import {
@@ -801,7 +802,7 @@ describe("publishedHostPorts", () => {
         "{{.Name}} {{.State.Running}} {{json .HostConfig.PortBindings}}",
         "id-one",
       ],
-      { encoding: "utf8" },
+      { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
     )
   })
 
@@ -840,6 +841,23 @@ describe("publishedHostPorts", () => {
         'echo \'/kept true {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}\'',
         "echo 'Error: No such container: removed-id' >&2",
         "exit 1",
+      ].join("\n"),
+    )
+
+    expect(createDockerRunner().publishedHostPorts()).toEqual([
+      { hostPort: 8000, containerName: "kept", hostAddress: "", protocol: "tcp", running: true },
+    ])
+  })
+
+  it("reads a ports inspect larger than Node's 1 MiB default buffer", () => {
+    // 600 lines of about 2 KB each, which is past 1 MiB, then the one
+    // container that publishes a port.
+    const fillerLine = `/filler false {"${"9".repeat(2_000)}/tcp":null}`
+    installFakeDocker(
+      [
+        'if [ "$2" = "ls" ]; then echo id-one; exit 0; fi',
+        `count=0; while [ "$count" -lt 600 ]; do echo '${fillerLine}'; count=$((count + 1)); done`,
+        'echo \'/kept true {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}\'',
       ].join("\n"),
     )
 
@@ -1209,25 +1227,24 @@ describe("parseInspectedContainers", () => {
   })
 })
 
-describe("listInstallSources", () => {
-  /** A stand-in docker that lists two containers and two volumes, with the inspect output given. */
-  const installListingDocker = (inspectScript: string): string => {
+describe("listContainers", () => {
+  /** A stand-in docker that lists two containers, with the inspect output given. */
+  const containerListingDocker = (inspectScript: string): string => {
     return installFakeDocker(
       [
         'if [ "$1 $2" = "container ls" ]; then echo id-one; echo id-two; exit 0; fi',
-        'if [ "$1 $2" = "volume ls" ]; then echo work_mcp_data; echo app_mcp_data; exit 0; fi',
         inspectScript,
       ].join("\n"),
     )
   }
 
   it("gives each of its reads a 30-second limit, so a Docker that hangs after docker info cannot stall list", () => {
-    installListingDocker(`echo '${CLI_LOCAL_LINE}'`)
+    containerListingDocker(`echo '${CLI_LOCAL_LINE}'`)
     vi.mocked(spawnSync).mockClear()
 
-    createDockerRunner().listInstallSources()
+    createDockerRunner().listContainers()
 
-    expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(3)
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(2)
     expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(1, "docker", ["container", "ls", "-aq"], {
       encoding: "utf8",
       timeout: 30_000,
@@ -1246,29 +1263,20 @@ describe("listInstallSources", () => {
       ],
       { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 30_000 },
     )
-    expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
-      3,
-      "docker",
-      ["volume", "ls", "--format", "{{.Name}}"],
-      { encoding: "utf8", timeout: 30_000 },
-    )
   })
 
-  it("returns every listed container and volume", () => {
-    installListingDocker(`echo '${CLI_LOCAL_LINE}'; echo '${FOREIGN_LINE}'`)
+  it("returns every listed container, whatever its image", () => {
+    containerListingDocker(`echo '${CLI_LOCAL_LINE}'; echo '${FOREIGN_LINE}'`)
 
-    expect(createDockerRunner().listInstallSources()).toEqual({
-      containers: [CLI_LOCAL_CONTAINER, FOREIGN_CONTAINER],
-      volumeNames: ["work_mcp_data", "app_mcp_data"],
-    })
+    expect(createDockerRunner().listContainers()).toEqual([CLI_LOCAL_CONTAINER, FOREIGN_CONTAINER])
   })
 
   it("asks docker inspect for each listed container in the list template", () => {
-    const binDir = installListingDocker(
+    const binDir = containerListingDocker(
       `printf "%s\\n" "$@" > "\${0%/*}/args"; echo '${CLI_LOCAL_LINE}'`,
     )
 
-    createDockerRunner().listInstallSources()
+    createDockerRunner().listContainers()
 
     expect(readFileSync(join(binDir, "args"), "utf8")).toBe(
       "container\n" +
@@ -1281,28 +1289,12 @@ describe("listInstallSources", () => {
     )
   })
 
-  it("asks docker for the volumes' names only", () => {
-    const binDir = installFakeDocker(
-      [
-        'if [ "$1 $2" = "container ls" ]; then exit 0; fi',
-        'if [ "$1 $2" = "volume ls" ]; then printf "%s\\n" "$@" > "${0%/*}/args"; exit 0; fi',
-      ].join("\n"),
-    )
-
-    createDockerRunner().listInstallSources()
-
-    expect(readFileSync(join(binDir, "args"), "utf8")).toBe("volume\nls\n--format\n{{.Name}}\n")
-  })
-
   it("keeps the containers inspect printed when it exits 1 for a container removed after the listing", () => {
-    installListingDocker(
+    containerListingDocker(
       `echo '${CLI_LOCAL_LINE}'; echo 'Error: No such container: id-two' >&2; exit 1`,
     )
 
-    expect(createDockerRunner().listInstallSources()).toEqual({
-      containers: [CLI_LOCAL_CONTAINER],
-      volumeNames: ["work_mcp_data", "app_mcp_data"],
-    })
+    expect(createDockerRunner().listContainers()).toEqual([CLI_LOCAL_CONTAINER])
   })
 
   it("reads an inspect output larger than Node's 1 MiB default buffer", () => {
@@ -1315,7 +1307,7 @@ describe("listInstallSources", () => {
       labels: { padding: "x".repeat(2_000) },
       mounts: [],
     })
-    installListingDocker(
+    containerListingDocker(
       `count=0; while [ "$count" -lt 600 ]; do echo '${paddedLine}'; count=$((count + 1)); done`,
     )
     const paddedContainer = {
@@ -1327,53 +1319,56 @@ describe("listInstallSources", () => {
       mounts: [],
     }
 
-    expect(createDockerRunner().listInstallSources()).toEqual({
-      containers: Array.from({ length: 600 }, () => paddedContainer),
-      volumeNames: ["work_mcp_data", "app_mcp_data"],
-    })
+    expect(createDockerRunner().listContainers()).toEqual(
+      Array.from({ length: 600 }, () => paddedContainer),
+    )
   })
 
   it("answers undefined when inspect prints no container for the listed IDs", () => {
-    installListingDocker("echo 'template parsing error' >&2; exit 1")
+    containerListingDocker("echo 'template parsing error' >&2; exit 1")
 
-    expect(createDockerRunner().listInstallSources()).toBeUndefined()
+    expect(createDockerRunner().listContainers()).toBeUndefined()
   })
 
   it("answers undefined when docker cannot list the containers", () => {
     installFakeDocker(
-      [
-        'if [ "$1 $2" = "container ls" ]; then exit 1; fi',
-        'if [ "$1 $2" = "volume ls" ]; then echo work_mcp_data; exit 0; fi',
-        `echo '${CLI_LOCAL_LINE}'`,
-      ].join("\n"),
+      ['if [ "$1 $2" = "container ls" ]; then exit 1; fi', `echo '${CLI_LOCAL_LINE}'`].join("\n"),
     )
 
-    expect(createDockerRunner().listInstallSources()).toBeUndefined()
+    expect(createDockerRunner().listContainers()).toBeUndefined()
+  })
+
+  it("answers an empty list, with no inspect, on a machine with no containers", () => {
+    installFakeDocker(['if [ "$1 $2" = "container ls" ]; then exit 0; fi', "exit 9"].join("\n"))
+
+    expect(createDockerRunner().listContainers()).toEqual([])
+  })
+})
+
+describe("listVolumeNames", () => {
+  it("asks docker for the volumes' names only, within the 30-second limit", () => {
+    installFakeDocker("echo work_mcp_data; echo app_mcp_data")
+    vi.mocked(spawnSync).mockClear()
+
+    createDockerRunner().listVolumeNames()
+
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledWith(
+      "docker",
+      ["volume", "ls", "--format", "{{.Name}}"],
+      { encoding: "utf8", timeout: 30_000 },
+    )
+  })
+
+  it("returns every volume's name", () => {
+    installFakeDocker("echo work_mcp_data; echo app_mcp_data")
+
+    expect(createDockerRunner().listVolumeNames()).toEqual(["work_mcp_data", "app_mcp_data"])
   })
 
   it("answers undefined when docker cannot list the volumes", () => {
-    installFakeDocker(
-      [
-        'if [ "$1 $2" = "container ls" ]; then exit 0; fi',
-        'if [ "$1 $2" = "volume ls" ]; then exit 1; fi',
-      ].join("\n"),
-    )
+    installFakeDocker("exit 1")
 
-    expect(createDockerRunner().listInstallSources()).toBeUndefined()
-  })
-
-  it("lists the volumes of a machine with no containers", () => {
-    installFakeDocker(
-      [
-        'if [ "$1 $2" = "container ls" ]; then exit 0; fi',
-        'if [ "$1 $2" = "volume ls" ]; then echo work_mcp_data; exit 0; fi',
-        "exit 9",
-      ].join("\n"),
-    )
-
-    expect(createDockerRunner().listInstallSources()).toEqual({
-      containers: [],
-      volumeNames: ["work_mcp_data"],
-    })
+    expect(createDockerRunner().listVolumeNames()).toBeUndefined()
   })
 })

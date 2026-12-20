@@ -1,12 +1,13 @@
 /** Works out the installs on a machine from its containers and volumes, and lays them out for `list`. */
 
-import type {
-  InspectedContainer,
-  InspectedMount,
-  InstallSources,
-  Mode,
-} from "../adapters/docker.js"
+import type { InspectedContainer, InspectedMount, Mode } from "../adapters/docker.js"
 import { describeInvalidInstanceName } from "./env-values.js"
+
+/** Every container and every volume name on the machine, for working out its installs. */
+export type InstallSources = {
+  containers: ReadonlyArray<InspectedContainer>
+  volumeNames: ReadonlyArray<string>
+}
 
 /** "unknown" when a container has neither layout's vault mount. */
 type InstallMode = Mode | "unknown"
@@ -140,15 +141,23 @@ const compareInstanceNames = (first: InstallRow, second: InstallRow): number => 
   return 0
 }
 
-/** One row per Vault Cortex container, and one per other name with unused data volumes, all sorted together by name. */
-export const buildInstallList = (sources: InstallSources): InstallRow[] => {
-  const containerRows = sources.containers
-    .filter((container) => container.usesVaultCortexImage)
-    .map(buildContainerRow)
-  const namesWithContainerRow = new Set(containerRows.map((row) => row.instanceName))
-  const dataOnlyRows = buildDataOnlyRows(sources, namesWithContainerRow)
+/** One row per Vault Cortex container, sorted by name. */
+export const buildContainerInstalls = (
+  containers: ReadonlyArray<InspectedContainer>,
+): ContainerInstall[] => {
   // The CLI's TypeScript lib predates toSorted, so this sorts the fresh
   // array built here in place.
+  return containers
+    .filter((container) => container.usesVaultCortexImage)
+    .map(buildContainerRow)
+    .sort(compareInstanceNames)
+}
+
+/** One row per Vault Cortex container, and one per other name with unused data volumes, all sorted together by name. */
+export const buildInstallList = (sources: InstallSources): InstallRow[] => {
+  const containerRows = buildContainerInstalls(sources.containers)
+  const namesWithContainerRow = new Set(containerRows.map((row) => row.instanceName))
+  const dataOnlyRows = buildDataOnlyRows(sources, namesWithContainerRow)
   return [...containerRows, ...dataOnlyRows].sort(compareInstanceNames)
 }
 

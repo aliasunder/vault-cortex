@@ -26,13 +26,14 @@ export const runList = async (deps: ListDeps): Promise<number> => {
   prompts.intro("vault-cortex list")
 
   if (!requireDaemonRunning(docker, prompts)) return 1
-  const installSources = docker.listInstallSources()
+  const containers = docker.listContainers()
+  const volumeNames = containers && docker.listVolumeNames()
 
-  if (!installSources) {
+  if (!containers || !volumeNames) {
     prompts.error(INSTALL_LIST_FAILED_MESSAGE)
     return 1
   }
-  const installRows = buildInstallList(installSources)
+  const installRows = buildInstallList({ containers, volumeNames })
 
   if (installRows.length === 0) {
     prompts.outro(NO_INSTALLS_FOUND_MESSAGE)

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import { instanceVolumeNames, type InspectedContainer } from "../../adapters/docker.js"
 import {
+  buildContainerInstalls,
   buildInstallList,
   formatInstallTable,
   INSTALL_VOLUME_SUFFIXES,
@@ -34,6 +35,35 @@ describe("INSTALL_VOLUME_SUFFIXES", () => {
     )
 
     expect(adapterSuffixes.toSorted()).toEqual([...INSTALL_VOLUME_SUFFIXES].toSorted())
+  })
+})
+
+describe("buildContainerInstalls", () => {
+  it("gives one row per Vault Cortex container, sorted by name, and leaves out other images", () => {
+    const containers = [
+      vaultCortexContainer({ name: "work", installDir: "/home/jane/work", mounts: [bindVault] }),
+      vaultCortexContainer({ name: "postgres", usesVaultCortexImage: false, mounts: [bindVault] }),
+      vaultCortexContainer({ name: "home", status: "exited", hostPort: undefined }),
+    ]
+
+    expect(buildContainerInstalls(containers)).toEqual([
+      {
+        kind: "container",
+        instanceName: "home",
+        mode: "unknown",
+        state: "stopped",
+        hostPort: undefined,
+        installDir: undefined,
+      },
+      {
+        kind: "container",
+        instanceName: "work",
+        mode: "local",
+        state: "running",
+        hostPort: 8000,
+        installDir: "/home/jane/work",
+      },
+    ])
   })
 })
 
