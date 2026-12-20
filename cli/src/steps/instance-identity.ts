@@ -95,11 +95,18 @@ const readInstallRows = (docker: DockerRunner): InstallRow[] => {
  * Before a new install is set up, names the installs already on the machine,
  * since a user in the wrong folder reaches this point without being asked
  * anything when their install has its own name.
+ * - With Docker not answering, it reads nothing: a daemon that timed out on
+ *   `docker info` could leave the listing waiting with no end.
+ * - Data-only rows are left out, since they have no folder to go back to.
  */
-const noteOtherInstalls = (deps: { prompts: Prompts; docker: DockerRunner }): void => {
-  const installRows = readInstallRows(deps.docker)
+const noteOtherInstalls = (
+  params: { daemonRunning: boolean },
+  deps: { prompts: Prompts; docker: DockerRunner },
+): void => {
+  if (!params.daemonRunning) return
+  const containerRows = readInstallRows(deps.docker).filter((row) => row.state !== "data only")
 
-  if (installRows.length > 0) deps.prompts.log(describeOtherInstalls(installRows))
+  if (containerRows.length > 0) deps.prompts.log(describeOtherInstalls(containerRows))
 }
 
 const findInstallDir = (instanceName: string, docker: DockerRunner): string | undefined => {
@@ -404,7 +411,7 @@ export const resolveInstanceIdentity = async (
 
   // A name not in use, or one Docker could not check, starts a new install.
   if (!requestedNameInUse) {
-    noteOtherInstalls(deps)
+    noteOtherInstalls({ daemonRunning }, deps)
     const portSetting = await choosePort(
       { request: requestNewInstallPort(flags), portsInUse, interactive: !flags.yes },
       prompts,

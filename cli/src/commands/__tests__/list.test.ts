@@ -51,7 +51,7 @@ describe("runList", () => {
     expect(scripted.prints).toEqual([
       [
         "NAME          MODE   STATE      PORT  FOLDER",
-        "old           local  data only  —     unknown",
+        "old           local  data only  —     —",
         "vault-cortex  local  stopped    8000  unknown",
         "work          local  running    8001  /vaults/work",
       ].join("\n"),
@@ -84,7 +84,7 @@ describe("runList", () => {
     expect(exitCode).toBe(0)
     expect(scripted.prints).toEqual([])
     expect(scripted.outros).toEqual([
-      "No containers or data volumes from the Vault Cortex image found on this machine.",
+      "No containers from the Vault Cortex image, and no volumes named like an install's data, found on this machine.",
     ])
   })
 

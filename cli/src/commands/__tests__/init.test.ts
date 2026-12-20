@@ -4096,4 +4096,43 @@ describe("runInit names the installs already on the machine", () => {
       "Generated MCP auth token (saved to .env).",
     ])
   })
+
+  it("leaves data-only volumes out of the note, since they have no folder to go back to", async () => {
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts([[], false])
+
+    await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: targetDir, instanceName: "work" },
+      {
+        prompts: scripted.prompts,
+        docker: {
+          ...dockerReadyEmptyHost,
+          listInstallSources: () => ({ containers: [], volumeNames: ["old_mcp_data"] }),
+        },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(scripted.logs).toEqual([
+      `${join(targetDir, ".env")} — created`,
+      "Generated MCP auth token (saved to .env).",
+    ])
+  })
+
+  it("reads no install list when Docker is not running", async () => {
+    const listInstallSources = vi.fn(listingOneInstall("/home/jane/vault-cortex"))
+    const scripted = createScriptedPrompts([[], false])
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: makeTargetDir(), instanceName: "work" },
+      {
+        prompts: scripted.prompts,
+        docker: { ...dockerDown, listInstallSources },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(listInstallSources).not.toHaveBeenCalled()
+  })
 })

@@ -1,4 +1,4 @@
-/** Runs the docker CLI for one install and reads what it prints. */
+/** Runs the docker CLI, for one install or for every container and volume on the machine, and reads what it prints. */
 
 import { execFile, spawn, spawnSync } from "node:child_process"
 import { dirname } from "node:path"
@@ -630,7 +630,11 @@ const readInspectedMounts = (mountsJson: unknown): InspectedMount[] => {
   })
 }
 
-/** The first host port bound to the server's port; an empty HostPort (a random port) gives none. */
+/**
+ * The host port the run settings publish the server's port on. For a range
+ * it is the range's first port, which may not be the one Docker picked; an
+ * empty HostPort (a random port) gives none.
+ */
 const readServerHostPort = (portsJson: unknown): number | undefined => {
   if (!isJsonObject(portsJson)) return undefined
   const bindings = portsJson[SERVER_PORT_KEY]
@@ -689,11 +693,16 @@ export const parseInspectedContainers = (
 const CONTAINER_INSPECT_MAX_BUFFER_BYTES = 16 * 1024 * 1024
 
 /**
- * Inspects the listed containers. A container removed after the listing makes
- * inspect exit 1 while it still prints the others, so the output is read
- * whatever the exit status. But IDs were listed, so no parsed line at all
- * means the inspect failed (a template the runtime rejects, or a daemon that
- * stopped answering): that is undefined, not an empty machine.
+ * Inspects the listed containers:
+ * - A container removed after the listing makes inspect exit 1 while it still
+ *   prints the others, so the output is read whatever the exit status.
+ * - Every container prints a line here, so with IDs listed, no parsed line at
+ *   all means the inspect failed (a template the runtime rejects, or a daemon
+ *   that stopped answering): that is undefined, not an empty machine. The
+ *   port sweep in publishedHostPorts can't tell that apart, because a
+ *   container with no published port gives it no entry.
+ * - No IDs means no inspect at all, since `docker container inspect` refuses
+ *   to run without one.
  */
 const inspectContainers = (
   containerIds: ReadonlyArray<string>,

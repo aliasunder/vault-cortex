@@ -201,7 +201,7 @@ describe("buildInstallList", () => {
 })
 
 describe("formatInstallTable", () => {
-  it("pads each column to its widest cell, with a dash for no port and unknown for no folder", () => {
+  it("pads each column to its widest cell, with unknown for a container with no folder and a dash for what a data-only row lacks", () => {
     const installRows: InstallRow[] = [
       {
         instanceName: "vault-cortex",
@@ -223,22 +223,15 @@ describe("formatInstallTable", () => {
       [
         "NAME          MODE    STATE      PORT  FOLDER",
         "vault-cortex  local   running    8000  /home/jane/vault-cortex",
-        "old           remote  data only  —     unknown",
+        "old           remote  data only  —     —",
       ].join("\n"),
     )
   })
 })
 
 describe("describeOtherInstalls", () => {
-  it("names each install with its folder, an unknown folder, or data only", () => {
+  it("names each install with its folder or an unknown folder", () => {
     const installRows: InstallRow[] = [
-      {
-        instanceName: "old",
-        mode: "local",
-        state: "data only",
-        hostPort: undefined,
-        installDir: undefined,
-      },
       {
         instanceName: "vault-cortex",
         mode: "local",
@@ -256,7 +249,7 @@ describe("describeOtherInstalls", () => {
     ]
 
     expect(describeOtherInstalls(installRows)).toBe(
-      "This machine already has Vault Cortex installs: old (data only), vault-cortex (folder unknown), work (/vaults/work).\n" +
+      "This machine already has Vault Cortex installs: vault-cortex (folder unknown), work (/vaults/work).\n" +
         "To manage one of them instead, press Ctrl-C and pass its folder to its commands with --dir.",
     )
   })

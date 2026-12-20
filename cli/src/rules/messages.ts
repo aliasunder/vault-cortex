@@ -223,11 +223,15 @@ export const buildNoEnvFoundMessage = (targetDir: string): string => {
 }
 
 export const NO_INSTALLS_FOUND_MESSAGE =
-  "No containers or data volumes from the Vault Cortex image found on this machine."
+  "No containers from the Vault Cortex image, and no volumes named like an install's data, found on this machine."
 
 export const INSTALL_LIST_FAILED_MESSAGE = "Docker could not list its containers and volumes."
 
-/** Said under the table when a container carries no folder label. */
+/**
+ * Said under the table when a container carries neither the CLI's folder label
+ * nor Compose's: one an older CLI version created, or one started with
+ * `docker run` by hand.
+ */
 export const UNKNOWN_FOLDER_NOTE =
   "Folder unknown: a CLI install records its folder each time start, restart or upgrade re-creates it.\n" +
   "Its folder is where its .env is, by default vault-cortex inside the folder you first ran init from."

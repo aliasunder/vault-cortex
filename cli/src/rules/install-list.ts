@@ -23,9 +23,9 @@ export type InstallRow = {
 }
 
 /**
- * The volume names an install's data lives in, after `<instance>`: the
- * names `instanceVolumeNames` in adapters/docker.ts gives, which init also
- * counts as an install in use. A test keeps the two lists equal.
+ * An install's data volumes are named `<instance>` plus one of these suffixes:
+ * the volumes `instanceVolumeNames` in adapters/docker.ts names. rules/ may
+ * not import that module at runtime, so a test keeps the two lists equal.
  */
 export const INSTALL_VOLUME_SUFFIXES = ["_mcp_data", "_vault_data", "_obsidian_config"] as const
 
@@ -38,9 +38,13 @@ const REMOTE_VOLUME_SUFFIXES: ReadonlyArray<InstallVolumeSuffix> = [
 ]
 
 /**
- * Remote when the vault is a volume, at /vault (the CLI and Compose layouts,
- * or the anonymous volume the image declares) or under /persist (the remote
- * guide's single-volume layout); local when /vault is a bind of the host folder.
+ * The mode a container's mounts show:
+ * - remote when anything is mounted at /persist, where the remote guide's
+ *   single-volume layout keeps the vault;
+ * - remote when a volume is at /vault: the named one the CLI and Compose
+ *   mount, or the anonymous one Docker creates from the remote image's
+ *   `VOLUME /vault` when nothing else is mounted there;
+ * - local when /vault is a bind of a host folder.
  */
 const readContainerMode = (mounts: ReadonlyArray<InspectedMount>): InstallMode => {
   if (mounts.some((mount) => mount.destination === "/persist")) return "remote"
@@ -123,7 +127,7 @@ const compareInstanceNames = (first: InstallRow, second: InstallRow): number => 
   return 0
 }
 
-/** One row per Vault Cortex container, then per set of leftover data volumes, sorted by name. */
+/** One row per Vault Cortex container and one per name with unused data volumes, all sorted together by name. */
 export const buildInstallList = (sources: InstallSources): InstallRow[] => {
   const containerRows = sources.containers
     .filter((container) => container.usesVaultCortexImage)
@@ -135,18 +139,16 @@ export const buildInstallList = (sources: InstallSources): InstallRow[] => {
   return [...containerRows, ...dataOnlyRows].sort(compareInstanceNames)
 }
 
-const describeInstallPlace = (row: InstallRow): string => {
-  if (row.state === "data only") return "data only"
-  return row.installDir ?? "folder unknown"
-}
-
 /**
  * Said by init before it sets up a new install on a machine that already has
  * some, so a user who ran it from the wrong folder can stop and use the one
- * they meant.
+ * they meant. The caller passes container rows only: a data-only row has no
+ * folder to go back to.
  */
-export const describeOtherInstalls = (rows: ReadonlyArray<InstallRow>): string => {
-  const installList = rows.map((row) => `${row.instanceName} (${describeInstallPlace(row)})`)
+export const describeOtherInstalls = (containerRows: ReadonlyArray<InstallRow>): string => {
+  const installList = containerRows.map((row) => {
+    return `${row.instanceName} (${row.installDir ?? "folder unknown"})`
+  })
   return (
     `This machine already has Vault Cortex installs: ${installList.join(", ")}.\n` +
     "To manage one of them instead, press Ctrl-C and pass its folder to its commands with --dir."
@@ -155,13 +157,19 @@ export const describeOtherInstalls = (rows: ReadonlyArray<InstallRow>): string =
 
 const TABLE_HEADINGS = ["NAME", "MODE", "STATE", "PORT", "FOLDER"]
 
+/** A data-only row has no folder at all, so it gets the dash a missing port gets, not "unknown". */
+const formatFolderCell = (row: InstallRow): string => {
+  if (row.state === "data only") return "—"
+  return row.installDir ?? "unknown"
+}
+
 const formatRowCells = (row: InstallRow): string[] => {
   return [
     row.instanceName,
     row.mode,
     row.state,
     row.hostPort ? String(row.hostPort) : "—",
-    row.installDir ?? "unknown",
+    formatFolderCell(row),
   ]
 }
 

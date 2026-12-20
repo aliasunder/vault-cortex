@@ -16,8 +16,8 @@ export type ListDeps = {
 }
 
 /**
- * Prints every Vault Cortex install Docker knows about: its containers, from
- * any folder, CLI or Compose, and leftover data volumes with no container.
+ * Prints the Vault Cortex containers Docker knows about, CLI or Compose, from
+ * any folder, and the volumes named like an install's data that no container uses.
  * It reads no .env, so it works from any folder.
  */
 export const runList = async (deps: ListDeps): Promise<number> => {
@@ -38,7 +38,8 @@ export const runList = async (deps: ListDeps): Promise<number> => {
     prompts.outro(NO_INSTALLS_FOUND_MESSAGE)
     return 0
   }
-  // Plain output, so a folder path in the table stays copyable.
+  // print, not log: log puts clack's "│" border before each line, which a
+  // copied folder path would carry.
   prompts.print(formatInstallTable(installRows))
 
   const containerRows = installRows.filter((row) => row.state !== "data only")
