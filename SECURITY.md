@@ -354,6 +354,8 @@ The server, and the `:remote` image's setup mode, set these headers:
   2 seconds is indexed without body tags while the server keeps answering
 - Canvas groups nest only while `content nodes × groups + groups²` stays at
   most 16,000,000; a larger canvas renders flat
+- Search never reads or parses a canvas over 5 MiB: it is found by its name
+  only, with no text and no links
 - A note's or file's embedding stops at 16,384 chunks plus its
   table-of-contents chunk, or once its chunk text reaches 50 times its
   stripped body or 50 million characters; keyword search is unaffected
