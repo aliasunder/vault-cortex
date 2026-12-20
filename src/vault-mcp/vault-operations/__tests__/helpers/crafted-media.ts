@@ -6,7 +6,7 @@ import { buildPngChunk } from "../../../../__tests__/helpers/png-chunk.js"
 
 /** One page of a generated PDF, with its content stream and an optional 1-bit DeviceGray image
  *  the stream can draw as `/Im1`. */
-export type GeneratedPdfPage = Readonly<{
+type GeneratedPdfPage = Readonly<{
   content: string
   image?: Readonly<{ width: number; height: number }>
 }>
