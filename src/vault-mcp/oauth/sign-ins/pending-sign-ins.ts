@@ -154,7 +154,8 @@ export const createPendingSignIns = ({
       throw new OAuthError("invalid_request", "Authorization request parameters are too large")
     }
     pendingRequests.set(requestId, {
-      // A copy, so the server keeps these fields and nothing else of the request.
+      // A deep copy of `heldRequest`, so the stored request shares no object
+      // with the caller's.
       ...structuredClone(heldRequest),
       expiresAt: DateTime.now().plus({ seconds: PENDING_REQUEST_TTL_S }),
     })
@@ -196,7 +197,7 @@ export const createPendingSignIns = ({
 
     // consent-decision-handler.ts looked the request up earlier in the same
     // synchronous handler, so this runs only when the TTL lapses between the two
-    // lookups. http-error-middleware.ts then answers 500.
+    // lookups. http/middleware/error-handler.ts then answers 500.
     if (!pending) {
       reqLogger.warn("oauth_consent_approve_failed", {
         reason: "no_pending_request",

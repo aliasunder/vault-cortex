@@ -5,7 +5,7 @@
 
 import type { RequestHandler } from "express"
 import { removeTypedTokenWhitespace } from "../../auth.js"
-import type { ClientIpResolver } from "../../client-ip.js"
+import type { ClientIpResolver } from "../http/client-ip.js"
 import type { Logger } from "../../logger.js"
 import { renderClosedRequestPage } from "./pages/closed-request-page.js"
 import { renderAccessDeniedPage, renderConsentPage } from "./pages/consent-page.js"

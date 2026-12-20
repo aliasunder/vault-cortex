@@ -7,8 +7,8 @@ import type { NextFunction, Request, Response } from "express"
 import { ipKeyGenerator, rateLimit } from "express-rate-limit"
 import { randomUUID } from "node:crypto"
 import { DateTime } from "luxon"
-import { safeEqual } from "../../auth.js"
-import type { ClientIpResolver } from "../../client-ip.js"
+import { removeTypedTokenWhitespace, safeEqual } from "../../auth.js"
+import type { ClientIpResolver } from "../http/client-ip.js"
 import type { Logger } from "../../logger.js"
 import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
 import {
@@ -17,11 +17,11 @@ import {
   isMfaCodeError,
   isMfaRequiredError,
   obsidianApi,
-} from "./obsidian-api.js"
-import type { RemoteVault, SignInResult, VaultKeyStatus } from "./obsidian-api.js"
-import { deriveVaultKeyHash } from "./vault-key.js"
-import { renderSetupPage, settingsLocation } from "./setup-page.js"
-import type { HostingPlatform, PreflightProblem } from "./setup-page.js"
+} from "./clients/obsidian-api.js"
+import type { RemoteVault, SignInResult, VaultKeyStatus } from "./clients/obsidian-api.js"
+import { deriveVaultKeyHash } from "./utils/vault-key.js"
+import { renderSetupPage, settingsLocation } from "./pages/setup-page.js"
+import type { HostingPlatform, PreflightProblem } from "./pages/setup-page.js"
 import { syncTokenStore } from "./sync-token-store.js"
 
 type SetupRoutesOptions = {
@@ -117,7 +117,7 @@ export const createSetupRoutes = ({
     pendingSignIns.delete(pendingSignInId)
     if (!pending) return undefined
 
-    const signInExpired = pending.expiresAt.toMillis() <= DateTime.now().toMillis()
+    const signInExpired = pending.expiresAt <= DateTime.now()
 
     if (signInExpired) return undefined
     return pending
@@ -355,9 +355,7 @@ export const createSetupRoutes = ({
     body: Record<string, unknown>
     requestLogger: Logger
   }): Promise<void> => {
-    // Whitespace-tolerant like the consent page: a token copied from a
-    // dashboard or terminal can pick up a wrapped newline.
-    const submittedToken = formField(body, "token").replace(/\s+/g, "")
+    const submittedToken = removeTypedTokenWhitespace(formField(body, "token"))
 
     if (!submittedToken || !safeEqual(submittedToken, authToken)) {
       requestLogger.warn("setup_bad_token")
@@ -390,7 +388,7 @@ export const createSetupRoutes = ({
     } catch (error) {
       if (isMfaRequiredError(error)) {
         const pendingSignInId = storePendingSignIn({ email, password })
-        res.type("html").send(renderSetupPage({ kind: "mfa", requestId: pendingSignInId }))
+        res.type("html").send(renderSetupPage({ kind: "mfa", pendingSignInId }))
         return
       }
       requestLogger.warn("setup_signin_failed", {
@@ -449,7 +447,7 @@ export const createSetupRoutes = ({
         res.type("html").send(
           renderSetupPage({
             kind: "mfa",
-            requestId: pendingSignInId,
+            pendingSignInId,
             error: describeApiFailure(error),
           }),
         )
@@ -470,6 +468,7 @@ export const createSetupRoutes = ({
     limiter,
     express.urlencoded({ extended: false }),
     async (req: Request, res: Response) => {
+      // Express 5's urlencoded parser leaves req.body undefined when the request is not a form.
       if (!req.body) {
         sendSignInPage(req, res, {
           status: 400,
