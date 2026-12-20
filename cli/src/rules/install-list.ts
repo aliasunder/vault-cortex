@@ -151,7 +151,7 @@ export const describeOtherInstalls = (containerRows: ReadonlyArray<InstallRow>):
   })
   return (
     `This machine already has Vault Cortex installs: ${installList.join(", ")}.\n` +
-    "To manage one of them instead, press Ctrl-C and pass its folder to its commands with --dir."
+    "To manage one of them instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install."
   )
 }
 

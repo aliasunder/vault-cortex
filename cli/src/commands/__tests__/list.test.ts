@@ -57,7 +57,9 @@ describe("runList", () => {
       ].join("\n"),
     ])
     expect(scripted.logs).toEqual([UNKNOWN_FOLDER_NOTE, DATA_ONLY_NOTE])
-    expect(scripted.outros).toEqual(["Pass an install's folder with --dir to manage it."])
+    expect(scripted.outros).toEqual([
+      "Manage an install from its folder: pass it with --dir to the CLI's commands, or run docker compose there for a Compose install.",
+    ])
   })
 
   it("adds no note when every container has its folder and no data-only row shows", async () => {
@@ -74,7 +76,9 @@ describe("runList", () => {
       ["NAME  MODE   STATE    PORT  FOLDER", "work  local  running  8000  /vaults/work"].join("\n"),
     ])
     expect(scripted.logs).toEqual([])
-    expect(scripted.outros).toEqual(["Pass an install's folder with --dir to manage it."])
+    expect(scripted.outros).toEqual([
+      "Manage an install from its folder: pass it with --dir to the CLI's commands, or run docker compose there for a Compose install.",
+    ])
   })
 
   it("gives only the data-only note when every container has its folder", async () => {

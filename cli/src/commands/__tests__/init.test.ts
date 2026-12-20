@@ -4034,7 +4034,7 @@ describe("runInit names the installs already on the machine", () => {
     expect(exitCode).toBe(0)
     expect(scripted.asked[0]).toBe(
       'An install named "vault-cortex" already exists on this machine, in /home/jane/vault-cortex.\n' +
-        "To use that install instead, press Ctrl-C and pass that folder to its commands with --dir.\n" +
+        "To use that install instead, press Ctrl-C and use that folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
         "What should this install do?",
     )
   })
@@ -4076,7 +4076,7 @@ describe("runInit names the installs already on the machine", () => {
     expect(exitCode).toBe(0)
     expect(scripted.logs).toEqual([
       "This machine already has Vault Cortex installs: vault-cortex (/home/jane/vault-cortex).\n" +
-        "To manage one of them instead, press Ctrl-C and pass its folder to its commands with --dir.",
+        "To manage one of them instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install.",
       `${join(targetDir, ".env")} — created`,
       "Generated MCP auth token (saved to .env).",
     ])

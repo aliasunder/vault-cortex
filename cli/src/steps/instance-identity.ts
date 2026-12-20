@@ -224,7 +224,7 @@ const inUseNameQuestion = (params: {
   }
   return (
     `An install named "${requestedName}" already exists on this machine, in ${existingInstallDir}.\n` +
-    "To use that install instead, press Ctrl-C and pass that folder to its commands with --dir.\n" +
+    "To use that install instead, press Ctrl-C and use that folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
     "What should this install do?"
   )
 }

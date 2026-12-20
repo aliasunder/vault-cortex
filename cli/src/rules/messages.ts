@@ -241,7 +241,8 @@ export const DATA_ONLY_NOTE =
   "Data only: volumes named like an install's data, with no container using them.\n" +
   "Another app's volumes can match, so check them with docker volume inspect before removing any."
 
-export const LIST_OUTRO = "Pass an install's folder with --dir to manage it."
+export const LIST_OUTRO =
+  "Manage an install from its folder: pass it with --dir to the CLI's commands, or run docker compose there for a Compose install."
 
 /** A problem in a .env value, with where to fix it. */
 export const describeEnvFix = (params: { problem: string; targetDir: string }): string => {

@@ -9,10 +9,19 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, relative } from "node:path"
+import { dirname, join, relative } from "node:path"
 import { describe, expect, it, onTestFinished } from "vitest"
 
 import { runGetSyncToken } from "../get-sync-token.js"
+
+/** The message a command gives when its folder holds no .env. */
+const noEnvFoundMessage = (targetDir: string): string => {
+  return (
+    `No .env found in ${targetDir}.\n` +
+    "If you set up Vault Cortex in another folder, pass that folder with --dir; `npx vault-cortex@latest list` shows each install's folder.\n" +
+    `To set up a new install here, run \`npx vault-cortex@latest init --dir '${targetDir}'\`.`
+  )
+}
 import {
   createScriptedPrompts,
   fetchApiError,
@@ -104,9 +113,7 @@ describe("runGetSyncToken subcommand", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual([
-      `Could not patch ${envPath} — the file is missing. Run init first.`,
-    ])
+    expect(scripted.errors).toEqual([noEnvFoundMessage(dirname(envPath))])
     expect(existsSync(envPath)).toBe(false)
   })
 
@@ -205,9 +212,7 @@ describe("runGetSyncToken subcommand", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual([
-      `Could not patch ${join(targetDir, ".env")} — the file is missing. Run init first.`,
-    ])
+    expect(scripted.errors).toEqual([noEnvFoundMessage(targetDir)])
     expect(scripted.asked).toEqual([])
   })
 })

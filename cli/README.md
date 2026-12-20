@@ -247,7 +247,8 @@ npx vault-cortex@latest list
 
 Each row gives the install's name, mode, state (running, restarting,
 stopped, or `data only` for data volumes left without a container), host port
-and folder. Pass that folder with `--dir` to the install's other commands.
+and folder. Pass a CLI install's folder with `--dir` to its other commands, and
+run a Compose install's `docker compose` commands from its folder.
 
 - Installs set up with the CLI or Docker Compose show their folder. A
   container an older CLI version created shows `unknown` until its next
