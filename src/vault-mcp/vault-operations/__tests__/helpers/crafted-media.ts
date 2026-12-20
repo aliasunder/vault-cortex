@@ -1,7 +1,8 @@
 /** Generators for small files that cost the PDF extraction child far more to decode than their
  *  size suggests, and for the plain PDFs the raw-render tests read beside them. */
 import { once } from "node:events"
-import { createDeflate, crc32, deflateSync } from "node:zlib"
+import { createDeflate, deflateSync } from "node:zlib"
+import { buildPngChunk } from "../../../../__tests__/helpers/png-chunk.js"
 
 /** One page of a generated PDF, with its content stream and an optional 1-bit DeviceGray image
  *  the stream can draw as `/Im1`. */
@@ -106,15 +107,6 @@ export const buildOversizedFrameGif = (edge: number): Buffer => {
   ])
 }
 
-const toPngChunk = (chunkType: string, chunkData: Buffer): Buffer => {
-  const lengthField = Buffer.alloc(4)
-  lengthField.writeUInt32BE(chunkData.length)
-  const typeAndData = Buffer.concat([Buffer.from(chunkType, "latin1"), chunkData])
-  const checksumField = Buffer.alloc(4)
-  checksumField.writeUInt32BE(crc32(typeAndData))
-  return Buffer.concat([lengthField, typeAndData, checksumField])
-}
-
 // Adam7's seven passes as [first column, first row, column step, row step].
 const ADAM7_PASSES = [
   [0, 0, 8, 8],
@@ -187,9 +179,9 @@ export const buildInterlacedRgba16Png = async (params: {
 
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    toPngChunk("IHDR", imageHeader),
-    toPngChunk("IDAT", imageData),
-    toPngChunk("IEND", Buffer.alloc(0)),
+    buildPngChunk("IHDR", imageHeader),
+    buildPngChunk("IDAT", imageData),
+    buildPngChunk("IEND", Buffer.alloc(0)),
   ])
 }
 

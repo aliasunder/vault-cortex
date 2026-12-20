@@ -1,6 +1,6 @@
 import { describe, it, expect, onTestFinished, vi } from "vitest"
-import { crc32 } from "node:zlib"
 import sharp from "sharp"
+import { buildPngChunk } from "../../__tests__/helpers/png-chunk.js"
 import { fitImageToByteBudget, limitSharpMemoryUse } from "../fit-image-to-byte-budget.js"
 
 /** Gaussian-noise fixture — noise resists compression, so size assertions
@@ -28,15 +28,6 @@ const noiseImage = (params: {
  *  read the size and refuse an image over its pixel limit (about 268 million
  *  pixels) without the test allocating one. */
 const pngHeaderOnly = (params: { width: number; height: number }): Buffer => {
-  const buildChunk = (chunkType: string, chunkData: Buffer): Buffer => {
-    const lengthField = Buffer.alloc(4)
-    lengthField.writeUInt32BE(chunkData.length)
-    const typeAndData = Buffer.concat([Buffer.from(chunkType, "ascii"), chunkData])
-    const checksumField = Buffer.alloc(4)
-    checksumField.writeUInt32BE(crc32(typeAndData))
-    return Buffer.concat([lengthField, typeAndData, checksumField])
-  }
-
   const imageHeader = Buffer.alloc(13)
   imageHeader.writeUInt32BE(params.width, 0)
   imageHeader.writeUInt32BE(params.height, 4)
@@ -47,9 +38,9 @@ const pngHeaderOnly = (params: { width: number; height: number }): Buffer => {
   const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
   return Buffer.concat([
     pngSignature,
-    buildChunk("IHDR", imageHeader),
-    buildChunk("IDAT", Buffer.alloc(0)),
-    buildChunk("IEND", Buffer.alloc(0)),
+    buildPngChunk("IHDR", imageHeader),
+    buildPngChunk("IDAT", Buffer.alloc(0)),
+    buildPngChunk("IEND", Buffer.alloc(0)),
   ])
 }
 

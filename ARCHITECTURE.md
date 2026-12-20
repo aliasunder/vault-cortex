@@ -502,7 +502,7 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content and gives every ot
 - **Limits:** a 512 MiB V8 heap, a 20 s deadline per request and, on Linux, a data limit of 512 MiB above the startup footprint; neither memory limit is an RSS ceiling, and when the data limit cannot be applied every request fails. They bound memory and time, not code execution: the child runs as the server's user, with no token in its environment.
 - **Replacement:** a child that crashes, misses its deadline or is left holding most of its data limit is replaced on the next request.
 - **Scheduling:** one request at a time, tool reads ahead of indexing, so a long read delays the reads behind it.
-- **Visible limits:** a page whose images decode past the limit fails or renders partly white; progressive JPEGs above roughly 80 to 100 megapixels fail; the server holds about 3.7 times the delivered image bytes, so a raised `MAX_IMAGE_OUTPUT_BYTES` costs that much per read.
+- **Visible limits:** a page whose images decode past the limit fails or renders partly white; progressive JPEGs above roughly 80 to 100 megapixels fail; the server holds copies of the result totalling about 3.7 times the delivered image bytes, so a raised `MAX_IMAGE_OUTPUT_BYTES` costs that much per read.
 
 How extracted text reaches the index, and when, is under [Indexing](#indexing).
 
