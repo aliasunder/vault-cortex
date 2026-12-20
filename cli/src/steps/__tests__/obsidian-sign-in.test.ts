@@ -131,6 +131,27 @@ describe("captureObsidianToken", () => {
     ])
   })
 
+  it("trims a pasted email and 2FA code but sends the password as typed", async () => {
+    const signinBodies: unknown[] = []
+    const mfaFetch = fetchMfaRequired()
+    const recordingFetch: typeof fetch = async (input, init) => {
+      signinBodies.push(JSON.parse(String(init?.body)))
+      return mfaFetch(input, init)
+    }
+    const scripted = createScriptedPrompts([" user@example.com\t", " pass word ", " 123456 "])
+
+    const token = await captureObsidianToken({
+      prompts: scripted.prompts,
+      fetchFn: recordingFetch,
+    })
+
+    expect(token).toBe("mfa-sync-token")
+    expect(signinBodies).toEqual([
+      { email: "user@example.com", password: " pass word ", mfa: "" },
+      { email: "user@example.com", password: " pass word ", mfa: "123456" },
+    ])
+  })
+
   it("returns undefined when the MFA code is incorrect", async () => {
     const scripted = createScriptedPrompts(["user@example.com", "password"])
 

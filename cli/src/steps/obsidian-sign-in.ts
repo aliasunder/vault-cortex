@@ -34,9 +34,13 @@ export const captureObsidianToken = async (deps: {
 }): Promise<string | undefined> => {
   const { prompts, fetchFn } = deps
 
-  const email = await prompts.text("Obsidian account email:", {
-    placeholder: "you@example.com",
-  })
+  // A pasted email or 2FA code can carry spaces that Obsidian rejects, so both are trimmed.
+  // The password goes as typed, because a space can be part of it.
+  const email = (
+    await prompts.text("Obsidian account email:", {
+      placeholder: "you@example.com",
+    })
+  ).trim()
   const password = await prompts.password("Password:")
 
   const spinner = prompts.spinner()
@@ -54,7 +58,7 @@ export const captureObsidianToken = async (deps: {
     }
 
     spinner.stop("Two-factor authentication required.")
-    const mfaCode = await prompts.text("2FA code:")
+    const mfaCode = (await prompts.text("2FA code:")).trim()
 
     spinner.start("Verifying...")
     try {

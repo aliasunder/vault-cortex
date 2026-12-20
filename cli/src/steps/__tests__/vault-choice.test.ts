@@ -338,6 +338,14 @@ describe("chooseVault with the account's vaults", () => {
 })
 
 describe("chooseVault with an end-to-end encrypted vault", () => {
+  /** The /vault/access fields every check of ENCRYPTED_ENTRY sends, apart from the key hash. */
+  const PRIVATE_VAULT_CHECK = {
+    token: "sync-token",
+    vault_uid: "vault-private",
+    host: "sync-1.obsidian.md",
+    encryption_version: 3,
+  }
+
   it("checks the password's key hash with Obsidian and keeps an accepted password", async () => {
     const { fetchFn, keyChecks } = createAccountFetch({ vaults: [ENCRYPTED_ENTRY] })
     const scripted = createScriptedPrompts(["0", CORRECT_PASSWORD])
@@ -348,15 +356,7 @@ describe("chooseVault with an end-to-end encrypted vault", () => {
     )
 
     expect(choice).toEqual({ vaultName: "Private", vaultPassword: CORRECT_PASSWORD })
-    expect(keyChecks).toEqual([
-      {
-        token: "sync-token",
-        vault_uid: "vault-private",
-        keyhash: CORRECT_KEY_HASH,
-        host: "sync-1.obsidian.md",
-        encryption_version: 3,
-      },
-    ])
+    expect(keyChecks).toEqual([{ ...PRIVATE_VAULT_CHECK, keyhash: CORRECT_KEY_HASH }])
     expect(scripted.spinnerMessages).toEqual([
       "start: Looking up the vaults in your Obsidian account...",
       "stop: Found 1 vault.",
@@ -377,8 +377,10 @@ describe("chooseVault with an end-to-end encrypted vault", () => {
     expect(choice).toEqual({ vaultName: "Private", vaultPassword: CORRECT_PASSWORD })
     expect(scripted.errors).toEqual([`Obsidian did not accept that password: ${REJECTION}`])
     // The second check carries the second password's hash, not a reused one.
-    const sentCorrectHash = keyChecks.map((keyCheck) => keyCheck.keyhash === CORRECT_KEY_HASH)
-    expect(sentCorrectHash).toEqual([false, true])
+    expect(keyChecks).toEqual([
+      { ...PRIVATE_VAULT_CHECK, keyhash: expect.not.stringMatching(CORRECT_KEY_HASH) },
+      { ...PRIVATE_VAULT_CHECK, keyhash: CORRECT_KEY_HASH },
+    ])
     expect(scripted.spinnerMessages).toEqual([
       "start: Looking up the vaults in your Obsidian account...",
       "stop: Found 1 vault.",
@@ -402,7 +404,7 @@ describe("chooseVault with an end-to-end encrypted vault", () => {
     expect(scripted.errors).toEqual([
       '"Private" is end-to-end encrypted, so the server needs its password.',
     ])
-    expect(keyChecks.map((keyCheck) => keyCheck.keyhash)).toEqual([CORRECT_KEY_HASH])
+    expect(keyChecks).toEqual([{ ...PRIVATE_VAULT_CHECK, keyhash: CORRECT_KEY_HASH }])
   })
 
   it("shows a control character in the vault's name as a replacement character when it asks again", async () => {
