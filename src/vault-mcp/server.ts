@@ -184,6 +184,7 @@ export const startServer = async (): Promise<void> => {
     fileToolsEnabled: config.fileToolsEnabled,
     readOnlyMode: config.readOnlyMode,
     cimdEnabled: config.cimdEnabled,
+    uploadLinksEnabled: config.uploadLinksEnabled,
     disabledTools: config.disabledTools.size > 0 ? [...config.disabledTools] : "none",
     memoryDir: config.memoryDir,
     embeddingEnabled: config.embeddingEnabled,
