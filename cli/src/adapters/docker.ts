@@ -678,6 +678,13 @@ export const parseInspectedContainers = (
 }
 
 /**
+ * The most output the container inspect keeps. Each container's line carries
+ * its image's labels, about 1.7 KB for the Vault Cortex image, so Node's 1 MiB
+ * default would fail on a machine with a few hundred containers.
+ */
+const CONTAINER_INSPECT_MAX_BUFFER_BYTES = 16 * 1024 * 1024
+
+/**
  * Inspects the listed containers. A container removed after the listing makes
  * inspect exit 1 while it still prints the others, so the output is read
  * whatever the exit status. But IDs were listed, so no parsed line at all
@@ -690,7 +697,7 @@ const inspectContainers = (
   const inspectResult = spawnSync(
     "docker",
     ["container", "inspect", "--format", INSPECTED_CONTAINER_FORMAT, ...containerIds],
-    { encoding: "utf8" },
+    { encoding: "utf8", maxBuffer: CONTAINER_INSPECT_MAX_BUFFER_BYTES },
   )
 
   if (inspectResult.error) return undefined
