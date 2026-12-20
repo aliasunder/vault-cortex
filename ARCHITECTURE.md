@@ -464,12 +464,12 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Before
 
 1. **By path:** a note path is refused in any letter case.
 2. **By content, before any file access:**
-   - Text: control characters other than tab and line breaks, and broken `.canvas`, `.json` or `.base` syntax, are refused.
+   - Text: control characters other than tab and line breaks, and broken `.canvas`, `.json` or `.base` syntax (`obsidian-markdown/text-file-syntax.ts`), are refused.
    - Images and PDFs: the base64 must decode strictly, match the extension's format and reach the end the format declares (`utils/binary-file-format.ts`). A changed byte inside the file passes, so the result returns the size and SHA-256 for the caller to compare.
 3. **Inside the fail-fast write lock:**
    - Items 1 and 2 and the hidden-name check run again on the names the path's entries are stored under (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
    - A new name some filesystems would store as a note is refused (`SAVED_AS_NOTE_NAME_RE`).
-   - An existing file is refused without `overwrite`, and with it when the read side's item 5 treats the file as binary.
+   - An existing file is refused without `overwrite`, and with it when the path is of item 5's kinds and the file holds the NUL byte item 5 refuses.
 4. **The save follows [Data Integrity](#data-integrity).** A path missing at the existence check is created exclusively even with `overwrite`, so a file Obsidian Sync delivers between the check and the save fails the create rather than being replaced unchecked. Without hard links, the reserve-then-rename fallback holds the path from the reserve on, so a delivery that lands after the reserve is replaced by the rename. An existing file is replaced by rename, and the last writer wins, as for notes.
 
 `vault_delete_file` deletes any non-markdown file, images and PDFs included, through `vaultFs.deleteAsset`. It and `vault_delete_note` wrap one core, `deleteCanonicalPath` in `vault-filesystem.ts`, so the two tools share one protected-path rule, one fail-fast lock, one trash move with its retention bookkeeping, and one pruning step. Each wrapper checks its own side of the `.md` boundary first. The note wrapper checks the path as sent; the file wrapper checks the canonical path in any letter case, because canonicalizing drops a trailing separator, so `owned.md\` as sent would pass as a file and delete the note, and a case-insensitive mount opens `Plan.MD` as the note `Plan.md`. The file wrapper then checks the name the entry is stored under (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
