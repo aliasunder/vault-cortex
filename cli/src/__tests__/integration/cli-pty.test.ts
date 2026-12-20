@@ -253,7 +253,7 @@ describe("init remote", () => {
     expect(result.exitCode).toBe(0)
     expect(result.promptsAnswered).toBe(result.totalPrompts)
     expect(result.transcript).toContain("Done.")
-    expect(result.transcript).toContain("No Sync token in .env")
+    expect(result.transcript).toContain("No Sync token to save in .env")
 
     const envContent = readFileSync(join(configDir, ".env"), "utf8")
     expect(envContent).toContain("PUBLIC_URL=https://vault.example.com")

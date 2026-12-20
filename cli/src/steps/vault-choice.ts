@@ -63,7 +63,8 @@ const fetchVaults = async (
   } catch (error) {
     spinner.stop("Could not list your vaults.")
     // The listing only saves the user from a typo, so a failure falls back to
-    // the typed name, as setup mode's pre-flight does.
+    // the typed name. Setup mode likewise skips its vault check when the
+    // listing fails.
     prompts.warn(
       `Couldn't list the vaults in your Obsidian account (${describeApiFailure(error)}), so type the vault's name instead.`,
     )
@@ -93,7 +94,7 @@ const getVaultSyncability = (
   if (sameNameCount > 1) {
     return {
       kind: "unsyncable",
-      reason: `${sameNameCount} vaults in your account are named "${toShownName(vault.name)}", and the server finds its vault by name. Rename one of them in Obsidian and run init again.`,
+      reason: `${sameNameCount} vaults in your account are named "${toShownName(vault.name)}", and the server finds its vault by name. To sync either, rename one in Obsidian and run init again.`,
     }
   }
   if (!vault.encrypted) {

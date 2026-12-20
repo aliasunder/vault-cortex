@@ -28,11 +28,13 @@ const SCRYPT_MAX_MEMORY_BYTES = 128 * SCRYPT_COST * SCRYPT_BLOCK_SIZE * 2
 
 const HKDF_INFO = "ObsidianKeyHash"
 
-const deriveVaultKey = async (passwordBytes: Buffer, saltBytes: Buffer): Promise<Buffer> => {
+const deriveVaultKey = async (password: string, salt: string): Promise<Buffer> => {
+  // The client normalizes both inputs, so a password typed with combining
+  // characters derives the same key as its precomposed form.
   return new Promise((resolve, reject) => {
     scrypt(
-      passwordBytes,
-      saltBytes,
+      Buffer.from(password.normalize("NFKC"), "utf8"),
+      Buffer.from(salt.normalize("NFKC"), "utf8"),
       KEY_LENGTH_BYTES,
       {
         N: SCRYPT_COST,
@@ -60,20 +62,23 @@ export const deriveVaultKeyHash = async ({
   salt: string
   encryptionVersion: SupportedEncryptionVersion
 }): Promise<string> => {
-  // The client normalizes both inputs, so a password typed with combining
-  // characters derives the same key as its precomposed form.
-  const passwordBytes = Buffer.from(password.normalize("NFKC"), "utf8")
-  const saltBytes = Buffer.from(salt.normalize("NFKC"), "utf8")
-  const key = await deriveVaultKey(passwordBytes, saltBytes)
+  const key = await deriveVaultKey(password, salt)
 
   if (encryptionVersion === 0) {
     return createHash("sha256").update(key).digest("hex")
   }
   const hash = await new Promise<ArrayBuffer>((resolve, reject) => {
-    hkdf("sha256", key, saltBytes, HKDF_INFO, KEY_LENGTH_BYTES, (error, derivedKey) => {
-      if (error) reject(error)
-      else resolve(derivedKey)
-    })
+    hkdf(
+      "sha256",
+      key,
+      Buffer.from(salt.normalize("NFKC"), "utf8"),
+      HKDF_INFO,
+      KEY_LENGTH_BYTES,
+      (error, derivedKey) => {
+        if (error) reject(error)
+        else resolve(derivedKey)
+      },
+    )
   })
   return Buffer.from(hash).toString("hex")
 }

@@ -301,6 +301,7 @@ const offerDockerRun = async (deployment: Deployment, deps: InitDeps): Promise<S
     { prompts, docker },
   )
 
+  // classifyInstanceContainer has already printed the refusal.
   if (instanceContainer.kind === "foreign") return "not-started"
   // docker run refuses a name an existing container already holds, so a yes
   // replaces that container the way `start` does, and the question says so.
@@ -464,12 +465,13 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
 
   if (!syncToken) {
     prompts.log(
-      "No Sync token in .env — if the server asks for a sign-in, the steps printed at the end say how, or add a token with:\n" +
+      "No Sync token to save in .env — if the server asks for a sign-in, the steps printed at the end say how, or add a token with:\n" +
         `  ${vaultCortexCommand("get-sync-token", targetDir)}`,
     )
   }
 
-  // The same token the generated .env holds lists the vaults to pick from.
+  // syncToken, from this sign-in or the existing .env, is the token the
+  // generated .env holds, so the list shows the vaults the server can sync.
   const { vaultName, vaultPassword } = await chooseVault({ syncToken }, { prompts, fetchFn })
 
   const mcpAuthToken = generateToken()

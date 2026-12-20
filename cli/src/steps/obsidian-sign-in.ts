@@ -1,18 +1,12 @@
-import { describeApiFailure, obsidianApi, ObsidianApiError } from "../adapters/obsidian-api.js"
+/** Asks the user to sign in to Obsidian and returns the Sync token. */
+
+import {
+  describeApiFailure,
+  isMfaCodeError,
+  isMfaRequiredError,
+  obsidianApi,
+} from "../adapters/obsidian-api.js"
 import type { Prompts } from "../adapters/prompts.js"
-
-/**
- * The API's errors about the 2FA code contain "2FA code": a missing code or a
- * wrong one. Mirrors the obsidian-headless v0.0.14 logic.
- */
-const isMfaCodeError = (error: unknown): error is ObsidianApiError => {
-  return error instanceof ObsidianApiError && error.message.includes("2FA code")
-}
-
-/** "2FA code is incorrect" is a wrong-code rejection, not a prompt-for-code signal. */
-const isMfaRequiredError = (error: unknown): boolean => {
-  return isMfaCodeError(error) && !error.message.includes("2FA code is incorrect")
-}
 
 /**
  * Warns the user about a signin failure with a message tailored to the
@@ -23,12 +17,6 @@ const warnSigninError = (
   prompts: Prompts,
 ): void => {
   const { error, isMfaRetry } = params
-
-  if (error instanceof Error && error.name === "TimeoutError") {
-    prompts.warn("Request timed out — check your internet connection and try again.")
-    return
-  }
-
   const mfaHint =
     isMfaRetry && isMfaCodeError(error) ? "\n  Check your 2FA code and try again." : ""
 
@@ -37,7 +25,7 @@ const warnSigninError = (
 
 /**
  * Signs in to the user's Obsidian account via the Sync API and returns
- * the auth token. Prompts for email, password, and MFA code (when 2FA
+ * the Sync token. Prompts for email, password, and MFA code (when 2FA
  * is enabled). Returns the token on success, undefined on any failure.
  */
 export const captureObsidianToken = async (deps: {

@@ -15,7 +15,8 @@ const SCRYPT_COST = 32_768
 const SCRYPT_BLOCK_SIZE = 8
 const SCRYPT_PARALLELIZATION = 1
 // scrypt needs 128 · N · r bytes, which at these parameters is exactly
-// Node's default maxmem, so the call throws unless the limit is raised.
+// Node's default maxmem, so the call throws unless the limit is raised. Any
+// limit above that need works, so the limit is twice the need.
 const SCRYPT_MAX_MEMORY_BYTES = 128 * SCRYPT_COST * SCRYPT_BLOCK_SIZE * 2
 
 const HKDF_INFO = "ObsidianKeyHash"

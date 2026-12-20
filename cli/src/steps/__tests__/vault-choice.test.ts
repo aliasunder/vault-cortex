@@ -190,7 +190,7 @@ describe("chooseVault with the account's vaults", () => {
 
     expect(choice).toEqual({ vaultName: "Journal", vaultPassword: undefined })
     expect(scripted.errors).toEqual([
-      '2 vaults in your account are named "Notes", and the server finds its vault by name. Rename one of them in Obsidian and run init again. Pick another vault, or press Ctrl-C to stop.',
+      '2 vaults in your account are named "Notes", and the server finds its vault by name. To sync either, rename one in Obsidian and run init again. Pick another vault, or press Ctrl-C to stop.',
     ])
   })
 

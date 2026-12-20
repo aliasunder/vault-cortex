@@ -253,7 +253,9 @@ describe("describeApiFailure", () => {
   it("words a timeout for the person at the terminal", () => {
     const timeout = new DOMException("The operation was aborted", "TimeoutError")
 
-    expect(describeApiFailure(timeout)).toBe("Obsidian's servers did not answer in time")
+    expect(describeApiFailure(timeout)).toBe(
+      "Obsidian's servers did not answer in time; check your internet connection",
+    )
   })
 
   it("passes any other error's message through", () => {

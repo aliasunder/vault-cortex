@@ -146,7 +146,7 @@ const listingEntryToKeyStatus = (entry: Record<string, unknown>): VaultKeyStatus
   }
 }
 
-const listingToRemoteVaults = (entries: unknown): RemoteVault[] => {
+const remoteVaultsOf = (entries: unknown): RemoteVault[] => {
   if (!Array.isArray(entries)) return []
   return entries.filter(isRecord).flatMap((entry): RemoteVault[] => {
     if (typeof entry.name !== "string") return []
@@ -178,7 +178,7 @@ const listVaults = async ({
       supported_encryption_version: NEWEST_SUPPORTED_ENCRYPTION_VERSION,
     },
   })
-  return [...listingToRemoteVaults(body.vaults), ...listingToRemoteVaults(body.shared)]
+  return [...remoteVaultsOf(body.vaults), ...remoteVaultsOf(body.shared)]
 }
 
 /** The check `ob sync-setup` makes before it configures a vault: Obsidian

@@ -9,6 +9,8 @@
 
 // The env override lets the PTY tests point the CLI at a local stub server.
 const OBSIDIAN_API_ORIGIN = process.env.OBSIDIAN_API_URL ?? "https://api.obsidian.md"
+// Long enough for a slow connection, short enough that an unreachable API
+// fails while the user still waits at the prompt.
 const REQUEST_TIMEOUT_MS = 30_000
 
 /**
@@ -20,6 +22,19 @@ export class ObsidianApiError extends Error {
     super(message)
     this.name = "ObsidianApiError"
   }
+}
+
+/**
+ * The API's errors about the 2FA code contain "2FA code": a missing code or a
+ * wrong one. Mirrors the obsidian-headless v0.0.14 logic.
+ */
+export const isMfaCodeError = (error: unknown): error is ObsidianApiError => {
+  return error instanceof ObsidianApiError && error.message.includes("2FA code")
+}
+
+/** "2FA code is incorrect" is a wrong-code rejection, not a prompt-for-code signal. */
+export const isMfaRequiredError = (error: unknown): boolean => {
+  return isMfaCodeError(error) && !error.message.includes("2FA code is incorrect")
 }
 
 /** Encryption scheme versions the pinned Sync client can derive a key for. */
@@ -118,7 +133,7 @@ const postJson = async (
   return body
 }
 
-/** Returns the session token, the value OBSIDIAN_AUTH_TOKEN holds. */
+/** Returns the Sync token, the value OBSIDIAN_AUTH_TOKEN holds. */
 const signIn = async (
   params: {
     email: string
@@ -225,7 +240,7 @@ const validateVaultKey = async (
 /** The reason a call failed, worded for the person at the terminal. */
 export const describeApiFailure = (error: unknown): string => {
   if (error instanceof Error && error.name === "TimeoutError") {
-    return "Obsidian's servers did not answer in time"
+    return "Obsidian's servers did not answer in time; check your internet connection"
   }
   return errorToMessage(error)
 }

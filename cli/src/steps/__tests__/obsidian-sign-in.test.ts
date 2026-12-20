@@ -190,7 +190,7 @@ describe("captureObsidianToken", () => {
 
     expect(token).toBeUndefined()
     expect(scripted.warnings).toEqual([
-      "Request timed out — check your internet connection and try again.",
+      "Could not sign in: Obsidian's servers did not answer in time; check your internet connection",
     ])
   })
 
@@ -276,7 +276,7 @@ describe("captureObsidianToken", () => {
 
     expect(token).toBeUndefined()
     expect(scripted.warnings).toEqual([
-      "Request timed out — check your internet connection and try again.",
+      "Could not sign in: Obsidian's servers did not answer in time; check your internet connection",
     ])
   })
 

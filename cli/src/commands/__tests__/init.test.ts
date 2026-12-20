@@ -896,7 +896,7 @@ describe("runInit remote flow", () => {
     expect(scripted.logs).toEqual([
       "Your server needs an Obsidian Sync token to access your vault.\n" +
         "You can sign in to your Obsidian account now to generate one.",
-      "No Sync token in .env — if the server asks for a sign-in, the steps printed at the end say how, or add a token with:\n" +
+      "No Sync token to save in .env — if the server asks for a sign-in, the steps printed at the end say how, or add a token with:\n" +
         `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`,
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
@@ -2052,7 +2052,7 @@ describe("runInit sync-token auto-capture fallback", () => {
     expect(scripted.logs).toEqual([
       "Your server needs an Obsidian Sync token to access your vault.\n" +
         "You can sign in to your Obsidian account now to generate one.",
-      "No Sync token in .env — if the server asks for a sign-in, the steps printed at the end say how, or add a token with:\n" +
+      "No Sync token to save in .env — if the server asks for a sign-in, the steps printed at the end say how, or add a token with:\n" +
         `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`,
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
@@ -3354,7 +3354,7 @@ describe("runInit --yes when the instance name is already in use", () => {
       'Reusing the data of the existing "work" install.',
       "Your server needs an Obsidian Sync token to access your vault.\n" +
         "You can sign in to your Obsidian account now to generate one.",
-      "No Sync token in .env — if the server asks for a sign-in, the steps printed at the end say how, or add a token with:\n" +
+      "No Sync token to save in .env — if the server asks for a sign-in, the steps printed at the end say how, or add a token with:\n" +
         `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`,
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
