@@ -27,7 +27,7 @@ export const runList = async (deps: ListDeps): Promise<number> => {
 
   if (!requireDaemonRunning(docker, prompts)) return 1
   const containers = docker.listContainers()
-  const volumeNames = containers && docker.listVolumeNames()
+  const volumeNames = containers ? docker.listVolumeNames() : undefined
 
   if (!containers || !volumeNames) {
     prompts.error(INSTALL_LIST_FAILED_MESSAGE)
