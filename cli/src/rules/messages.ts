@@ -267,17 +267,19 @@ export const LIST_OUTRO = `Manage an install from its folder: ${MANAGE_FROM_FOLD
 export const describeOtherInstalls = (
   containerInstalls: ReadonlyArray<ContainerInstall>,
 ): string => {
-  const installList = containerInstalls.map((install) => {
+  const installLabels = containerInstalls.map((install) => {
     return `${install.instanceName} (${install.installDir ?? "folder unknown"})`
   })
-  const lines = [
-    `This machine already has Vault Cortex installs: ${installList.join(", ")}.`,
-    `To manage one of them instead, press Ctrl-C and use its folder: ${MANAGE_FROM_FOLDER}.`,
-  ]
+
   // An install shown with no folder leaves the Ctrl-C route nowhere to go
   // unless the note says where a CLI install's folder usually is.
   const hasInstallWithUnknownFolder = containerInstalls.some((install) => !install.installDir)
-  return [...lines, ...(hasInstallWithUnknownFolder ? [CLI_DEFAULT_FOLDER_HINT] : [])].join("\n")
+
+  return [
+    `This machine already has Vault Cortex installs: ${installLabels.join(", ")}.`,
+    `To manage one of them instead, press Ctrl-C and use its folder: ${MANAGE_FROM_FOLDER}.`,
+    ...(hasInstallWithUnknownFolder ? [CLI_DEFAULT_FOLDER_HINT] : []),
+  ].join("\n")
 }
 
 /**
