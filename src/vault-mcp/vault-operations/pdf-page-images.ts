@@ -3,6 +3,7 @@ import { getMeta, renderPageAsImage } from "unpdf"
 import type { PDFDocumentProxy } from "unpdf/pdfjs"
 import { describeErrorForLog } from "../../utils/describe-error.js"
 import { fitImageToByteBudget } from "../../utils/fit-image-to-byte-budget.js"
+import { truncateToCodePointLimit } from "../../utils/truncate-to-code-point-limit.js"
 import type { FittedImage } from "../../utils/fit-image-to-byte-budget.js"
 import { canvasImport, createPdfDocumentProxy } from "../obsidian-markdown/pdf-engine.js"
 import { describePdfOpenFailure } from "./asset-text.js"
@@ -51,8 +52,12 @@ const PDF_RENDER_SCALE = 2.0
 // A page is started only when it would finish before the deadline even if it ran this many times
 // as long as the slowest page so far. The margin is a judgment, not a measured bound: in the
 // measured scanned PDFs the slowest page took 1.7 to 1.9 times the median one, and a page that
-// runs past the prediction still meets the deadline.
+// runs past the prediction is still stopped by the deadline.
 const NEXT_PAGE_TIME_FACTOR = 1.5
+
+// The title goes into the read's result text unmetered, and a PDF can carry a title of megabytes.
+// No real document title comes near this length.
+const PDF_TITLE_CODE_POINT_LIMIT = 1000
 
 // Time kept back from the deadline for the reply to reach the server and for the document to be
 // destroyed after the last page.
@@ -175,9 +180,14 @@ const renderPdfPageImages = async (params: {
       }
     }
 
+    const title: unknown = meta.info.Title
+
     return {
       pages,
-      title: meta.info.Title,
+      title:
+        typeof title === "string"
+          ? truncateToCodePointLimit(title, PDF_TITLE_CODE_POINT_LIMIT)
+          : undefined,
       totalPages,
       pageFailures,
       ...(stop ? { stop } : {}),

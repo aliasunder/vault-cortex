@@ -111,6 +111,19 @@ describe("renderPdfPageImages — opening the PDF", () => {
 })
 
 describe("renderPdfPageImages — pages", () => {
+  it("cuts a title longer than 1,000 code points to its first 1,000", async () => {
+    setupProxy({ numPages: 0, title: "t".repeat(1001) })
+
+    const result = await pdfPageImages.renderPdfPageImages(renderParams)
+
+    expect(result).toEqual({
+      pages: [],
+      title: "t".repeat(1000),
+      totalPages: 0,
+      pageFailures: [],
+    })
+  })
+
   it("renders every page up to the cap and reports the title and page count", async () => {
     setupProxy({ numPages: 10, title: "Long PDF" })
     mockRenderPageAsImage.mockResolvedValue(new Uint8Array(5_000))
