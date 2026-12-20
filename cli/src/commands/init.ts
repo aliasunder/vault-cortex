@@ -49,6 +49,8 @@ export type InitDeps = {
   prompts: Prompts
   docker: DockerRunner
   fetchFn: typeof fetch
+  /** The platform init runs on. Defaults to this process's platform. */
+  platform?: NodeJS.Platform
 }
 
 const isMode = (value: string): value is Mode => value === "local" || value === "remote"
@@ -99,20 +101,21 @@ const offerSyncTokenCapture = async (
  * works on any folder of Markdown files — the confirm (defaulting to yes)
  * exists to catch mistyped paths, not to block non-Obsidian folders.
  */
-const askVaultPath = async (prompts: Prompts): Promise<string> => {
+const askVaultPath = async (prompts: Prompts, platform: NodeJS.Platform): Promise<string> => {
   const answer = await prompts.text("Path to your Obsidian vault:", {
-    placeholder: "/Users/you/Documents/MyVault",
+    placeholder:
+      platform === "win32" ? "C:\\Users\\you\\Documents\\MyVault" : "/Users/you/Documents/MyVault",
   })
-  const validation = validateVaultPath(answer)
+  const validation = validateVaultPath(answer, platform)
 
   if (validation.kind === "error") {
     prompts.error(validation.message)
-    return askVaultPath(prompts)
+    return askVaultPath(prompts, platform)
   }
   if (validation.kind === "warn") {
     const useAnyway = await prompts.confirm(`${validation.message} Use it anyway?`, true)
 
-    if (!useAnyway) return askVaultPath(prompts)
+    if (!useAnyway) return askVaultPath(prompts, platform)
   }
   return validation.path
 }
@@ -125,10 +128,12 @@ const askVaultPath = async (prompts: Prompts): Promise<string> => {
  */
 const resolveVaultPath = async (
   flags: InitFlags,
-  prompts: Prompts,
+  context: { prompts: Prompts; platform: NodeJS.Platform },
 ): Promise<string | undefined> => {
-  if (flags.vaultPath === undefined) return askVaultPath(prompts)
-  const validation = validateVaultPath(flags.vaultPath)
+  const { prompts, platform } = context
+
+  if (flags.vaultPath === undefined) return askVaultPath(prompts, platform)
+  const validation = validateVaultPath(flags.vaultPath, platform)
 
   // A warn-level flag path (no .obsidian/) is accepted without the confirm a
   // prompted path gets — passing the flag is already an explicit choice.
@@ -140,7 +145,7 @@ const resolveVaultPath = async (
 
   // Reported before the prompt, or the flag would look silently ignored.
   prompts.error(`--vault-path: ${validation.message}`)
-  return askVaultPath(prompts)
+  return askVaultPath(prompts, platform)
 }
 
 const askTargetDir = async (prompts: Prompts): Promise<string> => {
@@ -179,11 +184,12 @@ const askVaultName = async (prompts: Prompts): Promise<string> => {
 }
 
 /** Non-interactive conflict policy: always keep the existing file. */
-const keepExisting = async (): Promise<boolean> => false
+const neverOverwrite = async (): Promise<boolean> => false
 
 /** Interactive conflict policy: ask about a differing .env, defaulting to keep. */
-const confirmOverwrite = (prompts: Prompts) => (): Promise<boolean> =>
-  prompts.confirm(".env already exists and differs — overwrite?", false)
+const confirmOverwrite = (prompts: Prompts): (() => Promise<boolean>) => {
+  return () => prompts.confirm(".env already exists and differs — overwrite?", false)
+}
 
 /** The target folder's .env values, or undefined when it has no .env yet. */
 const readTargetEnvValues = (targetDir: string): EnvValues | undefined => {
@@ -282,9 +288,9 @@ const writeGeneratedEnv = async (
  * Offers to start the container, walking a gate ladder where each failed
  * gate degrades to instructions instead of an error: daemon running → no
  * other image's container holds the name → user consents → the shared start
- * sequence. Returns "running" when the server is confirmed up, "starting"
- * when the container launched but the health check timed out, or
- * "not-started" when a gate failed.
+ * sequence. It calls start, not recreate, because init prints the outcome in
+ * its connect message, setup mode included. Returns the start sequence's
+ * outcome (StartStatus), or "not-started" when a gate failed.
  */
 const offerDockerRun = async (deployment: Deployment, deps: InitDeps): Promise<StartStatus> => {
   const { targetDir, instanceName } = deployment
@@ -305,11 +311,11 @@ const offerDockerRun = async (deployment: Deployment, deps: InitDeps): Promise<S
     { prompts, docker },
   )
 
-  if (instanceContainer === "foreign") return "not-started"
+  if (instanceContainer.kind === "foreign") return "not-started"
   // docker run refuses a name an existing container already holds, so a yes
   // replaces that container the way `start` does, and the question says so.
   const startQuestion =
-    instanceContainer === "own"
+    instanceContainer.kind === "own"
       ? `Start the server now? This stops and replaces the existing "${instanceName}" container. Its data volumes are kept.`
       : "Start the server now?"
   const startNow = await prompts.confirm(startQuestion, true)
@@ -330,7 +336,8 @@ const offerDockerRun = async (deployment: Deployment, deps: InitDeps): Promise<S
 // Returns a process exit code.
 const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> => {
   const { prompts } = deps
-  const vaultPath = await resolveVaultPath(flags, prompts)
+  const platform = deps.platform ?? process.platform
+  const vaultPath = await resolveVaultPath(flags, { prompts, platform })
 
   if (!vaultPath) return 1
   const requestedTargetDir =
@@ -357,8 +364,12 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
   if (identityResult.kind === "exit") return 1
 
   const token = generateToken()
+  // A vault on a Windows drive needs WINDOWS_MODE for re-indexing and for
+  // creating and moving files through Docker Desktop.
+  // Under WSL, Node reports linux, so a WSL user sets it by hand.
+  const windowsMode = platform === "win32"
   const identityEnv = applyInstanceIdentity(
-    buildLocalEnv({ mcpAuthToken: token, vaultPath }),
+    buildLocalEnv({ mcpAuthToken: token, vaultPath, windowsMode }),
     identityResult.identity,
   )
 
@@ -383,15 +394,21 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
 
   // Conflict policy: an existing .env prompts (default keep). --yes never
   // overwrites — an existing .env becomes an exit-1 below, leaving it untouched.
-  const resolveConflict = flags.yes ? keepExisting : confirmOverwrite(prompts)
-  const tokenWritten = await writeGeneratedEnv(
+  const resolveConflict = flags.yes ? neverOverwrite : confirmOverwrite(prompts)
+  const envWritten = await writeGeneratedEnv(
     { targetDir, envContent, publicUrlWarning, resolveConflict },
     prompts,
   )
 
-  if (flags.yes && !tokenWritten) {
+  if (flags.yes && !envWritten) {
     prompts.error("The existing .env differs — refusing to overwrite in --yes mode.")
     return 1
+  }
+  // A kept .env holds its own WINDOWS_MODE, so only a written one is reported.
+  if (windowsMode && envWritten) {
+    prompts.log(
+      "Wrote WINDOWS_MODE=true to .env, because init is running on Windows: a vault on a C: drive needs it for file watching and moves through Docker Desktop.",
+    )
   }
 
   // The .env on disk decides what starts, with start's own checks: a kept
@@ -412,7 +429,7 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
       token,
       startStatus,
       publicUrl,
-      tokenWritten,
+      tokenWritten: envWritten,
     }),
   )
   return 0
@@ -458,7 +475,7 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
 
   if (!syncToken) {
     prompts.log(
-      "No Sync token in .env — the steps printed at the end say how to sign in, or add a token with:\n" +
+      "No Sync token in .env — if the server asks for a sign-in, the steps printed at the end say how, or add a token with:\n" +
         `  ${vaultCortexCommand("get-sync-token", targetDir)}`,
     )
   }
@@ -494,12 +511,12 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
     prompts,
   )
   const { envContent, publicUrlWarning } = applyPickedSettings(identityEnv, pickedSettings)
-  const tokenWritten = await writeGeneratedEnv(
+  const envWritten = await writeGeneratedEnv(
     { targetDir, envContent, publicUrlWarning, resolveConflict: confirmOverwrite(prompts) },
     prompts,
   )
 
-  if (capturedToken && !tokenWritten) {
+  if (capturedToken && !envWritten) {
     prompts.warn(
       `The Sync token from this sign-in wasn't saved, because ${targetDir}/.env was kept. To add it, run:\n` +
         `  ${vaultCortexCommand("get-sync-token", targetDir)}`,
@@ -524,7 +541,7 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
       startStatus,
       // From the file, like PUBLIC_URL: a token captured this run is not in a kept .env.
       obsidianTokenMissing: !readTargetObsidianToken(targetDir),
-      tokenWritten,
+      tokenWritten: envWritten,
     }),
   )
   return 0

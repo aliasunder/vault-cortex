@@ -7,6 +7,7 @@ describe("buildLocalEnv", () => {
     const env = buildLocalEnv({
       mcpAuthToken: "abc123",
       vaultPath: "/Users/you/My Vault",
+      windowsMode: false,
     })
 
     const lines = env.split("\n")
@@ -14,8 +15,18 @@ describe("buildLocalEnv", () => {
     expect(lines).toContain("VAULT_PATH=/Users/you/My Vault")
   })
 
+  it.each([
+    { label: "on Windows", windowsMode: true, expectedLines: ["WINDOWS_MODE=true"] },
+    { label: "elsewhere", windowsMode: false, expectedLines: ["WINDOWS_MODE=false"] },
+  ])("writes WINDOWS_MODE once, from windowsMode, $label", ({ windowsMode, expectedLines }) => {
+    const env = buildLocalEnv({ mcpAuthToken: "abc123", vaultPath: "/vault", windowsMode })
+
+    const windowsModeLines = env.split("\n").filter((line) => line.startsWith("WINDOWS_MODE="))
+    expect(windowsModeLines).toEqual(expectedLines)
+  })
+
   it("states defaulted optional settings as uncommented lines", () => {
-    const env = buildLocalEnv({ mcpAuthToken: "abc123", vaultPath: "/vault" })
+    const env = buildLocalEnv({ mcpAuthToken: "abc123", vaultPath: "/vault", windowsMode: false })
     const lines = env.split("\n")
 
     expect(lines).toContain("MEMORY_DIR=About Me")
@@ -24,14 +35,14 @@ describe("buildLocalEnv", () => {
   })
 
   it("writes PUBLIC_URL exactly once — in the optional block with its default", () => {
-    const env = buildLocalEnv({ mcpAuthToken: "abc123", vaultPath: "/vault" })
+    const env = buildLocalEnv({ mcpAuthToken: "abc123", vaultPath: "/vault", windowsMode: false })
 
     const publicUrlLines = env.split("\n").filter((line) => line.startsWith("PUBLIC_URL="))
     expect(publicUrlLines).toEqual(["PUBLIC_URL=http://localhost:8000"])
   })
 
   it("links to the canonical .env.example and keeps settings with no universal default commented out", () => {
-    const env = buildLocalEnv({ mcpAuthToken: "abc123", vaultPath: "/vault" })
+    const env = buildLocalEnv({ mcpAuthToken: "abc123", vaultPath: "/vault", windowsMode: false })
 
     expect(env).toContain("deploy/local/.env.example")
     expect(env).toContain("# TZ=America/New_York")
@@ -39,14 +50,14 @@ describe("buildLocalEnv", () => {
   })
 
   it("turns file logging off with the explicit none sentinel, not an absent line", () => {
-    const env = buildLocalEnv({ mcpAuthToken: "abc123", vaultPath: "/vault" })
+    const env = buildLocalEnv({ mcpAuthToken: "abc123", vaultPath: "/vault", windowsMode: false })
 
     const logDirLines = env.split("\n").filter((line) => line.startsWith("LOG_DIR="))
     expect(logDirLines).toEqual(["LOG_DIR=none"])
   })
 
   it("tells the user how to change a setting and apply it", () => {
-    const env = buildLocalEnv({ mcpAuthToken: "abc123", vaultPath: "/vault" })
+    const env = buildLocalEnv({ mcpAuthToken: "abc123", vaultPath: "/vault", windowsMode: false })
 
     // The whole wrapped header as one literal (comment continuation lines
     // included) — a first-line-only fragment would tolerate drift in the rest.
@@ -64,7 +75,11 @@ describe("values that would break out of their .env line", () => {
 
   it("refuses a local vault path with a line break", () => {
     expect(() =>
-      buildLocalEnv({ mcpAuthToken: "abc123", vaultPath: `/vault${lineFeed}MCP_AUTH_TOKEN=x` }),
+      buildLocalEnv({
+        mcpAuthToken: "abc123",
+        vaultPath: `/vault${lineFeed}MCP_AUTH_TOKEN=x`,
+        windowsMode: false,
+      }),
     ).toThrow(new Error("VAULT_PATH must not contain a line break."))
   })
 
