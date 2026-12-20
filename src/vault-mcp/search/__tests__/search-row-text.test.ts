@@ -1,5 +1,5 @@
-import { describe, expect, it, onTestFinished } from "vitest"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -18,6 +18,9 @@ import {
   readFileSearchText,
   splitDeepTextParts,
 } from "../search-row-text.js"
+
+// Spy-wrapped with the real implementation, so a test can show a file was never read
+vi.mock("node:fs/promises", { spy: true })
 
 describe("readFileSearchText on an SVG", () => {
   // Test-owned copies of the limits, so a changed constant fails these tests
@@ -115,11 +118,14 @@ describe("readFileSearchText on a canvas", () => {
   })
 
   it("keeps only the name of a canvas over the limit, without reading it", async () => {
-    // The file on disk is small, so a read would return its text: a name-only result shows the
+    // The file on disk is small, so a read would succeed: no read at all shows the statted
     // size alone decided it
+    vi.mocked(readFile).mockClear()
+
     expect(
       await readCanvasSearchText({ content: canvasJson, fileBytes: canvasLimitBytes + 1 }),
     ).toEqual({ status: "name-only", reason: "too-large" })
+    expect(readFile).not.toHaveBeenCalled()
   })
 
   it("keeps only the name of a canvas that grew past the limit after its caller statted it", async () => {

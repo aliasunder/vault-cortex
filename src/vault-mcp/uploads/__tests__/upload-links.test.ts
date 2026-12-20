@@ -73,6 +73,13 @@ describe("createLink", () => {
 
   it.each([
     { label: "a PDF", path: "attachments/scan.pdf", maxBytes: TEST_MAX_FILE_BYTES },
+    // A trailing "\" is a folder separator the path check drops, so the limit
+    // follows the resolved name; the sent spelling's extension is ".pdf\"
+    {
+      label: "a PDF whose spelling ends in a backslash",
+      path: "attachments/scan.pdf\\",
+      maxBytes: TEST_MAX_FILE_BYTES,
+    },
     {
       label: "an image in upper case",
       path: "attachments/photo.JPG",
