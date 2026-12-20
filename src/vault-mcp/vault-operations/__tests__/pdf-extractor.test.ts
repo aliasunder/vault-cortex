@@ -1107,6 +1107,53 @@ describe("PDF extraction ownership", () => {
       )
       child.emit("exit", null, "SIGKILL")
     })
+
+    it("replaces a child whose proc status has no data line after a reply", async () => {
+      const { extractor, child, requestLogger, callerLogger } = await startLinuxChild(
+        "Name:\tnode\nVmRSS:\t  40000 kB\n",
+      )
+
+      const read = extractor.readText({ path: "unmeasured.pdf" }, callerLogger)
+      await ready(child)
+      finishRead(child, 0, "unmeasured.pdf")
+      expect(await read).toEqual({ kind: "text", path: "unmeasured.pdf", text: "read text" })
+      await vi.waitFor(() => expect(child.kill).toHaveBeenCalledExactlyOnceWith("SIGKILL"))
+      expect(requestLogger.info).toHaveBeenCalledWith("PDF child retired", {
+        childPid: UNUSED_PID,
+        dataUseKiB: undefined,
+        retireAboveKiB: RETIRE_ABOVE_KIB,
+      })
+      expect(requestLogger.warn).not.toHaveBeenCalled()
+      child.emit("exit", null, "SIGKILL")
+    })
+
+    it("replaces a child that a failure reply leaves above three quarters of its data budget", async () => {
+      const { extractor, child, requestLogger, callerLogger } = await startLinuxChild(
+        procStatus(STARTUP_DATA_KIB + RETIRE_ABOVE_KIB + 1),
+      )
+
+      const read = extractor.readText({ path: "failed.pdf" }, callerLogger)
+      const rejected = expect(read.catch(errorRecord)).resolves.toEqual({
+        name: "Error",
+        message: "controlled parser failure",
+        cause: undefined,
+      })
+      await ready(child)
+      child.emit("message", {
+        kind: "failure",
+        requestId: 0,
+        name: "Error",
+        message: "controlled parser failure",
+      })
+      await rejected
+      await vi.waitFor(() => expect(child.kill).toHaveBeenCalledExactlyOnceWith("SIGKILL"))
+      expect(requestLogger.info).toHaveBeenCalledWith("PDF child retired", {
+        childPid: UNUSED_PID,
+        dataUseKiB: RETIRE_ABOVE_KIB + 1,
+        retireAboveKiB: RETIRE_ABOVE_KIB,
+      })
+      child.emit("exit", null, "SIGKILL")
+    })
   })
 
   it("rejects the job but logs no limit error when close() lands during the Linux limit step", async () => {
@@ -1802,6 +1849,41 @@ describe("image and raw page requests", () => {
     await rejection
   })
 
+  // 4,096 bytes, one more than any Linux filesystem accepts.
+  const OVER_LONG_PNG_PATH = `${"a".repeat(4092)}.png`
+  const OVER_LONG_PDF_PATH = `${"a".repeat(4092)}.pdf`
+
+  it.each([
+    {
+      label: "an image read of an absolute path",
+      read: { ...IMAGE_READ, path: "/photo.png" },
+      message: 'absolute path blocked: "/photo.png" must be vault-relative',
+    },
+    {
+      label: "a page rendering of an absolute path",
+      read: { ...PAGES_READ, path: "/scan.pdf" },
+      message: 'absolute path blocked: "/scan.pdf" must be vault-relative',
+    },
+    {
+      label: "an image read of an over-long path",
+      read: { ...IMAGE_READ, path: OVER_LONG_PNG_PATH },
+      message: `ENAMETOOLONG: name too long, '${OVER_LONG_PNG_PATH}'`,
+    },
+    {
+      label: "a page rendering of an over-long path",
+      read: { ...PAGES_READ, path: OVER_LONG_PDF_PATH },
+      message: `ENAMETOOLONG: name too long, '${OVER_LONG_PDF_PATH}'`,
+    },
+  ])("refuses $label before starting a child", async ({ read, message }) => {
+    const { extractor } = startControlledExtractor()
+
+    const request = startImageOrPagesRead(extractor, read)
+    const rejection = expect(request).rejects.toThrow(new Error(message))
+    await settleEvents()
+    expect(spawn).not.toHaveBeenCalled()
+    await rejection
+  })
+
   it("stamps each request's deadline twenty seconds after it is dispatched, not queued", async () => {
     vi.useFakeTimers()
     const queuedAt = DateTime.fromISO("2026-03-02T09:00:00Z").toMillis()
@@ -1901,6 +1983,26 @@ describe("image and raw page requests", () => {
           fileBytes: 700,
           pageFailures: [],
         },
+      },
+      message: 'PDF page rendering stopped: "scan.pdf" could not be completed; retry later',
+    },
+    {
+      label: "a pages reply to an image read",
+      read: IMAGE_READ,
+      reply: {
+        kind: "pages-result",
+        requestId: 0,
+        result: { pages: [], totalPages: 1, fileBytes: 700, pageFailures: [] },
+      },
+      message: 'image decoding stopped: "photo.png" could not be completed; retry later',
+    },
+    {
+      label: "an image reply to a page rendering",
+      read: PAGES_READ,
+      reply: {
+        kind: "image-result",
+        requestId: 0,
+        result: { fitted: fittedImageReply(BASE64_AT_BUDGET), fileBytes: 700 },
       },
       message: 'PDF page rendering stopped: "scan.pdf" could not be completed; retry later',
     },

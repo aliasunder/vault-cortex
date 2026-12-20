@@ -280,7 +280,7 @@ describe("readAssetContent — PDF page rendering (raw: true)", () => {
     expect(mockReadPdfText).not.toHaveBeenCalled()
   })
 
-  it("logs each failed page with the fields the in-process renderer logged", async () => {
+  it("logs a failed page with its page number, error and cause", async () => {
     const fitted = buildFittedImage()
     mockRenderPages.mockResolvedValue({
       pages: [{ pageNumber: 2, fitted, originalBytes: 5_000 }],

@@ -136,7 +136,8 @@ describe("renderPdfPageImages — pages", () => {
   })
 
   it("fits each rendered page's PNG within an even share of the image budget", async () => {
-    setupProxy({ numPages: 4 })
+    // More pages than the cap, so the budget is shared by the pages rendered, not the PDF's pages.
+    setupProxy({ numPages: 10 })
     // Each page renders to bytes naming its page number
     mockRenderPageAsImage.mockImplementation(async (_proxy: unknown, pageNumber: number) => {
       return new Uint8Array([pageNumber, 0x50, 0x4e, 0x47])
@@ -282,8 +283,12 @@ describe("renderPdfPageImages — freeing each page", () => {
       maxPdfRenderPages: 1,
     })
 
-    expect(result.pages.map((page) => page.pageNumber)).toEqual([1])
-    expect(result).not.toHaveProperty("stop")
+    expect(result).toStrictEqual({
+      pages: [{ pageNumber: 1, fitted: buildFittedImage(), originalBytes: 1_000 }],
+      title: undefined,
+      totalPages: 2,
+      pageFailures: [],
+    })
     expect(mockCleanup).not.toHaveBeenCalled()
     expect(mockDestroy).toHaveBeenCalledOnce()
   })
@@ -328,6 +333,13 @@ describe("renderPdfPageImages — the time left before the deadline", () => {
     return () => nowMs
   }
 
+  /** The pages a render with the advancing clock returns, each a 1,000-byte PNG fitted alike. */
+  const renderedPages = (pageNumbers: readonly number[]) => {
+    return pageNumbers.map((pageNumber) => {
+      return { pageNumber, fitted: buildFittedImage(), originalBytes: 1_000 }
+    })
+  }
+
   it("starts a page only when one and a half times the slowest page so far still fits", async () => {
     setupProxy({ numPages: 5 })
     mockedFitImage.mockResolvedValue(buildFittedImage())
@@ -341,9 +353,86 @@ describe("renderPdfPageImages — the time left before the deadline", () => {
       now,
     })
 
-    expect(result.pages.map((page) => page.pageNumber)).toEqual([1, 2, 3])
-    expect(result.stop).toEqual({ reason: "time", afterPage: 3 })
+    expect(result).toStrictEqual({
+      pages: renderedPages([1, 2, 3]),
+      title: undefined,
+      totalPages: 5,
+      pageFailures: [],
+      stop: { reason: "time", afterPage: 3 },
+    })
     expect(mockRenderPageAsImage).toHaveBeenCalledTimes(3)
+  })
+
+  // Before page 2 the clock reads the first page's duration D, so the predicted end is
+  // D + 1.5 × D + 0.5 s. Two durations pin both the factor and the reserve.
+  it.each([
+    {
+      label: "a 1 s page predicts 3 s, which a 3 s deadline refuses",
+      firstPageMs: 1_000,
+      deadlineAt: 3_000,
+      renderedPageNumbers: [1],
+      stop: { reason: "time", afterPage: 1 },
+    },
+    {
+      label: "a 1 s page predicts 3 s, which a 3.001 s deadline allows",
+      firstPageMs: 1_000,
+      deadlineAt: 3_001,
+      renderedPageNumbers: [1, 2],
+      stop: undefined,
+    },
+    {
+      label: "a 2 s page predicts 5.5 s, which a 5.5 s deadline refuses",
+      firstPageMs: 2_000,
+      deadlineAt: 5_500,
+      renderedPageNumbers: [1],
+      stop: { reason: "time", afterPage: 1 },
+    },
+    {
+      label: "a 2 s page predicts 5.5 s, which a 5.501 s deadline allows",
+      firstPageMs: 2_000,
+      deadlineAt: 5_501,
+      renderedPageNumbers: [1, 2],
+      stop: undefined,
+    },
+  ])(
+    "starts the next page only when its predicted end is before the deadline: $label",
+    async ({ firstPageMs, deadlineAt, renderedPageNumbers, stop }) => {
+      setupProxy({ numPages: 2 })
+      mockedFitImage.mockResolvedValue(buildFittedImage())
+      const now = advancingClock([firstPageMs, 1_000])
+
+      const result = await pdfPageImages.renderPdfPageImages({ ...renderParams, deadlineAt, now })
+
+      expect(result).toStrictEqual({
+        pages: renderedPages(renderedPageNumbers),
+        title: undefined,
+        totalPages: 2,
+        pageFailures: [],
+        ...(stop ? { stop } : {}),
+      })
+    },
+  )
+
+  it("predicts the next page from the slowest page so far, not the latest one", async () => {
+    setupProxy({ numPages: 3 })
+    mockedFitImage.mockResolvedValue(buildFittedImage())
+    // Before page 3 the clock reads 4 s. From the 3 s first page: 4 + 4.5 + 0.5 = 9 s, past the
+    // 8.5 s deadline. From the 1 s second page it would be 6 s, and page 3 would start.
+    const now = advancingClock([3_000, 1_000, 1_000])
+
+    const result = await pdfPageImages.renderPdfPageImages({
+      ...renderParams,
+      deadlineAt: 8_500,
+      now,
+    })
+
+    expect(result).toStrictEqual({
+      pages: renderedPages([1, 2]),
+      title: undefined,
+      totalPages: 3,
+      pageFailures: [],
+      stop: { reason: "time", afterPage: 2 },
+    })
   })
 
   it("keeps a page that starts before the predicted cutoff and ends after the deadline", async () => {
@@ -359,8 +448,13 @@ describe("renderPdfPageImages — the time left before the deadline", () => {
       now,
     })
 
-    expect(result.pages.map((page) => page.pageNumber)).toEqual([1, 2])
-    expect(result.stop).toEqual({ reason: "time", afterPage: 2 })
+    expect(result).toStrictEqual({
+      pages: renderedPages([1, 2]),
+      title: undefined,
+      totalPages: 3,
+      pageFailures: [],
+      stop: { reason: "time", afterPage: 2 },
+    })
   })
 
   it("always tries the first page, even past the deadline", async () => {
@@ -370,8 +464,13 @@ describe("renderPdfPageImages — the time left before the deadline", () => {
 
     const result = await pdfPageImages.renderPdfPageImages({ ...renderParams, deadlineAt: -1, now })
 
-    expect(result.pages.map((page) => page.pageNumber)).toEqual([1])
-    expect(result.stop).toEqual({ reason: "time", afterPage: 1 })
+    expect(result).toStrictEqual({
+      pages: renderedPages([1]),
+      title: undefined,
+      totalPages: 2,
+      pageFailures: [],
+      stop: { reason: "time", afterPage: 1 },
+    })
   })
 
   it("renders every page with no stop when the deadline is far off", async () => {
@@ -381,7 +480,11 @@ describe("renderPdfPageImages — the time left before the deadline", () => {
 
     const result = await pdfPageImages.renderPdfPageImages({ ...renderParams, now })
 
-    expect(result.pages.map((page) => page.pageNumber)).toEqual([1, 2, 3])
-    expect(result).not.toHaveProperty("stop")
+    expect(result).toStrictEqual({
+      pages: renderedPages([1, 2, 3]),
+      title: undefined,
+      totalPages: 3,
+      pageFailures: [],
+    })
   })
 })
