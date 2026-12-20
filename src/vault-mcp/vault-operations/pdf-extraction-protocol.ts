@@ -1,3 +1,5 @@
+/** The zod schemas of the IPC requests and replies between the PDF extractor and its child. */
+
 import { z } from "zod"
 
 const requestIdSchema = z.number().int().nonnegative()
@@ -32,8 +34,9 @@ const queuedRequestSchema = z.discriminatedUnion("kind", [
   }),
 ])
 
-// The parent stamps each request with the deadline it enforces, as a time on the shared clock,
-// when it sends it; page rendering stops starting pages it would not finish by then.
+// The parent stamps each request, when it sends it, with the deadline it enforces in epoch
+// milliseconds, which both processes read from the same system clock; page rendering stops
+// starting pages it would not finish by then.
 export const pdfRequestSchema = queuedRequestSchema.and(z.object({ deadlineAt: z.number() }))
 
 const textResultSchema = z.object({
@@ -49,8 +52,8 @@ const textResultSchema = z.object({
     .optional(),
 })
 
-/** A fitted image, its bytes as base64: Node's JSON IPC would send a Buffer as an array of
- *  numbers. */
+/** FittedImage (fit-image-to-byte-budget.ts) with its bytes as base64, because Node's JSON IPC
+ *  would send a Buffer as an array of numbers. */
 const fittedImageSchema = z.object({
   data: z.string(),
   mimeType: z.string(),
@@ -66,6 +69,8 @@ const errorFields = {
   cause: z.string().optional(),
 }
 
+/** The child's PdfPageImages (pdf-page-images.ts) with each image as base64, plus the file's size
+ *  in bytes. */
 const pageImagesSchema = z.object({
   pages: z.array(
     z.object({
@@ -132,6 +137,11 @@ export const pdfReplySchema = z.discriminatedUnion("kind", [
 ])
 
 export type QueuedPdfRequest = z.infer<typeof queuedRequestSchema>
+
+/** A request a tool sent, as against one indexing sent; it reads a path a caller named. */
+export const isToolRead = (request: Pick<QueuedPdfRequest, "kind">): boolean => {
+  return request.kind !== "index"
+}
 export type PdfRequest = z.infer<typeof pdfRequestSchema>
 export type PdfReply = z.infer<typeof pdfReplySchema>
 export type FittedImageReply = z.infer<typeof fittedImageSchema>

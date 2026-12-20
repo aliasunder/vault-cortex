@@ -16,6 +16,7 @@ import { assertNotMarkdownNote, resolveStoredPath, vaultFs } from "./vault-files
 import { buildPdfTextResult, describePdfOpenFailure } from "./asset-text.js"
 import { pdfPageImages } from "./pdf-page-images.js"
 import {
+  isToolRead,
   pdfRequestSchema,
   type FittedImageReply,
   type PdfRequest,
@@ -74,14 +75,15 @@ const extractTextOrDescribeOpenFailure = async (params: {
   }
 }
 
-/** Reads the file a request names. A tool read first judges again the names its entries are
- *  stored under, as the parent did before queueing it: the request can wait a minute in the
- *  queue, and a mount can open a hidden entry or a note under another spelling. An index read's
- *  path comes from the vault's own listing. */
+/** Reads the file a request names. A tool read first repeats readAssetContent's check of the names
+ *  the file is stored under, refusing a hidden entry or a note: the file can change during the
+ *  minute the request may wait in the queue, and a mount can open a hidden entry or a note under
+ *  another spelling. An index read skips the check, because its path comes from the vault's own
+ *  listing. */
 const readRequestedFile = async (request: PdfRequest) => {
   const { vaultPath, path } = request
 
-  if (request.kind !== "index") {
+  if (isToolRead(request)) {
     const fullPath = resolveStoredPath(vaultPath, path)
     const storedPath = await readVisibleStoredPath({ vaultPath, fullPath })
     assertNotMarkdownNote({ resolvedPath: storedPath.names.join("/"), path })
@@ -162,6 +164,7 @@ const replyToRequest = async (request: PdfRequest): Promise<PdfReply> => {
         result: {
           ...pageImages,
           pages,
+          // The reply type's arrays are mutable, so the read-only list is copied into one.
           pageFailures: [...pageImages.pageFailures],
           fileBytes: asset.bytes,
         },

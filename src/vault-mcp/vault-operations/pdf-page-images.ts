@@ -8,7 +8,8 @@ import { canvasImport, createPdfDocumentProxy } from "../obsidian-markdown/pdf-e
 import { describePdfOpenFailure } from "./asset-text.js"
 
 /**
- * Renders a PDF's first pages as images fitted to a byte budget: the work behind a raw PDF read.
+ * This module renders a PDF's first pages as images fitted to a byte budget, the work behind a
+ * raw PDF read.
  * The PDF extraction child runs it, so a crafted page meets the child's memory and time limits
  * rather than the server's. It returns what it rendered and why any page is missing, and throws
  * only when the PDF cannot be opened.
@@ -48,8 +49,9 @@ export type PdfPageImages = Readonly<{
 const PDF_RENDER_SCALE = 2.0
 
 // A page is started only when it would finish before the deadline even if it ran this many times
-// as long as the slowest page so far: in the measured scanned PDFs the slowest page took 1.7 to
-// 1.9 times the median one.
+// as long as the slowest page so far. The margin is a judgment, not a measured bound: in the
+// measured scanned PDFs the slowest page took 1.7 to 1.9 times the median one, and a page that
+// runs past the prediction still meets the deadline.
 const NEXT_PAGE_TIME_FACTOR = 1.5
 
 // Time kept back from the deadline for the reply to reach the server and for the document to be
@@ -123,6 +125,7 @@ const renderPdfPageImages = async (params: {
   maxPdfRenderPages: number
   maxImageOutputBytes: number
   deadlineAt: number
+  /** The clock `deadlineAt` is read on; tests pass a controlled one. */
   now?: () => number
 }): Promise<PdfPageImages> => {
   const now = params.now ?? (() => DateTime.now().toMillis())

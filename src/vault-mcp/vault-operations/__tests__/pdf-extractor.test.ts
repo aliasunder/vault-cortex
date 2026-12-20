@@ -1009,7 +1009,7 @@ describe("PDF extraction ownership", () => {
       onTestFinished(() => rm(binPath, { recursive: true, force: true }))
       await writeFile(join(binPath, "prlimit"), "#!/bin/sh\nexit 0\n")
       await chmod(join(binPath, "prlimit"), 0o755)
-      vi.stubEnv("PATH", `${binPath}:${process.env.PATH ?? ""}`)
+      vi.stubEnv("PATH", [binPath, process.env.PATH].filter(Boolean).join(":"))
       onTestFinished(() => {
         vi.unstubAllEnvs()
       })

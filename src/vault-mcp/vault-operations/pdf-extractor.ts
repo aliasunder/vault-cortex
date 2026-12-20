@@ -16,6 +16,7 @@ import type { AssetTextResult } from "./asset-text.js"
 import type { PdfTextResult } from "../obsidian-markdown/pdf.js"
 import type { PdfPageImages } from "./pdf-page-images.js"
 import {
+  isToolRead,
   pdfReplySchema,
   type FittedImageReply,
   type PdfReply,
@@ -185,7 +186,6 @@ const extractionError = (request: QueuedPdfRequest, code: FailureCode): Error =>
 
 /** A tool read answers a client, so it goes ahead of index requests and expires when queued too
  *  long; an index request does neither. */
-const isToolRead = (request: QueuedPdfRequest): boolean => request.kind !== "index"
 
 const isCancelledExtraction = (error: unknown): boolean => {
   return (
@@ -635,7 +635,7 @@ export const createPdfExtractor = (params: {
     }
 
     const deadlineTimer = setTimeout(() => void passDeadline(), ACTIVE_TIMEOUT_MS)
-    // The same instant the timer fires, sent with the request so page rendering can stop
+    // The time the deadline timer is due. It travels with the request, so page rendering can stop
     // starting pages it would not finish.
     const deadlineAt = DateTime.now().plus({ milliseconds: ACTIVE_TIMEOUT_MS }).toMillis()
     const requestAbort = new AbortController()
@@ -730,6 +730,7 @@ export const createPdfExtractor = (params: {
       const currentDataKiB = await readVmDataKiB(childPid)
       const dataUseKiB = currentDataKiB ? currentDataKiB - startupDataKiB : undefined
       const retireAboveKiB = RETIRE_DATA_USE_MIB * 1024
+      // A data use of 0 or below is within the limit, so this tests for undefined, not falsiness.
       const isWithinRetireLimit = dataUseKiB !== undefined && dataUseKiB <= retireAboveKiB
 
       if (isWithinRetireLimit) return
@@ -825,6 +826,8 @@ export const createPdfExtractor = (params: {
       const reply = await enqueue({ request }, logger)
 
       if (reply.kind !== "pages-result") throw new Error("unexpected PDF pages result")
+      // The parsed reply's title is optional, and RenderedPdf requires the key, so title is set
+      // by name.
       const { title, pages, ...result } = reply.result
       const renderedPages = pages.map((page) => ({ ...page, fitted: toFittedImage(page.fitted) }))
       return { ...result, title, pages: renderedPages }

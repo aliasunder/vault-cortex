@@ -172,7 +172,7 @@ const toPagesResult = (
 
 /** Images have no raw source or line range, because the fitted image block is
  *  the only form delivered. The refusals come before the child reads the file,
- *  so they precede every file error. */
+ *  so they precede the errors that read raises, such as the file-size cap. */
 const readImageAsset = async (
   params: {
     path: string
@@ -206,7 +206,7 @@ const readImageAsset = async (
 }
 
 /** A PDF's text, or with `raw` its first pages as images. A raw read has no line range, and its
- *  refusal comes before the child reads the file, so it precedes every file error. */
+ *  refusal comes before the child reads the file, so it precedes the errors that read raises. */
 const readPdfAsset = async (
   params: {
     path: string
@@ -274,7 +274,7 @@ const readAssetContent = async (
 
   // readAsset reads a path as a stored name, because the PDF extraction child
   // also calls it with names from the vault to index them. A client's "\" is a
-  // folder separator, so it becomes "/" here, before either branch reads the
+  // folder separator, so it becomes "/" here, before any branch reads the
   // file.
   const path = toForwardSlashes(params.path)
 
@@ -283,7 +283,7 @@ const readAssetContent = async (
   // square of its length.
   const fullPath = resolveStoredPath(params.vaultPath, path)
 
-  // Both branches below read the file, so the entry the path opens is judged
+  // Every branch below reads the file, so the entry the path opens is judged
   // first: a mount can open a hidden entry, or a note, under a spelling that
   // reads as neither.
   const storedPath = await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })

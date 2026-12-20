@@ -23,7 +23,8 @@ import type { Metadata, OutputInfo } from "sharp"
  * `failOn: "none"` tolerates slightly-corrupt files. Sharp's default
  * limitInputPixels (~268 megapixels) refuses larger images, but a smaller one
  * can still need gigabytes to decode, so the server runs this only in a child
- * process with memory and time limits.
+ * process with memory and time limits. limitSharpMemoryUse sets the sharp
+ * options such a process needs before it runs the fit.
  */
 
 /** Models downscale images beyond ~1568px on the long edge anyway, so pixels
