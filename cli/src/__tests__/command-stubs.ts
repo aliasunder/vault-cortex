@@ -268,6 +268,15 @@ const INSTALL_LINE =
  * command when there is one. On Linux it adds the Docker Engine line before
  * the start command, as the message does on the platform the tests run on.
  */
+/** What every command says when its folder holds no .env. */
+export const noEnvFoundMessage = (targetDir: string): string => {
+  return (
+    `No .env found in ${targetDir}.\n` +
+    "If you set up Vault Cortex in another folder, pass that folder with --dir; `npx vault-cortex@latest list` shows each install's folder.\n" +
+    `To set up a new install here, run \`npx vault-cortex@latest init --dir '${targetDir}'\`.`
+  )
+}
+
 export const notRunningGuidance = (startCommand?: string): string => {
   const startRuntimeLines =
     "Container runtime not running — start Docker Desktop, Colima,\n" +

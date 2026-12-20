@@ -271,8 +271,8 @@ export const describeOtherInstalls = (
     return `${install.instanceName} (${install.installDir ?? "folder unknown"})`
   })
 
-  // An install shown with no folder leaves the Ctrl-C route nowhere to go
-  // unless the note says where a CLI install's folder usually is.
+  // An install shown as "folder unknown" gives the user no folder to pass
+  // with --dir, so the message adds where a CLI install's folder usually is.
   const hasInstallWithUnknownFolder = containerInstalls.some((install) => !install.installDir)
 
   return [

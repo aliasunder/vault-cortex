@@ -15,6 +15,7 @@ import {
   fetchNever,
   fetchOk,
   runOnFakeTimers,
+  noEnvFoundMessage,
 } from "../../__tests__/command-stubs.js"
 
 // The port check listens on the host; these tests treat every port as free.
@@ -53,11 +54,7 @@ describe("runConfigure preconditions", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual([
-      `No .env found in ${targetDir}.\n` +
-        "If you set up Vault Cortex in another folder, pass that folder with --dir; `npx vault-cortex@latest list` shows each install's folder.\n" +
-        `To set up a new install here, run \`npx vault-cortex@latest init --dir '${targetDir}'\`.`,
-    ])
+    expect(scripted.errors).toEqual([noEnvFoundMessage(targetDir)])
   })
 })
 
