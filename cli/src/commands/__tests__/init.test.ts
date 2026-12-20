@@ -2365,7 +2365,7 @@ describe("runInit health-timeout returns starting status", () => {
 
     expect(exitCode).toBe(0)
     // The public URL probe only runs once the server answers, so every
-    // request after sign-in went to the local health URL.
+    // request after the Obsidian API calls went to the local health URL.
     expect([...new Set(fetchedUrls)]).toEqual(["http://127.0.0.1:8000/healthz"])
     // The connect message must show "starting", not the running or not-started copy.
     expect(scripted.prints[0]).toContain("starting in the background")
