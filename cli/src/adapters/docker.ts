@@ -611,7 +611,7 @@ export const parsePublishedHostPorts = (inspectOutput: string): ReadonlyArray<Pu
     const lineFields = PUBLISHED_PORTS_LINE_PATTERN.exec(line.trim())?.groups
 
     if (!lineFields) return []
-    const { inspectedName = "", runningText = "", bindingsJson = "" } = lineFields
+    const { inspectedName, runningText, bindingsJson } = lineFields
     const portBindings = parseJsonOrUndefined(bindingsJson)
 
     if (!isJsonObject(portBindings)) return []
@@ -792,7 +792,7 @@ export const parseImageCreatedAt = (inspectOutput: string): string | undefined =
  *   is removed.
  * - A machine with hundreds of containers answers in a few seconds.
  */
-const DOCKER_LISTING_TIMEOUT_MS = 30_000
+const DOCKER_LOOKUP_TIMEOUT_MS = 30_000
 
 /**
  * The most output an inspect of every container keeps. Node's 1 MiB default
@@ -826,7 +826,7 @@ const inspectContainers = (
     {
       encoding: "utf8",
       maxBuffer: CONTAINER_INSPECT_MAX_BUFFER_BYTES,
-      timeout: DOCKER_LISTING_TIMEOUT_MS,
+      timeout: DOCKER_LOOKUP_TIMEOUT_MS,
     },
   )
 
@@ -838,7 +838,7 @@ const inspectContainers = (
 const listContainerIds = (): string[] | undefined => {
   const listResult = spawnSync("docker", ["container", "ls", "-aq"], {
     encoding: "utf8",
-    timeout: DOCKER_LISTING_TIMEOUT_MS,
+    timeout: DOCKER_LOOKUP_TIMEOUT_MS,
   })
 
   if (listResult.status !== 0) return undefined
@@ -917,7 +917,7 @@ export const createDockerRunner = (): DockerRunner => ({
     const inspectResult = spawnSync(
       "docker",
       ["container", "inspect", "--format", INSTALL_CONTAINER_FORMAT, instanceName],
-      { encoding: "utf8", timeout: DOCKER_LISTING_TIMEOUT_MS },
+      { encoding: "utf8", timeout: DOCKER_LOOKUP_TIMEOUT_MS },
     )
 
     // A timeout or a docker that would not start gives no answer to read.
@@ -933,7 +933,7 @@ export const createDockerRunner = (): DockerRunner => ({
     const inspectResult = spawnSync(
       "docker",
       ["image", "inspect", "--format", "{{json .Created}}", image],
-      { encoding: "utf8", timeout: DOCKER_LISTING_TIMEOUT_MS },
+      { encoding: "utf8", timeout: DOCKER_LOOKUP_TIMEOUT_MS },
     )
 
     if (inspectResult.error || inspectResult.status !== 0) return undefined
@@ -973,7 +973,7 @@ export const createDockerRunner = (): DockerRunner => ({
   listVolumeNames: () => {
     const listResult = spawnSync("docker", ["volume", "ls", "--format", "{{.Name}}"], {
       encoding: "utf8",
-      timeout: DOCKER_LISTING_TIMEOUT_MS,
+      timeout: DOCKER_LOOKUP_TIMEOUT_MS,
     })
 
     if (listResult.status !== 0) return undefined

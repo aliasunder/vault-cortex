@@ -248,7 +248,8 @@ export const describeComposeManagement = (
     ? ALL_MODES
     : ALL_MODES.filter((mode) => installModes.includes(mode))
   const guideLines = guideModes.map((mode) => {
-    return `  ${`${mode}:`.padEnd(8)}${SETUP_GUIDE_URLS[mode]}${UPDATING_SECTION}`
+    const modeLabel = `${mode}:`.padEnd(8)
+    return `  ${modeLabel}${SETUP_GUIDE_URLS[mode]}${UPDATING_SECTION}`
   })
   return [
     "The vault-cortex commands can't manage a Compose install. Run docker compose in its folder, as the Updating, Restart and Stop sections of its setup guide show:",
@@ -835,6 +836,9 @@ ${bottomRule()}`
 /** The member command that changed MEMBER_SECRETS. */
 export type MemberChange = "add" | "remove"
 
+/** What a second inspect finds of the old container after a start that did not run. */
+export type OldContainerState = "running" | "stopped" | "gone" | "unknown"
+
 /**
  * How applying a member change to the install's container ended:
  * - one of start's outcomes after a re-creation, and for "not-started" what
@@ -846,7 +850,7 @@ export type MemberChange = "add" | "remove"
  */
 export type MemberOutcome =
   | { kind: "running" | "setup" | "starting" | "restarting" }
-  | { kind: "not-started"; oldContainer: "running" | "stopped" | "gone" | "unknown" }
+  | { kind: "not-started"; oldContainer: OldContainerState }
   | { kind: "start-failed"; errorMessage: string }
   | { kind: "stopped-left" | "stopped-removed" | "no-container" }
 
@@ -977,7 +981,7 @@ export const buildMemberHandOff = (params: {
   }
   const addressLine = mcpUrl ? `\n  ${paint("dim", "Address:")} ${paint("cyan", mcpUrl)}` : ""
   return (
-    `Send ${shownName} the address and secret below by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.` +
+    `Send ${shownName} the address and secret below by copy and paste: a retyped ${secret.length}-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.` +
     `${addressLine}\n  ${paint("dim", "Secret:")}\n    ${paint("cyan", secret)}`
   )
 }
@@ -990,7 +994,7 @@ export const buildLoopbackMemberNote = (mcpUrl: string): string => {
 /** What happened to the old container, for the not-started lines. */
 const describeOldContainer = (params: {
   change: MemberChange
-  oldContainer: "running" | "stopped" | "gone" | "unknown"
+  oldContainer: OldContainerState
   shownName: string
 }): string => {
   const { change, oldContainer, shownName } = params
@@ -1019,22 +1023,22 @@ const describeMemberOutcomeLead = (params: {
 }): string => {
   const { change, outcome, shownName } = params
   const saved = change === "add" ? `Added ${shownName} to .env` : `Removed ${shownName} from .env`
-  const signInsEnd = `the sign-ins approved with ${shownName}'s secret`
-  const signInsEndStart = `The sign-ins approved with ${shownName}'s secret`
+  const approvedSignIns = `the sign-ins approved with ${shownName}'s secret`
+  const approvedSignInsAtSentenceStart = `The sign-ins approved with ${shownName}'s secret`
 
   switch (outcome.kind) {
     case "running":
       return change === "add"
         ? `${saved}, and the server restarted from it with their secret.`
-        : `${saved}, and the server restarted from it: ${signInsEnd} ended at that start.`
+        : `${saved}, and the server restarted from it: ${approvedSignIns} ended at that start.`
     case "setup":
       return change === "add"
         ? `${saved}. Their secret works once the Obsidian Sync sign-in above is done and the server starts.`
-        : `${saved}. No one can use the vault until the Obsidian Sync sign-in above is done; ${signInsEnd} end when the server starts after it.`
+        : `${saved}. No one can use the vault until the Obsidian Sync sign-in above is done; ${approvedSignIns} end when the server starts after it.`
     case "starting":
       return change === "add"
         ? `${saved}, but the health wait ran out; the server may still be starting from it.`
-        : `${saved}, but the health wait ran out; the server may still be starting from it. If it starts, ${signInsEnd} end before it accepts any request.`
+        : `${saved}, but the health wait ran out; the server may still be starting from it. If it starts, ${approvedSignIns} end before it accepts any request.`
     case "restarting":
       return `${saved}, but the new container kept restarting (see the error above).`
     case "not-started":
@@ -1042,13 +1046,13 @@ const describeMemberOutcomeLead = (params: {
     case "start-failed":
       return `${saved}, but the start did not complete: ${outcome.errorMessage}`
     case "stopped-left":
-      return `${saved}. The server's container is stopped: Docker's own start (docker start, docker unpause or Docker Desktop's Start) resumes it with the old settings, without ${shownName}. Start it with the CLI so it reads .env:`
+      return `${saved}. The server's container is stopped: Docker's own start (docker start, docker unpause or Docker Desktop's Start) resumes it with the old settings, without ${shownName}. Start it with the CLI so it reads .env`
     case "stopped-removed":
-      return `${saved}, and removed the stopped container (its docker logs went with it), so Docker can't resume it with the old settings. ${signInsEndStart} end when the server next starts:`
+      return `${saved}, and removed the stopped container (its docker logs went with it), so Docker can't resume it with the old settings. ${approvedSignInsAtSentenceStart} end when the server next starts`
     case "no-container":
       return change === "add"
-        ? `${saved}. It applies when you start the server:`
-        : `${saved}. ${signInsEndStart} end when the server next starts:`
+        ? `${saved}. It applies when you start the server`
+        : `${saved}. ${approvedSignInsAtSentenceStart} end when the server next starts`
   }
 }
 
@@ -1079,6 +1083,6 @@ export const describeMemberOutcome = (params: {
     case "stopped-left":
     case "stopped-removed":
     case "no-container":
-      return `${lead}\n${describeStartWays({ targetDir, mode })}`
+      return `${lead}:\n${describeStartWays({ targetDir, mode })}`
   }
 }

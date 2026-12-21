@@ -8,15 +8,11 @@ import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { generateToken } from "../adapters/token.js"
 import { LOOPBACK_PUBLIC_URL_HOSTS } from "../rules/bind-address.js"
-import {
-  parseEnvValues,
-  readEnvPublicUrl,
-  validatePublicUrl,
-  type EnvValues,
-} from "../rules/env-values.js"
+import { readEnvPublicUrl, validatePublicUrl, type EnvValues } from "../rules/env-values.js"
 import {
   addMemberToEnv,
   describeInvalidMemberName,
+  EMPTY_MEMBER_NAME_MESSAGE,
   imagePredatesMemberSecrets,
   parseMemberSecrets,
   readMemberSecretInputs,
@@ -41,6 +37,8 @@ import {
   memberOutcomeSucceeded,
   type MemberChange,
   type MemberOutcome,
+  type OldContainerState,
+  type StartStatus,
 } from "../rules/messages.js"
 import { containerStart } from "../steps/container-start.js"
 import {
@@ -72,6 +70,8 @@ type CheckedInstall = {
   envFilePath: string
   /** The .env text every later step works from, and compares the file with before writing. */
   baseEnvContent: string
+  /** The values baseEnvContent sets. */
+  envValues: EnvValues
   mode: Mode
   instanceName: string
   /** The container holding the install's name; undefined when none does. */
@@ -89,7 +89,15 @@ const checkInstall = (flags: MemberFlags, deps: MemberChangeDeps): CheckedInstal
 
   if (!initialized) return undefined
   if (!requireDaemonRunning(docker, prompts)) return undefined
-  const { targetDir, envFilePath, envContent, mode, instanceName } = initialized
+  const { targetDir, envFilePath, envContent, envValues, mode, instanceName } = initialized
+  const install = {
+    targetDir,
+    envFilePath,
+    baseEnvContent: envContent,
+    envValues,
+    mode,
+    instanceName,
+  }
   const lookup = docker.lookUpInstallContainer(instanceName)
 
   switch (lookup.kind) {
@@ -97,28 +105,21 @@ const checkInstall = (flags: MemberFlags, deps: MemberChangeDeps): CheckedInstal
       prompts.error(describeUnknownInstallContainer(instanceName))
       return undefined
     case "none":
-      return {
-        targetDir,
-        envFilePath,
-        baseEnvContent: envContent,
-        mode,
-        instanceName,
-        container: undefined,
-      }
-    case "found":
-      break
-  }
-  const { container } = lookup
+      return { ...install, container: undefined }
+    case "found": {
+      const { container } = lookup
 
-  if (!container.usesVaultCortexImage) {
-    prompts.error(describeForeignMemberContainer({ instanceName, envFilePath }))
-    return undefined
+      if (!container.usesVaultCortexImage) {
+        prompts.error(describeForeignMemberContainer({ instanceName, envFilePath }))
+        return undefined
+      }
+      if (container.installFolder?.managedBy === "compose") {
+        prompts.error(describeComposeMemberRefusal(mode))
+        return undefined
+      }
+      return { ...install, container }
+    }
   }
-  if (container.installFolder?.managedBy === "compose") {
-    prompts.error(describeComposeMemberRefusal(mode))
-    return undefined
-  }
-  return { targetDir, envFilePath, baseEnvContent: envContent, mode, instanceName, container }
 }
 
 /** Container statuses in which a server runs, or is about to run again. */
@@ -128,20 +129,23 @@ const containerRuns = (container: InstallContainer | undefined): boolean => {
   return Boolean(container && RUNNING_STATUSES.has(container.status))
 }
 
+/** Whether the change re-creates the install's container, and from which deployment. */
+type ContainerRestart = { kind: "restart"; deployment: Deployment } | { kind: "not-running" }
+
 /**
  * The deployment to re-create, checked before the write so a .env that
- * cannot start stops the command with nothing written. Undefined for an
+ * cannot start stops the command with nothing written. "not-running" for an
  * install whose container does not run, which is never started.
  */
-const resolveRestartDeployment = (
+const resolveContainerRestart = (
   install: CheckedInstall,
   prompts: Prompts,
-): { kind: "ok"; deployment: Deployment | undefined } | { kind: "refused" } => {
-  if (!containerRuns(install.container)) return { kind: "ok", deployment: undefined }
+): ContainerRestart | { kind: "refused" } => {
+  if (!containerRuns(install.container)) return { kind: "not-running" }
   const deployment = resolveDeployment(install.targetDir, prompts)
 
   if (!deployment) return { kind: "refused" }
-  return { kind: "ok", deployment }
+  return { kind: "restart", deployment }
 }
 
 /**
@@ -166,7 +170,7 @@ const findOldContainer = (params: {
   instanceName: string
   oldContainerId: string
   docker: DockerRunner
-}): "running" | "stopped" | "gone" | "unknown" => {
+}): OldContainerState => {
   const lookup = params.docker.lookUpInstallContainer(params.instanceName)
 
   switch (lookup.kind) {
@@ -192,39 +196,42 @@ const restartWithChange = async (
   const { deployment, containerId } = params
   const { prompts, docker } = deps
 
+  // Declared before the try, so the catch encloses the start alone.
+  let startStatus: StartStatus
+
   // A throw (the quote rewrite of .env failing, say) leaves the start's outcome unknown.
   try {
-    const startStatus = await containerStart.start(
+    startStatus = await containerStart.start(
       { deployment, instanceContainer: { kind: "own", containerId } },
       deps,
     )
-
-    switch (startStatus) {
-      case "running":
-      case "starting":
-      case "restarting":
-        return { kind: startStatus }
-      case "setup":
-        prompts.warn(
-          buildSetupModeMessage({
-            publicUrl: deployment.publicUrl,
-            targetDir: deployment.targetDir,
-          }),
-        )
-        return { kind: "setup" }
-      case "not-started":
-        return {
-          kind: "not-started",
-          oldContainer: findOldContainer({
-            instanceName: deployment.instanceName,
-            oldContainerId: containerId,
-            docker,
-          }),
-        }
-    }
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error)
     return { kind: "start-failed", errorMessage }
+  }
+
+  switch (startStatus) {
+    case "running":
+    case "starting":
+    case "restarting":
+      return { kind: startStatus }
+    case "setup":
+      prompts.warn(
+        buildSetupModeMessage({
+          publicUrl: deployment.publicUrl,
+          targetDir: deployment.targetDir,
+        }),
+      )
+      return { kind: "setup" }
+    case "not-started":
+      return {
+        kind: "not-started",
+        oldContainer: findOldContainer({
+          instanceName: deployment.instanceName,
+          oldContainerId: containerId,
+          docker,
+        }),
+      }
   }
 }
 
@@ -277,12 +284,12 @@ const isLoopbackHttpUrl = (url: string): boolean => {
 
 /** Prints what the owner sends a new member, right after the write. */
 const printHandOff = (
-  params: { shownName: string; secret: string; install: CheckedInstall; envValues: EnvValues },
+  params: { shownName: string; secret: string; install: CheckedInstall },
   deps: MemberChangeDeps,
 ): void => {
-  const { shownName, secret, install, envValues } = params
+  const { shownName, secret, install } = params
   const { prompts, outputIsTerminal } = deps
-  const mcpUrl = readMemberMcpUrl(envValues, install.mode)
+  const mcpUrl = readMemberMcpUrl(install.envValues, install.mode)
 
   prompts.print(
     buildMemberHandOff({
@@ -299,14 +306,25 @@ const printHandOff = (
 
 /** After the write, `add` re-creates a running container and leaves any other as it is. */
 const applyAddition = async (
-  params: { install: CheckedInstall; deployment: Deployment | undefined },
+  params: { install: CheckedInstall; containerRestart: ContainerRestart },
   deps: MemberChangeDeps,
 ): Promise<MemberOutcome> => {
-  const { install, deployment } = params
+  const { install, containerRestart } = params
 
   if (!install.container) return { kind: "no-container" }
-  if (!deployment) return { kind: "stopped-left" }
-  return restartWithChange({ deployment, containerId: install.container.id }, deps)
+  if (containerRestart.kind === "not-running") return { kind: "stopped-left" }
+  return restartWithChange(
+    { deployment: containerRestart.deployment, containerId: install.container.id },
+    deps,
+  )
+}
+
+/**
+ * The refusal for a MEMBER_SECRETS problem, with where to fix it. The
+ * member-secrets rule gives the server's message, which ends without a period.
+ */
+const describeMemberSecretsFix = (params: { problem: string; targetDir: string }): string => {
+  return describeEnvFix({ problem: `${params.problem}.`, targetDir: params.targetDir })
 }
 
 /**
@@ -350,15 +368,15 @@ export const runMemberAdd = async (
       return 1
     case "invalid":
       prompts.error(
-        describeEnvFix({ problem: `${addition.message}.`, targetDir: install.targetDir }),
+        describeMemberSecretsFix({ problem: addition.message, targetDir: install.targetDir }),
       )
       return 1
     case "ok":
       break
   }
-  const restartDeployment = resolveRestartDeployment(install, prompts)
+  const containerRestart = resolveContainerRestart(install, prompts)
 
-  if (restartDeployment.kind === "refused") return 1
+  if (containerRestart.kind === "refused") return 1
   const written = replaceEnvIfUnchanged({
     envFilePath: install.envFilePath,
     baseEnvContent: install.baseEnvContent,
@@ -374,11 +392,8 @@ export const runMemberAdd = async (
     )
     return 1
   }
-  printHandOff(
-    { shownName: memberName, secret, install, envValues: parseEnvValues(addition.envContent) },
-    deps,
-  )
-  const outcome = await applyAddition({ install, deployment: restartDeployment.deployment }, deps)
+  printHandOff({ shownName: memberName, secret, install }, deps)
+  const outcome = await applyAddition({ install, containerRestart }, deps)
   return finishMemberChange({ change: "add", outcome, shownName: memberName, install }, prompts)
 }
 
@@ -387,27 +402,33 @@ export const runMemberAdd = async (
  * stopped container, so Docker can't resume it with the removed member still
  * listed. Reports a failed removal, after which nothing is written.
  */
-const removeStoppedContainer = (install: CheckedInstall, deps: MemberChangeDeps): boolean => {
+const removeStoppedContainer = (
+  install: CheckedInstall,
+  deps: MemberChangeDeps,
+): "removed" | "none-stopped" | "failed" => {
   const { container } = install
 
-  if (!container || containerRuns(container)) return true
-  if (deps.docker.stopAndRemoveContainer(container.id)) return true
+  if (!container || containerRuns(container)) return "none-stopped"
+  if (deps.docker.stopAndRemoveContainer(container.id)) return "removed"
   deps.prompts.error(
     `${buildContainerRemovalFailedMessage(install.instanceName)}\nNothing was written, so the member is still listed.`,
   )
-  return false
+  return "failed"
 }
 
 /** After the write, `remove` re-creates a running container; a stopped one is already gone. */
 const applyRemoval = async (
-  params: { install: CheckedInstall; deployment: Deployment | undefined },
+  params: { install: CheckedInstall; containerRestart: ContainerRestart },
   deps: MemberChangeDeps,
 ): Promise<MemberOutcome> => {
-  const { install, deployment } = params
+  const { install, containerRestart } = params
 
   if (!install.container) return { kind: "no-container" }
-  if (!deployment) return { kind: "stopped-removed" }
-  return restartWithChange({ deployment, containerId: install.container.id }, deps)
+  if (containerRestart.kind === "not-running") return { kind: "stopped-removed" }
+  return restartWithChange(
+    { deployment: containerRestart.deployment, containerId: install.container.id },
+    deps,
+  )
 }
 
 /**
@@ -427,7 +448,7 @@ export const runMemberRemove = async (
   const memberName = name.trim()
 
   if (!memberName) {
-    prompts.error("A member's name can't be empty.")
+    prompts.error(EMPTY_MEMBER_NAME_MESSAGE)
     return 1
   }
   const install = checkInstall(flags, deps)
@@ -448,16 +469,18 @@ export const runMemberRemove = async (
       return 1
     case "invalid":
       prompts.error(
-        describeEnvFix({ problem: `${removal.message}.`, targetDir: install.targetDir }),
+        describeMemberSecretsFix({ problem: removal.message, targetDir: install.targetDir }),
       )
       return 1
     case "ok":
       break
   }
-  const restartDeployment = resolveRestartDeployment(install, prompts)
+  const containerRestart = resolveContainerRestart(install, prompts)
 
-  if (restartDeployment.kind === "refused") return 1
-  if (!removeStoppedContainer(install, deps)) return 1
+  if (containerRestart.kind === "refused") return 1
+  const stoppedContainerRemoval = removeStoppedContainer(install, deps)
+
+  if (stoppedContainerRemoval === "failed") return 1
   const written = replaceEnvIfUnchanged({
     envFilePath: install.envFilePath,
     baseEnvContent: install.baseEnvContent,
@@ -468,12 +491,12 @@ export const runMemberRemove = async (
     prompts.error(
       describeEnvChangedDuringMemberChange({
         targetDir: install.targetDir,
-        stoppedContainerRemoved: Boolean(install.container && !containerRuns(install.container)),
+        stoppedContainerRemoved: stoppedContainerRemoval === "removed",
       }),
     )
     return 1
   }
-  const outcome = await applyRemoval({ install, deployment: restartDeployment.deployment }, deps)
+  const outcome = await applyRemoval({ install, containerRestart }, deps)
   return finishMemberChange({ change: "remove", outcome, shownName, install }, prompts)
 }
 
@@ -493,7 +516,7 @@ export const runMemberList = async (flags: MemberFlags, deps: MemberListDeps): P
   const memberSecretsRead = parseMemberSecrets(readMemberSecretInputs(envValues))
 
   if (memberSecretsRead.kind === "invalid") {
-    prompts.error(describeEnvFix({ problem: `${memberSecretsRead.message}.`, targetDir }))
+    prompts.error(describeMemberSecretsFix({ problem: memberSecretsRead.message, targetDir }))
     return 1
   }
   const { memberSecrets } = memberSecretsRead

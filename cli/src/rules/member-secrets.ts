@@ -102,7 +102,6 @@ const describeListProblem = (
 
   for (const [index, { name, secret }] of memberSecrets.entries()) {
     const earlierMemberSecrets = memberSecrets.slice(0, index)
-    const earlierWithSameSecret = earlierMemberSecrets.find((earlier) => earlier.secret === secret)
 
     if (secret === typedAuthToken) {
       return `${MEMBER_SECRETS_SETTING} entry "${name}" has the same secret as MCP_AUTH_TOKEN`
@@ -110,6 +109,8 @@ const describeListProblem = (
     if (earlierMemberSecrets.some((earlier) => earlier.name === name)) {
       return `${MEMBER_SECRETS_SETTING} lists the name "${name}" twice`
     }
+    const earlierWithSameSecret = earlierMemberSecrets.find((earlier) => earlier.secret === secret)
+
     if (earlierWithSameSecret) {
       return `${MEMBER_SECRETS_SETTING} entries "${earlierWithSameSecret.name}" and "${name}" have the same secret`
     }
@@ -182,13 +183,16 @@ export const parseMemberSecrets = (params: {
   return { kind: "ok", memberSecrets }
 }
 
+/** The refusal of an empty name, which `member remove` also gives. */
+export const EMPTY_MEMBER_NAME_MESSAGE = "A member's name can't be empty."
+
 /**
  * Why a typed name can't be a member's name, or undefined. The name is
  * already trimmed, as the server trims it. A comma would split the entry and
  * a colon would end the name early, so neither can be written.
  */
 export const describeInvalidMemberName = (name: string): string | undefined => {
-  if (!name) return "A member's name can't be empty."
+  if (!name) return EMPTY_MEMBER_NAME_MESSAGE
   if (name.includes(",")) {
     return "A member's name can't contain a comma, which separates members in MEMBER_SECRETS."
   }
