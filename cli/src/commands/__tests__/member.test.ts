@@ -154,7 +154,7 @@ const fetchSetup: typeof fetch = async () => {
 }
 
 const LOOPBACK_NOTE =
-  "http://localhost:8000/mcp works only on this computer. For a member on another computer, give the server an https address that computer can reach, as the local guide shows: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people"
+  "http://localhost:8000/mcp works only on this computer. For a member on another computer, give the server an https address that computer can reach, as the setup guide shows: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people"
 
 describe("runMemberAdd on a running install", () => {
   it("writes the entry over the template line, re-creates the container and prints the secret once", async () => {
@@ -563,11 +563,11 @@ describe("runMemberAdd on an install that does not run", () => {
         `  Address: https://localhost:8443/mcp\n  Secret:\n    ${NEW_SECRET}`,
     ])
     expect(scripted.warnings).toEqual([
-      "https://localhost:8443/mcp works only on this computer. For a member on another computer, give the server an https address that computer can reach, as the local guide shows: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people",
+      "https://localhost:8443/mcp works only on this computer. For a member on another computer, give the server an https address that computer can reach, as the setup guide shows: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people",
     ])
   })
 
-  it("leaves out the address when PUBLIC_URL is missing", async () => {
+  it("says where the address comes from when PUBLIC_URL is missing", async () => {
     const { targetDir } = makeInstall(localEnv().replace("PUBLIC_URL=http://localhost:8000\n", ""))
     const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
     const scripted = createScriptedPrompts()
@@ -579,7 +579,7 @@ describe("runMemberAdd on an install that does not run", () => {
     )
 
     expect(scripted.prints).toEqual([
-      "Send alex the address and secret below by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n" +
+      `Send alex the secret below, and the server's address (PUBLIC_URL in ${targetDir}/.env, then /mcp), by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n` +
         `  Secret:\n    ${NEW_SECRET}`,
     ])
     expect(scripted.warnings).toEqual([])

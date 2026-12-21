@@ -1008,15 +1008,21 @@ export const buildMemberHandOff = (params: {
     return `${shownName}'s secret is saved on the MEMBER_SECRETS line of ${targetDir}/.env. It isn't shown here because this output isn't a terminal.`
   }
   const addressLine = mcpUrl ? `\n  ${paint("dim", "Address:")} ${paint("cyan", mcpUrl)}` : ""
+  // Without a PUBLIC_URL the server accepts, there is no address to print, so
+  // the lead says where the address comes from.
+  const whatToSend = mcpUrl
+    ? "the address and secret below"
+    : `the secret below, and the server's address (PUBLIC_URL in ${targetDir}/.env, then /mcp),`
   return (
-    `Send ${shownName} the address and secret below by copy and paste: a retyped ${secret.length}-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.` +
+    `Send ${shownName} ${whatToSend} by copy and paste: a retyped ${secret.length}-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.` +
     `${addressLine}\n  ${paint("dim", "Secret:")}\n    ${paint("cyan", secret)}`
   )
 }
 
 /** The note when the hand-off's address names this computer. */
-export const buildLoopbackMemberNote = (mcpUrl: string): string => {
-  return `${mcpUrl} works only on this computer. For a member on another computer, give the server an https address that computer can reach, as the local guide shows: ${SETUP_GUIDE_URLS.local}${SHARING_SECTION}`
+export const buildLoopbackMemberNote = (params: { mcpUrl: string; mode: Mode }): string => {
+  const { mcpUrl, mode } = params
+  return `${mcpUrl} works only on this computer. For a member on another computer, give the server an https address that computer can reach, as the setup guide shows: ${SETUP_GUIDE_URLS[mode]}${SHARING_SECTION}`
 }
 
 /**

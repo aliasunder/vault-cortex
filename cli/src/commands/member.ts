@@ -279,7 +279,9 @@ const printHandOff = (
     }),
   )
 
-  if (mcpUrl && urlNamesLoopbackHost(mcpUrl)) prompts.warn(buildLoopbackMemberNote(mcpUrl))
+  if (mcpUrl && urlNamesLoopbackHost(mcpUrl)) {
+    prompts.warn(buildLoopbackMemberNote({ mcpUrl, mode: install.mode }))
+  }
 }
 
 /**
