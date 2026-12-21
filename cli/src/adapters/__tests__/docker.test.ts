@@ -1318,6 +1318,25 @@ describe("parseInstallContainerLookup", () => {
     ).toEqual({ kind: "unknown" })
   })
 
+  it("gives unknown for the template's JSON with a field that is not text", () => {
+    const containerWithoutStatus = JSON.stringify({
+      id: "3f9c0a",
+      name: "/work",
+      image: "ghcr.io/aliasunder/vault-cortex:latest",
+      status: null,
+      labels: {},
+    })
+
+    expect(
+      parseInstallContainerLookup({
+        exitStatus: 0,
+        stdout: containerWithoutStatus,
+        stderr: "",
+        instanceName: "work",
+      }),
+    ).toEqual({ kind: "unknown" })
+  })
+
   it("reads a container printed under another name as no container, since Docker matched an ID prefix", () => {
     const otherContainer = JSON.stringify({
       id: "cafe0123",

@@ -5,7 +5,11 @@ import { describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { runMemberAdd, runMemberList, runMemberRemove } from "../member.js"
 import { envFile } from "../../adapters/env-file.js"
-import type { DockerRunner, InstallContainerLookup } from "../../adapters/docker.js"
+import {
+  LOCAL_IMAGE,
+  type DockerRunner,
+  type InstallContainerLookup,
+} from "../../adapters/docker.js"
 import { buildDaemonUnavailableMessage, buildSetupModeMessage } from "../../rules/messages.js"
 import {
   createRecordingDocker,
@@ -125,6 +129,28 @@ const handOff = (name: string): string => {
   )
 }
 
+/**
+ * Makes every .env read after the first return the file with a line added, so
+ * the compare before the write finds a change another writer saved. The
+ * first read is the one the command starts from.
+ */
+const changeEnvAfterFirstRead = (): void => {
+  const realRead = envFile.read
+  const reads = { count: 0 }
+  vi.spyOn(envFile, "read").mockImplementation((path) => {
+    reads.count += 1
+    return reads.count === 1 ? realRead(path) : `${realRead(path)}TZ=UTC\n`
+  })
+  onTestFinished(() => {
+    vi.restoreAllMocks()
+  })
+}
+
+/** A health check answering as a server in setup mode does. */
+const fetchSetup: typeof fetch = async () => {
+  return new Response(JSON.stringify({ ok: true, mode: "setup" }), { status: 200 })
+}
+
 const LOOPBACK_NOTE =
   "http://localhost:8000/mcp works only on this computer. For a member on another computer, give the server an https address first, as the local guide shows: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people"
 
@@ -216,9 +242,6 @@ describe("runMemberAdd on a running install", () => {
     const { targetDir } = makeInstall(localEnv())
     const { docker } = createMemberDocker({ lookups: [runningCli] })
     const scripted = createScriptedPrompts()
-    const fetchSetup: typeof fetch = async () => {
-      return new Response(JSON.stringify({ ok: true, mode: "setup" }), { status: 200 })
-    }
 
     const exitCode = await runMemberAdd(
       "alex",
@@ -231,9 +254,37 @@ describe("runMemberAdd on a running install", () => {
       LOOPBACK_NOTE,
       buildSetupModeMessage({ publicUrl: "http://localhost:8000", targetDir }),
     ])
-    expect(scripted.logs.at(-1)).toBe(
+    expect(scripted.logs).toEqual([
+      "Starting container...",
       "Added alex to .env. Their secret works once the Obsidian Sync sign-in above is done and the server starts.",
+    ])
+    expect(scripted.outros).toEqual(["Member added."])
+  })
+
+  it("reads the age of the mode's server image and goes on when it is new enough", async () => {
+    const { targetDir, envFilePath } = makeInstall(localEnv())
+    const imageCreatedAt = vi.fn(() => "2026-12-11T20:04:31.123456789Z")
+    const { docker, calls } = createMemberDocker({
+      lookups: [runningCli],
+      overrides: { imageCreatedAt },
+    })
+
+    const exitCode = await runMemberAdd(
+      "alex",
+      { dir: targetDir },
+      {
+        prompts: createScriptedPrompts().prompts,
+        docker,
+        fetchFn: fetchOk,
+        outputIsTerminal: true,
+      },
     )
+
+    expect(exitCode).toBe(0)
+    expect(imageCreatedAt).toHaveBeenCalledTimes(1)
+    expect(imageCreatedAt).toHaveBeenCalledWith(LOCAL_IMAGE)
+    expect(readFileSync(envFilePath, "utf8")).toBe(localEnv(`MEMBER_SECRETS=alex:${NEW_SECRET}`))
+    expect(calls).toEqual(["lookup:vault-cortex", "rm:vault-cortex", "run:vault-cortex"])
   })
 
   it("exits 1 and says the server may still be starting when the health wait runs out", async () => {
@@ -365,6 +416,72 @@ describe("runMemberAdd on a running install", () => {
         `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
     )
   })
+
+  it("says the old container still runs when the start stops before removing it", async () => {
+    const { targetDir } = makeInstall(localEnv())
+    const { docker } = createMemberDocker({
+      lookups: [runningCli],
+      overrides: { stopAndRemoveContainer: () => false },
+    })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberAdd(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchOk, outputIsTerminal: true },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.warnings.at(-1)).toBe(
+      "Added alex to .env, but the server was not re-created. The old container still runs with the old settings.\n" +
+        `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    )
+  })
+
+  it("says Docker did not answer when the old container can't be read after a failed start", async () => {
+    const { targetDir } = makeInstall(localEnv())
+    const { docker, calls } = createMemberDocker({
+      lookups: [runningCli, { kind: "unknown" }],
+      overrides: { dockerRun: () => false },
+    })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberAdd(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchOk, outputIsTerminal: true },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(calls).toEqual(["lookup:vault-cortex", "rm:vault-cortex", "lookup:vault-cortex"])
+    expect(scripted.warnings.at(-1)).toBe(
+      "Added alex to .env, but the server was not re-created. Docker did not say whether the old container is still there.\n" +
+        `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    )
+  })
+
+  it("prints no secret and restarts nothing when .env can't be written", async () => {
+    const { targetDir, envFilePath } = makeInstall(localEnv())
+    const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
+    const scripted = createScriptedPrompts()
+    vi.spyOn(envFile, "replace").mockImplementationOnce(() => {
+      throw new Error("EACCES: permission denied")
+    })
+    onTestFinished(() => {
+      vi.restoreAllMocks()
+    })
+
+    await expect(
+      runMemberAdd(
+        "alex",
+        { dir: targetDir },
+        { prompts: scripted.prompts, docker, fetchFn: fetchOk, outputIsTerminal: true },
+      ),
+    ).rejects.toThrow(new Error("EACCES: permission denied"))
+    expect(readFileSync(envFilePath, "utf8")).toBe(localEnv())
+    expect(calls).toEqual(["lookup:vault-cortex"])
+    expect(allOutput(scripted).includes(NEW_SECRET)).toBe(false)
+  })
 })
 
 describe("runMemberAdd on an install that does not run", () => {
@@ -405,6 +522,46 @@ describe("runMemberAdd on an install that does not run", () => {
     expect(scripted.logs).toEqual([
       `Added alex to .env. It applies when you start the server:\n${startWaysLines(targetDir)}`,
     ])
+  })
+
+  it("prints the https address with no loopback note", async () => {
+    const httpsEnv = localEnv().replace(
+      "PUBLIC_URL=http://localhost:8000",
+      "PUBLIC_URL=https://vault.example.com",
+    )
+    const { targetDir } = makeInstall(httpsEnv)
+    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
+    const scripted = createScriptedPrompts()
+
+    await runMemberAdd(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+    )
+
+    expect(scripted.prints).toEqual([
+      "Send alex the address and secret below by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n" +
+        `  Address: https://vault.example.com/mcp\n  Secret:\n    ${NEW_SECRET}`,
+    ])
+    expect(scripted.warnings).toEqual([])
+  })
+
+  it("leaves out the address when PUBLIC_URL is missing", async () => {
+    const { targetDir } = makeInstall(localEnv().replace("PUBLIC_URL=http://localhost:8000\n", ""))
+    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
+    const scripted = createScriptedPrompts()
+
+    await runMemberAdd(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+    )
+
+    expect(scripted.prints).toEqual([
+      "Send alex the address and secret below by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n" +
+        `  Secret:\n    ${NEW_SECRET}`,
+    ])
+    expect(scripted.warnings).toEqual([])
   })
 })
 
@@ -596,20 +753,32 @@ describe("runMemberAdd refusals", () => {
     expect(refused.envUnchanged).toBe(true)
   })
 
+  it("refuses a .env that can't re-create a running container, after the container check", async () => {
+    const envContent = localEnv().replace("PORT=8000", "PORT=99999")
+    const { targetDir, envFilePath } = makeInstall(envContent)
+    const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberAdd(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      `PORT "99999" is not a valid port — use a whole number between 1 and 65535, with no leading zero. Fix it in ${targetDir}/.env.`,
+    ])
+    expect(calls).toEqual(["lookup:vault-cortex"])
+    expect(readFileSync(envFilePath, "utf8")).toBe(envContent)
+    expect(allOutput(scripted).includes(NEW_SECRET)).toBe(false)
+  })
+
   it("refuses, writing nothing and printing no secret, when .env changed while it ran", async () => {
     const { targetDir, envFilePath } = makeInstall(localEnv())
     const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
     const scripted = createScriptedPrompts()
-    const realRead = envFile.read
-    const reads = { count: 0 }
-    // The first read is the one the command starts from; the next is the compare before the write.
-    vi.spyOn(envFile, "read").mockImplementation((path) => {
-      reads.count += 1
-      return reads.count === 1 ? realRead(path) : `${realRead(path)}TZ=UTC\n`
-    })
-    onTestFinished(() => {
-      vi.restoreAllMocks()
-    })
+    changeEnvAfterFirstRead()
 
     const exitCode = await runMemberAdd(
       "alex",
@@ -668,6 +837,91 @@ describe("runMemberRemove", () => {
       "Removed alex from .env, and removed the stopped container (its docker logs went with it), so Docker can't resume it with the old settings. The sign-ins approved with alex's secret end when the server next starts:\n" +
         startWaysLines(targetDir),
     ])
+  })
+
+  it("says the container was already removed when .env changed after the removal", async () => {
+    const envContent = localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`)
+    const { targetDir, envFilePath } = makeInstall(envContent)
+    const { docker, calls } = createMemberDocker({ lookups: [exitedCli] })
+    const scripted = createScriptedPrompts()
+    changeEnvAfterFirstRead()
+
+    const exitCode = await runMemberRemove(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(calls).toEqual(["lookup:vault-cortex", "rm:vault-cortex"])
+    expect(scripted.errors).toEqual([
+      `${targetDir}/.env changed while the command ran, so nothing was written. The stopped container was already removed; the next start re-creates it from .env. Run the command again.`,
+    ])
+    expect(readFileSync(envFilePath, "utf8")).toBe(envContent)
+  })
+
+  it("deletes the entry and starts nothing when no container holds the name", async () => {
+    const { targetDir, envFilePath } = makeInstall(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`))
+    const { docker, calls } = createMemberDocker({ lookups: [{ kind: "none" }] })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberRemove(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(readFileSync(envFilePath, "utf8")).toBe(localEnv("MEMBER_SECRETS="))
+    expect(calls).toEqual(["lookup:vault-cortex"])
+    expect(scripted.logs).toEqual([
+      "Removed alex from .env. The sign-ins approved with alex's secret end when the server next starts:\n" +
+        startWaysLines(targetDir),
+    ])
+    expect(scripted.outros).toEqual(["Member removed."])
+  })
+
+  it("prints the sign-in steps when the server comes up in setup mode", async () => {
+    const { targetDir } = makeInstall(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`))
+    const { docker } = createMemberDocker({ lookups: [runningCli] })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberRemove(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchSetup, outputIsTerminal: true },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.warnings).toEqual([
+      buildSetupModeMessage({ publicUrl: "http://localhost:8000", targetDir }),
+    ])
+    expect(scripted.logs).toEqual([
+      "Starting container...",
+      "Removed alex from .env. No one can use the vault until the Obsidian Sync sign-in above is done; the sign-ins approved with alex's secret end when the server starts after it.",
+    ])
+    expect(scripted.outros).toEqual(["Member removed."])
+  })
+
+  it("exits 1 and says when the sign-ins end if the health wait runs out", async () => {
+    const { targetDir } = makeInstall(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`))
+    const { docker } = createMemberDocker({ lookups: [runningCli] })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runOnFakeTimers(() => {
+      return runMemberRemove(
+        "alex",
+        { dir: targetDir },
+        { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+      )
+    })
+
+    expect(exitCode).toBe(1)
+    expect(scripted.warnings.at(-1)).toBe(
+      "Removed alex from .env, but the health wait ran out; the server may still be starting from it. If it starts, the sign-ins approved with alex's secret end before it accepts any request.\n" +
+        `Watch it with: npx vault-cortex@latest logs --dir '${targetDir}' --follow`,
+    )
+    expect(scripted.outros).toEqual([])
   })
 
   it("writes nothing when the stopped container can't be removed", async () => {
@@ -756,7 +1010,25 @@ describe("runMemberRemove", () => {
 
   it("refuses an entry with no colon, which has no name to match", async () => {
     const envContent = localEnv(`MEMBER_SECRETS=alex:${SECRET_A},${SECRET_B}`)
-    const { targetDir } = makeInstall(envContent)
+    const { targetDir, envFilePath } = makeInstall(envContent)
+    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberRemove(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(readFileSync(envFilePath, "utf8")).toBe(envContent)
+    expect(scripted.errors).toEqual([
+      `MEMBER_SECRETS entry 2 must be in the form name:secret. Fix it in ${targetDir}/.env.`,
+    ])
+  })
+
+  it("says no members are saved when it refuses a name on an empty list", async () => {
+    const { targetDir } = makeInstall(localEnv())
     const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
     const scripted = createScriptedPrompts()
 
@@ -768,7 +1040,9 @@ describe("runMemberRemove", () => {
 
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
-      `MEMBER_SECRETS entry 2 must be in the form name:secret. Fix it in ${targetDir}/.env.`,
+      `No member named "alex" in ${targetDir}/.env. No members are saved in ${targetDir}/.env.\n` +
+        "If an earlier member remove saved this removal but the server wasn't re-created, apply it with:\n" +
+        `  npx vault-cortex@latest restart --dir '${targetDir}'`,
     ])
   })
 
@@ -784,9 +1058,11 @@ describe("runMemberRemove", () => {
       { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
     )
 
-    expect(scripted.errors.at(0)?.split("\n").at(0)).toBe(
-      `No member named "sam" in ${targetDir}/.env. Members: sa\\u{200B}m.`,
-    )
+    expect(scripted.errors).toEqual([
+      `No member named "sam" in ${targetDir}/.env. Members: sa\\u{200B}m.\n` +
+        "If an earlier member remove saved this removal but the server wasn't re-created, apply it with:\n" +
+        `  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    ])
   })
 
   it("removes a name holding an invisible character when typed as it is shown", async () => {
@@ -871,6 +1147,17 @@ describe("runMemberList", () => {
     expect(scripted.outros).toEqual(["2 members."])
   })
 
+  it("counts a single member in the singular", async () => {
+    const { targetDir } = makeInstall(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`))
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberList({ dir: targetDir }, { prompts: scripted.prompts })
+
+    expect(exitCode).toBe(0)
+    expect(scripted.prints).toEqual(["alex"])
+    expect(scripted.outros).toEqual(["1 member."])
+  })
+
   it("says no members are saved for the template's commented line", async () => {
     const { targetDir } = makeInstall(localEnv())
     const scripted = createScriptedPrompts()
@@ -880,6 +1167,7 @@ describe("runMemberList", () => {
     expect(exitCode).toBe(0)
     expect(scripted.logs).toEqual([`No members are saved in ${targetDir}/.env.`])
     expect(scripted.prints).toEqual([])
+    expect(scripted.outros).toEqual(["Done."])
   })
 
   it("exits 1 with the problem when the saved value is one the server would refuse", async () => {

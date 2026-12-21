@@ -15,6 +15,7 @@ import {
   buildServerAddressMessage,
   buildSetupModeMessage,
   describeComposeManagement,
+  describeComposeMemberRefusal,
   describeMemberAlreadyListed,
   describeOtherInstalls,
   mcpUrlFor,
@@ -183,6 +184,15 @@ describe("describeMemberAlreadyListed", () => {
       `"O'Brien" already has a member secret in /home/me/vault-cortex/.env. To give them a new one, remove them, then add them again:\n` +
         "  npx vault-cortex@latest member remove <name> --dir '/home/me/vault-cortex'\n" +
         "  npx vault-cortex@latest member add <name> --dir '/home/me/vault-cortex'",
+    )
+  })
+})
+
+describe("describeComposeMemberRefusal", () => {
+  it("links the sharing section of the remote guide for a remote install", () => {
+    expect(describeComposeMemberRefusal("remote")).toBe(
+      "This install is managed by Docker Compose, and the vault-cortex commands can't manage a Compose install. Add or remove a member in its .env, as its setup guide shows:\n" +
+        "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people",
     )
   })
 })
