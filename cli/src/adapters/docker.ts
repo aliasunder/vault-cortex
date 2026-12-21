@@ -278,7 +278,9 @@ const buildVaultMountSpec = (vaultPath: string): string => {
 
 /**
  * The label that records an install's folder (where its .env is), so `list`
- * can show it. Display only: no command reads it to decide what to act on.
+ * can show it. A container that has it counts as the CLI's, not Compose's, in
+ * `list` and in the member commands. No command compares the folder with the
+ * one it runs in.
  */
 const INSTALL_DIR_LABEL = "vault-cortex.install-dir"
 
@@ -903,6 +905,9 @@ export const createDockerRunner = (): DockerRunner => ({
   },
   // The printed name is compared because Docker falls back to container-ID
   // prefixes, so an all-hex name ("2025") could match another container.
+  // It takes no timeout because callers read undefined as no container, so a
+  // timed-out read would let `down` report nothing to stop. Waiting on a hung
+  // Docker removes nothing.
   findContainer: (instanceName) => {
     const inspectResult = spawnSync(
       "docker",

@@ -543,8 +543,8 @@ describe("runMemberAdd refusals", () => {
 
     expect(refused.errors).toEqual([
       `"alex" already has a member secret in ${refused.targetDir}/.env. To give them a new one, remove them, then add them again:\n` +
-        `  npx vault-cortex@latest member remove <name> --dir '${refused.targetDir}'\n` +
-        `  npx vault-cortex@latest member add <name> --dir '${refused.targetDir}'`,
+        `  npx vault-cortex@latest member remove 'alex' --dir '${refused.targetDir}'\n` +
+        `  npx vault-cortex@latest member add 'alex' --dir '${refused.targetDir}'`,
     ])
     expect({ envUnchanged: refused.envUnchanged, secretShown: refused.secretShown }).toEqual({
       envUnchanged: true,
@@ -787,6 +787,28 @@ describe("runMemberRemove", () => {
     expect(scripted.errors.at(0)?.split("\n").at(0)).toBe(
       `No member named "sam" in ${targetDir}/.env. Members: sa\\u{200B}m.`,
     )
+  })
+
+  it("removes a name holding an invisible character when typed as it is shown", async () => {
+    const hiddenName = `sa${String.fromCodePoint(0x200b)}m`
+    const { targetDir, envFilePath } = makeInstall(
+      localEnv(`MEMBER_SECRETS=alex:${SECRET_A},${hiddenName}:${SECRET_B}`),
+    )
+    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
+
+    const exitCode = await runMemberRemove(
+      "sa\\u{200B}m",
+      { dir: targetDir },
+      {
+        prompts: createScriptedPrompts().prompts,
+        docker,
+        fetchFn: fetchNever,
+        outputIsTerminal: true,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(readFileSync(envFilePath, "utf8")).toBe(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`))
   })
 
   it("says the old container still accepts the person when the start stops before removing it", async () => {

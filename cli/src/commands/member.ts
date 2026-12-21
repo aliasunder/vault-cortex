@@ -20,7 +20,6 @@ import {
   showMemberName,
 } from "../rules/member-secrets.js"
 import {
-  buildContainerRemovalFailedMessage,
   buildLoopbackMemberNote,
   buildMemberHandOff,
   buildSetupModeMessage,
@@ -32,6 +31,7 @@ import {
   describeMemberAlreadyListed,
   describeMemberNotListed,
   describeMemberOutcome,
+  describeStoppedContainerRemovalFailed,
   describeUnknownInstallContainer,
   mcpUrlFor,
   memberOutcomeSucceeded,
@@ -59,6 +59,7 @@ export type MemberListDeps = {
 export type MemberChangeDeps = {
   prompts: Prompts
   docker: DockerRunner
+  /** Passed on to start, whose health wait polls /healthz with it. */
   fetchFn: typeof fetch
   /** Whether standard output is a terminal; the secret is printed only to one. */
   outputIsTerminal: boolean
@@ -134,7 +135,8 @@ type ContainerRestart = { kind: "restart"; deployment: Deployment } | { kind: "n
 
 /**
  * The deployment to re-create, checked before the write so a .env that
- * cannot start stops the command with nothing written. "not-running" for an
+ * cannot start stops the command with nothing written. A Deployment holds no
+ * MEMBER_SECRETS, so the write leaves it current. "not-running" for an
  * install whose container does not run, which is never started.
  */
 const resolveContainerRestart = (
@@ -150,8 +152,8 @@ const resolveContainerRestart = (
 
 /**
  * Writes the new .env text only when the file still holds the text the
- * command started from, so a change another writer made meanwhile is never
- * overwritten. False when the file changed.
+ * command started from, which catches a change another writer saved since
+ * the command read it. False when the file changed.
  */
 const replaceEnvIfUnchanged = (params: {
   envFilePath: string
@@ -165,7 +167,13 @@ const replaceEnvIfUnchanged = (params: {
   return true
 }
 
-/** What a second inspect finds of the old container after a start that did not run. */
+/**
+ * What a second inspect finds of the old container after a start that did not
+ * run. Start reports "not-started" both before it removes the old container
+ * (a taken port) and after (docker run failed), and the container can change
+ * state on its own meanwhile, so only an inspect says whether a server still
+ * runs with the old list.
+ */
 const findOldContainer = (params: {
   instanceName: string
   oldContainerId: string
@@ -199,7 +207,7 @@ const restartWithChange = async (
   // Declared before the try, so the catch encloses the start alone.
   let startStatus: StartStatus
 
-  // A throw (the quote rewrite of .env failing, say) leaves the start's outcome unknown.
+  // A throw (envFile.stripQuotedValues failing to rewrite .env, say) leaves the start's outcome unknown.
   try {
     startStatus = await containerStart.start(
       { deployment, instanceContainer: { kind: "own", containerId } },
@@ -351,6 +359,8 @@ export const runMemberAdd = async (
   const install = checkInstall(flags, deps)
 
   if (!install) return 1
+  // Every start re-creates the container from the mode's tag, so that image's
+  // server is the one that reads the new entry.
   const createdAt = docker.imageCreatedAt(imageForMode(install.mode))
 
   if (createdAt && imagePredatesMemberSecrets(createdAt)) {
@@ -410,9 +420,7 @@ const removeStoppedContainer = (
 
   if (!container || containerRuns(container)) return "none-stopped"
   if (deps.docker.stopAndRemoveContainer(container.id)) return "removed"
-  deps.prompts.error(
-    `${buildContainerRemovalFailedMessage(install.instanceName)}\nNothing was written, so the member is still listed.`,
-  )
+  deps.prompts.error(describeStoppedContainerRemovalFailed(install.instanceName))
   return "failed"
 }
 
@@ -501,7 +509,8 @@ export const runMemberRemove = async (
 }
 
 /**
- * Prints the names MEMBER_SECRETS holds in the install's .env. It reads only
+ * Prints the names MEMBER_SECRETS holds in the install's .env, or the server's
+ * refusal when the list is one the server would refuse. It reads only
  * the file, so it needs no Docker and works on any install folder; a server
  * started before a hand edit may not have read the names it prints.
  */

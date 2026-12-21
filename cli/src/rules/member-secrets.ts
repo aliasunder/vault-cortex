@@ -139,10 +139,10 @@ export const splitMemberSecretEntries = (setting: string | undefined): MemberSec
 
 /**
  * MEMBER_SECRETS and MCP_AUTH_TOKEN as the server receives them from this
- * .env: one pair of surrounding quotes removed, as the CLI removes them before
- * `docker run`, and MCP_AUTH_TOKEN trimmed, as server.ts trims it. A missing
- * MCP_AUTH_TOKEN reads as empty and so fails the length check, as the server
- * refuses to start without one.
+ * .env: one pair of surrounding quotes removed by readEnvValue, as the CLI
+ * removes them before `docker run`, and MCP_AUTH_TOKEN trimmed, as server.ts
+ * trims it. A missing MCP_AUTH_TOKEN reads as empty and so fails the length
+ * check, as the server refuses to start without one.
  */
 export const readMemberSecretInputs = (
   envValues: EnvValues,
@@ -250,11 +250,30 @@ export type MemberRemoval =
   | { kind: "not-listed"; listedNames: ReadonlyArray<string> }
   | { kind: "invalid"; message: string }
 
+/** A code point as `\u{…}` in uppercase hex. */
+const toCodePointEscape = (character: string): string => {
+  const codePoint = character.codePointAt(0)
+
+  if (codePoint === undefined) throw new Error("toCodePointEscape needs one character")
+  return `\\u{${codePoint.toString(16).toUpperCase()}}`
+}
+
+/**
+ * A name read from .env, safe to print: each invisible character shown as
+ * `\u{…}`. A hand-typed entry may hold one, which a terminal would act on or
+ * hide.
+ */
+export const showMemberName = (name: string): string => {
+  return name.replace(INVISIBLE_CHARACTERS, toCodePointEscape)
+}
+
 /**
  * The .env text with every entry under `memberName` removed, or why not: no
  * entry has the name, an entry has no colon, or the list left would still be
  * one the server refuses. The current list is only split, not judged, so this
- * can delete the bad entry that keeps a hand-edited server down.
+ * can delete the bad entry that keeps a hand-edited server down. A name also
+ * matches as showMemberName prints it, the only form a user can type for a
+ * name holding an invisible character.
  */
 export const removeMemberFromEnv = (params: {
   envContent: string
@@ -265,7 +284,10 @@ export const removeMemberFromEnv = (params: {
   const currentSplit = splitMemberSecretEntries(inputs.memberSecretsSetting)
 
   if (currentSplit.kind === "invalid") return currentSplit
-  const keptMemberSecrets = currentSplit.memberSecrets.filter(({ name }) => name !== memberName)
+  const isNamedMember = (name: string): boolean => {
+    return name === memberName || showMemberName(name) === memberName
+  }
+  const keptMemberSecrets = currentSplit.memberSecrets.filter(({ name }) => !isNamedMember(name))
 
   if (keptMemberSecrets.length === currentSplit.memberSecrets.length) {
     return { kind: "not-listed", listedNames: currentSplit.memberSecrets.map(({ name }) => name) }
@@ -283,8 +305,9 @@ export const removeMemberFromEnv = (params: {
   }
 }
 
-// Member secrets first shipped in server 1.5.0, built from the main branch
-// after this time; 1.4.1, the release before it, was built the day before.
+// Member secrets landed on the main branch at this time, so every server
+// image built after it has them; server 1.5.0 is the first release with them.
+// 1.4.1, the release before, was built the day before.
 const MEMBER_SECRETS_LANDED_AT_MS = Date.parse("2026-12-11T19:57:57Z")
 
 /**
@@ -296,21 +319,4 @@ const MEMBER_SECRETS_LANDED_AT_MS = Date.parse("2026-12-11T19:57:57Z")
 export const imagePredatesMemberSecrets = (createdAt: string): boolean => {
   const createdAtMs = Date.parse(createdAt)
   return Number.isFinite(createdAtMs) && createdAtMs < MEMBER_SECRETS_LANDED_AT_MS
-}
-
-/** A code point as `\u{…}` in uppercase hex. */
-const toCodePointEscape = (character: string): string => {
-  const codePoint = character.codePointAt(0)
-
-  if (codePoint === undefined) throw new Error("toCodePointEscape needs one character")
-  return `\\u{${codePoint.toString(16).toUpperCase()}}`
-}
-
-/**
- * A name read from .env, safe to print: each invisible character shown as
- * `\u{…}`. A hand-typed entry may hold one, which a terminal would act on or
- * hide.
- */
-export const showMemberName = (name: string): string => {
-  return name.replace(INVISIBLE_CHARACTERS, toCodePointEscape)
 }

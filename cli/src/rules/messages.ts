@@ -1,5 +1,6 @@
 /** Text the CLI prints: the container-runtime guidance, the command lines it
- *  tells the user to run, and the connect messages. */
+ *  tells the user to run, the connect messages, and the member commands'
+ *  refusals and outcomes. */
 
 import { styleText } from "node:util"
 
@@ -171,40 +172,49 @@ type CliCommand =
   | "logs"
   | "list"
   | "get-sync-token"
-  | "member add <name>"
-  | "member remove <name>"
+  | `member add ${string}`
+  | `member remove ${string}`
   | "member list"
 
 /**
- * Matches a folder path that stays literal inside quotes in every shell a
- * printed command may be pasted into (sh, bash, zsh, fish, tcsh, PowerShell
- * and cmd.exe): letters, digits, accents, spaces and plain punctuation.
- * Double quotes of any kind, `$`, backticks, `%`, `!` and control characters
- * each change a path's meaning in one of those shells. So do single quotes
- * and backslashes outside the double quotes Windows uses.
+ * Matches a folder path or a member's name that stays literal inside quotes in
+ * every shell a printed command may be pasted into (sh, bash, zsh, fish, tcsh,
+ * PowerShell and cmd.exe): letters, digits, accents, spaces and plain
+ * punctuation. Double quotes of any kind, `$`, backticks, `%`, `!` and control
+ * characters each change a path's meaning in one of those shells. So do single
+ * quotes and backslashes outside the double quotes Windows uses.
  */
-const SHELL_SAFE_FOLDER = /^[\p{L}\p{N}\p{M} ._,+=@~:/()[\]{}#&-]+$/u
+const SHELL_SAFE_TEXT = /^[\p{L}\p{N}\p{M} ._,+=@~:/()[\]{}#&-]+$/u
 
 /**
- * SHELL_SAFE_FOLDER with the backslash, the separator in Windows paths, and
+ * SHELL_SAFE_TEXT with the backslash, the separator in Windows paths, and
  * the straight and curly apostrophes, which double quotes keep literal.
  */
-const SHELL_SAFE_WINDOWS_FOLDER = /^[\p{L}\p{N}\p{M} ._,+=@~:/\\'’()[\]{}#&-]+$/u
+const SHELL_SAFE_WINDOWS_TEXT = /^[\p{L}\p{N}\p{M} ._,+=@~:/\\'’()[\]{}#&-]+$/u
 
 /** Printed in place of a folder path that no single quoting keeps literal in every shell. */
 const INSTALL_FOLDER_PLACEHOLDER = "<install folder>"
 
-/**
- * Quotes a folder path for the shell the user pastes a printed command into:
- * single quotes on macOS and Linux, and double quotes on Windows, the only
- * quoting cmd.exe understands.
- */
-const quoteFolderForShell = (folderPath: string, platform: NodeJS.Platform): string => {
-  const onWindows = platform === "win32"
-  const shellSafeFolder = onWindows ? SHELL_SAFE_WINDOWS_FOLDER : SHELL_SAFE_FOLDER
+/** Printed in place of a member's name that no single quoting keeps literal in every shell. */
+const MEMBER_NAME_PLACEHOLDER = "<name>"
 
-  if (!shellSafeFolder.test(folderPath)) return INSTALL_FOLDER_PLACEHOLDER
-  return onWindows ? `"${folderPath}"` : `'${folderPath}'`
+/**
+ * Quotes a folder path or a member's name for the shell the user pastes a
+ * printed command into: single quotes on macOS and Linux, and double quotes on
+ * Windows, the only quoting cmd.exe understands. Text no quoting keeps literal
+ * prints as `placeholder`.
+ */
+const quoteForShell = (params: {
+  text: string
+  placeholder: string
+  platform: NodeJS.Platform
+}): string => {
+  const { text, placeholder, platform } = params
+  const onWindows = platform === "win32"
+  const shellSafeText = onWindows ? SHELL_SAFE_WINDOWS_TEXT : SHELL_SAFE_TEXT
+
+  if (!shellSafeText.test(text)) return placeholder
+  return onWindows ? `"${text}"` : `'${text}'`
 }
 
 /**
@@ -217,7 +227,9 @@ export const vaultCortexCommand = (
   targetDir?: string,
   platform: NodeJS.Platform = process.platform,
 ): string => {
-  const dirOption = targetDir ? ` --dir ${quoteFolderForShell(targetDir, platform)}` : ""
+  const dirOption = targetDir
+    ? ` --dir ${quoteForShell({ text: targetDir, placeholder: INSTALL_FOLDER_PLACEHOLDER, platform })}`
+    : ""
   return `npx vault-cortex@latest ${command}${dirOption}`
 }
 
@@ -854,7 +866,11 @@ export type MemberOutcome =
   | { kind: "start-failed"; errorMessage: string }
   | { kind: "stopped-left" | "stopped-removed" | "no-container" }
 
-/** Whether a member command that ended with this outcome exits 0. */
+/**
+ * Whether a member command that ended with this outcome exits 0. As in
+ * recreate, "setup" exits 0 because the next step is the owner's Obsidian Sync
+ * sign-in, not a fix; a health wait that ran out ("starting") exits 1.
+ */
 export const memberOutcomeSucceeded = (outcome: MemberOutcome): boolean => {
   switch (outcome.kind) {
     case "running":
@@ -924,10 +940,15 @@ export const describeMemberAlreadyListed = (params: {
   targetDir: string
 }): string => {
   const { shownName, targetDir } = params
+  const nameArgument = quoteForShell({
+    text: shownName,
+    placeholder: MEMBER_NAME_PLACEHOLDER,
+    platform: process.platform,
+  })
   return (
     `"${shownName}" already has a member secret in ${targetDir}/.env. To give them a new one, remove them, then add them again:\n` +
-    `  ${vaultCortexCommand("member remove <name>", targetDir)}\n` +
-    `  ${vaultCortexCommand("member add <name>", targetDir)}`
+    `  ${vaultCortexCommand(`member remove ${nameArgument}`, targetDir)}\n` +
+    `  ${vaultCortexCommand(`member add ${nameArgument}`, targetDir)}`
   )
 }
 
@@ -959,6 +980,11 @@ export const describeEnvChangedDuringMemberChange = (params: {
     ? " The stopped container was already removed; the next start re-creates it from .env."
     : ""
   return `${targetDir}/.env changed while the command ran, so nothing was written.${removalLine} Run the command again.`
+}
+
+/** The refusal of `member remove` when its stopped container could not be removed. */
+export const describeStoppedContainerRemovalFailed = (instanceName: string): string => {
+  return `${buildContainerRemovalFailedMessage(instanceName)}\nNothing was written, so the member is still listed.`
 }
 
 /**
@@ -1058,7 +1084,8 @@ const describeMemberOutcomeLead = (params: {
 
 /**
  * What a member command prints after applying its change: the lead, then the
- * command that applies or retries it when one is needed.
+ * command that applies or retries it when one is needed. It prints after
+ * start's own output, which "the sign-in above" and "the error above" mean.
  */
 export const describeMemberOutcome = (params: {
   change: MemberChange

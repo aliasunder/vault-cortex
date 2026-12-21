@@ -15,6 +15,7 @@ import {
   buildServerAddressMessage,
   buildSetupModeMessage,
   describeComposeManagement,
+  describeMemberAlreadyListed,
   describeOtherInstalls,
   mcpUrlFor,
   vaultCortexCommand,
@@ -157,6 +158,31 @@ describe("buildInUseNameQuestion", () => {
         "To use that install instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
         "A CLI install's folder is where its .env is: by default vault-cortex inside the folder you first ran init from.\n" +
         "What should this install do?",
+    )
+  })
+})
+
+describe("describeMemberAlreadyListed", () => {
+  it("quotes the name in the commands it prints", () => {
+    expect(
+      describeMemberAlreadyListed({
+        shownName: "María García",
+        targetDir: "/home/me/vault-cortex",
+      }),
+    ).toBe(
+      '"María García" already has a member secret in /home/me/vault-cortex/.env. To give them a new one, remove them, then add them again:\n' +
+        "  npx vault-cortex@latest member remove 'María García' --dir '/home/me/vault-cortex'\n" +
+        "  npx vault-cortex@latest member add 'María García' --dir '/home/me/vault-cortex'",
+    )
+  })
+
+  it("prints <name> for a name no quoting keeps literal in every shell", () => {
+    expect(
+      describeMemberAlreadyListed({ shownName: "O'Brien", targetDir: "/home/me/vault-cortex" }),
+    ).toBe(
+      `"O'Brien" already has a member secret in /home/me/vault-cortex/.env. To give them a new one, remove them, then add them again:\n` +
+        "  npx vault-cortex@latest member remove <name> --dir '/home/me/vault-cortex'\n" +
+        "  npx vault-cortex@latest member add <name> --dir '/home/me/vault-cortex'",
     )
   })
 })
