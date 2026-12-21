@@ -3,10 +3,13 @@ import { describe, expect, it, vi } from "vitest"
 import type { DockerRunner, InspectedContainer } from "../../adapters/docker.js"
 import type { InstallSources } from "../../rules/install-list.js"
 import {
+  COMPOSE_MANAGEMENT_LEAD,
   createScriptedPrompts,
   dockerDown,
   dockerReady,
+  LOCAL_GUIDE_LINE,
   notRunningGuidance,
+  REMOTE_GUIDE_LINE,
 } from "../../__tests__/command-stubs.js"
 import { runList } from "../list.js"
 
@@ -70,10 +73,37 @@ describe("runList", () => {
         "work          local  running    8001  cli         /vaults/work",
       ].join("\n"),
     ])
-    expect(scripted.logs).toEqual([UNKNOWN_FOLDER_NOTE, DATA_ONLY_NOTE])
+    expect(scripted.logs).toEqual([
+      UNKNOWN_FOLDER_NOTE,
+      COMPOSE_MANAGEMENT_LEAD + LOCAL_GUIDE_LINE,
+      DATA_ONLY_NOTE,
+    ])
     expect(scripted.outros).toEqual([
       "Manage an install from its folder: pass the folder as --dir when MANAGED BY says cli, and run docker compose there when it says compose.",
     ])
+  })
+
+  it("links the setup guide of each mode a Compose install uses, and none for a CLI install's mode", async () => {
+    const scripted = createScriptedPrompts()
+    const docker = dockerListing({
+      containers: [
+        container({
+          name: "team",
+          installFolder: { managedBy: "compose", path: "/srv/team" },
+          mounts: [{ type: "volume", name: "team_vault_data", destination: "/vault" }],
+        }),
+        container({
+          name: "work",
+          installFolder: { managedBy: "cli", path: "/vaults/work" },
+        }),
+      ],
+      volumeNames: ["team_vault_data"],
+    })
+
+    const exitCode = await runList({ prompts: scripted.prompts, docker })
+
+    expect(exitCode).toBe(0)
+    expect(scripted.logs).toEqual([COMPOSE_MANAGEMENT_LEAD + REMOTE_GUIDE_LINE])
   })
 
   it("adds no note when every container has its manager and folder and no data-only row shows", async () => {

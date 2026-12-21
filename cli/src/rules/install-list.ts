@@ -153,6 +153,15 @@ export const buildContainerInstalls = (
     .sort(compareInstanceNames)
 }
 
+/** The modes of the installs Compose manages, for linking their setup guides. */
+export const listComposeModes = (
+  containerInstalls: ReadonlyArray<ContainerInstall>,
+): InstallMode[] => {
+  return containerInstalls
+    .filter((install) => install.installFolder?.managedBy === "compose")
+    .map((install) => install.mode)
+}
+
 /** One row per Vault Cortex container, and one per other name with unused data volumes, all sorted together by name. */
 export const buildInstallList = (sources: InstallSources): InstallRow[] => {
   const containerRows = buildContainerInstalls(sources.containers)

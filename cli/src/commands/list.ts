@@ -1,8 +1,14 @@
 import type { DockerRunner } from "../adapters/docker.js"
 import type { Prompts } from "../adapters/prompts.js"
-import { buildInstallList, formatInstallTable, isContainerInstall } from "../rules/install-list.js"
+import {
+  buildInstallList,
+  formatInstallTable,
+  isContainerInstall,
+  listComposeModes,
+} from "../rules/install-list.js"
 import {
   DATA_ONLY_NOTE,
+  describeComposeManagement,
   INSTALL_LIST_FAILED_MESSAGE,
   LIST_OUTRO,
   NO_INSTALLS_FOUND_MESSAGE,
@@ -48,8 +54,10 @@ export const runList = async (deps: ListDeps): Promise<number> => {
   const containerInstalls = installRows.filter(isContainerInstall)
   const hasContainerWithUnknownFolder = containerInstalls.some((install) => !install.installFolder)
   const hasDataOnlyRow = installRows.some((row) => row.kind === "data-only")
+  const composeModes = listComposeModes(containerInstalls)
 
   if (hasContainerWithUnknownFolder) prompts.log(UNKNOWN_FOLDER_NOTE)
+  if (composeModes.length > 0) prompts.log(describeComposeManagement(composeModes))
   if (hasDataOnlyRow) prompts.log(DATA_ONLY_NOTE)
   prompts.outro(LIST_OUTRO)
   return 0

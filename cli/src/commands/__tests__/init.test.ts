@@ -16,6 +16,7 @@ import { LOCAL_IMAGE, type DockerRunner, type InstallFolder } from "../../adapte
 import { parseEnvValues, readEnvInstanceName } from "../../rules/env-values.js"
 
 import {
+  COMPOSE_MANAGEMENT_LEAD,
   createRecordingDocker,
   mountedVaultPath,
   createScriptedPrompts,
@@ -26,8 +27,10 @@ import {
   fetchNever,
   fetchOk,
   jsonResponse,
+  LOCAL_GUIDE_LINE,
   NO_RUNTIME_GUIDANCE,
   notRunningGuidance,
+  OTHER_FOLDER_HINT_TEXT,
   runOnFakeTimers,
 } from "../../__tests__/command-stubs.js"
 
@@ -3265,7 +3268,7 @@ describe("runInit --yes when the instance name is already in use", () => {
     expect(existsSync(targetDir)).toBe(false)
     expect(scripted.errors).toEqual([
       'An install named "vault-cortex" already exists on this machine (its container or data volumes are here).\n' +
-        "If you set up Vault Cortex in another folder, `npx vault-cortex@latest list` shows each install's folder. Pass that folder with --dir to manage a CLI install, or run docker compose in it to manage a Compose install.\n" +
+        `${OTHER_FOLDER_HINT_TEXT}\n` +
         "Otherwise, re-run with --instance-name <name> (and --port <port> if vault-cortex's port is taken) to give this install its own name,\n" +
         "or with --instance-name vault-cortex (and --port <port> unless that install uses 8000) to reuse its data for the same vault.",
     ])
@@ -4075,7 +4078,9 @@ describe("runInit names the installs already on the machine", () => {
     expect(exitCode).toBe(0)
     expect(scripted.logs).toEqual([
       "This machine already has Vault Cortex installs: vault-cortex (a Compose install in /srv/vault-cortex).\n" +
-        "To manage one of them instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install.",
+        "To manage one of them instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
+        COMPOSE_MANAGEMENT_LEAD +
+        LOCAL_GUIDE_LINE,
       `${join(targetDir, ".env")} — created`,
       "Generated MCP auth token (saved to .env).",
     ])

@@ -265,11 +265,28 @@ const INSTALL_LINE =
     ? "Install Docker Desktop: https://docs.docker.com/get-docker/"
     : "Install Docker Engine: https://docs.docker.com/engine/install/"
 
+/** What a message says about a Compose install, before the guide links. */
+export const COMPOSE_MANAGEMENT_LEAD =
+  "The vault-cortex commands can't manage a Compose install. Run docker compose in its folder, as the Updating, Restart and Stop sections of its setup guide show:\n"
+
+export const LOCAL_GUIDE_LINE =
+  "  local:  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#updating"
+
+export const REMOTE_GUIDE_LINE =
+  "  remote: https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#updating"
+
+/** Said to a user who may be in the wrong folder, with both guides since the install's mode is unknown. */
+export const OTHER_FOLDER_HINT_TEXT =
+  "If you set up Vault Cortex in another folder, `npx vault-cortex@latest list` shows each install's folder. Pass that folder with --dir to manage a CLI install.\n" +
+  COMPOSE_MANAGEMENT_LEAD +
+  `${LOCAL_GUIDE_LINE}\n` +
+  REMOTE_GUIDE_LINE
+
 /** What every command says when its folder holds no .env. */
 export const noEnvFoundMessage = (targetDir: string): string => {
   return (
     `No .env found in ${targetDir}.\n` +
-    "If you set up Vault Cortex in another folder, `npx vault-cortex@latest list` shows each install's folder. Pass that folder with --dir to manage a CLI install, or run docker compose in it to manage a Compose install.\n" +
+    `${OTHER_FOLDER_HINT_TEXT}\n` +
     `To set up a new install here, run \`npx vault-cortex@latest init --dir '${targetDir}'\`.`
   )
 }
