@@ -929,7 +929,7 @@ describe("runMemberRemove", () => {
     const exitCode = await runMemberRemove(
       "alex",
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchOk, outputIsTerminal: true },
+      { prompts: scripted.prompts, docker, fetchFn: fetchOk },
     )
 
     expect(exitCode).toBe(0)
@@ -950,7 +950,7 @@ describe("runMemberRemove", () => {
     const exitCode = await runMemberRemove(
       "alex",
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(0)
@@ -972,7 +972,7 @@ describe("runMemberRemove", () => {
     const exitCode = await runMemberRemove(
       "alex",
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(1)
@@ -991,7 +991,7 @@ describe("runMemberRemove", () => {
     const exitCode = await runMemberRemove(
       "alex",
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(0)
@@ -1012,7 +1012,7 @@ describe("runMemberRemove", () => {
     const exitCode = await runMemberRemove(
       "alex",
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchSetup, outputIsTerminal: true },
+      { prompts: scripted.prompts, docker, fetchFn: fetchSetup },
     )
 
     expect(exitCode).toBe(0)
@@ -1035,7 +1035,7 @@ describe("runMemberRemove", () => {
       return runMemberRemove(
         "alex",
         { dir: targetDir },
-        { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+        { prompts: scripted.prompts, docker, fetchFn: fetchNever },
       )
     })
 
@@ -1059,7 +1059,7 @@ describe("runMemberRemove", () => {
     const exitCode = await runMemberRemove(
       "alex",
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(1)
@@ -1078,7 +1078,7 @@ describe("runMemberRemove", () => {
     const exitCode = await runMemberRemove(
       "bbo",
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(1)
@@ -1104,7 +1104,6 @@ describe("runMemberRemove", () => {
         prompts: createScriptedPrompts().prompts,
         docker,
         fetchFn: fetchNever,
-        outputIsTerminal: true,
       },
     )
 
@@ -1121,7 +1120,7 @@ describe("runMemberRemove", () => {
     const exitCode = await runMemberRemove(
       "alex",
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(1)
@@ -1140,7 +1139,7 @@ describe("runMemberRemove", () => {
     const exitCode = await runMemberRemove(
       "alex",
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(1)
@@ -1158,7 +1157,7 @@ describe("runMemberRemove", () => {
     const exitCode = await runMemberRemove(
       "alex",
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(1)
@@ -1178,7 +1177,7 @@ describe("runMemberRemove", () => {
     await runMemberRemove(
       "sam",
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
     )
 
     expect(scripted.errors).toEqual([
@@ -1202,7 +1201,6 @@ describe("runMemberRemove", () => {
         prompts: createScriptedPrompts().prompts,
         docker,
         fetchFn: fetchNever,
-        outputIsTerminal: true,
       },
     )
 
@@ -1221,7 +1219,7 @@ describe("runMemberRemove", () => {
     const exitCode = await runMemberRemove(
       "alex",
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchOk, outputIsTerminal: true },
+      { prompts: scripted.prompts, docker, fetchFn: fetchOk },
     )
 
     expect(exitCode).toBe(1)
@@ -1251,7 +1249,7 @@ describe("runMemberRemove", () => {
       return runMemberRemove(
         "alex",
         { dir: targetDir },
-        { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+        { prompts: scripted.prompts, docker, fetchFn: fetchNever },
       )
     })
 
@@ -1276,7 +1274,7 @@ describe("runMemberRemove", () => {
     const exitCode = await runMemberRemove(
       "alex",
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchOk, outputIsTerminal: true },
+      { prompts: scripted.prompts, docker, fetchFn: fetchOk },
     )
 
     expect(exitCode).toBe(1)
@@ -1298,7 +1296,7 @@ describe("runMemberRemove", () => {
     const exitCode = await runMemberRemove(
       "alex",
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchOk, outputIsTerminal: true },
+      { prompts: scripted.prompts, docker, fetchFn: fetchOk },
     )
 
     expect(exitCode).toBe(1)
@@ -1320,7 +1318,7 @@ describe("runMemberRemove", () => {
     const exitCode = await runMemberRemove(
       "alex",
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchOk, outputIsTerminal: true },
+      { prompts: scripted.prompts, docker, fetchFn: fetchOk },
     )
 
     expect(exitCode).toBe(1)
@@ -1341,7 +1339,7 @@ describe("runMemberRemove", () => {
     const exitCode = await runMemberRemove(
       "alex",
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(0)
@@ -1367,7 +1365,7 @@ describe("runMemberRemove when the start stops before removing a stopped old con
     const exitCode = await runMemberRemove(
       "alex",
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchOk, outputIsTerminal: true },
+      { prompts: scripted.prompts, docker, fetchFn: fetchOk },
     )
 
     expect(exitCode).toBe(1)

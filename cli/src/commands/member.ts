@@ -63,6 +63,9 @@ export type MemberChangeDeps = {
   docker: DockerRunner
   /** Passed on to start, whose health wait polls /healthz with it. */
   fetchFn: typeof fetch
+}
+
+export type MemberAddDeps = MemberChangeDeps & {
   /** Whether standard output is a terminal; the secret is printed only to one. */
   outputIsTerminal: boolean
 }
@@ -120,24 +123,34 @@ const containerRuns = (container: InstallContainer | undefined): boolean => {
   return Boolean(container && container.state !== "stopped")
 }
 
-/** Whether the change re-creates the install's container, and from which deployment. */
-type ContainerRestart = { kind: "restart"; deployment: Deployment } | { kind: "not-running" }
+/**
+ * What the change does to the install's container: nothing when there is
+ * none, leave or remove a stopped one, or re-create a running one from a
+ * deployment.
+ */
+type ContainerPlan =
+  | { kind: "no-container" }
+  | { kind: "stopped"; containerId: string }
+  | { kind: "restart"; containerId: string; deployment: Deployment }
 
 /**
- * The deployment to re-create, checked before the write so a .env that
- * cannot start stops the command with nothing written. A Deployment holds no
- * MEMBER_SECRETS, so the write leaves it current. "not-running" for an
- * install whose container does not run, which is never started.
+ * Decides the container plan once, before the write. The deployment to
+ * re-create is built here so a .env that cannot start stops the command with
+ * nothing written. A Deployment holds no MEMBER_SECRETS, so the write leaves
+ * it current. A container that does not run is never started.
  */
-const resolveContainerRestart = (
+const planContainerChange = (
   install: CheckedInstall,
   prompts: Prompts,
-): ContainerRestart | { kind: "refused" } => {
-  if (!containerRuns(install.container)) return { kind: "not-running" }
+): ContainerPlan | { kind: "refused" } => {
+  const { container } = install
+
+  if (!container) return { kind: "no-container" }
+  if (!containerRuns(container)) return { kind: "stopped", containerId: container.id }
   const deployment = buildDeployment(install, prompts)
 
   if (!deployment) return { kind: "refused" }
-  return { kind: "restart", deployment }
+  return { kind: "restart", containerId: container.id, deployment }
 }
 
 /**
@@ -155,6 +168,28 @@ const replaceEnvIfUnchanged = (params: {
   if (envFile.read(envFilePath) !== oldEnvContent) return false
   envFile.replace(envFilePath, newEnvContent)
   return true
+}
+
+/**
+ * Writes the member change to .env, or reports that another writer changed
+ * the file since the command read it. False when nothing was written.
+ */
+const writeMemberChange = (
+  params: { install: CheckedInstall; newEnvContent: string; stoppedContainerRemoved: boolean },
+  prompts: Prompts,
+): boolean => {
+  const { install, newEnvContent, stoppedContainerRemoved } = params
+  const written = replaceEnvIfUnchanged({
+    envFilePath: install.envFilePath,
+    oldEnvContent: install.envContent,
+    newEnvContent,
+  })
+
+  if (written) return true
+  prompts.error(
+    describeEnvChangedDuringMemberChange({ targetDir: install.targetDir, stoppedContainerRemoved }),
+  )
+  return false
 }
 
 /**
@@ -263,7 +298,7 @@ const readMemberMcpUrl = (envValues: EnvValues, mode: Mode): string | undefined 
 /** Prints what the owner sends a new member, right after the write. */
 const printHandOff = (
   params: { shownName: string; secret: string; install: CheckedInstall },
-  deps: MemberChangeDeps,
+  deps: MemberAddDeps,
 ): void => {
   const { shownName, secret, install } = params
   const { prompts, outputIsTerminal } = deps
@@ -290,17 +325,20 @@ const printHandOff = (
  * not started.
  */
 const applyMemberChange = async (
-  params: { install: CheckedInstall; containerRestart: ContainerRestart },
+  containerPlan: ContainerPlan,
   deps: MemberChangeDeps,
 ): Promise<MemberOutcome> => {
-  const { install, containerRestart } = params
-
-  if (!install.container) return { kind: "no-container" }
-  if (containerRestart.kind === "not-running") return { kind: "stopped" }
-  return restartWithChange(
-    { deployment: containerRestart.deployment, containerId: install.container.id },
-    deps,
-  )
+  switch (containerPlan.kind) {
+    case "no-container":
+      return { kind: "no-container" }
+    case "stopped":
+      return { kind: "stopped" }
+    case "restart":
+      return restartWithChange(
+        { deployment: containerPlan.deployment, containerId: containerPlan.containerId },
+        deps,
+      )
+  }
 }
 
 /**
@@ -320,7 +358,7 @@ const describeMemberSecretsFix = (params: { problem: string; targetDir: string }
 export const runMemberAdd = async (
   name: string,
   flags: MemberFlags,
-  deps: MemberChangeDeps,
+  deps: MemberAddDeps,
 ): Promise<number> => {
   const { prompts, docker } = deps
 
@@ -360,26 +398,17 @@ export const runMemberAdd = async (
     case "ok":
       break
   }
-  const containerRestart = resolveContainerRestart(install, prompts)
+  const containerPlan = planContainerChange(install, prompts)
 
-  if (containerRestart.kind === "refused") return 1
-  const written = replaceEnvIfUnchanged({
-    envFilePath: install.envFilePath,
-    oldEnvContent: install.envContent,
-    newEnvContent: addition.envContent,
-  })
+  if (containerPlan.kind === "refused") return 1
+  const changeWritten = writeMemberChange(
+    { install, newEnvContent: addition.envContent, stoppedContainerRemoved: false },
+    prompts,
+  )
 
-  if (!written) {
-    prompts.error(
-      describeEnvChangedDuringMemberChange({
-        targetDir: install.targetDir,
-        stoppedContainerRemoved: false,
-      }),
-    )
-    return 1
-  }
+  if (!changeWritten) return 1
   printHandOff({ shownName: memberName, secret, install }, deps)
-  const outcome = await applyMemberChange({ install, containerRestart }, deps)
+  const outcome = await applyMemberChange(containerPlan, deps)
   const outcomeMessage = describeAdditionOutcome({
     outcome,
     shownName: memberName,
@@ -395,14 +424,14 @@ export const runMemberAdd = async (
  * listed. Reports a failed removal, after which nothing is written.
  */
 const removeStoppedContainer = (
-  install: CheckedInstall,
+  params: { containerPlan: ContainerPlan; instanceName: string },
   deps: MemberChangeDeps,
 ): "removed" | "none-stopped" | "failed" => {
-  const { container } = install
+  const { containerPlan, instanceName } = params
 
-  if (!container || containerRuns(container)) return "none-stopped"
-  if (deps.docker.stopAndRemoveContainer(container.id)) return "removed"
-  deps.prompts.error(describeStoppedContainerRemovalFailed(install.instanceName))
+  if (containerPlan.kind !== "stopped") return "none-stopped"
+  if (deps.docker.stopAndRemoveContainer(containerPlan.containerId)) return "removed"
+  deps.prompts.error(describeStoppedContainerRemovalFailed(instanceName))
   return "failed"
 }
 
@@ -450,28 +479,26 @@ export const runMemberRemove = async (
     case "ok":
       break
   }
-  const containerRestart = resolveContainerRestart(install, prompts)
+  const containerPlan = planContainerChange(install, prompts)
 
-  if (containerRestart.kind === "refused") return 1
-  const stoppedContainerRemoval = removeStoppedContainer(install, deps)
+  if (containerPlan.kind === "refused") return 1
+  const stoppedContainerRemoval = removeStoppedContainer(
+    { containerPlan, instanceName: install.instanceName },
+    deps,
+  )
 
   if (stoppedContainerRemoval === "failed") return 1
-  const written = replaceEnvIfUnchanged({
-    envFilePath: install.envFilePath,
-    oldEnvContent: install.envContent,
-    newEnvContent: removal.envContent,
-  })
+  const changeWritten = writeMemberChange(
+    {
+      install,
+      newEnvContent: removal.envContent,
+      stoppedContainerRemoved: stoppedContainerRemoval === "removed",
+    },
+    prompts,
+  )
 
-  if (!written) {
-    prompts.error(
-      describeEnvChangedDuringMemberChange({
-        targetDir: install.targetDir,
-        stoppedContainerRemoved: stoppedContainerRemoval === "removed",
-      }),
-    )
-    return 1
-  }
-  const outcome = await applyMemberChange({ install, containerRestart }, deps)
+  if (!changeWritten) return 1
+  const outcome = await applyMemberChange(containerPlan, deps)
   const outcomeMessage = describeRemovalOutcome({
     outcome,
     shownName,
