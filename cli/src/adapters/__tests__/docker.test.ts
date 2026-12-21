@@ -1288,6 +1288,10 @@ describe("parseInstallContainerLookup", () => {
     { label: "Docker's not-found error", stderr: "Error: No such container: work\n" },
     { label: "Docker's not-found object error", stderr: "Error: No such object: work\n" },
     { label: "Podman's not-found error", stderr: 'Error: no such container "work"\n' },
+    {
+      label: "Docker's error for a name that starts several container IDs",
+      stderr: "Error response from daemon: multiple IDs found with provided prefix: work\n",
+    },
   ])("reads $label as no container", ({ stderr }) => {
     expect(
       parseInstallContainerLookup({ exitStatus: 1, stdout: "", stderr, instanceName: "work" }),

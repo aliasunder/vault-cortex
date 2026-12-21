@@ -728,10 +728,13 @@ const INSTALL_CONTAINER_FORMAT =
   '"status":{{json .State.Status}},"labels":{{json .Config.Labels}}}'
 
 /**
- * Matches the error Docker ("Error: No such container: work", or "No such
- * object") and Podman ("no such container") print for a name no container holds.
+ * Matches the errors Docker and Podman print for a name no container holds:
+ * Docker's "Error: No such container: work" or "No such object", Podman's "no
+ * such container", and Docker's "multiple IDs found with provided prefix",
+ * which it gives for an all-hex name only after no container matched it by name.
  */
-const NO_SUCH_CONTAINER_PATTERN = /no such (?:container|object)/i
+const NO_SUCH_CONTAINER_PATTERN =
+  /no such (?:container|object)|multiple IDs found with provided prefix/i
 
 /**
  * Reads an inspect of INSTALL_CONTAINER_FORMAT by name:
