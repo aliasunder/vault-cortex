@@ -548,10 +548,9 @@ computer, a
 open ports, and the person can connect only while this computer is on.
 
 **Set up with the CLI?** From the folder you ran `init` in, run
-`npx vault-cortex@latest member add alex`. It makes their secret, saves it to
-`MEMBER_SECRETS` in your `.env`, and restarts the server if it's running, which
-also applies a new `PUBLIC_URL`. `member remove alex` ends their sign-ins; see
-[`member`](../../cli/#member).
+`npx vault-cortex@latest member add alex`. It saves the secret, restarts a
+running server (a `PUBLIC_URL` edit included) and shows what to send.
+`member remove alex` signs them out; see [`member`](../../cli/#member).
 
 **Set up with Docker Compose?**
 
@@ -561,10 +560,11 @@ also applies a new `PUBLIC_URL`. `member remove alex` ends their sign-ins; see
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
    says.
 
-To remove a person, delete their entry and apply the edit the same way.
+To remove a person with Compose, delete their entry and apply the edit the same
+way.
 
-After adding a person, send them their secret and `<PUBLIC_URL>/mcp` by copy
-and paste. They connect as the remote guide's
+Send each person you add their secret and `<PUBLIC_URL>/mcp` by copy and
+paste. They connect as the remote guide's
 [Connect your MCP client](../remote/#connect-your-mcp-client) says, with an
 OAuth client such as Claude Code or Cursor, and paste the secret on the consent
 page in place of `MCP_AUTH_TOKEN`.
@@ -611,10 +611,10 @@ make new sign-ins register the client instead:
    the steps in the entry above.
 
 **"Invalid token" on the consent page even with the correct token.** The
-consent form trims surrounding whitespace and line breaks from the token before
-checking it, so a value copied out of a terminal (where a long token can wrap
-across lines) still works. If you still see this error, check that the whole
-secret was copied, because a missing or extra character is the usual cause:
+consent form removes every space and line break from what you paste before
+checking it, so a token that wrapped across lines in a terminal still works. If
+you still see this error, check that the whole secret was copied, because a
+missing or extra character is the usual cause:
 
 - your own sign-in: `MCP_AUTH_TOKEN` from your `.env`;
 - a person who shares the vault: their secret, the part after the colon in their
