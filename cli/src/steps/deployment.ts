@@ -68,7 +68,8 @@ export const describeInstallFolderProblem = (targetDir: string): string | undefi
   )
 }
 
-type InitializedDir = {
+/** An install folder with an init'd .env, as read once for every check that follows. */
+export type InitializedDir = {
   targetDir: string
   envFilePath: string
   /** The .env's text as read, for a caller that rewrites the file. */
@@ -83,7 +84,7 @@ type InitializedDir = {
  * Light gate for commands that use an existing deployment without starting a container:
  * - resolves --dir and confirms an init'd .env exists;
  * - reads INSTANCE_NAME, so an invalid name stops every command before it touches Docker.
- * Full start-readiness validation lives in resolveDeployment.
+ * Full start-readiness validation lives in buildDeployment.
  */
 export const requireInitializedDir = (
   requestedDir: string | undefined,
@@ -158,20 +159,16 @@ const readLocalVaultPath = (envValues: EnvValues): LocalVaultPathRead => {
 }
 
 /**
- * Resolves --dir to the on-disk deployment and validates its .env for a
- * container start: mode detection, PORT, BIND_ADDRESS, VAULT_PATH (local: a
- * folder that exists), and PUBLIC_URL (present, and one the server accepts).
- * Reports each failure via prompts.error and returns undefined, and warns
- * when BIND_ADDRESS leaves a loopback PUBLIC_URL unreachable.
- * Shared by init, start, restart, upgrade and configure so their precondition checks can't drift.
+ * The deployment an init'd .env describes, validated for a container start:
+ * PORT, BIND_ADDRESS, VAULT_PATH (local: a folder that exists), and PUBLIC_URL
+ * (present, and one the server accepts). Reports each failure via
+ * prompts.error and returns undefined, and warns when BIND_ADDRESS leaves a
+ * loopback PUBLIC_URL unreachable.
  */
-export const resolveDeployment = (
-  requestedDir: string | undefined,
+export const buildDeployment = (
+  initialized: InitializedDir,
   prompts: Prompts,
 ): Deployment | undefined => {
-  const initialized = requireInitializedDir(requestedDir, prompts)
-
-  if (!initialized) return undefined
   const { targetDir, envFilePath, envValues, mode, instanceName } = initialized
 
   const portRead = readEnvPort(envValues)
@@ -227,6 +224,20 @@ export const resolveDeployment = (
     return { ...settings, mode: "local", vaultPath: localVaultPathRead.vaultPath }
   }
   return { ...settings, mode: "remote" }
+}
+
+/**
+ * Resolves --dir to the on-disk deployment. Shared by init, start, restart,
+ * upgrade and configure so their precondition checks can't drift.
+ */
+export const resolveDeployment = (
+  requestedDir: string | undefined,
+  prompts: Prompts,
+): Deployment | undefined => {
+  const initialized = requireInitializedDir(requestedDir, prompts)
+
+  if (!initialized) return undefined
+  return buildDeployment(initialized, prompts)
 }
 
 /**

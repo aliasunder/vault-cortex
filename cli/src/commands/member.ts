@@ -42,10 +42,11 @@ import {
 } from "../rules/messages.js"
 import { containerStart } from "../steps/container-start.js"
 import {
+  buildDeployment,
   requireDaemonRunning,
   requireInitializedDir,
-  resolveDeployment,
   type Deployment,
+  type InitializedDir,
 } from "../steps/deployment.js"
 
 export type MemberFlags = {
@@ -65,16 +66,12 @@ export type MemberChangeDeps = {
   outputIsTerminal: boolean
 }
 
-/** An install that passed the checks add and remove share, with the .env text they edit. */
-type CheckedInstall = {
-  targetDir: string
-  envFilePath: string
-  /** The .env text every later step works from, and compares the file with before writing. */
-  baseEnvContent: string
-  /** The values baseEnvContent sets. */
-  envValues: EnvValues
-  mode: Mode
-  instanceName: string
+/**
+ * An install that passed the checks add and remove share. Its envContent is
+ * the text every later step works from, and compares the file with before
+ * writing.
+ */
+type CheckedInstall = InitializedDir & {
   /** The container holding the install's name; undefined when none does. */
   container: InstallContainer | undefined
 }
@@ -90,15 +87,7 @@ const checkInstall = (flags: MemberFlags, deps: MemberChangeDeps): CheckedInstal
 
   if (!initialized) return undefined
   if (!requireDaemonRunning(docker, prompts)) return undefined
-  const { targetDir, envFilePath, envContent, envValues, mode, instanceName } = initialized
-  const install = {
-    targetDir,
-    envFilePath,
-    baseEnvContent: envContent,
-    envValues,
-    mode,
-    instanceName,
-  }
+  const { envFilePath, mode, instanceName } = initialized
   const lookup = docker.lookUpInstallContainer(instanceName)
 
   switch (lookup.kind) {
@@ -106,7 +95,7 @@ const checkInstall = (flags: MemberFlags, deps: MemberChangeDeps): CheckedInstal
       prompts.error(describeUnknownInstallContainer(instanceName))
       return undefined
     case "none":
-      return { ...install, container: undefined }
+      return { ...initialized, container: undefined }
     case "found": {
       const { container } = lookup
 
@@ -118,7 +107,7 @@ const checkInstall = (flags: MemberFlags, deps: MemberChangeDeps): CheckedInstal
         prompts.error(describeComposeMemberRefusal(mode))
         return undefined
       }
-      return { ...install, container }
+      return { ...initialized, container }
     }
   }
 }
@@ -144,7 +133,7 @@ const resolveContainerRestart = (
   prompts: Prompts,
 ): ContainerRestart | { kind: "refused" } => {
   if (!containerRuns(install.container)) return { kind: "not-running" }
-  const deployment = resolveDeployment(install.targetDir, prompts)
+  const deployment = buildDeployment(install, prompts)
 
   if (!deployment) return { kind: "refused" }
   return { kind: "restart", deployment }
@@ -157,12 +146,12 @@ const resolveContainerRestart = (
  */
 const replaceEnvIfUnchanged = (params: {
   envFilePath: string
-  baseEnvContent: string
+  envContent: string
   newEnvContent: string
 }): boolean => {
-  const { envFilePath, baseEnvContent, newEnvContent } = params
+  const { envFilePath, envContent, newEnvContent } = params
 
-  if (envFile.read(envFilePath) !== baseEnvContent) return false
+  if (envFile.read(envFilePath) !== envContent) return false
   envFile.replace(envFilePath, newEnvContent)
   return true
 }
@@ -362,7 +351,7 @@ export const runMemberAdd = async (
     return 1
   }
   const secret = generateToken()
-  const addition = addMemberToEnv({ envContent: install.baseEnvContent, memberName, secret })
+  const addition = addMemberToEnv({ envContent: install.envContent, memberName, secret })
 
   switch (addition.kind) {
     case "listed":
@@ -383,7 +372,7 @@ export const runMemberAdd = async (
   if (containerRestart.kind === "refused") return 1
   const written = replaceEnvIfUnchanged({
     envFilePath: install.envFilePath,
-    baseEnvContent: install.baseEnvContent,
+    envContent: install.envContent,
     newEnvContent: addition.envContent,
   })
 
@@ -448,7 +437,7 @@ export const runMemberRemove = async (
 
   if (!install) return 1
   const shownName = showMemberName(memberName)
-  const removal = removeMemberFromEnv({ envContent: install.baseEnvContent, memberName })
+  const removal = removeMemberFromEnv({ envContent: install.envContent, memberName })
 
   switch (removal.kind) {
     case "not-listed":
@@ -476,7 +465,7 @@ export const runMemberRemove = async (
   if (stoppedContainerRemoval === "failed") return 1
   const written = replaceEnvIfUnchanged({
     envFilePath: install.envFilePath,
-    baseEnvContent: install.baseEnvContent,
+    envContent: install.envContent,
     newEnvContent: removal.envContent,
   })
 
