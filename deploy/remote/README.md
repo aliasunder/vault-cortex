@@ -974,8 +974,8 @@ What the names do and don't do:
   removing the other person leaves it signed in.
 - With `AUTHOR_PROPERTY=author`, a note a person's agent creates records their
   name. Notes from a connection approved with `MCP_AUTH_TOKEN` get none, so
-  give yourself an entry too. Don't use `tags`, which Obsidian reads as the
-  note's tags.
+  give yourself an entry too and sign your own clients in again with its
+  secret. Don't use `tags`, which Obsidian reads as the note's tags.
 
 ## Troubleshooting
 
@@ -1101,6 +1101,16 @@ register the client instead:
    **Changed `.env`?** under [Restart](#restart)).
 2. Remove the server from the client that can't sign in and add it again, with
    the steps in the entry above.
+
+**"Invalid token" on the consent page even with the correct token.** The
+consent form trims surrounding whitespace and line breaks from the token before
+checking it, so a value copied out of a terminal (where a long token can wrap
+across lines) still works. If you still see this error, check that the whole
+secret was copied, because a missing or extra character is the usual cause:
+
+- your own sign-in: `MCP_AUTH_TOKEN` from your `.env`;
+- a person who shares the vault: their secret, the part after the colon in their
+  `MEMBER_SECRETS` entry.
 
 **Vault re-syncs from scratch (or the search index is empty) after switching
 between the CLI, Compose, and `docker run`.** Nothing is lost — your data is

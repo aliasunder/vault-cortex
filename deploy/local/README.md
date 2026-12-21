@@ -542,10 +542,16 @@ signs out only them.
 
 **Set up with the CLI?**
 
-1. For a person on another computer, set up a
-   [tunnel or reverse proxy](../remote/#https-access) and set `PUBLIC_URL` to
-   its `https` address.
-2. Add the person:
+1. For a person on another computer, give the server an `https` address with
+   a [tunnel or reverse proxy](../remote/#https-access), and set `PUBLIC_URL`
+   in your `.env` to it:
+   - On a home computer, a
+     [Cloudflare Tunnel](../remote/#cloudflare-tunnel-no-open-ports--free)
+     needs no open ports. The person can connect only while this computer is
+     on.
+   - Step 2's restart (or your next `start`) applies the address, and your own
+     OAuth clients then connect there too.
+2. Add the person, from the folder you ran `init` in:
 
    ```bash
    npx vault-cortex@latest member add alex
@@ -555,8 +561,9 @@ signs out only them.
    restarts the server if it's running.
 
 3. Send the person the secret and the `<PUBLIC_URL>/mcp` address it shows, by
-   copy and paste. They paste the secret on the consent page in place of
-   `MCP_AUTH_TOKEN`.
+   copy and paste. They connect as the remote guide's
+   [Connect your MCP client](../remote/#connect-your-mcp-client) says and
+   paste the secret on the consent page in place of `MCP_AUTH_TOKEN`.
 
 `member remove <name>` ends a person's sign-ins, and `member list` shows the
 names; see [`member`](../../cli/#member) in the CLI reference.
@@ -593,8 +600,8 @@ What the names do and don't do:
   removing the other person leaves it signed in.
 - With `AUTHOR_PROPERTY=author`, a note a person's agent creates records their
   name. Notes from a connection approved with `MCP_AUTH_TOKEN` get none, so
-  give yourself an entry too. Don't use `tags`, which Obsidian reads as the
-  note's tags.
+  give yourself an entry too and sign your own clients in again with its
+  secret. Don't use `tags`, which Obsidian reads as the note's tags.
 
 ## Troubleshooting
 
