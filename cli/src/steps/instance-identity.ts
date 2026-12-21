@@ -2,7 +2,6 @@ import { basename, join } from "node:path"
 
 import {
   instanceVolumeNames,
-  isVaultCortexImage,
   type DockerRunner,
   type Mode,
   type PublishedPort,
@@ -21,7 +20,11 @@ import {
   type EnvValues,
 } from "../rules/env-values.js"
 import { withPublicUrlOverride, type InstanceIdentity } from "../rules/env-edits.js"
-import { buildContainerInstalls, type ContainerInstall } from "../rules/install-list.js"
+import {
+  buildContainerInstalls,
+  isVaultCortexImage,
+  type ContainerInstall,
+} from "../rules/install-list.js"
 import {
   buildInUseNameQuestion,
   describeEnvFix,

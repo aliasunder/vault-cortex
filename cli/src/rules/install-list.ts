@@ -1,7 +1,31 @@
 /** Works out the installs on a machine from its containers and volumes, and lays them out for `list`. */
 
-import type { InspectedContainer, InspectedMount, InstallFolder, Mode } from "../adapters/docker.js"
+import type {
+  InspectedContainer,
+  InspectedContainerState,
+  InspectedMount,
+  InstallFolder,
+  Mode,
+} from "../adapters/docker.js"
 import { describeInvalidInstanceName } from "./env-values.js"
+
+/** The image on GHCR and on its Docker Hub mirror, which Docker also reports without docker.io/. */
+const VAULT_CORTEX_IMAGE_REPOSITORIES = [
+  "ghcr.io/aliasunder/vault-cortex",
+  "aliasunder/vault-cortex",
+  "docker.io/aliasunder/vault-cortex",
+]
+
+/** True for any tag or digest of the Vault Cortex image. */
+export const isVaultCortexImage = (image: string): boolean => {
+  return VAULT_CORTEX_IMAGE_REPOSITORIES.some((repository) => {
+    return (
+      image === repository ||
+      image.startsWith(`${repository}:`) ||
+      image.startsWith(`${repository}@`)
+    )
+  })
+}
 
 /** Every container and every volume name on the machine, for working out its installs. */
 export type InstallSources = {
@@ -12,14 +36,12 @@ export type InstallSources = {
 /** "unknown" when a container has neither layout's vault mount. */
 type InstallMode = Mode | "unknown"
 
-type ContainerState = "running" | "restarting" | "stopped"
-
 /** A Vault Cortex container, running or not. */
 export type ContainerInstall = {
   kind: "container"
   instanceName: string
   mode: InstallMode
-  state: ContainerState
+  state: InspectedContainerState
   hostPort: number | undefined
   installFolder: InstallFolder | undefined
 }
@@ -70,18 +92,12 @@ const readContainerMode = (mounts: ReadonlyArray<InspectedMount>): InstallMode =
   return "unknown"
 }
 
-/** Every status that is neither running nor restarting (created, exited, paused, dead) reads as stopped. */
-const readContainerState = (status: string): ContainerState => {
-  if (status === "running" || status === "restarting") return status
-  return "stopped"
-}
-
 const buildContainerRow = (container: InspectedContainer): ContainerInstall => {
   return {
     kind: "container",
     instanceName: container.name,
     mode: readContainerMode(container.mounts),
-    state: readContainerState(container.status),
+    state: container.state,
     hostPort: container.hostPort,
     installFolder: container.installFolder,
   }
@@ -148,7 +164,7 @@ export const buildContainerInstalls = (
   // The CLI's TypeScript lib predates toSorted, so this sorts the fresh
   // array built here in place.
   return containers
-    .filter((container) => container.usesVaultCortexImage)
+    .filter((container) => isVaultCortexImage(container.image))
     .map(buildContainerRow)
     .sort(compareInstanceNames)
 }

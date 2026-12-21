@@ -6,6 +6,7 @@ import {
   buildInstallList,
   formatInstallTable,
   INSTALL_VOLUME_SUFFIXES,
+  isVaultCortexImage,
   type InstallRow,
 } from "../install-list.js"
 
@@ -13,8 +14,8 @@ const vaultCortexContainer = (
   overrides: Partial<InspectedContainer> & Pick<InspectedContainer, "name">,
 ): InspectedContainer => {
   return {
-    usesVaultCortexImage: true,
-    status: "running",
+    image: "ghcr.io/aliasunder/vault-cortex:latest",
+    state: "running",
     hostPort: 8000,
     installFolder: undefined,
     mounts: [],
@@ -38,6 +39,30 @@ describe("INSTALL_VOLUME_SUFFIXES", () => {
   })
 })
 
+describe("isVaultCortexImage", () => {
+  it.each([
+    { label: "the local tag on GHCR", image: "ghcr.io/aliasunder/vault-cortex:latest" },
+    { label: "the remote tag on GHCR", image: "ghcr.io/aliasunder/vault-cortex:remote" },
+    { label: "an untagged GHCR name", image: "ghcr.io/aliasunder/vault-cortex" },
+    { label: "a Docker Hub tag", image: "aliasunder/vault-cortex:remote" },
+    { label: "a fully named Docker Hub tag", image: "docker.io/aliasunder/vault-cortex:0.54.16" },
+    { label: "a digest", image: "ghcr.io/aliasunder/vault-cortex@sha256:0123abcd" },
+  ])("accepts $label", ({ image }) => {
+    expect(isVaultCortexImage(image)).toBe(true)
+  })
+
+  it.each([
+    { label: "another image", image: "postgres:16" },
+    {
+      label: "a repository that only starts with the name",
+      image: "aliasunder/vault-cortex-fork:1",
+    },
+    { label: "another owner's image", image: "ghcr.io/someone/vault-cortex:latest" },
+  ])("rejects $label", ({ image }) => {
+    expect(isVaultCortexImage(image)).toBe(false)
+  })
+})
+
 describe("buildContainerInstalls", () => {
   it("gives one row per Vault Cortex container, sorted by name, and leaves out other images", () => {
     const containers = [
@@ -46,8 +71,8 @@ describe("buildContainerInstalls", () => {
         installFolder: { managedBy: "cli", path: "/home/jane/work" },
         mounts: [bindVault],
       }),
-      vaultCortexContainer({ name: "postgres", usesVaultCortexImage: false, mounts: [bindVault] }),
-      vaultCortexContainer({ name: "home", status: "exited", hostPort: undefined }),
+      vaultCortexContainer({ name: "postgres", image: "postgres:17", mounts: [bindVault] }),
+      vaultCortexContainer({ name: "home", state: "stopped", hostPort: undefined }),
     ]
 
     expect(buildContainerInstalls(containers)).toEqual([
@@ -77,18 +102,18 @@ describe("buildInstallList", () => {
       containers: [
         vaultCortexContainer({
           name: "work",
-          status: "restarting",
+          state: "restarting",
           hostPort: 8001,
           installFolder: { managedBy: "compose", path: "/vaults/work" },
           mounts: [bindVault],
         }),
         vaultCortexContainer({
           name: "remote-one",
-          status: "exited",
+          state: "stopped",
           hostPort: undefined,
           mounts: [{ type: "volume", name: "remote-one_vault_data", destination: "/vault" }],
         }),
-        vaultCortexContainer({ name: "plain", status: "running", mounts: [] }),
+        vaultCortexContainer({ name: "plain", state: "running", mounts: [] }),
       ],
       volumeNames: [],
     })
@@ -155,7 +180,7 @@ describe("buildInstallList", () => {
   it("leaves out containers of other images", () => {
     const installRows = buildInstallList({
       containers: [
-        vaultCortexContainer({ name: "postgres", usesVaultCortexImage: false }),
+        vaultCortexContainer({ name: "postgres", image: "postgres:17" }),
         vaultCortexContainer({ name: "work", mounts: [bindVault] }),
       ],
       volumeNames: [],
@@ -201,7 +226,7 @@ describe("buildInstallList", () => {
       containers: [
         vaultCortexContainer({
           name: "other-app",
-          usesVaultCortexImage: false,
+          image: "postgres:17",
           mounts: [{ type: "volume", name: "app_mcp_data", destination: "/data" }],
         }),
       ],
@@ -216,7 +241,7 @@ describe("buildInstallList", () => {
       containers: [
         vaultCortexContainer({
           name: "work",
-          status: "exited",
+          state: "stopped",
           mounts: [bindVault, { type: "volume", name: "work_mcp_data", destination: "/data" }],
         }),
       ],

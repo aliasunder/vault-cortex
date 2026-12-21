@@ -17,8 +17,8 @@ const container = (
   overrides: Partial<InspectedContainer> & Pick<InspectedContainer, "name">,
 ): InspectedContainer => {
   return {
-    usesVaultCortexImage: true,
-    status: "running",
+    image: "ghcr.io/aliasunder/vault-cortex:latest",
+    state: "running",
     hostPort: 8000,
     installFolder: undefined,
     mounts: [{ type: "bind", name: "", destination: "/vault" }],
@@ -56,7 +56,7 @@ describe("runList", () => {
           name: "team",
           installFolder: { managedBy: "compose", path: "/srv/team" },
         }),
-        container({ name: "vault-cortex", status: "exited" }),
+        container({ name: "vault-cortex", state: "stopped" }),
       ],
       volumeNames: ["old_mcp_data"],
     })
@@ -155,7 +155,7 @@ describe("runList", () => {
   it("gives only the unknown manager and folder note when no data-only row shows", async () => {
     const scripted = createScriptedPrompts()
     const docker = dockerListing({
-      containers: [container({ name: "vault-cortex", status: "exited" })],
+      containers: [container({ name: "vault-cortex", state: "stopped" })],
       volumeNames: [],
     })
 
@@ -190,7 +190,7 @@ describe("runList", () => {
   it("says so when the machine has no installs", async () => {
     const scripted = createScriptedPrompts()
     const docker = dockerListing({
-      containers: [container({ name: "postgres", usesVaultCortexImage: false })],
+      containers: [container({ name: "postgres", image: "postgres:17" })],
       volumeNames: ["pgdata"],
     })
 

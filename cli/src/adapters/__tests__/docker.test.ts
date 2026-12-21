@@ -15,7 +15,6 @@ import {
   classifyDaemonStatus,
   createDockerRunner,
   isContainerNamed,
-  isVaultCortexImage,
   LOCAL_IMAGE,
   mergeTimestampedLogLines,
   parseFoundContainer,
@@ -720,30 +719,6 @@ describe("parseFoundContainer", () => {
   })
 })
 
-describe("isVaultCortexImage", () => {
-  it.each([
-    { label: "the local tag on GHCR", image: "ghcr.io/aliasunder/vault-cortex:latest" },
-    { label: "the remote tag on GHCR", image: "ghcr.io/aliasunder/vault-cortex:remote" },
-    { label: "an untagged GHCR name", image: "ghcr.io/aliasunder/vault-cortex" },
-    { label: "a Docker Hub tag", image: "aliasunder/vault-cortex:remote" },
-    { label: "a fully named Docker Hub tag", image: "docker.io/aliasunder/vault-cortex:0.54.16" },
-    { label: "a digest", image: "ghcr.io/aliasunder/vault-cortex@sha256:0123abcd" },
-  ])("accepts $label", ({ image }) => {
-    expect(isVaultCortexImage(image)).toBe(true)
-  })
-
-  it.each([
-    { label: "another image", image: "postgres:16" },
-    {
-      label: "a repository that only starts with the name",
-      image: "aliasunder/vault-cortex-fork:1",
-    },
-    { label: "another owner's image", image: "ghcr.io/someone/vault-cortex:latest" },
-  ])("rejects $label", ({ image }) => {
-    expect(isVaultCortexImage(image)).toBe(false)
-  })
-})
-
 /**
  * Puts a stand-in docker binary with the given sh body first, and only, on
  * PATH, and returns the folder it is in.
@@ -1049,7 +1024,7 @@ describe("mergeTimestampedLogLines", () => {
 const inspectedLine = (fields: {
   name: string
   image: string
-  status: string
+  status: string | null
   ports: unknown
   labels: unknown
   mounts: unknown
@@ -1087,8 +1062,8 @@ const FOREIGN_LINE = inspectedLine({
 
 const CLI_LOCAL_CONTAINER = {
   name: "work",
-  usesVaultCortexImage: true,
-  status: "running",
+  image: "ghcr.io/aliasunder/vault-cortex:latest",
+  state: "running",
   hostPort: 8001,
   installFolder: { managedBy: "cli", path: "/Users/Jane Doe/vaults/work" },
   mounts: [
@@ -1099,8 +1074,8 @@ const CLI_LOCAL_CONTAINER = {
 
 const FOREIGN_CONTAINER = {
   name: "postgres",
-  usesVaultCortexImage: false,
-  status: "running",
+  image: "postgres:17",
+  state: "running",
   hostPort: undefined,
   installFolder: undefined,
   mounts: [{ type: "volume", name: "app_mcp_data", destination: "/var/lib/postgresql/data" }],
@@ -1114,8 +1089,8 @@ describe("parseInspectedContainers", () => {
       CLI_LOCAL_CONTAINER,
       {
         name: "vault-cortex",
-        usesVaultCortexImage: true,
-        status: "exited",
+        image: "ghcr.io/aliasunder/vault-cortex:v1.7.3-remote",
+        state: "stopped",
         hostPort: 8000,
         installFolder: { managedBy: "compose", path: "/srv/vault-cortex" },
         mounts: [{ type: "volume", name: "vault-cortex_vault_data", destination: "/vault" }],
@@ -1155,8 +1130,8 @@ describe("parseInspectedContainers", () => {
     expect(parseInspectedContainers(inspectOutput)).toEqual([
       {
         name: "work",
-        usesVaultCortexImage: true,
-        status: "created",
+        image: LOCAL_IMAGE,
+        state: "stopped",
         hostPort: undefined,
         installFolder: undefined,
         mounts: [],
@@ -1227,59 +1202,65 @@ describe("parseInspectedContainers", () => {
       "work",
     ])
   })
+
+  it.each([
+    { label: "running", status: "running", state: "running" },
+    { label: "restarting", status: "restarting", state: "restarting" },
+    { label: "exited", status: "exited", state: "stopped" },
+    { label: "created", status: "created", state: "stopped" },
+    { label: "paused", status: "paused", state: "stopped" },
+    { label: "dead", status: "dead", state: "stopped" },
+  ])("reads Docker's $label status as $state", ({ status, state }) => {
+    const inspectOutput = inspectedLine({
+      name: "/work",
+      image: LOCAL_IMAGE,
+      status,
+      ports: {},
+      labels: {},
+      mounts: [],
+    })
+
+    expect(parseInspectedContainers(inspectOutput).map((container) => container.state)).toEqual([
+      state,
+    ])
+  })
 })
 
 describe("parseInstallContainerLookup", () => {
-  const exitedCliContainer = JSON.stringify({
-    id: "3f9c0a",
-    name: "/work",
-    image: "ghcr.io/aliasunder/vault-cortex:latest",
-    status: "exited",
-    labels: { "vault-cortex.install-dir": "/home/me/work" },
-  })
+  /** What the lookup template prints: the ID beside the list template's object. */
+  const lookupLine = (id: unknown, inspectedContainerLine: string): string => {
+    return `{"id":${JSON.stringify(id)},"container":${inspectedContainerLine}}`
+  }
 
-  it("reads the container's ID, image, status and manager", () => {
+  it("reads the container's ID beside what the list template reads", () => {
     expect(
       parseInstallContainerLookup({
         exitStatus: 0,
-        stdout: `${exitedCliContainer}\n`,
+        stdout: `${lookupLine("3f9c0a", CLI_LOCAL_LINE)}\n`,
         stderr: "",
         instanceName: "work",
       }),
-    ).toEqual({
-      kind: "found",
-      container: {
-        id: "3f9c0a",
-        usesVaultCortexImage: true,
-        status: "exited",
-        installFolder: { managedBy: "cli", path: "/home/me/work" },
-      },
-    })
+    ).toEqual({ kind: "found", container: { ...CLI_LOCAL_CONTAINER, id: "3f9c0a" } })
   })
 
   it("reads a Compose container's manager from Compose's label", () => {
-    const composeContainer = JSON.stringify({
-      id: "7b21",
-      name: "/work",
-      image: "ghcr.io/aliasunder/vault-cortex:remote",
-      status: "running",
-      labels: { "com.docker.compose.project.working_dir": "/srv/work" },
-    })
-
     expect(
       parseInstallContainerLookup({
         exitStatus: 0,
-        stdout: composeContainer,
+        stdout: lookupLine("7b21", COMPOSE_REMOTE_LINE),
         stderr: "",
-        instanceName: "work",
+        instanceName: "vault-cortex",
       }),
     ).toEqual({
       kind: "found",
       container: {
         id: "7b21",
-        usesVaultCortexImage: true,
-        status: "running",
-        installFolder: { managedBy: "compose", path: "/srv/work" },
+        name: "vault-cortex",
+        image: "ghcr.io/aliasunder/vault-cortex:v1.7.3-remote",
+        state: "stopped",
+        hostPort: 8000,
+        installFolder: { managedBy: "compose", path: "/srv/vault-cortex" },
+        mounts: [{ type: "volume", name: "vault-cortex_vault_data", destination: "/vault" }],
       },
     })
   })
@@ -1322,38 +1303,34 @@ describe("parseInstallContainerLookup", () => {
     ).toEqual({ kind: "unknown" })
   })
 
-  it("gives unknown for the template's JSON with a field that is not text", () => {
-    const containerWithoutStatus = JSON.stringify({
-      id: "3f9c0a",
-      name: "/work",
-      image: "ghcr.io/aliasunder/vault-cortex:latest",
-      status: null,
-      labels: {},
-    })
-
+  it.each([
+    {
+      label: "a status that is not text",
+      stdout: lookupLine(
+        "3f9c0a",
+        inspectedLine({
+          name: "/work",
+          image: LOCAL_IMAGE,
+          status: null,
+          ports: {},
+          labels: {},
+          mounts: [],
+        }),
+      ),
+    },
+    { label: "an ID that is not text", stdout: lookupLine(null, CLI_LOCAL_LINE) },
+    { label: "no container object", stdout: JSON.stringify({ id: "3f9c0a" }) },
+  ])("gives unknown for the template's JSON with $label", ({ stdout }) => {
     expect(
-      parseInstallContainerLookup({
-        exitStatus: 0,
-        stdout: containerWithoutStatus,
-        stderr: "",
-        instanceName: "work",
-      }),
+      parseInstallContainerLookup({ exitStatus: 0, stdout, stderr: "", instanceName: "work" }),
     ).toEqual({ kind: "unknown" })
   })
 
   it("reads a container printed under another name as no container, since Docker matched an ID prefix", () => {
-    const otherContainer = JSON.stringify({
-      id: "cafe0123",
-      name: "/other",
-      image: "ghcr.io/aliasunder/vault-cortex:latest",
-      status: "exited",
-      labels: {},
-    })
-
     expect(
       parseInstallContainerLookup({
         exitStatus: 0,
-        stdout: otherContainer,
+        stdout: lookupLine("cafe0123", CLI_LOCAL_LINE),
         stderr: "",
         instanceName: "cafe",
       }),
@@ -1393,8 +1370,9 @@ describe("lookUpInstallContainer", () => {
         "container",
         "inspect",
         "--format",
-        '{"id":{{json .Id}},"name":{{json .Name}},"image":{{json .Config.Image}},' +
-          '"status":{{json .State.Status}},"labels":{{json .Config.Labels}}}',
+        '{"id":{{json .Id}},"container":{"name":{{json .Name}},"image":{{json .Config.Image}},' +
+          '"status":{{json .State.Status}},"ports":{{json .HostConfig.PortBindings}},' +
+          '"labels":{{json .Config.Labels}},"mounts":{{json .Mounts}}}}',
         "work",
       ],
       { encoding: "utf8", timeout: 30_000 },
@@ -1523,8 +1501,8 @@ describe("listContainers", () => {
     )
     const paddedContainer = {
       name: "work",
-      usesVaultCortexImage: true,
-      status: "running",
+      image: LOCAL_IMAGE,
+      state: "running",
       hostPort: undefined,
       installFolder: undefined,
       mounts: [],

@@ -399,6 +399,23 @@ export const describeEnvFix = (params: { problem: string; targetDir: string }): 
   return `${params.problem} Fix it in ${params.targetDir}/.env.`
 }
 
+/**
+ * The refusal of a container of another image under the install's name, which
+ * no command may stop, remove or stream.
+ */
+export const describeForeignInstanceContainer = (params: {
+  instanceName: string
+  image: string
+  envFilePath: string
+}): string => {
+  const { instanceName, image, envFilePath } = params
+  return (
+    `A container named "${instanceName}" runs ${image}, not Vault Cortex, so this command leaves it alone.\n` +
+    `To keep this install's data, rename that container: docker rename ${instanceName} <new-name>\n` +
+    `Or change INSTANCE_NAME in ${envFilePath}: the install then starts on new, empty volumes.`
+  )
+}
+
 export const buildContainerRemovalFailedMessage = (instanceName: string): string => {
   return `Could not remove the container — check: docker rm -f ${instanceName}`
 }
@@ -905,15 +922,6 @@ export const describeComposeMemberRefusal = (mode: Mode): string => {
 /** The refusal when Docker's answer about the install's container can't be read. */
 export const describeUnknownInstallContainer = (instanceName: string): string => {
   return `Docker did not say whether a container named "${instanceName}" exists, so nothing was changed. Check that Docker is working, then run the command again.`
-}
-
-/** The refusal of a container of another image under the install's name. */
-export const describeForeignMemberContainer = (params: {
-  instanceName: string
-  envFilePath: string
-}): string => {
-  const { instanceName, envFilePath } = params
-  return `A container named "${instanceName}" runs another image, not Vault Cortex, so nothing was changed. To keep this install's data, rename that container. Or change INSTANCE_NAME in ${envFilePath}: the install then starts on new, empty volumes.`
 }
 
 /** The refusal of `member add` on a server image older than member secrets. */

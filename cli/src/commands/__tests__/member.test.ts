@@ -8,6 +8,7 @@ import { envFile } from "../../adapters/env-file.js"
 import {
   LOCAL_IMAGE,
   type DockerRunner,
+  type InstallContainer,
   type InstallContainerLookup,
 } from "../../adapters/docker.js"
 import { buildDaemonUnavailableMessage, buildSetupModeMessage } from "../../rules/messages.js"
@@ -55,24 +56,25 @@ const makeInstall = (envContent: string): { targetDir: string; envFilePath: stri
   return { targetDir, envFilePath }
 }
 
-const runningCli: InstallContainerLookup = {
-  kind: "found",
-  container: {
+/** The install's container as the lookup reads it: a running container of the local image, with no folder label. */
+const installContainer = (overrides: Partial<InstallContainer> = {}): InstallContainer => {
+  return {
     id: "vault-cortex",
-    usesVaultCortexImage: true,
-    status: "running",
+    name: "vault-cortex",
+    image: LOCAL_IMAGE,
+    state: "running",
+    hostPort: 8000,
     installFolder: undefined,
-  },
+    mounts: [],
+    ...overrides,
+  }
 }
+
+const runningCli: InstallContainerLookup = { kind: "found", container: installContainer() }
 
 const exitedCli: InstallContainerLookup = {
   kind: "found",
-  container: {
-    id: "vault-cortex",
-    usesVaultCortexImage: true,
-    status: "exited",
-    installFolder: undefined,
-  },
+  container: installContainer({ state: "stopped" }),
 }
 
 /**
@@ -345,12 +347,7 @@ describe("runMemberAdd on a running install", () => {
         runningCli,
         {
           kind: "found",
-          container: {
-            id: "new-created-id",
-            usesVaultCortexImage: true,
-            status: "created",
-            installFolder: undefined,
-          },
+          container: installContainer({ id: "new-created-id", state: "stopped" }),
         },
       ],
       overrides: { dockerRun: () => false },
@@ -626,12 +623,9 @@ describe("runMemberAdd refusals", () => {
       lookups: [
         {
           kind: "found",
-          container: {
-            id: "vault-cortex",
-            usesVaultCortexImage: true,
-            status: "running",
+          container: installContainer({
             installFolder: { managedBy: "compose", path: "/srv/vault-cortex" },
-          },
+          }),
         },
       ],
     })
@@ -656,12 +650,7 @@ describe("runMemberAdd refusals", () => {
       lookups: [
         {
           kind: "found",
-          container: {
-            id: "pg",
-            usesVaultCortexImage: false,
-            status: "running",
-            installFolder: undefined,
-          },
+          container: installContainer({ id: "pg", image: "postgres:17" }),
         },
       ],
     })
@@ -669,7 +658,9 @@ describe("runMemberAdd refusals", () => {
     const refused = await runRefusedAdd({ docker, calls })
 
     expect(refused.errors).toEqual([
-      `A container named "vault-cortex" runs another image, not Vault Cortex, so nothing was changed. To keep this install's data, rename that container. Or change INSTANCE_NAME in ${refused.targetDir}/.env: the install then starts on new, empty volumes.`,
+      'A container named "vault-cortex" runs postgres:17, not Vault Cortex, so this command leaves it alone.\n' +
+        "To keep this install's data, rename that container: docker rename vault-cortex <new-name>\n" +
+        `Or change INSTANCE_NAME in ${refused.targetDir}/.env: the install then starts on new, empty volumes.`,
     ])
     expect({ envUnchanged: refused.envUnchanged, changedCalls: refused.changedCalls }).toEqual({
       envUnchanged: true,

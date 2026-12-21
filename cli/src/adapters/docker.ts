@@ -16,24 +16,6 @@ export const imageForMode = (mode: Mode): string => {
   return mode === "local" ? LOCAL_IMAGE : REMOTE_IMAGE
 }
 
-/** The image on GHCR and on its Docker Hub mirror, which Docker also reports without docker.io/. */
-const VAULT_CORTEX_IMAGE_REPOSITORIES = [
-  "ghcr.io/aliasunder/vault-cortex",
-  "aliasunder/vault-cortex",
-  "docker.io/aliasunder/vault-cortex",
-]
-
-/** True for any tag or digest of the Vault Cortex image. */
-export const isVaultCortexImage = (image: string): boolean => {
-  return VAULT_CORTEX_IMAGE_REPOSITORIES.some((repository) => {
-    return (
-      image === repository ||
-      image.startsWith(`${repository}:`) ||
-      image.startsWith(`${repository}@`)
-    )
-  })
-}
-
 type ContainerSettings = {
   /** The install's INSTANCE_NAME: the container name and the volume prefix. */
   instanceName: string
@@ -128,13 +110,19 @@ export type InspectedMount = {
   destination: string
 }
 
-/** One container, whatever its image, as `list` needs it. */
+/**
+ * Whether a container runs: "running", "restarting" (Docker is about to run
+ * it again), or "stopped" for every other Docker status (created, exited,
+ * paused, dead).
+ */
+export type InspectedContainerState = "running" | "restarting" | "stopped"
+
+/** One container, whatever its image, as `list` and the member commands need it. */
 export type InspectedContainer = {
   name: string
-  /** Whether it runs any tag or digest of the Vault Cortex image. */
-  usesVaultCortexImage: boolean
-  /** Docker's `.State.Status`: "running", "restarting", "exited", "created", … */
-  status: string
+  /** The image it was created from, as Docker prints it. */
+  image: string
+  state: InspectedContainerState
   /** The first host port published for the server's port, when there is one. */
   hostPort: number | undefined
   /** The install's folder and the tool that manages it, from the CLI's label or Compose's, when either is set. */
@@ -148,14 +136,8 @@ export type InstallFolder = {
   path: string
 }
 
-/** The container that holds an install's name, as the member commands need it. */
-export type InstallContainer = {
-  id: string
-  usesVaultCortexImage: boolean
-  /** Docker's `.State.Status`: "running", "restarting", "exited", "created", "paused", … */
-  status: string
-  installFolder: InstallFolder | undefined
-}
+/** The container that holds an install's name, with the ID a later removal targets. */
+export type InstallContainer = InspectedContainer & { id: string }
 
 /**
  * Who holds an install's name. "unknown" is an answer the CLI could not read,
@@ -198,7 +180,7 @@ export type DockerRunner = {
    */
   findContainer: (instanceName: string) => FoundContainer | undefined
   /**
-   * The container with this exact name, with its status and manager. Unlike
+   * The container with this exact name, with its state, image and manager. Unlike
    * findContainer, a failed or unreadable answer is "unknown", never "none".
    */
   lookUpInstallContainer: (instanceName: string) => InstallContainerLookup
@@ -689,10 +671,13 @@ const readInstallFolder = (labelsJson: unknown): InstallFolder | undefined => {
   return undefined
 }
 
-/** One INSPECTED_CONTAINER_FORMAT line, or undefined when it is not that shape. */
-const readInspectedContainer = (line: string): InspectedContainer | undefined => {
-  const containerJson = parseJsonOrUndefined(line)
+const readContainerState = (status: string): InspectedContainerState => {
+  if (status === "running" || status === "restarting") return status
+  return "stopped"
+}
 
+/** The object an INSPECTED_CONTAINER_FORMAT line prints, or undefined when it is not that shape. */
+const readInspectedContainer = (containerJson: unknown): InspectedContainer | undefined => {
   if (!isJsonObject(containerJson)) return undefined
   const { name, image, status, ports, labels, mounts } = containerJson
 
@@ -701,12 +686,16 @@ const readInspectedContainer = (line: string): InspectedContainer | undefined =>
   }
   return {
     name: readContainerName(name),
-    usesVaultCortexImage: isVaultCortexImage(image),
-    status,
+    image,
+    state: readContainerState(status),
     hostPort: readServerHostPort(ports),
     installFolder: readInstallFolder(labels),
     mounts: readInspectedMounts(mounts),
   }
+}
+
+const readInspectedContainerLine = (line: string): InspectedContainer | undefined => {
+  return readInspectedContainer(parseJsonOrUndefined(line.trim()))
 }
 
 /** Reads INSPECTED_CONTAINER_FORMAT output, one container per line; other lines give nothing. */
@@ -715,17 +704,16 @@ export const parseInspectedContainers = (
 ): ReadonlyArray<InspectedContainer> => {
   return inspectOutput
     .split("\n")
-    .map((line) => readInspectedContainer(line.trim()))
+    .map(readInspectedContainerLine)
     .filter((container) => container !== undefined)
 }
 
 /**
- * Go template that prints the container holding a name as one JSON object:
- * `{"id":"3f9c…","name":"/work","image":"ghcr.io/…:latest","status":"exited","labels":{…}}`.
+ * Go template that prints the container holding a name as one JSON object,
+ * its ID beside the object INSPECTED_CONTAINER_FORMAT prints:
+ * `{"id":"3f9c…","container":{"name":"/work","image":"ghcr.io/…:latest","status":"exited",…}}`.
  */
-const INSTALL_CONTAINER_FORMAT =
-  '{"id":{{json .Id}},"name":{{json .Name}},"image":{{json .Config.Image}},' +
-  '"status":{{json .State.Status}},"labels":{{json .Config.Labels}}}'
+const INSTALL_CONTAINER_FORMAT = `{"id":{{json .Id}},"container":${INSPECTED_CONTAINER_FORMAT}}`
 
 /**
  * Matches the errors Docker and Podman print for a name no container holds:
@@ -755,27 +743,15 @@ export const parseInstallContainerLookup = (params: {
   if (exitStatus !== 0) {
     return NO_SUCH_CONTAINER_PATTERN.test(stderr) ? { kind: "none" } : { kind: "unknown" }
   }
-  const containerJson = parseJsonOrUndefined(stdout.trim())
+  const lookupJson = parseJsonOrUndefined(stdout.trim())
 
-  if (!isJsonObject(containerJson)) return { kind: "unknown" }
-  const { id, name, image, status, labels } = containerJson
-  const fieldsAreText =
-    typeof id === "string" &&
-    typeof name === "string" &&
-    typeof image === "string" &&
-    typeof status === "string"
+  if (!isJsonObject(lookupJson)) return { kind: "unknown" }
+  const { id } = lookupJson
+  const container = readInspectedContainer(lookupJson.container)
 
-  if (!fieldsAreText) return { kind: "unknown" }
-  if (!isContainerNamed({ inspectedName: name, instanceName })) return { kind: "none" }
-  return {
-    kind: "found",
-    container: {
-      id,
-      usesVaultCortexImage: isVaultCortexImage(image),
-      status,
-      installFolder: readInstallFolder(labels),
-    },
-  }
+  if (typeof id !== "string" || !container) return { kind: "unknown" }
+  if (container.name !== instanceName) return { kind: "none" }
+  return { kind: "found", container: { ...container, id } }
 }
 
 /** Reads `{{json .Created}}` output: the quoted creation time, or undefined when it is not one. */

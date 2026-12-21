@@ -9,6 +9,7 @@ import type { Prompts } from "../adapters/prompts.js"
 import { generateToken } from "../adapters/token.js"
 import { urlNamesLoopbackHost } from "../rules/bind-address.js"
 import { readEnvPublicUrl, validatePublicUrl, type EnvValues } from "../rules/env-values.js"
+import { isVaultCortexImage } from "../rules/install-list.js"
 import {
   addMemberToEnv,
   describeInvalidMemberName,
@@ -23,12 +24,12 @@ import {
   buildLoopbackMemberNote,
   buildMemberHandOff,
   buildSetupModeMessage,
+  describeAdditionOutcome,
   describeComposeMemberRefusal,
   describeEnvChangedDuringMemberChange,
   describeEnvFix,
-  describeForeignMemberContainer,
+  describeForeignInstanceContainer,
   describeImageBeforeMemberSecrets,
-  describeAdditionOutcome,
   describeMemberAlreadyListed,
   describeMemberNotListed,
   describeRemovalOutcome,
@@ -99,8 +100,10 @@ const checkInstall = (flags: MemberFlags, deps: MemberChangeDeps): CheckedInstal
     case "found": {
       const { container } = lookup
 
-      if (!container.usesVaultCortexImage) {
-        prompts.error(describeForeignMemberContainer({ instanceName, envFilePath }))
+      if (!isVaultCortexImage(container.image)) {
+        prompts.error(
+          describeForeignInstanceContainer({ instanceName, image: container.image, envFilePath }),
+        )
         return undefined
       }
       if (container.installFolder?.managedBy === "compose") {
@@ -112,11 +115,9 @@ const checkInstall = (flags: MemberFlags, deps: MemberChangeDeps): CheckedInstal
   }
 }
 
-/** Container statuses in which a server runs, or is about to run again. */
-const RUNNING_STATUSES: ReadonlySet<string> = new Set(["running", "restarting"])
-
+/** Whether a server runs in the container, or is about to run again. */
 const containerRuns = (container: InstallContainer | undefined): boolean => {
-  return Boolean(container && RUNNING_STATUSES.has(container.status))
+  return Boolean(container && container.state !== "stopped")
 }
 
 /** Whether the change re-creates the install's container, and from which deployment. */

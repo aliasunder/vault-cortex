@@ -1,11 +1,6 @@
 import { join, resolve } from "node:path"
 
-import {
-  isVaultCortexImage,
-  type DockerRunner,
-  type DockerRunParams,
-  type Mode,
-} from "../adapters/docker.js"
+import type { DockerRunner, DockerRunParams, Mode } from "../adapters/docker.js"
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { expandTilde, toAbsoluteVaultPath, validateVaultFolder } from "../adapters/vault.js"
@@ -25,10 +20,12 @@ import {
   describeUnprintableInstallFolder,
   describeUntrustedInstallFolder,
 } from "../rules/install-folder.js"
+import { isVaultCortexImage } from "../rules/install-list.js"
 import {
   buildDaemonUnavailableMessage,
   buildNoEnvFoundMessage,
   describeEnvFix,
+  describeForeignInstanceContainer,
 } from "../rules/messages.js"
 
 /**
@@ -276,11 +273,7 @@ export const classifyInstanceContainer = (
   const { id: containerId, image } = foundContainer
 
   if (isVaultCortexImage(image)) return { kind: "own", containerId }
-  deps.prompts.error(
-    `A container named "${instanceName}" runs ${image}, not Vault Cortex, so this command leaves it alone.\n` +
-      `To keep this install's data, rename that container: docker rename ${instanceName} <new-name>\n` +
-      `Or change INSTANCE_NAME in ${envFilePath}: the install then starts on new, empty volumes.`,
-  )
+  deps.prompts.error(describeForeignInstanceContainer({ instanceName, image, envFilePath }))
   return { kind: "foreign" }
 }
 
