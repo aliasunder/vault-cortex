@@ -922,7 +922,29 @@ only the start of a long note, whichever model you set.
 ## Sharing a vault with several people
 
 Give each person their own secret for the consent page, so removing one person
-signs out only them:
+signs out only them.
+
+**Set up with the CLI?**
+
+1. Add the person:
+
+   ```bash
+   npx vault-cortex@latest member add alex
+   ```
+
+   It makes their secret, saves it to `MEMBER_SECRETS` in your `.env`, and
+   restarts the server if it's running.
+
+2. Send the person the secret and the `<PUBLIC_URL>/mcp` address it shows, by
+   copy and paste; the address must be an [`https` address](#https-access) for
+   them to sign in. They connect as
+   [Connect your MCP client](#connect-your-mcp-client) says and paste the
+   secret on the consent page in place of `MCP_AUTH_TOKEN`.
+
+`member remove <name>` ends a person's sign-ins, and `member list` shows the
+names; see [`member`](../../cli/#member) in the CLI reference.
+
+**Set up with Docker Compose or `docker run`?**
 
 1. Make a secret: `openssl rand -hex 32`.
 2. Add `name:secret` to `MEMBER_SECRETS` in your `.env`, with a comma between
