@@ -3,6 +3,7 @@ import { Command } from "commander"
 import type { ConfigureFlags } from "./commands/configure.js"
 import type { GetSyncTokenFlags } from "./commands/get-sync-token.js"
 import type { InitFlags } from "./commands/init.js"
+import type { MemberFlags } from "./commands/member.js"
 import type { DownFlags, LogsFlags, RecreateFlags } from "./commands/lifecycle.js"
 import type { UpgradeFlags } from "./commands/upgrade.js"
 
@@ -16,6 +17,9 @@ export type ProgramOptions = {
   runLogs: (flags: LogsFlags) => Promise<number>
   runDown: (flags: DownFlags) => Promise<number>
   runList: () => Promise<number>
+  runMemberAdd: (name: string, flags: MemberFlags) => Promise<number>
+  runMemberRemove: (name: string, flags: MemberFlags) => Promise<number>
+  runMemberList: (flags: MemberFlags) => Promise<number>
   runGetSyncToken: (flags: GetSyncTokenFlags) => Promise<number>
 }
 
@@ -106,6 +110,45 @@ export const buildProgram = (options: ProgramOptions): Command => {
     )
     .action(async () => {
       process.exitCode = await options.runList()
+    })
+
+  const memberCommand = program
+    .command("member")
+    .description(
+      "Add, remove or list the people who share this install (their MEMBER_SECRETS entries)",
+    )
+
+  memberCommand
+    .command("add")
+    .description(
+      "Give a person their own secret for the consent page, save it to .env, restart a running server, and show the secret to send them",
+    )
+    .argument(
+      "<name>",
+      "the person's name, quoted if it has a space; their sign-ins are recorded under it",
+    )
+    .option("--dir <path>", "directory containing .env (default: ./vault-cortex)")
+    .action(async (name: string, flags: MemberFlags) => {
+      process.exitCode = await options.runMemberAdd(name, flags)
+    })
+
+  memberCommand
+    .command("remove")
+    .description(
+      "Remove a person's secret from .env and restart a running server, which ends the sign-ins they approved",
+    )
+    .argument("<name>", "the name the person was added under")
+    .option("--dir <path>", "directory containing .env (default: ./vault-cortex)")
+    .action(async (name: string, flags: MemberFlags) => {
+      process.exitCode = await options.runMemberRemove(name, flags)
+    })
+
+  memberCommand
+    .command("list")
+    .description("List the names saved in .env")
+    .option("--dir <path>", "directory containing .env (default: ./vault-cortex)")
+    .action(async (flags: MemberFlags) => {
+      process.exitCode = await options.runMemberList(flags)
     })
 
   program

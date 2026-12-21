@@ -9,7 +9,8 @@
  *   writes `env-var: "MEMBER_SECRETS"`.
  */
 
-import { readEnvValue, type EnvValues } from "./env-values.js"
+import { applyEnvValues } from "./env-edits.js"
+import { parseEnvValues, readEnvValue, type EnvValues } from "./env-values.js"
 
 /** A member's name, which their sign-ins are recorded under, and their secret. */
 export type MemberSecret = Readonly<{ name: string; secret: string }>
@@ -203,6 +204,94 @@ export const describeInvalidMemberName = (name: string): string | undefined => {
 /** The MEMBER_SECRETS value for a list of entries. */
 export const formatMemberSecrets = (memberSecrets: ReadonlyArray<MemberSecret>): string => {
   return memberSecrets.map(({ name, secret }) => `${name}:${secret}`).join(",")
+}
+
+export type MemberAddition =
+  { kind: "ok"; envContent: string } | { kind: "listed" } | { kind: "invalid"; message: string }
+
+/**
+ * The .env text with a member added, or why not: the name is already listed,
+ * or the current or the new MEMBER_SECRETS is one the server would refuse.
+ * `memberName` is already trimmed and checked with describeInvalidMemberName.
+ */
+export const addMemberToEnv = (params: {
+  envContent: string
+  memberName: string
+  secret: string
+}): MemberAddition => {
+  const { envContent, memberName, secret } = params
+  const inputs = readMemberSecretInputs(parseEnvValues(envContent))
+  const currentRead = parseMemberSecrets(inputs)
+
+  if (currentRead.kind === "invalid") return currentRead
+  if (currentRead.memberSecrets.some(({ name }) => name === memberName)) return { kind: "listed" }
+  const newSetting = formatMemberSecrets([
+    ...currentRead.memberSecrets,
+    { name: memberName, secret },
+  ])
+  const newRead = parseMemberSecrets({
+    memberSecretsSetting: newSetting,
+    authToken: inputs.authToken,
+  })
+
+  if (newRead.kind === "invalid") return newRead
+  return {
+    kind: "ok",
+    envContent: applyEnvValues(envContent, { [MEMBER_SECRETS_SETTING]: newSetting }),
+  }
+}
+
+export type MemberRemoval =
+  | { kind: "ok"; envContent: string }
+  | { kind: "not-listed"; listedNames: ReadonlyArray<string> }
+  | { kind: "invalid"; message: string }
+
+/**
+ * The .env text with every entry under `memberName` removed, or why not: no
+ * entry has the name, an entry has no colon, or the list left would still be
+ * one the server refuses. The current list is only split, not judged, so this
+ * can delete the bad entry that keeps a hand-edited server down.
+ */
+export const removeMemberFromEnv = (params: {
+  envContent: string
+  memberName: string
+}): MemberRemoval => {
+  const { envContent, memberName } = params
+  const inputs = readMemberSecretInputs(parseEnvValues(envContent))
+  const currentSplit = splitMemberSecretEntries(inputs.memberSecretsSetting)
+
+  if (currentSplit.kind === "invalid") return currentSplit
+  const keptMemberSecrets = currentSplit.memberSecrets.filter(({ name }) => name !== memberName)
+
+  if (keptMemberSecrets.length === currentSplit.memberSecrets.length) {
+    return { kind: "not-listed", listedNames: currentSplit.memberSecrets.map(({ name }) => name) }
+  }
+  const newSetting = formatMemberSecrets(keptMemberSecrets)
+  const newRead = parseMemberSecrets({
+    memberSecretsSetting: newSetting,
+    authToken: inputs.authToken,
+  })
+
+  if (newRead.kind === "invalid") return newRead
+  return {
+    kind: "ok",
+    envContent: applyEnvValues(envContent, { [MEMBER_SECRETS_SETTING]: newSetting }),
+  }
+}
+
+// Member secrets first shipped in server 1.5.0, built from the main branch
+// after this time; 1.4.1, the release before it, was built the day before.
+const MEMBER_SECRETS_LANDED_AT_MS = Date.parse("2026-12-11T19:57:57Z")
+
+/**
+ * Whether a server image built at `createdAt` (RFC 3339, as the runtime
+ * prints it) predates member secrets, so its server ignores MEMBER_SECRETS.
+ * A time that does not parse is false: only an image known to be older is
+ * refused.
+ */
+export const imagePredatesMemberSecrets = (createdAt: string): boolean => {
+  const createdAtMs = Date.parse(createdAt)
+  return Number.isFinite(createdAtMs) && createdAtMs < MEMBER_SECRETS_LANDED_AT_MS
 }
 
 /** A code point as `\u{…}` in uppercase hex. */

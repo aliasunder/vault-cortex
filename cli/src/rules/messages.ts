@@ -162,7 +162,18 @@ export const buildSettingsSavedWithoutRuntimeMessage = (params: {
 }
 
 type CliCommand =
-  "init" | "start" | "restart" | "configure" | "upgrade" | "down" | "list" | "get-sync-token"
+  | "init"
+  | "start"
+  | "restart"
+  | "configure"
+  | "upgrade"
+  | "down"
+  | "logs"
+  | "list"
+  | "get-sync-token"
+  | "member add <name>"
+  | "member remove <name>"
+  | "member list"
 
 /**
  * Matches a folder path that stays literal inside quotes in every shell a
@@ -210,11 +221,17 @@ export const vaultCortexCommand = (
   return `npx vault-cortex@latest ${command}${dirOption}`
 }
 
-/** Each mode's setup guide, whose Updating, Restart and Stop sections give a Compose install's commands. */
+/** Each mode's setup guide, which covers both CLI and Compose installs. */
 const SETUP_GUIDE_URLS: Readonly<Record<Mode, string>> = {
-  local: "https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#updating",
-  remote: "https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#updating",
+  local: "https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md",
+  remote: "https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md",
 }
+
+/** The guides' Updating section, followed by Restart and Stop: a Compose install's commands. */
+const UPDATING_SECTION = "#updating"
+
+/** The guides' section on giving each person their own member secret. */
+const SHARING_SECTION = "#sharing-a-vault-with-several-people"
 
 const ALL_MODES: ReadonlyArray<Mode> = ["local", "remote"]
 
@@ -230,7 +247,9 @@ export const describeComposeManagement = (
   const guideModes = installModes.includes("unknown")
     ? ALL_MODES
     : ALL_MODES.filter((mode) => installModes.includes(mode))
-  const guideLines = guideModes.map((mode) => `  ${`${mode}:`.padEnd(8)}${SETUP_GUIDE_URLS[mode]}`)
+  const guideLines = guideModes.map((mode) => {
+    return `  ${`${mode}:`.padEnd(8)}${SETUP_GUIDE_URLS[mode]}${UPDATING_SECTION}`
+  })
   return [
     "The vault-cortex commands can't manage a Compose install. Run docker compose in its folder, as the Updating, Restart and Stop sections of its setup guide show:",
     ...guideLines,
@@ -809,4 +828,257 @@ https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#htt
 ${bottomRule()}`
 
   return connectMessage
+}
+
+// ── Member commands ─────────────────────────────────────────────────────────
+
+/** The member command that changed MEMBER_SECRETS. */
+export type MemberChange = "add" | "remove"
+
+/**
+ * How applying a member change to the install's container ended:
+ * - one of start's outcomes after a re-creation, and for "not-started" what
+ *   a second inspect found of the old container;
+ * - "start-failed": the start sequence threw, so its outcome is unknown;
+ * - "stopped-left" (add) and "stopped-removed" (remove): the container was
+ *   stopped, so nothing started;
+ * - "no-container": no container held the install's name.
+ */
+export type MemberOutcome =
+  | { kind: "running" | "setup" | "starting" | "restarting" }
+  | { kind: "not-started"; oldContainer: "running" | "stopped" | "gone" | "unknown" }
+  | { kind: "start-failed"; errorMessage: string }
+  | { kind: "stopped-left" | "stopped-removed" | "no-container" }
+
+/** Whether a member command that ended with this outcome exits 0. */
+export const memberOutcomeSucceeded = (outcome: MemberOutcome): boolean => {
+  switch (outcome.kind) {
+    case "running":
+    case "setup":
+    case "stopped-left":
+    case "stopped-removed":
+    case "no-container":
+      return true
+    case "starting":
+    case "restarting":
+    case "not-started":
+    case "start-failed":
+      return false
+  }
+}
+
+/**
+ * The two ways to start an install whose container is not running: the CLI's
+ * start, and for a Compose install, whose container the CLI could not see,
+ * its guide's commands.
+ */
+const describeStartWays = (params: { targetDir: string; mode: Mode }): string => {
+  const { targetDir, mode } = params
+  return (
+    `  CLI install:     ${vaultCortexCommand("start", targetDir)}\n` +
+    `  Compose install: docker compose in its folder, as its setup guide shows: ${SETUP_GUIDE_URLS[mode]}${UPDATING_SECTION}`
+  )
+}
+
+/** The refusal on a Compose install, before anything is written. */
+export const describeComposeMemberRefusal = (mode: Mode): string => {
+  return (
+    "This install is managed by Docker Compose, and the vault-cortex commands can't manage a Compose install. Add or remove a member in its .env, as its setup guide shows:\n" +
+    `  ${SETUP_GUIDE_URLS[mode]}${SHARING_SECTION}`
+  )
+}
+
+/** The refusal when Docker's answer about the install's container can't be read. */
+export const describeUnknownInstallContainer = (instanceName: string): string => {
+  return `Docker did not say whether a container named "${instanceName}" exists, so nothing was changed. Check that Docker is working, then run the command again.`
+}
+
+/** The refusal of a container of another image under the install's name. */
+export const describeForeignMemberContainer = (params: {
+  instanceName: string
+  envFilePath: string
+}): string => {
+  const { instanceName, envFilePath } = params
+  return `A container named "${instanceName}" runs another image, not Vault Cortex, so nothing was changed. Rename that container, or change INSTANCE_NAME in ${envFilePath}.`
+}
+
+/** The refusal of `member add` on a server image older than member secrets. */
+export const describeImageBeforeMemberSecrets = (params: {
+  createdAt: string
+  targetDir: string
+}): string => {
+  const { createdAt, targetDir } = params
+  return (
+    `This install's server image was built on ${createdAt.slice(0, 10)}, before member secrets (server 1.5.0), so its server would ignore a new member. Nothing was changed. Update it first, then add the member again:\n` +
+    `  ${vaultCortexCommand("upgrade", targetDir)}`
+  )
+}
+
+/** The refusal of `member add` for a name already listed. */
+export const describeMemberAlreadyListed = (params: {
+  shownName: string
+  targetDir: string
+}): string => {
+  const { shownName, targetDir } = params
+  return (
+    `"${shownName}" already has a member secret in ${targetDir}/.env. To give them a new one, remove them, then add them again:\n` +
+    `  ${vaultCortexCommand("member remove <name>", targetDir)}\n` +
+    `  ${vaultCortexCommand("member add <name>", targetDir)}`
+  )
+}
+
+/** The refusal of `member remove` for a name not listed. */
+export const describeMemberNotListed = (params: {
+  shownName: string
+  shownListedNames: ReadonlyArray<string>
+  targetDir: string
+}): string => {
+  const { shownName, shownListedNames, targetDir } = params
+  const listedLine =
+    shownListedNames.length > 0
+      ? `Members: ${shownListedNames.join(", ")}.`
+      : `No members are saved in ${targetDir}/.env.`
+  return (
+    `No member named "${shownName}" in ${targetDir}/.env. ${listedLine}\n` +
+    `If an earlier member remove saved this removal but the server wasn't re-created, apply it with:\n` +
+    `  ${vaultCortexCommand("restart", targetDir)}`
+  )
+}
+
+/** The refusal when .env changed between the command's read and its write. */
+export const describeEnvChangedDuringMemberChange = (params: {
+  targetDir: string
+  stoppedContainerRemoved: boolean
+}): string => {
+  const { targetDir, stoppedContainerRemoved } = params
+  const removalLine = stoppedContainerRemoved
+    ? " The stopped container was already removed; the next start re-creates it from .env."
+    : ""
+  return `${targetDir}/.env changed while the command ran, so nothing was written.${removalLine} Run the command again.`
+}
+
+/**
+ * What `member add` prints right after the write, for the owner to send:
+ * on a terminal the address and the secret, the secret alone on its own line
+ * so selecting the line copies only the secret; otherwise where the secret is
+ * saved, so redirected output never holds it.
+ */
+export const buildMemberHandOff = (params: {
+  shownName: string
+  secret: string
+  mcpUrl: string | undefined
+  targetDir: string
+  outputIsTerminal: boolean
+}): string => {
+  const { shownName, secret, mcpUrl, targetDir, outputIsTerminal } = params
+
+  if (!outputIsTerminal) {
+    return `${shownName}'s secret is saved on the MEMBER_SECRETS line of ${targetDir}/.env. It isn't shown here because this output isn't a terminal.`
+  }
+  const addressLine = mcpUrl ? `\n  ${paint("dim", "Address:")} ${paint("cyan", mcpUrl)}` : ""
+  return (
+    `Send ${shownName} the address and secret below by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.` +
+    `${addressLine}\n  ${paint("dim", "Secret:")}\n    ${paint("cyan", secret)}`
+  )
+}
+
+/** The note when the hand-off's address names this computer. */
+export const buildLoopbackMemberNote = (mcpUrl: string): string => {
+  return `${mcpUrl} works only on this computer. For a member on another computer, give the server an https address first, as the local guide shows: ${SETUP_GUIDE_URLS.local}${SHARING_SECTION}`
+}
+
+/** What happened to the old container, for the not-started lines. */
+const describeOldContainer = (params: {
+  change: MemberChange
+  oldContainer: "running" | "stopped" | "gone" | "unknown"
+  shownName: string
+}): string => {
+  const { change, oldContainer, shownName } = params
+
+  switch (oldContainer) {
+    case "running":
+      return change === "remove"
+        ? `The old container still runs with the old settings, so ${shownName} can still sign in until it is re-created.`
+        : "The old container still runs with the old settings."
+    case "stopped":
+      return change === "remove"
+        ? `The old container is stopped with the old settings, and would let ${shownName} back in if Docker resumed it.`
+        : "The old container is stopped with the old settings."
+    case "gone":
+      return "No server is running."
+    case "unknown":
+      return "Docker did not say whether the old container is still there."
+  }
+}
+
+/** The first line of a member outcome: what was saved and how the start ended. */
+const describeMemberOutcomeLead = (params: {
+  change: MemberChange
+  outcome: MemberOutcome
+  shownName: string
+}): string => {
+  const { change, outcome, shownName } = params
+  const saved = change === "add" ? `Added ${shownName} to .env` : `Removed ${shownName} from .env`
+  const signInsEnd = `the sign-ins approved with ${shownName}'s secret`
+  const signInsEndStart = `The sign-ins approved with ${shownName}'s secret`
+
+  switch (outcome.kind) {
+    case "running":
+      return change === "add"
+        ? `${saved}, and the server restarted from it with their secret.`
+        : `${saved}, and the server restarted from it: ${signInsEnd} ended at that start.`
+    case "setup":
+      return change === "add"
+        ? `${saved}. Their secret works once the Obsidian Sync sign-in above is done and the server starts.`
+        : `${saved}. No one can use the vault until the Obsidian Sync sign-in above is done; ${signInsEnd} end when the server starts after it.`
+    case "starting":
+      return change === "add"
+        ? `${saved}, but the health wait ran out; the server may still be starting from it.`
+        : `${saved}, but the health wait ran out; the server may still be starting from it. If it starts, ${signInsEnd} end before it accepts any request.`
+    case "restarting":
+      return `${saved}, but the new container kept restarting (see the error above).`
+    case "not-started":
+      return `${saved}, but the server was not re-created. ${describeOldContainer({ change, oldContainer: outcome.oldContainer, shownName })}`
+    case "start-failed":
+      return `${saved}, but the start did not complete: ${outcome.errorMessage}`
+    case "stopped-left":
+      return `${saved}. The server's container is stopped: Docker's own start (docker start, docker unpause or Docker Desktop's Start) resumes it with the old settings, without ${shownName}. Start it with the CLI so it reads .env:`
+    case "stopped-removed":
+      return `${saved}, and removed the stopped container (its docker logs went with it), so Docker can't resume it with the old settings. ${signInsEndStart} end when the server next starts:`
+    case "no-container":
+      return change === "add"
+        ? `${saved}. It applies when you start the server:`
+        : `${saved}. ${signInsEndStart} end when the server next starts:`
+  }
+}
+
+/**
+ * What a member command prints after applying its change: the lead, then the
+ * command that applies or retries it when one is needed.
+ */
+export const describeMemberOutcome = (params: {
+  change: MemberChange
+  outcome: MemberOutcome
+  shownName: string
+  targetDir: string
+  mode: Mode
+}): string => {
+  const { outcome, targetDir, mode } = params
+  const lead = describeMemberOutcomeLead(params)
+
+  switch (outcome.kind) {
+    case "running":
+    case "setup":
+    case "restarting":
+      return lead
+    case "starting":
+      return `${lead}\nWatch it with: ${vaultCortexCommand("logs", targetDir)} --follow`
+    case "not-started":
+    case "start-failed":
+      return `${lead}\nFix the problem above, then apply the change with:\n  ${vaultCortexCommand("restart", targetDir)}`
+    case "stopped-left":
+    case "stopped-removed":
+    case "no-container":
+      return `${lead}\n${describeStartWays({ targetDir, mode })}`
+  }
 }

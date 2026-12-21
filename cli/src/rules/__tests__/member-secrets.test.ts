@@ -5,6 +5,7 @@ import { parseEnvValues } from "../env-values.js"
 import {
   describeInvalidMemberName,
   formatMemberSecrets,
+  imagePredatesMemberSecrets,
   parseMemberSecrets,
   readMemberSecretInputs,
   showMemberName,
@@ -350,6 +351,23 @@ describe("formatMemberSecrets", () => {
 
   it("gives an empty value for no entries", () => {
     expect(formatMemberSecrets([])).toBe("")
+  })
+})
+
+describe("imagePredatesMemberSecrets", () => {
+  it.each([
+    { label: "an image built the day before", createdAt: "2026-12-10T20:30:00Z", predates: true },
+    { label: "an image built a second before", createdAt: "2026-12-11T19:57:56Z", predates: true },
+    { label: "an image built at that time", createdAt: "2026-12-11T19:57:57Z", predates: false },
+    { label: "1.5.0's build time", createdAt: "2026-12-11T20:04:31.123456789Z", predates: false },
+    {
+      label: "a time with an offset, before",
+      createdAt: "2026-12-11T14:57:56-05:00",
+      predates: true,
+    },
+    { label: "a time that does not parse", createdAt: "yesterday", predates: false },
+  ])("reads $label as predates: $predates", ({ createdAt, predates }) => {
+    expect(imagePredatesMemberSecrets(createdAt)).toBe(predates)
   })
 })
 
