@@ -7,7 +7,7 @@ import type { MemberFlags } from "./commands/member.js"
 import type { DownFlags, LogsFlags, RecreateFlags } from "./commands/lifecycle.js"
 import type { UpgradeFlags } from "./commands/upgrade.js"
 
-/** The --dir description of every command that works on an install's existing .env. */
+/** The --dir description of each command that works on an install's existing .env and defaults to ./vault-cortex. */
 const INSTALL_DIR_DESCRIPTION = "directory containing .env (default: ./vault-cortex)"
 
 export type ProgramOptions = {
