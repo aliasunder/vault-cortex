@@ -538,70 +538,17 @@ only the start of a long note, whichever model you set.
 ## Sharing a vault with several people
 
 Give each person their own secret for the consent page, so removing one person
-signs out only them.
+signs out only them. A person on another computer needs an `https` address, set
+as `PUBLIC_URL` with a [tunnel or reverse proxy](../remote/#https-access).
 
-**Set up with the CLI?**
+**Set up with the CLI?** Run `npx vault-cortex@latest member add alex` and send
+the secret and address it shows; see [`member`](../../cli/#member).
 
-1. For a person on another computer, give the server an `https` address with
-   a [tunnel or reverse proxy](../remote/#https-access), and set `PUBLIC_URL`
-   in your `.env` to it:
-   - On a home computer, a
-     [Cloudflare Tunnel](../remote/#cloudflare-tunnel-no-open-ports--free)
-     needs no open ports. The person can connect only while this computer is
-     on.
-   - Step 2's restart (or your next `start`) applies the address, and your own
-     OAuth clients then connect there too.
-2. Add the person, from the folder you ran `init` in:
+**Set up with Docker Compose?** Add `alex:<secret>` (a secret from
+`openssl rand -hex 32`) to `MEMBER_SECRETS` in your `.env`, and apply the edit
+as the **Changed `.env`?** note under [Restart](#restart) says.
 
-   ```bash
-   npx vault-cortex@latest member add alex
-   ```
-
-   It makes their secret, saves it to `MEMBER_SECRETS` in your `.env`, and
-   restarts the server if it's running.
-
-3. Send the person the secret and the `<PUBLIC_URL>/mcp` address it shows, by
-   copy and paste. They connect as the remote guide's
-   [Connect your MCP client](../remote/#connect-your-mcp-client) says and
-   paste the secret on the consent page in place of `MCP_AUTH_TOKEN`.
-
-`member remove <name>` ends a person's sign-ins, and `member list` shows the
-names; see [`member`](../../cli/#member) in the CLI reference.
-
-**Set up with Docker Compose?**
-
-1. Make a secret: `openssl rand -hex 32`.
-2. Add `name:secret` to `MEMBER_SECRETS` in your `.env`, with a comma between
-   people. A name can't hold a comma or a colon. For two people:
-
-   ```bash
-   MEMBER_SECRETS=alice:<alice-secret>,sam:<sam-secret>
-   ```
-
-3. For a person on another computer, set up a
-   [tunnel or reverse proxy](../remote/#https-access) as the remote guide
-   shows, and set `PUBLIC_URL` to its `https` address. Your own OAuth clients
-   then connect there too.
-4. Apply the edits as the **Changed `.env`?** note under [Restart](#restart)
-   says.
-5. Send the person their secret and `<PUBLIC_URL>/mcp`. They type the secret
-   on the consent page in place of `MCP_AUTH_TOKEN`.
-
-To remove a person, delete their entry and apply the edit the same way.
-Renaming an entry or changing its secret signs that person out too.
-
-What the names do and don't do:
-
-- Every person has full access to the vault.
-- A member secret works only on the consent page, so the person needs an
-  OAuth client such as Claude Code or Cursor.
-- Each person connects from their own AI account. Two people on one account
-  share its connection under the name of whoever approved it last, and
-  removing the other person leaves it signed in.
-- With `AUTHOR_PROPERTY=author`, a note a person's agent creates records their
-  name. Notes from a connection approved with `MCP_AUTH_TOKEN` get none, so
-  give yourself an entry too and sign your own clients in again with its
-  secret. Don't use `tags`, which Obsidian reads as the note's tags.
+Every person has full access to the vault.
 
 ## Troubleshooting
 

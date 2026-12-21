@@ -145,45 +145,20 @@ Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
 ## member
 
-Give each person who shares your vault their own secret, which they type on
-the server's consent page (where a sign-in is approved) in place of your
-`MCP_AUTH_TOKEN`. Removing one person then signs out only them:
+Give each person who shares your vault their own secret, so removing one person
+signs out only them:
 
 ```bash
 npx vault-cortex@latest member add alex
-npx vault-cortex@latest member list
 npx vault-cortex@latest member remove alex
+npx vault-cortex@latest member list
 ```
 
-- `member add <name>` makes the person's secret, saves it to `MEMBER_SECRETS`
-  in `.env`, and restarts the server if it's running. A name can't hold a
-  comma or a colon; quote one with a space: `member add "Sam Lee"`. It then
-  shows the secret and the server's address:
-  - Send both by copy and paste, since a 64-character secret is easy to
-    mistype. The secret stays in `.env` if you need it again.
-  - A person on another computer needs an `https` address. For a local
-    install, the local guide's
-    [Sharing a vault with several people](https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people)
-    shows how to get one.
+- `member add <name>` makes the person's secret, saves it in `.env`, restarts a
+  running server, and shows the secret and address to send by copy and paste.
 - `member remove <name>` deletes their entry and restarts a running server,
-  which ends the sign-ins they approved with their secret.
+  which ends their sign-ins.
 - `member list` shows the names saved in `.env`.
-
-What to know:
-
-- Every person has full access to the vault. Their name marks their sign-ins
-  in the server's log and, with `AUTHOR_PROPERTY` set, the notes their agent
-  creates.
-- Neither `add` nor `remove` starts a stopped server; the change applies at
-  your next [`start`](#start). `member remove` also removes a stopped
-  container, so Docker can't resume it with the person still listed; your
-  vault, search index and `.env` stay, as with [`down`](#down).
-- A Compose install can't use `member add` or `member remove`. Edit
-  `MEMBER_SECRETS` by hand, as the
-  [local](https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people)
-  or
-  [remote](https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people)
-  guide's "Sharing a vault with several people" shows.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
