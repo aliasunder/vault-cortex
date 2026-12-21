@@ -148,6 +148,22 @@ export type InstallFolder = {
   path: string
 }
 
+/** The container that holds an install's name, as the member commands need it. */
+export type InstallContainer = {
+  id: string
+  usesVaultCortexImage: boolean
+  /** Docker's `.State.Status`: "running", "restarting", "exited", "created", "paused", … */
+  status: string
+  installFolder: InstallFolder | undefined
+}
+
+/**
+ * Who holds an install's name. "unknown" is an answer the CLI could not read,
+ * which a command that changes the install treats as a refusal.
+ */
+export type InstallContainerLookup =
+  { kind: "none" } | { kind: "found"; container: InstallContainer } | { kind: "unknown" }
+
 /** A container's current run, from `docker container inspect`. */
 export type ContainerState = {
   /**
@@ -181,6 +197,16 @@ export type DockerRunner = {
    * the image it was created from. Undefined when no container has the name.
    */
   findContainer: (instanceName: string) => FoundContainer | undefined
+  /**
+   * The container with this exact name, with its status and manager. Unlike
+   * findContainer, a failed or unreadable answer is "unknown", never "none".
+   */
+  lookUpInstallContainer: (instanceName: string) => InstallContainerLookup
+  /**
+   * When a local image was built, as the runtime prints it (RFC 3339).
+   * Undefined when the image is not on the machine or the read fails.
+   */
+  imageCreatedAt: (image: string) => string | undefined
   /** True when a named volume exists. */
   volumeExists: (volumeName: string) => boolean
   /**
@@ -692,6 +718,68 @@ export const parseInspectedContainers = (
 }
 
 /**
+ * Go template that prints the container holding a name as one JSON object:
+ * `{"id":"3f9c…","name":"/work","image":"ghcr.io/…:latest","status":"exited","labels":{…}}`.
+ */
+const INSTALL_CONTAINER_FORMAT =
+  '{"id":{{json .Id}},"name":{{json .Name}},"image":{{json .Config.Image}},' +
+  '"status":{{json .State.Status}},"labels":{{json .Config.Labels}}}'
+
+/**
+ * Matches the error Docker ("Error: No such container: work", or "No such
+ * object") and Podman ("no such container") print for a name no container holds.
+ */
+const NO_SUCH_CONTAINER_PATTERN = /no such (?:container|object)/i
+
+/**
+ * Reads an inspect of INSTALL_CONTAINER_FORMAT by name:
+ * - a non-zero exit is "none" only with the not-found error, and "unknown" otherwise;
+ * - output that is not that shape is "unknown";
+ * - a container printed under another name is "none", because Docker falls
+ *   back to container-ID prefixes, so an all-hex name ("cafe") can reach
+ *   another container when no container holds the name.
+ */
+export const parseInstallContainerLookup = (params: {
+  exitStatus: number | null
+  stdout: string
+  stderr: string
+  instanceName: string
+}): InstallContainerLookup => {
+  const { exitStatus, stdout, stderr, instanceName } = params
+
+  if (exitStatus !== 0) {
+    return NO_SUCH_CONTAINER_PATTERN.test(stderr) ? { kind: "none" } : { kind: "unknown" }
+  }
+  const containerJson = parseJsonOrUndefined(stdout.trim())
+
+  if (!isJsonObject(containerJson)) return { kind: "unknown" }
+  const { id, name, image, status, labels } = containerJson
+  const fieldsAreText =
+    typeof id === "string" &&
+    typeof name === "string" &&
+    typeof image === "string" &&
+    typeof status === "string"
+
+  if (!fieldsAreText) return { kind: "unknown" }
+  if (!isContainerNamed({ inspectedName: name, instanceName })) return { kind: "none" }
+  return {
+    kind: "found",
+    container: {
+      id,
+      usesVaultCortexImage: isVaultCortexImage(image),
+      status,
+      installFolder: readInstallFolder(labels),
+    },
+  }
+}
+
+/** Reads `{{json .Created}}` output: the quoted creation time, or undefined when it is not one. */
+export const parseImageCreatedAt = (inspectOutput: string): string | undefined => {
+  const createdAt = parseJsonOrUndefined(inspectOutput.trim())
+  return typeof createdAt === "string" ? createdAt : undefined
+}
+
+/**
  * How long one listing read (the container list, the container inspect, the
  * volume list) may take. `list` makes all three; init makes the first two, to
  * name the other installs and the folder of an install whose name is taken:
@@ -820,6 +908,32 @@ export const createDockerRunner = (): DockerRunner => ({
 
     if (inspectResult.status !== 0) return undefined
     return parseFoundContainer({ inspectOutput: inspectResult.stdout, instanceName })
+  },
+  lookUpInstallContainer: (instanceName) => {
+    const inspectResult = spawnSync(
+      "docker",
+      ["container", "inspect", "--format", INSTALL_CONTAINER_FORMAT, instanceName],
+      { encoding: "utf8", timeout: DOCKER_LISTING_TIMEOUT_MS },
+    )
+
+    // A timeout or a docker that would not start gives no answer to read.
+    if (inspectResult.error) return { kind: "unknown" }
+    return parseInstallContainerLookup({
+      exitStatus: inspectResult.status,
+      stdout: inspectResult.stdout,
+      stderr: inspectResult.stderr,
+      instanceName,
+    })
+  },
+  imageCreatedAt: (image) => {
+    const inspectResult = spawnSync(
+      "docker",
+      ["image", "inspect", "--format", "{{json .Created}}", image],
+      { encoding: "utf8", timeout: DOCKER_LISTING_TIMEOUT_MS },
+    )
+
+    if (inspectResult.error || inspectResult.status !== 0) return undefined
+    return parseImageCreatedAt(inspectResult.stdout)
   },
   volumeExists: (volumeName) => {
     return spawnSync("docker", ["volume", "inspect", volumeName]).status === 0

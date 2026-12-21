@@ -20,6 +20,8 @@ import {
   mergeTimestampedLogLines,
   parseFoundContainer,
   parseContainerState,
+  parseImageCreatedAt,
+  parseInstallContainerLookup,
   parseInspectedContainers,
   parsePublishedHostPorts,
   REMOTE_IMAGE,
@@ -1224,6 +1226,192 @@ describe("parseInspectedContainers", () => {
     expect(parseInspectedContainers(inspectOutput).map((container) => container.name)).toEqual([
       "work",
     ])
+  })
+})
+
+describe("parseInstallContainerLookup", () => {
+  const exitedCliContainer = JSON.stringify({
+    id: "3f9c0a",
+    name: "/work",
+    image: "ghcr.io/aliasunder/vault-cortex:latest",
+    status: "exited",
+    labels: { "vault-cortex.install-dir": "/home/me/work" },
+  })
+
+  it("reads the container's ID, image, status and manager", () => {
+    expect(
+      parseInstallContainerLookup({
+        exitStatus: 0,
+        stdout: `${exitedCliContainer}\n`,
+        stderr: "",
+        instanceName: "work",
+      }),
+    ).toEqual({
+      kind: "found",
+      container: {
+        id: "3f9c0a",
+        usesVaultCortexImage: true,
+        status: "exited",
+        installFolder: { managedBy: "cli", path: "/home/me/work" },
+      },
+    })
+  })
+
+  it("reads a Compose container's manager from Compose's label", () => {
+    const composeContainer = JSON.stringify({
+      id: "7b21",
+      name: "/work",
+      image: "ghcr.io/aliasunder/vault-cortex:remote",
+      status: "running",
+      labels: { "com.docker.compose.project.working_dir": "/srv/work" },
+    })
+
+    expect(
+      parseInstallContainerLookup({
+        exitStatus: 0,
+        stdout: composeContainer,
+        stderr: "",
+        instanceName: "work",
+      }),
+    ).toEqual({
+      kind: "found",
+      container: {
+        id: "7b21",
+        usesVaultCortexImage: true,
+        status: "running",
+        installFolder: { managedBy: "compose", path: "/srv/work" },
+      },
+    })
+  })
+
+  it.each([
+    { label: "Docker's not-found error", stderr: "Error: No such container: work\n" },
+    { label: "Docker's not-found object error", stderr: "Error: No such object: work\n" },
+    { label: "Podman's not-found error", stderr: 'Error: no such container "work"\n' },
+  ])("reads $label as no container", ({ stderr }) => {
+    expect(
+      parseInstallContainerLookup({ exitStatus: 1, stdout: "", stderr, instanceName: "work" }),
+    ).toEqual({
+      kind: "none",
+    })
+  })
+
+  it("gives unknown for any other failed inspect", () => {
+    expect(
+      parseInstallContainerLookup({
+        exitStatus: 1,
+        stdout: "",
+        stderr: "Cannot connect to the Docker daemon at unix:///var/run/docker.sock.\n",
+        instanceName: "work",
+      }),
+    ).toEqual({ kind: "unknown" })
+  })
+
+  it("gives unknown for output that is not the template's JSON", () => {
+    expect(
+      parseInstallContainerLookup({
+        exitStatus: 0,
+        stdout: "/work ghcr.io/x 3f9c\n",
+        stderr: "",
+        instanceName: "work",
+      }),
+    ).toEqual({ kind: "unknown" })
+  })
+
+  it("reads a container printed under another name as no container, since Docker matched an ID prefix", () => {
+    const otherContainer = JSON.stringify({
+      id: "cafe0123",
+      name: "/other",
+      image: "ghcr.io/aliasunder/vault-cortex:latest",
+      status: "exited",
+      labels: {},
+    })
+
+    expect(
+      parseInstallContainerLookup({
+        exitStatus: 0,
+        stdout: otherContainer,
+        stderr: "",
+        instanceName: "cafe",
+      }),
+    ).toEqual({ kind: "none" })
+  })
+})
+
+describe("lookUpInstallContainer", () => {
+  it("gives unknown for a docker that times out", () => {
+    vi.mocked(spawnSync).mockClear()
+    vi.mocked(spawnSync).mockImplementationOnce(() => {
+      return {
+        pid: 0,
+        output: [],
+        stdout: "",
+        stderr: "",
+        status: null,
+        signal: "SIGTERM",
+        error: new Error("spawnSync docker ETIMEDOUT"),
+      }
+    })
+
+    expect(createDockerRunner().lookUpInstallContainer("work")).toEqual({ kind: "unknown" })
+  })
+
+  it("asks docker for the named container in the lookup template, with a 30-second limit", () => {
+    installFakeDocker("echo 'Error: No such container: work' >&2; exit 1")
+    vi.mocked(spawnSync).mockClear()
+
+    const lookup = createDockerRunner().lookUpInstallContainer("work")
+
+    expect(lookup).toEqual({ kind: "none" })
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledWith(
+      "docker",
+      [
+        "container",
+        "inspect",
+        "--format",
+        '{"id":{{json .Id}},"name":{{json .Name}},"image":{{json .Config.Image}},' +
+          '"status":{{json .State.Status}},"labels":{{json .Config.Labels}}}',
+        "work",
+      ],
+      { encoding: "utf8", timeout: 30_000 },
+    )
+  })
+})
+
+describe("parseImageCreatedAt", () => {
+  it("reads the quoted creation time", () => {
+    expect(parseImageCreatedAt('"2026-12-11T20:04:31.123456789Z"\n')).toBe(
+      "2026-12-11T20:04:31.123456789Z",
+    )
+  })
+
+  it("reads output that is not a quoted time as undefined", () => {
+    expect(parseImageCreatedAt("2026-12-11 20:04:31 +0000 UTC\n")).toBeUndefined()
+  })
+})
+
+describe("imageCreatedAt", () => {
+  it("reads a missing image as undefined", () => {
+    installFakeDocker(
+      "echo 'Error: No such image: ghcr.io/aliasunder/vault-cortex:latest' >&2; exit 1",
+    )
+
+    expect(createDockerRunner().imageCreatedAt(LOCAL_IMAGE)).toBeUndefined()
+  })
+
+  it("asks docker for the image's creation time in JSON", () => {
+    installFakeDocker(`echo '"2026-12-11T20:04:31Z"'`)
+    vi.mocked(spawnSync).mockClear()
+
+    const createdAt = createDockerRunner().imageCreatedAt(LOCAL_IMAGE)
+
+    expect(createdAt).toBe("2026-12-11T20:04:31Z")
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledWith(
+      "docker",
+      ["image", "inspect", "--format", "{{json .Created}}", LOCAL_IMAGE],
+      { encoding: "utf8", timeout: 30_000 },
+    )
   })
 })
 
