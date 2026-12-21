@@ -169,6 +169,7 @@ describe("describeMemberAlreadyListed", () => {
       describeMemberAlreadyListed({
         shownName: "María García",
         targetDir: "/home/me/vault-cortex",
+        platform: "linux",
       }),
     ).toBe(
       '"María García" already has a member secret in /home/me/vault-cortex/.env. To give them a new one, remove them, then add them again:\n' +
@@ -179,11 +180,40 @@ describe("describeMemberAlreadyListed", () => {
 
   it("prints <name> for a name no quoting keeps literal in every shell", () => {
     expect(
-      describeMemberAlreadyListed({ shownName: "O'Brien", targetDir: "/home/me/vault-cortex" }),
+      describeMemberAlreadyListed({
+        shownName: "O'Brien",
+        targetDir: "/home/me/vault-cortex",
+        platform: "linux",
+      }),
     ).toBe(
       `"O'Brien" already has a member secret in /home/me/vault-cortex/.env. To give them a new one, remove them, then add them again:\n` +
         "  npx vault-cortex@latest member remove <name> --dir '/home/me/vault-cortex'\n" +
         "  npx vault-cortex@latest member add <name> --dir '/home/me/vault-cortex'",
+    )
+  })
+
+  it("double-quotes the name and the folder on Windows, where double quotes keep an apostrophe literal", () => {
+    expect(
+      describeMemberAlreadyListed({
+        shownName: "María García",
+        targetDir: "C:\\Users\\me\\vault-cortex",
+        platform: "win32",
+      }),
+    ).toBe(
+      '"María García" already has a member secret in C:\\Users\\me\\vault-cortex/.env. To give them a new one, remove them, then add them again:\n' +
+        '  npx vault-cortex@latest member remove "María García" --dir "C:\\Users\\me\\vault-cortex"\n' +
+        '  npx vault-cortex@latest member add "María García" --dir "C:\\Users\\me\\vault-cortex"',
+    )
+    expect(
+      describeMemberAlreadyListed({
+        shownName: "O'Brien",
+        targetDir: "C:\\Users\\me\\vault-cortex",
+        platform: "win32",
+      }),
+    ).toBe(
+      `"O'Brien" already has a member secret in C:\\Users\\me\\vault-cortex/.env. To give them a new one, remove them, then add them again:\n` +
+        `  npx vault-cortex@latest member remove "O'Brien" --dir "C:\\Users\\me\\vault-cortex"\n` +
+        `  npx vault-cortex@latest member add "O'Brien" --dir "C:\\Users\\me\\vault-cortex"`,
     )
   })
 })

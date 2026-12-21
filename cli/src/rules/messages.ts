@@ -936,21 +936,25 @@ export const describeImageBeforeMemberSecrets = (params: {
   )
 }
 
-/** The refusal of `member add` for a name already listed. */
+/**
+ * The refusal of `member add` for a name already listed. platform is a
+ * defaulted param so each platform's quoting is testable.
+ */
 export const describeMemberAlreadyListed = (params: {
   shownName: string
   targetDir: string
+  platform?: NodeJS.Platform
 }): string => {
-  const { shownName, targetDir } = params
+  const { shownName, targetDir, platform = process.platform } = params
   const nameArgument = quoteForShell({
     text: shownName,
     placeholder: MEMBER_NAME_PLACEHOLDER,
-    platform: process.platform,
+    platform,
   })
   return (
     `"${shownName}" already has a member secret in ${targetDir}/.env. To give them a new one, remove them, then add them again:\n` +
-    `  ${vaultCortexCommand(`member remove ${nameArgument}`, targetDir)}\n` +
-    `  ${vaultCortexCommand(`member add ${nameArgument}`, targetDir)}`
+    `  ${vaultCortexCommand(`member remove ${nameArgument}`, targetDir, platform)}\n` +
+    `  ${vaultCortexCommand(`member add ${nameArgument}`, targetDir, platform)}`
   )
 }
 
