@@ -1090,13 +1090,14 @@ secret was copied, because a missing or extra character is the usual cause:
 **Vault re-syncs from scratch (or the search index is empty) after switching
 between the CLI, Compose, and `docker run`.** Nothing is lost — your data is
 still in the old volumes. All three methods use the same named volumes for
-the same `INSTANCE_NAME`, so data normally carries over — but only when the names match exactly, and a
-mismatch produces **no error**. Docker silently creates fresh, empty volumes
+the same `INSTANCE_NAME`, so data normally carries over — but only when the
+names match exactly, and a mismatch produces **no error**. Docker silently creates fresh, empty volumes
 and the container starts with a clean slate: Obsidian Sync registers a new
 device and re-syncs the vault, and the search index rebuilds.
 
-Confirm with `docker volume ls`: unprefixed names (`vault_data`) alongside prefixed ones
-(`vault-cortex_vault_data`) mean an earlier setup used different volumes.
+Confirm with `docker volume ls`: unprefixed names (`vault_data`) alongside
+prefixed ones (`vault-cortex_vault_data`) mean an earlier setup used different
+volumes.
 The same thing happens when switching from the single-volume setup
 (`vault-cortex_storage`) to the CLI or Compose, which create the three-volume
 layout: `vault-cortex_storage` listed alongside the three is the tell, and
