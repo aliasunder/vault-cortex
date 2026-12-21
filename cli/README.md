@@ -33,6 +33,7 @@ manages the container so you don't have to.
   effect; no image pull
 - [`logs`](#logs) — show the server's logs, live or after the fact
 - [`down`](#down) — stop and remove the container; your data stays
+- [`list`](#list) — show every install on this machine, with its folder
 - [`get-sync-token`](#get-sync-token) — generate an Obsidian Sync auth token
   for remote setups
 
@@ -97,7 +98,8 @@ generate your [Obsidian Sync token](#get-sync-token) during the flow.
    suggests the first port no other container uses. The name is saved as
    `INSTANCE_NAME` in the install's `.env` and names its container and data.
 4. Pass that `--dir` to every command for the install, such as `upgrade` or
-   `logs`. Each command acts only on that install.
+   `logs`. Each command acts only on that install. [`list`](#list) shows
+   each install's folder.
 5. Add the install to your MCP client as its own connector.
 
 Flags:
@@ -238,6 +240,23 @@ outside the container, so nothing is lost. Start again any time with
 just tells you there's nothing to stop.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
+
+## list
+
+Show every Vault Cortex install on this machine, from any folder:
+
+```bash
+npx vault-cortex@latest list
+```
+
+Each row gives the install's name, mode, state, host port, the tool that
+manages it and its folder. Manage an install from its folder: pass the folder
+as `--dir` when the `MANAGED BY` column says `cli`, and run `docker compose`
+there when it says `compose`.
+
+A `data only` row is a CLI or Compose install's data volumes left without a
+container. It can also be another app's volume with a matching name, so check
+it with `docker volume inspect` before you remove it.
 
 ## get-sync-token
 

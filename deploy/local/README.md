@@ -340,6 +340,10 @@ For each install:
   `INSTANCE_NAME` instead, for example `docker logs work` and
   `docker volume rm work_mcp_data`.
 
+**Lost track of an install?** `npx vault-cortex@latest list` shows every
+install on this machine with its name, state, port and folder. An install
+built from source isn't listed.
+
 ## Windows (Docker Desktop)
 
 Vault Cortex runs in a Linux container, so on Windows it reaches your vault through

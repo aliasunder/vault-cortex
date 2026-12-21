@@ -627,6 +627,10 @@ For each install:
   `vault-cortex_vault_data`) take the install's name instead, for example
   `docker logs work`.
 
+**Lost track of an install?** `npx vault-cortex@latest list` shows every
+install on this server with its name, state and port, and the folder of each
+one set up with the CLI or Compose.
+
 ### Another vault's Sync setup
 
 The container keeps an Obsidian Sync setup in its `obsidian_config` volume,

@@ -3,7 +3,8 @@
 
 import { styleText } from "node:util"
 
-import type { DaemonStatus, Mode } from "../adapters/docker.js"
+import type { DaemonStatus, InstallFolder, Mode } from "../adapters/docker.js"
+import { listComposeModes, type ContainerInstall } from "./install-list.js"
 
 /**
  * How a start ended:
@@ -160,7 +161,8 @@ export const buildSettingsSavedWithoutRuntimeMessage = (params: {
   }
 }
 
-type CliCommand = "init" | "start" | "restart" | "configure" | "upgrade" | "down" | "get-sync-token"
+type CliCommand =
+  "init" | "start" | "restart" | "configure" | "upgrade" | "down" | "list" | "get-sync-token"
 
 /**
  * Matches a folder path that stays literal inside quotes in every shell a
@@ -206,6 +208,159 @@ export const vaultCortexCommand = (
 ): string => {
   const dirOption = targetDir ? ` --dir ${quoteFolderForShell(targetDir, platform)}` : ""
   return `npx vault-cortex@latest ${command}${dirOption}`
+}
+
+/** Each mode's setup guide, whose Updating, Restart and Stop sections give a Compose install's commands. */
+const SETUP_GUIDE_URLS: Readonly<Record<Mode, string>> = {
+  local: "https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#updating",
+  remote: "https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#updating",
+}
+
+const ALL_MODES: ReadonlyArray<Mode> = ["local", "remote"]
+
+/**
+ * Said wherever a message names a Compose install. Start, restart and upgrade
+ * on a Compose install's folder re-create its container as a CLI one, which
+ * `docker compose up` then refuses, so the message links the guide for each
+ * mode given, and both guides when a mode is unknown.
+ */
+export const describeComposeManagement = (
+  installModes: ReadonlyArray<ContainerInstall["mode"]>,
+): string => {
+  const guideModes = installModes.includes("unknown")
+    ? ALL_MODES
+    : ALL_MODES.filter((mode) => installModes.includes(mode))
+  const guideLines = guideModes.map((mode) => `  ${`${mode}:`.padEnd(8)}${SETUP_GUIDE_URLS[mode]}`)
+  return [
+    "The vault-cortex commands can't manage a Compose install. Run docker compose in its folder, as the Updating, Restart and Stop sections of its setup guide show:",
+    ...guideLines,
+  ].join("\n")
+}
+
+/**
+ * Sends a user who may be in the wrong folder back to their install before a
+ * message suggests a new one, which would get a new token and port.
+ */
+export const OTHER_FOLDER_HINT =
+  `If you set up Vault Cortex in another folder, \`${vaultCortexCommand("list")}\` shows each install's folder. Pass that folder with --dir to manage a CLI install.\n` +
+  describeComposeManagement(["unknown"])
+
+/** Said when a command finds no .env in its folder. */
+export const buildNoEnvFoundMessage = (targetDir: string): string => {
+  return (
+    `No .env found in ${targetDir}.\n` +
+    `${OTHER_FOLDER_HINT}\n` +
+    `To set up a new install here, run \`${vaultCortexCommand("init", targetDir)}\`.`
+  )
+}
+
+export const NO_INSTALLS_FOUND_MESSAGE =
+  "No containers from the Vault Cortex image, and no volumes named like an install's data, found on this machine."
+
+export const INSTALL_LIST_FAILED_MESSAGE = "Docker could not list its containers and volumes."
+
+/**
+ * Where a CLI install's .env is, for a reader shown an install with no folder.
+ * Only the CLI writes it there; a container started with `docker run` by hand
+ * has its .env wherever that command ran.
+ */
+const CLI_DEFAULT_FOLDER_HINT =
+  "A CLI install's folder is where its .env is: by default vault-cortex inside the folder you first ran init from."
+
+/**
+ * Said under the table when a container carries neither the CLI's folder label
+ * nor Compose's: one an older CLI version created, or one started with
+ * `docker run` by hand.
+ */
+export const UNKNOWN_FOLDER_NOTE =
+  "Unknown manager and folder: a CLI install records its folder each time start, restart or upgrade re-creates it.\n" +
+  CLI_DEFAULT_FOLDER_HINT
+
+/** Said under the table when it shows volumes with no container. */
+export const DATA_ONLY_NOTE =
+  "Data only: volumes named like an install's data, with no container using them.\n" +
+  "Another app's volumes can match, so check them with docker volume inspect before removing any."
+
+/**
+ * How to manage an install that `list` or init finds in another folder.
+ * Running start, restart, upgrade or configure's restart on a Compose install's
+ * folder re-creates its container as a CLI one, which `docker compose up` then
+ * refuses, so the two are told apart.
+ */
+const MANAGE_FROM_FOLDER = "--dir for a CLI install, docker compose there for a Compose install"
+
+export const LIST_OUTRO =
+  "Manage an install from its folder: pass the folder as --dir when MANAGED BY says cli, and run docker compose there when it says compose."
+
+/** Which tool manages an install, and from which folder, so the reader knows which way to manage it. */
+const describeInstallFolder = (installFolder: InstallFolder): string => {
+  switch (installFolder.managedBy) {
+    case "cli":
+      return `a CLI install in ${installFolder.path}`
+    case "compose":
+      return `a Compose install in ${installFolder.path}`
+  }
+}
+
+/**
+ * Said by init before it sets up a new install on a machine that already has
+ * some, so a user who ran it from the wrong folder can stop and use the one
+ * they meant.
+ */
+export const describeOtherInstalls = (
+  containerInstalls: ReadonlyArray<ContainerInstall>,
+): string => {
+  const installLabels = containerInstalls.map((install) => {
+    const installLabel = install.installFolder
+      ? describeInstallFolder(install.installFolder)
+      : "folder unknown"
+    return `${install.instanceName} (${installLabel})`
+  })
+
+  // An install shown as "folder unknown" gives the user no folder to pass
+  // with --dir, so the message adds where a CLI install's folder usually is.
+  const hasInstallWithUnknownFolder = containerInstalls.some((install) => !install.installFolder)
+  const composeModes = listComposeModes(containerInstalls)
+
+  return [
+    `This machine already has Vault Cortex installs: ${installLabels.join(", ")}.`,
+    `To manage one of them instead, press Ctrl-C and use its folder: ${MANAGE_FROM_FOLDER}.`,
+    ...(hasInstallWithUnknownFolder ? [CLI_DEFAULT_FOLDER_HINT] : []),
+    ...(composeModes.length > 0 ? [describeComposeManagement(composeModes)] : []),
+  ].join("\n")
+}
+
+/**
+ * The question init asks when the name is taken, with how a user who ran init
+ * from the wrong folder can stop and use that install instead. It names the
+ * existing install's folder and manager when Docker knows them, links the
+ * guide when Compose manages it, and otherwise says where a CLI install's
+ * folder usually is.
+ */
+export const buildInUseNameQuestion = (params: {
+  requestedName: string
+  existingInstall: ContainerInstall | undefined
+}): string => {
+  const { requestedName, existingInstall } = params
+  const installFolder = existingInstall?.installFolder
+
+  if (!existingInstall || !installFolder) {
+    return (
+      `An install named "${requestedName}" already exists on this machine (its container or data volumes are here).\n` +
+      `To use that install instead, press Ctrl-C and use its folder: ${MANAGE_FROM_FOLDER}.\n` +
+      `${CLI_DEFAULT_FOLDER_HINT}\n` +
+      "What should this install do?"
+    )
+  }
+  const composeLines =
+    installFolder.managedBy === "compose" ? [describeComposeManagement([existingInstall.mode])] : []
+
+  return [
+    `An install named "${requestedName}" already exists on this machine, as ${describeInstallFolder(installFolder)}.`,
+    `To use that install instead, press Ctrl-C and use that folder: ${MANAGE_FROM_FOLDER}.`,
+    ...composeLines,
+    "What should this install do?",
+  ].join("\n")
 }
 
 /** A problem in a .env value, with where to fix it. */

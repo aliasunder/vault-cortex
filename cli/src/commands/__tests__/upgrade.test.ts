@@ -15,6 +15,7 @@ import {
   fetchOk,
   notRunningGuidance,
   runOnFakeTimers,
+  noEnvFoundMessage,
 } from "../../__tests__/command-stubs.js"
 
 // The port check listens on the host; these tests treat every port as free.
@@ -59,9 +60,7 @@ describe("runUpgrade", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual([
-      `No .env found in ${targetDir} — run \`npx vault-cortex@latest init --dir '${targetDir}'\` first.`,
-    ])
+    expect(scripted.errors).toEqual([noEnvFoundMessage(targetDir)])
   })
 
   it("exits 1 when Docker daemon is not running", async () => {

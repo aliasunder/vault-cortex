@@ -12,10 +12,11 @@ import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { runInit } from "../init.js"
-import { LOCAL_IMAGE, type DockerRunner } from "../../adapters/docker.js"
+import { LOCAL_IMAGE, type DockerRunner, type InstallFolder } from "../../adapters/docker.js"
 import { parseEnvValues, readEnvInstanceName } from "../../rules/env-values.js"
 
 import {
+  COMPOSE_MANAGEMENT_LEAD,
   createRecordingDocker,
   mountedVaultPath,
   createScriptedPrompts,
@@ -26,8 +27,10 @@ import {
   fetchNever,
   fetchOk,
   jsonResponse,
+  LOCAL_GUIDE_LINE,
   NO_RUNTIME_GUIDANCE,
   notRunningGuidance,
+  OTHER_FOLDER_HINT_TEXT,
   runOnFakeTimers,
 } from "../../__tests__/command-stubs.js"
 
@@ -2417,7 +2420,10 @@ const readIdentityLines = (targetDir: string): string[] => {
 }
 
 const IN_USE_QUESTION =
-  'An install named "vault-cortex" already exists on this machine (its container or data volumes are here). What should this install do?'
+  'An install named "vault-cortex" already exists on this machine (its container or data volumes are here).\n' +
+  "To use that install instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
+  "A CLI install's folder is where its .env is: by default vault-cortex inside the folder you first ran init from.\n" +
+  "What should this install do?"
 const NAME_QUESTION = "Name for this install (lowercase letters, digits, - and _):"
 const PORT_QUESTION = "Host port for the server:"
 const nameCheckSkippedWarning = (instanceName: string): string => {
@@ -3244,7 +3250,7 @@ describe("runInit when another container publishes the new install's port", () =
 })
 
 describe("runInit --yes when the instance name is already in use", () => {
-  it("exits 1 without --instance-name and writes nothing", async () => {
+  it("exits 1 without --instance-name, writes nothing, and points to --dir and list before a new name or reuse", async () => {
     const vaultDir = makeVault()
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([])
@@ -3262,7 +3268,8 @@ describe("runInit --yes when the instance name is already in use", () => {
     expect(existsSync(targetDir)).toBe(false)
     expect(scripted.errors).toEqual([
       'An install named "vault-cortex" already exists on this machine (its container or data volumes are here).\n' +
-        "Re-run with --instance-name <name> (and --port <port> if vault-cortex's port is taken) to give this install its own name,\n" +
+        `${OTHER_FOLDER_HINT_TEXT}\n` +
+        "Otherwise, re-run with --instance-name <name> (and --port <port> if vault-cortex's port is taken) to give this install its own name,\n" +
         "or with --instance-name vault-cortex (and --port <port> unless that install uses 8000) to reuse its data for the same vault.",
     ])
   })
@@ -3992,5 +3999,147 @@ describe("runInit re-run keeps the instance identity", () => {
     expect(readFileSync(join(targetDir, ".env"), "utf8")).toBe(existingEnv)
     expect(scripted.prints).toEqual([])
     expect(dockerRun).not.toHaveBeenCalled()
+  })
+})
+
+describe("runInit names the installs already on the machine", () => {
+  const listingOneInstall = (
+    installFolder: InstallFolder | undefined,
+  ): DockerRunner["listContainers"] => {
+    return () => [
+      {
+        name: "vault-cortex",
+        usesVaultCortexImage: true,
+        status: "running",
+        hostPort: 8000,
+        installFolder,
+        mounts: [{ type: "bind", name: "", destination: "/vault" }],
+      },
+    ]
+  }
+
+  it("names the existing install's manager and folder in the name-in-use question", async () => {
+    const scripted = createScriptedPrompts(["own-name", "work", "8001", [], false])
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: makeTargetDir() },
+      {
+        prompts: scripted.prompts,
+        docker: {
+          ...dockerWithExisting(["vault-cortex"]),
+          listContainers: listingOneInstall({ managedBy: "cli", path: "/home/jane/vault-cortex" }),
+        },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.asked[0]).toBe(
+      'An install named "vault-cortex" already exists on this machine, as a CLI install in /home/jane/vault-cortex.\n' +
+        "To use that install instead, press Ctrl-C and use that folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
+        "What should this install do?",
+    )
+  })
+
+  it("says where a CLI install's folder usually is when Docker knows no folder", async () => {
+    const scripted = createScriptedPrompts(["own-name", "work", "8001", [], false])
+
+    await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: makeTargetDir() },
+      {
+        prompts: scripted.prompts,
+        docker: {
+          ...dockerWithExisting(["vault-cortex"]),
+          listContainers: listingOneInstall(undefined),
+        },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(scripted.asked[0]).toBe(IN_USE_QUESTION)
+  })
+
+  it("names the other installs before setting up a new one under a free name", async () => {
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts([[], false])
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: targetDir, instanceName: "work" },
+      {
+        prompts: scripted.prompts,
+        docker: {
+          ...dockerReadyEmptyHost,
+          listContainers: listingOneInstall({ managedBy: "compose", path: "/srv/vault-cortex" }),
+        },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.logs).toEqual([
+      "This machine already has Vault Cortex installs: vault-cortex (a Compose install in /srv/vault-cortex).\n" +
+        "To manage one of them instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
+        COMPOSE_MANAGEMENT_LEAD +
+        LOCAL_GUIDE_LINE,
+      `${join(targetDir, ".env")} — created`,
+      "Generated MCP auth token (saved to .env).",
+    ])
+  })
+
+  it("names no other installs on a machine that has none", async () => {
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts([[], false])
+
+    await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: targetDir, instanceName: "work" },
+      { prompts: scripted.prompts, docker: dockerReadyEmptyHost, fetchFn: fetchNever },
+    )
+
+    expect(scripted.logs).toEqual([
+      `${join(targetDir, ".env")} — created`,
+      "Generated MCP auth token (saved to .env).",
+    ])
+  })
+
+  it("reads no volume names, since leftover data volumes have no folder to go back to", async () => {
+    const targetDir = makeTargetDir()
+    const listContainers = vi.fn(() => [])
+    const listVolumeNames = vi.fn(() => ["old_mcp_data"])
+    const scripted = createScriptedPrompts([[], false])
+
+    await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: targetDir, instanceName: "work" },
+      {
+        prompts: scripted.prompts,
+        docker: { ...dockerReadyEmptyHost, listContainers, listVolumeNames },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(listContainers).toHaveBeenCalledTimes(1)
+    expect(listVolumeNames).not.toHaveBeenCalled()
+    expect(scripted.logs).toEqual([
+      `${join(targetDir, ".env")} — created`,
+      "Generated MCP auth token (saved to .env).",
+    ])
+  })
+
+  it("reads no install list when Docker is not running", async () => {
+    const listContainers = vi.fn(
+      listingOneInstall({ managedBy: "cli", path: "/home/jane/vault-cortex" }),
+    )
+    const scripted = createScriptedPrompts([[], false])
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: makeTargetDir(), instanceName: "work" },
+      {
+        prompts: scripted.prompts,
+        docker: { ...dockerDown, listContainers },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(listContainers).not.toHaveBeenCalled()
   })
 })
