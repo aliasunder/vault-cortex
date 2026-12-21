@@ -287,6 +287,38 @@ describe("runMemberAdd on a running install", () => {
     )
   })
 
+  it("reports the old container gone when a container docker run could not start holds the name", async () => {
+    const { targetDir } = makeInstall(localEnv())
+    const { docker } = createMemberDocker({
+      lookups: [
+        runningCli,
+        {
+          kind: "found",
+          container: {
+            id: "new-created-id",
+            usesVaultCortexImage: true,
+            status: "created",
+            installFolder: undefined,
+          },
+        },
+      ],
+      overrides: { dockerRun: () => false },
+    })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberAdd(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchOk, outputIsTerminal: true },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.warnings.at(-1)).toBe(
+      "Added alex to .env, but the server was not re-created. No server is running.\n" +
+        `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    )
+  })
+
   it("exits 1 and reports the old container gone when docker run fails after the removal", async () => {
     const { targetDir } = makeInstall(localEnv())
     const { docker, calls } = createMemberDocker({

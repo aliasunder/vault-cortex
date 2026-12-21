@@ -170,10 +170,12 @@ What to know:
 - Neither command starts a stopped server; the change applies at your next
   [`start`](#start). `member remove` also removes a stopped container, so
   Docker can't resume it with the person still listed.
-- A Compose install can't use these commands. Edit `MEMBER_SECRETS` by hand,
-  as the guide's
-  [Sharing a vault with several people](https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people)
-  shows.
+- A Compose install can't use `member add` or `member remove`. Edit
+  `MEMBER_SECRETS` by hand, as the
+  [local](https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people)
+  or
+  [remote](https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people)
+  guide's "Sharing a vault with several people" shows.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 

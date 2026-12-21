@@ -175,7 +175,8 @@ const findOldContainer = (params: {
     case "none":
       return "gone"
     case "found":
-      if (lookup.container.id !== params.oldContainerId) return "unknown"
+      // Another ID under the name is a container docker run created and could not start, so the old one is gone.
+      if (lookup.container.id !== params.oldContainerId) return "gone"
       return containerRuns(lookup.container) ? "running" : "stopped"
   }
 }

@@ -780,12 +780,16 @@ export const parseImageCreatedAt = (inspectOutput: string): string | undefined =
 }
 
 /**
- * How long one listing read (the container list, the container inspect, the
- * volume list) may take. `list` makes all three; init makes the first two, to
- * name the other installs and the folder of an install whose name is taken:
+ * How long one Docker read (the container list, a container inspect, the
+ * volume list, an image inspect) may take:
+ * - `list` makes the first three; init makes the first two, to name the other
+ *   installs and the folder of an install whose name is taken; `member add`
+ *   and `member remove` inspect the install's container, and `add` its image.
  * - Docker can answer `docker info` and then hang on a later call. A read
  *   still running at this limit counts as one Docker could not answer: `list`
- *   then fails, init leaves out its note or the folder, and nothing is removed.
+ *   then fails, init leaves out its note or the folder, the member commands
+ *   refuse (a timed-out image read only skips `add`'s age check), and nothing
+ *   is removed.
  * - A machine with hundreds of containers answers in a few seconds.
  */
 const DOCKER_LISTING_TIMEOUT_MS = 30_000
