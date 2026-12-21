@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.7.4] — 2026-12-21
+
+### Features
+
+- **cli:** Vault picker and encryption password check in remote init (#944)
+
+### Bug Fixes
+
+- Image fitting and raw PDF page rendering in the bounded PDF child (#942)
+- **cli:** Start, restart and upgrade reports for setup mode, a refused user, a restart loop and a taken port (#938)
+- **cli:** Pasted vault paths and WINDOWS_MODE on Windows for local init (#936)
+
+### Refactoring
+
+- **oauth:** A sign-in's approval names both approvers (#943)
+- Request code in src/vault-mcp/http/ and lint rules for where each kind of file goes (#937)
+
 ## [1.7.3] — 2026-12-19
 
 ### Bug Fixes
