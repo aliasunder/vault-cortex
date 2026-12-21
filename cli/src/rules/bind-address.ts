@@ -68,6 +68,12 @@ export const LOOPBACK_PUBLIC_URL_HOSTS: ReadonlySet<string> = new Set([
   "[::1]",
 ])
 
+/** Whether a URL's host is this machine's loopback address. A URL that does not parse names no host. */
+export const urlNamesLoopbackHost = (url: string): boolean => {
+  const urlHost = URL.parse(url)?.hostname
+  return Boolean(urlHost && LOOPBACK_PUBLIC_URL_HOSTS.has(urlHost))
+}
+
 /**
  * Warns when BIND_ADDRESS publishes the port on one network address while
  * PUBLIC_URL still names loopback, where the port no longer answers. Returns
@@ -81,13 +87,8 @@ export const describeUnreachableLoopbackPublicUrl = (params: {
   publicUrl: string
 }): string | undefined => {
   const { targetDir, port, bindAddress, publicUrl } = params
-  // A URL that does not parse names no host, so it gets no warning.
-  const publicUrlHost = URL.parse(publicUrl)?.hostname
-  const publicUrlNamesLoopback = Boolean(
-    publicUrlHost && LOOPBACK_PUBLIC_URL_HOSTS.has(publicUrlHost),
-  )
 
-  if (BIND_ADDRESSES_ANSWERING_ON_LOOPBACK.has(bindAddress) || !publicUrlNamesLoopback) {
+  if (BIND_ADDRESSES_ANSWERING_ON_LOOPBACK.has(bindAddress) || !urlNamesLoopbackHost(publicUrl)) {
     return undefined
   }
   return (

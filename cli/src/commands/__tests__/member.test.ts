@@ -546,6 +546,30 @@ describe("runMemberAdd on an install that does not run", () => {
     expect(scripted.warnings).toEqual([])
   })
 
+  it("adds the loopback note to an https address that names this computer", async () => {
+    const httpsLocalhostEnv = localEnv().replace(
+      "PUBLIC_URL=http://localhost:8000",
+      "PUBLIC_URL=https://localhost:8443",
+    )
+    const { targetDir } = makeInstall(httpsLocalhostEnv)
+    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
+    const scripted = createScriptedPrompts()
+
+    await runMemberAdd(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+    )
+
+    expect(scripted.prints).toEqual([
+      "Send alex the address and secret below by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n" +
+        `  Address: https://localhost:8443/mcp\n  Secret:\n    ${NEW_SECRET}`,
+    ])
+    expect(scripted.warnings).toEqual([
+      "https://localhost:8443/mcp works only on this computer. For a member on another computer, give the server an https address first, as the local guide shows: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people",
+    ])
+  })
+
   it("leaves out the address when PUBLIC_URL is missing", async () => {
     const { targetDir } = makeInstall(localEnv().replace("PUBLIC_URL=http://localhost:8000\n", ""))
     const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })

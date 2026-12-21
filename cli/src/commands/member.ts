@@ -7,7 +7,7 @@ import {
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { generateToken } from "../adapters/token.js"
-import { LOOPBACK_PUBLIC_URL_HOSTS } from "../rules/bind-address.js"
+import { urlNamesLoopbackHost } from "../rules/bind-address.js"
 import { readEnvPublicUrl, validatePublicUrl, type EnvValues } from "../rules/env-values.js"
 import {
   addMemberToEnv,
@@ -259,16 +259,6 @@ const readMemberMcpUrl = (envValues: EnvValues, mode: Mode): string | undefined 
   return mcpUrlFor({ mode, publicUrl })
 }
 
-/** Whether an address names this computer over http, where only this computer reaches it. */
-const isLoopbackHttpUrl = (url: string): boolean => {
-  const parsedUrl = URL.parse(url)
-  return Boolean(
-    parsedUrl &&
-    parsedUrl.protocol === "http:" &&
-    LOOPBACK_PUBLIC_URL_HOSTS.has(parsedUrl.hostname),
-  )
-}
-
 /** Prints what the owner sends a new member, right after the write. */
 const printHandOff = (
   params: { shownName: string; secret: string; install: CheckedInstall },
@@ -288,7 +278,7 @@ const printHandOff = (
     }),
   )
 
-  if (mcpUrl && isLoopbackHttpUrl(mcpUrl)) prompts.warn(buildLoopbackMemberNote(mcpUrl))
+  if (mcpUrl && urlNamesLoopbackHost(mcpUrl)) prompts.warn(buildLoopbackMemberNote(mcpUrl))
 }
 
 /**
