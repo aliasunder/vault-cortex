@@ -924,15 +924,33 @@ only the start of a long note, whichever model you set.
 Give each person their own secret for the consent page, so removing one person
 signs out only them.
 
-**Set up with the CLI?** Run `npx vault-cortex@latest member add alex` and send
-the secret and address it shows; see [`member`](../../cli/#member).
+**Set up with the CLI?** From the folder you ran `init` in, run
+`npx vault-cortex@latest member add alex`. It makes their secret, saves it to
+`MEMBER_SECRETS` in your `.env`, and restarts the server if it's running.
+`member remove alex` ends their sign-ins; see [`member`](../../cli/#member).
 
-**Set up with Docker Compose or `docker run`?** Add `alex:<secret>` (a secret
-from `openssl rand -hex 32`) to `MEMBER_SECRETS` in your `.env`, and apply the
-edit as the **Changed `.env`?** note under [Restart](#restart) says.
+**Set up with Docker Compose or `docker run`?** Make a secret with
+`openssl rand -hex 32`, add `name:secret` to `MEMBER_SECRETS` in your `.env`
+with a comma between people (a name can't hold a comma or a colon), and apply
+the edit as the **Changed `.env`?** note under [Restart](#restart) says. To
+remove a person, delete their entry and apply the edit the same way.
 
-The address must be an [`https` address](#https-access). Every person has full
-access to the vault.
+Then send the person their secret and `<PUBLIC_URL>/mcp` by copy and paste; the
+address must be an [`https` address](#https-access) for them to sign in. They
+connect as [Connect your MCP client](#connect-your-mcp-client) says, with an
+OAuth client, and paste the secret on the consent page in place of
+`MCP_AUTH_TOKEN`.
+
+What the names do and don't do:
+
+- Every person has full access to the vault.
+- Each person connects from their own AI account. Two people on one account
+  share its connection under the name of whoever approved it last, and
+  removing the other person leaves it signed in.
+- With `AUTHOR_PROPERTY=author`, a note a person's agent creates records their
+  name. Notes from a connection approved with `MCP_AUTH_TOKEN` get none, so
+  give yourself an entry too and sign your own clients in again with its
+  secret. Don't use `tags`, which Obsidian reads as the note's tags.
 
 ## Troubleshooting
 

@@ -146,7 +146,7 @@ Use `--dir <path>` if your config isn't in `./vault-cortex`.
 ## member
 
 Give each person who shares your vault their own secret, so removing one person
-signs out only them:
+signs out only them. Every person has full access to the vault.
 
 ```bash
 npx vault-cortex@latest member add alex
@@ -156,9 +156,19 @@ npx vault-cortex@latest member list
 
 - `member add <name>` makes the person's secret, saves it in `.env`, restarts a
   running server, and shows the secret and address to send by copy and paste.
+  Quote a name with a space: `member add "Sam Lee"`.
 - `member remove <name>` deletes their entry and restarts a running server,
-  which ends their sign-ins.
+  which ends their sign-ins. It also removes a stopped container, so Docker
+  can't resume it with the person still listed; your vault and `.env` stay.
 - `member list` shows the names saved in `.env`.
+
+A person on another computer needs an `https` address. The setup guide's
+"Sharing a vault with several people"
+([local](https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people),
+[remote](https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people))
+shows how to get one and how the person signs in. A Compose install can't use
+`member add` or `member remove`, so edit `MEMBER_SECRETS` by hand as that
+section shows.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
