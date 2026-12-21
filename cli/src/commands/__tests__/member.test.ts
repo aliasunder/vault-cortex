@@ -854,6 +854,27 @@ describe("runMemberAdd refusals", () => {
     expect(readFileSync(envFilePath, "utf8")).toBe(localEnv())
     expect(allOutput(scripted).includes(NEW_SECRET)).toBe(false)
   })
+
+  it("re-creates nothing when .env changed while it ran on a running install", async () => {
+    const { targetDir, envFilePath } = makeInstall(localEnv())
+    const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
+    const scripted = createScriptedPrompts()
+    changeEnvAfterFirstRead()
+
+    const exitCode = await runMemberAdd(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchOk, outputIsTerminal: true },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(calls).toEqual(["lookup:vault-cortex"])
+    expect(scripted.errors).toEqual([
+      `${targetDir}/.env changed while the command ran, so nothing was written. Run the command again.`,
+    ])
+    expect(readFileSync(envFilePath, "utf8")).toBe(localEnv())
+    expect(allOutput(scripted).includes(NEW_SECRET)).toBe(false)
+  })
 })
 
 describe("runMemberAdd on a remote install", () => {
@@ -980,6 +1001,50 @@ describe("runMemberRemove", () => {
     expect(scripted.errors).toEqual([
       `${targetDir}/.env changed while the command ran, so nothing was written. The stopped container was already removed; the next start re-creates it from .env. Run the command again.`,
     ])
+    expect(readFileSync(envFilePath, "utf8")).toBe(envContent)
+  })
+
+  it("re-creates nothing and names no removed container when .env changed on a running install", async () => {
+    const envContent = localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`)
+    const { targetDir, envFilePath } = makeInstall(envContent)
+    const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
+    const scripted = createScriptedPrompts()
+    changeEnvAfterFirstRead()
+
+    const exitCode = await runMemberRemove(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchOk },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(calls).toEqual(["lookup:vault-cortex"])
+    expect(scripted.errors).toEqual([
+      `${targetDir}/.env changed while the command ran, so nothing was written. Run the command again.`,
+    ])
+    expect(readFileSync(envFilePath, "utf8")).toBe(envContent)
+  })
+
+  it("refuses a .env that can't re-create a running container, writing nothing", async () => {
+    const envContent = localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`).replace(
+      "PORT=8000",
+      "PORT=99999",
+    )
+    const { targetDir, envFilePath } = makeInstall(envContent)
+    const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberRemove(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      `PORT "99999" is not a valid port — use a whole number between 1 and 65535, with no leading zero. Fix it in ${targetDir}/.env.`,
+    ])
+    expect(calls).toEqual(["lookup:vault-cortex"])
     expect(readFileSync(envFilePath, "utf8")).toBe(envContent)
   })
 

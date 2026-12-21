@@ -169,6 +169,40 @@ describe("buildProgram list", () => {
   })
 })
 
+describe("buildProgram --dir help", () => {
+  it("describes --dir on every command that takes it", () => {
+    const { program } = buildCapturingProgram()
+    const commandsByPath = program.commands.flatMap((command) => [
+      { path: command.name(), command },
+      ...command.commands.map((subcommand) => ({
+        path: `${command.name()} ${subcommand.name()}`,
+        command: subcommand,
+      })),
+    ])
+    const dirDescriptionsByPath = Object.fromEntries(
+      commandsByPath.flatMap(({ path, command }) => {
+        const dirOption = command.options.find((option) => option.long === "--dir")
+        return dirOption ? [[path, dirOption.description] as const] : []
+      }),
+    )
+    const installDirDescription = "directory containing .env (default: ./vault-cortex)"
+
+    expect(dirDescriptionsByPath).toEqual({
+      init: "directory to write config files into (default: ./vault-cortex)",
+      configure: installDirDescription,
+      upgrade: installDirDescription,
+      start: installDirDescription,
+      restart: installDirDescription,
+      logs: installDirDescription,
+      down: installDirDescription,
+      "member add": installDirDescription,
+      "member remove": installDirDescription,
+      "member list": installDirDescription,
+      "get-sync-token": "directory containing .env to update with the token",
+    })
+  })
+})
+
 describe("buildProgram init", () => {
   it("passes all init flags through to runInit", async () => {
     const { program, initCalls } = buildCapturingProgram()
