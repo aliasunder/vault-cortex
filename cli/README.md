@@ -158,7 +158,8 @@ npx vault-cortex@latest member list
   running server, and shows the secret and address to send by copy and paste.
   Quote a name with a space: `member add "Sam Lee"`.
 - `member remove <name>` deletes their entry and restarts a running server,
-  which ends their sign-ins. A stopped server starts next time without them.
+  which ends their sign-ins. A stopped server leaves them out when you next run
+  [`start`](#start).
 - `member list` shows the names saved in `.env`.
 
 A person on another computer needs an `https` address. The setup guide's

@@ -548,9 +548,9 @@ computer, a
 open ports, and the person can connect only while this computer is on.
 
 **Set up with the CLI?** From the folder you ran `init` in, run
-`npx vault-cortex@latest member add alex`. It saves the secret, restarts a
-running server (a `PUBLIC_URL` edit included) and shows what to send.
-`member remove alex` signs them out; see [`member`](../../cli/#member).
+`npx vault-cortex@latest member add alex`. It makes their secret, saves it in
+your `.env` and shows what to send. A running server restarts to read the new
+entry and any `PUBLIC_URL` you just set; see [`member`](../../cli/#member).
 
 **Set up with Docker Compose?**
 
@@ -560,14 +560,17 @@ running server (a `PUBLIC_URL` edit included) and shows what to send.
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
    says.
 
-To remove a person with Compose, delete their entry and apply the edit the same
-way.
-
 Send each person you add their secret and `<PUBLIC_URL>/mcp` by copy and
 paste. They connect as the remote guide's
 [Connect your MCP client](../remote/#connect-your-mcp-client) says, with an
 OAuth client such as Claude Code or Cursor, and paste the secret on the consent
 page in place of `MCP_AUTH_TOKEN`.
+
+To remove a person:
+
+- with the CLI, run `npx vault-cortex@latest member remove alex`, which signs
+  them out;
+- with Compose, delete their entry and apply the edit as step 3 says.
 
 What the names do and don't do:
 
