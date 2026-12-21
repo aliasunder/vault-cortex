@@ -543,8 +543,9 @@ signs out only them.
 A person on another computer needs an `https` address. Give the server one with
 a [tunnel or reverse proxy](../remote/#https-access) and set `PUBLIC_URL` in
 your `.env` to it; your own OAuth clients then connect there too. On a home
-computer, a [Cloudflare Tunnel](../remote/#cloudflare-tunnel-no-open-ports--free)
-needs no open ports, and the person can connect only while this computer is on.
+computer, a
+[Cloudflare Tunnel](../remote/#cloudflare-tunnel-no-open-ports--free) needs no
+open ports, and the person can connect only while this computer is on.
 
 **Set up with the CLI?** From the folder you ran `init` in, run
 `npx vault-cortex@latest member add alex`. It makes their secret, saves it to
@@ -552,14 +553,18 @@ needs no open ports, and the person can connect only while this computer is on.
 also applies a new `PUBLIC_URL`. `member remove alex` ends their sign-ins; see
 [`member`](../../cli/#member).
 
-**Set up with Docker Compose?** Make a secret with `openssl rand -hex 32`, add
-`name:secret` to `MEMBER_SECRETS` in your `.env` with a comma between people (a
-name can't hold a comma or a colon), and apply the edit as the **Changed
-`.env`?** note under [Restart](#restart) says. To remove a person, delete their
-entry and apply the edit the same way.
+**Set up with Docker Compose?**
 
-Then send the person their secret and `<PUBLIC_URL>/mcp` by copy and paste.
-They connect as the remote guide's
+1. Make a secret: `openssl rand -hex 32`.
+2. Add `name:secret` to `MEMBER_SECRETS` in your `.env`, with a comma between
+   people. A name can't hold a comma or a colon.
+3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
+   says.
+
+To remove a person, delete their entry and apply the edit the same way.
+
+After adding a person, send them their secret and `<PUBLIC_URL>/mcp` by copy
+and paste. They connect as the remote guide's
 [Connect your MCP client](../remote/#connect-your-mcp-client) says, with an
 OAuth client such as Claude Code or Cursor, and paste the secret on the consent
 page in place of `MCP_AUTH_TOKEN`.

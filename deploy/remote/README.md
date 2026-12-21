@@ -929,17 +929,21 @@ signs out only them.
 `MEMBER_SECRETS` in your `.env`, and restarts the server if it's running.
 `member remove alex` ends their sign-ins; see [`member`](../../cli/#member).
 
-**Set up with Docker Compose or `docker run`?** Make a secret with
-`openssl rand -hex 32`, add `name:secret` to `MEMBER_SECRETS` in your `.env`
-with a comma between people (a name can't hold a comma or a colon), and apply
-the edit as the **Changed `.env`?** note under [Restart](#restart) says. To
-remove a person, delete their entry and apply the edit the same way.
+**Set up with Docker Compose or `docker run`?**
 
-Then send the person their secret and `<PUBLIC_URL>/mcp` by copy and paste; the
-address must be an [`https` address](#https-access) for them to sign in. They
-connect as [Connect your MCP client](#connect-your-mcp-client) says, with an
-OAuth client, and paste the secret on the consent page in place of
-`MCP_AUTH_TOKEN`.
+1. Make a secret: `openssl rand -hex 32`.
+2. Add `name:secret` to `MEMBER_SECRETS` in your `.env`, with a comma between
+   people. A name can't hold a comma or a colon.
+3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
+   says.
+
+To remove a person, delete their entry and apply the edit the same way.
+
+After adding a person, send them their secret and `<PUBLIC_URL>/mcp` by copy
+and paste; the address must be an [`https` address](#https-access) for them to
+sign in. They connect as [Connect your MCP client](#connect-your-mcp-client)
+says, with an OAuth client, and paste the secret on the consent page in place
+of `MCP_AUTH_TOKEN`.
 
 What the names do and don't do:
 
@@ -1099,11 +1103,14 @@ index rebuilds.
 Confirm with `docker volume ls`: unprefixed names (`vault_data`) alongside
 prefixed ones (`vault-cortex_vault_data`) mean an earlier setup used different
 volumes.
+
 The same thing happens when switching from the single-volume setup
 (`vault-cortex_storage`) to the CLI or Compose, which create the three-volume
 layout: `vault-cortex_storage` listed alongside the three is the tell, and
 the way back is the single-volume `docker run` command under
-[Setup](#setup). Two ways to recover from a three-volume mismatch:
+[Setup](#setup).
+
+Two ways to recover from a three-volume mismatch:
 
 - **Let the re-sync finish (simplest).** Your vault's source of truth is
   Obsidian Sync, so the fresh volumes repopulate on their own — wait for the
