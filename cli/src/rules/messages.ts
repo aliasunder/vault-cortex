@@ -174,7 +174,6 @@ type CliCommand =
   | "get-sync-token"
   | `member add ${string}`
   | `member remove ${string}`
-  | "member list"
 
 /**
  * Matches a folder path or a member's name that stays literal inside quotes in
@@ -845,9 +844,6 @@ ${bottomRule()}`
 
 // ── Member commands ─────────────────────────────────────────────────────────
 
-/** The member command that changed MEMBER_SECRETS. */
-export type MemberChange = "add" | "remove"
-
 /** What a second inspect finds of the old container after a start that did not run. */
 export type OldContainerState = "running" | "stopped" | "gone" | "unknown"
 
@@ -856,15 +852,14 @@ export type OldContainerState = "running" | "stopped" | "gone" | "unknown"
  * - one of start's outcomes after a re-creation, and for "not-started" what
  *   a second inspect found of the old container;
  * - "start-failed": the start sequence threw, so its outcome is unknown;
- * - "stopped-left" (add) and "stopped-removed" (remove): the container was
- *   stopped, so nothing started;
+ * - "stopped": the container was stopped, so nothing started;
  * - "no-container": no container held the install's name.
  */
 export type MemberOutcome =
   | { kind: "running" | "setup" | "starting" | "restarting" }
   | { kind: "not-started"; oldContainer: OldContainerState }
   | { kind: "start-failed"; errorMessage: string }
-  | { kind: "stopped-left" | "stopped-removed" | "no-container" }
+  | { kind: "stopped" | "no-container" }
 
 /**
  * Whether a member command that ended with this outcome exits 0. As in
@@ -875,8 +870,7 @@ export const memberOutcomeSucceeded = (outcome: MemberOutcome): boolean => {
   switch (outcome.kind) {
     case "running":
     case "setup":
-    case "stopped-left":
-    case "stopped-removed":
+    case "stopped":
     case "no-container":
       return true
     case "starting":
@@ -1017,85 +1011,18 @@ export const buildLoopbackMemberNote = (mcpUrl: string): string => {
   return `${mcpUrl} works only on this computer. For a member on another computer, give the server an https address first, as the local guide shows: ${SETUP_GUIDE_URLS.local}${SHARING_SECTION}`
 }
 
-/** What happened to the old container, for the not-started lines. */
-const describeOldContainer = (params: {
-  change: MemberChange
-  oldContainer: OldContainerState
-  shownName: string
-}): string => {
-  const { change, oldContainer, shownName } = params
-
-  switch (oldContainer) {
-    case "running":
-      return change === "remove"
-        ? `The old container still runs with the old settings, so ${shownName} can still sign in until it is re-created.`
-        : "The old container still runs with the old settings."
-    case "stopped":
-      return change === "remove"
-        ? `The old container is stopped with the old settings, and would let ${shownName} back in if Docker resumed it.`
-        : "The old container is stopped with the old settings."
-    case "gone":
-      return "No server is running."
-    case "unknown":
-      return "Docker did not say whether the old container is still there."
-  }
-}
-
-/** The first line of a member outcome: what was saved and how the start ended. */
-const describeMemberOutcomeLead = (params: {
-  change: MemberChange
-  outcome: MemberOutcome
-  shownName: string
-}): string => {
-  const { change, outcome, shownName } = params
-  const saved = change === "add" ? `Added ${shownName} to .env` : `Removed ${shownName} from .env`
-  const approvedSignIns = `the sign-ins approved with ${shownName}'s secret`
-  const approvedSignInsAtSentenceStart = `The sign-ins approved with ${shownName}'s secret`
-
-  switch (outcome.kind) {
-    case "running":
-      return change === "add"
-        ? `${saved}, and the server restarted from it with their secret.`
-        : `${saved}, and the server restarted from it: ${approvedSignIns} ended at that start.`
-    case "setup":
-      return change === "add"
-        ? `${saved}. Their secret works once the Obsidian Sync sign-in above is done and the server starts.`
-        : `${saved}. No one can use the vault until the Obsidian Sync sign-in above is done; ${approvedSignIns} end when the server starts after it.`
-    case "starting":
-      return change === "add"
-        ? `${saved}, but the health wait ran out; the server may still be starting from it.`
-        : `${saved}, but the health wait ran out; the server may still be starting from it. If it starts, ${approvedSignIns} end before it accepts any request.`
-    case "restarting":
-      return `${saved}, but the new container kept restarting (see the error above).`
-    case "not-started":
-      return `${saved}, but the server was not re-created. ${describeOldContainer({ change, oldContainer: outcome.oldContainer, shownName })}`
-    case "start-failed":
-      return `${saved}, but the start did not complete: ${outcome.errorMessage}`
-    case "stopped-left":
-      return `${saved}. The server's container is stopped: Docker's own start (docker start, docker unpause or Docker Desktop's Start) resumes it with the old settings, without ${shownName}. Start it with the CLI so it reads .env`
-    case "stopped-removed":
-      return `${saved}, and removed the stopped container (its docker logs went with it), so Docker can't resume it with the old settings. ${approvedSignInsAtSentenceStart} end when the server next starts`
-    case "no-container":
-      return change === "add"
-        ? `${saved}. It applies when you start the server`
-        : `${saved}. ${approvedSignInsAtSentenceStart} end when the server next starts`
-  }
-}
-
 /**
- * What a member command prints after applying its change: the lead, then the
- * command that applies or retries it when one is needed. It prints after
- * start's own output, which "the sign-in above" and "the error above" mean.
+ * A member outcome's lead followed by the command that applies or retries the
+ * change, when one is needed. A stopped container is never a Compose one,
+ * which the member commands refuse first, so it gets only the CLI's start.
  */
-export const describeMemberOutcome = (params: {
-  change: MemberChange
+const appendMemberNextStep = (params: {
+  lead: string
   outcome: MemberOutcome
-  shownName: string
   targetDir: string
   mode: Mode
 }): string => {
-  const { outcome, targetDir, mode } = params
-  const lead = describeMemberOutcomeLead(params)
+  const { lead, outcome, targetDir, mode } = params
 
   switch (outcome.kind) {
     case "running":
@@ -1107,9 +1034,129 @@ export const describeMemberOutcome = (params: {
     case "not-started":
     case "start-failed":
       return `${lead}\nFix the problem above, then apply the change with:\n  ${vaultCortexCommand("restart", targetDir)}`
-    case "stopped-left":
-    case "stopped-removed":
+    case "stopped":
+      return `${lead}:\n  ${vaultCortexCommand("start", targetDir)}`
     case "no-container":
       return `${lead}:\n${describeStartWays({ targetDir, mode })}`
   }
+}
+
+/** What happened to the old container, for `member add`'s not-started line. */
+const describeOldContainerAfterAddition = (oldContainer: OldContainerState): string => {
+  switch (oldContainer) {
+    case "running":
+      return "The old container still runs with the old settings."
+    case "stopped":
+      return "The old container is stopped with the old settings."
+    case "gone":
+      return "No server is running."
+    case "unknown":
+      return "Docker did not say whether the old container is still there."
+  }
+}
+
+/** The first line of `member add`'s outcome: what was saved and how the start ended. */
+const describeAdditionLead = (params: { outcome: MemberOutcome; shownName: string }): string => {
+  const { outcome, shownName } = params
+  const saved = `Added ${shownName} to .env`
+
+  switch (outcome.kind) {
+    case "running":
+      return `${saved}, and the server restarted from it with their secret.`
+    case "setup":
+      return `${saved}. Their secret works once the Obsidian Sync sign-in above is done and the server starts.`
+    case "starting":
+      return `${saved}, but the health wait ran out; the server may still be starting from it.`
+    case "restarting":
+      return `${saved}, but the new container kept restarting (see the error above).`
+    case "not-started":
+      return `${saved}, but the server was not re-created. ${describeOldContainerAfterAddition(outcome.oldContainer)}`
+    case "start-failed":
+      return `${saved}, but the start did not complete: ${outcome.errorMessage}`
+    case "stopped":
+      return `${saved}. The server's container is stopped: Docker's own start (docker start, docker unpause or Docker Desktop's Start) resumes it with the old settings, without ${shownName}. Start it with the CLI so it reads .env`
+    case "no-container":
+      return `${saved}. It applies when you start the server`
+  }
+}
+
+/**
+ * What `member add` prints after applying its change: the lead, then the
+ * command that applies or retries it when one is needed. It prints after
+ * start's own output, which "the sign-in above" and "the error above" mean.
+ */
+export const describeAdditionOutcome = (params: {
+  outcome: MemberOutcome
+  shownName: string
+  targetDir: string
+  mode: Mode
+}): string => {
+  const { outcome, shownName, targetDir, mode } = params
+  const lead = describeAdditionLead({ outcome, shownName })
+  return appendMemberNextStep({ lead, outcome, targetDir, mode })
+}
+
+/**
+ * What happened to the old container, for `member remove`'s not-started line,
+ * which says whether the removed member can still sign in.
+ */
+const describeOldContainerAfterRemoval = (params: {
+  oldContainer: OldContainerState
+  shownName: string
+}): string => {
+  const { oldContainer, shownName } = params
+
+  switch (oldContainer) {
+    case "running":
+      return `The old container still runs with the old settings, so ${shownName} can still sign in until it is re-created.`
+    case "stopped":
+      return `The old container is stopped with the old settings, and would let ${shownName} back in if Docker resumed it.`
+    case "gone":
+      return "No server is running."
+    case "unknown":
+      return "Docker did not say whether the old container is still there."
+  }
+}
+
+/** The first line of `member remove`'s outcome: what was saved and how the start ended. */
+const describeRemovalLead = (params: { outcome: MemberOutcome; shownName: string }): string => {
+  const { outcome, shownName } = params
+  const saved = `Removed ${shownName} from .env`
+  const approvedSignIns = `the sign-ins approved with ${shownName}'s secret`
+  const approvedSignInsAtSentenceStart = `The sign-ins approved with ${shownName}'s secret`
+
+  switch (outcome.kind) {
+    case "running":
+      return `${saved}, and the server restarted from it: ${approvedSignIns} ended at that start.`
+    case "setup":
+      return `${saved}. No one can use the vault until the Obsidian Sync sign-in above is done; ${approvedSignIns} end when the server starts after it.`
+    case "starting":
+      return `${saved}, but the health wait ran out; the server may still be starting from it. If it starts, ${approvedSignIns} end before it accepts any request.`
+    case "restarting":
+      return `${saved}, but the new container kept restarting (see the error above).`
+    case "not-started":
+      return `${saved}, but the server was not re-created. ${describeOldContainerAfterRemoval({ oldContainer: outcome.oldContainer, shownName })}`
+    case "start-failed":
+      return `${saved}, but the start did not complete: ${outcome.errorMessage}`
+    case "stopped":
+      return `${saved}, and removed the stopped container (its docker logs went with it), so Docker can't resume it with the old settings. ${approvedSignInsAtSentenceStart} end when the server next starts`
+    case "no-container":
+      return `${saved}. ${approvedSignInsAtSentenceStart} end when the server next starts`
+  }
+}
+
+/**
+ * What `member remove` prints after applying its change: the lead, then the
+ * command that applies or retries it when one is needed. It prints after
+ * start's own output, which "the sign-in above" and "the error above" mean.
+ */
+export const describeRemovalOutcome = (params: {
+  outcome: MemberOutcome
+  shownName: string
+  targetDir: string
+  mode: Mode
+}): string => {
+  const { outcome, shownName, targetDir, mode } = params
+  const lead = describeRemovalLead({ outcome, shownName })
+  return appendMemberNextStep({ lead, outcome, targetDir, mode })
 }

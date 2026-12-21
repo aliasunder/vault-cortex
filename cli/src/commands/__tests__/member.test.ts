@@ -501,7 +501,7 @@ describe("runMemberAdd on an install that does not run", () => {
     expect(calls).toEqual(["lookup:vault-cortex"])
     expect(scripted.logs).toEqual([
       "Added alex to .env. The server's container is stopped: Docker's own start (docker start, docker unpause or Docker Desktop's Start) resumes it with the old settings, without alex. Start it with the CLI so it reads .env:\n" +
-        startWaysLines(targetDir),
+        `  npx vault-cortex@latest start --dir '${targetDir}'`,
     ])
   })
 
@@ -835,7 +835,7 @@ describe("runMemberRemove", () => {
     expect(calls).toEqual(["lookup:vault-cortex", "rm:vault-cortex"])
     expect(scripted.logs).toEqual([
       "Removed alex from .env, and removed the stopped container (its docker logs went with it), so Docker can't resume it with the old settings. The sign-ins approved with alex's secret end when the server next starts:\n" +
-        startWaysLines(targetDir),
+        `  npx vault-cortex@latest start --dir '${targetDir}'`,
     ])
   })
 

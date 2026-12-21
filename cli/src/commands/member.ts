@@ -28,14 +28,14 @@ import {
   describeEnvFix,
   describeForeignMemberContainer,
   describeImageBeforeMemberSecrets,
+  describeAdditionOutcome,
   describeMemberAlreadyListed,
   describeMemberNotListed,
-  describeMemberOutcome,
+  describeRemovalOutcome,
   describeStoppedContainerRemovalFailed,
   describeUnknownInstallContainer,
   mcpUrlFor,
   memberOutcomeSucceeded,
-  type MemberChange,
   type MemberOutcome,
   type OldContainerState,
   type StartStatus,
@@ -243,29 +243,19 @@ const restartWithChange = async (
   }
 }
 
-/** Prints the outcome line and the outro, and returns the exit code. */
+/**
+ * Prints the command's outcome text, as a log when the outcome succeeded and
+ * a warning otherwise, then the outro on success. Returns the exit code.
+ */
 const finishMemberChange = (
-  params: {
-    change: MemberChange
-    outcome: MemberOutcome
-    shownName: string
-    install: CheckedInstall
-  },
+  params: { outcome: MemberOutcome; outcomeMessage: string; successOutro: string },
   prompts: Prompts,
 ): number => {
-  const { change, outcome, shownName, install } = params
-  const succeeded = memberOutcomeSucceeded(outcome)
-  const outcomeMessage = describeMemberOutcome({
-    change,
-    outcome,
-    shownName,
-    targetDir: install.targetDir,
-    mode: install.mode,
-  })
+  const { outcome, outcomeMessage, successOutro } = params
 
-  if (succeeded) {
+  if (memberOutcomeSucceeded(outcome)) {
     prompts.log(outcomeMessage)
-    prompts.outro(change === "add" ? "Member added." : "Member removed.")
+    prompts.outro(successOutro)
     return 0
   }
   prompts.warn(outcomeMessage)
@@ -312,15 +302,19 @@ const printHandOff = (
   if (mcpUrl && isLoopbackHttpUrl(mcpUrl)) prompts.warn(buildLoopbackMemberNote(mcpUrl))
 }
 
-/** After the write, `add` re-creates a running container and leaves any other as it is. */
-const applyAddition = async (
+/**
+ * After the write, re-creates a running container so its server reads the new
+ * list. A stopped one, which `add` leaves and `remove` has already removed, is
+ * not started.
+ */
+const applyMemberChange = async (
   params: { install: CheckedInstall; containerRestart: ContainerRestart },
   deps: MemberChangeDeps,
 ): Promise<MemberOutcome> => {
   const { install, containerRestart } = params
 
   if (!install.container) return { kind: "no-container" }
-  if (containerRestart.kind === "not-running") return { kind: "stopped-left" }
+  if (containerRestart.kind === "not-running") return { kind: "stopped" }
   return restartWithChange(
     { deployment: containerRestart.deployment, containerId: install.container.id },
     deps,
@@ -403,8 +397,14 @@ export const runMemberAdd = async (
     return 1
   }
   printHandOff({ shownName: memberName, secret, install }, deps)
-  const outcome = await applyAddition({ install, containerRestart }, deps)
-  return finishMemberChange({ change: "add", outcome, shownName: memberName, install }, prompts)
+  const outcome = await applyMemberChange({ install, containerRestart }, deps)
+  const outcomeMessage = describeAdditionOutcome({
+    outcome,
+    shownName: memberName,
+    targetDir: install.targetDir,
+    mode: install.mode,
+  })
+  return finishMemberChange({ outcome, outcomeMessage, successOutro: "Member added." }, prompts)
 }
 
 /**
@@ -422,21 +422,6 @@ const removeStoppedContainer = (
   if (deps.docker.stopAndRemoveContainer(container.id)) return "removed"
   deps.prompts.error(describeStoppedContainerRemovalFailed(install.instanceName))
   return "failed"
-}
-
-/** After the write, `remove` re-creates a running container; a stopped one is already gone. */
-const applyRemoval = async (
-  params: { install: CheckedInstall; containerRestart: ContainerRestart },
-  deps: MemberChangeDeps,
-): Promise<MemberOutcome> => {
-  const { install, containerRestart } = params
-
-  if (!install.container) return { kind: "no-container" }
-  if (containerRestart.kind === "not-running") return { kind: "stopped-removed" }
-  return restartWithChange(
-    { deployment: containerRestart.deployment, containerId: install.container.id },
-    deps,
-  )
 }
 
 /**
@@ -504,8 +489,14 @@ export const runMemberRemove = async (
     )
     return 1
   }
-  const outcome = await applyRemoval({ install, containerRestart }, deps)
-  return finishMemberChange({ change: "remove", outcome, shownName, install }, prompts)
+  const outcome = await applyMemberChange({ install, containerRestart }, deps)
+  const outcomeMessage = describeRemovalOutcome({
+    outcome,
+    shownName,
+    targetDir: install.targetDir,
+    mode: install.mode,
+  })
+  return finishMemberChange({ outcome, outcomeMessage, successOutro: "Member removed." }, prompts)
 }
 
 /**
