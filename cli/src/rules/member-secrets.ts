@@ -287,12 +287,21 @@ export const removeMemberFromEnv = (params: {
   const isNamedMember = (name: string): boolean => {
     return name === memberName || showMemberName(name) === memberName
   }
-  const keptMemberSecrets = currentSplit.memberSecrets.filter(({ name }) => !isNamedMember(name))
+  const keptEntries = currentSplit.memberSecrets
+    .map((entry, index) => ({ entry, position: index + 1 }))
+    .filter(({ entry }) => !isNamedMember(entry.name))
 
-  if (keptMemberSecrets.length === currentSplit.memberSecrets.length) {
+  if (keptEntries.length === currentSplit.memberSecrets.length) {
     return { kind: "not-listed", listedNames: currentSplit.memberSecrets.map(({ name }) => name) }
   }
-  const newSetting = formatMemberSecrets(keptMemberSecrets)
+  // Each kept entry is checked under its position in .env, the file the refusal
+  // says to fix. The shortened list would give an entry after a removed one a lower number.
+  for (const { entry, position } of keptEntries) {
+    const entryProblem = describeEntryProblem(entry, position)
+
+    if (entryProblem) return { kind: "invalid", message: entryProblem }
+  }
+  const newSetting = formatMemberSecrets(keptEntries.map(({ entry }) => entry))
   const newRead = parseMemberSecrets({
     memberSecretsSetting: newSetting,
     authToken: inputs.authToken,

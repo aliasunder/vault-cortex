@@ -919,7 +919,7 @@ export const describeForeignMemberContainer = (params: {
   envFilePath: string
 }): string => {
   const { instanceName, envFilePath } = params
-  return `A container named "${instanceName}" runs another image, not Vault Cortex, so nothing was changed. Rename that container, or change INSTANCE_NAME in ${envFilePath}.`
+  return `A container named "${instanceName}" runs another image, not Vault Cortex, so nothing was changed. To keep this install's data, rename that container. Or change INSTANCE_NAME in ${envFilePath}: the install then starts on new, empty volumes.`
 }
 
 /** The refusal of `member add` on a server image older than member secrets. */

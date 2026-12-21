@@ -645,7 +645,7 @@ describe("runMemberAdd refusals", () => {
     const refused = await runRefusedAdd({ docker, calls })
 
     expect(refused.errors).toEqual([
-      `A container named "vault-cortex" runs another image, not Vault Cortex, so nothing was changed. Rename that container, or change INSTANCE_NAME in ${refused.targetDir}/.env.`,
+      `A container named "vault-cortex" runs another image, not Vault Cortex, so nothing was changed. To keep this install's data, rename that container. Or change INSTANCE_NAME in ${refused.targetDir}/.env: the install then starts on new, empty volumes.`,
     ])
     expect({ envUnchanged: refused.envUnchanged, changedCalls: refused.changedCalls }).toEqual({
       envUnchanged: true,
@@ -1004,7 +1004,7 @@ describe("runMemberRemove", () => {
     expect(exitCode).toBe(1)
     expect(readFileSync(envFilePath, "utf8")).toBe(envContent)
     expect(scripted.errors).toEqual([
-      `MEMBER_SECRETS entry 1 has a secret shorter than 32 characters. Fix it in ${targetDir}/.env.`,
+      `MEMBER_SECRETS entry 2 has a secret shorter than 32 characters. Fix it in ${targetDir}/.env.`,
     ])
   })
 
