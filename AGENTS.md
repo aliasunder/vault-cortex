@@ -62,7 +62,7 @@ cli/src/ # npx vault-cortex CLI, run on the host: bin (entry) → main (wiring) 
   rules/ # Decisions and text, with no I/O: env-values, env-edits, member-secrets, ports, bind-address, install-folder, install-list, vault-cortex-image, health-wait, messages, env-templates, node-version
   steps/ # Workflow pieces commands compose: deployment, container-start, port-prompt, instance-identity, optional-settings, obsidian-sign-in, vault-choice
   commands/ # A module per command: init, configure, member, upgrade, list, get-sync-token; lifecycle holds start, restart, logs, down
-  __tests__/integration/ # Interactive flows through node-pty in a real PTY: pty-harness, the cli-pty tests, and a fake docker binary in fixtures/
+  __tests__/integration/ # Interactive flows in a real PTY: pty-harness, the cli-pty tests, and a fake docker binary in fixtures/
 src/
   logger.ts # Root logger (structured JSON, source location)
   auth.ts # Auth helpers shared by the Lambda authorizer and vault-mcp/

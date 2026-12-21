@@ -991,9 +991,9 @@ export const describeStoppedContainerRemovalFailed = (instanceName: string): str
 
 /**
  * What `member add` prints right after the write, for the owner to send:
- * on a terminal the address and the secret, the secret alone on its own line
- * so selecting the line copies only the secret; otherwise where the secret is
- * saved, so redirected output never holds it.
+ * on a terminal the address, when there is one, and the secret, alone on its
+ * own line so selecting the line copies only the secret; otherwise where the
+ * secret is saved, so redirected output never holds it.
  */
 export const buildMemberHandOff = (params: {
   shownName: string

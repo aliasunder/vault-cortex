@@ -676,7 +676,7 @@ const readContainerState = (status: string): InspectedContainerState => {
   return "stopped"
 }
 
-/** The object an INSPECTED_CONTAINER_FORMAT line prints, or undefined when it is not that shape. */
+/** The container an INSPECTED_CONTAINER_FORMAT object describes, or undefined when the value is not that shape. */
 const readInspectedContainer = (containerJson: unknown): InspectedContainer | undefined => {
   if (!isJsonObject(containerJson)) return undefined
   const { name, image, status, ports, labels, mounts } = containerJson
