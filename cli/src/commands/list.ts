@@ -46,7 +46,7 @@ export const runList = async (deps: ListDeps): Promise<number> => {
   prompts.print(formatInstallTable(installRows))
 
   const containerInstalls = installRows.filter(isContainerInstall)
-  const hasContainerWithUnknownFolder = containerInstalls.some((install) => !install.installDir)
+  const hasContainerWithUnknownFolder = containerInstalls.some((install) => !install.installFolder)
   const hasDataOnlyRow = installRows.some((row) => row.kind === "data-only")
 
   if (hasContainerWithUnknownFolder) prompts.log(UNKNOWN_FOLDER_NOTE)

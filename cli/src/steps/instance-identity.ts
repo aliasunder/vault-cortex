@@ -4,6 +4,7 @@ import {
   instanceVolumeNames,
   isVaultCortexImage,
   type DockerRunner,
+  type InstallFolder,
   type Mode,
   type PublishedPort,
 } from "../adapters/docker.js"
@@ -119,11 +120,14 @@ const noteOtherInstalls = (
   if (containerInstalls.length > 0) deps.prompts.log(describeOtherInstalls(containerInstalls))
 }
 
-const findInstallDir = (instanceName: string, docker: DockerRunner): string | undefined => {
+const findInstallFolder = (
+  instanceName: string,
+  docker: DockerRunner,
+): InstallFolder | undefined => {
   const sameNameInstall = readContainerInstalls(docker).find((install) => {
     return install.instanceName === instanceName
   })
-  return sameNameInstall?.installDir
+  return sameNameInstall?.installFolder
 }
 
 /** The host ports containers publish, where a runtime that can't list them counts as publishing none. */
@@ -244,10 +248,10 @@ const chooseInUseNameAction = async (
     return "reuse"
   }
   if (otherAppImage) return "own-name"
-  const existingInstallDir = findInstallDir(requestedName, docker)
+  const existingInstallFolder = findInstallFolder(requestedName, docker)
 
   return prompts.select(
-    buildInUseNameQuestion({ requestedName, existingInstallDir }),
+    buildInUseNameQuestion({ requestedName, existingInstallFolder }),
     [
       {
         value: "own-name",

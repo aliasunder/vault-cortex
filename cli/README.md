@@ -249,9 +249,9 @@ Show every Vault Cortex install on this machine, from any folder:
 npx vault-cortex@latest list
 ```
 
-Each row gives the install's name, mode, state, host port and folder. Manage an
-install from its folder: pass a CLI install's folder as `--dir`, and run a
-Compose install's `docker compose` commands there.
+Each row gives the install's name, mode, state, host port, the tool that manages
+it and its folder. Manage an install from its folder: pass the folder as `--dir` when
+MANAGED BY says `cli`, and run `docker compose` there when it says `compose`.
 
 A `data only` row is a CLI or Compose install's data volumes left without a
 container. It can also be another app's volume with a matching name, so check

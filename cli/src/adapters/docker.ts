@@ -137,9 +137,15 @@ export type InspectedContainer = {
   status: string
   /** The first host port published for the server's port, when there is one. */
   hostPort: number | undefined
-  /** The install's folder, from the CLI's label or Compose's, when either is set. */
-  installDir: string | undefined
+  /** The install's folder and the tool that manages it, from the CLI's label or Compose's, when either is set. */
+  installFolder: InstallFolder | undefined
   mounts: ReadonlyArray<InspectedMount>
+}
+
+/** An install's folder, and whether the CLI or Docker Compose manages the install from it. */
+export type InstallFolder = {
+  managedBy: "cli" | "compose"
+  path: string
 }
 
 /** A container's current run, from `docker container inspect`. */
@@ -642,14 +648,16 @@ const readServerHostPort = (portsJson: unknown): number | undefined => {
   return publishedPorts.at(0)
 }
 
-/** The install folder from the CLI's label, else Compose's. Empty values count as missing. */
-const readInstallDir = (labelsJson: unknown): string | undefined => {
+/** The install folder from the CLI's label, else Compose's, with the tool whose label it came from. Empty values count as missing. */
+const readInstallFolder = (labelsJson: unknown): InstallFolder | undefined => {
   if (!isJsonObject(labelsJson)) return undefined
   const cliLabel = labelsJson[INSTALL_DIR_LABEL]
   const composeLabel = labelsJson[COMPOSE_WORKING_DIR_LABEL]
 
-  if (typeof cliLabel === "string" && cliLabel) return cliLabel
-  if (typeof composeLabel === "string" && composeLabel) return composeLabel
+  if (typeof cliLabel === "string" && cliLabel) return { managedBy: "cli", path: cliLabel }
+  if (typeof composeLabel === "string" && composeLabel) {
+    return { managedBy: "compose", path: composeLabel }
+  }
   return undefined
 }
 
@@ -668,7 +676,7 @@ const readInspectedContainer = (line: string): InspectedContainer | undefined =>
     usesVaultCortexImage: isVaultCortexImage(image),
     status,
     hostPort: readServerHostPort(ports),
-    installDir: readInstallDir(labels),
+    installFolder: readInstallFolder(labels),
     mounts: readInspectedMounts(mounts),
   }
 }

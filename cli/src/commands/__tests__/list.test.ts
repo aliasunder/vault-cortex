@@ -17,7 +17,7 @@ const container = (
     usesVaultCortexImage: true,
     status: "running",
     hostPort: 8000,
-    installDir: undefined,
+    installFolder: undefined,
     mounts: [{ type: "bind", name: "", destination: "/vault" }],
     ...overrides,
   }
@@ -32,7 +32,7 @@ const dockerListing = (sources: InstallSources): DockerRunner => {
 }
 
 const UNKNOWN_FOLDER_NOTE =
-  "Folder unknown: a CLI install records its folder each time start, restart or upgrade re-creates it.\n" +
+  "Unknown manager and folder: a CLI install records its folder each time start, restart or upgrade re-creates it.\n" +
   "A CLI install's folder is where its .env is: by default vault-cortex inside the folder you first ran init from."
 
 const DATA_ONLY_NOTE =
@@ -44,7 +44,15 @@ describe("runList", () => {
     const scripted = createScriptedPrompts()
     const docker = dockerListing({
       containers: [
-        container({ name: "work", hostPort: 8001, installDir: "/vaults/work" }),
+        container({
+          name: "work",
+          hostPort: 8001,
+          installFolder: { managedBy: "cli", path: "/vaults/work" },
+        }),
+        container({
+          name: "team",
+          installFolder: { managedBy: "compose", path: "/srv/team" },
+        }),
         container({ name: "vault-cortex", status: "exited" }),
       ],
       volumeNames: ["old_mcp_data"],
@@ -55,22 +63,25 @@ describe("runList", () => {
     expect(exitCode).toBe(0)
     expect(scripted.prints).toEqual([
       [
-        "NAME          MODE   STATE      PORT  FOLDER",
-        "old           local  data only  —     —",
-        "vault-cortex  local  stopped    8000  unknown",
-        "work          local  running    8001  /vaults/work",
+        "NAME          MODE   STATE      PORT  MANAGED BY  FOLDER",
+        "old           local  data only  —     —           —",
+        "team          local  running    8000  compose     /srv/team",
+        "vault-cortex  local  stopped    8000  unknown     unknown",
+        "work          local  running    8001  cli         /vaults/work",
       ].join("\n"),
     ])
     expect(scripted.logs).toEqual([UNKNOWN_FOLDER_NOTE, DATA_ONLY_NOTE])
     expect(scripted.outros).toEqual([
-      "Manage an install from its folder: --dir for a CLI install, docker compose there for a Compose install.",
+      "Manage an install from its folder: pass the folder as --dir when MANAGED BY says cli, and run docker compose there when it says compose.",
     ])
   })
 
-  it("adds no note when every container has its folder and no data-only row shows", async () => {
+  it("adds no note when every container has its manager and folder and no data-only row shows", async () => {
     const scripted = createScriptedPrompts()
     const docker = dockerListing({
-      containers: [container({ name: "work", installDir: "/vaults/work" })],
+      containers: [
+        container({ name: "work", installFolder: { managedBy: "cli", path: "/vaults/work" } }),
+      ],
       volumeNames: [],
     })
 
@@ -78,18 +89,23 @@ describe("runList", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.prints).toEqual([
-      ["NAME  MODE   STATE    PORT  FOLDER", "work  local  running  8000  /vaults/work"].join("\n"),
+      [
+        "NAME  MODE   STATE    PORT  MANAGED BY  FOLDER",
+        "work  local  running  8000  cli         /vaults/work",
+      ].join("\n"),
     ])
     expect(scripted.logs).toEqual([])
     expect(scripted.outros).toEqual([
-      "Manage an install from its folder: --dir for a CLI install, docker compose there for a Compose install.",
+      "Manage an install from its folder: pass the folder as --dir when MANAGED BY says cli, and run docker compose there when it says compose.",
     ])
   })
 
-  it("gives only the data-only note when every container has its folder", async () => {
+  it("gives only the data-only note when every container has its manager and folder", async () => {
     const scripted = createScriptedPrompts()
     const docker = dockerListing({
-      containers: [container({ name: "work", installDir: "/vaults/work" })],
+      containers: [
+        container({ name: "work", installFolder: { managedBy: "cli", path: "/vaults/work" } }),
+      ],
       volumeNames: ["old_mcp_data"],
     })
 
@@ -98,15 +114,15 @@ describe("runList", () => {
     expect(exitCode).toBe(0)
     expect(scripted.prints).toEqual([
       [
-        "NAME  MODE   STATE      PORT  FOLDER",
-        "old   local  data only  —     —",
-        "work  local  running    8000  /vaults/work",
+        "NAME  MODE   STATE      PORT  MANAGED BY  FOLDER",
+        "old   local  data only  —     —           —",
+        "work  local  running    8000  cli         /vaults/work",
       ].join("\n"),
     ])
     expect(scripted.logs).toEqual([DATA_ONLY_NOTE])
   })
 
-  it("gives only the folder note when no data-only row shows", async () => {
+  it("gives only the unknown manager and folder note when no data-only row shows", async () => {
     const scripted = createScriptedPrompts()
     const docker = dockerListing({
       containers: [container({ name: "vault-cortex", status: "exited" })],
@@ -118,8 +134,8 @@ describe("runList", () => {
     expect(exitCode).toBe(0)
     expect(scripted.prints).toEqual([
       [
-        "NAME          MODE   STATE    PORT  FOLDER",
-        "vault-cortex  local  stopped  8000  unknown",
+        "NAME          MODE   STATE    PORT  MANAGED BY  FOLDER",
+        "vault-cortex  local  stopped  8000  unknown     unknown",
       ].join("\n"),
     ])
     expect(scripted.logs).toEqual([UNKNOWN_FOLDER_NOTE])
@@ -133,7 +149,10 @@ describe("runList", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.prints).toEqual([
-      ["NAME  MODE   STATE      PORT  FOLDER", "old   local  data only  —     —"].join("\n"),
+      [
+        "NAME  MODE   STATE      PORT  MANAGED BY  FOLDER",
+        "old   local  data only  —     —           —",
+      ].join("\n"),
     ])
     expect(scripted.logs).toEqual([DATA_ONLY_NOTE])
   })
@@ -189,7 +208,9 @@ describe("runList", () => {
     const scripted = createScriptedPrompts()
     const docker = {
       ...dockerReady,
-      listContainers: () => [container({ name: "work", installDir: "/home/jane/work" })],
+      listContainers: () => [
+        container({ name: "work", installFolder: { managedBy: "cli", path: "/home/jane/work" } }),
+      ],
       listVolumeNames: () => undefined,
     }
 

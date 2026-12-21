@@ -12,7 +12,7 @@ import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { runInit } from "../init.js"
-import { LOCAL_IMAGE, type DockerRunner } from "../../adapters/docker.js"
+import { LOCAL_IMAGE, type DockerRunner, type InstallFolder } from "../../adapters/docker.js"
 import { parseEnvValues, readEnvInstanceName } from "../../rules/env-values.js"
 
 import {
@@ -4000,20 +4000,22 @@ describe("runInit re-run keeps the instance identity", () => {
 })
 
 describe("runInit names the installs already on the machine", () => {
-  const listingOneInstall = (installDir: string | undefined): DockerRunner["listContainers"] => {
+  const listingOneInstall = (
+    installFolder: InstallFolder | undefined,
+  ): DockerRunner["listContainers"] => {
     return () => [
       {
         name: "vault-cortex",
         usesVaultCortexImage: true,
         status: "running",
         hostPort: 8000,
-        installDir,
+        installFolder,
         mounts: [{ type: "bind", name: "", destination: "/vault" }],
       },
     ]
   }
 
-  it("names the existing install's folder in the name-in-use question", async () => {
+  it("names the existing install's manager and folder in the name-in-use question", async () => {
     const scripted = createScriptedPrompts(["own-name", "work", "8001", [], false])
 
     const exitCode = await runInit(
@@ -4022,7 +4024,7 @@ describe("runInit names the installs already on the machine", () => {
         prompts: scripted.prompts,
         docker: {
           ...dockerWithExisting(["vault-cortex"]),
-          listContainers: listingOneInstall("/home/jane/vault-cortex"),
+          listContainers: listingOneInstall({ managedBy: "cli", path: "/home/jane/vault-cortex" }),
         },
         fetchFn: fetchNever,
       },
@@ -4030,7 +4032,7 @@ describe("runInit names the installs already on the machine", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.asked[0]).toBe(
-      'An install named "vault-cortex" already exists on this machine, in /home/jane/vault-cortex.\n' +
+      'An install named "vault-cortex" already exists on this machine, as a CLI install in /home/jane/vault-cortex.\n' +
         "To use that install instead, press Ctrl-C and use that folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
         "What should this install do?",
     )
@@ -4064,7 +4066,7 @@ describe("runInit names the installs already on the machine", () => {
         prompts: scripted.prompts,
         docker: {
           ...dockerReadyEmptyHost,
-          listContainers: listingOneInstall("/home/jane/vault-cortex"),
+          listContainers: listingOneInstall({ managedBy: "compose", path: "/srv/vault-cortex" }),
         },
         fetchFn: fetchNever,
       },
@@ -4072,7 +4074,7 @@ describe("runInit names the installs already on the machine", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.logs).toEqual([
-      "This machine already has Vault Cortex installs: vault-cortex (/home/jane/vault-cortex).\n" +
+      "This machine already has Vault Cortex installs: vault-cortex (a Compose install in /srv/vault-cortex).\n" +
         "To manage one of them instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install.",
       `${join(targetDir, ".env")} — created`,
       "Generated MCP auth token (saved to .env).",
@@ -4118,7 +4120,9 @@ describe("runInit names the installs already on the machine", () => {
   })
 
   it("reads no install list when Docker is not running", async () => {
-    const listContainers = vi.fn(listingOneInstall("/home/jane/vault-cortex"))
+    const listContainers = vi.fn(
+      listingOneInstall({ managedBy: "cli", path: "/home/jane/vault-cortex" }),
+    )
     const scripted = createScriptedPrompts([[], false])
 
     const exitCode = await runInit(

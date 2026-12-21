@@ -16,7 +16,7 @@ const vaultCortexContainer = (
     usesVaultCortexImage: true,
     status: "running",
     hostPort: 8000,
-    installDir: undefined,
+    installFolder: undefined,
     mounts: [],
     ...overrides,
   }
@@ -41,7 +41,11 @@ describe("INSTALL_VOLUME_SUFFIXES", () => {
 describe("buildContainerInstalls", () => {
   it("gives one row per Vault Cortex container, sorted by name, and leaves out other images", () => {
     const containers = [
-      vaultCortexContainer({ name: "work", installDir: "/home/jane/work", mounts: [bindVault] }),
+      vaultCortexContainer({
+        name: "work",
+        installFolder: { managedBy: "cli", path: "/home/jane/work" },
+        mounts: [bindVault],
+      }),
       vaultCortexContainer({ name: "postgres", usesVaultCortexImage: false, mounts: [bindVault] }),
       vaultCortexContainer({ name: "home", status: "exited", hostPort: undefined }),
     ]
@@ -53,7 +57,7 @@ describe("buildContainerInstalls", () => {
         mode: "unknown",
         state: "stopped",
         hostPort: undefined,
-        installDir: undefined,
+        installFolder: undefined,
       },
       {
         kind: "container",
@@ -61,21 +65,21 @@ describe("buildContainerInstalls", () => {
         mode: "local",
         state: "running",
         hostPort: 8000,
-        installDir: "/home/jane/work",
+        installFolder: { managedBy: "cli", path: "/home/jane/work" },
       },
     ])
   })
 })
 
 describe("buildInstallList", () => {
-  it("reads each Vault Cortex container's mode, state, port and folder, sorted by name", () => {
+  it("reads each Vault Cortex container's mode, state, port, manager and folder, sorted by name", () => {
     const installRows = buildInstallList({
       containers: [
         vaultCortexContainer({
           name: "work",
           status: "restarting",
           hostPort: 8001,
-          installDir: "/vaults/work",
+          installFolder: { managedBy: "compose", path: "/vaults/work" },
           mounts: [bindVault],
         }),
         vaultCortexContainer({
@@ -96,7 +100,7 @@ describe("buildInstallList", () => {
         mode: "unknown",
         state: "running",
         hostPort: 8000,
-        installDir: undefined,
+        installFolder: undefined,
       },
       {
         kind: "container",
@@ -104,7 +108,7 @@ describe("buildInstallList", () => {
         mode: "remote",
         state: "stopped",
         hostPort: undefined,
-        installDir: undefined,
+        installFolder: undefined,
       },
       {
         kind: "container",
@@ -112,7 +116,7 @@ describe("buildInstallList", () => {
         mode: "local",
         state: "restarting",
         hostPort: 8001,
-        installDir: "/vaults/work",
+        installFolder: { managedBy: "compose", path: "/vaults/work" },
       },
     ])
   })
@@ -254,7 +258,7 @@ describe("buildInstallList", () => {
 })
 
 describe("formatInstallTable", () => {
-  it("pads each column to its widest cell, with unknown for a container with no folder and a dash for a missing port and what a data-only row lacks", () => {
+  it("pads each column to its widest cell, with the manager beside the folder, unknown for a container with neither, and a dash for a missing port and what a data-only row lacks", () => {
     const installRows: InstallRow[] = [
       {
         kind: "container",
@@ -262,7 +266,15 @@ describe("formatInstallTable", () => {
         mode: "local",
         state: "running",
         hostPort: 8000,
-        installDir: "/home/jane/vault-cortex",
+        installFolder: { managedBy: "cli", path: "/home/jane/vault-cortex" },
+      },
+      {
+        kind: "container",
+        instanceName: "team",
+        mode: "remote",
+        state: "running",
+        hostPort: 8001,
+        installFolder: { managedBy: "compose", path: "/srv/team" },
       },
       {
         kind: "container",
@@ -270,17 +282,18 @@ describe("formatInstallTable", () => {
         mode: "unknown",
         state: "stopped",
         hostPort: undefined,
-        installDir: undefined,
+        installFolder: undefined,
       },
       { kind: "data-only", instanceName: "old", mode: "remote" },
     ]
 
     expect(formatInstallTable(installRows)).toBe(
       [
-        "NAME          MODE     STATE      PORT  FOLDER",
-        "vault-cortex  local    running    8000  /home/jane/vault-cortex",
-        "work          unknown  stopped    —     unknown",
-        "old           remote   data only  —     —",
+        "NAME          MODE     STATE      PORT  MANAGED BY  FOLDER",
+        "vault-cortex  local    running    8000  cli         /home/jane/vault-cortex",
+        "team          remote   running    8001  compose     /srv/team",
+        "work          unknown  stopped    —     unknown     unknown",
+        "old           remote   data only  —     —           —",
       ].join("\n"),
     )
   })

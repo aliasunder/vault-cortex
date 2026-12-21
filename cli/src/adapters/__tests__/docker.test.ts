@@ -1088,7 +1088,7 @@ const CLI_LOCAL_CONTAINER = {
   usesVaultCortexImage: true,
   status: "running",
   hostPort: 8001,
-  installDir: "/Users/Jane Doe/vaults/work",
+  installFolder: { managedBy: "cli", path: "/Users/Jane Doe/vaults/work" },
   mounts: [
     { type: "bind", name: "", destination: "/vault" },
     { type: "volume", name: "work_mcp_data", destination: "/data" },
@@ -1100,12 +1100,12 @@ const FOREIGN_CONTAINER = {
   usesVaultCortexImage: false,
   status: "running",
   hostPort: undefined,
-  installDir: undefined,
+  installFolder: undefined,
   mounts: [{ type: "volume", name: "app_mcp_data", destination: "/var/lib/postgresql/data" }],
 }
 
 describe("parseInspectedContainers", () => {
-  it("reads every container, whatever its image, with its folder, port and mounts", () => {
+  it("reads every container, whatever its image, with its folder and manager, port and mounts", () => {
     const inspectOutput = [CLI_LOCAL_LINE, COMPOSE_REMOTE_LINE, FOREIGN_LINE].join("\n")
 
     expect(parseInspectedContainers(inspectOutput)).toEqual([
@@ -1115,14 +1115,14 @@ describe("parseInspectedContainers", () => {
         usesVaultCortexImage: true,
         status: "exited",
         hostPort: 8000,
-        installDir: "/srv/vault-cortex",
+        installFolder: { managedBy: "compose", path: "/srv/vault-cortex" },
         mounts: [{ type: "volume", name: "vault-cortex_vault_data", destination: "/vault" }],
       },
       FOREIGN_CONTAINER,
     ])
   })
 
-  it("prefers the CLI's folder label over Compose's", () => {
+  it("prefers the CLI's folder label over Compose's, and names the CLI as the manager", () => {
     const inspectOutput = inspectedLine({
       name: "/work",
       image: LOCAL_IMAGE,
@@ -1136,8 +1136,8 @@ describe("parseInspectedContainers", () => {
     })
 
     expect(
-      parseInspectedContainers(inspectOutput).map((container) => container.installDir),
-    ).toEqual(["/cli/folder"])
+      parseInspectedContainers(inspectOutput).map((container) => container.installFolder),
+    ).toEqual([{ managedBy: "cli", path: "/cli/folder" }])
   })
 
   it("gives no port for a random host port and no folder for an empty label", () => {
@@ -1156,7 +1156,7 @@ describe("parseInspectedContainers", () => {
         usesVaultCortexImage: true,
         status: "created",
         hostPort: undefined,
-        installDir: undefined,
+        installFolder: undefined,
         mounts: [],
       },
     ])
@@ -1315,7 +1315,7 @@ describe("listContainers", () => {
       usesVaultCortexImage: true,
       status: "running",
       hostPort: undefined,
-      installDir: undefined,
+      installFolder: undefined,
       mounts: [],
     }
 

@@ -3,7 +3,7 @@
 
 import { styleText } from "node:util"
 
-import type { DaemonStatus, Mode } from "../adapters/docker.js"
+import type { DaemonStatus, InstallFolder, Mode } from "../adapters/docker.js"
 import type { ContainerInstall } from "./install-list.js"
 
 /**
@@ -244,7 +244,7 @@ const CLI_DEFAULT_FOLDER_HINT =
  * `docker run` by hand.
  */
 export const UNKNOWN_FOLDER_NOTE =
-  "Folder unknown: a CLI install records its folder each time start, restart or upgrade re-creates it.\n" +
+  "Unknown manager and folder: a CLI install records its folder each time start, restart or upgrade re-creates it.\n" +
   CLI_DEFAULT_FOLDER_HINT
 
 /** Said under the table when it shows volumes with no container. */
@@ -260,7 +260,18 @@ export const DATA_ONLY_NOTE =
  */
 const MANAGE_FROM_FOLDER = "--dir for a CLI install, docker compose there for a Compose install"
 
-export const LIST_OUTRO = `Manage an install from its folder: ${MANAGE_FROM_FOLDER}.`
+export const LIST_OUTRO =
+  "Manage an install from its folder: pass the folder as --dir when MANAGED BY says cli, and run docker compose there when it says compose."
+
+/** Which tool manages an install, and from which folder, so the reader knows which way to manage it. */
+const describeInstallFolder = (installFolder: InstallFolder): string => {
+  switch (installFolder.managedBy) {
+    case "cli":
+      return `a CLI install in ${installFolder.path}`
+    case "compose":
+      return `a Compose install in ${installFolder.path}`
+  }
+}
 
 /**
  * Said by init before it sets up a new install on a machine that already has
@@ -271,12 +282,15 @@ export const describeOtherInstalls = (
   containerInstalls: ReadonlyArray<ContainerInstall>,
 ): string => {
   const installLabels = containerInstalls.map((install) => {
-    return `${install.instanceName} (${install.installDir ?? "folder unknown"})`
+    const installLabel = install.installFolder
+      ? describeInstallFolder(install.installFolder)
+      : "folder unknown"
+    return `${install.instanceName} (${installLabel})`
   })
 
   // An install shown as "folder unknown" gives the user no folder to pass
   // with --dir, so the message adds where a CLI install's folder usually is.
-  const hasInstallWithUnknownFolder = containerInstalls.some((install) => !install.installDir)
+  const hasInstallWithUnknownFolder = containerInstalls.some((install) => !install.installFolder)
 
   return [
     `This machine already has Vault Cortex installs: ${installLabels.join(", ")}.`,
@@ -288,16 +302,16 @@ export const describeOtherInstalls = (
 /**
  * The question init asks when the name is taken, with how a user who ran init
  * from the wrong folder can stop and use that install instead. It names the
- * existing install's folder when Docker knows it, and otherwise says where a
- * CLI install's folder usually is.
+ * existing install's folder and manager when Docker knows them, and otherwise
+ * says where a CLI install's folder usually is.
  */
 export const buildInUseNameQuestion = (params: {
   requestedName: string
-  existingInstallDir: string | undefined
+  existingInstallFolder: InstallFolder | undefined
 }): string => {
-  const { requestedName, existingInstallDir } = params
+  const { requestedName, existingInstallFolder } = params
 
-  if (!existingInstallDir) {
+  if (!existingInstallFolder) {
     return (
       `An install named "${requestedName}" already exists on this machine (its container or data volumes are here).\n` +
       `To use that install instead, press Ctrl-C and use its folder: ${MANAGE_FROM_FOLDER}.\n` +
@@ -306,7 +320,7 @@ export const buildInUseNameQuestion = (params: {
     )
   }
   return (
-    `An install named "${requestedName}" already exists on this machine, in ${existingInstallDir}.\n` +
+    `An install named "${requestedName}" already exists on this machine, as ${describeInstallFolder(existingInstallFolder)}.\n` +
     `To use that install instead, press Ctrl-C and use that folder: ${MANAGE_FROM_FOLDER}.\n` +
     "What should this install do?"
   )

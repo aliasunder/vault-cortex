@@ -14,7 +14,7 @@ import {
 } from "../messages.js"
 
 describe("describeOtherInstalls", () => {
-  it("names each install with its folder, and where a CLI install's folder is when one is unknown", () => {
+  it("names each install with its manager and folder, and where a CLI install's folder is when one is unknown", () => {
     const message = describeOtherInstalls([
       {
         kind: "container",
@@ -22,7 +22,7 @@ describe("describeOtherInstalls", () => {
         mode: "local",
         state: "stopped",
         hostPort: 8000,
-        installDir: undefined,
+        installFolder: undefined,
       },
       {
         kind: "container",
@@ -30,12 +30,20 @@ describe("describeOtherInstalls", () => {
         mode: "local",
         state: "running",
         hostPort: 8001,
-        installDir: "/vaults/work",
+        installFolder: { managedBy: "cli", path: "/vaults/work" },
+      },
+      {
+        kind: "container",
+        instanceName: "team",
+        mode: "remote",
+        state: "running",
+        hostPort: 8002,
+        installFolder: { managedBy: "compose", path: "/srv/team" },
       },
     ])
 
     expect(message).toBe(
-      "This machine already has Vault Cortex installs: vault-cortex (folder unknown), work (/vaults/work).\n" +
+      "This machine already has Vault Cortex installs: vault-cortex (folder unknown), work (a CLI install in /vaults/work), team (a Compose install in /srv/team).\n" +
         "To manage one of them instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
         "A CLI install's folder is where its .env is: by default vault-cortex inside the folder you first ran init from.",
     )
@@ -49,26 +57,39 @@ describe("describeOtherInstalls", () => {
         mode: "local",
         state: "running",
         hostPort: 8001,
-        installDir: "/vaults/work",
+        installFolder: { managedBy: "cli", path: "/vaults/work" },
       },
     ])
 
     expect(message).toBe(
-      "This machine already has Vault Cortex installs: work (/vaults/work).\n" +
+      "This machine already has Vault Cortex installs: work (a CLI install in /vaults/work).\n" +
         "To manage one of them instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install.",
     )
   })
 })
 
 describe("buildInUseNameQuestion", () => {
-  it("names the existing install's folder and how to manage it from there", () => {
+  it("names the existing CLI install's folder and how to manage it from there", () => {
     const question = buildInUseNameQuestion({
       requestedName: "vault-cortex",
-      existingInstallDir: "/home/jane/vault-cortex",
+      existingInstallFolder: { managedBy: "cli", path: "/home/jane/vault-cortex" },
     })
 
     expect(question).toBe(
-      'An install named "vault-cortex" already exists on this machine, in /home/jane/vault-cortex.\n' +
+      'An install named "vault-cortex" already exists on this machine, as a CLI install in /home/jane/vault-cortex.\n' +
+        "To use that install instead, press Ctrl-C and use that folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
+        "What should this install do?",
+    )
+  })
+
+  it("names the existing install as a Compose install when Compose manages it", () => {
+    const question = buildInUseNameQuestion({
+      requestedName: "vault-cortex",
+      existingInstallFolder: { managedBy: "compose", path: "/srv/vault-cortex" },
+    })
+
+    expect(question).toBe(
+      'An install named "vault-cortex" already exists on this machine, as a Compose install in /srv/vault-cortex.\n' +
         "To use that install instead, press Ctrl-C and use that folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
         "What should this install do?",
     )
@@ -77,7 +98,7 @@ describe("buildInUseNameQuestion", () => {
   it("says where a CLI install's folder usually is when the existing install's folder is unknown", () => {
     const question = buildInUseNameQuestion({
       requestedName: "work",
-      existingInstallDir: undefined,
+      existingInstallFolder: undefined,
     })
 
     expect(question).toBe(

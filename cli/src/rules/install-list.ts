@@ -1,6 +1,6 @@
 /** Works out the installs on a machine from its containers and volumes, and lays them out for `list`. */
 
-import type { InspectedContainer, InspectedMount, Mode } from "../adapters/docker.js"
+import type { InspectedContainer, InspectedMount, InstallFolder, Mode } from "../adapters/docker.js"
 import { describeInvalidInstanceName } from "./env-values.js"
 
 /** Every container and every volume name on the machine, for working out its installs. */
@@ -21,7 +21,7 @@ export type ContainerInstall = {
   mode: InstallMode
   state: ContainerState
   hostPort: number | undefined
-  installDir: string | undefined
+  installFolder: InstallFolder | undefined
 }
 
 /** Data volumes named like an install's, with no container using them. */
@@ -83,7 +83,7 @@ const buildContainerRow = (container: InspectedContainer): ContainerInstall => {
     mode: readContainerMode(container.mounts),
     state: readContainerState(container.status),
     hostPort: container.hostPort,
-    installDir: container.installDir,
+    installFolder: container.installFolder,
   }
 }
 
@@ -161,9 +161,13 @@ export const buildInstallList = (sources: InstallSources): InstallRow[] => {
   return [...containerRows, ...dataOnlyRows].sort(compareInstanceNames)
 }
 
-const TABLE_HEADINGS = ["NAME", "MODE", "STATE", "PORT", "FOLDER"]
+const TABLE_HEADINGS = ["NAME", "MODE", "STATE", "PORT", "MANAGED BY", "FOLDER"]
 
-/** A data-only row has no port or folder at all, so both cells take the dash a container's missing port takes. */
+/**
+ * A data-only row has no port, manager or folder at all, so those cells take the
+ * dash a container's missing port takes. A container with neither tool's label
+ * reads "unknown" in both the manager and folder cells.
+ */
 const formatRowCells = (row: InstallRow): string[] => {
   switch (row.kind) {
     case "container":
@@ -172,10 +176,11 @@ const formatRowCells = (row: InstallRow): string[] => {
         row.mode,
         row.state,
         row.hostPort ? String(row.hostPort) : "—",
-        row.installDir ?? "unknown",
+        row.installFolder?.managedBy ?? "unknown",
+        row.installFolder?.path ?? "unknown",
       ]
     case "data-only":
-      return [row.instanceName, row.mode, "data only", "—", "—"]
+      return [row.instanceName, row.mode, "data only", "—", "—", "—"]
   }
 }
 
