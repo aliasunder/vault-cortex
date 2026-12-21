@@ -1016,7 +1016,7 @@ export const buildMemberHandOff = (params: {
 
 /** The note when the hand-off's address names this computer. */
 export const buildLoopbackMemberNote = (mcpUrl: string): string => {
-  return `${mcpUrl} works only on this computer. For a member on another computer, give the server an https address first, as the local guide shows: ${SETUP_GUIDE_URLS.local}${SHARING_SECTION}`
+  return `${mcpUrl} works only on this computer. For a member on another computer, give the server an https address that computer can reach, as the local guide shows: ${SETUP_GUIDE_URLS.local}${SHARING_SECTION}`
 }
 
 /**

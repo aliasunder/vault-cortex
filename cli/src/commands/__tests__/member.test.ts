@@ -154,7 +154,7 @@ const fetchSetup: typeof fetch = async () => {
 }
 
 const LOOPBACK_NOTE =
-  "http://localhost:8000/mcp works only on this computer. For a member on another computer, give the server an https address first, as the local guide shows: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people"
+  "http://localhost:8000/mcp works only on this computer. For a member on another computer, give the server an https address that computer can reach, as the local guide shows: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people"
 
 describe("runMemberAdd on a running install", () => {
   it("writes the entry over the template line, re-creates the container and prints the secret once", async () => {
@@ -563,7 +563,7 @@ describe("runMemberAdd on an install that does not run", () => {
         `  Address: https://localhost:8443/mcp\n  Secret:\n    ${NEW_SECRET}`,
     ])
     expect(scripted.warnings).toEqual([
-      "https://localhost:8443/mcp works only on this computer. For a member on another computer, give the server an https address first, as the local guide shows: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people",
+      "https://localhost:8443/mcp works only on this computer. For a member on another computer, give the server an https address that computer can reach, as the local guide shows: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people",
     ])
   })
 
