@@ -20,13 +20,13 @@ import {
   describeUnprintableInstallFolder,
   describeUntrustedInstallFolder,
 } from "../rules/install-folder.js"
-import { isVaultCortexImage } from "../rules/install-list.js"
 import {
   buildDaemonUnavailableMessage,
   buildNoEnvFoundMessage,
   describeEnvFix,
   describeForeignInstanceContainer,
 } from "../rules/messages.js"
+import { isVaultCortexImage } from "../rules/vault-cortex-image.js"
 
 /**
  * An init'd deployment on disk, reconstructed from its .env file: the

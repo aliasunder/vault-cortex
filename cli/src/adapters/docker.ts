@@ -746,8 +746,8 @@ export const parseInstallContainerLookup = (params: {
   const lookupJson = parseJsonOrUndefined(stdout.trim())
 
   if (!isJsonObject(lookupJson)) return { kind: "unknown" }
-  const { id } = lookupJson
-  const container = readInspectedContainer(lookupJson.container)
+  const { id, container: containerJson } = lookupJson
+  const container = readInspectedContainer(containerJson)
 
   if (typeof id !== "string" || !container) return { kind: "unknown" }
   if (container.name !== instanceName) return { kind: "none" }

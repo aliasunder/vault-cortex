@@ -9,7 +9,6 @@ import type { Prompts } from "../adapters/prompts.js"
 import { generateToken } from "../adapters/token.js"
 import { urlNamesLoopbackHost } from "../rules/bind-address.js"
 import { readEnvPublicUrl, validatePublicUrl, type EnvValues } from "../rules/env-values.js"
-import { isVaultCortexImage } from "../rules/install-list.js"
 import {
   addMemberToEnv,
   describeInvalidMemberName,
@@ -41,6 +40,7 @@ import {
   type OldContainerState,
   type StartStatus,
 } from "../rules/messages.js"
+import { isVaultCortexImage } from "../rules/vault-cortex-image.js"
 import { containerStart } from "../steps/container-start.js"
 import {
   buildDeployment,
@@ -147,12 +147,12 @@ const resolveContainerRestart = (
  */
 const replaceEnvIfUnchanged = (params: {
   envFilePath: string
-  envContent: string
+  oldEnvContent: string
   newEnvContent: string
 }): boolean => {
-  const { envFilePath, envContent, newEnvContent } = params
+  const { envFilePath, oldEnvContent, newEnvContent } = params
 
-  if (envFile.read(envFilePath) !== envContent) return false
+  if (envFile.read(envFilePath) !== oldEnvContent) return false
   envFile.replace(envFilePath, newEnvContent)
   return true
 }
@@ -365,7 +365,7 @@ export const runMemberAdd = async (
   if (containerRestart.kind === "refused") return 1
   const written = replaceEnvIfUnchanged({
     envFilePath: install.envFilePath,
-    envContent: install.envContent,
+    oldEnvContent: install.envContent,
     newEnvContent: addition.envContent,
   })
 
@@ -458,7 +458,7 @@ export const runMemberRemove = async (
   if (stoppedContainerRemoval === "failed") return 1
   const written = replaceEnvIfUnchanged({
     envFilePath: install.envFilePath,
-    envContent: install.envContent,
+    oldEnvContent: install.envContent,
     newEnvContent: removal.envContent,
   })
 

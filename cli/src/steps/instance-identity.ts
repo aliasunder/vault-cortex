@@ -20,11 +20,7 @@ import {
   type EnvValues,
 } from "../rules/env-values.js"
 import { withPublicUrlOverride, type InstanceIdentity } from "../rules/env-edits.js"
-import {
-  buildContainerInstalls,
-  isVaultCortexImage,
-  type ContainerInstall,
-} from "../rules/install-list.js"
+import { buildContainerInstalls, type ContainerInstall } from "../rules/install-list.js"
 import {
   buildInUseNameQuestion,
   describeEnvFix,
@@ -41,6 +37,7 @@ import {
   type PortRequest,
   type PortsInUse,
 } from "../rules/ports.js"
+import { isVaultCortexImage } from "../rules/vault-cortex-image.js"
 import { askFreePort, choosePort } from "./port-prompt.js"
 
 export type InstanceIdentityFlags = {

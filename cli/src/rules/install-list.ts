@@ -8,24 +8,7 @@ import type {
   Mode,
 } from "../adapters/docker.js"
 import { describeInvalidInstanceName } from "./env-values.js"
-
-/** The image on GHCR and on its Docker Hub mirror, which Docker also reports without docker.io/. */
-const VAULT_CORTEX_IMAGE_REPOSITORIES = [
-  "ghcr.io/aliasunder/vault-cortex",
-  "aliasunder/vault-cortex",
-  "docker.io/aliasunder/vault-cortex",
-]
-
-/** True for any tag or digest of the Vault Cortex image. */
-export const isVaultCortexImage = (image: string): boolean => {
-  return VAULT_CORTEX_IMAGE_REPOSITORIES.some((repository) => {
-    return (
-      image === repository ||
-      image.startsWith(`${repository}:`) ||
-      image.startsWith(`${repository}@`)
-    )
-  })
-}
+import { isVaultCortexImage } from "./vault-cortex-image.js"
 
 /** Every container and every volume name on the machine, for working out its installs. */
 export type InstallSources = {
