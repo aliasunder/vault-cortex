@@ -7,6 +7,7 @@ import { runMemberAdd, runMemberList, runMemberRemove } from "../member.js"
 import { envFile } from "../../adapters/env-file.js"
 import {
   LOCAL_IMAGE,
+  REMOTE_IMAGE,
   type DockerRunner,
   type InstallContainer,
   type InstallContainerLookup,
@@ -89,6 +90,12 @@ const runningCli: InstallContainerLookup = { kind: "found", container: installCo
 const exitedCli: InstallContainerLookup = {
   kind: "found",
   container: installContainer({ state: "stopped" }),
+}
+
+/** A running remote install, the only kind whose server can come up in setup mode. */
+const runningRemote: InstallContainerLookup = {
+  kind: "found",
+  container: installContainer({ image: REMOTE_IMAGE }),
 }
 
 /**
@@ -254,9 +261,9 @@ describe("runMemberAdd on a running install", () => {
     )
   })
 
-  it("prints the sign-in steps when the server comes up in setup mode", async () => {
-    const { targetDir } = makeInstall(localEnv())
-    const { docker } = createMemberDocker({ lookups: [runningCli] })
+  it("prints the sign-in steps when a remote server comes up in setup mode", async () => {
+    const { targetDir } = makeInstall(remoteEnv("https://vault.example.com"))
+    const { docker } = createMemberDocker({ lookups: [runningRemote] })
     const scripted = createScriptedPrompts()
 
     const exitCode = await runMemberAdd(
@@ -267,8 +274,7 @@ describe("runMemberAdd on a running install", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.warnings).toEqual([
-      LOOPBACK_NOTE,
-      buildSetupModeMessage({ publicUrl: "http://localhost:8000", targetDir }),
+      buildSetupModeMessage({ publicUrl: "https://vault.example.com", targetDir }),
     ])
     expect(scripted.logs).toEqual([
       "Starting container...",
@@ -445,6 +451,27 @@ describe("runMemberAdd on a running install", () => {
     expect(exitCode).toBe(1)
     expect(scripted.warnings.at(-1)).toBe(
       "Added alex to .env, but the server was not re-created. The old container still runs with the old settings.\n" +
+        `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    )
+  })
+
+  it("says the old container is stopped when it stopped before a start that did not remove it", async () => {
+    const { targetDir } = makeInstall(localEnv())
+    const { docker } = createMemberDocker({
+      lookups: [runningCli, exitedCli],
+      overrides: { stopAndRemoveContainer: () => false },
+    })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberAdd(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchOk, outputIsTerminal: true },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.warnings.at(-1)).toBe(
+      "Added alex to .env, but the server was not re-created. The old container is stopped with the old settings.\n" +
         `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
     )
   })
@@ -940,6 +967,24 @@ describe("runMemberAdd on a remote install", () => {
 })
 
 describe("runMemberRemove", () => {
+  it("refuses a blank name before reading Docker or writing .env", async () => {
+    const envContent = localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`)
+    const { targetDir, envFilePath } = makeInstall(envContent)
+    const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberRemove(
+      "   ",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual(["A member's name can't be empty."])
+    expect(calls).toEqual([])
+    expect(readFileSync(envFilePath, "utf8")).toBe(envContent)
+  })
+
   it("deletes the entry and re-creates a running container", async () => {
     const { targetDir, envFilePath } = makeInstall(
       localEnv(`MEMBER_SECRETS=alex:${SECRET_A},sam:${SECRET_B}`),
@@ -1069,9 +1114,11 @@ describe("runMemberRemove", () => {
     expect(scripted.outros).toEqual(["Member removed."])
   })
 
-  it("prints the sign-in steps when the server comes up in setup mode", async () => {
-    const { targetDir } = makeInstall(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`))
-    const { docker } = createMemberDocker({ lookups: [runningCli] })
+  it("prints the sign-in steps when a remote server comes up in setup mode", async () => {
+    const { targetDir } = makeInstall(
+      remoteEnv("https://vault.example.com", `MEMBER_SECRETS=alex:${SECRET_A}`),
+    )
+    const { docker } = createMemberDocker({ lookups: [runningRemote] })
     const scripted = createScriptedPrompts()
 
     const exitCode = await runMemberRemove(
@@ -1082,7 +1129,7 @@ describe("runMemberRemove", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.warnings).toEqual([
-      buildSetupModeMessage({ publicUrl: "http://localhost:8000", targetDir }),
+      buildSetupModeMessage({ publicUrl: "https://vault.example.com", targetDir }),
     ])
     expect(scripted.logs).toEqual([
       "Starting container...",
