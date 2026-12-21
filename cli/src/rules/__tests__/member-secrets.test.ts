@@ -166,8 +166,8 @@ describe("parseMemberSecrets matches the server's parser", () => {
   // Every Unicode scalar value as a one-character name, so the server's
   // invisible-character pattern, which it does not export, cannot drift from
   // the copy unseen. Surrogate code points can't arrive as UTF-8 text. The
-  // sweep took 1.6 s on the Cloud VM; the time limit leaves room for a loaded
-  // machine.
+  // sweep takes about 1.6 s on a Linux development machine; the time limit
+  // leaves room for a loaded one.
   it("gives the server's verdict for every one-character name", { timeout: 30_000 }, () => {
     const disagreements: string[] = []
 
