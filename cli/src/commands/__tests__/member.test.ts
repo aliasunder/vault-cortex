@@ -45,6 +45,20 @@ const localEnv = (memberLine = "# MEMBER_SECRETS=alex:<secret>,sam:<secret>"): s
   )
 }
 
+/**
+ * A remote .env as init writes it: OBSIDIAN_AUTH_TOKEN makes the CLI read it
+ * as remote, and it has no VAULT_PATH.
+ */
+const remoteEnv = (
+  publicUrl: string,
+  memberLine = "# MEMBER_SECRETS=alex:<secret>,sam:<secret>",
+): string => {
+  return (
+    `MCP_AUTH_TOKEN=${AUTH_TOKEN}\nOBSIDIAN_AUTH_TOKEN=sync-token\nVAULT_NAME=MyVault\n` +
+    `PUBLIC_URL=${publicUrl}\nPORT=8000\n${memberLine}\n`
+  )
+}
+
 /** A temp install folder holding `envContent` as its .env, removed when the test ends. */
 const makeInstall = (envContent: string): { targetDir: string; envFilePath: string } => {
   const targetDir = mkdtempSync(join(tmpdir(), "vault-cli-member-"))
@@ -116,11 +130,11 @@ const allOutput = (scripted: ReturnType<typeof createScriptedPrompts>): string =
 
 const countOccurrences = (text: string, part: string): number => text.split(part).length - 1
 
-/** The start lines both ways to start print, for a local install in `targetDir`. */
-const startWaysLines = (targetDir: string): string => {
+/** The start lines both ways to start print, for an install of `mode` in `targetDir`. */
+const startWaysLines = (targetDir: string, mode: "local" | "remote" = "local"): string => {
   return (
     `  CLI install:     npx vault-cortex@latest start --dir '${targetDir}'\n` +
-    "  Compose install: docker compose in its folder, as its setup guide shows: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#updating"
+    `  Compose install: docker compose in its folder, as its setup guide shows: https://github.com/aliasunder/vault-cortex/blob/main/deploy/${mode}/README.md#updating`
   )
 }
 
@@ -645,6 +659,38 @@ describe("runMemberAdd refusals", () => {
     })
   })
 
+  it("refuses a remote Compose install, linking the remote guide's sharing section", async () => {
+    const { docker, calls } = createMemberDocker({
+      lookups: [
+        {
+          kind: "found",
+          container: installContainer({
+            image: "ghcr.io/aliasunder/vault-cortex:remote",
+            installFolder: { managedBy: "compose", path: "/srv/vault-cortex" },
+          }),
+        },
+      ],
+    })
+
+    const refused = await runRefusedAdd({
+      envContent: remoteEnv("https://vault.example.com"),
+      docker,
+      calls,
+    })
+
+    expect(refused).toEqual({
+      exitCode: 1,
+      targetDir: refused.targetDir,
+      errors: [
+        "This install is managed by Docker Compose, and the vault-cortex commands can't manage a Compose install. Add or remove a member in its .env, as its setup guide shows:\n" +
+          "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people",
+      ],
+      envUnchanged: true,
+      changedCalls: [],
+      secretShown: false,
+    })
+  })
+
   it("refuses a container of another image under the install's name", async () => {
     const { docker, calls } = createMemberDocker({
       lookups: [
@@ -807,6 +853,68 @@ describe("runMemberAdd refusals", () => {
     ])
     expect(readFileSync(envFilePath, "utf8")).toBe(localEnv())
     expect(allOutput(scripted).includes(NEW_SECRET)).toBe(false)
+  })
+})
+
+describe("runMemberAdd on a remote install", () => {
+  /** Runs `member add alex` on a remote install no container holds, and returns what it printed. */
+  const runRemoteAdd = async (publicUrl: string) => {
+    const { targetDir, envFilePath } = makeInstall(remoteEnv(publicUrl))
+    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberAdd(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+    )
+    return { exitCode, targetDir, envFilePath, scripted }
+  }
+
+  /** The hand-off `member add alex` prints with `address`. */
+  const handOffAt = (address: string): string => {
+    return (
+      "Send alex the address and secret below by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n" +
+      `  Address: ${address}\n  Secret:\n    ${NEW_SECRET}`
+    )
+  }
+
+  it("prints PUBLIC_URL as written in the address, where a local install prints its origin", async () => {
+    const { scripted } = await runRemoteAdd("https://vault.example.com:443")
+
+    expect(scripted.prints).toEqual([handOffAt("https://vault.example.com:443/mcp")])
+  })
+
+  it("prints an https address with no loopback note", async () => {
+    const { exitCode, scripted } = await runRemoteAdd("https://vault.example.com")
+
+    expect({ exitCode, prints: scripted.prints, warnings: scripted.warnings }).toEqual({
+      exitCode: 0,
+      prints: [handOffAt("https://vault.example.com/mcp")],
+      warnings: [],
+    })
+  })
+
+  it("links the remote guide's sharing section in the loopback note", async () => {
+    const { scripted } = await runRemoteAdd("http://localhost:8000")
+
+    expect(scripted.warnings).toEqual([
+      "http://localhost:8000/mcp works only on this computer. For a member on another computer, give the server an https address that computer can reach, as the setup guide shows: https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people",
+    ])
+  })
+
+  it("writes the entry and names the remote guide in the start lines when no container holds the name", async () => {
+    const { exitCode, targetDir, envFilePath, scripted } = await runRemoteAdd(
+      "https://vault.example.com",
+    )
+
+    expect(exitCode).toBe(0)
+    expect(readFileSync(envFilePath, "utf8")).toBe(
+      remoteEnv("https://vault.example.com", `MEMBER_SECRETS=alex:${NEW_SECRET}`),
+    )
+    expect(scripted.logs).toEqual([
+      `Added alex to .env. It applies when you start the server:\n${startWaysLines(targetDir, "remote")}`,
+    ])
   })
 })
 
@@ -1121,6 +1229,129 @@ describe("runMemberRemove", () => {
       "Removed alex from .env, but the server was not re-created. The old container still runs with the old settings, so alex can still sign in until it is re-created.\n" +
         `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
     )
+  })
+
+  it("exits 1 when the new container keeps restarting", async () => {
+    const { targetDir } = makeInstall(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`))
+    const { docker } = createMemberDocker({
+      lookups: [runningCli],
+      overrides: {
+        containerState: async () => ({
+          running: false,
+          restartCount: 2,
+          startedAt: "2026-12-21T20:00:00Z",
+          finishedAt: "2026-12-21T20:00:05Z",
+        }),
+        earlierRunLogLines: async () => ["boot failed"],
+      },
+    })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runOnFakeTimers(() => {
+      return runMemberRemove(
+        "alex",
+        { dir: targetDir },
+        { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+      )
+    })
+
+    expect(exitCode).toBe(1)
+    expect(scripted.warnings.at(-1)).toBe(
+      "Removed alex from .env, but the new container kept restarting (see the error above).",
+    )
+    expect(scripted.outros).toEqual([])
+  })
+
+  it("reports a start that throws, with the removal saved", async () => {
+    const { targetDir, envFilePath } = makeInstall(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`))
+    const { docker } = createMemberDocker({ lookups: [runningCli] })
+    const scripted = createScriptedPrompts()
+    vi.spyOn(envFile, "stripQuotedValues").mockImplementationOnce(() => {
+      throw new Error("EACCES: permission denied")
+    })
+    onTestFinished(() => {
+      vi.restoreAllMocks()
+    })
+
+    const exitCode = await runMemberRemove(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchOk, outputIsTerminal: true },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(readFileSync(envFilePath, "utf8")).toBe(localEnv("MEMBER_SECRETS="))
+    expect(scripted.warnings.at(-1)).toBe(
+      "Removed alex from .env, but the start did not complete: EACCES: permission denied\n" +
+        `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    )
+  })
+
+  it("says no server is running when docker run fails after the old container's removal", async () => {
+    const { targetDir } = makeInstall(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`))
+    const { docker, calls } = createMemberDocker({
+      lookups: [runningCli, { kind: "none" }],
+      overrides: { dockerRun: () => false },
+    })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberRemove(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchOk, outputIsTerminal: true },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(calls).toEqual(["lookup:vault-cortex", "rm:vault-cortex", "lookup:vault-cortex"])
+    expect(scripted.warnings.at(-1)).toBe(
+      "Removed alex from .env, but the server was not re-created. No server is running.\n" +
+        `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    )
+  })
+
+  it("says Docker did not answer when the old container can't be read after a failed start", async () => {
+    const { targetDir } = makeInstall(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`))
+    const { docker, calls } = createMemberDocker({
+      lookups: [runningCli, { kind: "unknown" }],
+      overrides: { dockerRun: () => false },
+    })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberRemove(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchOk, outputIsTerminal: true },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(calls).toEqual(["lookup:vault-cortex", "rm:vault-cortex", "lookup:vault-cortex"])
+    expect(scripted.warnings.at(-1)).toBe(
+      "Removed alex from .env, but the server was not re-created. Docker did not say whether the old container is still there.\n" +
+        `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    )
+  })
+
+  it("names the remote guide in a remote install's start lines when no container holds the name", async () => {
+    const { targetDir, envFilePath } = makeInstall(
+      remoteEnv("https://vault.example.com", `MEMBER_SECRETS=alex:${SECRET_A}`),
+    )
+    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberRemove(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(readFileSync(envFilePath, "utf8")).toBe(
+      remoteEnv("https://vault.example.com", "MEMBER_SECRETS="),
+    )
+    expect(scripted.logs).toEqual([
+      "Removed alex from .env. The sign-ins approved with alex's secret end when the server next starts:\n" +
+        startWaysLines(targetDir, "remote"),
+    ])
   })
 })
 
