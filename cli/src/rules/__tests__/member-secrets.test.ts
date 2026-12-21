@@ -118,6 +118,16 @@ describe("parseMemberSecrets matches the server's parser", () => {
       authToken: AUTH_TOKEN,
     },
     {
+      label: "an invisible character in a name and an empty secret",
+      memberSecretsSetting: `al${String.fromCodePoint(0x200b)}ex:`,
+      authToken: AUTH_TOKEN,
+    },
+    {
+      label: "whitespace inside a short secret",
+      memberSecretsSetting: "alex:short secret",
+      authToken: AUTH_TOKEN,
+    },
+    {
       label: "an empty name in entry 1 and no colon in entry 2",
       memberSecretsSetting: `:${SECRET_A},${SECRET_B}`,
       authToken: AUTH_TOKEN,
