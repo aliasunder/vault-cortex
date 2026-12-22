@@ -24,10 +24,11 @@ const MAX_UPLOAD_ATTEMPTS = 3
 // briefly holds a second copy, so the uploads running at once hold at most
 // 2 × MAX_CONCURRENT_UPLOADS × MAX_FILE_BYTES bytes.
 const MAX_CONCURRENT_UPLOADS = 2
-// Each waiting link is a live credential, so few may wait at once: 10 covers a
-// batch of files across two or three agents, and keeps a looping client from
-// growing the map. A link being uploaded is not waiting and does not count.
-const MAX_WAITING_LINKS = 10
+// Each open link, waiting or being uploaded, is a live credential, so few may be
+// open at once: 10 covers a batch of files across two or three agents, and keeps
+// a looping client from growing the map. A link being uploaded counts, because a
+// refused upload returns it to waiting.
+const MAX_OPEN_LINKS = 10
 // 32 random bytes cannot be guessed, so the route needs no rate limit.
 const CODE_BYTES = 32
 // Long enough to tell links apart in a log, too short to rebuild a code from.
@@ -125,14 +126,9 @@ export const createUploadLinks = ({
 
   /** Each claim holds its slot until settleUpload takes its record out of
    *  "uploading"; nothing else deletes such a record. The store holds at most
-   *  MAX_WAITING_LINKS + MAX_CONCURRENT_UPLOADS records, so the count stays
-   *  cheap. */
+   *  MAX_OPEN_LINKS records, so the count stays cheap. */
   const countActiveUploads = (): number => {
     return [...records.values()].filter((record) => record.state === "uploading").length
-  }
-
-  const countWaitingLinks = (): number => {
-    return [...records.values()].filter((record) => record.state === "pending").length
   }
 
   /** Deletes expired records that no request holds. A record being uploaded
@@ -152,9 +148,9 @@ export const createUploadLinks = ({
 
     purgeExpiredLinks()
 
-    if (countWaitingLinks() >= MAX_WAITING_LINKS) {
+    if (records.size >= MAX_OPEN_LINKS) {
       throw new Error(
-        `${MAX_WAITING_LINKS} upload links are already waiting to be used; use one, or wait for one to expire`,
+        `${MAX_OPEN_LINKS} upload links are already waiting or being uploaded; use one, or wait for one to expire`,
       )
     }
 

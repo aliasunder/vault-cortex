@@ -525,7 +525,7 @@ credential, sent as `Authorization: Bearer <code>`. The route exists only while
   identical 404
 - **No rate limit** — a limiter that counted requests before checking the code
   would let anyone sharing the owner's IP block valid uploads, and an
-  unguessable code needs none. At most 10 links wait at once
+  unguessable code needs none. At most 10 links are open at once
 
 ### Client metadata documents
 

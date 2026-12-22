@@ -16,8 +16,8 @@ const TEXT_UPLOAD_MAX_BYTES = 5_242_880
 const CLOCK_START_MS = DateTime.fromISO("2026-12-19T12:00:00.000Z").toMillis()
 // How long a link stays usable: 3 minutes.
 const LINK_TTL_MS = 3 * 60 * 1000
-// How many unused links may wait at once.
-const MAX_WAITING_LINKS = 10
+// How many links may be open at once, waiting or being uploaded.
+const MAX_OPEN_LINKS = 10
 
 const createTestLinks = (maxFileBytes = TEST_MAX_FILE_BYTES): UploadLinks => {
   return createUploadLinks({
@@ -130,7 +130,7 @@ describe("createLink", () => {
     )
     // Had the refused call recorded a link, the last link below would find
     // the store full.
-    for (let linkNumber = 1; linkNumber <= MAX_WAITING_LINKS; linkNumber += 1) {
+    for (let linkNumber = 1; linkNumber <= MAX_OPEN_LINKS; linkNumber += 1) {
       createTestLink(uploadLinks, `attachments/${linkNumber}.png`)
     }
   })
@@ -151,16 +151,16 @@ describe("createLink", () => {
     )
   })
 
-  it("refuses a link past the 10 already waiting", () => {
+  it("refuses a link past the 10 already open", () => {
     const uploadLinks = createTestLinks()
 
-    for (let linkIndex = 0; linkIndex < MAX_WAITING_LINKS; linkIndex += 1) {
+    for (let linkIndex = 0; linkIndex < MAX_OPEN_LINKS; linkIndex += 1) {
       createTestLink(uploadLinks, `attachments/file-${linkIndex}.png`)
     }
 
     expect(() => createTestLink(uploadLinks)).toThrow(
       new Error(
-        "10 upload links are already waiting to be used; use one, or wait for one to expire",
+        "10 upload links are already waiting or being uploaded; use one, or wait for one to expire",
       ),
     )
   })
@@ -169,7 +169,7 @@ describe("createLink", () => {
     const uploadLinks = createTestLinks()
     const firstCode = createTestLink(uploadLinks, "attachments/first.png")
 
-    for (let linkIndex = 1; linkIndex < MAX_WAITING_LINKS; linkIndex += 1) {
+    for (let linkIndex = 1; linkIndex < MAX_OPEN_LINKS; linkIndex += 1) {
       createTestLink(uploadLinks, `attachments/file-${linkIndex}.png`)
     }
     uploadLinks.settleUpload({ upload: requireClaim(uploadLinks, firstCode), outcome: "written" })
@@ -181,7 +181,7 @@ describe("createLink", () => {
     useFakeClock()
     const uploadLinks = createTestLinks()
 
-    for (let linkIndex = 0; linkIndex < MAX_WAITING_LINKS; linkIndex += 1) {
+    for (let linkIndex = 0; linkIndex < MAX_OPEN_LINKS; linkIndex += 1) {
       createTestLink(uploadLinks, `attachments/file-${linkIndex}.png`)
     }
     vi.advanceTimersByTime(LINK_TTL_MS)
@@ -189,16 +189,20 @@ describe("createLink", () => {
     expect(createTestLink(uploadLinks)).toMatch(/^[A-Za-z0-9_-]{43}$/)
   })
 
-  it("does not count links being uploaded toward the cap of 10", () => {
+  it("counts a link being uploaded toward the cap of 10, since a refusal returns it to waiting", () => {
     const uploadLinks = createTestLinks()
     const firstCode = createTestLink(uploadLinks, "attachments/first.png")
 
-    for (let linkIndex = 1; linkIndex < MAX_WAITING_LINKS; linkIndex += 1) {
+    for (let linkIndex = 1; linkIndex < MAX_OPEN_LINKS; linkIndex += 1) {
       createTestLink(uploadLinks, `attachments/file-${linkIndex}.png`)
     }
     requireClaim(uploadLinks, firstCode)
 
-    expect(createTestLink(uploadLinks)).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(() => createTestLink(uploadLinks)).toThrow(
+      new Error(
+        "10 upload links are already waiting or being uploaded; use one, or wait for one to expire",
+      ),
+    )
   })
 
   it("logs the link's path, overwrite and approver under an ID that is not the code", () => {
