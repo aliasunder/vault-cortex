@@ -23,6 +23,7 @@ describe("createMcpServerFactory", () => {
         vaultPath: "/test-vault",
         uploadUrl: TEST_UPLOAD_URL,
         maxFileBytes: 52_428_800,
+        mcpJsonBodyLimitBytes: 5_242_880,
       }),
       config: loadConfig({}),
     })
@@ -48,6 +49,7 @@ describe("createMcpServerFactory", () => {
         vaultPath: "/test-vault",
         uploadUrl: TEST_UPLOAD_URL,
         maxFileBytes: 52_428_800,
+        mcpJsonBodyLimitBytes: 5_242_880,
       }),
       config: loadConfig({ DISABLED_TOOLS: Object.values(TOOL_NAMES).join(",") }),
     })

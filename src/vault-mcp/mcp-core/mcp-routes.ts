@@ -22,7 +22,6 @@ import { logger } from "../../logger.js"
 import { describeErrorForLog } from "../../utils/describe-error.js"
 import { headerAsString } from "../http/utils/header-as-string.js"
 import type { ClientIpResolver } from "../http/client-ip.js"
-import { MCP_JSON_BODY_LIMIT_BYTES } from "./utils/mcp-request-limits.js"
 
 type McpRoutesOptions = {
   vaultPath: string
@@ -48,6 +47,12 @@ type McpRoutesOptions = {
 // token rotation, so thirty a minute is far above any honest rate.
 const MCP_FAILED_AUTH_LIMIT = 30
 const MCP_FAILED_AUTH_WINDOW_MS = 60 * 1000
+
+/** The largest JSON body POST /mcp parses, in bytes. Large note writes need
+ *  room, and the parser runs only after a valid token. Search indexes a canvas
+ *  up to the same size (MAX_INDEXED_CANVAS_BYTES in search/search-row-text.ts),
+ *  so change the two together. */
+export const MCP_JSON_BODY_LIMIT_BYTES = 5 * 1024 * 1024
 
 export const createMcpRoutes = ({
   vaultPath,

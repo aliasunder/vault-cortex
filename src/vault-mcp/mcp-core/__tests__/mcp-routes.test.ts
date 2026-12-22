@@ -213,6 +213,7 @@ const setupHarness = async (
     vaultPath: VAULT_PATH,
     uploadUrl: "http://localhost:8000/upload",
     maxFileBytes: 52_428_800,
+    mcpJsonBodyLimitBytes: 5_242_880,
   })
   const tokenVerifier = { verifyAccessToken } as OAuthTokenVerifier
   const config = opts.config ?? DEFAULT_CONFIG

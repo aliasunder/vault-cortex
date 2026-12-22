@@ -412,7 +412,7 @@ other client with 503. The page has these protections:
   by its /56), the same budget as the OAuth endpoints
 - **Credentials are never stored or logged** — the Obsidian email and
   password go to Obsidian's API once; for a two-factor account they wait
-  in memory for the code (5-minute expiry, single use) and are never
+  in memory for the code (3-minute expiry, single use) and are never
   rendered into a page. Log lines carry the error class and the API's
   error text only
 - **`VAULT_PASSWORD` leaves the server only as a key hash** — the page
@@ -514,7 +514,7 @@ credential, sent as `Authorization: Bearer <code>`. The route exists only while
   `localhost` address, an agent on another computer sends it to whatever
   answers there on its own machine
 - **What a leaked code allows** — one write of the link's path, started within
-  5 minutes, up to `MAX_FILE_BYTES` for an image or PDF and 5 MB for a text
+  3 minutes, up to `MAX_FILE_BYTES` for an image or PDF and 5 MB for a text
   file, with every check `vault_write_file` makes, replacing a file only if the
   link was asked for with `overwrite: true`. The code sits in the agent's
   transcript and shell history
@@ -525,7 +525,7 @@ credential, sent as `Authorization: Bearer <code>`. The route exists only while
   identical 404
 - **No rate limit** — a limiter that counted requests before checking the code
   would let anyone sharing the owner's IP block valid uploads, and an
-  unguessable code needs none. At most 100 links wait at once
+  unguessable code needs none. At most 10 links wait at once
 
 ### Client metadata documents
 

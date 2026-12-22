@@ -14,9 +14,18 @@ const TEST_MAX_FILE_BYTES = 52_428_800
 // 5 MiB, the request limit on /mcp that a text upload keeps.
 const TEXT_UPLOAD_MAX_BYTES = 5_242_880
 const CLOCK_START_MS = DateTime.fromISO("2026-12-19T12:00:00.000Z").toMillis()
+// How long a link stays usable: 3 minutes.
+const LINK_TTL_MS = 3 * 60 * 1000
+// How many unused links may wait at once.
+const MAX_WAITING_LINKS = 10
 
 const createTestLinks = (maxFileBytes = TEST_MAX_FILE_BYTES): UploadLinks => {
-  return createUploadLinks({ vaultPath: "/test-vault", uploadUrl: UPLOAD_URL, maxFileBytes })
+  return createUploadLinks({
+    vaultPath: "/test-vault",
+    uploadUrl: UPLOAD_URL,
+    maxFileBytes,
+    mcpJsonBodyLimitBytes: TEXT_UPLOAD_MAX_BYTES,
+  })
 }
 
 const createTestLink = (uploadLinks: UploadLinks, path = "attachments/scan.pdf"): string => {
@@ -40,9 +49,9 @@ const useFakeClock = (): void => {
 }
 
 describe("limits", () => {
-  it("gives every link 5 minutes, 3 refusals and 5 MiB for a text file", () => {
+  it("gives every link 3 minutes, 3 refusals and 5 MiB for a text file", () => {
     expect(createTestLinks().limits).toEqual({
-      ttlMinutes: 5,
+      ttlMinutes: 3,
       maxAttempts: 3,
       maxTextBytes: TEXT_UPLOAD_MAX_BYTES,
     })
@@ -54,7 +63,7 @@ describe("limits", () => {
 })
 
 describe("createLink", () => {
-  it("returns a 43-character base64url code, and the upload address, expiring in 5 minutes", () => {
+  it("returns a 43-character base64url code, and the upload address, expiring in 3 minutes", () => {
     useFakeClock()
     const uploadLinks = createTestLinks()
 
@@ -67,7 +76,7 @@ describe("createLink", () => {
       code: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
       url: UPLOAD_URL,
       maxBytes: TEST_MAX_FILE_BYTES,
-      expiresAt: "2026-12-19T12:05:00.000Z",
+      expiresAt: "2026-12-19T12:03:00.000Z",
     })
   })
 
@@ -119,9 +128,9 @@ describe("createLink", () => {
     expect(() => createTestLink(uploadLinks, "Projects/Plan.MD")).toThrow(
       new Error('not a file: "Projects/Plan.MD" is a markdown note'),
     )
-    // Had the refused call recorded a link, the 100th link below would find
+    // Had the refused call recorded a link, the last link below would find
     // the store full.
-    for (let linkNumber = 1; linkNumber <= 100; linkNumber += 1) {
+    for (let linkNumber = 1; linkNumber <= MAX_WAITING_LINKS; linkNumber += 1) {
       createTestLink(uploadLinks, `attachments/${linkNumber}.png`)
     }
   })
@@ -142,25 +151,25 @@ describe("createLink", () => {
     )
   })
 
-  it("refuses the 101st pending link", () => {
+  it("refuses a link past the 10 already waiting", () => {
     const uploadLinks = createTestLinks()
 
-    for (let linkIndex = 0; linkIndex < 100; linkIndex += 1) {
+    for (let linkIndex = 0; linkIndex < MAX_WAITING_LINKS; linkIndex += 1) {
       createTestLink(uploadLinks, `attachments/file-${linkIndex}.png`)
     }
 
     expect(() => createTestLink(uploadLinks)).toThrow(
       new Error(
-        "100 upload links are already waiting to be used; use one, or wait for one to expire",
+        "10 upload links are already waiting to be used; use one, or wait for one to expire",
       ),
     )
   })
 
-  it("does not count used links toward the cap of 100", () => {
+  it("does not count used links toward the cap of 10", () => {
     const uploadLinks = createTestLinks()
     const firstCode = createTestLink(uploadLinks, "attachments/first.png")
 
-    for (let linkIndex = 1; linkIndex < 100; linkIndex += 1) {
+    for (let linkIndex = 1; linkIndex < MAX_WAITING_LINKS; linkIndex += 1) {
       createTestLink(uploadLinks, `attachments/file-${linkIndex}.png`)
     }
     uploadLinks.settleUpload({ upload: requireClaim(uploadLinks, firstCode), outcome: "written" })
@@ -168,14 +177,14 @@ describe("createLink", () => {
     expect(createTestLink(uploadLinks)).toMatch(/^[A-Za-z0-9_-]{43}$/)
   })
 
-  it("does not count expired links toward the cap of 100", () => {
+  it("does not count expired links toward the cap of 10", () => {
     useFakeClock()
     const uploadLinks = createTestLinks()
 
-    for (let linkIndex = 0; linkIndex < 100; linkIndex += 1) {
+    for (let linkIndex = 0; linkIndex < MAX_WAITING_LINKS; linkIndex += 1) {
       createTestLink(uploadLinks, `attachments/file-${linkIndex}.png`)
     }
-    vi.advanceTimersByTime(5 * 60 * 1000)
+    vi.advanceTimersByTime(LINK_TTL_MS)
 
     expect(createTestLink(uploadLinks)).toMatch(/^[A-Za-z0-9_-]{43}$/)
   })
@@ -255,7 +264,7 @@ describe("claimUpload", () => {
     const uploadLinks = createTestLinks()
     const code = createTestLink(uploadLinks)
 
-    vi.advanceTimersByTime(5 * 60 * 1000)
+    vi.advanceTimersByTime(LINK_TTL_MS)
 
     expect(uploadLinks.claimUpload(code)).toEqual({ status: "not_found" })
   })
@@ -265,7 +274,7 @@ describe("claimUpload", () => {
     const uploadLinks = createTestLinks()
     const code = createTestLink(uploadLinks)
 
-    vi.advanceTimersByTime(5 * 60 * 1000 - 1000)
+    vi.advanceTimersByTime(LINK_TTL_MS - 1000)
 
     expect(uploadLinks.claimUpload(code).status).toBe("claimed")
   })
@@ -338,7 +347,7 @@ describe("settleUpload", () => {
     const code = createTestLink(uploadLinks)
     const upload = requireClaim(uploadLinks, code)
 
-    vi.advanceTimersByTime(5 * 60 * 1000)
+    vi.advanceTimersByTime(LINK_TTL_MS)
     uploadLinks.settleUpload({ upload, outcome: "refused" })
     vi.setSystemTime(CLOCK_START_MS)
 

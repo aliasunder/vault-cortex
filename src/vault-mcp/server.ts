@@ -17,7 +17,7 @@ import { trashSweeper } from "./vault-operations/trash-sweeper.js"
 import { watchVaultAndBuildIndex } from "./search/file-watcher.js"
 import { createOAuthProvider } from "./oauth/oauth-provider.js"
 import { createOAuthRoutes } from "./oauth/oauth-routes.js"
-import { createMcpRoutes } from "./mcp-core/mcp-routes.js"
+import { createMcpRoutes, MCP_JSON_BODY_LIMIT_BYTES } from "./mcp-core/mcp-routes.js"
 import { computeEnabledToolNames } from "./mcp-core/tool-definitions.js"
 import { TOOL_NAMES } from "./mcp-core/tool-registry.js"
 import { createUploadLinks } from "./uploads/upload-links.js"
@@ -349,6 +349,7 @@ export const startServer = async (): Promise<void> => {
       vaultPath,
       uploadUrl: `${serverUrl.origin}${UPLOAD_ROUTE_PATH}`,
       maxFileBytes: config.maxFileBytes,
+      mcpJsonBodyLimitBytes: MCP_JSON_BODY_LIMIT_BYTES,
     })
 
     // Mounted only when the link tool is served, so with links off, in

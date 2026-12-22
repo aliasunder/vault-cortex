@@ -10,7 +10,7 @@ import {
 } from "../../obsidian-markdown/__tests__/helpers/linear-timing.js"
 import { getUtf8BytePrefix } from "../../../utils/get-utf8-byte-prefix.js"
 import { svgPathData } from "./helpers/svg-path-data.js"
-import { MCP_JSON_BODY_LIMIT_BYTES } from "../../mcp-core/utils/mcp-request-limits.js"
+import { MCP_JSON_BODY_LIMIT_BYTES } from "../../mcp-core/mcp-routes.js"
 import {
   fileTextToIndexedText,
   isCanvasTooLargeToIndex,

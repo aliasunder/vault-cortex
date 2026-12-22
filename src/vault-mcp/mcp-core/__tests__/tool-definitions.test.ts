@@ -132,6 +132,7 @@ const registerToolsCaptured = (
       vaultPath: params.vaultPath,
       uploadUrl: TEST_UPLOAD_URL,
       maxFileBytes: params.config.maxFileBytes,
+      mcpJsonBodyLimitBytes: 5_242_880,
     })
   registerTools({ ...params, uploadLinks, server })
 
@@ -2061,6 +2062,7 @@ describe("vault_get_upload_link", () => {
       vaultPath: "/test-vault",
       uploadUrl: TEST_UPLOAD_URL,
       maxFileBytes: 52_428_800,
+      mcpJsonBodyLimitBytes: 5_242_880,
     })
     const [, , handler] = uploadLinkCallWith({ uploadLinks })
 
@@ -2078,7 +2080,7 @@ describe("vault_get_upload_link", () => {
       url: TEST_UPLOAD_URL,
       method: "PUT",
       headers: { Authorization: `Bearer ${code}` },
-      expires_at: DateTime.fromISO("2026-12-19T12:05:00.000Z").toISO(),
+      expires_at: DateTime.fromISO("2026-12-19T12:03:00.000Z").toISO(),
       max_bytes: 52428800,
       command: `curl -sS --fail-with-body --retry 3 -T '<local file>' -H 'Authorization: Bearer ${code}' '${TEST_UPLOAD_URL}'`,
     })
@@ -2101,6 +2103,7 @@ describe("vault_get_upload_link", () => {
       vaultPath: "/test-vault",
       uploadUrl: TEST_UPLOAD_URL,
       maxFileBytes: 52_428_800,
+      mcpJsonBodyLimitBytes: 5_242_880,
     })
     const [, config, handler] = uploadLinkCallWith({ uploadLinks })
 
@@ -2131,6 +2134,7 @@ describe("vault_get_upload_link", () => {
       vaultPath: "/test-vault",
       uploadUrl: TEST_UPLOAD_URL,
       maxFileBytes: 52_428_800,
+      mcpJsonBodyLimitBytes: 5_242_880,
     })
     const [, , handler] = uploadLinkCallWith({ uploadLinks })
 
@@ -2150,6 +2154,7 @@ describe("vault_get_upload_link", () => {
       vaultPath: "/test-vault",
       uploadUrl: TEST_UPLOAD_URL,
       maxFileBytes: 52_428_800,
+      mcpJsonBodyLimitBytes: 5_242_880,
     })
     const [, , handler] = uploadLinkCallWith({ uploadLinks })
 
@@ -2172,6 +2177,7 @@ describe("vault_get_upload_link", () => {
       vaultPath: "/test-vault",
       uploadUrl: TEST_UPLOAD_URL,
       maxFileBytes: 52_428_800,
+      mcpJsonBodyLimitBytes: 5_242_880,
     })
     const [, , handler] = uploadLinkCallWith({ uploadLinks, logs })
     const registrationLogCount = logs.length
@@ -2220,7 +2226,7 @@ describe("vault_get_upload_link", () => {
     })
 
     expect(behaviorLine).toBe(
-      "Behavior: The link writes one file at path, once, within 5 minutes, up to 1000000 bytes for an image or a PDF and 1000000 bytes for any other file. The upload gets the checks of a write: an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text, and a .canvas, .json or .base file must parse. A refused upload can be sent again; 3 refusals end the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost, so check with vault_list_files before asking for another.",
+      "Behavior: Prepare the file before asking: the link writes one file at path, once, within 3 minutes, up to 1000000 bytes for an image or a PDF and 1000000 bytes for any other file. The upload gets the checks of a write: an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text, and a .canvas, .json or .base file must parse. A refused upload can be sent again; 3 refusals end the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost, so check with vault_list_files before asking for another.",
     )
   })
 })

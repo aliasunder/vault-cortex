@@ -7,13 +7,13 @@ import { createHash, randomBytes } from "node:crypto"
 import { DateTime } from "luxon"
 import type { Logger } from "../../logger.js"
 import { assetOperations } from "../vault-operations/asset-operations.js"
-import { MCP_JSON_BODY_LIMIT_BYTES } from "../mcp-core/utils/mcp-request-limits.js"
 
 // The code is a credential on its own and sits in the agent's transcript and
-// shell history, so its window is short: 5 minutes covers an agent preparing
-// the file and running the returned command, and expiry decides only whether an
-// upload is admitted, so a slow upload begun in time still finishes.
-const UPLOAD_LINK_TTL_MINUTES = 5
+// shell history, so its window is short: the agent prepares the file before it
+// asks for a link, and 3 minutes covers running the returned command after a
+// person approves it. Expiry decides only whether an upload is admitted, so a
+// slow upload begun in time still finishes.
+const UPLOAD_LINK_TTL_MINUTES = 3
 // A refused upload (a wrong format, a cut file, a body over the limit, a body
 // that stops early) can be sent again after a fix; the third refusal ends the
 // link. A failure of the server's own disk is not counted: curl's --retry
@@ -24,10 +24,10 @@ const MAX_UPLOAD_ATTEMPTS = 3
 // briefly holds a second copy, so the uploads running at once hold at most
 // 2 × MAX_CONCURRENT_UPLOADS × MAX_FILE_BYTES bytes.
 const MAX_CONCURRENT_UPLOADS = 2
-// Only keeps a looping client from growing the map without bound: a record
-// holds a path resolveSafePath has capped at MAX_PATH_BYTES (4,095), and 100
-// links in 5 minutes is beyond any batch the tool's use calls for.
-const MAX_STORED_LINKS = 100
+// Each waiting link is a live credential, so few may wait at once: 10 covers a
+// batch of files across two or three agents, and keeps a looping client from
+// growing the map.
+const MAX_STORED_LINKS = 10
 // 32 random bytes cannot be guessed, so the route needs no rate limit.
 const CODE_BYTES = 32
 // Long enough to tell links apart in a log, too short to rebuild a code from.
@@ -104,15 +104,19 @@ export const createUploadLinks = ({
   vaultPath,
   uploadUrl,
   maxFileBytes,
+  mcpJsonBodyLimitBytes,
 }: {
   vaultPath: string
   uploadUrl: string
   maxFileBytes: number
+  /** The largest body POST /mcp parses, so a link writes no larger text file
+   *  than a client could already send. */
+  mcpJsonBodyLimitBytes: number
 }): UploadLinks => {
   const limits: UploadLimits = {
     ttlMinutes: UPLOAD_LINK_TTL_MINUTES,
     maxAttempts: MAX_UPLOAD_ATTEMPTS,
-    maxTextBytes: Math.min(maxFileBytes, MCP_JSON_BODY_LIMIT_BYTES),
+    maxTextBytes: Math.min(maxFileBytes, mcpJsonBodyLimitBytes),
   }
 
   const records = new Map<string, UploadLinkRecord>()

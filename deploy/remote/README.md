@@ -733,7 +733,7 @@ the conversation: `vault_get_upload_link` gives the agent a one-time link and a
 `curl` command that sends the file to `/upload` at your `PUBLIC_URL`.
 
 That route answers without your `MCP_AUTH_TOKEN`: the link's code is its only
-credential, good for one write of that one file, started within 5 minutes (see
+credential, good for one write of that one file, started within 3 minutes (see
 [SECURITY.md](../../SECURITY.md#upload-links)).
 
 In claude.ai, first add your server's domain under Settings → Capabilities →

@@ -33,7 +33,7 @@ export const MAX_INDEXED_HTML_OR_SCRIPT_BYTES = 16 * 1024 * 1024
  *    its size in memory: a 49 MiB canvas kept the server from answering for 9 seconds and took
  *    1.7 GB, at every start too;
  *  - it equals the largest text file a client can write (MCP_JSON_BODY_LIMIT_BYTES in
- *    mcp-core/utils/mcp-request-limits.ts, which this layer cannot import), so any canvas a
+ *    mcp-core/mcp-routes.ts, which this layer cannot import), so any canvas a
  *    client writes stays fully indexed. Change the two together. */
 const MAX_INDEXED_CANVAS_BYTES = 5 * 1024 * 1024
 

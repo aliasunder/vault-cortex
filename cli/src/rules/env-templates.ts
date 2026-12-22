@@ -145,7 +145,7 @@ FILE_TOOLS_ENABLED=true
 # vault_get_upload_link tool and the PUT /upload address it points to, so an
 # agent that can run curl saves a large image, PDF or text file without
 # sending its bytes through the conversation. A link writes one file, once,
-# within 5 minutes: an image or PDF up to MAX_FILE_BYTES, a text file up to
+# within 3 minutes: an image or PDF up to MAX_FILE_BYTES, a text file up to
 # 5 MB. Its one-time code is its only credential, so /upload answers without
 # your MCP token. Needs the file tools and vault_write_file; read-only mode
 # hides it.
@@ -393,7 +393,7 @@ FILE_TOOLS_ENABLED=true
 # vault_get_upload_link tool and the PUT /upload address it points to, so an
 # agent that can run curl saves a large image, PDF or text file without
 # sending its bytes through the conversation. A link writes one file, once,
-# within 5 minutes: an image or PDF up to MAX_FILE_BYTES, a text file up to
+# within 3 minutes: an image or PDF up to MAX_FILE_BYTES, a text file up to
 # 5 MB. Its one-time code is its only credential, so /upload answers without
 # your MCP token. Needs the file tools and vault_write_file; read-only mode
 # hides it.

@@ -228,9 +228,9 @@ const PARENT_FOLDER_IMPORT_RESTRICTION: ImportPattern = {
 }
 
 /**
- * uploads/ builds on mcp-core/ (the route answers with its write-result text
- * and remedies), so mcp-core/ reads the upload store's types only; the link
- * tool takes its limits from the store it is handed.
+ * uploads/ builds on mcp-core/ (the route answers with its error remedies),
+ * so mcp-core/ reads the upload store's types only; the link tool takes its
+ * limits from the store it is handed.
  */
 const UPLOADS_TYPES_ONLY_RESTRICTION: ImportPattern = {
   group: ["**/uploads/**"],

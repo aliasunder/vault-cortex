@@ -6149,8 +6149,8 @@ describe("refusals on a server that serves upload links", () => {
     })
   })
 
-  it("refuses a 101st link while 100 wait to be used", async () => {
-    for (let linkIndex = 0; linkIndex < 100; linkIndex += 1) {
+  it("refuses an 11th link while 10 wait to be used", async () => {
+    for (let linkIndex = 0; linkIndex < 10; linkIndex += 1) {
       const result = await requestLink(`Scratch/upload-${linkIndex}.png`)
 
       if (result.isError) throw new Error(`link ${linkIndex} was refused: ${textContent(result)}`)
@@ -6162,7 +6162,7 @@ describe("refusals on a server that serves upload links", () => {
       content: [
         {
           type: "text",
-          text: "[Error]: 100 upload links are already waiting to be used; use one, or wait for one to expire",
+          text: "[Error]: 10 upload links are already waiting to be used; use one, or wait for one to expire",
         },
       ],
       isError: true,
