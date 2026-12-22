@@ -412,7 +412,7 @@ other client with 503. The page has these protections:
   by its /56), the same budget as the OAuth endpoints
 - **Credentials are never stored or logged** — the Obsidian email and
   password go to Obsidian's API once; for a two-factor account they wait
-  in memory for the code (3-minute expiry, single use) and are never
+  in memory for the code (5-minute expiry, single use) and are never
   rendered into a page. Log lines carry the error class and the API's
   error text only
 - **`VAULT_PASSWORD` leaves the server only as a key hash** — the page
