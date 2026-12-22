@@ -189,6 +189,18 @@ describe("createLink", () => {
     expect(createTestLink(uploadLinks)).toMatch(/^[A-Za-z0-9_-]{43}$/)
   })
 
+  it("does not count links being uploaded toward the cap of 10", () => {
+    const uploadLinks = createTestLinks()
+    const firstCode = createTestLink(uploadLinks, "attachments/first.png")
+
+    for (let linkIndex = 1; linkIndex < MAX_WAITING_LINKS; linkIndex += 1) {
+      createTestLink(uploadLinks, `attachments/file-${linkIndex}.png`)
+    }
+    requireClaim(uploadLinks, firstCode)
+
+    expect(createTestLink(uploadLinks)).toMatch(/^[A-Za-z0-9_-]{43}$/)
+  })
+
   it("logs the link's path, overwrite and approver under an ID that is not the code", () => {
     const logs: LogCall[] = []
     const uploadLinks = createTestLinks()

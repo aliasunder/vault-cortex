@@ -26,8 +26,8 @@ const MAX_UPLOAD_ATTEMPTS = 3
 const MAX_CONCURRENT_UPLOADS = 2
 // Each waiting link is a live credential, so few may wait at once: 10 covers a
 // batch of files across two or three agents, and keeps a looping client from
-// growing the map.
-const MAX_STORED_LINKS = 10
+// growing the map. A link being uploaded is not waiting and does not count.
+const MAX_WAITING_LINKS = 10
 // 32 random bytes cannot be guessed, so the route needs no rate limit.
 const CODE_BYTES = 32
 // Long enough to tell links apart in a log, too short to rebuild a code from.
@@ -125,9 +125,14 @@ export const createUploadLinks = ({
 
   /** Each claim holds its slot until settleUpload takes its record out of
    *  "uploading"; nothing else deletes such a record. The store holds at most
-   *  MAX_STORED_LINKS records, so the count stays cheap. */
+   *  MAX_WAITING_LINKS + MAX_CONCURRENT_UPLOADS records, so the count stays
+   *  cheap. */
   const countActiveUploads = (): number => {
     return [...records.values()].filter((record) => record.state === "uploading").length
+  }
+
+  const countWaitingLinks = (): number => {
+    return [...records.values()].filter((record) => record.state === "pending").length
   }
 
   /** Deletes expired records that no request holds. A record being uploaded
@@ -147,9 +152,9 @@ export const createUploadLinks = ({
 
     purgeExpiredLinks()
 
-    if (records.size >= MAX_STORED_LINKS) {
+    if (countWaitingLinks() >= MAX_WAITING_LINKS) {
       throw new Error(
-        `${MAX_STORED_LINKS} upload links are already waiting to be used; use one, or wait for one to expire`,
+        `${MAX_WAITING_LINKS} upload links are already waiting to be used; use one, or wait for one to expire`,
       )
     }
 
