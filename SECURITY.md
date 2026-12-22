@@ -151,10 +151,12 @@ These effects are by design:
   files of every device that has **Sync all other types** turned on.
   `SYNC_FILE_TYPES=image,audio,video,pdf` keeps new ones off the server.
 - `vault_write_file` lets any signed-in client create or replace a visible
-  non-markdown text file — the same reach `vault_write_note` has over notes.
-  That includes a script a community plugin runs from a visible folder
-  (Templater's user scripts, Dataview's `dv.view()`), just as
-  `vault_write_note` can write a `dataviewjs` block that Dataview runs.
+  non-markdown file, as `vault_write_note` does a note. That includes an
+  image or PDF whose bytes the client chooses, and a script a plugin runs
+  (Templater's user scripts, Dataview's `dv.view()`), just as a note's
+  `dataviewjs` block runs. A write checks only that an image's or PDF's
+  bytes match the extension's format, and `vault_move_file` can rename a file
+  to any non-markdown extension with no format check.
 - A delete follows the vault's "Deleted files" setting, for notes and files
   alike. Under Obsidian Sync it is permanent on the server, and Sync's
   version history is the recovery path.

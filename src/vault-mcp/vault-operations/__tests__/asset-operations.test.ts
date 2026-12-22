@@ -10,13 +10,16 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises"
+import { createHash } from "node:crypto"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import sharp from "sharp"
 import {
   CHILD_DEADLINE_MS,
   runScriptInChild,
 } from "../../../__tests__/helpers/run-script-in-child.js"
 import { assetOperations } from "../asset-operations.js"
+import { getExtensionsOfKind } from "../../obsidian-markdown/file-kinds.js"
 import type { PdfExtractor } from "../pdf-extractor.js"
 import { logger } from "../../../logger.js"
 import { tempDiskIgnoresLetterCase } from "../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
@@ -35,6 +38,10 @@ import { stubFolderListing, stubLstatAliases } from "./helpers/stub-entry-identi
 import { atomicWriteFileExclusive, vaultFs } from "../vault-filesystem.js"
 import { readFileBytePrefixOrNull, statOrNull } from "../../../utils/fs.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
+import {
+  MALFORMED_GIF_BYTES,
+  MINIMAL_PDF_TEXT,
+} from "../../../__tests__/helpers/binary-file-fixtures.js"
 
 const mockedReadAsset = vi.mocked(vaultFs.readAsset)
 const mockedListAssets = vi.mocked(vaultFs.listAssets)
@@ -1450,10 +1457,10 @@ describe("writeAssetContent — refusals before any file is written", () => {
       message: 'not a file: "Projects/plan.md\\" is a markdown note',
     },
     {
-      label: 'an image named with a trailing "/."',
+      label: 'text sent for an image named with a trailing "/."',
       path: "attachments/diagram.png/.",
       content: "<svg/>",
-      message: 'cannot write "attachments/diagram.png/." as text: images and PDFs are binary files',
+      message: 'content for "attachments/diagram.png/." is not valid base64',
     },
     {
       label: 'a canvas named with a trailing "/." that is not an object',
@@ -1462,16 +1469,16 @@ describe("writeAssetContent — refusals before any file is written", () => {
       message: "invalid .canvas JSON: the top level must be an object",
     },
     {
-      label: "an image",
+      label: "text sent for an image",
       path: "attachments/diagram.png",
       content: "<svg/>",
-      message: 'cannot write "attachments/diagram.png" as text: images and PDFs are binary files',
+      message: 'content for "attachments/diagram.png" is not valid base64',
     },
     {
-      label: "a PDF",
+      label: "text that decodes as base64 sent for a PDF",
       path: "papers/report.PDF",
       content: "text",
-      message: 'cannot write "papers/report.PDF" as text: images and PDFs are binary files',
+      message: 'content for "papers/report.PDF" is not a PDF file',
     },
     {
       label: "content with a control character",
@@ -1528,6 +1535,228 @@ describe("writeAssetContent — refusals before any file is written", () => {
     )
     expect(await readdir(vaultPath)).toEqual(["Data.csv"])
     expect(await readFile(join(vaultPath, "Data.csv"), "utf8")).toBe("first\n")
+  })
+})
+
+// A small noise image, so a cut at half its length lands inside pixel data
+const pngBytes = await sharp({
+  create: {
+    width: 24,
+    height: 16,
+    channels: 3,
+    background: { r: 40, g: 120, b: 200 },
+    noise: { type: "gaussian", mean: 128, sigma: 40 },
+  },
+})
+  .png()
+  .toBuffer()
+const jpegBytes = await sharp(pngBytes).jpeg().toBuffer()
+const pdfBytes = Buffer.from(MINIMAL_PDF_TEXT, "latin1")
+
+const sha256Of = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex")
+
+describe("writeAssetContent — images and PDFs", () => {
+  it.each([
+    { label: "a PNG", path: "attachments/chart.png", bytes: pngBytes },
+    { label: "a JPEG with the .jpeg extension", path: "attachments/photo.jpeg", bytes: jpegBytes },
+    { label: "a PDF", path: "papers/report.pdf", bytes: pdfBytes },
+  ])(
+    "saves $label from base64 byte for byte and reports its size and SHA-256",
+    async ({ path, bytes }) => {
+      const vaultPath = await makeTempVault()
+
+      const result = await assetOperations.writeAssetContent(
+        { ...writeDefaults, vaultPath, path, content: bytes.toString("base64") },
+        logger,
+      )
+
+      expect(result).toEqual({ kind: "binary", bytes: bytes.length, sha256: sha256Of(bytes) })
+      expect(await readFile(join(vaultPath, path))).toEqual(bytes)
+    },
+  )
+
+  it("accepts base64 with line breaks inside a group of four", async () => {
+    const vaultPath = await makeTempVault()
+    const breakEveryFiveCharacters = pngBytes.toString("base64").replace(/(.{5})/g, "$1\n")
+
+    await assetOperations.writeAssetContent(
+      { ...writeDefaults, vaultPath, path: "chart.png", content: breakEveryFiveCharacters },
+      logger,
+    )
+
+    expect(await readFile(join(vaultPath, "chart.png"))).toEqual(pngBytes)
+  })
+
+  it("accepts a data: URL prefix and base64 wrapped at 76 columns", async () => {
+    const vaultPath = await makeTempVault()
+    const wrappedBase64 = pngBytes.toString("base64").replace(/(.{76})/g, "$1\n")
+
+    await assetOperations.writeAssetContent(
+      {
+        ...writeDefaults,
+        vaultPath,
+        path: "chart.png",
+        content: `data:image/png;base64,${wrappedBase64}`,
+      },
+      logger,
+    )
+
+    expect(await readFile(join(vaultPath, "chart.png"))).toEqual(pngBytes)
+  })
+
+  it("replaces an existing image with overwrite", async () => {
+    const vaultPath = await makeTempVault()
+    await writeFile(join(vaultPath, "chart.jpg"), jpegBytes)
+    const replacement = await sharp(pngBytes).jpeg({ quality: 40 }).toBuffer()
+
+    await assetOperations.writeAssetContent(
+      {
+        ...writeDefaults,
+        vaultPath,
+        path: "chart.jpg",
+        content: replacement.toString("base64"),
+        overwrite: true,
+      },
+      logger,
+    )
+
+    expect(await readFile(join(vaultPath, "chart.jpg"))).toEqual(replacement)
+  })
+
+  it.each(
+    [...getExtensionsOfKind("image"), ...getExtensionsOfKind("pdf")].map((extension) => ({
+      extension,
+    })),
+  )(
+    "takes base64 content at a $extension path, which the read side files as an image or PDF",
+    async ({ extension }) => {
+      const vaultPath = await makeTempVault()
+      const path = `attachments/file${extension}`
+
+      await expect(
+        assetOperations.writeAssetContent(
+          { ...writeDefaults, vaultPath, path, content: "<svg/>" },
+          logger,
+        ),
+      ).rejects.toThrow(new Error(`content for "${path}" is not valid base64`))
+    },
+  )
+
+  it("saves base64-looking content for a text file as the text itself", async () => {
+    const vaultPath = await makeTempVault()
+    const content = pngBytes.toString("base64")
+
+    const result = await assetOperations.writeAssetContent(
+      { ...writeDefaults, vaultPath, path: "notes/encoded.txt", content },
+      logger,
+    )
+
+    expect(result).toEqual({ kind: "text" })
+    expect(await readFile(join(vaultPath, "notes/encoded.txt"), "utf8")).toBe(content)
+  })
+
+  it.each([
+    {
+      label: "base64 with a character outside the alphabet",
+      path: "chart.png",
+      content: `${pngBytes.toString("base64").slice(0, 40)}*${pngBytes.toString("base64").slice(40)}`,
+      message: 'content for "chart.png" is not valid base64',
+    },
+    {
+      label: "base64 missing its padding",
+      path: "report.pdf",
+      content: pdfBytes.toString("base64").replace(/=+$/, ""),
+      message: 'content for "report.pdf" is not valid base64',
+    },
+    {
+      label: "a JPEG sent for a .png path",
+      path: "chart.png",
+      content: jpegBytes.toString("base64"),
+      message: 'content for "chart.png" is not a PNG file: it is a JPEG file',
+    },
+    {
+      label: "an HTML error page sent for an image",
+      path: "chart.webp",
+      content: Buffer.from("<!doctype html><title>404</title>").toString("base64"),
+      message: 'content for "chart.webp" is not a WebP file',
+    },
+    {
+      label: "a PNG cut off halfway",
+      path: "chart.png",
+      content: pngBytes.subarray(0, Math.floor(pngBytes.length / 2)).toString("base64"),
+      message: '"chart.png" ends early: the PNG data stops before its end',
+    },
+    {
+      label: "a PDF missing its end marker",
+      path: "report.pdf",
+      content: pdfBytes.subarray(0, pdfBytes.length - 7).toString("base64"),
+      message: '"report.pdf" ends early: the PDF data stops before its end',
+    },
+    {
+      label: "a GIF with an unknown block",
+      path: "anim.gif",
+      content: MALFORMED_GIF_BYTES.toString("base64"),
+      message: 'content for "anim.gif" is not a valid GIF file',
+    },
+  ])("refuses $label and writes nothing", async ({ path, content, message }) => {
+    const vaultPath = await makeTempVault()
+
+    await expect(
+      assetOperations.writeAssetContent({ ...writeDefaults, vaultPath, path, content }, logger),
+    ).rejects.toThrow(new Error(message))
+    expect(await readdir(vaultPath)).toEqual([])
+  })
+
+  it("refuses an image whose stored name is of another format and leaves the file", async () => {
+    const vaultPath = await makeTempVault()
+    await writeFile(join(vaultPath, "photo.jpg"), jpegBytes)
+    stubLstatAliases(
+      new Map([[join(vaultPath, "alias-of-photo.png"), join(vaultPath, "photo.jpg")]]),
+    )
+
+    await expect(
+      assetOperations.writeAssetContent(
+        {
+          ...writeDefaults,
+          vaultPath,
+          path: "alias-of-photo.png",
+          content: pngBytes.toString("base64"),
+          overwrite: true,
+        },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new Error(
+        'cannot write "alias-of-photo.png" as PNG: the name it is stored under has another extension',
+      ),
+    )
+    expect(await readdir(vaultPath)).toEqual(["photo.jpg"])
+    expect(await readFile(join(vaultPath, "photo.jpg"))).toEqual(jpegBytes)
+  })
+
+  it("refuses an image whose stored name is a text file and leaves the file", async () => {
+    const vaultPath = await makeTempVault()
+    await writeFile(join(vaultPath, "data.dat"), "plain text")
+    stubLstatAliases(new Map([[join(vaultPath, "alias-of-data.png"), join(vaultPath, "data.dat")]]))
+
+    await expect(
+      assetOperations.writeAssetContent(
+        {
+          ...writeDefaults,
+          vaultPath,
+          path: "alias-of-data.png",
+          content: pngBytes.toString("base64"),
+          overwrite: true,
+        },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new Error(
+        'cannot write "alias-of-data.png" as PNG: the name it is stored under has another extension',
+      ),
+    )
+    expect(await readdir(vaultPath)).toEqual(["data.dat"])
+    expect(await readFile(join(vaultPath, "data.dat"), "utf8")).toBe("plain text")
   })
 })
 
@@ -1815,7 +2044,9 @@ describe("guards on the entry a path opens", () => {
         logger,
       ),
     ).rejects.toThrow(
-      new Error('cannot write "alias-of-report" as text: images and PDFs are binary files'),
+      new Error(
+        'cannot write "alias-of-report" as text: the name it is stored under is an image or PDF',
+      ),
     )
     expect(await readdir(vaultPath)).toEqual(["report.pdf"])
     expect(await readFile(join(vaultPath, "report.pdf"), "utf8")).toBe("%PDF-1.4")

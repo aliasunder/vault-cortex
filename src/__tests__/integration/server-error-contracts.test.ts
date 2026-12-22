@@ -40,6 +40,7 @@ import {
 import { tempDiskIgnoresLetterCase } from "../helpers/temp-disk-ignores-letter-case.js"
 import { createSyncClientDb } from "../helpers/sync-client-db.js"
 import { runsAsRoot } from "../runs-as-root.js"
+import { MALFORMED_GIF_BYTES, ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -3735,15 +3736,38 @@ describe("vault_write_file refusals", () => {
     expect(result).toEqual(toolError('not a file: "Projects/alpha.md" is a markdown note'))
   })
 
-  it("refuses an image path", async () => {
-    const result = await callTool({
-      client,
-      name: "vault_write_file",
-      args: { path: "diagram.png", content: "<svg/>" },
-    })
-    expect(result).toEqual(
-      toolError('cannot write "diagram.png" as text: images and PDFs are binary files'),
-    )
+  const onePixelPng = Buffer.from(ONE_PIXEL_PNG_BASE64, "base64")
+
+  it.each([
+    {
+      label: "text sent for an image",
+      path: "diagram.png",
+      content: "<svg/>",
+      message: 'content for "diagram.png" is not valid base64',
+    },
+    {
+      label: "a PNG sent for a .jpg path",
+      path: "photo.jpg",
+      content: onePixelPng.toString("base64"),
+      message: 'content for "photo.jpg" is not a JPEG file: it is a PNG file',
+    },
+    {
+      label: "a PNG missing its end",
+      path: "cut.png",
+      content: onePixelPng.subarray(0, onePixelPng.length - 12).toString("base64"),
+      message: '"cut.png" ends early: the PNG data stops before its end',
+    },
+    {
+      label: "a GIF with an unknown block",
+      path: "broken.gif",
+      content: MALFORMED_GIF_BYTES.toString("base64"),
+      message: 'content for "broken.gif" is not a valid GIF file',
+    },
+  ])("refuses $label", async ({ path, content, message }) => {
+    const result = await callTool({ client, name: "vault_write_file", args: { path, content } })
+
+    expect(result).toEqual(toolError(message))
+    await expect(lstat(join(serverVaultPath, path))).rejects.toThrow(/ENOENT/)
   })
 
   it("refuses a path that a folder occupies", async () => {
@@ -4521,10 +4545,7 @@ describe("isolated PDF extraction error contracts", () => {
 })
 
 // A 1×1 PNG, so an image read reaches the child with a file that decodes.
-const ONE_PIXEL_PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-  "base64",
-)
+const ONE_PIXEL_PNG = Buffer.from(ONE_PIXEL_PNG_BASE64, "base64")
 
 describe("isolated image decoding and page rendering error contracts", () => {
   it.each([

@@ -4,7 +4,7 @@ import { z } from "zod"
 import type { CallToolResult } from "@modelcontextprotocol/server"
 import { MAX_TEXT_OUTPUT_BYTES } from "../../vault-operations/asset-text.js"
 import { assetOperations } from "../../vault-operations/asset-operations.js"
-import type { AssetReadResult } from "../../vault-operations/asset-operations.js"
+import type { AssetReadResult, AssetWriteResult } from "../../vault-operations/asset-operations.js"
 import {
   resolveVaultRelativePath,
   vaultFs,
@@ -109,6 +109,20 @@ const formatAssetReadResult = (result: AssetReadResult): CallToolResult["content
       const contentBlock = { type: "text" as const, text: result.text }
       return [metadataBlock, contentBlock]
     }
+  }
+}
+
+const formatAssetWriteResult = (params: {
+  path: string
+  writeResult: AssetWriteResult
+}): string => {
+  const { path, writeResult } = params
+
+  switch (writeResult.kind) {
+    case "text":
+      return `Wrote ${path}`
+    case "binary":
+      return `Wrote ${path} (${writeResult.bytes} bytes, SHA-256 ${writeResult.sha256})`
   }
 }
 
@@ -281,30 +295,33 @@ Returns: by file type:
     TOOL_NAMES.VAULT_WRITE_FILE,
     {
       title: "Write File",
-      description: `Create a non-markdown text file, or with overwrite: true replace one.
+      description: `Create a non-markdown file, or with overwrite: true replace one.
 
-Example: vault_write_file({ path: "Boards/Roadmap.canvas", content: "{\\"nodes\\":[],\\"edges\\":[]}" })
-Example: vault_write_file({ path: "Bases/Books.base", content: "views:\\n  - type: table\\n    name: All\\n", overwrite: true })
+Example: vault_write_file({ path: "Boards/Roadmap.canvas", content: "{\\"nodes\\":[],\\"edges\\":[]}", overwrite: true })
+Example: vault_write_file({ path: "attachments/chart.png", content: "<the PNG's bytes in base64>" })
 
-When to use: Editing a canvas, a Base or a data file (.json, .csv, .svg, .txt, a script) from a client without local file tools.${whenToolEnabledText("vault_read_file", " Read the current source first with vault_read_file (raw: true for a canvas), then write the whole file back with overwrite: true.")}${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
+When to use: Editing a canvas, a Base or a data file (.json, .csv, .svg, .txt, a script), or saving a small image or PDF, from a client without local file tools.${whenToolEnabledText("vault_read_file", " Read the current source first with vault_read_file (raw: true for a canvas), then write the whole file back with overwrite: true.")}${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
 
-Behavior: content is saved as given, encoded as UTF-8. An overwrite keeps no copy of the replaced file.
+Behavior: For an image (${imageExtensions}) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first. An overwrite keeps no copy of the replaced file.
 
 Errors:
 - "file already exists" — set overwrite: true to replace it
 - "not a file: … is a markdown note" — the path ends in .md; ${writeMarkdownNoteRemedy}
-- "cannot write … as text" — the path names an image or a PDF; save it outside the server
+- "… is not valid base64" — send standard base64 with = padding
+- "… is not a <format> file" — use the extension of the format it names
+- "… is not a valid <format> file" — the bytes are damaged; send the original
+- "… ends early" — send the whole file
 - "cannot write file …: that path is not a file" — a folder or a broken symlink already has this name; choose another path
 ${PATH_SAFETY_ERROR_ENTRY}
 - "concurrent write in progress" — a write to this file is in flight; re-read it and retry
 ${CONTENT_CONTROL_CHARACTER_ERROR_ENTRY}
-- "invalid .canvas JSON" / "invalid JSON" / "invalid .base YAML" — .canvas and .json must be valid JSON (a canvas: an object whose nodes and edges, when present, are arrays), .base YAML with a mapping, or nothing, at the top; fix what the message names
-- "cannot overwrite …: it holds binary data" — the file at the path holds a NUL byte near its start; replace or remove it outside the server, or write to another path
+- "invalid .canvas JSON" / "invalid JSON" / "invalid .base YAML" — fix what the message names
+- "cannot overwrite …: it holds binary data" — a text write over a file that holds a NUL byte near its start; replace or remove it outside the server, or write to another path
 ${FILESYSTEM_ERROR_ENTRY}
 
 Obsidian syntax: .canvas is JSON Canvas 1.0: nodes carry id, type (text, file, link or group), x, y, width and height, plus text, file, url or label; edges carry id, fromNode and toNode. .base is Obsidian Bases YAML (filters, formulas, properties, views).
 
-Returns: "Wrote <path>".`,
+Returns: "Wrote <path>"; for an image or PDF, "Wrote <path> (<bytes> bytes, SHA-256 <hex>)" to compare with the source.`,
       inputSchema: {
         path: z
           .string()
@@ -312,7 +329,9 @@ Returns: "Wrote <path>".`,
           .describe(
             'Vault-relative path including the extension (e.g. "Boards/Roadmap.canvas"). Must NOT end in ".md", ".MD" or another casing of it. Parent folders are created as needed. Use the exact letter case.',
           ),
-        content: z.string().describe("The file's complete text."),
+        content: z
+          .string()
+          .describe("The file's complete text; for an image or a PDF, its bytes in base64."),
         overwrite: z
           .boolean()
           .optional()
@@ -330,9 +349,9 @@ Returns: "Wrote <path>".`,
             reqLogger,
           )
         },
-        () => {
+        (writeResult) => {
           reqLogger.info("tool_result", { outcome: "written" })
-          return `Wrote ${path}`
+          return formatAssetWriteResult({ path, writeResult })
         },
       )
     },

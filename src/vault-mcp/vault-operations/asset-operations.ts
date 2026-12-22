@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { posix } from "node:path"
 import {
   atomicWriteFile,
@@ -22,6 +23,12 @@ import type { FileKind } from "../obsidian-markdown/file-kinds.js"
 import { assertTextFileSyntax } from "../obsidian-markdown/text-file-syntax.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import {
+  BINARY_FILE_FORMAT_NAMES,
+  detectBinaryFileFormat,
+  getBinaryFileCompleteness,
+} from "../../utils/binary-file-format.js"
+import type { BinaryFileFormat } from "../../utils/binary-file-format.js"
+import {
   decodeTextBuffer,
   decodeUtf8OrNull,
   NUL_SEARCH_WINDOW_BYTES,
@@ -43,9 +50,10 @@ import type { Logger } from "../../logger.js"
  *   source), PDFs as extracted text (or rendered page images), and every other
  *   file decoded verbatim as UTF-8 text — whole, or as a 1-based line window
  *   when paging params are supplied.
- * - `writeAssetContent` creates or replaces one text file, refusing images,
- *   PDFs, malformed `.canvas`/`.json`/`.base` content, and an existing file
- *   the read side treats as binary.
+ * - `writeAssetContent` creates or replaces one file: an image or PDF from
+ *   base64 checked against its format, any other file from text, refusing
+ *   malformed `.canvas`/`.json`/`.base` content and never saving text over an
+ *   existing file the read side refuses as binary data.
  * - `buildAssetListing` browses many: extension- and glob-filtered, counted
  *   per extension over the full filtered set, and capped to a statted slice.
  *   There is no pagination — `limit` caps the returned entries, and
@@ -346,7 +354,7 @@ const NUL_REFUSING_KINDS: ReadonlySet<FileKind> = new Set(["html", "script", "ot
  *    An entry with several names lists one of them as its stored name, so the
  *    spelling sent is judged too.
  *  - Reads only the leading window, whatever the file's size. */
-const assertExistingFileIsText = async (params: {
+const assertExistingFileNotRefusedAsBinary = async (params: {
   fullPath: string
   kindPaths: readonly string[]
   path: string
@@ -362,7 +370,7 @@ const assertExistingFileIsText = async (params: {
     maxBytes: NUL_SEARCH_WINDOW_BYTES,
   })
 
-  // null means the file was deleted after writeAssetContent found it, so
+  // null means the file was deleted after saveAsset found it, so
   // nothing is left to protect
   if (!leadingBytes) return
   if (!leadingBytes.includes(0)) return
@@ -373,13 +381,145 @@ const assertExistingFileIsText = async (params: {
   )
 }
 
-/** Refuses text for an image or a PDF, judged by kindPath's extension and
- *  reported for path. */
+/** Refuses text when kindPath, the name a file is stored under, has an image
+ *  or PDF extension; the message names path, the spelling sent. */
 const assertNotImageOrPdf = (params: { kindPath: string; path: string }): void => {
   const fileKind = getFileKind(params.kindPath)
 
   if (fileKind !== "image" && fileKind !== "pdf") return
-  throw new Error(`cannot write "${params.path}" as text: images and PDFs are binary files`)
+  throw new Error(
+    `cannot write "${params.path}" as text: the name it is stored under is an image or PDF`,
+  )
+}
+
+/** The format each image and PDF extension holds; these paths take their
+ *  content as base64, every other path as text. The keys are the extensions
+ *  getFileKind files as image or pdf: an image extension added there and not
+ *  here would take text, which assertNotImageOrPdf then refuses. */
+const BINARY_FORMATS_BY_EXTENSION: ReadonlyMap<string, BinaryFileFormat> = new Map([
+  [".png", "png"],
+  [".jpg", "jpeg"],
+  [".jpeg", "jpeg"],
+  [".gif", "gif"],
+  [".webp", "webp"],
+  [".pdf", "pdf"],
+])
+
+const findBinaryFormatForPath = (kindPath: string): BinaryFileFormat | undefined => {
+  return BINARY_FORMATS_BY_EXTENSION.get(posix.extname(kindPath).toLowerCase())
+}
+
+declare global {
+  // Node 26 has Uint8Array.fromBase64, which TypeScript's ES2025 lib does not
+  // declare yet, so this adds it to the built-in constructor's interface.
+  // Declaration merging needs an interface.
+  // eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+  interface Uint8ArrayConstructor {
+    fromBase64: (
+      text: string,
+      options?: Readonly<{
+        alphabet?: "base64" | "base64url"
+        lastChunkHandling?: "loose" | "strict" | "stop-before-partial"
+      }>,
+    ) => Uint8Array<ArrayBuffer>
+  }
+}
+
+/** The prefix of a data: URL up to its base64 marker ("data:image/png;base64,"),
+ *  which browsers and models often put before base64 content. */
+const DATA_URL_PREFIX_REGEX = /^\s*data:[^,]*;base64,/
+
+/** Decodes standard base64 with its = padding, skipping ASCII whitespace.
+ *  Unlike Buffer.from, which drops characters outside the alphabet, it refuses
+ *  them, so a stray character is refused rather than silently dropped. */
+const decodeBase64Content = (params: { path: string; content: string }): Uint8Array => {
+  const base64Text = params.content.replace(DATA_URL_PREFIX_REGEX, "")
+
+  try {
+    return Uint8Array.fromBase64(base64Text, { lastChunkHandling: "strict" })
+  } catch (error) {
+    throw new Error(`content for "${params.path}" is not valid base64`, { cause: error })
+  }
+}
+
+/** A write's content once checked: text to save as UTF-8, or the decoded
+ *  bytes of an image or PDF in its extension's format. */
+type PreparedWrite =
+  | Readonly<{ kind: "text"; content: string }>
+  | Readonly<{ kind: "binary"; bytes: Uint8Array; format: BinaryFileFormat }>
+
+/** Decodes and checks an image's or PDF's base64 content: its leading bytes
+ *  must be the extension's format, and its structure must reach that format's
+ *  end, so a copy cut off partway is refused. */
+const prepareBinaryWrite = (params: {
+  path: string
+  format: BinaryFileFormat
+  content: string
+}): PreparedWrite => {
+  const { path, format } = params
+  const bytes = decodeBase64Content({ path, content: params.content })
+  const formatName = BINARY_FILE_FORMAT_NAMES[format]
+  const detectedFormat = detectBinaryFileFormat(bytes)
+
+  if (detectedFormat !== format) {
+    const detectedClause = detectedFormat
+      ? `: it is a ${BINARY_FILE_FORMAT_NAMES[detectedFormat]} file`
+      : ""
+    throw new Error(`content for "${path}" is not a ${formatName} file${detectedClause}`)
+  }
+
+  const completeness = getBinaryFileCompleteness({ bytes, format })
+
+  switch (completeness) {
+    case "complete":
+      return { kind: "binary", bytes, format }
+    case "cut-short":
+      throw new Error(`"${path}" ends early: the ${formatName} data stops before its end`)
+    case "malformed":
+      throw new Error(`content for "${path}" is not a valid ${formatName} file`)
+  }
+}
+
+/** Checks a write's content before any file access, by the kind kindPath's
+ *  extension names: base64 for an image or a PDF, text for every other file. */
+const prepareWrite = (params: {
+  path: string
+  kindPath: string
+  content: string
+}): PreparedWrite => {
+  const { path, kindPath, content } = params
+  const format = findBinaryFormatForPath(kindPath)
+
+  if (format) return prepareBinaryWrite({ path, format, content })
+
+  assertNoControlCharacters(content, "content")
+  assertTextFileSyntax({ path: kindPath, content })
+  return { kind: "text", content }
+}
+
+/** Refuses a write whose content kind differs from the kind of the name the
+ *  file is stored under: text for a stored image or PDF, or bytes of one
+ *  format for a stored name of another. */
+const assertStoredKindMatches = (params: {
+  storedRelativePath: string
+  path: string
+  prepared: PreparedWrite
+}): void => {
+  const { storedRelativePath, path, prepared } = params
+
+  switch (prepared.kind) {
+    case "text":
+      assertNotImageOrPdf({ kindPath: storedRelativePath, path })
+      return
+    case "binary": {
+      if (findBinaryFormatForPath(storedRelativePath) === prepared.format) return
+
+      const formatName = BINARY_FILE_FORMAT_NAMES[prepared.format]
+      throw new Error(
+        `cannot write "${path}" as ${formatName}: the name it is stored under has another extension`,
+      )
+    }
+  }
 }
 
 const fileExistsMessage = (path: string): string => `file already exists: "${path}"`
@@ -390,9 +530,15 @@ const notAFileMessage = (path: string): string => {
 
 /** Saves a file that must be new. The save is exclusive, so a file that
  *  appeared since the existence check (Obsidian Sync delivering the same path)
- *  is never replaced on a filesystem with hard links. */
+ *  is never replaced on a filesystem with hard links; without them, one that
+ *  replaces the reservation before the rename is overwritten. */
 const saveNewFile = async (
-  params: { fullPath: string; path: string; content: string; hardLinksSupported: boolean },
+  params: {
+    fullPath: string
+    path: string
+    content: string | Uint8Array
+    hardLinksSupported: boolean
+  },
   logger: Logger,
 ): Promise<void> => {
   try {
@@ -413,96 +559,105 @@ const saveNewFile = async (
 }
 
 /** Refuses a write judged by the names the path's entries are stored under,
- *  as writeAssetContent judges the path's spelling before the lock: a note, an
- *  image or a PDF, or content that would break the stored file's format. Also
- *  refuses a new file whose name FAT and exFAT drives would store as a note,
- *  even on a filesystem that would keep such a name as given. */
+ *  as writeAssetContent judges the path's spelling before the lock: a note, a
+ *  stored name of another kind than the content, or text that would break the
+ *  stored file's format. Also refuses a new file whose name FAT and exFAT
+ *  drives would store as a note, even on a filesystem that would keep such a
+ *  name as given. */
 const assertStoredPathWritable = (params: {
   storedPath: StoredPath
   path: string
-  content: string
+  prepared: PreparedWrite
 }): void => {
-  const { path } = params
+  const { path, prepared } = params
   const { names, identities } = params.storedPath
-  const storedNames = names.join("/")
+  const storedRelativePath = names.join("/")
 
   // A mount can open a note, an image or a file with a checked format under a
   // spelling whose extension names another kind. The note check is lowercased,
   // as writeAssetContent's spelling check is.
-  assertNotMarkdownNote({ resolvedPath: storedNames.toLowerCase(), path })
-  assertNotImageOrPdf({ kindPath: storedNames, path })
-  assertTextFileSyntax({ path: storedNames, content: params.content })
+  assertNotMarkdownNote({ resolvedPath: storedRelativePath.toLowerCase(), path })
+  assertStoredKindMatches({ storedRelativePath, path, prepared })
+  if (prepared.kind === "text") {
+    assertTextFileSyntax({ path: storedRelativePath, content: prepared.content })
+  }
 
   // An existing file keeps the name its folder lists, which the note check
   // above has judged, so the FAT and exFAT check applies only to a name the
   // save creates.
-  const finalNameExists = identities.length === names.length
+  const existingNameCount = identities.length
+  const finalNameExists = existingNameCount === names.length
 
   if (finalNameExists) return
-  assertNewNameNotSavedAsNote({ createdPath: storedNames, path })
+  assertNewNameNotSavedAsNote({ createdPath: storedRelativePath, path })
+}
+
+/** What a write saved: nothing more for text, and for an image or PDF its size
+ *  and SHA-256, which a caller compares with its source file's to catch damage
+ *  the format checks cannot see. */
+export type AssetWriteResult =
+  Readonly<{ kind: "text" }> | Readonly<{ kind: "binary"; bytes: number; sha256: string }>
+
+const describeSavedContent = (prepared: PreparedWrite): AssetWriteResult => {
+  switch (prepared.kind) {
+    case "text":
+      return { kind: "text" }
+    case "binary":
+      return {
+        kind: "binary",
+        bytes: prepared.bytes.byteLength,
+        sha256: createHash("sha256").update(prepared.bytes).digest("hex"),
+      }
+  }
 }
 
 /**
- * Creates a non-markdown text file, or with `overwrite` replaces one, saving
- * `content` encoded as UTF-8. Refuses, before touching the vault:
- * - a markdown note, an image or a PDF path;
- * - content with a control character other than tab, LF or CR;
- * - `.canvas`, `.json` or `.base` content that would break its format.
- *
- * Inside the write lock it refuses a path that opens a hidden entry, what
- * assertStoredPathWritable refuses and a second spelling of an existing name,
- * creates any missing parent folders, then refuses:
+ * Saves checked content at fullPath under its write lock, creating any
+ * missing parent folders once the stored names pass. Refuses:
+ * - a path that opens a hidden entry, what assertStoredPathWritable refuses,
+ *   or a second spelling of an existing name;
  * - an existing file without `overwrite`;
  * - a folder or a broken symlink at the path;
  * - an existing file holding a NUL byte in its first NUL_SEARCH_WINDOW_BYTES,
  *   when the spelling sent or its stored name is of the html, script or other
  *   kind.
  */
-const writeAssetContent = async (
+const saveAsset = async (
   params: {
     vaultPath: string
     path: string
-    content: string
+    fullPath: string
+    prepared: PreparedWrite
     overwrite: boolean
     windowsBindMount: boolean
   },
   logger: Logger,
-): Promise<void> => {
-  const { path, content, overwrite } = params
-  const fullPath = resolveSafePath(params.vaultPath, path)
-
-  // The type checks read the resolved path, the file the save writes, so a
-  // trailing "/" or "/." on the path cannot hide a note, an image or a canvas.
-  // The note check also ignores letter case: on a macOS or Windows bind mount,
-  // "Plan.MD" opens the note "Plan.md". Reads keep the exact match, so a
-  // "README.MD" that is not a note stays readable.
-  assertNotMarkdownNote({ resolvedPath: fullPath.toLowerCase(), path })
-  assertNotImageOrPdf({ kindPath: fullPath, path })
-  assertNoControlCharacters(content, "content")
-  assertTextFileSyntax({ path: fullPath, content })
+): Promise<AssetWriteResult> => {
+  const { path, fullPath, prepared, overwrite } = params
+  const content = prepared.kind === "text" ? prepared.content : prepared.bytes
 
   await withExclusiveFileLock(fullPath, async () => {
-    // A mount can open an entry under a spelling that passes the checks above,
-    // so the names the entries are stored under are judged too.
+    // A mount can open an entry under a spelling that passes writeAssetContent's
+    // checks, so the names the entries are stored under are judged too.
     const storedPath = await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
-    assertStoredPathWritable({ storedPath, path, content })
+    assertStoredPathWritable({ storedPath, path, prepared })
     await assertNoSecondSpellingAndCreateParents({ vaultPath: params.vaultPath, fullPath })
 
     const existingStats = await statOrNull(fullPath)
 
     // stat follows a symlink, so a broken symlink reads as no file, but the exclusive
     // save below refuses the link as an existing file, which overwrite cannot clear.
-    const isDanglingLink =
-      !existingStats && Boolean((await lstatOrNull(fullPath))?.isSymbolicLink())
+    const unfollowedStats = existingStats ? null : await lstatOrNull(fullPath)
+    const isDanglingLink = Boolean(unfollowedStats?.isSymbolicLink())
 
     if (isDanglingLink) throw new Error(notAFileMessage(path))
     if (existingStats) {
       // The rename that saves the file would replace a folder symlink, and
-      // assertExistingFileIsText would fail reading a folder, so anything but a
-      // file stops here.
+      // assertExistingFileNotRefusedAsBinary would fail reading a folder, so
+      // anything but a file stops here.
       if (!existingStats.isFile()) throw new Error(notAFileMessage(path))
       if (!overwrite) throw new Error(fileExistsMessage(path))
-      await assertExistingFileIsText({
+      await assertExistingFileNotRefusedAsBinary({
         fullPath,
         kindPaths: [fullPath, storedPath.names.join("/")],
         path,
@@ -521,9 +676,48 @@ const writeAssetContent = async (
     logger.info("wrote file", {
       path,
       beforeBytes: existingStats?.size ?? 0,
-      afterBytes: Buffer.byteLength(content, "utf8"),
+      afterBytes: Buffer.byteLength(content),
     })
   })
+  return describeSavedContent(prepared)
+}
+
+/**
+ * Creates a non-markdown file, or with `overwrite` replaces one. An image or
+ * PDF path takes `content` as base64 and saves the decoded bytes; every other
+ * path saves `content` encoded as UTF-8. Refuses, before touching the vault:
+ * - a markdown note path;
+ * - for an image or PDF: base64 that does not decode strictly, bytes of
+ *   another format than the extension's, or a file whose structure breaks
+ *   its format or stops before its end;
+ * - for text: a control character other than tab, LF or CR, and `.canvas`,
+ *   `.json` or `.base` content that would break its format.
+ *
+ * Then saveAsset applies the checks that need the write lock.
+ */
+const writeAssetContent = async (
+  params: {
+    vaultPath: string
+    path: string
+    content: string
+    overwrite: boolean
+    windowsBindMount: boolean
+  },
+  logger: Logger,
+): Promise<AssetWriteResult> => {
+  const { vaultPath, path, overwrite, windowsBindMount } = params
+  const fullPath = resolveSafePath(vaultPath, path)
+
+  // The type checks read the resolved path, the file the save writes, so a
+  // trailing "/" or "/." on the path cannot hide a note, an image or a canvas.
+  // The note check also ignores letter case: on a macOS or Windows bind mount,
+  // "Plan.MD" opens the note "Plan.md". Reads keep the exact match, so a
+  // "README.MD" that is not a note stays readable.
+  assertNotMarkdownNote({ resolvedPath: fullPath.toLowerCase(), path })
+
+  const prepared = prepareWrite({ path, kindPath: fullPath, content: params.content })
+
+  return saveAsset({ vaultPath, path, fullPath, prepared, overwrite, windowsBindMount }, logger)
 }
 
 // ── Browsing ────────────────────────────────────────────────────

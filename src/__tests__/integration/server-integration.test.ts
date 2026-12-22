@@ -12,6 +12,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, onTestFinished, vi } from "vitest"
 import { DateTime } from "luxon"
+import { createHash } from "node:crypto"
 import { readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { request as httpRequest } from "node:http"
@@ -40,6 +41,7 @@ import {
 } from "./test-harness.js"
 import type { TestProtocolVersion } from "./test-harness.js"
 import { createSyncClientDb } from "../helpers/sync-client-db.js"
+import { MINIMAL_PDF_TEXT, ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -1629,6 +1631,37 @@ describe.each([
       expect(textContent(replaced)).toBe(`Wrote ${canvasPath}`)
       expect(textContent(readback)).toBe(secondCanvas)
     })
+
+    it.each([
+      {
+        label: "a PNG",
+        path: "Scratch/written.png",
+        base64: ONE_PIXEL_PNG_BASE64,
+      },
+      {
+        label: "a PDF",
+        path: "Scratch/written.pdf",
+        base64: Buffer.from(MINIMAL_PDF_TEXT, "latin1").toString("base64"),
+      },
+    ])(
+      "vault_write_file — saves $label from base64 byte for byte and reports its SHA-256",
+      async ({ path, base64 }) => {
+        onTestFinished(() => rm(join(vaultPath, path), { force: true }))
+        const bytes = Buffer.from(base64, "base64")
+        const sha256 = createHash("sha256").update(bytes).digest("hex")
+
+        const written = await callTool({
+          client,
+          name: "vault_write_file",
+          args: { path, content: base64 },
+        })
+
+        expect(textContent(written)).toBe(
+          `Wrote ${path} (${bytes.length} bytes, SHA-256 ${sha256})`,
+        )
+        await expect(readFile(join(vaultPath, path))).resolves.toEqual(bytes)
+      },
+    )
 
     it("vault_delete_file — moves a written canvas to .trash/ and prunes its emptied folder", async () => {
       // The fixture vault's app.json sets "Move to Obsidian trash", so the file
