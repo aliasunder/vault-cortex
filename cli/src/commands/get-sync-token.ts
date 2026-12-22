@@ -1,10 +1,10 @@
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { applyEnvValues } from "../rules/env-edits.js"
 import { parseEnvValues } from "../rules/env-values.js"
-import { startServerLine } from "../rules/messages.js"
+import { buildNoEnvFoundMessage, startServerLine } from "../rules/messages.js"
 import { describeInstallFolderProblem, resolveTargetDir } from "../steps/deployment.js"
 import { captureObsidianToken } from "../steps/obsidian-sign-in.js"
 
@@ -38,7 +38,7 @@ const describeMissingTokenLine = (params: {
   const { envFilePath, envContent } = params
 
   if (envContent === undefined) {
-    return `Could not patch ${envFilePath} — the file is missing. Run init first.`
+    return buildNoEnvFoundMessage(dirname(envFilePath))
   }
   return (
     `Could not patch ${envFilePath} — it holds a local install, which has no ` +

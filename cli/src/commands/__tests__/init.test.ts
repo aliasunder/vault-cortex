@@ -12,10 +12,11 @@ import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { runInit } from "../init.js"
-import { LOCAL_IMAGE, type DockerRunner } from "../../adapters/docker.js"
+import { LOCAL_IMAGE, type DockerRunner, type InstallFolder } from "../../adapters/docker.js"
 import { parseEnvValues, readEnvInstanceName } from "../../rules/env-values.js"
 
 import {
+  COMPOSE_MANAGEMENT_LEAD,
   createRecordingDocker,
   mountedVaultPath,
   createScriptedPrompts,
@@ -25,9 +26,11 @@ import {
   dockerReadyEmptyHost,
   fetchNever,
   fetchOk,
-  fetchSigninSuccess,
+  jsonResponse,
+  LOCAL_GUIDE_LINE,
   NO_RUNTIME_GUIDANCE,
   notRunningGuidance,
+  OTHER_FOLDER_HINT_TEXT,
   runOnFakeTimers,
 } from "../../__tests__/command-stubs.js"
 
@@ -59,6 +62,40 @@ const readEnvLines = (targetDir: string): string[] => {
 /** Every uncommented line that sets the var, so a duplicate fails the assertion too. */
 const readActiveLines = (targetDir: string, name: string): string[] => {
   return readEnvLines(targetDir).filter((line) => line.startsWith(`${name}=`))
+}
+
+const readRequestToken = (init: RequestInit | undefined): unknown => {
+  const body: unknown = JSON.parse(String(init?.body))
+  return typeof body === "object" && body !== null && "token" in body ? body.token : undefined
+}
+
+/**
+ * Obsidian's API for an account holding one unencrypted vault, MyVault: sign-in
+ * returns `token` and the listing returns the vault. Every other URL (the
+ * health checks) goes to `respondOther`. Records each URL and the token each
+ * listing request carried.
+ */
+const createObsidianAccountFetch = (
+  token: string,
+  respondOther: (url: string) => Promise<Response> = async () =>
+    new Response(null, { status: 200 }),
+): { fetchFn: typeof fetch; fetchedUrls: string[]; listingTokens: unknown[] } => {
+  const fetchedUrls: string[] = []
+  const listingTokens: unknown[] = []
+  const fetchFn: typeof fetch = async (input, init) => {
+    const url = String(input)
+    fetchedUrls.push(url)
+
+    if (url === "https://api.obsidian.md/user/signin") return jsonResponse({ token })
+    if (url !== "https://api.obsidian.md/vault/list") return respondOther(url)
+    listingTokens.push(readRequestToken(init))
+    // A listing marks an unencrypted vault with a non-empty password field.
+    return jsonResponse({
+      vaults: [{ id: "vault-1", name: "MyVault", password: "server-held" }],
+      shared: [],
+    })
+  }
+  return { fetchFn, fetchedUrls, listingTokens }
 }
 
 describe("runInit flag validation", () => {
@@ -496,8 +533,8 @@ describe("remote connect message https routing", () => {
   const runRemoteInit = async (publicUrl: string) => {
     const scripted = createScriptedPrompts([
       publicUrl,
-      "MyVault",
       false, // don't generate the token now (declined auto-capture)
+      "MyVault",
       false, // no encryption
       [], // no optional settings
     ])
@@ -523,8 +560,8 @@ describe("remote connect message https routing", () => {
   it("suggests an https address when it asks for PUBLIC_URL", async () => {
     const scripted = createScriptedPrompts([
       "https://vault.example.com",
-      "MyVault",
       false, // don't generate the token now (declined auto-capture)
+      "MyVault",
       false, // no encryption
       [], // no optional settings
     ])
@@ -578,8 +615,8 @@ describe("remote connect message https routing", () => {
     const scripted = createScriptedPrompts([
       "https://vault.example.com/mcp", // re-included the /mcp path — rejected
       "https://vault.example.com", // base origin — accepted on re-prompt
-      "MyVault",
       false, // don't generate the token now (declined auto-capture)
+      "MyVault",
       false, // no encryption
       [], // no optional settings
     ])
@@ -611,8 +648,8 @@ describe("remote connect message https routing", () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       "https://vault.example.com/", // trailing slash — trimmed, not rejected
-      "MyVault",
       false, // don't generate the token now (declined auto-capture)
+      "MyVault",
       false, // no encryption
       [], // no optional settings
     ])
@@ -639,8 +676,8 @@ describe("remote connect message https routing", () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       "https://vault.example.com",
-      "MyVault",
       false, // don't generate the token now (declined auto-capture)
+      "MyVault",
       false, // no encryption
       [], // no optional settings
     ])
@@ -821,8 +858,8 @@ describe("runInit remote flow", () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       "https://vault.example.com/", // public URL (trailing slash trimmed)
-      "MyVault", // vault name
       false, // don't generate the token now (declined auto-capture)
+      "MyVault", // vault name
       false, // no end-to-end encryption
       [], // no optional settings
       false, // don't start the server
@@ -839,8 +876,8 @@ describe("runInit remote flow", () => {
     expect(exitCode).toBe(0)
     expect(scripted.asked).toEqual([
       "Public base URL clients will use to reach this server (no /mcp — it's added for you):",
-      "Exact name of your Obsidian vault (case-sensitive):",
       "Generate the token now?",
+      "Exact name of your Obsidian vault (case-sensitive):",
       "Does your vault use end-to-end encryption?",
       "Any optional settings to change? (press enter to skip)",
       "Start the server now?",
@@ -855,7 +892,7 @@ describe("runInit remote flow", () => {
     expect(scripted.logs).toEqual([
       "Your server needs an Obsidian Sync token to access your vault.\n" +
         "You can sign in to your Obsidian account now to generate one.",
-      "No Sync token in .env — if the server asks for a sign-in, the steps printed at the end say how, or add a token with:\n" +
+      "No Sync token to save in .env — if the server asks for a sign-in, the steps printed at the end say how, or add a token with:\n" +
         `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`,
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
@@ -866,8 +903,8 @@ describe("runInit remote flow", () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       "https://vault.example.com", // public URL
-      "MyVault", // vault name
       false, // don't generate the token now (declined auto-capture)
+      "MyVault", // vault name
       false, // no end-to-end encryption
       [], // no optional settings
     ])
@@ -885,8 +922,8 @@ describe("runInit remote flow", () => {
     expect(exitCode).toBe(0)
     expect(scripted.asked).toEqual([
       "Public base URL clients will use to reach this server (no /mcp — it's added for you):",
-      "Exact name of your Obsidian vault (case-sensitive):",
       "Generate the token now?",
+      "Exact name of your Obsidian vault (case-sensitive):",
       "Does your vault use end-to-end encryption?",
       "Any optional settings to change? (press enter to skip)",
     ])
@@ -894,30 +931,13 @@ describe("runInit remote flow", () => {
 
   it("probes the public URL after a confirmed start and reports success", async () => {
     const targetDir = makeTargetDir()
-    const fetchedUrls: string[] = []
-    const fetchRecorder: typeof fetch = async (input) => {
-      const url = String(input)
-      fetchedUrls.push(url)
-      // Signin API call succeeds; health/probe calls succeed
-      if (url.includes("api.obsidian.md")) {
-        return new Response(
-          JSON.stringify({
-            token: "sync-token-xyz",
-            name: "User",
-            email: "user@example.com",
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        )
-      }
-      return new Response(null, { status: 200 })
-    }
+    const { fetchFn, fetchedUrls } = createObsidianAccountFetch("sync-token-xyz")
     const scripted = createScriptedPrompts([
       "https://vault.example.com", // public URL
-      "MyVault", // vault name
       true, // generate the token now
       "user@example.com", // email
       "password", // password
-      false, // no end-to-end encryption
+      "0", // pick MyVault, the only listed vault
       [], // no optional settings
       true, // start the server now
     ])
@@ -926,20 +946,25 @@ describe("runInit remote flow", () => {
       {
         prompts: scripted.prompts,
         docker: dockerReadyEmptyHost,
-        fetchFn: fetchRecorder,
+        fetchFn,
       },
     )
 
     expect(exitCode).toBe(0)
-    // Signin first (auto-capture), then health poll, then public URL probe.
+    // Signin first (auto-capture), the vault listing, then health poll, then
+    // public URL probe.
     expect(fetchedUrls).toEqual([
       "https://api.obsidian.md/user/signin",
+      "https://api.obsidian.md/vault/list",
       "http://127.0.0.1:8000/healthz",
       "https://vault.example.com/healthz",
     ])
+    expect(readActiveLines(targetDir, "VAULT_NAME")).toEqual(["VAULT_NAME=MyVault"])
     expect(scripted.spinnerMessages).toEqual([
       "start: Signing in to Obsidian...",
       "stop: Signed in as user@example.com.",
+      "start: Looking up the vaults in your Obsidian account...",
+      "stop: Found 1 vault.",
       "start: Waiting for the server to come up (first run may take a moment)",
       "stop: Server is up — health check passed.",
       "start: Checking the public URL (https://vault.example.com/healthz)",
@@ -958,8 +983,8 @@ describe("runInit remote flow", () => {
     }
     const scripted = createScriptedPrompts([
       "https://vault.example.com", // public URL
-      "MyVault", // vault name
       false, // don't generate the token now
+      "MyVault", // vault name
       false, // no end-to-end encryption
       [], // no optional settings
       true, // start the server now
@@ -997,32 +1022,21 @@ describe("runInit remote flow", () => {
 
   it("keeps a successful start at exit 0 when the public URL does not answer", async () => {
     const targetDir = makeTargetDir()
-    const fetchedUrls: string[] = []
     // Localhost (the container check) answers; the public URL is unreachable
     // — the state every remote init is in before HTTPS/ingress is set up.
-    const fetchPublicUrlDownWithSignin: typeof fetch = async (input) => {
-      const requestUrl = String(input)
-      fetchedUrls.push(requestUrl)
-      if (requestUrl.includes("api.obsidian.md")) {
-        return new Response(
-          JSON.stringify({
-            token: "sync-token-xyz",
-            name: "User",
-            email: "user@example.com",
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        )
-      }
-      if (requestUrl.includes("127.0.0.1")) return new Response(null, { status: 200 })
-      throw new Error("ECONNREFUSED")
-    }
+    const { fetchFn, fetchedUrls } = createObsidianAccountFetch(
+      "sync-token-xyz",
+      async (requestUrl) => {
+        if (requestUrl.includes("127.0.0.1")) return new Response(null, { status: 200 })
+        throw new Error("ECONNREFUSED")
+      },
+    )
     const scripted = createScriptedPrompts([
       "https://vault.example.com", // public URL
-      "MyVault", // vault name
       true, // generate the token now
       "user@example.com", // email
       "password", // password
-      false, // no end-to-end encryption
+      "0", // pick MyVault, the only listed vault
       [], // no optional settings
       true, // start the server now
     ])
@@ -1031,7 +1045,7 @@ describe("runInit remote flow", () => {
       {
         prompts: scripted.prompts,
         docker: dockerReadyEmptyHost,
-        fetchFn: fetchPublicUrlDownWithSignin,
+        fetchFn,
       },
     )
 
@@ -1040,13 +1054,17 @@ describe("runInit remote flow", () => {
     expect(exitCode).toBe(0)
     expect(fetchedUrls).toEqual([
       "https://api.obsidian.md/user/signin",
+      "https://api.obsidian.md/vault/list",
       "http://127.0.0.1:8000/healthz",
       "https://vault.example.com/healthz",
     ])
-    // Signin spinner from auto-capture, then container health, then URL probe.
+    // Signin spinner from auto-capture, the vault listing, then container
+    // health, then URL probe.
     expect(scripted.spinnerMessages).toEqual([
       "start: Signing in to Obsidian...",
       "stop: Signed in as user@example.com.",
+      "start: Looking up the vaults in your Obsidian account...",
+      "stop: Found 1 vault.",
       "start: Waiting for the server to come up (first run may take a moment)",
       "stop: Server is up — health check passed.",
       "start: Checking the public URL (https://vault.example.com/healthz)",
@@ -1066,30 +1084,21 @@ describe("runInit remote flow", () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       "https://vault.example.com",
-      "MyVault",
       true, // generate the token now
       "user@example.com", // email
       "password", // password
-      false, // no end-to-end encryption
+      "0", // pick MyVault, the only listed vault
       [], // no optional settings
       false, // don't start the server
     ])
-    const fetchSigninSuccess: typeof fetch = async () =>
-      new Response(
-        JSON.stringify({
-          token: "captured-token",
-          name: "User",
-          email: "user@example.com",
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      )
+    const { fetchFn } = createObsidianAccountFetch("captured-token")
 
     const exitCode = await runInit(
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
         docker: dockerDaemonOnly,
-        fetchFn: fetchSigninSuccess,
+        fetchFn,
       },
     )
 
@@ -1104,8 +1113,8 @@ describe("runInit remote flow", () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       "https://vault.example.com",
-      "MyVault",
       false, // don't generate the token now (declined auto-capture)
+      "MyVault",
       false, // no encryption
       [], // no optional settings
     ])
@@ -1134,12 +1143,12 @@ describe("runInit remote flow", () => {
       join(targetDir, ".env"),
       "MCP_AUTH_TOKEN=old\nOBSIDIAN_AUTH_TOKEN=existing-token\nPUBLIC_URL=https://vault.example.com\nVAULT_NAME=MyVault\n",
     )
+    const { fetchFn, listingTokens } = createObsidianAccountFetch("unused-sign-in-token")
     const scripted = createScriptedPrompts([
       true, // re-run setup
       "https://vault.example.com",
-      "MyVault",
       false, // don't generate the token now
-      false, // no encryption
+      "0", // pick MyVault, the only listed vault
       [], // no optional settings
       true, // overwrite .env (content differs due to new MCP_AUTH_TOKEN)
       false, // don't start the server
@@ -1150,17 +1159,18 @@ describe("runInit remote flow", () => {
       {
         prompts: scripted.prompts,
         docker: dockerDaemonOnly,
-        fetchFn: fetchNever,
+        fetchFn,
       },
     )
 
     expect(exitCode).toBe(0)
+    // The kept Sync token lists the vaults to pick from.
+    expect(listingTokens).toEqual(["existing-token"])
     expect(scripted.asked).toEqual([
       "Re-run setup for this directory anyway?",
       "Public base URL clients will use to reach this server (no /mcp — it's added for you):",
-      "Exact name of your Obsidian vault (case-sensitive):",
       "Generate the token now?",
-      "Does your vault use end-to-end encryption?",
+      "Which vault should this server sync?",
       "Any optional settings to change? (press enter to skip)",
       ".env already exists and differs — overwrite?",
       "Start the server now?",
@@ -1187,11 +1197,10 @@ describe("runInit remote flow", () => {
     const scripted = createScriptedPrompts([
       true, // re-run setup
       "https://vault.example.com",
-      "MyVault",
       true, // generate the token now
       "user@example.com", // email
       "password", // password
-      false, // no encryption
+      "0", // pick MyVault, the only listed vault
       [], // no optional settings
       true, // overwrite the existing file
       false, // don't start the server
@@ -1202,7 +1211,7 @@ describe("runInit remote flow", () => {
       {
         prompts: scripted.prompts,
         docker: dockerDaemonOnly,
-        fetchFn: fetchSigninSuccess("captured-token"),
+        fetchFn: createObsidianAccountFetch("captured-token").fetchFn,
       },
     )
 
@@ -1213,13 +1222,42 @@ describe("runInit remote flow", () => {
     expect(syncTokenLines).toEqual(["OBSIDIAN_AUTH_TOKEN=captured-token"])
   })
 
+  it("lists the vaults with the token captured on re-init, not the existing one", async () => {
+    const targetDir = makeTargetDir()
+    mkdirSync(targetDir, { recursive: true })
+    writeFileSync(
+      join(targetDir, ".env"),
+      "MCP_AUTH_TOKEN=old\nOBSIDIAN_AUTH_TOKEN=existing-token\nPUBLIC_URL=https://vault.example.com\nVAULT_NAME=MyVault\n",
+    )
+    const { fetchFn, listingTokens } = createObsidianAccountFetch("captured-token")
+    const scripted = createScriptedPrompts([
+      true, // re-run setup
+      "https://vault.example.com",
+      true, // generate the token now
+      "user@example.com", // email
+      "password", // password
+      "0", // pick MyVault, the only listed vault
+      [], // no optional settings
+      true, // overwrite the existing file
+      false, // don't start the server
+    ])
+
+    const exitCode = await runInit(
+      { mode: "remote", dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerDaemonOnly, fetchFn },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(listingTokens).toEqual(["captured-token"])
+  })
+
   it("asks the config dir first, then the mode-specific inputs", async () => {
     const configDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       configDir, // config dir — prompted, not passed as a flag
       "https://vault.example.com", // public URL
-      "MyVault", // vault name
       false, // don't generate the token now (declined auto-capture)
+      "MyVault", // vault name
       false, // no encryption
       [], // no optional settings
     ])
@@ -1237,8 +1275,8 @@ describe("runInit remote flow", () => {
     expect(scripted.asked).toEqual([
       "Where should I put the config files?",
       "Public base URL clients will use to reach this server (no /mcp — it's added for you):",
-      "Exact name of your Obsidian vault (case-sensitive):",
       "Generate the token now?",
+      "Exact name of your Obsidian vault (case-sensitive):",
       "Does your vault use end-to-end encryption?",
       "Any optional settings to change? (press enter to skip)",
     ])
@@ -1772,8 +1810,8 @@ describe("runInit remote encryption password", () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       "https://vault.example.com",
-      "MyVault",
       false, // decline auto-capture
+      "MyVault",
       true, // vault uses end-to-end encryption
       "hunter2", // password (masked prompt)
       [], // no optional settings
@@ -1791,8 +1829,8 @@ describe("runInit remote encryption password", () => {
     expect(exitCode).toBe(0)
     expect(scripted.asked).toEqual([
       "Public base URL clients will use to reach this server (no /mcp — it's added for you):",
-      "Exact name of your Obsidian vault (case-sensitive):",
       "Generate the token now?",
+      "Exact name of your Obsidian vault (case-sensitive):",
       "Does your vault use end-to-end encryption?",
       "Vault encryption password:",
       "Any optional settings to change? (press enter to skip)",
@@ -1815,30 +1853,14 @@ describe("runInit remote with a kept existing .env", () => {
         "VAULT_NAME=MyVault\n" +
         "PUBLIC_URL=https://persisted.example.com\n",
     )
-    const fetchedUrls: string[] = []
-    const fetchRecorder: typeof fetch = async (input) => {
-      const requestUrl = String(input)
-      fetchedUrls.push(requestUrl)
-      if (requestUrl.includes("api.obsidian.md")) {
-        return new Response(
-          JSON.stringify({
-            token: "sync-token-xyz",
-            name: "User",
-            email: "user@example.com",
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        )
-      }
-      return new Response(null, { status: 200 })
-    }
+    const { fetchFn, fetchedUrls } = createObsidianAccountFetch("sync-token-xyz")
     const scripted = createScriptedPrompts([
       true, // existing deployment found — re-run setup anyway
       "https://prompted.example.com", // public URL prompt — differs from disk
-      "MyVault", // vault name
       true, // generate the token now
       "user@example.com", // email
       "password", // password
-      false, // no end-to-end encryption
+      "0", // pick MyVault, the only listed vault
       [], // settings chooser — consented re-runs get the full setup
       false, // .env differs — keep the existing file
       true, // start the server now
@@ -1849,14 +1871,16 @@ describe("runInit remote with a kept existing .env", () => {
       {
         prompts: scripted.prompts,
         docker: dockerReadyEmptyHost,
-        fetchFn: fetchRecorder,
+        fetchFn,
       },
     )
 
     expect(exitCode).toBe(0)
-    // The signin URL is first (auto-capture), then health + public URL probe.
+    // The signin URL is first (auto-capture), then the vault listing, then
+    // health + public URL probe.
     expect(fetchedUrls).toEqual([
       "https://api.obsidian.md/user/signin",
+      "https://api.obsidian.md/vault/list",
       "http://127.0.0.1:8000/healthz",
       "https://persisted.example.com/healthz",
     ])
@@ -1871,21 +1895,14 @@ describe("runInit remote with a kept existing .env", () => {
       join(targetDir, ".env"),
       "MCP_AUTH_TOKEN=existing\nOBSIDIAN_AUTH_TOKEN=persisted-tok\nVAULT_NAME=MyVault\n",
     )
-    const fetchSigninSuccess: typeof fetch = async (input) => {
-      if (!String(input).includes("api.obsidian.md")) return new Response(null, { status: 200 })
-      return new Response(
-        JSON.stringify({ token: "sync-token-xyz", name: "User", email: "user@example.com" }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      )
-    }
+    const { fetchFn } = createObsidianAccountFetch("sync-token-xyz")
     const scripted = createScriptedPrompts([
       true, // existing deployment found — re-run setup anyway
       "https://prompted.example.com", // public URL
-      "MyVault", // vault name
       true, // generate the token now
       "user@example.com", // email
       "password", // password
-      false, // no end-to-end encryption
+      "0", // pick MyVault, the only listed vault
       [], // no optional settings
       false, // .env differs — keep the existing file
       true, // start the server now
@@ -1894,7 +1911,7 @@ describe("runInit remote with a kept existing .env", () => {
 
     const exitCode = await runInit(
       { mode: "remote", dir: targetDir },
-      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchSigninSuccess },
+      { prompts: scripted.prompts, docker: recording.docker, fetchFn },
     )
 
     expect(exitCode).toBe(1)
@@ -1916,9 +1933,8 @@ describe("runInit remote with a kept existing .env", () => {
     const scripted = createScriptedPrompts([
       true, // re-run setup anyway
       "https://vault.example.com", // public URL
-      "MyVault", // vault name
       false, // don't generate a new token
-      false, // no end-to-end encryption
+      "0", // pick MyVault, the only listed vault
       ["PORT"], // change the host port
       "9000",
       false, // keep the existing file
@@ -1927,7 +1943,11 @@ describe("runInit remote with a kept existing .env", () => {
 
     const exitCode = await runInit(
       { mode: "remote", dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReadyEmptyHost, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: dockerReadyEmptyHost,
+        fetchFn: createObsidianAccountFetch("unused-sign-in-token").fetchFn,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -1948,23 +1968,17 @@ describe("runInit remote with a kept existing .env", () => {
         "VAULT_NAME=MyVault\n" +
         "PUBLIC_URL=https://persisted.example.com\n",
     )
-    const fetchSigninSuccess: typeof fetch = async (input) => {
-      // The kept .env has no token, so the :remote image serves its sign-in page.
-      if (!String(input).includes("api.obsidian.md"))
-        return Response.json({ ok: true, mode: "setup" })
-      return new Response(
-        JSON.stringify({ token: "sync-token-xyz", name: "User", email: "user@example.com" }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      )
-    }
+    // The kept .env has no token, so the :remote image serves its sign-in page.
+    const { fetchFn } = createObsidianAccountFetch("sync-token-xyz", async () => {
+      return Response.json({ ok: true, mode: "setup" })
+    })
     const scripted = createScriptedPrompts([
       true, // existing deployment found — re-run setup anyway
       "https://prompted.example.com", // public URL
-      "MyVault", // vault name
       true, // generate the token now
       "user@example.com", // email
       "password", // password
-      false, // no end-to-end encryption
+      "0", // pick MyVault, the only listed vault
       [], // no optional settings
       false, // .env differs — keep the existing file
       true, // start the server now
@@ -1974,7 +1988,7 @@ describe("runInit remote with a kept existing .env", () => {
       {
         prompts: scripted.prompts,
         docker: dockerReadyEmptyHost,
-        fetchFn: fetchSigninSuccess,
+        fetchFn,
       },
     )
     return { exitCode, scripted }
@@ -2024,10 +2038,10 @@ describe("runInit sync-token auto-capture fallback", () => {
       })
     const scripted = createScriptedPrompts([
       "https://vault.example.com",
-      "MyVault",
       true, // try to generate the token
       "user@example.com", // email
       "bad-password", // password
+      "MyVault",
       false, // no encryption
       [], // no optional settings
       false, // don't start the server
@@ -2046,7 +2060,7 @@ describe("runInit sync-token auto-capture fallback", () => {
     expect(scripted.logs).toEqual([
       "Your server needs an Obsidian Sync token to access your vault.\n" +
         "You can sign in to your Obsidian account now to generate one.",
-      "No Sync token in .env — if the server asks for a sign-in, the steps printed at the end say how, or add a token with:\n" +
+      "No Sync token to save in .env — if the server asks for a sign-in, the steps printed at the end say how, or add a token with:\n" +
         `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`,
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
@@ -2224,8 +2238,8 @@ describe("runInit guided optional settings", () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       "https://vault.example.com", // public URL
-      "MyVault", // vault name
       false, // don't generate the token now
+      "MyVault", // vault name
       false, // no end-to-end encryption
       ["PORT"], // change the host port
       "9000",
@@ -2253,8 +2267,8 @@ describe("runInit guided optional settings", () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       "https://vault.example.com",
-      "MyVault",
       false, // don't generate the token now (declined auto-capture)
+      "MyVault",
       false, // no encryption
       ["SYNC_MODE"],
       "pull-only",
@@ -2320,30 +2334,17 @@ describe("runInit health-timeout returns starting status", () => {
   it("skips the public URL probe when the remote health check times out", async () => {
     const targetDir = makeTargetDir()
     const fetchedUrls: string[] = []
-    const fetchWithSignin: typeof fetch = async (input) => {
-      const requestUrl = String(input)
-
-      if (requestUrl.includes("api.obsidian.md")) {
-        return new Response(
-          JSON.stringify({
-            token: "sync-token-xyz",
-            name: "User",
-            email: "user@example.com",
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        )
-      }
+    const { fetchFn } = createObsidianAccountFetch("sync-token-xyz", async (requestUrl) => {
       // The server never answers, so the health wait runs out.
       fetchedUrls.push(requestUrl)
       throw new Error("ECONNREFUSED")
-    }
+    })
     const scripted = createScriptedPrompts([
       "https://vault.example.com", // public URL
-      "MyVault", // vault name
       true, // generate the token now
       "user@example.com", // email
       "password", // password
-      false, // no end-to-end encryption
+      "0", // pick MyVault, the only listed vault
       [], // no optional settings
       true, // start the server now
     ])
@@ -2354,14 +2355,14 @@ describe("runInit health-timeout returns starting status", () => {
         {
           prompts: scripted.prompts,
           docker: dockerReadyEmptyHost,
-          fetchFn: fetchWithSignin,
+          fetchFn,
         },
       )
     })
 
     expect(exitCode).toBe(0)
     // The public URL probe only runs once the server answers, so every
-    // request after sign-in went to the local health URL.
+    // request after the Obsidian API calls went to the local health URL.
     expect([...new Set(fetchedUrls)]).toEqual(["http://127.0.0.1:8000/healthz"])
     // The connect message must show "starting", not the running or not-started copy.
     expect(scripted.prints[0]).toContain("starting in the background")
@@ -2419,7 +2420,10 @@ const readIdentityLines = (targetDir: string): string[] => {
 }
 
 const IN_USE_QUESTION =
-  'An install named "vault-cortex" already exists on this machine (its container or data volumes are here). What should this install do?'
+  'An install named "vault-cortex" already exists on this machine (its container or data volumes are here).\n' +
+  "To use that install instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
+  "A CLI install's folder is where its .env is: by default vault-cortex inside the folder you first ran init from.\n" +
+  "What should this install do?"
 const NAME_QUESTION = "Name for this install (lowercase letters, digits, - and _):"
 const PORT_QUESTION = "Host port for the server:"
 const nameCheckSkippedWarning = (instanceName: string): string => {
@@ -2491,8 +2495,8 @@ describe("runInit when the instance name is already in use", () => {
       "work",
       "8001",
       "https://work.example.com", // public URL
-      "Work", // vault name
       false, // don't generate the token now
+      "Work", // vault name
       false, // no encryption
       [], // no optional settings
       false, // don't start the server
@@ -2526,8 +2530,8 @@ describe("runInit when the instance name is already in use", () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       "https://work.example.com", // public URL
-      "Work", // vault name
       false, // don't generate the token now
+      "Work", // vault name
       false, // no encryption
       [], // no optional settings
       false, // don't start the server
@@ -2545,8 +2549,8 @@ describe("runInit when the instance name is already in use", () => {
     expect(exitCode).toBe(0)
     expect(scripted.asked).toEqual([
       "Public base URL clients will use to reach this server (no /mcp — it's added for you):",
-      "Exact name of your Obsidian vault (case-sensitive):",
       "Generate the token now?",
+      "Exact name of your Obsidian vault (case-sensitive):",
       "Does your vault use end-to-end encryption?",
       "Any optional settings to change? (press enter to skip)",
       "Start the server now?",
@@ -3018,8 +3022,8 @@ describe("runInit when the instance name is already in use", () => {
       "reuse",
       "8000",
       "https://vault.example.com",
-      "MyVault",
       false,
+      "MyVault",
       false,
       [],
       false,
@@ -3039,8 +3043,8 @@ describe("runInit when the instance name is already in use", () => {
       IN_USE_QUESTION,
       PORT_QUESTION,
       "Public base URL clients will use to reach this server (no /mcp — it's added for you):",
-      "Exact name of your Obsidian vault (case-sensitive):",
       "Generate the token now?",
+      "Exact name of your Obsidian vault (case-sensitive):",
       "Does your vault use end-to-end encryption?",
       "Any optional settings to change? (press enter to skip)",
       "Start the server now?",
@@ -3246,7 +3250,7 @@ describe("runInit when another container publishes the new install's port", () =
 })
 
 describe("runInit --yes when the instance name is already in use", () => {
-  it("exits 1 without --instance-name and writes nothing", async () => {
+  it("exits 1 without --instance-name, writes nothing, and points to --dir and list before a new name or reuse", async () => {
     const vaultDir = makeVault()
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([])
@@ -3264,7 +3268,8 @@ describe("runInit --yes when the instance name is already in use", () => {
     expect(existsSync(targetDir)).toBe(false)
     expect(scripted.errors).toEqual([
       'An install named "vault-cortex" already exists on this machine (its container or data volumes are here).\n' +
-        "Re-run with --instance-name <name> (and --port <port> if vault-cortex's port is taken) to give this install its own name,\n" +
+        `${OTHER_FOLDER_HINT_TEXT}\n` +
+        "Otherwise, re-run with --instance-name <name> (and --port <port> if vault-cortex's port is taken) to give this install its own name,\n" +
         "or with --instance-name vault-cortex (and --port <port> unless that install uses 8000) to reuse its data for the same vault.",
     ])
   })
@@ -3327,8 +3332,8 @@ describe("runInit --yes when the instance name is already in use", () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       "https://work.example.com", // public URL
-      "Work", // vault name
       false, // don't generate the token now
+      "Work", // vault name
       false, // no encryption
       [], // no optional settings
       false, // don't start the server
@@ -3348,7 +3353,7 @@ describe("runInit --yes when the instance name is already in use", () => {
       'Reusing the data of the existing "work" install.',
       "Your server needs an Obsidian Sync token to access your vault.\n" +
         "You can sign in to your Obsidian account now to generate one.",
-      "No Sync token in .env — if the server asks for a sign-in, the steps printed at the end say how, or add a token with:\n" +
+      "No Sync token to save in .env — if the server asks for a sign-in, the steps printed at the end say how, or add a token with:\n" +
         `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`,
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
@@ -3908,8 +3913,8 @@ describe("runInit re-run keeps the instance identity", () => {
     const scripted = createScriptedPrompts([
       true, // re-run setup anyway
       "https://new.example.com", // a remote PUBLIC_URL is asked again, not carried
-      "Work",
       false, // don't generate a new token
+      "Work",
       false, // no encryption
       [], // no optional settings
       true, // overwrite the existing file
@@ -3945,8 +3950,8 @@ describe("runInit re-run keeps the instance identity", () => {
     const scripted = createScriptedPrompts([
       true, // re-run setup anyway
       "https://work.example.com",
-      "Work",
       false, // don't generate a new token
+      "Work",
       false, // no encryption
       [], // no optional settings
       true, // overwrite the existing file
@@ -3994,5 +3999,147 @@ describe("runInit re-run keeps the instance identity", () => {
     expect(readFileSync(join(targetDir, ".env"), "utf8")).toBe(existingEnv)
     expect(scripted.prints).toEqual([])
     expect(dockerRun).not.toHaveBeenCalled()
+  })
+})
+
+describe("runInit names the installs already on the machine", () => {
+  const listingOneInstall = (
+    installFolder: InstallFolder | undefined,
+  ): DockerRunner["listContainers"] => {
+    return () => [
+      {
+        name: "vault-cortex",
+        usesVaultCortexImage: true,
+        status: "running",
+        hostPort: 8000,
+        installFolder,
+        mounts: [{ type: "bind", name: "", destination: "/vault" }],
+      },
+    ]
+  }
+
+  it("names the existing install's manager and folder in the name-in-use question", async () => {
+    const scripted = createScriptedPrompts(["own-name", "work", "8001", [], false])
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: makeTargetDir() },
+      {
+        prompts: scripted.prompts,
+        docker: {
+          ...dockerWithExisting(["vault-cortex"]),
+          listContainers: listingOneInstall({ managedBy: "cli", path: "/home/jane/vault-cortex" }),
+        },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.asked[0]).toBe(
+      'An install named "vault-cortex" already exists on this machine, as a CLI install in /home/jane/vault-cortex.\n' +
+        "To use that install instead, press Ctrl-C and use that folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
+        "What should this install do?",
+    )
+  })
+
+  it("says where a CLI install's folder usually is when Docker knows no folder", async () => {
+    const scripted = createScriptedPrompts(["own-name", "work", "8001", [], false])
+
+    await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: makeTargetDir() },
+      {
+        prompts: scripted.prompts,
+        docker: {
+          ...dockerWithExisting(["vault-cortex"]),
+          listContainers: listingOneInstall(undefined),
+        },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(scripted.asked[0]).toBe(IN_USE_QUESTION)
+  })
+
+  it("names the other installs before setting up a new one under a free name", async () => {
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts([[], false])
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: targetDir, instanceName: "work" },
+      {
+        prompts: scripted.prompts,
+        docker: {
+          ...dockerReadyEmptyHost,
+          listContainers: listingOneInstall({ managedBy: "compose", path: "/srv/vault-cortex" }),
+        },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.logs).toEqual([
+      "This machine already has Vault Cortex installs: vault-cortex (a Compose install in /srv/vault-cortex).\n" +
+        "To manage one of them instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
+        COMPOSE_MANAGEMENT_LEAD +
+        LOCAL_GUIDE_LINE,
+      `${join(targetDir, ".env")} — created`,
+      "Generated MCP auth token (saved to .env).",
+    ])
+  })
+
+  it("names no other installs on a machine that has none", async () => {
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts([[], false])
+
+    await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: targetDir, instanceName: "work" },
+      { prompts: scripted.prompts, docker: dockerReadyEmptyHost, fetchFn: fetchNever },
+    )
+
+    expect(scripted.logs).toEqual([
+      `${join(targetDir, ".env")} — created`,
+      "Generated MCP auth token (saved to .env).",
+    ])
+  })
+
+  it("reads no volume names, since leftover data volumes have no folder to go back to", async () => {
+    const targetDir = makeTargetDir()
+    const listContainers = vi.fn(() => [])
+    const listVolumeNames = vi.fn(() => ["old_mcp_data"])
+    const scripted = createScriptedPrompts([[], false])
+
+    await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: targetDir, instanceName: "work" },
+      {
+        prompts: scripted.prompts,
+        docker: { ...dockerReadyEmptyHost, listContainers, listVolumeNames },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(listContainers).toHaveBeenCalledTimes(1)
+    expect(listVolumeNames).not.toHaveBeenCalled()
+    expect(scripted.logs).toEqual([
+      `${join(targetDir, ".env")} — created`,
+      "Generated MCP auth token (saved to .env).",
+    ])
+  })
+
+  it("reads no install list when Docker is not running", async () => {
+    const listContainers = vi.fn(
+      listingOneInstall({ managedBy: "cli", path: "/home/jane/vault-cortex" }),
+    )
+    const scripted = createScriptedPrompts([[], false])
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: makeTargetDir(), instanceName: "work" },
+      {
+        prompts: scripted.prompts,
+        docker: { ...dockerDown, listContainers },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(listContainers).not.toHaveBeenCalled()
   })
 })

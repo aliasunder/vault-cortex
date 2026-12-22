@@ -33,6 +33,7 @@ import {
 import { resolveInstanceIdentity } from "../steps/instance-identity.js"
 import { captureObsidianToken } from "../steps/obsidian-sign-in.js"
 import { askOptionalSettings } from "../steps/optional-settings.js"
+import { chooseVault } from "../steps/vault-choice.js"
 
 export type InitFlags = {
   mode?: string
@@ -172,17 +173,6 @@ const askPublicUrl = async (prompts: Prompts): Promise<string> => {
   return result.url
 }
 
-/** Re-prompts until non-empty. */
-const askVaultName = async (prompts: Prompts): Promise<string> => {
-  const answer = await prompts.text("Exact name of your Obsidian vault (case-sensitive):")
-
-  if (answer.trim() === "") {
-    prompts.error("VAULT_NAME is required — it must match your vault name in Obsidian Sync.")
-    return askVaultName(prompts)
-  }
-  return answer.trim()
-}
-
 /** Non-interactive conflict policy: always keep the existing file. */
 const neverOverwrite = async (): Promise<boolean> => false
 
@@ -311,6 +301,7 @@ const offerDockerRun = async (deployment: Deployment, deps: InitDeps): Promise<S
     { prompts, docker },
   )
 
+  // classifyInstanceContainer has already printed the refusal.
   if (instanceContainer.kind === "foreign") return "not-started"
   // docker run refuses a name an existing container already holds, so a yes
   // replaces that container the way `start` does, and the question says so.
@@ -363,13 +354,13 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
 
   if (identityResult.kind === "exit") return 1
 
-  const token = generateToken()
+  const mcpAuthToken = generateToken()
   // A vault on a Windows drive needs WINDOWS_MODE for re-indexing and for
   // creating and moving files through Docker Desktop.
   // Under WSL, Node reports linux, so a WSL user sets it by hand.
   const windowsMode = platform === "win32"
   const identityEnv = applyInstanceIdentity(
-    buildLocalEnv({ mcpAuthToken: token, vaultPath, windowsMode }),
+    buildLocalEnv({ mcpAuthToken, vaultPath, windowsMode }),
     identityResult.identity,
   )
 
@@ -426,7 +417,7 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
     buildLocalConnectMessage({
       targetDir,
       instanceName,
-      token,
+      token: mcpAuthToken,
       startStatus,
       publicUrl,
       tokenWritten: envWritten,
@@ -436,10 +427,10 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
 }
 
 // Remote flow (VPS + Obsidian Sync): resolve target dir → PUBLIC_URL →
-// VAULT_NAME → Obsidian Sync token (sign in via the Obsidian API) → optional
-// E2E vault password → generate token → write .env → optionally start → print
-// connect instructions. Always interactive — the sync-token step can't be
-// defaulted.
+// Obsidian Sync token (sign in via the Obsidian API) → VAULT_NAME and any
+// E2E vault password, picked from the account's vaults when a token is at
+// hand → generate token → write .env → optionally start → print connect
+// instructions. Always interactive — the sync-token step can't be defaulted.
 const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> => {
   const { prompts, fetchFn } = deps
 
@@ -464,7 +455,6 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
   if (identityResult.kind === "exit") return 1
 
   const publicUrl = await askPublicUrl(prompts)
-  const vaultName = await askVaultName(prompts)
 
   // Sign in to Obsidian and capture the Sync token directly via the API.
   // When the user declines or capture fails, fall back to any token already
@@ -475,20 +465,19 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
 
   if (!syncToken) {
     prompts.log(
-      "No Sync token in .env — if the server asks for a sign-in, the steps printed at the end say how, or add a token with:\n" +
+      "No Sync token to save in .env — if the server asks for a sign-in, the steps printed at the end say how, or add a token with:\n" +
         `  ${vaultCortexCommand("get-sync-token", targetDir)}`,
     )
   }
 
-  const usesEncryption = await prompts.confirm("Does your vault use end-to-end encryption?", false)
-  const vaultPassword = usesEncryption
-    ? await prompts.password("Vault encryption password:")
-    : undefined
+  // syncToken, from this sign-in or the existing .env, is the token the
+  // generated .env holds, so the list shows the vaults the server can sync.
+  const { vaultName, vaultPassword } = await chooseVault({ syncToken }, { prompts, fetchFn })
 
-  const token = generateToken()
+  const mcpAuthToken = generateToken()
   const identityEnv = applyInstanceIdentity(
     buildRemoteEnv({
-      mcpAuthToken: token,
+      mcpAuthToken,
       publicUrl,
       obsidianAuthToken: syncToken,
       vaultName,
@@ -536,7 +525,7 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
     buildRemoteConnectMessage({
       targetDir,
       instanceName,
-      token,
+      token: mcpAuthToken,
       publicUrl: effectivePublicUrl,
       startStatus,
       // From the file, like PUBLIC_URL: a token captured this run is not in a kept .env.

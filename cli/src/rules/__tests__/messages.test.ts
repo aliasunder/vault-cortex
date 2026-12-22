@@ -2,14 +2,164 @@ import { execFileSync } from "node:child_process"
 import { describe, expect, it } from "vitest"
 
 import {
+  COMPOSE_MANAGEMENT_LEAD,
+  LOCAL_GUIDE_LINE,
+  REMOTE_GUIDE_LINE,
+} from "../../__tests__/command-stubs.js"
+import type { ContainerInstall } from "../install-list.js"
+import {
   buildDaemonUnavailableMessage,
+  buildInUseNameQuestion,
   buildLocalConnectMessage,
   buildRemoteConnectMessage,
   buildServerAddressMessage,
   buildSetupModeMessage,
+  describeComposeManagement,
+  describeOtherInstalls,
   mcpUrlFor,
   vaultCortexCommand,
 } from "../messages.js"
+
+describe("describeOtherInstalls", () => {
+  it("names each install with its manager and folder, and where a CLI install's folder is when one is unknown", () => {
+    const message = describeOtherInstalls([
+      {
+        kind: "container",
+        instanceName: "vault-cortex",
+        mode: "local",
+        state: "stopped",
+        hostPort: 8000,
+        installFolder: undefined,
+      },
+      {
+        kind: "container",
+        instanceName: "work",
+        mode: "local",
+        state: "running",
+        hostPort: 8001,
+        installFolder: { managedBy: "cli", path: "/vaults/work" },
+      },
+      {
+        kind: "container",
+        instanceName: "team",
+        mode: "remote",
+        state: "running",
+        hostPort: 8002,
+        installFolder: { managedBy: "compose", path: "/srv/team" },
+      },
+    ])
+
+    expect(message).toBe(
+      "This machine already has Vault Cortex installs: vault-cortex (folder unknown), work (a CLI install in /vaults/work), team (a Compose install in /srv/team).\n" +
+        "To manage one of them instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
+        "A CLI install's folder is where its .env is: by default vault-cortex inside the folder you first ran init from.\n" +
+        COMPOSE_MANAGEMENT_LEAD +
+        REMOTE_GUIDE_LINE,
+    )
+  })
+
+  it("leaves out the folder hint when every install's folder is known", () => {
+    const message = describeOtherInstalls([
+      {
+        kind: "container",
+        instanceName: "work",
+        mode: "local",
+        state: "running",
+        hostPort: 8001,
+        installFolder: { managedBy: "cli", path: "/vaults/work" },
+      },
+    ])
+
+    expect(message).toBe(
+      "This machine already has Vault Cortex installs: work (a CLI install in /vaults/work).\n" +
+        "To manage one of them instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install.",
+    )
+  })
+})
+
+describe("describeComposeManagement", () => {
+  it("links each given mode's guide once", () => {
+    expect(describeComposeManagement(["local", "local"])).toBe(
+      COMPOSE_MANAGEMENT_LEAD + LOCAL_GUIDE_LINE,
+    )
+  })
+
+  it("links both guides, local first, when the modes are local and remote", () => {
+    expect(describeComposeManagement(["remote", "local"])).toBe(
+      `${COMPOSE_MANAGEMENT_LEAD}${LOCAL_GUIDE_LINE}\n${REMOTE_GUIDE_LINE}`,
+    )
+  })
+
+  it("links both guides when a mode is unknown", () => {
+    expect(describeComposeManagement(["remote", "unknown"])).toBe(
+      `${COMPOSE_MANAGEMENT_LEAD}${LOCAL_GUIDE_LINE}\n${REMOTE_GUIDE_LINE}`,
+    )
+  })
+})
+
+const containerInstallIn = (
+  installFolder: ContainerInstall["installFolder"],
+  mode: ContainerInstall["mode"],
+): ContainerInstall => {
+  return {
+    kind: "container",
+    instanceName: "vault-cortex",
+    mode,
+    state: "running",
+    hostPort: 8000,
+    installFolder,
+  }
+}
+
+describe("buildInUseNameQuestion", () => {
+  it("names the existing CLI install's folder and how to manage it from there", () => {
+    const question = buildInUseNameQuestion({
+      requestedName: "vault-cortex",
+      existingInstall: containerInstallIn(
+        { managedBy: "cli", path: "/home/jane/vault-cortex" },
+        "local",
+      ),
+    })
+
+    expect(question).toBe(
+      'An install named "vault-cortex" already exists on this machine, as a CLI install in /home/jane/vault-cortex.\n' +
+        "To use that install instead, press Ctrl-C and use that folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
+        "What should this install do?",
+    )
+  })
+
+  it("names the existing install as a Compose install and links its mode's guide when Compose manages it", () => {
+    const question = buildInUseNameQuestion({
+      requestedName: "vault-cortex",
+      existingInstall: containerInstallIn(
+        { managedBy: "compose", path: "/srv/vault-cortex" },
+        "local",
+      ),
+    })
+
+    expect(question).toBe(
+      'An install named "vault-cortex" already exists on this machine, as a Compose install in /srv/vault-cortex.\n' +
+        "To use that install instead, press Ctrl-C and use that folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
+        COMPOSE_MANAGEMENT_LEAD +
+        `${LOCAL_GUIDE_LINE}\n` +
+        "What should this install do?",
+    )
+  })
+
+  it("says where a CLI install's folder usually is when the existing install's folder is unknown", () => {
+    const question = buildInUseNameQuestion({
+      requestedName: "work",
+      existingInstall: undefined,
+    })
+
+    expect(question).toBe(
+      'An install named "work" already exists on this machine (its container or data volumes are here).\n' +
+        "To use that install instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
+        "A CLI install's folder is where its .env is: by default vault-cortex inside the folder you first ran init from.\n" +
+        "What should this install do?",
+    )
+  })
+})
 
 describe("vaultCortexCommand", () => {
   it("prints the command alone when no folder is given", () => {

@@ -1,7 +1,12 @@
+import { spawnSync } from "node:child_process"
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
+
+// The real child_process functions run; the spy lets a test check the
+// command, arguments and options of each spawnSync call.
+vi.mock("node:child_process", { spy: true })
 
 import {
   buildDockerLogsArgs,
@@ -15,6 +20,7 @@ import {
   mergeTimestampedLogLines,
   parseFoundContainer,
   parseContainerState,
+  parseInspectedContainers,
   parsePublishedHostPorts,
   REMOTE_IMAGE,
 } from "../docker.js"
@@ -53,6 +59,8 @@ describe("buildDockerRunArgs", () => {
       "INDEX_DB_PATH=/data/index.db",
       "-p",
       "127.0.0.1:8000:8000",
+      "--label",
+      "vault-cortex.install-dir=/home/user/vault-cortex",
       "--mount",
       "type=bind,src=/home/user/MyVault,dst=/vault",
       "-v",
@@ -142,6 +150,8 @@ describe("buildDockerRunArgs", () => {
       "INDEX_DB_PATH=/data/index.db",
       "-p",
       "8000:8000",
+      "--label",
+      "vault-cortex.install-dir=/opt/vault-cortex",
       "--hostname",
       "vault-cortex",
       "-v",
@@ -293,6 +303,8 @@ describe("buildDockerRunArgs", () => {
       "INDEX_DB_PATH=/data/index.db",
       "-p",
       "127.0.0.1:8001:8000",
+      "--label",
+      "vault-cortex.install-dir=/home/user/work",
       "--mount",
       "type=bind,src=/home/user/WorkVault,dst=/vault",
       "-v",
@@ -345,6 +357,8 @@ describe("buildDockerRunArgs", () => {
       "INDEX_DB_PATH=/data/index.db",
       "-p",
       "8001:8000",
+      "--label",
+      "vault-cortex.install-dir=/opt/work",
       "--hostname",
       "work",
       "-v",
@@ -768,6 +782,30 @@ describe("streamLogs", () => {
 })
 
 describe("publishedHostPorts", () => {
+  it("waits on Docker with no limit, since a timed-out port read would let start remove a running container", () => {
+    installFakeDocker('if [ "$2" = "ls" ]; then echo id-one; exit 0; fi')
+    vi.mocked(spawnSync).mockClear()
+
+    createDockerRunner().publishedHostPorts()
+
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(1, "docker", ["container", "ls", "-aq"], {
+      encoding: "utf8",
+    })
+    expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
+      2,
+      "docker",
+      [
+        "container",
+        "inspect",
+        "--format",
+        "{{.Name}} {{.State.Running}} {{json .HostConfig.PortBindings}}",
+        "id-one",
+      ],
+      { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
+    )
+  })
+
   it("answers undefined when docker cannot list the containers", () => {
     installFakeDocker("exit 1")
 
@@ -803,6 +841,23 @@ describe("publishedHostPorts", () => {
         'echo \'/kept true {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}\'',
         "echo 'Error: No such container: removed-id' >&2",
         "exit 1",
+      ].join("\n"),
+    )
+
+    expect(createDockerRunner().publishedHostPorts()).toEqual([
+      { hostPort: 8000, containerName: "kept", hostAddress: "", protocol: "tcp", running: true },
+    ])
+  })
+
+  it("reads a ports inspect larger than Node's 1 MiB default buffer", () => {
+    // 600 lines of about 2 KB each, which is past 1 MiB, then the one
+    // container that publishes a port.
+    const fillerLine = `/filler false {"${"9".repeat(2_000)}/tcp":null}`
+    installFakeDocker(
+      [
+        'if [ "$2" = "ls" ]; then echo id-one; exit 0; fi',
+        `count=0; while [ "$count" -lt 600 ]; do echo '${fillerLine}'; count=$((count + 1)); done`,
+        'echo \'/kept true {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}\'',
       ].join("\n"),
     )
 
@@ -985,5 +1040,341 @@ describe("mergeTimestampedLogLines", () => {
 
   it("drops lines without a timestamp, such as the empty line after the last newline", () => {
     expect(mergeTimestampedLogLines({ stdout: "no timestamp here\n", stderr: "" })).toEqual([])
+  })
+})
+
+/** One line in the shape the list template prints, as Docker 29 printed it for these settings. */
+const inspectedLine = (fields: {
+  name: string
+  image: string
+  status: string
+  ports: unknown
+  labels: unknown
+  mounts: unknown
+}): string => JSON.stringify(fields)
+
+const CLI_LOCAL_LINE = inspectedLine({
+  name: "/work",
+  image: "ghcr.io/aliasunder/vault-cortex:latest",
+  status: "running",
+  ports: { "8000/tcp": [{ HostIp: "127.0.0.1", HostPort: "8001" }] },
+  labels: { "vault-cortex.install-dir": "/Users/Jane Doe/vaults/work" },
+  mounts: [
+    { Type: "bind", Source: "/Users/Jane Doe/Notes", Destination: "/vault" },
+    { Type: "volume", Name: "work_mcp_data", Destination: "/data" },
+  ],
+})
+
+const COMPOSE_REMOTE_LINE = inspectedLine({
+  name: "/vault-cortex",
+  image: "ghcr.io/aliasunder/vault-cortex:v1.7.3-remote",
+  status: "exited",
+  ports: { "8000/tcp": [{ HostIp: "", HostPort: "8000" }] },
+  labels: { "com.docker.compose.project.working_dir": "/srv/vault-cortex" },
+  mounts: [{ Type: "volume", Name: "vault-cortex_vault_data", Destination: "/vault" }],
+})
+
+const FOREIGN_LINE = inspectedLine({
+  name: "/postgres",
+  image: "postgres:17",
+  status: "running",
+  ports: null,
+  labels: null,
+  mounts: [{ Type: "volume", Name: "app_mcp_data", Destination: "/var/lib/postgresql/data" }],
+})
+
+const CLI_LOCAL_CONTAINER = {
+  name: "work",
+  usesVaultCortexImage: true,
+  status: "running",
+  hostPort: 8001,
+  installFolder: { managedBy: "cli", path: "/Users/Jane Doe/vaults/work" },
+  mounts: [
+    { type: "bind", name: "", destination: "/vault" },
+    { type: "volume", name: "work_mcp_data", destination: "/data" },
+  ],
+}
+
+const FOREIGN_CONTAINER = {
+  name: "postgres",
+  usesVaultCortexImage: false,
+  status: "running",
+  hostPort: undefined,
+  installFolder: undefined,
+  mounts: [{ type: "volume", name: "app_mcp_data", destination: "/var/lib/postgresql/data" }],
+}
+
+describe("parseInspectedContainers", () => {
+  it("reads every container, whatever its image, with its folder and manager, port and mounts", () => {
+    const inspectOutput = [CLI_LOCAL_LINE, COMPOSE_REMOTE_LINE, FOREIGN_LINE].join("\n")
+
+    expect(parseInspectedContainers(inspectOutput)).toEqual([
+      CLI_LOCAL_CONTAINER,
+      {
+        name: "vault-cortex",
+        usesVaultCortexImage: true,
+        status: "exited",
+        hostPort: 8000,
+        installFolder: { managedBy: "compose", path: "/srv/vault-cortex" },
+        mounts: [{ type: "volume", name: "vault-cortex_vault_data", destination: "/vault" }],
+      },
+      FOREIGN_CONTAINER,
+    ])
+  })
+
+  it("prefers the CLI's folder label over Compose's, and names the CLI as the manager", () => {
+    const inspectOutput = inspectedLine({
+      name: "/work",
+      image: LOCAL_IMAGE,
+      status: "running",
+      ports: {},
+      labels: {
+        "vault-cortex.install-dir": "/cli/folder",
+        "com.docker.compose.project.working_dir": "/compose/folder",
+      },
+      mounts: [],
+    })
+
+    expect(
+      parseInspectedContainers(inspectOutput).map((container) => container.installFolder),
+    ).toEqual([{ managedBy: "cli", path: "/cli/folder" }])
+  })
+
+  it("gives no port for a random host port and no folder for an empty label", () => {
+    const inspectOutput = inspectedLine({
+      name: "/work",
+      image: LOCAL_IMAGE,
+      status: "created",
+      ports: { "8000/tcp": [{ HostIp: "", HostPort: "" }] },
+      labels: { "vault-cortex.install-dir": "" },
+      mounts: null,
+    })
+
+    expect(parseInspectedContainers(inspectOutput)).toEqual([
+      {
+        name: "work",
+        usesVaultCortexImage: true,
+        status: "created",
+        hostPort: undefined,
+        installFolder: undefined,
+        mounts: [],
+      },
+    ])
+  })
+
+  it("gives the first port of a published range, and none for a port other than the server's", () => {
+    const inspectOutput = [
+      inspectedLine({
+        name: "/ranged",
+        image: LOCAL_IMAGE,
+        status: "running",
+        ports: { "8000/tcp": [{ HostIp: "", HostPort: "8005-8010" }] },
+        labels: {},
+        mounts: [],
+      }),
+      inspectedLine({
+        name: "/other-port",
+        image: LOCAL_IMAGE,
+        status: "running",
+        ports: { "9000/tcp": [{ HostIp: "", HostPort: "9000" }] },
+        labels: {},
+        mounts: [],
+      }),
+    ].join("\n")
+
+    expect(
+      parseInspectedContainers(inspectOutput).map((container) => [
+        container.name,
+        container.hostPort,
+      ]),
+    ).toEqual([
+      ["ranged", 8005],
+      ["other-port", undefined],
+    ])
+  })
+
+  it("gives a later binding's port when the first binding's host port is random", () => {
+    // Docker 29 printed these bindings for `-p 8000 -p 127.0.0.1:8001:8000`.
+    const inspectOutput = inspectedLine({
+      name: "/work",
+      image: LOCAL_IMAGE,
+      status: "running",
+      ports: {
+        "8000/tcp": [
+          { HostIp: "", HostPort: "" },
+          { HostIp: "127.0.0.1", HostPort: "8001" },
+        ],
+      },
+      labels: {},
+      mounts: [],
+    })
+
+    expect(parseInspectedContainers(inspectOutput).map((container) => container.hostPort)).toEqual([
+      8001,
+    ])
+  })
+
+  it("skips lines that are not the template's JSON object", () => {
+    const inspectOutput = [
+      "/work ghcr.io/aliasunder/vault-cortex:latest id",
+      "{}",
+      CLI_LOCAL_LINE,
+    ].join("\n")
+
+    expect(parseInspectedContainers(inspectOutput).map((container) => container.name)).toEqual([
+      "work",
+    ])
+  })
+})
+
+describe("listContainers", () => {
+  /** A stand-in docker that lists two containers, with the inspect output given. */
+  const containerListingDocker = (inspectScript: string): string => {
+    return installFakeDocker(
+      [
+        'if [ "$1 $2" = "container ls" ]; then echo id-one; echo id-two; exit 0; fi',
+        inspectScript,
+      ].join("\n"),
+    )
+  }
+
+  it("gives each of its reads a 30-second limit, so a Docker that hangs after docker info cannot stall list", () => {
+    containerListingDocker(`echo '${CLI_LOCAL_LINE}'`)
+    vi.mocked(spawnSync).mockClear()
+
+    createDockerRunner().listContainers()
+
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(1, "docker", ["container", "ls", "-aq"], {
+      encoding: "utf8",
+      timeout: 30_000,
+    })
+    expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
+      2,
+      "docker",
+      [
+        "container",
+        "inspect",
+        "--format",
+        '{"name":{{json .Name}},"image":{{json .Config.Image}},"status":{{json .State.Status}},' +
+          '"ports":{{json .HostConfig.PortBindings}},"labels":{{json .Config.Labels}},"mounts":{{json .Mounts}}}',
+        "id-one",
+        "id-two",
+      ],
+      { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 30_000 },
+    )
+  })
+
+  it("returns every listed container, whatever its image", () => {
+    containerListingDocker(`echo '${CLI_LOCAL_LINE}'; echo '${FOREIGN_LINE}'`)
+
+    expect(createDockerRunner().listContainers()).toEqual([CLI_LOCAL_CONTAINER, FOREIGN_CONTAINER])
+  })
+
+  it("asks docker inspect for each listed container in the list template", () => {
+    const binDir = containerListingDocker(
+      `printf "%s\\n" "$@" > "\${0%/*}/args"; echo '${CLI_LOCAL_LINE}'`,
+    )
+
+    createDockerRunner().listContainers()
+
+    expect(readFileSync(join(binDir, "args"), "utf8")).toBe(
+      "container\n" +
+        "inspect\n" +
+        "--format\n" +
+        '{"name":{{json .Name}},"image":{{json .Config.Image}},"status":{{json .State.Status}},' +
+        '"ports":{{json .HostConfig.PortBindings}},"labels":{{json .Config.Labels}},"mounts":{{json .Mounts}}}\n' +
+        "id-one\n" +
+        "id-two\n",
+    )
+  })
+
+  it("keeps the containers inspect printed when it exits 1 for a container removed after the listing", () => {
+    containerListingDocker(
+      `echo '${CLI_LOCAL_LINE}'; echo 'Error: No such container: id-two' >&2; exit 1`,
+    )
+
+    expect(createDockerRunner().listContainers()).toEqual([CLI_LOCAL_CONTAINER])
+  })
+
+  it("reads an inspect output larger than Node's 1 MiB default buffer", () => {
+    // 600 containers of about 2.2 KB each, which is past 1 MiB.
+    const paddedLine = inspectedLine({
+      name: "/work",
+      image: LOCAL_IMAGE,
+      status: "running",
+      ports: {},
+      labels: { padding: "x".repeat(2_000) },
+      mounts: [],
+    })
+    containerListingDocker(
+      `count=0; while [ "$count" -lt 600 ]; do echo '${paddedLine}'; count=$((count + 1)); done`,
+    )
+    const paddedContainer = {
+      name: "work",
+      usesVaultCortexImage: true,
+      status: "running",
+      hostPort: undefined,
+      installFolder: undefined,
+      mounts: [],
+    }
+
+    expect(createDockerRunner().listContainers()).toEqual(
+      Array.from({ length: 600 }, () => paddedContainer),
+    )
+  })
+
+  it("answers undefined when inspect prints no container for the listed IDs", () => {
+    containerListingDocker("echo 'template parsing error' >&2; exit 1")
+
+    expect(createDockerRunner().listContainers()).toBeUndefined()
+  })
+
+  it("answers undefined when docker cannot list the containers", () => {
+    installFakeDocker(
+      ['if [ "$1 $2" = "container ls" ]; then exit 1; fi', `echo '${CLI_LOCAL_LINE}'`].join("\n"),
+    )
+
+    expect(createDockerRunner().listContainers()).toBeUndefined()
+  })
+
+  it("answers an empty list, with no inspect, on a machine with no containers", () => {
+    installFakeDocker(['if [ "$1 $2" = "container ls" ]; then exit 0; fi', "exit 9"].join("\n"))
+
+    expect(createDockerRunner().listContainers()).toEqual([])
+  })
+})
+
+describe("listVolumeNames", () => {
+  it("asks docker for the volumes' names only, within the 30-second limit", () => {
+    installFakeDocker("echo work_mcp_data; echo app_mcp_data")
+    vi.mocked(spawnSync).mockClear()
+
+    createDockerRunner().listVolumeNames()
+
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledWith(
+      "docker",
+      ["volume", "ls", "--format", "{{.Name}}"],
+      { encoding: "utf8", timeout: 30_000 },
+    )
+  })
+
+  it("returns every volume's name", () => {
+    installFakeDocker("echo work_mcp_data; echo app_mcp_data")
+
+    expect(createDockerRunner().listVolumeNames()).toEqual(["work_mcp_data", "app_mcp_data"])
+  })
+
+  it("answers an empty list on a machine with no volumes", () => {
+    installFakeDocker("exit 0")
+
+    expect(createDockerRunner().listVolumeNames()).toEqual([])
+  })
+
+  it("answers undefined when docker cannot list the volumes", () => {
+    installFakeDocker("exit 1")
+
+    expect(createDockerRunner().listVolumeNames()).toBeUndefined()
   })
 })

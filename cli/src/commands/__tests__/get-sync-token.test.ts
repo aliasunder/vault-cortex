@@ -9,12 +9,13 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, relative } from "node:path"
+import { dirname, join, relative } from "node:path"
 import { describe, expect, it, onTestFinished } from "vitest"
 
 import { runGetSyncToken } from "../get-sync-token.js"
 import {
   createScriptedPrompts,
+  noEnvFoundMessage,
   fetchApiError,
   fetchSigninSuccess,
 } from "../../__tests__/command-stubs.js"
@@ -104,9 +105,7 @@ describe("runGetSyncToken subcommand", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual([
-      `Could not patch ${envPath} — the file is missing. Run init first.`,
-    ])
+    expect(scripted.errors).toEqual([noEnvFoundMessage(dirname(envPath))])
     expect(existsSync(envPath)).toBe(false)
   })
 
@@ -205,9 +204,7 @@ describe("runGetSyncToken subcommand", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual([
-      `Could not patch ${join(targetDir, ".env")} — the file is missing. Run init first.`,
-    ])
+    expect(scripted.errors).toEqual([noEnvFoundMessage(targetDir)])
     expect(scripted.asked).toEqual([])
   })
 })

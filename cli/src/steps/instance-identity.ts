@@ -21,7 +21,14 @@ import {
   type EnvValues,
 } from "../rules/env-values.js"
 import { withPublicUrlOverride, type InstanceIdentity } from "../rules/env-edits.js"
-import { describeEnvFix, vaultCortexCommand } from "../rules/messages.js"
+import { buildContainerInstalls, type ContainerInstall } from "../rules/install-list.js"
+import {
+  buildInUseNameQuestion,
+  describeEnvFix,
+  describeOtherInstalls,
+  OTHER_FOLDER_HINT,
+  vaultCortexCommand,
+} from "../rules/messages.js"
 import {
   DEFAULT_PORT,
   buildPortsInUse,
@@ -84,6 +91,43 @@ const isInstanceNameInUse = (
   return Boolean(docker.findContainer(params.instanceName)) || hasInstanceVolumes(params, docker)
 }
 
+/**
+ * The Vault Cortex containers Docker shows; none when Docker can't list them.
+ * Leftover data volumes are not read: Docker records no folder for them.
+ */
+const readContainerInstalls = (docker: DockerRunner): ContainerInstall[] => {
+  const containers = docker.listContainers()
+  return containers ? buildContainerInstalls(containers) : []
+}
+
+/**
+ * Before a new install is set up, names the installs already on the machine,
+ * since a user in the wrong folder reaches this point without being asked
+ * anything when their install has its own name.
+ * - With Docker not answering, it reads nothing: a daemon that timed out on
+ *   `docker info` would only make each listing read wait out its own timeout.
+ * - `daemonRunning` comes from the caller because resolveInstanceIdentity
+ *   carries a complexity disable and takes no new branch.
+ */
+const noteOtherInstalls = (
+  params: { daemonRunning: boolean },
+  deps: { prompts: Prompts; docker: DockerRunner },
+): void => {
+  if (!params.daemonRunning) return
+  const containerInstalls = readContainerInstalls(deps.docker)
+
+  if (containerInstalls.length > 0) deps.prompts.log(describeOtherInstalls(containerInstalls))
+}
+
+const findContainerInstall = (
+  instanceName: string,
+  docker: DockerRunner,
+): ContainerInstall | undefined => {
+  return readContainerInstalls(docker).find((install) => {
+    return install.instanceName === instanceName
+  })
+}
+
 /** The host ports containers publish, where a runtime that can't list them counts as publishing none. */
 const readPublishedPorts = (docker: DockerRunner): ReadonlyArray<PublishedPort> => {
   return docker.publishedHostPorts() ?? []
@@ -126,8 +170,9 @@ const suggestInstanceName = (
   docker: DockerRunner,
 ): string | undefined => {
   const folderName = basename(params.targetDir).toLowerCase()
+  const invalidNameReason = describeInvalidInstanceName(folderName)
 
-  if (describeInvalidInstanceName(folderName)) return undefined
+  if (invalidNameReason) return undefined
   if (isInstanceNameInUse({ mode: params.mode, instanceName: folderName }, docker)) return undefined
   return folderName
 }
@@ -173,7 +218,8 @@ const requestReusedInstallPort = (flags: InstanceIdentityFlags): PortRequest => 
 const nameInUseWithYesFlagMessage = (instanceName: string): string => {
   return (
     `An install named "${instanceName}" already exists on this machine (its container or data volumes are here).\n` +
-    `Re-run with --instance-name <name> (and --port <port> if ${instanceName}'s port is taken) to give this install its own name,\n` +
+    `${OTHER_FOLDER_HINT}\n` +
+    `Otherwise, re-run with --instance-name <name> (and --port <port> if ${instanceName}'s port is taken) to give this install its own name,\n` +
     `or with --instance-name ${instanceName} (and --port <port> unless that install uses ${DEFAULT_PORT}) to reuse its data for the same vault.`
   )
 }
@@ -190,17 +236,20 @@ const chooseInUseNameAction = async (
     instanceNameFlagged: boolean
     otherAppImage: string | undefined
   },
-  prompts: Prompts,
+  deps: { prompts: Prompts; docker: DockerRunner },
 ): Promise<"reuse" | "own-name"> => {
   const { requestedName, instanceNameFlagged, otherAppImage } = params
+  const { prompts, docker } = deps
 
   if (instanceNameFlagged) {
     prompts.log(`Reusing the data of the existing "${requestedName}" install.`)
     return "reuse"
   }
   if (otherAppImage) return "own-name"
+  const existingInstall = findContainerInstall(requestedName, docker)
+
   return prompts.select(
-    `An install named "${requestedName}" already exists on this machine (its container or data volumes are here). What should this install do?`,
+    buildInUseNameQuestion({ requestedName, existingInstall }),
     [
       {
         value: "own-name",
@@ -215,6 +264,91 @@ const chooseInUseNameAction = async (
     ],
     "own-name",
   )
+}
+
+/**
+ * Decides the identity of a re-run over an existing .env: it keeps the
+ * install's name, port, BIND_ADDRESS and a local PUBLIC_URL or remote
+ * DEVICE_NAME, and exits when one of them is invalid or --instance-name asks
+ * for another name.
+ */
+const resolveRerunIdentity = async (
+  params: {
+    mode: Mode
+    targetDir: string
+    flags: InstanceIdentityFlags
+    flagOverrides: Record<string, string>
+    existingEnvContent: string
+  },
+  deps: { prompts: Prompts; docker: DockerRunner },
+): Promise<InstanceIdentityResult> => {
+  const { mode, targetDir, flags, flagOverrides, existingEnvContent } = params
+  const { prompts, docker } = deps
+
+  const existingEnvValues = parseEnvValues(existingEnvContent)
+  const carried = readCarriedIdentity(existingEnvValues, mode)
+  const carriedNameRead = readEnvInstanceName(existingEnvValues)
+
+  // An invalid kept name gets the error every other command gives it before
+  // init asks anything more, since the re-run would carry it into the new .env.
+  if (carriedNameRead.kind === "invalid") {
+    prompts.error(describeEnvFix({ problem: carriedNameRead.message, targetDir }))
+    return { kind: "exit" }
+  }
+  const carriedName = carriedNameRead.instanceName
+  // The same holds for a kept port, unless --port replaces it.
+  const carriedPortRead = readEnvPort(existingEnvValues)
+
+  if (carriedPortRead.kind === "invalid" && !flags.port) {
+    prompts.error(describeEnvFix({ problem: carriedPortRead.message, targetDir }))
+    return { kind: "exit" }
+  }
+  // The same holds for a kept bind address, which no flag replaces. Without
+  // this check, start refuses it only after the overwrite has already
+  // replaced the old .env and its token.
+  const carriedBindAddressRead = readEnvBindAddress(existingEnvValues, mode)
+
+  if (carriedBindAddressRead.kind === "invalid") {
+    prompts.error(describeEnvFix({ problem: carriedBindAddressRead.message, targetDir }))
+    return { kind: "exit" }
+  }
+  // The same holds for a kept local PUBLIC_URL that --port does not rewrite,
+  // because the server refuses to boot on a malformed one or on plain http at
+  // another address. withPublicUrlOverride rewrites a localhost URL that names
+  // the kept port, even http://localhost:80a beside PORT=80a.
+  const publicUrlFollowsFlagPort = Boolean(
+    withPublicUrlOverride({ overrides: flagOverrides, envContent: existingEnvContent }).PUBLIC_URL,
+  )
+  const carriedPublicUrlValidation =
+    carried.PUBLIC_URL && !publicUrlFollowsFlagPort
+      ? validatePublicUrl(carried.PUBLIC_URL)
+      : undefined
+
+  if (carriedPublicUrlValidation?.kind === "error") {
+    prompts.error(describeEnvFix({ problem: carriedPublicUrlValidation.message, targetDir }))
+    return { kind: "exit" }
+  }
+  // Renaming here would leave the old container running and could point
+  // the folder at another install's volumes, so the name stays.
+  if (flags.instanceName && flags.instanceName !== carriedName) {
+    prompts.error(renameOnRerunMessage({ carriedName, targetDir }))
+    return { kind: "exit" }
+  }
+  const daemonRunning = docker.daemonStatus() === "running"
+  const publishedPorts = daemonRunning ? readPublishedPorts(docker) : []
+  const portsInUse = portsOfOtherContainers(publishedPorts, carriedName)
+
+  // A kept port is the install's own; only a new --port can collide.
+  const portSetting = flags.port
+    ? await choosePort(
+        { request: { kind: "flag", port: flags.port }, portsInUse, interactive: !flags.yes },
+        prompts,
+      )
+    : { kind: "ok" as const, settings: {} }
+
+  if (portSetting.kind === "exit") return { kind: "exit" }
+  const chosen = { ...flagOverrides, ...portSetting.settings }
+  return { kind: "ok", identity: { carried, chosen }, portsInUse }
 }
 
 /**
@@ -265,71 +399,7 @@ export const resolveInstanceIdentity = async (
   // and its own container and volumes would always count as in use, so a
   // re-run skips the name check.
   if (existingEnvContent !== undefined) {
-    const existingEnvValues = parseEnvValues(existingEnvContent)
-    const carried = readCarriedIdentity(existingEnvValues, mode)
-    const carriedNameRead = readEnvInstanceName(existingEnvValues)
-
-    // An invalid kept name gets the error every other command gives it before
-    // init asks anything more, since the re-run would carry it into the new .env.
-    if (carriedNameRead.kind === "invalid") {
-      prompts.error(describeEnvFix({ problem: carriedNameRead.message, targetDir }))
-      return { kind: "exit" }
-    }
-    const carriedName = carriedNameRead.instanceName
-    // The same holds for a kept port, unless --port replaces it.
-    const carriedPortRead = readEnvPort(existingEnvValues)
-
-    if (carriedPortRead.kind === "invalid" && !flags.port) {
-      prompts.error(describeEnvFix({ problem: carriedPortRead.message, targetDir }))
-      return { kind: "exit" }
-    }
-    // The same holds for a kept bind address, which no flag replaces. Without
-    // this check, start refuses it only after the overwrite has already
-    // replaced the old .env and its token.
-    const carriedBindAddressRead = readEnvBindAddress(existingEnvValues, mode)
-
-    if (carriedBindAddressRead.kind === "invalid") {
-      prompts.error(describeEnvFix({ problem: carriedBindAddressRead.message, targetDir }))
-      return { kind: "exit" }
-    }
-    // The same holds for a kept local PUBLIC_URL that --port does not rewrite,
-    // because the server refuses to boot on a malformed one or on plain http at
-    // another address. withPublicUrlOverride rewrites a localhost URL that names
-    // the kept port, even http://localhost:80a beside PORT=80a.
-    const publicUrlFollowsFlagPort = Boolean(
-      withPublicUrlOverride({ overrides: flagOverrides, envContent: existingEnvContent })
-        .PUBLIC_URL,
-    )
-    const carriedPublicUrlValidation =
-      carried.PUBLIC_URL && !publicUrlFollowsFlagPort
-        ? validatePublicUrl(carried.PUBLIC_URL)
-        : undefined
-
-    if (carriedPublicUrlValidation?.kind === "error") {
-      prompts.error(describeEnvFix({ problem: carriedPublicUrlValidation.message, targetDir }))
-      return { kind: "exit" }
-    }
-    // Renaming here would leave the old container running and could point
-    // the folder at another install's volumes, so the name stays.
-    if (flags.instanceName && flags.instanceName !== carriedName) {
-      prompts.error(renameOnRerunMessage({ carriedName, targetDir }))
-      return { kind: "exit" }
-    }
-    const daemonRunning = docker.daemonStatus() === "running"
-    const publishedPorts = daemonRunning ? readPublishedPorts(docker) : []
-    const portsInUse = portsOfOtherContainers(publishedPorts, carriedName)
-
-    // A kept port is the install's own; only a new --port can collide.
-    const portSetting = flags.port
-      ? await choosePort(
-          { request: { kind: "flag", port: flags.port }, portsInUse, interactive: !flags.yes },
-          prompts,
-        )
-      : { kind: "ok" as const, settings: {} }
-
-    if (portSetting.kind === "exit") return { kind: "exit" }
-    const chosen = { ...flagOverrides, ...portSetting.settings }
-    return { kind: "ok", identity: { carried, chosen }, portsInUse }
+    return resolveRerunIdentity({ mode, targetDir, flags, flagOverrides, existingEnvContent }, deps)
   }
 
   const requestedName = flags.instanceName ?? DEFAULT_INSTANCE_NAME
@@ -357,6 +427,7 @@ export const resolveInstanceIdentity = async (
 
   // A name not in use, or one Docker could not check, starts a new install.
   if (!requestedNameInUse) {
+    noteOtherInstalls({ daemonRunning }, deps)
     const portSetting = await choosePort(
       { request: requestNewInstallPort(flags), portsInUse, interactive: !flags.yes },
       prompts,
@@ -390,7 +461,7 @@ export const resolveInstanceIdentity = async (
   }
   const choice = await chooseInUseNameAction(
     { requestedName, instanceNameFlagged: Boolean(flags.instanceName), otherAppImage },
-    prompts,
+    deps,
   )
 
   if (choice === "reuse") {

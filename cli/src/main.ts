@@ -4,6 +4,7 @@ import { runConfigure } from "./commands/configure.js"
 import { runGetSyncToken } from "./commands/get-sync-token.js"
 import { runInit } from "./commands/init.js"
 import { runDown, runLogs, runRestart, runStart } from "./commands/lifecycle.js"
+import { runList } from "./commands/list.js"
 import { runUpgrade } from "./commands/upgrade.js"
 import { buildProgram } from "./program.js"
 
@@ -18,6 +19,7 @@ export const run = async (version: string): Promise<void> => {
     runRestart: (flags) => runRestart(flags, deps),
     runLogs: (flags) => runLogs(flags, deps),
     runDown: (flags) => runDown(flags, deps),
+    runList: () => runList(deps),
     runGetSyncToken: (flags) => runGetSyncToken(flags, deps),
   })
   await program.parseAsync()
