@@ -113,12 +113,7 @@ const formatAssetReadResult = (result: AssetReadResult): CallToolResult["content
   }
 }
 
-const formatAssetWriteResult = (params: {
-  path: string
-  writeResult: AssetWriteResult
-}): string => {
-  const { path, writeResult } = params
-
+const formatAssetWriteResult = (path: string, writeResult: AssetWriteResult): string => {
   switch (writeResult.kind) {
     case "text":
       return `Wrote ${path}`
@@ -380,7 +375,7 @@ Returns: "Wrote <path>"; for an image or PDF, "Wrote <path> (<bytes> bytes, SHA-
         },
         (writeResult) => {
           reqLogger.info("tool_result", { outcome: "written" })
-          return formatAssetWriteResult({ path, writeResult })
+          return formatAssetWriteResult(path, writeResult)
         },
       )
     },
