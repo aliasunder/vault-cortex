@@ -478,7 +478,7 @@ client by its /56):
 - **Shared by everyone at that IP** — someone who shares the owner's IP or proxy
   can keep using up the limit, and the owner can't sign in while they do; `/mcp`
   is unaffected
-- **Another site's page gets only a share** — a page in the owner's browser sends
+- **Another site's page gets a share** — a page in the owner's browser sends
   requests from the owner's IP. The server recognizes them by browser headers,
   gives them 2 of the 5, and refuses them on the consent form. The page can
   still keep the owner out of `/authorize`:
