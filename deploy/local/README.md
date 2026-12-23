@@ -7,7 +7,9 @@ Obsidian Sync — just Docker and a folder of `.md` files.
 
 ## Prerequisites
 
-- [Docker](https://docs.docker.com/get-docker/) (v20.10+)
+- [Docker](https://docs.docker.com/get-docker/) (v20.10+), or Podman. On Linux,
+  Podman without root needs one setting before the first start: see
+  **On Podman** under [Troubleshooting](#troubleshooting)
 - Node.js >= 22.12 — only for the CLI setup below; the
   [manual setup](#setup) needs just Docker
 - An Obsidian vault (or any folder of Markdown files)
@@ -686,12 +688,23 @@ instead — see [Run more than one vault](#run-more-than-one-vault).
 **On Podman, `start` says the container keeps exiting, and the log shows
 `EACCES: permission denied` on `/vault`.** On Linux, Podman without root runs
 the server as a different user from yours, so it can't write to your vault.
-Add this line to your shell profile, open a new terminal, and run
-`npx vault-cortex@latest start` again:
 
-```bash
-export PODMAN_USERNS=keep-id:uid=1000,gid=1000
-```
+1. Add this line to your shell profile, then open a new terminal. It applies to
+   every Podman container you start from there:
+
+   ```bash
+   export PODMAN_USERNS=keep-id:uid=1000,gid=1000
+   ```
+
+2. Remove what the failed start left behind. The server never ran, so there is
+   no data in it yet:
+
+   ```bash
+   docker rm -f vault-cortex
+   docker volume rm vault-cortex_mcp_data
+   ```
+
+3. From the folder you ran `init` in, run `npx vault-cortex@latest start` again.
 
 **Another computer on your network can't connect.**
 

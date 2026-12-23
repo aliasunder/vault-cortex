@@ -322,8 +322,8 @@ When Docker Compose runs an install, the CLI leaves it to Compose:
   anything, and print the `docker compose` commands to use instead.
 - `logs` and `down` work on the container that the Compose files in the
   [deploy guides](https://github.com/aliasunder/vault-cortex/blob/main/deploy/)
-  create. When your project gives its container another name, they print the
-  `docker compose` commands too.
+  create. When your project gives its container another name, they stop as well,
+  and print the same commands.
 
 To have the CLI run the install instead:
 
