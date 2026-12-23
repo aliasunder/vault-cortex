@@ -576,7 +576,8 @@ describe("runMemberAdd on a running install", () => {
       lookups: [runningCli],
       overrides: {
         dockerRun: () => {
-          throw new Error("spawn docker ENOENT")
+          // Start reports its own failures as a status; this stands in for a throw it doesn't foresee.
+          throw new Error("unexpected failure")
         },
       },
     })
@@ -592,7 +593,7 @@ describe("runMemberAdd on a running install", () => {
     expect(readFileSync(envFilePath, "utf8")).toBe(localEnv(`MEMBER_SECRETS=alex:${NEW_SECRET}`))
     expect(scripted.warnings).toEqual([
       LOOPBACK_NOTE,
-      "Added alex to .env, but the start did not complete: spawn docker ENOENT\n" +
+      "Added alex to .env, but the start did not complete: unexpected failure\n" +
         `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
     ])
   })
@@ -625,7 +626,8 @@ describe("runMemberAdd on a running install", () => {
     expect(scripted.errors).toEqual([
       `Could not take the quotes off the values in ${envFilePath}: EACCES: permission denied\n` +
         "Nothing was stopped or removed, so your current server, if any, is still running.\n" +
-        "Fix what the error names (a folder you can't write to, a full disk), then run this again.",
+        "Fix what the error names (a folder you can't write to, a full disk), then start the server with:\n" +
+        `  npx vault-cortex@latest restart --dir '${targetDir}'`,
     ])
     expect(scripted.warnings).toEqual([
       LOOPBACK_NOTE,
@@ -1990,7 +1992,8 @@ describe("runMemberRemove", () => {
       lookups: [runningCli],
       overrides: {
         dockerRun: () => {
-          throw new Error("spawn docker ENOENT")
+          // Start reports its own failures as a status; this stands in for a throw it doesn't foresee.
+          throw new Error("unexpected failure")
         },
       },
     })
@@ -2005,7 +2008,7 @@ describe("runMemberRemove", () => {
     expect(exitCode).toBe(1)
     expect(readFileSync(envFilePath, "utf8")).toBe(localEnv("MEMBER_SECRETS="))
     expect(scripted.warnings).toEqual([
-      "Removed alex from .env, but the start did not complete: spawn docker ENOENT\n" +
+      "Removed alex from .env, but the start did not complete: unexpected failure\n" +
         `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
     ])
   })

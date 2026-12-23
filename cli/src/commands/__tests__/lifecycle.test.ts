@@ -755,7 +755,8 @@ describe("runRestart", () => {
     expect(scripted.errors).toEqual([
       `Could not take the quotes off the values in ${join(targetDir, ".env")}: EACCES: permission denied\n` +
         "Nothing was stopped or removed, so your current server, if any, is still running.\n" +
-        "Fix what the error names (a folder you can't write to, a full disk), then run this again.",
+        "Fix what the error names (a folder you can't write to, a full disk), then start the server with:\n" +
+        `  npx vault-cortex@latest restart --dir '${targetDir}'`,
     ])
     expect(removeCalls).toEqual([])
   })

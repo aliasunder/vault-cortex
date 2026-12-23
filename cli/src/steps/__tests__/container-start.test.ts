@@ -136,7 +136,8 @@ describe("containerStart.start", () => {
     expect(scripted.errors).toEqual([
       `Could not take the quotes off the values in ${envFilePath}: EACCES: permission denied\n` +
         "Nothing was stopped or removed, so your current server, if any, is still running.\n" +
-        "Fix what the error names (a folder you can't write to, a full disk), then run this again.",
+        "Fix what the error names (a folder you can't write to, a full disk), then start the server with:\n" +
+        "  npx vault-cortex@latest restart --dir '/srv/vault-cortex'",
     ])
     expect(stopAndRemoveContainer).not.toHaveBeenCalled()
     expect(dockerRun).not.toHaveBeenCalled()
@@ -394,7 +395,8 @@ describe("containerStart.start", () => {
 const PORT_TAKEN_BY_PROGRAM =
   "Port 8000 is in use — another program on this machine holds it, so the server can't publish it.\n" +
   "Your current server, if any, is still running.\n" +
-  "If you just stopped a server, wait a few seconds and run this again.\n" +
+  "If you just stopped a server, wait a few seconds, then start this one with:\n" +
+  "  npx vault-cortex@latest restart --dir '/srv/vault-cortex'\n" +
   "Free the port, or choose another with:\n" +
   "  npx vault-cortex@latest configure --dir '/srv/vault-cortex'"
 

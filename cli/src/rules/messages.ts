@@ -448,9 +448,12 @@ export const buildPortTakenMessage = (params: {
   const holder = containerName
     ? `the "${containerName}" container publishes it`
     : "another program on this machine holds it"
+  // The command that refused may have saved settings first (configure, member
+  // add), and running it again would find nothing to change, so the line names
+  // the command that applies them.
   const waitLine = containerName
     ? ""
-    : "If you just stopped a server, wait a few seconds and run this again.\n"
+    : `If you just stopped a server, wait a few seconds, then start this one with:\n  ${vaultCortexCommand("restart", targetDir)}\n`
   return (
     `Port ${port} is in use — ${holder}, so the server can't publish it.\n` +
     "Your current server, if any, is still running.\n" +
@@ -466,12 +469,14 @@ export const buildPortTakenMessage = (params: {
 export const buildEnvUnquoteFailedMessage = (params: {
   envFilePath: string
   errorMessage: string
+  targetDir: string
 }): string => {
-  const { envFilePath, errorMessage } = params
+  const { envFilePath, errorMessage, targetDir } = params
   return (
     `Could not take the quotes off the values in ${envFilePath}: ${errorMessage}\n` +
     "Nothing was stopped or removed, so your current server, if any, is still running.\n" +
-    "Fix what the error names (a folder you can't write to, a full disk), then run this again."
+    "Fix what the error names (a folder you can't write to, a full disk), then start the server with:\n" +
+    `  ${vaultCortexCommand("restart", targetDir)}`
   )
 }
 

@@ -348,12 +348,14 @@ const waitAndReport = async (
 /**
  * The start sequence every command shares, run after the caller's daemon and
  * instance-container checks:
- * 1. refuses a taken host port, before anything is removed;
- * 2. removes the install's own container (the one the caller checked, by
+ * 1. takes the quotes off the .env's values in place, refusing when it cannot,
+ *    before anything is removed;
+ * 2. refuses a taken host port, before anything is removed;
+ * 3. removes the install's own container (the one the caller checked, by
  *    ID), since docker run refuses a name in use;
- * 3. runs a new container from the .env on disk;
- * 4. waits for /healthz on this machine, watching the container's restarts;
- * 5. probes a remote PUBLIC_URL once, informationally, when the server answers.
+ * 4. runs a new container from the .env on disk;
+ * 5. waits for /healthz on this machine, watching the container's restarts;
+ * 6. probes a remote PUBLIC_URL once, informationally, when the server answers.
  * Returns how the start ended (StartStatus).
  * healthWaitLabel, when given, replaces the health-wait spinner's default text.
  */
@@ -376,7 +378,7 @@ const start = async (
     unquoteEnvFile(envFilePath)
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error)
-    prompts.error(buildEnvUnquoteFailedMessage({ envFilePath, errorMessage }))
+    prompts.error(buildEnvUnquoteFailedMessage({ envFilePath, errorMessage, targetDir }))
     return "not-started"
   }
 

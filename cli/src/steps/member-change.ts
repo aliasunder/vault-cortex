@@ -138,7 +138,8 @@ const restartWithChange = async (
   // Declared before the try, so the catch encloses the start alone.
   let startStatus: StartStatus
 
-  // A throw (start failing to rewrite .env without quotes, say) leaves the start's outcome unknown.
+  // Start reports its own failures as a status, so a throw is unforeseen and
+  // leaves the start's outcome unknown.
   try {
     startStatus = await containerStart.start(
       { deployment, instanceContainer: { kind: "own", containerId } },
