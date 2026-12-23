@@ -512,7 +512,7 @@ describe("loadConfig", () => {
     ])("refuses $label", ({ dtype }) => {
       expect(() => loadConfig({ RERANKER_DTYPE: dtype })).toThrow(
         new EnvVarError(
-          '"RERANKER_DTYPE" should be one of [fp32, fp16, q8, int8, uint8, q4, bnb4, q4f16, q2, q2f16, q1, q1f16]',
+          '"RERANKER_DTYPE" should be one of [fp32, fp16, q8, int8, uint8, q4, bnb4, q4f16]',
         ),
       )
     })

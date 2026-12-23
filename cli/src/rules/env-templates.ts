@@ -137,10 +137,9 @@ RERANK_MODE=blended
 # https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#rerank-in-another-language
 #   RERANKER_MODEL  a Hugging Face model id, owner/name
 #   RERANKER_DTYPE  the precision of its weights, which picks the file to
-#                   download. Keep q8 (onnx/model_quantized.onnx) unless the
-#                   model has only onnx/model.onnx, which is fp32. Valid
-#                   values: fp32, fp16, q8, int8, uint8, q4, bnb4, q4f16, q2,
-#                   q2f16, q1, q1f16.
+#                   download: q8 is onnx/model_quantized.onnx. Use fp32
+#                   (onnx/model.onnx) when the model has no such file. Valid
+#                   values: fp32, fp16, q8, int8, uint8, q4, bnb4, q4f16.
 # Only takes effect when RERANK_MODE=blended.
 # RERANKER_MODEL=Xenova/ms-marco-MiniLM-L-6-v2
 # RERANKER_DTYPE=q8
@@ -387,10 +386,9 @@ RERANK_MODE=blended
 # https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#rerank-in-another-language
 #   RERANKER_MODEL  a Hugging Face model id, owner/name
 #   RERANKER_DTYPE  the precision of its weights, which picks the file to
-#                   download. Keep q8 (onnx/model_quantized.onnx) unless the
-#                   model has only onnx/model.onnx, which is fp32. Valid
-#                   values: fp32, fp16, q8, int8, uint8, q4, bnb4, q4f16, q2,
-#                   q2f16, q1, q1f16.
+#                   download: q8 is onnx/model_quantized.onnx. Use fp32
+#                   (onnx/model.onnx) when the model has no such file. Valid
+#                   values: fp32, fp16, q8, int8, uint8, q4, bnb4, q4f16.
 # Only takes effect when RERANK_MODE=blended.
 # RERANKER_MODEL=Xenova/ms-marco-MiniLM-L-6-v2
 # RERANKER_DTYPE=q8

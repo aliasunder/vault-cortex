@@ -17,7 +17,8 @@ export const RERANKER_PIN = {
 /** The library's names for the precision of a model's weights, each its own file in the model's
  *  repository.
  *  - A repository may hold only some of the files, and the load fails when it lacks the chosen one.
- *  - `auto` is left out because the file it picks depends on the repository's config.
+ *  - `auto` is left out because the file it picks depends on the repository's config, and the 1-bit
+ *    and 2-bit names because no reranker published for the library has those files.
  *  - The library reads a name it doesn't know as `fp32`, so config.ts refuses one. */
 export const RERANKER_DTYPES = [
   "fp32",
@@ -28,10 +29,6 @@ export const RERANKER_DTYPES = [
   "q4",
   "bnb4",
   "q4f16",
-  "q2",
-  "q2f16",
-  "q1",
-  "q1f16",
 ] as const satisfies readonly DataType[]
 
 /** The model the reranker runs. */
