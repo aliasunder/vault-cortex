@@ -680,7 +680,8 @@ surfaces. Use existing entries as a pattern:
 
 CI drift tests in `cli/src/rules/__tests__/templates.test.ts` catch omissions in
 the compose files, `.env.example` files and CLI templates (steps 2–4) after the
-fact, and pin the committed hosted templates (step 8).
+fact, and pin `render.yaml` and the [Railway template](#railway-template)
+table (step 8).
 
 ## Railway template
 
@@ -718,7 +719,7 @@ Variables, in the order the deploy form shows them (everything after the six inp
 | `EMBEDDING_ENABLED`               | `true`                                | Semantic search. Set false to skip the models and use keyword search only — fits in much less memory                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `READONLY_MODE`                   | `false`                               | Set true to hide every tool that changes the vault — clients can only read and search                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `FILE_TOOLS_ENABLED`              | `true`                                | vault_read_file, vault_write_file, vault_delete_file, vault_move_file and vault_list_files. Set false to hide them                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `UPLOAD_LINKS_ENABLED`            | `false`                               | Set true to let an agent that can run curl save a large image, PDF or text file straight from its machine through a one-time link, without sending it through the conversation. The link's code is its only credential                                                                                                                                                                                                                                                                                                                                                                               |
+| `UPLOAD_LINKS_ENABLED`            | `false`                               | Set true to let an agent that can run curl save a large image, PDF or text file straight from its machine through a one-time link, without sending it through the conversation. Each link saves one file once, has to be used within 3 minutes, and works without your MCP token                                                                                                                                                                                                                                                                                                                     |
 | `SYNC_MODE`                       | `bidirectional`                       | Sync direction: bidirectional, pull-only (edits made on the server stay on the server and are never uploaded), or mirror-remote (Obsidian Sync overwrites edits made on the server, so the server always matches your vault). An invalid value stops the container at boot                                                                                                                                                                                                                                                                                                                           |
 | `CONFLICT_STRATEGY`               | `merge`                               | Obsidian Sync conflict resolution: merge integrates changes automatically; conflict writes a separate conflict file                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
@@ -728,8 +729,9 @@ health path. No test checks the live template, and only the maintainer can
 re-publish it, so a pull request that edits either table says so in its
 description; the maintainer re-publishes the template in the Composer when the
 pull request merges (its Apply is the publish, with no separate step), or the
-deploy form keeps showing the old text. Existing deployments keep their
-settings until their owners redeploy.
+deploy form keeps showing the old text. Railway sends no update to a
+deployment made from a Docker-image template, so existing deployments keep
+their variables and their owners add a new one by hand.
 
 ## Adding a hosting platform
 
