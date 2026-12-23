@@ -114,27 +114,47 @@ describe("setup guide links", () => {
       .replaceAll(" ", "-")
   }
 
-  it.each([{ mode: "local" as const }, { mode: "remote" as const }])(
-    "point at the Updating and Upload links headings the $mode guide has",
-    ({ mode }) => {
-      const guide = readFileSync(
-        new URL(`../../../../deploy/${mode}/README.md`, import.meta.url),
-        "utf8",
-      )
-      const guideAnchors = [...guide.matchAll(SECTION_HEADING)].map((heading) =>
-        toHeadingAnchor(heading.groups?.text),
-      )
-      const messages = `${describeComposeManagement([mode])}\n${buildUploadLinksAdvice(mode)}`
-      const linkedAnchors = [...messages.matchAll(GUIDE_SECTION_LINK)].map(
-        (link) => link.groups?.anchor,
-      )
+  // Over http, the remote connect message links both of its guide sections.
+  const remoteHttpConnectMessage = buildRemoteConnectMessage({
+    targetDir: "/srv/vault-cortex",
+    instanceName: "vault-cortex",
+    token: "abc123deadbeef",
+    publicUrl: "http://203.0.113.10:8000",
+    startStatus: "running",
+    obsidianTokenMissing: false,
+    tokenWritten: true,
+  })
 
-      expect(linkedAnchors.filter((anchor) => guideAnchors.includes(anchor))).toEqual([
-        "updating",
-        "upload-links",
-      ])
+  it.each([
+    {
+      mode: "local" as const,
+      messages: [describeComposeManagement(["local"]), buildUploadLinksAdvice("local")],
+      expectedAnchors: ["updating", "upload-links"],
     },
-  )
+    {
+      mode: "remote" as const,
+      messages: [
+        describeComposeManagement(["remote"]),
+        buildUploadLinksAdvice("remote"),
+        remoteHttpConnectMessage,
+      ],
+      expectedAnchors: ["updating", "upload-links", "direct-access-testing-only", "https-access"],
+    },
+  ])("all point at headings the $mode guide has", ({ mode, messages, expectedAnchors }) => {
+    const guide = readFileSync(
+      new URL(`../../../../deploy/${mode}/README.md`, import.meta.url),
+      "utf8",
+    )
+    const guideAnchors = [...guide.matchAll(SECTION_HEADING)].map((heading) =>
+      toHeadingAnchor(heading.groups?.text),
+    )
+    const linkedAnchors = [...messages.join("\n").matchAll(GUIDE_SECTION_LINK)].map(
+      (link) => link.groups?.anchor,
+    )
+
+    expect(linkedAnchors).toEqual(expectedAnchors)
+    expect(guideAnchors).toEqual(expect.arrayContaining(expectedAnchors))
+  })
 })
 
 const containerInstallIn = (
