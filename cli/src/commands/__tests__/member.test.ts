@@ -1043,6 +1043,22 @@ describe("runMemberAdd on a Docker Compose install", () => {
     expect(countOccurrences(allOutput(added.scripted), NEW_SECRET)).toBe(2)
   })
 
+  it("refuses, printing no secret or entry, when the current MEMBER_SECRETS is one the server would refuse", async () => {
+    const { docker, calls } = createMemberDocker({ lookups: [runningCompose()] })
+
+    const added = await runAdd({ envContent: localEnv("MEMBER_SECRETS=sam:short"), docker })
+
+    expect(added.exitCode).toBe(1)
+    expect(added.envUnchanged).toBe(true)
+    expect(calls).toEqual(["lookup:vault-cortex"])
+    expect(added.scripted.errors).toEqual([
+      `MEMBER_SECRETS entry 1 has a secret shorter than 32 characters. Fix it in ${added.targetDir}/.env.`,
+    ])
+    expect(added.scripted.prints).toEqual([])
+    expect(added.scripted.outros).toEqual([])
+    expect(allOutput(added.scripted).includes(NEW_SECRET)).toBe(false)
+  })
+
   it("links the remote guide's Restart section for a remote Compose install", async () => {
     const { docker } = createMemberDocker({ lookups: [runningCompose(REMOTE_IMAGE)] })
 
