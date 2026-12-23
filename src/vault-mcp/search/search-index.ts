@@ -3054,6 +3054,144 @@ export const createSearchIndex = (
     })
   }
 
+  /** Extracts and publishes each PDF in turn, then embeds the published PDFs. The first
+   *  extraction waits inside the extractor until the server has listened, so the pass never
+   *  delays startup. */
+  const runPdfPass = async (
+    params: {
+      pdfExtractor: PdfExtractor
+      pdfsAwaitingText: ReadonlyArray<RebuildFileStat>
+      fileNameRowVersions: ReadonlyMap<string, symbol>
+    },
+    logger: Logger,
+  ): Promise<void> => {
+    /** The extractor's outcome, or "failed" when extraction threw, which is logged. */
+    const extractPdfTextForIndex = async (
+      file: RebuildFileStat,
+    ): Promise<PdfIndexExtraction | { status: "failed" }> => {
+      try {
+        return await params.pdfExtractor.extractForIndex({ path: file.relativePath }, logger)
+      } catch (error) {
+        // describeErrorForLog keeps the cause, which carries the child's own reason.
+        logger.warn("PDF content pass could not index file", {
+          path: file.relativePath,
+          ...describeErrorForLog(error),
+        })
+        return { status: "failed" }
+      }
+    }
+
+    /** The published row's version, or undefined when the write failed; the failure is logged. */
+    const publishPdfText = (file: RebuildFileStat, text: string): symbol | undefined => {
+      try {
+        return upsertFileContent(
+          {
+            filePath: file.relativePath,
+            rawContent: text,
+            fileStat: { mtimeMs: file.modifiedAtMs, size: file.sizeBytes },
+          },
+          logger,
+        )
+      } catch (error) {
+        logger.warn("PDF content pass could not publish file", {
+          path: file.relativePath,
+          ...describeErrorForLog(error),
+        })
+        return undefined
+      }
+    }
+
+    /** Removes the kept chunks and vectors of a PDF the pass leaves name-only. A failure is
+     *  logged like a failed publish, so one PDF's failed delete never stops the pass. */
+    const removeUnpublishedPdfChunksAndVectors = (file: RebuildFileStat): void => {
+      try {
+        removeFileChunksAndVectors(file.relativePath)
+      } catch (error) {
+        logger.warn("PDF content pass could not remove old chunks and vectors", {
+          path: file.relativePath,
+          ...describeErrorForLog(error),
+        })
+      }
+    }
+
+    const passStart = performance.now()
+    // An extraction or publish failure is the PDF's own, logged per file, and the pass goes on.
+    // An embedding failure is the server's, so the pass finishes the other files and then
+    // rejects, and a caller awaiting completion sees it.
+    const embeddingFailures: unknown[] = []
+    // Every PDF's text is published before any PDF is embedded. Each
+    // embedding waits while a tool call or prompt runs, so embedding inside
+    // this loop would also hold back the next PDF's keyword text.
+    const publishedPdfs: Array<{ relativePath: string; sourceVersion: symbol }> = []
+
+    for (const file of params.pdfsAwaitingText) {
+      const scheduledFileNameRow = {
+        sourcePath: file.relativePath,
+        scheduledVersion: params.fileNameRowVersions.get(file.relativePath),
+      }
+
+      if (!isScheduledVersionCurrent(scheduledFileNameRow)) continue
+
+      const extraction = await extractPdfTextForIndex(file)
+
+      // No await separates this check from the removals below, so a newer watcher write
+      // keeps its own chunks and vectors.
+      if (!isScheduledVersionCurrent(scheduledFileNameRow)) continue
+
+      switch (extraction.status) {
+        // Only shutdown's cancellation gets past the check above, because the watcher replaces
+        // the PDF's row before it supersedes a request. The next boot reuses the kept vectors.
+        case "cancelled":
+          continue
+        // The PDF stays name-only, so its kept chunks and vectors would answer for text that
+        // search no longer has.
+        case "failed":
+          removeUnpublishedPdfChunksAndVectors(file)
+          continue
+        case "extracted": {
+          const publishedVersion = publishPdfText(file, extraction.result.text)
+
+          // A failed write leaves the file-name row, so its kept chunks go, as after a
+          // failed extraction.
+          if (!publishedVersion) {
+            removeUnpublishedPdfChunksAndVectors(file)
+            continue
+          }
+          publishedPdfs.push({ relativePath: file.relativePath, sourceVersion: publishedVersion })
+          break
+        }
+        // A new extraction status fails to compile here until the pass handles it
+        default: {
+          const unhandledExtraction: never = extraction
+          throw new Error(`unhandled PDF extraction status: ${JSON.stringify(unhandledExtraction)}`)
+        }
+      }
+    }
+
+    for (const { relativePath, sourceVersion } of publishedPdfs) {
+      try {
+        await embedAndStoreFileChunks({ filePath: relativePath, sourceVersion }, logger)
+      } catch (error) {
+        embeddingFailures.push(error)
+        logger.error("PDF embedding failed", {
+          path: relativePath,
+          ...describeErrorForLog(error),
+        })
+      }
+    }
+    logger.info("PDF content pass complete", {
+      scheduledFiles: params.pdfsAwaitingText.length,
+      // Files whose text reached the index, so the summary reports coverage
+      // rather than the schedule
+      publishedFiles: publishedPdfs.length,
+      durationMs: Math.round(performance.now() - passStart),
+    })
+
+    if (embeddingFailures.length > 0) {
+      throw new AggregateError(embeddingFailures, "PDF embedding pass failed")
+    }
+  }
+
   /** Rebuilds note, task, file and graph indexes; reconciles retained memory rows and vectors.
    * Returns the note count, the background embedding, body-tag and deep-part passes, and a
    * deferred PDF pass.
@@ -3632,138 +3770,10 @@ export const createSearchIndex = (
       logger.error("body-tag pass failed", { error: describeError(error) })
     })
 
-    /** The extractor's outcome, or "failed" when extraction threw, which is logged. */
-    const extractPdfTextForIndex = async (
-      file: RebuildFileStat,
-    ): Promise<PdfIndexExtraction | { status: "failed" }> => {
-      try {
-        return await pdfExtractor.extractForIndex({ path: file.relativePath }, logger)
-      } catch (error) {
-        // describeErrorForLog keeps the cause, which carries the child's own reason.
-        logger.warn("PDF content pass could not index file", {
-          path: file.relativePath,
-          ...describeErrorForLog(error),
-        })
-        return { status: "failed" }
-      }
-    }
-
-    /** The published row's version, or undefined when the write failed; the failure is logged. */
-    const publishPdfText = (file: RebuildFileStat, text: string): symbol | undefined => {
-      try {
-        return upsertFileContent(
-          {
-            filePath: file.relativePath,
-            rawContent: text,
-            fileStat: { mtimeMs: file.modifiedAtMs, size: file.sizeBytes },
-          },
-          logger,
-        )
-      } catch (error) {
-        logger.warn("PDF content pass could not publish file", {
-          path: file.relativePath,
-          ...describeErrorForLog(error),
-        })
-        return undefined
-      }
-    }
-
-    /** Removes the kept chunks and vectors of a PDF the pass leaves name-only. A failure is
-     *  logged like a failed publish, so one PDF's failed delete never stops the pass. */
-    const removeUnpublishedPdfChunksAndVectors = (file: RebuildFileStat): void => {
-      try {
-        removeFileChunksAndVectors(file.relativePath)
-      } catch (error) {
-        logger.warn("PDF content pass could not remove old chunks and vectors", {
-          path: file.relativePath,
-          ...describeErrorForLog(error),
-        })
-      }
-    }
-
-    /** Extracts and publishes each PDF in turn, then embeds the published PDFs. The first
-     *  extraction waits inside the extractor until the server has listened, so the pass never
-     *  delays startup. */
-    const pdfPass = (async (): Promise<void> => {
-      const passStart = performance.now()
-      // An extraction or publish failure is the PDF's own, logged per file, and the pass goes on.
-      // An embedding failure is the server's, so the pass finishes the other files and then
-      // rejects, and a caller awaiting completion sees it.
-      const embeddingFailures: unknown[] = []
-      // Every PDF's text is published before any PDF is embedded. Each
-      // embedding waits while a tool call or prompt runs, so embedding inside
-      // this loop would also hold back the next PDF's keyword text.
-      const publishedPdfs: Array<{ relativePath: string; sourceVersion: symbol }> = []
-
-      for (const file of pdfsAwaitingText) {
-        const scheduledFileNameRow = {
-          sourcePath: file.relativePath,
-          scheduledVersion: pdfFileNameRowVersions.get(file.relativePath),
-        }
-
-        if (!isScheduledVersionCurrent(scheduledFileNameRow)) continue
-
-        const extraction = await extractPdfTextForIndex(file)
-
-        // No await separates this check from the removals below, so a newer watcher write
-        // keeps its own chunks and vectors.
-        if (!isScheduledVersionCurrent(scheduledFileNameRow)) continue
-
-        switch (extraction.status) {
-          // Only shutdown's cancellation gets past the check above, because the watcher replaces
-          // the PDF's row before it supersedes a request. The next boot reuses the kept vectors.
-          case "cancelled":
-            continue
-          // The PDF stays name-only, so its kept chunks and vectors would answer for text that
-          // search no longer has.
-          case "failed":
-            removeUnpublishedPdfChunksAndVectors(file)
-            continue
-          case "extracted": {
-            const publishedVersion = publishPdfText(file, extraction.result.text)
-
-            // A failed write leaves the file-name row, so its kept chunks go, as after a
-            // failed extraction.
-            if (!publishedVersion) {
-              removeUnpublishedPdfChunksAndVectors(file)
-              continue
-            }
-            publishedPdfs.push({ relativePath: file.relativePath, sourceVersion: publishedVersion })
-            break
-          }
-          // A new extraction status fails to compile here until the pass handles it
-          default: {
-            const unhandledExtraction: never = extraction
-            throw new Error(
-              `unhandled PDF extraction status: ${JSON.stringify(unhandledExtraction)}`,
-            )
-          }
-        }
-      }
-
-      for (const { relativePath, sourceVersion } of publishedPdfs) {
-        try {
-          await embedAndStoreFileChunks({ filePath: relativePath, sourceVersion }, logger)
-        } catch (error) {
-          embeddingFailures.push(error)
-          logger.error("PDF embedding failed", {
-            path: relativePath,
-            ...describeErrorForLog(error),
-          })
-        }
-      }
-      logger.info("PDF content pass complete", {
-        scheduledFiles: pdfsAwaitingText.length,
-        // Files whose text reached the index, so the summary reports coverage
-        // rather than the schedule
-        publishedFiles: publishedPdfs.length,
-        durationMs: Math.round(performance.now() - passStart),
-      })
-
-      if (embeddingFailures.length > 0) {
-        throw new AggregateError(embeddingFailures, "PDF embedding pass failed")
-      }
-    })()
+    const pdfPass = runPdfPass(
+      { pdfExtractor, pdfsAwaitingText, fileNameRowVersions: pdfFileNameRowVersions },
+      logger,
+    )
     // Logged here like the sibling passes, so a caller may leave the pass unawaited.
     pdfPass.catch((error: unknown) => {
       logger.error("PDF content pass failed", { error: describeError(error) })
