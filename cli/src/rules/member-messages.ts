@@ -342,10 +342,11 @@ export const describeStoppedContainerRemovalFailed = (instanceName: string): str
 }
 
 /**
- * When the owner sends the hand-off: once the Compose entry below it is
- * applied, or once the server runs with the saved entry. A CLI install's
- * hand-off prints before the restart, so even a running install's lead waits
- * for the server to run.
+ * The hand-off tells the owner to send it at one of two points:
+ * - "once-applied": after the owner applies the Compose entry printed below it;
+ * - "once-restarted": once the server runs with the saved entry. A CLI
+ *   install's hand-off prints before the restart, so it gets this timing even
+ *   when its container was already running.
  */
 export type HandOffTiming = "once-applied" | "once-restarted"
 

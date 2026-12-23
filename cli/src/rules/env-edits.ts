@@ -33,10 +33,12 @@ const commentedLinePattern = (name: string): RegExp => new RegExp(`^# ${name}=.*
 const QUOTED_ENV_VALUE = /^([A-Za-z_][A-Za-z0-9_]*=)(["'])(.*)\2(\s*)$/gm
 
 /**
- * Returns the .env text with the surrounding quotes taken off each quoted
- * value, so `docker run --env-file`, which keeps quotes as part of a value
- * (`VAULT_NAME="My Vault"` becomes `"My Vault"`), reads each quoted value as
- * Compose does.
+ * Returns the .env text with the surrounding quotes taken off each wholly
+ * quoted value, as Compose takes them off:
+ * - `docker run --env-file` keeps quotes as part of a value
+ *   (`VAULT_NAME="My Vault"` becomes `"My Vault"`);
+ * - Compose also substitutes `$` and reads escapes such as `\n` inside double
+ *   quotes, which docker run still reads as written.
  */
 export const stripQuotedEnvValues = (envContent: string): string => {
   return envContent.replace(QUOTED_ENV_VALUE, "$1$3$4")
