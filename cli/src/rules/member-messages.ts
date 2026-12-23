@@ -2,7 +2,7 @@
  *  instructions, the hand-off a new member is sent and each command's
  *  outcome), and the outcome type whose kind decides the exit code. */
 
-import type { DaemonStatus, Mode } from "../adapters/docker.js"
+import type { DaemonStatus, InstallVolumeMount, Mode } from "../adapters/docker.js"
 import type { ComposeFormProblem } from "./compose-env-form.js"
 import {
   SETUP_GUIDE_URLS,
@@ -173,15 +173,33 @@ export const describeComposeMemberRemoval = (params: {
   )
 }
 
+/** What a server re-created on empty CLI volumes loses, by mode: a local install's vault is a host folder, which it keeps. */
+const describeDataLostOnEmptyVolumes = (mode: Mode): string => {
+  switch (mode) {
+    case "local":
+      return "the search index would rebuild, and every MCP client would have to sign in again"
+    case "remote":
+      return "Obsidian Sync would download the vault again, and every MCP client would have to sign in again"
+  }
+}
+
 /**
- * The refusal of a member change on a container in the remote guide's
- * single-volume layout, before anything is written. The CLI re-creates a
- * container with its own three volumes, which would start empty.
+ * The refusal of a member change, before anything is written, on a container
+ * that keeps its data somewhere other than the named volumes a CLI
+ * re-creation would mount, such as the remote guide's single-volume layout.
  */
-export const describeSingleVolumeMemberChange = (): string => {
+export const describeOtherStorageMemberChange = (params: {
+  instanceName: string
+  mode: Mode
+  installVolumes: ReadonlyArray<InstallVolumeMount>
+}): string => {
+  const { instanceName, mode, installVolumes } = params
+  const volumeList = installVolumes
+    .map((volumeMount) => `${volumeMount.name} at ${volumeMount.mountPath}`)
+    .join(", ")
   return (
-    "This install keeps its data in one volume mounted at /persist, as the remote guide's single-volume docker run command sets up. The CLI would re-create its container on three new, empty volumes: Obsidian Sync would download the vault again, and every MCP client would have to sign in again. Nothing was changed. Add or remove the member by hand, as the setup guide shows:\n" +
-    `  ${SETUP_GUIDE_URLS.remote}${SHARING_SECTION}`
+    `The container named "${instanceName}" keeps its data somewhere other than the volumes the CLI uses (${volumeList}). Re-creating it on those volumes would start the server without that data, so ${describeDataLostOnEmptyVolumes(mode)}. Nothing was changed. Add or remove the member by hand, as the setup guide shows:\n` +
+    `  ${SETUP_GUIDE_URLS[mode]}${SHARING_SECTION}`
   )
 }
 

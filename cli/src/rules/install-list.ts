@@ -58,24 +58,16 @@ const REMOTE_VOLUME_SUFFIXES: ReadonlyArray<InstallVolumeSuffix> = [
 ]
 
 /**
- * True when a container's mounts are the remote guide's single-volume layout:
- * one volume at /persist, the STORAGE_ROOT its `docker run` command sets.
- */
-export const isSingleVolumeLayout = (mounts: ReadonlyArray<InspectedMount>): boolean => {
-  return mounts.some((mount) => mount.destination === "/persist")
-}
-
-/**
  * The mode a container's mounts show:
- * - remote in the remote guide's single-volume layout, which keeps the vault
- *   under /persist;
+ * - remote when anything is mounted at /persist, where the remote guide's
+ *   single-volume layout keeps the vault;
  * - remote when a volume is at /vault: the named one the CLI and Compose
  *   mount, or the anonymous one Docker creates from the remote image's
  *   `VOLUME /vault` when nothing else is mounted there;
  * - local when /vault is a bind of a host folder.
  */
 const readContainerMode = (mounts: ReadonlyArray<InspectedMount>): InstallMode => {
-  if (isSingleVolumeLayout(mounts)) return "remote"
+  if (mounts.some((mount) => mount.destination === "/persist")) return "remote"
   const vaultMount = mounts.find((mount) => mount.destination === "/vault")
 
   if (vaultMount?.type === "volume") return "remote"

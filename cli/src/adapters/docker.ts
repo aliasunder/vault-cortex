@@ -64,16 +64,29 @@ const buildVolumeName = (instanceName: string, volume: string): string => {
   return `${instanceName}_${volume}`
 }
 
+/** A named volume the CLI mounts for an install, and where in the container. */
+export type InstallVolumeMount = { name: string; mountPath: string }
+
+/** The named volumes an install of this mode and name mounts, each at its path in the container. */
+export const instanceVolumeMounts = (params: {
+  mode: Mode
+  instanceName: string
+}): InstallVolumeMount[] => {
+  const { mode, instanceName } = params
+  return VOLUME_MOUNTS[mode].map(({ volume, mountPath }) => {
+    return { name: buildVolumeName(instanceName, volume), mountPath }
+  })
+}
+
 /** The named volumes an install of this mode and name mounts. */
 export const instanceVolumeNames = (params: { mode: Mode; instanceName: string }): string[] => {
-  const { mode, instanceName } = params
-  return VOLUME_MOUNTS[mode].map(({ volume }) => buildVolumeName(instanceName, volume))
+  return instanceVolumeMounts(params).map((volumeMount) => volumeMount.name)
 }
 
 const volumeMountArgs = (mode: Mode, instanceName: string): string[] => {
-  return VOLUME_MOUNTS[mode].flatMap(({ volume, mountPath }) => [
+  return instanceVolumeMounts({ mode, instanceName }).flatMap((volumeMount) => [
     "-v",
-    `${buildVolumeName(instanceName, volume)}:${mountPath}`,
+    `${volumeMount.name}:${volumeMount.mountPath}`,
   ])
 }
 

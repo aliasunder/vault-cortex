@@ -99,55 +99,119 @@ const exitedCli: InstallContainerLookup = {
   container: installContainer({ state: "stopped" }),
 }
 
+/** The three named volumes the CLI mounts for a remote install named vault-cortex. */
+const CLI_REMOTE_MOUNTS: ReadonlyArray<InspectedMount> = [
+  { type: "volume", name: "vault-cortex_vault_data", destination: "/vault" },
+  { type: "volume", name: "vault-cortex_mcp_data", destination: "/data" },
+  { type: "volume", name: "vault-cortex_obsidian_config", destination: "/home/obsidian/.config" },
+]
+
 /** A running remote install, the only kind whose server can come up in setup mode, on the CLI's three volumes. */
 const runningRemote: InstallContainerLookup = {
   kind: "found",
-  container: installContainer({
-    image: REMOTE_IMAGE,
-    mounts: [
-      { type: "volume", name: "vault-cortex_vault_data", destination: "/vault" },
-      { type: "volume", name: "vault-cortex_mcp_data", destination: "/data" },
-      {
-        type: "volume",
-        name: "vault-cortex_obsidian_config",
-        destination: "/home/obsidian/.config",
-      },
-    ],
-  }),
+  container: installContainer({ image: REMOTE_IMAGE, mounts: [...CLI_REMOTE_MOUNTS] }),
 }
 
-/**
- * A running container set up with the remote guide's single-volume `docker run`
- * command: its storage at /persist, beside the anonymous volumes Docker creates
- * from the remote image's `VOLUME` paths.
- */
-const singleVolumeLookup = (storageMount: InspectedMount): InstallContainerLookup => {
+/** The anonymous volumes Docker creates from the remote image's `VOLUME` paths when a run mounts nothing there. */
+const ANONYMOUS_REMOTE_VOLUMES: ReadonlyArray<InspectedMount> = [
+  { type: "volume", name: "1".repeat(64), destination: "/vault" },
+  { type: "volume", name: "2".repeat(64), destination: "/data" },
+  { type: "volume", name: "3".repeat(64), destination: "/home/obsidian/.config" },
+]
+
+/** A running container of the remote image with these mounts. */
+const remoteContainerWith = (mounts: ReadonlyArray<InspectedMount>): InstallContainerLookup => {
   return {
     kind: "found",
-    container: installContainer({
-      image: REMOTE_IMAGE,
-      mounts: [
-        storageMount,
-        { type: "volume", name: "1".repeat(64), destination: "/vault" },
-        { type: "volume", name: "2".repeat(64), destination: "/data" },
-        { type: "volume", name: "3".repeat(64), destination: "/home/obsidian/.config" },
-      ],
-    }),
+    container: installContainer({ image: REMOTE_IMAGE, mounts: [...mounts] }),
   }
 }
 
-const storageVolume: InspectedMount = {
-  type: "volume",
-  name: "vault-cortex_storage",
-  destination: "/persist",
-}
-
-const runningSingleVolume = singleVolumeLookup(storageVolume)
-
-/** The refusal of a member change on runningSingleVolume. */
-const SINGLE_VOLUME_REFUSAL =
-  "This install keeps its data in one volume mounted at /persist, as the remote guide's single-volume docker run command sets up. The CLI would re-create its container on three new, empty volumes: Obsidian Sync would download the vault again, and every MCP client would have to sign in again. Nothing was changed. Add or remove the member by hand, as the setup guide shows:\n" +
+/** The refusal of a member change on a remote install's container that doesn't keep its data on the CLI's volumes. */
+const REMOTE_OTHER_STORAGE_REFUSAL =
+  'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_vault_data at /vault, vault-cortex_mcp_data at /data, vault-cortex_obsidian_config at /home/obsidian/.config). Re-creating it on those volumes would start the server without that data, so Obsidian Sync would download the vault again, and every MCP client would have to sign in again. Nothing was changed. Add or remove the member by hand, as the setup guide shows:\n' +
   "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people"
+
+/** The same refusal for a local install, whose vault is a host folder. */
+const LOCAL_OTHER_STORAGE_REFUSAL =
+  'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_mcp_data at /data). Re-creating it on those volumes would start the server without that data, so the search index would rebuild, and every MCP client would have to sign in again. Nothing was changed. Add or remove the member by hand, as the setup guide shows:\n' +
+  "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people"
+
+/**
+ * Containers a member change refuses to re-create, each with the .env the
+ * folder holds and the refusal: every layout keeps its data off the CLI's
+ * named volumes for the install.
+ */
+const OTHER_STORAGE_CASES = [
+  {
+    label: "the remote guide's single-volume docker run command, at /persist",
+    envContent: remoteEnv("https://vault.example.com", `MEMBER_SECRETS=alex:${SECRET_A}`),
+    lookup: remoteContainerWith([
+      { type: "volume", name: "vault-cortex_storage", destination: "/persist" },
+      ...ANONYMOUS_REMOTE_VOLUMES,
+    ]),
+    refusal: REMOTE_OTHER_STORAGE_REFUSAL,
+  },
+  {
+    label: "a single volume mounted at another path",
+    envContent: remoteEnv("https://vault.example.com", `MEMBER_SECRETS=alex:${SECRET_A}`),
+    lookup: remoteContainerWith([
+      { type: "volume", name: "vault-cortex_storage", destination: "/storage" },
+      ...ANONYMOUS_REMOTE_VOLUMES,
+    ]),
+    refusal: REMOTE_OTHER_STORAGE_REFUSAL,
+  },
+  {
+    label: "a host folder at /persist",
+    envContent: remoteEnv("https://vault.example.com", `MEMBER_SECRETS=alex:${SECRET_A}`),
+    lookup: remoteContainerWith([
+      { type: "bind", name: "", destination: "/persist" },
+      ...ANONYMOUS_REMOTE_VOLUMES,
+    ]),
+    refusal: REMOTE_OTHER_STORAGE_REFUSAL,
+  },
+  {
+    label: "volumes named without the install's name",
+    envContent: remoteEnv("https://vault.example.com", `MEMBER_SECRETS=alex:${SECRET_A}`),
+    lookup: remoteContainerWith([
+      { type: "volume", name: "vault_data", destination: "/vault" },
+      { type: "volume", name: "mcp_data", destination: "/data" },
+      { type: "volume", name: "obsidian_config", destination: "/home/obsidian/.config" },
+    ]),
+    refusal: REMOTE_OTHER_STORAGE_REFUSAL,
+  },
+  {
+    label: "no mounts Docker's answer could be read for",
+    envContent: remoteEnv("https://vault.example.com", `MEMBER_SECRETS=alex:${SECRET_A}`),
+    lookup: remoteContainerWith([]),
+    refusal: REMOTE_OTHER_STORAGE_REFUSAL,
+  },
+  {
+    label: "the CLI's local layout under a remote .env",
+    envContent: remoteEnv("https://vault.example.com", `MEMBER_SECRETS=alex:${SECRET_A}`),
+    lookup: runningCli,
+    refusal: REMOTE_OTHER_STORAGE_REFUSAL,
+  },
+  {
+    label: "a host folder at /data on a local install",
+    envContent: localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`),
+    lookup: {
+      kind: "found",
+      container: installContainer({
+        mounts: [
+          { type: "bind", name: "", destination: "/vault" },
+          { type: "bind", name: "", destination: "/data" },
+        ],
+      }),
+    },
+    refusal: LOCAL_OTHER_STORAGE_REFUSAL,
+  },
+] satisfies ReadonlyArray<{
+  label: string
+  envContent: string
+  lookup: InstallContainerLookup
+  refusal: string
+}>
 
 /**
  * A recording Docker whose install-container lookups answer in order (the
@@ -490,7 +554,10 @@ describe("runMemberAdd on a running install", () => {
     // The container runs the Docker Hub mirror's image, so only the mode's tag names REMOTE_IMAGE.
     const runningMirrorRemote: InstallContainerLookup = {
       kind: "found",
-      container: installContainer({ image: "aliasunder/vault-cortex:remote" }),
+      container: installContainer({
+        image: "aliasunder/vault-cortex:remote",
+        mounts: [...CLI_REMOTE_MOUNTS],
+      }),
     }
     const { docker } = createMemberDocker({
       lookups: [runningMirrorRemote],
@@ -991,23 +1058,22 @@ describe("runMemberAdd refusals", () => {
     })
   })
 
-  it("refuses a single-volume container, which re-creating would leave without its data", async () => {
-    const { docker, calls } = createMemberDocker({ lookups: [runningSingleVolume] })
+  it.each(OTHER_STORAGE_CASES)(
+    "refuses a container on $label, which re-creating would leave without its data",
+    async ({ envContent, lookup, refusal }) => {
+      const { docker, calls } = createMemberDocker({ lookups: [lookup] })
 
-    const refused = await runRefusedAdd({
-      envContent: remoteEnv("https://vault.example.com"),
-      docker,
-      calls,
-    })
+      const refused = await runRefusedAdd({ envContent, docker, calls })
 
-    expect(refused.exitCode).toBe(1)
-    expect(refused.errors).toEqual([SINGLE_VOLUME_REFUSAL])
-    expect({
-      envUnchanged: refused.envUnchanged,
-      changedCalls: refused.changedCalls,
-      secretShown: refused.secretShown,
-    }).toEqual({ envUnchanged: true, changedCalls: [], secretShown: false })
-  })
+      expect(refused.exitCode).toBe(1)
+      expect(refused.errors).toEqual([refusal])
+      expect({
+        envUnchanged: refused.envUnchanged,
+        changedCalls: refused.changedCalls,
+        secretShown: refused.secretShown,
+      }).toEqual({ envUnchanged: true, changedCalls: [], secretShown: false })
+    },
+  )
 
   it("refuses when Docker's answer about the container can't be read", async () => {
     const { docker, calls } = createMemberDocker({ lookups: [{ kind: "unknown" }] })
@@ -1679,18 +1745,11 @@ describe("runMemberRemove", () => {
     expect(scripted.outros).toEqual(["Member removed."])
   })
 
-  it.each([
-    { label: "a named volume", storageMount: storageVolume },
-    {
-      label: "a host folder",
-      storageMount: { type: "bind", name: "", destination: "/persist" },
-    },
-  ])(
-    "refuses a single-volume container on $label before writing .env or touching it",
-    async ({ storageMount }) => {
-      const envContent = remoteEnv("https://vault.example.com", `MEMBER_SECRETS=alex:${SECRET_A}`)
+  it.each(OTHER_STORAGE_CASES)(
+    "refuses a container on $label before writing .env or touching it",
+    async ({ envContent, lookup, refusal }) => {
       const { targetDir, envFilePath } = makeInstall(envContent)
-      const { docker, calls } = createMemberDocker({ lookups: [singleVolumeLookup(storageMount)] })
+      const { docker, calls } = createMemberDocker({ lookups: [lookup] })
       const scripted = createScriptedPrompts()
 
       const exitCode = await runMemberRemove(
@@ -1700,11 +1759,38 @@ describe("runMemberRemove", () => {
       )
 
       expect(exitCode).toBe(1)
-      expect(scripted.errors).toEqual([SINGLE_VOLUME_REFUSAL])
+      expect(scripted.errors).toEqual([refusal])
       expect(calls).toEqual(["lookup:vault-cortex"])
       expect(readFileSync(envFilePath, "utf8")).toBe(envContent)
     },
   )
+
+  it("re-creates a container on the CLI's volumes that has other mounts beside them", async () => {
+    const envContent = remoteEnv("https://vault.example.com", `MEMBER_SECRETS=alex:${SECRET_A}`)
+    const { targetDir, envFilePath } = makeInstall(envContent)
+    const { docker, calls } = createMemberDocker({
+      lookups: [
+        remoteContainerWith([
+          ...CLI_REMOTE_MOUNTS,
+          { type: "bind", name: "", destination: "/etc/localtime" },
+        ]),
+      ],
+    })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberRemove(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchOk },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.errors).toEqual([])
+    expect(calls).toEqual(["lookup:vault-cortex", "rm:vault-cortex", "run:vault-cortex"])
+    expect(readFileSync(envFilePath, "utf8")).toBe(
+      remoteEnv("https://vault.example.com", "MEMBER_SECRETS="),
+    )
+  })
 
   it("keeps an entry Compose would read differently when a running CLI container holds the name", async () => {
     const { docker, calls } = createMemberDocker({ lookups: [runningCli] })

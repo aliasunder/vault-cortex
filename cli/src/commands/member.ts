@@ -1,8 +1,11 @@
 import { folderHoldsComposeFile } from "../adapters/compose-file.js"
 import {
   imageForMode,
+  instanceVolumeMounts,
   type DaemonStatus,
+  type InspectedMount,
   type InstallContainer,
+  type InstallVolumeMount,
   type Mode,
 } from "../adapters/docker.js"
 import type { Prompts } from "../adapters/prompts.js"
@@ -38,8 +41,8 @@ import {
   describeImageBeforeMemberSecrets,
   describeMemberAlreadyListed,
   describeMemberNotListed,
+  describeOtherStorageMemberChange,
   describeRemovalOutcome,
-  describeSingleVolumeMemberChange,
   describeUnknownComposeProject,
   describeUnknownInstallContainer,
   memberOutcomeSucceeded,
@@ -54,7 +57,6 @@ import {
   describeForeignInstanceContainer,
   mcpUrlFor,
 } from "../rules/messages.js"
-import { isSingleVolumeLayout } from "../rules/install-list.js"
 import { isVaultCortexImage } from "../rules/vault-cortex-image.js"
 import { requireInitializedDir, type InitializedDir } from "../steps/deployment.js"
 import { memberChange, type MemberChangeDeps } from "../steps/member-change.js"
@@ -87,12 +89,27 @@ type DockerUnavailableInstall = InitializedDir & {
 /** Each kind's envContent is the text every later step works from, and the text a write compares the file with first. */
 type ResolvedInstall = CliInstall | ComposeInstall | DockerUnavailableInstall
 
+/** True when the mounts hold this named volume at its path, the way a CLI run mounts it. */
+const holdsInstallVolume = (
+  mounts: ReadonlyArray<InspectedMount>,
+  installVolume: InstallVolumeMount,
+): boolean => {
+  return mounts.some((mount) => {
+    return (
+      mount.type === "volume" &&
+      mount.name === installVolume.name &&
+      mount.destination === installVolume.mountPath
+    )
+  })
+}
+
 /**
  * The install the container under its name decides, whatever files the
  * folder holds:
  * - Compose's label means a Compose install;
- * - a container in the remote guide's single-volume layout is a refusal;
- * - any other Vault Cortex container means a CLI install;
+ * - a Vault Cortex container on every named volume a CLI run would mount
+ *   means a CLI install;
+ * - any other Vault Cortex container is a refusal;
  * - any other image is a refusal.
  */
 const resolveInstallFromContainer = (
@@ -114,11 +131,26 @@ const resolveInstallFromContainer = (
   if (container.installFolder?.managedBy === "compose") {
     return { ...initialized, kind: "compose", evidence: "container" }
   }
-  // A CLI change re-creates the container on the CLI's three volumes, so a
-  // single-volume container would come back without its vault or its clients'
-  // sign-ins.
-  if (isSingleVolumeLayout(container.mounts)) {
-    prompts.error(describeSingleVolumeMemberChange())
+  const installVolumes = instanceVolumeMounts({
+    mode: initialized.mode,
+    instanceName: initialized.instanceName,
+  })
+  const keepsDataOnInstallVolumes = installVolumes.every((installVolume) => {
+    return holdsInstallVolume(container.mounts, installVolume)
+  })
+
+  // A member change re-creates a running container on these volumes, and its
+  // outcome tells a stopped one's owner to start it, which does the same. A
+  // container that keeps its data elsewhere (one volume, other volume names, a
+  // host folder) would then come back without it.
+  if (!keepsDataOnInstallVolumes) {
+    prompts.error(
+      describeOtherStorageMemberChange({
+        instanceName: initialized.instanceName,
+        mode: initialized.mode,
+        installVolumes,
+      }),
+    )
     return undefined
   }
   return { ...initialized, kind: "cli", container }
