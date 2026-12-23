@@ -39,7 +39,7 @@ export type ConfigureDeps = {
  * - with Docker unavailable and no Compose file in the folder it saves, and
  *   `dockerAnswers` is false.
  */
-const checkSaveAllowed = (
+const resolveSavePermission = (
   initialized: InitializedDir,
   deps: { prompts: Prompts; docker: DockerRunner },
 ): { dockerAnswers: boolean } | undefined => {
@@ -90,11 +90,11 @@ export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): 
 
   if (!initialized) return 1
   const { targetDir, envFilePath, envContent, mode, instanceName } = initialized
-  const saveCheck = checkSaveAllowed(initialized, deps)
+  const savePermission = resolveSavePermission(initialized, deps)
 
-  if (!saveCheck) return 1
+  if (!savePermission) return 1
   const portsInUse = readPortsOfOtherContainers(
-    { instanceName, dockerAnswers: saveCheck.dockerAnswers },
+    { instanceName, dockerAnswers: savePermission.dockerAnswers },
     docker,
   )
   const pickedSettings = await askOptionalSettings({ mode, envContent, portsInUse }, prompts)
