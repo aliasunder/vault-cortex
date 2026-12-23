@@ -493,8 +493,8 @@ export default defineConfig(
       },
     ],
   }),
-  // http/ is request code any route can use: it builds on utils/ and the loose
-  // files in src/, never on a domain folder or vault-mcp/'s wiring.
+  // http/ is HTTP code any route or entry point can use: it builds on utils/
+  // and the loose files in src/, never on a domain folder or vault-mcp/'s wiring.
   ...layerImportBlocks({
     files: "src/vault-mcp/http/**/*.ts",
     patterns: [

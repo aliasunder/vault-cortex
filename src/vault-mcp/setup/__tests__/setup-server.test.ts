@@ -254,6 +254,16 @@ describe("setup-server entry point", () => {
     })
   })
 
+  // Node writes the header from the server's keepAliveTimeout setting.
+  it("keeps an idle connection open for 130 seconds, longer than common proxies do", async () => {
+    const server = await spawnSetupServer({ HOME: tmpdir(), MCP_AUTH_TOKEN: AUTH_TOKEN })
+    await waitForStart(server)
+
+    const response = await fetch(`http://127.0.0.1:${server.port}/healthz`)
+
+    expect(response.headers.get("keep-alive")).toBe("timeout=130")
+  })
+
   it("writes the token under $HOME/.config when XDG_CONFIG_HOME is unset, then exits 0 for the restart", async () => {
     const api = await startFakeObsidianApi((request) => {
       return request.path === "/user/signin"
