@@ -905,6 +905,7 @@ describe("OAuth endpoint rate limiting", () => {
         component: "oauth-routes",
         clientIp: "203.0.113.9",
         path: "/register",
+        limit: 5,
       },
     })
   })
@@ -932,6 +933,7 @@ describe("OAuth endpoint rate limiting", () => {
           component: "oauth-routes",
           clientIp: "203.0.113.77",
           path: "/register/" + "x".repeat(245) + "…",
+          limit: 5,
         },
       },
     ])
@@ -1007,6 +1009,7 @@ describe("OAuth endpoint rate limiting", () => {
           component: "oauth-routes",
           clientIp: "203.0.113.9",
           path: "/oauth/decide",
+          limit: 5,
         },
       },
     ])
@@ -1249,6 +1252,7 @@ describe("OAuth rate limiting when the Forwarded header is not trusted (default)
           component: "oauth-routes",
           clientIp: expect.toBeOneOf(LOOPBACK_ADDRESSES),
           path: "/oauth/decide",
+          limit: 5,
         },
       },
     ])
@@ -1271,6 +1275,7 @@ describe("OAuth rate limiting when the Forwarded header is not trusted (default)
         component: "oauth-routes",
         clientIp: expect.toBeOneOf(LOOPBACK_ADDRESSES),
         path: "/register",
+        limit: 5,
       },
     })
   })
@@ -2490,7 +2495,7 @@ describe("OAuth requests from other sites' pages", () => {
         {
           level: "warn",
           message: "oauth_rate_limited",
-          data: { component: "oauth-routes", clientIp: OWNER_IP, path },
+          data: { component: "oauth-routes", clientIp: OWNER_IP, path, limit: 2 },
         },
       ])
     },

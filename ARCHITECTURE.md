@@ -1095,8 +1095,8 @@ Each limiter keys on `ipKeyGenerator` of the client IP that
 express-rate-limit's default key generator, so the library's proxy-header
 checks, which live in that default, do not fire behind the reverse proxy;
 its other validators still run. A tripped OAuth limiter emits an
-`oauth_rate_limited` warn log with the client IP and endpoint path before
-returning the 429.
+`oauth_rate_limited` warn log with the client IP, the endpoint path and the
+limit that was reached before returning the 429.
 
 **Authorization errors:** an error never redirects to the address the client
 gave, because anyone can register or publish one:

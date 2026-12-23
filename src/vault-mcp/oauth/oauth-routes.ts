@@ -37,19 +37,17 @@ type OAuthRoutesOptions = {
 //   (MAX_STORED_CLIENT_BYTES in db/registrations-store.ts).
 const REGISTRATION_BODY_LIMIT_BYTES = 8 * 1024
 
-// 5 req/min per client IP on each flow endpoint (/authorize, /token,
-// /register, /revoke, /oauth/decide — each mounts its own limiter): a
-// complete OAuth flow touches each endpoint at most twice per minute, so
-// 5/min absorbs reconnect storms while shutting down brute force.
+// How many requests a minute one client IP may send to each sign-in endpoint.
+// A complete sign-in sends at most two to any one of them, so 5 leaves room
+// for a burst of reconnects and still stops token guessing.
 const ENDPOINT_REQUEST_LIMIT = 5
 
-// How many of an endpoint's 5 requests a minute may come from other sites'
-// pages.
-// - Such a page sends its requests from the address of the person who has it
-//   open, so this share keeps the rest of the limit for that person and their
+// How many of those requests may come from pages on other sites.
+// - Such a page sends its requests from the IP address of the person who has it
+//   open, so the rest of the limit stays free for that person and their
 //   clients.
-// - A client that runs in a browser is such a page too. Two requests cover the
-//   most a complete sign-in sends to one endpoint in a minute.
+// - The share is not 0, because a client that runs in a browser is such a page
+//   too. Two covers a complete sign-in.
 const OTHER_SITE_REQUEST_LIMIT = 2
 
 export const createOAuthRoutes = ({
@@ -102,13 +100,15 @@ export const createOAuthRoutes = ({
       req: Request,
       res: Response,
       _next: NextFunction,
-      options: { statusCode: number; message: unknown },
+      options: { statusCode: number; message: unknown; limit: unknown },
     ) => {
       const requestPath =
         URL.parse(req.originalUrl, "http://localhost")?.pathname ?? "(unparseable path)"
       routeLogger.warn("oauth_rate_limited", {
         clientIp: resolveClientIp(req),
         path: requestPath,
+        // Tells the share of other sites' pages from the endpoint's own limit.
+        limit: options.limit,
       })
       res.status(options.statusCode).send(options.message)
     },
@@ -133,7 +133,7 @@ export const createOAuthRoutes = ({
   )
 
   /** Mounts one sign-in endpoint. The order is part of its protection: the
-   *  limiter runs before the body parser, so an address past its limit costs
+   *  limiters run before the body parser, so a request past either limit costs
    *  no parsing, and the error handler is the endpoint's own, so it answers
    *  for no other route. */
   const mountEndpoint = ({
@@ -175,14 +175,15 @@ export const createOAuthRoutes = ({
     // a client secret or a consent request's ID, so none is cached.
     endpoint.use(forbidCaching)
 
-    // Ahead of allowMethods and the limiter, so a page can read their refusals
+    // Ahead of allowMethods and the limiters, so a page can read their refusals
     // too. cors() also answers a preflight OPTIONS, which allowMethods would
     // refuse with a 405.
     if (readableFromAnyOrigin) endpoint.use(cors())
     endpoint.use(allowMethods(methods))
 
-    // Ahead of the endpoint's own limiter: a request refused here is not
-    // counted there, and one let through counts in both.
+    // Ahead of the endpoint's own limiter. Each keeps its own count, so a
+    // request refused here is not counted there, and one let through counts in
+    // both and carries the RateLimit headers of the second.
     endpoint.use(otherSiteLimiter)
     endpoint.use(endpointLimiter)
     endpoint.use(parseBody)

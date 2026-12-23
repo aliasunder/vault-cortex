@@ -105,7 +105,9 @@ export const createMcpRoutes = ({
   // a local install and reads the answers. Bearer auth stops such a page
   // unless it has the token; this check stops it either way. MCP clients call
   // /mcp from outside a browser, so they send no Origin, and only the server's
-  // own origin, PUBLIC_URL's, is admitted.
+  // own origin, PUBLIC_URL's, is admitted. isOtherSiteRequest (http/utils/) is
+  // not used here, because it counts a local install reached by its network
+  // address as another site, and clients on other computers reach it that way.
   const originCheck = (req: Request, res: Response, next: NextFunction): void => {
     const origin = headerAsString(req.headers.origin)
 
@@ -120,11 +122,8 @@ export const createMcpRoutes = ({
     res.status(403).json({ error: "origin not allowed" })
   }
 
-  // Counts only 401 answers: a valid client's 404 (unknown session), 400 (no
+  // Counts only refused tokens: a valid client's 404 (unknown session), 400 (no
   // session) and 405 (GET) never count.
-  // - A request with no Authorization header is skipped, because it guesses
-  //   no token. A page on another site can make the owner's browser send such
-  //   requests, but it cannot add that header.
   // - The library counts every request when it arrives and takes it back
   //   when its response finishes with any status but 401. A response the
   //   client abandons never finishes, so its request counts until the
@@ -137,6 +136,10 @@ export const createMcpRoutes = ({
   const failedAuthLimiter = rateLimit({
     windowMs: MCP_FAILED_AUTH_WINDOW_MS,
     limit: MCP_FAILED_AUTH_LIMIT,
+    // A request with no token guesses nothing. A page on another site can make
+    // the owner's browser send only such requests: the browser asks for
+    // permission (a CORS preflight) before it adds this header, and /mcp never
+    // grants it.
     skip: (req: Request) => !req.headers.authorization,
     skipSuccessfulRequests: true,
     requestWasSuccessful: (_req: Request, res: Response) => res.statusCode !== 401,

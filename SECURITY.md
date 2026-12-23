@@ -461,9 +461,11 @@ error:
   `/token`, `/register` and `/revoke` let such requests take at most 2 of the 5
   a minute, and the consent form refuses them. The server recognizes them by
   headers browsers add (`Origin`, `Sec-Fetch-*`, `Sec-Purpose`). Such a page can
-  still use up `/authorize`'s limit in two cases:
+  still block the owner at `/authorize` in three cases:
   - for a minute after the owner clicks on it, because its requests then look
     like a sign-in the owner opened
+  - when the owner starts a sign-in from a web app in Safari, which does not mark
+    the click, so the sign-in counts in the same share
   - on a remote server whose port answers over plain http, because browsers send
     fewer of those headers there
 - **Submission guessing is rate-limited** — `POST /oauth/decide` allows 5
