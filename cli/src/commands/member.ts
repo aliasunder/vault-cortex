@@ -1,5 +1,7 @@
+import { findComposeFile } from "../adapters/compose-file.js"
 import {
   imageForMode,
+  type DaemonStatus,
   type DockerRunner,
   type InstallContainer,
   type Mode,
@@ -8,6 +10,7 @@ import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { generateToken } from "../adapters/token.js"
 import { urlNamesLoopbackHost } from "../rules/bind-address.js"
+import { findComposeFormProblem, holdsComposeSpecialCharacter } from "../rules/compose-env-form.js"
 import { readEnvPublicUrl, validatePublicUrl, type EnvValues } from "../rules/env-values.js"
 import {
   addMemberToEnv,
@@ -20,11 +23,17 @@ import {
   showMemberName,
 } from "../rules/member-secrets.js"
 import {
+  buildComposeMemberEntry,
+  buildDaemonUnavailableMessage,
   buildLoopbackMemberNote,
   buildMemberHandOff,
   buildSetupModeMessage,
   describeAdditionOutcome,
-  describeComposeMemberRefusal,
+  describeAdditionWithoutDocker,
+  describeComposeFormRefusal,
+  describeComposeMemberNeedsTerminal,
+  describeComposeMemberRemoval,
+  describeComposeSpecialMemberName,
   describeEnvChangedDuringMemberChange,
   describeEnvFix,
   describeForeignInstanceContainer,
@@ -33,10 +42,13 @@ import {
   describeMemberNotListed,
   describeRemovalOutcome,
   describeStoppedContainerRemovalFailed,
+  describeUnknownComposeProject,
   describeUnknownInstallContainer,
   mcpUrlFor,
   memberOutcomeSucceeded,
+  type ComposeEvidence,
   type MemberOutcome,
+  type UnvouchedWriteCause,
   type OldContainerState,
   type StartStatus,
 } from "../rules/messages.js"
@@ -44,7 +56,6 @@ import { isVaultCortexImage } from "../rules/vault-cortex-image.js"
 import { containerStart } from "../steps/container-start.js"
 import {
   buildDeployment,
-  requireDaemonRunning,
   requireInitializedDir,
   type Deployment,
   type InitializedDir,
@@ -71,51 +82,135 @@ export type MemberAddDeps = MemberChangeDeps & {
 }
 
 /**
- * An install that passed the checks add and remove share. Its envContent is
- * the text every later step works from, and compares the file with before
- * writing.
+ * A CLI install, with the container holding its name when one does. Its
+ * envContent is the text every later step works from, and compares the file
+ * with before writing.
  */
-type CheckedInstall = InitializedDir & {
-  /** The container holding the install's name; undefined when none does. */
-  container: InstallContainer | undefined
+type CliInstall = InitializedDir & { kind: "cli"; container: InstallContainer | undefined }
+
+/** A Docker Compose install, whose .env the member commands never write. */
+type ComposeInstall = InitializedDir & { kind: "compose"; evidence: ComposeEvidence }
+
+/** An install whose Docker did not answer, so no container could be read. */
+type UnansweredDockerInstall = InitializedDir & {
+  kind: "docker-unavailable"
+  daemonStatus: Exclude<DaemonStatus, "running">
+}
+
+type ResolvedInstall = CliInstall | ComposeInstall | UnansweredDockerInstall
+
+/**
+ * The install the container under its name decides: Compose's label means
+ * Compose, another Vault Cortex container the CLI, and any other image a
+ * refusal, whatever files the folder holds.
+ */
+const resolveFoundContainer = (
+  params: { initialized: InitializedDir; container: InstallContainer },
+  prompts: Prompts,
+): ResolvedInstall | undefined => {
+  const { initialized, container } = params
+
+  if (!isVaultCortexImage(container.image)) {
+    prompts.error(
+      describeForeignInstanceContainer({
+        instanceName: initialized.instanceName,
+        image: container.image,
+        envFilePath: initialized.envFilePath,
+      }),
+    )
+    return undefined
+  }
+  if (container.installFolder?.managedBy === "compose") {
+    return { ...initialized, kind: "compose", evidence: "container" }
+  }
+  return { ...initialized, kind: "cli", container }
 }
 
 /**
- * The checks add and remove share, before anything changes: an init'd .env,
- * a running Docker, and a container under the install's name that is absent
- * or a Vault Cortex one the CLI manages. Reports each refusal.
+ * The install when no container holds its name: a Compose project can still
+ * read its .env under another name, which its labels show; with none, a
+ * Compose file in the folder means Compose, and otherwise it is a CLI install.
  */
-const checkInstall = (flags: MemberFlags, deps: MemberChangeDeps): CheckedInstall | undefined => {
+const resolveInstallWithoutContainer = (
+  initialized: InitializedDir,
+  deps: MemberChangeDeps,
+): ResolvedInstall | undefined => {
+  const { prompts, docker } = deps
+  const composeSearch = docker.findComposeProjectReading(initialized.targetDir)
+
+  switch (composeSearch) {
+    case "unknown":
+      prompts.error(describeUnknownComposeProject(initialized.targetDir))
+      return undefined
+    case "found":
+      return { ...initialized, kind: "compose", evidence: "container" }
+    case "none":
+      if (findComposeFile(initialized.targetDir)) {
+        return { ...initialized, kind: "compose", evidence: "compose-file" }
+      }
+      return { ...initialized, kind: "cli", container: undefined }
+  }
+}
+
+/**
+ * Works out which tool runs the install, before anything changes, and
+ * reports each refusal:
+ * 1. Docker not answering: a Compose file in the folder means Compose;
+ *    otherwise no container can be read ("docker-unavailable").
+ * 2. A container under the install's name decides (resolveFoundContainer).
+ * 3. No container under it: resolveInstallWithoutContainer.
+ */
+const resolveInstall = (
+  flags: MemberFlags,
+  deps: MemberChangeDeps,
+): ResolvedInstall | undefined => {
   const { prompts, docker } = deps
   const initialized = requireInitializedDir(flags.dir, prompts)
 
   if (!initialized) return undefined
-  if (!requireDaemonRunning(docker, prompts)) return undefined
-  const { envFilePath, mode, instanceName } = initialized
-  const lookup = docker.lookUpInstallContainer(instanceName)
+  const daemonStatus = docker.daemonStatus()
+
+  if (daemonStatus !== "running") {
+    if (findComposeFile(initialized.targetDir)) {
+      return { ...initialized, kind: "compose", evidence: "compose-file" }
+    }
+    return { ...initialized, kind: "docker-unavailable", daemonStatus }
+  }
+  const lookup = docker.lookUpInstallContainer(initialized.instanceName)
 
   switch (lookup.kind) {
     case "unknown":
-      prompts.error(describeUnknownInstallContainer(instanceName))
+      prompts.error(describeUnknownInstallContainer(initialized.instanceName))
       return undefined
     case "none":
-      return { ...initialized, container: undefined }
-    case "found": {
-      const { container } = lookup
-
-      if (!isVaultCortexImage(container.image)) {
-        prompts.error(
-          describeForeignInstanceContainer({ instanceName, image: container.image, envFilePath }),
-        )
-        return undefined
-      }
-      if (container.installFolder?.managedBy === "compose") {
-        prompts.error(describeComposeMemberRefusal(mode))
-        return undefined
-      }
-      return { ...initialized, container }
-    }
+      return resolveInstallWithoutContainer(initialized, deps)
+    case "found":
+      return resolveFoundContainer({ initialized, container: lookup.container }, prompts)
   }
+}
+
+/**
+ * Refuses a write no CLI container vouches for when Docker Compose could read
+ * the new MEMBER_SECRETS differently from the CLI, because Compose may run
+ * the install with its Compose file elsewhere. True when it refused.
+ */
+const refuseComposeFormProblem = (
+  params: { newEnvContent: string; cause: UnvouchedWriteCause; install: InitializedDir },
+  prompts: Prompts,
+): boolean => {
+  const { newEnvContent, cause, install } = params
+  const problem = findComposeFormProblem(newEnvContent)
+
+  if (!problem) return false
+  prompts.error(
+    describeComposeFormRefusal({
+      problem,
+      cause,
+      targetDir: install.targetDir,
+      mode: install.mode,
+    }),
+  )
+  return true
 }
 
 /** Whether a server runs in the container, or is about to run again. */
@@ -140,7 +235,7 @@ type ContainerPlan =
  * it current. A container that does not run is never started.
  */
 const planContainerChange = (
-  install: CheckedInstall,
+  install: CliInstall,
   prompts: Prompts,
 ): ContainerPlan | { kind: "refused" } => {
   const { container } = install
@@ -175,7 +270,7 @@ const replaceEnvIfUnchanged = (params: {
  * the file since the command read it. False when nothing was written.
  */
 const writeMemberChange = (
-  params: { install: CheckedInstall; newEnvContent: string; stoppedContainerRemoved: boolean },
+  params: { install: InitializedDir; newEnvContent: string; stoppedContainerRemoved: boolean },
   prompts: Prompts,
 ): boolean => {
   const { install, newEnvContent, stoppedContainerRemoved } = params
@@ -295,12 +390,17 @@ const readMemberMcpUrl = (envValues: EnvValues, mode: Mode): string | undefined 
   return mcpUrlFor({ mode, publicUrl })
 }
 
-/** Prints what the owner sends a new member, right after the write. */
+/** Prints what the owner sends a new member: right after the write, or, on a Compose install, before the entry to paste. */
 const printHandOff = (
-  params: { shownName: string; secret: string; install: CheckedInstall },
+  params: {
+    shownName: string
+    secret: string
+    install: InitializedDir
+    sendWhen: "now" | "once-applied"
+  },
   deps: MemberAddDeps,
 ): void => {
-  const { shownName, secret, install } = params
+  const { shownName, secret, install, sendWhen } = params
   const { prompts, outputIsTerminal } = deps
   const mcpUrl = readMemberMcpUrl(install.envValues, install.mode)
 
@@ -311,6 +411,7 @@ const printHandOff = (
       mcpUrl,
       targetDir: install.targetDir,
       outputIsTerminal,
+      sendWhen,
     }),
   )
 
@@ -350,37 +451,15 @@ const describeMemberSecretsFix = (params: { problem: string; targetDir: string }
 }
 
 /**
- * Adds a member: generates their secret, writes it to MEMBER_SECRETS in the
- * install's .env, prints it for the owner to send, and re-creates a running
- * container so the server reads it. A stopped container is left alone, with a
- * warning that Docker would resume it with the old settings.
+ * Makes the new member's secret and the .env text with their entry added, or
+ * reports why not: the name is already listed, or the list is one the server
+ * would refuse.
  */
-export const runMemberAdd = async (
-  name: string,
-  flags: MemberFlags,
-  deps: MemberAddDeps,
-): Promise<number> => {
-  const { prompts, docker } = deps
-
-  prompts.intro("vault-cortex member add")
-  const memberName = name.trim()
-  const nameProblem = describeInvalidMemberName(memberName)
-
-  if (nameProblem) {
-    prompts.error(nameProblem)
-    return 1
-  }
-  const install = checkInstall(flags, deps)
-
-  if (!install) return 1
-  // Every start re-creates the container from the mode's tag, so that image's
-  // server is the one that reads the new entry.
-  const createdAt = docker.imageCreatedAt(imageForMode(install.mode))
-
-  if (createdAt && imagePredatesMemberSecrets(createdAt)) {
-    prompts.error(describeImageBeforeMemberSecrets({ createdAt, targetDir: install.targetDir }))
-    return 1
-  }
+const prepareAddition = (
+  params: { memberName: string; install: InitializedDir },
+  prompts: Prompts,
+): { secret: string; envContent: string } | undefined => {
+  const { memberName, install } = params
   const secret = generateToken()
   const addition = addMemberToEnv({ envContent: install.envContent, memberName, secret })
 
@@ -389,14 +468,130 @@ export const runMemberAdd = async (
       prompts.error(
         describeMemberAlreadyListed({ shownName: memberName, targetDir: install.targetDir }),
       )
-      return 1
+      return undefined
     case "invalid":
       prompts.error(
         describeMemberSecretsFix({ problem: addition.message, targetDir: install.targetDir }),
       )
-      return 1
+      return undefined
     case "ok":
-      break
+      return { secret, envContent: addition.envContent }
+  }
+}
+
+/**
+ * `member add` on a Docker Compose install: makes the secret and prints it
+ * with the entry to paste, and saves nothing. Compose may read its list from
+ * another .env, and reads some text differently from the CLI, so the owner
+ * adds the entry where their project reads it.
+ */
+const showComposeMemberEntry = (
+  params: { memberName: string; install: ComposeInstall },
+  deps: MemberAddDeps,
+): number => {
+  const { memberName, install } = params
+  const { prompts, outputIsTerminal } = deps
+
+  if (holdsComposeSpecialCharacter(memberName)) {
+    prompts.error(describeComposeSpecialMemberName(memberName))
+    return 1
+  }
+  // Nothing is saved, so redirected output would leave the secret nowhere.
+  if (!outputIsTerminal) {
+    prompts.error(describeComposeMemberNeedsTerminal(install.mode))
+    return 1
+  }
+  const addition = prepareAddition({ memberName, install }, prompts)
+
+  if (!addition) return 1
+  printHandOff(
+    { shownName: memberName, secret: addition.secret, install, sendWhen: "once-applied" },
+    deps,
+  )
+  prompts.print(
+    buildComposeMemberEntry({
+      entry: `${memberName}:${addition.secret}`,
+      targetDir: install.targetDir,
+      mode: install.mode,
+    }),
+  )
+  prompts.outro("Nothing saved.")
+  return 0
+}
+
+/**
+ * `member add` while Docker does not answer: saves the entry, which takes
+ * effect when the server is next re-created from .env, as `configure` saves
+ * its settings with Docker stopped.
+ */
+const addMemberWithoutDocker = (
+  params: { memberName: string; install: UnansweredDockerInstall },
+  deps: MemberAddDeps,
+): number => {
+  const { memberName, install } = params
+  const { prompts } = deps
+  const addition = prepareAddition({ memberName, install }, prompts)
+
+  if (!addition) return 1
+  if (
+    refuseComposeFormProblem(
+      { newEnvContent: addition.envContent, cause: "docker-unavailable", install },
+      prompts,
+    )
+  ) {
+    return 1
+  }
+  const changeWritten = writeMemberChange(
+    { install, newEnvContent: addition.envContent, stoppedContainerRemoved: false },
+    prompts,
+  )
+
+  if (!changeWritten) return 1
+  printHandOff({ shownName: memberName, secret: addition.secret, install, sendWhen: "now" }, deps)
+  prompts.warn(
+    describeAdditionWithoutDocker({
+      shownName: memberName,
+      targetDir: install.targetDir,
+      mode: install.mode,
+      daemonStatus: install.daemonStatus,
+    }),
+  )
+  prompts.outro("Member added.")
+  return 0
+}
+
+/**
+ * `member add` on a CLI install: writes the entry and re-creates a running
+ * container so the server reads it. A stopped container is left alone, with a
+ * warning that Docker would resume it with the old settings.
+ */
+const addMemberToCliInstall = async (
+  params: { memberName: string; install: CliInstall },
+  deps: MemberAddDeps,
+): Promise<number> => {
+  const { memberName, install } = params
+  const { prompts, docker } = deps
+  // Every start re-creates the container from the mode's tag, so that image's
+  // server is the one that reads the new entry.
+  const createdAt = docker.imageCreatedAt(imageForMode(install.mode))
+
+  if (createdAt && imagePredatesMemberSecrets(createdAt)) {
+    prompts.error(describeImageBeforeMemberSecrets({ createdAt, targetDir: install.targetDir }))
+    return 1
+  }
+  const addition = prepareAddition({ memberName, install }, prompts)
+
+  if (!addition) return 1
+  // With no container under the name, nothing rules out a Compose project
+  // that reads this .env from a Compose file elsewhere.
+  if (
+    !install.container &&
+    refuseComposeFormProblem(
+      { newEnvContent: addition.envContent, cause: "no-container", install },
+      prompts,
+    )
+  ) {
+    return 1
   }
   const containerPlan = planContainerChange(install, prompts)
 
@@ -407,7 +602,7 @@ export const runMemberAdd = async (
   )
 
   if (!changeWritten) return 1
-  printHandOff({ shownName: memberName, secret, install }, deps)
+  printHandOff({ shownName: memberName, secret: addition.secret, install, sendWhen: "now" }, deps)
   const outcome = await applyMemberChange(containerPlan, deps)
   const outcomeMessage = describeAdditionOutcome({
     outcome,
@@ -416,6 +611,40 @@ export const runMemberAdd = async (
     mode: install.mode,
   })
   return finishMemberChange({ outcome, outcomeMessage, successOutro: "Member added." }, prompts)
+}
+
+/**
+ * Adds a member. It generates their secret, then saves it to MEMBER_SECRETS
+ * in the install's .env and prints it for the owner to send, or, on a Docker
+ * Compose install, prints the entry to paste and saves nothing.
+ */
+export const runMemberAdd = async (
+  name: string,
+  flags: MemberFlags,
+  deps: MemberAddDeps,
+): Promise<number> => {
+  const { prompts } = deps
+
+  prompts.intro("vault-cortex member add")
+  const memberName = name.trim()
+  const nameProblem = describeInvalidMemberName(memberName)
+
+  if (nameProblem) {
+    prompts.error(nameProblem)
+    return 1
+  }
+  const install = resolveInstall(flags, deps)
+
+  if (!install) return 1
+
+  switch (install.kind) {
+    case "compose":
+      return showComposeMemberEntry({ memberName, install }, deps)
+    case "docker-unavailable":
+      return addMemberWithoutDocker({ memberName, install }, deps)
+    case "cli":
+      return addMemberToCliInstall({ memberName, install }, deps)
+  }
 }
 
 /**
@@ -436,28 +665,17 @@ const removeStoppedContainer = (
 }
 
 /**
- * Removes a member: deletes every MEMBER_SECRETS entry under the name from the
- * install's .env and re-creates a running container, whose server then ends
- * the sign-ins approved with that secret before it accepts any request. A
- * stopped container is removed before the write instead of started.
+ * `member remove` on a CLI install: deletes every MEMBER_SECRETS entry under
+ * the name and re-creates a running container, whose server then ends the
+ * sign-ins approved with that secret before it accepts any request. A stopped
+ * container is removed before the write instead of started.
  */
-export const runMemberRemove = async (
-  name: string,
-  flags: MemberFlags,
+const removeMemberFromCliInstall = async (
+  params: { memberName: string; install: CliInstall },
   deps: MemberChangeDeps,
 ): Promise<number> => {
+  const { memberName, install } = params
   const { prompts } = deps
-
-  prompts.intro("vault-cortex member remove")
-  const memberName = name.trim()
-
-  if (!memberName) {
-    prompts.error(EMPTY_MEMBER_NAME_MESSAGE)
-    return 1
-  }
-  const install = checkInstall(flags, deps)
-
-  if (!install) return 1
   const shownName = showMemberName(memberName)
   const removal = removeMemberFromEnv({ envContent: install.envContent, memberName })
 
@@ -478,6 +696,17 @@ export const runMemberRemove = async (
       return 1
     case "ok":
       break
+  }
+  // With no container under the name, nothing rules out a Compose project
+  // that reads this .env from a Compose file elsewhere.
+  if (
+    !install.container &&
+    refuseComposeFormProblem(
+      { newEnvContent: removal.envContent, cause: "no-container", install },
+      prompts,
+    )
+  ) {
+    return 1
   }
   const containerPlan = planContainerChange(install, prompts)
 
@@ -506,6 +735,48 @@ export const runMemberRemove = async (
     mode: install.mode,
   })
   return finishMemberChange({ outcome, outcomeMessage, successOutro: "Member removed." }, prompts)
+}
+
+/**
+ * Removes a member from a CLI install, whose server then ends the sign-ins
+ * approved with their secret. It refuses a Docker Compose install, and an
+ * install whose Docker does not answer: Docker resumes a stopped container
+ * with the old list when it starts again.
+ */
+export const runMemberRemove = async (
+  name: string,
+  flags: MemberFlags,
+  deps: MemberChangeDeps,
+): Promise<number> => {
+  const { prompts } = deps
+
+  prompts.intro("vault-cortex member remove")
+  const memberName = name.trim()
+
+  if (!memberName) {
+    prompts.error(EMPTY_MEMBER_NAME_MESSAGE)
+    return 1
+  }
+  const install = resolveInstall(flags, deps)
+
+  if (!install) return 1
+
+  switch (install.kind) {
+    case "compose":
+      prompts.error(
+        describeComposeMemberRemoval({
+          evidence: install.evidence,
+          targetDir: install.targetDir,
+          mode: install.mode,
+        }),
+      )
+      return 1
+    case "docker-unavailable":
+      prompts.error(buildDaemonUnavailableMessage({ daemonStatus: install.daemonStatus }))
+      return 1
+    case "cli":
+      return removeMemberFromCliInstall({ memberName, install }, deps)
+  }
 }
 
 /**

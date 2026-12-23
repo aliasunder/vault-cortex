@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process"
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
@@ -14,6 +22,7 @@ import {
   buildEarlierRunLogsArgs,
   classifyDaemonStatus,
   createDockerRunner,
+  envFileLabelsName,
   isContainerNamed,
   LOCAL_IMAGE,
   mergeTimestampedLogLines,
@@ -1413,6 +1422,108 @@ describe("imageCreatedAt", () => {
       ["image", "inspect", "--format", "{{json .Created}}", LOCAL_IMAGE],
       { encoding: "utf8", timeout: 30_000 },
     )
+  })
+})
+
+describe("envFileLabelsName", () => {
+  it("finds a path among one container's comma-joined env files", () => {
+    expect(
+      envFileLabelsName({
+        inspectOutput: "/srv/other/.env,/srv/vault-cortex/.env\n",
+        envFilePaths: ["/srv/vault-cortex/.env"],
+      }),
+    ).toBe(true)
+  })
+
+  it("finds a path on the second container's line", () => {
+    expect(
+      envFileLabelsName({
+        inspectOutput: "/srv/other/.env\n/srv/vault-cortex/.env\n",
+        envFilePaths: ["/srv/vault-cortex/.env"],
+      }),
+    ).toBe(true)
+  })
+
+  it("finds none when every label names another folder's file", () => {
+    expect(
+      envFileLabelsName({
+        inspectOutput: "/srv/other/.env\n/srv/vault-cortex-old/.env\n",
+        envFilePaths: ["/srv/vault-cortex/.env"],
+      }),
+    ).toBe(false)
+  })
+})
+
+describe("findComposeProjectReading", () => {
+  /** A real folder for the search, so following its links has something to read; removed when the test ends. */
+  const makeInstallFolder = (): string => {
+    const installDir = mkdtempSync(join(tmpdir(), "vault-cli-compose-search-"))
+    onTestFinished(() => {
+      rmSync(installDir, { recursive: true, force: true })
+    })
+    return realpathSync(installDir)
+  }
+
+  it("finds a container whose project folder label is the install folder", () => {
+    const installDir = makeInstallFolder()
+    installFakeDocker(
+      `case "$*" in *"working_dir=${installDir}"*) echo compose-id; exit 0;; esac; exit 0`,
+    )
+
+    expect(createDockerRunner().findComposeProjectReading(installDir)).toBe("found")
+  })
+
+  it("finds a container whose project folder label is the folder a link points to", () => {
+    const installDir = makeInstallFolder()
+    const linkDir = `${installDir}-link`
+    symlinkSync(installDir, linkDir)
+    onTestFinished(() => {
+      rmSync(linkDir, { force: true })
+    })
+    installFakeDocker(
+      `case "$*" in *"working_dir=${installDir}"*) echo compose-id; exit 0;; esac; exit 0`,
+    )
+
+    expect(createDockerRunner().findComposeProjectReading(linkDir)).toBe("found")
+  })
+
+  it("finds a container whose env-file label names the install folder's .env", () => {
+    const installDir = makeInstallFolder()
+    installFakeDocker(
+      [
+        'case "$*" in *working_dir*) exit 0;; esac',
+        'if [ "$1 $2" = "container ls" ]; then echo compose-id; exit 0; fi',
+        `echo "/srv/other/.env,${installDir}/.env"`,
+      ].join("\n"),
+    )
+
+    expect(createDockerRunner().findComposeProjectReading(installDir)).toBe("found")
+  })
+
+  it("finds none when the only env-file label names another folder's .env", () => {
+    const installDir = makeInstallFolder()
+    installFakeDocker(
+      [
+        'case "$*" in *working_dir*) exit 0;; esac',
+        'if [ "$1 $2" = "container ls" ]; then echo compose-id; exit 0; fi',
+        'echo "/srv/other/.env"',
+      ].join("\n"),
+    )
+
+    expect(createDockerRunner().findComposeProjectReading(installDir)).toBe("none")
+  })
+
+  it("finds none, inspecting nothing, when no container has either label", () => {
+    const installDir = makeInstallFolder()
+    installFakeDocker('if [ "$1 $2" = "container inspect" ]; then exit 9; fi; exit 0')
+
+    expect(createDockerRunner().findComposeProjectReading(installDir)).toBe("none")
+  })
+
+  it("reads a failed listing as unknown", () => {
+    installFakeDocker("echo 'Cannot connect to the Docker daemon' >&2; exit 1")
+
+    expect(createDockerRunner().findComposeProjectReading(makeInstallFolder())).toBe("unknown")
   })
 })
 

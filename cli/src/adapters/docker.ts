@@ -1,7 +1,8 @@
 /** Runs the docker CLI, for one install or for every container and volume on the machine, and reads what it prints. */
 
 import { execFile, spawn, spawnSync } from "node:child_process"
-import { dirname } from "node:path"
+import { realpathSync } from "node:fs"
+import { dirname, join, resolve } from "node:path"
 import { promisify } from "node:util"
 
 const execFileAsync = promisify(execFile)
@@ -84,6 +85,9 @@ const volumeMountArgs = (mode: Mode, instanceName: string): string[] => {
  * "install one".
  */
 export type DaemonStatus = "running" | "not-running" | "permission-denied" | "not-installed"
+
+/** What a search for a Compose project reading an install folder's .env found. */
+export type ComposeProjectSearch = "found" | "none" | "unknown"
 
 /** One host port a container publishes, from its run settings. */
 export type PublishedPort = {
@@ -189,6 +193,12 @@ export type DockerRunner = {
    * Undefined when the image is not on the machine or the read fails.
    */
   imageCreatedAt: (image: string) => string | undefined
+  /**
+   * Whether a container Docker Compose created reads this install folder's
+   * .env: its project folder label names the folder, or its env-file label
+   * names the folder's .env. "unknown" when Docker's answer can't be read.
+   */
+  findComposeProjectReading: (installDir: string) => ComposeProjectSearch
   /** True when a named volume exists. */
   volumeExists: (volumeName: string) => boolean
   /**
@@ -268,6 +278,9 @@ const INSTALL_DIR_LABEL = "vault-cortex.install-dir"
 
 /** The label Docker Compose sets to the project's folder. */
 const COMPOSE_WORKING_DIR_LABEL = "com.docker.compose.project.working_dir"
+
+/** The label Docker Compose sets, when `--env-file` is given, to the env files it read, joined by commas. */
+const COMPOSE_ENV_FILE_LABEL = "com.docker.compose.project.environment_file"
 
 /** Node one-liner matching the compose healthcheck — exits 0 on HTTP 200. */
 const HEALTH_CMD = `node -e "fetch('http://127.0.0.1:${CONTAINER_PORT}/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"`
@@ -754,6 +767,19 @@ export const parseInstallContainerLookup = (params: {
   return { kind: "found", container: { ...container, id } }
 }
 
+/**
+ * Whether one of the env-file label values in an inspect's output, one
+ * container per line, names one of `envFilePaths`. Compose stores the paths
+ * absolute, joined by commas.
+ */
+export const envFileLabelsName = (params: {
+  inspectOutput: string
+  envFilePaths: ReadonlyArray<string>
+}): boolean => {
+  const labelledPaths = params.inspectOutput.split("\n").flatMap((line) => line.trim().split(","))
+  return labelledPaths.some((labelledPath) => params.envFilePaths.includes(labelledPath))
+}
+
 /** Reads `{{json .Created}}` output: the quoted creation time, or undefined when it is not one. */
 export const parseImageCreatedAt = (inspectOutput: string): string | undefined => {
   const createdAt = parseJsonOrUndefined(inspectOutput.trim())
@@ -816,14 +842,68 @@ const inspectContainers = (
   return containers.length > 0 ? containers : undefined
 }
 
-const listContainerIds = (): string[] | undefined => {
-  const listResult = spawnSync("docker", ["container", "ls", "-aq"], {
+/** The IDs of every container matching `filters` (`docker container ls -aq --filter`), or undefined when Docker's answer can't be read. */
+const listContainerIds = (filters: ReadonlyArray<string> = []): string[] | undefined => {
+  const filterArgs = filters.flatMap((filter) => ["--filter", filter])
+  const listResult = spawnSync("docker", ["container", "ls", "-aq", ...filterArgs], {
     encoding: "utf8",
     timeout: DOCKER_LOOKUP_TIMEOUT_MS,
   })
 
   if (listResult.status !== 0) return undefined
   return listResult.stdout.split("\n").filter(Boolean)
+}
+
+/**
+ * The paths a Compose label could hold for a folder: the folder as resolved,
+ * and with its links followed when that can be read. Compose stores the path
+ * it was run with, made absolute, so either can appear.
+ */
+const composeLabelPaths = (folder: string): ReadonlyArray<string> => {
+  const resolvedFolder = resolve(folder)
+
+  // A folder whose links can't be followed is labelled, if at all, by its resolved path.
+  try {
+    return [...new Set([resolvedFolder, realpathSync.native(resolvedFolder)])]
+  } catch {
+    return [resolvedFolder]
+  }
+}
+
+/** Whether a container whose project folder label is one of `folderPaths` exists. */
+const searchComposeWorkingDirLabels = (
+  folderPaths: ReadonlyArray<string>,
+): ComposeProjectSearch => {
+  const idLists = folderPaths.map((folderPath) => {
+    return listContainerIds([`label=${COMPOSE_WORKING_DIR_LABEL}=${folderPath}`])
+  })
+
+  if (idLists.some((ids) => !ids)) return "unknown"
+  return idLists.some((ids) => (ids?.length ?? 0) > 0) ? "found" : "none"
+}
+
+/** Whether a container whose env-file label names one of `envFilePaths` exists. */
+const searchComposeEnvFileLabels = (envFilePaths: ReadonlyArray<string>): ComposeProjectSearch => {
+  const labelledIds = listContainerIds([`label=${COMPOSE_ENV_FILE_LABEL}`])
+
+  if (!labelledIds) return "unknown"
+  if (labelledIds.length === 0) return "none"
+  const inspectResult = spawnSync(
+    "docker",
+    [
+      "container",
+      "inspect",
+      "--format",
+      `{{index .Config.Labels "${COMPOSE_ENV_FILE_LABEL}"}}`,
+      ...labelledIds,
+    ],
+    { encoding: "utf8", timeout: DOCKER_LOOKUP_TIMEOUT_MS },
+  )
+
+  // A container removed after the listing makes inspect exit 1 while it still
+  // prints the others, so only a failed run gives no answer.
+  if (inspectResult.error) return "unknown"
+  return envFileLabelsName({ inspectOutput: inspectResult.stdout, envFilePaths }) ? "found" : "none"
 }
 
 /**
@@ -922,6 +1002,16 @@ export const createDockerRunner = (): DockerRunner => ({
 
     if (inspectResult.error || inspectResult.status !== 0) return undefined
     return parseImageCreatedAt(inspectResult.stdout)
+  },
+  // Compose reads .env only from the project folder or from an --env-file,
+  // and labels its containers with both, so a project that reads this .env
+  // under another name than INSTANCE_NAME carries one of them.
+  findComposeProjectReading: (installDir) => {
+    const folderPaths = composeLabelPaths(installDir)
+    const workingDirSearch = searchComposeWorkingDirLabels(folderPaths)
+
+    if (workingDirSearch !== "none") return workingDirSearch
+    return searchComposeEnvFileLabels(folderPaths.map((folderPath) => join(folderPath, ".env")))
   },
   volumeExists: (volumeName) => {
     return spawnSync("docker", ["volume", "inspect", volumeName]).status === 0

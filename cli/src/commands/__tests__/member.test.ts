@@ -8,6 +8,7 @@ import { envFile } from "../../adapters/env-file.js"
 import {
   LOCAL_IMAGE,
   REMOTE_IMAGE,
+  type ComposeProjectSearch,
   type DockerRunner,
   type InstallContainer,
   type InstallContainerLookup,
@@ -16,7 +17,6 @@ import { buildDaemonUnavailableMessage, buildSetupModeMessage } from "../../rule
 import {
   createRecordingDocker,
   createScriptedPrompts,
-  dockerDown,
   fetchNever,
   fetchOk,
   runOnFakeTimers,
@@ -105,6 +105,7 @@ const runningRemote: InstallContainerLookup = {
 const createMemberDocker = (params: {
   lookups: ReadonlyArray<InstallContainerLookup>
   imageCreatedAt?: string
+  composeSearch?: ComposeProjectSearch
   overrides?: Partial<DockerRunner>
 }) => {
   const recording = createRecordingDocker()
@@ -119,9 +120,59 @@ const createMemberDocker = (params: {
       return lookup
     },
     imageCreatedAt: () => params.imageCreatedAt,
+    findComposeProjectReading: (installDir) => {
+      recording.calls.push(`compose-search:${installDir}`)
+      return params.composeSearch ?? "none"
+    },
     ...params.overrides,
   }
   return { docker, calls: recording.calls }
+}
+
+/** A Docker that does not answer, recording any call a command still makes. */
+const createUnansweredDocker = () => {
+  return createMemberDocker({
+    lookups: [{ kind: "unknown" }],
+    overrides: { daemonStatus: () => "not-running" },
+  })
+}
+
+/** Puts a Compose file in an install folder, as the setup guides' Compose layout has. */
+const addComposeFile = (targetDir: string): void => {
+  writeFileSync(join(targetDir, "compose.yaml"), "services: {}\n")
+}
+
+/** The Compose entry block `member add` prints after the hand-off, for `targetDir` and the guide of `mode`. */
+const composeEntry = (params: {
+  name: string
+  targetDir: string
+  mode?: "local" | "remote"
+}): string => {
+  const { name, targetDir, mode = "local" } = params
+  return (
+    `Nothing was saved: this install is managed by Docker Compose. The address above is PUBLIC_URL in ${targetDir}/.env. Add this entry to MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), with a comma before it when the list has entries:\n` +
+    `    ${name}:${NEW_SECRET}\n` +
+    "Then apply it with docker compose up -d, run with the same files and options you start it with, as its setup guide shows:\n" +
+    `  https://github.com/aliasunder/vault-cortex/blob/main/deploy/${mode}/README.md#restart`
+  )
+}
+
+/** The hand-off `member add` prints on a Compose install, before the entry. */
+const composeHandOff = (name: string, address = "http://localhost:8000/mcp"): string => {
+  return (
+    `Once the entry below is applied, send ${name} the address and secret below by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n` +
+    `  Address: ${address}\n  Secret:\n    ${NEW_SECRET}`
+  )
+}
+
+/** The lines the canonical-form refusal adds when no container holds the install's name. */
+const noContainerRemedy = (targetDir: string): string => {
+  return (
+    "If you run this install with the CLI, start it, then run the command again:\n" +
+    `  npx vault-cortex@latest start --dir '${targetDir}'\n` +
+    "If Docker Compose runs it, edit MEMBER_SECRETS by hand, as its setup guide shows:\n" +
+    "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people"
+  )
 }
 
 /** Everything a scripted run printed, on every channel, for checking where a secret went. */
@@ -574,7 +625,7 @@ describe("runMemberAdd on an install that does not run", () => {
 
     expect(exitCode).toBe(0)
     expect(readFileSync(envFilePath, "utf8")).toBe(localEnv(`MEMBER_SECRETS=alex:${NEW_SECRET}`))
-    expect(calls).toEqual(["lookup:vault-cortex"])
+    expect(calls).toEqual(["lookup:vault-cortex", `compose-search:${targetDir}`])
     expect(scripted.logs).toEqual([
       `Added alex to .env. It applies when you start the server:\n${startWaysLines(targetDir)}`,
     ])
@@ -677,65 +728,6 @@ describe("runMemberAdd refusals", () => {
     }
   }
 
-  it("refuses a Compose install, linking its guide's sharing section", async () => {
-    const { docker, calls } = createMemberDocker({
-      lookups: [
-        {
-          kind: "found",
-          container: installContainer({
-            installFolder: { managedBy: "compose", path: "/srv/vault-cortex" },
-          }),
-        },
-      ],
-    })
-
-    const refused = await runRefusedAdd({ docker, calls })
-
-    expect(refused).toEqual({
-      exitCode: 1,
-      targetDir: refused.targetDir,
-      errors: [
-        "This install is managed by Docker Compose, and the vault-cortex commands can't manage a Compose install. Add or remove a member in its .env, as its setup guide shows:\n" +
-          "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people",
-      ],
-      envUnchanged: true,
-      changedCalls: [],
-      secretShown: false,
-    })
-  })
-
-  it("refuses a remote Compose install, linking the remote guide's sharing section", async () => {
-    const { docker, calls } = createMemberDocker({
-      lookups: [
-        {
-          kind: "found",
-          container: installContainer({
-            image: "ghcr.io/aliasunder/vault-cortex:remote",
-            installFolder: { managedBy: "compose", path: "/srv/vault-cortex" },
-          }),
-        },
-      ],
-    })
-
-    const refused = await runRefusedAdd({
-      envContent: remoteEnv("https://vault.example.com"),
-      docker,
-      calls,
-    })
-
-    expect(refused).toEqual({
-      exitCode: 1,
-      targetDir: refused.targetDir,
-      errors: [
-        "This install is managed by Docker Compose, and the vault-cortex commands can't manage a Compose install. Add or remove a member in its .env, as its setup guide shows:\n" +
-          "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people",
-      ],
-      envUnchanged: true,
-      changedCalls: [],
-      secretShown: false,
-    })
-  })
-
   it("refuses a container of another image under the install's name", async () => {
     const { docker, calls } = createMemberDocker({
       lookups: [
@@ -767,13 +759,6 @@ describe("runMemberAdd refusals", () => {
     expect(refused.errors).toEqual([
       'Docker did not say whether a container named "vault-cortex" exists, so nothing was changed. Check that Docker is working, then run the command again.',
     ])
-    expect(refused.envUnchanged).toBe(true)
-  })
-
-  it("refuses when Docker is not running, before reading any container", async () => {
-    const refused = await runRefusedAdd({ docker: dockerDown })
-
-    expect(refused.errors).toEqual([buildDaemonUnavailableMessage({ daemonStatus: "not-running" })])
     expect(refused.envUnchanged).toBe(true)
   })
 
@@ -919,6 +904,272 @@ describe("runMemberAdd refusals", () => {
     ])
     expect(readFileSync(envFilePath, "utf8")).toBe(localEnv())
     expect(allOutput(scripted).includes(NEW_SECRET)).toBe(false)
+  })
+})
+
+/** A running Compose container under the install's name, as the lookup reads it. */
+const runningCompose = (image = LOCAL_IMAGE): InstallContainerLookup => {
+  return {
+    kind: "found",
+    container: installContainer({
+      image,
+      installFolder: { managedBy: "compose", path: "/srv/vault-cortex" },
+    }),
+  }
+}
+
+/** Runs `member add` on a terminal and returns what it printed and whether .env was left alone. */
+const runAdd = async (params: {
+  envContent: string
+  docker: DockerRunner
+  name?: string
+  outputIsTerminal?: boolean
+  withComposeFile?: boolean
+  fetchFn?: typeof fetch
+}) => {
+  const { targetDir, envFilePath } = makeInstall(params.envContent)
+
+  if (params.withComposeFile) addComposeFile(targetDir)
+  const scripted = createScriptedPrompts()
+  const exitCode = await runMemberAdd(
+    params.name ?? "alex",
+    { dir: targetDir },
+    {
+      prompts: scripted.prompts,
+      docker: params.docker,
+      fetchFn: params.fetchFn ?? fetchNever,
+      outputIsTerminal: params.outputIsTerminal ?? true,
+    },
+  )
+  return {
+    exitCode,
+    targetDir,
+    scripted,
+    envUnchanged: readFileSync(envFilePath, "utf8") === params.envContent,
+    envContent: readFileSync(envFilePath, "utf8"),
+  }
+}
+
+describe("runMemberAdd on a Docker Compose install", () => {
+  it("prints the hand-off and the entry to paste, saving nothing and touching no container", async () => {
+    const { docker, calls } = createMemberDocker({ lookups: [runningCompose()] })
+
+    const added = await runAdd({ envContent: localEnv(), docker })
+
+    expect(added.exitCode).toBe(0)
+    expect(added.envUnchanged).toBe(true)
+    expect(calls).toEqual(["lookup:vault-cortex"])
+    expect(added.scripted.prints).toEqual([
+      composeHandOff("alex"),
+      composeEntry({ name: "alex", targetDir: added.targetDir }),
+    ])
+    expect(added.scripted.warnings).toEqual([LOOPBACK_NOTE])
+    expect(added.scripted.errors).toEqual([])
+    expect(added.scripted.outros).toEqual(["Nothing saved."])
+    expect(countOccurrences(added.scripted.prints.join("\n"), NEW_SECRET)).toBe(2)
+    expect(countOccurrences(allOutput(added.scripted), NEW_SECRET)).toBe(2)
+  })
+
+  it("links the remote guide's Restart section for a remote Compose install", async () => {
+    const { docker } = createMemberDocker({ lookups: [runningCompose(REMOTE_IMAGE)] })
+
+    const added = await runAdd({ envContent: remoteEnv("https://vault.example.com"), docker })
+
+    expect(added.scripted.prints).toEqual([
+      composeHandOff("alex", "https://vault.example.com/mcp"),
+      composeEntry({ name: "alex", targetDir: added.targetDir, mode: "remote" }),
+    ])
+  })
+
+  it("takes the Compose path for a Compose container labelled with the folder when none holds the name", async () => {
+    const { docker, calls } = createMemberDocker({
+      lookups: [{ kind: "none" }],
+      composeSearch: "found",
+    })
+
+    const added = await runAdd({ envContent: localEnv(), docker })
+
+    expect(added.exitCode).toBe(0)
+    expect(added.envUnchanged).toBe(true)
+    expect(calls).toEqual(["lookup:vault-cortex", `compose-search:${added.targetDir}`])
+    expect(added.scripted.prints).toEqual([
+      composeHandOff("alex"),
+      composeEntry({ name: "alex", targetDir: added.targetDir }),
+    ])
+  })
+
+  it("takes the Compose path for a folder holding a Compose file when no container reads it", async () => {
+    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
+
+    const added = await runAdd({ envContent: localEnv(), docker, withComposeFile: true })
+
+    expect(added.exitCode).toBe(0)
+    expect(added.envUnchanged).toBe(true)
+    expect(added.scripted.prints).toEqual([
+      composeHandOff("alex"),
+      composeEntry({ name: "alex", targetDir: added.targetDir }),
+    ])
+  })
+
+  it("takes the Compose path for a folder holding a Compose file while Docker does not answer", async () => {
+    const { docker, calls } = createUnansweredDocker()
+
+    const added = await runAdd({ envContent: localEnv(), docker, withComposeFile: true })
+
+    expect(added.exitCode).toBe(0)
+    expect(added.envUnchanged).toBe(true)
+    expect(calls).toEqual([])
+    expect(added.scripted.prints).toEqual([
+      composeHandOff("alex"),
+      composeEntry({ name: "alex", targetDir: added.targetDir }),
+    ])
+  })
+
+  it("lets a CLI container under the name decide over a Compose file left in the folder", async () => {
+    const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
+
+    const added = await runAdd({
+      envContent: localEnv(),
+      docker,
+      withComposeFile: true,
+      fetchFn: fetchOk,
+    })
+
+    expect(added.exitCode).toBe(0)
+    expect(added.envContent).toBe(localEnv(`MEMBER_SECRETS=alex:${NEW_SECRET}`))
+    expect(calls).toEqual(["lookup:vault-cortex", "rm:vault-cortex", "run:vault-cortex"])
+  })
+
+  it("refuses a name Compose's .env parser would change, before making a secret", async () => {
+    const { docker } = createMemberDocker({ lookups: [runningCompose()] })
+
+    const added = await runAdd({ envContent: localEnv(), docker, name: "Sam #2" })
+
+    expect(added.exitCode).toBe(1)
+    expect(added.envUnchanged).toBe(true)
+    expect(added.scripted.errors).toEqual([
+      'Docker Compose reads a quote, $, a backslash or a # after a space in .env differently from the CLI, so it would not read "Sam #2" as written. Choose a name without them.',
+    ])
+    expect(allOutput(added.scripted).includes(NEW_SECRET)).toBe(false)
+  })
+
+  it("refuses output that isn't a terminal before making a secret", async () => {
+    const { docker } = createMemberDocker({ lookups: [runningCompose()] })
+
+    const added = await runAdd({ envContent: localEnv(), docker, outputIsTerminal: false })
+
+    expect(added.exitCode).toBe(1)
+    expect(added.envUnchanged).toBe(true)
+    expect(added.scripted.errors).toEqual([
+      "This install is managed by Docker Compose, so member add saves nothing and shows the new secret for you to paste into its .env. It shows a secret only on a terminal, so run it again in one. The setup guide shows the steps:\n" +
+        "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people",
+    ])
+    expect(allOutput(added.scripted).includes(NEW_SECRET)).toBe(false)
+  })
+
+  it("refuses when Docker's answer about Compose projects reading the folder can't be read", async () => {
+    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }], composeSearch: "unknown" })
+
+    const added = await runAdd({ envContent: localEnv(), docker })
+
+    expect(added.exitCode).toBe(1)
+    expect(added.envUnchanged).toBe(true)
+    expect(added.scripted.errors).toEqual([
+      `Docker did not say whether a Docker Compose project reads ${added.targetDir}/.env, so nothing was changed. Check that Docker is working, then run the command again.`,
+    ])
+  })
+})
+
+describe("runMemberAdd while Docker does not answer", () => {
+  it("saves the entry, prints the hand-off and says how to apply it, reading no container", async () => {
+    const { docker, calls } = createUnansweredDocker()
+
+    const added = await runAdd({ envContent: localEnv(), docker })
+
+    expect(added.exitCode).toBe(0)
+    expect(added.envContent).toBe(localEnv(`MEMBER_SECRETS=alex:${NEW_SECRET}`))
+    expect(calls).toEqual([])
+    expect(added.scripted.prints).toEqual([handOff("alex")])
+    expect(added.scripted.warnings).toEqual([
+      LOOPBACK_NOTE,
+      `Added alex to ${added.targetDir}/.env, but Docker did not answer, so the CLI couldn't check the server. It takes effect when the server is next re-created from .env; a container Docker resumes keeps the old settings, without alex. Once Docker answers, apply it:\n` +
+        `  CLI install:     npx vault-cortex@latest restart --dir '${added.targetDir}' (or upgrade, when its server is older than 1.5.0)\n` +
+        "  Compose install: docker compose up -d in its folder, as its setup guide shows: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#restart",
+    ])
+    expect(added.scripted.outros).toEqual(["Member added."])
+  })
+
+  it("refuses a MEMBER_SECRETS line in a form the CLI doesn't read, and says to wait for Docker", async () => {
+    const { docker } = createUnansweredDocker()
+    const envContent = localEnv(`export MEMBER_SECRETS=sam:${SECRET_A}`)
+
+    const added = await runAdd({ envContent, docker })
+
+    expect(added.exitCode).toBe(1)
+    expect(added.envUnchanged).toBe(true)
+    expect(added.scripted.errors).toEqual([
+      `A line in ${added.targetDir}/.env sets MEMBER_SECRETS in a form the CLI doesn't read (with export, a colon, or a space before the equals sign), and Docker Compose would read that line. Nothing was changed.\n` +
+        "Run the command again once Docker answers: the CLI can then see whether it or Docker Compose runs this install.",
+    ])
+    expect(allOutput(added.scripted).includes(NEW_SECRET)).toBe(false)
+  })
+
+  it("refuses an existing entry Compose would read differently, naming it", async () => {
+    const { docker } = createUnansweredDocker()
+    const envContent = localEnv(`MEMBER_SECRETS=sam:${SECRET_A}$x`)
+
+    const added = await runAdd({ envContent, docker })
+
+    expect(added.exitCode).toBe(1)
+    expect(added.envUnchanged).toBe(true)
+    expect(added.scripted.errors).toEqual([
+      'The entry for "sam" in MEMBER_SECRETS would hold a quote, $, a backslash or a # after a space, which Docker Compose reads differently from the CLI. Nothing was changed.\n' +
+        "Run the command again once Docker answers: the CLI can then see whether it or Docker Compose runs this install.",
+    ])
+  })
+})
+
+describe("runMemberAdd with no container under the install's name", () => {
+  it("refuses a new name Compose would read differently, with both ways to fix it", async () => {
+    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
+
+    const added = await runAdd({ envContent: localEnv(), docker, name: "Sam #2" })
+
+    expect(added.exitCode).toBe(1)
+    expect(added.envUnchanged).toBe(true)
+    expect(added.scripted.errors).toEqual([
+      'The entry for "Sam #2" in MEMBER_SECRETS would hold a quote, $, a backslash or a # after a space, which Docker Compose reads differently from the CLI. Nothing was changed.\n' +
+        noContainerRemedy(added.targetDir),
+    ])
+    expect(allOutput(added.scripted).includes(NEW_SECRET)).toBe(false)
+  })
+
+  it("refuses a colon-form MEMBER_SECRETS line Compose would read instead of the CLI's", async () => {
+    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
+    const envContent = localEnv(`MEMBER_SECRETS: sam:${SECRET_A}`)
+
+    const added = await runAdd({ envContent, docker })
+
+    expect(added.exitCode).toBe(1)
+    expect(added.envUnchanged).toBe(true)
+    expect(added.scripted.errors).toEqual([
+      `A line in ${added.targetDir}/.env sets MEMBER_SECRETS in a form the CLI doesn't read (with export, a colon, or a space before the equals sign), and Docker Compose would read that line. Nothing was changed.\n` +
+        noContainerRemedy(added.targetDir),
+    ])
+  })
+
+  it("keeps the server's rule alone next to a running CLI container", async () => {
+    const { docker } = createMemberDocker({ lookups: [runningCli] })
+
+    const added = await runAdd({
+      envContent: localEnv(),
+      docker,
+      name: "Sam #2",
+      fetchFn: fetchOk,
+    })
+
+    expect(added.exitCode).toBe(0)
+    expect(added.envContent).toBe(localEnv(`MEMBER_SECRETS=Sam #2:${NEW_SECRET}`))
   })
 })
 
@@ -1124,7 +1375,7 @@ describe("runMemberRemove", () => {
 
     expect(exitCode).toBe(0)
     expect(readFileSync(envFilePath, "utf8")).toBe(localEnv("MEMBER_SECRETS="))
-    expect(calls).toEqual(["lookup:vault-cortex"])
+    expect(calls).toEqual(["lookup:vault-cortex", `compose-search:${targetDir}`])
     expect(scripted.logs).toEqual([
       "Removed alex from .env. The sign-ins approved with alex's secret end when the server next starts:\n" +
         startWaysLines(targetDir),
@@ -1481,6 +1732,114 @@ describe("runMemberRemove", () => {
       "Removed alex from .env. The sign-ins approved with alex's secret end when the server next starts:\n" +
         startWaysLines(targetDir, "remote"),
     ])
+  })
+})
+
+/** Runs `member remove` and returns what it printed and whether .env was left alone. */
+const runRemove = async (params: {
+  envContent: string
+  docker: DockerRunner
+  name?: string
+  withComposeFile?: boolean
+}) => {
+  const { targetDir, envFilePath } = makeInstall(params.envContent)
+
+  if (params.withComposeFile) addComposeFile(targetDir)
+  const scripted = createScriptedPrompts()
+  const exitCode = await runMemberRemove(
+    params.name ?? "alex",
+    { dir: targetDir },
+    { prompts: scripted.prompts, docker: params.docker, fetchFn: fetchNever },
+  )
+  return {
+    exitCode,
+    targetDir,
+    scripted,
+    envUnchanged: readFileSync(envFilePath, "utf8") === params.envContent,
+    envContent: readFileSync(envFilePath, "utf8"),
+  }
+}
+
+describe("runMemberRemove on a Docker Compose install or without Docker", () => {
+  const listedEnv = localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`)
+
+  it("refuses a Compose container's install, linking its guide's Restart section", async () => {
+    const { docker, calls } = createMemberDocker({ lookups: [runningCompose()] })
+
+    const removed = await runRemove({ envContent: listedEnv, docker })
+
+    expect(removed.exitCode).toBe(1)
+    expect(removed.envUnchanged).toBe(true)
+    expect(calls).toEqual(["lookup:vault-cortex"])
+    expect(removed.scripted.errors).toEqual([
+      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), then apply it with docker compose up -d, as its setup guide shows:\n" +
+        "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#restart",
+    ])
+  })
+
+  it("refuses a folder holding a Compose file with no container, adding the CLI's start", async () => {
+    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
+
+    const removed = await runRemove({ envContent: listedEnv, docker, withComposeFile: true })
+
+    expect(removed.exitCode).toBe(1)
+    expect(removed.envUnchanged).toBe(true)
+    expect(removed.scripted.errors).toEqual([
+      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), then apply it with docker compose up -d, as its setup guide shows:\n" +
+        "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#restart\n" +
+        "If you run this install with the CLI instead (its folder holds a Compose file), start it, then run this command again:\n" +
+        `  npx vault-cortex@latest start --dir '${removed.targetDir}'`,
+    ])
+  })
+
+  it("refuses a Compose container labelled with the folder when none holds the name", async () => {
+    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }], composeSearch: "found" })
+
+    const removed = await runRemove({ envContent: listedEnv, docker })
+
+    expect(removed.exitCode).toBe(1)
+    expect(removed.envUnchanged).toBe(true)
+    expect(removed.scripted.errors).toEqual([
+      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), then apply it with docker compose up -d, as its setup guide shows:\n" +
+        "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#restart",
+    ])
+  })
+
+  it("refuses while Docker does not answer, reading no container", async () => {
+    const { docker, calls } = createUnansweredDocker()
+
+    const removed = await runRemove({ envContent: listedEnv, docker })
+
+    expect(removed.exitCode).toBe(1)
+    expect(removed.envUnchanged).toBe(true)
+    expect(calls).toEqual([])
+    expect(removed.scripted.errors).toEqual([
+      buildDaemonUnavailableMessage({ daemonStatus: "not-running" }),
+    ])
+  })
+
+  it("refuses with no container when another entry would be read differently by Compose", async () => {
+    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
+    const envContent = localEnv(`MEMBER_SECRETS=alex:${SECRET_A},'Bo':${SECRET_B}`)
+
+    const removed = await runRemove({ envContent, docker })
+
+    expect(removed.exitCode).toBe(1)
+    expect(removed.envUnchanged).toBe(true)
+    expect(removed.scripted.errors).toEqual([
+      `The entry for "'Bo'" in MEMBER_SECRETS would hold a quote, $, a backslash or a # after a space, which Docker Compose reads differently from the CLI. Nothing was changed.\n` +
+        noContainerRemedy(removed.targetDir),
+    ])
+  })
+
+  it("removes, with no container, the one entry Compose would read differently", async () => {
+    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
+    const envContent = localEnv(`MEMBER_SECRETS=alex:${SECRET_A},'Bo':${SECRET_B}`)
+
+    const removed = await runRemove({ envContent, docker, name: "'Bo'" })
+
+    expect(removed.exitCode).toBe(0)
+    expect(removed.envContent).toBe(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`))
   })
 })
 

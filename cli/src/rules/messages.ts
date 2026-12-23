@@ -5,6 +5,7 @@
 import { styleText } from "node:util"
 
 import type { DaemonStatus, InstallFolder, Mode } from "../adapters/docker.js"
+import type { ComposeFormProblem } from "./compose-env-form.js"
 import { listComposeModes, type ContainerInstall } from "./install-list.js"
 
 /**
@@ -240,6 +241,9 @@ const SETUP_GUIDE_URLS: Readonly<Record<Mode, string>> = {
 
 /** The guides' Updating section, followed by Restart and Stop: a Compose install's commands. */
 const UPDATING_SECTION = "#updating"
+
+/** The guides' Restart section, whose note says how a Compose install applies a changed .env. */
+const RESTART_SECTION = "#restart"
 
 /** The guides' section on giving each person their own member secret. */
 const SHARING_SECTION = "#sharing-a-vault-with-several-people"
@@ -930,11 +934,158 @@ const describeStartWays = (params: { targetDir: string; mode: Mode }): string =>
   )
 }
 
-/** The refusal on a Compose install, before anything is written. */
-export const describeComposeMemberRefusal = (mode: Mode): string => {
+/**
+ * What told the member commands that Docker Compose runs an install: a
+ * Compose container (under the install's name, or labelled with its folder),
+ * or only a Compose file in the folder, which a CLI install can also hold.
+ */
+export type ComposeEvidence = "container" | "compose-file"
+
+/** The line a refusal on a Compose install adds when only a Compose file said so. */
+const describeCliStartBeforeMemberChange = (params: {
+  evidence: ComposeEvidence
+  targetDir: string
+}): string => {
+  if (params.evidence === "container") return ""
+  return `\nIf you run this install with the CLI instead (its folder holds a Compose file), start it, then run this command again:\n  ${vaultCortexCommand("start", params.targetDir)}`
+}
+
+/** The refusal of `member add` on a Compose install for a name Compose's .env parser would change. */
+export const describeComposeSpecialMemberName = (shownName: string): string => {
+  return `Docker Compose reads a quote, $, a backslash or a # after a space in .env differently from the CLI, so it would not read "${shownName}" as written. Choose a name without them.`
+}
+
+/** The refusal of `member add` on a Compose install when output isn't a terminal, before any secret is made. */
+export const describeComposeMemberNeedsTerminal = (mode: Mode): string => {
   return (
-    "This install is managed by Docker Compose, and the vault-cortex commands can't manage a Compose install. Add or remove a member in its .env, as its setup guide shows:\n" +
+    "This install is managed by Docker Compose, so member add saves nothing and shows the new secret for you to paste into its .env. It shows a secret only on a terminal, so run it again in one. The setup guide shows the steps:\n" +
     `  ${SETUP_GUIDE_URLS[mode]}${SHARING_SECTION}`
+  )
+}
+
+/**
+ * What `member add` prints on a Compose install after the hand-off: the
+ * entry to paste, alone on its own line, and how to apply it. Nothing is
+ * saved, because Compose may read another .env, and reads some text
+ * differently from the CLI.
+ */
+export const buildComposeMemberEntry = (params: {
+  entry: string
+  targetDir: string
+  mode: Mode
+}): string => {
+  const { entry, targetDir, mode } = params
+  return (
+    `Nothing was saved: this install is managed by Docker Compose. The address above is PUBLIC_URL in ${targetDir}/.env. Add this entry to MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), with a comma before it when the list has entries:\n` +
+    `    ${paint("cyan", entry)}\n` +
+    "Then apply it with docker compose up -d, run with the same files and options you start it with, as its setup guide shows:\n" +
+    `  ${SETUP_GUIDE_URLS[mode]}${RESTART_SECTION}`
+  )
+}
+
+/** The refusal of `member remove` on a Compose install, before anything is written. */
+export const describeComposeMemberRemoval = (params: {
+  evidence: ComposeEvidence
+  targetDir: string
+  mode: Mode
+}): string => {
+  const { evidence, targetDir, mode } = params
+  return (
+    "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), then apply it with docker compose up -d, as its setup guide shows:\n" +
+    `  ${SETUP_GUIDE_URLS[mode]}${RESTART_SECTION}` +
+    describeCliStartBeforeMemberChange({ evidence, targetDir })
+  )
+}
+
+/** The refusal when Docker's answer about the Compose projects that could read the install's .env can't be read. */
+export const describeUnknownComposeProject = (targetDir: string): string => {
+  return `Docker did not say whether a Docker Compose project reads ${targetDir}/.env, so nothing was changed. Check that Docker is working, then run the command again.`
+}
+
+/** Why a write the CLI can't vouch for would reach the server: Docker did not answer, or no container holds the name. */
+export type UnvouchedWriteCause = "docker-unavailable" | "no-container"
+
+/** What the canonical-form refusal names as the problem in .env. */
+const describeComposeFormProblem = (params: {
+  problem: ComposeFormProblem
+  targetDir: string
+}): string => {
+  const { problem, targetDir } = params
+
+  switch (problem.kind) {
+    case "other-form":
+      return `A line in ${targetDir}/.env sets MEMBER_SECRETS in a form the CLI doesn't read (with export, a colon, or a space before the equals sign), and Docker Compose would read that line.`
+    case "special-character": {
+      const entry = problem.entryName ? `The entry for "${problem.entryName}"` : "An entry"
+      return `${entry} in MEMBER_SECRETS would hold a quote, $, a backslash or a # after a space, which Docker Compose reads differently from the CLI.`
+    }
+  }
+}
+
+/** What the canonical-form refusal tells the owner to do, by what kept the CLI from seeing the server. */
+const describeUnvouchedWriteRemedy = (params: {
+  cause: UnvouchedWriteCause
+  targetDir: string
+  mode: Mode
+}): string => {
+  const { cause, targetDir, mode } = params
+
+  switch (cause) {
+    case "docker-unavailable":
+      return "Run the command again once Docker answers: the CLI can then see whether it or Docker Compose runs this install."
+    case "no-container":
+      return (
+        "If you run this install with the CLI, start it, then run the command again:\n" +
+        `  ${vaultCortexCommand("start", targetDir)}\n` +
+        "If Docker Compose runs it, edit MEMBER_SECRETS by hand, as its setup guide shows:\n" +
+        `  ${SETUP_GUIDE_URLS[mode]}${SHARING_SECTION}`
+      )
+  }
+}
+
+/**
+ * The refusal of a member change that no CLI container vouches for, when
+ * Docker Compose could read the written MEMBER_SECRETS differently from the
+ * CLI: Compose may run the install with its Compose file elsewhere.
+ */
+export const describeComposeFormRefusal = (params: {
+  problem: ComposeFormProblem
+  cause: UnvouchedWriteCause
+  targetDir: string
+  mode: Mode
+}): string => {
+  const { problem, cause, targetDir, mode } = params
+  return `${describeComposeFormProblem({ problem, targetDir })} Nothing was changed.\n${describeUnvouchedWriteRemedy({ cause, targetDir, mode })}`
+}
+
+/** How `member add`'s outcome names what Docker said when it did not answer. */
+const describeUnansweredDocker = (daemonStatus: Exclude<DaemonStatus, "running">): string => {
+  switch (daemonStatus) {
+    case "not-running":
+      return "Docker did not answer"
+    case "permission-denied":
+      return "the container runtime refused access to this user"
+    case "not-installed":
+      return "no container runtime was found"
+  }
+}
+
+/**
+ * What `member add` prints after saving while Docker did not answer: the
+ * entry takes effect only when the server is re-created from .env, by the
+ * CLI or by Docker Compose, which the CLI could not tell apart.
+ */
+export const describeAdditionWithoutDocker = (params: {
+  shownName: string
+  targetDir: string
+  mode: Mode
+  daemonStatus: Exclude<DaemonStatus, "running">
+}): string => {
+  const { shownName, targetDir, mode, daemonStatus } = params
+  return (
+    `Added ${shownName} to ${targetDir}/.env, but ${describeUnansweredDocker(daemonStatus)}, so the CLI couldn't check the server. It takes effect when the server is next re-created from .env; a container Docker resumes keeps the old settings, without ${shownName}. Once Docker answers, apply it:\n` +
+    `  CLI install:     ${vaultCortexCommand("restart", targetDir)} (or upgrade, when its server is older than 1.5.0)\n` +
+    `  Compose install: docker compose up -d in its folder, as its setup guide shows: ${SETUP_GUIDE_URLS[mode]}${RESTART_SECTION}`
   )
 }
 
@@ -1024,8 +1175,10 @@ export const buildMemberHandOff = (params: {
   mcpUrl: string | undefined
   targetDir: string
   outputIsTerminal: boolean
+  /** "once-applied" on a Compose install, where the owner pastes the entry before the secret works. */
+  sendWhen: "now" | "once-applied"
 }): string => {
-  const { shownName, secret, mcpUrl, targetDir, outputIsTerminal } = params
+  const { shownName, secret, mcpUrl, targetDir, outputIsTerminal, sendWhen } = params
 
   if (!outputIsTerminal) {
     return `${shownName}'s secret is saved on the MEMBER_SECRETS line of ${targetDir}/.env. It isn't shown here because this output isn't a terminal.`
@@ -1036,8 +1189,12 @@ export const buildMemberHandOff = (params: {
   const whatToSend = mcpUrl
     ? "the address and secret below"
     : `the secret below, and the server's address (PUBLIC_URL in ${targetDir}/.env, then /mcp),`
+  const sendLead =
+    sendWhen === "once-applied"
+      ? `Once the entry below is applied, send ${shownName}`
+      : `Send ${shownName}`
   return (
-    `Send ${shownName} ${whatToSend} by copy and paste: a retyped ${secret.length}-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.` +
+    `${sendLead} ${whatToSend} by copy and paste: a retyped ${secret.length}-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.` +
     `${addressLine}\n  ${paint("dim", "Secret:")}\n    ${paint("cyan", secret)}`
   )
 }
