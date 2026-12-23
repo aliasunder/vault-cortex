@@ -297,10 +297,10 @@ them from `STORAGE_ROOT` and Render's own address variable at every start.
 Instance size and disk size are changed under **Settings** (Render can grow a
 disk, never shrink it).
 
-A Blueprint sync resets the pre-filled settings (`READONLY_MODE=true` becomes
-`false`) and returns a larger instance to Standard. Your token and the values
-you entered at deploy stay. To sync only by hand, set **Auto Sync** to **No** on
-the Blueprint's **Settings** page.
+A Blueprint sync resets the instance size and the pre-filled settings
+(`READONLY_MODE=true` becomes `false`), but keeps your token and the values you
+entered. To sync only by hand, set **Auto Sync** to **No** on the Blueprint's
+**Settings** page.
 
 ## Troubleshooting
 
