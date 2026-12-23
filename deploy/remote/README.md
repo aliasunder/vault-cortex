@@ -977,12 +977,14 @@ top. To use one instead of `RERANK_MODE=none`:
 
    If the model has only `onnx/model.onnx`, add `RERANKER_DTYPE=fp32`.
 
-3. Apply the edit and run a search, which loads the reranker. Results come
-   without reranking until the logs show `reranker model loaded`. A `reranker`
-   warning other than `is still loading` says what to fix.
+3. Apply the edit. After the logs show `embedding pass complete`, run a search,
+   which loads the reranker. Results come without reranking until the logs show
+   `reranker model loaded`. A `reranker` warning other than `is still loading`
+   says what to fix.
 
 With another reranker, `vault_memory_recall` can return more or fewer entries,
-because its cutoff is fixed for the default one's scores.
+because its cutoff is fixed for the default one's scores. It scores up to 200
+entries, so a slow model can make it time out.
 
 ## Sharing a vault with several people
 
