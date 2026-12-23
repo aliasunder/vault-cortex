@@ -95,7 +95,9 @@ describe("createPdfLaterPages", () => {
   it("cuts the text at 4 MiB of the file on a whole character and asks for no page after it", async () => {
     const fixture = createFixture()
     // The first read leaves 10 bytes: eight letters fit, and the three-byte bullet does not
-    fixture.extractForIndex.mockResolvedValue(extracted({ text: "abcdefgh•more", nextPage: 41 }))
+    fixture.extractForIndex
+      .mockResolvedValueOnce(extracted({ text: "abcdefgh•more", nextPage: 41 }))
+      .mockResolvedValueOnce(extracted({ text: "past the limit" }))
 
     await fixture.addPublishedPdf("Full.pdf", {
       nextPage: 40,
