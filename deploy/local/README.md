@@ -559,58 +559,23 @@ only the start of a long note, whichever model you set.
 ## Sharing a vault with several people
 
 Give each person their own secret for the consent page, so removing one person
-signs out only them.
-
-A person on another computer needs an `https` address. Give the server one with
-a [tunnel or reverse proxy](../remote/#https-access) and set `PUBLIC_URL` in
-your `.env` to it; your own OAuth clients then connect there too. On a home
-computer, a
-[Cloudflare Tunnel](../remote/#cloudflare-tunnel-no-open-ports--free) needs no
-open ports, and the person can connect only while this computer is on.
+signs out only them. A person on another computer needs an `https` address: set
+one up with a [tunnel or reverse proxy](../remote/#https-access) and set
+`PUBLIC_URL` in your `.env` to it.
 
 **Set up with the CLI?** From the folder you ran `init` in, run
-`npx vault-cortex@latest member add alex`. It makes their secret, saves it in
-your `.env` and shows what to send. A running server restarts to read the new
-entry and any `PUBLIC_URL` you just set; see [`member`](../../cli/#member).
+`npx vault-cortex@latest member add alex`, and `member remove alex` to sign them
+out; see [`member`](../../cli/#member).
 
-**Set up with Docker Compose?** Your `docker-compose.yml` must list
-`MEMBER_SECRETS` under `environment:`, as the guide's file has since release
-1.5.0.
+**Set up with Docker Compose?** From the Compose folder, run
+`npx vault-cortex@latest member add alex --dir .`, add the `alex:<secret>` entry
+it shows to `MEMBER_SECRETS` in your `.env`, and apply the edit as the
+**Changed `.env`?** note under [Restart](#restart) says. To remove a person,
+delete their entry and apply the edit the same way.
 
-1. Make a secret, either way:
-   - From the Compose folder, run
-     `npx vault-cortex@latest member add alex --dir .`. It shows the secret and
-     the `alex:<secret>` entry, and saves nothing.
-   - Run `openssl rand -hex 32`.
-2. Add `name:secret` to `MEMBER_SECRETS` in your `.env`, with a comma between
-   people. A name can't hold a comma or a colon. With Compose, leave out `$`, a
-   `#` after a space, and a quote at the start of the list, which Compose reads
-   differently.
-3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
-   says.
-
-Send each person you add their secret and `<PUBLIC_URL>/mcp` by copy and
-paste. They connect as the remote guide's
-[Connect your MCP client](../remote/#connect-your-mcp-client) says, with an
-OAuth client such as Claude Code or Cursor, and paste the secret on the consent
-page in place of `MCP_AUTH_TOKEN`.
-
-To remove a person:
-
-- with the CLI, run `npx vault-cortex@latest member remove alex`, which signs
-  them out;
-- with Compose, delete their entry and apply the edit as step 3 says.
-
-What the names do and don't do:
-
-- Every person has full access to the vault.
-- Each person connects from their own AI account. Two people on one account
-  share its connection under the name of whoever approved it last, and
-  removing the other person leaves it signed in.
-- With `AUTHOR_PROPERTY=author`, a note a person's agent creates records their
-  name. Notes from a connection approved with `MCP_AUTH_TOKEN` get none, so
-  give yourself an entry too and sign your own clients in again with its
-  secret. Don't use `tags`, which Obsidian reads as the note's tags.
+Send each person their secret and `<PUBLIC_URL>/mcp`. They connect as
+[Connect your MCP client](../remote/#connect-your-mcp-client) says and paste
+the secret on the consent page. Every person has full access to the vault.
 
 ## Troubleshooting
 

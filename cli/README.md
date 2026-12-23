@@ -147,23 +147,14 @@ Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
 ## member
 
-Give each person who shares your vault their own secret, so removing one person
-signs out only them. Every person has full access to the vault.
+Give each person who shares your vault their own secret; removing one signs out
+only them.
 
 ```bash
 npx vault-cortex@latest member add alex
 npx vault-cortex@latest member remove alex
 npx vault-cortex@latest member list
 ```
-
-- `member add <name>` makes the person's secret, saves it in `.env`, restarts a
-  running server, and shows the secret and address to send by copy and paste.
-  Quote a name with a space: `member add "Sam Lee"`. With Docker stopped it
-  still saves the secret; run [`restart`](#restart) once Docker runs.
-- `member remove <name>` deletes their entry and restarts a running server,
-  which ends their sign-ins. A stopped server leaves them out when you next run
-  [`start`](#start).
-- `member list` shows the names saved in `.env`.
 
 A person on another computer needs an `https` address. The setup guide's
 "Sharing a vault with several people"
