@@ -670,9 +670,9 @@ surfaces. Use existing entries as a pattern:
    - Each new Variable or Secret gets a row in its table under
      [DEPLOY.md → CI/CD configuration](./DEPLOY.md#cicd-configuration).
 8. **Hosted templates** (`render.yaml` and the
-   [Railway template](#railway-template) table below) — both guides'
-   Configuration sections cover an optional var by reference to the remote
-   guide's table, so add a var to the templates only when:
+   [Railway template](#railway-template) table below) — the Render and
+   Railway guides' Configuration sections cover an optional var by reference
+   to the remote guide's table, so add a var to the templates only when:
    - the image needs it at boot, or it has no derivation
    - the maintainer chooses to pre-fill it with the image's default, so a
      user can edit it in place
@@ -722,7 +722,7 @@ inputs sits under **Pre-Configured Environment Variables**, collapsed):
 | `EMBEDDING_ENABLED`               | `true`                                | Semantic search. Set false to skip the models and use keyword search only — fits in much less memory                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `READONLY_MODE`                   | `false`                               | Set true to hide every tool that changes the vault — clients can only read and search                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `FILE_TOOLS_ENABLED`              | `true`                                | vault_read_file, vault_write_file, vault_delete_file, vault_move_file and vault_list_files. Set false to hide them                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `UPLOAD_LINKS_ENABLED`            | `false`                               | Set true to let an agent that can run curl save a large image, PDF or text file straight from its machine, without sending it through the conversation. The agent gets a one-time link that works without your MCP token, for one file, within 3 minutes                                                                                                                                                                                                                                                                                                                                             |
+| `UPLOAD_LINKS_ENABLED`            | `false`                               | Set true to let an agent that can run curl save a large image, PDF or text file straight from its machine, without sending it through the conversation. The agent gets a one-time link for one file, which works without your MCP token and has to be used within 3 minutes                                                                                                                                                                                                                                                                                                                          |
 | `SYNC_MODE`                       | `bidirectional`                       | Sync direction: bidirectional, pull-only (edits made on the server stay on the server and are never uploaded), or mirror-remote (Obsidian Sync overwrites edits made on the server, so the server always matches your vault). An invalid value stops the container at boot                                                                                                                                                                                                                                                                                                                           |
 | `CONFLICT_STRATEGY`               | `merge`                               | Obsidian Sync conflict resolution: merge integrates changes automatically; conflict writes a separate conflict file                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
@@ -733,7 +733,8 @@ re-publish it:
 
 1. A pull request that edits either table says so in its description.
 2. When the pull request merges, the maintainer re-publishes the template in
-   the Composer. The Composer's Apply is the publish, with no separate step.
+   the Composer. Clicking Apply there publishes it; there is no separate
+   publish step.
 
 Until the re-publish, the deploy form keeps offering the old template. A
 re-publish reaches new deployments only, because Railway sends no update to a

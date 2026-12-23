@@ -12,8 +12,8 @@ agent hybrid search, task management, structured memory, and read/write
 access to your Obsidian vault, from your laptop or your phone. Its file tools
 read the vault's images, PDFs, canvases, web pages, scripts, and data files,
 and write the text formats back. They save small images and PDFs from any
-client, and large ones from an agent that can run `curl` once you turn upload
-links on. See the
+client and, once you turn upload links on, large ones from an agent that can
+run `curl`. See the
 [full feature overview](https://github.com/aliasunder/vault-cortex#what-you-get).
 
 The server runs as a Docker container; this CLI scaffolds the config and
