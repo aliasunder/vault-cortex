@@ -821,6 +821,8 @@ const DOCKER_LOOKUP_TIMEOUT_MS = 30_000
  * - An INSPECTED_CONTAINER_FORMAT line carries the image's labels, about
  *   1.7 KB for the Vault Cortex image.
  * - A PUBLISHED_PORTS_FORMAT line carries one entry per published port.
+ * - An ENV_FILE_LABEL_FORMAT line carries each env file a Compose container
+ *   was started with.
  */
 const CONTAINER_INSPECT_MAX_BUFFER_BYTES = 16 * 1024 * 1024
 
@@ -904,7 +906,11 @@ const lookUpComposeEnvFileLabels = (envFilePaths: ReadonlyArray<string>): Compos
   const inspectResult = spawnSync(
     "docker",
     ["container", "inspect", "--format", ENV_FILE_LABEL_FORMAT, ...labelledIds],
-    { encoding: "utf8", timeout: DOCKER_LOOKUP_TIMEOUT_MS },
+    {
+      encoding: "utf8",
+      timeout: DOCKER_LOOKUP_TIMEOUT_MS,
+      maxBuffer: CONTAINER_INSPECT_MAX_BUFFER_BYTES,
+    },
   )
 
   if (inspectResult.error) return "unknown"

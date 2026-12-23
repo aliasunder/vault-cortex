@@ -1527,6 +1527,22 @@ describe("lookUpComposeProjectReading", () => {
     expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("found")
   })
 
+  it("reads an env-file label inspect larger than Node's 1 MiB default buffer", () => {
+    const installDir = makeInstallFolder()
+    // 600 labels of about 2 KB each, which is past 1 MiB, then the install's.
+    const otherEnvFile = `/srv/${"x".repeat(2_000)}/.env`
+    installFakeDocker(
+      [
+        'case "$*" in *working_dir*) exit 0;; esac',
+        'if [ "$1 $2" = "container ls" ]; then echo compose-id; exit 0; fi',
+        `count=0; while [ "$count" -lt 600 ]; do echo '${otherEnvFile}'; count=$((count + 1)); done`,
+        `echo "${installDir}/.env"`,
+      ].join("\n"),
+    )
+
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("found")
+  })
+
   it("finds none when the only env-file label names another folder's .env", () => {
     const installDir = makeInstallFolder()
     installFakeDocker(
@@ -1597,7 +1613,7 @@ describe("lookUpComposeProjectReading", () => {
         '{{index .Config.Labels "com.docker.compose.project.environment_file"}}',
         "compose-id",
       ],
-      { encoding: "utf8", timeout: 30_000 },
+      { encoding: "utf8", timeout: 30_000, maxBuffer: 16 * 1024 * 1024 },
     )
   })
 
