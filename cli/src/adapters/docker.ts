@@ -759,12 +759,6 @@ export const parseInstallContainerLookup = (params: {
 }
 
 /**
- * Go template that prints a Compose container's project folder and the env files
- * it read, with a tab between them. The second is empty without `--env-file`.
- */
-const COMPOSE_LABELS_FORMAT = `{{index .Config.Labels "${COMPOSE_WORKING_DIR_LABEL}"}}\t{{index .Config.Labels "${COMPOSE_ENV_FILE_LABEL}"}}`
-
-/**
  * Whether an env-file label value names one of `envFilePaths`. Compose stores the
  * paths absolute, joined by commas.
  */
@@ -801,8 +795,8 @@ const DOCKER_LOOKUP_TIMEOUT_MS = 30_000
  * - An INSPECTED_CONTAINER_FORMAT line carries the image's labels, about
  *   1.7 KB for the Vault Cortex image.
  * - A PUBLISHED_PORTS_FORMAT line carries one entry per published port.
- * - An env-file label's line carries each env file a Compose container was
- *   started with.
+ * - A line of Compose labels carries the project folder and each env file a
+ *   container was started with.
  */
 const CONTAINER_INSPECT_MAX_BUFFER_BYTES = 16 * 1024 * 1024
 
@@ -979,16 +973,21 @@ export const createDockerRunner = (): DockerRunner => ({
   lookUpComposeProjectReading: (installDir) => {
     const composeIds = listContainerIds([`label=${COMPOSE_WORKING_DIR_LABEL}`])
     const labelLines =
-      composeIds && inspectEveryListed({ format: COMPOSE_LABELS_FORMAT, containerIds: composeIds })
+      composeIds &&
+      inspectEveryListed({ format: "{{json .Config.Labels}}", containerIds: composeIds })
 
     if (!labelLines) return "unknown"
     const realInstallFolder = followLinks(installDir)
     const envFilePaths = [join(installDir, ".env"), join(realInstallFolder, ".env")]
     const readsInstallEnv = labelLines.some((line) => {
-      const [projectFolder = "", envFiles = ""] = line.split("\t")
+      const labels = parseJsonOrUndefined(line)
+
+      if (!isJsonObject(labels)) return false
+      const projectFolder = labels[COMPOSE_WORKING_DIR_LABEL]
+      const envFiles = labels[COMPOSE_ENV_FILE_LABEL]
       return (
-        followLinks(projectFolder) === realInstallFolder ||
-        envFileLabelNames({ envFiles, envFilePaths })
+        (typeof projectFolder === "string" && followLinks(projectFolder) === realInstallFolder) ||
+        (typeof envFiles === "string" && envFileLabelNames({ envFiles, envFilePaths }))
       )
     })
     return readsInstallEnv ? "found" : "none"

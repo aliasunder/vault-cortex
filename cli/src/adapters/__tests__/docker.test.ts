@@ -1476,9 +1476,13 @@ describe("lookUpComposeProjectReading", () => {
     )
   }
 
-  /** The command that prints one container's two labels as COMPOSE_LABELS_FORMAT does. */
+  /** The command that prints one container's labels as JSON, as Docker and Podman do. */
   const printLabels = (labels: { projectFolder: string; envFiles?: string }): string => {
-    return `printf '%s\\t%s\\n' '${labels.projectFolder}' '${labels.envFiles ?? ""}'`
+    const labelsJson = JSON.stringify({
+      "com.docker.compose.project.working_dir": labels.projectFolder,
+      "com.docker.compose.project.environment_file": labels.envFiles,
+    })
+    return `echo '${labelsJson}'`
   }
 
   it.each([
@@ -1522,6 +1526,16 @@ describe("lookUpComposeProjectReading", () => {
     expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("found")
   })
 
+  it("finds a container whose env-file label names the .env through the searched link", () => {
+    const linkPath = linkTo(makeInstallFolder())
+    installComposeDocker({
+      containerIds: ["compose-id"],
+      inspectScript: [printLabels({ projectFolder: "/srv/other", envFiles: `${linkPath}/.env` })],
+    })
+
+    expect(createDockerRunner().lookUpComposeProjectReading(linkPath)).toBe("found")
+  })
+
   it("reads an inspect larger than Node's 1 MiB default buffer", () => {
     const installDir = makeInstallFolder()
     // 600 containers of about 2 KB each, which is past 1 MiB, then the install's.
@@ -1560,7 +1574,7 @@ describe("lookUpComposeProjectReading", () => {
     expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("none")
   })
 
-  it("asks docker for the Compose containers, then for both labels of each, with a 30-second limit", () => {
+  it("asks docker for the Compose containers, then for each one's labels, with a 30-second limit", () => {
     installComposeDocker({
       containerIds: ["compose-id"],
       inspectScript: [printLabels({ projectFolder: "/srv/other" })],
@@ -1578,14 +1592,7 @@ describe("lookUpComposeProjectReading", () => {
     expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
       2,
       "docker",
-      [
-        "container",
-        "inspect",
-        "--format",
-        '{{index .Config.Labels "com.docker.compose.project.working_dir"}}\t' +
-          '{{index .Config.Labels "com.docker.compose.project.environment_file"}}',
-        "compose-id",
-      ],
+      ["container", "inspect", "--format", "{{json .Config.Labels}}", "compose-id"],
       { encoding: "utf8", timeout: 30_000, maxBuffer: 16 * 1024 * 1024 },
     )
   })
