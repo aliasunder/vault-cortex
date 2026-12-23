@@ -479,7 +479,7 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Before
 - **The credential:** the code travels as `Authorization: Bearer <code>`, never in the URL, and the store keeps only its SHA-256.
 - **One upload per claim:** the route claims a code before it reads the body, so two requests with one code cannot both be admitted.
 - **Settling:** a written file uses the link up, even when the answer never reaches the client.
-- **Body size:** a text file is capped at the 5 MB of a `/mcp` request, because the server parses it whole; an image or PDF at `MAX_FILE_BYTES`.
+- **Body size:** a text file is capped at the 5 MB of a `/mcp` request, because the server parses it whole; an image or PDF at `MAX_FILE_BYTES`, or at a proxy's lower limit (`PROXY_MAX_BODY_BYTES`).
 - **Restart:** links live in memory, so a restart drops them.
 
 `vault_delete_file` deletes any non-markdown file, images and PDFs included, through `vaultFs.deleteAsset`. It and `vault_delete_note` wrap one core, `deleteCanonicalPath` in `vault-filesystem.ts`, so the two tools share one protected-path rule, one fail-fast lock, one trash move with its retention bookkeeping, and one pruning step. Each wrapper checks its own side of the `.md` boundary first. The note wrapper checks the path as sent; the file wrapper checks the canonical path in any letter case, because canonicalizing drops a trailing separator, so `owned.md\` as sent would pass as a file and delete the note, and a case-insensitive mount opens `Plan.MD` as the note `Plan.md`. The file wrapper then checks the name the entry is stored under (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).

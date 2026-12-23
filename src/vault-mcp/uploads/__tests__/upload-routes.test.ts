@@ -59,6 +59,7 @@ const startUploadServer = async (maxFileBytes = TEST_MAX_FILE_BYTES): Promise<Up
     vaultPath,
     uploadUrl: "http://localhost/upload",
     maxFileBytes,
+    proxyMaxBodyBytes: undefined,
     mcpJsonBodyLimitBytes: 5_242_880,
   })
   const app = express()
@@ -390,11 +391,16 @@ describe("PUT /upload", () => {
     const server = await startUploadServer(6 * 1024 * 1024)
     const overTextLimit = Buffer.alloc(5 * 1024 * 1024 + 1, "a")
 
-    const canvasAnswer = await upload({
+    // Only the headers are sent. The server refuses a declared size without
+    // reading the body and closes the connection, and on macOS a client still
+    // writing 5 MiB then can fail before it reads the 413.
+    const { clientRequest, answer } = openUpload({
       port: server.port,
       code: server.createLink("boards/plan.canvas"),
-      body: overTextLimit,
+      headers: { "Content-Length": overTextLimit.length },
     })
+    clientRequest.flushHeaders()
+    const canvasAnswer = await answer
     const imageAnswer = await upload({
       port: server.port,
       code: server.createLink("attachments/photo.png"),

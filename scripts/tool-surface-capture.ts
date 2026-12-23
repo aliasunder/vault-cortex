@@ -13,6 +13,7 @@ import { createSearchIndex } from "../src/vault-mcp/search/search-index.js"
 import { createMcpServerFactory } from "../src/vault-mcp/mcp-core/mcp-server-factory.js"
 import type { Logger } from "../src/logger.js"
 import { createUploadLinks } from "../src/vault-mcp/uploads/upload-links.js"
+import { UPLOAD_ROUTE_PATH } from "../src/vault-mcp/uploads/upload-routes.js"
 import { MCP_JSON_BODY_LIMIT_BYTES } from "../src/vault-mcp/mcp-core/mcp-routes.js"
 
 type SurfaceAxis = {
@@ -26,8 +27,8 @@ type SurfaceAxis = {
 /** Boolean config axes that change which tools are registered or the text of
  *  several tools. The snapshot combos are the cross-product of this array — a
  *  new gating axis in config.ts must be added here, or its states go unpinned.
- *  A setting that changes one tool's text gets a single combo in
- *  SURFACE_COMBOS instead. */
+ *  A setting that adds, drops or rewords one tool's text gets a single combo in
+ *  SURFACE_COMBOS instead. A unit test covers one that only changes a number. */
 const SURFACE_AXES: readonly SurfaceAxis[] = [
   { envVar: "READONLY_MODE", flippedValue: "true", label: "readonly" },
   { envVar: "MEMORY_ENABLED", flippedValue: "false", label: "memory-off" },
@@ -151,8 +152,9 @@ export const captureToolSurface = async (combo: SurfaceCombo): Promise<SurfaceCa
     },
     uploadLinks: createUploadLinks({
       vaultPath: "/vault",
-      uploadUrl: "http://localhost:8000/upload",
+      uploadUrl: `http://localhost:8000${UPLOAD_ROUTE_PATH}`,
       maxFileBytes: config.maxFileBytes,
+      proxyMaxBodyBytes: config.proxyMaxBodyBytes,
       mcpJsonBodyLimitBytes: MCP_JSON_BODY_LIMIT_BYTES,
     }),
     search: createSearchIndex(":memory:", undefined, undefined, {
@@ -251,7 +253,8 @@ export const measureErrorsSectionChars = (tool: Tool): number => {
  *  - author-property adds vault_write_note's author bullet to default.
  *  - upload-links adds vault_get_upload_link and vault_write_file's sentence
  *    naming it.
- *  - embedding-off+upload-links holds both of the two before it.
+ *  - embedding-off+upload-links holds the changes of embedding-off and of
+ *    upload-links.
  *
  *  Every other combo drops tools, cross-references, or Errors entries from one
  *  of these five, so its total is smaller than a checked total. Its average per

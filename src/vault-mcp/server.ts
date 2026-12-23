@@ -349,6 +349,7 @@ export const startServer = async (): Promise<void> => {
       vaultPath,
       uploadUrl: `${serverUrl.origin}${UPLOAD_ROUTE_PATH}`,
       maxFileBytes: config.maxFileBytes,
+      proxyMaxBodyBytes: config.proxyMaxBodyBytes,
       mcpJsonBodyLimitBytes: MCP_JSON_BODY_LIMIT_BYTES,
     })
 

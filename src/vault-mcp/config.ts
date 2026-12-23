@@ -454,11 +454,18 @@ export type VaultConfig = Readonly<{
    *  links aren't supported there).
    *  Set via WINDOWS_MODE; safe to leave on for any Windows setup. */
   windowsBindMount: boolean
-  /** Per-read byte cap for vault_read_file (memory guard), and the largest
-   *  file an upload link takes (5 MiB at most for anything but an image or a
-   *  PDF); a PDF above it is found in search by name only.
+  /** Per-read byte cap for vault_read_file (memory guard); a PDF above it is
+   *  found in search by name only. It also caps what an upload link takes,
+   *  where a lower limit can apply:
+   *  - an image or a PDF: proxyMaxBodyBytes, when it is set
+   *  - any other file: 5 MiB
    *  Set via MAX_FILE_BYTES. */
   maxFileBytes: number
+  /** The largest request body the proxy in front of the server passes on, or
+   *  undefined when no limit is known. The server uses it only to cap the size
+   *  an upload link states and accepts for an image or a PDF.
+   *  Set via PROXY_MAX_BODY_BYTES. */
+  proxyMaxBodyBytes: number | undefined
   /** Byte budget for image output after downscale/recompress, in binary bytes
    *  BEFORE base64 encoding. The default fits Claude Code's MCP output token
    *  cap (base64 expands ~4/3, then tokenizes at roughly 3 chars/token).
@@ -544,6 +551,12 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     envVar.from(env).get("MAX_FILE_BYTES").default("52428800").asIntPositive(),
   )
 
+  const proxyMaxBodyBytesSetting = envVar.from(env).get("PROXY_MAX_BODY_BYTES").asIntPositive()
+  const proxyMaxBodyBytes =
+    proxyMaxBodyBytesSetting === undefined
+      ? undefined
+      : requireNonZero("PROXY_MAX_BODY_BYTES", proxyMaxBodyBytesSetting)
+
   // 48 KiB binary ≈ 64 KiB base64 ≈ ~21k tokens — under Claude Code's 25k-token
   // MCP output cap with headroom for the metadata text block.
   const maxImageOutputBytes = requireNonZero(
@@ -618,6 +631,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     rerankMode,
     windowsBindMount,
     maxFileBytes,
+    proxyMaxBodyBytes,
     maxImageOutputBytes,
     maxPdfRenderPages,
     trashRetentionDays,
