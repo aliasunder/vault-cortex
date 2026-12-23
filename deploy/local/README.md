@@ -7,8 +7,9 @@ Obsidian Sync — just Docker and a folder of `.md` files.
 
 ## Prerequisites
 
-- [Docker](https://docs.docker.com/get-docker/) (v20.10+), or Podman. On Linux,
-  Podman without root needs one setting before the first start: see
+- [Docker](https://docs.docker.com/get-docker/) (v20.10+), or Podman with its
+  `docker` command (the `podman-docker` package on Linux). On Linux, Podman
+  without root needs one setting before the CLI's first start: see
   **On Podman** under [Troubleshooting](#troubleshooting)
 - Node.js >= 22.12 — only for the CLI setup below; the
   [manual setup](#setup) needs just Docker
@@ -705,6 +706,12 @@ the server as a different user from yours, so it can't write to your vault.
    ```
 
 3. From the folder you ran `init` in, run `npx vault-cortex@latest start` again.
+
+Still `permission denied` on Fedora or RHEL? SELinux keeps containers out of
+your folders until you label them. Run
+`chcon -Rt container_file_t /path/to/YourVault`
+([Podman's manual](https://docs.podman.io/en/latest/markdown/podman-run.1.html)),
+then `start` again.
 
 **Another computer on your network can't connect.**
 
