@@ -659,6 +659,18 @@ describe("searchUntilReranked", () => {
     return pause
   }
 
+  it("returns a reranked first search without pausing or searching again", async () => {
+    const pause = stubPause()
+    const runSearch = vi
+      .fn()
+      .mockRejectedValue(new Error("searched again after a reranked result"))
+      .mockResolvedValueOnce({ attempt: 1, reranked: true })
+
+    expect(await searchUntilReranked(runSearch)).toEqual({ attempt: 1, reranked: true })
+    expect(runSearch).toHaveBeenCalledTimes(1)
+    expect(pause).not.toHaveBeenCalled()
+  })
+
   it("repeats the search until its results come back reranked, a second apart", async () => {
     const pause = stubPause()
     const runSearch = vi
