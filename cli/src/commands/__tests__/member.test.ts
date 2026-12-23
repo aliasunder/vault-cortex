@@ -571,9 +571,7 @@ describe("runMemberAdd on a running install", () => {
   })
 
   it("reports a start that throws, with the entry saved", async () => {
-    const { targetDir, envFilePath } = makeInstall(
-      localEnv("# MEMBER_SECRETS=alex:<secret>,sam:<secret>"),
-    )
+    const { targetDir, envFilePath } = makeInstall(localEnv())
     const { docker } = createMemberDocker({
       lookups: [runningCli],
       overrides: {
