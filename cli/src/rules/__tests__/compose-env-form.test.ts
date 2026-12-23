@@ -223,6 +223,13 @@ describe("findComposeFormProblem", () => {
     })
   })
 
+  it("finds a quoted value on a line with spaces before it, naming its first entry", () => {
+    expect(findComposeFormProblem(`  MEMBER_SECRETS="alex:${SECRET_A}"\n`)).toEqual({
+      kind: "special-character",
+      entryName: '"alex',
+    })
+  })
+
   it("names no entry when the one holding the character has no colon", () => {
     expect(findComposeFormProblem("MEMBER_SECRETS=a$b\n")).toEqual({
       kind: "special-character",

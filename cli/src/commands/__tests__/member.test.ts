@@ -1600,7 +1600,7 @@ describe("runMemberAdd while Docker does not answer", () => {
     expect(added.scripted.outros).toEqual(["Member added."])
   })
 
-  it("refuses a MEMBER_SECRETS line in a form the CLI doesn't read, and says to wait for Docker", async () => {
+  it("refuses a MEMBER_SECRETS line in a form the CLI doesn't read, and says to rewrite it", async () => {
     const { docker } = createUnansweredDocker()
     const envContent = localEnv(`export MEMBER_SECRETS=sam:${SECRET_A}`)
 

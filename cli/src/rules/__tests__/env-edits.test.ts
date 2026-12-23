@@ -9,8 +9,13 @@ import {
 } from "../env-edits.js"
 
 describe("stripQuotedEnvValues", () => {
-  it("strips the quotes on a line with spaces before it, and keeps the spaces", () => {
-    expect(stripQuotedEnvValues('  VAULT_NAME="My Vault"\n')).toBe("  VAULT_NAME=My Vault\n")
+  it.each([
+    { label: "spaces", indent: "  " },
+    { label: "a tab", indent: "\t" },
+  ])("strips the quotes on a line with $label before it, and keeps the indent", ({ indent }) => {
+    expect(stripQuotedEnvValues(`${indent}VAULT_NAME="My Vault"\n`)).toBe(
+      `${indent}VAULT_NAME=My Vault\n`,
+    )
   })
 
   it("returns text with no quoted value unchanged", () => {
