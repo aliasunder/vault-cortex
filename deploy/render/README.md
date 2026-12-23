@@ -285,14 +285,17 @@ tab (each change triggers a redeploy):
 `SYNC_FILE_TYPES` are the settings most worth changing on a hosted instance;
 the Blueprint pre-fills them with the image defaults so you can edit them in
 place. `LOG_DIR` is not pre-filled — the container derives it at every start,
-and `none` is the only value worth setting by hand. Every other optional setting uses the same names as the remote
-quickstart's [Configuration table](../remote/#configuration), including
-`LOG_MAX_DAILY_MB` and `LOG_RETENTION_DAYS` for smaller disks — add it as a
-new environment variable.
+and `none` is the only value worth setting by hand. Every other optional
+setting uses the same names as the remote quickstart's
+[Configuration table](../remote/#configuration), including `LOG_MAX_DAILY_MB`
+and `LOG_RETENTION_DAYS` for smaller disks — add it as a new environment
+variable.
 
-Syncing the Blueprint again (**Manual sync** on its page under **Blueprints**)
-sets the pre-filled variables back to the values above, so `READONLY_MODE=true`
-becomes `false`. Check your changes under **Environment** after a sync.
+A later Blueprint sync, such as **Manual sync** on its page under **Blueprints**,
+puts back every value the Blueprint sets: `READONLY_MODE=true` becomes `false`,
+and a larger instance goes back to Standard. Your tokens, vault name, vault
+password and timezone stay, and so do variables you added. After a sync, check
+**Environment**, and the instance size under **Settings**.
 
 Don't set `PUBLIC_URL` or `VAULT_PATH` — the container derives
 them from `STORAGE_ROOT` and Render's own address variable at every start.
