@@ -663,8 +663,13 @@ describe("searchUntilReranked", () => {
     const pause = stubPause()
     const runSearch = vi
       .fn()
+      .mockRejectedValue(new Error("searched again after a reranked result"))
       .mockResolvedValueOnce({ attempt: 1, reranked: false })
-      .mockResolvedValueOnce({ attempt: 2, reranked: true })
+      .mockImplementationOnce(async () => {
+        // Fails when the second search starts before the pause has ended.
+        expect(pause).toHaveResolvedTimes(1)
+        return { attempt: 2, reranked: true }
+      })
 
     expect(await searchUntilReranked(runSearch)).toEqual({ attempt: 2, reranked: true })
     expect(runSearch).toHaveBeenCalledTimes(2)
