@@ -402,8 +402,8 @@ export const buildInUseNameQuestion = (params: {
 /**
  * Said by init, before it asks for another name, when Docker Compose runs the
  * container under the requested one, or the container is not on the volumes this
- * setup would use, as with an install of the other mode. The start would refuse
- * to replace either.
+ * setup would use, as when a remote setup meets a local install. The start would
+ * refuse to replace either.
  */
 export const describeNameHeldElsewhere = (requestedName: string): string => {
   return (

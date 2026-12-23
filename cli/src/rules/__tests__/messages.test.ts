@@ -236,6 +236,18 @@ describe("setup guide links", () => {
     expect(linkedSections).toEqual(expectedAnchors.map((anchor) => ({ guideMode: mode, anchor })))
     expect(guideAnchors).toEqual(expect.arrayContaining(expectedAnchors))
   })
+
+  it("points the Compose refusal at a heading the CLI reference has", () => {
+    const refusal = describeComposeInstallRefusal({
+      mode: "local",
+      targetDir: "/srv/vault-cortex",
+      composeFolder: undefined,
+    })
+    const cliReference = readFileSync(new URL("../../../README.md", import.meta.url), "utf8")
+
+    expect(refusal).toContain("/cli/README.md#compose-installs")
+    expect(cliReference).toContain("\n## Compose installs\n")
+  })
 })
 
 describe("buildInUseNameQuestion", () => {
