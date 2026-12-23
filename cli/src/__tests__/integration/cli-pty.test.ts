@@ -66,6 +66,31 @@ describe("init local", () => {
     expect(envContent).toMatch(/^MCP_AUTH_TOKEN=\S+$/m)
   })
 
+  it("starts nothing beside a Compose file when enter answers the start offer", async () => {
+    const { vaultDir, configDir } = createPtyWorkDir()
+    const pidFile = join(configDir, "health-server.pid")
+    onTestFinished(() => killHealthServer(pidFile))
+    mkdirSync(configDir, { recursive: true })
+    writeFileSync(join(configDir, "docker-compose.yml"), "services: {}\n")
+
+    const prompts: PtyPrompt[] = [
+      { match: "Any optional settings", send: "\r", label: "optional settings → skip" },
+      { match: "Start the server now with the CLI", send: "\r", label: "start → enter" },
+    ]
+
+    const result = await drivePty({
+      args: ["init", "--mode", "local", "--vault-path", vaultDir, "--dir", configDir],
+      workDir: vaultDir,
+      prompts,
+      env: { DOCKER_SHIM_PID_FILE: pidFile },
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.promptsAnswered).toBe(result.totalPrompts)
+    expect(result.transcript).toContain("holds a Docker Compose file")
+    expect(existsSync(pidFile)).toBe(false)
+  })
+
   it("gives a second install its own name and port when the default name is in use", async () => {
     const { vaultDir, configDir } = createPtyWorkDir()
 
@@ -538,19 +563,21 @@ describe("non-interactive commands", () => {
     expect(result.transcript).toContain("No vault-cortex container found")
   })
 
-  it("down stops and removes an existing container", async () => {
+  it("down stops and removes an existing container, by its ID", async () => {
     const { vaultDir, configDir } = createPtyWorkDir()
     seedEnv({ configDir, vaultDir })
+    const removedFile = join(configDir, "removed-containers")
 
     const result = await drivePty({
       args: ["down", "--dir", configDir],
       workDir: vaultDir,
       prompts: [],
-      env: { DOCKER_SHIM_PRESENT: "vault-cortex" },
+      env: { DOCKER_SHIM_PRESENT: "vault-cortex", DOCKER_SHIM_REMOVED_FILE: removedFile },
     })
 
     expect(result.exitCode).toBe(0)
     expect(result.transcript).toContain("Container stopped and removed")
+    expect(readFileSync(removedFile, "utf8")).toBe("shim-id-vault-cortex\n")
   })
 
   it("restart completes the full cycle and prints the server's address", async () => {

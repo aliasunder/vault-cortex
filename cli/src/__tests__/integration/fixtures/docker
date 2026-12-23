@@ -3,11 +3,14 @@
 # Shadows the real docker when its directory is prepended to PATH.
 # Behavior is controllable via environment variables:
 #   DOCKER_SHIM_PRESENT         — space-separated container and volume names that
-#                                 exist; `container ls` lists them, and
-#                                 `container inspect` and `volume inspect`
-#                                 exit 1 for any other name (default: none exist)
+#                                 exist (default: none). A name with an
+#                                 install volume's suffix is a volume; any other
+#                                 is a container on a CLI install's volumes
 #   DOCKER_SHIM_IMAGE           — the image `container inspect` reports for a
 #                                 present container (default: the local image)
+#   DOCKER_SHIM_COMPOSE_DIR     — the project folder Compose's label names on
+#                                 every present container (default: no label)
+#   DOCKER_SHIM_REMOVED_FILE    — where `rm` appends each name or ID it removes
 #   DOCKER_SHIM_RUN_FAIL=1      — `run` exits 1
 #   DOCKER_SHIM_INFO_DENIED=1   — `info` fails as Docker does for a user outside
 #                                 the docker group
@@ -24,6 +27,35 @@ is_present() {
     *" $1 "*) return 0 ;;
     *) return 1 ;;
   esac
+}
+
+# Prints the present names that are volumes, or with "containers" the others.
+list_present() {
+  local present_name kind
+  for present_name in ${DOCKER_SHIM_PRESENT:-}; do
+    case "$present_name" in
+      *_mcp_data | *_vault_data | *_obsidian_config) kind=volumes ;;
+      *) kind=containers ;;
+    esac
+    if [ "$kind" = "$1" ]; then echo "$present_name"; fi
+  done
+}
+
+# Prints the JSON object the CLI's container template asks for.
+container_json() {
+  local name="$1" labels="{}"
+  if [ -n "${DOCKER_SHIM_COMPOSE_DIR:-}" ]; then
+    labels="{\"com.docker.compose.project.working_dir\":\"$DOCKER_SHIM_COMPOSE_DIR\"}"
+  fi
+  printf '{"name":"/%s","image":"%s","status":"running","ports":%s,"labels":%s,"mounts":[%s,%s,%s]}' \
+    "$name" "${DOCKER_SHIM_IMAGE:-ghcr.io/aliasunder/vault-cortex:latest}" "$(port_bindings_json)" "$labels" \
+    "{\"Type\":\"volume\",\"Name\":\"${name}_vault_data\",\"Destination\":\"/vault\"}" \
+    "{\"Type\":\"volume\",\"Name\":\"${name}_mcp_data\",\"Destination\":\"/data\"}" \
+    "{\"Type\":\"volume\",\"Name\":\"${name}_obsidian_config\",\"Destination\":\"/home/obsidian/.config\"}"
+}
+
+port_bindings_json() {
+  printf '{"8000/tcp":[{"HostIp":"127.0.0.1","HostPort":"%s"}]}' "${DOCKER_SHIM_HEALTH_PORT:-8000}"
 }
 
 case "${1:-}" in
@@ -61,37 +93,43 @@ case "${1:-}" in
     ;;
 
   container)
-    # docker container ls -aq — one line per present name, standing in for the
-    # container IDs; the inspect below prints each one's port bindings
+    # docker container ls -aq --no-trunc [--filter label=…] — one ID per
+    # present container. The filters all ask for Compose labels.
     if [ "${2:-}" = "ls" ]; then
-      for present_name in ${DOCKER_SHIM_PRESENT:-}; do
-        echo "$present_name"
-      done
+      case " $* " in
+        *" --filter "*) if [ -z "${DOCKER_SHIM_COMPOSE_DIR:-}" ]; then exit 0; fi ;;
+      esac
+      list_present containers | while read -r container_name; do echo "shim-id-$container_name"; done
       exit 0
     fi
-    # docker container inspect --format <format> <name>... — one line per present
-    # container, in the shape the format asks for: name, image and ID; name,
-    # running state and one port binding on the health port; or the run state
-    # with no restarts. Like docker, exits 1 when any name is missing, after
-    # printing the others.
+    # docker container inspect --format <format> <name or ID>... — one line per
+    # present container, in the shape the format asks for. Like docker, exits 1
+    # with an error line for each missing one, after printing the others.
     inspect_status=0
-    for container_name in "${@:5}"; do
+    for name_or_id in "${@:5}"; do
+      container_name="${name_or_id#shim-id-}"
       if ! is_present "$container_name"; then
+        echo "Error response from daemon: No such container: $name_or_id" >&2
         inspect_status=1
         continue
       fi
       case "${4:-}" in
-        *.Config.Image*)
-          echo "/$container_name ${DOCKER_SHIM_IMAGE:-ghcr.io/aliasunder/vault-cortex:latest} shim-id-$container_name"
+        '{"id":'*)
+          echo "{\"id\":\"shim-id-$container_name\",\"container\":$(container_json "$container_name")}"
+          ;;
+        '{"name":'*)
+          container_json "$container_name"
+          echo
           ;;
         *.HostConfig.PortBindings*)
-          echo "/$container_name true {\"8000/tcp\":[{\"HostIp\":\"127.0.0.1\",\"HostPort\":\"${DOCKER_SHIM_HEALTH_PORT:-8000}\"}]}"
+          echo "shim-id-$container_name /$container_name true $(port_bindings_json)"
           ;;
         *.RestartCount*)
           echo "true 0 2026-01-01T00:00:00Z 0001-01-01T00:00:00Z"
           ;;
         *)
-          echo "/$container_name"
+          echo "docker-shim: unhandled inspect format '${4:-}'" >&2
+          exit 1
           ;;
       esac
     done
@@ -99,11 +137,12 @@ case "${1:-}" in
     ;;
 
   volume)
-    # docker volume inspect <name> — check if volume exists
-    if ! is_present "${3:-}"; then
+    # docker volume ls --format {{.Name}} — the present volumes' names
+    if [ "${2:-}" != "ls" ]; then
+      echo "docker-shim: unhandled volume subcommand '${2:-}'" >&2
       exit 1
     fi
-    echo '[{"Name":"'"${3:-}"'"}]'
+    list_present volumes
     ;;
 
   stop)
@@ -115,6 +154,8 @@ case "${1:-}" in
     ;;
 
   rm)
+    # docker rm -f <name or ID>
+    if [ -n "${DOCKER_SHIM_REMOVED_FILE:-}" ]; then echo "${3:-}" >> "$DOCKER_SHIM_REMOVED_FILE"; fi
     PID_FILE="${DOCKER_SHIM_PID_FILE:-/tmp/docker-shim-health.pid}"
     if [ -f "$PID_FILE" ]; then
       kill "$(cat "$PID_FILE")" 2>/dev/null || true
