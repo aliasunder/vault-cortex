@@ -471,10 +471,16 @@ describe("bootstrapMemoryIfEnabled", () => {
     ])
   })
 
-  it("creates nothing in read-only mode — the vault stays untouched", async () => {
+  it.each([
+    { label: "in read-only mode", env: { READONLY_MODE: "true" } },
+    {
+      label: "when Obsidian Sync only pulls",
+      env: { OBSIDIAN_SYNC: "true", SYNC_MODE: "pull-only" },
+    },
+  ])("creates nothing $label — the vault stays untouched", async ({ env }) => {
     const vault = await createTempVault()
 
-    await bootstrapMemoryIfEnabled(loadConfig({ READONLY_MODE: "true" }), vault)
+    await bootstrapMemoryIfEnabled(loadConfig(env), vault)
 
     // The writable-server test above proves the same call would otherwise
     // create the folder, so an empty vault here can't be a silent no-op.

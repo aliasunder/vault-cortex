@@ -2327,9 +2327,23 @@ describe("TRUST_CDN_CLIENT_IP_HEADER=true", () => {
   })
 })
 
-// ── READONLY_MODE (20 tools, 2 prompts) ───────────────────────
+// ── Read-only mode (20 tools, 2 prompts) ──────────────────────
 
-describe("READONLY_MODE=true", () => {
+/** Every setting that makes the server read-only. The one-way Sync modes carry
+ *  the READONLY_MODE=false that the deploy compose files write by default. */
+const READ_ONLY_SETTINGS = [
+  { label: "READONLY_MODE=true", env: { READONLY_MODE: "true" } },
+  {
+    label: "Obsidian Sync with SYNC_MODE=pull-only",
+    env: { OBSIDIAN_SYNC: "true", SYNC_MODE: "pull-only", READONLY_MODE: "false" },
+  },
+  {
+    label: "Obsidian Sync with SYNC_MODE=mirror-remote",
+    env: { OBSIDIAN_SYNC: "true", SYNC_MODE: "mirror-remote", READONLY_MODE: "false" },
+  },
+]
+
+describe.each(READ_ONLY_SETTINGS)("$label", ({ env }) => {
   let client: Client
   let cleanup: (() => Promise<void>) | undefined
   let vaultPath: string
@@ -2337,7 +2351,7 @@ describe("READONLY_MODE=true", () => {
 
   beforeAll(async () => {
     const server = await startServer(await freePort(), {
-      READONLY_MODE: "true",
+      ...env,
       // On as well, so these tests show read-only mode hides the link tool and
       // mounts no upload route even when upload links are turned on.
       UPLOAD_LINKS_ENABLED: "true",
