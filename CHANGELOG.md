@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.9.0] — 2026-12-23
+
+### Features
+
+- **search:** Configurable reranker model (#960)
+- **search:** Long PDFs searched to 2,000 pages or 4 MiB of text (#957)
+
+### Bug Fixes
+
+- **remote:** Read-only server in the one-way Sync modes (#959)
+- **oauth:** A share of the sign-in limit for other sites' pages (#956)
+- Quiet connections kept open longer than the proxy's (#958)
+
 ## [1.8.2] — 2026-12-23
 
 ### Maintenance
