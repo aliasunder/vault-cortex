@@ -1,9 +1,19 @@
 import { afterEach, describe, it, expect, onTestFinished, vi } from "vitest"
 import { extractLinks, extractTextItems, getMeta } from "unpdf"
 import type { StructuredTextItem } from "unpdf"
+import type { PDFDocumentProxy } from "unpdf/pdfjs"
 import { createPdfDocumentProxy } from "../pdf-engine.js"
-import { extractPdfIndexText, extractPdfText, MAX_INDEXED_PDF_BYTES } from "../pdf.js"
-import { MAX_SEARCH_ROW_TEXT_BYTES } from "../../search/search-row-text.js"
+import {
+  extractPdfIndexText,
+  extractPdfText,
+  INDEX_READ_STOP_BYTES,
+  MAX_INDEX_RESULT_BYTES,
+} from "../pdf.js"
+import {
+  MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
+  MAX_SEARCH_ROW_TEXT_BYTES,
+} from "../../search/search-row-text.js"
+import { assertLinearGrowth, TIMING_FLOOR_MS } from "./helpers/linear-timing.js"
 import {
   buildPdf,
   buildMinimalPdf,
@@ -46,9 +56,11 @@ const stubPdfDocument = (params: {
   title?: string
   itemsByPage: StructuredTextItem[][]
   linksByPage: string[][]
+  /** The document's page count, when it has more pages than the ones given here. */
+  totalPages?: number
 }) => {
   const destroy = vi.fn()
-  const totalPages = params.itemsByPage.length
+  const totalPages = params.totalPages ?? params.itemsByPage.length
   vi.mocked(createPdfDocumentProxy, { partial: true, deep: true }).mockResolvedValueOnce({
     loadingTask: { destroy },
     numPages: totalPages,
@@ -59,6 +71,105 @@ const stubPdfDocument = (params: {
   vi.mocked(extractTextItems).mockResolvedValueOnce({ totalPages, items: params.itemsByPage })
   vi.mocked(extractLinks).mockResolvedValueOnce({ totalPages, links: params.linksByPage })
   return destroy
+}
+
+type StubPage = { items: readonly StructuredTextItem[]; linkUrls: readonly string[] }
+
+/** Stands in for a parsed document an index read goes through page by page. Each page answers with
+ *  these items, in the form pdfjs gives them, so no page costs pdfjs any work. Returns the pages
+ *  requested so far. */
+const stubPagedDocument = (params: { title: string; pages: readonly StubPage[] }) => {
+  const requestedPages: number[] = []
+  const getPage = vi.fn<PDFDocumentProxy["getPage"]>()
+  vi.mocked(getPage, { partial: true, deep: true }).mockImplementation(async (pageNumber) => {
+    requestedPages.push(pageNumber)
+    const page = params.pages[pageNumber - 1]
+
+    if (!page) throw new Error(`the stubbed document has no page ${pageNumber}`)
+    return {
+      getTextContent: async () => ({
+        items: page.items.map((item) => ({
+          str: item.str,
+          dir: item.dir,
+          width: item.width,
+          height: item.height,
+          transform: [item.fontSize, 0, 0, item.fontSize, item.x, item.y],
+          fontName: item.fontFamily,
+          hasEOL: item.hasEOL,
+        })),
+        styles: Object.fromEntries(
+          page.items.map((item) => [item.fontFamily, { fontFamily: item.fontFamily }]),
+        ),
+      }),
+      getAnnotations: async () => page.linkUrls.map((url) => ({ subtype: "Link", url })),
+      cleanup: () => true,
+    }
+  })
+  vi.mocked(createPdfDocumentProxy, { partial: true, deep: true }).mockResolvedValue({
+    loadingTask: { destroy: vi.fn() },
+    numPages: params.pages.length,
+    getPage,
+  })
+  vi.mocked(getMeta, { partial: true, deep: true }).mockResolvedValue({
+    info: { Title: params.title },
+  })
+  // restoreAllMocks leaves a module spy's implementation in place
+  onTestFinished(() => {
+    vi.mocked(createPdfDocumentProxy).mockReset()
+    vi.mocked(getMeta).mockReset()
+  })
+  return { requestedPages }
+}
+
+/** A repeatable random number source (mulberry32), so a failing document can be built again. */
+const createSeededRandom = (seed: number) => {
+  let state = seed
+  return (limit: number): number => {
+    state = (state + 0x6d2b79f5) | 0
+    const mixed = Math.imul(state ^ (state >>> 15), 1 | state)
+    const spread = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed
+    return ((spread ^ (spread >>> 14)) >>> 0) % limit
+  }
+}
+
+/** One page of about 99 KB, then pages of a line or two, so miscounting even a few bytes of a
+ *  rendition moves the page that reaches 100 KiB. The pages mix everything that changes a
+ *  rendition's size: headings of several sizes, code blocks, inline code, right-to-left lines, list
+ *  markers, accented text, repeated links and pages with no text. */
+const buildMixedPages = (seed: number, pageCount: number): StubPage[] => {
+  const random = createSeededRandom(seed)
+
+  const buildMixedItem = (params: { lineIndex: number; wordCount: number }) => {
+    const { lineIndex, wordCount } = params
+    const text = random(20) === 0 ? "1." : `Línea ${lineIndex} ${"word ".repeat(wordCount)}`
+
+    return {
+      str: text,
+      x: 42 + random(3) * 20,
+      y: 2_000 - lineIndex * (random(8) === 0 ? 1 : 15),
+      width: text.length * 6,
+      height: 10,
+      fontSize: random(5) === 0 ? 12 + random(6) * 2 : 8 + random(2) * 2,
+      fontFamily: random(6) === 0 ? "monospace" : "sans-serif",
+      dir: random(15) === 0 ? "rtl" : "ltr",
+      hasEOL: true,
+    } satisfies StructuredTextItem
+  }
+
+  return Array.from({ length: pageCount }, (_, pageIndex) => {
+    const linkUrls = Array.from({ length: random(3) }, () => `https://site.example/${random(60)}`)
+
+    if (pageIndex === 0) {
+      const items = Array.from({ length: 138 }, (_unused, lineIndex) => {
+        return buildMixedItem({ lineIndex, wordCount: 150 })
+      })
+      return { items, linkUrls }
+    }
+    const items = Array.from({ length: random(3) }, (_unused, lineIndex) => {
+      return buildMixedItem({ lineIndex, wordCount: random(4) })
+    })
+    return { items, linkUrls }
+  })
 }
 
 const createIndexProbe = async (params: {
@@ -142,7 +253,7 @@ describe("extractPdfIndexText", () => {
     )
     const probe = await createIndexProbe({ pdfData })
 
-    expect(await extractPdfIndexText(pdfData)).toEqual({
+    expect(await extractPdfIndexText({ pdfData, firstPage: 1 })).toEqual({
       text: `${HEADER}\n\n# Heading\nA body sentence long enough to determine the body font size.\n1. List item\n\`\`\`\nreturn true\n\`\`\``,
       totalPages: 1,
     })
@@ -163,7 +274,7 @@ describe("extractPdfIndexText", () => {
     )
     const probe = await createIndexProbe({ pdfData })
 
-    expect(await extractPdfIndexText(pdfData)).toEqual({
+    expect(await extractPdfIndexText({ pdfData, firstPage: 1 })).toEqual({
       text: "Title: Linked Doc | Pages: 2 | Links: 3\n\nPage one\n\n--- Page 2 ---\n\nPage two\n\nLinks:\n- https://a.example/\n- https://b.example/\n- https://c.example/",
       totalPages: 2,
     })
@@ -182,19 +293,21 @@ describe("extractPdfIndexText", () => {
   })
 
   it("returns empty text for a scanned document", async () => {
-    expect(await extractPdfIndexText(toPdfData(buildEmptyStreamPdf()))).toEqual({
+    expect(
+      await extractPdfIndexText({ pdfData: toPdfData(buildEmptyStreamPdf()), firstPage: 1 }),
+    ).toEqual({
       text: "",
       totalPages: 1,
     })
   })
 
   it.each([
-    { label: "just below", extraBytes: -1, expectedPages: [1, 2] },
-    { label: "exactly at", extraBytes: 0, expectedPages: [1] },
-    { label: "just above", extraBytes: 1, expectedPages: [1] },
+    { label: "just below", extraBytes: -1, expectedPages: [1, 2], nextPage: 3 },
+    { label: "exactly at", extraBytes: 0, expectedPages: [1], nextPage: 2 },
+    { label: "just above", extraBytes: 1, expectedPages: [1], nextPage: 2 },
   ])(
-    "stops at the first formatted prefix $label the byte cap",
-    async ({ extraBytes, expectedPages }) => {
+    "ends a read at the first page whose rendition reaches the byte limit, from a page $label it",
+    async ({ extraBytes, expectedPages, nextPage }) => {
       const header = "Title: Bound | Pages: 3 | Links: 1\n\n"
       const footer = "\n\nLinks:\n- https://one.example/"
       const fixedBytes = Buffer.byteLength(header + footer, "utf8")
@@ -210,13 +323,17 @@ describe("extractPdfIndexText", () => {
         }),
       )
       const probe = await createIndexProbe({ pdfData, pageTexts: [bodyText] })
-      // The rendition that first reaches the cap is returned whole; the caller cuts it.
+      // The rendition that first reaches the limit is returned whole.
       const chosenRendition =
         extraBytes === -1
           ? header + bodyText + "\n\n--- Page 2 ---\n\nCAP-CROSSING-PAGE" + footer
           : header + bodyText + footer
 
-      expect(await extractPdfIndexText(pdfData)).toEqual({ text: chosenRendition, totalPages: 3 })
+      expect(await extractPdfIndexText({ pdfData, firstPage: 1 })).toEqual({
+        text: chosenRendition,
+        totalPages: 3,
+        nextPage,
+      })
       expect(probe.requestedPages).toEqual(expectedPages)
       expect(probe.destroy).toHaveBeenCalledExactlyOnceWith()
     },
@@ -240,7 +357,7 @@ describe("extractPdfIndexText", () => {
     const probe = await createIndexProbe({ pdfData })
     const footer = `\n\nLinks:\n${linkUrls.map((url) => `- ${url}`).join("\n")}`
 
-    expect(await extractPdfIndexText(pdfData)).toEqual({
+    expect(await extractPdfIndexText({ pdfData, firstPage: 1 })).toEqual({
       text: `Title: Linked | Pages: 2 | Links: 3500\n\n\n--- Page 2 ---\n\nFIRST TEXT PAGE${footer}`,
       totalPages: 2,
     })
@@ -258,20 +375,25 @@ describe("extractPdfIndexText", () => {
     await createIndexProbe({ pdfData, pageLinkUrls: [linkUrls] })
     const footer = `\n\nLinks:\n${linkUrls.map((url) => `- ${url}`).join("\n")}`
 
-    expect(await extractPdfIndexText(pdfData)).toEqual({
+    expect(await extractPdfIndexText({ pdfData, firstPage: 1 })).toEqual({
       text: `Title: Many Links | Pages: 1 | Links: 130000\n\nSome text${footer}`,
       totalPages: 1,
     })
   })
 
-  it("stops at the size of a file's search row, so a PDF has no deep parts", () => {
-    expect(MAX_INDEXED_PDF_BYTES).toBe(102_400)
+  it("ends a read at the size of a file's search row and keeps as much text as other files", () => {
+    expect(INDEX_READ_STOP_BYTES).toBe(102_400)
     expect(MAX_SEARCH_ROW_TEXT_BYTES).toBe(102_400)
+    expect(MAX_INDEX_RESULT_BYTES).toBe(4_194_304)
+    expect(MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES).toBe(4_194_304)
   })
 
-  it.each([{ totalPages: 500 }, { totalPages: 501 }])(
-    "visits exactly 500 pages in a $totalPages-page document",
-    async ({ totalPages }) => {
+  it.each([
+    { totalPages: 500, continuation: {} },
+    { totalPages: 501, continuation: { nextPage: 501 } },
+  ])(
+    "ends a read of a sparse $totalPages-page document after 500 pages",
+    async ({ totalPages, continuation }) => {
       const pages = Array.from({ length: totalPages }, (_, pageIndex) => ({
         text: pageIndex === 500 ? "UNVISITED-PAGE-501" : `Page ${pageIndex + 1}`,
         linkUrls: [],
@@ -283,9 +405,10 @@ describe("extractPdfIndexText", () => {
         return `\n--- Page ${pageIndex + 1} ---\n\nPage ${pageIndex + 1}`
       })
 
-      expect(await extractPdfIndexText(pdfData)).toEqual({
+      expect(await extractPdfIndexText({ pdfData, firstPage: 1 })).toEqual({
         text: `Title: Long | Pages: ${totalPages}\n\n${expectedSections.join("\n")}`,
         totalPages,
+        ...continuation,
       })
       expect(probe.requestedPages).toEqual(
         Array.from({ length: 500 }, (_, pageIndex) => pageIndex + 1),
@@ -294,11 +417,161 @@ describe("extractPdfIndexText", () => {
     },
   )
 
+  it("goes on from the next page until every page is read once, with the title in the first read only", async () => {
+    // 45 KB a page, so each read ends at its third page
+    const pageText = (pageNumber: number): string => `p${pageNumber} ${"x".repeat(45_000)}`
+    const pages = [1, 2, 3, 4, 5, 6, 7].map((pageNumber) => ({
+      items: buildPageItems([pageText(pageNumber)]),
+      linkUrls: [`https://page.example/${pageNumber}`],
+    }))
+    const { requestedPages } = stubPagedDocument({ title: "Manual", pages })
+    const readFrom = (firstPage: number) => {
+      return extractPdfIndexText({ pdfData: new Uint8Array(), firstPage })
+    }
+    const section = (pageNumber: number): string => {
+      return `\n--- Page ${pageNumber} ---\n\n${pageText(pageNumber)}`
+    }
+
+    expect(await readFrom(1)).toEqual({
+      text: `Title: Manual | Pages: 7 | Links: 3\n\n${pageText(1)}\n${section(2)}\n${section(3)}\n\nLinks:\n- https://page.example/1\n- https://page.example/2\n- https://page.example/3`,
+      totalPages: 7,
+      nextPage: 4,
+    })
+    expect(await readFrom(4)).toEqual({
+      text: `${section(4)}\n${section(5)}\n${section(6)}\n\nLinks:\n- https://page.example/4\n- https://page.example/5\n- https://page.example/6`,
+      totalPages: 7,
+      nextPage: 7,
+    })
+    expect(await readFrom(7)).toEqual({
+      text: `${section(7)}\n\nLinks:\n- https://page.example/7`,
+      totalPages: 7,
+    })
+    expect(requestedPages).toEqual([1, 2, 3, 4, 5, 6, 7])
+  })
+
+  it("names no next page when the last page is the one that reaches the byte limit", async () => {
+    const lastPageText = "x".repeat(102_400)
+    stubPagedDocument({
+      title: "Full",
+      pages: [{ items: buildPageItems([lastPageText]), linkUrls: [] }],
+    })
+
+    expect(await extractPdfIndexText({ pdfData: new Uint8Array(), firstPage: 1 })).toEqual({
+      text: `Title: Full | Pages: 1\n\n${lastPageText}`,
+      totalPages: 1,
+    })
+  })
+
+  it("reads no page past page 2,000", async () => {
+    const pages = Array.from({ length: 2_100 }, (_, pageIndex) => ({
+      items: buildPageItems([`Page ${pageIndex + 1}`]),
+      linkUrls: [],
+    }))
+    const { requestedPages } = stubPagedDocument({ title: "Endless", pages })
+
+    expect(await extractPdfIndexText({ pdfData: new Uint8Array(), firstPage: 1_999 })).toEqual({
+      text: "\n--- Page 1999 ---\n\nPage 1999\n\n--- Page 2000 ---\n\nPage 2000",
+      totalPages: 2_100,
+    })
+    expect(requestedPages).toEqual([1_999, 2_000])
+  })
+
+  it("reads nothing and names no next page when the document ends before the first page asked for", async () => {
+    const { requestedPages } = stubPagedDocument({
+      title: "Shrunk",
+      pages: [{ items: buildPageItems(["Only page"]), linkUrls: [] }],
+    })
+
+    expect(await extractPdfIndexText({ pdfData: new Uint8Array(), firstPage: 14 })).toEqual({
+      text: "",
+      totalPages: 1,
+    })
+    expect(requestedPages).toEqual([])
+  })
+
+  it("returns no text for 500 textless pages and still names the page to go on from", async () => {
+    const pages = Array.from({ length: 501 }, () => ({ items: [], linkUrls: [] }))
+    stubPagedDocument({ title: "Scans", pages })
+
+    expect(await extractPdfIndexText({ pdfData: new Uint8Array(), firstPage: 1 })).toEqual({
+      text: "",
+      totalPages: 501,
+      nextPage: 501,
+    })
+  })
+
+  it.each(Array.from({ length: 12 }, (_, index) => ({ seed: index + 1 })))(
+    "ends a read where the whole rendition of the pages so far first reaches the limit (seed $seed)",
+    async ({ seed }) => {
+      const pages = buildMixedPages(seed, 260)
+      // The oracle: a full read of the first n pages, for every n
+      const renditions: string[] = []
+      for (const [pageIndex] of pages.entries()) {
+        const readPages = pages.slice(0, pageIndex + 1)
+        stubPdfDocument({
+          title: "Mixed",
+          itemsByPage: readPages.map((page) => [...page.items]),
+          linksByPage: readPages.map((page) => [...page.linkUrls]),
+          totalPages: pages.length,
+        })
+        renditions.push((await extractPdfText(new Uint8Array())).text)
+      }
+      const endingIndex = renditions.findIndex((text) => Buffer.byteLength(text, "utf8") >= 102_400)
+      const { requestedPages } = stubPagedDocument({ title: "Mixed", pages })
+
+      const read = await extractPdfIndexText({ pdfData: new Uint8Array(), firstPage: 1 })
+
+      // The limit has to fall inside the document, or the seed would test nothing
+      expect(endingIndex).toBeGreaterThan(5)
+      expect(endingIndex).toBeLessThan(pages.length - 1)
+      expect(read).toEqual({
+        text: renditions[endingIndex],
+        totalPages: pages.length,
+        nextPage: endingIndex + 2,
+      })
+      expect(requestedPages.at(-1)).toBe(endingIndex + 1)
+    },
+  )
+
+  it("renders each page once, so the work grows with the pages read", async () => {
+    // Short items keep even 96 pages under the byte limit, so no read ends early
+    const page: StubPage = {
+      items: buildPageItems(Array.from({ length: 300 }, () => "a")),
+      linkUrls: [],
+    }
+    const readCpuMs = async (pageCount: number): Promise<number> => {
+      stubPagedDocument({ title: "Growth", pages: Array.from({ length: pageCount }, () => page) })
+      const start = process.threadCpuUsage()
+      const read = await extractPdfIndexText({ pdfData: new Uint8Array(), firstPage: 1 })
+      const { user, system } = process.threadCpuUsage(start)
+
+      expect(read.nextPage).toBeUndefined()
+      return (user + system) / 1000
+    }
+    const sizes = [12, 96]
+    // One untimed run of each size first, then five rounds that time every size once
+    for (const size of sizes) await readCpuMs(size)
+    const samples = new Map(sizes.map((size) => [size, new Array<number>()]))
+    for (let round = 0; round < 5; round += 1) {
+      for (const size of sizes) samples.get(size)?.push(await readCpuMs(size))
+    }
+    const medians = [...samples.values()].map((cpuSamples) => {
+      return cpuSamples.toSorted((first, second) => first - second)[2] ?? Infinity
+    })
+
+    assertLinearGrowth({
+      label: "an index read's rendering",
+      sizes,
+      medians,
+      floorMs: TIMING_FLOOR_MS,
+    })
+  })
+
   it("rejects a text direction pdfjs never emits and still cleans the page and document", async () => {
     const pdfData = toPdfData(buildMinimalPdf())
     const probe = await createIndexProbe({ pdfData, itemDirection: "btt" })
 
-    await expect(extractPdfIndexText(pdfData)).rejects.toThrow(
+    await expect(extractPdfIndexText({ pdfData, firstPage: 1 })).rejects.toThrow(
       new Error("PDF text has an invalid direction"),
     )
     expect(probe.events).toEqual(["page 1", "text 1", "cleanup 1"])
@@ -318,7 +591,7 @@ describe("extractPdfIndexText", () => {
     const error = new Error("controlled page text failure")
     const probe = await createIndexProbe({ pdfData, textFailure: { page: 1, error } })
 
-    await expect(extractPdfIndexText(pdfData)).rejects.toThrow(error)
+    await expect(extractPdfIndexText({ pdfData, firstPage: 1 })).rejects.toThrow(error)
     expect(probe.requestedPages).toEqual([1])
     expect(probe.events).toEqual(["page 1", "text 1", "cleanup 1"])
     expect(probe.destroy).toHaveBeenCalledExactlyOnceWith()

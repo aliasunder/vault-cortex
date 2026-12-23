@@ -282,7 +282,7 @@ Your notes embed screenshots, reference architecture diagrams, and link out to c
 
 Search does not cover all of a big file, so a phrase far into a long CSV, log or PDF can be missed even though the agent can open the file and read it all. Each kind of search covers this much of a file's text:
 
-- **Keyword search** — the first 100 KiB. When no file in your vault matches by name or in that first 100 KiB, keyword search goes on to the first 4 MiB of every file except a PDF. There it matches only when your words sit close together, within about a sentence or one CSV row
+- **Keyword search** — the first 100 KiB. When no file in your vault matches by name or in that first 100 KiB, keyword search goes on to the first 4 MiB of every file. There it matches only when your words sit close together, within about a sentence or one CSV row
 - **Search by meaning** — the first 100 KiB
 
 A scanned PDF with no text layer is found by name only, and so is a PDF over `MAX_FILE_BYTES` (50 MiB by default), the size above which the server refuses to read any file. Every file, images and videos included, is found by the words in its name.

@@ -133,13 +133,17 @@ type HeldPathPresence = "present" | "missing" | "unknown"
 type FolderListing =
   { status: "listed"; names: ReadonlySet<string> } | { status: "missing" } | { status: "failed" }
 
+/** The held PDFs' indexing, in progress. An async function returns it inside this object, because a
+ *  promise it returned directly would hold back its own result. */
+type StartedHeldPdfs = Readonly<{ heldPdfsIndexed: Promise<void> }>
+
 type HoldingWatcher = Readonly<{
   /** Resolves once chokidar's initial scan is done and every folder is watched. */
   ready: Promise<void>
   /** Goes live and starts applying what chokidar reported while holding, and
    *  returns how many distinct paths that is. `applied` resolves once the
-   *  non-PDF writes commit; `heldPdfsIndexed` once the held PDFs have their
-   *  text and vectors. Neither rejects. */
+   *  non-PDF writes commit; `heldPdfsIndexed` once each held PDF has the
+   *  text and vectors of its first read. Neither rejects. */
   applyHeldChanges: () => {
     heldPathCount: number
     applied: Promise<void>
@@ -159,8 +163,6 @@ type HoldingWatcher = Readonly<{
  */
 const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingWatcher => {
   const { vaultPath, search, bodyTagParser, pdfExtractor, maxFileBytes, watcherOptions } = params
-  // Set once by indexHeldPathsWithinBounds, which the startup batch runs after the rebuild.
-  let heldPdfsIndexed: Promise<void> = Promise.resolve()
 
   // Each path's latest embedding job.
   // - A new job for the path starts after this one settles, so the watcher
@@ -260,10 +262,12 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       return { status: "failed" }
     }
 
-    /** Writes the file's text to the content index and queues its embedding. Returns the
+    /** Writes the file's text to the content index and queues its embedding. `embedded` is the
      *  embedding's completion, which never rejects: the job logs its own failure and clears only
      *  its own queue entry. */
-    const publishFileContent = (fileText: string): Promise<void> => {
+    const publishFileContent = (
+      fileText: string,
+    ): { sourceVersion: symbol; embedded: Promise<void> } => {
       const sourceVersion = search.upsertFileContent(
         {
           filePath: relativePath,
@@ -290,7 +294,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
         })
       pendingEmbeds.set(relativePath, currentEmbed)
 
-      return currentEmbed
+      const embedded = currentEmbed
         .catch((embedError) => {
           logger.error("file content embedding failed", {
             path: relativePath,
@@ -302,6 +306,8 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
             pendingEmbeds.delete(relativePath)
           }
         })
+
+      return { sourceVersion, embedded }
     }
 
     /** Gives the file a search row holding its name only, which drops the content, chunks and
@@ -327,17 +333,35 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       if (tooLargeToExtract) return { status: "file-indexed" }
 
       // coalesce: a newer change to this PDF replaces this request while it is still queued, so
-      // the extractor answers "cancelled", which is this watcher's "superseded".
+      // the extractor answers "cancelled", which is this watcher's "superseded". It also cancels a
+      // queued request for the older version's later pages.
       const extraction = await pdfExtractor.extractForIndex(
-        { path: relativePath, coalesce: true },
+        { path: relativePath, firstPage: 1, coalesce: true },
         logger,
       )
 
       if (extraction.status === "cancelled") return { status: "superseded" }
       if (isEventSuperseded(relativePath, eventToken)) return { status: "superseded" }
 
+      const { text, nextPage } = extraction.result
+      const { sourceVersion, embedded } = publishFileContent(text)
+
+      // Not awaited: a long PDF's later pages take many reads, and rescanNewDirectory waits for
+      // this handler before it indexes the next missed file. readPdfLaterPages logs its own
+      // failures.
+      void search.readPdfLaterPages(
+        {
+          path: relativePath,
+          nextPage,
+          firstReadBytes: Buffer.byteLength(text, "utf8"),
+          sourceVersion,
+          pdfExtractor,
+        },
+        logger,
+      )
+
       // Awaited, unlike other files' text, so a held PDF counts as done only with its vectors.
-      await publishFileContent(extraction.result.text)
+      await embedded
       return { status: "file-indexed" }
     }
 
@@ -365,7 +389,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       }
 
       // Neither the live handler nor the startup batch waits on file-content model work.
-      void publishFileContent(fileSearchText.text)
+      publishFileContent(fileSearchText.text)
       return { status: "file-indexed" }
     }
 
@@ -396,8 +420,8 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
 
         if (indexed.status === "superseded") return indexed
       } catch (error) {
-        // A changed PDF keeps its current name-only row on either a resource
-        // failure or a transient failure; its obsolete content was replaced above.
+        // A changed PDF whose extraction fails keeps the name-only row that
+        // indexChangedPdf wrote first, which dropped its obsolete content.
         // Other file kinds retain their prior content on transient failures.
         // describeErrorForLog keeps the cause, which carries the child's own reason.
         logger.warn("file content indexing failed", {
@@ -1007,7 +1031,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
    */
   const indexHeldPathsWithinBounds = async (
     reservedPaths: ReadonlyArray<ReservedPath>,
-  ): Promise<void> => {
+  ): Promise<StartedHeldPdfs> => {
     // indexChangedNonMdFile extracts a PDF's text only when file content
     // indexing is on; otherwise a PDF is only statted and keeps the general bound.
     const needsPdfExtraction = ({ filePath }: ReservedPath): boolean => {
@@ -1021,21 +1045,25 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       concurrency: INDEXING_FILE_READ_CONCURRENCY,
       mapper: indexHeldPath,
     })
+
     // indexHeldPath is not expected to reject; the handler keeps a surprise from becoming an
     // unhandled rejection.
-    heldPdfsIndexed = Promise.all(pdfReads.map(indexHeldPath)).then(
+    const heldPdfsIndexed = Promise.all(pdfReads.map(indexHeldPath)).then(
       () => undefined,
       (error: unknown) => {
         logger.error("failed to apply held PDF changes", { error: describeError(error) })
       },
     )
+    return { heldPdfsIndexed }
   }
 
   /** Checks each held path against the disk, removes the missing ones, then
    *  reads the rest again. The watcher is live meanwhile, so for a path whose
    *  reservation a live event replaced, the removal is skipped and the read's
    *  result is dropped: that event is newer. */
-  const reconcileHeldPaths = async (reservedPaths: ReadonlyArray<ReservedPath>): Promise<void> => {
+  const reconcileHeldPaths = async (
+    reservedPaths: ReadonlyArray<ReservedPath>,
+  ): Promise<StartedHeldPdfs> => {
     const folderListings = new Map<string, Promise<FolderListing>>()
 
     /** Lists each folder once per batch, however many held paths sit in it. */
@@ -1075,7 +1103,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       removeHeldPath(filePath)
     }
 
-    await indexHeldPathsWithinBounds(pathsToRead)
+    return indexHeldPathsWithinBounds(pathsToRead)
   }
 
   /**
@@ -1118,25 +1146,26 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       reservedPaths.push({ filePath, reservation })
     }
 
-    const applyBatch = async (): Promise<void> => {
+    const applyBatch = async (): Promise<StartedHeldPdfs> => {
       try {
-        await reconcileHeldPaths(reservedPaths)
+        const startedHeldPdfs = await reconcileHeldPaths(reservedPaths)
         logger.info("applied the changes held during startup indexing", {
           heldPaths: reservedPaths.length,
         })
+        return startedHeldPdfs
       } catch (error) {
         logger.error("failed to apply the changes held during startup", {
           error: describeError(error),
         })
+        return { heldPdfsIndexed: Promise.resolve() }
       }
     }
-    const applied = applyBatch()
+    const batch = applyBatch()
 
     return {
       heldPathCount: reservedPaths.length,
-      applied,
-      // Chained on `applied`, so the batch has set heldPdfsIndexed by the time it is read.
-      heldPdfsIndexed: applied.then(() => heldPdfsIndexed),
+      applied: batch.then(() => undefined),
+      heldPdfsIndexed: batch.then((startedHeldPdfs) => startedHeldPdfs.heldPdfsIndexed),
     }
   }
 
@@ -1221,14 +1250,15 @@ export const watchVaultAndBuildIndex = async (
     })
   }
 
-  // Startup's PDF work is the rebuild's PDFs and the held ones; later live watcher events finish
-  // on their own. It rejects only when a rebuild PDF's embedding failed, since the held PDFs log
-  // their own failures.
-  const pdfPass = Promise.all([rebuildResult.pdfPass, heldPdfsIndexed]).then(() => undefined)
+  // Startup's PDF work is the rebuild's PDFs and the first reads of the held ones; a held PDF's
+  // later pages and later live watcher events finish on their own. It rejects only when a rebuild
+  // PDF's embedding failed, since the held PDFs log their own failures.
+  const startupPdfWork = Promise.all([rebuildResult.pdfPass, heldPdfsIndexed]).then(() => undefined)
+
   // Logged here so a caller may leave the pass unawaited; the rebuild's own pass logs its
   // failure too, under its own message.
-  pdfPass.catch((error: unknown) => {
+  startupPdfWork.catch((error: unknown) => {
     logger.error("startup PDF work failed", { error: describeError(error) })
   })
-  return { ...rebuildResult, pdfPass }
+  return { ...rebuildResult, pdfPass: startupPdfWork }
 }

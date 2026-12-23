@@ -499,14 +499,14 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content and gives every ot
 | Kind                         | Indexed text                                                                                                                                                                                                             | Embedded |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
 | Canvas                       | Linearized outline; file cards and text-card links also go to the link graph (see Canvas above); a canvas over 5 MiB is found by file name only, with no links                                                           | Yes      |
-| PDF                          | Text from `obsidian-markdown/pdf.ts`, up to 100 KiB or 500 pages, extracted by the PDF child after the server listens; a scanned PDF, one over `MAX_FILE_BYTES` or one whose extraction fails is found by file name only | Yes      |
+| PDF                          | Text from `obsidian-markdown/pdf.ts`, up to 4 MiB or 2,000 pages, extracted by the PDF child after the server listens; a scanned PDF, one over `MAX_FILE_BYTES` or one whose first read fails is found by file name only | Yes      |
 | SVG (`.svg`)                 | Labels, titles and descriptions from `obsidian-markdown/html.ts`, read from the file's first 4 MiB of source; bytes that are not UTF-8 are replaced rather than refused                                                  | Yes      |
 | Other text formats (item 3)  | The file's first 4 MiB, which is all indexing reads; bytes that are not UTF-8 are replaced rather than refused                                                                                                           | Yes      |
 | HTML (`.html`/`.htm`)        | The text a browser shows, from `obsidian-markdown/html.ts`; a page over 16 MiB, or one that is not UTF-8 text, is found by file name only                                                                                | Yes      |
 | Scripts (`.py`/`.sh`/`.ps1`) | The file's source; a script over 16 MiB, or one that is not UTF-8 text, is found by file name only                                                                                                                       | No       |
 | Images and other extensions  | None: a name-only row                                                                                                                                                                                                    | No       |
 
-- **Deep parts** (`file_content_deep_fts`, `search/search-row-text.ts`) are at most 100 KiB each and have their own FTS table, because BM25 takes its statistics from the whole table and parts beside the search rows would change the rank of every search-row match. They are searched only when no file's search row matches, and a part matches only when every query term falls within 30 words of the others. A file's parts are written with its search row; at startup, the deep-part pass ([Indexing](#indexing) item 6) fills the parts of each large file in the other text formats after the rebuild. The reranker scores a deep-only file on its title and a 64-word snippet of its best part.
+- **Deep parts** (`file_content_deep_fts`, `search/search-row-text.ts`) are at most 100 KiB each and have their own FTS table, because BM25 takes its statistics from the whole table and parts beside the search rows would change the rank of every search-row match. They are searched only when no file's search row matches, and a part matches only when every query term falls within 30 words of the others. A file's parts are written with its search row. Two kinds come later: a PDF's later pages, and at startup the large files in the other text formats ([Indexing](#indexing) items 5 and 6). The reranker scores a deep-only file on its title and a 64-word snippet of its best part.
 - **HTML extraction** (`obsidian-markdown/html.ts`) runs htmlparser2's tokenizer without an element stack, so unclosed tags cost no more than closed ones, and a hidden element ends only at a closing tag with its own name, so a stray closing tag never shows hidden text. Extraction stops at 4 MiB of visible text, runs on the main thread, and the 16 MiB page limit keeps its measured worst case under 2 seconds.
 - **SVG extraction** (`extractSvgText`, the same module) reads an SVG file as SVG rather than HTML, so a self-closing element closes and CDATA is text. It keeps the file's titles and descriptions, the names its author gave the image, which HTML extraction drops inside an inline `<svg>`. `readFileSearchText` (`search/search-row-text.ts`) extracts an SVG's text as it reads the file, so the rebuild holds only the text.
 - **HTML pages and scripts are read as bytes** and indexed only when `utils/decode-text-buffer.ts` accepts them, the test `vault_read_file` applies, so search never holds text a read refuses as binary or as not UTF-8. That test needs the whole file, so indexing reads a page or script whole and skips one over 16 MiB, which bounds one read's memory. Search finds such a file by name, even when `vault_read_file` would refuse it.
@@ -519,11 +519,13 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content and gives every ot
 
 - **Limits:** a 512 MiB V8 heap, a 20 s deadline per request and, on Linux, a data limit of 512 MiB above the startup footprint. Neither memory limit is an RSS ceiling. When the data limit cannot be applied, every request fails. The limits bound memory and time, not code execution: the child runs as the server's user, and a fixed allowlist of environment variables keeps every token and vault setting out of it.
 - **Replacement:** a child that crashes, misses its deadline or is left holding over three quarters of its data limit is replaced on the next request.
-- **Scheduling:** one request at a time, tool reads ahead of queued indexing.
+- **Scheduling:** one request at a time; tool reads go first, then a PDF's first read for search, then the reads of later pages.
 - **Visible limits:**
   - A PDF page whose images decode past the data limit fails the read, or renders partly white with no error.
   - A progressive JPEG above roughly 80 to 100 megapixels fails.
   - The server holds about 3.7 times the delivered image bytes per read, so a raised `MAX_IMAGE_OUTPUT_BYTES` costs that much more.
+
+**Long PDFs:** search reads a PDF in steps of 100 KiB of text or 500 pages, so each request stays inside the child's deadline on a small host. The first read fills the search row; later reads (`search/pdf-later-pages.ts`) add deep parts, one read per PDF in turn. When a later read fails, the PDF keeps the text read before it.
 
 How extracted text reaches the index, and when, is under [Indexing](#indexing).
 
@@ -695,7 +697,7 @@ The response includes `search_mode: "hybrid" | "fts"` and `reranked: boolean` so
 2. **Pass 2** — extract links (with the complete path list for resolution), then index canvas, SVG, HTML and script content and the [other text formats](#files), and give images and files of other extensions a name-only row. A PDF gets its file-name row now and its text in the PDF pass
 3. **Pass 3 (background)** — embed notes, then the file content pass 2 indexed. Until a note's vectors exist, search finds it by keyword only
 4. **Body-tag pass (background)** — parse each note's body tags again in the body-tag worker thread and write the ones that changed (see **Body tags column**)
-5. **PDF pass (after the server listens)** — extract the PDFs the rebuild and the watcher queued, one at a time in the PDF child (see [Files](#files)), while search answers; publish each PDF's text when the file is still the version that was read, then embed the published PDFs. A PDF whose extraction or publication fails keeps its file-name row
+5. **PDF pass (after the server listens)** — read the PDFs the rebuild and the watcher queued, in the PDF child (see [Files](#files)), while search answers; publish each first read when the file is still the version that was read, then embed the published PDFs while their later pages are read into [deep parts](#files)
 6. **Deep-part pass (background)** — read each file in the other text formats larger than its search row to 4 MiB and write its [deep parts](#files), one file at a time, waiting while a tool call runs. Pass 2 reads such a file only to its search row, never all 4 MiB of it
 
 **Startup order:** `watchVaultAndBuildIndex` (`search/file-watcher.ts`) starts the file watcher before the rebuild, so a change that lands while the rebuild reads the vault is neither missed nor replaced by the rebuild's older read:
@@ -712,7 +714,7 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 **Vector persistence:** vector tables survive restarts and rebuilds; only the source tables are reset. Pass 3 removes the chunks and vectors of deleted notes and files, then embeds only chunks whose content hash (SHA-256 of the chunk text) has no stored vector in the same note or file, so an edit near the top of a long note re-embeds only the chunks whose text changed. An embedding failure deletes no vectors: chunks embedded before it keep their new vectors and the rest keep their old ones until the next successful indexing.
 
 - **Changed embedding settings:** vectors made with different settings can't be compared, so the index records the model, width and passage prefix its vectors were made with. A start with different ones empties every vector and chunk table, and the background passes embed the whole vault again.
-- **PDFs:** a restart keeps a PDF's chunks and vectors, so semantic search answers from them until the PDF pass re-embeds the chunks whose text changed. A PDF that changes while the server runs loses them until it is embedded again. One over `MAX_FILE_BYTES`, or whose extraction or publication fails, is found by file name only.
+- **PDFs:** a restart keeps a PDF's chunks and vectors, so semantic search answers from them until the PDF pass re-embeds the chunks whose text changed. A PDF that changes while the server runs loses them until it is embedded again. One over `MAX_FILE_BYTES`, or whose first read or publication fails, is found by file name only.
 
 **Embedding freshness:** a background job that outlived its source writes nothing:
 
@@ -762,7 +764,8 @@ flowchart TD
     FC --> DPP[Deep-Part Pass\nread other text formats to 4 MiB\none at a time → deep parts]
     FC --> PG[After HTTP Listen]
     PG --> PX[Shared PDF Text Child\nsequential bounded extraction]
-    PX --> PP[Publish Every PDF's Text\nthen embed the published PDFs]
+    PX --> PP[Publish Every PDF's First Read]
+    PP --> PLP[Read Later Pages\nlong PDFs in turn → deep parts]
 
     FW[File Watcher\nchokidar] --> |.md add/change| BT[Parse Body Tags\nworker thread]
     BT --> UP[upsertNote]
@@ -815,6 +818,7 @@ flowchart TD
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `search-index.ts`                               | `createSearchIndex` factory: schema, migrations, index writes (`upsertNote`, `removeNote`, `rebuildFromVault`, `upsertFileContent`, `upsertFileNameOnly`, `removeFileContent`), embedder and reranker wiring; binds the queries through a `SearchQueryContext` closure |
 | `search-row-text.ts`                            | A file's text for search: which reader supplies it, how much the search row keeps and the parts of the rest, for the startup rebuild and the file watcher alike                                                                                                        |
+| `pdf-later-pages.ts`                            | The pages a long PDF's first read left out: reads them and stores their text as deep parts, for the startup rebuild and the file watcher alike                                                                                                                         |
 | `search-queries.ts`                             | The read queries other than hybrid search and memory recall (keyword search, tags, properties, tasks, links, orphans, vault stats), the `SearchQueryContext` type, and the shared note-filter SQL (`buildNoteFilterSql`)                                               |
 | `hybrid-search.ts`                              | `hybridSearch`: the four retrieval legs, RRF fusion and reranking, with the FTS-only fallback                                                                                                                                                                          |
 | `memory-recall.ts`                              | `memoryRecall`: the lexical and vector legs over memory entries, RRF fusion, the cross-encoder window and relevance floor, and the fallbacks                                                                                                                           |

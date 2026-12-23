@@ -3,6 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { buildMinimalPdf } from "../../obsidian-markdown/__tests__/pdf-fixture.js"
+import { extractPdfIndexText } from "../../obsidian-markdown/pdf.js"
 import { pdfExtractionRequests } from "../pdf-extraction-requests.js"
 import { pdfPageImages } from "../pdf-page-images.js"
 import type { PdfRequest } from "../pdf-extraction-protocol.js"
@@ -13,6 +14,8 @@ import { stubLstatAliases } from "./helpers/stub-entry-identity.js"
 // the readAsset spy shows whether a request got past them.
 vi.mock("node:fs/promises", { spy: true })
 vi.mock("../vault-filesystem.js", { spy: true })
+// One test replaces an extraction with a result no real page could give
+vi.mock("../../obsidian-markdown/pdf.js", { spy: true })
 
 // The parent's deadline is far off, so no page rendering stops for time.
 const DISTANT_DEADLINE_MS = 60_000
@@ -58,6 +61,7 @@ describe("tool reads re-check the entry a path opens", () => {
 
     switch (kind) {
       case "index":
+        return { kind, ...requestFields, firstPage: 1 }
       case "read":
         return { kind, ...requestFields }
       case "image":
@@ -149,6 +153,7 @@ describe("failure replies", () => {
     })
     const request: PdfRequest = {
       kind: "index",
+      firstPage: 1,
       requestId: 9,
       vaultPath: "/vault",
       path: "crafted.pdf",
@@ -246,6 +251,41 @@ describe("page replies", () => {
         pageFailures: [],
         stop: { reason: "time", afterPage: 2 },
       },
+    })
+  })
+})
+
+describe("index reads", () => {
+  it("cuts a page that expands past 4 MiB on a whole code point and names no next page", async () => {
+    const vaultPath = await mkdtemp(join(tmpdir(), "probe-pdf-index-cut-"))
+    onTestFinished(() => rm(vaultPath, { recursive: true, force: true }))
+    await writeFile(join(vaultPath, "wide.pdf"), buildMinimalPdf())
+    // The three-byte bullet starts one byte before the cut, so none of it is kept
+    const textBeforeBullet = "x".repeat(4_194_303)
+    vi.mocked(extractPdfIndexText).mockResolvedValueOnce({
+      text: `${textBeforeBullet}•after`,
+      totalPages: 90,
+      nextPage: 41,
+    })
+
+    const reply = await pdfExtractionRequests.serveRequest({
+      kind: "index",
+      requestId: 4,
+      vaultPath,
+      path: "wide.pdf",
+      firstPage: 40,
+      maxFileBytes: 1_000_000,
+      deadlineAt: Date.now() + DISTANT_DEADLINE_MS,
+    })
+
+    expect(reply).toEqual({
+      kind: "index-result",
+      requestId: 4,
+      result: { text: textBeforeBullet, totalPages: 90 },
+    })
+    expect(extractPdfIndexText).toHaveBeenCalledExactlyOnceWith({
+      pdfData: new Uint8Array(buildMinimalPdf()),
+      firstPage: 40,
     })
   })
 })

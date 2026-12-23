@@ -7,7 +7,7 @@ import { isErrnoException } from "../../utils/is-errno-exception.js"
 import {
   extractPdfIndexText,
   extractPdfText,
-  MAX_INDEXED_PDF_BYTES,
+  MAX_INDEX_RESULT_BYTES,
   toPdfData,
 } from "../obsidian-markdown/pdf.js"
 import { readVisibleStoredPath } from "./stored-path.js"
@@ -41,17 +41,16 @@ const getSystemErrorDetails = (error: unknown): { code: string; syscall: string 
   return { code: error.code, syscall }
 }
 
-/** Extracts the PDF's text. When pdfjs cannot open the file at all (password-protected, or not
+/** Runs one extraction. When pdfjs cannot open the file at all (password-protected, or not
  *  a PDF), the error becomes the server's own message; other failures pass through. */
-const extractTextOrDescribeOpenFailure = async (params: {
-  extractText: typeof extractPdfText
+const extractTextOrDescribeOpenFailure = async <Extracted>(params: {
+  extractText: () => Promise<Extracted>
   path: string
-  pdfData: Uint8Array
   fileBytes: number
-}) => {
-  const { extractText, path, pdfData, fileBytes } = params
+}): Promise<Extracted> => {
+  const { extractText, path, fileBytes } = params
   try {
-    return await extractText(pdfData)
+    return await extractText()
   } catch (error) {
     const openFailureMessage = describePdfOpenFailure({ error, path, fileBytes })
 
@@ -105,23 +104,25 @@ const replyToRequest = async (request: PdfRequest): Promise<PdfReply> => {
 
   switch (request.kind) {
     case "index": {
+      const pdfData = toPdfData(asset.buffer)
       const result = await extractTextOrDescribeOpenFailure({
-        extractText: extractPdfIndexText,
+        extractText: () => extractPdfIndexText({ pdfData, firstPage: request.firstPage }),
         path: request.path,
-        pdfData: toPdfData(asset.buffer),
         fileBytes: asset.bytes,
       })
-      // Index extraction stops after the page that reaches MAX_INDEXED_PDF_BYTES, so its text can
-      // run past the cap by one page. The cut happens here so the parent never receives more than
-      // it indexes.
-      const text = getUtf8BytePrefix(result.text, MAX_INDEXED_PDF_BYTES)
-      return { kind: "index-result", requestId, result: { ...result, text } }
+      // One page can expand far past the read's own byte limit. The cut happens here so the parent
+      // never receives more than search keeps of a file. A cut read names no next page, because
+      // its text already holds all of that.
+      const text = getUtf8BytePrefix(result.text, MAX_INDEX_RESULT_BYTES)
+      const textWasCut = text.length < result.text.length
+      const nextPage = textWasCut ? undefined : result.nextPage
+      return { kind: "index-result", requestId, result: { ...result, text, nextPage } }
     }
     case "read": {
+      const pdfData = toPdfData(asset.buffer)
       const result = await extractTextOrDescribeOpenFailure({
-        extractText: extractPdfText,
+        extractText: () => extractPdfText(pdfData),
         path: request.path,
-        pdfData: toPdfData(asset.buffer),
         fileBytes: asset.bytes,
       })
       const textResult = buildPdfTextResult({

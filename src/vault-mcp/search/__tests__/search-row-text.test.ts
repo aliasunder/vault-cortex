@@ -17,6 +17,7 @@ import {
   isHtmlOrScriptTooLargeToRead,
   readFileSearchText,
   splitDeepTextParts,
+  splitFollowingTextParts,
 } from "../search-row-text.js"
 
 // Spy-wrapped with the real implementation, so a test can show a file was never read
@@ -462,5 +463,23 @@ describe("splitDeepTextParts", () => {
     })
 
     assertLinearGrowth({ label: "splitDeepTextParts", sizes, medians, floorMs: TIMING_FLOOR_MS })
+  })
+})
+
+describe("splitFollowingTextParts", () => {
+  it("keeps text of up to 100 KiB in one part, from its first character", () => {
+    expect(splitFollowingTextParts("late pages")).toEqual(["late pages"])
+    expect(splitFollowingTextParts("x".repeat(102_400))).toEqual(["x".repeat(102_400)])
+  })
+
+  it("cuts longer text at a line break in a part's last quarter and loses nothing", () => {
+    const firstLines = `${"a".repeat(90_000)}\n`
+    const lastLine = "b".repeat(50_000)
+
+    expect(splitFollowingTextParts(`${firstLines}${lastLine}`)).toEqual([firstLines, lastLine])
+  })
+
+  it("makes no part of empty text", () => {
+    expect(splitFollowingTextParts("")).toEqual([])
   })
 })

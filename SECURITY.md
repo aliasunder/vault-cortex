@@ -372,8 +372,10 @@ The server, and the `:remote` image's setup mode, set these headers:
   memory and time, not code execution: it runs as the server's user
 - Image decoding uses only libvips' JPEG, PNG, GIF and WebP loaders,
   whatever a file's name; a file in another format fails as undecodable
-- Index extraction stops at 100 KiB of text or 500 pages per PDF and
-  starts after the HTTP server listens
+- Index extraction stops at 4 MiB of text or 2,000 pages per PDF and
+  starts after the HTTP server listens. A long PDF is read in several
+  requests, each under the deadline above, and a tool read waits behind at
+  most one of them
 
 ### Container hardening
 

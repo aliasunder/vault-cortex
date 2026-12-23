@@ -1,18 +1,25 @@
 import { getMeta, extractTextItems, extractLinks } from "unpdf"
 import type { StructuredTextItem } from "unpdf"
-import type { PDFPageProxy } from "unpdf/pdfjs"
+import type { PDFDocumentProxy, PDFPageProxy } from "unpdf/pdfjs"
 import { createPdfDocumentProxy } from "./pdf-engine.js"
 
-// Page cap for index extraction. It binds only when this many pages stay under the byte cap
-// (sparse or image-heavy pages), so index time stays bounded for any page count.
-export const MAX_INDEXED_PDF_PAGES = 500
-// Byte cap for index extraction, measured on the markdown text. A test pins it to a file's search
-// row (MAX_SEARCH_ROW_TEXT_BYTES in search-row-text.ts):
-// - at that size a PDF has no deep parts;
-// - extractPdfIndexText renders every page read again after each page, so a cap near the 4 MiB
-//   other text files keep would run text-heavy PDFs into the extraction deadline, and a PDF that
-//   misses the deadline is found by its name only.
-export const MAX_INDEXED_PDF_BYTES = 102_400
+// The most pages of one PDF that search reads. Ten long manuals and reports held 4 MiB of text, the
+// most search keeps of a file, by page 1,770 at the latest, so this cap binds only on sparser pages
+// and bounds the index time of a PDF with any number of them.
+export const MAX_INDEXED_PDF_PAGES = 2_000
+
+// One index read ends at whichever of these two limits it reaches first, and the next read goes on
+// from there. They keep each read well inside the extractor's deadline for one request on a small
+// host, and a tool call's PDF or image read waits for at most one of them. A PDF's first read fills
+// its search row, so a test pins the byte limit to that row's size (MAX_SEARCH_ROW_TEXT_BYTES in
+// search-row-text.ts, which this layer cannot import).
+export const INDEX_READ_STOP_BYTES = 102_400
+const MAX_INDEX_READ_PAGES = 500
+
+// The most text one index read may return, for a page that expands far past the read's byte limit.
+// A test pins it to the text keyword search keeps of a file (MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES in
+// search-row-text.ts).
+export const MAX_INDEX_RESULT_BYTES = 4 * 1024 * 1024
 
 /** pdfjs refuses a Node Buffer, so it gets a plain view over the same bytes; the byte range
  *  excludes any other Buffer sharing the same pool. */
@@ -22,8 +29,8 @@ export const toPdfData = (buffer: Buffer): Uint8Array => {
 
 type PageTextContent = Awaited<ReturnType<PDFPageProxy["getTextContent"]>>
 
-/** unpdf's own item mapping reads every page at once, so this per-page copy of it lets index
- *  extraction stop at its budget. */
+/** unpdf's own item mapping reads every page at once, so this per-page copy of it lets an
+ *  index read stop at its byte or page limit. */
 const structuredPageItems = (content: PageTextContent): StructuredTextItem[] => {
   const toStructuredItem = (
     textItem: Extract<PageTextContent["items"][number], { str: string }>,
@@ -56,8 +63,8 @@ const structuredPageItems = (content: PageTextContent): StructuredTextItem[] => 
 }
 
 /** Rounds a font size to one decimal place — used as the bucketing key for
- *  heading-level detection. Both the map builder (`buildHeadingLevels`) and
- *  the per-line lookup (`dominantRoundedFontSize`) must agree on rounding. */
+ *  heading-level detection. The document's sizes and a line's own size must
+ *  agree on rounding, so both come through `characterVolumeBySize`. */
 const roundFontSize = (size: number): number => Math.round(size * 10) / 10
 
 /** Items within this many points of the previous item's y-coordinate belong
@@ -114,21 +121,25 @@ const groupIntoLines = (pageItems: readonly StructuredTextItem[]): StructuredTex
   return lines
 }
 
-/** Returns the rounded font size carrying the greatest total character volume
- *  (sum of trimmed string lengths) across the given items, which must not be
- *  empty. Ties resolve to the larger size. For the document's body size that
- *  is the conservative direction: treating the larger size as body demotes
- *  would-be headings to plain text, where the opposite promotes body text
- *  into headings. */
-const dominantRoundedFontSize = (items: readonly StructuredTextItem[]): number => {
-  // Accumulate character volume per rounded size, then pick the winner.
+/** The total trimmed character count of the items at each rounded font size. */
+const characterVolumeBySize = (
+  items: readonly StructuredTextItem[],
+): ReadonlyMap<number, number> => {
   const volumeBySize = new Map<number, number>()
   for (const item of items) {
     const roundedSize = roundFontSize(item.fontSize)
     const currentVolume = volumeBySize.get(roundedSize) ?? 0
     volumeBySize.set(roundedSize, currentVolume + item.str.trim().length)
   }
+  return volumeBySize
+}
 
+/** Returns the font size carrying the most characters, from a map that must
+ *  not be empty. Ties resolve to the larger size. For the document's body size
+ *  that is the conservative direction: treating the larger size as body demotes
+ *  would-be headings to plain text, where the opposite promotes body text
+ *  into headings. */
+const dominantFontSize = (volumeBySize: ReadonlyMap<number, number>): number => {
   const [dominantSize] = [...volumeBySize.entries()].reduce((bestEntry, candidateEntry) => {
     const [bestSize, bestVolume] = bestEntry
     const [candidateSize, candidateVolume] = candidateEntry
@@ -143,7 +154,7 @@ const dominantRoundedFontSize = (items: readonly StructuredTextItem[]): number =
 }
 
 /** Maps rounded font size to heading level (1 for the largest). Body text is
- *  the size carrying the most characters (`dominantRoundedFontSize`); only
+ *  the size carrying the most characters (`dominantFontSize`); only
  *  sizes strictly larger than body become headings — up to three levels,
  *  largest first. Sizes at or below body stay plain, so small print (contact
  *  lines, footers) can never push the body into a heading bucket.
@@ -151,13 +162,12 @@ const dominantRoundedFontSize = (items: readonly StructuredTextItem[]): number =
  *  volume (a poster, a title page) picks that size as body and renders
  *  everything plain — readable, unlike the inverse failure. */
 const buildHeadingLevels = (
-  allItems: readonly StructuredTextItem[],
+  volumeBySize: ReadonlyMap<number, number>,
 ): ReadonlyMap<number, number> => {
-  if (allItems.length === 0) return new Map()
+  if (volumeBySize.size === 0) return new Map()
 
-  const bodySize = dominantRoundedFontSize(allItems)
-  const distinctSizes = [...new Set(allItems.map((item) => roundFontSize(item.fontSize)))]
-  const headingSizes = distinctSizes
+  const bodySize = dominantFontSize(volumeBySize)
+  const headingSizes = [...volumeBySize.keys()]
     .filter((size) => size > bodySize)
     .toSorted((firstSize, secondSize) => secondSize - firstSize)
     .slice(0, 3)
@@ -435,13 +445,14 @@ type LineSegment = {
   orderedLines: (readonly StructuredTextItem[])[]
 }
 
+/** An output line without its heading marks. `fontSize` is the line's dominant
+ *  size, which decides once every page is read whether the line is a heading;
+ *  a line of a code block has none. */
+type RenderedLine = Readonly<{ text: string; fontSize?: number }>
+
 /** Renders one page's lines as output lines: each run of fully-monospace
- *  lines becomes one fenced block, and every other line becomes plain text,
- *  as a heading when its dominant font size has a heading level. */
-const renderPageLines = (
-  lines: readonly (readonly StructuredTextItem[])[],
-  headingLevels: ReadonlyMap<number, number>,
-): string[] => {
+ *  lines becomes one fenced block, and every other line becomes plain text. */
+const renderPageLines = (lines: readonly (readonly StructuredTextItem[])[]): RenderedLine[] => {
   // Partition the page's lines into alternating fenced/plain segments —
   // consecutive fully-monospace lines form one fence block, so the block
   // can compute a shared left margin for indentation reconstruction.
@@ -461,13 +472,13 @@ const renderPageLines = (
     }
   }
 
-  const pageLines: string[] = []
+  const pageLines: RenderedLine[] = []
   for (const segment of lineSegments) {
     if (segment.fenced) {
       // One push per line, like plain lines below: spreading a fence block of
       // about 125,000 lines into a single push call overflows the stack
       for (const fenceLine of renderFenceBlock(segment.orderedLines)) {
-        pageLines.push(fenceLine)
+        pageLines.push({ text: fenceLine })
       }
       continue
     }
@@ -476,58 +487,126 @@ const renderPageLines = (
 
       if (!lineText) continue
 
-      const headingLevel = headingLevels.get(dominantRoundedFontSize(orderedItems))
-      pageLines.push(headingLevel ? `${"#".repeat(headingLevel)} ${lineText}` : lineText)
+      const fontSize = dominantFontSize(characterVolumeBySize(orderedItems))
+      pageLines.push({ text: lineText, fontSize })
     }
   }
   return pageLines
 }
 
-/** Reconstructs a markdown-formatted text rendition from structured PDF items,
- *  metadata, and links — heading hierarchy from font sizes relative to the
- *  dominant body size, fenced code blocks for fully-monospace lines with
- *  inline code for monospace runs inside mixed lines, page separators, and a
- *  deduplicated links footer. */
-const reconstructPdfMarkdown = (params: {
+/** A line's UTF-8 size in the finished rendition, its line break included. */
+const lineBytes = (line: string): number => Buffer.byteLength(line, "utf8") + 1
+
+/** The lines between the pages' text and the list of links. */
+const LINKS_HEADING_LINES = ["", "Links:"]
+
+/** The marks a heading level puts before its line, the space included. */
+const headingMarks = (level: number): string => `${"#".repeat(level)} `
+
+/** Builds the markdown rendition of a PDF, or of the pages one index read
+ *  covers, from pages added in order: a header with the title (only when the
+ *  pages start at page 1), heading hierarchy from
+ *  font sizes relative to the dominant body size, fenced code blocks for
+ *  fully-monospace lines with inline code for monospace runs inside mixed
+ *  lines, page separators, and a deduplicated links footer.
+ *
+ *  Heading levels rank the sizes of every page added, so a line's marks are
+ *  known only at the end. `byteLength` gives the exact size `toMarkdown` would
+ *  have from running totals, so a caller can stop at a size without rendering
+ *  the earlier pages again after each new one. */
+const createPdfRendition = (params: {
   title: string | undefined
   totalPages: number
-  itemsByPage: readonly (readonly StructuredTextItem[])[]
-  pdfLinks: readonly string[]
-}): string => {
-  const { title, totalPages, itemsByPage, pdfLinks } = params
-  const allNonEmpty = itemsByPage.flat().filter(hasVisibleText)
-  const headingLevels = buildHeadingLevels(allNonEmpty)
-  const uniqueLinks = [...new Set(pdfLinks)]
+  firstPage: number
+}) => {
+  const { title, totalPages, firstPage } = params
+  const pagesWithText: Array<{ separatorLines: string[]; lines: RenderedLine[] }> = []
+  const linkUrls = new Set<string>()
+  const volumeBySize = new Map<number, number>()
+  const lineCountBySize = new Map<number, number>()
 
-  const headerParts = [`Title: ${title ?? "(untitled)"}`, `Pages: ${totalPages}`]
+  // The sizes of what the pages added so far, before heading marks
+  let pageBytes = 0
+  let linkLineBytes = 0
 
-  if (uniqueLinks.length > 0) {
-    headerParts.push(`Links: ${uniqueLinks.length}`)
+  const headerLines = (): string[] => {
+    if (firstPage > 1) return []
+
+    const linkCount = linkUrls.size > 0 ? [`Links: ${linkUrls.size}`] : []
+    return [
+      [`Title: ${title ?? "(untitled)"}`, `Pages: ${totalPages}`, ...linkCount].join(" | "),
+      "",
+    ]
   }
 
-  /** A separator before every page but the first, then the page's lines; a
-   *  page with no text renders nothing. */
-  const renderPageSection = (
-    pageItems: readonly StructuredTextItem[],
-    pageIndex: number,
-  ): string[] => {
-    const lines = rejoinOrphanedMarkers(groupIntoLines(pageItems))
+  const addPage = (page: {
+    pageNumber: number
+    pageItems: readonly StructuredTextItem[]
+    pageLinkUrls: readonly string[]
+  }): void => {
+    for (const url of page.pageLinkUrls) {
+      if (linkUrls.has(url)) continue
+      linkUrls.add(url)
+      linkLineBytes += lineBytes(`- ${url}`)
+    }
 
-    if (lines.length === 0) return []
+    const itemLines = rejoinOrphanedMarkers(groupIntoLines(page.pageItems))
 
-    const pageSeparator = pageIndex > 0 ? ["", `--- Page ${pageIndex + 1} ---`, ""] : []
-    return [...pageSeparator, ...renderPageLines(lines, headingLevels)]
+    // A page with no text renders nothing, not even its separator
+    if (itemLines.length === 0) return
+
+    const separatorLines = page.pageNumber > 1 ? ["", `--- Page ${page.pageNumber} ---`, ""] : []
+    const lines = renderPageLines(itemLines)
+    pagesWithText.push({ separatorLines, lines })
+
+    for (const [size, volume] of characterVolumeBySize(page.pageItems.filter(hasVisibleText))) {
+      volumeBySize.set(size, (volumeBySize.get(size) ?? 0) + volume)
+    }
+    for (const separatorLine of separatorLines) pageBytes += lineBytes(separatorLine)
+    for (const { text, fontSize } of lines) {
+      pageBytes += lineBytes(text)
+      if (fontSize === undefined) continue
+      lineCountBySize.set(fontSize, (lineCountBySize.get(fontSize) ?? 0) + 1)
+    }
   }
 
-  const linksFooter =
-    uniqueLinks.length > 0 ? ["", "Links:", ...uniqueLinks.map((link) => `- ${link}`)] : []
+  const byteLength = (): number => {
+    const headerBytes = headerLines().reduce((total, line) => total + lineBytes(line), 0)
+    const headingMarkBytes = [...buildHeadingLevels(volumeBySize)].reduce(
+      (total, [size, level]) => {
+        return total + (lineCountBySize.get(size) ?? 0) * headingMarks(level).length
+      },
+      0,
+    )
+    const linksHeadingBytes = LINKS_HEADING_LINES.reduce(
+      (total, line) => total + lineBytes(line),
+      0,
+    )
+    const footerBytes = linkUrls.size > 0 ? linksHeadingBytes + linkLineBytes : 0
 
-  return [
-    headerParts.join(" | "),
-    "",
-    ...itemsByPage.flatMap(renderPageSection),
-    ...linksFooter,
-  ].join("\n")
+    // The last line has no line break
+    return headerBytes + pageBytes + headingMarkBytes + footerBytes - 1
+  }
+
+  const toMarkdown = (): string => {
+    const headingLevels = buildHeadingLevels(volumeBySize)
+    const toMarkedLine = ({ text, fontSize }: RenderedLine): string => {
+      const level = fontSize === undefined ? undefined : headingLevels.get(fontSize)
+      return level ? `${headingMarks(level)}${text}` : text
+    }
+    const footerLines =
+      linkUrls.size > 0 ? [...LINKS_HEADING_LINES, ...[...linkUrls].map((url) => `- ${url}`)] : []
+
+    return [
+      ...headerLines(),
+      ...pagesWithText.flatMap(({ separatorLines, lines }) => {
+        return [...separatorLines, ...lines.map(toMarkedLine)]
+      }),
+      ...footerLines,
+    ].join("\n")
+  }
+
+  return { addPage, byteLength, toMarkdown, hasText: (): boolean => pagesWithText.length > 0 }
 }
 
 /** Result of PDF text extraction. `text` is the markdown rendition; `totalPages` lets a caller
@@ -550,52 +629,66 @@ const webLinkUrls = (
   })
 }
 
-/** Reads pages in order until the markdown rendition reaches MAX_INDEXED_PDF_BYTES or the page
- *  count reaches MAX_INDEXED_PDF_PAGES. The returned text can run past the byte cap by the last
- *  page read; the extraction child (pdf-extraction-requests.ts) cuts it to the cap. Every page read
- *  so far is rendered again after each page, so the work grows with the square of the pages read;
- *  the byte cap stops a text-heavy PDF after a few pages, and the page cap bounds a sparse one. */
-export const extractPdfIndexText = async (pdfData: Uint8Array): Promise<PdfTextResult> => {
+/** One page's text items and web links. The page's resources are freed even when the read fails. */
+const readPdfPage = async (
+  proxy: PDFDocumentProxy,
+  pageNumber: number,
+): Promise<{ pageItems: StructuredTextItem[]; pageLinkUrls: ReadonlyArray<string> }> => {
+  const page = await proxy.getPage(pageNumber)
+  try {
+    const pageItems = structuredPageItems(await page.getTextContent())
+    const pageLinkUrls = webLinkUrls(await page.getAnnotations())
+    return { pageItems, pageLinkUrls }
+  } finally {
+    page.cleanup()
+  }
+}
+
+/** The text of the pages one index read covered. `nextPage` is where the next read goes on, and is
+ *  absent once search has read all it keeps of the document's pages. */
+export type PdfIndexRead = PdfTextResult & Readonly<{ nextPage?: number | undefined }>
+
+/** Reads one stretch of a PDF for search, from `firstPage`, until its markdown rendition reaches
+ *  INDEX_READ_STOP_BYTES, it has read MAX_INDEX_READ_PAGES pages, or no page is left.
+ *  - The page that reaches the byte limit is returned whole, so the text can run past the limit by
+ *    that page, and by the whole footer of links. The child cuts only at MAX_INDEX_RESULT_BYTES.
+ *  - The byte limit ends a read only once a page has visible text, because until then the text is
+ *    empty, however large the links footer grows.
+ *  - Headings are ranked over the pages of this read alone.
+ *  - A `firstPage` past the last page, as when the file shrank since the read before, reads nothing
+ *    and returns no `nextPage`. */
+export const extractPdfIndexText = async (params: {
+  pdfData: Uint8Array
+  firstPage: number
+}): Promise<PdfIndexRead> => {
+  const { pdfData, firstPage } = params
+  // Opened again for each read, because the child keeps no document between requests
   const proxy = await createPdfDocumentProxy(pdfData)
   try {
     const meta = await getMeta(proxy)
     const totalPages = proxy.numPages
-    const pageLimit = Math.min(totalPages, MAX_INDEXED_PDF_PAGES)
-    const itemsByPage: StructuredTextItem[][] = []
-    const linksByPage: ReadonlyArray<string>[] = []
-    // Both are reassigned on each page:
-    // - the loop can end after any page;
-    // - the byte cap ends it only once a page has visible text, because until then the result
-    //   is empty, however large the links footer grows.
-    let rendition = ""
-    let hasContent = false
-    for (let pageNumber = 1; pageNumber <= pageLimit; pageNumber += 1) {
-      const page = await proxy.getPage(pageNumber)
-      try {
-        const pageItems = structuredPageItems(await page.getTextContent())
-        itemsByPage.push(pageItems)
-        hasContent ||= pageItems.some(hasVisibleText)
+    const lastSearchedPage = Math.min(totalPages, MAX_INDEXED_PDF_PAGES)
+    const lastPageOfRead = Math.min(lastSearchedPage, firstPage + MAX_INDEX_READ_PAGES - 1)
+    const rendition = createPdfRendition({ title: meta.info.Title, totalPages, firstPage })
 
-        linksByPage.push(webLinkUrls(await page.getAnnotations()))
-      } finally {
-        page.cleanup()
-      }
+    // Reassigned on each page, because the byte limit can end the read after any of them
+    let nextPage = firstPage
+    while (nextPage <= lastPageOfRead) {
+      rendition.addPage({ pageNumber: nextPage, ...(await readPdfPage(proxy, nextPage)) })
+      nextPage += 1
 
-      // Every page read so far is rendered again, because headings are ranked across all pages
-      // read and the links footer grows; the rendition is the measured budget.
-      rendition = reconstructPdfMarkdown({
-        title: meta.info.Title,
-        totalPages,
-        itemsByPage,
-        pdfLinks: linksByPage.flat(),
-      })
-      const reachedByteBudget =
-        hasContent && Buffer.byteLength(rendition, "utf8") >= MAX_INDEXED_PDF_BYTES
+      const reachedStopBytes =
+        rendition.hasText() && rendition.byteLength() >= INDEX_READ_STOP_BYTES
 
-      if (reachedByteBudget) break
+      if (reachedStopBytes) break
     }
-    // The title and link footer render without visible text, so hasContent comes from the items.
-    return { text: hasContent ? rendition : "", totalPages }
+
+    return {
+      // A title or a links footer without visible text is not worth a search result
+      text: rendition.hasText() ? rendition.toMarkdown() : "",
+      totalPages,
+      ...(nextPage <= lastSearchedPage ? { nextPage } : {}),
+    }
   } finally {
     await proxy.loadingTask.destroy()
   }
@@ -615,19 +708,16 @@ export const extractPdfText = async (pdfData: Uint8Array): Promise<PdfTextResult
     const { totalPages, items: itemsByPage } = await extractTextItems(proxy)
     const { links: linksByPage } = await extractLinks(proxy)
 
-    const hasContent = itemsByPage.flat().some(hasVisibleText)
-
-    if (!hasContent) return { text: "", totalPages }
-
-    return {
-      text: reconstructPdfMarkdown({
-        title: meta.info.Title,
-        totalPages,
-        itemsByPage,
-        pdfLinks: linksByPage.flat(),
-      }),
-      totalPages,
+    const rendition = createPdfRendition({ title: meta.info.Title, totalPages, firstPage: 1 })
+    for (const [pageIndex, pageItems] of itemsByPage.entries()) {
+      rendition.addPage({
+        pageNumber: pageIndex + 1,
+        pageItems,
+        pageLinkUrls: linksByPage[pageIndex] ?? [],
+      })
     }
+
+    return { text: rendition.hasText() ? rendition.toMarkdown() : "", totalPages }
   } finally {
     await proxy.loadingTask.destroy()
   }
