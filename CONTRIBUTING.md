@@ -670,15 +670,12 @@ surfaces. Use existing entries as a pattern:
    - Each new Variable or Secret gets a row in its table under
      [DEPLOY.md → CI/CD configuration](./DEPLOY.md#cicd-configuration).
 8. **Hosted templates** (`render.yaml` and the
-   [Railway template](#railway-template) table below) — a var goes in them
-   only when:
+   [Railway template](#railway-template) table below) — every optional var
+   they leave out is documented in both guides' Configuration sections by
+   reference to the remote guide's table. A var goes in them only when:
    - the image needs it at boot, or it has no derivation
    - it is a setting the maintainer chooses to pre-fill with the image's
      default, so a user can edit it in place
-
-   Every other optional var is documented in both guides' Configuration
-   sections by reference to the remote guide's table.
-
 9. **Registry manifest** (`server.json`) — an `environmentVariables` entry
    for a setting the `:latest` image reads, container-internal vars excepted.
    No drift test checks it.
@@ -736,7 +733,7 @@ re-publish it:
 
 - A pull request that edits either table says so in its description.
 - When the pull request merges, the maintainer re-publishes the template in
-  the Composer. Its Apply is the publish, with no separate step.
+  the Composer. The Composer's Apply is the publish, with no separate step.
 - Until the re-publish, the deploy form keeps showing the old text.
 
 Railway sends no update to a deployment made from a Docker-image template, so
