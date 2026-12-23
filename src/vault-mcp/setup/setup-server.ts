@@ -11,6 +11,7 @@ import env from "env-var"
 import { loadConfig, parseMemberSecrets, parsePublicUrl } from "../config.js"
 import { logger } from "../../logger.js"
 import { createClientIpResolver } from "../http/client-ip.js"
+import { KEEP_ALIVE_TIMEOUT_MS } from "../http/keep-alive.js"
 import { createErrorHandler } from "../http/middleware/error-handler.js"
 import { describeError } from "../../utils/describe-error.js"
 import { forbidCaching } from "../http/middleware/forbid-caching.js"
@@ -129,7 +130,7 @@ const startSetupServer = (): void => {
   // callback's error argument — it registers the callback as the server's
   // 'error' listener — so an unchecked callback would log "started" and
   // leave a process that serves nothing.
-  app.listen(port, host, (listenError?: Error) => {
+  const httpServer = app.listen(port, host, (listenError?: Error) => {
     if (listenError) {
       logger.error("setup server failed to listen", {
         host,
@@ -140,6 +141,7 @@ const startSetupServer = (): void => {
     }
     logger.info("setup server started", { host, port, setupUrl })
   })
+  httpServer.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS
 }
 
 // A config failure (loadConfig, the env reads above) throws before listen;
