@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import {
   assertHealthyEvalResult,
@@ -14,6 +15,9 @@ import {
 } from "../search-eval-plan.js"
 import type { JudgmentQuery } from "../search-eval-plan.js"
 import type { HybridSearchResult, SearchResult } from "../../src/vault-mcp/search/search-index.js"
+
+// Lets the warm-up tests replace the pause between searches.
+vi.mock("node:timers/promises", { spy: true })
 
 // Test-owned copy of the marker name the snapshot module writes.
 const SNAPSHOT_MARKER = ".search-eval-snapshot"
@@ -646,7 +650,17 @@ const searchResultAt = (path: string, kind: "note" | "file"): SearchResult => {
 }
 
 describe("searchUntilReranked", () => {
-  it("repeats the search until its results come back reranked", async () => {
+  /** Makes the pause between searches end at once. */
+  const stubPause = () => {
+    const pause = vi.mocked(delay).mockResolvedValue(undefined)
+    onTestFinished(() => {
+      pause.mockRestore()
+    })
+    return pause
+  }
+
+  it("repeats the search until its results come back reranked, a second apart", async () => {
+    const pause = stubPause()
     const runSearch = vi
       .fn()
       .mockResolvedValueOnce({ attempt: 1, reranked: false })
@@ -654,10 +668,13 @@ describe("searchUntilReranked", () => {
 
     expect(await searchUntilReranked(runSearch)).toEqual({ attempt: 2, reranked: true })
     expect(runSearch).toHaveBeenCalledTimes(2)
+    expect(pause).toHaveBeenCalledTimes(1)
+    expect(pause).toHaveBeenCalledWith(1_000)
   })
 
   it("repeats the search for two minutes, then returns the last one without a reranked result", async () => {
-    // Each search moves the clock, so the test waits only for the pause between the two.
+    stubPause()
+    // Each search moves the clock, so the test does not wait for the deadline.
     const clock = vi.spyOn(performance, "now").mockReturnValue(0)
     onTestFinished(() => clock.mockRestore())
     const runSearch = vi
