@@ -462,8 +462,8 @@ export type VaultConfig = Readonly<{
    *  Set via MAX_FILE_BYTES. */
   maxFileBytes: number
   /** The largest request body the proxy in front of the server passes on, or
-   *  undefined when no limit is known. The server uses it only to keep the size
-   *  an upload link states for an image or a PDF within what can reach it.
+   *  undefined when no limit is known. The server uses it only to cap the size
+   *  an upload link states and accepts for an image or a PDF.
    *  Set via PROXY_MAX_BODY_BYTES. */
   proxyMaxBodyBytes: number | undefined
   /** Byte budget for image output after downscale/recompress, in binary bytes
