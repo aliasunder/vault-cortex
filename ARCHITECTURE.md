@@ -610,16 +610,16 @@ Alongside tools, the server registers MCP **prompts** (`prompts/list` / `prompts
 
 Both models lazy-load on first use (~1–2 s cold start each, kept in memory after). The first load downloads each model in the table from a pinned Hugging Face commit, so every install that keeps the defaults runs the same weights. The files are kept in `models/` beside the search index, on the data volume, so a recreated container reuses them.
 
-Both models can be replaced, for a vault that is not in English ([steps](./deploy/remote/README.md#search-in-another-language)). A replacement is not pinned: an install keeps the version it first downloaded from `main`.
+Both models can be replaced, for a vault that is not in English. A replacement is not pinned: an install keeps the version it first downloaded from `main`.
 
-`EMBEDDING_MODEL` replaces the embedding model:
+`EMBEDDING_MODEL` replaces the embedding model ([steps](./deploy/remote/README.md#search-in-another-language)):
 
 - **Width:** a vector that is not `EMBEDDING_DIMENSIONS` wide is refused, which leaves search on keywords.
 - **Prefixes:** `EMBEDDING_QUERY_PREFIX` and `EMBEDDING_PASSAGE_PREFIX` are added as the model is called, so stored chunks, snippets and the reranker never see them.
 
-`RERANKER_MODEL` replaces the reranker, and `RERANKER_DTYPE` picks the precision of its weights:
+`RERANKER_MODEL` replaces the reranker ([steps](./deploy/remote/README.md#rerank-in-another-language)), and `RERANKER_DTYPE` picks the precision of its weights:
 
-- **Scores:** a model that returns anything but one score for a query and a text is refused, which leaves search on the fused order. A classifier with several labels would otherwise rank results by its first label.
+- **Scores:** a model that returns anything but one score for a query and a text is refused, which leaves search on the fused order.
 - **Memory recall:** the relevance floor in its [query pipeline](#memory) stays tuned to the default model's scores, so another model can keep more or fewer entries.
 
 ### Query fusion
