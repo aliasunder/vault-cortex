@@ -409,7 +409,7 @@ other client with 503. The page has these protections:
   check by a random single-use id that only a token-checked sign-in
   receives
 - **Rate-limited** — 5 requests per minute per client IP (an IPv6 client
-  by its /56), the same budget as the OAuth endpoints
+  by its /56), the same total as each OAuth endpoint
 - **Credentials are never stored or logged** — the Obsidian email and
   password go to Obsidian's API once; for a two-factor account they wait
   in memory for the code (5-minute expiry, single use) and are never
@@ -456,6 +456,16 @@ error:
   `CDN-Client-IP` is the only way to reach the server. Someone who shares
   the owner's IP or proxy can keep using up the limit, and the owner can't sign
   in while they do; `/mcp` is unaffected
+- **Another site's page gets only a share of the limit** — a page open in the
+  owner's browser sends its requests from the owner's IP. `/authorize`,
+  `/token`, `/register` and `/revoke` let such requests take at most 2 of the 5
+  a minute, and the consent form refuses them. The server recognizes them by
+  headers browsers add (`Origin`, `Sec-Fetch-*`, `Sec-Purpose`). Such a page can
+  still use up `/authorize`'s limit in two cases:
+  - for a minute after the owner clicks on it, because its requests then look
+    like a sign-in the owner opened
+  - on a port reached over plain http from another computer, because browsers
+    send fewer of those headers there
 - **Submission guessing is rate-limited** — `POST /oauth/decide` allows 5
   submissions per minute per client IP (an IPv6 client by its /56), bounding
   guesses of `MCP_AUTH_TOKEN` and of every member secret. The
@@ -483,9 +493,10 @@ error:
   reach a local install through DNS rebinding with a token it holds
 - **Failed sign-ins are rate-limited only for a short token** — when
   `MCP_AUTH_TOKEN` is under 32 characters, once one client IP (an IPv6
-  client by its /56) has 30 requests in a minute answered 401 or still
-  unanswered, that IP gets 429 for the rest of that minute, valid tokens
-  included. The server also warns at boot about a short token. A generated
+  client by its /56) has 30 requests with a token in a minute answered 401 or
+  still unanswered, that IP gets 429 for the rest of that minute, valid tokens
+  included. A request without a token guesses nothing and is not counted. The
+  server also warns at boot about a short token. A generated
   token (every install guide makes one of 256 random bits) cannot be guessed,
   so the limiter stays off and no one sharing the owner's IP or proxy can
   lock the owner's clients out

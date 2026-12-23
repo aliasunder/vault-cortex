@@ -883,10 +883,10 @@ same routes refuse two kinds of request:
 - one whose `Origin` header is not `PUBLIC_URL`'s origin, with **403**, as
   the Streamable HTTP spec requires; MCP clients send no `Origin`, so only
   browser pages are refused
-- any request from a client IP whose **401** answers and unfinished
-  requests this minute reach 30, answered **429** until the minute ends,
-  valid tokens included; this limiter runs only while `MCP_AUTH_TOKEN` is
-  under 32 characters, so a generated token leaves it off
+- any request with a token from a client IP whose refused tokens and
+  unfinished requests this minute reach 30, answered **429** until the minute
+  ends, valid tokens included; this limiter runs only while `MCP_AUTH_TOKEN`
+  is under 32 characters, so a generated token leaves it off
 
 Both layers verify JWTs with the same HMAC key (`MCP_AUTH_TOKEN`) and compare
 the static token with `safeEqual` from `src/auth.ts`.
@@ -1054,7 +1054,19 @@ Expired rows are removed two ways:
 **Rate limiting:** OAuth endpoints (`/token`, `/register`, `/authorize`,
 `/revoke`, `/oauth/decide`) allow 5 requests a minute per client IP, an IPv6
 client keyed by its /56; the setup page's own 5-per-minute limiter keys the
-same way. Three settings, read in this order, supply that IP:
+same way.
+
+A page on another site sends its requests from the address of the person who
+has it open, so it gets only a share of that person's limit:
+
+- `/token`, `/register`, `/authorize` and `/revoke` let such requests take 2 of
+  the 5. A second limiter ahead of the endpoint's own counts them, because one
+  counter cannot refuse a request without counting it.
+- `/oauth/decide` refuses them, because only the server's own page posts there.
+- `http/utils/is-other-site-request.ts` tells them from the person's own by the
+  headers browsers add.
+
+Three settings, read in this order, supply the client IP:
 
 - `TRUST_CDN_CLIENT_IP_HEADER`: the `CDN-Client-IP` header, which a rule on
   the CDN writes over any copy a client sent. It exists because a gateway
@@ -1090,8 +1102,8 @@ returning the 429.
 gave, because anyone can register or publish one:
 
 - **A malformed request** gets a 400 from `/authorize` itself.
-- **A denied consent** gets a page. The denial needs no token, so a page anyone
-  serves could submit it.
+- **A denied consent** gets a page. The denial needs no token, so it never sends
+  the browser to an address the client chose.
 - **An unusable metadata document** gets a page that names its host. The reason
   goes only to the log (`oauth_authorize_rejected`), because it could reveal the
   server's network.
