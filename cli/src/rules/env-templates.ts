@@ -147,9 +147,9 @@ FILE_TOOLS_ENABLED=true
 # agent that can run curl saves a large image, PDF or text file without
 # sending its bytes through the conversation. A link writes one file, once,
 # within 3 minutes, up to the sizes listed under MAX_FILE_BYTES. A proxy in
-# front of the server must pass those sizes on, or you set PROXY_MAX_BODY_BYTES
-# to its limit. A link's one-time code is its only credential, so /upload
-# answers without your MCP token.
+# front of the server must pass bodies of those sizes, or you set
+# PROXY_MAX_BODY_BYTES (below) to the proxy's limit. A link's one-time code is
+# its only credential, so /upload answers without your MCP token.
 # Needs the file tools and vault_write_file; read-only mode hides it.
 UPLOAD_LINKS_ENABLED=false
 # Run the server in read-only mode (default: false).
@@ -252,13 +252,13 @@ BIND_ADDRESS=127.0.0.1
 
 # Largest request body, in bytes, that the proxy or tunnel in front of the
 # server passes on (default: unset, so links take an image or PDF up to
-# MAX_FILE_BYTES). Set it when that limit is below MAX_FILE_BYTES and you
-# can't raise it, as with Cloudflare's 100 MB on the Free and Pro plans once
-# MAX_FILE_BYTES is above 100000000: links then take an image or PDF up to
-# this size, and the agent shrinks a larger file before sending it. A text
-# file's link keeps its 5 MiB limit, and a large MCP request can reach 5 MiB
-# too, so raise a proxy limit below that. 0 or a value that isn't a
-# whole number stops the server at startup.
+# MAX_FILE_BYTES). Set it when the proxy's limit is below MAX_FILE_BYTES and
+# you can't raise it: links then take an image or PDF up to this size, and
+# the agent is told that size before it sends. Cloudflare's Free and Pro
+# plans stop at 100 MB, so set 100000000 there once MAX_FILE_BYTES is above
+# it. A proxy limit under 5 MiB has to be raised instead: a text file's link
+# and a large MCP request need up to 5 MiB. 0 or a value that isn't a whole
+# number stops the server at startup.
 # PROXY_MAX_BODY_BYTES=100000000
 
 # Log verbosity: debug | info | warn | error (default: info).
@@ -408,9 +408,9 @@ FILE_TOOLS_ENABLED=true
 # agent that can run curl saves a large image, PDF or text file without
 # sending its bytes through the conversation. A link writes one file, once,
 # within 3 minutes, up to the sizes listed under MAX_FILE_BYTES. A proxy in
-# front of the server must pass those sizes on, or you set PROXY_MAX_BODY_BYTES
-# to its limit. A link's one-time code is its only credential, so /upload
-# answers without your MCP token.
+# front of the server must pass bodies of those sizes, or you set
+# PROXY_MAX_BODY_BYTES (below) to the proxy's limit. A link's one-time code is
+# its only credential, so /upload answers without your MCP token.
 # Needs the file tools and vault_write_file; read-only mode hides it.
 UPLOAD_LINKS_ENABLED=false
 # Run the server in read-only mode (default: false).
@@ -514,13 +514,13 @@ BIND_ADDRESS=
 
 # Largest request body, in bytes, that the proxy or tunnel in front of the
 # server passes on (default: unset, so links take an image or PDF up to
-# MAX_FILE_BYTES). Set it when that limit is below MAX_FILE_BYTES and you
-# can't raise it, as with Cloudflare's 100 MB on the Free and Pro plans once
-# MAX_FILE_BYTES is above 100000000: links then take an image or PDF up to
-# this size, and the agent shrinks a larger file before sending it. A text
-# file's link keeps its 5 MiB limit, and a large MCP request can reach 5 MiB
-# too, so raise a proxy limit below that. 0 or a value that isn't a
-# whole number stops the server at startup.
+# MAX_FILE_BYTES). Set it when the proxy's limit is below MAX_FILE_BYTES and
+# you can't raise it: links then take an image or PDF up to this size, and
+# the agent is told that size before it sends. Cloudflare's Free and Pro
+# plans stop at 100 MB, so set 100000000 there once MAX_FILE_BYTES is above
+# it. A proxy limit under 5 MiB has to be raised instead: a text file's link
+# and a large MCP request need up to 5 MiB. 0 or a value that isn't a whole
+# number stops the server at startup.
 # PROXY_MAX_BODY_BYTES=100000000
 
 # Log verbosity: debug | info | warn | error (default: info).
