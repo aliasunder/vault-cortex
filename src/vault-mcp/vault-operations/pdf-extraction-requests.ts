@@ -111,10 +111,12 @@ const replyToRequest = async (request: PdfRequest): Promise<PdfReply> => {
         fileBytes: asset.bytes,
       })
       // One page can expand far past the read's own byte limit. The cut happens here so the parent
-      // never receives more than search keeps of a file. `nextPage` goes back even after a cut,
-      // because the caller stops asking once it has that much text.
+      // never receives more than search keeps of a file. A cut read names no next page, because
+      // its text already holds all of that.
       const text = getUtf8BytePrefix(result.text, MAX_INDEX_RESULT_BYTES)
-      return { kind: "index-result", requestId, result: { ...result, text } }
+      const textWasCut = text.length < result.text.length
+      const nextPage = textWasCut ? undefined : result.nextPage
+      return { kind: "index-result", requestId, result: { ...result, text, nextPage } }
     }
     case "read": {
       const pdfData = toPdfData(asset.buffer)

@@ -256,7 +256,7 @@ describe("page replies", () => {
 })
 
 describe("index reads", () => {
-  it("cuts a page that expands past 4 MiB on a whole code point and still names the next page", async () => {
+  it("cuts a page that expands past 4 MiB on a whole code point and names no next page", async () => {
     const vaultPath = await mkdtemp(join(tmpdir(), "probe-pdf-index-cut-"))
     onTestFinished(() => rm(vaultPath, { recursive: true, force: true }))
     await writeFile(join(vaultPath, "wide.pdf"), buildMinimalPdf())
@@ -281,7 +281,7 @@ describe("index reads", () => {
     expect(reply).toEqual({
       kind: "index-result",
       requestId: 4,
-      result: { text: textBeforeBullet, totalPages: 90, nextPage: 41 },
+      result: { text: textBeforeBullet, totalPages: 90 },
     })
     expect(extractPdfIndexText).toHaveBeenCalledExactlyOnceWith({
       pdfData: new Uint8Array(buildMinimalPdf()),
