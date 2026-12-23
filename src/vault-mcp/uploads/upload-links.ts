@@ -126,6 +126,8 @@ export const createUploadLinks = ({
     ttlMinutes: UPLOAD_LINK_TTL_MINUTES,
     maxAttempts: MAX_UPLOAD_ATTEMPTS,
     maxImageOrPdfBytes: Math.min(maxFileBytes, proxyMaxBodyBytes ?? maxFileBytes),
+    // The proxy's limit does not lower this one, because vault_move_file also
+    // uses it to refuse giving a larger image or PDF another kind's extension.
     maxTextBytes: Math.min(maxFileBytes, mcpJsonBodyLimitBytes),
   }
 

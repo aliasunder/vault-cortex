@@ -454,10 +454,12 @@ export type VaultConfig = Readonly<{
    *  links aren't supported there).
    *  Set via WINDOWS_MODE; safe to leave on for any Windows setup. */
   windowsBindMount: boolean
-  /** Per-read byte cap for vault_read_file (memory guard), and the largest
-   *  file an upload link takes (5 MiB at most for anything but an image or a
-   *  PDF, and proxyMaxBodyBytes at most for those two); a PDF above it is found
-   *  in search by name only. Set via MAX_FILE_BYTES. */
+  /** Per-read byte cap for vault_read_file (memory guard); a PDF above it is
+   *  found in search by name only. It also caps what an upload link takes,
+   *  where a lower limit can apply:
+   *  - an image or a PDF: proxyMaxBodyBytes, when it is set
+   *  - any other file: 5 MiB
+   *  Set via MAX_FILE_BYTES. */
   maxFileBytes: number
   /** The largest request body the proxy in front of the server passes on, or
    *  undefined when no limit is known. The server uses it only to keep the size

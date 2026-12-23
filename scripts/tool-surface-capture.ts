@@ -253,17 +253,20 @@ export const measureErrorsSectionChars = (tool: Tool): number => {
 }
 
 /** The combos the size cap in `tool-surface-snapshot.test.ts` checks, which
- *  hold the five largest tool lists:
+ *  cover the largest tool lists:
  *  - default registers every tool a fresh install serves.
  *  - embedding-off renders the search tools' keyword-only text, which default
  *    never shows.
  *  - author-property adds vault_write_note's author bullet to default.
  *  - upload-links adds vault_get_upload_link and vault_write_file's sentence
  *    naming it.
- *  - embedding-off+upload-links holds both of the two before it.
+ *  - embedding-off+upload-links holds the changes of embedding-off and of
+ *    upload-links.
  *
- *  Every other combo drops tools, cross-references, or Errors entries from one
- *  of these five, so its total is smaller than a checked total. Its average per
+ *  proxy-body-limit's total equals that of upload-links, because it only swaps
+ *  one eight-digit number for another. Every other combo drops tools,
+ *  cross-references, or Errors entries from one of these five, so its total is
+ *  smaller than a checked total. Its average per
  *  tool can still exceed that cap's `CHARS_PER_TOOL_ALLOWANCE` (memory-off
  *  drops five small tools), so the allowance bounds the checked lists, not
  *  every combo's average. */

@@ -129,8 +129,9 @@ services:
       MAX_FILE_BYTES: ${MAX_FILE_BYTES:-52428800}
       # API Gateway refuses a request body over 10 MiB, a quota AWS doesn't
       # raise (https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-quotas.html).
-      # Upload links state this as the most an image or PDF may hold, so an
-      # agent shrinks a larger file before it sends it.
+      # Upload links state this, or MAX_FILE_BYTES when that is lower, as the
+      # most an image or PDF may hold, so an agent shrinks a larger file before
+      # it sends it.
       PROXY_MAX_BODY_BYTES: "10485760"
       MAX_IMAGE_OUTPUT_BYTES: ${MAX_IMAGE_OUTPUT_BYTES:-49152}
       MAX_PDF_RENDER_PAGES: ${MAX_PDF_RENDER_PAGES:-5}
