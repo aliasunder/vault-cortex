@@ -476,6 +476,19 @@ describe("extractPdfIndexText", () => {
     expect(requestedPages).toEqual([1_999, 2_000])
   })
 
+  it("reads nothing and names no next page when the document ends before the first page asked for", async () => {
+    const { requestedPages } = stubPagedDocument({
+      title: "Shrunk",
+      pages: [{ items: buildPageItems(["Only page"]), linkUrls: [] }],
+    })
+
+    expect(await extractPdfIndexText({ pdfData: new Uint8Array(), firstPage: 14 })).toEqual({
+      text: "",
+      totalPages: 1,
+    })
+    expect(requestedPages).toEqual([])
+  })
+
   it("returns no text for 500 textless pages and still names the page to go on from", async () => {
     const pages = Array.from({ length: 501 }, () => ({ items: [], linkUrls: [] }))
     stubPagedDocument({ title: "Scans", pages })

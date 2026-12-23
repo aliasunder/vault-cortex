@@ -5097,6 +5097,13 @@ describe("rebuildFromVault deferred PDF content", () => {
 })
 
 describe("a long PDF's later pages", () => {
+  const EMBEDDING_VECTOR = new Float32Array(384).fill(0.1)
+  const createEmbedder = () => ({
+    ...DEFAULT_MODEL_STUB,
+    embedPassage: vi.fn(async (): Promise<Float32Array> => EMBEDDING_VECTOR),
+    embedPassages: vi.fn(async (texts: readonly string[]) => texts.map(() => EMBEDDING_VECTOR)),
+  })
+
   const createLongPdfFixture = async (embedder?: Parameters<typeof createSearchIndex>[1]) => {
     const directory = await mkdtemp(join(tmpdir(), "pdf-later-pages-"))
     onTestFinished(() => rm(directory, { recursive: true, force: true }))
@@ -5129,29 +5136,22 @@ describe("a long PDF's later pages", () => {
         .all()
         .map((deepPart) => deepPart.content)
     }
-    return { vaultPath, search, database, rebuild, searchRows, deepTexts }
+    return { vaultPath, databasePath, search, database, rebuild, searchRows, deepTexts }
   }
 
   it(
     "are found by keyword after the PDF pass, and the search row and its vectors stay the first read's",
     { timeout: 20_000 },
     async () => {
-      const embedder = {
-        ...DEFAULT_MODEL_STUB,
-        embedPassage: vi.fn(async () => new Float32Array(384).fill(0.1)),
-        embedPassages: vi.fn(async (texts: readonly string[]) => {
-          return texts.map(() => new Float32Array(384).fill(0.1))
-        }),
-      }
-      const fixture = await createLongPdfFixture(embedder)
+      const fixture = await createLongPdfFixture(createEmbedder())
       // Pages 1 to 13 fill the 100 KiB search row; the marker is on page 33 of 40
       const lastLines = Array.from({ length: 40 }, (_, pageIndex) => {
         return pageIndex === 32 ? "lateamethyst marker" : `end of page ${pageIndex + 1}`
       })
       await writeFile(join(fixture.vaultPath, "Manual.pdf"), buildLongTextPdf(lastLines))
 
-      const firstRebuild = await fixture.rebuild(createTestPdfExtractor(fixture.vaultPath))
-      await Promise.all([firstRebuild.embedding, firstRebuild.pdfPass])
+      const rebuilt = await fixture.rebuild(createTestPdfExtractor(fixture.vaultPath))
+      await rebuilt.pdfPass
 
       const [searchRow] = fixture.database
         .prepare<[], { content: string }>("SELECT content FROM file_content")
@@ -5159,31 +5159,212 @@ describe("a long PDF's later pages", () => {
       expect(Buffer.byteLength(searchRow?.content ?? "")).toBe(102_400)
       expect(searchRow?.content).not.toContain("lateamethyst")
       expect(await hybridSearchPaths(fixture.search, "lateamethyst marker")).toEqual(["Manual.pdf"])
-      expect(
-        fixture
-          .deepTexts()
-          .join("")
-          .match(/end of page \d+$/gm)
-          ?.at(-1),
-      ).toBe("end of page 40")
+      // The search row's cut falls inside page 13, so the deep parts start with that page's end
+      const lastLinesFromPage13 = lastLines.slice(12)
+      const isPageEnd = (line: string): boolean => /^(end of page|lateamethyst)/.test(line)
+      expect(fixture.deepTexts().join("").split("\n").filter(isPageEnd)).toEqual(
+        lastLinesFromPage13,
+      )
       expect(
         fixture.database
           .prepare(
-            "SELECT COUNT(*) AS count FROM file_content_chunks WHERE chunk_text LIKE '%lateamethyst%'",
+            `SELECT COUNT(*) > 0 AS firstReadHasChunks,
+                    SUM(chunk_text LIKE '%lateamethyst%') AS laterPageChunks
+             FROM file_content_chunks WHERE file_path = 'Manual.pdf'`,
           )
           .get(),
-      ).toEqual({ count: 0 })
-
-      embedder.embedPassage.mockClear()
-      embedder.embedPassages.mockClear()
-      const secondRebuild = await fixture.rebuild(createTestPdfExtractor(fixture.vaultPath))
-      await Promise.all([secondRebuild.embedding, secondRebuild.pdfPass])
-
-      expect(embedder.embedPassage).not.toHaveBeenCalled()
-      expect(embedder.embedPassages).not.toHaveBeenCalled()
-      expect(await hybridSearchPaths(fixture.search, "lateamethyst marker")).toEqual(["Manual.pdf"])
+      ).toEqual({ firstReadHasChunks: 1, laterPageChunks: 0 })
     },
   )
+
+  it("are stored again by the next rebuild, which embeds nothing", async () => {
+    const embedder = createEmbedder()
+    const fixture = await createLongPdfFixture(embedder)
+    await writeFile(join(fixture.vaultPath, "Manual.pdf"), "controlled PDF bytes")
+    const extractForIndex = vi.fn<PdfExtractor["extractForIndex"]>(async ({ firstPage }) => {
+      return {
+        status: "extracted",
+        result:
+          firstPage === 1
+            ? { text: "first pages", totalPages: 60, nextPage: 20 }
+            : { text: "later pages", totalPages: 60 },
+      }
+    })
+    const pdfExtractor = { ...unusedPdfExtractor, extractForIndex }
+
+    const firstRebuild = await fixture.rebuild(pdfExtractor)
+    await firstRebuild.pdfPass
+    expect(embedder.embedPassage).toHaveBeenCalledExactlyOnceWith("Manual\n\nfirst pages")
+    embedder.embedPassage.mockClear()
+    const secondRebuild = await fixture.rebuild(pdfExtractor)
+    await secondRebuild.pdfPass
+
+    expect(extractForIndex.mock.calls.map(([{ firstPage }]) => firstPage)).toEqual([1, 20, 1, 20])
+    expect(fixture.deepTexts()).toEqual(["later pages"])
+    expect(embedder.embedPassage).not.toHaveBeenCalled()
+    expect(embedder.embedPassages).not.toHaveBeenCalled()
+  })
+
+  it("are stored while the first reads are still being embedded", async () => {
+    const embeddingFinished = Promise.withResolvers<Float32Array>()
+    onTestFinished(() => embeddingFinished.resolve(EMBEDDING_VECTOR))
+    const embedder = createEmbedder()
+    embedder.embedPassage.mockImplementationOnce(() => embeddingFinished.promise)
+    const fixture = await createLongPdfFixture(embedder)
+    await writeFile(join(fixture.vaultPath, "Manual.pdf"), "controlled PDF bytes")
+    const storedVectors = () => {
+      return fixture.database.prepare("SELECT COUNT(*) AS count FROM file_content_vectors").get()
+    }
+
+    const rebuilt = await fixture.rebuild({
+      ...unusedPdfExtractor,
+      extractForIndex: async ({ firstPage }) => ({
+        status: "extracted",
+        result:
+          firstPage === 1
+            ? { text: "first pages", totalPages: 60, nextPage: 20 }
+            : { text: "later pages", totalPages: 60 },
+      }),
+    })
+    await vi.waitFor(() => expect(fixture.deepTexts()).toEqual(["later pages"]))
+    expect(storedVectors()).toEqual({ count: 0 })
+
+    embeddingFinished.resolve(EMBEDDING_VECTOR)
+    await rebuilt.pdfPass
+    expect(storedVectors()).toEqual({ count: 1 })
+  })
+
+  it("are stored before the PDF pass logs that it is complete", async () => {
+    const fixture = await createLongPdfFixture()
+    await writeFile(join(fixture.vaultPath, "Manual.pdf"), "controlled PDF bytes")
+    const deepTextsAtCompletion: string[][] = []
+    const infoSpy = vi.spyOn(logger, "info").mockImplementation((message) => {
+      if (message === "PDF content pass complete") deepTextsAtCompletion.push(fixture.deepTexts())
+    })
+    const laterRead = Promise.withResolvers<undefined>()
+    const laterReadRequested = Promise.withResolvers<undefined>()
+    onTestFinished(() => {
+      infoSpy.mockRestore()
+      laterRead.resolve(undefined)
+    })
+
+    const rebuilt = await fixture.rebuild({
+      ...unusedPdfExtractor,
+      extractForIndex: async ({ firstPage }) => {
+        if (firstPage === 1) {
+          return {
+            status: "extracted",
+            result: { text: "first pages", totalPages: 60, nextPage: 20 },
+          }
+        }
+        laterReadRequested.resolve(undefined)
+        await laterRead.promise
+        return { status: "extracted", result: { text: "later pages", totalPages: 60 } }
+      },
+    })
+    await laterReadRequested.promise
+    // Every promise callback queued so far runs before this turn of the event loop, so a log line
+    // that did not wait for the later pages would be out by now
+    await setImmediateAsync()
+    expect(deepTextsAtCompletion).toEqual([])
+
+    laterRead.resolve(undefined)
+    await rebuilt.pdfPass
+    expect(deepTextsAtCompletion).toEqual([["later pages"]])
+  })
+
+  it("are not requested when the first read's bytes alone fill the 4 MiB search keeps", async () => {
+    const fixture = await createLongPdfFixture()
+    await writeFile(join(fixture.vaultPath, "Huge page.pdf"), "controlled PDF bytes")
+    // 4 MiB counted in bytes, and a third of that counted in characters
+    const firstRead = "•".repeat(1_398_102)
+    const extractForIndex = vi.fn<PdfExtractor["extractForIndex"]>(async () => {
+      return { status: "extracted", result: { text: firstRead, totalPages: 60, nextPage: 2 } }
+    })
+
+    const rebuilt = await fixture.rebuild({ ...unusedPdfExtractor, extractForIndex })
+    await rebuilt.pdfPass
+
+    expect(extractForIndex).toHaveBeenCalledExactlyOnceWith(
+      { path: "Huge page.pdf", firstPage: 1 },
+      logger,
+    )
+  })
+
+  it("stay with their own PDF when another PDF, whose parts were stored first, is removed", async () => {
+    const fixture = await createLongPdfFixture()
+    const publishFirstRead = (path: string) => {
+      return fixture.search.upsertFileContent(
+        { filePath: path, rawContent: `${path} first pages`, fileStat: testStat(1000, 14) },
+        logger,
+      )
+    }
+    const storeLaterPages = async (path: string, sourceVersion: symbol): Promise<void> => {
+      await fixture.search.readPdfLaterPages(
+        {
+          path,
+          nextPage: 20,
+          firstReadBytes: 20,
+          sourceVersion,
+          pdfExtractor: {
+            extractForIndex: async () => ({
+              status: "extracted",
+              result: { text: `${path} later pages`, totalPages: 60 },
+            }),
+          },
+        },
+        logger,
+      )
+    }
+    // The kept PDF has the lower rowid, so its parts belong before the ones already stored
+    const keptVersion = publishFirstRead("Kept.pdf")
+    const removedVersion = publishFirstRead("Removed.pdf")
+    await storeLaterPages("Removed.pdf", removedVersion)
+    await storeLaterPages("Kept.pdf", keptVersion)
+    expect(fixture.deepTexts()).toEqual(["Kept.pdf later pages", "Removed.pdf later pages"])
+
+    fixture.search.removeFileContent({ filePath: "Removed.pdf" }, logger)
+
+    expect(fixture.deepTexts()).toEqual(["Kept.pdf later pages"])
+  })
+
+  it("are not stored, with a warning, when the PDF's search row is missing from the index", async () => {
+    const fixture = await createLongPdfFixture()
+    const warnSpy = vi.spyOn(logger, "warn")
+    onTestFinished(() => warnSpy.mockRestore())
+    const sourceVersion = fixture.search.upsertFileContent(
+      { filePath: "Manual.pdf", rawContent: "first pages", fileStat: testStat(1000, 14) },
+      logger,
+    )
+    const writableDatabase = new Database(fixture.databasePath)
+    onTestFinished(() => {
+      writableDatabase.close()
+    })
+    // Another connection removes the row, so the index still holds the version it published
+    writableDatabase.prepare("DELETE FROM file_content WHERE path = 'Manual.pdf'").run()
+
+    await fixture.search.readPdfLaterPages(
+      {
+        path: "Manual.pdf",
+        nextPage: 20,
+        firstReadBytes: 11,
+        sourceVersion,
+        pdfExtractor: {
+          extractForIndex: async () => ({
+            status: "extracted",
+            result: { text: "later pages", totalPages: 60 },
+          }),
+        },
+      },
+      logger,
+    )
+
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("PDF's later pages could not be stored", {
+      path: "Manual.pdf",
+      error: "[Error]: the file has no search row to append deep parts to",
+    })
+    expect(fixture.deepTexts()).toEqual([])
+  })
 
   it("are requested only once every PDF's first read is published", async () => {
     const fixture = await createLongPdfFixture()
@@ -5272,22 +5453,22 @@ describe("a long PDF's later pages", () => {
   it("are appended after the part of the first read that its search row left out", async () => {
     const fixture = await createLongPdfFixture()
     const firstRead = `${"first ".repeat(17_066)}\n${"tail of the last page ".repeat(1_000)}`
-    const laterReads = [`${"second ".repeat(20_000)}`, "third"]
     const extractForIndex = vi
       .fn<PdfExtractor["extractForIndex"]>()
       .mockResolvedValueOnce({
         status: "extracted",
-        result: { text: laterReads[0] ?? "", totalPages: 60, nextPage: 40 },
+        result: { text: "second ".repeat(20_000), totalPages: 60, nextPage: 40 },
       })
       .mockResolvedValueOnce({
         status: "extracted",
-        result: { text: laterReads[1] ?? "", totalPages: 60 },
+        result: { text: "third", totalPages: 60 },
       })
     const sourceVersion = fixture.search.upsertFileContent(
       { filePath: "Manual.pdf", rawContent: firstRead, fileStat: testStat(1000, 14) },
       logger,
     )
-    const partsOfFirstRead = fixture.deepTexts()
+    const partOfFirstRead = "tail of the last page ".repeat(1_000)
+    expect(fixture.deepTexts()).toEqual([partOfFirstRead])
     const rowBefore = fixture.searchRows()
 
     await fixture.search.readPdfLaterPages(
@@ -5301,14 +5482,12 @@ describe("a long PDF's later pages", () => {
       logger,
     )
 
-    const deepTexts = fixture.deepTexts()
-    expect(partsOfFirstRead).toEqual(["tail of the last page ".repeat(1_000)])
-    expect(deepTexts.slice(0, 1)).toEqual(partsOfFirstRead)
-    expect(deepTexts.slice(1).join("")).toBe(laterReads.join(""))
-    expect(deepTexts.slice(1).map((text) => Buffer.byteLength(text) <= 102_400)).toEqual([
-      true,
-      true,
-      true,
+    // The second read is cut after the last word that ends within 102,400 bytes
+    expect(fixture.deepTexts()).toEqual([
+      partOfFirstRead,
+      "second ".repeat(14_628),
+      "second ".repeat(5_372),
+      "third",
     ])
     expect(fixture.searchRows()).toEqual(rowBefore)
   })

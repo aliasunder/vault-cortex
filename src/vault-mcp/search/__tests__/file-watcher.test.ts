@@ -1763,6 +1763,34 @@ describe("file watcher — obsolete events and embedding queues", () => {
     await vi.waitFor(() => expect(deepTexts()).toEqual([{ content: "later pages" }]))
   })
 
+  it("asks for no later page when a changed PDF's first read alone fills 4 MiB", async () => {
+    // 4 MiB counted in bytes, and a third of that counted in characters
+    const firstRead = "•".repeat(1_398_102)
+    const extractForIndex = vi.fn<PdfExtractor["extractForIndex"]>(async () => {
+      return { status: "extracted", result: { text: firstRead, totalPages: 60, nextPage: 2 } }
+    })
+    const debugSpy = vi.spyOn(logger, "debug")
+    onTestFinished(() => debugSpy.mockRestore())
+    const { testVault, fire } = await createControlledWatcher(undefined, {
+      pdfExtractor: { ...unusedPdfExtractor, extractForIndex },
+    })
+    await writeFile(join(testVault, "Huge page.pdf"), "controlled PDF bytes")
+
+    await fire("add", "Huge page.pdf")
+    // Logged once the later-pages queue is done with the PDF, which no caller waits for
+    await vi.waitFor(() => {
+      expect(debugSpy).toHaveBeenCalledWith("read a PDF's later pages", {
+        path: "Huge page.pdf",
+        textBytes: 4_194_306,
+      })
+    })
+
+    expect(extractForIndex).toHaveBeenCalledExactlyOnceWith(
+      { path: "Huge page.pdf", firstPage: 1, coalesce: true },
+      logger,
+    )
+  })
+
   it("drops a long PDF's later text once the PDF is replaced by a short one", async () => {
     const extractForIndex = vi
       .fn<PdfExtractor["extractForIndex"]>()

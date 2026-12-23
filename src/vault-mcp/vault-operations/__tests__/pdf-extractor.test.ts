@@ -1433,6 +1433,27 @@ describe("PDF extraction ownership", () => {
     })
   })
 
+  it("cancels a changed PDF's queued read of later pages and serves the change", async () => {
+    const { extractor, child } = startControlledExtractor()
+    const active = extractor.extractForIndex({ path: "active.pdf", firstPage: 1 }, logger)
+    const laterPages = extractor.extractForIndex({ path: "changed.pdf", firstPage: 14 }, logger)
+    const changedFile = extractor.extractForIndex(
+      { path: "changed.pdf", firstPage: 1, coalesce: true },
+      logger,
+    )
+
+    expect(await laterPages).toEqual({ status: "cancelled" })
+    await ready(child)
+    finishIndex(child, 0, "active")
+    expect(await active).toEqual({ status: "extracted", result: { text: "active", totalPages: 1 } })
+    await vi.waitFor(() => expect(child.send).toHaveBeenCalledTimes(2))
+    finishIndex(child, 2, "changed file")
+    expect(await changedFile).toEqual({
+      status: "extracted",
+      result: { text: "changed file", totalPages: 1 },
+    })
+  })
+
   it("coalesces only the queued index update for the same PDF", async () => {
     const { extractor, child } = startControlledExtractor()
     const active = extractor.extractForIndex({ path: "same.pdf", firstPage: 1 }, logger)
