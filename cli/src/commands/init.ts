@@ -311,12 +311,15 @@ const buildStartQuestion = (params: {
 }
 
 /**
- * Offers to start the container, walking a gate ladder where each failed
- * gate degrades to instructions instead of an error: daemon running → the name
- * was checked for another install → the CLI may run the install → user consents → the shared start sequence. It calls
- * start, not recreate, because init prints the outcome in its connect message,
- * setup mode included. Returns the start sequence's outcome, "not-started"
- * when it never ran, or "refused" for an install start would refuse too.
+ * Offers to start the container when these checks pass, in this order. A
+ * failed one prints what to do next, and init still exits 0:
+ * 1. Docker is running, asked here so the message can name the start command;
+ * 2. the name was checked for another install;
+ * 3. the CLI may run the install.
+ * It calls start, not recreate, because init prints the outcome in its connect
+ * message, setup mode included. Returns the start sequence's outcome,
+ * "not-started" when it never ran, or "refused" for an install start would
+ * refuse too.
  */
 const offerDockerRun = async (
   params: { deployment: Deployment; nameChecked: boolean },

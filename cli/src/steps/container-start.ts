@@ -444,6 +444,8 @@ const start = async (
   const { prompts, docker, fetchFn } = deps
   const { mode, instanceName, envFilePath, targetDir } = deployment
 
+  // By now every caller has saved its change or pulled its image, so a restart
+  // is all that is left to run.
   if (!(await checkPort({ deployment, finishCommand: "restart" }, deps))) return "not-started"
 
   // docker run --env-file keeps quotes as part of a value, so the .env's
@@ -457,13 +459,12 @@ const start = async (
     return "not-started"
   }
 
-  // `docker rm -f` on a missing container exits non-zero on engines < 23,
-  // so the bare return value can't distinguish "nothing to remove" from a
-  // real failure — only treat removal as failed when a container exists.
-  // Proceeding after a genuine failure would surface as a confusing
-  // "container name already in use" from docker run. The ID is the one the
-  // caller's check read, so a container another command put under the
-  // name since then is never removed.
+  // - Nothing is removed when no container exists, because `docker rm -f` on a
+  //   missing one fails on engines before 23.
+  // - A failed removal stops here, because docker run would then fail with a
+  //   confusing "container name already in use".
+  // - The ID is the one the caller's check read, so a container another command
+  //   put under the name since then is never removed.
   if (container && !docker.stopAndRemoveContainer(container.id)) {
     prompts.error(buildContainerRemovalFailedMessage(instanceName))
     return "not-started"

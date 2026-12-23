@@ -272,33 +272,33 @@ const resolveRerunIdentity = async (
   const carried = readCarriedIdentity(existingEnvValues, mode)
   const carriedNameRead = readEnvInstanceName(existingEnvValues)
 
-  // An invalid kept name gets the error every other command gives it before
-  // init asks anything more, since the re-run would carry it into the new .env.
+  // Each value the re-run would carry into the new .env is checked before init
+  // asks anything more, and an invalid one gets the error every other command
+  // gives it.
   if (carriedNameRead.kind === "invalid") {
     prompts.error(describeEnvFix({ problem: carriedNameRead.message, targetDir }))
     return { kind: "exit" }
   }
   const carriedName = carriedNameRead.instanceName
-  // The same holds for a kept port, unless --port replaces it.
+  // --port replaces a kept port, so the kept one is checked only without it.
   const carriedPortRead = readEnvPort(existingEnvValues)
 
   if (carriedPortRead.kind === "invalid" && !flags.port) {
     prompts.error(describeEnvFix({ problem: carriedPortRead.message, targetDir }))
     return { kind: "exit" }
   }
-  // The same holds for a kept bind address, which no flag replaces. Without
-  // this check, start refuses it only after the overwrite has already
-  // replaced the old .env and its token.
+  // No flag replaces a kept bind address. Without this check, start refuses it
+  // only after the overwrite has already replaced the old .env and its token.
   const carriedBindAddressRead = readEnvBindAddress(existingEnvValues, mode)
 
   if (carriedBindAddressRead.kind === "invalid") {
     prompts.error(describeEnvFix({ problem: carriedBindAddressRead.message, targetDir }))
     return { kind: "exit" }
   }
-  // The same holds for a kept local PUBLIC_URL that --port does not rewrite,
-  // because the server refuses to boot on a malformed one or on plain http at
-  // another address. withPublicUrlOverride rewrites a localhost URL that names
-  // the kept port, even http://localhost:80a beside PORT=80a.
+  // A kept local PUBLIC_URL is checked when --port does not rewrite it, because
+  // the server refuses to boot on a malformed one or on plain http at another
+  // address. withPublicUrlOverride rewrites a localhost URL that names the kept
+  // port, even http://localhost:80a beside PORT=80a.
   const publicUrlFollowsFlagPort = Boolean(
     withPublicUrlOverride({ overrides: flagOverrides, envContent: existingEnvContent }).PUBLIC_URL,
   )
@@ -343,6 +343,7 @@ type NewInstallContext = {
   flags: InstanceIdentityFlags
   /** The .env settings the flags give. */
   flagSettings: Record<string, string>
+  /** Empty when Docker can't list them; a start checks the port again. */
   publishedPorts: ReadonlyArray<PublishedPort>
 }
 

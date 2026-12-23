@@ -76,7 +76,7 @@ export type InitializedDir = {
 }
 
 /**
- * Light gate for commands that use an existing deployment without starting a container:
+ * Reads an install's folder and .env, with only the checks every command needs:
  * - resolves --dir and confirms an init'd .env exists;
  * - reads INSTANCE_NAME, so an invalid name stops every command before it touches Docker.
  * Full start-readiness validation lives in buildDeployment.

@@ -107,8 +107,8 @@ export const runDown = async (flags: DownFlags, deps: DownDeps): Promise<number>
 
   prompts.intro("vault-cortex down")
 
-  // Teardown only needs to confirm this is an init'd directory — the full
-  // .env validation (PORT, VAULT_PATH, PUBLIC_URL) guards container starts.
+  // The full .env validation (PORT, VAULT_PATH, PUBLIC_URL) guards container
+  // starts, so down skips it.
   const resolved = resolveInstallToStopOrRead({ command: "down", requestedDir: flags.dir }, deps)
 
   if (!resolved) return 1

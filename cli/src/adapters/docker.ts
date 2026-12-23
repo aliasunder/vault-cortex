@@ -641,6 +641,8 @@ export const parsePublishedHostPorts = (params: {
     ...records.map((record) => record.containerId),
     ...readRemovedContainerIds(stderr),
   ]
+  // Docker lists each ID once, so equal counts with every ID present mean each
+  // is accounted for exactly once.
   const accountsForEachOnce =
     accountedIds.length === containerIds.length &&
     containerIds.every((containerId) => accountedIds.includes(containerId))
