@@ -277,12 +277,18 @@ export const listOfferedSettings = (mode: Mode): OptionalSetting[] => {
 /** A setting's chooser hint: its variable, its current .env value, and a note while a toggle it needs is off. */
 export const describeSettingHint = (setting: OptionalSetting, envValues: EnvValues): string => {
   const currentValue = readEnvValue(envValues, setting.name)
+  const valueHint = `${setting.name} · currently ${currentValue || "not set"}`
+
+  if (!setting.requiresToggle) return valueHint
+
   const requiredToggle = OPTIONAL_SETTINGS.find(
     (candidate) => candidate.name === setting.requiresToggle,
   )
   const requiredToggleOff =
     requiredToggle &&
     effectiveSettingValue(requiredToggle, readEnvValue(envValues, requiredToggle.name)) === "false"
-  const dependencyNote = requiredToggleOff ? ` · not used while ${requiredToggle.label} is off` : ""
-  return `${setting.name} · currently ${currentValue || "not set"}${dependencyNote}`
+
+  return requiredToggleOff
+    ? `${valueHint} · not used while ${requiredToggle.label} is off`
+    : valueHint
 }

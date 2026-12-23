@@ -173,7 +173,14 @@ const readSyncMode = (env: Record<string, string | undefined>): SyncMode => {
 /** True when the Sync client never uploads. Obsidian Sync then holds no copy of what an agent
  *  writes, and a newer version from another device replaces it with no conflict copy. */
 const isOneWaySync = (syncMode: SyncMode | undefined): boolean => {
-  return syncMode === "pull-only" || syncMode === "mirror-remote"
+  switch (syncMode) {
+    case "pull-only":
+    case "mirror-remote":
+      return true
+    case "bidirectional":
+    case undefined:
+      return false
+  }
 }
 
 // 32 hex characters carry 128 bits, past guessing. Every documented install
@@ -540,6 +547,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
 
   const obsidianSyncEnabled = envVar.from(env).get("OBSIDIAN_SYNC").default("false").asBool()
   const syncStateDbPath = envVar.from(env).get("SYNC_STATE_DB_PATH").asString() || undefined
+
   // The local image runs no Sync client, so a SYNC_MODE there means nothing.
   const syncMode = obsidianSyncEnabled ? readSyncMode(env) : undefined
 
@@ -647,8 +655,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     .default("false")
     .asBool()
 
-  // A blank value turns the author default off, as unset does.
-  const authorProperty = envVar.from(env).get("AUTHOR_PROPERTY").asString()?.trim() || undefined
+  const authorProperty = readBlankAsUnset(env, "AUTHOR_PROPERTY").asString()
 
   return Object.freeze({
     memoryEnabled,
