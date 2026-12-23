@@ -58,7 +58,7 @@ export const createOAuthRoutes = ({
   const router = Router()
 
   const isFromOtherSite = (req: Request): boolean => {
-    return isOtherSiteRequest({ headers: req.headers, serverOrigin: serverUrl.origin })
+    return isOtherSiteRequest({ headers: req.headers, serverUrl })
   }
 
   /** For the consent form, which only the server's own page posts. */

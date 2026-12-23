@@ -464,8 +464,8 @@ error:
   still use up `/authorize`'s limit in two cases:
   - for a minute after the owner clicks on it, because its requests then look
     like a sign-in the owner opened
-  - on a port reached over plain http from another computer, because browsers
-    send fewer of those headers there
+  - on a remote server whose port answers over plain http, because browsers send
+    fewer of those headers there
 - **Submission guessing is rate-limited** — `POST /oauth/decide` allows 5
   submissions per minute per client IP (an IPv6 client by its /56), bounding
   guesses of `MCP_AUTH_TOKEN` and of every member secret. The

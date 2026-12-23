@@ -2,7 +2,8 @@ import type { IncomingHttpHeaders } from "node:http"
 import { describe, expect, it } from "vitest"
 import { isOtherSiteRequest } from "../is-other-site-request.js"
 
-const SERVER_ORIGIN = "https://vault.example.com"
+const SERVER_URL = new URL("https://vault.example.com")
+const LOCAL_SERVER_URL = new URL("http://localhost:8000")
 const OTHER_ORIGIN = "https://other-site.example"
 
 type RequestCase = { label: string; headers: IncomingHttpHeaders }
@@ -65,7 +66,7 @@ const PERSON_AND_PROGRAM_REQUESTS: RequestCase[] = [
   {
     label: "the server's own form",
     headers: {
-      origin: SERVER_ORIGIN,
+      origin: SERVER_URL.origin,
       "sec-fetch-site": "same-origin",
       "sec-fetch-user": "?1",
     },
@@ -77,7 +78,7 @@ const PERSON_AND_PROGRAM_REQUESTS: RequestCase[] = [
   },
   {
     label: "the server's form, no Sec-Fetch headers",
-    headers: { origin: SERVER_ORIGIN },
+    headers: { origin: SERVER_URL.origin },
   },
   {
     label: "a sign-in opened by a click in a web app",
@@ -97,10 +98,30 @@ const PERSON_AND_PROGRAM_REQUESTS: RequestCase[] = [
 
 describe("isOtherSiteRequest", () => {
   it.each(OTHER_SITE_REQUESTS)("is true for $label", ({ headers }) => {
-    expect(isOtherSiteRequest({ headers, serverOrigin: SERVER_ORIGIN })).toBe(true)
+    expect(isOtherSiteRequest({ headers, serverUrl: SERVER_URL })).toBe(true)
   })
 
   it.each(PERSON_AND_PROGRAM_REQUESTS)("is false for $label", ({ headers }) => {
-    expect(isOtherSiteRequest({ headers, serverOrigin: SERVER_ORIGIN })).toBe(false)
+    expect(isOtherSiteRequest({ headers, serverUrl: SERVER_URL })).toBe(false)
+  })
+
+  // A browser sends a navigation to such a name with no header but Host.
+  it("is true for a local server reached under another hostname", () => {
+    const headers = { host: "rebound.example:8000" }
+
+    expect(isOtherSiteRequest({ headers, serverUrl: LOCAL_SERVER_URL })).toBe(true)
+  })
+
+  it.each(["localhost:8000", "127.0.0.1:8000", "[::1]:8000"])(
+    "is false for a local server reached as %s",
+    (host) => {
+      expect(isOtherSiteRequest({ headers: { host }, serverUrl: LOCAL_SERVER_URL })).toBe(false)
+    },
+  )
+
+  it("is false for a public server behind a proxy that rewrites Host", () => {
+    const headers = { host: "internal-gateway:8000" }
+
+    expect(isOtherSiteRequest({ headers, serverUrl: SERVER_URL })).toBe(false)
   })
 })
