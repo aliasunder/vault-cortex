@@ -1239,9 +1239,9 @@ export const watchVaultAndBuildIndex = async (
     })
   }
 
-  // Startup's PDF work is the rebuild's PDFs and the held ones; later live watcher events finish
-  // on their own. It rejects only when a rebuild PDF's embedding failed, since the held PDFs log
-  // their own failures.
+  // Startup's PDF work is the rebuild's PDFs and the first reads of the held ones; a held PDF's
+  // later pages and later live watcher events finish on their own. It rejects only when a rebuild
+  // PDF's embedding failed, since the held PDFs log their own failures.
   const pdfPass = Promise.all([rebuildResult.pdfPass, heldPdfsIndexed]).then(() => undefined)
   // Logged here so a caller may leave the pass unawaited; the rebuild's own pass logs its
   // failure too, under its own message.
