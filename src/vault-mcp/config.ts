@@ -131,7 +131,7 @@ const readBlankAsUnset = (env: Record<string, string | undefined>, name: string)
  *  which names a folder in the model cache, can't lead out of it. */
 const HUGGING_FACE_MODEL_ID_RE = /^\w[\w.-]*\/\w[\w.-]*$/
 
-/** Reads a setting that names a Hugging Face model; blank is `defaultModel`. */
+/** Reads a setting that names a Hugging Face model. A blank setting means `defaultModel`. */
 const parseModelId = (
   env: Record<string, string | undefined>,
   { name, defaultModel }: { name: string; defaultModel: string },
@@ -176,8 +176,8 @@ const parseEmbedderSettings = (env: Record<string, string | undefined>): Embedde
   }
 }
 
-/** Parses the two RERANKER_* settings. A blank value is the default's, so a compose file can pass
- *  each one through without repeating its default. */
+/** Parses RERANKER_MODEL and RERANKER_DTYPE. A blank setting means the default value, so a compose
+ *  file can pass both settings through without repeating the default values. */
 const parseRerankerSettings = (env: Record<string, string | undefined>): RerankerSettings => {
   return {
     model: parseModelId(env, {
@@ -483,10 +483,10 @@ export type VaultConfig = Readonly<{
    *  "none" skips reranking entirely — no model download, RRF-only ordering.
    *  Only takes effect when embeddingEnabled is true. */
   rerankMode: "none" | "blended"
-  /** The cross-encoder and the precision of its weights. Changing either downloads the new file
-   *  on the next search and re-embeds nothing. Set via RERANKER_MODEL and RERANKER_DTYPE. Only
-   *  takes effect when rerankMode is "blended" and embeddingEnabled is true, but is still parsed
-   *  otherwise. */
+  /** The cross-encoder model and the precision of the model's weights. Changing the model or the
+   *  precision downloads a new weights file on the next search and re-embeds nothing. Set via
+   *  RERANKER_MODEL and RERANKER_DTYPE. The settings only take effect when rerankMode is "blended"
+   *  and embeddingEnabled is true, but they are always parsed. */
   rerankerSettings: RerankerSettings
   /** "Windows mode": the vault is bind-mounted from a Windows drive into Docker
    *  Desktop, so it crosses the Docker Desktop ↔ WSL2 bridge. Enables filesystem

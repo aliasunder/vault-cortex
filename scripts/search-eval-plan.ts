@@ -79,18 +79,19 @@ export type JudgmentQuery = z.infer<typeof judgmentQuerySchema>
 
 export type EvalSearchProblem = { level: "warn" | "error"; message: string }
 
-/** How long the first search may take to come back reranked, which on an empty model folder
- *  includes the reranker's download of about 23 MB. */
+/** How long to wait for the first reranked search. With an empty model folder, the wait includes
+ *  the download of the default reranker, about 23 MB. */
 export const RERANKER_WARM_UP_TIMEOUT_MS = 120_000
 
-/** A shorter pause runs more whole searches while the model downloads, and a longer one keeps the
- *  caller waiting after the download has ended. */
+/** A shorter pause would run more whole searches while the reranker downloads. A longer pause would
+ *  keep the caller waiting after the download has ended. */
 const PAUSE_BETWEEN_WARM_UP_SEARCHES_MS = 1_000
 
-/** Repeats a search until its results come back reranked, because the first one that reaches the
- *  reranker starts its download and a search goes on without a reranker that is still loading.
- *  Returns the last search at the deadline, reranked or not, so the caller's own check fails with
- *  its cause. */
+/** Repeats a search until its results come back reranked.
+ *  - The first search to need the reranker starts the reranker's download, and every search made
+ *    during the download returns results that are not reranked.
+ *  - At the deadline it returns the last search even when that search was not reranked, so the
+ *    caller's own check can report why. */
 export const searchUntilReranked = async <Search extends Readonly<{ reranked: boolean }>>(
   runSearch: () => Promise<Search>,
 ): Promise<Search> => {

@@ -4,22 +4,25 @@ import type { DataType } from "@huggingface/transformers"
 import type { Logger } from "../../logger.js"
 import { createModelLoader, MAX_INPUT_TOKENS } from "./model-loader.js"
 
-/** The Hugging Face commit the default model downloads from, which search-models.ts applies, so
- *  every install that keeps the default runs the same weights. Any other model downloads from its
- *  `main` branch.
- *  Changing the commit needs a migration that deletes the model files installs already have,
- *  because the server reuses them without checking the commit. */
+/** The default reranker and the Hugging Face commit its files download from.
+ *  - search-models.ts applies the commit, so every install that keeps the default model runs the
+ *    same weights. Any other model downloads from the `main` branch of that model's repository.
+ *  - Changing the commit needs a migration that deletes the model files that installs already have,
+ *    because the server reuses existing files without checking the commit. */
 export const RERANKER_PIN = {
   model: "Xenova/ms-marco-MiniLM-L-6-v2",
   commit: "a09144355adeed5f58c8ed011d209bf8ee5a1fec",
 }
 
-/** The library's names for the precision of a model's weights, each its own file in the model's
- *  repository.
- *  - A repository may hold only some of the files, and the load fails when it lacks the chosen one.
- *  - `auto` is left out because the file it picks depends on the repository's config, and the 1-bit
- *    and 2-bit names because no reranker published for the library has those files.
- *  - The library reads a name it doesn't know as `fp32`, so config.ts refuses one. */
+/** The names transformers.js gives to the precisions a model's weights can have. Each precision is a
+ *  separate file in the model's repository.
+ *  - A repository may hold files for only some precisions. When the file for the chosen precision is
+ *    missing, the load fails.
+ *  - `auto` is left out because the repository's config decides which file `auto` picks.
+ *  - The 1-bit and 2-bit names are left out because no reranker published for transformers.js has a
+ *    1-bit or 2-bit file.
+ *  - transformers.js runs an unknown name as `fp32` without a message, so config.ts refuses every
+ *    name that is not in this list. */
 export const RERANKER_DTYPES = [
   "fp32",
   "fp16",
@@ -31,11 +34,11 @@ export const RERANKER_DTYPES = [
   "q4f16",
 ] as const satisfies readonly DataType[]
 
-/** The model the reranker runs. */
+/** The model the reranker runs, and the precision of the model's weights. */
 export type RerankerSettings = Readonly<{
   /** A Hugging Face id, `owner/name`, of a cross-encoder that gives one relevance score for a query
    *  and a text. Memory recall drops an entry that scores below a floor (memory-recall.ts) tuned to
-   *  the default model's scores, so another model can change which entries it returns. */
+   *  the default model's scores, so another model can change which entries a recall returns. */
   model: string
   /** The precision of the model's ONNX weights. */
   dtype: (typeof RERANKER_DTYPES)[number]
@@ -77,9 +80,9 @@ export const createReranker = (settings: RerankerSettings, logger: Logger) => {
   /** Score (query, document) pairs for relevance. Returns one raw logit
    *  score per document — higher means more relevant. Scores are
    *  unnormalized (typically in the range -10 to +10 for ms-marco models).
-   *  Throws when the model fails to load, is still loading after the loader's wait for a query, or
-   *  returns anything but one score for a pair. Callers log the error and go on without the
-   *  reranker. */
+   *  Throws when the model fails to load, is still loading after QUERY_MODEL_WAIT_MS
+   *  (model-loader.ts), or returns anything but one score for a pair. The callers log the error and
+   *  return results that are not reranked. */
   const rerankPairs = async (query: string, documents: readonly string[]): Promise<number[]> => {
     if (documents.length === 0) return []
 
@@ -94,17 +97,18 @@ export const createReranker = (settings: RerankerSettings, logger: Logger) => {
         // sequence so the model can attend across both simultaneously.
         text_pair: document,
         padding: true,
-        // A query and a document together can exceed the limit (a chunk holds up to 450
-        // words, each at least one token), so truncation clips the combined input — the
-        // model scores what it sees.
+        // A query and a document together can exceed MAX_INPUT_TOKENS, because a chunk
+        // holds up to 450 words and each word is at least one token. Truncation cuts the
+        // combined input to the limit, and the model scores only the part that is left.
         truncation: true,
         max_length: MAX_INPUT_TOKENS,
       })
       const output = await runModel(inputs)
       // A cross-encoder's logits are a Tensor [1, 1], the one relevance score for the pair.
-      // Other kinds of model load without an error and show here, on the first pair scored:
-      // - A classifier with several labels returns one score per label, and its first is no
-      //   measure of relevance.
+      // A model of the wrong kind also loads without an error, so the first scored pair is
+      // where the mistake shows:
+      // - A classifier with several labels returns one score per label, and the first of
+      //   those scores does not measure relevance.
       // - An embedding model returns no logits.
       const pairScores: ArrayLike<unknown> = output.logits?.data ?? []
 

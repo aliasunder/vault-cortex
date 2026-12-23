@@ -258,8 +258,9 @@ describe("proxy body limit in the compose files", () => {
 })
 
 describe("reranker settings in the compose files", () => {
-  // Compose passes on only the settings a file names, so one left out is ignored
-  // without a message. An empty default leaves the choice of model to the server.
+  // A container gets only the settings its Compose file names, and nothing reports a
+  // setting the file leaves out. An empty default leaves the choice of model to the
+  // server.
   it.each([
     { composePath: "deploy/local/docker-compose.yml" },
     { composePath: "deploy/remote/docker-compose.yml" },

@@ -9,11 +9,12 @@ import type { Logger } from "../../logger.js"
 import { describeError } from "../../utils/describe-error.js"
 import { createModelLoader, MAX_INPUT_TOKENS, type LoadedModel } from "./model-loader.js"
 
-/** The Hugging Face commit the default model downloads from, which search-models.ts applies, so
- *  every install that keeps the default runs the same weights. Any other model downloads from its
- *  `main` branch.
- *  Changing the commit needs a migration that deletes the model files and vectors installs already
- *  have, because the server reuses both without checking the commit. */
+/** The default embedding model and the Hugging Face commit its files download from.
+ *  - search-models.ts applies the commit, so every install that keeps the default model runs the
+ *    same weights. Any other model downloads from the `main` branch of that model's repository.
+ *  - Changing the commit needs a migration that deletes the model files and the vectors that
+ *    installs already have, because the server reuses existing files and vectors without checking
+ *    the commit. */
 export const EMBEDDER_PIN = {
   model: "Xenova/bge-small-en-v1.5",
   commit: "ea104dacec62c0de699686887e3f920caeb4f3e3",
@@ -121,8 +122,8 @@ export const createEmbedder = (settings: EmbedderSettings, logger: Logger) => {
     { tokenizer, runModel }: LoadedModel,
     texts: readonly string[],
   ): Promise<Float32Array> => {
-    // Imported here because config.ts imports this module, and a static import would load the ONNX
-    // runtime with embeddings off.
+    // Imported here and not at the top of the file, because config.ts imports this module and a
+    // static import would load the ONNX runtime even when embeddings are off.
     const { mean_pooling: meanPooling } = await import("@huggingface/transformers")
     const modelInputs = tokenizer([...texts], {
       padding: true,

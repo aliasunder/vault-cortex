@@ -1,7 +1,9 @@
-/** Loads a search model from Hugging Face once, and holds the limits both search models run under.
+/** Loads a search model from Hugging Face once, and holds the limits that the embedding model and
+ *  the reranker share.
  *
  *  The embedder and the reranker each create one loader. `createSearchModels` sets the download
- *  folder and the pinned commits for the whole process, so the load calls here pass neither. */
+ *  folder and the pinned commits for the whole process, so the load calls in this file name no
+ *  folder and no commit. */
 
 import type { DataType } from "@huggingface/transformers"
 import type { Logger } from "../../logger.js"
@@ -14,28 +16,34 @@ export type LoadedModel = Readonly<{
   runModel: Awaited<ReturnType<TransformersModule["AutoModel"]["from_pretrained"]>>
 }>
 
-/** Both models read at most this many tokens of an input. chunker.ts sizes its chunks for it by
- *  counting words. A model that accepts more would otherwise read a long unspaced text, such as a
- *  CSV, as one input of thousands of tokens, and memory use grows with the square of that count. */
+/** The most tokens the embedding model or the reranker reads of one input.
+ *  - chunker.ts sizes its chunks for this limit by counting words, so a chunk can still be longer
+ *    than the limit.
+ *  - Without the limit, a model that accepts longer inputs would read a long unspaced text, such as
+ *    a CSV, as one input of thousands of tokens. Memory use grows with the square of an input's
+ *    token count. */
 export const MAX_INPUT_TOKENS = 512
 
-/** How long a query waits for a model that is still loading before its search goes on without it.
- *  - A model already on disk loads within it: a default one takes about a second, and one of
- *    471 MB took 3.3 seconds on 8 cores.
- *  - A first download can take minutes, and a client or gateway gives up on a search long before
- *    that (API Gateway after 30 seconds). */
+/** How long a query waits for a model that is still loading. After this wait, the search goes on
+ *  without the model.
+ *  - A model already on disk loads in less time. The default models take about a second each, and a
+ *    471 MB model took 3.3 seconds on 8 cores.
+ *  - A first download can take minutes, but a client or a gateway gives up on a search much sooner
+ *    (API Gateway after 30 seconds). */
 const QUERY_MODEL_WAIT_MS = 5_000
 
 export const createModelLoader = (
   params: {
-    /** Opens each log line and error about the model. */
+    /** The first words of every log line and error about the model. */
     modelRole: "embedding model" | "reranker model"
     /** A Hugging Face id, `owner/name`. */
     model: string
-    /** The precision of the weights, which names the file the library downloads. */
+    /** The precision of the model's weights. Each precision is a separate file, and the library
+     *  downloads the file for this precision. */
     dtype: DataType
-    /** The default model for this role and its pinned commit, which only the failed-to-load line
-     *  names here. createSearchModels applies the commit to the download. */
+    /** The default model for `modelRole` and the commit that model is pinned to. The loader uses
+     *  this pin only to name the revision in the failed-to-load log line. createSearchModels applies
+     *  the commit to the download. */
     defaultModelPin: Readonly<{ model: string; commit: string }>
     modelClass: "AutoModel" | "AutoModelForSequenceClassification"
   },
@@ -43,24 +51,28 @@ export const createModelLoader = (
 ) => {
   const { modelRole, model, dtype, defaultModelPin, modelClass } = params
 
-  // Kept apart from the weights, so a retry after the weights failed to load doesn't parse the
-  // tokenizer again. A multilingual one takes about 100 MB of heap to parse, the background
-  // embedding pass retries for every note, and each search retries the reranker.
+  // The tokenizer is kept apart from the weights, so a retry after the weights failed to load
+  // doesn't parse the tokenizer again.
+  // - Parsing a multilingual tokenizer takes about 100 MB of heap.
+  // - After a failed load, the background embedding pass retries the embedding model for every note,
+  //   and every search retries the reranker.
   let loadedTokenizer: LoadedModel["tokenizer"] | null = null
 
   const loadModel = async (): Promise<LoadedModel> => {
     try {
       const startMs = performance.now()
-      // Imported here because config.ts imports this module through embedder.ts and reranker.ts,
-      // and a static import would load the ONNX runtime with embeddings off.
+      // Imported here and not at the top of the file, because config.ts imports this module through
+      // embedder.ts and reranker.ts, and a static import would load the ONNX runtime even when
+      // embeddings are off.
       const transformers = await import("@huggingface/transformers")
       const tokenizer = loadedTokenizer ?? (await transformers.AutoTokenizer.from_pretrained(model))
       loadedTokenizer = tokenizer
       const runModel = await transformers[modelClass].from_pretrained(model, {
         dtype,
-        // Pin ONNX to 1 thread for every model. Its own default (0 = all
-        // cores) saturates the CPU on low-vCPU hosts, and the default models are
-        // too small for intra-op parallelism to offset thread dispatch overhead.
+        // Pin the ONNX runtime to 1 thread for every model. The runtime's own
+        // default (0 = all cores) saturates the CPU on low-vCPU hosts, and the
+        // default models are too small for intra-op parallelism to offset thread
+        // dispatch overhead.
         session_options: { intraOpNumThreads: 1, interOpNumThreads: 1 },
       })
       const elapsedMs = Math.round(performance.now() - startMs)
@@ -70,8 +82,8 @@ export const createModelLoader = (
       logger.warn(`${modelRole} failed to load`, {
         model,
         dtype,
-        // createSearchModels redirects a default model's download from `main` to its commit,
-        // but the library's error text can still name `main`.
+        // createSearchModels redirects a default model's download from `main` to the pinned
+        // commit, but the library's error text can still name `main`.
         revision: model === defaultModelPin.model ? defaultModelPin.commit : "main",
         error: describeError(error),
       })
@@ -79,8 +91,8 @@ export const createModelLoader = (
     }
   }
 
-  // Set by the first call and kept once the model loads, so concurrent and later callers share
-  // one load.
+  // The one load that concurrent and later callers share. The first call starts the load, and a
+  // failed load is cleared so that the next call starts a new one.
   let modelLoad: Promise<LoadedModel> | null = null
 
   const getModel = async (): Promise<LoadedModel> => {
@@ -90,7 +102,8 @@ export const createModelLoader = (
     try {
       return await modelLoad
     } catch (error) {
-      // Allow retry on next call (e.g. transient network failure during download)
+      // The next call starts a new load, because a failure can be temporary, such as a network
+      // error during the download.
       modelLoad = null
       throw error
     }

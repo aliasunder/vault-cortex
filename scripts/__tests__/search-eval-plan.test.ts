@@ -666,7 +666,7 @@ describe("searchUntilReranked", () => {
       .mockRejectedValue(new Error("searched again after a reranked result"))
       .mockResolvedValueOnce({ attempt: 1, reranked: false })
       .mockImplementationOnce(async () => {
-        // Fails when the second search starts before the pause has ended.
+        // This assertion fails when the second search starts before the pause has ended.
         expect(pause).toHaveResolvedTimes(1)
         return { attempt: 2, reranked: true }
       })

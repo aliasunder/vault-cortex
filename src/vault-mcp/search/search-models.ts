@@ -32,8 +32,9 @@ export const createSearchModels = async (
 ): Promise<SearchModels> => {
   const { embeddingEnabled, embedderSettings, rerankMode, rerankerSettings, modelCacheDir } = params
 
-  // Without vectors, neither search nor memory recall reranks, so both models stay off. Return
-  // before importing transformers.js, because that import loads the ONNX runtime.
+  // With embeddings off, build no embedder and no reranker, because search and memory recall
+  // never rerank without vectors. Return before importing transformers.js, because importing
+  // transformers.js loads the ONNX runtime.
   if (!embeddingEnabled) return { embedder: undefined, reranker: undefined }
 
   // Set the cache folder and the pinned commits process-wide, because transformers.js ignores a
@@ -42,11 +43,12 @@ export const createSearchModels = async (
     const { env } = await import("@huggingface/transformers")
     env.cacheDir = modelCacheDir
 
-    // A pinned model's files come from its commit but are cached under a path with no commit,
-    // because the library still asks for `main`:
-    // - Its tokenizer_config.json check looks only at that path, so a cached model loads offline.
-    // - A per-call revision would cache the file under the commit instead, and the check would
-    //   ask the Hub on every load.
+    // A pinned model's files download from the pinned commit, but transformers.js still asks for
+    // `main`, so transformers.js caches the files under a path that names no commit.
+    // - transformers.js looks for a cached tokenizer_config.json only at the path that names no
+    //   commit, so a cached model loads offline.
+    // - Passing the commit as a per-call `revision` would cache the files under a path that names
+    //   the commit. transformers.js would then ask the Hub for tokenizer_config.json on every load.
     const libraryFetch = env.fetch
     env.fetch = (input, init) => libraryFetch(pinHubUrl(String(input)), init)
   } catch (error) {

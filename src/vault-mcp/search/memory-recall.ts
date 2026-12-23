@@ -33,13 +33,13 @@ const MEMORY_VECTOR_CANDIDATE_LIMIT = 100
  *    raise the relevance floor. */
 const MEMORY_VECTOR_ONLY_ADMISSION_LIMIT = 120
 
-/** The cross-encoder scores at most this many admitted candidates per recall, in fused order;
- *  keyword hits past it stay in the result unscored.
- *  - With the default reranker, a pair costs about 30–45 ms of model time for an ordinary
- *    memory entry, so the window bounds a broad one-word query at about 8 s instead of scoring
- *    every entry that holds the word. A window of pairs at the model's 512-token input limit
- *    costs four to six times that.
- *  - It is at least MEMORY_VECTOR_ONLY_ADMISSION_LIMIT, so every vector-only candidate is
+/** The cross-encoder scores at most this many admitted candidates per recall, in fused order.
+ *  Keyword hits past this window stay in the result unscored.
+ *  - With the default reranker, scoring the query against one ordinary memory entry takes about
+ *    30–45 ms of model time. So the window limits a broad one-word query to about 8 s, where
+ *    scoring every entry that holds the word could take far longer. When every entry fills the
+ *    model's 512-token input limit, a full window takes four to six times as long.
+ *  - The window is at least MEMORY_VECTOR_ONLY_ADMISSION_LIMIT, so every vector-only candidate is
  *    scored and the relevance floor sees the same candidates whatever the window cuts. */
 const MEMORY_RERANK_WINDOW = 200
 

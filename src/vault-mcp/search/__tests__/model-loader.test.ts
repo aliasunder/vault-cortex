@@ -79,7 +79,7 @@ describe("createModelLoader", () => {
 
     expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
       "reranker model loaded",
-      // The load time varies run to run; its presence and type are the contract.
+      // The load time varies between runs, so this checks only that elapsedMs is a number.
       { model: "example/default-model", dtype: "fp32", elapsedMs: expect.any(Number) },
     )
   })
@@ -106,8 +106,9 @@ describe("createModelLoader", () => {
     })
   })
 
-  // Parsing a large tokenizer again on every retry holds the server's one thread for over a second,
-  // and in a background pass over many notes it runs the server out of memory.
+  // Parsing a large tokenizer holds the server's one thread for over a second. A background
+  // embedding pass retries the load for every note, and parsing the tokenizer again on each retry
+  // runs the server out of memory.
   it("retries the weights after they fail to load, without loading the tokenizer again", async () => {
     library.loadEncoder.mockRejectedValueOnce(new Error("model download failed"))
     const loader = createLoader()
@@ -145,7 +146,7 @@ describe("createModelLoader", () => {
   })
 
   describe("a model that is still downloading", () => {
-    /** Holds the download of the weights until the test finishes or fails it. */
+    /** Keeps the weights' download open until the test calls `finishDownload` or `failDownload`. */
     const startDownload = () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
       onTestFinished(() => {
@@ -191,7 +192,7 @@ describe("createModelLoader", () => {
       await refusal
 
       failDownload()
-      // The failure reaches the loader over a few promise turns.
+      // The failed download takes a few promise turns to reach the loader.
       await vi.advanceTimersByTimeAsync(0)
 
       expect(await loader.getModelForQuery()).toEqual({

@@ -504,7 +504,7 @@ describe("loadConfig", () => {
       )
     })
 
-    // The library would run a name it doesn't know as fp32, with nothing in the log.
+    // transformers.js runs an unknown dtype name as fp32 and logs nothing about the name.
     it.each([
       { label: "a name the library doesn't know", dtype: "int4" },
       { label: "a known name in capitals", dtype: "Q8" },
