@@ -54,7 +54,7 @@ import {
   describeForeignInstanceContainer,
   mcpUrlFor,
 } from "../rules/messages.js"
-import { mountsSingleVolumeLayout } from "../rules/install-list.js"
+import { isSingleVolumeLayout } from "../rules/install-list.js"
 import { isVaultCortexImage } from "../rules/vault-cortex-image.js"
 import { requireInitializedDir, type InitializedDir } from "../steps/deployment.js"
 import { memberChange, type MemberChangeDeps } from "../steps/member-change.js"
@@ -117,7 +117,7 @@ const resolveInstallFromContainer = (
   // A CLI change re-creates the container on the CLI's three volumes, so a
   // single-volume container would come back without its vault or its clients'
   // sign-ins.
-  if (mountsSingleVolumeLayout(container.mounts)) {
+  if (isSingleVolumeLayout(container.mounts)) {
     prompts.error(describeSingleVolumeMemberChange())
     return undefined
   }
