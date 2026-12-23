@@ -488,7 +488,7 @@ export type VaultConfig = Readonly<{
    *  - Changing either setting re-embeds nothing. The next search downloads the weights file, unless
    *    the model folder already holds that file.
    *  - The settings only take effect when rerankMode is "blended" and embeddingEnabled is true, but
-   *    they are always parsed. */
+   *    both settings are always parsed. */
   rerankerSettings: RerankerSettings
   /** "Windows mode": the vault is bind-mounted from a Windows drive into Docker
    *  Desktop, so it crosses the Docker Desktop ↔ WSL2 bridge. Enables filesystem

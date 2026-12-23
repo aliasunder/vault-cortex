@@ -20,10 +20,10 @@
  *     chunk starts with the title and a `Section:` path of the heading's
  *     ancestors. The path is cut to the budget that the title and metadata
  *     leave: leading ancestors are dropped and the deepest kept, and the path
- *     is omitted when nothing is left (see capHeadingPath)
+ *     is omitted when no budget is left (see capHeadingPath)
  *  4. A heading whose span has no content emits nothing
- *  5. Each split note with named headings also emits one table-of-contents
- *     chunk, last (buildTableOfContentsText says why)
+ *  5. Each split note with named headings ends with one table-of-contents
+ *     chunk (buildTableOfContentsText says why the chunk exists)
  *  6. Spans over their budget → sub-split at paragraph boundaries,
  *     with a last fragment shorter than MIN_CHUNK_TOKENS merged into the
  *     fragment before it
