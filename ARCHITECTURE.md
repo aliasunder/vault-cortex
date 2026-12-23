@@ -520,11 +520,12 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content and gives every ot
 - **Limits:** a 512 MiB V8 heap, a 20 s deadline per request and, on Linux, a data limit of 512 MiB above the startup footprint. Neither memory limit is an RSS ceiling. When the data limit cannot be applied, every request fails. The limits bound memory and time, not code execution: the child runs as the server's user, and a fixed allowlist of environment variables keeps every token and vault setting out of it.
 - **Replacement:** a child that crashes, misses its deadline or is left holding over three quarters of its data limit is replaced on the next request.
 - **Scheduling:** one request at a time: tool reads first, then a PDF's first read for search, then later pages.
-- **Reading for search:** a PDF is read in steps of 100 KiB of text or 500 pages, so each request keeps inside the deadline on a small host. The first read fills the search row. Later reads (`search/pdf-later-pages.ts`) add deep parts, and long PDFs take turns. When one fails, the PDF keeps the pages before it.
 - **Visible limits:**
   - A PDF page whose images decode past the data limit fails the read, or renders partly white with no error.
   - A progressive JPEG above roughly 80 to 100 megapixels fails.
   - The server holds about 3.7 times the delivered image bytes per read, so a raised `MAX_IMAGE_OUTPUT_BYTES` costs that much more.
+
+**Long PDFs:** search reads a PDF in steps of 100 KiB of text or 500 pages, so each request keeps inside the child's deadline on a small host. The first read fills the search row. Later reads (`search/pdf-later-pages.ts`) add deep parts, and long PDFs take turns. When one fails, the PDF keeps the pages before it.
 
 How extracted text reaches the index, and when, is under [Indexing](#indexing).
 
