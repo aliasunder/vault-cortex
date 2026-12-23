@@ -152,6 +152,9 @@ const assertVaultFolder = async (vaultPath: string): Promise<void> => {
   }
 }
 
+/** The shortest keep-alive timeout Node accepts, because zero turns the timeout off. */
+const SHORTEST_KEEP_ALIVE_TIMEOUT_MS = 1
+
 /** Exported for the startup-failure tests; the entry-point guard below keeps a test import from starting it. */
 export const startServer = async (): Promise<void> => {
   const config = loadConfig()
@@ -262,9 +265,9 @@ export const startServer = async (): Promise<void> => {
           // whose request is still running would stay open for
           // KEEP_ALIVE_TIMEOUT_MS after the answer and hold the drain until the
           // forced exit. Node reads this value as each answer finishes and adds
-          // a one-second buffer, so 1 ms ends the connection a second after its
-          // answer. Zero would turn the timeout off.
-          listeningServer.keepAliveTimeout = 1
+          // a one-second buffer, so the shortest timeout ends the connection a
+          // second after its answer.
+          listeningServer.keepAliveTimeout = SHORTEST_KEEP_ALIVE_TIMEOUT_MS
           listeningServer.close(callback)
         },
       },
@@ -399,7 +402,7 @@ export const startServer = async (): Promise<void> => {
     // Express 5 reports a bind failure (EADDRINUSE, EACCES) through the
     // callback's error argument instead of throwing, so an unchecked callback
     // would log "server started" and leave a process that serves nothing.
-    const httpServer = app.listen(port, host, (listenError?: Error) => {
+    listeningServer = app.listen(port, host, (listenError?: Error) => {
       if (listenError) {
         logger.error("server failed to listen", {
           host,
@@ -414,8 +417,7 @@ export const startServer = async (): Promise<void> => {
       // this call, so it never delays listening.
       pdfExtractor.startIndexing()
     })
-    httpServer.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS
-    listeningServer = httpServer
+    listeningServer.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS
 
     // Started after listen so a large trash backlog (unlinks at bind-mount
     // latency) can never stall /healthz past container health-check budgets.
