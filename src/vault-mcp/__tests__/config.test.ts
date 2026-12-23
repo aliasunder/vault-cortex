@@ -681,6 +681,22 @@ describe("loadConfig", () => {
     })
   })
 
+  describe("UPLOAD_LINKS_ENABLED", () => {
+    it("defaults to false", () => {
+      expect(loadConfig(EMPTY_ENV).uploadLinksEnabled).toBe(false)
+    })
+
+    it("turns upload links on with true", () => {
+      expect(loadConfig({ UPLOAD_LINKS_ENABLED: "true" }).uploadLinksEnabled).toBe(true)
+    })
+
+    it("refuses a value that is not a boolean", () => {
+      expect(() => loadConfig({ UPLOAD_LINKS_ENABLED: "yes" })).toThrow(
+        new EnvVarError(`"UPLOAD_LINKS_ENABLED" ${BOOLEAN_REQUIREMENT}`),
+      )
+    })
+  })
+
   describe("READONLY_MODE", () => {
     it("defaults to false when unset", () => {
       const config = loadConfig(EMPTY_ENV)
@@ -790,6 +806,43 @@ describe("loadConfig", () => {
       { value: "1.5", error: new EnvVarError('"MAX_FILE_BYTES" should be a valid integer') },
     ])("rejects non-positive-integer $value", ({ value, error }) => {
       expect(() => loadConfig({ MAX_FILE_BYTES: value })).toThrow(error)
+    })
+  })
+
+  describe("PROXY_MAX_BODY_BYTES", () => {
+    it("is undefined when unset", () => {
+      const config = loadConfig(EMPTY_ENV)
+      expect(config.proxyMaxBodyBytes).toBeUndefined()
+    })
+
+    it("accepts a positive integer", () => {
+      const config = loadConfig({ PROXY_MAX_BODY_BYTES: "10485760" })
+      expect(config.proxyMaxBodyBytes).toBe(10_485_760)
+    })
+
+    it.each([
+      {
+        label: "zero",
+        value: "0",
+        error: new Error('env-var: "PROXY_MAX_BODY_BYTES" must be greater than 0'),
+      },
+      {
+        label: "a negative number",
+        value: "-1",
+        error: new EnvVarError('"PROXY_MAX_BODY_BYTES" should be a positive integer'),
+      },
+      {
+        label: "a blank value",
+        value: "",
+        error: new EnvVarError('"PROXY_MAX_BODY_BYTES" should be a valid integer'),
+      },
+      {
+        label: "a word",
+        value: "abc",
+        error: new EnvVarError('"PROXY_MAX_BODY_BYTES" should be a valid integer'),
+      },
+    ])("rejects $label", ({ value, error }) => {
+      expect(() => loadConfig({ PROXY_MAX_BODY_BYTES: value })).toThrow(error)
     })
   })
 

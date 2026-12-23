@@ -353,7 +353,7 @@ export type VaultConfig = Readonly<{
   /** When false, the memory layer is fully disabled — bootstrap is skipped,
    *  memory tools are hidden, and server metadata omits memory references. */
   memoryEnabled: boolean
-  /** When false, file tools (vault_read_file, vault_write_file, vault_delete_file, vault_move_file, vault_list_files) are hidden —
+  /** When false, file tools (vault_read_file, vault_write_file, vault_delete_file, vault_move_file, vault_list_files, vault_get_upload_link) are hidden —
    *  tool registration is skipped and server metadata omits file tool
    *  references. File config vars are still parsed when disabled. */
   fileToolsEnabled: boolean
@@ -370,6 +370,12 @@ export type VaultConfig = Readonly<{
    *  DISABLED_TOOLS (comma-separated tool names; unknown names fail the
    *  boot). */
   disabledTools: ReadonlySet<ToolName>
+  /** When true, vault_get_upload_link hands out one-time upload links and the
+   *  server answers PUT /upload, so an agent with curl can send a file whose
+   *  bytes never pass through its context. Off by default because the route
+   *  takes requests without an MCP access token: the link's code, sent as a
+   *  bearer token, is the credential. Set via UPLOAD_LINKS_ENABLED. */
+  uploadLinksEnabled: boolean
   /** When true, an app can sign in with a Client ID Metadata Document in place
    *  of registering, and the server downloads that document from the address
    *  the app sends. When false, a new sign-in registers the app. Sign-ins
@@ -448,9 +454,18 @@ export type VaultConfig = Readonly<{
    *  links aren't supported there).
    *  Set via WINDOWS_MODE; safe to leave on for any Windows setup. */
   windowsBindMount: boolean
-  /** Per-read byte cap for vault_read_file (memory guard); a PDF above it is found in search
-   *  by name only. Set via MAX_FILE_BYTES. */
+  /** Per-read byte cap for vault_read_file (memory guard); a PDF above it is
+   *  found in search by name only. It also caps what an upload link takes,
+   *  where a lower limit can apply:
+   *  - an image or a PDF: proxyMaxBodyBytes, when it is set
+   *  - any other file: 5 MiB
+   *  Set via MAX_FILE_BYTES. */
   maxFileBytes: number
+  /** The largest request body the proxy in front of the server passes on, or
+   *  undefined when no limit is known. The server uses it only to cap the size
+   *  an upload link states and accepts for an image or a PDF.
+   *  Set via PROXY_MAX_BODY_BYTES. */
+  proxyMaxBodyBytes: number | undefined
   /** Byte budget for image output after downscale/recompress, in binary bytes
    *  BEFORE base64 encoding. The default fits Claude Code's MCP output token
    *  cap (base64 expands ~4/3, then tokenizes at roughly 3 chars/token).
@@ -500,6 +515,8 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
 
   const cimdEnabled = envVar.from(env).get("CIMD_ENABLED").default("true").asBool()
 
+  const uploadLinksEnabled = envVar.from(env).get("UPLOAD_LINKS_ENABLED").default("false").asBool()
+
   // Unknown names are rejected at boot: a typo that silently disabled
   // nothing would leave the operator believing a tool is off when it isn't.
   const disabledToolsRaw = env.DISABLED_TOOLS?.trim()
@@ -533,6 +550,12 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     "MAX_FILE_BYTES",
     envVar.from(env).get("MAX_FILE_BYTES").default("52428800").asIntPositive(),
   )
+
+  const proxyMaxBodyBytesSetting = envVar.from(env).get("PROXY_MAX_BODY_BYTES").asIntPositive()
+  const proxyMaxBodyBytes =
+    proxyMaxBodyBytesSetting === undefined
+      ? undefined
+      : requireNonZero("PROXY_MAX_BODY_BYTES", proxyMaxBodyBytesSetting)
 
   // 48 KiB binary ≈ 64 KiB base64 ≈ ~21k tokens — under Claude Code's 25k-token
   // MCP output cap with headroom for the metadata text block.
@@ -596,6 +619,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     fileToolsEnabled,
     readOnlyMode,
     disabledTools,
+    uploadLinksEnabled,
     cimdEnabled,
     trustProxyHops,
     trustForwardedHops,
@@ -607,6 +631,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     rerankMode,
     windowsBindMount,
     maxFileBytes,
+    proxyMaxBodyBytes,
     maxImageOutputBytes,
     maxPdfRenderPages,
     trashRetentionDays,

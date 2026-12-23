@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process"
+import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 
 import {
@@ -11,9 +12,12 @@ import {
   buildDaemonUnavailableMessage,
   buildInUseNameQuestion,
   buildLocalConnectMessage,
+  buildLoopbackMemberNote,
   buildRemoteConnectMessage,
   buildServerAddressMessage,
   buildSetupModeMessage,
+  buildUploadLinksAdvice,
+  describeAdditionOutcome,
   describeComposeManagement,
   describeComposeMemberRefusal,
   describeMemberAlreadyListed,
@@ -96,6 +100,96 @@ describe("describeComposeManagement", () => {
     expect(describeComposeManagement(["remote", "unknown"])).toBe(
       `${COMPOSE_MANAGEMENT_LEAD}${LOCAL_GUIDE_LINE}\n${REMOTE_GUIDE_LINE}`,
     )
+  })
+})
+
+describe("setup guide links", () => {
+  /** Matches a link into a guide's section and captures the guide's mode and the section's anchor. */
+  const GUIDE_SECTION_LINK = /deploy\/(?<guideMode>\w+)\/README\.md#(?<anchor>[\w-]+)/g
+
+  /** Matches a Markdown heading below the title and captures its text. */
+  const SECTION_HEADING = /^#{2,} (?<text>.+)$/gm
+
+  /** GitHub's anchor for a heading: lowercase, punctuation dropped, spaces as hyphens. */
+  const toHeadingAnchor = (headingText: string | undefined): string | undefined => {
+    return headingText
+      ?.toLowerCase()
+      .replaceAll(/[^\w\- ]/g, "")
+      .replaceAll(" ", "-")
+  }
+
+  // Over http, the remote connect message links both of its guide sections.
+  const remoteHttpConnectMessage = buildRemoteConnectMessage({
+    targetDir: "/srv/vault-cortex",
+    instanceName: "vault-cortex",
+    token: "abc123deadbeef",
+    publicUrl: "http://203.0.113.10:8000",
+    startStatus: "running",
+    obsidianTokenMissing: false,
+    tokenWritten: true,
+  })
+
+  /** The member messages that link a guide: the Compose refusal, the loopback note and the start lines. */
+  const memberGuideMessages = (mode: "local" | "remote"): ReadonlyArray<string> => {
+    return [
+      describeComposeMemberRefusal(mode),
+      buildLoopbackMemberNote({ mcpUrl: "http://localhost:8000/mcp", mode }),
+      describeAdditionOutcome({
+        outcome: { kind: "no-container" },
+        shownName: "alex",
+        targetDir: "/srv/vault-cortex",
+        mode,
+      }),
+    ]
+  }
+
+  const memberAnchors = [
+    "sharing-a-vault-with-several-people",
+    "sharing-a-vault-with-several-people",
+    "updating",
+  ]
+
+  it.each([
+    {
+      mode: "local" as const,
+      messages: [
+        describeComposeManagement(["local"]),
+        buildUploadLinksAdvice("local"),
+        ...memberGuideMessages("local"),
+      ],
+      expectedAnchors: ["updating", "upload-links", ...memberAnchors],
+    },
+    {
+      mode: "remote" as const,
+      messages: [
+        describeComposeManagement(["remote"]),
+        buildUploadLinksAdvice("remote"),
+        remoteHttpConnectMessage,
+        ...memberGuideMessages("remote"),
+      ],
+      expectedAnchors: [
+        "updating",
+        "upload-links",
+        "direct-access-testing-only",
+        "https-access",
+        ...memberAnchors,
+      ],
+    },
+  ])("all point at headings the $mode guide has", ({ mode, messages, expectedAnchors }) => {
+    const guide = readFileSync(
+      new URL(`../../../../deploy/${mode}/README.md`, import.meta.url),
+      "utf8",
+    )
+    const guideAnchors = [...guide.matchAll(SECTION_HEADING)].map((heading) =>
+      toHeadingAnchor(heading.groups?.text),
+    )
+    const linkedSections = [...messages.join("\n").matchAll(GUIDE_SECTION_LINK)].map((link) => ({
+      guideMode: link.groups?.guideMode,
+      anchor: link.groups?.anchor,
+    }))
+
+    expect(linkedSections).toEqual(expectedAnchors.map((anchor) => ({ guideMode: mode, anchor })))
+    expect(guideAnchors).toEqual(expect.arrayContaining(expectedAnchors))
   })
 })
 
@@ -379,8 +473,8 @@ Smoke test:
 ${expectedSectionRule("Settings")}
 
 Adjust optional settings (memory layer and folder, daily notes
-folder and format, file tools, read-only mode, semantic search, port,
-timezone):
+folder and format, file tools, upload links, read-only mode, semantic
+search, port, timezone):
   npx vault-cortex@latest configure --dir '/home/user/vault-cortex'
 
 Or edit /home/user/vault-cortex/.env directly — change a value (uncommenting it
@@ -703,8 +797,8 @@ Smoke test:
 ${expectedSectionRule("Settings")}
 
 Adjust optional settings (memory layer and folder, daily notes
-folder and format, file tools, read-only mode, semantic search, port,
-timezone, sync direction):
+folder and format, file tools, upload links, read-only mode, semantic
+search, port, timezone, sync direction):
   npx vault-cortex@latest configure --dir '/srv/vault-cortex'
 
 Or edit /srv/vault-cortex/.env directly — change a value (uncommenting it

@@ -22,6 +22,10 @@ import { mover } from "../../vault-operations/mover.js"
 import { vaultFs } from "../../vault-operations/vault-filesystem.js"
 import { logger, type Logger } from "../../../logger.js"
 import { withBodyTags } from "../../search/__tests__/body-tag-test-helpers.js"
+import { createUploadLinks, type UploadLinks } from "../../uploads/upload-links.js"
+import { uploadCodeHash, uploadLinkId } from "../../uploads/__tests__/helpers/upload-code-hash.js"
+
+const TEST_UPLOAD_URL = "http://localhost:8000/upload"
 
 // Description checks assert fragments because the tool-surface snapshots pin
 // each description's full text, so a fragment check here tests only that a
@@ -113,13 +117,25 @@ const toToolResult = (handlerResult: unknown): ToolResult => {
 }
 
 /** Registers every tool on a real SDK server and returns the registerTool
- *  calls it received, so a test reads each tool's config and handler. */
+ *  calls it received, so a test reads each tool's config and handler. A test
+ *  that names no upload link store gets a fresh one. */
 const registerToolsCaptured = (
-  params: Omit<Parameters<typeof registerTools>[0], "server">,
+  params: Omit<Parameters<typeof registerTools>[0], "server" | "uploadLinks"> & {
+    uploadLinks?: UploadLinks
+  },
 ): RegisterToolCall[] => {
   const server = new McpServer({ name: "tool-definitions-test", version: "0.0.0" })
   const registerToolSpy = vi.spyOn(server, "registerTool")
-  registerTools({ ...params, server })
+  const uploadLinks =
+    params.uploadLinks ??
+    createUploadLinks({
+      vaultPath: params.vaultPath,
+      uploadUrl: TEST_UPLOAD_URL,
+      maxFileBytes: params.config.maxFileBytes,
+      proxyMaxBodyBytes: params.config.proxyMaxBodyBytes,
+      mcpJsonBodyLimitBytes: 5_242_880,
+    })
+  registerTools({ ...params, uploadLinks, server })
 
   return registerToolSpy.mock.calls.map((call) => {
     if (!isRegisterToolCall(call))
@@ -132,12 +148,17 @@ const registerToolsCaptured = (
 const parseTasksPayload = (payload: unknown): { tasks: Array<Record<string, unknown>> } =>
   z.object({ tasks: z.array(z.record(z.string(), z.unknown())) }).parse(payload)
 
+// UPLOAD_LINKS_ENABLED is off by default, and it is the only setting that hides
+// a tool by default. These tests turn it on so every registry tool registers;
+// describe("UPLOAD_LINKS_ENABLED") covers the surface without it.
+const EVERY_TOOL_ENV = { UPLOAD_LINKS_ENABLED: "true" }
+
 const calls = registerToolsCaptured({
   vaultPath: "/test-vault",
   pdfExtractor: unusedPdfExtractor,
   search: stubSearchIndex(),
   logger,
-  config: loadConfig({}),
+  config: loadConfig(EVERY_TOOL_ENV),
   approvedBy: undefined,
 })
 
@@ -156,7 +177,7 @@ const registerWithConfig = (
     pdfExtractor: unusedPdfExtractor,
     search: context.search ?? stubSearchIndex(),
     logger: context.logger ?? logger,
-    config: loadConfig(env),
+    config: loadConfig({ ...EVERY_TOOL_ENV, ...env }),
     approvedBy: context.approvedBy,
   })
 
@@ -1892,6 +1913,7 @@ describe("FILE_TOOLS_ENABLED=false", () => {
   const FILE_TOOLS = [
     TOOL_NAMES.VAULT_READ_FILE,
     TOOL_NAMES.VAULT_WRITE_FILE,
+    TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
     TOOL_NAMES.VAULT_DELETE_FILE,
     TOOL_NAMES.VAULT_MOVE_FILE,
     TOOL_NAMES.VAULT_LIST_FILES,
@@ -1925,6 +1947,305 @@ describe("FILE_TOOLS_ENABLED=false", () => {
         expect(description).not.toContain(fileToolName)
       }
     }
+  })
+})
+
+describe("UPLOAD_LINKS_ENABLED", () => {
+  const registeredNamesFor = (env: Record<string, string>): string[] => {
+    return registerToolsCaptured({
+      vaultPath: "/test-vault",
+      pdfExtractor: unusedPdfExtractor,
+      search: stubSearchIndex(),
+      logger,
+      config: loadConfig(env),
+      approvedBy: undefined,
+    }).map(([toolName]) => toolName)
+  }
+  const namesWithoutUploadLink = ALL_TOOL_NAMES.filter(
+    (toolName) => toolName !== TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
+  )
+
+  it("is off by default, which registers every tool but vault_get_upload_link", () => {
+    expect(registeredNamesFor({}).toSorted()).toEqual(namesWithoutUploadLink.toSorted())
+  })
+
+  it("serves vault_get_upload_link, with every other tool, when on", () => {
+    expect(registeredNamesFor({ UPLOAD_LINKS_ENABLED: "true" }).toSorted()).toEqual(
+      ALL_TOOL_NAMES.toSorted(),
+    )
+  })
+
+  it("does not serve vault_get_upload_link while vault_write_file is disabled", () => {
+    const registeredNames = registeredNamesFor({
+      UPLOAD_LINKS_ENABLED: "true",
+      DISABLED_TOOLS: "vault_write_file",
+    })
+    expect(registeredNames.toSorted()).toEqual(
+      namesWithoutUploadLink
+        .filter((toolName) => toolName !== TOOL_NAMES.VAULT_WRITE_FILE)
+        .toSorted(),
+    )
+  })
+
+  it("does not serve vault_get_upload_link in read-only mode", () => {
+    const registeredNames = registeredNamesFor({
+      UPLOAD_LINKS_ENABLED: "true",
+      READONLY_MODE: "true",
+    })
+    expect(registeredNames).toEqual(expect.not.arrayContaining([TOOL_NAMES.VAULT_GET_UPLOAD_LINK]))
+    expect(registeredNames.toSorted()).toEqual([...READ_ONLY_TOOLS].toSorted())
+  })
+
+  it("names vault_get_upload_link in vault_write_file's Behavior only while it is served", () => {
+    const behaviorLineFor = (env: Record<string, string>): string | undefined => {
+      return findDescriptionLine({
+        registeredCalls: registerToolsCaptured({
+          vaultPath: "/test-vault",
+          pdfExtractor: unusedPdfExtractor,
+          search: stubSearchIndex(),
+          logger,
+          config: loadConfig(env),
+          approvedBy: undefined,
+        }),
+        toolName: TOOL_NAMES.VAULT_WRITE_FILE,
+        linePrefix: "Behavior:",
+      })
+    }
+    const sharedStart =
+      "Behavior: For an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first."
+    const sharedEnd = " An overwrite keeps no copy of the replaced file."
+
+    expect(behaviorLineFor({})).toBe(`${sharedStart}${sharedEnd}`)
+    expect(behaviorLineFor({ UPLOAD_LINKS_ENABLED: "true" })).toBe(
+      `${sharedStart} For a larger file, use vault_get_upload_link.${sharedEnd}`,
+    )
+  })
+})
+
+describe("vault_get_upload_link", () => {
+  const uploadLinkCallWith = (params: {
+    uploadLinks: UploadLinks
+    logs?: LogCall[]
+  }): RegisterToolCall => {
+    const registeredCalls = registerToolsCaptured({
+      vaultPath: "/test-vault",
+      pdfExtractor: unusedPdfExtractor,
+      search: stubSearchIndex(),
+      logger: params.logs ? recordingLogger(params.logs) : logger,
+      config: loadConfig(EVERY_TOOL_ENV),
+      approvedBy: "Robin",
+      uploadLinks: params.uploadLinks,
+    })
+    const uploadLinkCall = registeredCalls.find(
+      ([toolName]) => toolName === TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
+    )
+
+    if (!uploadLinkCall) throw new Error("vault_get_upload_link was not registered")
+    return uploadLinkCall
+  }
+  /** The scheme word and space that precede the code in the Authorization header. */
+  const BEARER_SCHEME_PREFIX = /^Bearer /
+  const uploadLinkPayloadSchema = z.strictObject({
+    url: z.string(),
+    method: z.string(),
+    headers: z.strictObject({ Authorization: z.string() }),
+    expires_at: z.string(),
+    max_bytes: z.number(),
+    command: z.string(),
+  })
+
+  it("returns the address, header, expiry, size limit and curl command of a link the store holds", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-19T12:00:00.000Z"), toFake: ["Date"] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const uploadLinks = createUploadLinks({
+      vaultPath: "/test-vault",
+      uploadUrl: TEST_UPLOAD_URL,
+      maxFileBytes: 52_428_800,
+      proxyMaxBodyBytes: undefined,
+      mcpJsonBodyLimitBytes: 5_242_880,
+    })
+    const [, , handler] = uploadLinkCallWith({ uploadLinks })
+
+    const result = toToolResult(
+      await handler(
+        { path: "attachments/scan.pdf", overwrite: true },
+        { mcpReq: { id: "test-1" }, sessionId: "session-1" },
+      ),
+    )
+    const payload = uploadLinkPayloadSchema.parse(JSON.parse(requireTextContent(result)))
+    const code = payload.headers.Authorization.replace(BEARER_SCHEME_PREFIX, "")
+    const claim = uploadLinks.claimUpload(code)
+
+    expect(payload).toEqual({
+      url: TEST_UPLOAD_URL,
+      method: "PUT",
+      headers: { Authorization: `Bearer ${code}` },
+      expires_at: DateTime.fromISO("2026-12-19T12:03:00.000Z").toISO(),
+      max_bytes: 52428800,
+      command: `curl -sS --fail-with-body --retry 3 -T '<local file>' -H 'Authorization: Bearer ${code}' '${TEST_UPLOAD_URL}'`,
+    })
+    expect(code).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(claim).toEqual({
+      status: "claimed",
+      upload: {
+        codeHash: uploadCodeHash(code),
+        linkId: uploadLinkId(code),
+        path: "attachments/scan.pdf",
+        maxBytes: 52_428_800,
+        overwrite: true,
+        approvedBy: "Robin",
+      },
+    })
+  })
+
+  it("mints a link that cannot replace an existing file when overwrite is left out", async () => {
+    const uploadLinks = createUploadLinks({
+      vaultPath: "/test-vault",
+      uploadUrl: TEST_UPLOAD_URL,
+      maxFileBytes: 52_428_800,
+      proxyMaxBodyBytes: undefined,
+      mcpJsonBodyLimitBytes: 5_242_880,
+    })
+    const [, config, handler] = uploadLinkCallWith({ uploadLinks })
+
+    if (!config.inputSchema) throw new Error("vault_get_upload_link registered without a schema")
+    // The SDK applies the schema's defaults before the handler runs, so the test does too
+    const args = config.inputSchema.parse({ path: "attachments/scan.pdf" })
+    const result = toToolResult(
+      await handler(args, { mcpReq: { id: "test-1" }, sessionId: "session-1" }),
+    )
+    const payload = uploadLinkPayloadSchema.parse(JSON.parse(requireTextContent(result)))
+    const code = payload.headers.Authorization.replace(BEARER_SCHEME_PREFIX, "")
+
+    expect(uploadLinks.claimUpload(code)).toEqual({
+      status: "claimed",
+      upload: {
+        codeHash: uploadCodeHash(code),
+        linkId: uploadLinkId(code),
+        path: "attachments/scan.pdf",
+        maxBytes: 52_428_800,
+        overwrite: false,
+        approvedBy: "Robin",
+      },
+    })
+  })
+
+  it("reports the link's own size limit, 5 MiB for a canvas", async () => {
+    const uploadLinks = createUploadLinks({
+      vaultPath: "/test-vault",
+      uploadUrl: TEST_UPLOAD_URL,
+      maxFileBytes: 52_428_800,
+      proxyMaxBodyBytes: undefined,
+      mcpJsonBodyLimitBytes: 5_242_880,
+    })
+    const [, , handler] = uploadLinkCallWith({ uploadLinks })
+
+    const result = toToolResult(
+      await handler(
+        { path: "boards/plan.canvas", overwrite: false },
+        { mcpReq: { id: "test-1" }, sessionId: "session-1" },
+      ),
+    )
+    const payload = uploadLinkPayloadSchema.parse(JSON.parse(requireTextContent(result)))
+
+    expect(payload.max_bytes).toBe(5_242_880)
+  })
+
+  it("answers a markdown note path with the link store's refusal", async () => {
+    const uploadLinks = createUploadLinks({
+      vaultPath: "/test-vault",
+      uploadUrl: TEST_UPLOAD_URL,
+      maxFileBytes: 52_428_800,
+      proxyMaxBodyBytes: undefined,
+      mcpJsonBodyLimitBytes: 5_242_880,
+    })
+    const [, , handler] = uploadLinkCallWith({ uploadLinks })
+
+    const result = toToolResult(
+      await handler(
+        { path: "Plan.md", overwrite: false },
+        { mcpReq: { id: "test-1" }, sessionId: "session-1" },
+      ),
+    )
+
+    expect(result).toEqual({
+      content: [{ type: "text", text: '[Error]: not a file: "Plan.md" is a markdown note' }],
+      isError: true,
+    })
+  })
+
+  it("logs the call, the link's ID and the result, never the link's code", async () => {
+    const logs: LogCall[] = []
+    const uploadLinks = createUploadLinks({
+      vaultPath: "/test-vault",
+      uploadUrl: TEST_UPLOAD_URL,
+      maxFileBytes: 52_428_800,
+      proxyMaxBodyBytes: undefined,
+      mcpJsonBodyLimitBytes: 5_242_880,
+    })
+    const [, , handler] = uploadLinkCallWith({ uploadLinks, logs })
+    const registrationLogCount = logs.length
+
+    const result = toToolResult(
+      await handler(
+        { path: "attachments/scan.pdf", overwrite: false },
+        { mcpReq: { id: "test-1" }, sessionId: "session-1" },
+      ),
+    )
+    const payload = uploadLinkPayloadSchema.parse(JSON.parse(requireTextContent(result)))
+    const code = payload.headers.Authorization.replace(BEARER_SCHEME_PREFIX, "")
+    const requestFields = { requestId: "test-1", tool: TOOL_NAMES.VAULT_GET_UPLOAD_LINK }
+
+    expect(logs.slice(registrationLogCount)).toEqual([
+      {
+        level: "info",
+        message: "tool_call",
+        data: { ...requestFields, path: "attachments/scan.pdf", overwrite: false },
+      },
+      {
+        level: "info",
+        message: "upload_link_created",
+        data: {
+          ...requestFields,
+          linkId: uploadLinkId(code),
+          path: "attachments/scan.pdf",
+          overwrite: false,
+          approvedBy: "Robin",
+        },
+      },
+      {
+        level: "info",
+        message: "tool_result",
+        data: { ...requestFields, outcome: "link_created" },
+      },
+    ])
+    expect(JSON.stringify(logs)).not.toContain(code)
+  })
+
+  it("states MAX_FILE_BYTES as every link's limit when it is under 5 MiB", () => {
+    const behaviorLine = findDescriptionLine({
+      registeredCalls: registerWithConfig({ MAX_FILE_BYTES: "1000000" }),
+      toolName: TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
+      linePrefix: "Behavior:",
+    })
+
+    expect(behaviorLine).toBe(
+      "Behavior: Prepare the file before asking: the link writes one file at path, once, within 3 minutes, up to 1000000 bytes for an image or a PDF and 1000000 bytes for any other file. The upload gets the checks of a write: an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text, and a .canvas, .json or .base file must parse. A refused upload can be sent again; 3 refusals end the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost, so check with vault_list_files before asking for another.",
+    )
+  })
+
+  it("states the proxy's body limit for an image or a PDF when it is under MAX_FILE_BYTES", () => {
+    const behaviorLine = findDescriptionLine({
+      registeredCalls: registerWithConfig({ PROXY_MAX_BODY_BYTES: "10485760" }),
+      toolName: TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
+      linePrefix: "Behavior:",
+    })
+
+    expect(behaviorLine).toBe(
+      "Behavior: Prepare the file before asking: the link writes one file at path, once, within 3 minutes, up to 10485760 bytes for an image or a PDF and 5242880 bytes for any other file. The upload gets the checks of a write: an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text, and a .canvas, .json or .base file must parse. A refused upload can be sent again; 3 refusals end the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost, so check with vault_list_files before asking for another.",
+    )
   })
 })
 
@@ -3364,7 +3685,7 @@ describe("file tool handlers", () => {
       // The write is stubbed, so the test sees the arguments the handler maps
       const writeSpy = vi
         .spyOn(assetOperations, "writeAssetContent")
-        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce({ kind: "text" })
       onTestFinished(() => writeSpy.mockRestore())
       const writeCall = registerWithConfig(env, { vaultPath: "/test-vault" }).find(
         ([toolName]) => toolName === TOOL_NAMES.VAULT_WRITE_FILE,
@@ -3393,6 +3714,33 @@ describe("file tool handlers", () => {
       )
     },
   )
+
+  it("vault_write_file reports an image's size and SHA-256 after writing it", async () => {
+    const sha256 = "a".repeat(64)
+    // The write is stubbed, so the test sees how the handler words a binary result
+    const writeSpy = vi
+      .spyOn(assetOperations, "writeAssetContent")
+      .mockResolvedValueOnce({ kind: "binary", bytes: 2048, sha256 })
+    onTestFinished(() => writeSpy.mockRestore())
+    const writeCall = registerWithConfig({}, { vaultPath: "/test-vault" }).find(
+      ([toolName]) => toolName === TOOL_NAMES.VAULT_WRITE_FILE,
+    )
+
+    if (!writeCall) throw new Error("vault_write_file was not registered")
+    const [, , writeHandler] = writeCall
+
+    const result = await writeHandler(
+      { path: "attachments/chart.png", content: "iVBORw0KGgo=", overwrite: false },
+      requestContext,
+    )
+
+    expect(result).toEqual({
+      content: [
+        { type: "text", text: `Wrote attachments/chart.png (2048 bytes, SHA-256 ${sha256})` },
+      ],
+    })
+    expect(writeSpy).toHaveBeenCalledTimes(1)
+  })
 
   it.each([
     { label: "on", env: { WINDOWS_MODE: "true" }, windowsBindMount: true },
@@ -3612,6 +3960,55 @@ describe("vault_move_file handler", () => {
         pruneEmptyFolders: true,
         windowsBindMount: true,
         syncClient: { kind: "in-container", stateDbPath: "/sync/state.db" },
+        // registerWithConfig serves upload links, so the move gets the text-write
+        // limit: min(MAX_FILE_BYTES, the 5 MiB JSON body limit) with the defaults
+        maxTextBytes: 5_242_880,
+      },
+      // The request logger is a child the handler builds, which the test cannot construct.
+      expect.anything(),
+    )
+  })
+
+  it("hands the move no text-write limit while upload links are not served", async () => {
+    const tempVault = await mkdtemp(join(tmpdir(), "tool-definitions-move-file-"))
+    onTestFinished(() => rm(tempVault, { recursive: true, force: true }))
+    await writeFile(join(tempVault, "scan.pdf"), Buffer.from("%PDF-"))
+    const moveResult = {
+      moved_to: "scan.canvas",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    }
+    // The move is stubbed, so the test sees the inputs the handler resolves
+    const moveSpy = vi.spyOn(mover, "moveFile").mockResolvedValueOnce(moveResult)
+    onTestFinished(() => moveSpy.mockRestore())
+    const search = stubSearchIndex({ getBacklinks: vi.fn().mockReturnValue([]) })
+    const moveCall = registerWithConfig(
+      { UPLOAD_LINKS_ENABLED: "false" },
+      { vaultPath: tempVault, search },
+    ).find(([toolName]) => toolName === TOOL_NAMES.VAULT_MOVE_FILE)
+
+    if (!moveCall) throw new Error("vault_move_file was not registered")
+    const [, , moveHandler] = moveCall
+
+    await moveHandler(
+      { old_path: "scan.pdf", new_path: "scan.canvas", prune_empty_folders: false },
+      requestContext,
+    )
+
+    expect(moveSpy).toHaveBeenCalledTimes(1)
+    expect(moveSpy).toHaveBeenCalledWith(
+      {
+        vaultPath: tempVault,
+        oldPath: "scan.pdf",
+        newPath: "scan.canvas",
+        protectedPaths: ["About Me", "Daily Notes"],
+        backlinkSources: [],
+        allNotePaths: [],
+        allAssetPaths: ["scan.pdf"],
+        pruneEmptyFolders: false,
+        windowsBindMount: false,
+        syncClient: { kind: "unknown" },
       },
       // The request logger is a child the handler builds, which the test cannot construct.
       expect.anything(),

@@ -18,6 +18,7 @@ describe("askOptionalSettings chooser", () => {
       "DAILY_NOTES_FOLDER",
       "DAILY_NOTES_FORMAT",
       "FILE_TOOLS_ENABLED",
+      "UPLOAD_LINKS_ENABLED",
       "READONLY_MODE",
       "EMBEDDING_ENABLED",
       "PORT",
@@ -39,6 +40,7 @@ describe("askOptionalSettings chooser", () => {
       "DAILY_NOTES_FOLDER",
       "DAILY_NOTES_FORMAT",
       "FILE_TOOLS_ENABLED",
+      "UPLOAD_LINKS_ENABLED",
       "READONLY_MODE",
       "EMBEDDING_ENABLED",
       "PORT",
@@ -61,6 +63,7 @@ describe("askOptionalSettings chooser", () => {
       "DAILY_NOTES_FOLDER · currently not set",
       "DAILY_NOTES_FORMAT · currently not set",
       "FILE_TOOLS_ENABLED · currently not set",
+      "UPLOAD_LINKS_ENABLED · currently not set",
       "READONLY_MODE · currently not set",
       "EMBEDDING_ENABLED · currently not set",
       "PORT · currently 9000",
@@ -99,6 +102,22 @@ describe("askOptionalSettings chooser", () => {
     )
     expect(memoryFolderOption?.hint).toBe(
       "MEMORY_DIR · currently not set · not used while Memory layer is off",
+    )
+  })
+
+  it("notes that upload links are not used while file tools are off", async () => {
+    const scripted = createScriptedPrompts([[]])
+
+    await askOptionalSettings(
+      { portsInUse: new Map(), mode: "local", envContent: "FILE_TOOLS_ENABLED=false\n" },
+      scripted.prompts,
+    )
+
+    const uploadLinksOption = scripted.multiselectCalls[0].options.find(
+      (option) => option.value === "UPLOAD_LINKS_ENABLED",
+    )
+    expect(uploadLinksOption?.hint).toBe(
+      "UPLOAD_LINKS_ENABLED · currently not set · not used while File tools is off",
     )
   })
 
@@ -170,8 +189,8 @@ describe("askOptionalSettings per-setting prompts", () => {
   })
 
   it("seeds a default-off toggle's confirm as disabled when the var is empty", async () => {
-    // READONLY_MODE= (empty string) is treated as unset by Compose's
-    // ${VAR:-default} and env-var's .default() — the CLI must match.
+    // An empty line is not a choice, so the confirm must not start at the
+    // "yes" that a spelling the server rejects gets.
     const scripted = createScriptedPrompts([["READONLY_MODE"], false])
 
     await askOptionalSettings(
@@ -205,6 +224,83 @@ describe("askOptionalSettings per-setting prompts", () => {
     expect(overrides).toEqual({})
     expect(scripted.logs).toEqual(["Kept the current value (true)."])
   })
+
+  it.each([
+    {
+      mode: "local" as const,
+      guideUrl:
+        "https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#upload-links",
+    },
+    {
+      mode: "remote" as const,
+      guideUrl:
+        "https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#upload-links",
+    },
+  ])(
+    "asks about upload links from No, then prints what the tool needs and the $mode guide after a yes",
+    async ({ mode, guideUrl }) => {
+      const scripted = createScriptedPrompts([["UPLOAD_LINKS_ENABLED"], true])
+
+      const overrides = await askOptionalSettings(
+        { portsInUse: new Map(), mode, envContent: "" },
+        scripted.prompts,
+      )
+
+      expect(scripted.confirmCalls).toEqual([
+        {
+          message:
+            "Enable upload links (an agent that can run commands sends a large image, PDF or text file straight to the vault; anyone holding a link's one-time code can write that one file)?",
+          initialValue: false,
+        },
+      ])
+      expect(overrides).toEqual({ UPLOAD_LINKS_ENABLED: "true" })
+      expect(scripted.logs).toEqual([
+        `If your agent doesn't get the vault_get_upload_link tool, check that:
+  - file tools are on and read-only mode is off
+  - DISABLED_TOOLS names neither that tool nor vault_write_file
+  - the server is on the latest release
+What an upload needs:
+  ${guideUrl}`,
+      ])
+    },
+  )
+
+  it.each([
+    {
+      label: "left off",
+      envContent: "",
+      enableAnswer: false,
+      overrides: {},
+      logs: ["Kept the current value (false)."],
+    },
+    {
+      label: "turned off",
+      envContent: "UPLOAD_LINKS_ENABLED=true\n",
+      enableAnswer: false,
+      overrides: { UPLOAD_LINKS_ENABLED: "false" },
+      logs: [],
+    },
+    {
+      label: "already on and kept on",
+      envContent: "UPLOAD_LINKS_ENABLED=true\n",
+      enableAnswer: true,
+      overrides: {},
+      logs: ["Kept the current value (true)."],
+    },
+  ])(
+    "prints no upload links advice when the setting is $label",
+    async ({ envContent, enableAnswer, overrides: expectedOverrides, logs }) => {
+      const scripted = createScriptedPrompts([["UPLOAD_LINKS_ENABLED"], enableAnswer])
+
+      const overrides = await askOptionalSettings(
+        { portsInUse: new Map(), mode: "local", envContent },
+        scripted.prompts,
+      )
+
+      expect(overrides).toEqual(expectedOverrides)
+      expect(scripted.logs).toEqual(logs)
+    },
+  )
 
   it("offers the three Sync modes the client accepts, seeded with the default when the var is absent", async () => {
     const scripted = createScriptedPrompts([["SYNC_MODE"], "pull-only"])
@@ -676,6 +772,24 @@ describe("askOptionalSettings per-setting prompts", () => {
     expect(scripted.logs).toEqual([])
   })
 
+  it.each([
+    { label: "an empty line", envContent: "UPLOAD_LINKS_ENABLED=\n" },
+    { label: "empty quotes", envContent: 'UPLOAD_LINKS_ENABLED=""\n' },
+  ])(
+    "records a toggle confirmed at its default over $label, which stops the server at boot",
+    async ({ envContent }) => {
+      const scripted = createScriptedPrompts([["UPLOAD_LINKS_ENABLED"], false])
+
+      const overrides = await askOptionalSettings(
+        { portsInUse: new Map(), mode: "local", envContent },
+        scripted.prompts,
+      )
+
+      expect(overrides).toEqual({ UPLOAD_LINKS_ENABLED: "false" })
+      expect(scripted.logs).toEqual([])
+    },
+  )
+
   it("records a toggle turned off over a 1 spelling", async () => {
     const scripted = createScriptedPrompts([["MEMORY_ENABLED"], false])
 
@@ -887,6 +1001,19 @@ describe("DAILY_NOTES_FORMAT validate callback", () => {
       "Date format should use Moment tokens (YYYY, MM, DD), not digits — wrap literal text in [...] brackets.",
     ])
     expect(overrides).toEqual({ DAILY_NOTES_FORMAT: "YYYY-MM-DD" })
+  })
+
+  it("keeps a hand-written format it would refuse if typed, when its prompt is left blank", async () => {
+    const scripted = createScriptedPrompts([["DAILY_NOTES_FORMAT"], ""])
+
+    const overrides = await askOptionalSettings(
+      { portsInUse: new Map(), mode: "local", envContent: "DAILY_NOTES_FORMAT=2024-MM-DD\n" },
+      scripted.prompts,
+    )
+
+    expect(scripted.errors).toEqual([])
+    expect(overrides).toEqual({})
+    expect(scripted.logs).toEqual(["Kept the current value (2024-MM-DD)."])
   })
 
   it("accepts digits inside bracket escapes", async () => {

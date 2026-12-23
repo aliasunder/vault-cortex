@@ -11,7 +11,9 @@ Vault Cortex is a standalone, remote-capable MCP server that gives any AI
 agent hybrid search, task management, structured memory, and read/write
 access to your Obsidian vault, from your laptop or your phone. Its file tools
 read the vault's images, PDFs, canvases, web pages, scripts, and data files,
-and write the text formats back; see the
+and write the text formats back. They save small images and PDFs from any
+client and, once you turn upload links on, large ones from an agent that can
+run `curl`. See the
 [full feature overview](https://github.com/aliasunder/vault-cortex#what-you-get).
 
 The server runs as a Docker container; this CLI scaffolds the config and
@@ -53,10 +55,10 @@ What it does:
    - **Local** — Docker on this machine, your vault folder bind-mounted
    - **Remote** — a VPS with [Obsidian Sync](https://obsidian.md/sync),
      reachable from any device
-2. Offers the most common optional settings — memory layer and folder,
-   daily notes folder and format, file tools, read-only mode, semantic
-   search, port, timezone (plus sync direction for remote) — press enter
-   to keep the defaults, or pick the ones you want to change
+2. Offers the most common optional settings: memory layer and folder, daily
+   notes folder and format, file tools, upload links, read-only mode, semantic
+   search, port and timezone, plus sync direction for remote. Press enter to
+   keep the defaults, or pick the ones you want to change
 3. Generates a `.env` file with a securely generated `MCP_AUTH_TOKEN`
 4. Optionally starts the container and waits for the health check
 5. Prints your connection details — the MCP URL, your auth token, and how to

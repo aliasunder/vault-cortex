@@ -5,6 +5,7 @@ import express, { Router } from "express"
 import type { NextFunction, Request, Response } from "express"
 import { ipKeyGenerator, rateLimit } from "express-rate-limit"
 import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
+import type { UploadLinks } from "../uploads/upload-links.js"
 import { requireBearerAuth } from "@modelcontextprotocol/express"
 import {
   classifyInboundRequest,
@@ -26,6 +27,7 @@ type McpRoutesOptions = {
   vaultPath: string
   search: SearchIndex
   pdfExtractor: PdfExtractor
+  uploadLinks: UploadLinks
   tokenVerifier: OAuthTokenVerifier
   /** The name of the MEMBER_SECRETS entry that approved a sign-in, or undefined
    *  when MCP_AUTH_TOKEN approved it or is itself the bearer token. */
@@ -46,13 +48,17 @@ type McpRoutesOptions = {
 const MCP_FAILED_AUTH_LIMIT = 30
 const MCP_FAILED_AUTH_WINDOW_MS = 60 * 1000
 
-// Large note writes need room; this parser is reachable only with a valid token.
-const MCP_JSON_BODY_LIMIT = "5mb"
+/** The largest JSON body POST /mcp parses, in bytes:
+ *  - large note writes need room, and the parser runs only after a valid token;
+ *  - search indexes a canvas up to the same size (MAX_INDEXED_CANVAS_BYTES in
+ *    search/search-row-text.ts), so change the two together. */
+export const MCP_JSON_BODY_LIMIT_BYTES = 5 * 1024 * 1024
 
 export const createMcpRoutes = ({
   vaultPath,
   search,
   pdfExtractor,
+  uploadLinks,
   tokenVerifier,
   resolveApprovedBy,
   config,
@@ -61,7 +67,13 @@ export const createMcpRoutes = ({
   failedAuthLimiterEnabled,
 }: McpRoutesOptions): Router => {
   const router = Router()
-  const createMcpServer = createMcpServerFactory({ vaultPath, search, pdfExtractor, config })
+  const createMcpServer = createMcpServerFactory({
+    vaultPath,
+    search,
+    pdfExtractor,
+    uploadLinks,
+    config,
+  })
 
   /** Checks a token, and logs a failure that is not a refusal, such as an
    *  unreadable sign-in database. requireBearerAuth answers that failure with
@@ -143,7 +155,7 @@ export const createMcpRoutes = ({
   })
   const guards = failedAuthLimiterEnabled ? [originCheck, failedAuthLimiter] : [originCheck]
 
-  const parseMcpJson = express.json({ limit: MCP_JSON_BODY_LIMIT })
+  const parseMcpJson = express.json({ limit: MCP_JSON_BODY_LIMIT_BYTES })
 
   /** Refuses a POST whose body express.json did not parse, with the answer
    *  the SDK transport gives a non-JSON Content-Type. The transport would
@@ -173,7 +185,7 @@ export const createMcpRoutes = ({
 
   // The token is checked twice:
   // - before the body parser, so a caller who is not signed in never makes
-  //   the server read a body of up to MCP_JSON_BODY_LIMIT;
+  //   the server read a body of up to MCP_JSON_BODY_LIMIT_BYTES;
   // - again once the body has arrived, because a body can take minutes to
   //   arrive and a token revoked meanwhile must not run the call.
   const checkedJsonRequest = [bearerAuth, parseMcpJson, bearerAuth, requireParsedJsonBody]

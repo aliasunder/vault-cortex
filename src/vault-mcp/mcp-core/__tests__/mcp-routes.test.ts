@@ -23,6 +23,7 @@ import { registerTools } from "../tool-definitions.js"
 import { registerPrompts } from "../prompt-definitions.js"
 import { TOOL_REGISTRY } from "../tool-registry.js"
 import { logger } from "../../../logger.js"
+import { createUploadLinks, type UploadLinks } from "../../uploads/upload-links.js"
 
 // `logger` is a real exported object; its methods become spies inside
 // beforeEach (vi.spyOn). vi.mocked is a type-only cast that gives us
@@ -126,6 +127,7 @@ type Harness = {
   transportInstances: TransportMock[]
   serverInstances: ServerMock[]
   search: SearchIndex
+  uploadLinks: UploadLinks
 }
 
 /** Mimics the SDK's initialize: the session id doesn't exist at construction;
@@ -207,6 +209,13 @@ const setupHarness = async (
   }
 
   const search = stubSearchIndex()
+  const uploadLinks = createUploadLinks({
+    vaultPath: VAULT_PATH,
+    uploadUrl: "http://localhost:8000/upload",
+    maxFileBytes: 52_428_800,
+    proxyMaxBodyBytes: undefined,
+    mcpJsonBodyLimitBytes: 5_242_880,
+  })
   const tokenVerifier = { verifyAccessToken } as OAuthTokenVerifier
   const config = opts.config ?? DEFAULT_CONFIG
 
@@ -220,6 +229,7 @@ const setupHarness = async (
       vaultPath: VAULT_PATH,
       pdfExtractor: unusedPdfExtractor,
       search,
+      uploadLinks,
       tokenVerifier,
       resolveApprovedBy: opts.resolveApprovedBy ?? (() => undefined),
       config,
@@ -260,6 +270,7 @@ const setupHarness = async (
     transportInstances,
     serverInstances,
     search,
+    uploadLinks,
   }
 }
 
@@ -794,6 +805,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         vaultPath: VAULT_PATH,
         search: harness.search,
         pdfExtractor: unusedPdfExtractor,
+        uploadLinks: harness.uploadLinks,
         logger: sessionLoggerResult.value,
         config: DEFAULT_CONFIG,
         approvedBy: undefined,

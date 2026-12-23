@@ -454,6 +454,14 @@ export default $config({
     api.routeUrl("ANY /oauth/{proxy+}", target("/oauth/{proxy}"), {
       transform: routeTransform,
     })
+    // An upload link's one-time code is its credential, sent as a bearer
+    // header the Lambda authorizer would refuse. With UPLOAD_LINKS_ENABLED
+    // unset the server mounts no /upload, so this route answers 404 there.
+    // API Gateway's 10 MB payload limit and 30-second integration timeout
+    // bound an upload through this route.
+    api.routeUrl("PUT /upload", target("/upload"), {
+      transform: routeTransform,
+    })
 
     // ── Protected routes — Lambda authorizer ─────────────────────
     // GOTCHA: {proxy+} matches one-or-more path segments but NOT

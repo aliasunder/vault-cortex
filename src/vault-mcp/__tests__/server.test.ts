@@ -250,6 +250,22 @@ describe("startServer", () => {
     })
   })
 
+  it("logs that upload links are on when UPLOAD_LINKS_ENABLED is true", async () => {
+    await stubStartupEnvironment()
+    vi.stubEnv("UPLOAD_LINKS_ENABLED", "true")
+    const stopStartup = new Error("controlled stop")
+    vi.mocked(createSearchModels).mockRejectedValue(stopStartup)
+    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
+
+    await expect(startServer()).rejects.toBe(stopStartup)
+
+    expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
+      "config loaded",
+      // The line also logs every other feature's settings, which are not this test's concern.
+      expect.objectContaining({ uploadLinksEnabled: true }),
+    )
+  })
+
   describe("vault folder", () => {
     it("refuses a VAULT_PATH that does not exist, and creates nothing there", async () => {
       const parentFolder = await stubStartupEnvironment()

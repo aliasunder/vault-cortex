@@ -59,7 +59,7 @@ scripts/ # Dev and ops helpers in TypeScript (not shipped in Docker); most open 
   obsidian-tag-oracle.ts, generate-body-tag-vectors.ts, compare-body-tags-random.ts # Check body tags, stored links and the %% comment rule against Obsidian's own parser (see CONTRIBUTING.md → Upgrading remark-parse)
 cli/src/ # npx vault-cortex CLI, run on the host: bin (entry) → main (wiring) → program (Commander); layers under "CLI layering"
   adapters/ # The outside world: docker, health, host-port, prompts, env-file (.env read and write), vault, token, obsidian-api, vault-key
-  rules/ # Decisions and text, with no I/O: env-values, env-edits, member-secrets, ports, bind-address, install-folder, install-list, vault-cortex-image, health-wait, messages, env-templates, node-version
+  rules/ # Decisions and text, no I/O: env-values, env-edits, member-secrets, ports, bind-address, install-folder, install-list, optional-settings, vault-cortex-image, health-wait, messages, env-templates, node-version
   steps/ # Workflow pieces commands compose: deployment, container-start, port-prompt, instance-identity, optional-settings, obsidian-sign-in, vault-choice
   commands/ # A module per command: init, configure, member, upgrade, list, get-sync-token; lifecycle holds start, restart, logs, down
   __tests__/integration/ # Interactive flows in a real PTY: pty-harness, the cli-pty tests, and a fake docker binary in fixtures/
@@ -86,6 +86,7 @@ src/
     search/ # SQLite FTS5, hybrid search, file watching, embedding: search-index, search-row-text (the text a file contributes to search: its search row and deep parts), search-queries, fts-query, hybrid-search, memory-recall, search-helpers, rrf, embedder, reranker, search-models, chunker, file-watcher, body-tag-parser + body-tag-worker (body tags parsed in a worker thread)
     oauth/ # OAuth 2.1: oauth-provider, the route modules and the endpoint handlers; apps/ holds who is asking, sign-ins/ a sign-in from request to tokens, db/ the SQL stores, pages/ the pages a person sees, middleware/ the error handler, utils/ the guarded download, the public-address check and the errors
     setup/ # Setup mode (browser sign-in to Obsidian Sync while the :remote image has no working token): setup-server (entry), setup-routes, sync-token-store; clients/obsidian-api, pages/setup-page, utils/vault-key
+    uploads/ # Upload links: upload-links, upload-routes
 ```
 
 ### Module layering
@@ -93,7 +94,7 @@ src/
 The `vault-mcp/` tree is organized in dependency layers — the leaf layer
 `src/utils/` → `obsidian-markdown/` parsers → I/O and use-cases
 (`vault-operations/`, `search/`) → protocol (`mcp-core/`, `oauth/`, `setup/`,
-which share `http/`) → wiring (`server.ts`).
+which share `http/`) → `uploads/` → wiring (`server.ts`).
 A module's folder is decided by **what it depends on**, not just its topic:
 
 - **`obsidian-markdown/`** — pure parsers/transforms over Obsidian's file
@@ -143,11 +144,11 @@ A module's folder is decided by **what it depends on**, not just its topic:
     tests read it without loading the tool layer.
   - **`tool-definitions.ts`** computes the enabled tool set by filtering the
     registry through one AND-chain of predicates: group flags
-    (`MEMORY_ENABLED`, `FILE_TOOLS_ENABLED`), read-only mode via each tool's
-    own `readOnlyHint`, and the subtractive `DISABLED_TOOLS` list. Each group
-    registers through its gated `registerTool`, which skips disabled names and
-    injects the annotations. A new gating axis is one new predicate, never new
-    branching in group modules.
+    (`MEMORY_ENABLED`, `FILE_TOOLS_ENABLED`), `UPLOAD_LINKS_ENABLED`, read-only
+    mode via each tool's own `readOnlyHint`, and the subtractive
+    `DISABLED_TOOLS` list. Each group registers through its gated
+    `registerTool`, which skips disabled names and injects the annotations. A
+    new gating axis is one new predicate, never new branching in group modules.
   - **`utils/tool-availability.ts`** says how text may name a tool, given the
     enabled set: `isToolEnabled`, `whenToolEnabledText` and
     `formatEnabledToolList`. Tool descriptions, prompt steps and the server's
@@ -190,8 +191,9 @@ Three rules keep this honest:
   block re-allows by name, never an I/O helper such as `utils/fs.ts`;
   re-allow another pure helper when a parser needs it, rather than copying
   it. `vault-operations/` and `search/` depend on those;
-  `mcp-core/` and the top-level wiring depend on everything. A _search_ module
-  importing a _parser_ should read as "uses the shared parser," never as reaching
+  `mcp-core/` depends on every layer below it and on the types in `uploads/`
+  above it; the wiring depends on everything. A _search_ module importing a
+  _parser_ should read as "uses the shared parser," never as reaching
   sideways into `vault-operations/`.
 - **Group operations by shared dependency layer, not by topic.** A domain's
   operations live together only when they share a layer: asset read + browse
@@ -970,8 +972,7 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   (`mcp-core/tools/*.ts`): `replaceAllOccurrences: replace_all_occurrences`.
 - Types that ARE the JSON response shape (`PropertyKeyInfo`,
   `SearchResult`, `NoteMetadata`) use `snake_case` for any
-  multi-word fields to match the wire format. Single-word fields
-  (`path`, `title`, `count`) are the same in both conventions.
+  multi-word fields to match the wire format.
 
 ### MCP path conventions
 
@@ -1167,8 +1168,8 @@ test when the unit test already uses real I/O (temp dirs, real SQLite).
 - New config gating axis → config matrix test in
   `server-integration.test.ts` (tool count + key behavior), and add the
   axis to `SURFACE_AXES` in `scripts/tool-surface-capture.ts` so the
-  snapshot combos cover it. For a setting that changes only one tool's
-  text, add a single combo to `SURFACE_COMBOS` instead.
+  snapshot combos cover it. For a setting that changes one tool's words,
+  not just a number, add a single combo to `SURFACE_COMBOS` instead.
 - New prompt → assembly test verifying live vault data, not just the
   instruction wrapper.
 
@@ -1542,6 +1543,5 @@ By file:
 
 **Env var update checklist.** When adding, removing, or changing an env var
 that the server or a `:remote` init script reads, walk
-[CONTRIBUTING.md → Environment variables](./CONTRIBUTING.md#environment-variables):
-it lists every surface, from the deploy compose files to `server.json`, and a
-drift test checks only some of them.
+[CONTRIBUTING.md → Environment variables](./CONTRIBUTING.md#environment-variables),
+which lists every surface.

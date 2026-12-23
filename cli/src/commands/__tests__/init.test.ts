@@ -154,7 +154,7 @@ describe("runInit --yes (non-interactive local)", () => {
     expect(envContent).toMatch(/^MCP_AUTH_TOKEN=[0-9a-f]{64}$/m)
     expect(readActiveLines(targetDir, "VAULT_PATH")).toEqual([`VAULT_PATH=${vaultDir}`])
     expect(scripted.prints[0]).toContain(
-      "Adjust optional settings (memory layer and folder, daily notes\nfolder and format, file tools, read-only mode, semantic search, port,\ntimezone):",
+      "Adjust optional settings (memory layer and folder, daily notes\nfolder and format, file tools, upload links, read-only mode, semantic\nsearch, port, timezone):",
     )
   })
 
@@ -2103,6 +2103,32 @@ describe("runInit guided optional settings", () => {
     // The connect message reads PORT from the .env on disk, so the chosen
     // port must flow through to the printed URLs.
     expect(scripted.prints[0]).toContain("http://localhost:9000/mcp")
+  })
+
+  it("turns upload links on in the generated .env, replacing the default line", async () => {
+    const vaultDir = makeVault()
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts([
+      "local",
+      vaultDir,
+      targetDir,
+      ["UPLOAD_LINKS_ENABLED"], // picked in the chooser
+      true, // enable upload links
+    ])
+
+    const exitCode = await runInit(
+      {},
+      {
+        prompts: scripted.prompts,
+        docker: dockerDown,
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(readActiveLines(targetDir, "UPLOAD_LINKS_ENABLED")).toEqual([
+      "UPLOAD_LINKS_ENABLED=true",
+    ])
   })
 
   it("uncomments the TZ line when the timezone is picked", async () => {

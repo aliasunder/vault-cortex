@@ -55,6 +55,7 @@ import {
   assertNoSecondSpellingAndCreateParents,
   pruneEmptyParents,
 } from "./vault-filesystem.js"
+import { assetOperations } from "./asset-operations.js"
 import { letterCaseRenamer } from "./letter-case-renamer.js"
 import type { SyncClient } from "./letter-case-renamer.js"
 import { isSameEntry, readIdentityOrNull, readVisibleStoredPath } from "./stored-path.js"
@@ -1312,13 +1313,14 @@ export type MoveParams = {
  *  releases, the set expands, and the lock reacquires — capped at
  *  MAX_BACKLINK_VERIFY_RETRIES.
  *
- *  assertOldStoredPath runs inside the lock after the hidden and protected
- *  checks, with the names the source's entry is stored under, so a wrapper
- *  can judge the kind of entry that spelling opens. */
+ *  checkSourceEntry runs inside the lock after the hidden and protected
+ *  checks, with the names the source's entry is stored under and its full
+ *  path, so a wrapper can judge the kind and size of the entry that spelling
+ *  opens while no other server write can change it. */
 const moveNoteOrFile = async (
   params: MoveParams & {
     movedKind: MovedKind
-    assertOldStoredPath?: (oldStoredPath: StoredPath) => void
+    checkSourceEntry?: (source: { oldStoredPath: StoredPath; oldFullPath: string }) => Promise<void>
   },
   logger: Logger,
 ): Promise<MoveResult> => {
@@ -1442,7 +1444,7 @@ const moveNoteOrFile = async (
         })
         // The kind check runs first, so a spelling that opens a note says so
         // rather than failing on its spelling.
-        params.assertOldStoredPath?.(storedPaths.oldStoredPath)
+        await params.checkSourceEntry?.({ oldStoredPath: storedPaths.oldStoredPath, oldFullPath })
         assertMoveWorksWithStoredSpellings({
           oldPath: listedOldPath,
           canonicalOldPath,
@@ -1776,22 +1778,56 @@ const moveNote = async (params: MoveParams, logger: Logger): Promise<MoveResult>
  *  checked again inside the lock, because a mount can open a note under a
  *  spelling that does not end in ".md". The destination needs no stored-name
  *  check: a spelling that opens an existing note meets the destination-exists
- *  refusal, and a new name keeps the spelling checked above. */
-const moveFile = async (params: MoveParams, logger: Logger): Promise<MoveResult> => {
-  const { vaultPath, oldPath, newPath } = params
+ *  refusal, and a new name keeps the spelling checked above.
+ *
+ *  With maxTextBytes set, an image or PDF over that size keeps an image or PDF
+ *  extension. The readers of every other kind (the canvas parse, text search,
+ *  the link scan of each move) are sized for files a client writes as text,
+ *  and an upload link takes an image or PDF up to MAX_FILE_BYTES (50 MiB by
+ *  default). */
+const moveFile = async (
+  params: MoveParams & {
+    /** The largest file a client can write as text; unset when no client can
+     *  write a larger image or PDF. */
+    maxTextBytes?: number
+  },
+  logger: Logger,
+): Promise<MoveResult> => {
+  const { vaultPath, oldPath, newPath, maxTextBytes } = params
   const canonicalOldPath = resolveVaultRelativePath({ vaultPath, notePath: oldPath })
   const canonicalNewPath = resolveVaultRelativePath({ vaultPath, notePath: newPath })
   assertNotMarkdownNote({ resolvedPath: canonicalOldPath.toLowerCase(), path: oldPath })
   assertNotMarkdownNote({ resolvedPath: canonicalNewPath.toLowerCase(), path: newPath })
   assertNewNameNotSavedAsNote({ createdPath: canonicalNewPath, path: newPath })
 
-  const assertOldStoredPath = (oldStoredPath: StoredPath): void => {
-    assertNotMarkdownNote({
-      resolvedPath: oldStoredPath.names.join("/").toLowerCase(),
-      path: oldPath,
-    })
+  const destinationIsImageOrPdf = assetOperations.isImageOrPdfPath(canonicalNewPath)
+
+  const checkSourceEntry = async (source: {
+    oldStoredPath: StoredPath
+    oldFullPath: string
+  }): Promise<void> => {
+    const storedOldPath = source.oldStoredPath.names.join("/")
+    assertNotMarkdownNote({ resolvedPath: storedOldPath.toLowerCase(), path: oldPath })
+    // A mount that folds letter case can open an image under a spelling that is
+    // no image name ("big.gıf" opens "big.gif" on NTFS), so the stored name
+    // counts as well as the one sent.
+    const sourceIsImageOrPdf =
+      assetOperations.isImageOrPdfPath(canonicalOldPath) ||
+      assetOperations.isImageOrPdfPath(storedOldPath)
+
+    if (!maxTextBytes || !sourceIsImageOrPdf || destinationIsImageOrPdf) return
+
+    // Read under the move's lock, so an upload over the source is refused
+    // until the move has renamed it.
+    const sourceStats = await statOrNull(source.oldFullPath)
+
+    // A missing source or a folder is left to the move's not-found refusal.
+    if (!sourceStats?.isFile() || sourceStats.size <= maxTextBytes) return
+    throw new Error(
+      `cannot move "${oldPath}" to "${newPath}": it is ${sourceStats.size} bytes, and an image or PDF over ${maxTextBytes} bytes keeps an image or PDF extension`,
+    )
   }
-  return moveNoteOrFile({ ...params, movedKind: "file", assertOldStoredPath }, logger)
+  return moveNoteOrFile({ ...params, movedKind: "file", checkSourceEntry }, logger)
 }
 
 /** The moves running now, each from before it lists the vault to its last save. */

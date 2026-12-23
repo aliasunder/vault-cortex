@@ -53,6 +53,7 @@ const PROTOCOL_AND_WIRING = [
   "**/mcp-core/**",
   "**/oauth/**",
   "**/setup/**",
+  "**/uploads/**",
   "**/config.js",
   "**/server.js",
 ]
@@ -224,6 +225,18 @@ const PARENT_FOLDER_IMPORT_RESTRICTION: ImportPattern = {
   allowTypeImports: true,
   message:
     "utils/ and pages/ never import the folder above them at runtime — pass the value in, or move the shared piece into utils/ (AGENTS.md → Module layering)",
+}
+
+/**
+ * uploads/ builds on mcp-core/ (the route answers with its error remedies),
+ * so mcp-core/ reads the upload store's types only; the link tool takes its
+ * limits from the store it is handed.
+ */
+const UPLOADS_TYPES_ONLY_RESTRICTION: ImportPattern = {
+  group: ["**/uploads/**"],
+  allowTypeImports: true,
+  message:
+    "uploads/ builds on mcp-core/ — mcp-core/ imports its types only, and the link tool reads its limits from the store (AGENTS.md → Module layering)",
 }
 
 /**
@@ -463,7 +476,7 @@ export default defineConfig(
         group: [...PROTOCOL_AND_WIRING, "**/search/**", "**/http/**"],
         allowTypeImports: true,
         message:
-          "vault-operations/ builds on parsers and utils only — no runtime imports of search/, mcp-core/, oauth/, setup/, http/, config.js or server.js (AGENTS.md → Module layering)",
+          "vault-operations/ builds on parsers and utils only — no runtime imports of search/, mcp-core/, oauth/, setup/, uploads/, http/, config.js or server.js (AGENTS.md → Module layering)",
       },
     ],
   }),
@@ -476,7 +489,7 @@ export default defineConfig(
         group: [...PROTOCOL_AND_WIRING, "**/vault-operations/**", "**/http/**"],
         allowTypeImports: true,
         message:
-          "search/ builds on parsers and utils only — no runtime imports of vault-operations/, mcp-core/, oauth/, setup/, http/, config.js or server.js (AGENTS.md → Module layering)",
+          "search/ builds on parsers and utils only — no runtime imports of vault-operations/, mcp-core/, oauth/, setup/, uploads/, http/, config.js or server.js (AGENTS.md → Module layering)",
       },
     ],
   }),
@@ -626,6 +639,12 @@ export default defineConfig(
       },
     ],
   }),
+  // The rest of mcp-core/; tools/ and prompts/ carry the same uploads/ ban in
+  // their own blocks below, because a later block's options replace this one's.
+  ...layerImportBlocks({
+    files: "src/vault-mcp/mcp-core/**/*.ts",
+    patterns: [UPLOADS_TYPES_ONLY_RESTRICTION],
+  }),
   // Tool and prompt group modules are sibling surfaces, not a layer stack:
   // neither builds on the other. A helper both need goes in src/utils/ when it
   // is generic, and otherwise in mcp-core/utils/.
@@ -641,6 +660,7 @@ export default defineConfig(
         message:
           "prompts/ and tools/ are sibling surfaces — share via src/utils/ when generic, otherwise a module in mcp-core/utils/ (AGENTS.md → Module layering)",
       },
+      UPLOADS_TYPES_ONLY_RESTRICTION,
     ],
   }),
   ...layerImportBlocks({
@@ -653,6 +673,7 @@ export default defineConfig(
         message:
           "prompts/ and tools/ are sibling surfaces — share via src/utils/ when generic, otherwise a module in mcp-core/utils/ (AGENTS.md → Module layering)",
       },
+      UPLOADS_TYPES_ONLY_RESTRICTION,
     ],
   }),
   {

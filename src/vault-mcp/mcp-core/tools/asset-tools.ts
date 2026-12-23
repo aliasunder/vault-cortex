@@ -4,7 +4,7 @@ import { z } from "zod"
 import type { CallToolResult } from "@modelcontextprotocol/server"
 import { MAX_TEXT_OUTPUT_BYTES } from "../../vault-operations/asset-text.js"
 import { assetOperations } from "../../vault-operations/asset-operations.js"
-import type { AssetReadResult } from "../../vault-operations/asset-operations.js"
+import type { AssetReadResult, AssetWriteResult } from "../../vault-operations/asset-operations.js"
 import {
   resolveVaultRelativePath,
   vaultFs,
@@ -15,6 +15,7 @@ import { mover } from "../../vault-operations/mover.js"
 import type { FittedImage } from "../../../utils/fit-image-to-byte-budget.js"
 import { TOOL_NAMES } from "../tool-registry.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
+import type { UploadLink } from "../../uploads/upload-links.js"
 import {
   formatDeleteResult,
   formatTextWindow,
@@ -112,6 +113,41 @@ const formatAssetReadResult = (result: AssetReadResult): CallToolResult["content
   }
 }
 
+const formatAssetWriteResult = (path: string, writeResult: AssetWriteResult): string => {
+  switch (writeResult.kind) {
+    case "text":
+      return `Wrote ${path}`
+    case "binary":
+      return `Wrote ${path} (${writeResult.bytes} bytes, SHA-256 ${writeResult.sha256})`
+  }
+}
+
+/** The link as JSON for the calling agent, with a ready curl command. The
+ *  code travels in a header, never the URL, so no proxy or access log on the
+ *  way records it. -sS keeps curl's progress meter out of the agent's output
+ *  while still printing errors. --fail-with-body makes curl exit non-zero on a
+ *  refusal and still print the server's reason. --retry re-sends after a 503
+ *  (every upload slot busy), honouring Retry-After, and after a 500 (a disk
+ *  failure, which leaves the link usable). */
+const formatUploadLink = (link: UploadLink): string => {
+  const authorization = `Bearer ${link.code}`
+  const expiresAt = link.expiresAt.toISO()
+
+  if (!expiresAt) throw new Error("an upload link's expiresAt.toISO() returned null")
+  return JSON.stringify(
+    {
+      url: link.url,
+      method: "PUT",
+      headers: { Authorization: authorization },
+      expires_at: expiresAt,
+      max_bytes: link.maxBytes,
+      command: `curl -sS --fail-with-body --retry 3 -T '<local file>' -H 'Authorization: ${authorization}' '${link.url}'`,
+    },
+    null,
+    2,
+  )
+}
+
 export const registerAssetTools = ({
   registerTool,
   safeHandler,
@@ -122,6 +158,8 @@ export const registerAssetTools = ({
   search,
   config,
   pdfExtractor,
+  uploadLinks,
+  approvedBy,
 }: ToolRegistrationContext): void => {
   // The contrast with the note tools names three of them, so it is kept only
   // while all three are served; otherwise the plain purpose stands.
@@ -281,30 +319,33 @@ Returns: by file type:
     TOOL_NAMES.VAULT_WRITE_FILE,
     {
       title: "Write File",
-      description: `Create a non-markdown text file, or with overwrite: true replace one.
+      description: `Create a non-markdown file, or with overwrite: true replace one.
 
-Example: vault_write_file({ path: "Boards/Roadmap.canvas", content: "{\\"nodes\\":[],\\"edges\\":[]}" })
-Example: vault_write_file({ path: "Bases/Books.base", content: "views:\\n  - type: table\\n    name: All\\n", overwrite: true })
+Example: vault_write_file({ path: "Boards/Roadmap.canvas", content: "{\\"nodes\\":[],\\"edges\\":[]}", overwrite: true })
+Example: vault_write_file({ path: "attachments/chart.png", content: "<the PNG's bytes in base64>" })
 
-When to use: Editing a canvas, a Base or a data file (.json, .csv, .svg, .txt, a script) from a client without local file tools.${whenToolEnabledText("vault_read_file", " Read the current source first with vault_read_file (raw: true for a canvas), then write the whole file back with overwrite: true.")}${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
+When to use: Editing a canvas, a Base or a data file (.json, .csv, .svg, .txt, a script), or saving a small image or PDF, from a client without local file tools.${whenToolEnabledText("vault_read_file", " Read the current source first with vault_read_file (raw: true for a canvas), then write the whole file back with overwrite: true.")}${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
 
-Behavior: content is saved as given, encoded as UTF-8. An overwrite keeps no copy of the replaced file.
+Behavior: For an image (${imageExtensions}) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first.${whenToolEnabledText("vault_get_upload_link", " For a larger file, use vault_get_upload_link.")} An overwrite keeps no copy of the replaced file.
 
 Errors:
 - "file already exists" — set overwrite: true to replace it
 - "not a file: … is a markdown note" — the path ends in .md; ${writeMarkdownNoteRemedy}
-- "cannot write … as text" — the path names an image or a PDF; save it outside the server
+- "… is not valid base64" — send standard base64 with = padding
+- "… is not a <format> file" — use the extension of the format it names
+- "… is not a valid <format> file" — the bytes are damaged; send the original
+- "… ends early" — send the whole file
 - "cannot write file …: that path is not a file" — a folder or a broken symlink already has this name; choose another path
 ${PATH_SAFETY_ERROR_ENTRY}
 - "concurrent write in progress" — a write to this file is in flight; re-read it and retry
 ${CONTENT_CONTROL_CHARACTER_ERROR_ENTRY}
-- "invalid .canvas JSON" / "invalid JSON" / "invalid .base YAML" — .canvas and .json must be valid JSON (a canvas: an object whose nodes and edges, when present, are arrays), .base YAML with a mapping, or nothing, at the top; fix what the message names
-- "cannot overwrite …: it holds binary data" — the file at the path holds a NUL byte near its start; replace or remove it outside the server, or write to another path
+- "invalid .canvas JSON" / "invalid JSON" / "invalid .base YAML" — fix what the message names
+- "cannot overwrite …: it holds binary data" — a text write over a file that holds a NUL byte near its start; replace or remove it outside the server, or write to another path
 ${FILESYSTEM_ERROR_ENTRY}
 
 Obsidian syntax: .canvas is JSON Canvas 1.0: nodes carry id, type (text, file, link or group), x, y, width and height, plus text, file, url or label; edges carry id, fromNode and toNode. .base is Obsidian Bases YAML (filters, formulas, properties, views).
 
-Returns: "Wrote <path>".`,
+Returns: "Wrote <path>"; for an image or PDF, "Wrote <path> (<bytes> bytes, SHA-256 <hex>)" to compare with the source.`,
       inputSchema: {
         path: z
           .string()
@@ -312,7 +353,9 @@ Returns: "Wrote <path>".`,
           .describe(
             'Vault-relative path including the extension (e.g. "Boards/Roadmap.canvas"). Must NOT end in ".md", ".MD" or another casing of it. Parent folders are created as needed. Use the exact letter case.',
           ),
-        content: z.string().describe("The file's complete text."),
+        content: z
+          .string()
+          .describe("The file's complete text; for an image or a PDF, its bytes in base64."),
         overwrite: z
           .boolean()
           .optional()
@@ -330,9 +373,56 @@ Returns: "Wrote <path>".`,
             reqLogger,
           )
         },
-        () => {
+        (writeResult) => {
           reqLogger.info("tool_result", { outcome: "written" })
-          return `Wrote ${path}`
+          return formatAssetWriteResult(path, writeResult)
+        },
+      )
+    },
+  )
+
+  registerTool(
+    TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
+    {
+      title: "Get Upload Link",
+      description: `Get a one-time link that uploads a file's bytes straight to the vault, so a large image, PDF or other file never passes through the conversation.
+
+Example: vault_get_upload_link({ path: "attachments/scan.pdf" })
+Example: vault_get_upload_link({ path: "attachments/photo.jpg", overwrite: true })
+
+When to use: The file is on a machine where you can run curl, and is more than a few KB, too large to send as base64${whenToolEnabledText("vault_write_file", " to vault_write_file")}.${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
+
+Behavior: Prepare the file before asking: the link writes one file at path, once, within ${uploadLinks.limits.ttlMinutes} minutes, up to ${uploadLinks.limits.maxImageOrPdfBytes} bytes for an image or a PDF and ${uploadLinks.limits.maxTextBytes} bytes for any other file. The upload gets the checks of a write: an image (${imageExtensions}) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text, and a .canvas, .json or .base file must parse. A refused upload can be sent again; ${uploadLinks.limits.maxAttempts} refusals end the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost${whenToolEnabledText("vault_list_files", ", so check with vault_list_files before asking for another")}.
+
+Errors:
+- "not a file: … is a markdown note" — the path ends in .md; ${writeMarkdownNoteRemedy}
+${PATH_SAFETY_ERROR_ENTRY}
+- "… upload links are already waiting or being uploaded" — use one, or wait for one to expire
+${FILESYSTEM_ERROR_ENTRY}
+
+Returns: JSON with url, method (PUT), headers (the Authorization header the upload needs), expires_at, max_bytes, and command: a curl command to run after replacing <local file> with the file's path. curl prints the upload's answer: "Wrote <path>", with bytes and SHA-256 for an image or PDF, or the reason it was refused; after "file already exists", ask for a new link with overwrite: true.`,
+      inputSchema: {
+        path: z
+          .string()
+          .min(1)
+          .describe(
+            'Vault-relative path the upload writes, including the extension (e.g. "attachments/scan.pdf"). Must NOT end in ".md". Parent folders are created as needed. Use the exact letter case.',
+          ),
+        overwrite: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe("Allow the upload to replace an existing file (default: false)."),
+      },
+    },
+    async ({ path, overwrite }, reqLogger) => {
+      reqLogger.info("tool_call", { path, overwrite })
+      return safeHandler(
+        reqLogger,
+        async () => uploadLinks.createLink({ path, overwrite, approvedBy }, reqLogger),
+        (link) => {
+          reqLogger.info("tool_result", { outcome: "link_created" })
+          return formatUploadLink(link)
         },
       )
     },
@@ -445,6 +535,13 @@ Returns: ${deleteFileText.returns} Notes how many empty folders were pruned when
     "vault_move_note",
     " For .md notes use vault_move_note.",
   )
+  // Only an upload link lets a client place an image or PDF over the text-write
+  // limit, so the move refuses to give such a file another kind only while links
+  // are served.
+  const uploadLinksServed = isToolEnabled(TOOL_NAMES.VAULT_GET_UPLOAD_LINK)
+  const imageOrPdfKindErrorEntry = uploadLinksServed
+    ? `\n- "cannot move … keeps an image or PDF extension" — old_path is an image or PDF over ${uploadLinks.limits.maxTextBytes} bytes and new_path does not end in an image or PDF extension; keep an image or PDF extension, or ask the vault's owner to rename it in Obsidian.`
+    : ""
   const moveMarkdownNoteRemedy = isToolEnabled("vault_move_note")
     ? "move a note with vault_move_note, and ask the vault's owner to move a .MD file in Obsidian"
     : "ask the vault's owner to move it in Obsidian"
@@ -476,7 +573,7 @@ Errors:
 - "source and destination are the same path" — pass a different new_path.
 - "cannot move protected path …" / "cannot move into protected path …" — pick a new_path outside the protected folder, or leave the file where it is.${describeDailyNotesConfigErrorEntry(config)}
 - "not a file: … is a markdown note" — a path ends in .md in any letter case; ${moveMarkdownNoteRemedy}.
-- "cannot move symlinked file …" — the file is a symlink whose target is relative to its folder; rename it in place, or ask the vault's owner to move it.
+- "cannot move symlinked file …" — the file is a symlink whose target is relative to its folder; rename it in place, or ask the vault's owner to move it.${imageOrPdfKindErrorEntry}
 ${FOLDER_LETTER_CASE_ERROR_ENTRY}
 ${PATH_SAFETY_ERROR_ENTRY}
 - "concurrent write in progress" — a write is in flight; retry the move.
@@ -533,7 +630,14 @@ Returns: JSON with moved_to (the file's new vault-relative path), links_updated 
                 reqLogger,
               )
               return mover.moveFile(
-                { vaultPath, oldPath, newPath, ...moveInputs, pruneEmptyFolders },
+                {
+                  vaultPath,
+                  oldPath,
+                  newPath,
+                  ...moveInputs,
+                  pruneEmptyFolders,
+                  ...(uploadLinksServed && { maxTextBytes: uploadLinks.limits.maxTextBytes }),
+                },
                 reqLogger,
               )
             },

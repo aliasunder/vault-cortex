@@ -236,6 +236,14 @@ describe("container log rotation in the compose files", () => {
   })
 })
 
+describe("proxy body limit in the root compose file", () => {
+  it("tells the server the largest request body API Gateway passes on", () => {
+    expect(readComposeService("docker-compose.yml").environment.PROXY_MAX_BODY_BYTES).toBe(
+      "10485760",
+    )
+  })
+})
+
 describe("vault mount in the local compose file", () => {
   it("binds VAULT_PATH with the long syntax, so Docker never creates a missing vault folder", () => {
     const composeFile: { services: { "vault-cortex": { volumes: unknown[] } } } = parseYaml(
@@ -396,7 +404,7 @@ describe("hosted platform templates", () => {
       return new Map([...tableRows].map((row) => [row[1], row[2] ?? ""]))
     }
 
-    it("records the same fixed and optional values as render.yaml, plus the generated token and Railway's own proxy-hop and health-window settings", () => {
+    it("records the same fixed and optional values as render.yaml, plus the generated token, Railway's own proxy-hop and health-window settings, and the image's upload-links default", () => {
       const tableValues = definitionTableValues()
       const expectedValues = {
         ...HOSTED_FIXED_ENV,
@@ -404,6 +412,7 @@ describe("hosted platform templates", () => {
         MCP_AUTH_TOKEN: '${{secret(64, "0123456789abcdef")}}',
         TRUST_PROXY_HOPS: "2",
         RAILWAY_HEALTHCHECK_TIMEOUT_SEC: "900",
+        UPLOAD_LINKS_ENABLED: String(imageDefaults.uploadLinksEnabled),
       }
       const recordedValues = Object.fromEntries(
         Object.keys(expectedValues).map((key) => [key, tableValues.get(key)]),

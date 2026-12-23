@@ -244,6 +244,9 @@ const UPDATING_SECTION = "#updating"
 /** The guides' section on giving each person their own member secret. */
 const SHARING_SECTION = "#sharing-a-vault-with-several-people"
 
+/** The guides' section on what an upload link needs and which files it takes. */
+const UPLOAD_LINKS_SECTION = "#upload-links"
+
 const ALL_MODES: ReadonlyArray<Mode> = ["local", "remote"]
 
 /**
@@ -266,6 +269,22 @@ export const describeComposeManagement = (
     "The vault-cortex commands can't manage a Compose install. Run docker compose in its folder, as the Updating, Restart and Stop sections of its setup guide show:",
     ...guideLines,
   ].join("\n")
+}
+
+/**
+ * Printed as soon as the user turns upload links on, because that gives the
+ * agent no tool while another setting or an older image hides it.
+ * - Disabling vault_write_file hides the link tool too, because an upload goes
+ *   through that tool's checks.
+ * - The address ends the text so that no punctuation joins the link.
+ */
+export const buildUploadLinksAdvice = (mode: Mode): string => {
+  return `If your agent doesn't get the vault_get_upload_link tool, check that:
+  - file tools are on and read-only mode is off
+  - DISABLED_TOOLS names neither that tool nor vault_write_file
+  - the server is on the latest release
+What an upload needs:
+  ${SETUP_GUIDE_URLS[mode]}${UPLOAD_LINKS_SECTION}`
 }
 
 /**
@@ -684,8 +703,8 @@ const settingsGuidance = (params: { targetDir: string; mode: Mode }): string => 
   const lastSettings = mode === "remote" ? "timezone, sync direction" : "timezone"
 
   return `Adjust optional settings (memory layer and folder, daily notes
-folder and format, file tools, read-only mode, semantic search, port,
-${lastSettings}):
+folder and format, file tools, upload links, read-only mode, semantic
+search, port, ${lastSettings}):
   ${vaultCortexCommand("configure", targetDir)}
 
 ${editEnvGuidance(targetDir)}
@@ -823,7 +842,7 @@ export const buildRemoteConnectMessage = (params: {
 because MCP clients refuse to sign in over http from another computer.
 To connect from one, use that machine's address and send the token as
 a header:
-https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#direct-access-testing-only
+${SETUP_GUIDE_URLS.remote}#direct-access-testing-only
 claude.ai and Claude Desktop only accept https URLs — set up HTTPS for
 those clients (see the HTTPS section in the remote guide).`
 
@@ -852,7 +871,7 @@ ${sectionRule("Settings")}
 ${settingsGuidance({ targetDir, mode: "remote" })}
 
 For HTTPS options (API Gateway, Caddy, Cloudflare Tunnel), see:
-https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#https-access
+${SETUP_GUIDE_URLS.remote}#https-access
 
 ${bottomRule()}`
 

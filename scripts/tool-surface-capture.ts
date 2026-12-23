@@ -3,7 +3,8 @@
  *  over a real in-process server. It feeds `tool-surface-snapshot.test.ts` in
  *  `src/vault-mcp/mcp-core/__tests__/`, which pins the committed baseline and
  *  caps the tool list's size; `tool-surface-size.ts`, the size report; and
- *  `lobehub-manifest.ts`, which publishes the default combo's surface. */
+ *  `lobehub-manifest.ts`, which publishes the upload-links combo's surface,
+ *  every tool a server can serve. */
 
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client"
 import type { Prompt, Tool } from "@modelcontextprotocol/client"
@@ -11,6 +12,9 @@ import { loadConfig } from "../src/vault-mcp/config.js"
 import { createSearchIndex } from "../src/vault-mcp/search/search-index.js"
 import { createMcpServerFactory } from "../src/vault-mcp/mcp-core/mcp-server-factory.js"
 import type { Logger } from "../src/logger.js"
+import { createUploadLinks } from "../src/vault-mcp/uploads/upload-links.js"
+import { UPLOAD_ROUTE_PATH } from "../src/vault-mcp/uploads/upload-routes.js"
+import { MCP_JSON_BODY_LIMIT_BYTES } from "../src/vault-mcp/mcp-core/mcp-routes.js"
 
 type SurfaceAxis = {
   envVar: string
@@ -23,8 +27,8 @@ type SurfaceAxis = {
 /** Boolean config axes that change which tools are registered or the text of
  *  several tools. The snapshot combos are the cross-product of this array — a
  *  new gating axis in config.ts must be added here, or its states go unpinned.
- *  A setting that changes one tool's text gets a single combo in
- *  SURFACE_COMBOS instead. */
+ *  A setting that adds, drops or rewords one tool's text gets a single combo in
+ *  SURFACE_COMBOS instead. A unit test covers one that only changes a number. */
 const SURFACE_AXES: readonly SurfaceAxis[] = [
   { envVar: "READONLY_MODE", flippedValue: "true", label: "readonly" },
   { envVar: "MEMORY_ENABLED", flippedValue: "false", label: "memory-off" },
@@ -37,6 +41,11 @@ const SURFACE_AXES: readonly SurfaceAxis[] = [
     envVar: "EMBEDDING_ENABLED",
     flippedValue: "false",
     label: "embedding-off",
+  },
+  {
+    envVar: "UPLOAD_LINKS_ENABLED",
+    flippedValue: "true",
+    label: "upload-links",
   },
 ]
 
@@ -141,6 +150,13 @@ export const captureToolSurface = async (combo: SurfaceCombo): Promise<SurfaceCa
       close: async () => {},
       startIndexing: () => {},
     },
+    uploadLinks: createUploadLinks({
+      vaultPath: "/vault",
+      uploadUrl: `http://localhost:8000${UPLOAD_ROUTE_PATH}`,
+      maxFileBytes: config.maxFileBytes,
+      proxyMaxBodyBytes: config.proxyMaxBodyBytes,
+      mcpJsonBodyLimitBytes: MCP_JSON_BODY_LIMIT_BYTES,
+    }),
     search: createSearchIndex(":memory:", undefined, undefined, {
       memoryDir: config.memoryDir,
     }),
@@ -230,18 +246,28 @@ export const measureErrorsSectionChars = (tool: Tool): number => {
 }
 
 /** The combos the size cap in `tool-surface-snapshot.test.ts` checks, which
- *  hold the three largest tool lists:
- *  - default registers every tool.
+ *  hold the five largest tool lists:
+ *  - default registers every tool a fresh install serves.
  *  - embedding-off renders the search tools' keyword-only text, which default
  *    never shows.
  *  - author-property adds vault_write_note's author bullet to default.
+ *  - upload-links adds vault_get_upload_link and vault_write_file's sentence
+ *    naming it.
+ *  - embedding-off+upload-links holds the changes of embedding-off and of
+ *    upload-links.
  *
  *  Every other combo drops tools, cross-references, or Errors entries from one
- *  of these three, so its total is smaller than a checked total. Its average per
+ *  of these five, so its total is smaller than a checked total. Its average per
  *  tool can still exceed that cap's `CHARS_PER_TOOL_ALLOWANCE` (memory-off
  *  drops five small tools), so the allowance bounds the checked lists, not
  *  every combo's average. */
-export const SIZE_CAPPED_COMBO_NAMES = ["default", "embedding-off", "author-property"] as const
+export const SIZE_CAPPED_COMBO_NAMES = [
+  "default",
+  "embedding-off",
+  "author-property",
+  "upload-links",
+  "embedding-off+upload-links",
+] as const
 
 /** Byte-exact committed form: pre-serialized so vitest writes the file
  *  verbatim (the snapshot directory is prettier-ignored to keep it that way). */
