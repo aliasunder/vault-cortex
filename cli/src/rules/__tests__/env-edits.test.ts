@@ -4,8 +4,55 @@ import {
   applyInstanceIdentity,
   applyEnvValues,
   applyPickedSettings,
+  stripQuotedEnvValues,
   withPublicUrlOverride,
 } from "../env-edits.js"
+
+describe("stripQuotedEnvValues", () => {
+  it("returns text with no quoted value unchanged", () => {
+    const envContent = "MCP_AUTH_TOKEN=abc\nVAULT_NAME=My Vault\n"
+
+    expect(stripQuotedEnvValues(envContent)).toBe(envContent)
+  })
+
+  it("takes the double quotes off a value", () => {
+    expect(stripQuotedEnvValues('MCP_AUTH_TOKEN=abc\nVAULT_NAME="My Vault"\n')).toBe(
+      "MCP_AUTH_TOKEN=abc\nVAULT_NAME=My Vault\n",
+    )
+  })
+
+  it("takes the single quotes off a value", () => {
+    expect(stripQuotedEnvValues("MCP_AUTH_TOKEN=abc\nVAULT_NAME='My Vault'\n")).toBe(
+      "MCP_AUTH_TOKEN=abc\nVAULT_NAME=My Vault\n",
+    )
+  })
+
+  it("unquotes every quoted value in one pass", () => {
+    expect(
+      stripQuotedEnvValues('VAULT_NAME="My Vault"\nSYNC_EXCLUDED_FOLDERS="Folder A,Folder B"\n'),
+    ).toBe("VAULT_NAME=My Vault\nSYNC_EXCLUDED_FOLDERS=Folder A,Folder B\n")
+  })
+
+  it("keeps comments and unquoted values as they are", () => {
+    expect(
+      stripQuotedEnvValues(
+        '# Comment\nMCP_AUTH_TOKEN=abc\nVAULT_NAME="My Vault"\nPORT=8000\n# Footer\n',
+      ),
+    ).toBe("# Comment\nMCP_AUTH_TOKEN=abc\nVAULT_NAME=My Vault\nPORT=8000\n# Footer\n")
+  })
+
+  it("leaves a value whose quotes do not match", () => {
+    const envContent = "VAULT_NAME=\"My Vault'\n"
+
+    expect(stripQuotedEnvValues(envContent)).toBe(envContent)
+  })
+
+  it("keeps inner quotes of the other kind", () => {
+    expect(stripQuotedEnvValues("VAULT_NAME=\"My 'Cool' Vault\"\n")).toBe(
+      "VAULT_NAME=My 'Cool' Vault\n",
+    )
+  })
+})
 
 describe("applyEnvValues", () => {
   it("refuses a value with a line break, so each setting stays on one line", () => {

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process"
 import {
   chmodSync,
   closeSync,
+  existsSync,
   fchownSync,
   lchownSync,
   lstatSync,
@@ -459,105 +460,62 @@ describe("replace", () => {
   })
 })
 
-describe("stripQuotedValues", () => {
-  it("returns false when the file does not exist", () => {
-    const missingPath = join(tmpdir(), "vault-cli-no-such-env", ".env")
-
-    expect(envFile.stripQuotedValues(missingPath)).toBe(false)
-  })
-
-  it("returns false when no values are quoted", () => {
-    const targetDir = makeTempDir()
-    const envPath = join(targetDir, ".env")
-    const content = "MCP_AUTH_TOKEN=abc\nVAULT_NAME=My Vault\n"
-    writeFileSync(envPath, content)
-
-    expect(envFile.stripQuotedValues(envPath)).toBe(false)
-    expect(readFileSync(envPath, "utf8")).toBe(content)
-  })
-
-  it("strips double quotes from values and writes the file", () => {
-    const targetDir = makeTempDir()
-    const envPath = join(targetDir, ".env")
-    writeFileSync(envPath, 'MCP_AUTH_TOKEN=abc\nVAULT_NAME="My Vault"\n')
-
-    expect(envFile.stripQuotedValues(envPath)).toBe(true)
-    expect(readFileSync(envPath, "utf8")).toBe("MCP_AUTH_TOKEN=abc\nVAULT_NAME=My Vault\n")
-  })
-
-  it("tightens a wider-mode file to owner-only when it strips quotes", () => {
+describe("replaceIfUnchanged", () => {
+  it("writes the new text owner-only when the file still holds the old text", () => {
     const envPath = join(makeTempDir(), ".env")
-    writeFileSync(envPath, 'MCP_AUTH_TOKEN=abc\nVAULT_NAME="My Vault"\n', { mode: 0o644 })
-    expect(statSync(envPath).mode & 0o777).toBe(0o644)
+    writeFileSync(envPath, "MCP_AUTH_TOKEN=old\n", { mode: 0o644 })
 
-    expect(envFile.stripQuotedValues(envPath)).toBe(true)
+    const written = envFile.replaceIfUnchanged({
+      envFilePath: envPath,
+      oldEnvContent: "MCP_AUTH_TOKEN=old\n",
+      newEnvContent: "MCP_AUTH_TOKEN=new\n",
+    })
+
+    expect(written).toBe(true)
+    expect(readFileSync(envPath, "utf8")).toBe("MCP_AUTH_TOKEN=new\n")
     expect(statSync(envPath).mode & 0o777).toBe(0o600)
   })
 
-  it("strips single quotes from values", () => {
-    const targetDir = makeTempDir()
-    const envPath = join(targetDir, ".env")
-    writeFileSync(envPath, "MCP_AUTH_TOKEN=abc\nVAULT_NAME='My Vault'\n")
-
-    expect(envFile.stripQuotedValues(envPath)).toBe(true)
-    expect(readFileSync(envPath, "utf8")).toBe("MCP_AUTH_TOKEN=abc\nVAULT_NAME=My Vault\n")
-  })
-
-  it("strips quotes from multiple values in one pass", () => {
-    const targetDir = makeTempDir()
-    const envPath = join(targetDir, ".env")
-    writeFileSync(envPath, 'VAULT_NAME="My Vault"\nSYNC_EXCLUDED_FOLDERS="Folder A,Folder B"\n')
-
-    expect(envFile.stripQuotedValues(envPath)).toBe(true)
-    expect(readFileSync(envPath, "utf8")).toBe(
-      "VAULT_NAME=My Vault\nSYNC_EXCLUDED_FOLDERS=Folder A,Folder B\n",
-    )
-  })
-
-  it("preserves comments and unquoted values", () => {
-    const targetDir = makeTempDir()
-    const envPath = join(targetDir, ".env")
-    const content = '# Comment\nMCP_AUTH_TOKEN=abc\nVAULT_NAME="My Vault"\nPORT=8000\n# Footer\n'
-    writeFileSync(envPath, content)
-
-    envFile.stripQuotedValues(envPath)
-
-    expect(readFileSync(envPath, "utf8")).toBe(
-      "# Comment\nMCP_AUTH_TOKEN=abc\nVAULT_NAME=My Vault\nPORT=8000\n# Footer\n",
-    )
-  })
-
-  it("does not strip mismatched quotes", () => {
-    const targetDir = makeTempDir()
-    const envPath = join(targetDir, ".env")
-    const content = "VAULT_NAME=\"My Vault'\n"
-    writeFileSync(envPath, content)
-
-    expect(envFile.stripQuotedValues(envPath)).toBe(false)
-    expect(readFileSync(envPath, "utf8")).toBe(content)
-  })
-
-  it("preserves inner quotes of a different type", () => {
-    const targetDir = makeTempDir()
-    const envPath = join(targetDir, ".env")
-    writeFileSync(envPath, "VAULT_NAME=\"My 'Cool' Vault\"\n")
-
-    envFile.stripQuotedValues(envPath)
-
-    expect(readFileSync(envPath, "utf8")).toBe("VAULT_NAME=My 'Cool' Vault\n")
-  })
-})
-
-describe("stripQuotedValues permissions", () => {
-  it("recreates .env owner-only when it is deleted after the read", () => {
+  it("writes nothing when another writer changed the file since the read", () => {
     const envPath = join(makeTempDir(), ".env")
-    writeFileSync(envPath, 'VAULT_NAME="My Vault"\n', { mode: 0o600 })
+    writeFileSync(envPath, "MCP_AUTH_TOKEN=old\nTZ=UTC\n")
+
+    const written = envFile.replaceIfUnchanged({
+      envFilePath: envPath,
+      oldEnvContent: "MCP_AUTH_TOKEN=old\n",
+      newEnvContent: "MCP_AUTH_TOKEN=new\n",
+    })
+
+    expect(written).toBe(false)
+    expect(readFileSync(envPath, "utf8")).toBe("MCP_AUTH_TOKEN=old\nTZ=UTC\n")
+  })
+
+  it("writes nothing when the file was deleted since the command read it", () => {
+    const envPath = join(makeTempDir(), ".env")
+
+    const written = envFile.replaceIfUnchanged({
+      envFilePath: envPath,
+      oldEnvContent: "MCP_AUTH_TOKEN=old\n",
+      newEnvContent: "MCP_AUTH_TOKEN=new\n",
+    })
+
+    expect(written).toBe(false)
+    expect(existsSync(envPath)).toBe(false)
+  })
+
+  it("recreates .env owner-only when it is deleted between the compare and the write", () => {
+    const envPath = join(makeTempDir(), ".env")
+    writeFileSync(envPath, "MCP_AUTH_TOKEN=old\n", { mode: 0o600 })
     deleteEnvAfterNextRead(envPath)
 
-    const result = envFile.stripQuotedValues(envPath)
+    const written = envFile.replaceIfUnchanged({
+      envFilePath: envPath,
+      oldEnvContent: "MCP_AUTH_TOKEN=old\n",
+      newEnvContent: "MCP_AUTH_TOKEN=new\n",
+    })
 
-    expect(result).toBe(true)
-    expect(readFileSync(envPath, "utf8")).toBe("VAULT_NAME=My Vault\n")
+    expect(written).toBe(true)
+    expect(readFileSync(envPath, "utf8")).toBe("MCP_AUTH_TOKEN=new\n")
     expect(statSync(envPath).mode & 0o777).toBe(0o600)
   })
 })

@@ -276,23 +276,6 @@ const planContainerChange = (
 }
 
 /**
- * Writes the new .env text only when the file still holds the text the
- * command started from, which catches a change another writer saved since
- * the command read it. False when the file changed.
- */
-const replaceEnvIfUnchanged = (params: {
-  envFilePath: string
-  oldEnvContent: string
-  newEnvContent: string
-}): boolean => {
-  const { envFilePath, oldEnvContent, newEnvContent } = params
-
-  if (envFile.read(envFilePath) !== oldEnvContent) return false
-  envFile.replace(envFilePath, newEnvContent)
-  return true
-}
-
-/**
  * Writes the member change to .env, or reports that another writer changed
  * the file since the command read it. False when nothing was written.
  */
@@ -301,7 +284,7 @@ const writeMemberChange = (
   prompts: Prompts,
 ): boolean => {
   const { install, newEnvContent, stoppedContainerRemoved } = params
-  const written = replaceEnvIfUnchanged({
+  const written = envFile.replaceIfUnchanged({
     envFilePath: install.envFilePath,
     oldEnvContent: install.envContent,
     newEnvContent,
@@ -354,7 +337,7 @@ const restartWithChange = async (
   // Declared before the try, so the catch encloses the start alone.
   let startStatus: StartStatus
 
-  // A throw (envFile.stripQuotedValues failing to rewrite .env, say) leaves the start's outcome unknown.
+  // A throw (start failing to rewrite .env without quotes, say) leaves the start's outcome unknown.
   try {
     startStatus = await containerStart.start(
       { deployment, instanceContainer: { kind: "own", containerId } },

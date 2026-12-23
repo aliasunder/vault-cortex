@@ -214,21 +214,18 @@ const handOff = (name: string): string => {
 }
 
 /**
- * Makes every .env read after the first return the file with a line added, so
- * the compare before the write finds a change another writer saved. The
- * first read is the one the command starts from.
+ * Makes the compare before the write find a change another writer saved, so
+ * the command writes nothing. env-file.test.ts tests the compare itself.
  */
-const changeEnvAfterFirstRead = (): void => {
-  const realRead = envFile.read
-  const reads = { count: 0 }
-  vi.spyOn(envFile, "read").mockImplementation((path) => {
-    reads.count += 1
-    return reads.count === 1 ? realRead(path) : `${realRead(path)}TZ=UTC\n`
-  })
+const changeEnvBeforeWrite = (): void => {
+  vi.spyOn(envFile, "replaceIfUnchanged").mockReturnValue(false)
   onTestFinished(() => {
     vi.restoreAllMocks()
   })
 }
+
+/** A .env line whose quotes start strips before docker run, so a start that reaches that step rewrites .env. */
+const QUOTED_LINE = 'VAULT_NAME="My Vault"'
 
 /** A health check answering as a server in setup mode does. */
 const fetchSetup: typeof fetch = async () => {
@@ -517,10 +514,13 @@ describe("runMemberAdd on a running install", () => {
   })
 
   it("reports a start that throws, with the entry saved", async () => {
-    const { targetDir, envFilePath } = makeInstall(localEnv())
+    const { targetDir, envFilePath } = makeInstall(
+      localEnv(`# MEMBER_SECRETS=alex:<secret>,sam:<secret>\n${QUOTED_LINE}`),
+    )
     const { docker } = createMemberDocker({ lookups: [runningCli] })
     const scripted = createScriptedPrompts()
-    vi.spyOn(envFile, "stripQuotedValues").mockImplementationOnce(() => {
+    // The member write goes through replaceIfUnchanged, so this throws in the start's quote rewrite.
+    vi.spyOn(envFile, "replace").mockImplementationOnce(() => {
       throw new Error("EACCES: permission denied")
     })
     onTestFinished(() => {
@@ -534,7 +534,9 @@ describe("runMemberAdd on a running install", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(readFileSync(envFilePath, "utf8")).toBe(localEnv(`MEMBER_SECRETS=alex:${NEW_SECRET}`))
+    expect(readFileSync(envFilePath, "utf8")).toBe(
+      localEnv(`MEMBER_SECRETS=alex:${NEW_SECRET}\n${QUOTED_LINE}`),
+    )
     expect(scripted.warnings).toEqual([
       LOOPBACK_NOTE,
       "Added alex to .env, but the start did not complete: EACCES: permission denied\n" +
@@ -613,7 +615,7 @@ describe("runMemberAdd on a running install", () => {
     const { targetDir, envFilePath } = makeInstall(localEnv())
     const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
     const scripted = createScriptedPrompts()
-    vi.spyOn(envFile, "replace").mockImplementationOnce(() => {
+    vi.spyOn(envFile, "replaceIfUnchanged").mockImplementationOnce(() => {
       throw new Error("EACCES: permission denied")
     })
     onTestFinished(() => {
@@ -926,7 +928,7 @@ describe("runMemberAdd refusals", () => {
     const { targetDir, envFilePath } = makeInstall(localEnv())
     const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
     const scripted = createScriptedPrompts()
-    changeEnvAfterFirstRead()
+    changeEnvBeforeWrite()
 
     const exitCode = await runMemberAdd(
       "alex",
@@ -946,7 +948,7 @@ describe("runMemberAdd refusals", () => {
     const { targetDir, envFilePath } = makeInstall(localEnv())
     const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
     const scripted = createScriptedPrompts()
-    changeEnvAfterFirstRead()
+    changeEnvBeforeWrite()
 
     const exitCode = await runMemberAdd(
       "alex",
@@ -1498,7 +1500,7 @@ describe("runMemberRemove", () => {
     const { targetDir, envFilePath } = makeInstall(envContent)
     const { docker, calls } = createMemberDocker({ lookups: [exitedCli] })
     const scripted = createScriptedPrompts()
-    changeEnvAfterFirstRead()
+    changeEnvBeforeWrite()
 
     const exitCode = await runMemberRemove(
       "alex",
@@ -1519,7 +1521,7 @@ describe("runMemberRemove", () => {
     const { targetDir, envFilePath } = makeInstall(envContent)
     const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
     const scripted = createScriptedPrompts()
-    changeEnvAfterFirstRead()
+    changeEnvBeforeWrite()
 
     const exitCode = await runMemberRemove(
       "alex",
@@ -1839,10 +1841,13 @@ describe("runMemberRemove", () => {
   })
 
   it("reports a start that throws, with the removal saved", async () => {
-    const { targetDir, envFilePath } = makeInstall(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`))
+    const { targetDir, envFilePath } = makeInstall(
+      localEnv(`MEMBER_SECRETS=alex:${SECRET_A}\n${QUOTED_LINE}`),
+    )
     const { docker } = createMemberDocker({ lookups: [runningCli] })
     const scripted = createScriptedPrompts()
-    vi.spyOn(envFile, "stripQuotedValues").mockImplementationOnce(() => {
+    // The member write goes through replaceIfUnchanged, so this throws in the start's quote rewrite.
+    vi.spyOn(envFile, "replace").mockImplementationOnce(() => {
       throw new Error("EACCES: permission denied")
     })
     onTestFinished(() => {
@@ -1856,7 +1861,7 @@ describe("runMemberRemove", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(readFileSync(envFilePath, "utf8")).toBe(localEnv("MEMBER_SECRETS="))
+    expect(readFileSync(envFilePath, "utf8")).toBe(localEnv(`MEMBER_SECRETS=\n${QUOTED_LINE}`))
     expect(scripted.warnings).toEqual([
       "Removed alex from .env, but the start did not complete: EACCES: permission denied\n" +
         `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,

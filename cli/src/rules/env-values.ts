@@ -79,7 +79,7 @@ const stripSurroundingQuotes = (value: string): string => {
 
 /**
  * A variable's value without one pair of surrounding quotes, as
- * envFile.stripQuotedValues leaves it before docker run. A commented-out or
+ * stripQuotedEnvValues leaves it before docker run. A commented-out or
  * missing line returns undefined, which means the server uses its built-in
  * default; an empty line returns "".
  */

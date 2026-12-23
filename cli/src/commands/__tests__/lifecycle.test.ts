@@ -704,8 +704,11 @@ describe("runRestart", () => {
 
   it("leaves the running container alone when the .env cannot be rewritten", async () => {
     const targetDir = makeTempTargetDir("vault-cli-restart-")
-    writeLocalEnv(targetDir)
-    vi.spyOn(envFile, "stripQuotedValues").mockImplementationOnce(() => {
+    writeFileSync(
+      join(targetDir, ".env"),
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${makeVaultDir(targetDir)}\nPUBLIC_URL=http://localhost:8000\nVAULT_NAME="My Vault"\n`,
+    )
+    vi.spyOn(envFile, "replace").mockImplementationOnce(() => {
       throw new Error("EACCES: permission denied")
     })
     onTestFinished(() => {

@@ -29,6 +29,19 @@ const activeLinesPattern = (name: string): RegExp => new RegExp(`^${name}=.*$`, 
 /** Matches the full commented-out assignment line (`# VAR=...`) for a var. */
 const commentedLinePattern = (name: string): RegExp => new RegExp(`^# ${name}=.*$`, "m")
 
+/** Matches an env line whose value is wrapped in matching quotes. */
+const QUOTED_ENV_VALUE = /^([A-Za-z_][A-Za-z0-9_]*=)(["'])(.*)\2(\s*)$/gm
+
+/**
+ * Returns the .env text with the surrounding quotes taken off each quoted
+ * value. `docker run --env-file` keeps quotes as part of a value
+ * (`VAULT_NAME="My Vault"` becomes `"My Vault"`), while Compose strips them,
+ * so the unquoted text reads the same for both.
+ */
+export const stripQuotedEnvValues = (envContent: string): string => {
+  return envContent.replace(QUOTED_ENV_VALUE, "$1$3$4")
+}
+
 /**
  * Returns the .env text with each new value written into it:
  * - a variable that is already set gets the new value on every line that sets

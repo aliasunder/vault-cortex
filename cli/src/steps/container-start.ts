@@ -4,6 +4,7 @@ import { PROBE_TIMEOUT_MS, probeHealth } from "../adapters/health.js"
 import { hostPort } from "../adapters/host-port.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { hostHealthUrl } from "../rules/bind-address.js"
+import { stripQuotedEnvValues } from "../rules/env-edits.js"
 import {
   buildRestartLoopMessage,
   FIRST_RESTART_LINE,
@@ -27,6 +28,16 @@ import { findConflictingContainer, ownContainerHoldsPort, withoutBrackets } from
 import { classifyInstanceContainer, type Deployment, type InstanceContainer } from "./deployment.js"
 
 type ContainerStartDeps = { prompts: Prompts; docker: DockerRunner; fetchFn: typeof fetch }
+
+/** Rewrites the .env without quotes around its values, when any value is quoted. */
+const unquoteEnvFile = (envFilePath: string): void => {
+  const envContent = envFile.read(envFilePath)
+
+  if (!envContent) return
+  const unquotedEnvContent = stripQuotedEnvValues(envContent)
+
+  if (unquotedEnvContent !== envContent) envFile.replace(envFilePath, unquotedEnvContent)
+}
 
 const DEFAULT_HEALTH_WAIT_LABEL = "Waiting for the server to come up"
 
@@ -360,7 +371,7 @@ const start = async (
   // docker run --env-file keeps quotes as part of a value, so the .env's
   // quoted values are unquoted in place first. This runs before the removal,
   // so a .env that cannot be rewritten leaves the running container alone.
-  envFile.stripQuotedValues(envFilePath)
+  unquoteEnvFile(envFilePath)
 
   if (!(await checkPort({ deployment }, deps))) return "not-started"
 
