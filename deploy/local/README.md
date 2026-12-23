@@ -584,10 +584,10 @@ connect only while this computer is on.
 1. Make a secret with `openssl rand -hex 32`, or run
    `npx vault-cortex@latest member add alex --dir .` from the Compose folder,
    which shows the entry to paste.
-2. Add `alex:<secret>` to `MEMBER_SECRETS` in your `.env`, with a comma between
-   people: `alex:<secret>,sam:<secret>`. A name can't hold a comma or a colon.
-3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
-   says.
+2. List everyone on one line in your `.env`:
+   `MEMBER_SECRETS=alex:<secret>,sam:<secret>`. A name can't hold a comma or a
+   colon.
+3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).
 
 To remove a person, delete their entry and apply the edit the same way.
 
