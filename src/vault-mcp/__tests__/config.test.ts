@@ -820,6 +820,21 @@ describe("loadConfig", () => {
       expect(config.proxyMaxBodyBytes).toBe(10_485_760)
     })
 
+    it("accepts a positive integer with surrounding whitespace", () => {
+      const config = loadConfig({ PROXY_MAX_BODY_BYTES: " 1048576 " })
+      expect(config.proxyMaxBodyBytes).toBe(1_048_576)
+    })
+
+    // A compose passthrough of the form ${PROXY_MAX_BODY_BYTES:-} sends a
+    // blank when the user sets nothing, so a blank must not stop the server.
+    it.each([
+      { label: "an empty value", value: "" },
+      { label: "a whitespace-only value", value: "  \t" },
+    ])("is undefined for $label", ({ value }) => {
+      const config = loadConfig({ PROXY_MAX_BODY_BYTES: value })
+      expect(config.proxyMaxBodyBytes).toBeUndefined()
+    })
+
     it.each([
       {
         label: "zero",
@@ -832,13 +847,13 @@ describe("loadConfig", () => {
         error: new EnvVarError('"PROXY_MAX_BODY_BYTES" should be a positive integer'),
       },
       {
-        label: "a blank value",
-        value: "",
+        label: "a word",
+        value: "abc",
         error: new EnvVarError('"PROXY_MAX_BODY_BYTES" should be a valid integer'),
       },
       {
-        label: "a word",
-        value: "abc",
+        label: "a fraction",
+        value: "1.5",
         error: new EnvVarError('"PROXY_MAX_BODY_BYTES" should be a valid integer'),
       },
     ])("rejects $label", ({ value, error }) => {

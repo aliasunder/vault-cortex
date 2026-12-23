@@ -86,7 +86,7 @@ const parseVaultFolderList = (raw: string): string[] => {
 const validateDailyNotesFormat = (momentFormat: string): string => {
   const renderedProbe = DateTime.fromISO("2026-01-31").toFormat(momentToLuxonFormat(momentFormat))
 
-  if (renderedProbe.trim().length === 0) {
+  if (!renderedProbe.trim()) {
     throw new Error(`env-var: "DAILY_NOTES_FORMAT" renders to an empty filename`)
   }
   if (momentFormat.includes("..") || renderedProbe.includes("..")) {
@@ -98,6 +98,7 @@ const validateDailyNotesFormat = (momentFormat: string): string => {
   if (momentFormat.endsWith("/") || renderedProbe.endsWith("/")) {
     throw new Error(`env-var: "DAILY_NOTES_FORMAT" must not end with a path separator`)
   }
+
   const unsupportedTokens = findUnsupportedTokens(momentFormat)
 
   if (unsupportedTokens.length > 0) {
@@ -115,6 +116,13 @@ const requireNonZero = (name: string, value: number): number => {
     throw new Error(`env-var: "${name}" must be greater than 0`)
   }
   return value
+}
+
+/** Reads a setting with its surrounding whitespace trimmed, so a blank or whitespace-only value
+ *  counts as unset: a compose file can pass it through as ${NAME:-} and a default or the unset
+ *  case still applies. */
+const readBlankAsUnset = (env: Record<string, string | undefined>, name: string) => {
+  return envVar.from({ [name]: env[name]?.trim() || undefined }).get(name)
 }
 
 /** Matches a Hugging Face model id, `owner/name`. Neither part can start with a dot, so the id,
@@ -136,12 +144,9 @@ const parseEmbedderSettings = (env: Record<string, string | undefined>): Embedde
     )
   }
 
-  const dimensionsRaw = env.EMBEDDING_DIMENSIONS?.trim() || undefined
   const dimensions = requireNonZero(
     "EMBEDDING_DIMENSIONS",
-    envVar
-      .from({ EMBEDDING_DIMENSIONS: dimensionsRaw })
-      .get("EMBEDDING_DIMENSIONS")
+    readBlankAsUnset(env, "EMBEDDING_DIMENSIONS")
       .default(DEFAULT_EMBEDDER_SETTINGS.dimensions)
       .asIntPositive(),
   )
@@ -458,12 +463,13 @@ export type VaultConfig = Readonly<{
    *  found in search by name only. It also caps what an upload link takes,
    *  where a lower limit can apply:
    *  - an image or a PDF: proxyMaxBodyBytes, when it is set
-   *  - any other file: 5 MiB
+   *  - any other file: 5 MiB, the largest body POST /mcp parses
    *  Set via MAX_FILE_BYTES. */
   maxFileBytes: number
   /** The largest request body the proxy in front of the server passes on, or
    *  undefined when no limit is known. The server uses it only to cap the size
-   *  an upload link states and accepts for an image or a PDF.
+   *  vault_get_upload_link reports, and an upload link accepts, for an image or
+   *  a PDF.
    *  Set via PROXY_MAX_BODY_BYTES. */
   proxyMaxBodyBytes: number | undefined
   /** Byte budget for image output after downscale/recompress, in binary bytes
@@ -551,7 +557,10 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     envVar.from(env).get("MAX_FILE_BYTES").default("52428800").asIntPositive(),
   )
 
-  const proxyMaxBodyBytesSetting = envVar.from(env).get("PROXY_MAX_BODY_BYTES").asIntPositive()
+  // The deploy compose files and docker-compose.local.yml pass the setting
+  // through as ${PROXY_MAX_BODY_BYTES:-}, which sends a blank when the user
+  // sets nothing.
+  const proxyMaxBodyBytesSetting = readBlankAsUnset(env, "PROXY_MAX_BODY_BYTES").asIntPositive()
   const proxyMaxBodyBytes =
     proxyMaxBodyBytesSetting === undefined
       ? undefined

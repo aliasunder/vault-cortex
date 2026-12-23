@@ -237,10 +237,22 @@ describe("container log rotation in the compose files", () => {
   })
 })
 
-describe("proxy body limit in the root compose file", () => {
+describe("proxy body limit in the compose files", () => {
   it("tells the server the largest request body API Gateway passes on", () => {
     expect(readComposeService("docker-compose.yml").environment.PROXY_MAX_BODY_BYTES).toBe(
       "10485760",
+    )
+  })
+
+  // An empty default leaves the setting unset, so upload links take an image
+  // or PDF up to MAX_FILE_BYTES unless the user sets their proxy's limit.
+  it.each([
+    { composePath: "deploy/local/docker-compose.yml" },
+    { composePath: "deploy/remote/docker-compose.yml" },
+    { composePath: "docker-compose.local.yml" },
+  ])("$composePath passes the setting through with an empty default", ({ composePath }) => {
+    expect(readComposeService(composePath).environment.PROXY_MAX_BODY_BYTES).toBe(
+      "${PROXY_MAX_BODY_BYTES:-}",
     )
   })
 })

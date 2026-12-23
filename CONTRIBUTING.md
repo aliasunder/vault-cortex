@@ -631,8 +631,10 @@ pattern. Not every var goes in every file:
 
 - Container-internal vars (`HOST`, `INDEX_DB_PATH`) are hardcoded in compose and
   skip `.env.example` and the guides' Configuration tables.
-- API Gateway's body limit (`PROXY_MAX_BODY_BYTES`) is hardcoded only in the root
-  `docker-compose.yml`, because a self-hoster can raise their own proxy's limit.
+- A value one deployment's platform fixes is hardcoded in that deployment's
+  compose file and skips its `.env.example` and workflows: the root
+  `docker-compose.yml` sets `PROXY_MAX_BODY_BYTES` to API Gateway's limit, while
+  the deploy compose files pass it through for self-hosters.
 - Remote-only vars (`OBSIDIAN_AUTH_TOKEN`, `PUID`, etc.) only go in the remote
   surfaces.
 
