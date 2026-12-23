@@ -678,15 +678,21 @@ describe("searchUntilReranked", () => {
       .mockRejectedValue(new Error("searched again after a reranked result"))
       .mockResolvedValueOnce({ attempt: 1, reranked: false })
       .mockImplementationOnce(async () => {
-        // This assertion fails when the second search starts before the pause has ended.
+        // This assertion fails when the second search starts before the first pause has ended.
         expect(pause).toHaveResolvedTimes(1)
-        return { attempt: 2, reranked: true }
+        return { attempt: 2, reranked: false }
+      })
+      .mockImplementationOnce(async () => {
+        // This assertion fails when the third search starts before the second pause has ended.
+        expect(pause).toHaveResolvedTimes(2)
+        return { attempt: 3, reranked: true }
       })
 
-    expect(await searchUntilReranked(runSearch)).toEqual({ attempt: 2, reranked: true })
-    expect(runSearch).toHaveBeenCalledTimes(2)
-    expect(pause).toHaveBeenCalledTimes(1)
-    expect(pause).toHaveBeenCalledWith(1_000)
+    expect(await searchUntilReranked(runSearch)).toEqual({ attempt: 3, reranked: true })
+    expect(runSearch).toHaveBeenCalledTimes(3)
+    expect(pause).toHaveBeenCalledTimes(2)
+    expect(pause).toHaveBeenNthCalledWith(1, 1_000)
+    expect(pause).toHaveBeenNthCalledWith(2, 1_000)
   })
 
   it("repeats the search for two minutes, then returns the last one without a reranked result", async () => {
