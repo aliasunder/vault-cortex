@@ -181,6 +181,11 @@
           "default": "0"
         },
         {
+          "name": "PROXY_MAX_BODY_BYTES",
+          "description": "Largest request body, in bytes, that the proxy or tunnel in front of the server passes on. Set it when that limit is below MAX_FILE_BYTES and can't be raised: upload links then take an image or PDF up to this size; a text file's link is unchanged. 0 or a value that isn't a whole number stops the server at startup.",
+          "format": "number"
+        },
+        {
           "name": "TRUST_CDN_CLIENT_IP_HEADER",
           "description": "When true, the client IP for OAuth rate limiting and request logs is the CDN-Client-IP header whenever it holds one IP address. Only safe when a CDN that replaces any client-sent copy of that header is the only way to reach the server.",
           "default": "false"
@@ -248,7 +253,7 @@
         },
         {
           "name": "MAX_FILE_BYTES",
-          "description": "Largest file vault_read_file will read, and largest image or PDF an upload link takes, in bytes; a link takes a text file up to 5 MB. Reading a larger file returns an error instead of content.",
+          "description": "Largest file vault_read_file will read, in bytes; reading a larger file returns an error instead of content. An upload link takes an image or PDF up to the lower of MAX_FILE_BYTES and PROXY_MAX_BODY_BYTES, and a text file up to the lower of MAX_FILE_BYTES and 5 MB.",
           "default": "52428800",
           "format": "number"
         },
