@@ -10,6 +10,7 @@ import {
   REMOTE_IMAGE,
   type ComposeProjectLookup,
   type DockerRunner,
+  type InspectedMount,
   type InstallContainer,
   type InstallContainerLookup,
 } from "../../adapters/docker.js"
@@ -71,7 +72,10 @@ const makeInstall = (envContent: string): { targetDir: string; envFilePath: stri
   return { targetDir, envFilePath }
 }
 
-/** The install's container as the lookup reads it: a running container of the local image, with no folder label. */
+/**
+ * The install's container as the lookup reads it: a running container of the
+ * local image, with no folder label and the mounts the CLI gives a local install.
+ */
 const installContainer = (overrides: Partial<InstallContainer> = {}): InstallContainer => {
   return {
     id: "vault-cortex",
@@ -80,7 +84,10 @@ const installContainer = (overrides: Partial<InstallContainer> = {}): InstallCon
     state: "running",
     hostPort: 8000,
     installFolder: undefined,
-    mounts: [],
+    mounts: [
+      { type: "bind", name: "", destination: "/vault" },
+      { type: "volume", name: "vault-cortex_mcp_data", destination: "/data" },
+    ],
     ...overrides,
   }
 }
@@ -92,20 +99,50 @@ const exitedCli: InstallContainerLookup = {
   container: installContainer({ state: "stopped" }),
 }
 
-/** A running remote install, the only kind whose server can come up in setup mode. */
+/** A running remote install, the only kind whose server can come up in setup mode, on the CLI's three volumes. */
 const runningRemote: InstallContainerLookup = {
-  kind: "found",
-  container: installContainer({ image: REMOTE_IMAGE }),
-}
-
-/** A running container set up with the remote guide's single-volume `docker run` command: one volume at /persist. */
-const runningSingleVolume: InstallContainerLookup = {
   kind: "found",
   container: installContainer({
     image: REMOTE_IMAGE,
-    mounts: [{ type: "volume", name: "vault-cortex_storage", destination: "/persist" }],
+    mounts: [
+      { type: "volume", name: "vault-cortex_vault_data", destination: "/vault" },
+      { type: "volume", name: "vault-cortex_mcp_data", destination: "/data" },
+      {
+        type: "volume",
+        name: "vault-cortex_obsidian_config",
+        destination: "/home/obsidian/.config",
+      },
+    ],
   }),
 }
+
+/**
+ * A running container set up with the remote guide's single-volume `docker run`
+ * command: its storage at /persist, beside the anonymous volumes Docker creates
+ * from the remote image's `VOLUME` paths.
+ */
+const singleVolumeLookup = (storageMount: InspectedMount): InstallContainerLookup => {
+  return {
+    kind: "found",
+    container: installContainer({
+      image: REMOTE_IMAGE,
+      mounts: [
+        storageMount,
+        { type: "volume", name: "1".repeat(64), destination: "/vault" },
+        { type: "volume", name: "2".repeat(64), destination: "/data" },
+        { type: "volume", name: "3".repeat(64), destination: "/home/obsidian/.config" },
+      ],
+    }),
+  }
+}
+
+const storageVolume: InspectedMount = {
+  type: "volume",
+  name: "vault-cortex_storage",
+  destination: "/persist",
+}
+
+const runningSingleVolume = singleVolumeLookup(storageVolume)
 
 /** The refusal of a member change on runningSingleVolume. */
 const SINGLE_VOLUME_REFUSAL =
@@ -1642,23 +1679,32 @@ describe("runMemberRemove", () => {
     expect(scripted.outros).toEqual(["Member removed."])
   })
 
-  it("refuses a single-volume container before writing .env or touching it", async () => {
-    const envContent = remoteEnv("https://vault.example.com", `MEMBER_SECRETS=alex:${SECRET_A}`)
-    const { targetDir, envFilePath } = makeInstall(envContent)
-    const { docker, calls } = createMemberDocker({ lookups: [runningSingleVolume] })
-    const scripted = createScriptedPrompts()
+  it.each([
+    { label: "a named volume", storageMount: storageVolume },
+    {
+      label: "a host folder",
+      storageMount: { type: "bind", name: "", destination: "/persist" },
+    },
+  ])(
+    "refuses a single-volume container on $label before writing .env or touching it",
+    async ({ storageMount }) => {
+      const envContent = remoteEnv("https://vault.example.com", `MEMBER_SECRETS=alex:${SECRET_A}`)
+      const { targetDir, envFilePath } = makeInstall(envContent)
+      const { docker, calls } = createMemberDocker({ lookups: [singleVolumeLookup(storageMount)] })
+      const scripted = createScriptedPrompts()
 
-    const exitCode = await runMemberRemove(
-      "alex",
-      { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
-    )
+      const exitCode = await runMemberRemove(
+        "alex",
+        { dir: targetDir },
+        { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+      )
 
-    expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual([SINGLE_VOLUME_REFUSAL])
-    expect(calls).toEqual(["lookup:vault-cortex"])
-    expect(readFileSync(envFilePath, "utf8")).toBe(envContent)
-  })
+      expect(exitCode).toBe(1)
+      expect(scripted.errors).toEqual([SINGLE_VOLUME_REFUSAL])
+      expect(calls).toEqual(["lookup:vault-cortex"])
+      expect(readFileSync(envFilePath, "utf8")).toBe(envContent)
+    },
+  )
 
   it("keeps an entry Compose would read differently when a running CLI container holds the name", async () => {
     const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
