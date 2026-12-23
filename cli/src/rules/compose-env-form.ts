@@ -66,6 +66,28 @@ export const entryHoldsComposeSpecialText = (entryText: string, position: number
     : COMPOSE_SPECIAL_TEXT_INSIDE.test(entryText)
 }
 
+/** Matches a .env value that starts with a quote, as the CLI reads it before stripping quotes. */
+const QUOTED_START = /^["']/
+
+/**
+ * Whether an entry pasted after the listed ones holds text Compose reads
+ * differently from the CLI. A leading quote matters only when the pasted entry
+ * starts the value: the list is empty, or the list itself is quoted, where the
+ * entry's quote would close the list's.
+ */
+export const pastedEntryHoldsComposeSpecialText = (params: {
+  entryText: string
+  /** The list's value as the CLI reads it; undefined when .env has no MEMBER_SECRETS line. */
+  listValue: string | undefined
+  listedCount: number
+}): boolean => {
+  const { entryText, listValue, listedCount } = params
+  const listQuoted = Boolean(listValue && QUOTED_START.test(listValue))
+  const position = listQuoted ? 0 : listedCount
+
+  return entryHoldsComposeSpecialText(entryText, position)
+}
+
 /** The name part of the first entry in `value` that holds special text, up to its first colon. */
 const findSpecialEntryName = (value: string): string | undefined => {
   const specialEntry = value.split(",").find(entryHoldsComposeSpecialText)

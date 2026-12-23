@@ -1,6 +1,48 @@
 import { describe, expect, it } from "vitest"
 
-import { entryHoldsComposeSpecialText, findComposeFormProblem } from "../compose-env-form.js"
+import {
+  entryHoldsComposeSpecialText,
+  findComposeFormProblem,
+  pastedEntryHoldsComposeSpecialText,
+} from "../compose-env-form.js"
+
+describe("pastedEntryHoldsComposeSpecialText", () => {
+  it("counts a leading quote when the list is empty, where the entry starts the value", () => {
+    expect(
+      pastedEntryHoldsComposeSpecialText({ entryText: "'bo", listValue: "", listedCount: 0 }),
+    ).toBe(true)
+  })
+
+  it("ignores a leading quote after listed entries, where Compose reads it as written", () => {
+    expect(
+      pastedEntryHoldsComposeSpecialText({
+        entryText: "'bo",
+        listValue: "alex:a1,sam:s2",
+        listedCount: 2,
+      }),
+    ).toBe(false)
+  })
+
+  it("counts a leading quote when the list itself is quoted, where it would close the list's quote", () => {
+    expect(
+      pastedEntryHoldsComposeSpecialText({
+        entryText: "'bo",
+        listValue: '"alex:a1,sam:s2"',
+        listedCount: 2,
+      }),
+    ).toBe(true)
+  })
+
+  it("counts a $ in any position", () => {
+    expect(
+      pastedEntryHoldsComposeSpecialText({
+        entryText: "b$o",
+        listValue: "alex:a1",
+        listedCount: 1,
+      }),
+    ).toBe(true)
+  })
+})
 
 // Made-up 64-character secrets.
 const SECRET_A = "a".repeat(64)

@@ -8,7 +8,10 @@ import {
 import type { Prompts } from "../adapters/prompts.js"
 import { generateToken } from "../adapters/token.js"
 import { urlNamesLoopbackHost } from "../rules/bind-address.js"
-import { entryHoldsComposeSpecialText, findComposeFormProblem } from "../rules/compose-env-form.js"
+import {
+  findComposeFormProblem,
+  pastedEntryHoldsComposeSpecialText,
+} from "../rules/compose-env-form.js"
 import { readEnvPublicUrl, validatePublicUrl, type EnvValues } from "../rules/env-values.js"
 import {
   addMemberToEnv,
@@ -220,9 +223,6 @@ const refuseComposeFormProblemWithoutContainer = (
   return refuseComposeFormProblem({ newEnvContent, cause: "no-container", install }, prompts)
 }
 
-/** Matches a .env value that starts with a quote, as the CLI reads it before stripping quotes. */
-const QUOTED_START = /^["']/
-
 /**
  * Prints the command's outcome text, as a log when the outcome succeeded and
  * a warning otherwise, then the outro on success. Returns the exit code.
@@ -334,13 +334,14 @@ const showComposeMemberEntry = (
   const listedNames =
     currentRead.kind === "ok" ? currentRead.memberSecrets.map(({ name }) => name) : []
 
-  // The owner pastes the entry after the listed ones, so a leading quote
-  // matters only when the list is empty, or quoted, where it would close the
-  // list's quotes.
-  const listQuoted = QUOTED_START.test(install.envValues.get("MEMBER_SECRETS") ?? "")
-  const entryPosition = listQuoted ? 0 : listedNames.length
+  // The owner pastes the entry after the listed ones.
+  const nameReadDifferently = pastedEntryHoldsComposeSpecialText({
+    entryText: memberName,
+    listValue: install.envValues.get("MEMBER_SECRETS"),
+    listedCount: listedNames.length,
+  })
 
-  if (entryHoldsComposeSpecialText(memberName, entryPosition)) {
+  if (nameReadDifferently) {
     prompts.error(
       describeComposeSpecialMemberName({
         shownName: memberName,
