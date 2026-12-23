@@ -448,7 +448,8 @@ redirects on an error:
 - **Size-capped** — a request that would take over 8 KB of JSON to hold is
   refused with `invalid_request`
 - **Rate-limited** — the limit on `/authorize` ([OAuth rate
-  limits](#oauth-rate-limits)) is what bounds how many requests are held
+  limits](#oauth-rate-limits)) is what bounds how many requests are held, for
+  each client IP
 - **Errors never redirect** — a malformed authorization request (a wrong
   `response_type`, a missing PKCE challenge, a `resource` naming another
   server, parameters over the cap) is answered with a 400 on the server,
@@ -478,10 +479,10 @@ client by its /56):
 - **Shared by everyone at that IP** — someone who shares the owner's IP or proxy
   can keep using up the limit, and the owner can't sign in while they do; `/mcp`
   is unaffected
-- **Another site's page gets a share** — a page in the owner's browser sends
-  requests from the owner's IP. The server recognizes them by browser headers,
-  gives them 2 of the 5, and refuses them on the consent form. The page can
-  still keep the owner out of `/authorize`:
+- **Another site's page gets a share** — a page in the owner's browser uses the
+  owner's IP. The server recognizes its requests by browser headers, gives such
+  pages 2 of the 5 together, and refuses them on the consent form. The page can
+  still block the owner at `/authorize`:
   - after the owner clicks on it
   - when the browser does not mark the owner's click to sign in (Safari never
     does)
@@ -493,7 +494,7 @@ client by its /56):
   other than `PUBLIC_URL`'s origin is refused with 403 before the token is
   checked, as the MCP Streamable HTTP specification requires. MCP clients
   send no `Origin`; a browser page on another site does, so a page cannot
-  reach a local install through DNS rebinding with a token it holds
+  call a tool on a local install through DNS rebinding with a token it holds
 - **Failed sign-ins are rate-limited only for a short token** — when
   `MCP_AUTH_TOKEN` is under 32 characters, once one client IP (an IPv6
   client by its /56) has 30 requests with a token in a minute answered 401 or
