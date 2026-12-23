@@ -70,6 +70,8 @@ services:
         value: "false"
       - key: FILE_TOOLS_ENABLED
         value: "true"
+      - key: UPLOAD_LINKS_ENABLED
+        value: "false"
       - key: SYNC_MODE
         value: bidirectional
       # The Obsidian Sync settings the image forwards. An empty value keeps the
