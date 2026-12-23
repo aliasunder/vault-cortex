@@ -1522,8 +1522,8 @@ Common changes:
 By file:
 
 - `README.md`: New deployment mode, new feature worth mentioning in the value prop, new required setting or a switch most installs change (its Configuration table)
-- `ARCHITECTURE.md`: New component, requirement, or design decision; component diagram changes. Write for scannability: bullet lists and numbered pipelines over dense prose and nested parentheticals.
-- `ROADMAP.md`: Direction genuinely changes — a priority shifts between Planned and Exploring, or a non-goal is decided. Refreshed in periodic passes that remove completed Planned entries; not updated per feature PR, and shipped items are never promoted into Delivered — that section is a static foundations sketch, not a changelog
+- `ARCHITECTURE.md`: New component, requirement, or design decision; component diagram changes. Write for scannability: bullet lists and numbered pipelines over dense prose.
+- `ROADMAP.md`: Direction genuinely changes — a priority shifts between Planned and Exploring, or a non-goal is decided. Refreshed in periodic passes that remove completed Planned entries; not updated per feature PR, and shipped items are never promoted into Delivered, a static foundations sketch
 - `server.json`: Description changes. `description` allows 100 code points, so em dashes are safe (CI guards it).
 - `Dockerfile`: OCI `image.description` label — keep in sync with `server.json` and `deploy.yml` descriptions
 - `assets/social-preview.svg` + `.png`: Feature category changes (rendered in the image); regenerate PNG after SVG edits (run `npm run render:social-preview`)
