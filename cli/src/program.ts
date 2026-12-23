@@ -124,7 +124,7 @@ export const buildProgram = (options: ProgramOptions): Command => {
   memberCommand
     .command("add")
     .description(
-      "Give a person their own secret for the consent page, save it to .env, restart a running server, and show the secret to send them",
+      "Give a person their own secret for the consent page, save it to .env, restart a running server, and show the secret to send them; on a Docker Compose install, only show the entry to paste",
     )
     .argument(
       "<name>",
@@ -138,7 +138,7 @@ export const buildProgram = (options: ProgramOptions): Command => {
   memberCommand
     .command("remove")
     .description(
-      "Remove a person's secret from .env and restart a running server, which ends the sign-ins they approved",
+      "Remove a person's secret from .env and restart a running server, which ends the sign-ins they approved; refused on a Docker Compose install",
     )
     .argument("<name>", "the name the person was added under")
     .option("--dir <path>", INSTALL_DIR_DESCRIPTION)

@@ -204,6 +204,7 @@ export const dockerReady: DockerRunner = {
 export const dockerReadyEmptyHost: DockerRunner = {
   ...dockerReady,
   findContainer: () => undefined,
+  lookUpInstallContainer: () => ({ kind: "none" }),
   volumeExists: () => false,
 }
 
