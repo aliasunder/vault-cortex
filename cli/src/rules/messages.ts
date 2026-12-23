@@ -1032,7 +1032,7 @@ const describeComposeFormProblem = (params: {
 
   switch (problem.kind) {
     case "other-form":
-      return `A line in ${targetDir}/.env sets MEMBER_SECRETS in a form the CLI doesn't read (indented, or with export, a colon, or a space before the equals sign), and Docker Compose would read that line.`
+      return `A line in ${targetDir}/.env sets MEMBER_SECRETS in a form the CLI doesn't read (anything but MEMBER_SECRETS= at the very start of the line, such as export, a colon or a space around the name), and Docker Compose may read that line.`
     case "special-character": {
       const entrySubject = problem.entryName ? `The entry for "${problem.entryName}"` : "An entry"
       return `${entrySubject} in MEMBER_SECRETS would hold a $, a # after a space, or a quote at the start of the list, which Docker Compose reads differently from the CLI.`

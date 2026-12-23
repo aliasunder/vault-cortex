@@ -4,10 +4,11 @@
  * - the CLI reads only `MEMBER_SECRETS=value` at the start of a line, and
  *   takes the value as written, less one pair of matching surrounding quotes;
  * - Compose also reads `export MEMBER_SECRETS=`, `MEMBER_SECRETS: value`, and
- *   assignments with spaces around the name or a byte order mark before it.
- *   In a value it strips a leading quote's quoting, cuts at a # after a
- *   space and substitutes $; other quotes, backslashes and a # after a tab
- *   it reads as written.
+ *   assignments with spaces of many kinds around the name, so any other line
+ *   that could set it counts as a form the CLI doesn't read;
+ * - in a value Compose strips a leading quote's quoting, cuts at a # after a
+ *   space and substitutes $; other quotes, backslashes and a # after a tab it
+ *   reads as written.
  */
 
 /** Matches what Compose reads differently in a value or a name at its start: a leading quote, a $, or a # after a space. */
@@ -22,16 +23,23 @@ const holdsComposeSpecialCharacter = (text: string): boolean => {
 }
 
 /**
- * Matches every line that sets MEMBER_SECRETS in a form Compose reads, the
- * CLI's own form included. Compose skips a byte order mark and Go's spaces
- * (tab, vertical tab, form feed, space, U+0085, U+00A0) around the name; the
- * class holds no line break, so a match never spans two lines.
+ * Matches a line that could set MEMBER_SECRETS: the name as a whole word,
+ * followed, past any characters that can't be part of a name, by = or :.
+ * It reaches beyond what Compose reads (a mention inside another value), so
+ * it never misses a spacing Compose skips.
  */
-const COMPOSE_MEMBER_SECRETS_LINES =
-  /^[\t\v\f \u0085\u00A0\uFEFF]*(?:export[\t\v\f \u0085\u00A0]+)?MEMBER_SECRETS[\t\v\f \u0085\u00A0]*[:=].*$/gm
+const MEMBER_SECRETS_ASSIGNMENT = /(?:^|[^A-Za-z0-9_])MEMBER_SECRETS[^A-Za-z0-9_]*[:=]/
+
+/** Matches a comment line, which starts with a # after any spaces; both parsers skip it. */
+const COMMENT_LINE = /^[\s\u0085]*#/
 
 /** The start of a MEMBER_SECRETS line in the only form the CLI reads and writes. */
 const CLI_LINE_START = "MEMBER_SECRETS="
+
+/** The lines of a .env as Compose reads them: split at line feeds, less a carriage return that ends one. */
+const readComposeLines = (envContent: string): string[] => {
+  return envContent.split("\n").map((line) => line.replace(/\r$/, ""))
+}
 
 /**
  * Why Compose could read a .env's MEMBER_SECRETS differently from the CLI:
@@ -68,11 +76,13 @@ const findSpecialEntryName = (value: string): string | undefined => {
 /**
  * Why Compose could read the MEMBER_SECRETS this .env text sets differently
  * from the CLI, or undefined when both read the same list: every line that
- * sets it starts with `MEMBER_SECRETS=`, and no value holds special text.
+ * could set it starts with `MEMBER_SECRETS=`, and no value holds special text.
  * A .env with no such line reads as an empty list to both.
  */
 export const findComposeFormProblem = (envContent: string): ComposeFormProblem | undefined => {
-  const settingLines = envContent.match(COMPOSE_MEMBER_SECRETS_LINES) ?? []
+  const settingLines = readComposeLines(envContent).filter((line) => {
+    return !COMMENT_LINE.test(line) && MEMBER_SECRETS_ASSIGNMENT.test(line)
+  })
 
   if (settingLines.some((line) => !line.startsWith(CLI_LINE_START))) return { kind: "other-form" }
   // Both parsers trim the value, so the spaces around it change nothing.

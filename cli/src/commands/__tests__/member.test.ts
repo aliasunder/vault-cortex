@@ -1205,7 +1205,7 @@ describe("runMemberAdd while Docker does not answer", () => {
     expect(added.exitCode).toBe(1)
     expect(added.envUnchanged).toBe(true)
     expect(added.scripted.errors).toEqual([
-      `A line in ${added.targetDir}/.env sets MEMBER_SECRETS in a form the CLI doesn't read (indented, or with export, a colon, or a space before the equals sign), and Docker Compose would read that line. Nothing was changed.\n` +
+      `A line in ${added.targetDir}/.env sets MEMBER_SECRETS in a form the CLI doesn't read (anything but MEMBER_SECRETS= at the very start of the line, such as export, a colon or a space around the name), and Docker Compose may read that line. Nothing was changed.\n` +
         "Run the command again once Docker answers: the CLI can then see whether it or Docker Compose runs this install.",
     ])
     expect(allOutput(added.scripted).includes(NEW_SECRET)).toBe(false)
@@ -1250,7 +1250,7 @@ describe("runMemberAdd with no container under the install's name", () => {
     expect(added.exitCode).toBe(1)
     expect(added.envUnchanged).toBe(true)
     expect(added.scripted.errors).toEqual([
-      `A line in ${added.targetDir}/.env sets MEMBER_SECRETS in a form the CLI doesn't read (indented, or with export, a colon, or a space before the equals sign), and Docker Compose would read that line. Nothing was changed.\n` +
+      `A line in ${added.targetDir}/.env sets MEMBER_SECRETS in a form the CLI doesn't read (anything but MEMBER_SECRETS= at the very start of the line, such as export, a colon or a space around the name), and Docker Compose may read that line. Nothing was changed.\n` +
         noContainerRemedy(added.targetDir),
     ])
   })

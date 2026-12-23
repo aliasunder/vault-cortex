@@ -72,10 +72,40 @@ describe("findComposeFormProblem", () => {
       label: "a line indented with a no-break space",
       line: `${String.fromCodePoint(0xa0)}MEMBER_SECRETS=alex:${SECRET_A}`,
     },
+    {
+      label: "a line indented with an em space",
+      line: `${String.fromCodePoint(0x2003)}MEMBER_SECRETS=alex:${SECRET_A}`,
+    },
+    {
+      label: "a carriage return before the equals sign",
+      line: `MEMBER_SECRETS\r=alex:${SECRET_A}`,
+    },
+    {
+      label: "a mention inside another variable's value",
+      line: `NOTE=see MEMBER_SECRETS=alex:${SECRET_A}`,
+    },
   ])("finds another form in $label", ({ line }) => {
     expect(findComposeFormProblem(`MEMBER_SECRETS=sam:${SECRET_B}\n${line}\n`)).toEqual({
       kind: "other-form",
     })
+  })
+
+  it.each([
+    { label: "a longer name that ends in it", line: `OLD_MEMBER_SECRETS=alex:${SECRET_A}` },
+    { label: "a longer name that starts with it", line: `MEMBER_SECRETS_OLD=alex:${SECRET_A}` },
+    {
+      label: "a comment indented with a no-break space",
+      line: `${String.fromCodePoint(0xa0)}# MEMBER_SECRETS=alex:<secret>`,
+    },
+    { label: "a bare mention with no equals sign", line: "# see MEMBER_SECRETS" },
+  ])("finds none for $label", ({ line }) => {
+    expect(findComposeFormProblem(`MEMBER_SECRETS=sam:${SECRET_B}\n${line}\n`)).toBe(undefined)
+  })
+
+  it("checks a value as Compose reads it, past a line separator the CLI would end the line at", () => {
+    expect(
+      findComposeFormProblem(`MEMBER_SECRETS=sam:${SECRET_B}${String.fromCodePoint(0x2028)}$x\n`),
+    ).toEqual({ kind: "special-character", entryName: "sam" })
   })
 
   it("names the entry whose secret holds a special character", () => {
