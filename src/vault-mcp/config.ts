@@ -551,7 +551,13 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     envVar.from(env).get("MAX_FILE_BYTES").default("52428800").asIntPositive(),
   )
 
-  const proxyMaxBodyBytesSetting = envVar.from(env).get("PROXY_MAX_BODY_BYTES").asIntPositive()
+  // A blank value is unset: the deploy compose files pass the setting through
+  // as ${PROXY_MAX_BODY_BYTES:-}, which sends a blank when the user sets nothing.
+  const proxyMaxBodyBytesRaw = env.PROXY_MAX_BODY_BYTES?.trim() || undefined
+  const proxyMaxBodyBytesSetting = envVar
+    .from({ PROXY_MAX_BODY_BYTES: proxyMaxBodyBytesRaw })
+    .get("PROXY_MAX_BODY_BYTES")
+    .asIntPositive()
   const proxyMaxBodyBytes =
     proxyMaxBodyBytesSetting === undefined
       ? undefined
