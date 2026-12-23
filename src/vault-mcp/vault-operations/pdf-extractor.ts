@@ -612,9 +612,9 @@ export const createPdfExtractor = (params: {
   /** A queued tool read, else, once indexing has started, a PDF's first index read, else a read of
    *  later pages; the oldest of its kind each time. */
   const takeNextRequest = (): QueuedRequest | undefined => {
-    const readPosition = queue.findIndex((queued) => isToolRead(queued.request))
+    const toolReadPosition = queue.findIndex((queued) => isToolRead(queued.request))
 
-    if (readPosition >= 0) return queue.splice(readPosition, 1)[0]
+    if (toolReadPosition >= 0) return queue.splice(toolReadPosition, 1)[0]
     if (!indexingStarted) return undefined
 
     // A first read makes a PDF searchable, so it goes ahead of PDFs that already are

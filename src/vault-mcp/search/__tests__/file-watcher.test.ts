@@ -1714,7 +1714,8 @@ describe("file watcher — obsolete events and embedding queues", () => {
     async () => {
       const { buildLongTextPdf, buildMinimalPdf } =
         await import("../../obsidian-markdown/__tests__/pdf-fixture.js")
-      // Each add starts once the request it has to wait behind is made
+      // Each add starts when the request beside it is made: B.pdf's first read then waits behind
+      // A.pdf's, and Short.pdf's goes ahead of B.pdf's later pages
       const addOnRequest = new Map([
         ["A.pdf from 1", "B.pdf"],
         ["B.pdf from 14", "Short.pdf"],
@@ -1732,15 +1733,20 @@ describe("file watcher — obsolete events and embedding queues", () => {
       await fire("add", "A.pdf")
       await vi.waitFor(() => expect(finishedReads).toHaveLength(7), 15_000)
 
-      expect(finishedReads).toEqual([
+      const isLongPdfRead = (read: string): boolean => read !== "Short.pdf from 1"
+      expect(finishedReads.filter(isLongPdfRead)).toEqual([
         "A.pdf from 1",
         "B.pdf from 1",
         "A.pdf from 14",
-        "Short.pdf from 1",
         "B.pdf from 14",
         "A.pdf from 27",
         "B.pdf from 27",
       ])
+      // Short.pdf's read is requested after B.pdf's later one. Whether A.pdf's has started by then
+      // depends on timing, so its place against that read is left open.
+      expect(finishedReads.indexOf("Short.pdf from 1")).toBeLessThan(
+        finishedReads.indexOf("B.pdf from 14"),
+      )
     },
   )
 

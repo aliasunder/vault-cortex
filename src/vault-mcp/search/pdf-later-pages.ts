@@ -65,9 +65,14 @@ export const createPdfLaterPagesReader = (params: {
       // Removing a PDF, moving it or growing it past the byte cap fails the read it had waiting.
       // Search has already dropped that version, so there is nothing to warn about.
       if (!isRowCurrent(pdf)) {
-        logger.debug("stopped reading a replaced PDF's later pages", { path: pdf.path })
+        logger.debug("stopped reading a replaced PDF's later pages", {
+          path: pdf.path,
+          firstPage,
+          ...describeErrorForLog(error),
+        })
         return undefined
       }
+
       logger.warn("PDF's later pages could not be read", {
         path: pdf.path,
         firstPage,
@@ -92,8 +97,8 @@ export const createPdfLaterPagesReader = (params: {
   }
 
   return async (pdf, logger) => {
-    // The startup pass reads on in its PDFs only after its last first read, and a PDF can have
-    // changed by then
+    // The startup pass publishes every PDF's first read before it reads on in any of them, so this
+    // PDF can have changed since its own
     if (!pdf.nextPage || !isRowCurrent(pdf)) return
 
     // Both advance with each read

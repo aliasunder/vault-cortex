@@ -3226,6 +3226,9 @@ export const createSearchIndex = (
     // embedding waits while a tool call or prompt runs, so embedding PDF by PDF
     // would also hold back the next one's keyword text.
     const publishedPdfs = await publishFirstReads()
+
+    // Not requested inside that loop: it asks for one first read at a time, so a later page could
+    // be served before the next PDF's first read
     const laterPageReads = publishedPdfs.map((pdf) => readPdfLaterPages(pdf, logger))
 
     // An embedding failure is the server's, so the pass finishes the other files and then

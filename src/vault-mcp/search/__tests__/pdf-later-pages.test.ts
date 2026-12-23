@@ -220,7 +220,7 @@ describe("createPdfLaterPagesReader", () => {
     expect(fixture.warnSpy).not.toHaveBeenCalled()
     expect(debugSpy).toHaveBeenCalledExactlyOnceWith(
       "stopped reading a replaced PDF's later pages",
-      { path: "Removed.pdf" },
+      { path: "Removed.pdf", firstPage: 20, error: '[Error]: file not found: "Removed.pdf"' },
     )
     expect(fixture.requestedPages()).toEqual(["Removed.pdf from 20"])
     expect(fixture.storedTexts).toEqual([])
