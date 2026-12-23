@@ -800,7 +800,7 @@ export const buildRemoteConnectMessage = (params: {
 because MCP clients refuse to sign in over http from another computer.
 To connect from one, use that machine's address and send the token as
 a header:
-https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#direct-access-testing-only
+${SETUP_GUIDE_URLS.remote}#direct-access-testing-only
 claude.ai and Claude Desktop only accept https URLs — set up HTTPS for
 those clients (see the HTTPS section in the remote guide).`
 
@@ -829,7 +829,7 @@ ${sectionRule("Settings")}
 ${settingsGuidance({ targetDir, mode: "remote" })}
 
 For HTTPS options (API Gateway, Caddy, Cloudflare Tunnel), see:
-https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#https-access
+${SETUP_GUIDE_URLS.remote}#https-access
 
 ${bottomRule()}`
 
