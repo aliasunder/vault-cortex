@@ -18,8 +18,8 @@ services:
     # three minutes for a vault of a few thousand notes, up to Render's 15-minute
     # limit for a large one (see the guide's First start section).
     healthCheckPath: /healthz
-    # Image services redeploy from "Manual Deploy" in the dashboard; nothing
-    # here deploys on git pushes.
+    # A new image deploys only from "Manual Deploy" in the dashboard. This
+    # setting does not cover Blueprint syncs, which apply this file to the service.
     autoDeployTrigger: off
     disk:
       name: vault-cortex-storage
@@ -70,6 +70,8 @@ services:
         value: "false"
       - key: FILE_TOOLS_ENABLED
         value: "true"
+      - key: UPLOAD_LINKS_ENABLED
+        value: "false"
       - key: SYNC_MODE
         value: bidirectional
       # The Obsidian Sync settings the image forwards. An empty value keeps the
