@@ -809,6 +809,43 @@ describe("loadConfig", () => {
     })
   })
 
+  describe("PROXY_MAX_BODY_BYTES", () => {
+    it("is undefined when unset", () => {
+      const config = loadConfig(EMPTY_ENV)
+      expect(config.proxyMaxBodyBytes).toBeUndefined()
+    })
+
+    it("accepts a positive integer", () => {
+      const config = loadConfig({ PROXY_MAX_BODY_BYTES: "10485760" })
+      expect(config.proxyMaxBodyBytes).toBe(10_485_760)
+    })
+
+    it.each([
+      {
+        label: "zero",
+        value: "0",
+        error: new Error('env-var: "PROXY_MAX_BODY_BYTES" must be greater than 0'),
+      },
+      {
+        label: "a negative number",
+        value: "-1",
+        error: new EnvVarError('"PROXY_MAX_BODY_BYTES" should be a positive integer'),
+      },
+      {
+        label: "a blank value",
+        value: "",
+        error: new EnvVarError('"PROXY_MAX_BODY_BYTES" should be a valid integer'),
+      },
+      {
+        label: "a word",
+        value: "abc",
+        error: new EnvVarError('"PROXY_MAX_BODY_BYTES" should be a valid integer'),
+      },
+    ])("rejects $label", ({ value, error }) => {
+      expect(() => loadConfig({ PROXY_MAX_BODY_BYTES: value })).toThrow(error)
+    })
+  })
+
   describe("MAX_IMAGE_OUTPUT_BYTES", () => {
     it("defaults to 48 KiB (49152) when unset", () => {
       const config = loadConfig(EMPTY_ENV)

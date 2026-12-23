@@ -13,17 +13,23 @@ const UPLOAD_URL = "https://vault.example.com/upload"
 const TEST_MAX_FILE_BYTES = 52_428_800
 // 5 MiB, the request limit on /mcp that a text upload keeps.
 const TEXT_UPLOAD_MAX_BYTES = 5_242_880
+// 10 MiB, the largest body API Gateway passes on.
+const PROXY_BODY_LIMIT_BYTES = 10_485_760
 const CLOCK_START_MS = DateTime.fromISO("2026-12-19T12:00:00.000Z").toMillis()
 // How long a link stays usable: 3 minutes.
 const LINK_TTL_MS = 3 * 60 * 1000
 // How many links may be open at once, waiting or being uploaded.
 const MAX_OPEN_LINKS = 10
 
-const createTestLinks = (maxFileBytes = TEST_MAX_FILE_BYTES): UploadLinks => {
+const createTestLinks = ({
+  maxFileBytes = TEST_MAX_FILE_BYTES,
+  proxyMaxBodyBytes,
+}: { maxFileBytes?: number; proxyMaxBodyBytes?: number } = {}): UploadLinks => {
   return createUploadLinks({
     vaultPath: "/test-vault",
     uploadUrl: UPLOAD_URL,
     maxFileBytes,
+    proxyMaxBodyBytes,
     mcpJsonBodyLimitBytes: TEXT_UPLOAD_MAX_BYTES,
   })
 }
@@ -49,16 +55,17 @@ const useFakeClock = (): void => {
 }
 
 describe("limits", () => {
-  it("gives every link 3 minutes, 3 refusals and 5 MiB for a text file", () => {
+  it("gives every link 3 minutes, 3 refusals, MAX_FILE_BYTES for an image or PDF and 5 MiB for a text file", () => {
     expect(createTestLinks().limits).toEqual({
       ttlMinutes: 3,
       maxAttempts: 3,
+      maxImageOrPdfBytes: TEST_MAX_FILE_BYTES,
       maxTextBytes: TEXT_UPLOAD_MAX_BYTES,
     })
   })
 
   it("holds a text file to MAX_FILE_BYTES when that is under 5 MiB", () => {
-    expect(createTestLinks(1_000_000).limits.maxTextBytes).toBe(1_000_000)
+    expect(createTestLinks({ maxFileBytes: 1_000_000 }).limits.maxTextBytes).toBe(1_000_000)
   })
 })
 
@@ -106,7 +113,7 @@ describe("createLink", () => {
   })
 
   it("limits a text link to MAX_FILE_BYTES when that is under 5 MiB", () => {
-    const uploadLinks = createTestLinks(1_000_000)
+    const uploadLinks = createTestLinks({ maxFileBytes: 1_000_000 })
 
     const link = uploadLinks.createLink(
       { path: "boards/plan.canvas", overwrite: false, approvedBy: undefined },
@@ -114,6 +121,35 @@ describe("createLink", () => {
     )
 
     expect(link.maxBytes).toBe(1_000_000)
+  })
+
+  it.each([
+    { label: "a PDF", path: "attachments/scan.pdf", maxBytes: PROXY_BODY_LIMIT_BYTES },
+    { label: "an image", path: "attachments/photo.jpg", maxBytes: PROXY_BODY_LIMIT_BYTES },
+    { label: "a canvas", path: "boards/plan.canvas", maxBytes: TEXT_UPLOAD_MAX_BYTES },
+  ])(
+    "limits a link for $label to $maxBytes bytes behind a proxy that passes 10 MiB",
+    ({ path, maxBytes }) => {
+      const uploadLinks = createTestLinks({ proxyMaxBodyBytes: PROXY_BODY_LIMIT_BYTES })
+
+      const link = uploadLinks.createLink({ path, overwrite: false, approvedBy: undefined }, logger)
+
+      expect(link.maxBytes).toBe(maxBytes)
+    },
+  )
+
+  it("limits a PDF link to MAX_FILE_BYTES when the proxy passes more", () => {
+    const uploadLinks = createTestLinks({
+      maxFileBytes: 8_000_000,
+      proxyMaxBodyBytes: PROXY_BODY_LIMIT_BYTES,
+    })
+
+    const link = uploadLinks.createLink(
+      { path: "attachments/scan.pdf", overwrite: false, approvedBy: undefined },
+      logger,
+    )
+
+    expect(link.maxBytes).toBe(8_000_000)
   })
 
   it("gives each link a different code", () => {

@@ -71,8 +71,8 @@ export type UploadLink = Readonly<{
   code: string
   /** The address PUT /upload answers at, on this server's PUBLIC_URL. */
   url: string
-  /** The most bytes the upload may hold: MAX_FILE_BYTES for an image or a
-   *  PDF, `limits.maxTextBytes` for any other file. */
+  /** The most bytes the upload may hold: `limits.maxImageOrPdfBytes` for an
+   *  image or a PDF, `limits.maxTextBytes` for any other file. */
   maxBytes: number
   expiresAt: DateTime
 }>
@@ -81,6 +81,10 @@ export type UploadLink = Readonly<{
 type UploadLimits = Readonly<{
   ttlMinutes: number
   maxAttempts: number
+  /** MAX_FILE_BYTES, or the proxy's body limit when that is lower: the proxy
+   *  refuses a larger body before the server sees it, so a link that promised
+   *  more would send the agent into that refusal. */
+  maxImageOrPdfBytes: number
   /** Any file but an image or a PDF is text the server parses whole when it
    *  indexes or reads it, so it keeps the size of a /mcp request (or
    *  MAX_FILE_BYTES, when that is lower). */
@@ -105,11 +109,15 @@ export const createUploadLinks = ({
   vaultPath,
   uploadUrl,
   maxFileBytes,
+  proxyMaxBodyBytes,
   mcpJsonBodyLimitBytes,
 }: {
   vaultPath: string
   uploadUrl: string
   maxFileBytes: number
+  /** The largest body the proxy in front of the server passes on; undefined
+   *  when no limit is known. */
+  proxyMaxBodyBytes: number | undefined
   /** The largest body POST /mcp parses, so a link writes no larger text file
    *  than a client could already send. */
   mcpJsonBodyLimitBytes: number
@@ -117,6 +125,7 @@ export const createUploadLinks = ({
   const limits: UploadLimits = {
     ttlMinutes: UPLOAD_LINK_TTL_MINUTES,
     maxAttempts: MAX_UPLOAD_ATTEMPTS,
+    maxImageOrPdfBytes: Math.min(maxFileBytes, proxyMaxBodyBytes ?? maxFileBytes),
     maxTextBytes: Math.min(maxFileBytes, mcpJsonBodyLimitBytes),
   }
 
@@ -144,7 +153,9 @@ export const createUploadLinks = ({
    *  hidden or over-long path and a note). */
   const createLink: UploadLinks["createLink"] = ({ path, overwrite, approvedBy }, logger) => {
     const fullPath = assetOperations.resolveWritableFilePath({ vaultPath, path })
-    const maxBytes = assetOperations.isImageOrPdfPath(fullPath) ? maxFileBytes : limits.maxTextBytes
+    const maxBytes = assetOperations.isImageOrPdfPath(fullPath)
+      ? limits.maxImageOrPdfBytes
+      : limits.maxTextBytes
 
     purgeExpiredLinks()
 

@@ -43,6 +43,7 @@ import {
 import type { TestProtocolVersion } from "./test-harness.js"
 import { createSyncClientDb } from "../helpers/sync-client-db.js"
 import { MINIMAL_PDF_TEXT, ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
+import { buildMinimalPdf } from "../../vault-mcp/obsidian-markdown/__tests__/pdf-fixture.js"
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -2706,6 +2707,100 @@ describe("UPLOAD_LINKS_ENABLED=true", () => {
     })
     expect(reused.status).toBe(404)
     await expect(readFile(join(vaultPath, path))).resolves.toEqual(pngBytes)
+  })
+})
+
+// The limit is under the size of every file these tests send, so each one shows
+// whether that limit reaches its path.
+describe("PROXY_MAX_BODY_BYTES with upload links on", () => {
+  const PROXY_BODY_LIMIT_BYTES = 64
+  let client: Client
+  let cleanup: (() => Promise<void>) | undefined
+  let vaultPath: string
+
+  beforeAll(async () => {
+    const server = await startServer(await freePort(), {
+      UPLOAD_LINKS_ENABLED: "true",
+      PROXY_MAX_BODY_BYTES: String(PROXY_BODY_LIMIT_BYTES),
+      // macOS can deliver a file event too late for the search test.
+      ...(process.platform === "darwin" && { CHOKIDAR_USEPOLLING: "true" }),
+    })
+    cleanup = server.cleanup
+    vaultPath = server.vaultPath
+    client = await createTestClient(server.port)
+  }, 30_000)
+
+  afterAll(async () => {
+    try {
+      if (client) await client.close()
+    } finally {
+      if (cleanup) await cleanup()
+    }
+  })
+
+  const uploadLinkSchema = z.object({
+    url: z.string(),
+    headers: z.object({ Authorization: z.string() }),
+    max_bytes: z.number(),
+  })
+
+  it("gives an image link the proxy's limit and refuses a larger image", async () => {
+    const path = "Scratch/too-large.png"
+    onTestFinished(() => rm(join(vaultPath, path), { force: true }))
+
+    const linkResult = await callTool({ client, name: "vault_get_upload_link", args: { path } })
+    const link = uploadLinkSchema.parse(JSON.parse(textContent(linkResult)))
+    const uploaded = await fetch(link.url, {
+      method: "PUT",
+      headers: link.headers,
+      body: Buffer.from(ONE_PIXEL_PNG_BASE64, "base64"),
+    })
+
+    expect(link.max_bytes).toBe(PROXY_BODY_LIMIT_BYTES)
+    expect({ status: uploaded.status, text: await uploaded.text() }).toEqual({
+      status: 413,
+      text: `the file is larger than this link's limit of ${PROXY_BODY_LIMIT_BYTES} bytes\n`,
+    })
+    expect(await statOrNull(join(vaultPath, path))).toBeNull()
+  })
+
+  it("leaves base64 writes and image reads above the proxy's limit working", async () => {
+    const path = "Scratch/above-proxy-limit.png"
+    onTestFinished(() => rm(join(vaultPath, path), { force: true }))
+    const pngBytes = Buffer.from(ONE_PIXEL_PNG_BASE64, "base64")
+    const sha256 = createHash("sha256").update(pngBytes).digest("hex")
+
+    const written = await callTool({
+      client,
+      name: "vault_write_file",
+      args: { path, content: ONE_PIXEL_PNG_BASE64 },
+    })
+    const read = await callTool({ client, name: "vault_read_file", args: { path } })
+
+    expect(textContent(written)).toBe(`Wrote ${path} (${pngBytes.length} bytes, SHA-256 ${sha256})`)
+    expect(read.content.filter((block) => block.type === "image")).toEqual([
+      { type: "image", mimeType: "image/png", data: ONE_PIXEL_PNG_BASE64 },
+    ])
+  })
+
+  it("finds a PDF above the proxy's limit by its text", async () => {
+    const path = "Scratch/above-proxy-limit.pdf"
+    onTestFinished(() => rm(join(vaultPath, path), { force: true }))
+    await callTool({
+      client,
+      name: "vault_write_file",
+      args: { path, content: buildMinimalPdf().toString("base64") },
+    })
+
+    await vi.waitFor(async () => {
+      const found = await callTool({
+        client,
+        name: "vault_search",
+        args: { query: '"Hello PDF"' },
+      })
+      const results: Array<{ path: string }> = JSON.parse(textContent(found)).results
+      expect(results.map((result) => result.path)).toEqual([path])
+    }, SPAWNED_SERVER_WAIT)
   })
 })
 

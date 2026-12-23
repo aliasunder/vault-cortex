@@ -132,6 +132,7 @@ const registerToolsCaptured = (
       vaultPath: params.vaultPath,
       uploadUrl: TEST_UPLOAD_URL,
       maxFileBytes: params.config.maxFileBytes,
+      proxyMaxBodyBytes: params.config.proxyMaxBodyBytes,
       mcpJsonBodyLimitBytes: 5_242_880,
     })
   registerTools({ ...params, uploadLinks, server })
@@ -2062,6 +2063,7 @@ describe("vault_get_upload_link", () => {
       vaultPath: "/test-vault",
       uploadUrl: TEST_UPLOAD_URL,
       maxFileBytes: 52_428_800,
+      proxyMaxBodyBytes: undefined,
       mcpJsonBodyLimitBytes: 5_242_880,
     })
     const [, , handler] = uploadLinkCallWith({ uploadLinks })
@@ -2103,6 +2105,7 @@ describe("vault_get_upload_link", () => {
       vaultPath: "/test-vault",
       uploadUrl: TEST_UPLOAD_URL,
       maxFileBytes: 52_428_800,
+      proxyMaxBodyBytes: undefined,
       mcpJsonBodyLimitBytes: 5_242_880,
     })
     const [, config, handler] = uploadLinkCallWith({ uploadLinks })
@@ -2134,6 +2137,7 @@ describe("vault_get_upload_link", () => {
       vaultPath: "/test-vault",
       uploadUrl: TEST_UPLOAD_URL,
       maxFileBytes: 52_428_800,
+      proxyMaxBodyBytes: undefined,
       mcpJsonBodyLimitBytes: 5_242_880,
     })
     const [, , handler] = uploadLinkCallWith({ uploadLinks })
@@ -2154,6 +2158,7 @@ describe("vault_get_upload_link", () => {
       vaultPath: "/test-vault",
       uploadUrl: TEST_UPLOAD_URL,
       maxFileBytes: 52_428_800,
+      proxyMaxBodyBytes: undefined,
       mcpJsonBodyLimitBytes: 5_242_880,
     })
     const [, , handler] = uploadLinkCallWith({ uploadLinks })
@@ -2177,6 +2182,7 @@ describe("vault_get_upload_link", () => {
       vaultPath: "/test-vault",
       uploadUrl: TEST_UPLOAD_URL,
       maxFileBytes: 52_428_800,
+      proxyMaxBodyBytes: undefined,
       mcpJsonBodyLimitBytes: 5_242_880,
     })
     const [, , handler] = uploadLinkCallWith({ uploadLinks, logs })
@@ -2227,6 +2233,18 @@ describe("vault_get_upload_link", () => {
 
     expect(behaviorLine).toBe(
       "Behavior: Prepare the file before asking: the link writes one file at path, once, within 3 minutes, up to 1000000 bytes for an image or a PDF and 1000000 bytes for any other file. The upload gets the checks of a write: an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text, and a .canvas, .json or .base file must parse. A refused upload can be sent again; 3 refusals end the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost, so check with vault_list_files before asking for another.",
+    )
+  })
+
+  it("states the proxy's body limit for an image or a PDF when it is under MAX_FILE_BYTES", () => {
+    const behaviorLine = findDescriptionLine({
+      registeredCalls: registerWithConfig({ PROXY_MAX_BODY_BYTES: "10485760" }),
+      toolName: TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
+      linePrefix: "Behavior:",
+    })
+
+    expect(behaviorLine).toBe(
+      "Behavior: Prepare the file before asking: the link writes one file at path, once, within 3 minutes, up to 10485760 bytes for an image or a PDF and 5242880 bytes for any other file. The upload gets the checks of a write: an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text, and a .canvas, .json or .base file must parse. A refused upload can be sent again; 3 refusals end the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost, so check with vault_list_files before asking for another.",
     )
   })
 })

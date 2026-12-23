@@ -75,8 +75,8 @@ const comboFromFlippedAxes = (flippedAxes: readonly SurfaceAxis[]): SurfaceCombo
 }
 
 /** One combo per subset of SURFACE_AXES, because some text renders only when
- *  several settings are flipped together. Three more combos change one setting
- *  each:
+ *  several settings are flipped together. Four more combos cover settings that
+ *  are not axes:
  *  - disabled-tools: vault_patch_note and vault_list_tasks are both
  *    cross-referenced from other tools' descriptions, so the combo verifies
  *    those references disappear and their fallback text renders when the
@@ -86,12 +86,19 @@ const comboFromFlippedAxes = (flippedAxes: readonly SurfaceAxis[]): SurfaceCombo
  *    it; crossing it with the axes would double the baseline without adding a
  *    rendered state.
  *  - author-property: AUTHOR_PROPERTY adds one Behavior bullet to
- *    vault_write_note and changes no other text, for the same reason. */
+ *    vault_write_note and changes no other text, for the same reason.
+ *  - proxy-body-limit: PROXY_MAX_BODY_BYTES changes one number in
+ *    vault_get_upload_link, so the combo turns upload links on and sets the
+ *    value the root docker-compose.yml does. */
 export const SURFACE_COMBOS: readonly SurfaceCombo[] = [
   ...axisSubsets.map(comboFromFlippedAxes),
   { name: "disabled-tools", env: { DISABLED_TOOLS: "vault_patch_note,vault_list_tasks" } },
   { name: "obsidian-sync", env: { OBSIDIAN_SYNC: "true" } },
   { name: "author-property", env: { AUTHOR_PROPERTY: "author" } },
+  {
+    name: "proxy-body-limit",
+    env: { UPLOAD_LINKS_ENABLED: "true", PROXY_MAX_BODY_BYTES: "10485760" },
+  },
 ]
 
 const noop = (): void => {}
@@ -153,6 +160,7 @@ export const captureToolSurface = async (combo: SurfaceCombo): Promise<SurfaceCa
       vaultPath: "/vault",
       uploadUrl: "http://localhost:8000/upload",
       maxFileBytes: config.maxFileBytes,
+      proxyMaxBodyBytes: config.proxyMaxBodyBytes,
       mcpJsonBodyLimitBytes: MCP_JSON_BODY_LIMIT_BYTES,
     }),
     search: createSearchIndex(":memory:", undefined, undefined, {

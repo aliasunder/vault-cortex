@@ -59,6 +59,7 @@ const startUploadServer = async (maxFileBytes = TEST_MAX_FILE_BYTES): Promise<Up
     vaultPath,
     uploadUrl: "http://localhost/upload",
     maxFileBytes,
+    proxyMaxBodyBytes: undefined,
     mcpJsonBodyLimitBytes: 5_242_880,
   })
   const app = express()
