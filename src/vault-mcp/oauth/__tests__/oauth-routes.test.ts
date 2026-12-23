@@ -688,8 +688,8 @@ describe("OAuth consent audit logging", () => {
     })
   })
 
-  // A denial needs no token, so a page anyone serves could submit it; the
-  // answer therefore never redirects to the client's registered address.
+  // A denial needs no token and anyone can register an address, so the answer
+  // never redirects to the client's registered address.
   it("answers a deny on the server with the access-denied page and no redirect", async () => {
     const { requestId, clientId } = await startPendingRequest()
     logs.length = 0

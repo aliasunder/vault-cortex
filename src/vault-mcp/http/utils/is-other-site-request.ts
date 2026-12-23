@@ -11,9 +11,9 @@ const reachedLocalServerByAnotherName = (
   hostHeader: string | undefined,
   serverUrl: URL,
 ): boolean => {
-  const serverIsLocal = isLoopbackHostname(serverUrl.hostname)
+  const serverIsLoopback = isLoopbackHostname(serverUrl.hostname)
 
-  if (!serverIsLocal || !hostHeader) return false
+  if (!serverIsLoopback || !hostHeader) return false
   const requestedHostname = URL.parse(`http://${hostHeader}`)?.hostname
   return !requestedHostname || !isLoopbackHostname(requestedHostname)
 }
@@ -55,9 +55,9 @@ export const isOtherSiteRequest = ({
   // for that with speculation rules, and Chrome then sends
   // `Sec-Fetch-Site: none`, as if the person had typed the address.
   // https://developer.mozilla.org/en-US/docs/Web/API/Speculation_Rules_API
-  const isPreload = Boolean(headers["sec-purpose"])
+  const isPrefetch = Boolean(headers["sec-purpose"])
 
-  if (isPreload) return true
+  if (isPrefetch) return true
 
   // A click opened this page, as a click on "Connect" in a web app opens
   // /authorize.

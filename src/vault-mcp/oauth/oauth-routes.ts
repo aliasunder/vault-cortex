@@ -66,7 +66,7 @@ export const createOAuthRoutes = ({
   }
 
   /** For the consent form, which only the server's own page posts. */
-  const refuseOtherSites: RequestHandler = (req, res, next) => {
+  const refuseOtherSitePages: RequestHandler = (req, res, next) => {
     if (!isFromOtherSite(req)) {
       next()
       return
@@ -243,7 +243,7 @@ export const createOAuthRoutes = ({
   router.use("/oauth/decide", forbidCaching)
   router.post(
     "/oauth/decide",
-    refuseOtherSites,
+    refuseOtherSitePages,
     rateLimit(oauthRateLimitOptions),
     express.urlencoded({ extended: false }),
     createConsentDecisionHandler({

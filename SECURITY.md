@@ -434,9 +434,8 @@ other client with 503. The page has these protections:
 ### OAuth consent requests
 
 `/authorize` and its consent form need no sign-in, so the server names the
-destination before approval, bounds the consent requests it holds and the
-submissions it accepts while the owner decides, and never redirects on an
-error:
+destination before approval, bounds the consent requests it holds, and never
+redirects on an error:
 
 - **Disclosed before approval** — the page shows the scheme and host of the
   client's redirect address (the whole address when it has no host), which is
@@ -448,33 +447,8 @@ error:
   expired ones
 - **Size-capped** — a request that would take over 8 KB of JSON to hold is
   refused with `invalid_request`
-- **Rate-limited** — 5 requests per minute per client IP (an IPv6 client
-  by its /56). The rate limit is what bounds how many requests are held,
-  so it is only as strong as the client IP: set `TRUST_PROXY_HOPS` and
-  `TRUST_FORWARDED_HOPS` above 0 only for a proxy that writes those headers,
-  and `TRUST_CDN_CLIENT_IP_HEADER` only where a CDN that overwrites
-  `CDN-Client-IP` is the only way to reach the server. Someone who shares
-  the owner's IP or proxy can keep using up the limit, and the owner can't sign
-  in while they do; `/mcp` is unaffected
-- **Another site's page gets only a share of the limit** — a page open in the
-  owner's browser sends its requests from the owner's IP. `/authorize`,
-  `/token`, `/register` and `/revoke` let such requests take at most 2 of the 5
-  a minute, and the consent form refuses them. The server recognizes them by
-  headers browsers add (`Origin`, `Sec-Fetch-*`, `Sec-Purpose`). Such a page can
-  still block the owner at `/authorize` in three cases:
-  - for a minute after the owner clicks on it, because its requests then look
-    like a sign-in the owner opened
-  - when the owner starts a sign-in from a web app and the browser does not mark
-    the click, so the sign-in counts in the same share: always in Safari, and in
-    other browsers when the app first opens a page of its own
-  - on a remote server whose port answers over plain http, because browsers send
-    fewer of those headers there
-- **Submission guessing is rate-limited** — `POST /oauth/decide` allows 5
-  submissions per minute per client IP (an IPv6 client by its /56), bounding
-  guesses of `MCP_AUTH_TOKEN` and of every member secret. The
-  server refuses to start with a member secret under 32 characters, or with
-  member secrets and an `MCP_AUTH_TOKEN` under 32 characters, which signs every
-  access token
+- **Rate-limited** — the limit on `/authorize` ([OAuth rate
+  limits](#oauth-rate-limits)) is what bounds how many requests are held
 - **Errors never redirect** — a malformed authorization request (a wrong
   `response_type`, a missing PKCE challenge, a `resource` naming another
   server, parameters over the cap) is answered with a 400 on the server,
@@ -486,6 +460,36 @@ error:
   ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)). A client that checks it
   cannot be tricked by another server it uses into sending that server a code
   this one issued (a mix-up attack)
+
+### OAuth rate limits
+
+`/authorize`, `/token`, `/register`, `/revoke` and the consent form
+(`POST /oauth/decide`) each allow 5 requests per minute per client IP (an IPv6
+client by its /56):
+
+- **Guesses are bounded** — on the consent form, the limit bounds guesses of
+  `MCP_AUTH_TOKEN` and of every member secret. The server refuses to start with
+  a member secret under 32 characters, or with member secrets and an
+  `MCP_AUTH_TOKEN` under 32 characters, which signs every access token
+- **Only as strong as the client IP** — set `TRUST_PROXY_HOPS` and
+  `TRUST_FORWARDED_HOPS` above 0 only for a proxy that writes those headers,
+  and `TRUST_CDN_CLIENT_IP_HEADER` only where a CDN that overwrites
+  `CDN-Client-IP` is the only way to reach the server
+- **Shared by everyone at that IP** — someone who shares the owner's IP or proxy
+  can keep using up the limit, and the owner can't sign in while they do; `/mcp`
+  is unaffected
+- **Another site's page gets only a share** — a page open in the owner's browser
+  sends its requests from the owner's IP. They can take at most 2 of the 5, and
+  the consent form refuses them. The server recognizes them by headers browsers
+  add (`Origin`, `Sec-Fetch-*`, `Sec-Purpose`). Such a page can still block the
+  owner at `/authorize` in three cases:
+  - for a minute after the owner clicks on it, because its requests then look
+    like a sign-in the owner opened
+  - when the owner starts a sign-in from a web app and the browser does not mark
+    the click, so the sign-in counts in the same share: always in Safari, and in
+    other browsers when the app first opens a page of its own
+  - on a remote server whose port answers over plain http, because browsers send
+    fewer of those headers there
 
 ### MCP endpoint
 
