@@ -1523,6 +1523,25 @@ describe("createMcpRoutes — Origin check", () => {
     },
   )
 
+  it("refuses another origin that the browser marks as the server's own page", async () => {
+    const harness = await setupHarness()
+
+    const response = await fetch(harness.url(), {
+      method: "POST",
+      headers: {
+        ...baseHeaders,
+        origin: "https://attacker.example",
+        "sec-fetch-site": "same-origin",
+      },
+      body: JSON.stringify(initializeBody),
+    })
+
+    expect({ status: response.status, body: await response.json() }).toEqual({
+      status: 403,
+      body: { error: "origin not allowed" },
+    })
+  })
+
   it.each([
     { label: "the server's own origin", origin: "http://localhost:8000" },
     { label: "no Origin header", origin: undefined },
@@ -1702,6 +1721,20 @@ describe("createMcpRoutes — failed sign-in limiter", () => {
     expect(await statusesOf({ harness, headers: unknownSession, count: 31 })).toEqual(
       Array(31).fill(404),
     )
+    const valid = await initialize(harness, { authorization: RIGHT_TOKEN })
+    await valid.arrayBuffer()
+
+    expect(valid.status).toBe(202)
+  })
+
+  it("never counts requests that carry no token", async () => {
+    const harness = await setupHarness({
+      authMiddleware: tokenAuth,
+      config: TRUSTED_PROXY_CONFIG,
+      failedAuthLimiterEnabled: true,
+    })
+
+    expect(await statusesOf({ harness, headers: {}, count: 40 })).toEqual(Array(40).fill(401))
     const valid = await initialize(harness, { authorization: RIGHT_TOKEN })
     await valid.arrayBuffer()
 

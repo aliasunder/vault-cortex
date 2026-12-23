@@ -40,11 +40,11 @@ type McpRoutesOptions = {
   failedAuthLimiterEnabled: boolean
 }
 
-// How many 401 answers a minute one client IP (an IPv6 client by its /56)
-// may collect before /mcp answers 429, when the limiter is on. A valid
-// client produces a 401 on its first request, which carries no token, when
-// its six-hour access token expires, and once more after a revocation or a
-// token rotation, so thirty a minute is far above any honest rate.
+// How many refused tokens a minute one client IP (an IPv6 client by its /56)
+// may send before /mcp answers 429, when the limiter is on. A valid client
+// sends one when its six-hour access token expires, and once more after a
+// revocation or a token rotation, so thirty a minute is far above any honest
+// rate.
 const MCP_FAILED_AUTH_LIMIT = 30
 const MCP_FAILED_AUTH_WINDOW_MS = 60 * 1000
 
@@ -122,6 +122,9 @@ export const createMcpRoutes = ({
 
   // Counts only 401 answers: a valid client's 404 (unknown session), 400 (no
   // session) and 405 (GET) never count.
+  // - A request with no Authorization header is skipped, because it guesses
+  //   no token. A page on another site can make the owner's browser send such
+  //   requests, but it cannot add that header.
   // - The library counts every request when it arrives and takes it back
   //   when its response finishes with any status but 401. A response the
   //   client abandons never finishes, so its request counts until the
@@ -134,6 +137,7 @@ export const createMcpRoutes = ({
   const failedAuthLimiter = rateLimit({
     windowMs: MCP_FAILED_AUTH_WINDOW_MS,
     limit: MCP_FAILED_AUTH_LIMIT,
+    skip: (req: Request) => !req.headers.authorization,
     skipSuccessfulRequests: true,
     requestWasSuccessful: (_req: Request, res: Response) => res.statusCode !== 401,
     keyGenerator: (req: Request) => {

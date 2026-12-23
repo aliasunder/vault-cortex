@@ -1,0 +1,106 @@
+import type { IncomingHttpHeaders } from "node:http"
+import { describe, expect, it } from "vitest"
+import { isOtherSiteRequest } from "../is-other-site-request.js"
+
+const SERVER_ORIGIN = "https://vault.example.com"
+const OTHER_ORIGIN = "https://other-site.example"
+
+type RequestCase = { label: string; headers: IncomingHttpHeaders }
+
+// Each header set is what Chrome 155, Firefox 162 or WebKit 27 sent for that
+// request, with the page and the server on different sites.
+const OTHER_SITE_REQUESTS: RequestCase[] = [
+  {
+    label: "another site's form or fetch POST",
+    headers: { origin: OTHER_ORIGIN, "sec-fetch-site": "cross-site", "sec-fetch-mode": "no-cors" },
+  },
+  {
+    label: "another site's form POST after a click",
+    headers: {
+      origin: OTHER_ORIGIN,
+      "sec-fetch-site": "cross-site",
+      "sec-fetch-user": "?1",
+      "sec-fetch-dest": "document",
+    },
+  },
+  {
+    label: "a sandboxed frame with a hidden origin",
+    headers: { origin: "null", "sec-fetch-site": "cross-site" },
+  },
+  {
+    label: "Chrome's WebSocket, with only an Origin",
+    headers: { origin: OTHER_ORIGIN },
+  },
+  {
+    label: "a page on a rebound hostname, over http",
+    headers: { origin: "http://rebound.example:8000" },
+  },
+  {
+    label: "an image, script or frame",
+    headers: { "sec-fetch-site": "cross-site", "sec-fetch-dest": "image" },
+  },
+  {
+    label: "a link prefetch",
+    headers: { "sec-fetch-site": "cross-site", "sec-purpose": "prefetch" },
+  },
+  {
+    label: "a speculation-rules prefetch",
+    headers: {
+      "sec-fetch-site": "none",
+      "sec-fetch-dest": "document",
+      "sec-purpose": "prefetch",
+    },
+  },
+  {
+    label: "a navigation with no click",
+    headers: { "sec-fetch-site": "cross-site", "sec-fetch-dest": "document" },
+  },
+  {
+    label: "an image on a sibling subdomain's page",
+    headers: { "sec-fetch-site": "same-site", "sec-fetch-dest": "image" },
+  },
+]
+
+const PERSON_AND_PROGRAM_REQUESTS: RequestCase[] = [
+  {
+    label: "the server's own form",
+    headers: {
+      origin: SERVER_ORIGIN,
+      "sec-fetch-site": "same-origin",
+      "sec-fetch-user": "?1",
+    },
+  },
+  {
+    // A proxy that adds `Referrer-Policy: no-referrer` hides it.
+    label: "the server's form with a hidden origin",
+    headers: { origin: "null", "sec-fetch-site": "same-origin" },
+  },
+  {
+    label: "the server's form, no Sec-Fetch headers",
+    headers: { origin: SERVER_ORIGIN },
+  },
+  {
+    label: "a sign-in opened by a click in a web app",
+    headers: {
+      "sec-fetch-site": "cross-site",
+      "sec-fetch-user": "?1",
+      "sec-fetch-dest": "document",
+    },
+  },
+  {
+    label: "a sign-in opened by a program or typed",
+    headers: { "sec-fetch-site": "none", "sec-fetch-dest": "document" },
+  },
+  { label: "a program with no browser headers", headers: { accept: "application/json" } },
+  { label: "Node's fetch", headers: { "sec-fetch-mode": "cors" } },
+]
+
+describe("isOtherSiteRequest", () => {
+  it.each(OTHER_SITE_REQUESTS)("is true for $label", ({ headers }) => {
+    expect(isOtherSiteRequest({ headers, serverOrigin: SERVER_ORIGIN })).toBe(true)
+  })
+
+  it.each(PERSON_AND_PROGRAM_REQUESTS)("is false for $label", ({ headers }) => {
+    expect(isOtherSiteRequest({ headers, serverOrigin: SERVER_ORIGIN })).toBe(false)
+  })
+})
