@@ -846,6 +846,7 @@ describe("runMemberAdd on an install that does not run", () => {
       `Once the server runs with the new entry (the lines after the secret say when), send alex the secret below, and the server's address (PUBLIC_URL in ${targetDir}/.env, then /mcp), by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n` +
         `  Secret:\n    ${NEW_SECRET}`,
     ])
+    expect(scripted.warnings).toEqual([])
   })
 })
 
