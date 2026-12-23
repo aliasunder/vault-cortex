@@ -589,6 +589,21 @@ describe("runMemberAdd on a running install", () => {
     expect(calls).toEqual(["lookup:vault-cortex"])
     expect(allOutput(scripted).includes(NEW_SECRET)).toBe(false)
   })
+
+  it("saves a name Compose would read differently when a running CLI container holds the name", async () => {
+    const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
+
+    const added = await runAdd({
+      envContent: localEnv(),
+      docker,
+      name: "Sam #2",
+      fetchFn: fetchOk,
+    })
+
+    expect(added.exitCode).toBe(0)
+    expect(added.envContent).toBe(localEnv(`MEMBER_SECRETS=Sam #2:${NEW_SECRET}`))
+    expect(calls).toEqual(["lookup:vault-cortex", "rm:vault-cortex", "run:vault-cortex"])
+  })
 })
 
 describe("runMemberAdd on an install that does not run", () => {
@@ -999,12 +1014,13 @@ describe("runMemberAdd on a Docker Compose install", () => {
   })
 
   it("takes the Compose path for a folder holding a Compose file when no container reads it", async () => {
-    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
+    const { docker, calls } = createMemberDocker({ lookups: [{ kind: "none" }] })
 
     const added = await runAdd({ envContent: localEnv(), docker, withComposeFile: true })
 
     expect(added.exitCode).toBe(0)
     expect(added.envUnchanged).toBe(true)
+    expect(calls).toEqual(["lookup:vault-cortex", `compose-search:${added.targetDir}`])
     expect(added.scripted.prints).toEqual([
       composeHandOff("alex"),
       composeEntry({ name: "alex", targetDir: added.targetDir }),
@@ -1040,7 +1056,7 @@ describe("runMemberAdd on a Docker Compose install", () => {
     expect(calls).toEqual(["lookup:vault-cortex", "rm:vault-cortex", "run:vault-cortex"])
   })
 
-  it("refuses a name Compose's .env parser would change, before making a secret", async () => {
+  it("refuses a name Compose's .env parser would change, printing no secret", async () => {
     const { docker } = createMemberDocker({ lookups: [runningCompose()] })
 
     const added = await runAdd({ envContent: localEnv(), docker, name: "Sam #2" })
@@ -1053,7 +1069,7 @@ describe("runMemberAdd on a Docker Compose install", () => {
     expect(allOutput(added.scripted).includes(NEW_SECRET)).toBe(false)
   })
 
-  it("refuses output that isn't a terminal before making a secret", async () => {
+  it("refuses output that isn't a terminal, printing no secret", async () => {
     const { docker } = createMemberDocker({ lookups: [runningCompose()] })
 
     const added = await runAdd({ envContent: localEnv(), docker, outputIsTerminal: false })
@@ -1156,20 +1172,6 @@ describe("runMemberAdd with no container under the install's name", () => {
       `A line in ${added.targetDir}/.env sets MEMBER_SECRETS in a form the CLI doesn't read (with export, a colon, or a space before the equals sign), and Docker Compose would read that line. Nothing was changed.\n` +
         noContainerRemedy(added.targetDir),
     ])
-  })
-
-  it("keeps the server's rule alone next to a running CLI container", async () => {
-    const { docker } = createMemberDocker({ lookups: [runningCli] })
-
-    const added = await runAdd({
-      envContent: localEnv(),
-      docker,
-      name: "Sam #2",
-      fetchFn: fetchOk,
-    })
-
-    expect(added.exitCode).toBe(0)
-    expect(added.envContent).toBe(localEnv(`MEMBER_SECRETS=Sam #2:${NEW_SECRET}`))
   })
 })
 
@@ -1275,6 +1277,17 @@ describe("runMemberRemove", () => {
       "Removed alex from .env, and the server restarted from it: the sign-ins approved with alex's secret ended at that start.",
     ])
     expect(scripted.outros).toEqual(["Member removed."])
+  })
+
+  it("keeps an entry Compose would read differently when a running CLI container holds the name", async () => {
+    const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
+    const envContent = localEnv(`MEMBER_SECRETS=alex:${SECRET_A},'Bo':${SECRET_B}`)
+
+    const removed = await runRemove({ envContent, docker, fetchFn: fetchOk })
+
+    expect(removed.exitCode).toBe(0)
+    expect(removed.envContent).toBe(localEnv(`MEMBER_SECRETS='Bo':${SECRET_B}`))
+    expect(calls).toEqual(["lookup:vault-cortex", "rm:vault-cortex", "run:vault-cortex"])
   })
 
   it("removes a stopped container before writing, and starts nothing", async () => {
@@ -1741,6 +1754,7 @@ const runRemove = async (params: {
   docker: DockerRunner
   name?: string
   withComposeFile?: boolean
+  fetchFn?: typeof fetch
 }) => {
   const { targetDir, envFilePath } = makeInstall(params.envContent)
 
@@ -1749,7 +1763,7 @@ const runRemove = async (params: {
   const exitCode = await runMemberRemove(
     params.name ?? "alex",
     { dir: targetDir },
-    { prompts: scripted.prompts, docker: params.docker, fetchFn: fetchNever },
+    { prompts: scripted.prompts, docker: params.docker, fetchFn: params.fetchFn ?? fetchNever },
   )
   return {
     exitCode,
@@ -1815,6 +1829,22 @@ describe("runMemberRemove on a Docker Compose install or without Docker", () => 
     expect(calls).toEqual([])
     expect(removed.scripted.errors).toEqual([
       buildDaemonUnavailableMessage({ daemonStatus: "not-running" }),
+    ])
+  })
+
+  it("refuses a folder holding a Compose file while Docker does not answer, adding the CLI's start", async () => {
+    const { docker, calls } = createUnansweredDocker()
+
+    const removed = await runRemove({ envContent: listedEnv, docker, withComposeFile: true })
+
+    expect(removed.exitCode).toBe(1)
+    expect(removed.envUnchanged).toBe(true)
+    expect(calls).toEqual([])
+    expect(removed.scripted.errors).toEqual([
+      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), then apply it with docker compose up -d, as its setup guide shows:\n" +
+        "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#restart\n" +
+        "If you run this install with the CLI instead (its folder holds a Compose file), start it, then run this command again:\n" +
+        `  npx vault-cortex@latest start --dir '${removed.targetDir}'`,
     ])
   })
 

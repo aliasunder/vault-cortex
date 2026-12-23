@@ -83,7 +83,22 @@ describe("findComposeFormProblem", () => {
     })
   })
 
-  it("ignores the spaces around a value, which both parsers trim", () => {
+  it("finds none in a value ending in spaces and a Windows line ending", () => {
     expect(findComposeFormProblem(`MEMBER_SECRETS=alex:${SECRET_A}  \r\n`)).toBe(undefined)
+  })
+
+  it("ignores a space before a value that starts with #, which both parsers trim", () => {
+    expect(findComposeFormProblem(`MEMBER_SECRETS= #team:${SECRET_A}\n`)).toBe(undefined)
+  })
+
+  it("names an entry up to its first colon when its secret holds another", () => {
+    expect(findComposeFormProblem(`MEMBER_SECRETS=sam:${SECRET_B}:x$y\n`)).toEqual({
+      kind: "special-character",
+      entryName: "sam",
+    })
+  })
+
+  it("finds none in an empty value, as member remove leaves the last entry's line", () => {
+    expect(findComposeFormProblem("PORT=8000\nMEMBER_SECRETS=\n")).toBe(undefined)
   })
 })

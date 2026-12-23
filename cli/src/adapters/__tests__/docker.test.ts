@@ -1515,7 +1515,10 @@ describe("findComposeProjectReading", () => {
 
   it("finds none, inspecting nothing, when no container has either label", () => {
     const installDir = makeInstallFolder()
-    installFakeDocker('if [ "$1 $2" = "container inspect" ]; then exit 9; fi; exit 0')
+    // An inspect would print the install's .env, so only skipping it gives none.
+    installFakeDocker(
+      `if [ "$1 $2" = "container inspect" ]; then echo "${installDir}/.env"; fi; exit 0`,
+    )
 
     expect(createDockerRunner().findComposeProjectReading(installDir)).toBe("none")
   })
@@ -1524,6 +1527,115 @@ describe("findComposeProjectReading", () => {
     installFakeDocker("echo 'Cannot connect to the Docker daemon' >&2; exit 1")
 
     expect(createDockerRunner().findComposeProjectReading(makeInstallFolder())).toBe("unknown")
+  })
+
+  it("asks docker for each Compose label, then the env-file label of each labelled container, with a 30-second limit", () => {
+    const installDir = makeInstallFolder()
+    installFakeDocker(
+      [
+        'case "$*" in *working_dir*) exit 0;; esac',
+        'if [ "$1 $2" = "container ls" ]; then echo compose-id; exit 0; fi',
+        'echo "/srv/other/.env"',
+      ].join("\n"),
+    )
+    vi.mocked(spawnSync).mockClear()
+
+    expect(createDockerRunner().findComposeProjectReading(installDir)).toBe("none")
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(3)
+    expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
+      1,
+      "docker",
+      [
+        "container",
+        "ls",
+        "-aq",
+        "--filter",
+        `label=com.docker.compose.project.working_dir=${installDir}`,
+      ],
+      { encoding: "utf8", timeout: 30_000 },
+    )
+    expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
+      2,
+      "docker",
+      ["container", "ls", "-aq", "--filter", "label=com.docker.compose.project.environment_file"],
+      { encoding: "utf8", timeout: 30_000 },
+    )
+    expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
+      3,
+      "docker",
+      [
+        "container",
+        "inspect",
+        "--format",
+        '{{index .Config.Labels "com.docker.compose.project.environment_file"}}',
+        "compose-id",
+      ],
+      { encoding: "utf8", timeout: 30_000 },
+    )
+  })
+
+  it("reads a failed env-file listing as unknown", () => {
+    const installDir = makeInstallFolder()
+    installFakeDocker(
+      [
+        'case "$*" in *working_dir*) exit 0;; esac',
+        "echo 'Cannot connect to the Docker daemon' >&2; exit 1",
+      ].join("\n"),
+    )
+
+    expect(createDockerRunner().findComposeProjectReading(installDir)).toBe("unknown")
+  })
+
+  it("reads the search as unknown when the listing for the folder a link points to fails", () => {
+    const installDir = makeInstallFolder()
+    const linkDir = `${installDir}-link`
+    symlinkSync(installDir, linkDir)
+    onTestFinished(() => {
+      rmSync(linkDir, { force: true })
+    })
+    installFakeDocker(`case "$*" in *"working_dir=${installDir}") exit 1;; esac; exit 0`)
+
+    expect(createDockerRunner().findComposeProjectReading(linkDir)).toBe("unknown")
+  })
+
+  it("keeps the labels inspect printed when it exits 1 for a container removed after the listing", () => {
+    const installDir = makeInstallFolder()
+    installFakeDocker(
+      [
+        'case "$*" in *working_dir*) exit 0;; esac',
+        'if [ "$1 $2" = "container ls" ]; then echo compose-id; echo gone-id; exit 0; fi',
+        `echo "${installDir}/.env"; echo 'Error: No such container: gone-id' >&2; exit 1`,
+      ].join("\n"),
+    )
+
+    expect(createDockerRunner().findComposeProjectReading(installDir)).toBe("found")
+  })
+
+  it("reads an inspect that times out after the listing as unknown", () => {
+    const installDir = makeInstallFolder()
+    installFakeDocker("exit 0")
+    vi.mocked(spawnSync).mockClear()
+    vi.mocked(spawnSync)
+      .mockImplementationOnce(() => {
+        return { pid: 0, output: [], stdout: "", stderr: "", status: 0, signal: null }
+      })
+      .mockImplementationOnce(() => {
+        return { pid: 0, output: [], stdout: "compose-id\n", stderr: "", status: 0, signal: null }
+      })
+      .mockImplementationOnce(() => {
+        return {
+          pid: 0,
+          output: [],
+          stdout: "",
+          stderr: "",
+          status: null,
+          signal: "SIGTERM",
+          error: new Error("spawnSync docker ETIMEDOUT"),
+        }
+      })
+
+    expect(createDockerRunner().findComposeProjectReading(installDir)).toBe("unknown")
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(3)
   })
 })
 
