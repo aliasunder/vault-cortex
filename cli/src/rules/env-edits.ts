@@ -30,8 +30,11 @@ const activeLinesPattern = (name: string): RegExp => new RegExp(`^[ \\t]*${name}
 /** Matches the full commented-out assignment line (`# VAR=...`) for a var. */
 const commentedLinePattern = (name: string): RegExp => new RegExp(`^# ${name}=.*$`, "m")
 
-/** Matches an env line whose value is wrapped in matching quotes. */
-const QUOTED_ENV_VALUE = /^([ \t]*[A-Za-z_][A-Za-z0-9_]*=)(["'])(.*)\2(\s*)$/gm
+/**
+ * Matches an env line whose value is wrapped in matching quotes. Spaces or
+ * tabs before the opening quote are taken off with it, as Compose reads them.
+ */
+const QUOTED_ENV_VALUE = /^([ \t]*[A-Za-z_][A-Za-z0-9_]*=)[ \t]*(["'])(.*)\2(\s*)$/gm
 
 /**
  * Returns the .env text with the surrounding quotes taken off each wholly

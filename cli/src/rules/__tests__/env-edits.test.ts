@@ -18,6 +18,10 @@ describe("stripQuotedEnvValues", () => {
     )
   })
 
+  it("strips the quotes and the space before them, which docker run would pass on", () => {
+    expect(stripQuotedEnvValues('VAULT_NAME= "My Vault"\n')).toBe("VAULT_NAME=My Vault\n")
+  })
+
   it("returns text with no quoted value unchanged", () => {
     const envContent = "MCP_AUTH_TOKEN=abc\nVAULT_NAME=My Vault\n"
 
