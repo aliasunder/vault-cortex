@@ -48,6 +48,9 @@ services:
       EMBEDDING_QUERY_PREFIX: ${EMBEDDING_QUERY_PREFIX:-}
       EMBEDDING_PASSAGE_PREFIX: ${EMBEDDING_PASSAGE_PREFIX:-}
       RERANK_MODE: ${RERANK_MODE:-blended}
+      # Left empty, these two take the server's defaults, as the embedding ones do.
+      RERANKER_MODEL: ${RERANKER_MODEL:-}
+      RERANKER_DTYPE: ${RERANKER_DTYPE:-}
       MEMORY_ENABLED: ${MEMORY_ENABLED:-true}
       FILE_TOOLS_ENABLED: ${FILE_TOOLS_ENABLED:-true}
       UPLOAD_LINKS_ENABLED: ${UPLOAD_LINKS_ENABLED:-false}

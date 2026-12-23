@@ -610,12 +610,17 @@ Alongside tools, the server registers MCP **prompts** (`prompts/list` / `prompts
 
 Both models lazy-load on first use (~1–2 s cold start each, kept in memory after). The first load downloads each model in the table from a pinned Hugging Face commit, so every install that keeps the defaults runs the same weights. The files are kept in `models/` beside the search index, on the data volume, so a recreated container reuses them.
 
-`EMBEDDING_MODEL` replaces the embedding model, for a vault that is not in English ([steps](./deploy/remote/README.md#search-in-another-language)):
+Both models can be replaced, for a vault that is not in English ([steps](./deploy/remote/README.md#search-in-another-language)). A replacement is not pinned: an install keeps the version it first downloaded from `main`.
+
+`EMBEDDING_MODEL` replaces the embedding model:
 
 - **Width:** a vector that is not `EMBEDDING_DIMENSIONS` wide is refused, which leaves search on keywords.
 - **Prefixes:** `EMBEDDING_QUERY_PREFIX` and `EMBEDDING_PASSAGE_PREFIX` are added as the model is called, so stored chunks, snippets and the reranker never see them.
-- **Version:** not pinned. An install keeps the version it first downloaded from `main`.
-- **Reranker:** not replaceable. The multilingual ones Transformers.js can load are about twelve times its size, and memory recall's relevance floor is tuned to its scores.
+
+`RERANKER_MODEL` replaces the reranker, and `RERANKER_DTYPE` picks the precision of its weights:
+
+- **Scores:** a model that returns anything but one score for a query and a text is refused, which leaves search on the fused order. A classifier with several labels would otherwise rank results by its first label.
+- **Memory recall:** the relevance floor in its [query pipeline](#memory) stays tuned to the default model's scores, so another model can keep more or fewer entries.
 
 ### Query fusion
 
@@ -647,7 +652,7 @@ After RRF fusion, the cross-encoder model from the component table above rescore
 - **Ranks 4–10:** 50% / 50% — even blend in the middle
 - **Ranks 11+:** 40% RRF / 60% reranker — let the reranker rescue demoted results
 
-Both scores are min-max normalized to [0, 1] before blending. Reranker failure is non-fatal — the pipeline falls back to RRF-only ordering with a warning log, the ordering `RERANK_MODE=none` gives on purpose.
+Both scores are min-max normalized to [0, 1] before blending. Reranker failure is non-fatal — the pipeline falls back to RRF-only ordering with a warning log, the ordering `RERANK_MODE=none` gives on purpose. A reranker that is still loading after the search has waited 5 s for it counts as a failure, because a first download can take longer than a client waits; the load goes on for later searches.
 
 The reranker reads the top `limit` candidates and never fewer than five (`MIN_RANKING_LIMIT`): a search with a smaller `limit` ranks five and returns the first `limit` of them. With fewer, a file found only by its keywords, which fusion counts at half weight, is more often cut before the reranker can lift it.
 
@@ -734,7 +739,7 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 - **Sub-splitting:** an oversized section splits at paragraph boundaries within the chunk budget (450 words, `MAX_CHUNK_TOKENS`, minus the prefix's cost), and a trailing fragment under 50 words (`MIN_CHUNK_TOKENS`) merges into the one before it
 - **Prefix part length:** the title, the metadata line and each heading name are cut to 2,000 code points (`MAX_CHUNK_PREFIX_PART_CODE_POINTS`) before joining a prefix, about 370 of the model's 512 tokens in English, so a long title cannot push the body out of view; the TOC chunk keeps them whole
 - **Chunk limits:** a note's or file's chunks stop at 16,384 (`MAX_NOTE_CHUNKS`), or once their text reaches 50 times the stripped body's length (`MAX_CHUNK_TEXT_TO_BODY_RATIO`) or 50 million characters (`MAX_NOTE_CHUNK_TEXT_CHARACTERS`), whichever comes first, so embedding work stays proportional to note length; the first chunk and the TOC chunk always stay, and full-text search covers a note past the limit in full. The constants in `chunker.ts` carry the measurements behind them
-- **Model input cut:** before the embedding model or the reranker reads a chunk, a memory entry or a search result, its text is cut to 32,768 code points (`MAX_MODEL_INPUT_CODE_POINTS`), because tokenizing time grows with a text's length; the embedder reads only the first 512 tokens with any model (`MAX_INPUT_TOKENS`), as does the reranker, so the cut changes no vector or score for ordinary text
+- **Model input cut:** before the embedding model or the reranker reads a chunk, a memory entry or a search result, its text is cut to 32,768 code points (`MAX_MODEL_INPUT_CODE_POINTS`), because tokenizing time grows with a text's length; both read only the first 512 tokens with any model (`MAX_INPUT_TOKENS`), so the cut changes no vector or score for ordinary text
 
 **Schema:** the file and vector tables live in the same SQLite database as FTS5; memory entry vectors are described under [Memory](#memory):
 
@@ -822,6 +827,7 @@ flowchart TD
 | `fts-query.ts`                                  | FTS5 query sanitization                                                                                                                                                                                                                                                |
 | `rrf.ts`, `reranker.ts`                         | `computeRrfScores`; the cross-encoder and the position-aware blend                                                                                                                                                                                                     |
 | `chunker.ts`, `embedder.ts`, `search-models.ts` | Chunking; the lazy-loading embedding model; building the models the config turns on                                                                                                                                                                                    |
+| `model-loader.ts`                               | Loading each search model once, on first use, and the limits both run under                                                                                                                                                                                            |
 | `file-watcher.ts`                               | The chokidar watcher, startup holding and the new-directory rescan                                                                                                                                                                                                     |
 | `body-tag-parser.ts`, `body-tag-worker.ts`      | The body-tag worker thread, one note at a time under its time limit                                                                                                                                                                                                    |
 

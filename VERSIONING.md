@@ -93,8 +93,9 @@ These may change in any release:
   that synced before still syncs; removing one is a breaking change
 - The defaults of `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS`,
   `EMBEDDING_QUERY_PREFIX` and `EMBEDDING_PASSAGE_PREFIX`, which change
-  together with the default embedding model; a value you set yourself stays
-  in use
+  together with the default embedding model, and of `RERANKER_MODEL` and
+  `RERANKER_DTYPE`, which change with the default reranker; a value you set
+  yourself stays in use
 - Log format and log fields
 - Internal module layout and the search index's schema. The server updates
   the index's schema itself when it starts, so a schema change needs nothing
