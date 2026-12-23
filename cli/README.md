@@ -162,11 +162,8 @@ A person on another computer needs an `https` address. The setup guide's
 [remote](https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people))
 shows how to get one and how the person signs in.
 
-On a Docker Compose install, run `member add <name> --dir .` from the Compose
-folder. It saves nothing: it shows the secret and the `name:secret` entry to
-paste into `MEMBER_SECRETS`, and you apply it with `docker compose up -d`.
-`member remove` doesn't work there; delete the entry by hand as the guide's
-"Sharing a vault with several people" shows.
+On a Docker Compose install, `member add <name> --dir .` only shows the entry
+to paste, and `member remove` doesn't work.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
