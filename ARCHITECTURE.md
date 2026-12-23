@@ -1052,8 +1052,8 @@ Expired rows are removed two ways:
   rotation never accumulate.
 
 **Rate limiting:** OAuth endpoints (`/token`, `/register`, `/authorize`,
-`/revoke`, `/oauth/decide`) each allow 5 requests a minute per client IP, an IPv6
-client keyed by its /56; the setup page's own 5-per-minute limiter keys the
+`/revoke`, `/oauth/decide`) each allow 5 requests a minute per client IP, an
+IPv6 client keyed by its /56; the setup page's own 5-per-minute limiter keys the
 same way.
 
 A page on another site sends its requests from the address of the person who
