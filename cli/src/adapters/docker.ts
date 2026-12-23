@@ -1,6 +1,6 @@
 /** Runs the docker CLI, for one install or for every container and volume on the machine, and reads what it prints. */
 
-import { execFile, spawn, spawnSync } from "node:child_process"
+import { execFile, spawn, spawnSync, type SpawnSyncReturns } from "node:child_process"
 import { realpathSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { promisify } from "node:util"
@@ -216,7 +216,8 @@ export type DockerRunner = {
   volumeExists: (volumeName: string) => boolean
   /**
    * Host ports that existing containers publish, stopped ones included: one
-   * entry per container and port. Undefined when the runtime can't list them.
+   * entry per container and port. Undefined unless the runtime accounts for
+   * every container.
    */
   publishedHostPorts: () => ReadonlyArray<PublishedPort> | undefined
   /**
@@ -529,23 +530,33 @@ export const parseFoundContainer = (params: {
 }
 
 /**
- * Go template that prints a container's name, whether it runs, and its port
- * bindings as JSON:
- * `/work true {"8000/tcp":[{"HostIp":"127.0.0.1","HostPort":"8001"}]}`.
+ * Go template that prints a container's full ID, its name, whether it runs,
+ * and its port bindings as JSON:
+ * `3f9c… /work true {"8000/tcp":[{"HostIp":"127.0.0.1","HostPort":"8001"}]}`.
+ * - The ID is the bare `{{.Id}}`, the only form Podman accepts (see
+ *   INSTALL_CONTAINER_FORMAT).
  * - The bindings print through `json` because Podman's Go field is HostIP
  *   where Docker's is HostIp, so a template naming either field fails on the
  *   other runtime; both marshal the field to the JSON key HostIp.
  * - PortBindings is the container's run setting, so a stopped container's
  *   ports print too. A container with none prints `{}` or `null`.
  */
-const PUBLISHED_PORTS_FORMAT = "{{.Name}} {{.State.Running}} {{json .HostConfig.PortBindings}}"
+const PUBLISHED_PORTS_FORMAT =
+  "{{.Id}} {{.Name}} {{.State.Running}} {{json .HostConfig.PortBindings}}"
 
 /**
- * Splits one PUBLISHED_PORTS_FORMAT line into the container's name, its
+ * Splits one PUBLISHED_PORTS_FORMAT line into the container's ID and name, its
  * running flag, and the rest of the line, which holds the bindings' JSON.
  */
 const PUBLISHED_PORTS_LINE_PATTERN =
-  /^(?<inspectedName>\S+)\s+(?<runningText>\S+)\s+(?<bindingsJson>.+)$/
+  /^(?<containerId>\S+)\s+(?<inspectedName>\S+)\s+(?<runningText>true|false)\s+(?<bindingsJson>.+)$/
+
+/**
+ * Matches the line that names a container removed since it was listed:
+ * Docker's "Error response from daemon: No such container: 3f9c…", and
+ * Podman's `no such container "3f9c…"`, with or without "Error: " before it.
+ */
+const REMOVED_CONTAINER_LINE_PATTERN = /no such container:?\s+"?(?<containerId>[^\s"]+)"?$/i
 
 /** Matches a PortBindings key, which names the container port and its protocol ("8000/tcp"). */
 const CONTAINER_PORT_KEY_PATTERN = /^\d+\/(?<protocol>\w+)$/
@@ -585,7 +596,7 @@ const parseJsonOrUndefined = (text: string): unknown => {
   try {
     return JSON.parse(text)
   } catch {
-    // A line whose bindings do not parse names no port, so the caller skips it.
+    // Each caller treats text that does not parse as output it could not read.
     return undefined
   }
 }
@@ -611,28 +622,78 @@ const readContainerPortBindings = (params: {
   })
 }
 
-/**
- * Reads PUBLISHED_PORTS_FORMAT output into one entry per container and port,
- * so a port two containers publish keeps both. A line that does not match
- * the format gives nothing.
- */
-export const parsePublishedHostPorts = (inspectOutput: string): ReadonlyArray<PublishedPort> => {
-  return inspectOutput.split("\n").flatMap((line) => {
-    const lineFields = PUBLISHED_PORTS_LINE_PATTERN.exec(line.trim())?.groups
+/** One container's ports, from one PUBLISHED_PORTS_FORMAT line; none when it publishes none. */
+type PublishedPortsRecord = { containerId: string; ports: ReadonlyArray<PublishedPort> }
 
-    if (!lineFields) return []
-    const { inspectedName, runningText, bindingsJson } = lineFields
-    const portBindings = parseJsonOrUndefined(bindingsJson)
+/** Reads one PUBLISHED_PORTS_FORMAT line, or undefined when it does not match the format. */
+const readPublishedPortsLine = (line: string): PublishedPortsRecord | undefined => {
+  const lineFields = PUBLISHED_PORTS_LINE_PATTERN.exec(line.trim())?.groups
 
-    if (!isJsonObject(portBindings)) return []
-    const container = {
-      containerName: readContainerName(inspectedName),
-      running: runningText === "true",
-    }
-    return Object.entries(portBindings).flatMap(([containerPort, bindings]) => {
-      return readContainerPortBindings({ containerPort, bindings, container })
-    })
+  if (!lineFields) return undefined
+  const { containerId, inspectedName, runningText, bindingsJson } = lineFields
+  const portBindings = parseJsonOrUndefined(bindingsJson)
+
+  if (portBindings === null) return { containerId, ports: [] }
+  if (!isJsonObject(portBindings)) return undefined
+  const container = {
+    containerName: readContainerName(inspectedName),
+    running: runningText === "true",
+  }
+  const ports = Object.entries(portBindings).flatMap(([containerPort, bindings]) => {
+    return readContainerPortBindings({ containerPort, bindings, container })
   })
+  return { containerId, ports }
+}
+
+/** The non-empty lines of a command's output. */
+const readOutputLines = (output: string): string[] => {
+  return output.split("\n").filter((line) => line.trim())
+}
+
+/** The IDs an inspect's error output names as removed since the listing; its other lines are ignored. */
+const readRemovedContainerIds = (stderr: string): string[] => {
+  return readOutputLines(stderr)
+    .map((line) => REMOVED_CONTAINER_LINE_PATTERN.exec(line.trim())?.groups?.containerId)
+    .filter((containerId) => containerId !== undefined)
+}
+
+/** The statuses an inspect exits with when a listed container was removed: Docker's 1 and Podman's 125. */
+const REMOVED_CONTAINER_EXIT_STATUSES: ReadonlyArray<number | null> = [1, 125]
+
+/**
+ * Reads an inspect of PUBLISHED_PORTS_FORMAT into one entry per container and
+ * port, or undefined unless every listed container is accounted for exactly
+ * once, by its line or by an error line that says it was removed. A start
+ * removes the old container on this answer, so a partial list must never read
+ * as a free port.
+ * - An error line that names no container is ignored: Docker prints a warning
+ *   about its config file, and Podman's docker wrapper prints a notice.
+ * - Any other exit status leaves containers unread.
+ */
+export const parsePublishedHostPorts = (params: {
+  containerIds: ReadonlyArray<string>
+  exitStatus: number | null
+  stdout: string
+  stderr: string
+}): ReadonlyArray<PublishedPort> | undefined => {
+  const { containerIds, exitStatus, stdout, stderr } = params
+
+  if (exitStatus !== 0 && !REMOVED_CONTAINER_EXIT_STATUSES.includes(exitStatus)) return undefined
+  const outputLines = readOutputLines(stdout)
+  const records = outputLines.map(readPublishedPortsLine).filter((record) => record !== undefined)
+
+  if (records.length !== outputLines.length) return undefined
+  const accountedIds = [
+    ...records.map((record) => record.containerId),
+    ...readRemovedContainerIds(stderr),
+  ]
+  const uniqueAccountedIds = new Set(accountedIds)
+  const accountsForEachOnce =
+    accountedIds.length === containerIds.length &&
+    containerIds.every((containerId) => uniqueAccountedIds.has(containerId))
+
+  if (!accountsForEachOnce) return undefined
+  return records.flatMap((record) => record.ports)
 }
 
 /**
@@ -816,18 +877,10 @@ export const parseImageCreatedAt = (inspectOutput: string): string | undefined =
 
 /**
  * How long one Docker read (the container list, a container inspect, the
- * volume list, an image inspect) may take:
- * - `list` makes the first three; init makes the first two, to name the other
- *   installs and the folder of an install whose name is taken; `member add`
- *   and `member remove` inspect the install's container and, when no container
- *   holds its name, list and inspect the Compose containers whose labels could
- *   name its folder; `add` also inspects its image.
- * - Docker can answer `docker info` and then hang on a later call. A read
- *   still running at this limit counts as one Docker could not answer: `list`
- *   then fails, init leaves out its note or the folder, the member commands
- *   refuse (a timed-out image read only skips `add`'s age check), and nothing
- *   is removed.
- * - A machine with hundreds of containers answers in a few seconds.
+ * volume list, an image inspect) may take. Docker can answer `docker info` and
+ * then hang on a later call, so a read still running at this limit counts as
+ * one Docker could not answer. A machine with hundreds of containers answers
+ * in a few seconds.
  */
 const DOCKER_LOOKUP_TIMEOUT_MS = 30_000
 
@@ -843,15 +896,42 @@ const DOCKER_LOOKUP_TIMEOUT_MS = 30_000
  */
 const CONTAINER_INSPECT_MAX_BUFFER_BYTES = 16 * 1024 * 1024
 
+/** Runs `docker container inspect` on the containers, printing each in `format`. */
+const runContainerInspect = (params: {
+  format: string
+  namesOrIds: ReadonlyArray<string>
+}): SpawnSyncReturns<string> => {
+  const { format, namesOrIds } = params
+  return spawnSync("docker", ["container", "inspect", "--format", format, ...namesOrIds], {
+    encoding: "utf8",
+    maxBuffer: CONTAINER_INSPECT_MAX_BUFFER_BYTES,
+    timeout: DOCKER_LOOKUP_TIMEOUT_MS,
+  })
+}
+
+/**
+ * The full IDs of every container matching `filters` (`docker container ls -aq
+ * --filter`), or undefined when Docker's answer can't be read. They are full
+ * because the port read matches them against the IDs inspect prints.
+ */
+const listContainerIds = (filters: ReadonlyArray<string> = []): string[] | undefined => {
+  const filterArgs = filters.flatMap((filter) => ["--filter", filter])
+  const listResult = spawnSync("docker", ["container", "ls", "-aq", "--no-trunc", ...filterArgs], {
+    encoding: "utf8",
+    timeout: DOCKER_LOOKUP_TIMEOUT_MS,
+  })
+
+  if (listResult.status !== 0) return undefined
+  return listResult.stdout.split("\n").filter(Boolean)
+}
+
 /**
  * Inspects the listed containers:
  * - A container removed after the listing makes inspect exit 1 while it still
  *   prints the others, so the output is read whatever the exit status.
  * - Every container prints a line here, so with IDs listed, no parsed line at
  *   all means the inspect failed (a template the runtime rejects, or a daemon
- *   that stopped answering): that is undefined, not an empty machine. The
- *   port sweep in publishedHostPorts can't tell that apart, because a
- *   container with no published port gives it no entry.
+ *   that stopped answering): that is undefined, not an empty machine.
  * - No IDs means no inspect at all, since `docker container inspect` refuses
  *   to run without one.
  */
@@ -859,31 +939,14 @@ const inspectContainers = (
   containerIds: ReadonlyArray<string>,
 ): ReadonlyArray<InspectedContainer> | undefined => {
   if (containerIds.length === 0) return []
-  const inspectResult = spawnSync(
-    "docker",
-    ["container", "inspect", "--format", INSPECTED_CONTAINER_FORMAT, ...containerIds],
-    {
-      encoding: "utf8",
-      maxBuffer: CONTAINER_INSPECT_MAX_BUFFER_BYTES,
-      timeout: DOCKER_LOOKUP_TIMEOUT_MS,
-    },
-  )
+  const inspectResult = runContainerInspect({
+    format: INSPECTED_CONTAINER_FORMAT,
+    namesOrIds: containerIds,
+  })
 
   if (inspectResult.error) return undefined
   const containers = parseInspectedContainers(inspectResult.stdout)
   return containers.length > 0 ? containers : undefined
-}
-
-/** The IDs of every container matching `filters` (`docker container ls -aq --filter`), or undefined when Docker's answer can't be read. */
-const listContainerIds = (filters: ReadonlyArray<string> = []): string[] | undefined => {
-  const filterArgs = filters.flatMap((filter) => ["--filter", filter])
-  const listResult = spawnSync("docker", ["container", "ls", "-aq", ...filterArgs], {
-    encoding: "utf8",
-    timeout: DOCKER_LOOKUP_TIMEOUT_MS,
-  })
-
-  if (listResult.status !== 0) return undefined
-  return listResult.stdout.split("\n").filter(Boolean)
 }
 
 /**
@@ -924,15 +987,10 @@ const lookUpComposeEnvFileLabels = (envFilePaths: ReadonlyArray<string>): Compos
 
   if (!labelledIds) return "unknown"
   if (labelledIds.length === 0) return "none"
-  const inspectResult = spawnSync(
-    "docker",
-    ["container", "inspect", "--format", ENV_FILE_LABEL_FORMAT, ...labelledIds],
-    {
-      encoding: "utf8",
-      timeout: DOCKER_LOOKUP_TIMEOUT_MS,
-      maxBuffer: CONTAINER_INSPECT_MAX_BUFFER_BYTES,
-    },
-  )
+  const inspectResult = runContainerInspect({
+    format: ENV_FILE_LABEL_FORMAT,
+    namesOrIds: labelledIds,
+  })
 
   if (inspectResult.error) return "unknown"
   if (envFileLabelsName({ inspectOutput: inspectResult.stdout, envFilePaths })) return "found"
@@ -940,7 +998,7 @@ const lookUpComposeEnvFileLabels = (envFilePaths: ReadonlyArray<string>): Compos
   // not-found line while it still prints the others; any other error line
   // (a daemon that stopped answering), or none at all (a docker killed by a
   // signal), leaves containers unread.
-  const errorLines = inspectResult.stderr.split("\n").filter((line) => line.trim())
+  const errorLines = readOutputLines(inspectResult.stderr)
   const onlyRemovedContainers =
     errorLines.length > 0 && errorLines.every((line) => NO_SUCH_CONTAINER_PATTERN.test(line))
 
@@ -1021,11 +1079,10 @@ export const createDockerRunner = (): DockerRunner => ({
     return parseFoundContainer({ inspectOutput: inspectResult.stdout, instanceName })
   },
   lookUpInstallContainer: (instanceName) => {
-    const inspectResult = spawnSync(
-      "docker",
-      ["container", "inspect", "--format", INSTALL_CONTAINER_FORMAT, instanceName],
-      { encoding: "utf8", timeout: DOCKER_LOOKUP_TIMEOUT_MS },
-    )
+    const inspectResult = runContainerInspect({
+      format: INSTALL_CONTAINER_FORMAT,
+      namesOrIds: [instanceName],
+    })
 
     // A timeout or a docker that would not start gives no answer to read.
     if (inspectResult.error) return { kind: "unknown" }
@@ -1060,27 +1117,23 @@ export const createDockerRunner = (): DockerRunner => ({
   volumeExists: (volumeName) => {
     return spawnSync("docker", ["volume", "inspect", volumeName]).status === 0
   },
-  // These reads take no timeout, unlike listContainerIds: the port checks
-  // let a start through when the ports can't be listed, so a timed-out read
-  // would let start remove the running container before docker run fails on
-  // the taken port. Waiting on a hung Docker removes nothing.
   publishedHostPorts: () => {
-    const listResult = spawnSync("docker", ["container", "ls", "-aq"], { encoding: "utf8" })
+    const containerIds = listContainerIds()
 
-    if (listResult.status !== 0) return undefined
-    const containerIds = listResult.stdout.split("\n").filter(Boolean)
-
+    if (!containerIds) return undefined
     if (containerIds.length === 0) return []
-    const inspectResult = spawnSync(
-      "docker",
-      ["container", "inspect", "--format", PUBLISHED_PORTS_FORMAT, ...containerIds],
-      { encoding: "utf8", maxBuffer: CONTAINER_INSPECT_MAX_BUFFER_BYTES },
-    )
+    const inspectResult = runContainerInspect({
+      format: PUBLISHED_PORTS_FORMAT,
+      namesOrIds: containerIds,
+    })
 
     if (inspectResult.error) return undefined
-    // Read whatever the exit status: a container removed after the listing
-    // makes inspect exit 1, but it still prints the others.
-    return parsePublishedHostPorts(inspectResult.stdout)
+    return parsePublishedHostPorts({
+      containerIds,
+      exitStatus: inspectResult.status,
+      stdout: inspectResult.stdout,
+      stderr: inspectResult.stderr,
+    })
   },
   listContainers: () => {
     const containerIds = listContainerIds()
