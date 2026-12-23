@@ -1058,7 +1058,7 @@
                 }
               },
               "related": {
-                "description": "Require all listed related links (e.g. \"[[Projects/alpha|Alpha]]\")",
+                "description": "Links in the related property (e.g. \"[[Projects/alpha|Alpha]]\")",
                 "type": "array",
                 "items": {
                   "type": "string",

@@ -78,12 +78,12 @@ src/
     obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, properties-block-edits, callouts, headings, links, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, memory-sections, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, vault-paths, text-file-syntax
     vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), vault-patcher, mover, letter-case-renamer, sync-client-record (the Sync client's list of files), memory-store, daily-notes, delete-options, vault-folder-config, task-mutations, task-format-config, trash-config, trash-sweeper, asset-operations, asset-text
       pdf-extractor.ts, pdf-extraction-child.ts, pdf-extraction-requests.ts, pdf-extraction-protocol.ts, pdf-page-images.ts # One shared child parses PDFs and images: PDF text reads, raw page images, image fits and deferred indexing
-    http/ # Request code any route can use: client-ip; middleware/ error-handler, security-headers, allow-methods, forbid-caching; utils/ header-as-string
+    http/ # HTTP code any route or entry point can use: client-ip, keep-alive; middleware/ error-handler, security-headers, allow-methods, forbid-caching; utils/ header-as-string, is-other-site-request
     mcp-core/ # MCP protocol surface: mcp-routes (the guards and the choice of handler), session-handler (the 2025 protocol's sessions), sessionless-handler (protocol 2026-07-28), mcp-server-factory (each client's server), server-metadata (the instructions and description every client gets), tool-registry, tool-definitions, prompt-definitions
       tools/ # One <domain>-tools module per data-layer domain (vault-crud, search, task, memory, daily-note, asset), plus tool-helpers (registration plumbing and per-call result text) and tool-description-text (text two or more descriptions share)
       prompts/ # One <name>-prompt module per prompt (vault-orientation, memory-review, daily-review), plus prompt-helpers
       utils/ # Supporting files for the modules above: describe-mcp-request (a request's log fields, for both handlers), tool-availability, coded-error-remedy
-    search/ # SQLite FTS5, hybrid search, file watching, embedding: search-index, search-row-text (the text a file contributes to search: its search row and deep parts), search-queries, fts-query, hybrid-search, memory-recall, search-helpers, rrf, embedder, reranker, model-loader, search-models, chunker, file-watcher, body-tag-parser + body-tag-worker
+    search/ # SQLite FTS5, hybrid search, file watching, embedding: search-index, search-row-text (a file's search row and deep parts), pdf-later-pages, search-queries, fts-query, hybrid-search, memory-recall, search-helpers, rrf, embedder, reranker, model-loader, search-models, chunker, file-watcher, body-tag-parser + body-tag-worker
     oauth/ # OAuth 2.1: oauth-provider, the route modules and the endpoint handlers; apps/ holds who is asking, sign-ins/ a sign-in from request to tokens, db/ the SQL stores, pages/ the pages a person sees, middleware/ the error handler, utils/ the guarded download, the public-address check and the errors
     setup/ # Setup mode (browser sign-in to Obsidian Sync while the :remote image has no working token): setup-server (entry), setup-routes, sync-token-store; clients/obsidian-api, pages/setup-page, utils/vault-key
     uploads/ # Upload links: upload-links, upload-routes
@@ -180,9 +180,9 @@ A module's folder is decided by **what it depends on**, not just its topic:
   mode). A sibling surface to `oauth/`, not a layer below it: builds on
   `config.ts`, `src/auth.ts`, `http/` and `utils/`; nothing lower imports it
   (lint-enforced).
-- **`http/`** — request code any route can use. It builds on the loose files and
-  `utils/` in `src/`, never on a domain folder, `config.ts` or `server.ts`
-  (lint-enforced).
+- **`http/`** — HTTP code any route or entry point can use. It builds on the
+  loose files and `utils/` in `src/`, never on a domain folder, `config.ts` or
+  `server.ts` (lint-enforced).
 
 Three rules keep this honest:
 

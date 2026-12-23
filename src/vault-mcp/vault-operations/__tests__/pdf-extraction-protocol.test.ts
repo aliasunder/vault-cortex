@@ -59,6 +59,19 @@ describe("PDF extraction protocol", () => {
     }
     expect(pdfReplySchema.parse(reply)).toEqual(reply)
   })
+  it.each([
+    { label: "that names a next page", continuation: { nextPage: 51 } },
+    { label: "that names none", continuation: {} },
+  ])("keeps an index reply $label", ({ continuation }) => {
+    const reply = {
+      kind: "index-result",
+      requestId: 7,
+      result: { text: "page text", totalPages: 120, ...continuation },
+    }
+    const serialized: unknown = JSON.parse(JSON.stringify(reply))
+
+    expect(pdfReplySchema.parse(serialized)).toEqual(reply)
+  })
   it("preserves the read window and file admission budget across serialization", () => {
     const request = { ...requestFields, kind: "read", startLine: 10, limit: 20 }
     const serialized: unknown = JSON.parse(JSON.stringify(request))
@@ -76,6 +89,7 @@ describe("PDF extraction protocol", () => {
       label: "a missing budget",
       request: {
         kind: "index",
+        firstPage: 1,
         requestId: 0,
         vaultPath: "/vault",
         path: "paper.pdf",
@@ -85,13 +99,18 @@ describe("PDF extraction protocol", () => {
     },
     {
       label: "a negative budget",
-      request: { ...requestFields, kind: "index", maxFileBytes: -1 },
+      request: { ...requestFields, kind: "index", firstPage: 1, maxFileBytes: -1 },
       rejectedPath: ["maxFileBytes"],
     },
     {
       label: "a fractional request identity",
-      request: { ...requestFields, kind: "index", requestId: 0.5 },
+      request: { ...requestFields, kind: "index", firstPage: 1, requestId: 0.5 },
       rejectedPath: ["requestId"],
+    },
+    {
+      label: "an index read before the first page",
+      request: { ...requestFields, kind: "index", firstPage: 0 },
+      rejectedPath: ["firstPage"],
     },
     {
       label: "a nonnumeric window",

@@ -1,6 +1,7 @@
 /** MCP server entry point — config, mount routes, listen. */
 
 import express, { type Request, type Response } from "express"
+import type { Server } from "node:http"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { createSearchIndex } from "./search/search-index.js"
@@ -32,6 +33,7 @@ import {
 } from "./config.js"
 import { logger } from "../logger.js"
 import { createClientIpResolver } from "./http/client-ip.js"
+import { KEEP_ALIVE_TIMEOUT_MS } from "./http/keep-alive.js"
 import { createErrorHandler } from "./http/middleware/error-handler.js"
 import { forbidCaching } from "./http/middleware/forbid-caching.js"
 import { describeError, describeErrorForLog } from "../utils/describe-error.js"
@@ -50,8 +52,8 @@ type ShutdownResources = {
  * SIGTERM handler that drains in-flight requests before exiting, so a write
  * can't be interrupted mid-flight.
  * - The PDF extractor and the body-tag parser close as the drain starts.
- * - `httpServer.close()` stops accepting new connections and waits for active
- *   requests to finish.
+ * - `httpServer.close()` stops accepting new connections and waits for every
+ *   open one to end.
  * - The process exits once all three finish: with 0 when each succeeded, and
  *   with 1 after any failure.
  * - The fallback forces exit if a connection hangs the drain longer than
@@ -94,7 +96,7 @@ export const createShutdownHandler = ({
 /**
  * Runs the memory template bootstrap unless config forbids it — memory
  * disabled, or read-only mode (a read-only server never writes to the vault,
- * and this is the one server-initiated vault write).
+ * even without a client's request).
  */
 export const bootstrapMemoryIfEnabled = async (
   config: VaultConfig,
@@ -149,6 +151,9 @@ const assertVaultFolder = async (vaultPath: string): Promise<void> => {
     throw new Error(`VAULT_PATH must name an existing folder, but ${vaultPath} is a file.`)
   }
 }
+
+/** The shortest keep-alive timeout Node accepts, because zero turns the timeout off. */
+const SHORTEST_KEEP_ALIVE_TIMEOUT_MS = 1
 
 /** Exported for the startup-failure tests; the entry-point guard below keeps a test import from starting it. */
 export const startServer = async (): Promise<void> => {
@@ -249,14 +254,27 @@ export const startServer = async (): Promise<void> => {
   // extractions before the server listens, so the handler registers now: a SIGTERM during that
   // batch then closes the extractor and those requests reject instead of hanging the drain. A
   // SIGTERM before listen has no requests to drain.
-  let listeningServer: { close: (callback: () => void) => void } | undefined
+  let listeningServer: Pick<Server, "close" | "keepAliveTimeout"> | undefined
   process.once(
     "SIGTERM",
     createShutdownHandler({
       httpServer: {
         close: (callback) => {
-          if (listeningServer) listeningServer.close(callback)
-          else callback()
+          if (!listeningServer) {
+            callback()
+            return
+          }
+          // close() waits for every connection but ends only the ones idle now:
+          // - One whose request is still running would stay open for
+          //   KEEP_ALIVE_TIMEOUT_MS after the answer and hold the drain until
+          //   the forced exit.
+          // - Node reads the timeout as each answer finishes, so lowering it
+          //   here reaches connections already open. Its docs say only new ones:
+          //   https://nodejs.org/api/http.html#serverkeepalivetimeout
+          // - Node adds a one-second buffer, so the connection ends a second
+          //   after its answer.
+          listeningServer.keepAliveTimeout = SHORTEST_KEEP_ALIVE_TIMEOUT_MS
+          listeningServer.close(callback)
         },
       },
       bodyTagParser,
@@ -390,7 +408,7 @@ export const startServer = async (): Promise<void> => {
     // Express 5 reports a bind failure (EADDRINUSE, EACCES) through the
     // callback's error argument instead of throwing, so an unchecked callback
     // would log "server started" and leave a process that serves nothing.
-    const httpServer = app.listen(port, host, (listenError?: Error) => {
+    listeningServer = app.listen(port, host, (listenError?: Error) => {
       if (listenError) {
         logger.error("server failed to listen", {
           host,
@@ -405,7 +423,7 @@ export const startServer = async (): Promise<void> => {
       // this call, so it never delays listening.
       pdfExtractor.startIndexing()
     })
-    listeningServer = httpServer
+    listeningServer.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS
 
     // Started after listen so a large trash backlog (unlinks at bind-mount
     // latency) can never stall /healthz past container health-check budgets.
