@@ -948,8 +948,9 @@ Give each person their own secret for the consent page, so removing one person
 signs out only them.
 
 **Set up with the CLI?** From the folder you ran `init` in, run
-`npx vault-cortex@latest member add alex`, and `member remove alex` to sign them
-out; see [`member`](../../cli/#member).
+`npx vault-cortex@latest member add alex`, and
+`npx vault-cortex@latest member remove alex` to sign them out; see
+[`member`](../../cli/#member).
 
 **Set up with Docker Compose or `docker run`?** With Compose, your
 `docker-compose.yml` must list `MEMBER_SECRETS` under `environment:`, as the
@@ -965,10 +966,12 @@ guide's file has since release 1.5.0.
 
 To remove a person, delete their entry and apply the edit the same way.
 
-Send each person their secret and `<PUBLIC_URL>/mcp`, which must be an
-[`https` address](#https-access), by copy and paste. They connect as
-[Connect your MCP client](#connect-your-mcp-client) says and paste the secret
-on the consent page.
+Send each person their secret and `<PUBLIC_URL>/mcp` by copy and paste. The
+address must be an [`https` address](#https-access) for them to sign in. They
+connect as [Connect your MCP client](#connect-your-mcp-client) says and paste
+the secret on the consent page.
+
+What the names do and don't do:
 
 - Every person has full access to the vault.
 - Each person connects from their own AI account. Two people on one account
