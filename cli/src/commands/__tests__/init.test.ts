@@ -4162,7 +4162,7 @@ describe("runInit names the installs already on the machine", () => {
     expect(scripted.asked[0]).toBe(NAME_QUESTION)
   })
 
-  it("offers a remote setup no reuse of a local CLI install, for a reason that is true of it", async () => {
+  it("offers a remote setup no reuse of a name a local CLI install holds", async () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       "work",

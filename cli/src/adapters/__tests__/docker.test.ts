@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process"
 import {
   chmodSync,
-  existsSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -766,29 +765,21 @@ describe("publishedHostPorts", () => {
     expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(1)
   })
 
-  it("answers undefined when the inspect outlasts its limit, though it printed every container", () => {
-    installFakeDocker('if [ "$2" = "ls" ]; then echo aa11; exit 0; fi')
-    vi.mocked(spawnSync)
-      .mockImplementationOnce(() => {
-        return { pid: 1, output: [], stdout: "aa11\n", stderr: "", status: 0, signal: null }
-      })
-      .mockImplementationOnce(() => {
-        return {
-          pid: 2,
-          output: [],
-          stdout: "/one true {}\n",
-          stderr: "",
-          status: null,
-          signal: "SIGTERM",
-          error: new Error("spawnSync docker ETIMEDOUT"),
-        }
-      })
+  // Each stand-in stops itself with SIGTERM, the signal the limit sends.
+  it.each([
+    { label: "the list", script: 'if [ "$2" = "ls" ]; then kill $$; fi' },
+    {
+      label: "the inspect after it printed every container",
+      script: 'if [ "$2" = "ls" ]; then echo aa11; exit 0; fi\necho "/one true {}"; kill $$',
+    },
+  ])("answers undefined when the limit stops $label", ({ script }) => {
+    installFakeDocker(script)
 
     expect(createDockerRunner().publishedHostPorts()).toBeUndefined()
   })
 
   it("reads again when a container removed after the listing makes inspect exit 1", () => {
-    const binDir = installFakeDocker(
+    installFakeDocker(
       [
         'if [ "$2" = "ls" ]; then echo aa11; [ -e "$0.removed" ] || echo bb22; exit 0; fi',
         'echo \'/kept true {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}\'',
@@ -798,12 +789,12 @@ describe("publishedHostPorts", () => {
         "exit 1",
       ].join("\n"),
     )
+    vi.mocked(spawnSync).mockClear()
 
     expect(createDockerRunner().publishedHostPorts()).toEqual([
       { hostPort: 8000, containerName: "kept", hostAddress: "", protocol: "tcp", running: true },
     ])
-    // The first inspect did fail, which is what leaves this file behind.
-    expect(existsSync(join(binDir, "docker.removed"))).toBe(true)
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(4)
   })
 
   it("answers undefined when the second read fails too", () => {
