@@ -2783,6 +2783,18 @@ describe("PROXY_MAX_BODY_BYTES with upload links on", () => {
     ])
   })
 
+  it("leaves text reads above the proxy's limit working", async () => {
+    const fixtureText = await readFile(join(vaultPath, "test-data.txt"), "utf8")
+    const read = await callTool({
+      client,
+      name: "vault_read_file",
+      args: { path: "test-data.txt" },
+    })
+
+    expect(Buffer.byteLength(fixtureText)).toBeGreaterThan(PROXY_BODY_LIMIT_BYTES)
+    expect(textContent(read)).toBe(fixtureText)
+  })
+
   it("finds a PDF above the proxy's limit by its text", async () => {
     const path = "Scratch/above-proxy-limit.pdf"
     onTestFinished(() => rm(join(vaultPath, path), { force: true }))
