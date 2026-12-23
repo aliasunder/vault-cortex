@@ -1575,7 +1575,9 @@ describe.each([
         args: { path: "test-data.txt" },
       })
       expect(result.isError).not.toBe(true)
-      expect(textContent(result)).toContain("plain text file")
+      expect(textContent(result)).toBe(
+        "This is a plain text file for testing vault_read_file.\nLine 2 of the test data.\nLine 3 of the test data.\n",
+      )
     })
 
     it("vault_read_file — canvas", async () => {
@@ -1585,7 +1587,9 @@ describe.each([
         args: { path: "Boards/test.canvas" },
       })
       expect(result.isError).not.toBe(true)
-      expect(textContent(result)).toContain("Node A")
+      expect(textContent(result)).toBe(
+        "# Canvas: 2 nodes, 1 edge\n\n[text]\nNode A\n\n[text]\nNode B\n\n## Connections\n\nNode A → Node B (connects to)",
+      )
     })
 
     it("vault_read_file — canvas raw mode", async () => {
@@ -1595,9 +1599,9 @@ describe.each([
         args: { path: "Boards/test.canvas", raw: true },
       })
       expect(result.isError).not.toBe(true)
-      const text = textContent(result)
-      expect(text).toContain('"type": "text"')
-      expect(text).toContain('"fromNode": "1"')
+      expect(textContent(result)).toBe(
+        await readFile(join(vaultPath, "Boards/test.canvas"), "utf8"),
+      )
     })
 
     it("vault_write_file — creates a canvas, then replaces it, as vault_read_file returns it", async () => {
@@ -1775,10 +1779,13 @@ describe.each([
         name: "vault_read_file",
         args: { path: "test-data.txt", start_line: 2, limit: 1 },
       })
-      expect(result.isError).not.toBe(true)
-      const text = textContent(result)
-      expect(text).toContain("Line 2")
-      expect(text).not.toContain("plain text file")
+      expect(result).toEqual({
+        content: [
+          { type: "text", text: "test-data.txt — lines 2–2 of 3 (continue with start_line: 3)" },
+          { type: "text", text: "Line 2 of the test data." },
+        ],
+        ...resultMeta,
+      })
     })
   })
 
