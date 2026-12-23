@@ -5,7 +5,7 @@ import { TOOL_NAMES } from "../tool-registry.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import { readEffectiveOrphanExcludeFolders } from "../../vault-operations/vault-folder-config.js"
 import { readDailyNotesConfig } from "../../vault-operations/daily-notes.js"
-import { MAX_INDEXED_PDF_BYTES, MAX_INDEXED_PDF_PAGES } from "../../obsidian-markdown/pdf.js"
+import { MAX_INDEXED_PDF_PAGES } from "../../obsidian-markdown/pdf.js"
 import {
   MAX_SEARCH_ROW_TEXT_BYTES,
   MAX_INDEXED_HTML_OR_SCRIPT_BYTES,
@@ -94,7 +94,6 @@ Example: vault_search({ query: "decision", filters: { modified: { after: "2026-0
   const nameOnlyLimitMiB = MAX_INDEXED_HTML_OR_SCRIPT_BYTES / (1024 * 1024)
   const keywordLimitMiB = MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES / (1024 * 1024)
   const searchRowKiB = MAX_SEARCH_ROW_TEXT_BYTES / 1024
-  const pdfLimitKiB = MAX_INDEXED_PDF_BYTES / 1024
   // Embeddings come from a file's search row only, which matters to a caller only while
   // semantic matching runs
   const semanticPrefixClause = config.embeddingEnabled
@@ -104,7 +103,7 @@ Example: vault_search({ query: "decision", filters: { modified: { after: "2026-0
     ? `vault notes, file names, and the content of ${SEARCHED_FILE_KINDS_TEXT}`
     : "vault notes"
   const fileContentLimitsSentence = config.fileToolsEnabled
-    ? ` Files contribute their first ${keywordLimitMiB} MiB of text to keyword search${semanticPrefixClause}; text past ${searchRowKiB} KiB is searched only when no file's name or first ${searchRowKiB} KiB matches (within filters.folder, if given), and needs every query term within ${DEEP_MATCH_MAX_TOKEN_GAP} words of the others. PDFs stop at ${pdfLimitKiB} KiB or ${MAX_INDEXED_PDF_PAGES} pages. PDFs over ${config.maxFileBytes} bytes or whose text extraction fails are found by name only; PDF content becomes searchable after startup. An HTML page or script over ${nameOnlyLimitMiB} MiB, or one that is not UTF-8 text, is found by its name only${scriptMatchClause}. A file found by its name only needs every query term in its name, without the extension.`
+    ? ` Files contribute their first ${keywordLimitMiB} MiB of text to keyword search${semanticPrefixClause}; text past ${searchRowKiB} KiB is searched only when no file's name or first ${searchRowKiB} KiB matches (within filters.folder, if given), and needs every query term within ${DEEP_MATCH_MAX_TOKEN_GAP} words of the others. PDFs stop at ${MAX_INDEXED_PDF_PAGES} pages. PDFs over ${config.maxFileBytes} bytes or whose text extraction fails are found by name only; PDF content becomes searchable after startup. An HTML page or script over ${nameOnlyLimitMiB} MiB, or one that is not UTF-8 text, is found by its name only${scriptMatchClause}. A file found by its name only needs every query term in its name, without the extension.`
     : ""
   const searchResultFieldsText = config.fileToolsEnabled
     ? `path, title, snippet, score, ${tagsFieldsText}, folder (a note's top-level folder; a file's full parent folder), type, kind, extension, created, modified, bytes`
