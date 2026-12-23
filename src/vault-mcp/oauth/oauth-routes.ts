@@ -7,6 +7,7 @@ import { ipKeyGenerator, rateLimit } from "express-rate-limit"
 import type { ClientIpResolver } from "../http/client-ip.js"
 import { allowMethods } from "../http/middleware/allow-methods.js"
 import { forbidCaching } from "../http/middleware/forbid-caching.js"
+import { isOtherSiteRequest } from "../http/utils/is-other-site-request.js"
 import { createAuthorizeHandler } from "./authorize-handler.js"
 import { createConsentDecisionHandler } from "./consent-decision-handler.js"
 import { createOAuthErrorHandler } from "./middleware/oauth-error-handler.js"
@@ -36,6 +37,19 @@ type OAuthRoutesOptions = {
 //   (MAX_STORED_CLIENT_BYTES in db/registrations-store.ts).
 const REGISTRATION_BODY_LIMIT_BYTES = 8 * 1024
 
+// How many requests a minute one client IP may send to each sign-in endpoint.
+// A complete sign-in sends at most two to any one of them, so 5 leaves room
+// for a burst of reconnects and still stops token guessing.
+const ENDPOINT_REQUEST_LIMIT = 5
+
+// How many of those requests may come from pages on other sites.
+// - Such a page sends its requests from the IP address of the person who has it
+//   open, so the rest of the limit stays free for that person and their
+//   clients.
+// - The share is not 0, because a client that runs in a browser is such a page
+//   too. Two covers a complete sign-in.
+const OTHER_SITE_REQUEST_LIMIT = 2
+
 export const createOAuthRoutes = ({
   serverUrl,
   oauthProvider,
@@ -47,13 +61,26 @@ export const createOAuthRoutes = ({
   const routeLogger = logger.child({ component: "oauth-routes" })
   const router = Router()
 
-  // 5 req/min per client IP on each flow endpoint (/authorize, /token,
-  // /register, /revoke, /oauth/decide — each mounts its own limiter): a
-  // complete OAuth flow touches each endpoint at most twice per minute, so
-  // 5/min absorbs reconnect storms while shutting down brute force.
+  const isFromOtherSite = (req: Request): boolean => {
+    return isOtherSiteRequest({ headers: req.headers, serverUrl })
+  }
+
+  /** For the consent form, which only the server's own page posts. */
+  const refuseOtherSitePages: RequestHandler = (req, res, next) => {
+    if (!isFromOtherSite(req)) {
+      next()
+      return
+    }
+    routeLogger.warn("oauth_origin_rejected", {
+      clientIp: resolveClientIp(req),
+      origin: req.headers.origin,
+    })
+    res.status(403).send("This form can only be sent from this server's own page.")
+  }
+
   const oauthRateLimitOptions = {
     windowMs: 60 * 1000,
-    limit: 5,
+    limit: ENDPOINT_REQUEST_LIMIT,
     standardHeaders: true,
     legacyHeaders: false,
     // The key is the client IP from resolveClientIp:
@@ -73,13 +100,15 @@ export const createOAuthRoutes = ({
       req: Request,
       res: Response,
       _next: NextFunction,
-      options: { statusCode: number; message: unknown },
+      options: { statusCode: number; message: unknown; limit: unknown },
     ) => {
       const requestPath =
         URL.parse(req.originalUrl, "http://localhost")?.pathname ?? "(unparseable path)"
       routeLogger.warn("oauth_rate_limited", {
         clientIp: resolveClientIp(req),
         path: requestPath,
+        // Tells the share of other sites' pages from the endpoint's own limit.
+        limit: options.limit,
       })
       res.status(options.statusCode).send(options.message)
     },
@@ -104,7 +133,7 @@ export const createOAuthRoutes = ({
   )
 
   /** Mounts one sign-in endpoint. The order is part of its protection: the
-   *  limiter runs before the body parser, so an address past its limit costs
+   *  limiters run before the body parser, so a request past either limit costs
    *  no parsing, and the error handler is the endpoint's own, so it answers
    *  for no other route. */
   const mountEndpoint = ({
@@ -126,24 +155,37 @@ export const createOAuthRoutes = ({
     parseBody: RequestHandler
     handle: RequestHandler
   }): void => {
+    const endpointRateLimitOptions = {
+      ...oauthRateLimitOptions,
+      message: {
+        error: "too_many_requests",
+        error_description: `You have exceeded the rate limit for ${limitedRequests}`,
+      },
+    }
+    const otherSiteLimiter = rateLimit({
+      ...endpointRateLimitOptions,
+      limit: OTHER_SITE_REQUEST_LIMIT,
+      skip: (req: Request) => !isFromOtherSite(req),
+    })
+    const endpointLimiter = rateLimit(endpointRateLimitOptions)
+
     const endpoint = Router()
+
     // Every answer of a sign-in path can hold an authorization code, a token,
     // a client secret or a consent request's ID, so none is cached.
     endpoint.use(forbidCaching)
-    // Ahead of allowMethods and the limiter, so a page can read their refusals
+
+    // Ahead of allowMethods and the limiters, so a page can read their refusals
     // too. cors() also answers a preflight OPTIONS, which allowMethods would
     // refuse with a 405.
     if (readableFromAnyOrigin) endpoint.use(cors())
     endpoint.use(allowMethods(methods))
-    endpoint.use(
-      rateLimit({
-        ...oauthRateLimitOptions,
-        message: {
-          error: "too_many_requests",
-          error_description: `You have exceeded the rate limit for ${limitedRequests}`,
-        },
-      }),
-    )
+
+    // Ahead of the endpoint's own limiter. Each keeps its own count, so a
+    // request refused here is not counted there, and one let through counts in
+    // both and carries the RateLimit headers of the second.
+    endpoint.use(otherSiteLimiter)
+    endpoint.use(endpointLimiter)
     endpoint.use(parseBody)
     endpoint.all("/", handle)
     endpoint.use(createOAuthErrorHandler({ resolveClientIp, logger: routeLogger }))
@@ -196,9 +238,12 @@ export const createOAuthRoutes = ({
   //   mountEndpoint, which answers with OAuth JSON.
   // - The limiter runs before the form parser, so a refused token guess needs
   //   no parsing.
+  // - Another site's page never posts this form, so its request is refused
+  //   before it counts toward the limit.
   router.use("/oauth/decide", forbidCaching)
   router.post(
     "/oauth/decide",
+    refuseOtherSitePages,
     rateLimit(oauthRateLimitOptions),
     express.urlencoded({ extended: false }),
     createConsentDecisionHandler({
