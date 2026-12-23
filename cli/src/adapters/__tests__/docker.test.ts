@@ -1462,6 +1462,15 @@ describe("envFileLabelsName", () => {
     ).toBe(false)
   })
 
+  it("finds none when a label only starts with the path", () => {
+    expect(
+      envFileLabelsName({
+        inspectOutput: "/srv/vault-cortex/.env.local\n",
+        envFilePaths: ["/srv/vault-cortex/.env"],
+      }),
+    ).toBe(false)
+  })
+
   it("finds none when every label names another folder's file", () => {
     expect(
       envFileLabelsName({

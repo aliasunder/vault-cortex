@@ -17,21 +17,25 @@ const COMPOSE_SPECIAL_TEXT = /^["']|\$| #/
 /** Matches what Compose reads differently in text that follows a comma inside a value: a $, or a # after a space. */
 const COMPOSE_SPECIAL_TEXT_INSIDE = /\$| #/
 
-/** True when Compose's .env parser could read `text`, at the start of a value, differently from the CLI. */
-const holdsComposeSpecialCharacter = (text: string): boolean => {
-  return COMPOSE_SPECIAL_TEXT.test(text)
-}
-
 /**
  * Matches a line that could set MEMBER_SECRETS: the name as a whole word,
- * followed, past any characters that can't be part of a name, by = or :.
- * It reaches beyond what Compose reads (a mention inside another value), so
- * it never misses a spacing Compose skips.
+ * then any characters a name can't hold, then = or :. It also matches a
+ * mention inside another value, so it matches whatever spaces Compose skips
+ * around the name.
  */
 const MEMBER_SECRETS_ASSIGNMENT = /(?:^|[^A-Za-z0-9_])MEMBER_SECRETS[^A-Za-z0-9_]*[:=]/
 
-/** Matches a comment line, which starts with a # after any spaces; both parsers skip it. */
+/**
+ * Matches a comment line, which starts with a # after any of Go's spaces;
+ * both parsers skip it. JavaScript's \s covers all of them except U+0085.
+ */
 const COMMENT_LINE = /^[\s\u0085]*#/
+
+/** Matches a quote, which in a comment line can close a value Compose reads across lines. */
+const QUOTE = /["']/
+
+/** Matches a line break the CLI's reader ends a line at and Compose reads as value text. */
+const CLI_ONLY_LINE_BREAK = /[\r\u2028\u2029]/
 
 /** The start of a MEMBER_SECRETS line in the only form the CLI reads and writes. */
 const CLI_LINE_START = "MEMBER_SECRETS="
@@ -74,20 +78,35 @@ const findSpecialEntryName = (value: string): string | undefined => {
 }
 
 /**
+ * Whether a line, as Compose splits lines, could set MEMBER_SECRETS. A comment
+ * line is skipped unless a quote stands before the name, since that quote can
+ * close an earlier value Compose reads across lines and leave the rest as an
+ * assignment.
+ */
+const couldSetMemberSecrets = (line: string): boolean => {
+  if (!MEMBER_SECRETS_ASSIGNMENT.test(line)) return false
+  if (!COMMENT_LINE.test(line)) return true
+  const textBeforeName = line.split("MEMBER_SECRETS")[0] ?? ""
+
+  return QUOTE.test(textBeforeName)
+}
+
+/**
  * Why Compose could read the MEMBER_SECRETS this .env text sets differently
  * from the CLI, or undefined when both read the same list: every line that
  * could set it starts with `MEMBER_SECRETS=`, and no value holds special text.
  * A .env with no such line reads as an empty list to both.
  */
 export const findComposeFormProblem = (envContent: string): ComposeFormProblem | undefined => {
-  const settingLines = readComposeLines(envContent).filter((line) => {
-    return !COMMENT_LINE.test(line) && MEMBER_SECRETS_ASSIGNMENT.test(line)
+  const settingLines = readComposeLines(envContent).filter(couldSetMemberSecrets)
+  const otherFormLine = settingLines.find((line) => {
+    return !line.startsWith(CLI_LINE_START) || CLI_ONLY_LINE_BREAK.test(line)
   })
 
-  if (settingLines.some((line) => !line.startsWith(CLI_LINE_START))) return { kind: "other-form" }
+  if (otherFormLine) return { kind: "other-form" }
   // Both parsers trim the value, so the spaces around it change nothing.
   const values = settingLines.map((line) => line.slice(CLI_LINE_START.length).trim())
-  const specialValue = values.find(holdsComposeSpecialCharacter)
+  const specialValue = values.find((value) => COMPOSE_SPECIAL_TEXT.test(value))
 
   if (!specialValue) return undefined
   return { kind: "special-character", entryName: findSpecialEntryName(specialValue) }

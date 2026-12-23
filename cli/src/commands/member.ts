@@ -235,6 +235,9 @@ const refuseComposeFormProblemWithoutContainer = (
   return refuseComposeFormProblem({ newEnvContent, cause: "no-container", install }, prompts)
 }
 
+/** Matches a .env value that starts with a quote, as the CLI reads it before stripping quotes. */
+const QUOTED_START = /^["']/
+
 /** Whether a server runs in the container, or is about to run again. */
 const containerRuns = (container: InstallContainer | undefined): boolean => {
   return Boolean(container && container.state !== "stopped")
@@ -519,8 +522,12 @@ const showComposeMemberEntry = (
     currentRead.kind === "ok" ? currentRead.memberSecrets.map(({ name }) => name) : []
 
   // The owner pastes the entry after the listed ones, so a leading quote
-  // matters only when the list is empty.
-  if (entryHoldsComposeSpecialText(memberName, listedNames.length)) {
+  // matters only when the list is empty, or quoted, where it would close the
+  // list's quotes.
+  const listQuoted = QUOTED_START.test(install.envValues.get("MEMBER_SECRETS") ?? "")
+  const entryPosition = listQuoted ? 0 : listedNames.length
+
+  if (entryHoldsComposeSpecialText(memberName, entryPosition)) {
     prompts.error(describeComposeSpecialMemberName(memberName))
     return 1
   }

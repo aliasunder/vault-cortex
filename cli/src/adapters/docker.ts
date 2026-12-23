@@ -782,8 +782,9 @@ export const envFileLabelsName = (params: {
   inspectOutput: string
   envFilePaths: ReadonlyArray<string>
 }): boolean => {
-  // A folder's path can hold a comma itself, so each path is looked for as a
-  // whole comma-separated run of a label, not as one piece of a split.
+  // A folder's path can hold a comma itself, so splitting a label at commas
+  // could cut a path in two. Each label is wrapped in commas, and a path
+  // matches only whole, between two of them.
   const delimitedLabels = params.inspectOutput.split("\n").map((line) => `,${line.trim()},`)
   return delimitedLabels.some((delimitedLabel) => {
     return params.envFilePaths.some((envFilePath) => delimitedLabel.includes(`,${envFilePath},`))
@@ -916,7 +917,9 @@ const lookUpComposeEnvFileLabels = (envFilePaths: ReadonlyArray<string>): Compos
   const onlyRemovedContainers =
     errorLines.length > 0 && errorLines.every((line) => NO_SUCH_CONTAINER_PATTERN.test(line))
 
-  return inspectResult.status === 0 || onlyRemovedContainers ? "none" : "unknown"
+  const everyContainerRead = inspectResult.status === 0 || onlyRemovedContainers
+
+  return everyContainerRead ? "none" : "unknown"
 }
 
 /**
