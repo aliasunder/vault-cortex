@@ -92,8 +92,8 @@ These may change in any release:
   worked before; lowering one is a breaking change
 - Adding a file type to `SYNC_FILE_TYPES`'s default, because every file
   that synced before still syncs; removing one is a breaking change
-- The defaults of the settings that choose a search model; a value you set
-  yourself stays in use:
+- The defaults of the settings that choose a search model, which never replace
+  a value you set yourself:
   - `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS`, `EMBEDDING_QUERY_PREFIX` and
     `EMBEDDING_PASSAGE_PREFIX` change together with the default embedding model
   - `RERANKER_MODEL` and `RERANKER_DTYPE` change with the default reranker
