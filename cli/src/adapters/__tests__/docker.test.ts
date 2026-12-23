@@ -1444,6 +1444,24 @@ describe("envFileLabelsName", () => {
     ).toBe(true)
   })
 
+  it("finds a path whose folder name holds a comma", () => {
+    expect(
+      envFileLabelsName({
+        inspectOutput: "/srv/shared.env,/srv/notes, work/.env\n",
+        envFilePaths: ["/srv/notes, work/.env"],
+      }),
+    ).toBe(true)
+  })
+
+  it("finds none when a label only ends with the path", () => {
+    expect(
+      envFileLabelsName({
+        inspectOutput: "/old/srv/vault-cortex/.env\n",
+        envFilePaths: ["/srv/vault-cortex/.env"],
+      }),
+    ).toBe(false)
+  })
+
   it("finds none when every label names another folder's file", () => {
     expect(
       envFileLabelsName({
@@ -1631,6 +1649,19 @@ describe("lookUpComposeProjectReading", () => {
         'case "$*" in *working_dir*) exit 0;; esac',
         'if [ "$1 $2" = "container ls" ]; then echo compose-id; exit 0; fi',
         "echo 'failed to connect to the docker API at unix:///var/run/docker.sock' >&2; exit 1",
+      ].join("\n"),
+    )
+
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("unknown")
+  })
+
+  it("reads an inspect killed before it prints anything as unknown", () => {
+    const installDir = makeInstallFolder()
+    installFakeDocker(
+      [
+        'case "$*" in *working_dir*) exit 0;; esac',
+        'if [ "$1 $2" = "container ls" ]; then echo compose-id; exit 0; fi',
+        "kill -9 $$",
       ].join("\n"),
     )
 

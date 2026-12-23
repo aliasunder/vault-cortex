@@ -782,8 +782,12 @@ export const envFileLabelsName = (params: {
   inspectOutput: string
   envFilePaths: ReadonlyArray<string>
 }): boolean => {
-  const labelledPaths = params.inspectOutput.split("\n").flatMap((line) => line.trim().split(","))
-  return labelledPaths.some((labelledPath) => params.envFilePaths.includes(labelledPath))
+  // A folder's path can hold a comma itself, so each path is looked for as a
+  // whole comma-separated run of a label, not as one piece of a split.
+  const delimitedLabels = params.inspectOutput.split("\n").map((line) => `,${line.trim()},`)
+  return delimitedLabels.some((delimitedLabel) => {
+    return params.envFilePaths.some((envFilePath) => delimitedLabel.includes(`,${envFilePath},`))
+  })
 }
 
 /** Reads `{{json .Created}}` output: the quoted creation time, or undefined when it is not one. */
@@ -906,9 +910,11 @@ const lookUpComposeEnvFileLabels = (envFilePaths: ReadonlyArray<string>): Compos
   if (envFileLabelsName({ inspectOutput: inspectResult.stdout, envFilePaths })) return "found"
   // A container removed after the listing makes inspect exit 1 with a
   // not-found line while it still prints the others; any other error line
-  // (a daemon that stopped answering) leaves containers unread.
+  // (a daemon that stopped answering), or none at all (a docker killed by a
+  // signal), leaves containers unread.
   const errorLines = inspectResult.stderr.split("\n").filter((line) => line.trim())
-  const onlyRemovedContainers = errorLines.every((line) => NO_SUCH_CONTAINER_PATTERN.test(line))
+  const onlyRemovedContainers =
+    errorLines.length > 0 && errorLines.every((line) => NO_SUCH_CONTAINER_PATTERN.test(line))
 
   return inspectResult.status === 0 || onlyRemovedContainers ? "none" : "unknown"
 }
