@@ -1110,21 +1110,23 @@ describe("runMemberAdd on a Docker Compose install", () => {
     ])
   })
 
-  it("refuses a name starting with a quote when the list is quoted, where it would close the quotes", async () => {
-    const { docker } = createMemberDocker({ lookups: [runningCompose()] })
+  it.each([
+    { label: "double", list: `"alex:${SECRET_A}"`, name: '"Bo"' },
+    { label: "single", list: `'alex:${SECRET_A}'`, name: "'Bo'" },
+  ])(
+    "refuses a name starting with the $label quote the list is in, which it would close",
+    async ({ list, name }) => {
+      const { docker } = createMemberDocker({ lookups: [runningCompose()] })
 
-    const added = await runAdd({
-      envContent: localEnv(`MEMBER_SECRETS="alex:${SECRET_A}"`),
-      docker,
-      name: "'Bo'",
-    })
+      const added = await runAdd({ envContent: localEnv(`MEMBER_SECRETS=${list}`), docker, name })
 
-    expect(added.exitCode).toBe(1)
-    expect(added.scripted.errors).toEqual([
-      `Docker Compose reads a $, a # after a space, or a quote at the start of the list in .env differently from the CLI, so it might not read "'Bo'" as written. Choose a name without them.`,
-    ])
-    expect(allOutput(added.scripted).includes(NEW_SECRET)).toBe(false)
-  })
+      expect(added.exitCode).toBe(1)
+      expect(added.scripted.errors).toEqual([
+        `Docker Compose reads a $, a # after a space, or a quote at the start of the list in .env differently from the CLI, so it might not read "${name}" as written. Choose a name without them.`,
+      ])
+      expect(allOutput(added.scripted).includes(NEW_SECRET)).toBe(false)
+    },
+  )
 
   it("refuses a name starting with a quote when it would start the list", async () => {
     const { docker } = createMemberDocker({ lookups: [runningCompose()] })
@@ -1221,7 +1223,7 @@ describe("runMemberAdd while Docker does not answer", () => {
     expect(added.exitCode).toBe(1)
     expect(added.envUnchanged).toBe(true)
     expect(added.scripted.errors).toEqual([
-      `A line in ${added.targetDir}/.env could set MEMBER_SECRETS in a form the CLI doesn't read (anything but MEMBER_SECRETS= at the very start of the line, such as export, a colon or a space around the name), and Docker Compose may read that line. Nothing was changed.\n` +
+      `A line in ${added.targetDir}/.env could set MEMBER_SECRETS in a form the CLI doesn't read, and Docker Compose may read that line. The CLI reads only MEMBER_SECRETS= at the very start of a line, with no export, colon or space around the name, no quote before it in a comment, and no carriage return or Unicode line break inside the value. Nothing was changed.\n` +
         "Run the command again once Docker answers: the CLI can then see whether it or Docker Compose runs this install.",
     ])
     expect(allOutput(added.scripted).includes(NEW_SECRET)).toBe(false)
@@ -1266,7 +1268,7 @@ describe("runMemberAdd with no container under the install's name", () => {
     expect(added.exitCode).toBe(1)
     expect(added.envUnchanged).toBe(true)
     expect(added.scripted.errors).toEqual([
-      `A line in ${added.targetDir}/.env could set MEMBER_SECRETS in a form the CLI doesn't read (anything but MEMBER_SECRETS= at the very start of the line, such as export, a colon or a space around the name), and Docker Compose may read that line. Nothing was changed.\n` +
+      `A line in ${added.targetDir}/.env could set MEMBER_SECRETS in a form the CLI doesn't read, and Docker Compose may read that line. The CLI reads only MEMBER_SECRETS= at the very start of a line, with no export, colon or space around the name, no quote before it in a comment, and no carriage return or Unicode line break inside the value. Nothing was changed.\n` +
         noContainerRemedy(added.targetDir),
     ])
   })

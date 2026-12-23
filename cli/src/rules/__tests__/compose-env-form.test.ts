@@ -99,6 +99,10 @@ describe("findComposeFormProblem", () => {
     },
     { label: "a bare mention with no equals sign", line: "NOTE=see MEMBER_SECRETS" },
     {
+      label: "a comment whose quote comes after the name",
+      line: `# MEMBER_SECRETS="alex:<secret>"`,
+    },
+    {
       label: "a comment indented with a next-line character",
       line: `${String.fromCodePoint(0x85)}# MEMBER_SECRETS=alex:<secret>`,
     },
@@ -119,10 +123,24 @@ describe("findComposeFormProblem", () => {
     },
   )
 
-  it("finds another form in a comment line whose quote can close an earlier value", () => {
+  it.each([
+    { label: "double quote", quote: '"' },
+    { label: "single quote", quote: "'" },
+  ])(
+    "finds another form in a comment line whose $label can close an earlier value",
+    ({ quote }) => {
+      expect(
+        findComposeFormProblem(
+          `MEMBER_SECRETS=sam:${SECRET_B}\nNOTE=${quote}abc\n#${quote}MEMBER_SECRETS=bo:${SECRET_A}\n`,
+        ),
+      ).toEqual({ kind: "other-form" })
+    },
+  )
+
+  it("finds another form in a comment line whose quote stands between two mentions of the name", () => {
     expect(
       findComposeFormProblem(
-        `MEMBER_SECRETS=sam:${SECRET_B}\nNOTE="abc\n#"MEMBER_SECRETS=bo:${SECRET_A}\n`,
+        `MEMBER_SECRETS=sam:${SECRET_B}\nNOTE="abc\n# MEMBER_SECRETS note " MEMBER_SECRETS=bo:${SECRET_A}\n`,
       ),
     ).toEqual({ kind: "other-form" })
   })

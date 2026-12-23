@@ -19,9 +19,9 @@ const COMPOSE_SPECIAL_TEXT_INSIDE = /\$| #/
 
 /**
  * Matches a line that could set MEMBER_SECRETS: the name as a whole word,
- * then any characters a name can't hold, then = or :. It also matches a
- * mention inside another value, so it matches whatever spaces Compose skips
- * around the name.
+ * then any characters a name can't hold, then = or :. Because that run allows
+ * any such characters, it matches whatever spaces Compose skips around the
+ * name, and also a mention inside another value.
  */
 const MEMBER_SECRETS_ASSIGNMENT = /(?:^|[^A-Za-z0-9_])MEMBER_SECRETS[^A-Za-z0-9_]*[:=]/
 
@@ -79,14 +79,14 @@ const findSpecialEntryName = (value: string): string | undefined => {
 
 /**
  * Whether a line, as Compose splits lines, could set MEMBER_SECRETS. A comment
- * line is skipped unless a quote stands before the name, since that quote can
- * close an earlier value Compose reads across lines and leave the rest as an
- * assignment.
+ * line is skipped unless a quote stands before the name's last mention, since
+ * that quote can close an earlier value Compose reads across lines and leave
+ * the rest as an assignment.
  */
 const couldSetMemberSecrets = (line: string): boolean => {
   if (!MEMBER_SECRETS_ASSIGNMENT.test(line)) return false
   if (!COMMENT_LINE.test(line)) return true
-  const textBeforeName = line.split("MEMBER_SECRETS")[0] ?? ""
+  const textBeforeName = line.slice(0, line.lastIndexOf("MEMBER_SECRETS"))
 
   return QUOTE.test(textBeforeName)
 }
