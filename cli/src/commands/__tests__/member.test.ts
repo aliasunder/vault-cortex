@@ -379,6 +379,33 @@ describe("runMemberAdd on a running install", () => {
     expect(calls).toEqual(["lookup:vault-cortex", "rm:vault-cortex", "run:vault-cortex"])
   })
 
+  it("reads the age of the remote server image on a remote install", async () => {
+    const { targetDir, envFilePath } = makeInstall(remoteEnv("https://vault.example.com"))
+    const imageCreatedAt = vi.fn(() => "2026-12-11T20:04:31.123456789Z")
+    const { docker } = createMemberDocker({
+      lookups: [runningRemote],
+      overrides: { imageCreatedAt },
+    })
+
+    const exitCode = await runMemberAdd(
+      "alex",
+      { dir: targetDir },
+      {
+        prompts: createScriptedPrompts().prompts,
+        docker,
+        fetchFn: fetchOk,
+        outputIsTerminal: true,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(imageCreatedAt).toHaveBeenCalledTimes(1)
+    expect(imageCreatedAt).toHaveBeenCalledWith(REMOTE_IMAGE)
+    expect(readFileSync(envFilePath, "utf8")).toBe(
+      remoteEnv("https://vault.example.com", `MEMBER_SECRETS=alex:${NEW_SECRET}`),
+    )
+  })
+
   it("exits 1 and says the server may still be starting when the health wait runs out", async () => {
     const { targetDir } = makeInstall(localEnv())
     const { docker } = createMemberDocker({ lookups: [runningCli] })
@@ -1259,7 +1286,8 @@ describe("runMemberAdd while Docker does not answer", () => {
     expect(added.scripted.warnings).toEqual([
       LOOPBACK_NOTE,
       `Added alex to ${added.targetDir}/.env, but Docker did not answer, so the CLI couldn't check the server. It takes effect when the server is next re-created from .env; a container Docker resumes keeps the old settings, without alex. Once Docker answers, apply it:\n` +
-        `  CLI install:     npx vault-cortex@latest restart --dir '${added.targetDir}' (or upgrade, when its server is older than 1.5.0)\n` +
+        `  CLI install:     npx vault-cortex@latest restart --dir '${added.targetDir}'\n` +
+        "                   (or upgrade, when its server is older than 1.5.0)\n" +
         "  Compose install: docker compose up -d in its folder, as its setup guide shows: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#restart",
     ])
     expect(added.scripted.outros).toEqual(["Member added."])

@@ -409,7 +409,8 @@ describe("describeAdditionWithoutDocker", () => {
       }),
     ).toBe(
       `Added alex to /srv/vault-cortex/.env, but ${status}, so the CLI couldn't check the server. It takes effect when the server is next re-created from .env; a container Docker resumes keeps the old settings, without alex. Once Docker answers, apply it:\n` +
-        "  CLI install:     npx vault-cortex@latest restart --dir '/srv/vault-cortex' (or upgrade, when its server is older than 1.5.0)\n" +
+        "  CLI install:     npx vault-cortex@latest restart --dir '/srv/vault-cortex'\n" +
+        "                   (or upgrade, when its server is older than 1.5.0)\n" +
         "  Compose install: docker compose up -d in its folder, as its setup guide shows: https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#restart",
     )
   })

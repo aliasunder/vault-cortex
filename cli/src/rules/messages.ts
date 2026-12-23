@@ -1124,7 +1124,8 @@ export const describeAdditionWithoutDocker = (params: {
   const { shownName, targetDir, mode, daemonStatus } = params
   return (
     `Added ${shownName} to ${targetDir}/.env, but ${describeUnavailableDocker(daemonStatus)}, so the CLI couldn't check the server. It takes effect when the server is next re-created from .env; a container Docker resumes keeps the old settings, without ${shownName}. Once Docker answers, apply it:\n` +
-    `  CLI install:     ${vaultCortexCommand("restart", targetDir)} (or upgrade, when its server is older than 1.5.0)\n` +
+    `  CLI install:     ${vaultCortexCommand("restart", targetDir)}\n` +
+    "                   (or upgrade, when its server is older than 1.5.0)\n" +
     describeComposeApplyLine(mode)
   )
 }
