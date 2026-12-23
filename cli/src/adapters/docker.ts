@@ -633,10 +633,9 @@ export const parsePublishedHostPorts = (params: {
   stderr: string
 }): ReadonlyArray<PublishedPort> | undefined => {
   const { containerIds, stdout, stderr } = params
-  const outputLines = readOutputLines(stdout)
-  const records = outputLines.map(readPublishedPortsLine).filter((record) => record !== undefined)
-
-  if (records.length !== outputLines.length) return undefined
+  const records = readOutputLines(stdout)
+    .map(readPublishedPortsLine)
+    .filter((record) => record !== undefined)
   const accountedIds = [
     ...records.map((record) => record.containerId),
     ...readRemovedContainerIds(stderr),
