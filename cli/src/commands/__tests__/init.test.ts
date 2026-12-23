@@ -4435,8 +4435,7 @@ describe("runInit's start offer on an install the CLI does not run", () => {
         "  docker compose up -d   start the server, or apply a changed .env\n" +
         "  docker compose pull    run this first to upgrade\n" +
         `Setup guide: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#updating\n` +
-        "To have the CLI run it instead, stop the project with docker compose down and the same files and options, then run:\n" +
-        `  npx vault-cortex@latest start --dir '${targetDir}'`,
+        "To have the CLI run it instead: https://github.com/aliasunder/vault-cortex/blob/main/cli/README.md#compose-installs",
     ])
     expect(recording.calls).toEqual([])
     expect(scripted.prints[0]).toContain(

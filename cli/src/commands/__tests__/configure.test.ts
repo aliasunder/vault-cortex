@@ -662,14 +662,13 @@ describe("runConfigure with picked settings", () => {
 describe("runConfigure on an install the CLI does not run", () => {
   const LOCAL_GUIDE = "https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md"
 
-  const composeRefusal = (lead: string, targetDir: string): string => {
+  const composeRefusal = (lead: string): string => {
     return (
       `${lead}, so the CLI leaves the server to Compose. Run these with the Compose files and options you started it with:\n` +
       "  docker compose up -d   start the server, or apply a changed .env\n" +
       "  docker compose pull    run this first to upgrade\n" +
       `Setup guide: ${LOCAL_GUIDE}#updating\n` +
-      "To have the CLI run it instead, stop the project with docker compose down and the same files and options, then run:\n" +
-      `  npx vault-cortex@latest start --dir '${targetDir}'`
+      "To have the CLI run it instead: https://github.com/aliasunder/vault-cortex/blob/main/cli/README.md#compose-installs"
     )
   }
 
@@ -700,7 +699,7 @@ describe("runConfigure on an install the CLI does not run", () => {
 
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
-      composeRefusal(`Docker Compose runs this install from ${targetDir}`, targetDir),
+      composeRefusal(`Docker Compose runs this install from ${targetDir}`),
     ])
     expect(calls).toEqual(["inspect:vault-cortex"])
     expect(readFileSync(envFilePath, "utf8")).toBe(LOCAL_ENV_CONTENT)
@@ -724,7 +723,6 @@ describe("runConfigure on an install the CLI does not run", () => {
     expect(scripted.errors).toEqual([
       composeRefusal(
         `A Docker Compose project, which may be stopped, uses ${targetDir} or its .env`,
-        targetDir,
       ),
     ])
     expect(calls).toEqual(["inspect:vault-cortex"])
@@ -835,7 +833,7 @@ describe("runConfigure on an install the CLI does not run", () => {
 
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
-      composeRefusal(`Docker Compose runs this install from ${targetDir}`, targetDir),
+      composeRefusal(`Docker Compose runs this install from ${targetDir}`),
     ])
     expect(readFileSync(envFilePath, "utf8")).toBe(LOCAL_ENV_CONTENT)
   })
@@ -873,7 +871,7 @@ describe("runConfigure on an install the CLI does not run", () => {
       LOCAL_ENV_CONTENT.replace("MEMORY_ENABLED=true", "MEMORY_ENABLED=false"),
     )
     expect(scripted.errors).toEqual([
-      composeRefusal(`Docker Compose runs this install from ${targetDir}`, targetDir),
+      composeRefusal(`Docker Compose runs this install from ${targetDir}`),
     ])
   })
 })

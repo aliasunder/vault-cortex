@@ -401,8 +401,9 @@ export const buildInUseNameQuestion = (params: {
 
 /**
  * Said by init, before it asks for another name, when Docker Compose runs the
- * container under the requested one or the container keeps its data off the
- * CLI's volumes. The start would refuse to replace either.
+ * container under the requested one, or the container is not on the volumes this
+ * setup would use, as with an install of the other mode. The start would refuse
+ * to replace either.
  */
 export const describeNameHeldElsewhere = (requestedName: string): string => {
   return (
@@ -465,6 +466,10 @@ export const buildContainerRemovalFailedMessage = (instanceName: string): string
   return `Could not remove the container — check: docker rm -f ${instanceName}`
 }
 
+/** The steps from Compose to the CLI. They warn about data a wrong docker compose down would delete or leave behind. */
+const COMPOSE_TO_CLI_GUIDE_URL =
+  "https://github.com/aliasunder/vault-cortex/blob/main/cli/README.md#compose-installs"
+
 /** Said beside a docker compose command, because one run without the project's own files and options acts on another project. */
 const WITH_COMPOSE_OPTIONS = "with the Compose files and options you started it with"
 
@@ -493,8 +498,7 @@ export const describeComposeInstallRefusal = (params: {
     "  docker compose up -d   start the server, or apply a changed .env",
     "  docker compose pull    run this first to upgrade",
     `Setup guide: ${SETUP_GUIDE_URLS[mode]}${UPDATING_SECTION}`,
-    "To have the CLI run it instead, stop the project with docker compose down and the same files and options, then run:",
-    `  ${vaultCortexCommand("start", targetDir)}`,
+    `To have the CLI run it instead: ${COMPOSE_TO_CLI_GUIDE_URL}`,
   ].join("\n")
 }
 
