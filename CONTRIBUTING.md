@@ -670,17 +670,21 @@ surfaces. Use existing entries as a pattern:
    - Each new Variable or Secret gets a row in its table under
      [DEPLOY.md → CI/CD configuration](./DEPLOY.md#cicd-configuration).
 8. **Hosted templates** (`render.yaml` and the
-   [Railway template](#railway-template) table below) — only for a var the
-   image needs at boot or that has no derivation; optional vars are documented
-   in both guides' Configuration sections by reference to the remote guide's
-   table.
+   [Railway template](#railway-template) table below) — the Render and
+   Railway guides' Configuration sections cover an optional var by reference
+   to the remote guide's table, so add a var to the templates only when one of
+   these holds:
+   - the image needs it at boot, or it has no derivation
+   - the maintainer chooses to pre-fill it with the image's default, so a
+     user can edit it in place
 9. **Registry manifest** (`server.json`) — an `environmentVariables` entry
    for a setting the `:latest` image reads, container-internal vars excepted.
    No drift test checks it.
 
 CI drift tests in `cli/src/rules/__tests__/templates.test.ts` catch omissions in
 the compose files, `.env.example` files and CLI templates (steps 2–4) after the
-fact, and pin the committed hosted templates (step 8).
+fact, and pin `render.yaml` and the [Railway template](#railway-template)
+table (step 8).
 
 ## Railway template
 
@@ -698,7 +702,8 @@ these are its settings:
 | Healthcheck path  | `/healthz`                                            |
 | Restart policy    | On failure (Railway's default)                        |
 
-Variables, in the order the deploy form shows them (everything after the six inputs sits under **Pre-Configured Environment Variables**, collapsed):
+Variables, in the order the deploy form shows them (everything after the six
+inputs sits under **Pre-Configured Environment Variables**, collapsed):
 
 | Variable                          | Value                                 | Description shown on the deploy form                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | --------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -718,17 +723,23 @@ Variables, in the order the deploy form shows them (everything after the six inp
 | `EMBEDDING_ENABLED`               | `true`                                | Semantic search. Set false to skip the models and use keyword search only — fits in much less memory                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `READONLY_MODE`                   | `false`                               | Set true to hide every tool that changes the vault — clients can only read and search                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `FILE_TOOLS_ENABLED`              | `true`                                | vault_read_file, vault_write_file, vault_delete_file, vault_move_file and vault_list_files. Set false to hide them                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `UPLOAD_LINKS_ENABLED`            | `false`                               | Set true to let an agent that can run curl save a large image, PDF or text file straight from its machine, without sending it through the conversation. The agent gets a one-time link for one file, which works without your MCP token and has to be used within 3 minutes. It needs FILE_TOOLS_ENABLED on, and READONLY_MODE hides it                                                                                                                                                                                                                                                              |
 | `SYNC_MODE`                       | `bidirectional`                       | Sync direction: bidirectional, pull-only (edits made on the server stay on the server and are never uploaded), or mirror-remote (Obsidian Sync overwrites edits made on the server, so the server always matches your vault). An invalid value stops the container at boot                                                                                                                                                                                                                                                                                                                           |
 | `CONFLICT_STRATEGY`               | `merge`                               | Obsidian Sync conflict resolution: merge integrates changes automatically; conflict writes a separate conflict file                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 Any edit to these two tables is a change to the live template, whether it is
 the image tag, a variable's presence, default or description, the port, or the
 health path. No test checks the live template, and only the maintainer can
-re-publish it, so a pull request that edits either table says so in its
-description; the maintainer re-publishes the template in the Composer when the
-pull request merges (its Apply is the publish, with no separate step), or the
-deploy form keeps showing the old text. Existing deployments keep their
-settings until their owners redeploy.
+re-publish it:
+
+1. A pull request that edits either table says so in its description.
+2. When the pull request merges, the maintainer re-publishes the template in
+   the Composer. Clicking Apply there publishes it; there is no separate
+   publish step.
+
+Until the re-publish, the deploy form keeps offering the old template. A
+re-publish reaches new deployments only, because Railway sends no update to a
+deployment made from a Docker-image template.
 
 ## Adding a hosting platform
 
