@@ -865,6 +865,24 @@ const inspectContainers = (
   return containers.length > 0 ? containers : undefined
 }
 
+/** One read of the ports every container publishes, or undefined when Docker's answer can't be read. */
+const readPublishedHostPorts = (): ReadonlyArray<PublishedPort> | undefined => {
+  const containerIds = listContainerIds()
+
+  if (!containerIds) return undefined
+  if (containerIds.length === 0) return []
+  const inspectResult = runContainerInspect({
+    format: PUBLISHED_PORTS_FORMAT,
+    namesOrIds: containerIds,
+  })
+
+  if (inspectResult.status !== 0) return undefined
+  return parsePublishedHostPorts({
+    containerCount: containerIds.length,
+    stdout: inspectResult.stdout,
+  })
+}
+
 /**
  * The paths a Compose label could hold for a folder: the folder as resolved,
  * and with its links followed when that can be read. Compose stores the path
@@ -1015,22 +1033,9 @@ export const createDockerRunner = (): DockerRunner => ({
     if (workingDirLookup !== "none") return workingDirLookup
     return lookUpComposeEnvFileLabels(folderPaths.map((folderPath) => join(folderPath, ".env")))
   },
-  publishedHostPorts: () => {
-    const containerIds = listContainerIds()
-
-    if (!containerIds) return undefined
-    if (containerIds.length === 0) return []
-    const inspectResult = runContainerInspect({
-      format: PUBLISHED_PORTS_FORMAT,
-      namesOrIds: containerIds,
-    })
-
-    if (inspectResult.status !== 0) return undefined
-    return parsePublishedHostPorts({
-      containerCount: containerIds.length,
-      stdout: inspectResult.stdout,
-    })
-  },
+  // Read once more when the first read fails: a container of any app removed
+  // between the list and the inspect fails it, and a start would then refuse.
+  publishedHostPorts: () => readPublishedHostPorts() ?? readPublishedHostPorts(),
   listContainers: () => {
     const containerIds = listContainerIds()
 

@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process"
 import {
   chmodSync,
+  existsSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -786,17 +787,38 @@ describe("publishedHostPorts", () => {
     expect(createDockerRunner().publishedHostPorts()).toBeUndefined()
   })
 
-  it("answers undefined when a container removed after the listing makes inspect exit 1", () => {
-    installFakeDocker(
+  it("reads again when a container removed after the listing makes inspect exit 1", () => {
+    const binDir = installFakeDocker(
       [
-        'if [ "$2" = "ls" ]; then echo aa11; echo bb22; exit 0; fi',
+        'if [ "$2" = "ls" ]; then echo aa11; [ -e "$0.removed" ] || echo bb22; exit 0; fi',
         'echo \'/kept true {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}\'',
+        '[ -e "$0.removed" ] && exit 0',
+        ': > "$0.removed"',
         "echo 'Error response from daemon: No such container: bb22' >&2",
         "exit 1",
       ].join("\n"),
     )
 
+    expect(createDockerRunner().publishedHostPorts()).toEqual([
+      { hostPort: 8000, containerName: "kept", hostAddress: "", protocol: "tcp", running: true },
+    ])
+    // The first inspect did fail, which is what leaves this file behind.
+    expect(existsSync(join(binDir, "docker.removed"))).toBe(true)
+  })
+
+  it("answers undefined when the second read fails too", () => {
+    installFakeDocker(
+      [
+        'if [ "$2" = "ls" ]; then echo aa11; echo bb22; exit 0; fi',
+        'echo \'/kept true {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}\'',
+        "echo 'Error response from daemon: context deadline exceeded' >&2",
+        "exit 1",
+      ].join("\n"),
+    )
+    vi.mocked(spawnSync).mockClear()
+
     expect(createDockerRunner().publishedHostPorts()).toBeUndefined()
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(4)
   })
 
   it("reads a ports inspect larger than Node's 1 MiB default buffer", () => {
