@@ -3,10 +3,11 @@
 
 import type { McpServer, ToolCallback } from "@modelcontextprotocol/server"
 import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
+import type { UploadLinks } from "../uploads/upload-links.js"
 import type { SearchIndex } from "../search/search-index.js"
 import type { VaultConfig } from "../config.js"
 import type { Logger } from "../../logger.js"
-import { TOOL_REGISTRY, TOOL_REGISTRY_BY_NAME } from "./tool-registry.js"
+import { TOOL_NAMES, TOOL_REGISTRY, TOOL_REGISTRY_BY_NAME } from "./tool-registry.js"
 import type { RegistryEntry, ToolGroup, ToolName } from "./tool-registry.js"
 import { createToolAvailability } from "./utils/tool-availability.js"
 import { createSafeHandlers, createStrictInputObject } from "./tools/tool-helpers.js"
@@ -18,15 +19,23 @@ import { registerDailyNoteTools } from "./tools/daily-note-tools.js"
 import { registerTaskTools } from "./tools/task-tools.js"
 import { registerAssetTools } from "./tools/asset-tools.js"
 
+/** Upload links write through vault_write_file's checks, so the link tool is
+ *  served only with UPLOAD_LINKS_ENABLED and while vault_write_file is not
+ *  disabled; READONLY_MODE removes both through their annotations. */
+const uploadLinksServed = (config: VaultConfig): boolean => {
+  return config.uploadLinksEnabled && !config.disabledTools.has(TOOL_NAMES.VAULT_WRITE_FILE)
+}
+
 /** One AND-chain of independent predicates over the registry decides the
  *  tool surface. Each axis contributes one predicate: the flag-gated groups
- *  (memory, asset), read-only mode — which keeps exactly the tools whose own
+ *  (memory, asset), the upload-link setting, read-only mode — which keeps exactly the tools whose own
  *  `readOnlyHint` annotation says they don't write — and the DISABLED_TOOLS
  *  per-tool list. Subtractive only: no predicate can re-enable a tool
  *  another predicate removed. */
 const isEntryEnabled = (entry: RegistryEntry, config: VaultConfig): boolean => {
   if (entry.group === "memory" && !config.memoryEnabled) return false
   if (entry.group === "asset" && !config.fileToolsEnabled) return false
+  if (entry.name === TOOL_NAMES.VAULT_GET_UPLOAD_LINK && !uploadLinksServed(config)) return false
   if (config.readOnlyMode && !entry.annotations.readOnlyHint) return false
   if (config.disabledTools.has(entry.name)) return false
   return true
@@ -97,6 +106,7 @@ export const registerTools = (params: {
   vaultPath: string
   search: SearchIndex
   pdfExtractor: PdfExtractor
+  uploadLinks: UploadLinks
   logger: Logger
   config: VaultConfig
   approvedBy: string | undefined
@@ -118,6 +128,7 @@ export const registerTools = (params: {
     vaultPath: params.vaultPath,
     search: params.search,
     pdfExtractor: params.pdfExtractor,
+    uploadLinks: params.uploadLinks,
     config: params.config,
     approvedBy: params.approvedBy,
   }

@@ -17,7 +17,11 @@ import { trashSweeper } from "./vault-operations/trash-sweeper.js"
 import { watchVaultAndBuildIndex } from "./search/file-watcher.js"
 import { createOAuthProvider } from "./oauth/oauth-provider.js"
 import { createOAuthRoutes } from "./oauth/oauth-routes.js"
-import { createMcpRoutes } from "./mcp-core/mcp-routes.js"
+import { createMcpRoutes, MCP_JSON_BODY_LIMIT_BYTES } from "./mcp-core/mcp-routes.js"
+import { computeEnabledToolNames } from "./mcp-core/tool-definitions.js"
+import { TOOL_NAMES } from "./mcp-core/tool-registry.js"
+import { createUploadLinks } from "./uploads/upload-links.js"
+import { createUploadRoutes, UPLOAD_ROUTE_PATH } from "./uploads/upload-routes.js"
 import { renderSetupPage } from "./setup/pages/setup-page.js"
 import {
   loadConfig,
@@ -181,6 +185,7 @@ export const startServer = async (): Promise<void> => {
     fileToolsEnabled: config.fileToolsEnabled,
     readOnlyMode: config.readOnlyMode,
     cimdEnabled: config.cimdEnabled,
+    uploadLinksEnabled: config.uploadLinksEnabled,
     disabledTools: config.disabledTools.size > 0 ? [...config.disabledTools] : "none",
     memoryDir: config.memoryDir,
     embeddingEnabled: config.embeddingEnabled,
@@ -338,11 +343,35 @@ export const startServer = async (): Promise<void> => {
         `MCP_AUTH_TOKEN is shorter than ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters, so failed sign-in attempts on /mcp are rate-limited; a generated token needs no limiter`,
       )
     }
+    // Built even when the tool is not served, because every tool context
+    // carries the store; it then stays empty.
+    const uploadLinks = createUploadLinks({
+      vaultPath,
+      uploadUrl: `${serverUrl.origin}${UPLOAD_ROUTE_PATH}`,
+      maxFileBytes: config.maxFileBytes,
+      mcpJsonBodyLimitBytes: MCP_JSON_BODY_LIMIT_BYTES,
+    })
+
+    // Mounted only when the link tool is served, so with links off, in
+    // read-only mode or with vault_write_file disabled, PUT /upload is a 404
+    // like any unknown address.
+    if (computeEnabledToolNames(config).has(TOOL_NAMES.VAULT_GET_UPLOAD_LINK)) {
+      app.use(
+        createUploadRoutes({
+          vaultPath,
+          windowsBindMount: config.windowsBindMount,
+          uploadLinks,
+          resolveClientIp,
+          logger,
+        }),
+      )
+    }
     app.use(
       createMcpRoutes({
         vaultPath,
         search,
         pdfExtractor,
+        uploadLinks,
         serverUrl,
         tokenVerifier: oauthProvider,
         resolveApprovedBy: oauthProvider.resolveApprovedBy,

@@ -362,6 +362,7 @@ jobs:
           EMBEDDING_PASSAGE_PREFIX: ${{ vars.EMBEDDING_PASSAGE_PREFIX }}
           AUTHOR_PROPERTY: ${{ vars.AUTHOR_PROPERTY }}
           CIMD_ENABLED: ${{ vars.CIMD_ENABLED }}
+          UPLOAD_LINKS_ENABLED: ${{ vars.UPLOAD_LINKS_ENABLED }}
         run: |
           umask 077
           cat > "$RUNNER_TEMP/lightsail.env" <<EOF
@@ -414,6 +415,7 @@ jobs:
           if [ -n "$MEMBER_SECRETS" ]; then echo "MEMBER_SECRETS=$MEMBER_SECRETS" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$AUTHOR_PROPERTY" ]; then echo "AUTHOR_PROPERTY=$AUTHOR_PROPERTY" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$CIMD_ENABLED" ]; then echo "CIMD_ENABLED=$CIMD_ENABLED" >> "$RUNNER_TEMP/lightsail.env"; fi
+          if [ -n "$UPLOAD_LINKS_ENABLED" ]; then echo "UPLOAD_LINKS_ENABLED=$UPLOAD_LINKS_ENABLED" >> "$RUNNER_TEMP/lightsail.env"; fi
 
       - name: Ship compose + .env to instance
         if: ${{ !inputs.skip_instance }}

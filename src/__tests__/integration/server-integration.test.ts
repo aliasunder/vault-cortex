@@ -18,6 +18,7 @@ import { join } from "node:path"
 import { request as httpRequest } from "node:http"
 import { connect as connectTcp } from "node:net"
 import Database from "better-sqlite3"
+import { z } from "zod"
 import { statOrNull } from "../../utils/fs.js"
 import {
   ProtocolError,
@@ -1663,6 +1664,19 @@ describe.each([
       },
     )
 
+    it("serves no upload route while upload links are off", async () => {
+      const response = await fetch(`http://127.0.0.1:${port}/upload`, {
+        method: "PUT",
+        headers: { Authorization: "Bearer made-up-code" },
+        body: "text",
+      })
+
+      expect(response.status).toBe(404)
+      // Express's own 404 page, not the upload route's answer: its HTML
+      // wrapper is Express's to change, so only the line it names is pinned.
+      expect(await response.text()).toContain("Cannot PUT /upload")
+    })
+
     it("vault_delete_file — moves a written canvas to .trash/ and prunes its emptied folder", async () => {
       // The fixture vault's app.json sets "Move to Obsidian trash", so the file
       // lands in .trash/ with no retention record, as the note deletes do here
@@ -2311,13 +2325,18 @@ describe("READONLY_MODE=true", () => {
   let client: Client
   let cleanup: (() => Promise<void>) | undefined
   let vaultPath: string
+  let port: number
 
   beforeAll(async () => {
     const server = await startServer(await freePort(), {
       READONLY_MODE: "true",
+      // On as well, so these tests show read-only mode hides the link tool and
+      // mounts no upload route even when upload links are turned on.
+      UPLOAD_LINKS_ENABLED: "true",
     })
     cleanup = server.cleanup
     vaultPath = server.vaultPath
+    port = server.port
     client = await createTestClient(server.port)
   }, 30_000)
 
@@ -2354,6 +2373,19 @@ describe("READONLY_MODE=true", () => {
     const names = await promptNames(client)
     expect(names).toHaveLength(2)
     expect(names).toEqual(["daily-review", "vault-orientation"])
+  })
+
+  it("serves no upload route, though upload links are on", async () => {
+    const response = await fetch(`http://127.0.0.1:${port}/upload`, {
+      method: "PUT",
+      headers: { Authorization: "Bearer made-up-code" },
+      body: "text",
+    })
+
+    expect(response.status).toBe(404)
+    // Express's own 404 page, not the upload route's answer: its HTML wrapper
+    // is Express's to change, so only the line it names is pinned.
+    expect(await response.text()).toContain("Cannot PUT /upload")
   })
 
   it("read tools work", async () => {
@@ -2619,6 +2651,61 @@ describe("FILE_TOOLS_ENABLED=false", () => {
     const names = await promptNames(client)
     expect(names).toHaveLength(3)
     expect(names).toEqual(["daily-review", "memory-review", "vault-orientation"])
+  })
+})
+
+describe("UPLOAD_LINKS_ENABLED=true", () => {
+  let client: Client
+  let cleanup: (() => Promise<void>) | undefined
+  let vaultPath: string
+
+  beforeAll(async () => {
+    const server = await startServer(await freePort(), { UPLOAD_LINKS_ENABLED: "true" })
+    cleanup = server.cleanup
+    vaultPath = server.vaultPath
+    client = await createTestClient(server.port)
+  }, 30_000)
+
+  afterAll(async () => {
+    try {
+      if (client) await client.close()
+    } finally {
+      if (cleanup) await cleanup()
+    }
+  })
+
+  const uploadLinkSchema = z.object({
+    url: z.string(),
+    headers: z.object({ Authorization: z.string() }),
+  })
+
+  it("lists the default tools and vault_get_upload_link", async () => {
+    expect(await toolNames(client)).toEqual(
+      [...DEFAULT_TOOL_NAMES, "vault_get_upload_link"].toSorted(),
+    )
+  })
+
+  it("writes a PNG sent to the link vault_get_upload_link returns, byte for byte, once", async () => {
+    const path = "Scratch/uploaded.png"
+    onTestFinished(() => rm(join(vaultPath, path), { force: true }))
+    const pngBytes = Buffer.from(ONE_PIXEL_PNG_BASE64, "base64")
+    const sha256 = createHash("sha256").update(pngBytes).digest("hex")
+
+    const linkResult = await callTool({ client, name: "vault_get_upload_link", args: { path } })
+    const link = uploadLinkSchema.parse(JSON.parse(textContent(linkResult)))
+    const sendUpload = (): Promise<Response> => {
+      return fetch(link.url, { method: "PUT", headers: link.headers, body: pngBytes })
+    }
+    const uploaded = await sendUpload()
+    const uploadedText = await uploaded.text()
+    const reused = await sendUpload()
+
+    expect({ status: uploaded.status, text: uploadedText }).toEqual({
+      status: 200,
+      text: `Wrote ${path} (${pngBytes.length} bytes, SHA-256 ${sha256})\n`,
+    })
+    expect(reused.status).toBe(404)
+    await expect(readFile(join(vaultPath, path))).resolves.toEqual(pngBytes)
   })
 })
 

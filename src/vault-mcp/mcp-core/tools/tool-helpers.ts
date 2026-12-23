@@ -7,6 +7,7 @@
 import { z } from "zod"
 import type { CallToolResult } from "@modelcontextprotocol/server"
 import type { PdfExtractor } from "../../vault-operations/pdf-extractor.js"
+import type { UploadLinks } from "../../uploads/upload-links.js"
 import type { SearchIndex } from "../../search/search-index.js"
 import type { VaultConfig } from "../../config.js"
 import type { Logger } from "../../../logger.js"
@@ -68,6 +69,7 @@ export type ToolRegistrationContext = ToolAvailability &
     vaultPath: string
     search: SearchIndex
     pdfExtractor: PdfExtractor
+    uploadLinks: UploadLinks
     config: VaultConfig
     /** The name of the member who approved the client's sign-in, or
      *  undefined for MCP_AUTH_TOKEN and the static bearer. */

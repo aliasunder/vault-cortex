@@ -96,10 +96,14 @@ const toManifestPrompt = (prompt: Prompt): ManifestPrompt => {
  * tracks the same metadata as the npm package and the MCP registry entry.
  */
 export const buildLobehubManifest = async (): Promise<LobehubManifest> => {
-  // An empty env rather than process.env: MEMORY_ENABLED and FILE_TOOLS_ENABLED
-  // default on, so the listing advertises the full surface and whoever runs the
-  // sync can't narrow what gets published with their own shell exports.
-  const capture = await captureToolSurface({ name: "default", env: {} })
+  // A fixed env rather than process.env: MEMORY_ENABLED and FILE_TOOLS_ENABLED
+  // default on and the opt-in upload links are turned on, so the listing
+  // advertises the full surface and whoever runs the sync can't narrow what
+  // gets published with their own shell exports.
+  const capture = await captureToolSurface({
+    name: "upload-links",
+    env: { UPLOAD_LINKS_ENABLED: "true" },
+  })
 
   return {
     author: GITHUB_OWNER,

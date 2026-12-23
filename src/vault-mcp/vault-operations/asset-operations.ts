@@ -43,7 +43,8 @@ import type { Logger } from "../../logger.js"
 /**
  * Asset operations use-case — the grouped read/write/browse surface over the
  * vault's non-markdown files, composing vaultFs primitives with the parsers
- * and the image pipeline. Three operations share the domain:
+ * and the image pipeline. Four operations share the domain, and two path
+ * checks let an upload link judge a path before it has content:
  *
  * - `readAssetContent` dispatches one file to its most useful representation:
  *   images fitted to a byte budget, canvases linearized (or their raw JSON
@@ -54,11 +55,16 @@ import type { Logger } from "../../logger.js"
  *   base64 checked against its format, any other file from text, refusing
  *   malformed `.canvas`/`.json`/`.base` content and never saving text over an
  *   existing file the read side refuses as binary data.
+ * - `writeAssetBytes` does the same from an upload's raw bytes: an image or PDF
+ *   as it is, any other file as UTF-8 text.
  * - `buildAssetListing` browses many: extension- and glob-filtered, counted
  *   per extension over the full filtered set, and capped to a statted slice.
  *   There is no pagination — `limit` caps the returned entries, and
  *   counts/total over the full set tell the caller to narrow with
  *   folder, extensions or glob when the cap is hit.
+ * - `resolveWritableFilePath` refuses a path no file write may take, and
+ *   `isImageOrPdfPath` says whether a path takes raw bytes, which sets an
+ *   upload link's size limit.
  *
  * The tool layer maps results to MCP content blocks / wire JSON.
  */
@@ -409,6 +415,12 @@ const findBinaryFormatForPath = (kindPath: string): BinaryFileFormat | undefined
   return BINARY_FORMATS_BY_EXTENSION.get(posix.extname(kindPath).toLowerCase())
 }
 
+/** Whether a write to kindPath takes an image's or a PDF's bytes rather than
+ *  text. */
+const isImageOrPdfPath = (kindPath: string): boolean => {
+  return findBinaryFormatForPath(kindPath) !== undefined
+}
+
 declare global {
   // Node 26 has Uint8Array.fromBase64, which TypeScript's ES2025 lib does not
   // declare yet, so this adds it to the built-in constructor's interface.
@@ -448,16 +460,15 @@ type PreparedWrite =
   | Readonly<{ kind: "text"; content: string }>
   | Readonly<{ kind: "binary"; bytes: Uint8Array; format: BinaryFileFormat }>
 
-/** Decodes and checks an image's or PDF's base64 content: its leading bytes
- *  must be the extension's format, and its structure must reach that format's
- *  end, so a copy cut off partway is refused. */
+/** Checks an image's or PDF's bytes: their leading bytes must be the
+ *  extension's format, and their structure must reach that format's end, so a
+ *  copy cut off partway is refused. */
 const prepareBinaryWrite = (params: {
   path: string
   format: BinaryFileFormat
-  content: string
+  bytes: Uint8Array
 }): PreparedWrite => {
-  const { path, format } = params
-  const bytes = decodeBase64Content({ path, content: params.content })
+  const { path, format, bytes } = params
   const formatName = BINARY_FILE_FORMAT_NAMES[format]
   const detectedFormat = detectBinaryFileFormat(bytes)
 
@@ -480,6 +491,12 @@ const prepareBinaryWrite = (params: {
   }
 }
 
+const prepareTextWrite = (params: { kindPath: string; content: string }): PreparedWrite => {
+  assertNoControlCharacters(params.content, "content")
+  assertTextFileSyntax({ path: params.kindPath, content: params.content })
+  return { kind: "text", content: params.content }
+}
+
 /** Checks a write's content before any file access, by the kind kindPath's
  *  extension names: base64 for an image or a PDF, text for every other file. */
 const prepareWrite = (params: {
@@ -490,11 +507,41 @@ const prepareWrite = (params: {
   const { path, kindPath, content } = params
   const format = findBinaryFormatForPath(kindPath)
 
-  if (format) return prepareBinaryWrite({ path, format, content })
+  if (!format) return prepareTextWrite({ kindPath, content })
+  return prepareBinaryWrite({ path, format, bytes: decodeBase64Content({ path, content }) })
+}
 
-  assertNoControlCharacters(content, "content")
-  assertTextFileSyntax({ path: kindPath, content })
-  return { kind: "text", content }
+/** Resolves a path a file write may target, refusing a markdown note. Callers
+ *  judge the file's type by the returned path, the file the save writes, so a
+ *  trailing "/" or "/." on the path cannot hide a note, an image or a canvas.
+ *  The note check also ignores letter case: on a macOS or Windows bind mount,
+ *  "Plan.MD" opens the note "Plan.md". Reads keep the exact match, so a
+ *  "README.MD" that is not a note stays readable. */
+const resolveWritableFilePath = (params: { vaultPath: string; path: string }): string => {
+  const fullPath = resolveSafePath(params.vaultPath, params.path)
+
+  assertNotMarkdownNote({ resolvedPath: fullPath.toLowerCase(), path: params.path })
+  return fullPath
+}
+
+/** Checks an upload's raw bytes before any file access, by the kind kindPath's
+ *  extension names: an image or a PDF as is, every other file as UTF-8 text,
+ *  refused when the bytes are not UTF-8 so nothing is saved with replacement
+ *  characters. */
+const prepareBytesWrite = (params: {
+  path: string
+  kindPath: string
+  bytes: Uint8Array
+}): PreparedWrite => {
+  const { path, kindPath, bytes } = params
+  const format = findBinaryFormatForPath(kindPath)
+
+  if (format) return prepareBinaryWrite({ path, format, bytes })
+
+  const content = decodeUtf8OrNull(bytes)
+
+  if (content === null) throw new Error(`content for "${path}" is not valid UTF-8 text`)
+  return prepareTextWrite({ kindPath, content })
 }
 
 /** Refuses a write whose content kind differs from the kind of the name the
@@ -706,16 +753,30 @@ const writeAssetContent = async (
   logger: Logger,
 ): Promise<AssetWriteResult> => {
   const { vaultPath, path, overwrite, windowsBindMount } = params
-  const fullPath = resolveSafePath(vaultPath, path)
-
-  // The type checks read the resolved path, the file the save writes, so a
-  // trailing "/" or "/." on the path cannot hide a note, an image or a canvas.
-  // The note check also ignores letter case: on a macOS or Windows bind mount,
-  // "Plan.MD" opens the note "Plan.md". Reads keep the exact match, so a
-  // "README.MD" that is not a note stays readable.
-  assertNotMarkdownNote({ resolvedPath: fullPath.toLowerCase(), path })
-
+  const fullPath = resolveWritableFilePath({ vaultPath, path })
   const prepared = prepareWrite({ path, kindPath: fullPath, content: params.content })
+
+  return saveAsset({ vaultPath, path, fullPath, prepared, overwrite, windowsBindMount }, logger)
+}
+
+/** Creates or replaces a non-markdown file from an upload's raw bytes, with
+ *  writeAssetContent's checks: an image or PDF is checked as it is, any other
+ *  file as UTF-8 text. The bytes are saved as received: decodeUtf8OrNull keeps
+ *  a byte-order mark and refuses bytes that are not UTF-8, so the decoded text
+ *  re-encodes byte for byte. */
+const writeAssetBytes = async (
+  params: {
+    vaultPath: string
+    path: string
+    bytes: Uint8Array
+    overwrite: boolean
+    windowsBindMount: boolean
+  },
+  logger: Logger,
+): Promise<AssetWriteResult> => {
+  const { vaultPath, path, overwrite, windowsBindMount } = params
+  const fullPath = resolveWritableFilePath({ vaultPath, path })
+  const prepared = prepareBytesWrite({ path, kindPath: fullPath, bytes: params.bytes })
 
   return saveAsset({ vaultPath, path, fullPath, prepared, overwrite, windowsBindMount }, logger)
 }
@@ -822,5 +883,8 @@ const buildAssetListing = async (
 export const assetOperations = {
   readAssetContent,
   writeAssetContent,
+  writeAssetBytes,
+  resolveWritableFilePath,
+  isImageOrPdfPath,
   buildAssetListing,
 }

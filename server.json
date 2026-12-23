@@ -137,8 +137,13 @@
         },
         {
           "name": "FILE_TOOLS_ENABLED",
-          "description": "Enable or disable file tools (vault_read_file, vault_write_file, vault_delete_file, vault_move_file, vault_list_files). When false, file tools are hidden and server metadata omits file tool references.",
+          "description": "Enable or disable file tools (vault_read_file, vault_write_file, vault_delete_file, vault_move_file, vault_list_files, and vault_get_upload_link with UPLOAD_LINKS_ENABLED). When false, file tools are hidden and server metadata omits file tool references.",
           "default": "true"
+        },
+        {
+          "name": "UPLOAD_LINKS_ENABLED",
+          "description": "Add vault_get_upload_link and PUT /upload: one-time links that let an agent with curl save a file without sending its bytes through the conversation. The link's code is its only credential. Needs the file tools and vault_write_file.",
+          "default": "false"
         },
         {
           "name": "READONLY_MODE",
@@ -243,7 +248,7 @@
         },
         {
           "name": "MAX_FILE_BYTES",
-          "description": "Largest file vault_read_file will read, in bytes. Reading a larger file returns an error instead of content.",
+          "description": "Largest file vault_read_file will read, and largest image or PDF an upload link takes, in bytes; a link takes a text file up to 5 MB. Reading a larger file returns an error instead of content.",
           "default": "52428800",
           "format": "number"
         },

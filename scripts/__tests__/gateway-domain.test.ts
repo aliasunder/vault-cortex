@@ -257,7 +257,7 @@ describe("resolveGatewayDomain in sst.config.ts", () => {
     expect(sstConfigLines).toContain(
       "requestParameters: { ...originAccessParameters, ...gatewayDomain.requestParameters },",
     )
-    expect(routeLines).toHaveLength(5)
-    expect(routeTransformLines).toEqual(Array(5).fill("transform: routeTransform,"))
+    expect(routeLines).toHaveLength(6)
+    expect(routeTransformLines).toEqual(Array(6).fill("transform: routeTransform,"))
   })
 })

@@ -7,6 +7,9 @@ import { TOOL_NAMES } from "../tool-registry.js"
 import { recordingLogger } from "../prompts/__tests__/prompt-test-harness.js"
 import type { LogCall } from "../prompts/__tests__/prompt-test-harness.js"
 import { stubSearchIndex } from "./helpers/stub-search-index.js"
+import { createUploadLinks } from "../../uploads/upload-links.js"
+
+const TEST_UPLOAD_URL = "http://localhost:8000/upload"
 
 describe("createMcpServerFactory", () => {
   // A server is built for every request without a session, so a line at the
@@ -16,6 +19,12 @@ describe("createMcpServerFactory", () => {
       vaultPath: "/test-vault",
       search: stubSearchIndex(),
       pdfExtractor: unusedPdfExtractor,
+      uploadLinks: createUploadLinks({
+        vaultPath: "/test-vault",
+        uploadUrl: TEST_UPLOAD_URL,
+        maxFileBytes: 52_428_800,
+        mcpJsonBodyLimitBytes: 5_242_880,
+      }),
       config: loadConfig({}),
     })
     const logCalls: LogCall[] = []
@@ -36,6 +45,12 @@ describe("createMcpServerFactory", () => {
       vaultPath: "/test-vault",
       search: stubSearchIndex(),
       pdfExtractor: unusedPdfExtractor,
+      uploadLinks: createUploadLinks({
+        vaultPath: "/test-vault",
+        uploadUrl: TEST_UPLOAD_URL,
+        maxFileBytes: 52_428_800,
+        mcpJsonBodyLimitBytes: 5_242_880,
+      }),
       config: loadConfig({ DISABLED_TOOLS: Object.values(TOOL_NAMES).join(",") }),
     })
     const server = createMcpServer({ logger: recordingLogger([]), approvedBy: undefined })

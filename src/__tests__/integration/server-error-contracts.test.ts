@@ -6076,3 +6076,118 @@ describe("a damaged index row carries the index remedy", () => {
     })
   }, 30_000)
 })
+
+// ── Upload links ─────────────────────────────────────────────
+
+describe("refusals on a server that serves upload links", () => {
+  let linkClient: Client
+  let linkCleanup: (() => Promise<void>) | undefined
+  let linkVaultPath: string
+
+  beforeAll(async () => {
+    const server = await startServer(await freePort(), { UPLOAD_LINKS_ENABLED: "true" })
+    linkCleanup = server.cleanup
+    linkVaultPath = server.vaultPath
+    linkClient = await createTestClient(server.port)
+  }, 30_000)
+
+  afterAll(async () => {
+    try {
+      if (linkClient) await linkClient.close()
+    } finally {
+      if (linkCleanup) await linkCleanup()
+    }
+  })
+
+  const requestLink = (path: string): Promise<CallToolResult> => {
+    return callTool({ client: linkClient, name: "vault_get_upload_link", args: { path } })
+  }
+
+  it.each([
+    {
+      label: "a markdown note",
+      path: () => "Projects/alpha.MD",
+      text: () => '[Error]: not a file: "Projects/alpha.MD" is a markdown note',
+    },
+    {
+      label: "an absolute path",
+      path: () => `${linkVaultPath}/scan.pdf`,
+      text: () =>
+        `[Error]: absolute path blocked: "${linkVaultPath}/scan.pdf" must be vault-relative`,
+    },
+    {
+      label: "a path outside the vault",
+      path: () => "../scan.pdf",
+      text: () => '[Error]: path traversal blocked: "../scan.pdf" escapes vault root',
+    },
+    {
+      label: "a hidden path",
+      path: () => ".obsidian/scan.pdf",
+      text: () =>
+        '[Error]: hidden path blocked: ".obsidian/scan.pdf" targets a hidden file or folder',
+    },
+  ])("refuses $label", async ({ path, text }) => {
+    const result = await requestLink(path())
+
+    expect(result).toEqual({ content: [{ type: "text", text: text() }], isError: true })
+  })
+
+  it("refuses a path longer than any filesystem accepts", async () => {
+    // 4,096 bytes, one more than the longest path Linux accepts
+    const pathOverLimit = `${"a".repeat(4096 - 4)}.pdf`
+
+    const result = await requestLink(pathOverLimit)
+
+    expect(result).toEqual({
+      content: [
+        {
+          type: "text",
+          text: `[Error]: ENAMETOOLONG: name too long, '${pathOverLimit}'. ${PATH_TOO_LONG_REMEDY}`,
+        },
+      ],
+      isError: true,
+    })
+  })
+
+  it("refuses an 11th link while 10 are open", async () => {
+    for (let linkIndex = 0; linkIndex < 10; linkIndex += 1) {
+      const result = await requestLink(`Scratch/upload-${linkIndex}.png`)
+
+      if (result.isError) throw new Error(`link ${linkIndex} was refused: ${textContent(result)}`)
+    }
+
+    const result = await requestLink("Scratch/one-too-many.png")
+
+    expect(result).toEqual({
+      content: [
+        {
+          type: "text",
+          text: "[Error]: 10 upload links are already waiting or being uploaded; use one, or wait for one to expire",
+        },
+      ],
+      isError: true,
+    })
+  }, 30_000)
+
+  it("refuses a move that gives an image over the text-write limit another kind", async () => {
+    // One byte over 5 MiB, the largest file a client can write as text
+    const imageBytes = Buffer.alloc(5 * 1024 * 1024 + 1)
+    await writeFile(join(linkVaultPath, "large-photo.png"), imageBytes)
+
+    const result = await callTool({
+      client: linkClient,
+      name: "vault_move_file",
+      args: { old_path: "large-photo.png", new_path: "large-photo.txt" },
+    })
+
+    expect(result).toEqual({
+      content: [
+        {
+          type: "text",
+          text: '[Error]: cannot move "large-photo.png" to "large-photo.txt": it is 5242881 bytes, and an image or PDF over 5242880 bytes keeps an image or PDF extension',
+        },
+      ],
+      isError: true,
+    })
+  })
+})

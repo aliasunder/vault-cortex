@@ -4,7 +4,8 @@ import { createHash } from "node:crypto"
 import { once } from "node:events"
 import { createRequire } from "node:module"
 import { Worker } from "node:worker_threads"
-import { mkdtemp, rm, writeFile, mkdir, symlink, readFile } from "node:fs/promises"
+import { Stats } from "node:fs"
+import { mkdtemp, rm, writeFile, mkdir, symlink, readFile, stat } from "node:fs/promises"
 import { execFileSync } from "node:child_process"
 import { dirname, join, posix } from "node:path"
 import { tmpdir } from "node:os"
@@ -5616,7 +5617,8 @@ describe("rebuildFromVault filesystem failures", () => {
       await rebuilt.pdfPass
 
       expect(rebuilt.count).toBe(1)
-      expect(readSpy).toHaveBeenCalledWith(filePath, ...(fileName.endsWith(".pdf") ? [] : ["utf8"]))
+      // A note is read as UTF-8 text; a canvas and a PDF are read as bytes
+      expect(readSpy).toHaveBeenCalledWith(filePath, ...(fileName.endsWith(".md") ? ["utf8"] : []))
       expect(warnSpy).toHaveBeenCalledExactlyOnceWith(warning, {
         path: fileName,
         error: "[Error]: controlled read failure",
@@ -7976,6 +7978,30 @@ describe("link rows", () => {
         link_name: "plan.pdf",
       },
     ])
+  })
+
+  it("drops a canvas's links when it grows past the index limit and is indexed by name only", async () => {
+    const { searchIndex, readLinkRows } = await createLinkRowsIndex()
+    saveLinkTestCanvas(searchIndex, "board.canvas", [{ type: "file", file: "Plan.pdf" }])
+    // One byte over 5 MiB, a test-owned copy of the limit
+    const overLimitBytes = 5 * 1024 * 1024 + 1
+
+    expect(readLinkRows()).toEqual([
+      {
+        source: "board.canvas",
+        target: "Plan.pdf",
+        link_text: "Plan.pdf",
+        link_kind: "file-card",
+        link_name: "plan.pdf",
+      },
+    ])
+
+    searchIndex.upsertFileNameOnly(
+      { filePath: "board.canvas", fileStat: testStat(6000, overLimitBytes) },
+      logger,
+    )
+
+    expect(readLinkRows()).toEqual([])
   })
 })
 
@@ -13655,6 +13681,87 @@ describe("files indexed by name only", () => {
     ).toEqual([[], []])
     // A file inside a hidden folder gets no row, so its name never matches either
     expect(await searchPaths("hiddenshot")).toEqual([])
+  })
+
+  it("indexes a canvas over 5 MiB by its name only after a rebuild, with no links", async () => {
+    const planCard = {
+      id: "plan",
+      type: "file",
+      file: "Plan.pdf",
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+    }
+    const smallCanvas = JSON.stringify({ nodes: [planCard], edges: [] })
+    // A text card of 6 MiB puts the file past the 5 MiB canvas limit, a test-owned copy of it
+    const paddingCard = { id: "pad", type: "text", text: "x".repeat(6 * 1024 * 1024) }
+    const bigCanvas = JSON.stringify({
+      nodes: [planCard, { ...paddingCard, x: 0, y: 100, width: 100, height: 100 }],
+      edges: [],
+    })
+    const { database } = await createVaultIndex({
+      files: [
+        { path: "big.canvas", content: bigCanvas },
+        { path: "small.canvas", content: smallCanvas },
+      ],
+    })
+
+    expect(
+      database.prepare("SELECT path, title, content, bytes FROM file_content ORDER BY path").all(),
+    ).toEqual([
+      { path: "big.canvas", title: "big", content: "", bytes: Buffer.byteLength(bigCanvas) },
+      {
+        path: "small.canvas",
+        title: "small",
+        content: "# Canvas: 1 node, 0 edges\n\n[file] → Plan.pdf",
+        bytes: Buffer.byteLength(smallCanvas),
+      },
+    ])
+    expect(database.prepare("SELECT source, target FROM links ORDER BY source").all()).toEqual([
+      { source: "small.canvas", target: "Plan.pdf" },
+    ])
+  })
+
+  it("indexes a canvas that grew past 5 MiB after the rebuild statted it by its name only", async () => {
+    const planCard = {
+      id: "plan",
+      type: "file",
+      file: "Plan.pdf",
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+    }
+    // A text card of 6 MiB puts the file past the 5 MiB canvas limit, a test-owned copy of it
+    const paddingCard = { id: "pad", type: "text", text: "x".repeat(6 * 1024 * 1024) }
+    const grownCanvas = JSON.stringify({
+      nodes: [planCard, { ...paddingCard, x: 0, y: 100, width: 100, height: 100 }],
+      edges: [],
+    })
+    // The size the canvas had when the rebuild statted it, before it grew
+    const sizeAtStat = 1000
+    const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+    vi.mocked(stat).mockImplementation(async (requestedPath, options) => {
+      const fileStat = await actualFs.stat(requestedPath, options)
+      const isGrownCanvas = String(requestedPath).endsWith("/grown.canvas")
+
+      if (isGrownCanvas && fileStat instanceof Stats) fileStat.size = sizeAtStat
+      return fileStat
+    })
+    onTestFinished(() => vi.mocked(stat).mockRestore())
+    const warnSpy = vi.spyOn(logger, "warn")
+    onTestFinished(() => warnSpy.mockRestore())
+
+    const { database } = await createVaultIndex({
+      files: [{ path: "grown.canvas", content: grownCanvas }],
+    })
+
+    expect(
+      database.prepare("SELECT path, title, content, bytes FROM file_content ORDER BY path").all(),
+    ).toEqual([{ path: "grown.canvas", title: "grown", content: "", bytes: sizeAtStat }])
+    expect(database.prepare("SELECT source, target FROM links").all()).toEqual([])
+    expect(warnSpy).not.toHaveBeenCalled()
   })
 
   it("embeds a content-bearing file but no name-only file after a rebuild", async () => {

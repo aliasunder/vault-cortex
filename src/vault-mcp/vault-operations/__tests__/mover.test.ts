@@ -156,6 +156,7 @@ const setupVault = () => {
     backlinkSources?: string[]
     pruneEmptyFolders?: boolean
     windowsBindMount?: boolean
+    maxTextBytes?: number
   }) => {
     return mover.moveFile(
       {
@@ -169,6 +170,7 @@ const setupVault = () => {
         pruneEmptyFolders: params.pruneEmptyFolders ?? false,
         windowsBindMount: params.windowsBindMount ?? false,
         ...LOCAL_IMAGE_INPUTS,
+        ...(params.maxTextBytes && { maxTextBytes: params.maxTextBytes }),
       },
       logger,
     )
@@ -5938,6 +5940,194 @@ describe("moveFile — a rename that changes the extension", () => {
       updated_notes: ["Hub.md"],
       pruned_empty_folders: 0,
     })
+  })
+})
+
+describe("moveFile — an image or PDF over the text limit given another kind", () => {
+  const TEXT_LIMIT_BYTES = 16
+  const OVER_LIMIT_BYTES = Buffer.alloc(TEXT_LIMIT_BYTES + 1, "x")
+
+  it("refuses a spelling that is no image name but opens a stored image", async () => {
+    // "ı" (dotless i) upper-cases to "I", so a disk that compares names in upper
+    // case (NTFS) opens "big.gif" for "big.gıf"; the stub plays that disk
+    const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()
+    await writeBytes("big.gif", OVER_LIMIT_BYTES)
+    stubLstatAliases(new Map([[join(vault, "big.gıf"), join(vault, "big.gif")]]))
+
+    await expect(
+      moveFile({ oldPath: "big.gıf", newPath: "big.canvas", maxTextBytes: TEXT_LIMIT_BYTES }),
+    ).rejects.toThrow(
+      new Error(
+        'cannot move "big.gıf" to "big.canvas": it is 17 bytes, and an image or PDF over 16 bytes keeps an image or PDF extension',
+      ),
+    )
+    expect(await readBytes("big.gif")).toEqual(OVER_LIMIT_BYTES)
+    expect(await noteExists("big.canvas")).toBe(false)
+  })
+
+  it("refuses the move and leaves the file and its links as they were", async () => {
+    const { writeBytes, writeFixture, readBytes, readNote, moveFile, noteExists } = setupVault()
+    await writeBytes("Scans/scan.pdf", OVER_LIMIT_BYTES)
+    await writeFixture("Hub.md", "![[Scans/scan.pdf]]\n")
+
+    await expect(
+      moveFile({
+        oldPath: "Scans/scan.pdf",
+        newPath: "Boards/scan.canvas",
+        backlinkSources: ["Hub.md"],
+        maxTextBytes: TEXT_LIMIT_BYTES,
+      }),
+    ).rejects.toThrow(
+      new Error(
+        'cannot move "Scans/scan.pdf" to "Boards/scan.canvas": it is 17 bytes, and an image or PDF over 16 bytes keeps an image or PDF extension',
+      ),
+    )
+    expect(await readBytes("Scans/scan.pdf")).toEqual(OVER_LIMIT_BYTES)
+    expect(await noteExists("Boards/scan.canvas")).toBe(false)
+    expect(await readNote("Hub.md")).toBe("![[Scans/scan.pdf]]\n")
+  })
+
+  it("refuses the move of an image whose extension is in upper case", async () => {
+    const { writeBytes, readBytes, moveFile, noteExists } = setupVault()
+    await writeBytes("Photo.PNG", OVER_LIMIT_BYTES)
+
+    await expect(
+      moveFile({ oldPath: "Photo.PNG", newPath: "Photo.txt", maxTextBytes: TEXT_LIMIT_BYTES }),
+    ).rejects.toThrow(
+      new Error(
+        'cannot move "Photo.PNG" to "Photo.txt": it is 17 bytes, and an image or PDF over 16 bytes keeps an image or PDF extension',
+      ),
+    )
+    expect(await readBytes("Photo.PNG")).toEqual(OVER_LIMIT_BYTES)
+    expect(await noteExists("Photo.txt")).toBe(false)
+  })
+
+  it("reads the source's size while the move holds the source's lock", async () => {
+    const { vault, writeBytes, moveFile } = setupVault()
+    await writeBytes("scan.pdf", OVER_LIMIT_BYTES)
+    const sourceFullPath = join(vault, "scan.pdf")
+    const actualFsPromises =
+      await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+    // An upload that took the source's lock between the size read and the
+    // rename could grow the file after the check passed, so each stat of the
+    // source records whether a write could take that lock at that moment.
+    const sourceLockHeldAtStat: boolean[] = []
+    const isSourceLockHeld = (): boolean => {
+      try {
+        void withExclusiveFileLock(sourceFullPath, async () => {})
+        return false
+      } catch {
+        return true
+      }
+    }
+    vi.mocked(stat).mockImplementation(async (path, options) => {
+      if (path === sourceFullPath) sourceLockHeldAtStat.push(isSourceLockHeld())
+      return actualFsPromises.stat(path, options)
+    })
+    onTestFinished(() => vi.mocked(stat).mockRestore())
+
+    await expect(
+      moveFile({ oldPath: "scan.pdf", newPath: "scan.txt", maxTextBytes: TEXT_LIMIT_BYTES }),
+    ).rejects.toThrow(
+      new Error(
+        'cannot move "scan.pdf" to "scan.txt": it is 17 bytes, and an image or PDF over 16 bytes keeps an image or PDF extension',
+      ),
+    )
+    expect(sourceLockHeldAtStat).toEqual([true])
+  })
+
+  it("reports a missing image as not found", async () => {
+    const { moveFile, noteExists } = setupVault()
+
+    await expect(
+      moveFile({ oldPath: "missing.png", newPath: "missing.txt", maxTextBytes: TEXT_LIMIT_BYTES }),
+    ).rejects.toThrow(new Error('file not found: "missing.png"'))
+    expect(await noteExists("missing.txt")).toBe(false)
+  })
+
+  it("reports a folder named like a PDF as not found, whatever its size", async () => {
+    const { writeFixture, moveFile, folderExists } = setupVault()
+    // The child gives the folder a size over 1 byte on every filesystem,
+    // btrfs included, where an empty folder's size is 0.
+    await writeFixture("Scans.pdf/page.txt", "page")
+
+    await expect(
+      moveFile({ oldPath: "Scans.pdf", newPath: "Scans.txt", maxTextBytes: 1 }),
+    ).rejects.toThrow(new Error('file not found: "Scans.pdf"'))
+    expect(await folderExists("Scans.pdf/page.txt")).toBe(true)
+    expect(await folderExists("Scans.txt")).toBe(false)
+  })
+
+  it("moves a PDF exactly at the limit to another kind", async () => {
+    const { writeBytes, readBytes, moveFile } = setupVault()
+    const atLimitBytes = Buffer.alloc(TEXT_LIMIT_BYTES, "x")
+    await writeBytes("scan.pdf", atLimitBytes)
+
+    const result = await moveFile({
+      oldPath: "scan.pdf",
+      newPath: "scan.canvas",
+      maxTextBytes: TEXT_LIMIT_BYTES,
+    })
+
+    expect(result).toEqual({
+      moved_to: "scan.canvas",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+    expect(await readBytes("scan.canvas")).toEqual(atLimitBytes)
+  })
+
+  it.each([
+    { label: "another PDF name", newPath: "Archive/scan-2026.pdf" },
+    { label: "an image extension", newPath: "scan.png" },
+  ])("moves a PDF over the limit to $label", async ({ newPath }) => {
+    const { writeBytes, readBytes, moveFile } = setupVault()
+    await writeBytes("scan.pdf", OVER_LIMIT_BYTES)
+
+    const result = await moveFile({ oldPath: "scan.pdf", newPath, maxTextBytes: TEXT_LIMIT_BYTES })
+
+    expect(result).toEqual({
+      moved_to: newPath,
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+    expect(await readBytes(newPath)).toEqual(OVER_LIMIT_BYTES)
+  })
+
+  it("moves a file that is not an image or PDF over the limit to another kind", async () => {
+    const { writeBytes, readBytes, moveFile } = setupVault()
+    await writeBytes("rows.csv", OVER_LIMIT_BYTES)
+
+    const result = await moveFile({
+      oldPath: "rows.csv",
+      newPath: "rows.txt",
+      maxTextBytes: TEXT_LIMIT_BYTES,
+    })
+
+    expect(result).toEqual({
+      moved_to: "rows.txt",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+    expect(await readBytes("rows.txt")).toEqual(OVER_LIMIT_BYTES)
+  })
+
+  it("moves an image over the limit to another kind when no limit is given", async () => {
+    const { writeBytes, readBytes, moveFile } = setupVault()
+    await writeBytes("photo.png", OVER_LIMIT_BYTES)
+
+    const result = await moveFile({ oldPath: "photo.png", newPath: "photo.txt" })
+
+    expect(result).toEqual({
+      moved_to: "photo.txt",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+    expect(await readBytes("photo.txt")).toEqual(OVER_LIMIT_BYTES)
   })
 })
 
