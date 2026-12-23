@@ -33,7 +33,12 @@ const imageOutputFields = {
 
 /** A request as a caller queues it, before the parent sends it to the child. */
 const queuedRequestSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("index"), ...requestFields }),
+  z.object({
+    kind: z.literal("index"),
+    ...requestFields,
+    /** The page the read starts at, counted from 1. */
+    firstPage: z.number().int().positive(),
+  }),
   z.object({
     kind: z.literal("read"),
     ...requestFields,
@@ -120,7 +125,11 @@ export const pdfReplySchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("index-result"),
     requestId: requestIdSchema,
-    result: z.object({ text: z.string(), totalPages: z.number() }),
+    result: z.object({
+      text: z.string(),
+      totalPages: z.number(),
+      nextPage: z.number().int().positive().optional(),
+    }),
   }),
   z.object({
     kind: z.literal("read-result"),

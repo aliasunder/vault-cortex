@@ -442,7 +442,7 @@ describe("PDF extraction child", () => {
       cause: "[InvalidPDFException]: Invalid PDF structure.",
     })
     expect(await extractor.readText({ path: "good.pdf" }, logger)).toEqual(expected)
-    expect(await extractor.extractForIndex({ path: "good.pdf" }, logger)).toEqual({
+    expect(await extractor.extractForIndex({ path: "good.pdf", firstPage: 1 }, logger)).toEqual({
       status: "extracted",
       result: { text: "Title: (untitled) | Pages: 1\n\nHello PDF", totalPages: 1 },
     })
@@ -510,7 +510,7 @@ describe("PDF extraction child", () => {
     await mkdir(join(vaultPath, "a"))
     await writeFile(join(vaultPath, "a/b.pdf"), "not a PDF")
 
-    expect(await extractor.extractForIndex({ path: "a\\b.pdf" }, logger)).toEqual({
+    expect(await extractor.extractForIndex({ path: "a\\b.pdf", firstPage: 1 }, logger)).toEqual({
       status: "extracted",
       result: { text: "Title: (untitled) | Pages: 1\n\nHello PDF", totalPages: 1 },
     })
@@ -863,7 +863,7 @@ describe("PDF extraction ownership", () => {
   })
   it("rebuilds a library failure under its own name, then reuses the reader", async () => {
     const { extractor, child } = startControlledExtractor()
-    const request = extractor.extractForIndex({ path: "one.pdf" }, logger)
+    const request = extractor.extractForIndex({ path: "one.pdf", firstPage: 1 }, logger)
     const rejected = expect(request.catch(errorRecord)).resolves.toEqual({
       name: "UnknownErrorException",
       message: "controlled parser failure",
@@ -879,7 +879,7 @@ describe("PDF extraction ownership", () => {
     })
     await rejected
     expect(child.kill).not.toHaveBeenCalled()
-    const recovery = extractor.extractForIndex({ path: "next.pdf" }, logger)
+    const recovery = extractor.extractForIndex({ path: "next.pdf", firstPage: 1 }, logger)
     await vi.waitFor(() => expect(child.send).toHaveBeenCalledTimes(2))
     finishIndex(child, 1)
     expect(await recovery).toEqual({
@@ -951,7 +951,7 @@ describe("PDF extraction ownership", () => {
     })
     const { extractor, child } = startControlledExtractor()
     const launch = captureChildLaunch(child)
-    const result = extractor.extractForIndex({ path: "one.pdf" }, logger)
+    const result = extractor.extractForIndex({ path: "one.pdf", firstPage: 1 }, logger)
     await ready(child)
     finishIndex(child, 0)
     await result
@@ -1322,7 +1322,7 @@ describe("PDF extraction ownership", () => {
       child.emit("exit", null, "SIGKILL")
       await closing
     })
-    const held = extractor.extractForIndex({ path: "held.pdf" }, logger)
+    const held = extractor.extractForIndex({ path: "held.pdf", firstPage: 1 }, logger)
     const read = extractor.readText({ path: "read.pdf" }, logger)
     await ready(child)
     await vi.waitFor(() => expect(child.send).toHaveBeenCalledTimes(1))
@@ -1348,6 +1348,7 @@ describe("PDF extraction ownership", () => {
     expect(child.send).toHaveBeenLastCalledWith(
       {
         kind: "index",
+        firstPage: 1,
         path: "held.pdf",
         vaultPath: "/vault",
         maxFileBytes: 1_000_000,
@@ -1362,8 +1363,8 @@ describe("PDF extraction ownership", () => {
 
   it("runs a queued read before queued indexing after the current extraction", async () => {
     const { extractor, child } = startControlledExtractor()
-    const active = extractor.extractForIndex({ path: "active.pdf" }, logger)
-    const queued = extractor.extractForIndex({ path: "queued.pdf" }, logger)
+    const active = extractor.extractForIndex({ path: "active.pdf", firstPage: 1 }, logger)
+    const queued = extractor.extractForIndex({ path: "queued.pdf", firstPage: 1 }, logger)
     const read = extractor.readText({ path: "read.pdf", startLine: 2, limit: 3 }, logger)
     await ready(child)
     expect(child.send).toHaveBeenCalledTimes(1)
@@ -1394,7 +1395,7 @@ describe("PDF extraction ownership", () => {
     vi.useFakeTimers()
     const { extractor, child } = startControlledExtractor()
     const active = extractor.readText({ path: "active.pdf" }, logger)
-    const queued = extractor.extractForIndex({ path: "queued.pdf" }, logger)
+    const queued = extractor.extractForIndex({ path: "queued.pdf", firstPage: 1 }, logger)
     const first = extractor.readText({ path: "first.pdf" }, logger)
     const second = extractor.readText({ path: "second.pdf" }, logger)
     const third = extractor.readText({ path: "third.pdf" }, logger)
@@ -1416,6 +1417,7 @@ describe("PDF extraction ownership", () => {
     expect(child.send).toHaveBeenLastCalledWith(
       {
         kind: "index",
+        firstPage: 1,
         path: "queued.pdf",
         vaultPath: "/vault",
         maxFileBytes: 1_000_000,
@@ -1433,12 +1435,18 @@ describe("PDF extraction ownership", () => {
 
   it("coalesces only the queued index update for the same PDF", async () => {
     const { extractor, child } = startControlledExtractor()
-    const active = extractor.extractForIndex({ path: "same.pdf" }, logger)
-    const otherPath = extractor.extractForIndex({ path: "other.pdf" }, logger)
+    const active = extractor.extractForIndex({ path: "same.pdf", firstPage: 1 }, logger)
+    const otherPath = extractor.extractForIndex({ path: "other.pdf", firstPage: 1 }, logger)
     const samePathRead = extractor.readText({ path: "same.pdf" }, logger)
-    const oldUpdate = extractor.extractForIndex({ path: "same.pdf", coalesce: true }, logger)
+    const oldUpdate = extractor.extractForIndex(
+      { path: "same.pdf", firstPage: 1, coalesce: true },
+      logger,
+    )
     const oldCancellation = expect(oldUpdate).resolves.toEqual({ status: "cancelled" })
-    const latestUpdate = extractor.extractForIndex({ path: "same.pdf", coalesce: true }, logger)
+    const latestUpdate = extractor.extractForIndex(
+      { path: "same.pdf", firstPage: 1, coalesce: true },
+      logger,
+    )
     // Observe rejected decoys immediately if a regression settles the wrong queued job.
     const queuedResults = Promise.allSettled([otherPath, samePathRead, latestUpdate])
     await oldCancellation
@@ -1465,6 +1473,7 @@ describe("PDF extraction ownership", () => {
     expect(child.send).toHaveBeenLastCalledWith(
       {
         kind: "index",
+        firstPage: 1,
         path: "other.pdf",
         vaultPath: "/vault",
         maxFileBytes: 1_000_000,
@@ -1482,6 +1491,7 @@ describe("PDF extraction ownership", () => {
     expect(child.send).toHaveBeenLastCalledWith(
       {
         kind: "index",
+        firstPage: 1,
         path: "same.pdf",
         vaultPath: "/vault",
         maxFileBytes: 1_000_000,
@@ -1726,7 +1736,7 @@ describe("PDF extraction ownership", () => {
   it("expires a read that waits sixty seconds behind earlier reads", async () => {
     vi.useFakeTimers()
     const { extractor, child } = startControlledExtractor()
-    const active = extractor.extractForIndex({ path: "active.pdf" }, logger)
+    const active = extractor.extractForIndex({ path: "active.pdf", firstPage: 1 }, logger)
     const first = extractor.readText({ path: "first.pdf" }, logger)
     const second = extractor.readText({ path: "second.pdf" }, logger)
     const third = extractor.readText({ path: "third.pdf" }, logger)
@@ -1797,8 +1807,8 @@ describe("PDF extraction ownership", () => {
 describe("image and raw page requests", () => {
   it("serves an image read queued behind an active index request before a queued index request", async () => {
     const { extractor, child } = startControlledExtractor()
-    const active = extractor.extractForIndex({ path: "active.pdf" }, logger)
-    const queuedIndex = extractor.extractForIndex({ path: "queued.pdf" }, logger)
+    const active = extractor.extractForIndex({ path: "active.pdf", firstPage: 1 }, logger)
+    const queuedIndex = extractor.extractForIndex({ path: "queued.pdf", firstPage: 1 }, logger)
     const image = startImageOrPagesRead(extractor, IMAGE_READ)
     await ready(child)
     expect(child.send).toHaveBeenCalledTimes(1)
@@ -1830,6 +1840,7 @@ describe("image and raw page requests", () => {
     expect(child.send).toHaveBeenLastCalledWith(
       {
         kind: "index",
+        firstPage: 1,
         path: "queued.pdf",
         vaultPath: "/vault",
         maxFileBytes: 1_000_000,
@@ -1861,7 +1872,7 @@ describe("image and raw page requests", () => {
     async ({ read, message }) => {
       vi.useFakeTimers()
       const { extractor, child } = startControlledExtractor()
-      const active = extractor.extractForIndex({ path: "active.pdf" }, logger)
+      const active = extractor.extractForIndex({ path: "active.pdf", firstPage: 1 }, logger)
       const first = extractor.readText({ path: "first.pdf" }, logger)
       const second = extractor.readText({ path: "second.pdf" }, logger)
       const third = extractor.readText({ path: "third.pdf" }, logger)

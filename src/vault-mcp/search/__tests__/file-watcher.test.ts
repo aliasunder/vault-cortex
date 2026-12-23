@@ -1647,12 +1647,12 @@ describe("file watcher — obsolete events and embedding queues", () => {
       expect(extractForIndex).toHaveBeenCalledTimes(2)
       expect(extractForIndex).toHaveBeenNthCalledWith(
         1,
-        { path: "edited.pdf", coalesce: true },
+        { path: "edited.pdf", firstPage: 1, coalesce: true },
         logger,
       )
       expect(extractForIndex).toHaveBeenNthCalledWith(
         2,
-        { path: "edited.pdf", coalesce: true },
+        { path: "edited.pdf", firstPage: 1, coalesce: true },
         logger,
       )
       expect(warnSpy).not.toHaveBeenCalled()
@@ -1674,7 +1674,7 @@ describe("file watcher — obsolete events and embedding queues", () => {
     await fire("change", "cancelled.pdf")
 
     expect(extractForIndex).toHaveBeenCalledExactlyOnceWith(
-      { path: "cancelled.pdf", coalesce: true },
+      { path: "cancelled.pdf", firstPage: 1, coalesce: true },
       logger,
     )
     expect(warnSpy).not.toHaveBeenCalled()
@@ -1707,7 +1707,7 @@ describe("file watcher — obsolete events and embedding queues", () => {
     await fire("add", "bounded.PDF")
 
     expect(extractForIndex).toHaveBeenCalledExactlyOnceWith(
-      { path: "bounded.PDF", coalesce: true },
+      { path: "bounded.PDF", firstPage: 1, coalesce: true },
       logger,
     )
     expect(database.prepare("SELECT path, content FROM file_content").all()).toEqual([

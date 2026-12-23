@@ -329,7 +329,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       // coalesce: a newer change to this PDF replaces this request while it is still queued, so
       // the extractor answers "cancelled", which is this watcher's "superseded".
       const extraction = await pdfExtractor.extractForIndex(
-        { path: relativePath, coalesce: true },
+        { path: relativePath, firstPage: 1, coalesce: true },
         logger,
       )
 

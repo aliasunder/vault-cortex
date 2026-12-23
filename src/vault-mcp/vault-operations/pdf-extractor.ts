@@ -13,7 +13,7 @@ import { describeErrorForLog } from "../../utils/describe-error.js"
 import type { FittedImage } from "../../utils/fit-image-to-byte-budget.js"
 import { siblingModuleUrl } from "../../utils/sibling-module-url.js"
 import type { AssetTextResult } from "./asset-text.js"
-import type { PdfTextResult } from "../obsidian-markdown/pdf.js"
+import type { PdfIndexRead } from "../obsidian-markdown/pdf.js"
 import type { PdfPageImages } from "./pdf-page-images.js"
 import {
   isToolRead,
@@ -87,14 +87,17 @@ const childEnvironment = (): Record<string, string> => {
 }
 
 export type PdfIndexExtraction =
-  | { status: "extracted"; result: PdfTextResult }
+  | { status: "extracted"; result: PdfIndexRead }
   /** A newer request for the same path replaced this one, or the extractor closed. */
   | { status: "cancelled" }
 
 export type PdfExtractor = {
+  /** Reads one stretch of a PDF for search, from `firstPage`; its result's `nextPage` is where the
+   *  next request goes on. */
   extractForIndex: (
     params: {
       path: string
+      firstPage: number
       /** Replaces and cancels a queued same-path index request; an active one keeps running. */
       coalesce?: boolean
     },
@@ -773,12 +776,13 @@ export const createPdfExtractor = (params: {
   }
 
   return {
-    extractForIndex: async ({ path, coalesce }, logger) => {
+    extractForIndex: async ({ path, firstPage, coalesce }, logger) => {
       const request: QueuedPdfRequest = {
         kind: "index",
         vaultPath,
         maxFileBytes,
         path,
+        firstPage,
         requestId: nextRequestId++,
       }
       try {

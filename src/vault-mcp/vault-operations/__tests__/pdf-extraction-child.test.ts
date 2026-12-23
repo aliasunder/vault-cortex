@@ -147,14 +147,14 @@ describe("PDF extraction child admission", () => {
       const { vaultPath, request } = await startPdfChild()
       await writeFile(join(vaultPath, "good.pdf"), buildMinimalPdf())
 
-      expect(await request({ kind: "index", requestId: 0, path, maxFileBytes: 1_000_000 })).toEqual(
-        {
-          kind: "failure",
-          requestId: 0,
-          name: "Error",
-          message,
-        },
-      )
+      expect(
+        await request({ kind: "index", firstPage: 1, requestId: 0, path, maxFileBytes: 1_000_000 }),
+      ).toEqual({
+        kind: "failure",
+        requestId: 0,
+        name: "Error",
+        message,
+      })
       expect(
         await request({ kind: "read", requestId: 1, path: "good.pdf", maxFileBytes: 1_000_000 }),
       ).toEqual({
@@ -217,30 +217,6 @@ describe("PDF extraction child admission", () => {
       name: "Error",
       message: `PDF is password-protected: "locked.pdf" exists (${pdf.length} bytes) but cannot be opened without its password`,
       cause: "[PasswordException]: No password given",
-    })
-  }, 15_000)
-
-  it("cuts index text at the byte budget on a whole code point", async () => {
-    const { vaultPath, request } = await startPdfChild()
-    // The 30-byte header plus 99 lines of 1,024 bytes leaves 994 bytes of the budget for line
-    // 100, whose three-byte bullet begins at byte 994 and so falls outside the cut.
-    const fullLine = "x".repeat(1023)
-    const straddlingLine = `${"x".repeat(993)}•${"x".repeat(30)}`
-    const lines = [...Array.from({ length: 99 }, () => fullLine), straddlingLine, fullLine]
-    await writeFile(
-      join(vaultPath, "wide.pdf"),
-      buildPdf(lines.map((text, index) => ({ text, x: 0, y: 780 - index * 2, fontSize: 0.5 }))),
-    )
-
-    expect(
-      await request({ kind: "index", requestId: 0, path: "wide.pdf", maxFileBytes: 1_000_000 }),
-    ).toEqual({
-      kind: "index-result",
-      requestId: 0,
-      result: {
-        text: `Title: (untitled) | Pages: 1\n\n${lines.slice(0, 99).join("\n")}\n${"x".repeat(993)}`,
-        totalPages: 1,
-      },
     })
   }, 15_000)
 

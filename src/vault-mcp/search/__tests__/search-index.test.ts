@@ -4521,7 +4521,10 @@ describe("rebuildFromVault deferred PDF content", () => {
     fixture.startIndexing()
     await rebuilt.pdfPass
 
-    expect(fixture.extractForIndex).toHaveBeenCalledExactlyOnceWith({ path: fixture.path }, logger)
+    expect(fixture.extractForIndex).toHaveBeenCalledExactlyOnceWith(
+      { path: fixture.path, firstPage: 1 },
+      logger,
+    )
     expect(fixture.fileRows()).toEqual([
       { path: fixture.path, content: "Old oldquartz", bytes: 18 },
       { path: "decoy.txt", content: "Decoy controlsun", bytes: 16 },
@@ -4561,7 +4564,10 @@ describe("rebuildFromVault deferred PDF content", () => {
     fixture.startIndexing()
     await rebuilt.pdfPass
 
-    expect(fixture.extractForIndex).toHaveBeenCalledExactlyOnceWith({ path: "Healthy.PDF" }, logger)
+    expect(fixture.extractForIndex).toHaveBeenCalledExactlyOnceWith(
+      { path: "Healthy.PDF", firstPage: 1 },
+      logger,
+    )
     expect(fixture.fileRows()).toEqual([
       { path: "Healthy.PDF", content: "New newcobalt", bytes: 18 },
       { path: "decoy.txt", content: "Decoy controlsun", bytes: 16 },
@@ -4599,8 +4605,16 @@ describe("rebuildFromVault deferred PDF content", () => {
       error: "[SqliteError]: controlled PDF publication failure",
     })
     expect(fixture.extractForIndex).toHaveBeenCalledTimes(2)
-    expect(fixture.extractForIndex).toHaveBeenNthCalledWith(1, { path: fixture.path }, logger)
-    expect(fixture.extractForIndex).toHaveBeenNthCalledWith(2, { path: "Survivor.PDF" }, logger)
+    expect(fixture.extractForIndex).toHaveBeenNthCalledWith(
+      1,
+      { path: fixture.path, firstPage: 1 },
+      logger,
+    )
+    expect(fixture.extractForIndex).toHaveBeenNthCalledWith(
+      2,
+      { path: "Survivor.PDF", firstPage: 1 },
+      logger,
+    )
     expect(fixture.fileRows()).toEqual([
       { path: fixture.path, content: "", bytes: 18 },
       { path: "Survivor.PDF", content: "New newcobalt", bytes: 18 },
@@ -4671,7 +4685,10 @@ describe("rebuildFromVault deferred PDF content", () => {
     }
     void observeCompletion()
     await extractionStarted.promise
-    expect(fixture.extractForIndex).toHaveBeenCalledExactlyOnceWith({ path: fixture.path }, logger)
+    expect(fixture.extractForIndex).toHaveBeenCalledExactlyOnceWith(
+      { path: fixture.path, firstPage: 1 },
+      logger,
+    )
     expect(fixture.keywordPaths("oldquartz")).toEqual([])
     fixture.embedder.embedPassage.mockImplementationOnce(async () => {
       embeddingStarted.resolve(undefined)
@@ -4748,7 +4765,10 @@ describe("rebuildFromVault deferred PDF content", () => {
     fixture.startIndexing()
     await rebuilt.pdfPass
 
-    expect(fixture.extractForIndex).toHaveBeenCalledExactlyOnceWith({ path: fixture.path }, logger)
+    expect(fixture.extractForIndex).toHaveBeenCalledExactlyOnceWith(
+      { path: fixture.path, firstPage: 1 },
+      logger,
+    )
     expect(warnSpy).not.toHaveBeenCalled()
     expect(fixture.fileRows()).toEqual([
       { path: fixture.path, content: "", bytes: 18 },
@@ -4795,7 +4815,10 @@ describe("rebuildFromVault deferred PDF content", () => {
       path: fixture.path,
       error: "[Error]: controlled extraction budget",
     })
-    expect(fixture.extractForIndex).toHaveBeenCalledExactlyOnceWith({ path: fixture.path }, logger)
+    expect(fixture.extractForIndex).toHaveBeenCalledExactlyOnceWith(
+      { path: fixture.path, firstPage: 1 },
+      logger,
+    )
     expect(fixture.fileRows()).toEqual([
       { path: fixture.path, content: "", bytes: 18 },
       { path: "decoy.txt", content: "Decoy controlsun", bytes: 16 },
@@ -4838,7 +4861,7 @@ describe("rebuildFromVault deferred PDF content", () => {
       // The request was queued at the rebuild, so the extractor serves it; the pass then drops
       // its result because the name-only row it was scheduled for is gone.
       expect(fixture.extractForIndex).toHaveBeenCalledExactlyOnceWith(
-        { path: fixture.path },
+        { path: fixture.path, firstPage: 1 },
         logger,
       )
       expect(fixture.fileRows()).toEqual([
@@ -5129,8 +5152,14 @@ describe("rebuildFromVault PDF embedding completion", () => {
       ),
     )
     expect(pdfExtractor.extractForIndex).toHaveBeenCalledTimes(2)
-    expect(pdfExtractor.extractForIndex).toHaveBeenCalledWith({ path: "report.pdf" }, logger)
-    expect(pdfExtractor.extractForIndex).toHaveBeenCalledWith({ path: "survivor.pdf" }, logger)
+    expect(pdfExtractor.extractForIndex).toHaveBeenCalledWith(
+      { path: "report.pdf", firstPage: 1 },
+      logger,
+    )
+    expect(pdfExtractor.extractForIndex).toHaveBeenCalledWith(
+      { path: "survivor.pdf", firstPage: 1 },
+      logger,
+    )
     expect(embedder.embedPassage).toHaveBeenCalledTimes(2)
     expect(embedder.embedPassage).toHaveBeenCalledWith("report\n\nNew newcobalt")
     expect(embedder.embedPassage).toHaveBeenCalledWith("survivor\n\nHealthy healthycontinuation")

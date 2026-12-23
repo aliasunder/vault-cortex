@@ -3070,7 +3070,10 @@ export const createSearchIndex = (
       file: RebuildFileStat,
     ): Promise<PdfIndexExtraction | { status: "failed" }> => {
       try {
-        return await params.pdfExtractor.extractForIndex({ path: file.relativePath }, logger)
+        return await params.pdfExtractor.extractForIndex(
+          { path: file.relativePath, firstPage: 1 },
+          logger,
+        )
       } catch (error) {
         // describeErrorForLog keeps the cause, which carries the child's own reason.
         logger.warn("PDF content pass could not index file", {
