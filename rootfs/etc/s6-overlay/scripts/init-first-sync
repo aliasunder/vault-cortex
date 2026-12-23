@@ -512,7 +512,8 @@ fi
 # have delivered part of the memory folder, and the bootstrap writes templates
 # only when the folder is absent.
 # Two-way sync only: in the one-way modes the MCP server is read-only, so it
-# writes no templates.
+# writes no templates. READONLY_MODE is not read here, so a two-way server
+# with it on stops too, until a sync succeeds.
 if [ "$SYNC_MODE_IN_EFFECT" = "bidirectional" ] && [ "$MEMORY_IS_ENABLED" = "true" ] && [ ! -d "$VAULT_PATH/$MEMORY_DIR" ]; then
   echo "[obsidian-sync] ERROR: First sync failed and the memory folder ('$MEMORY_DIR') has not synced yet." >&2
   echo "[obsidian-sync] Refusing to start: the MCP server would create memory template files" >&2
