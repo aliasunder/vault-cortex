@@ -1816,8 +1816,7 @@ describe("start and restart on an install the CLI does not run", () => {
       'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_mcp_data at /data). Re-creating it on those volumes would start the server without that data, so the search index would rebuild, and every MCP client would have to sign in again. Nothing was changed.\n' +
         "To restart it with the settings it has:\n" +
         "  docker restart vault-cortex\n" +
-        "To apply changes in .env, remove the container and create it again with the command you first used. The setup guide shows the commands:\n" +
-        `  ${LOCAL_GUIDE}#updating`,
+        "To apply changes in .env, remove the container and create it again with the command you first used.",
     ])
     expect(calls).toEqual(["inspect:vault-cortex"])
   })

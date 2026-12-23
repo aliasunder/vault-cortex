@@ -672,13 +672,18 @@ const describeOtherStorageRemedy = (params: {
 }): string => {
   const { command, instanceName, mode, targetDir } = params
   const recreateByHand = "remove the container and create it again with the command you first used"
+  // Only the remote guide has docker run commands; the local one covers the CLI and Compose.
+  const recreateGuide =
+    mode === "remote"
+      ? ` The setup guide shows the commands:\n  ${SETUP_GUIDE_URLS.remote}${UPDATING_SECTION}`
+      : ""
 
   switch (command) {
     case "start":
     case "restart":
-      return `To ${command} it with the settings it has:\n  docker ${command} ${instanceName}\nTo apply changes in .env, ${recreateByHand}. The setup guide shows the commands:\n  ${SETUP_GUIDE_URLS[mode]}${UPDATING_SECTION}`
+      return `To ${command} it with the settings it has:\n  docker ${command} ${instanceName}\nTo apply changes in .env, ${recreateByHand}.${recreateGuide}`
     case "upgrade":
-      return `To upgrade it, pull the new image, then ${recreateByHand}. The setup guide shows the commands:\n  ${SETUP_GUIDE_URLS[mode]}${UPDATING_SECTION}`
+      return `To upgrade it, pull the new image, then ${recreateByHand}.${recreateGuide}`
     case "configure":
       return `To change its settings, edit ${targetDir}/.env yourself, then ${recreateByHand}. The setup guide lists the settings:\n  ${SETUP_GUIDE_URLS[mode]}${CONFIGURATION_SECTION}`
     case "member":

@@ -560,8 +560,7 @@ describe("runUpgrade on an install the CLI does not run", () => {
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
       'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_mcp_data at /data). Re-creating it on those volumes would start the server without that data, so the search index would rebuild, and every MCP client would have to sign in again. Nothing was changed.\n' +
-        "To upgrade it, pull the new image, then remove the container and create it again with the command you first used. The setup guide shows the commands:\n" +
-        `  ${LOCAL_GUIDE}#updating`,
+        "To upgrade it, pull the new image, then remove the container and create it again with the command you first used.",
     ])
     expect(calls).toEqual(["inspect:vault-cortex"])
   })

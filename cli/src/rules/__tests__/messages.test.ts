@@ -204,12 +204,12 @@ describe("setup guide links", () => {
     ]
   }
 
-  const managerAnchors = [
+  /** Re-creating a container on other storage has steps only in the remote guide. */
+  const buildManagerAnchors = (recreateAnchors: ReadonlyArray<string>): ReadonlyArray<string> => [
     "updating",
     "configuration",
     "configuration",
-    "updating",
-    "updating",
+    ...recreateAnchors,
     "configuration",
     "sharing-a-vault-with-several-people",
     "updating",
@@ -224,7 +224,7 @@ describe("setup guide links", () => {
         ...memberGuideMessages("local"),
         ...managerGuideMessages("local"),
       ],
-      expectedAnchors: ["updating", "upload-links", ...memberAnchors, ...managerAnchors],
+      expectedAnchors: ["updating", "upload-links", ...memberAnchors, ...buildManagerAnchors([])],
     },
     {
       mode: "remote" as const,
@@ -241,7 +241,7 @@ describe("setup guide links", () => {
         "direct-access-testing-only",
         "https-access",
         ...memberAnchors,
-        ...managerAnchors,
+        ...buildManagerAnchors(["updating", "updating"]),
       ],
     },
   ])("all point at headings the $mode guide has", ({ mode, messages, expectedAnchors }) => {
