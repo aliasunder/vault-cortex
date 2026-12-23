@@ -3246,6 +3246,9 @@ export const createSearchIndex = (
         })
       }
     }
+
+    await Promise.all(laterPageReads)
+
     logger.info("PDF content pass complete", {
       scheduledFiles: params.pdfsAwaitingText.length,
       // Files whose text reached the index, so the summary reports coverage
@@ -3253,8 +3256,6 @@ export const createSearchIndex = (
       publishedFiles: publishedPdfs.length,
       durationMs: Math.round(performance.now() - passStart),
     })
-
-    await Promise.all(laterPageReads)
 
     if (embeddingFailures.length > 0) {
       throw new AggregateError(embeddingFailures, "PDF embedding pass failed")
