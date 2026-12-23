@@ -1,7 +1,7 @@
 /**
- * The container side of a member change on a CLI install: which container the
- * change touches, the guarded .env write, the re-created container and how its
- * start ended. The member commands decide what to change; this step applies it.
+ * Applies a member change to a CLI install: what happens to its container, the
+ * guarded .env write, the re-created container and how its start ended. The
+ * member commands decide what to change.
  */
 
 import type { DockerRunner, InstallContainer } from "../adapters/docker.js"

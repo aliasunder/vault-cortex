@@ -130,9 +130,8 @@ const writeOwnerOnly = (envFilePath: string, envContent: string): void => {
 }
 
 /**
- * Replaces .env only when it still holds the text a command started from, so
- * a change another writer saved since that read is never overwritten. False
- * when the file changed, and nothing is written then.
+ * Replaces .env only when it still holds the text a command started from, and
+ * returns false, writing nothing, when the file has changed since that read.
  */
 const replaceIfUnchanged = (params: {
   envFilePath: string

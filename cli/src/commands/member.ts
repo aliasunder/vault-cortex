@@ -332,7 +332,6 @@ const showComposeMemberEntry = (
   const listedNames =
     currentRead.kind === "ok" ? currentRead.memberSecrets.map(({ name }) => name) : []
 
-  // The owner pastes the entry after the listed ones.
   const composeReadsNameDifferently = pastedEntryHoldsComposeSpecialText({
     entryText: memberName,
     listValue: install.envValues.get("MEMBER_SECRETS"),

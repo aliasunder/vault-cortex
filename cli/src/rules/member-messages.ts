@@ -1,5 +1,6 @@
-/** Text only the member commands print: their refusals, the Docker Compose
- *  instructions, the hand-off a new member is sent, and each command's outcome. */
+/** Text only the member commands print (their refusals, the Docker Compose
+ *  instructions, the hand-off a new member is sent and each command's
+ *  outcome), and the outcome type whose kind decides the exit code. */
 
 import type { DaemonStatus, Mode } from "../adapters/docker.js"
 import type { ComposeFormProblem } from "./compose-env-form.js"
