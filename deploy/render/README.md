@@ -291,15 +291,16 @@ setting uses the same names as the remote quickstart's
 and `LOG_RETENTION_DAYS` for smaller disks — add it as a new environment
 variable.
 
-A Blueprint sync (**Manual sync** on the Blueprint's page) puts back the values
-it filled in, so `READONLY_MODE=true` becomes `false`, and the Standard instance
-size. After one, check **Environment** and **Settings**.
-
 Don't set `PUBLIC_URL` or `VAULT_PATH` — the container derives
 them from `STORAGE_ROOT` and Render's own address variable at every start.
 
 Instance size and disk size are changed under **Settings** (Render can grow a
 disk, never shrink it).
+
+**Manual sync** on the Blueprint's page resets the pre-filled settings
+(`READONLY_MODE=true` becomes `false`) and returns a larger instance to Standard.
+Your token and the values you entered at deploy stay. After a sync, check
+**Environment** and **Settings**.
 
 ## Troubleshooting
 
