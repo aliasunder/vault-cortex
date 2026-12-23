@@ -955,31 +955,28 @@ out; see [`member`](../../cli/#member).
 `docker-compose.yml` must list `MEMBER_SECRETS` under `environment:`, as the
 guide's file has since release 1.5.0.
 
-1. With Compose, from the Compose folder, run
-   `npx vault-cortex@latest member add alex --dir .`; otherwise make a secret
-   with `openssl rand -hex 32`.
-2. Add the `alex:<secret>` entry to `MEMBER_SECRETS` in your `.env`, with a
-   comma between people. A name can't hold a comma or a colon, and Compose
-   reads a `$`, a `#` after a space, or a quote at the start of the list
-   differently.
+1. Make a secret with `openssl rand -hex 32`, or, with Compose, run
+   `npx vault-cortex@latest member add alex --dir .` from the Compose folder,
+   which shows the entry to paste.
+2. Add `alex:<secret>` to `MEMBER_SECRETS` in your `.env`, with a comma between
+   people: `alex:<secret>,sam:<secret>`.
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
    says.
 
 To remove a person, delete their entry and apply the edit the same way.
 
 Send each person their secret and `<PUBLIC_URL>/mcp`, which must be an
-[`https` address](#https-access), by copy and paste. They connect with an OAuth
-client as [Connect your MCP client](#connect-your-mcp-client) says and paste
-the secret on the consent page.
+[`https` address](#https-access), by copy and paste. They connect as
+[Connect your MCP client](#connect-your-mcp-client) says and paste the secret
+on the consent page.
 
 - Every person has full access to the vault.
 - Each person connects from their own AI account. Two people on one account
-  share its connection under the name of whoever approved it last, and
-  removing the other person leaves it signed in.
+  share one sign-in under the name of whoever approved it last, so removing the
+  other person leaves it signed in.
 - With `AUTHOR_PROPERTY=author`, a note a person's agent creates records their
   name. Give yourself an entry too and sign your own clients in again with its
-  secret, so your notes get yours. Don't use `tags`, which Obsidian reads as
-  the note's tags.
+  secret, so your notes get yours.
 
 ## Troubleshooting
 
