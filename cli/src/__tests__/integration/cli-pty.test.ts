@@ -62,7 +62,7 @@ describe("init local", () => {
     expect(existsSync(pidFile)).toBe(false)
 
     const envContent = readFileSync(join(configDir, ".env"), "utf8")
-    expect(envContent).toContain(`VAULT_PATH=${vaultDir}`)
+    expect(envContent.split("\n")).toContain(`VAULT_PATH=${vaultDir}`)
     expect(envContent).toMatch(/^MCP_AUTH_TOKEN=\S+$/m)
   })
 
@@ -256,8 +256,8 @@ describe("init remote", () => {
     expect(result.transcript).toContain("No Sync token to save in .env")
 
     const envContent = readFileSync(join(configDir, ".env"), "utf8")
-    expect(envContent).toContain("PUBLIC_URL=https://vault.example.com")
-    expect(envContent).toContain("VAULT_NAME=MyVault")
+    expect(envContent).toMatch(/^PUBLIC_URL=https:\/\/vault\.example\.com$/m)
+    expect(envContent).toMatch(/^VAULT_NAME=MyVault$/m)
     expect(envContent).toMatch(/^OBSIDIAN_AUTH_TOKEN=$/m)
   })
 
@@ -340,7 +340,7 @@ describe("configure", () => {
     expect(result.transcript).toContain("Updated")
 
     const envContent = readFileSync(join(configDir, ".env"), "utf8")
-    expect(envContent).toContain("READONLY_MODE=true")
+    expect(envContent).toMatch(/^READONLY_MODE=true$/m)
   })
 
   it("turns upload links on in a .env that has no line for them, and prints the guide", async () => {
@@ -497,7 +497,7 @@ describe("get-sync-token", () => {
     expect(result.transcript).toContain("Done.")
 
     const envContent = readFileSync(join(configDir, ".env"), "utf8")
-    expect(envContent).toContain("OBSIDIAN_AUTH_TOKEN=pty-dir-token")
+    expect(envContent).toMatch(/^OBSIDIAN_AUTH_TOKEN=pty-dir-token$/m)
   })
 })
 
