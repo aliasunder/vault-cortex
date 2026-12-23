@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
@@ -213,12 +213,21 @@ const handOff = (name: string): string => {
   )
 }
 
+/** The line another writer saves to .env while the command runs. */
+const OTHER_WRITER_LINE = "TZ=UTC\n"
+
 /**
- * Makes the compare before the write find a change another writer saved, so
- * the command writes nothing. env-file.test.ts tests the compare itself.
+ * Saves a line to .env right after the command's first read, the one it
+ * starts from, as another writer would. The real compare before the write
+ * then finds the change, so the command writes nothing.
  */
-const changeEnvBeforeWrite = (): void => {
-  vi.spyOn(envFile, "replaceIfUnchanged").mockReturnValue(false)
+const changeEnvAfterFirstRead = (): void => {
+  const realRead = envFile.read
+  vi.spyOn(envFile, "read").mockImplementationOnce((envFilePath) => {
+    const envContent = realRead(envFilePath)
+    appendFileSync(envFilePath, OTHER_WRITER_LINE)
+    return envContent
+  })
   onTestFinished(() => {
     vi.restoreAllMocks()
   })
@@ -928,7 +937,7 @@ describe("runMemberAdd refusals", () => {
     const { targetDir, envFilePath } = makeInstall(localEnv())
     const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
     const scripted = createScriptedPrompts()
-    changeEnvBeforeWrite()
+    changeEnvAfterFirstRead()
 
     const exitCode = await runMemberAdd(
       "alex",
@@ -940,7 +949,7 @@ describe("runMemberAdd refusals", () => {
     expect(scripted.errors).toEqual([
       `${targetDir}/.env changed while the command ran, so nothing was written. Run the command again.`,
     ])
-    expect(readFileSync(envFilePath, "utf8")).toBe(localEnv())
+    expect(readFileSync(envFilePath, "utf8")).toBe(`${localEnv()}${OTHER_WRITER_LINE}`)
     expect(allOutput(scripted).includes(NEW_SECRET)).toBe(false)
   })
 
@@ -948,7 +957,7 @@ describe("runMemberAdd refusals", () => {
     const { targetDir, envFilePath } = makeInstall(localEnv())
     const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
     const scripted = createScriptedPrompts()
-    changeEnvBeforeWrite()
+    changeEnvAfterFirstRead()
 
     const exitCode = await runMemberAdd(
       "alex",
@@ -961,7 +970,7 @@ describe("runMemberAdd refusals", () => {
     expect(scripted.errors).toEqual([
       `${targetDir}/.env changed while the command ran, so nothing was written. Run the command again.`,
     ])
-    expect(readFileSync(envFilePath, "utf8")).toBe(localEnv())
+    expect(readFileSync(envFilePath, "utf8")).toBe(`${localEnv()}${OTHER_WRITER_LINE}`)
     expect(allOutput(scripted).includes(NEW_SECRET)).toBe(false)
   })
 })
@@ -1500,7 +1509,7 @@ describe("runMemberRemove", () => {
     const { targetDir, envFilePath } = makeInstall(envContent)
     const { docker, calls } = createMemberDocker({ lookups: [exitedCli] })
     const scripted = createScriptedPrompts()
-    changeEnvBeforeWrite()
+    changeEnvAfterFirstRead()
 
     const exitCode = await runMemberRemove(
       "alex",
@@ -1513,7 +1522,7 @@ describe("runMemberRemove", () => {
     expect(scripted.errors).toEqual([
       `${targetDir}/.env changed while the command ran, so nothing was written. The stopped container was already removed; the next start re-creates it from .env. Run the command again.`,
     ])
-    expect(readFileSync(envFilePath, "utf8")).toBe(envContent)
+    expect(readFileSync(envFilePath, "utf8")).toBe(`${envContent}${OTHER_WRITER_LINE}`)
   })
 
   it("re-creates nothing and names no removed container when .env changed on a running install", async () => {
@@ -1521,7 +1530,7 @@ describe("runMemberRemove", () => {
     const { targetDir, envFilePath } = makeInstall(envContent)
     const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
     const scripted = createScriptedPrompts()
-    changeEnvBeforeWrite()
+    changeEnvAfterFirstRead()
 
     const exitCode = await runMemberRemove(
       "alex",
@@ -1534,7 +1543,7 @@ describe("runMemberRemove", () => {
     expect(scripted.errors).toEqual([
       `${targetDir}/.env changed while the command ran, so nothing was written. Run the command again.`,
     ])
-    expect(readFileSync(envFilePath, "utf8")).toBe(envContent)
+    expect(readFileSync(envFilePath, "utf8")).toBe(`${envContent}${OTHER_WRITER_LINE}`)
   })
 
   it("refuses a .env that can't re-create a running container, writing nothing", async () => {

@@ -702,6 +702,28 @@ describe("runRestart", () => {
     )
   })
 
+  it("leaves a .env with no quoted value unwritten", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-restart-")
+    const vaultDir = makeVaultDir(targetDir)
+    const envContent = `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${vaultDir}\nPUBLIC_URL=http://localhost:8000\n`
+    writeFileSync(join(targetDir, ".env"), envContent)
+    const replaceSpy = vi.spyOn(envFile, "replace")
+    onTestFinished(() => {
+      vi.restoreAllMocks()
+    })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runRestart(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchOk },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.outros).toEqual(["Restart complete."])
+    expect(replaceSpy).not.toHaveBeenCalled()
+    expect(readFileSync(join(targetDir, ".env"), "utf8")).toBe(envContent)
+  })
+
   it("leaves the running container alone when the .env cannot be rewritten", async () => {
     const targetDir = makeTempTargetDir("vault-cli-restart-")
     writeFileSync(
