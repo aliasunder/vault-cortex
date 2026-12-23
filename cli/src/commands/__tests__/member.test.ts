@@ -2508,6 +2508,11 @@ describe("runMemberRemove when the start stops before removing a stopped old con
   })
 })
 
+/** The warning of `member list` for a .env with a MEMBER_SECRETS line in a form the CLI doesn't read. */
+const unreadMemberLineWarning = (targetDir: string): string => {
+  return `A line in ${targetDir}/.env could set MEMBER_SECRETS in a form the CLI doesn't read, and Docker Compose may read that line. The CLI reads only MEMBER_SECRETS= at the very start of a line, with no export, colon or space around the name, no quote before it in a comment, and no carriage return or Unicode line break inside the value. Any member on that line is missing from this list.`
+}
+
 describe("runMemberList", () => {
   it("prints each saved name on its own line", async () => {
     const { targetDir } = makeInstall(
@@ -2553,12 +2558,25 @@ describe("runMemberList", () => {
     const exitCode = await runMemberList({ dir: targetDir }, { prompts: scripted.prompts })
 
     expect(exitCode).toBe(0)
-    expect(scripted.warnings).toEqual([
-      `A line in ${targetDir}/.env could set MEMBER_SECRETS in a form the CLI doesn't read, and Docker Compose may read that line. The CLI reads only MEMBER_SECRETS= at the very start of a line, with no export, colon or space around the name, no quote before it in a comment, and no carriage return or Unicode line break inside the value. Any member on that line is missing from this list.`,
-    ])
+    expect(scripted.warnings).toEqual([unreadMemberLineWarning(targetDir)])
     expect(scripted.logs).toEqual([])
     expect(scripted.prints).toEqual([])
     expect(scripted.outros).toEqual(["Done."])
+  })
+
+  it("warns, and still prints the names it reads, when another line is in a form the CLI doesn't read", async () => {
+    const { targetDir } = makeInstall(
+      localEnv(`MEMBER_SECRETS=sam:${SECRET_B}\nexport MEMBER_SECRETS=alex:${SECRET_A}`),
+    )
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberList({ dir: targetDir }, { prompts: scripted.prompts })
+
+    expect(exitCode).toBe(0)
+    expect(scripted.warnings).toEqual([unreadMemberLineWarning(targetDir)])
+    expect(scripted.logs).toEqual([`Members saved in ${targetDir}/.env:`])
+    expect(scripted.prints).toEqual(["sam"])
+    expect(scripted.outros).toEqual(["1 member."])
   })
 
   it("exits 1 with the problem when the saved value is one the server would refuse", async () => {
