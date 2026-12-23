@@ -124,9 +124,9 @@ export const createMcpRoutes = ({
 
   // Counts only refused tokens: a valid client's 404 (unknown session), 400 (no
   // session) and 405 (GET) never count.
-  // - The library counts every request with a token when it arrives and takes it back
-  //   when its response finishes with any status but 401. A response the
-  //   client abandons never finishes, so its request counts until the
+  // - The library counts every request with a token when it arrives and takes
+  //   it back when its response finishes with any status but 401. A response
+  //   the client abandons never finishes, so its request counts until the
   //   window resets each minute. A client IP with MCP_FAILED_AUTH_LIMIT
   //   unfinished requests is therefore refused its next one too.
   // - Refusing before the token is checked is what bounds guessing, so a
