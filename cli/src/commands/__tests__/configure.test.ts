@@ -152,7 +152,6 @@ describe("runConfigure with picked settings", () => {
     const daemonStatus = vi
       .fn<DockerRunner["daemonStatus"]>()
       .mockReturnValueOnce("running") // before the first question
-      .mockReturnValueOnce("running") // before the save
       .mockReturnValue("not-running")
     const scripted = createScriptedPrompts([
       ["MEMORY_ENABLED"],
@@ -165,7 +164,7 @@ describe("runConfigure with picked settings", () => {
     )
 
     expect(exitCode).toBe(0)
-    expect(daemonStatus).toHaveBeenCalledTimes(3)
+    expect(daemonStatus).toHaveBeenCalledTimes(2)
     expect(scripted.warnings).toEqual([
       `Container runtime not running — settings saved.\nApply the new settings with: npx vault-cortex@latest restart --dir '${targetDir}'`,
     ])
@@ -566,9 +565,9 @@ describe("runConfigure with picked settings", () => {
     expect(scripted.errors).toEqual([
       `VAULT_PATH can't be used: Path does not exist: ${missingVaultDir}. Fix it in ${targetDir}/.env.`,
     ])
-    // Configure checks who runs the install before its questions and before
-    // its save; the refused restart touches nothing.
-    expect(calls).toEqual(["inspect:vault-cortex", "inspect:vault-cortex"])
+    // Configure checks who runs the install before its questions, and the
+    // refused restart touches nothing.
+    expect(calls).toEqual(["inspect:vault-cortex"])
     expect(readFileSync(envFilePath, "utf8")).toBe(
       `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${missingVaultDir}\nPUBLIC_URL=http://localhost:8000\nMEMORY_ENABLED=false\n`,
     )
@@ -778,7 +777,7 @@ describe("runConfigure on an install the CLI does not run", () => {
 
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
-      'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_mcp_data at /data). Re-creating it on those volumes would start the server without that data, so the search index would rebuild, and every MCP client would have to sign in again. The server was not changed.\n' +
+      'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses. Re-creating it on those volumes would start the server without that data. The server was not changed.\n' +
         `To start or restart it as it is, use docker start or docker restart. To change a setting or a member, edit ${targetDir}/.env yourself; to apply that or a new image, remove the container and create it again with the command you first used.\n` +
         `Setup guide: ${LOCAL_GUIDE}`,
     ])
@@ -809,37 +808,6 @@ describe("runConfigure on an install the CLI does not run", () => {
     expect(readFileSync(envFilePath, "utf8")).toBe(LOCAL_ENV_CONTENT)
   })
 
-  it("saves nothing when a Compose container appears while the prompts are open", async () => {
-    const targetDir = makeTempTargetDir()
-    const envFilePath = writeLocalEnv(targetDir)
-    const composeContainer = cliContainer("vault-cortex", {
-      installFolder: { managedBy: "compose", path: targetDir },
-    })
-    const lookUpInstallContainer = vi
-      .fn<DockerRunner["lookUpInstallContainer"]>()
-      .mockReturnValueOnce({ kind: "none" })
-      .mockReturnValue({ kind: "found", container: composeContainer })
-    const scripted = createScriptedPrompts([
-      ["MEMORY_ENABLED"],
-      false, // disable the memory layer
-    ])
-
-    const exitCode = await runConfigure(
-      { dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        docker: { ...dockerReady, lookUpInstallContainer },
-        fetchFn: fetchNever,
-      },
-    )
-
-    expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual([
-      composeRefusal(`Docker Compose runs this install from ${targetDir}`),
-    ])
-    expect(readFileSync(envFilePath, "utf8")).toBe(LOCAL_ENV_CONTENT)
-  })
-
   it("keeps the saved settings and touches no container when Compose takes the name over before the restart", async () => {
     const targetDir = makeTempTargetDir()
     const envFilePath = writeLocalEnv(targetDir)
@@ -849,7 +817,6 @@ describe("runConfigure on an install the CLI does not run", () => {
     })
     const lookUpInstallContainer = vi
       .fn<DockerRunner["lookUpInstallContainer"]>()
-      .mockReturnValueOnce({ kind: "none" })
       .mockReturnValueOnce({ kind: "none" })
       .mockReturnValue({ kind: "found", container: composeContainer })
     const scripted = createScriptedPrompts([

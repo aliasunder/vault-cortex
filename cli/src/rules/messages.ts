@@ -4,7 +4,7 @@
 
 import { styleText } from "node:util"
 
-import type { DaemonStatus, InstallFolder, InstallVolumeMount, Mode } from "../adapters/docker.js"
+import type { DaemonStatus, InstallFolder, Mode } from "../adapters/docker.js"
 import { listComposeModes, type ContainerInstall } from "./install-list.js"
 
 /**
@@ -528,16 +528,6 @@ export const describeComposeFileStart = (targetDir: string): string => {
   )
 }
 
-/** What a server re-created on empty CLI volumes loses, by mode: a local install's vault is a host folder, which it keeps. */
-const describeDataLostOnEmptyVolumes = (mode: Mode): string => {
-  switch (mode) {
-    case "local":
-      return "the search index would rebuild, and every MCP client would have to sign in again"
-    case "remote":
-      return "Obsidian Sync would download the vault again, and every MCP client would have to sign in again"
-  }
-}
-
 /**
  * The refusal of a command on a container that keeps its data somewhere other
  * than the named volumes a CLI re-creation would mount, such as the remote
@@ -547,15 +537,10 @@ export const describeOtherStorageRefusal = (params: {
   instanceName: string
   mode: Mode
   targetDir: string
-  installVolumes: ReadonlyArray<InstallVolumeMount>
 }): string => {
-  const { instanceName, mode, targetDir, installVolumes } = params
-  const volumeList = installVolumes
-    .map((volumeMount) => `${volumeMount.name} at ${volumeMount.mountPath}`)
-    .join(", ")
-
+  const { instanceName, mode, targetDir } = params
   return [
-    `The container named "${instanceName}" keeps its data somewhere other than the volumes the CLI uses (${volumeList}). Re-creating it on those volumes would start the server without that data, so ${describeDataLostOnEmptyVolumes(mode)}. The server was not changed.`,
+    `The container named "${instanceName}" keeps its data somewhere other than the volumes the CLI uses. Re-creating it on those volumes would start the server without that data. The server was not changed.`,
     `To start or restart it as it is, use docker start or docker restart. To change a setting or a member, edit ${targetDir}/.env yourself; to apply that or a new image, remove the container and create it again with the command you first used.`,
     `Setup guide: ${SETUP_GUIDE_URLS[mode]}`,
   ].join("\n")
@@ -885,21 +870,10 @@ const updateGuidance = (targetDir: string): string => {
 
 /**
  * The connect messages' Settings section. The list names what the configure
- * chooser offers in each mode. An install whose start was refused gets the
- * guide instead, because configure, restart and upgrade refuse it too.
+ * chooser offers in each mode.
  */
-const settingsGuidance = (params: {
-  targetDir: string
-  mode: Mode
-  startStatus: StartOfferStatus
-}): string => {
-  const { targetDir, mode, startStatus } = params
-
-  if (startStatus === "refused") {
-    return `Change settings and update the server as the setup guide shows:
-  ${SETUP_GUIDE_URLS[mode]}${CONFIGURATION_SECTION}
-  ${SETUP_GUIDE_URLS[mode]}${UPDATING_SECTION}`
-  }
+const settingsGuidance = (params: { targetDir: string; mode: Mode }): string => {
+  const { targetDir, mode } = params
   const lastSettings = mode === "remote" ? "timezone, sync direction" : "timezone"
 
   return `Adjust optional settings (memory layer and folder, daily notes
@@ -990,7 +964,7 @@ ${nonOauthBlocks}
 
 ${sectionRule("Settings")}
 
-${settingsGuidance({ targetDir, mode: "local", startStatus })}
+${settingsGuidance({ targetDir, mode: "local" })}
 
 Full docs: https://github.com/aliasunder/vault-cortex
 
@@ -1068,7 +1042,7 @@ ${remoteHealthCheckBlock(`${publicUrl}/healthz`, startStatus)}
 
 ${sectionRule("Settings")}
 
-${settingsGuidance({ targetDir, mode: "remote", startStatus })}
+${settingsGuidance({ targetDir, mode: "remote" })}
 
 For HTTPS options (API Gateway, Caddy, Cloudflare Tunnel), see:
 ${SETUP_GUIDE_URLS.remote}#https-access

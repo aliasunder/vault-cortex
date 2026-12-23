@@ -88,7 +88,7 @@ case "${1:-}" in
     ;;
 
   container)
-    # docker container ls -aq --no-trunc [--filter label=…] — one ID per
+    # docker container ls -aq [--filter label=…] — one ID per
     # present container, or none with a filter: every filter the CLI passes asks
     # for a Compose label, and no container here has one.
     if [ "${2:-}" = "ls" ]; then
@@ -118,7 +118,7 @@ case "${1:-}" in
           echo
           ;;
         *.HostConfig.PortBindings*)
-          echo "shim-id-$container_name /$container_name true $(port_bindings_json)"
+          echo "/$container_name true $(port_bindings_json)"
           ;;
         *.RestartCount*)
           echo "true 0 2026-01-01T00:00:00Z 0001-01-01T00:00:00Z"

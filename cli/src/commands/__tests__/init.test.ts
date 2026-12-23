@@ -4470,20 +4470,13 @@ describe("runInit's start offer on an install the CLI does not run", () => {
     // The answers above overwrote .env, so the refusal speaks only of the server.
     expect(scripted.logs).toContain(`${join(targetDir, ".env")} — overwritten`)
     expect(scripted.errors).toEqual([
-      'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_mcp_data at /data). Re-creating it on those volumes would start the server without that data, so the search index would rebuild, and every MCP client would have to sign in again. The server was not changed.\n' +
+      'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses. Re-creating it on those volumes would start the server without that data. The server was not changed.\n' +
         `To start or restart it as it is, use docker start or docker restart. To change a setting or a member, edit ${targetDir}/.env yourself; to apply that or a new image, remove the container and create it again with the command you first used.\n` +
         "Setup guide: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md",
     ])
     expect(scripted.prints[0]).toContain(
       "\nThe server was not started — the lines above say how to go on.\n",
     )
-    // The start offer refused this install, and so would each of these commands.
-    expect(scripted.prints[0]).toContain(
-      "Change settings and update the server as the setup guide shows:\n" +
-        "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#configuration\n" +
-        "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#updating\n",
-    )
-    expect(scripted.prints[0]).not.toMatch(/vault-cortex@latest (configure|restart|upgrade)/)
   })
 
   it("warns beside a Compose file, and its question defaults to no", async () => {

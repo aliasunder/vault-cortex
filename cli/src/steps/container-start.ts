@@ -1,5 +1,4 @@
 import {
-  instanceVolumeMounts,
   type ContainerState,
   type DockerRunner,
   type InstallContainer,
@@ -406,11 +405,9 @@ const resolveStartableManager = (
       prompts.error(describeComposeInstallRefusal({ mode, targetDir, composeFolder }))
       return undefined
     }
-    case "other-storage": {
-      const installVolumes = instanceVolumeMounts(deployment)
-      prompts.error(describeOtherStorageRefusal({ instanceName, mode, targetDir, installVolumes }))
+    case "other-storage":
+      prompts.error(describeOtherStorageRefusal({ instanceName, mode, targetDir }))
       return undefined
-    }
     case "docker-unavailable":
       prompts.error(buildDaemonUnavailableMessage({ daemonStatus: manager.daemonStatus }))
       return undefined

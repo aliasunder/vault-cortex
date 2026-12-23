@@ -555,19 +555,17 @@ describe("classifyDaemonStatus", () => {
 })
 
 describe("parsePublishedHostPorts", () => {
-  /** A complete inspect of the containers these lines name, with nothing on stderr. */
-  const parseCompleteInspect = (params: {
-    containerIds: ReadonlyArray<string>
-    lines: ReadonlyArray<string>
-  }): ReturnType<typeof parsePublishedHostPorts> => {
+  /** A complete inspect: one line for each listed container. */
+  const parseCompleteInspect = (
+    lines: ReadonlyArray<string>,
+  ): ReturnType<typeof parsePublishedHostPorts> => {
     return parsePublishedHostPorts({
-      containerIds: params.containerIds,
-      stdout: `${params.lines.join("\n")}\n`,
-      stderr: "",
+      containerCount: lines.length,
+      stdout: `${lines.join("\n")}\n`,
     })
   }
 
-  const KEPT_LINE = 'aa11 /kept true {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}'
+  const KEPT_LINE = '/kept true {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}'
   const KEPT_PORT = {
     hostPort: 8000,
     containerName: "kept",
@@ -577,14 +575,11 @@ describe("parsePublishedHostPorts", () => {
   }
 
   it("lists each binding's host port, address and protocol with its container", () => {
-    const publishedPorts = parseCompleteInspect({
-      containerIds: ["aa11", "bb22", "cc33"],
-      lines: [
-        'aa11 /vault-cortex true {"8000/tcp":[{"HostIp":"127.0.0.1","HostPort":"8000"}]}',
-        'bb22 /work false {"8000/tcp":[{"HostIp":"","HostPort":"8001"}],"9443/udp":[{"HostIp":"::1","HostPort":"9443"}]}',
-        'cc33 podman-app true {"80/tcp":[{"HostIp":"0.0.0.0","HostPort":"7000"}]}',
-      ],
-    })
+    const publishedPorts = parseCompleteInspect([
+      '/vault-cortex true {"8000/tcp":[{"HostIp":"127.0.0.1","HostPort":"8000"}]}',
+      '/work false {"8000/tcp":[{"HostIp":"","HostPort":"8001"}],"9443/udp":[{"HostIp":"::1","HostPort":"9443"}]}',
+      'podman-app true {"80/tcp":[{"HostIp":"0.0.0.0","HostPort":"7000"}]}',
+    ])
 
     expect(publishedPorts).toEqual([
       {
@@ -613,10 +608,9 @@ describe("parsePublishedHostPorts", () => {
   })
 
   it("counts every port of a published host-port range", () => {
-    const publishedPorts = parseCompleteInspect({
-      containerIds: ["aa11"],
-      lines: ['aa11 /ranged true {"8000/tcp":[{"HostIp":"","HostPort":"18690-18692"}]}'],
-    })
+    const publishedPorts = parseCompleteInspect([
+      '/ranged true {"8000/tcp":[{"HostIp":"","HostPort":"18690-18692"}]}',
+    ])
 
     expect(publishedPorts).toEqual([
       { hostPort: 18690, containerName: "ranged", hostAddress: "", protocol: "tcp", running: true },
@@ -626,10 +620,10 @@ describe("parsePublishedHostPorts", () => {
   })
 
   it("keeps every container that publishes the same host port", () => {
-    const publishedPorts = parseCompleteInspect({
-      containerIds: ["aa11", "bb22"],
-      lines: [KEPT_LINE, 'bb22 /stopped-test false {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}'],
-    })
+    const publishedPorts = parseCompleteInspect([
+      KEPT_LINE,
+      '/stopped-test false {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}',
+    ])
 
     expect(publishedPorts).toEqual([
       KEPT_PORT,
@@ -644,32 +638,32 @@ describe("parsePublishedHostPorts", () => {
   })
 
   it("accounts for a container whose bindings print as {} or null, with no port", () => {
-    const publishedPorts = parseCompleteInspect({
-      containerIds: ["bb22", "cc33", "aa11"],
-      lines: ["bb22 /empty-bindings true {}", "cc33 /null-bindings false null", KEPT_LINE],
-    })
+    const publishedPorts = parseCompleteInspect([
+      "/empty-bindings true {}",
+      "/null-bindings false null",
+      KEPT_LINE,
+    ])
 
     expect(publishedPorts).toEqual([KEPT_PORT])
   })
 
   it("lists no port for a binding whose host port the runtime picks", () => {
-    const publishedPorts = parseCompleteInspect({
-      containerIds: ["aa11"],
-      lines: ['aa11 /runtime-picked true {"8000/tcp":[{"HostIp":"127.0.0.1","HostPort":""}]}'],
-    })
+    const publishedPorts = parseCompleteInspect([
+      '/runtime-picked true {"8000/tcp":[{"HostIp":"127.0.0.1","HostPort":""}]}',
+    ])
 
     expect(publishedPorts).toEqual([])
   })
 
   it("skips a key that names no protocol and a binding without string HostIp and HostPort", () => {
     const oddShapesLine = [
-      'aa11 /odd-shapes true {"8000":[{"HostIp":"","HostPort":"8000"}],',
+      '/odd-shapes true {"8000":[{"HostIp":"","HostPort":"8000"}],',
       '"8001/tcp":[{"HostIP":"","HostPort":"8001"},{"HostIp":"","HostPort":8002}],',
       '"8003/tcp":{"HostIp":"","HostPort":"8003"},',
       '"8004/tcp":[{"HostIp":"","HostPort":"8004"}]}',
     ].join("")
 
-    expect(parseCompleteInspect({ containerIds: ["aa11"], lines: [oddShapesLine] })).toEqual([
+    expect(parseCompleteInspect([oddShapesLine])).toEqual([
       {
         hostPort: 8004,
         containerName: "odd-shapes",
@@ -681,95 +675,14 @@ describe("parsePublishedHostPorts", () => {
   })
 
   it.each([
-    {
-      label: "Docker's line for a container removed since the listing",
-      stderr: "Error response from daemon: No such container: bb22\n",
-    },
-    {
-      label: "Podman's line for a container removed since the listing",
-      stderr: 'Error: no such container "bb22"\n',
-    },
-    {
-      label: "Podman's line without its prefix, after its docker wrapper's notice",
-      stderr:
-        "Emulate Docker CLI using podman. Create /etc/containers/nodocker to quiet msg.\n" +
-        'no such container "bb22"\n',
-    },
-  ])("keeps the other containers' ports beside $label", ({ stderr }) => {
-    const publishedPorts = parsePublishedHostPorts({
-      containerIds: ["aa11", "bb22"],
-      stdout: `${KEPT_LINE}\n`,
-      stderr,
-    })
-
-    expect(publishedPorts).toEqual([KEPT_PORT])
-  })
-
-  it("lists no port when every listed container was removed since the listing", () => {
-    const publishedPorts = parsePublishedHostPorts({
-      containerIds: ["aa11", "bb22"],
-      stdout: "\n",
-      stderr: 'no such container "bb22"\nError: no such container "aa11"\n',
-    })
-
-    expect(publishedPorts).toEqual([])
-  })
-
-  it("reads complete output beside Docker's warning about its config file", () => {
-    const publishedPorts = parsePublishedHostPorts({
-      containerIds: ["aa11"],
-      stdout: `${KEPT_LINE}\n`,
-      stderr: "WARNING: Error loading config file: /home/you/.docker/config.json: EOF\n",
-    })
-
-    expect(publishedPorts).toEqual([KEPT_PORT])
-  })
-
-  it.each([
-    {
-      label: "a listed container has no line and no removal line",
-      stdout: `${KEPT_LINE}\n`,
-      stderr: "",
-    },
-    {
-      label: "a daemon error leaves a listed container unread",
-      stdout: `${KEPT_LINE}\n`,
-      stderr: "Error response from daemon: context deadline exceeded\n",
-    },
-    {
-      label: "the removal line names a container that was not listed",
-      stdout: `${KEPT_LINE}\n`,
-      stderr: "Error response from daemon: No such container: cc33\n",
-    },
-    {
-      label: "a line names a container that was not listed",
-      stdout: `${KEPT_LINE}\ncc33 /unlisted true {}\n`,
-      stderr: "",
-    },
-    {
-      label: "one listed container prints twice and the other not at all",
-      stdout: `${KEPT_LINE}\n${KEPT_LINE}\n`,
-      stderr: "",
-    },
-    {
-      label: "a listed container both prints and is named as removed",
-      stdout: `${KEPT_LINE}\nbb22 /other true {}\n`,
-      stderr: "Error response from daemon: No such container: bb22\n",
-    },
+    { label: "a listed container has no line", stdout: `${KEPT_LINE}\n` },
     {
       label: "a line's bindings are cut short",
-      stdout: `${KEPT_LINE}\nbb22 /cut true {"8000/tcp":[{"HostIp":"","HostPort":"8001"}\n`,
-      stderr: "",
+      stdout: `${KEPT_LINE}\n/cut true {"8000/tcp":[{"HostIp":"","HostPort":"8001"}\n`,
     },
-    {
-      label: "a line has no running flag",
-      stdout: `${KEPT_LINE}\nbb22 /old-template {}\n`,
-      stderr: "",
-    },
-  ])("gives no answer when $label", ({ stdout, stderr }) => {
-    expect(
-      parsePublishedHostPorts({ containerIds: ["aa11", "bb22"], stdout, stderr }),
-    ).toBeUndefined()
+    { label: "a line has no running flag", stdout: `${KEPT_LINE}\n/old-template {}\n` },
+  ])("gives no answer when $label", ({ stdout }) => {
+    expect(parsePublishedHostPorts({ containerCount: 2, stdout })).toBeUndefined()
   })
 })
 
@@ -813,25 +726,23 @@ describe("streamLogs", () => {
 })
 
 describe("publishedHostPorts", () => {
-  const PORTS_FORMAT = "{{.Id}} {{.Name}} {{.State.Running}} {{json .HostConfig.PortBindings}}"
+  const PORTS_FORMAT = "{{.Name}} {{.State.Running}} {{json .HostConfig.PortBindings}}"
 
-  it("asks docker for every container's full ID, then each one's ports, with a 30-second limit", () => {
+  it("asks docker for every container's ID, then each one's ports, with a 30-second limit", () => {
     installFakeDocker(
       [
         'if [ "$2" = "ls" ]; then echo aa11; echo bb22; exit 0; fi',
-        "echo 'aa11 /one true {}'; echo 'bb22 /two false null'",
+        "echo '/one true {}'; echo '/two false null'",
       ].join("\n"),
     )
     vi.mocked(spawnSync).mockClear()
 
     expect(createDockerRunner().publishedHostPorts()).toEqual([])
     expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(2)
-    expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
-      1,
-      "docker",
-      ["container", "ls", "-aq", "--no-trunc"],
-      { encoding: "utf8", timeout: 30_000 },
-    )
+    expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(1, "docker", ["container", "ls", "-aq"], {
+      encoding: "utf8",
+      timeout: 30_000,
+    })
     expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
       2,
       "docker",
@@ -864,7 +775,7 @@ describe("publishedHostPorts", () => {
         return {
           pid: 2,
           output: [],
-          stdout: "aa11 /one true {}\n",
+          stdout: "/one true {}\n",
           stderr: "",
           status: null,
           signal: "SIGTERM",
@@ -875,19 +786,17 @@ describe("publishedHostPorts", () => {
     expect(createDockerRunner().publishedHostPorts()).toBeUndefined()
   })
 
-  it("keeps the ports inspect printed when it exits 1 for a container removed after the listing", () => {
+  it("answers undefined when a container removed after the listing makes inspect exit 1", () => {
     installFakeDocker(
       [
         'if [ "$2" = "ls" ]; then echo aa11; echo bb22; exit 0; fi',
-        'echo \'aa11 /kept true {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}\'',
+        'echo \'/kept true {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}\'',
         "echo 'Error response from daemon: No such container: bb22' >&2",
         "exit 1",
       ].join("\n"),
     )
 
-    expect(createDockerRunner().publishedHostPorts()).toEqual([
-      { hostPort: 8000, containerName: "kept", hostAddress: "", protocol: "tcp", running: true },
-    ])
+    expect(createDockerRunner().publishedHostPorts()).toBeUndefined()
   })
 
   it("reads a ports inspect larger than Node's 1 MiB default buffer", () => {
@@ -901,8 +810,8 @@ describe("publishedHostPorts", () => {
         '  while [ "$count" -lt 600 ]; do echo "filler-$count"; count=$((count + 1)); done',
         "  echo aa11; exit 0",
         "fi",
-        `while [ "$count" -lt 600 ]; do echo "filler-$count "'${fillerFields}'; count=$((count + 1)); done`,
-        'echo \'aa11 /kept true {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}\'',
+        `while [ "$count" -lt 600 ]; do echo '${fillerFields}'; count=$((count + 1)); done`,
+        'echo \'/kept true {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}\'',
       ].join("\n"),
     )
 
@@ -1652,7 +1561,6 @@ describe("lookUpComposeProjectReading", () => {
         "container",
         "ls",
         "-aq",
-        "--no-trunc",
         "--filter",
         `label=com.docker.compose.project.working_dir=${installDir}`,
       ],
@@ -1661,14 +1569,7 @@ describe("lookUpComposeProjectReading", () => {
     expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
       2,
       "docker",
-      [
-        "container",
-        "ls",
-        "-aq",
-        "--no-trunc",
-        "--filter",
-        "label=com.docker.compose.project.environment_file",
-      ],
+      ["container", "ls", "-aq", "--filter", "label=com.docker.compose.project.environment_file"],
       { encoding: "utf8", timeout: 30_000 },
     )
     expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
@@ -1855,12 +1756,10 @@ describe("listContainers", () => {
     createDockerRunner().listContainers()
 
     expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(2)
-    expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
-      1,
-      "docker",
-      ["container", "ls", "-aq", "--no-trunc"],
-      { encoding: "utf8", timeout: 30_000 },
-    )
+    expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(1, "docker", ["container", "ls", "-aq"], {
+      encoding: "utf8",
+      timeout: 30_000,
+    })
     expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
       2,
       "docker",

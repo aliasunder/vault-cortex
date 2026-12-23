@@ -1,6 +1,5 @@
 import {
   imageForMode,
-  instanceVolumeMounts,
   type DaemonStatus,
   type InstallContainer,
   type Mode,
@@ -127,7 +126,6 @@ const resolveInstall = (
           instanceName: initialized.instanceName,
           mode: initialized.mode,
           targetDir: initialized.targetDir,
-          installVolumes: instanceVolumeMounts(initialized),
         }),
       )
       return undefined

@@ -1,4 +1,4 @@
-import { instanceVolumeMounts, type DockerRunner } from "../adapters/docker.js"
+import type { DockerRunner } from "../adapters/docker.js"
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { applyPickedSettings } from "../rules/env-edits.js"
@@ -65,11 +65,9 @@ const checkSaveAllowed = (
       prompts.error(describeComposeInstallRefusal({ mode, targetDir, composeFolder }))
       return undefined
     }
-    case "other-storage": {
-      const installVolumes = instanceVolumeMounts(initialized)
-      prompts.error(describeOtherStorageRefusal({ instanceName, mode, targetDir, installVolumes }))
+    case "other-storage":
+      prompts.error(describeOtherStorageRefusal({ instanceName, mode, targetDir }))
       return undefined
-    }
   }
 }
 
@@ -109,9 +107,6 @@ export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): 
     prompts.outro("Done.")
     return 0
   }
-
-  // Compose may have started the install while the prompts were open.
-  if (!checkSaveAllowed(initialized, deps)) return 1
 
   // The .env may have been edited while the prompts were open, so it is read
   // again and the new settings apply on top of what it holds now.
