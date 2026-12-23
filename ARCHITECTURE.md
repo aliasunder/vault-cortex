@@ -1052,7 +1052,7 @@ Expired rows are removed two ways:
   rotation never accumulate.
 
 **Rate limiting:** OAuth endpoints (`/token`, `/register`, `/authorize`,
-`/revoke`, `/oauth/decide`) allow 5 requests a minute per client IP, an IPv6
+`/revoke`, `/oauth/decide`) each allow 5 requests a minute per client IP, an IPv6
 client keyed by its /56; the setup page's own 5-per-minute limiter keys the
 same way.
 
@@ -1060,11 +1060,13 @@ A page on another site sends its requests from the address of the person who
 has it open, so it gets only a share of that person's limit:
 
 - `/token`, `/register`, `/authorize` and `/revoke` let such requests take 2 of
-  the 5. A second limiter ahead of the endpoint's own counts them, because one
-  counter cannot refuse a request without counting it.
+  the 5. A limiter of their own counts them, so the ones it refuses use up none
+  of the person's limit.
 - `/oauth/decide` refuses them, because only the server's own page posts there.
 - `http/utils/is-other-site-request.ts` tells them from the person's own by the
-  headers browsers add.
+  headers browsers add. [SECURITY.md → OAuth rate
+  limits](./SECURITY.md#oauth-rate-limits) says when such a page can still block
+  a sign-in.
 
 Three settings, read in this order, supply the client IP:
 
