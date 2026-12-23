@@ -373,9 +373,9 @@ export type RebuildResult = {
   count: number
   embedding: Promise<void>
   bodyTags: Promise<void>
-  /** Resolves once every PDF's text and vectors are published, its later pages included. Rejects
-   *  only when a PDF's embedding failed; an extraction or publish failure is the PDF's own and is
-   *  logged per file.
+  /** Resolves once each PDF the rebuild listed has its text, later pages included, and its
+   *  vectors. Rejects only when a PDF's embedding failed; an extraction or publish failure is the
+   *  PDF's own and is logged per file.
    *  The extractor holds the extractions until `pdfExtractor.startIndexing()`, which server.ts
    *  calls once it listens. */
   pdfPass: Promise<void>
@@ -3230,7 +3230,7 @@ export const createSearchIndex = (
     // included
     pdfLaterPages.startAfter(firstReads)
 
-    // Every PDF's text is published before any PDF is embedded. Each
+    // Every PDF's first read is published before any PDF is embedded. Each
     // embedding waits while a tool call or prompt runs, so embedding PDF by PDF
     // would also hold back the next one's keyword text.
     const publishedPdfs = await firstReads

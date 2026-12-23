@@ -764,7 +764,7 @@ flowchart TD
     FC --> DPP[Deep-Part Pass\nread other text formats to 4 MiB\none at a time → deep parts]
     FC --> PG[After HTTP Listen]
     PG --> PX[Shared PDF Text Child\nsequential bounded extraction]
-    PX --> PP[Publish Every PDF's First Read\nthen embed the published PDFs]
+    PX --> PP[Publish Every PDF's First Read]
     PP --> PLP[Read Later Pages\none PDF at a time → deep parts]
 
     FW[File Watcher\nchokidar] --> |.md add/change| BT[Parse Body Tags\nworker thread]
