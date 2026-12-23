@@ -961,9 +961,7 @@ signs out only them.
 `npx vault-cortex@latest member remove alex` to sign them out; see
 [`member`](../../cli/#member).
 
-**Set up with Docker Compose or `docker run`?** With Compose, your
-`docker-compose.yml` must list `MEMBER_SECRETS` under `environment:`, as the
-guide's file has since release 1.5.0.
+**Set up with Docker Compose or `docker run`?**
 
 1. Make a secret with `openssl rand -hex 32`, or, with Compose, run
    `npx vault-cortex@latest member add alex --dir .` from the Compose folder,

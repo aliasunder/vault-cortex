@@ -164,7 +164,8 @@ A person on another computer needs an `https` address. The setup guide's
 shows how to get one and how the person signs in.
 
 On a Docker Compose install, `member add <name> --dir .` only shows the entry
-to paste, and `member remove` doesn't work.
+to paste. To remove a person there, delete their entry by hand, as the guide
+shows.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
