@@ -8,8 +8,6 @@
 #                                 is a container on a CLI install's volumes
 #   DOCKER_SHIM_IMAGE           — the image `container inspect` reports for a
 #                                 present container (default: the local image)
-#   DOCKER_SHIM_COMPOSE_DIR     — the project folder Compose's label names on
-#                                 every present container (default: no label)
 #   DOCKER_SHIM_REMOVED_FILE    — where `rm` appends each name or ID it removes
 #   DOCKER_SHIM_RUN_FAIL=1      — `run` exits 1
 #   DOCKER_SHIM_INFO_DENIED=1   — `info` fails as Docker does for a user outside
@@ -43,12 +41,9 @@ list_present() {
 
 # Prints the JSON object the CLI's container template asks for.
 container_json() {
-  local name="$1" labels="{}"
-  if [ -n "${DOCKER_SHIM_COMPOSE_DIR:-}" ]; then
-    labels="{\"com.docker.compose.project.working_dir\":\"$DOCKER_SHIM_COMPOSE_DIR\"}"
-  fi
-  printf '{"name":"/%s","image":"%s","status":"running","ports":%s,"labels":%s,"mounts":[%s,%s,%s]}' \
-    "$name" "${DOCKER_SHIM_IMAGE:-ghcr.io/aliasunder/vault-cortex:latest}" "$(port_bindings_json)" "$labels" \
+  local name="$1"
+  printf '{"name":"/%s","image":"%s","status":"running","ports":%s,"labels":{},"mounts":[%s,%s,%s]}' \
+    "$name" "${DOCKER_SHIM_IMAGE:-ghcr.io/aliasunder/vault-cortex:latest}" "$(port_bindings_json)" \
     "{\"Type\":\"volume\",\"Name\":\"${name}_vault_data\",\"Destination\":\"/vault\"}" \
     "{\"Type\":\"volume\",\"Name\":\"${name}_mcp_data\",\"Destination\":\"/data\"}" \
     "{\"Type\":\"volume\",\"Name\":\"${name}_obsidian_config\",\"Destination\":\"/home/obsidian/.config\"}"
@@ -94,10 +89,11 @@ case "${1:-}" in
 
   container)
     # docker container ls -aq --no-trunc [--filter label=…] — one ID per
-    # present container. The filters all ask for Compose labels.
+    # present container, or none with a filter: every filter the CLI passes asks
+    # for a Compose label, and no container here has one.
     if [ "${2:-}" = "ls" ]; then
       case " $* " in
-        *" --filter "*) if [ -z "${DOCKER_SHIM_COMPOSE_DIR:-}" ]; then exit 0; fi ;;
+        *" --filter "*) exit 0 ;;
       esac
       list_present containers | while read -r container_name; do echo "shim-id-$container_name"; done
       exit 0

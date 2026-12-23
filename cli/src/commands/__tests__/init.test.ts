@@ -2414,6 +2414,7 @@ const dockerWithExisting = (existingNames: ReadonlyArray<string>): DockerRunner 
         : { kind: "none" }
     },
     lookUpComposeProjectReading: () => "none",
+    publishedHostPorts: () => [],
     listVolumeNames: () => existingNames,
   }
 }

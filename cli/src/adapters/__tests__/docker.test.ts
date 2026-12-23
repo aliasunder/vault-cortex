@@ -848,8 +848,10 @@ describe("publishedHostPorts", () => {
 
   it("answers an empty list, with no inspect, on a machine with no containers", () => {
     installFakeDocker('if [ "$2" = "ls" ]; then exit 0; fi\nexit 9')
+    vi.mocked(spawnSync).mockClear()
 
     expect(createDockerRunner().publishedHostPorts()).toEqual([])
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(1)
   })
 
   it("answers undefined when the inspect outlasts its limit, though it printed every container", () => {
@@ -864,8 +866,8 @@ describe("publishedHostPorts", () => {
           output: [],
           stdout: "aa11 /one true {}\n",
           stderr: "",
-          status: 0,
-          signal: null,
+          status: null,
+          signal: "SIGTERM",
           error: new Error("spawnSync docker ETIMEDOUT"),
         }
       })

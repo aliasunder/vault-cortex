@@ -1,4 +1,12 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  appendFileSync,
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
@@ -1713,6 +1721,8 @@ describe("start and restart on an install the CLI does not run", () => {
     async ({ run }) => {
       const targetDir = makeTempTargetDir("vault-cli-compose-")
       writeLocalEnv(targetDir)
+      // A start takes the quotes off, so they prove it never reached the file.
+      appendFileSync(join(targetDir, ".env"), 'VAULT_NAME="My Vault"\n')
       const envBefore = readFileSync(join(targetDir, ".env"), "utf8")
       const { docker, calls } = createRecordingDockerHolding({
         container: { installFolder: { managedBy: "compose", path: targetDir } },

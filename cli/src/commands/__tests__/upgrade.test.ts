@@ -570,7 +570,7 @@ describe("runUpgrade on an install the CLI does not run", () => {
     writeFileSync(join(targetDir, "docker-compose.yml"), "services: {}\n")
     const { docker, calls } = createRecordingDockerHolding({ container: undefined })
     const scripted = createScriptedPrompts()
-    const warningCountsAtRun: number[] = []
+    const warningsAtRun: string[][] = []
 
     const exitCode = await runUpgrade(
       { dir: targetDir },
@@ -579,7 +579,7 @@ describe("runUpgrade on an install the CLI does not run", () => {
         docker: {
           ...docker,
           dockerRun: (params) => {
-            warningCountsAtRun.push(scripted.warnings.length)
+            warningsAtRun.push([...scripted.warnings])
             return docker.dockerRun(params)
           },
         },
@@ -588,8 +588,12 @@ describe("runUpgrade on an install the CLI does not run", () => {
     )
 
     expect(exitCode).toBe(0)
-    expect(warningCountsAtRun).toEqual([1])
-    expect(scripted.warnings).toHaveLength(1)
+    const composeFileWarning =
+      `${targetDir} holds a Docker Compose file. Starting here makes the CLI run this install, and docker compose up then fails on the container's name or its port.\n` +
+      "To go back to Compose, stop the CLI's container first:\n" +
+      `  npx vault-cortex@latest down --dir '${targetDir}'`
+    expect(warningsAtRun).toEqual([[composeFileWarning]])
+    expect(scripted.warnings).toEqual([composeFileWarning])
     expect(calls).toEqual([
       "inspect:vault-cortex",
       "pull:ghcr.io/aliasunder/vault-cortex:latest",
@@ -601,7 +605,7 @@ describe("runUpgrade on an install the CLI does not run", () => {
   it("leaves the server alone when Compose took the name over during the pull", async () => {
     const targetDir = makeTempTargetDir()
     writeLocalEnv(targetDir)
-    const { docker, calls } = createRecordingDocker()
+    const { docker, calls } = createRecordingDockerHolding({ container: undefined })
     const composeContainer = cliContainer("vault-cortex", {
       installFolder: { managedBy: "compose", path: targetDir },
     })
@@ -629,7 +633,7 @@ describe("runUpgrade on an install the CLI does not run", () => {
         "To have the CLI run it instead, stop the project with docker compose down, then run:\n" +
         `  npx vault-cortex@latest start --dir '${targetDir}'`,
     ])
-    expect(calls).toEqual([])
+    expect(calls).toEqual(["pull:ghcr.io/aliasunder/vault-cortex:latest"])
   })
 
   it("refuses before the pull when Docker can't list its ports, and names upgrade as the next step", async () => {
