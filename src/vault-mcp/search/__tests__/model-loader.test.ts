@@ -79,7 +79,8 @@ describe("createModelLoader", () => {
 
     expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
       "reranker model loaded",
-      // The load time varies between runs, so this checks only that elapsedMs is a number.
+      // The load time varies between runs, so the assertion checks only that elapsedMs
+      // is a number.
       { model: "example/default-model", dtype: "fp32", elapsedMs: expect.any(Number) },
     )
   })
@@ -107,8 +108,8 @@ describe("createModelLoader", () => {
   })
 
   // Parsing a large tokenizer holds the server's one thread for over a second. A background
-  // embedding pass retries the load for every note, and parsing the tokenizer again on each retry
-  // runs the server out of memory.
+  // embedding pass tries the embedding model again for every note, and parsing the tokenizer again
+  // on each retry runs the server out of memory.
   it("retries the weights after they fail to load, without loading the tokenizer again", async () => {
     library.loadEncoder.mockRejectedValueOnce(new Error("model download failed"))
     const loader = createLoader()

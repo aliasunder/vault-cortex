@@ -64,15 +64,16 @@ services:
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-0}
       TRUST_FORWARDED_HOPS: ${TRUST_FORWARDED_HOPS:-0}
       EMBEDDING_ENABLED: ${EMBEDDING_ENABLED:-true}
-      # Left empty, these four take the server's defaults (see .env.example), so
-      # an image update can change the default model without an edit here.
+      # Left empty, the four EMBEDDING_ settings below take the server's defaults
+      # (see .env.example), so an image update can change the default embedding
+      # model without an edit to this file.
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
       EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-}
       EMBEDDING_QUERY_PREFIX: ${EMBEDDING_QUERY_PREFIX:-}
       EMBEDDING_PASSAGE_PREFIX: ${EMBEDDING_PASSAGE_PREFIX:-}
       RERANK_MODE: ${RERANK_MODE:-blended}
       # Left empty, RERANKER_MODEL and RERANKER_DTYPE take the server's defaults, so
-      # an image update can change the default reranker without an edit here.
+      # an image update can change the default reranker without an edit to this file.
       RERANKER_MODEL: ${RERANKER_MODEL:-}
       RERANKER_DTYPE: ${RERANKER_DTYPE:-}
       MEMORY_ENABLED: ${MEMORY_ENABLED:-true}

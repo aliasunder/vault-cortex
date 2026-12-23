@@ -251,7 +251,7 @@ describe("createSearchModels", () => {
         embeddingEnabled: true,
         embedderSettings: DEFAULT_EMBEDDER_SETTINGS,
         rerankMode: "blended",
-        // The default model keeps its pinned commit in any precision.
+        // The default reranker keeps its pinned commit in any precision.
         rerankerSettings: { ...DEFAULT_RERANKER_SETTINGS, dtype: "fp32" },
         modelCacheDir,
       },

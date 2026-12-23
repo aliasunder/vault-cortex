@@ -4,9 +4,10 @@ import type { DataType } from "@huggingface/transformers"
 import type { Logger } from "../../logger.js"
 import { createModelLoader, MAX_INPUT_TOKENS } from "./model-loader.js"
 
-/** The default reranker and the Hugging Face commit its files download from.
- *  - search-models.ts applies the commit, so every install that keeps the default model runs the
- *    same weights. Any other model downloads from the `main` branch of that model's repository.
+/** The default reranker, and the Hugging Face commit the reranker's files download from.
+ *  - search-models.ts applies the commit, so every install that keeps the default model and
+ *    precision runs the same weights. Any other model downloads from the `main` branch of that
+ *    model's repository.
  *  - Changing the commit needs a migration that deletes the model files that installs already have,
  *    because the server reuses existing files without checking the commit. */
 export const RERANKER_PIN = {
@@ -14,13 +15,11 @@ export const RERANKER_PIN = {
   commit: "a09144355adeed5f58c8ed011d209bf8ee5a1fec",
 }
 
-/** The names transformers.js gives to the precisions a model's weights can have. Each precision is a
- *  separate file in the model's repository.
- *  - A repository may hold files for only some precisions. When the file for the chosen precision is
- *    missing, the load fails.
- *  - `auto` is left out because the repository's config decides which file `auto` picks.
- *  - The 1-bit and 2-bit names are left out because no reranker published for transformers.js has a
- *    1-bit or 2-bit file.
+/** The precisions RERANKER_DTYPE accepts, under their transformers.js names. Each precision is a
+ *  separate file in the model's repository, and the load fails when that file is missing.
+ *  - This list leaves out `auto`, because the repository's config decides which file `auto` picks.
+ *  - This list leaves out the 1-bit and 2-bit names, because no reranker published for
+ *    transformers.js has a 1-bit or 2-bit file.
  *  - transformers.js runs an unknown name as `fp32` without a message, so config.ts refuses every
  *    name that is not in this list. */
 export const RERANKER_DTYPES = [
@@ -34,7 +33,6 @@ export const RERANKER_DTYPES = [
   "q4f16",
 ] as const satisfies readonly DataType[]
 
-/** The model the reranker runs, and the precision of the model's weights. */
 export type RerankerSettings = Readonly<{
   /** A Hugging Face id, `owner/name`, of a cross-encoder that gives one relevance score for a query
    *  and a text. Memory recall drops an entry that scores below a floor (memory-recall.ts) tuned to
@@ -46,9 +44,9 @@ export type RerankerSettings = Readonly<{
 
 export const DEFAULT_RERANKER_SETTINGS: RerankerSettings = {
   model: RERANKER_PIN.model,
-  // INT8 quantization — a quarter of the full-precision model file (~23MB
-  // vs ~91MB), with negligible quality loss for cross-encoders
-  // (full-attention pair scoring is robust to reduced precision).
+  // `q8` stores the weights as 8-bit integers. The q8 file is a quarter the size of the
+  // full-precision file (~23MB vs ~91MB), and a cross-encoder loses negligible quality,
+  // because full-attention pair scoring is robust to reduced precision.
   dtype: "q8",
 }
 
@@ -59,8 +57,8 @@ export type Reranker = ReturnType<typeof createReranker>
 /** Lazy-loading cross-encoder reranker for query-document relevance scoring.
  *
  *  Factory-closure pattern: `createReranker(settings, logger)` returns the rerank
- *  API. The model is downloaded on first use, through model-loader.ts.
- *  Uses `AutoModelForSequenceClassification` + `AutoTokenizer` (not the
+ *  API. The model that `settings` names is downloaded on first use, through model-loader.ts.
+ *  The reranker uses `AutoModelForSequenceClassification` + `AutoTokenizer` (not the
  *  `pipeline()` API) because text-classification pipelines do not support
  *  the `text_pair` tokenizer input needed for cross-encoder scoring. */
 export const createReranker = (settings: RerankerSettings, logger: Logger) => {
@@ -81,8 +79,8 @@ export const createReranker = (settings: RerankerSettings, logger: Logger) => {
    *  score per document — higher means more relevant. Scores are
    *  unnormalized (typically in the range -10 to +10 for ms-marco models).
    *  Throws when the model fails to load, is still loading after QUERY_MODEL_WAIT_MS
-   *  (model-loader.ts), or returns anything but one score for a pair. The callers log the error and
-   *  return results that are not reranked. */
+   *  (model-loader.ts), or returns anything but one score for a pair. The callers (hybrid-search.ts
+   *  and memory-recall.ts) log the error and return results that are not reranked. */
   const rerankPairs = async (query: string, documents: readonly string[]): Promise<number[]> => {
     if (documents.length === 0) return []
 
@@ -98,15 +96,15 @@ export const createReranker = (settings: RerankerSettings, logger: Logger) => {
         text_pair: document,
         padding: true,
         // A query and a document together can exceed MAX_INPUT_TOKENS, because a chunk
-        // holds up to 450 words and each word is at least one token. Truncation cuts the
-        // combined input to the limit, and the model scores only the part that is left.
+        // can hold about 500 words of at least one token each. The model scores only
+        // the tokens that truncation keeps.
         truncation: true,
         max_length: MAX_INPUT_TOKENS,
       })
       const output = await runModel(inputs)
       // A cross-encoder's logits are a Tensor [1, 1], the one relevance score for the pair.
-      // A model of the wrong kind also loads without an error, so the first scored pair is
-      // where the mistake shows:
+      // Some models of the wrong kind load without an error, so a wrong RERANKER_MODEL can
+      // show only when the first pair is scored:
       // - A classifier with several labels returns one score per label, and the first of
       //   those scores does not measure relevance.
       // - An embedding model returns no logits.
@@ -167,7 +165,7 @@ const rrfWeightForRank = (rank: number): number => {
  *  - Ranks 4–10: 50% RRF / 50% reranker — even blend in the middle
  *  - Ranks 11+:  40% RRF / 60% reranker — let reranker rescue demoted results
  *
- *  Both score arrays are min-max normalized internally before blending
+ *  `rrfScores` and `rerankScores` are each min-max normalized before blending,
  *  so the weight ratios are meaningful regardless of input scale. */
 export const blendScores = (params: {
   rrfScores: readonly number[]

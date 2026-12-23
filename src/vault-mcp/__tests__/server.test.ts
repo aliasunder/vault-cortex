@@ -189,8 +189,8 @@ describe("startServer", () => {
 
         expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
           "config loaded",
-          // The "config loaded" line also holds every other feature's settings. This test checks
-          // only the search models' settings.
+          // The "config loaded" line holds every feature's settings. This test checks only the
+          // search models' settings.
           expect.objectContaining({
             embeddingModel: "example/other-model",
             embeddingDimensions: 256,

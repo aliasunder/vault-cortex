@@ -1,15 +1,15 @@
 /** Lazy-loading embedding pipeline for local ONNX models.
  *
  * Factory-closure pattern: `createEmbedder(settings, logger)` returns the embed
- * API. The model is downloaded on first use, through `model-loader.ts`.
- * Bi-encoder for vector embeddings — see `reranker.ts` for the cross-encoder. */
+ * API. The embedding model is downloaded on first use, through `model-loader.ts`.
+ * The embedding model is a bi-encoder. The cross-encoder is in `reranker.ts`. */
 
 import { createHash } from "node:crypto"
 import type { Logger } from "../../logger.js"
 import { describeError } from "../../utils/describe-error.js"
 import { createModelLoader, MAX_INPUT_TOKENS, type LoadedModel } from "./model-loader.js"
 
-/** The default embedding model and the Hugging Face commit its files download from.
+/** The default embedding model, and the Hugging Face commit the model's files download from.
  *  - search-models.ts applies the commit, so every install that keeps the default model runs the
  *    same weights. Any other model downloads from the `main` branch of that model's repository.
  *  - Changing the commit needs a migration that deletes the model files and the vectors that
@@ -122,8 +122,8 @@ export const createEmbedder = (settings: EmbedderSettings, logger: Logger) => {
     { tokenizer, runModel }: LoadedModel,
     texts: readonly string[],
   ): Promise<Float32Array> => {
-    // Imported here and not at the top of the file, because config.ts imports this module and a
-    // static import would load the ONNX runtime even when embeddings are off.
+    // A static import of transformers.js would load the ONNX runtime even when embeddings are off,
+    // because config.ts imports embedder.ts.
     const { mean_pooling: meanPooling } = await import("@huggingface/transformers")
     const modelInputs = tokenizer([...texts], {
       padding: true,

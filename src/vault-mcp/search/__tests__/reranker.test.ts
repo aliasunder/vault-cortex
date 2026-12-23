@@ -288,7 +288,8 @@ describe("createReranker", () => {
         output: { logits: { data: [0.4, -0.8, 0.3] } },
         returnedScores: 3,
       },
-      // An embedding model loads as a classifier, and its output holds no logits.
+      // transformers.js loads an embedding model as a classifier, but the embedding model's output
+      // holds no logits.
       { label: "an embedding model", output: { logits: undefined }, returnedScores: 0 },
     ])("refuses the output of $label", async ({ output, returnedScores }) => {
       mockModel.mockResolvedValueOnce(output)

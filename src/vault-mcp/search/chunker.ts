@@ -1,9 +1,10 @@
 /** Heading-aware chunking for embedding, and the text the embedding model and the
  *  reranker read.
  *  - Splits a note into chunks. A chunk's size is counted in words, and chosen
- *    for the 512 tokens the embedder reads of each chunk, whichever embedding
- *    model is configured (MAX_INPUT_TOKENS in model-loader.ts). File content is
- *    chunked here too, so "note" in this module covers a file's text as well.
+ *    for the 512 tokens the embedding model reads of each chunk, whichever
+ *    embedding model is configured (MAX_INPUT_TOKENS in model-loader.ts).
+ *    File content is chunked here too, so "note" in this module covers a
+ *    file's text as well.
  *  - Every document text the embedding model or the reranker reads is cut here
  *    (truncateModelInput), and a memory entry's model text is built here
  *    (memoryEntryModelText), because entries reach the models without being
@@ -15,23 +16,24 @@
  *  2. Short notes (< CHUNK_THRESHOLD_TOKENS) → single chunk, unless a
  *     metadata prefix lowers the budget below the body's token count
  *  3. Longer notes → two views per note: top-level headings own their
- *     full subtree, deeper headings own only their disjoint bodies, each
- *     fragment prefixed with title + `Section:` ancestor path, capped
- *     at the remaining budget (leading ancestors dropped, deepest kept;
- *     omitted when title + metadata exhaust it — see capHeadingPath)
+ *     full subtree, deeper headings own only their disjoint bodies. Each
+ *     chunk starts with the title and a `Section:` path of the heading's
+ *     ancestors. The path is cut to the budget that the title and metadata
+ *     leave: leading ancestors are dropped and the deepest kept, and the path
+ *     is omitted when nothing is left (see capHeadingPath)
  *  4. A heading whose span has no content emits nothing
  *  5. Each split note with named headings also emits one table-of-contents
- *     chunk, last (the why lives on buildTableOfContentsText)
+ *     chunk, last (buildTableOfContentsText says why)
  *  6. Spans over their budget → sub-split at paragraph boundaries,
- *     with a sub-MIN trailing fragment merged backward into its
- *     predecessor
+ *     with a last fragment shorter than MIN_CHUNK_TOKENS merged into the
+ *     fragment before it
  *  7. A split that yields no fragments at all falls back to one
  *     whole-body chunk so the note never leaves the vector index
  *  8. Each prefix part (title, metadata line, heading name) is cut to
  *     MAX_CHUNK_PREFIX_PART_CODE_POINTS
  *  9. A note's chunk text stops at the limits MAX_CHUNK_TEXT_TO_BODY_RATIO and
- *     MAX_NOTE_CHUNK_TEXT_CHARACTERS set, so it stays proportional to the
- *     note's length, and its chunks stop at MAX_NOTE_CHUNKS
+ *     MAX_NOTE_CHUNK_TEXT_CHARACTERS set, so the chunk text stays proportional
+ *     to the note's length. A note also gets at most MAX_NOTE_CHUNKS chunks
  * 10. Each chunk's text is cut to MAX_MODEL_INPUT_CODE_POINTS */
 
 import { parseHeadings, type HeadingInfo } from "../obsidian-markdown/headings.js"

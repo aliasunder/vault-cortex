@@ -16,7 +16,7 @@ import {
 import type { JudgmentQuery } from "../search-eval-plan.js"
 import type { HybridSearchResult, SearchResult } from "../../src/vault-mcp/search/search-index.js"
 
-// Lets the warm-up tests replace the pause between searches.
+// Lets the searchUntilReranked tests replace the pause between two searches.
 vi.mock("node:timers/promises", { spy: true })
 
 // Test-owned copy of the marker name the snapshot module writes.
@@ -679,7 +679,8 @@ describe("searchUntilReranked", () => {
 
   it("repeats the search for two minutes, then returns the last one without a reranked result", async () => {
     stubPause()
-    // Each search moves the clock, so the test does not wait for the deadline.
+    // Each fake search moves the mocked performance.now(), so the test does not wait two real
+    // minutes.
     const clock = vi.spyOn(performance, "now").mockReturnValue(0)
     onTestFinished(() => clock.mockRestore())
     const runSearch = vi

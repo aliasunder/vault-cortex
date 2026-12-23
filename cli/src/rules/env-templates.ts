@@ -129,19 +129,19 @@ EMBEDDING_ENABLED=true
 # search on a two-core server.
 # "none" skips reranking for lower latency, and suits a vault in another
 # language, because the default reranker is trained on English.
-# Only takes effect when EMBEDDING_ENABLED=true.
+# RERANK_MODE only takes effect when EMBEDDING_ENABLED=true.
 RERANK_MODE=blended
 
 # Reranker model. The default is trained on English; for a vault in another
 # language, see
 # https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#rerank-in-another-language
 #   RERANKER_MODEL  a Hugging Face model id, owner/name
-#   RERANKER_DTYPE  the precision of the model's weights. The server downloads
-#                   the file for this precision: onnx/model_quantized.onnx for
-#                   q8, onnx/model.onnx for fp32. Use fp32 when the model has
-#                   no onnx/model_quantized.onnx. Valid values: fp32, fp16,
-#                   q8, int8, uint8, q4, bnb4, q4f16.
-# Only takes effect when RERANK_MODE=blended.
+#   RERANKER_DTYPE  the precision of the model's weights. q8 downloads
+#                   onnx/model_quantized.onnx, and fp32 downloads
+#                   onnx/model.onnx. Use fp32 when the model has no
+#                   onnx/model_quantized.onnx. Valid values: fp32, fp16, q8,
+#                   int8, uint8, q4, bnb4, q4f16.
+# RERANKER_MODEL and RERANKER_DTYPE only take effect when RERANK_MODE=blended.
 # RERANKER_MODEL=Xenova/ms-marco-MiniLM-L-6-v2
 # RERANKER_DTYPE=q8
 
@@ -379,19 +379,19 @@ EMBEDDING_ENABLED=true
 # search on a two-core server.
 # "none" skips reranking for lower latency, and suits a vault in another
 # language, because the default reranker is trained on English.
-# Only takes effect when EMBEDDING_ENABLED=true.
+# RERANK_MODE only takes effect when EMBEDDING_ENABLED=true.
 RERANK_MODE=blended
 
 # Reranker model. The default is trained on English; for a vault in another
 # language, see
 # https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#rerank-in-another-language
 #   RERANKER_MODEL  a Hugging Face model id, owner/name
-#   RERANKER_DTYPE  the precision of the model's weights. The server downloads
-#                   the file for this precision: onnx/model_quantized.onnx for
-#                   q8, onnx/model.onnx for fp32. Use fp32 when the model has
-#                   no onnx/model_quantized.onnx. Valid values: fp32, fp16,
-#                   q8, int8, uint8, q4, bnb4, q4f16.
-# Only takes effect when RERANK_MODE=blended.
+#   RERANKER_DTYPE  the precision of the model's weights. q8 downloads
+#                   onnx/model_quantized.onnx, and fp32 downloads
+#                   onnx/model.onnx. Use fp32 when the model has no
+#                   onnx/model_quantized.onnx. Valid values: fp32, fp16, q8,
+#                   int8, uint8, q4, bnb4, q4f16.
+# RERANKER_MODEL and RERANKER_DTYPE only take effect when RERANK_MODE=blended.
 # RERANKER_MODEL=Xenova/ms-marco-MiniLM-L-6-v2
 # RERANKER_DTYPE=q8
 
