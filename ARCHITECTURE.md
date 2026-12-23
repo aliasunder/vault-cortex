@@ -1234,10 +1234,10 @@ process has spawned. The dependency and the first-sync oneshot have distinct job
   2. **Pull-only edit guard** (once, before the attempts, in `pull-only`
      only): the script drops each queued download that would only bring back
      the version a local edit replaced. Every boot re-applies the file-type
-     filter, which queues downloaded files again, and Sync has no copy of the
-     edit. The server is read-only in this mode, so the edit is one that had
-     not uploaded when `SYNC_MODE` changed from two-way, or one made on the
-     volume by hand.
+     filter, which queues downloaded files again, and such a download would
+     overwrite an edit that Sync has no copy of. The server is read-only in
+     this mode, so the edit was made under two-way sync and had not uploaded
+     when `SYNC_MODE` changed, or it was made on the volume by hand.
   3. **Missing-file queue** (before each attempt, and once after the last):
      the script queues for download every file the Sync client knows is in
      the vault but this server does not hold, so the first sync does not
