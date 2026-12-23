@@ -441,7 +441,7 @@ Two methods:
 
 Access tokens are bound to your server's URL, so a token minted for one `PUBLIC_URL` is never accepted by a server with another. Rotating `MCP_AUTH_TOKEN` ends every session — each client re-authorizes through the consent page.
 
-Several people can share one server, each with their own consent-page secret: removing one person signs out only them, and the notes a person's agent creates can record their name. On a CLI install, `npx vault-cortex@latest member add <name>` makes and saves a person's secret, and `member remove <name>` signs them out. The [local](./deploy/local/README.md#sharing-a-vault-with-several-people) and [remote](./deploy/remote/README.md#sharing-a-vault-with-several-people) guides have the steps for every setup.
+Several people can share one server, each with their own consent-page secret: removing one person signs out only them, and the notes a person's agent creates can record their name. On a CLI install, `npx vault-cortex@latest member add <name>` makes and saves a person's secret, and `member remove <name>` signs them out. The [local](./deploy/local/README.md#sharing-a-vault-with-several-people) and [remote](./deploy/remote/README.md#sharing-a-vault-with-several-people) guides have the steps.
 
 See [ARCHITECTURE.md → Auth](./ARCHITECTURE.md#auth-oauth-21--defense-in-depth) for the full flow diagram.
 

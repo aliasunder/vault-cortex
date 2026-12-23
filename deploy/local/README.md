@@ -573,16 +573,19 @@ open ports, and the person can connect only while this computer is on.
 your `.env` and shows what to send. A running server restarts to read the new
 entry and any `PUBLIC_URL` you just set; see [`member`](../../cli/#member).
 
-**Set up with Docker Compose?** Your `docker-compose.yml` must be from 1.5.0 or
-later, which passes `MEMBER_SECRETS` to the server.
+**Set up with Docker Compose?** Your `docker-compose.yml` must list
+`MEMBER_SECRETS` under `environment:`, as the guide's file has since release
+1.5.0.
 
-1. Make a secret: from the Compose folder, run
-   `npx vault-cortex@latest member add alex --dir .`, which shows the secret
-   and the `alex:<secret>` entry and saves nothing. Or run
-   `openssl rand -hex 32`.
+1. Make a secret, either way:
+   - From the Compose folder, run
+     `npx vault-cortex@latest member add alex --dir .`. It shows the secret and
+     the `alex:<secret>` entry, and saves nothing.
+   - Run `openssl rand -hex 32`.
 2. Add `name:secret` to `MEMBER_SECRETS` in your `.env`, with a comma between
-   people. A name can't hold a comma or a colon, and Compose reads a quote,
-   `$`, a backslash or a `#` after a space differently, so leave those out too.
+   people. A name can't hold a comma or a colon. With Compose, leave out `$`, a
+   `#` after a space, and a quote at the start of the list, which Compose reads
+   differently.
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
    says.
 

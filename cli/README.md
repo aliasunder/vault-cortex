@@ -174,8 +174,8 @@ shows how to get one and how the person signs in.
 On a Docker Compose install, run `member add <name> --dir .` from the Compose
 folder. It saves nothing: it shows the secret and the `name:secret` entry to
 paste into `MEMBER_SECRETS`, and you apply it with `docker compose up -d`.
-`member remove` doesn't work there; delete the entry by hand as that section
-shows.
+`member remove` doesn't work there; delete the entry by hand as the guide's
+"Sharing a vault with several people" shows.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
