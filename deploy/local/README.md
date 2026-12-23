@@ -683,11 +683,6 @@ the install with Compose, remove that container first with
 `docker compose up -d` again. Setting up a second vault? Give it its own name
 instead — see [Run more than one vault](#run-more-than-one-vault).
 
-**"Docker Compose runs this install" from an `npx vault-cortex` command.** The
-CLI doesn't re-create a Compose install's container. Use the Compose commands
-under [Updating](#updating), [Restart](#restart) and [Stop](#stop), or
-[move the install to the CLI](../../cli/#compose-installs).
-
 **Another computer on your network can't connect.**
 
 1. Check that you followed every step in

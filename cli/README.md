@@ -272,9 +272,9 @@ npx vault-cortex@latest down
 
 Safe by design: your vault, search index, and `.env` settings all live
 outside the container, so nothing is lost. Start again any time with
-[`start`](#start), or as `down` prints when the CLI doesn't run the install.
-Running `down` when nothing is running is fine — it
-just tells you there's nothing to stop.
+[`start`](#start). When the CLI doesn't run the install, `down` prints how to
+start it again. Running `down` when nothing is running is fine — it just tells
+you there's nothing to stop.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
@@ -295,28 +295,6 @@ A `data only` row is a CLI or Compose install's data volumes left without a
 container. It can also be another app's volume with a matching name, so check
 it with `docker volume inspect` before you remove it.
 
-## Compose installs
-
-The CLI leaves an install that Docker Compose runs to Compose:
-
-- `start`, `restart`, `upgrade` and `configure` stop before they change
-  anything, and print the `docker compose` commands to use instead.
-- `logs` and `down` work on the container the guides' Compose files create.
-  When your project gives its container another name, they print the
-  `docker compose` command instead.
-
-To have the CLI run the install from then on:
-
-1. Stop the project with `docker compose down`, and the same files and options
-   you start it with. Leave out `-v`, which deletes your data.
-2. Run `npx vault-cortex@latest start --dir <path>` with the folder that holds
-   the `.env`. It warns about the Compose file there, then starts the server.
-
-The CLI uses the volumes the guides' Compose files create, so your search
-index, your clients' sign-ins and a remote server's synced vault carry over. A
-project you started under another name (`-p` or `COMPOSE_PROJECT_NAME`) keeps
-its data in its own volumes, and the CLI's server starts without it.
-
 ## get-sync-token
 
 Generate an [Obsidian Sync](https://obsidian.md/sync) auth token — needed for
@@ -335,6 +313,31 @@ npx vault-cortex@latest get-sync-token --dir ./vault-cortex
 ```
 
 During `init --mode remote`, this flow is offered automatically.
+
+## Compose installs
+
+When Docker Compose runs an install, the CLI leaves it to Compose:
+
+- `start`, `restart`, `upgrade` and `configure` stop before they change
+  anything, and print the `docker compose` commands to use instead.
+- `logs` and `down` work on the container that the Compose files in the
+  [deploy guides](https://github.com/aliasunder/vault-cortex/blob/main/deploy/)
+  create. When your project gives its container another name, they print the
+  `docker compose` commands too.
+
+To have the CLI run the install instead:
+
+1. Run `docker compose down` with the same files and options you start the
+   project with. Leave out `-v`, which deletes your data.
+2. If you started the project under another name (`-p` or
+   `COMPOSE_PROJECT_NAME`), set `INSTANCE_NAME` in the `.env` to that name.
+   Otherwise the CLI's server starts without the project's data, which stays in
+   its own volumes.
+3. Run `npx vault-cortex@latest start --dir <path>` with the folder that holds
+   the `.env`. It warns about the Compose file there, then starts the server.
+
+The CLI uses the volumes the guides' Compose files create, so your search
+index, your clients' sign-ins and a remote server's synced vault carry over.
 
 ## Requirements
 
