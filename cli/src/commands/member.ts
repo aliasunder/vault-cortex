@@ -1,11 +1,8 @@
-import { folderHoldsComposeFile } from "../adapters/compose-file.js"
 import {
   imageForMode,
   instanceVolumeMounts,
   type DaemonStatus,
-  type InspectedMount,
   type InstallContainer,
-  type InstallVolumeMount,
   type Mode,
 } from "../adapters/docker.js"
 import type { Prompts } from "../adapters/prompts.js"
@@ -43,11 +40,8 @@ import {
   describeMemberNotListed,
   describeOtherStorageMemberChange,
   describeRemovalOutcome,
-  describeUnknownComposeProject,
-  describeUnknownInstallContainer,
   describeUnreadMemberLine,
   memberOutcomeSucceeded,
-  type ComposeEvidence,
   type MemberOutcome,
   type HandOffTiming,
   type UnknownManagerCause,
@@ -55,11 +49,11 @@ import {
 import {
   buildDaemonUnavailableMessage,
   describeEnvFix,
-  describeForeignInstanceContainer,
   mcpUrlFor,
+  type ComposeEvidence,
 } from "../rules/messages.js"
-import { isVaultCortexImage } from "../rules/vault-cortex-image.js"
 import { requireInitializedDir, type InitializedDir } from "../steps/deployment.js"
+import { resolveInstallManager } from "../steps/install-manager.js"
 import { memberChange, type MemberChangeDeps } from "../steps/member-change.js"
 
 export type MemberFlags = {
@@ -90,137 +84,51 @@ type DockerUnavailableInstall = InitializedDir & {
 /** Each kind's envContent is the text every later step works from, and the text a write compares the file with first. */
 type ResolvedInstall = CliInstall | ComposeInstall | DockerUnavailableInstall
 
-/** True when the mounts hold this named volume at its path, the way a CLI run mounts it. */
-const holdsInstallVolume = (
-  mounts: ReadonlyArray<InspectedMount>,
-  installVolume: InstallVolumeMount,
-): boolean => {
-  return mounts.some((mount) => {
-    return (
-      mount.type === "volume" &&
-      mount.name === installVolume.name &&
-      mount.destination === installVolume.mountPath
-    )
-  })
-}
-
 /**
- * The install the container under its name decides, whatever files the
- * folder holds:
- * - Compose's label means a Compose install;
- * - a Vault Cortex container on every named volume a CLI run would mount
- *   means a CLI install;
- * - any other Vault Cortex container is a refusal;
- * - any other image is a refusal.
- */
-const resolveInstallFromContainer = (
-  params: { initialized: InitializedDir; container: InstallContainer },
-  prompts: Prompts,
-): ResolvedInstall | undefined => {
-  const { initialized, container } = params
-
-  if (!isVaultCortexImage(container.image)) {
-    prompts.error(
-      describeForeignInstanceContainer({
-        instanceName: initialized.instanceName,
-        image: container.image,
-        envFilePath: initialized.envFilePath,
-      }),
-    )
-    return undefined
-  }
-  if (container.installFolder?.managedBy === "compose") {
-    return { ...initialized, kind: "compose", evidence: "container" }
-  }
-  const installVolumes = instanceVolumeMounts({
-    mode: initialized.mode,
-    instanceName: initialized.instanceName,
-  })
-  const keepsDataOnInstallVolumes = installVolumes.every((installVolume) => {
-    return holdsInstallVolume(container.mounts, installVolume)
-  })
-
-  // A member change re-creates a running container on these volumes, and its
-  // outcome tells a stopped one's owner to start it, which does the same. A
-  // container that keeps its data elsewhere (one volume, other volume names, a
-  // host folder) would then come back without it.
-  if (!keepsDataOnInstallVolumes) {
-    prompts.error(
-      describeOtherStorageMemberChange({
-        instanceName: initialized.instanceName,
-        mode: initialized.mode,
-        targetDir: initialized.targetDir,
-        installVolumes,
-      }),
-    )
-    return undefined
-  }
-  return { ...initialized, kind: "cli", container }
-}
-
-/**
- * The install when no container holds its name:
- * - a Compose container whose labels name this folder or its .env, under
- *   another container name, means Compose;
- * - with none, a Compose file in the folder means Compose;
- * - otherwise it is a CLI install.
- */
-const resolveInstallWithoutContainer = (
-  initialized: InitializedDir,
-  deps: MemberChangeDeps,
-): ResolvedInstall | undefined => {
-  const { prompts, docker } = deps
-  const composeLookup = docker.lookUpComposeProjectReading(initialized.targetDir)
-
-  switch (composeLookup) {
-    case "unknown":
-      prompts.error(describeUnknownComposeProject(initialized.targetDir))
-      return undefined
-    case "found":
-      return { ...initialized, kind: "compose", evidence: "container" }
-    case "none":
-      if (folderHoldsComposeFile(initialized.targetDir)) {
-        return { ...initialized, kind: "compose", evidence: "compose-file" }
-      }
-      return { ...initialized, kind: "cli", container: undefined }
-  }
-}
-
-/**
- * Works out which tool runs the install, before anything changes, and
- * reports each refusal:
- * 1. When Docker is unavailable, a Compose file in the folder means Compose,
- *    and otherwise no container can be read ("docker-unavailable").
- * 2. When a container holds the install's name, resolveInstallFromContainer
- *    decides.
- * 3. When none does, resolveInstallWithoutContainer decides.
+ * The install in the folder, with the tool that runs it, or undefined after
+ * reporting why no member can be changed:
+ * - with Docker unavailable, a Compose file in the folder means Compose,
+ *   because nothing then shows that the CLI runs the install;
+ * - a container that keeps its data on other storage is refused. A member
+ *   change re-creates a running container on the CLI's volumes, and its outcome
+ *   tells a stopped one's owner to start it, which does the same.
  */
 const resolveInstall = (
   flags: MemberFlags,
   deps: MemberChangeDeps,
 ): ResolvedInstall | undefined => {
-  const { prompts, docker } = deps
+  const { prompts } = deps
   const initialized = requireInitializedDir(flags.dir, prompts)
 
   if (!initialized) return undefined
-  const daemonStatus = docker.daemonStatus()
+  const manager = resolveInstallManager({ install: initialized, done: "nothing" }, deps)
 
-  if (daemonStatus !== "running") {
-    if (folderHoldsComposeFile(initialized.targetDir)) {
-      return { ...initialized, kind: "compose", evidence: "compose-file" }
-    }
-    return { ...initialized, kind: "docker-unavailable", daemonStatus }
-  }
-  const lookup = docker.lookUpInstallContainer(initialized.instanceName)
+  if (!manager) return undefined
 
-  switch (lookup.kind) {
-    case "unknown":
-      prompts.error(describeUnknownInstallContainer(initialized.instanceName))
+  switch (manager.kind) {
+    case "cli":
+      return { ...initialized, kind: "cli", container: manager.container }
+    case "compose":
+      return { ...initialized, kind: "compose", evidence: manager.evidence }
+    case "docker-unavailable":
+      if (manager.folderHoldsComposeFile) {
+        return { ...initialized, kind: "compose", evidence: "compose-file" }
+      }
+      return {
+        ...initialized,
+        kind: "docker-unavailable",
+        daemonStatus: manager.daemonStatus,
+      }
+    case "other-storage":
+      prompts.error(
+        describeOtherStorageMemberChange({
+          instanceName: initialized.instanceName,
+          mode: initialized.mode,
+          targetDir: initialized.targetDir,
+          installVolumes: instanceVolumeMounts(initialized),
+        }),
+      )
       return undefined
-    case "none":
-      return resolveInstallWithoutContainer(initialized, deps)
-    case "found":
-      return resolveInstallFromContainer({ initialized, container: lookup.container }, prompts)
   }
 }
 

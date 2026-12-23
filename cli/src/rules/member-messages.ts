@@ -10,6 +10,7 @@ import {
   paint,
   quoteForShell,
   vaultCortexCommand,
+  type ComposeEvidence,
 } from "./messages.js"
 
 /** Printed in place of a member's name that no single quoting keeps literal in every shell. */
@@ -75,13 +76,6 @@ const describeStartWays = (params: { targetDir: string; mode: Mode }): string =>
     describeComposeApplyLine(mode)
   )
 }
-
-/**
- * What told the member commands that Docker Compose runs an install: a
- * Compose container (under the install's name, or labelled with its folder),
- * or only a Compose file in the folder, which a CLI install can also hold.
- */
-export type ComposeEvidence = "container" | "compose-file"
 
 /** The line a refusal on a Compose install adds when only a Compose file said so. */
 const describeCliStartBeforeMemberChange = (params: {
@@ -204,11 +198,6 @@ export const describeOtherStorageMemberChange = (params: {
   )
 }
 
-/** The refusal when Docker's answer about the Compose projects that could read the install's .env can't be read. */
-export const describeUnknownComposeProject = (targetDir: string): string => {
-  return `Docker did not say whether a Docker Compose project reads ${targetDir}/.env, so nothing was changed. Check that Docker is working, then run the command again.`
-}
-
 /** Why the CLI can't tell whether it or Docker Compose runs the install: Docker is unavailable, or no container holds the install's name. */
 export type UnknownManagerCause = "docker-unavailable" | "no-container"
 
@@ -328,11 +317,6 @@ export const describeAdditionWithoutDocker = (params: {
     "                   (or upgrade, when its server is older than 1.5.0)\n" +
     describeComposeApplyLine(mode)
   )
-}
-
-/** The refusal when Docker's answer about the install's container can't be read. */
-export const describeUnknownInstallContainer = (instanceName: string): string => {
-  return `Docker did not say whether a container named "${instanceName}" exists, so nothing was changed. Check that Docker is working, then run the command again.`
 }
 
 /** The refusal of `member add` on a server image older than member secrets. */

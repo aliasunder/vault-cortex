@@ -430,6 +430,61 @@ export const describeForeignInstanceContainer = (params: {
   )
 }
 
+/**
+ * What told a command that Docker Compose runs an install: a Compose container
+ * (under the install's name, or labelled with its folder), or only a Compose
+ * file in the folder, which a CLI install can also hold.
+ */
+export type ComposeEvidence = "container" | "compose-file"
+
+/**
+ * What a command had already done when a check refused to go on: nothing;
+ * downloaded the new image (upgrade); or saved .env (configure).
+ */
+export type DoneBeforeRefusal = "nothing" | "pulled" | "saved"
+
+/**
+ * The end of a refusal over a Docker answer that can't be read: what was and
+ * was not done, then how to go on once Docker answers.
+ */
+const describeUnreadAnswerOutcome = (params: {
+  targetDir: string
+  done: DoneBeforeRefusal
+}): string => {
+  const { targetDir, done } = params
+
+  switch (done) {
+    case "nothing":
+      return "so nothing was changed. Check that Docker is working, then run the command again."
+    case "pulled":
+      return "so the server was not re-created. The new image is downloaded. Check that Docker is working, then run the command again."
+    case "saved":
+      return (
+        "so the server was not restarted. Your settings are saved in .env. Check that Docker is working, then apply them with:\n" +
+        `  ${vaultCortexCommand("restart", targetDir)}`
+      )
+  }
+}
+
+/** The refusal when Docker's answer about the install's container can't be read. */
+export const describeUnknownInstallContainer = (params: {
+  instanceName: string
+  targetDir: string
+  done: DoneBeforeRefusal
+}): string => {
+  const { instanceName, targetDir, done } = params
+  return `Docker did not say whether a container named "${instanceName}" exists, ${describeUnreadAnswerOutcome({ targetDir, done })}`
+}
+
+/** The refusal when Docker's answer about the Compose projects that could read the install's .env can't be read. */
+export const describeUnknownComposeProject = (params: {
+  targetDir: string
+  done: DoneBeforeRefusal
+}): string => {
+  const { targetDir } = params
+  return `Docker did not say whether a Docker Compose project reads ${targetDir}/.env, ${describeUnreadAnswerOutcome(params)}`
+}
+
 export const buildContainerRemovalFailedMessage = (instanceName: string): string => {
   return `Could not remove the container — check: docker rm -f ${instanceName}`
 }
