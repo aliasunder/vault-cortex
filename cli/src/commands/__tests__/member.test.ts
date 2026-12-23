@@ -824,6 +824,29 @@ describe("runMemberAdd on an install that does not run", () => {
     ])
     expect(scripted.warnings).toEqual([])
   })
+
+  it("prints no address when PUBLIC_URL is one the server would refuse", async () => {
+    // Plain http to another machine: the server refuses to start on it.
+    const { targetDir } = makeInstall(
+      localEnv().replace(
+        "PUBLIC_URL=http://localhost:8000\n",
+        "PUBLIC_URL=http://192.168.1.5:8000\n",
+      ),
+    )
+    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
+    const scripted = createScriptedPrompts()
+
+    await runMemberAdd(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+    )
+
+    expect(scripted.prints).toEqual([
+      `Once the server runs with the new entry (the lines after the secret say when), send alex the secret below, and the server's address (PUBLIC_URL in ${targetDir}/.env, then /mcp), by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n` +
+        `  Secret:\n    ${NEW_SECRET}`,
+    ])
+  })
 })
 
 describe("runMemberAdd refusals", () => {
