@@ -59,7 +59,7 @@ scripts/ # Dev and ops helpers in TypeScript (not shipped in Docker); most open 
   obsidian-tag-oracle.ts, generate-body-tag-vectors.ts, compare-body-tags-random.ts # Check body tags, stored links and the %% comment rule against Obsidian's own parser (see CONTRIBUTING.md → Upgrading remark-parse)
 cli/src/ # npx vault-cortex CLI, run on the host: bin (entry) → main (wiring) → program (Commander); layers under "CLI layering"
   adapters/ # The outside world: docker, health, host-port, prompts, env-file (.env read and write), vault, token, obsidian-api, vault-key
-  rules/ # Decisions and text, with no file, Docker or prompt I/O: env-values, env-edits, ports, bind-address, install-folder, install-list, health-wait, messages, env-templates, node-version
+  rules/ # Decisions and text, with no file, Docker or prompt I/O: env-values, env-edits, ports, bind-address, install-folder, install-list, optional-settings, health-wait, messages, env-templates, node-version
   steps/ # Workflow pieces commands compose: deployment, container-start, port-prompt, instance-identity, optional-settings, obsidian-sign-in, vault-choice
   commands/ # A module per command: init, configure, upgrade, list, get-sync-token; lifecycle holds start, restart, logs, down
   __tests__/integration/ # Interactive flows through node-pty in a real PTY: pty-harness, the cli-pty tests, and a fake docker binary in fixtures/
