@@ -4,7 +4,7 @@ import {
   buildContainerRemovalFailedMessage,
   buildDaemonUnavailableMessage,
   COMPOSE_START_AGAIN,
-  describeComposeProjectWithoutContainer,
+  describeComposeInstallRefusal,
   vaultCortexCommand,
 } from "../rules/messages.js"
 import { containerStart } from "../steps/container-start.js"
@@ -59,10 +59,9 @@ type StoppableManager = Exclude<
  * only by its labels.
  */
 const resolveInstallToStopOrRead = (
-  params: { command: "down" | "logs"; requestedDir: string | undefined },
+  requestedDir: string | undefined,
   deps: { prompts: Prompts; docker: DockerRunner },
 ): { initialized: InitializedDir; manager: StoppableManager } | undefined => {
-  const { command, requestedDir } = params
   const { prompts } = deps
   const initialized = requireInitializedDir(requestedDir, prompts)
 
@@ -75,10 +74,8 @@ const resolveInstallToStopOrRead = (
     return undefined
   }
   if (manager.kind === "compose-labels") {
-    const { instanceName, mode, targetDir } = initialized
-    prompts.error(
-      describeComposeProjectWithoutContainer({ command, instanceName, mode, targetDir }),
-    )
+    const { mode, targetDir } = initialized
+    prompts.error(describeComposeInstallRefusal({ mode, targetDir, composeFolder: undefined }))
     return undefined
   }
   return { initialized, manager }
@@ -109,7 +106,7 @@ export const runDown = async (flags: DownFlags, deps: DownDeps): Promise<number>
 
   // The full .env validation (PORT, VAULT_PATH, PUBLIC_URL) guards container
   // starts, so down skips it.
-  const resolved = resolveInstallToStopOrRead({ command: "down", requestedDir: flags.dir }, deps)
+  const resolved = resolveInstallToStopOrRead(flags.dir, deps)
 
   if (!resolved) return 1
   const { initialized, manager } = resolved
@@ -145,7 +142,7 @@ export const runLogs = async (flags: LogsFlags, deps: LogsDeps): Promise<number>
 
   prompts.intro("vault-cortex logs")
 
-  const resolved = resolveInstallToStopOrRead({ command: "logs", requestedDir: flags.dir }, deps)
+  const resolved = resolveInstallToStopOrRead(flags.dir, deps)
 
   if (!resolved) return 1
   const { initialized, manager } = resolved

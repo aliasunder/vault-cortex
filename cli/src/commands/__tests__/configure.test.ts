@@ -667,6 +667,8 @@ describe("runConfigure on an install the CLI does not run", () => {
       `${lead}, so the CLI leaves the server to Compose. Run these with the Compose files and options you started it with:\n` +
       "  docker compose up -d   start the server, or apply a changed .env\n" +
       "  docker compose pull    run this first to upgrade\n" +
+      "  docker compose logs    show the server's logs\n" +
+      "  docker compose down    stop the server\n" +
       `Setup guide: ${LOCAL_GUIDE}#updating\n` +
       "To have the CLI run it instead: https://github.com/aliasunder/vault-cortex/blob/main/cli/README.md#compose-installs"
     )
@@ -801,7 +803,7 @@ describe("runConfigure on an install the CLI does not run", () => {
 
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
-      'Docker did not say whether a container named "vault-cortex" exists, so the server was not changed. Check that Docker is working, then run the command again.',
+      "Docker did not say which tool runs this install, so the server was not changed. Check that Docker is working, then run the command again.",
     ])
     expect(recording.calls).toEqual([])
     expect(readFileSync(envFilePath, "utf8")).toBe(LOCAL_ENV_CONTENT)

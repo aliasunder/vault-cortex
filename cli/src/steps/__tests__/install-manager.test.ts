@@ -251,20 +251,20 @@ describe("resolveInstallManager when Docker does not answer", () => {
 
     expect(manager).toBeUndefined()
     expect(errors).toEqual([
-      'Docker did not say whether a container named "work" exists, so the server was not changed. Check that Docker is working, then run the command again.',
+      "Docker did not say which tool runs this install, so the server was not changed. Check that Docker is working, then run the command again.",
     ])
     expect(composeSearches).toEqual([])
   })
 
   it("refuses an answer about Compose projects it cannot read, though the folder holds a Compose file", () => {
-    const { manager, errors, targetDir } = resolveWorkInstall({
+    const { manager, errors } = resolveWorkInstall({
       composeLookup: "unknown",
       withComposeFile: true,
     })
 
     expect(manager).toBeUndefined()
     expect(errors).toEqual([
-      `Docker did not say whether a Docker Compose project reads ${targetDir}/.env, so the server was not changed. Check that Docker is working, then run the command again.`,
+      "Docker did not say which tool runs this install, so the server was not changed. Check that Docker is working, then run the command again.",
     ])
   })
 })

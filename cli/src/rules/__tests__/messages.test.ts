@@ -27,7 +27,6 @@ import {
   describeComposeFileConfigureRefusal,
   describeComposeInstallRefusal,
   describeComposeManagement,
-  describeComposeProjectWithoutContainer,
   describeOtherInstalls,
   mcpUrlFor,
   vaultCortexCommand,
@@ -187,16 +186,10 @@ describe("setup guide links", () => {
     return [
       describeComposeInstallRefusal({ mode, targetDir, composeFolder: undefined }),
       describeComposeFileConfigureRefusal({ mode, targetDir }),
-      describeComposeProjectWithoutContainer({
-        command: "down",
-        instanceName: "vault-cortex",
-        mode,
-        targetDir,
-      }),
     ]
   }
 
-  const managerAnchors = ["updating", "configuration", "updating"]
+  const managerAnchors = ["updating", "configuration"]
 
   it.each([
     {

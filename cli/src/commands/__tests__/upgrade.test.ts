@@ -537,6 +537,8 @@ describe("runUpgrade on an install the CLI does not run", () => {
       `Docker Compose runs this install from /srv/project, so the CLI leaves the server to Compose. Run these with the Compose files and options you started it with:\n` +
         "  docker compose up -d   start the server, or apply a changed .env\n" +
         "  docker compose pull    run this first to upgrade\n" +
+        "  docker compose logs    show the server's logs\n" +
+        "  docker compose down    stop the server\n" +
         `Setup guide: ${LOCAL_GUIDE}#updating\n` +
         "To have the CLI run it instead: https://github.com/aliasunder/vault-cortex/blob/main/cli/README.md#compose-installs",
     ])
@@ -628,6 +630,8 @@ describe("runUpgrade on an install the CLI does not run", () => {
       `Docker Compose runs this install from ${targetDir}, so the CLI leaves the server to Compose. Run these with the Compose files and options you started it with:\n` +
         "  docker compose up -d   start the server, or apply a changed .env\n" +
         "  docker compose pull    run this first to upgrade\n" +
+        "  docker compose logs    show the server's logs\n" +
+        "  docker compose down    stop the server\n" +
         `Setup guide: ${LOCAL_GUIDE}#updating\n` +
         "To have the CLI run it instead: https://github.com/aliasunder/vault-cortex/blob/main/cli/README.md#compose-installs",
     ])

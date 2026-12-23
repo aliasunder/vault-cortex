@@ -17,8 +17,7 @@ import {
 import type { Prompts } from "../adapters/prompts.js"
 import {
   describeForeignInstanceContainer,
-  describeUnknownComposeProject,
-  describeUnknownInstallContainer,
+  INSTALL_MANAGER_UNREAD_MESSAGE,
 } from "../rules/messages.js"
 import { isVaultCortexImage } from "../rules/vault-cortex-image.js"
 import type { InitializedDir } from "./deployment.js"
@@ -107,7 +106,7 @@ const resolveWithoutContainer = (
 
   switch (composeLookup) {
     case "unknown":
-      deps.prompts.error(describeUnknownComposeProject(targetDir))
+      deps.prompts.error(INSTALL_MANAGER_UNREAD_MESSAGE)
       return undefined
     case "found":
       return { kind: "compose-labels", container: undefined }
@@ -142,7 +141,7 @@ export const resolveInstallManager = (
 
   switch (lookup.kind) {
     case "unknown":
-      prompts.error(describeUnknownInstallContainer(instanceName))
+      prompts.error(INSTALL_MANAGER_UNREAD_MESSAGE)
       return undefined
     case "none":
       return resolveWithoutContainer(targetDir, deps)

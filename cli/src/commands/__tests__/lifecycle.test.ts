@@ -1739,6 +1739,8 @@ describe("start and restart on an install the CLI does not run", () => {
         `Docker Compose runs this install from ${targetDir}, so the CLI leaves the server to Compose. Run these with the Compose files and options you started it with:\n` +
           "  docker compose up -d   start the server, or apply a changed .env\n" +
           "  docker compose pull    run this first to upgrade\n" +
+          "  docker compose logs    show the server's logs\n" +
+          "  docker compose down    stop the server\n" +
           `Setup guide: ${LOCAL_GUIDE}#updating\n` +
           "To have the CLI run it instead: https://github.com/aliasunder/vault-cortex/blob/main/cli/README.md#compose-installs",
       ])
@@ -1766,6 +1768,8 @@ describe("start and restart on an install the CLI does not run", () => {
       `A Docker Compose project, which may be stopped, uses ${targetDir} or its .env, so the CLI leaves the server to Compose. Run these with the Compose files and options you started it with:\n` +
         "  docker compose up -d   start the server, or apply a changed .env\n" +
         "  docker compose pull    run this first to upgrade\n" +
+        "  docker compose logs    show the server's logs\n" +
+        "  docker compose down    stop the server\n" +
         `Setup guide: ${LOCAL_GUIDE}#updating\n` +
         "To have the CLI run it instead: https://github.com/aliasunder/vault-cortex/blob/main/cli/README.md#compose-installs",
     ])
@@ -1848,7 +1852,7 @@ describe("start and restart on an install the CLI does not run", () => {
 
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
-      'Docker did not say whether a container named "vault-cortex" exists, so the server was not changed. Check that Docker is working, then run the command again.',
+      "Docker did not say which tool runs this install, so the server was not changed. Check that Docker is working, then run the command again.",
     ])
     expect(recording.calls).toEqual([])
   })
@@ -1914,8 +1918,8 @@ describe("down and logs on an install the CLI does not run", () => {
     { command: "down", run: runDown },
     { command: "logs", run: runLogs },
   ])(
-    "$command exits 1 with Compose's command when only labels tie a project to the folder",
-    async ({ command, run }) => {
+    "$command exits 1 with Compose's commands when only labels tie a project to the folder",
+    async ({ run }) => {
       const targetDir = makeTempTargetDir("vault-cli-labels-")
       writeLocalEnv(targetDir)
       const { docker, calls } = createRecordingDockerHolding({
@@ -1928,9 +1932,13 @@ describe("down and logs on an install the CLI does not run", () => {
 
       expect(exitCode).toBe(1)
       expect(scripted.errors).toEqual([
-        `No container is named "vault-cortex", but a Docker Compose project uses ${targetDir} or its .env (the project may be stopped). Run this with the Compose files and options you started it with:\n` +
-          `  docker compose ${command}\n` +
-          `Setup guide: ${LOCAL_GUIDE}#updating`,
+        `A Docker Compose project, which may be stopped, uses ${targetDir} or its .env, so the CLI leaves the server to Compose. Run these with the Compose files and options you started it with:\n` +
+          "  docker compose up -d   start the server, or apply a changed .env\n" +
+          "  docker compose pull    run this first to upgrade\n" +
+          "  docker compose logs    show the server's logs\n" +
+          "  docker compose down    stop the server\n" +
+          `Setup guide: ${LOCAL_GUIDE}#updating\n` +
+          "To have the CLI run it instead: https://github.com/aliasunder/vault-cortex/blob/main/cli/README.md#compose-installs",
       ])
       expect(calls).toEqual(["inspect:vault-cortex"])
     },
@@ -1985,7 +1993,7 @@ describe("down and logs on an install the CLI does not run", () => {
 
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
-      'Docker did not say whether a container named "vault-cortex" exists, so the server was not changed. Check that Docker is working, then run the command again.',
+      "Docker did not say which tool runs this install, so the server was not changed. Check that Docker is working, then run the command again.",
     ])
     expect(recording.calls).toEqual([])
   })

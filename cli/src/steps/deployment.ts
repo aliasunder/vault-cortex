@@ -1,6 +1,6 @@
 import { join, resolve } from "node:path"
 
-import type { DockerRunner, DockerRunParams, Mode } from "../adapters/docker.js"
+import type { DockerRunParams, Mode } from "../adapters/docker.js"
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { expandTilde, toAbsoluteVaultPath, validateVaultFolder } from "../adapters/vault.js"
@@ -20,11 +20,7 @@ import {
   describeUnprintableInstallFolder,
   describeUntrustedInstallFolder,
 } from "../rules/install-folder.js"
-import {
-  buildDaemonUnavailableMessage,
-  buildNoEnvFoundMessage,
-  describeEnvFix,
-} from "../rules/messages.js"
+import { buildNoEnvFoundMessage, describeEnvFix } from "../rules/messages.js"
 
 /**
  * An init'd deployment on disk, reconstructed from its .env file: the
@@ -233,16 +229,4 @@ export const resolveDeployment = (
 
   if (!initialized) return undefined
   return buildDeployment(initialized, prompts)
-}
-
-/**
- * Verifies the container runtime is reachable, reporting the shared error
- * message when it isn't. Callers early-return on false.
- */
-export const requireDaemonRunning = (docker: DockerRunner, prompts: Prompts): boolean => {
-  const daemonStatus = docker.daemonStatus()
-
-  if (daemonStatus === "running") return true
-  prompts.error(buildDaemonUnavailableMessage({ daemonStatus }))
-  return false
 }

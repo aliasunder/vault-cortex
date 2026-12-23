@@ -1132,7 +1132,7 @@ describe("runMemberAdd refusals", () => {
     const refused = await runRefusedAdd({ docker, calls })
 
     expect(refused.errors).toEqual([
-      'Docker did not say whether a container named "vault-cortex" exists, so the server was not changed. Check that Docker is working, then run the command again.',
+      "Docker did not say which tool runs this install, so the server was not changed. Check that Docker is working, then run the command again.",
     ])
     expect(refused.envUnchanged).toBe(true)
   })
@@ -1607,7 +1607,7 @@ describe("runMemberAdd on a Docker Compose install", () => {
     expect(added.exitCode).toBe(1)
     expect(added.envUnchanged).toBe(true)
     expect(added.scripted.errors).toEqual([
-      `Docker did not say whether a Docker Compose project reads ${added.targetDir}/.env, so the server was not changed. Check that Docker is working, then run the command again.`,
+      "Docker did not say which tool runs this install, so the server was not changed. Check that Docker is working, then run the command again.",
     ])
   })
 })

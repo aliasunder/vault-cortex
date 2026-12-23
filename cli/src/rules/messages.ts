@@ -448,19 +448,9 @@ export const describeForeignInstanceContainer = (params: {
   )
 }
 
-/** The end of a refusal over a Docker answer that can't be read. */
-const CHECK_DOCKER_AND_RETRY =
-  "so the server was not changed. Check that Docker is working, then run the command again."
-
-/** The refusal when Docker's answer about the install's container can't be read. */
-export const describeUnknownInstallContainer = (instanceName: string): string => {
-  return `Docker did not say whether a container named "${instanceName}" exists, ${CHECK_DOCKER_AND_RETRY}`
-}
-
-/** The refusal when Docker's answer about the Compose projects that could read the install's .env can't be read. */
-export const describeUnknownComposeProject = (targetDir: string): string => {
-  return `Docker did not say whether a Docker Compose project reads ${targetDir}/.env, ${CHECK_DOCKER_AND_RETRY}`
-}
+/** The refusal when Docker's answer about the install's container, or about a Compose project that could read its .env, can't be read. */
+export const INSTALL_MANAGER_UNREAD_MESSAGE =
+  "Docker did not say which tool runs this install, so the server was not changed. Check that Docker is working, then run the command again."
 
 export const buildContainerRemovalFailedMessage = (instanceName: string): string => {
   return `Could not remove the container — check: docker rm -f ${instanceName}`
@@ -474,10 +464,11 @@ const COMPOSE_TO_CLI_GUIDE_URL =
 const WITH_COMPOSE_OPTIONS = "with the Compose files and options you started it with"
 
 /**
- * The refusal of start, restart, upgrade and configure on an install a Docker
- * Compose container runs, or a Compose project reads: re-creating its
- * container would take the install away from Compose, and configure writes
- * values Compose can read differently.
+ * The refusal of a command on an install Docker Compose runs:
+ * - start, restart and upgrade would take the install away from Compose;
+ * - configure writes values Compose can read differently;
+ * - down and logs act on a container under the install's name, so they refuse
+ *   only when labels alone tie a project to the folder.
  */
 export const describeComposeInstallRefusal = (params: {
   mode: Mode
@@ -497,6 +488,8 @@ export const describeComposeInstallRefusal = (params: {
     `${lead}, so the CLI leaves the server to Compose. Run these ${WITH_COMPOSE_OPTIONS}:`,
     "  docker compose up -d   start the server, or apply a changed .env",
     "  docker compose pull    run this first to upgrade",
+    "  docker compose logs    show the server's logs",
+    "  docker compose down    stop the server",
     `Setup guide: ${SETUP_GUIDE_URLS[mode]}${UPDATING_SECTION}`,
     `To have the CLI run it instead: ${COMPOSE_TO_CLI_GUIDE_URL}`,
   ].join("\n")
@@ -566,25 +559,6 @@ export const describeOtherStorageRefusal = (params: {
     `To start or restart it as it is, use docker start or docker restart. To change a setting or a member, edit ${targetDir}/.env yourself; to apply that or a new image, remove the container and create it again with the command you first used.`,
     `Setup guide: ${SETUP_GUIDE_URLS[mode]}`,
   ].join("\n")
-}
-
-/**
- * The refusal of down and logs when no container holds the install's name but
- * a Compose project's labels name its folder: labels alone don't say which of
- * the project's containers is the server.
- */
-export const describeComposeProjectWithoutContainer = (params: {
-  command: "down" | "logs"
-  instanceName: string
-  mode: Mode
-  targetDir: string
-}): string => {
-  const { command, instanceName, mode, targetDir } = params
-  return (
-    `No container is named "${instanceName}", but a Docker Compose project uses ${targetDir} or its .env (the project may be stopped). Run this ${WITH_COMPOSE_OPTIONS}:\n` +
-    `  docker compose ${command}\n` +
-    `Setup guide: ${SETUP_GUIDE_URLS[mode]}${UPDATING_SECTION}`
-  )
 }
 
 /** Compose's start command, for the line that says how to start a stopped install again. */

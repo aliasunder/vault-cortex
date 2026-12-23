@@ -7,6 +7,7 @@ import {
   listComposeModes,
 } from "../rules/install-list.js"
 import {
+  buildDaemonUnavailableMessage,
   DATA_ONLY_NOTE,
   describeComposeManagement,
   INSTALL_LIST_FAILED_MESSAGE,
@@ -14,7 +15,6 @@ import {
   NO_INSTALLS_FOUND_MESSAGE,
   UNKNOWN_FOLDER_NOTE,
 } from "../rules/messages.js"
-import { requireDaemonRunning } from "../steps/deployment.js"
 
 export type ListDeps = {
   prompts: Prompts
@@ -31,7 +31,12 @@ export const runList = async (deps: ListDeps): Promise<number> => {
 
   prompts.intro("vault-cortex list")
 
-  if (!requireDaemonRunning(docker, prompts)) return 1
+  const daemonStatus = docker.daemonStatus()
+
+  if (daemonStatus !== "running") {
+    prompts.error(buildDaemonUnavailableMessage({ daemonStatus }))
+    return 1
+  }
   const containers = docker.listContainers()
   // After a failed container read, the volume read is skipped: on the same
   // Docker it would only wait out its own timeout.
