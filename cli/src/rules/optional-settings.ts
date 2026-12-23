@@ -234,8 +234,6 @@ export const defaultedSettingValue = (
     case "port":
       return envText || String(DEFAULT_PORT)
     case "folder":
-      // The server trims the name, so spaces inside the line's quotes don't count.
-      return envText?.trim() || setting.defaultValue
     case "choice":
       return envText || setting.defaultValue
   }
@@ -253,10 +251,8 @@ export const effectiveSettingValue = (
     case "choice":
       return defaultedSettingValue(setting, envText)
     case "timezone":
-      return envText
     case "optionalText":
-      // The server trims this text, so spaces inside the line's quotes don't count.
-      return envText?.trim()
+      return envText
   }
 }
 

@@ -247,8 +247,8 @@ export const describeComposeManagement = (
 }
 
 /**
- * Printed as soon as the user says yes to upload links, because a yes gives
- * the agent no tool while another setting or an older image hides it.
+ * Printed as soon as the user turns upload links on, because that gives the
+ * agent no tool while another setting or an older image hides it.
  * - Disabling vault_write_file hides the link tool too, because an upload goes
  *   through that tool's checks.
  * - The address ends the text so that no punctuation joins the link.

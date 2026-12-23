@@ -110,8 +110,8 @@ const askOptionalText = async (
 
 /**
  * Routes a picked setting to its kind's prompt and returns the .env value —
- * or undefined when an optionalText or timezone prompt was left blank
- * (nothing to write).
+ * or undefined when an optionalText or timezone prompt was left blank and the
+ * setting has no value yet (nothing to write).
  */
 const askSettingValue = async (
   params: { setting: OptionalSetting; currentValue: string | undefined; portsInUse: PortsInUse },
@@ -148,7 +148,7 @@ const askSettingValue = async (
           question: setting.question,
           placeholder: setting.placeholder,
           validate: setting.validate,
-          currentValue: effectiveSettingValue(setting, currentValue),
+          currentValue,
         },
         prompts,
       )

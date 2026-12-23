@@ -655,26 +655,6 @@ What an upload needs:
     expect(scripted.logs).toEqual(["Kept the current value (Journal)."])
   })
 
-  it.each([
-    { name: "MEMORY_DIR", value: " Notes " },
-    { name: "DAILY_NOTES_FOLDER", value: " Journal " },
-    { name: "DAILY_NOTES_FORMAT", value: " 2024-MM-DD " },
-  ])(
-    "keeps a $name with spaces inside its quotes on a blank submit, as the server trims it",
-    async ({ name, value }) => {
-      const scripted = createScriptedPrompts([[name], ""])
-
-      const overrides = await askOptionalSettings(
-        { portsInUse: new Map(), mode: "local", envContent: `${name}="${value}"\n` },
-        scripted.prompts,
-      )
-
-      expect(scripted.errors).toEqual([])
-      expect(overrides).toEqual({})
-      expect(scripted.logs).toEqual([`Kept the current value (${value}).`])
-    },
-  )
-
   it("updates a set daily notes folder to a new value", async () => {
     const scripted = createScriptedPrompts([["DAILY_NOTES_FOLDER"], "Planner"])
 
