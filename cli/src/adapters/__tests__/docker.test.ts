@@ -1482,27 +1482,53 @@ describe("lookUpComposeProjectReading", () => {
     return realpathSync(installDir)
   }
 
+  /** A docker whose one Compose container has this project folder label, and no env-file label. */
+  const installDockerWithProjectFolder = (projectFolder: string): void => {
+    installFakeDocker(
+      [
+        'case "$*" in *environment_file*) exit 0;; esac',
+        'if [ "$1 $2" = "container ls" ]; then echo compose-id; exit 0; fi',
+        `echo "${projectFolder}"`,
+      ].join("\n"),
+    )
+  }
+
+  /** A link to the folder, removed when the test ends. */
+  const linkTo = (folder: string): string => {
+    const linkPath = `${folder}-link`
+    symlinkSync(folder, linkPath)
+    onTestFinished(() => {
+      rmSync(linkPath, { force: true })
+    })
+    return linkPath
+  }
+
   it("finds a container whose project folder label is the install folder", () => {
     const installDir = makeInstallFolder()
-    installFakeDocker(
-      `case "$*" in *"working_dir=${installDir}") echo compose-id; exit 0;; esac; exit 0`,
-    )
+    installDockerWithProjectFolder(installDir)
 
     expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("found")
   })
 
   it("finds a container whose project folder label is the folder a link points to", () => {
     const installDir = makeInstallFolder()
-    const linkDir = `${installDir}-link`
-    symlinkSync(installDir, linkDir)
-    onTestFinished(() => {
-      rmSync(linkDir, { force: true })
-    })
-    installFakeDocker(
-      `case "$*" in *"working_dir=${installDir}") echo compose-id; exit 0;; esac; exit 0`,
-    )
+    installDockerWithProjectFolder(installDir)
 
-    expect(createDockerRunner().lookUpComposeProjectReading(linkDir)).toBe("found")
+    expect(createDockerRunner().lookUpComposeProjectReading(linkTo(installDir))).toBe("found")
+  })
+
+  it("finds a container whose project folder label is a link to the install folder", () => {
+    const installDir = makeInstallFolder()
+    installDockerWithProjectFolder(linkTo(installDir))
+
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("found")
+  })
+
+  it("finds none when the only project folder label names another folder", () => {
+    const installDir = makeInstallFolder()
+    installDockerWithProjectFolder(`${installDir}-old`)
+
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("none")
   })
 
   it("finds a container whose env-file label names the install folder's .env", () => {
@@ -1579,13 +1605,7 @@ describe("lookUpComposeProjectReading", () => {
     expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
       1,
       "docker",
-      [
-        "container",
-        "ls",
-        "-aq",
-        "--filter",
-        `label=com.docker.compose.project.working_dir=${installDir}`,
-      ],
+      ["container", "ls", "-aq", "--filter", "label=com.docker.compose.project.working_dir"],
       { encoding: "utf8", timeout: 30_000 },
     )
     expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
@@ -1618,66 +1638,6 @@ describe("lookUpComposeProjectReading", () => {
     )
 
     expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("unknown")
-  })
-
-  it("finds a container under the link's own path though the listing for the folder it points to fails", () => {
-    const installDir = makeInstallFolder()
-    const linkDir = `${installDir}-link`
-    symlinkSync(installDir, linkDir)
-    onTestFinished(() => {
-      rmSync(linkDir, { force: true })
-    })
-    installFakeDocker(
-      [
-        `case "$*" in *"working_dir=${linkDir}") echo compose-id; exit 0;; esac`,
-        `case "$*" in *"working_dir=${installDir}") exit 1;; esac`,
-        "exit 0",
-      ].join("\n"),
-    )
-
-    expect(createDockerRunner().lookUpComposeProjectReading(linkDir)).toBe("found")
-  })
-
-  it("finds a container under the folder a link points to though the listing for the link's own path fails", () => {
-    const installDir = makeInstallFolder()
-    const linkDir = `${installDir}-link`
-    symlinkSync(installDir, linkDir)
-    onTestFinished(() => {
-      rmSync(linkDir, { force: true })
-    })
-    installFakeDocker(
-      [
-        `case "$*" in *"working_dir=${linkDir}") exit 1;; esac`,
-        `case "$*" in *"working_dir=${installDir}") echo compose-id; exit 0;; esac`,
-        "exit 0",
-      ].join("\n"),
-    )
-
-    expect(createDockerRunner().lookUpComposeProjectReading(linkDir)).toBe("found")
-  })
-
-  it("reads the search as unknown when the listing for the folder a link points to fails", () => {
-    const installDir = makeInstallFolder()
-    const linkDir = `${installDir}-link`
-    symlinkSync(installDir, linkDir)
-    onTestFinished(() => {
-      rmSync(linkDir, { force: true })
-    })
-    installFakeDocker(`case "$*" in *"working_dir=${installDir}") exit 1;; esac; exit 0`)
-
-    expect(createDockerRunner().lookUpComposeProjectReading(linkDir)).toBe("unknown")
-  })
-
-  it("reads the search as unknown when the listing for the link's own path fails and the folder it points to has none", () => {
-    const installDir = makeInstallFolder()
-    const linkDir = `${installDir}-link`
-    symlinkSync(installDir, linkDir)
-    onTestFinished(() => {
-      rmSync(linkDir, { force: true })
-    })
-    installFakeDocker(`case "$*" in *"working_dir=${linkDir}") exit 1;; esac; exit 0`)
-
-    expect(createDockerRunner().lookUpComposeProjectReading(linkDir)).toBe("unknown")
   })
 
   it("keeps the labels inspect printed when it exits 1 for a container removed after the listing", () => {

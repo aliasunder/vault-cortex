@@ -766,12 +766,6 @@ export const parseInstallContainerLookup = (params: {
 }
 
 /**
- * Go template that prints a container's env-file label, the env files
- * Compose read, joined by commas: "/srv/vault-cortex/.env,/srv/shared.env".
- */
-const ENV_FILE_LABEL_FORMAT = `{{index .Config.Labels "${COMPOSE_ENV_FILE_LABEL}"}}`
-
-/**
  * Whether one of the env-file label values in an inspect's output, one
  * container per line, names one of `envFilePaths`. Compose stores the paths
  * absolute, joined by commas.
@@ -811,8 +805,8 @@ const DOCKER_LOOKUP_TIMEOUT_MS = 30_000
  * - An INSPECTED_CONTAINER_FORMAT line carries the image's labels, about
  *   1.7 KB for the Vault Cortex image.
  * - A PUBLISHED_PORTS_FORMAT line carries one entry per published port.
- * - An ENV_FILE_LABEL_FORMAT line carries each env file a Compose container
- *   was started with.
+ * - An env-file label's line carries each env file a Compose container was
+ *   started with.
  */
 const CONTAINER_INSPECT_MAX_BUFFER_BYTES = 16 * 1024 * 1024
 
@@ -883,51 +877,35 @@ const readPublishedHostPorts = (): ReadonlyArray<PublishedPort> | undefined => {
   })
 }
 
-/**
- * The paths a Compose label could hold for a folder: the folder as resolved,
- * and with its links followed when that can be read. Compose stores the path
- * it was run with, made absolute, so either can appear.
- */
-const composeLabelPaths = (folder: string): ReadonlyArray<string> => {
-  const resolvedFolder = resolve(folder)
-
+/** The path with its links followed, or as given when they can't be. */
+const followLinks = (path: string): string => {
   try {
-    return [...new Set([resolvedFolder, realpathSync.native(resolvedFolder)])]
+    return realpathSync.native(path)
   } catch {
-    // A folder whose links can't be followed is labelled, if at all, by its resolved path.
-    return [resolvedFolder]
+    // The folder a label names may be gone, so its own path is all there is to compare.
+    return path
   }
 }
 
-/** Whether a container whose project folder label is one of `folderPaths` exists. */
-const lookUpComposeWorkingDirLabels = (
-  folderPaths: ReadonlyArray<string>,
+/**
+ * Whether a container carries the Compose label with a value `namesInstall`
+ * recognizes in the inspect's output, which holds one value per line.
+ */
+const lookUpComposeLabel = (
+  label: string,
+  namesInstall: (inspectOutput: string) => boolean,
 ): ComposeProjectLookup => {
-  const idLists: Array<ReadonlyArray<string> | undefined> = []
-
-  for (const folderPath of folderPaths) {
-    const ids = listContainerIds([`label=${COMPOSE_WORKING_DIR_LABEL}=${folderPath}`])
-
-    // A container under one path settles the search, whatever another path's listing does.
-    if (ids && ids.length > 0) return "found"
-    idLists.push(ids)
-  }
-  return idLists.some((ids) => !ids) ? "unknown" : "none"
-}
-
-/** Whether a container whose env-file label names one of `envFilePaths` exists. */
-const lookUpComposeEnvFileLabels = (envFilePaths: ReadonlyArray<string>): ComposeProjectLookup => {
-  const labelledIds = listContainerIds([`label=${COMPOSE_ENV_FILE_LABEL}`])
+  const labelledIds = listContainerIds([`label=${label}`])
 
   if (!labelledIds) return "unknown"
   if (labelledIds.length === 0) return "none"
   const inspectResult = runContainerInspect({
-    format: ENV_FILE_LABEL_FORMAT,
+    format: `{{index .Config.Labels "${label}"}}`,
     namesOrIds: labelledIds,
   })
 
   if (inspectResult.error) return "unknown"
-  if (envFileLabelsName({ inspectOutput: inspectResult.stdout, envFilePaths })) return "found"
+  if (namesInstall(inspectResult.stdout)) return "found"
   // A container removed after the listing makes inspect exit 1 with a
   // not-found line while it still prints the others; any other error line
   // (a daemon that stopped answering), or none at all (a docker killed by a
@@ -1025,13 +1003,21 @@ export const createDockerRunner = (): DockerRunner => ({
   // Compose reads .env only from the project folder or from an --env-file.
   // It labels its containers with the project folder, and with the env files
   // when --env-file is given, so a project that reads this .env under a name
-  // other than INSTANCE_NAME carries one of those labels.
+  // other than INSTANCE_NAME carries one of those labels. Links are followed on
+  // both sides of the folder comparison: run in a linked folder, Compose
+  // records the link's path, and the CLI gets the real one.
   lookUpComposeProjectReading: (installDir) => {
-    const folderPaths = composeLabelPaths(installDir)
-    const workingDirLookup = lookUpComposeWorkingDirLabels(folderPaths)
+    const installFolder = resolve(installDir)
+    const realInstallFolder = followLinks(installFolder)
+    const workingDirLookup = lookUpComposeLabel(COMPOSE_WORKING_DIR_LABEL, (inspectOutput) => {
+      return readOutputLines(inspectOutput).some((line) => followLinks(line) === realInstallFolder)
+    })
 
     if (workingDirLookup !== "none") return workingDirLookup
-    return lookUpComposeEnvFileLabels(folderPaths.map((folderPath) => join(folderPath, ".env")))
+    const envFilePaths = [join(installFolder, ".env"), join(realInstallFolder, ".env")]
+    return lookUpComposeLabel(COMPOSE_ENV_FILE_LABEL, (inspectOutput) => {
+      return envFileLabelsName({ inspectOutput, envFilePaths })
+    })
   },
   // Read once more when the first read fails: a container of any app removed
   // between the list and the inspect fails it, and a start would then refuse.
