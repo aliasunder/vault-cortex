@@ -120,9 +120,9 @@ describe("isOtherSiteRequest", () => {
     expect(isOtherSiteRequest({ headers, serverUrl: LOCAL_SERVER_URL })).toBe(true)
   })
 
-  it.each(["localhost:8000", "127.0.0.1:8000", "[::1]:8000"])(
-    "is false for a local server reached as %s",
-    (host) => {
+  it.each([{ host: "localhost:8000" }, { host: "127.0.0.1:8000" }, { host: "[::1]:8000" }])(
+    "is false for a local server reached as $host",
+    ({ host }) => {
       expect(isOtherSiteRequest({ headers: { host }, serverUrl: LOCAL_SERVER_URL })).toBe(false)
     },
   )

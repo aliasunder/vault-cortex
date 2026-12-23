@@ -2024,9 +2024,9 @@ describe("OAuth refresh over HTTP", () => {
     expect(client.client_secret).toMatch(/^[a-f0-9]{64}$/)
   })
 
-  it.each(["authorization_code", "refresh_token"])(
-    "rejects missing and wrong secrets without consuming the %s grant",
-    async (grantType) => {
+  it.each([{ grantType: "authorization_code" }, { grantType: "refresh_token" }])(
+    "rejects missing and wrong secrets without consuming the $grantType grant",
+    async ({ grantType }) => {
       const { baseUrl } = await createRefreshTest()
       const client = await registerClient(baseUrl, "203.0.113.10")
       const createGrant = async (): Promise<Record<string, string>> => {
