@@ -133,6 +133,10 @@ type HeldPathPresence = "present" | "missing" | "unknown"
 type FolderListing =
   { status: "listed"; names: ReadonlySet<string> } | { status: "missing" } | { status: "failed" }
 
+/** The held PDFs' indexing, in progress. An async function returns it inside this object, because a
+ *  promise it returned directly would hold back its own result. */
+type StartedHeldPdfs = Readonly<{ heldPdfsIndexed: Promise<void> }>
+
 type HoldingWatcher = Readonly<{
   /** Resolves once chokidar's initial scan is done and every folder is watched. */
   ready: Promise<void>
@@ -159,8 +163,6 @@ type HoldingWatcher = Readonly<{
  */
 const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingWatcher => {
   const { vaultPath, search, bodyTagParser, pdfExtractor, maxFileBytes, watcherOptions } = params
-  // Set once by indexHeldPathsWithinBounds, which the startup batch runs after the rebuild.
-  let heldPdfsIndexed: Promise<void> = Promise.resolve()
 
   // Each path's latest embedding job.
   // - A new job for the path starts after this one settles, so the watcher
@@ -1027,7 +1029,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
    */
   const indexHeldPathsWithinBounds = async (
     reservedPaths: ReadonlyArray<ReservedPath>,
-  ): Promise<void> => {
+  ): Promise<StartedHeldPdfs> => {
     // indexChangedNonMdFile extracts a PDF's text only when file content
     // indexing is on; otherwise a PDF is only statted and keeps the general bound.
     const needsPdfExtraction = ({ filePath }: ReservedPath): boolean => {
@@ -1041,21 +1043,25 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       concurrency: INDEXING_FILE_READ_CONCURRENCY,
       mapper: indexHeldPath,
     })
+
     // indexHeldPath is not expected to reject; the handler keeps a surprise from becoming an
     // unhandled rejection.
-    heldPdfsIndexed = Promise.all(pdfReads.map(indexHeldPath)).then(
+    const heldPdfsIndexed = Promise.all(pdfReads.map(indexHeldPath)).then(
       () => undefined,
       (error: unknown) => {
         logger.error("failed to apply held PDF changes", { error: describeError(error) })
       },
     )
+    return { heldPdfsIndexed }
   }
 
   /** Checks each held path against the disk, removes the missing ones, then
    *  reads the rest again. The watcher is live meanwhile, so for a path whose
    *  reservation a live event replaced, the removal is skipped and the read's
    *  result is dropped: that event is newer. */
-  const reconcileHeldPaths = async (reservedPaths: ReadonlyArray<ReservedPath>): Promise<void> => {
+  const reconcileHeldPaths = async (
+    reservedPaths: ReadonlyArray<ReservedPath>,
+  ): Promise<StartedHeldPdfs> => {
     const folderListings = new Map<string, Promise<FolderListing>>()
 
     /** Lists each folder once per batch, however many held paths sit in it. */
@@ -1095,7 +1101,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       removeHeldPath(filePath)
     }
 
-    await indexHeldPathsWithinBounds(pathsToRead)
+    return indexHeldPathsWithinBounds(pathsToRead)
   }
 
   /**
@@ -1138,25 +1144,26 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       reservedPaths.push({ filePath, reservation })
     }
 
-    const applyBatch = async (): Promise<void> => {
+    const applyBatch = async (): Promise<StartedHeldPdfs> => {
       try {
-        await reconcileHeldPaths(reservedPaths)
+        const startedHeldPdfs = await reconcileHeldPaths(reservedPaths)
         logger.info("applied the changes held during startup indexing", {
           heldPaths: reservedPaths.length,
         })
+        return startedHeldPdfs
       } catch (error) {
         logger.error("failed to apply the changes held during startup", {
           error: describeError(error),
         })
+        return { heldPdfsIndexed: Promise.resolve() }
       }
     }
-    const applied = applyBatch()
+    const batch = applyBatch()
 
     return {
       heldPathCount: reservedPaths.length,
-      applied,
-      // Chained on `applied`, so the batch has set heldPdfsIndexed by the time it is read.
-      heldPdfsIndexed: applied.then(() => heldPdfsIndexed),
+      applied: batch.then(() => undefined),
+      heldPdfsIndexed: batch.then((startedHeldPdfs) => startedHeldPdfs.heldPdfsIndexed),
     }
   }
 
