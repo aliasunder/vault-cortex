@@ -1631,6 +1631,7 @@ describe("lookUpComposeProjectReading", () => {
       label: "is stopped after it printed every container",
       inspectScript: [printLabels({ projectFolder: "/srv/other" }), "kill $$"],
     },
+    { label: "prints a line that is not JSON", inspectScript: ["echo '<no value>'"] },
   ])("reads an inspect that $label as unknown", ({ inspectScript }) => {
     installComposeDocker({ containerIds: ["compose-id"], inspectScript })
 

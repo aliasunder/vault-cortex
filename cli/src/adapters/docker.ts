@@ -795,8 +795,8 @@ const DOCKER_LOOKUP_TIMEOUT_MS = 30_000
  * - An INSPECTED_CONTAINER_FORMAT line carries the image's labels, about
  *   1.7 KB for the Vault Cortex image.
  * - A PUBLISHED_PORTS_FORMAT line carries one entry per published port.
- * - A line of Compose labels carries the project folder and each env file a
- *   container was started with.
+ * - A line of Compose labels carries every label of the container, its image's
+ *   included.
  */
 const CONTAINER_INSPECT_MAX_BUFFER_BYTES = 16 * 1024 * 1024
 
@@ -975,14 +975,12 @@ export const createDockerRunner = (): DockerRunner => ({
     const labelLines =
       composeIds &&
       inspectEveryListed({ format: "{{json .Config.Labels}}", containerIds: composeIds })
+    const labelSets = labelLines?.map(parseJsonOrUndefined)
 
-    if (!labelLines) return "unknown"
+    if (!labelSets?.every(isJsonObject)) return "unknown"
     const realInstallFolder = followLinks(installDir)
     const envFilePaths = [join(installDir, ".env"), join(realInstallFolder, ".env")]
-    const readsInstallEnv = labelLines.some((line) => {
-      const labels = parseJsonOrUndefined(line)
-
-      if (!isJsonObject(labels)) return false
+    const readsInstallEnv = labelSets.some((labels) => {
       const projectFolder = labels[COMPOSE_WORKING_DIR_LABEL]
       const envFiles = labels[COMPOSE_ENV_FILE_LABEL]
       return (
