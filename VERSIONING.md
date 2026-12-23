@@ -57,7 +57,8 @@ These change only in a major release:
 - **Settings** — environment variable names, their accepted values, what
   each value does, and their defaults, except that a numeric limit's
   default may rise, `SYNC_FILE_TYPES`'s default may gain a file type, and
-  the default embedding model may change, as "Not covered" says
+  the default embedding model and reranker may change, as "Not covered"
+  says
 - **Deployment contract** — the image name, its Docker Hub mirror and the
   tags (`:latest` is the server alone, `:remote` bundles Obsidian Sync,
   `:vX.Y.Z` and `:vX.Y.Z-remote` pin a release), the container's port

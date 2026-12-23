@@ -578,10 +578,10 @@ To keep reranking, set a reranker for your language in place of
 
    If the model has only `onnx/model.onnx`, add `RERANKER_DTYPE=fp32`.
 
-3. Apply the edit, run a search, then check the logs: `reranker model loaded`
-   names your model, and a `reranker model failed to load` or `reranker failed`
-   line says what to fix. Results come without reranking until the model has
-   downloaded.
+3. Apply the edit, run a search, then check the logs. Until the model has
+   downloaded, a line says it `is still loading` and results come without
+   reranking; then `reranker model loaded` names it. A `reranker model failed to
+load` line, or any other `reranker failed` line, says what to fix.
 
 Another reranker also changes `vault_memory_recall`. It can return more or fewer
 entries, because its cutoff is tuned to the default reranker's scores, and it
