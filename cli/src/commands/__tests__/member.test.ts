@@ -685,6 +685,20 @@ describe("runMemberAdd on an install that does not run", () => {
     ])
   })
 
+  it("says to send the secret once the server runs with it when the container is stopped", async () => {
+    const { targetDir } = makeInstall(localEnv())
+    const { docker } = createMemberDocker({ lookups: [exitedCli] })
+    const scripted = createScriptedPrompts()
+
+    await runMemberAdd(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever, outputIsTerminal: true },
+    )
+
+    expect(scripted.prints).toEqual([handOff("alex", onceRestartedLead("alex"))])
+  })
+
   it("writes the entry and starts nothing when no container holds the name", async () => {
     const { targetDir, envFilePath } = makeInstall(localEnv())
     const { docker, calls } = createMemberDocker({ lookups: [{ kind: "none" }] })
