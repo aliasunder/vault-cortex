@@ -1740,7 +1740,7 @@ describe("start and restart on an install the CLI does not run", () => {
           "  docker compose up -d   start the server, or apply a changed .env\n" +
           "  docker compose pull    run this first to upgrade\n" +
           `Setup guide: ${LOCAL_GUIDE}#updating\n` +
-          "To have the CLI run it instead, stop the project with docker compose down, then run:\n" +
+          "To have the CLI run it instead, stop the project with docker compose down and the same files and options, then run:\n" +
           `  npx vault-cortex@latest start --dir '${targetDir}'`,
       ])
       expect(calls).toEqual(["inspect:vault-cortex"])
@@ -1768,7 +1768,7 @@ describe("start and restart on an install the CLI does not run", () => {
         "  docker compose up -d   start the server, or apply a changed .env\n" +
         "  docker compose pull    run this first to upgrade\n" +
         `Setup guide: ${LOCAL_GUIDE}#updating\n` +
-        "To have the CLI run it instead, stop the project with docker compose down, then run:\n" +
+        "To have the CLI run it instead, stop the project with docker compose down and the same files and options, then run:\n" +
         `  npx vault-cortex@latest start --dir '${targetDir}'`,
     ])
     expect(calls).toEqual(["inspect:vault-cortex"])

@@ -493,7 +493,7 @@ export const describeComposeInstallRefusal = (params: {
     "  docker compose up -d   start the server, or apply a changed .env",
     "  docker compose pull    run this first to upgrade",
     `Setup guide: ${SETUP_GUIDE_URLS[mode]}${UPDATING_SECTION}`,
-    "To have the CLI run it instead, stop the project with docker compose down, then run:",
+    "To have the CLI run it instead, stop the project with docker compose down and the same files and options, then run:",
     `  ${vaultCortexCommand("start", targetDir)}`,
   ].join("\n")
 }
