@@ -13,6 +13,7 @@ import { createSearchIndex } from "../src/vault-mcp/search/search-index.js"
 import { createMcpServerFactory } from "../src/vault-mcp/mcp-core/mcp-server-factory.js"
 import type { Logger } from "../src/logger.js"
 import { createUploadLinks } from "../src/vault-mcp/uploads/upload-links.js"
+import { UPLOAD_ROUTE_PATH } from "../src/vault-mcp/uploads/upload-routes.js"
 import { MCP_JSON_BODY_LIMIT_BYTES } from "../src/vault-mcp/mcp-core/mcp-routes.js"
 
 type SurfaceAxis = {
@@ -158,7 +159,7 @@ export const captureToolSurface = async (combo: SurfaceCombo): Promise<SurfaceCa
     },
     uploadLinks: createUploadLinks({
       vaultPath: "/vault",
-      uploadUrl: "http://localhost:8000/upload",
+      uploadUrl: `http://localhost:8000${UPLOAD_ROUTE_PATH}`,
       maxFileBytes: config.maxFileBytes,
       proxyMaxBodyBytes: config.proxyMaxBodyBytes,
       mcpJsonBodyLimitBytes: MCP_JSON_BODY_LIMIT_BYTES,

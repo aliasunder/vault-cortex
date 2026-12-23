@@ -40,7 +40,7 @@ type UploadLinkRecord = {
   overwrite: boolean
   approvedBy: string | undefined
   expiresAt: DateTime
-  attempts: number
+  refusedAttempts: number
   state: "pending" | "uploading"
 }
 
@@ -175,7 +175,7 @@ export const createUploadLinks = ({
       overwrite,
       approvedBy,
       expiresAt,
-      attempts: 0,
+      refusedAttempts: 0,
       state: "pending",
     })
     logger.info("upload_link_created", {
@@ -226,10 +226,10 @@ export const createUploadLinks = ({
     const record = records.get(upload.codeHash)
 
     if (!record) return
-    if (outcome === "refused") record.attempts += 1
+    if (outcome === "refused") record.refusedAttempts += 1
 
     const linkUsable =
-      outcome !== "written" && record.attempts < MAX_UPLOAD_ATTEMPTS && !isExpired(record)
+      outcome !== "written" && record.refusedAttempts < MAX_UPLOAD_ATTEMPTS && !isExpired(record)
 
     if (!linkUsable) {
       records.delete(upload.codeHash)
