@@ -272,12 +272,10 @@ const searchVault = async ({
   client,
   server,
   args,
-  timeoutMs,
 }: {
   client: Client
   server: ServerHandle
   args: SearchArgs
-  timeoutMs?: number
 }): Promise<{ response: SearchResponse; problems: EvalSearchProblem[] }> => {
   const stdoutLinesBefore = completeLogLines(server.stdout()).length
   const stderrLinesBefore = completeLogLines(server.stderr()).length
@@ -285,7 +283,6 @@ const searchVault = async ({
     client,
     name: "vault_search",
     args,
-    ...(timeoutMs ? { timeoutMs } : {}),
   })
   const response = searchResponseSchema.parse(JSON.parse(textContent(toolResult)))
   const linesDuringCall = [
