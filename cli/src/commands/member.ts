@@ -528,13 +528,20 @@ const showComposeMemberEntry = (
   const entryPosition = listQuoted ? 0 : listedNames.length
 
   if (entryHoldsComposeSpecialText(memberName, entryPosition)) {
-    prompts.error(describeComposeSpecialMemberName(memberName))
+    prompts.error(
+      describeComposeSpecialMemberName({
+        shownName: memberName,
+        evidence: install.evidence,
+        targetDir: install.targetDir,
+      }),
+    )
     return 1
   }
   if (listedNames.includes(memberName)) {
     prompts.error(
       describeComposeMemberAlreadyListed({
         shownName: memberName,
+        evidence: install.evidence,
         targetDir: install.targetDir,
         mode: install.mode,
       }),
@@ -543,7 +550,13 @@ const showComposeMemberEntry = (
   }
   // Nothing is saved, so redirected output would leave the secret nowhere.
   if (!outputIsTerminal) {
-    prompts.error(describeComposeMemberNeedsTerminal(install.mode))
+    prompts.error(
+      describeComposeMemberNeedsTerminal({
+        evidence: install.evidence,
+        targetDir: install.targetDir,
+        mode: install.mode,
+      }),
+    )
     return 1
   }
   const addition = prepareAddition({ memberName, install }, prompts)

@@ -137,7 +137,7 @@ describe("setup guide links", () => {
   const memberGuideMessages = (mode: "local" | "remote"): ReadonlyArray<string> => {
     const targetDir = "/srv/vault-cortex"
     return [
-      describeComposeMemberNeedsTerminal(mode),
+      describeComposeMemberNeedsTerminal({ evidence: "container", targetDir, mode }),
       buildComposeEntryInstructions({
         entry: "alex:secret",
         addressShown: true,
@@ -175,7 +175,7 @@ describe("setup guide links", () => {
     "sharing-a-vault-with-several-people",
     "restart",
     "sharing-a-vault-with-several-people",
-    "updating",
+    "restart",
   ]
 
   it.each([

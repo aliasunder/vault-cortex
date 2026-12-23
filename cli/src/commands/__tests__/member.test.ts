@@ -202,7 +202,7 @@ const countOccurrences = (text: string, part: string): number => text.split(part
 const startWaysLines = (targetDir: string, mode: "local" | "remote" = "local"): string => {
   return (
     `  CLI install:     npx vault-cortex@latest start --dir '${targetDir}'\n` +
-    `  Compose install: docker compose in its folder, as its setup guide shows: https://github.com/aliasunder/vault-cortex/blob/main/deploy/${mode}/README.md#updating`
+    `  Compose install: docker compose up -d in its folder, as its setup guide shows: https://github.com/aliasunder/vault-cortex/blob/main/deploy/${mode}/README.md#restart`
   )
 }
 
@@ -1123,6 +1123,57 @@ describe("runMemberAdd on a Docker Compose install", () => {
       expect(added.exitCode).toBe(1)
       expect(added.scripted.errors).toEqual([
         `Docker Compose reads a $, a # after a space, or a quote at the start of the list in .env differently from the CLI, so it might not read "${name}" as written. Choose a name without them.`,
+      ])
+      expect(allOutput(added.scripted).includes(NEW_SECRET)).toBe(false)
+    },
+  )
+
+  it.each([
+    {
+      label: "a name Compose's .env parser would change",
+      name: "Sam #2",
+      envContent: localEnv(),
+      outputIsTerminal: true,
+      lead: 'Docker Compose reads a $, a # after a space, or a quote at the start of the list in .env differently from the CLI, so it might not read "Sam #2" as written. Choose a name without them.',
+    },
+    {
+      label: "a name already listed",
+      name: "alex",
+      envContent: localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`),
+      outputIsTerminal: true,
+      lead: undefined,
+    },
+    {
+      label: "output that isn't a terminal",
+      name: "alex",
+      envContent: localEnv(),
+      outputIsTerminal: false,
+      lead:
+        "This install is managed by Docker Compose, so member add saves nothing and shows the new secret for you to paste into its .env. It shows a secret only on a terminal, so run it again in one. The setup guide shows the steps:\n" +
+        "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people",
+    },
+  ])(
+    "refuses $label in a folder holding a Compose file, with the CLI's start for a CLI install",
+    async ({ name, envContent, outputIsTerminal, lead }) => {
+      const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
+
+      const added = await runAdd({
+        envContent,
+        docker,
+        name,
+        outputIsTerminal,
+        withComposeFile: true,
+      })
+      const listedLead =
+        `"alex" already has an entry in MEMBER_SECRETS in ${added.targetDir}/.env. To give them a new secret, delete their entry where your Compose project reads it, apply that with docker compose up -d, then run member add again, as the setup guide shows:\n` +
+        "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#restart"
+
+      expect(added.exitCode).toBe(1)
+      expect(added.envUnchanged).toBe(true)
+      expect(added.scripted.errors).toEqual([
+        (lead ?? listedLead) +
+          "\nIf you run this install with the CLI instead (its folder holds a Compose file), start it, then run this command again:\n" +
+          `  npx vault-cortex@latest start --dir '${added.targetDir}'`,
       ])
       expect(allOutput(added.scripted).includes(NEW_SECRET)).toBe(false)
     },

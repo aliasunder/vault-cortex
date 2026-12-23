@@ -921,6 +921,11 @@ export const memberOutcomeSucceeded = (outcome: MemberOutcome): boolean => {
   }
 }
 
+/** The line telling a Compose install to apply a member change, which re-creates its container from .env. */
+const describeComposeApplyLine = (mode: Mode): string => {
+  return `  Compose install: docker compose up -d in its folder, as its setup guide shows: ${SETUP_GUIDE_URLS[mode]}${RESTART_SECTION}`
+}
+
 /**
  * The two ways to start an install whose container is not running: the CLI's
  * start, and for a Compose install, whose container the CLI could not see,
@@ -930,7 +935,7 @@ const describeStartWays = (params: { targetDir: string; mode: Mode }): string =>
   const { targetDir, mode } = params
   return (
     `  CLI install:     ${vaultCortexCommand("start", targetDir)}\n` +
-    `  Compose install: docker compose in its folder, as its setup guide shows: ${SETUP_GUIDE_URLS[mode]}${UPDATING_SECTION}`
+    describeComposeApplyLine(mode)
   )
 }
 
@@ -951,28 +956,44 @@ const describeCliStartBeforeMemberChange = (params: {
 }
 
 /** The refusal of `member add` on a Compose install for a name Compose's .env parser would change. */
-export const describeComposeSpecialMemberName = (shownName: string): string => {
-  return `Docker Compose reads a $, a # after a space, or a quote at the start of the list in .env differently from the CLI, so it might not read "${shownName}" as written. Choose a name without them.`
+export const describeComposeSpecialMemberName = (params: {
+  shownName: string
+  evidence: ComposeEvidence
+  targetDir: string
+}): string => {
+  const { shownName, evidence, targetDir } = params
+  return (
+    `Docker Compose reads a $, a # after a space, or a quote at the start of the list in .env differently from the CLI, so it might not read "${shownName}" as written. Choose a name without them.` +
+    describeCliStartBeforeMemberChange({ evidence, targetDir })
+  )
 }
 
 /** The refusal of `member add` on a Compose install for a name its .env already lists, before any secret is made. */
 export const describeComposeMemberAlreadyListed = (params: {
   shownName: string
+  evidence: ComposeEvidence
   targetDir: string
   mode: Mode
 }): string => {
-  const { shownName, targetDir, mode } = params
+  const { shownName, evidence, targetDir, mode } = params
   return (
     `"${shownName}" already has an entry in MEMBER_SECRETS in ${targetDir}/.env. To give them a new secret, delete their entry where your Compose project reads it, apply that with docker compose up -d, then run member add again, as the setup guide shows:\n` +
-    `  ${SETUP_GUIDE_URLS[mode]}${RESTART_SECTION}`
+    `  ${SETUP_GUIDE_URLS[mode]}${RESTART_SECTION}` +
+    describeCliStartBeforeMemberChange({ evidence, targetDir })
   )
 }
 
 /** The refusal of `member add` on a Compose install when output isn't a terminal, before any secret is made. */
-export const describeComposeMemberNeedsTerminal = (mode: Mode): string => {
+export const describeComposeMemberNeedsTerminal = (params: {
+  evidence: ComposeEvidence
+  targetDir: string
+  mode: Mode
+}): string => {
+  const { evidence, targetDir, mode } = params
   return (
     "This install is managed by Docker Compose, so member add saves nothing and shows the new secret for you to paste into its .env. It shows a secret only on a terminal, so run it again in one. The setup guide shows the steps:\n" +
-    `  ${SETUP_GUIDE_URLS[mode]}${SHARING_SECTION}`
+    `  ${SETUP_GUIDE_URLS[mode]}${SHARING_SECTION}` +
+    describeCliStartBeforeMemberChange({ evidence, targetDir })
   )
 }
 
@@ -1104,7 +1125,7 @@ export const describeAdditionWithoutDocker = (params: {
   return (
     `Added ${shownName} to ${targetDir}/.env, but ${describeUnavailableDocker(daemonStatus)}, so the CLI couldn't check the server. It takes effect when the server is next re-created from .env; a container Docker resumes keeps the old settings, without ${shownName}. Once Docker answers, apply it:\n` +
     `  CLI install:     ${vaultCortexCommand("restart", targetDir)} (or upgrade, when its server is older than 1.5.0)\n` +
-    `  Compose install: docker compose up -d in its folder, as its setup guide shows: ${SETUP_GUIDE_URLS[mode]}${RESTART_SECTION}`
+    describeComposeApplyLine(mode)
   )
 }
 
