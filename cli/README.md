@@ -271,9 +271,10 @@ npx vault-cortex@latest down
 
 Safe by design: your vault, search index, and `.env` settings all live
 outside the container, so nothing is lost. Start again any time with
-[`start`](#start). On a [Compose install](#compose-installs), `down` prints the
-`docker compose` command that starts it again. Running `down` when nothing is
-running is fine — it just tells you there's nothing to stop.
+[`start`](#start). If [Docker Compose](#compose-installs) or your own
+`docker run` command started the server, start it again the way `down` prints.
+Running `down` when nothing is running is fine — it just tells you there's
+nothing to stop.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
