@@ -1467,7 +1467,7 @@ describe("findComposeProjectReading", () => {
   it("finds a container whose project folder label is the install folder", () => {
     const installDir = makeInstallFolder()
     installFakeDocker(
-      `case "$*" in *"working_dir=${installDir}"*) echo compose-id; exit 0;; esac; exit 0`,
+      `case "$*" in *"working_dir=${installDir}") echo compose-id; exit 0;; esac; exit 0`,
     )
 
     expect(createDockerRunner().findComposeProjectReading(installDir)).toBe("found")
@@ -1481,7 +1481,7 @@ describe("findComposeProjectReading", () => {
       rmSync(linkDir, { force: true })
     })
     installFakeDocker(
-      `case "$*" in *"working_dir=${installDir}"*) echo compose-id; exit 0;; esac; exit 0`,
+      `case "$*" in *"working_dir=${installDir}") echo compose-id; exit 0;; esac; exit 0`,
     )
 
     expect(createDockerRunner().findComposeProjectReading(linkDir)).toBe("found")
