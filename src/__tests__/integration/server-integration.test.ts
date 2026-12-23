@@ -184,6 +184,10 @@ const DEFAULT_TOOL_NAMES = [
   "vault_write_note",
 ]
 
+const defaultToolNamesWithout = (hiddenToolNames: ReadonlyArray<string>): string[] => {
+  return DEFAULT_TOOL_NAMES.filter((toolName) => !hiddenToolNames.includes(toolName))
+}
+
 /** What the SDK adds to each result of a 2026-07-28 request, where no
  *  handshake has told the client which server it talks to. */
 const SERVER_INFO_META = {
@@ -253,7 +257,6 @@ describe.each([
 
     it("lists 3 prompts", async () => {
       const names = await promptNames(client)
-      expect(names).toHaveLength(3)
       expect(names).toEqual(["daily-review", "memory-review", "vault-orientation"])
     })
   })
@@ -2371,29 +2374,32 @@ describe.each(READ_ONLY_SETTINGS)("$label", ({ env }) => {
   })
 
   it("lists 20 tools", async () => {
-    const names = await toolNames(client)
-    expect(names).toHaveLength(20)
-    expect(names).not.toContain("vault_write_note")
-    expect(names).not.toContain("vault_patch_note")
-    expect(names).not.toContain("vault_replace_in_note")
-    expect(names).not.toContain("vault_delete_span")
-    expect(names).not.toContain("vault_replace_span")
-    expect(names).not.toContain("vault_insert_at_anchor")
-    expect(names).not.toContain("vault_delete_note")
-    expect(names).not.toContain("vault_move_note")
-    expect(names).not.toContain("vault_update_properties")
-    expect(names).not.toContain("vault_update_memory")
-    expect(names).not.toContain("vault_delete_memory")
-    expect(names).not.toContain("vault_update_task")
-    expect(names).not.toContain("vault_write_file")
-    expect(names).not.toContain("vault_delete_file")
-    expect(names).not.toContain("vault_move_file")
-    expect(names).toContain("vault_search")
+    expect(await toolNames(client)).toEqual([
+      "vault_find_orphans",
+      "vault_get_backlinks",
+      "vault_get_daily_note",
+      "vault_get_memory",
+      "vault_get_outgoing_links",
+      "vault_list_files",
+      "vault_list_memory_files",
+      "vault_list_notes",
+      "vault_list_property_keys",
+      "vault_list_property_values",
+      "vault_list_tags",
+      "vault_list_tasks",
+      "vault_memory_recall",
+      "vault_read_file",
+      "vault_read_note",
+      "vault_recent_notes",
+      "vault_search",
+      "vault_search_by_folder",
+      "vault_search_by_property",
+      "vault_search_by_tag",
+    ])
   })
 
   it("lists 2 prompts — no memory-review", async () => {
     const names = await promptNames(client)
-    expect(names).toHaveLength(2)
     expect(names).toEqual(["daily-review", "vault-orientation"])
   })
 
@@ -2471,14 +2477,9 @@ describe("DISABLED_TOOLS=vault_delete_note,vault_move_note,vault_delete_memory",
   })
 
   it("lists 33 tools with expected survivors", async () => {
-    const names = await toolNames(client)
-    expect(names).toHaveLength(33)
-    expect(names).not.toContain("vault_delete_note")
-    expect(names).not.toContain("vault_move_note")
-    expect(names).not.toContain("vault_delete_memory")
-    expect(names).toContain("vault_write_note")
-    expect(names).toContain("vault_read_note")
-    expect(names).toContain("vault_update_task")
+    expect(await toolNames(client)).toEqual(
+      defaultToolNamesWithout(["vault_delete_note", "vault_move_note", "vault_delete_memory"]),
+    )
   })
 
   it("answers a call to a disabled tool as if the tool did not exist", async () => {
@@ -2491,7 +2492,6 @@ describe("DISABLED_TOOLS=vault_delete_note,vault_move_note,vault_delete_memory",
 
   it("all 3 prompts present", async () => {
     const names = await promptNames(client)
-    expect(names).toHaveLength(3)
     expect(names).toEqual(["daily-review", "memory-review", "vault-orientation"])
   })
 
@@ -2539,15 +2539,11 @@ describe("DISABLED_TOOLS=vault_update_memory", () => {
   })
 
   it("lists 35 tools", async () => {
-    const names = await toolNames(client)
-    expect(names).toHaveLength(35)
-    expect(names).not.toContain("vault_update_memory")
-    expect(names).toContain("vault_get_memory")
+    expect(await toolNames(client)).toEqual(defaultToolNamesWithout(["vault_update_memory"]))
   })
 
   it("memory-review prompt hidden", async () => {
     const names = await promptNames(client)
-    expect(names).toHaveLength(2)
     expect(names).toEqual(["daily-review", "vault-orientation"])
   })
 })
@@ -2620,18 +2616,19 @@ describe("MEMORY_ENABLED=false", () => {
   })
 
   it("lists 31 tools — no memory group", async () => {
-    const names = await toolNames(client)
-    expect(names).toHaveLength(31)
-    expect(names).not.toContain("vault_get_memory")
-    expect(names).not.toContain("vault_list_memory_files")
-    expect(names).not.toContain("vault_memory_recall")
-    expect(names).not.toContain("vault_update_memory")
-    expect(names).not.toContain("vault_delete_memory")
+    expect(await toolNames(client)).toEqual(
+      defaultToolNamesWithout([
+        "vault_get_memory",
+        "vault_list_memory_files",
+        "vault_memory_recall",
+        "vault_update_memory",
+        "vault_delete_memory",
+      ]),
+    )
   })
 
   it("memory-review prompt hidden", async () => {
     const names = await promptNames(client)
-    expect(names).toHaveLength(2)
     expect(names).toEqual(["daily-review", "vault-orientation"])
   })
 })
@@ -2659,19 +2656,19 @@ describe("FILE_TOOLS_ENABLED=false", () => {
   })
 
   it("lists 31 tools — no asset tools", async () => {
-    const names = await toolNames(client)
-    expect(names).toHaveLength(31)
-    expect(names).not.toContain("vault_read_file")
-    expect(names).not.toContain("vault_list_files")
-    expect(names).not.toContain("vault_write_file")
-    expect(names).not.toContain("vault_delete_file")
-    expect(names).not.toContain("vault_move_file")
-    expect(names).toContain("vault_read_note")
+    expect(await toolNames(client)).toEqual(
+      defaultToolNamesWithout([
+        "vault_read_file",
+        "vault_list_files",
+        "vault_write_file",
+        "vault_delete_file",
+        "vault_move_file",
+      ]),
+    )
   })
 
   it("all 3 prompts present", async () => {
     const names = await promptNames(client)
-    expect(names).toHaveLength(3)
     expect(names).toEqual(["daily-review", "memory-review", "vault-orientation"])
   })
 })
