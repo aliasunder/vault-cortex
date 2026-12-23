@@ -1650,7 +1650,7 @@ describe("vault_search Behavior line: result cap and file content limits", () =>
   // Stated only while embeddings are on
   const SEMANTIC_LIMIT = ", and their first 100 KiB to semantic matching"
   const OTHER_FILE_LIMITS =
-    "; text past 100 KiB is searched only when no file's name or first 100 KiB matches (within filters.folder, if given), and needs every query term within 30 words of the others. PDFs stop at 2000 pages. PDFs over 52428800 bytes or whose text extraction fails are found by name only; PDF content becomes searchable after startup. An HTML page or script over 16 MiB, or one that is not UTF-8 text, is found by its name only"
+    "; text past 100 KiB is searched only when no file's name or first 100 KiB matches (within filters.folder, if given), and needs every query term within 30 words of the others. PDFs stop at 2000 pages. PDFs over 52428800 bytes or whose text extraction fails are found by name only; PDF content can be missing for some minutes after the server starts. An HTML page or script over 16 MiB, or one that is not UTF-8 text, is found by its name only"
 
   it.each([
     {

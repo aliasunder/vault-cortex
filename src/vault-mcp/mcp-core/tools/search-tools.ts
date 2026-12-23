@@ -103,7 +103,7 @@ Example: vault_search({ query: "decision", filters: { modified: { after: "2026-0
     ? `vault notes, file names, and the content of ${SEARCHED_FILE_KINDS_TEXT}`
     : "vault notes"
   const searchedTextLimitsText = `Files contribute their first ${keywordLimitMiB} MiB of text to keyword search${semanticPrefixClause}; text past ${searchRowKiB} KiB is searched only when no file's name or first ${searchRowKiB} KiB matches (within filters.folder, if given), and needs every query term within ${DEEP_MATCH_MAX_TOKEN_GAP} words of the others.`
-  const pdfLimitsText = `PDFs stop at ${MAX_INDEXED_PDF_PAGES} pages. PDFs over ${config.maxFileBytes} bytes or whose text extraction fails are found by name only; PDF content becomes searchable after startup.`
+  const pdfLimitsText = `PDFs stop at ${MAX_INDEXED_PDF_PAGES} pages. PDFs over ${config.maxFileBytes} bytes or whose text extraction fails are found by name only; PDF content can be missing for some minutes after the server starts.`
   const htmlAndScriptLimitsText = `An HTML page or script over ${htmlOrScriptLimitMiB} MiB, or one that is not UTF-8 text, is found by its name only${scriptMatchClause}.`
   const nameOnlyMatchText =
     "A file found by its name only needs every query term in its name, without the extension."
