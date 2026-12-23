@@ -375,9 +375,10 @@ const waitAndReport = async (
 
 /**
  * Checks that the CLI may re-create the install's container, before anything is
- * pulled, removed or written. The answer holds the container a start then
- * replaces, and whether a Compose file in the folder is a sign that Compose may
- * run the install. Undefined after reporting a refusal.
+ * pulled, removed or written, and returns undefined after printing a refusal.
+ * The answer holds the container a start then replaces. Whoever starts the
+ * container on it prints describeComposeFileStart first when besideComposeFile
+ * is true.
  */
 const checkManager = (
   deployment: Deployment,
@@ -392,14 +393,15 @@ const checkManager = (
   switch (manager.kind) {
     case "cli":
       return { container: manager.container, besideComposeFile: false }
-    case "compose": {
-      // A stopped Compose project and a stopped CLI install both leave a folder
-      // with a Compose file and no container. Refusing would stop a CLI user
-      // after every down, so the callers warn and go ahead.
-      if (manager.evidence === "compose-file") {
-        return { container: undefined, besideComposeFile: true }
-      }
-      const composeFolder = manager.container?.installFolder?.path
+    // A stopped Compose project and a stopped CLI install both leave a folder
+    // with a Compose file and no container. Refusing would stop a CLI user
+    // after every down, so a start goes ahead with a warning.
+    case "compose-file":
+      return { container: undefined, besideComposeFile: true }
+    case "compose":
+    case "compose-labels": {
+      const composeFolder =
+        manager.kind === "compose" ? manager.container.installFolder?.path : undefined
       prompts.error(describeComposeInstallRefusal({ mode, targetDir, composeFolder }))
       return undefined
     }
@@ -492,8 +494,8 @@ const start = async (
 const SETUP_MODE_OUTRO = "Started — waiting for Obsidian Sync sign-in."
 
 /**
- * Re-creates the install's container without asking: the check that the CLI
- * may, then the start sequence, then what the user does next. Returns a
+ * Re-creates the install's container without asking: checks that the CLI may
+ * re-create it, then runs the start sequence, then what the user does next. Returns a
  * process exit code:
  * - running: the server's address, then completionWhenRunning's lines; 0;
  * - setup: the sign-in steps and a setup outro; 0, since the next step is the

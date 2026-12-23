@@ -40,7 +40,7 @@ import {
   type PortsInUse,
 } from "../rules/ports.js"
 import { isVaultCortexImage } from "../rules/vault-cortex-image.js"
-import { isCliContainer } from "./install-manager.js"
+import { canRecreateContainer } from "./install-manager.js"
 import { askFreePort, choosePort, readPortsOfOtherContainers } from "./port-prompt.js"
 
 export type InstanceIdentityFlags = {
@@ -259,7 +259,7 @@ const chooseInUseNameAction = async (
     return "reuse"
   }
   if (container && !isVaultCortexImage(container.image)) return "own-name"
-  if (container && !isCliContainer(container, { mode, instanceName: requestedName })) {
+  if (container && !canRecreateContainer(container, { mode, instanceName: requestedName })) {
     prompts.warn(describeNameHeldElsewhere(requestedName))
     return "own-name"
   }

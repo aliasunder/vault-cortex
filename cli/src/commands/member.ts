@@ -109,7 +109,10 @@ const resolveInstall = (
     case "cli":
       return { ...initialized, kind: "cli", container: manager.container }
     case "compose":
-      return { ...initialized, kind: "compose", evidence: manager.evidence }
+    case "compose-labels":
+      return { ...initialized, kind: "compose", evidence: "container" }
+    case "compose-file":
+      return { ...initialized, kind: "compose", evidence: "compose-file" }
     case "docker-unavailable":
       if (manager.folderHoldsComposeFile) {
         return { ...initialized, kind: "compose", evidence: "compose-file" }

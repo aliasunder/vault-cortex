@@ -129,7 +129,7 @@ describe("resolveInstallManager with a container under the install's name", () =
     })
     const { manager, errors } = resolveWorkInstall({ lookup: { kind: "found", container } })
 
-    expect(manager).toEqual({ kind: "compose", evidence: "container", container })
+    expect(manager).toEqual({ kind: "compose", container })
     expect(errors).toEqual([])
   })
 
@@ -140,7 +140,7 @@ describe("resolveInstallManager with a container under the install's name", () =
     })
     const { manager } = resolveWorkInstall({ lookup: { kind: "found", container } })
 
-    expect(manager).toEqual({ kind: "compose", evidence: "container", container })
+    expect(manager).toEqual({ kind: "compose", container })
   })
 
   it.each([
@@ -208,13 +208,13 @@ describe("resolveInstallManager with no container under the install's name", () 
   it("answers Compose, with no container, when a Compose project's labels name the folder", () => {
     const { manager } = resolveWorkInstall({ composeLookup: "found", withComposeFile: true })
 
-    expect(manager).toEqual({ kind: "compose", evidence: "container", container: undefined })
+    expect(manager).toEqual({ kind: "compose-labels" })
   })
 
   it("answers Compose by its file when only the folder's Compose file says so", () => {
     const { manager, errors } = resolveWorkInstall({ withComposeFile: true })
 
-    expect(manager).toEqual({ kind: "compose", evidence: "compose-file" })
+    expect(manager).toEqual({ kind: "compose-file" })
     expect(errors).toEqual([])
   })
 })

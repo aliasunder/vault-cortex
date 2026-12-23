@@ -29,19 +29,19 @@ export type InstallIdentity = Pick<
   "targetDir" | "envFilePath" | "mode" | "instanceName"
 >
 
+/** What Docker and the folder show about who runs an install. */
 export type InstallManager =
+  /** Nothing points to another tool; `container` is the one under the install's name, when there is one. */
   | { kind: "cli"; container: InstallContainer | undefined }
+  /** A container Compose runs is under the install's name. */
+  | { kind: "compose"; container: InstallContainer }
+  /** Nothing is under the name, and a Compose project's labels name the folder or its .env. */
+  | { kind: "compose-labels" }
+  /** Nothing is under the name, and the folder holds a Compose file, as a CLI install's folder can too. */
+  | { kind: "compose-file"; container: undefined }
   /**
-   * A Compose container under the install's name, or, with no container there,
-   * one under another name whose labels name the folder or its .env.
-   */
-  | { kind: "compose"; evidence: "container"; container: InstallContainer | undefined }
-  /** No container at all, and a Compose file in the folder, which a CLI install's folder can hold too. */
-  | { kind: "compose"; evidence: "compose-file"; container: undefined }
-  /**
-   * A container that keeps its data somewhere other than the named volumes a
-   * CLI run mounts (one volume, other volume names, a host folder), so
-   * re-creating it would start the server without that data.
+   * The container under the name keeps its data somewhere other than the named
+   * volumes a CLI run mounts (one volume, other volume names, a host folder).
    */
   | { kind: "other-storage"; container: InstallContainer }
   /** Docker is stopped, refuses this user or is not installed, so no container could be read. */
@@ -67,9 +67,10 @@ const holdsInstallVolume = (
 
 /**
  * Whether the CLI can re-create this Vault Cortex container with its data:
- * Compose does not run it, and it is on every named volume a CLI run mounts.
+ * Compose does not run it, and it is on every named volume a CLI run mounts
+ * for the install's mode, as its .env gives it.
  */
-export const isCliContainer = (
+export const canRecreateContainer = (
   container: InstallContainer,
   install: { mode: Mode; instanceName: string },
 ): boolean => {
@@ -79,7 +80,7 @@ export const isCliContainer = (
   })
 }
 
-/** The answer when a container holds the install's name, which decides whatever files the folder holds. */
+/** The answer when a container holds the install's name. What files the folder holds no longer matters. */
 const resolveFromContainer = (
   params: { install: InstallIdentity; container: InstallContainer },
   prompts: Prompts,
@@ -93,10 +94,8 @@ const resolveFromContainer = (
     )
     return undefined
   }
-  if (container.installFolder?.managedBy === "compose") {
-    return { kind: "compose", evidence: "container", container }
-  }
-  return { kind: isCliContainer(container, install) ? "cli" : "other-storage", container }
+  if (container.installFolder?.managedBy === "compose") return { kind: "compose", container }
+  return { kind: canRecreateContainer(container, install) ? "cli" : "other-storage", container }
 }
 
 /** The answer when no container holds the install's name. */
@@ -111,18 +110,18 @@ const resolveWithoutContainer = (
       deps.prompts.error(describeUnknownComposeProject(targetDir))
       return undefined
     case "found":
-      return { kind: "compose", evidence: "container", container: undefined }
+      return { kind: "compose-labels" }
     case "none":
-      if (folderHoldsComposeFile(targetDir)) {
-        return { kind: "compose", evidence: "compose-file", container: undefined }
-      }
+      if (folderHoldsComposeFile(targetDir)) return { kind: "compose-file", container: undefined }
       return { kind: "cli", container: undefined }
   }
 }
 
 /**
- * Which tool runs the install, or undefined after reporting a refusal: Docker's
- * answer could not be read, or another app's container holds the name.
+ * Which tool runs the install. It prints only the two refusals every command
+ * shares and then returns undefined: Docker's answer could not be read, or
+ * another app's container holds the name. Each caller decides what the other
+ * answers mean for its command, a stopped Docker included.
  */
 export const resolveInstallManager = (
   install: InstallIdentity,

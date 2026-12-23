@@ -669,9 +669,9 @@ describe("runConfigure on an install the CLI does not run", () => {
   const composeFileRefusal = (targetDir: string): string => {
     return (
       `${targetDir} holds a Docker Compose file, and the CLI sees no container of its own here. Compose reads some .env values differently from the CLI, so nothing was changed.\n` +
-      "If Compose runs this install, edit .env as the setup guide shows:\n" +
+      "Edit .env by hand instead, as the setup guide shows:\n" +
       `  ${LOCAL_GUIDE}#configuration\n` +
-      "If the CLI runs it, start it, then configure it:\n" +
+      "Or, if the CLI runs this install, start it, then configure it:\n" +
       `  npx vault-cortex@latest start --dir '${targetDir}'\n` +
       `  npx vault-cortex@latest configure --dir '${targetDir}'`
     )

@@ -131,7 +131,7 @@ export type InspectedMount = {
  */
 export type InspectedContainerState = "running" | "restarting" | "stopped"
 
-/** One container, whatever its image, as `list` and the member commands need it. */
+/** One container, whatever its image. */
 export type InspectedContainer = {
   name: string
   /** The image it was created from, as Docker prints it. */
@@ -274,9 +274,8 @@ const buildVaultMountSpec = (vaultPath: string): string => {
 
 /**
  * The label that records an install's folder (where its .env is), so `list`
- * can show it. A container that has it counts as the CLI's, not Compose's, in
- * `list` and in the member commands. No command compares the folder with the
- * one it runs in.
+ * can show it. A container that has it is never read as Compose's. No command
+ * compares the folder with the one it runs in.
  */
 const INSTALL_DIR_LABEL = "vault-cortex.install-dir"
 
@@ -713,7 +712,7 @@ const readInstallFolder = (labelsJson: unknown): InstallFolder | undefined => {
   return undefined
 }
 
-const readContainerState = (status: string): InspectedContainerState => {
+const readInspectedState = (status: string): InspectedContainerState => {
   if (status === "running" || status === "restarting") return status
   return "stopped"
 }
@@ -729,7 +728,7 @@ const readInspectedContainer = (containerJson: unknown): InspectedContainer | un
   return {
     name: readContainerName(name),
     image,
-    state: readContainerState(status),
+    state: readInspectedState(status),
     hostPort: readServerHostPort(ports),
     installFolder: readInstallFolder(labels),
     mounts: readInspectedMounts(mounts),

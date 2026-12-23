@@ -45,8 +45,8 @@ export type RecreateDeps = {
   fetchFn: typeof fetch
 }
 
-/** Who runs an install, once Docker has answered. */
-type AnsweredManager = Exclude<InstallManager, { kind: "docker-unavailable" }>
+/** The answers down and logs act on; the others end the command. */
+type StoppableManager = Exclude<InstallManager, { kind: "docker-unavailable" | "compose-labels" }>
 
 /**
  * The install down or logs acts on, with the container under its name when
@@ -58,7 +58,7 @@ type AnsweredManager = Exclude<InstallManager, { kind: "docker-unavailable" }>
 const resolveInstallToStopOrRead = (
   params: { command: "down" | "logs"; requestedDir: string | undefined },
   deps: { prompts: Prompts; docker: DockerRunner },
-): { initialized: InitializedDir; manager: AnsweredManager } | undefined => {
+): { initialized: InitializedDir; manager: StoppableManager } | undefined => {
   const { command, requestedDir } = params
   const { prompts } = deps
   const initialized = requireInitializedDir(requestedDir, prompts)
@@ -71,10 +71,7 @@ const resolveInstallToStopOrRead = (
     prompts.error(buildDaemonUnavailableMessage({ daemonStatus: manager.daemonStatus }))
     return undefined
   }
-  const onlyLabelsNameCompose =
-    manager.kind === "compose" && manager.evidence === "container" && !manager.container
-
-  if (onlyLabelsNameCompose) {
+  if (manager.kind === "compose-labels") {
     const { instanceName, mode, targetDir } = initialized
     prompts.error(
       describeComposeProjectWithoutContainer({ command, instanceName, mode, targetDir }),
@@ -85,9 +82,10 @@ const resolveInstallToStopOrRead = (
 }
 
 /** How to start the server again after down, by what ran the removed container. */
-const describeStartAgain = (manager: AnsweredManager, targetDir: string): string => {
+const describeStartAgain = (manager: StoppableManager, targetDir: string): string => {
   switch (manager.kind) {
     case "cli":
+    case "compose-file":
       return `Start again with: ${vaultCortexCommand("start", targetDir)}`
     case "compose":
       return `Start again with: ${COMPOSE_START_AGAIN}`
@@ -155,7 +153,7 @@ export const runLogs = async (flags: LogsFlags, deps: LogsDeps): Promise<number>
     // With no container, only a Compose file in the folder points to Compose,
     // and a CLI install's folder can hold one too.
     const startWays =
-      manager.kind === "compose"
+      manager.kind === "compose-file"
         ? `\n  CLI install:     ${startCommand}\n  Compose install: docker compose up -d`
         : ` ${startCommand}`
     prompts.error(`No ${instanceName} container — start it with:${startWays}`)

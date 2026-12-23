@@ -29,8 +29,8 @@ export const runUpgrade = async (flags: UpgradeFlags, deps: UpgradeDeps): Promis
 
   const image = imageForMode(deployment.mode)
 
-  // Checked here so a refusal comes before the pull; containerStart.recreate
-  // checks again after it.
+  // Checked here so a refusal comes before the pull. containerStart.recreate
+  // checks again after it, and warns then about a Compose file in the folder.
   const managerCheck = containerStart.checkManager(deployment, { prompts, docker })
 
   if (!managerCheck) return 1

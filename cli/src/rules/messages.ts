@@ -379,7 +379,7 @@ export const describeOtherInstalls = (
  * from the wrong folder can stop and use that install instead. It names the
  * existing install's folder when Docker knows it, and otherwise says where a
  * CLI install's folder usually is. A Compose container's name gets
- * describeComposeHeldName instead.
+ * describeNameHeldElsewhere instead.
  */
 export const buildInUseNameQuestion = (params: {
   requestedName: string
@@ -521,9 +521,9 @@ export const describeComposeFileConfigureRefusal = (params: {
   const { mode, targetDir } = params
   return [
     `${targetDir} holds a Docker Compose file, and the CLI sees no container of its own here. Compose reads some .env values differently from the CLI, so nothing was changed.`,
-    "If Compose runs this install, edit .env as the setup guide shows:",
+    "Edit .env by hand instead, as the setup guide shows:",
     `  ${SETUP_GUIDE_URLS[mode]}${CONFIGURATION_SECTION}`,
-    "If the CLI runs it, start it, then configure it:",
+    "Or, if the CLI runs this install, start it, then configure it:",
     `  ${vaultCortexCommand("start", targetDir)}`,
     `  ${vaultCortexCommand("configure", targetDir)}`,
   ].join("\n")

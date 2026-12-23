@@ -56,13 +56,14 @@ const checkSaveAllowed = (
       if (!manager.folderHoldsComposeFile) return { dockerAnswers: false }
       prompts.error(describeComposeFileConfigureRefusal({ mode, targetDir }))
       return undefined
-    case "compose": {
-      const composeFolder = manager.container?.installFolder?.path
-      prompts.error(
-        manager.evidence === "container"
-          ? describeComposeInstallRefusal({ mode, targetDir, composeFolder })
-          : describeComposeFileConfigureRefusal({ mode, targetDir }),
-      )
+    case "compose-file":
+      prompts.error(describeComposeFileConfigureRefusal({ mode, targetDir }))
+      return undefined
+    case "compose":
+    case "compose-labels": {
+      const composeFolder =
+        manager.kind === "compose" ? manager.container.installFolder?.path : undefined
+      prompts.error(describeComposeInstallRefusal({ mode, targetDir, composeFolder }))
       return undefined
     }
     case "other-storage": {
