@@ -1,16 +1,52 @@
 // ── Cross-encoder reranker + position-aware score blending ─────
 
+import type { DataType } from "@huggingface/transformers"
 import type { Logger } from "../../logger.js"
-import { describeError } from "../../utils/describe-error.js"
+import { createModelLoader, MAX_INPUT_TOKENS } from "./model-loader.js"
 
-const RERANKER_MODEL = "Xenova/ms-marco-MiniLM-L-6-v2"
-
-/** The Hugging Face commit the model downloads from, so every install runs the same weights.
- *  Changing it needs a migration that deletes the model files installs already have, because the
- *  server reuses them without checking the commit. */
+/** The Hugging Face commit the default model downloads from, so every install that keeps the
+ *  default runs the same weights. Any other model downloads from its `main` branch.
+ *  Changing the commit needs a migration that deletes the model files installs already have,
+ *  because the server reuses them without checking the commit. */
 export const RERANKER_PIN = {
-  model: RERANKER_MODEL,
+  model: "Xenova/ms-marco-MiniLM-L-6-v2",
   commit: "a09144355adeed5f58c8ed011d209bf8ee5a1fec",
+}
+
+/** The library's names for the precision of a model's weights, each its own file in the model's
+ *  repository. `auto` is left out because the file it picks depends on the repository's config. The
+ *  library reads a name it doesn't know as `fp32`, so config.ts refuses one. */
+export const RERANKER_DTYPES = [
+  "fp32",
+  "fp16",
+  "q8",
+  "int8",
+  "uint8",
+  "q4",
+  "bnb4",
+  "q4f16",
+  "q2",
+  "q2f16",
+  "q1",
+  "q1f16",
+] as const satisfies readonly DataType[]
+
+/** The model the reranker runs. */
+export type RerankerSettings = Readonly<{
+  /** A Hugging Face id, `owner/name`, of a cross-encoder that gives one relevance score for a query
+   *  and a text. Memory recall's relevance floor (memory-recall.ts) is tuned to the default model's
+   *  scores, so another model can change which entries a recall keeps. */
+  model: string
+  /** The precision of the model's ONNX weights. */
+  dtype: (typeof RERANKER_DTYPES)[number]
+}>
+
+export const DEFAULT_RERANKER_SETTINGS: RerankerSettings = {
+  model: RERANKER_PIN.model,
+  // INT8 quantization — a quarter of the full-precision model file (~23MB
+  // vs ~91MB), with negligible quality loss for cross-encoders
+  // (full-attention pair scoring is robust to reduced precision).
+  dtype: "q8",
 }
 
 // ── Factory ───────────────────────────────────────────────────
@@ -19,108 +55,60 @@ export type Reranker = ReturnType<typeof createReranker>
 
 /** Lazy-loading cross-encoder reranker for query-document relevance scoring.
  *
- *  Factory-closure pattern: `createReranker(logger)` returns the rerank API. The
- *  model is downloaded on first use, from RERANKER_PIN's commit and into the
- *  cache folder, both of which `createSearchModels` sets for the whole process.
+ *  Factory-closure pattern: `createReranker(settings, logger)` returns the rerank
+ *  API. The model is downloaded on first use, through model-loader.ts.
  *  Uses `AutoModelForSequenceClassification` + `AutoTokenizer` (not the
  *  `pipeline()` API) because text-classification pipelines do not support
  *  the `text_pair` tokenizer input needed for cross-encoder scoring. */
-export const createReranker = (logger: Logger) => {
-  type TransformersModule = typeof import("@huggingface/transformers")
-  type TokenizerInstance = Awaited<
-    ReturnType<TransformersModule["AutoTokenizer"]["from_pretrained"]>
-  >
-  type ModelInstance = Awaited<
-    ReturnType<TransformersModule["AutoModelForSequenceClassification"]["from_pretrained"]>
-  >
+export const createReranker = (settings: RerankerSettings, logger: Logger) => {
+  const { model, dtype } = settings
 
-  // Set by the first call and kept once the model loads, so concurrent and
-  // later callers share one load.
-  let modelLoad: Promise<{
-    tokenizer: TokenizerInstance
-    model: ModelInstance
-  }> | null = null
-
-  const getModel = async (): Promise<{
-    tokenizer: TokenizerInstance
-    model: ModelInstance
-  }> => {
-    if (modelLoad) return modelLoad
-
-    modelLoad = (async () => {
-      try {
-        const startMs = performance.now()
-        const { AutoTokenizer, AutoModelForSequenceClassification } =
-          await import("@huggingface/transformers")
-        const [tokenizer, model] = await Promise.all([
-          AutoTokenizer.from_pretrained(RERANKER_MODEL),
-          // INT8 quantization — a quarter of the full-precision model file (~23MB
-          // vs ~91MB), with negligible quality loss for cross-encoders
-          // (full-attention pair scoring is robust to reduced precision).
-          AutoModelForSequenceClassification.from_pretrained(RERANKER_MODEL, {
-            dtype: "q8",
-            // Pin ONNX to 1 thread — ms-marco-MiniLM is scored one pair at
-            // a time and is too small for intra-op parallelism to help.
-            // Explicit pinning prevents CPU saturation on low-vCPU hosts
-            // (the default 0 = all cores).
-            session_options: { intraOpNumThreads: 1, interOpNumThreads: 1 },
-          }),
-        ])
-        const elapsedMs = Math.round(performance.now() - startMs)
-        logger.info("reranker model loaded", {
-          model: RERANKER_MODEL,
-          elapsedMs,
-        })
-        return { tokenizer, model }
-      } catch (error) {
-        logger.warn("reranker model failed to load", {
-          model: RERANKER_MODEL,
-          // createSearchModels redirects the download from `main` to this commit, but the
-          // library's error text can still name `main`.
-          revision: RERANKER_PIN.commit,
-          error: describeError(error),
-        })
-        // Allow retry on next call (e.g. transient network failure during download)
-        modelLoad = null
-        throw error
-      }
-    })()
-
-    return modelLoad
-  }
+  const modelLoader = createModelLoader(
+    {
+      modelRole: "reranker model",
+      model,
+      dtype,
+      defaultModelPin: RERANKER_PIN,
+      modelClass: "AutoModelForSequenceClassification",
+    },
+    logger,
+  )
 
   /** Score (query, document) pairs for relevance. Returns one raw logit
    *  score per document — higher means more relevant. Scores are
-   *  unnormalized (typically in the range -10 to +10 for ms-marco models). */
+   *  unnormalized (typically in the range -10 to +10 for ms-marco models).
+   *  Throws when the model is still loading after the loader's wait for a query. */
   const rerankPairs = async (query: string, documents: readonly string[]): Promise<number[]> => {
     if (documents.length === 0) return []
 
-    const crossEncoder = await getModel()
+    const { tokenizer, runModel } = await modelLoader.getModelForQuery()
 
     // Score each (query, document) pair sequentially — the ONNX runtime
     // runs on a single thread, so parallelizing wouldn't help.
     const scores: number[] = []
     for (const document of documents) {
-      const inputs = crossEncoder.tokenizer(query, {
+      const inputs = tokenizer(query, {
         // text_pair encodes both texts as a single [CLS] query [SEP] document [SEP]
         // sequence so the model can attend across both simultaneously.
         text_pair: document,
         padding: true,
-        // truncation: ms-marco has a 512-token context window. Query + document
-        // can exceed this (chunks are up to 450 tokens), so truncation clips
-        // the combined input to fit — the model scores what it sees.
+        // A query and a document together can exceed the limit (chunks are up to 450
+        // tokens), so truncation clips the combined input — the model scores what it sees.
         truncation: true,
+        max_length: MAX_INPUT_TOKENS,
       })
-      const output = await crossEncoder.model(inputs)
-      // output.logits is a Tensor [1, 1] — a single relevance score per pair.
-      // Number() accepts `any`, so it would silently convert an undefined
-      // indexed access to NaN — extract and guard explicitly.
-      const logitValue = output.logits.data[0]
+      const output = await runModel(inputs)
+      // A cross-encoder's logits are a Tensor [1, 1], the one relevance score for the pair. A
+      // classifier with several labels returns one score per label, and its first is no measure
+      // of relevance. An embedding model loads here too, and returns no logits.
+      const pairScores: ArrayLike<unknown> = output.logits?.data ?? []
 
-      if (logitValue === undefined) {
-        throw new Error("reranker output tensor has no data")
+      if (pairScores.length !== 1) {
+        throw new Error(
+          `reranker model ${model} must return one score for each text, but returned ${String(pairScores.length)}`,
+        )
       }
-      scores.push(Number(logitValue))
+      scores.push(Number(pairScores[0]))
     }
 
     return scores

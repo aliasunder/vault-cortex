@@ -1,10 +1,11 @@
 // The search eval's logic that other modules import: the judgment file
-// schema, the health check and scoring of each search, and the CLI's run
-// plan. scripts/search-eval.ts and the embedding tests both import it.
+// schema, the warm-up, the health check and scoring of each search, and the
+// CLI's run plan. scripts/search-eval.ts and the embedding tests both import it.
 
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
+import { setTimeout as delay } from "node:timers/promises"
 import { z } from "zod"
 import { isHarnessSnapshot } from "./search-eval-snapshot.js"
 import { caseFoldPath } from "../src/utils/case-fold-path.js"
@@ -77,6 +78,28 @@ export const judgmentFileSchema = z.strictObject({
 export type JudgmentQuery = z.infer<typeof judgmentQuerySchema>
 
 export type EvalSearchProblem = { level: "warn" | "error"; message: string }
+
+/** How long the first search may take to come back reranked, which on an empty model folder
+ *  includes the reranker's download of about 23 MB. */
+export const RERANKER_WARM_UP_TIMEOUT_MS = 120_000
+
+const RERANKER_WARM_UP_POLL_MS = 1_000
+
+/** Repeats a search until its results come back reranked, because the first one starts the
+ *  reranker's download and a search goes on without a reranker that is still loading. Returns the
+ *  last search at the deadline, reranked or not, so the caller's own check fails with its cause. */
+export const searchUntilReranked = async <Search extends Readonly<{ reranked: boolean }>>(
+  runSearch: () => Promise<Search>,
+): Promise<Search> => {
+  const deadlineMs = performance.now() + RERANKER_WARM_UP_TIMEOUT_MS
+  // let: the loop keeps only the latest search
+  let latestSearch = await runSearch()
+  while (!latestSearch.reranked && performance.now() < deadlineMs) {
+    await delay(RERANKER_WARM_UP_POLL_MS)
+    latestSearch = await runSearch()
+  }
+  return latestSearch
+}
 
 /** The fields scoring reads from a search result, so the embedding tests can
  *  score the vault_search tool's JSON response the same way the eval scores

@@ -20,6 +20,8 @@ import {
   POLLUTION_WINDOW,
   rankOfFirstExpected,
   rankWithinMaxRank,
+  RERANKER_WARM_UP_TIMEOUT_MS,
+  searchUntilReranked,
 } from "../../../scripts/search-eval-plan.js"
 import type { EvalSearchProblem, JudgmentQuery } from "../../../scripts/search-eval-plan.js"
 import {
@@ -42,11 +44,10 @@ const MODEL_CACHE_DIR =
 
 // Each server's beforeAll hook gives its slow steps their own budgets.
 const EMBEDDING_PASS_TIMEOUT_MS = 240_000
-// The warm-up query loads the reranker, a first-time download of about 23 MB.
-const WARM_UP_TIMEOUT_MS = 120_000
 // The hook's own limit covers the harness's two 15 s boot steps, the wait, the
 // warm-up and 30 s to spare, so a stalled step fails with its own message.
-const BEFORE_ALL_TIMEOUT_MS = 2 * 15_000 + EMBEDDING_PASS_TIMEOUT_MS + WARM_UP_TIMEOUT_MS + 30_000
+const BEFORE_ALL_TIMEOUT_MS =
+  2 * 15_000 + EMBEDDING_PASS_TIMEOUT_MS + RERANKER_WARM_UP_TIMEOUT_MS + 30_000
 const EMBEDDING_PASS_POLL_MS = 250
 
 // The limits the eval reads by default. At 20 the search ranks more candidates
@@ -376,15 +377,19 @@ describe("hybrid search with the embedding model and the reranker", () => {
   let client: Client | undefined
 
   beforeAll(async () => {
-    server = await bootEmbeddingServer("blended")
-    await waitForEmbeddingPass(server)
-    client = await createTestClient(server.port)
+    const blendedServer = await bootEmbeddingServer("blended")
+    server = blendedServer
+    await waitForEmbeddingPass(blendedServer)
+    const blendedClient = await createTestClient(blendedServer.port)
+    client = blendedClient
 
-    const warmUp = await searchVault({
-      client,
-      server,
-      args: { query: WARM_UP_QUERY, limit: 20 },
-      timeoutMs: WARM_UP_TIMEOUT_MS,
+    const warmUp = await searchUntilReranked(async () => {
+      const { response, problems } = await searchVault({
+        client: blendedClient,
+        server: blendedServer,
+        args: { query: WARM_UP_QUERY, limit: 20 },
+      })
+      return { response, problems, reranked: response.reranked }
     })
     assertHealthyEvalResult({
       queryId: "warm-up",

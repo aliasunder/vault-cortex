@@ -22,12 +22,15 @@ const pinHubUrl = (url: string): string => {
  *  first call, so a wrong model id shows in the log then, not here. Builds neither model when
  *  transformers.js fails to import. */
 export const createSearchModels = async (
-  params: Pick<VaultConfig, "embeddingEnabled" | "embedderSettings" | "rerankMode"> & {
+  params: Pick<
+    VaultConfig,
+    "embeddingEnabled" | "embedderSettings" | "rerankMode" | "rerankerSettings"
+  > & {
     modelCacheDir: string
   },
   logger: Logger,
 ): Promise<SearchModels> => {
-  const { embeddingEnabled, embedderSettings, rerankMode, modelCacheDir } = params
+  const { embeddingEnabled, embedderSettings, rerankMode, rerankerSettings, modelCacheDir } = params
 
   // Return before importing transformers.js, because that import loads the ONNX runtime.
   if (!embeddingEnabled) return { embedder: undefined, reranker: undefined }
@@ -55,6 +58,6 @@ export const createSearchModels = async (
 
   return {
     embedder: createEmbedder(embedderSettings, logger),
-    reranker: rerankMode === "blended" ? createReranker(logger) : undefined,
+    reranker: rerankMode === "blended" ? createReranker(rerankerSettings, logger) : undefined,
   }
 }

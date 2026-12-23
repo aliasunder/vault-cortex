@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { describe, expect, it, onTestFinished } from "vitest"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
 import {
   assertHealthyEvalResult,
   countUnexpectedFilesInWindow,
@@ -10,6 +10,7 @@ import {
   rankWithinMaxRank,
   rankOfFirstExpected,
   resolveEvalRunPlan,
+  searchUntilReranked,
 } from "../search-eval-plan.js"
 import type { JudgmentQuery } from "../search-eval-plan.js"
 import type { HybridSearchResult, SearchResult } from "../../src/vault-mcp/search/search-index.js"
@@ -643,6 +644,31 @@ const searchResultAt = (path: string, kind: "note" | "file"): SearchResult => {
     kind,
   }
 }
+
+describe("searchUntilReranked", () => {
+  it("repeats the search until its results come back reranked", async () => {
+    const runSearch = vi
+      .fn()
+      .mockResolvedValueOnce({ attempt: 1, reranked: false })
+      .mockResolvedValueOnce({ attempt: 2, reranked: true })
+
+    expect(await searchUntilReranked(runSearch)).toEqual({ attempt: 2, reranked: true })
+    expect(runSearch).toHaveBeenCalledTimes(2)
+  })
+
+  it("returns the last search after two minutes without a reranked one", async () => {
+    // The clock passes the deadline during the first search, so the test waits for nothing.
+    const clock = vi.spyOn(performance, "now").mockReturnValue(0)
+    onTestFinished(() => clock.mockRestore())
+    const runSearch = vi.fn(async () => {
+      clock.mockReturnValue(120_000)
+      return { reranked: false }
+    })
+
+    expect(await searchUntilReranked(runSearch)).toEqual({ reranked: false })
+    expect(runSearch).toHaveBeenCalledTimes(1)
+  })
+})
 
 describe("assertHealthyEvalResult", () => {
   const firstResult = searchResultAt("Reference/first.md", "note")
