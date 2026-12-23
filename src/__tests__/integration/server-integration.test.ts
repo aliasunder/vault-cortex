@@ -2778,8 +2778,12 @@ describe("PROXY_MAX_BODY_BYTES with upload links on", () => {
     const read = await callTool({ client, name: "vault_read_file", args: { path } })
 
     expect(textContent(written)).toBe(`Wrote ${path} (${pngBytes.length} bytes, SHA-256 ${sha256})`)
-    expect(read.content.filter((block) => block.type === "image")).toEqual([
+    expect(read.content).toEqual([
       { type: "image", mimeType: "image/png", data: ONE_PIXEL_PNG_BASE64 },
+      {
+        type: "text",
+        text: `${path} — image/png, 1×1, ${pngBytes.length} bytes (original file, not recompressed)`,
+      },
     ])
   })
 

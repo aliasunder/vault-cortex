@@ -67,6 +67,15 @@ describe("limits", () => {
   it("holds a text file to MAX_FILE_BYTES when that is under 5 MiB", () => {
     expect(createTestLinks({ maxFileBytes: 1_000_000 }).limits.maxTextBytes).toBe(1_000_000)
   })
+
+  it("keeps 5 MiB for a text file when the proxy passes less, lowering only the image or PDF limit", () => {
+    expect(createTestLinks({ proxyMaxBodyBytes: 1_000_000 }).limits).toEqual({
+      ttlMinutes: 3,
+      maxAttempts: 3,
+      maxImageOrPdfBytes: 1_000_000,
+      maxTextBytes: TEXT_UPLOAD_MAX_BYTES,
+    })
+  })
 })
 
 describe("createLink", () => {
