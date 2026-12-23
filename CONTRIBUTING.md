@@ -671,9 +671,10 @@ surfaces. Use existing entries as a pattern:
      [DEPLOY.md → CI/CD configuration](./DEPLOY.md#cicd-configuration).
 8. **Hosted templates** (`render.yaml` and the
    [Railway template](#railway-template) table below) — only for a var the
-   image needs at boot or that has no derivation; optional vars are documented
-   in both guides' Configuration sections by reference to the remote guide's
-   table.
+   image needs at boot or that has no derivation, and for a switch the
+   maintainer chooses to pre-fill with the image's default; every other
+   optional var is documented in both guides' Configuration sections by
+   reference to the remote guide's table.
 9. **Registry manifest** (`server.json`) — an `environmentVariables` entry
    for a setting the `:latest` image reads, container-internal vars excepted.
    No drift test checks it.
@@ -699,7 +700,8 @@ these are its settings:
 | Healthcheck path  | `/healthz`                                            |
 | Restart policy    | On failure (Railway's default)                        |
 
-Variables, in the order the deploy form shows them (everything after the six inputs sits under **Pre-Configured Environment Variables**, collapsed):
+Variables, in the order the deploy form shows them (everything after the six
+inputs sits under **Pre-Configured Environment Variables**, collapsed):
 
 | Variable                          | Value                                 | Description shown on the deploy form                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | --------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -726,12 +728,15 @@ Variables, in the order the deploy form shows them (everything after the six inp
 Any edit to these two tables is a change to the live template, whether it is
 the image tag, a variable's presence, default or description, the port, or the
 health path. No test checks the live template, and only the maintainer can
-re-publish it, so a pull request that edits either table says so in its
-description; the maintainer re-publishes the template in the Composer when the
-pull request merges (its Apply is the publish, with no separate step), or the
-deploy form keeps showing the old text. Railway sends no update to a
-deployment made from a Docker-image template, so existing deployments keep
-their variables and their owners add a new one by hand.
+re-publish it:
+
+- A pull request that edits either table says so in its description.
+- When it merges, the maintainer re-publishes the template in the Composer,
+  whose Apply is the publish, with no separate step; until then the deploy
+  form keeps showing the old text.
+
+Railway sends no update to a deployment made from a Docker-image template, so
+a re-publish reaches new deployments only.
 
 ## Adding a hosting platform
 

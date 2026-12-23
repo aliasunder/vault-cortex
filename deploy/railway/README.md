@@ -305,8 +305,9 @@ The template sets these; change them under the service's **Variables** tab
 `SYNC_FILE_TYPES` are the settings most worth changing on a hosted instance;
 the template pre-fills them with the image defaults so you can edit them in
 place. `LOG_DIR` is not pre-filled — the container derives it at every start,
-and `none` is the only value worth setting by hand. Every other optional setting uses the same names as the remote
-quickstart's [Configuration table](../remote/#configuration), including
+and `none` is the only value worth setting by hand. Every other optional
+setting uses the same names as the remote quickstart's
+[Configuration table](../remote/#configuration), including
 `LOG_MAX_DAILY_MB` and `LOG_RETENTION_DAYS` for smaller disks — add it as a
 new variable.
 
