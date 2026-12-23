@@ -98,6 +98,20 @@ const runningRemote: InstallContainerLookup = {
   container: installContainer({ image: REMOTE_IMAGE }),
 }
 
+/** A running container set up with the remote guide's single-volume `docker run` command: one volume at /persist. */
+const runningSingleVolume: InstallContainerLookup = {
+  kind: "found",
+  container: installContainer({
+    image: REMOTE_IMAGE,
+    mounts: [{ type: "volume", name: "vault-cortex_storage", destination: "/persist" }],
+  }),
+}
+
+/** The refusal of a member change on runningSingleVolume. */
+const SINGLE_VOLUME_REFUSAL =
+  "This install keeps its data in one volume mounted at /persist, as the remote guide's single-volume docker run command sets up. The CLI would re-create its container on three new, empty volumes: Obsidian Sync would download the vault again, and every MCP client would have to sign in again. Nothing was changed. Add or remove the member by hand, as the setup guide shows:\n" +
+  "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people"
+
 /**
  * A recording Docker whose install-container lookups answer in order (the
  * last answer repeats), with the creation time given for the server image.
@@ -940,6 +954,24 @@ describe("runMemberAdd refusals", () => {
     })
   })
 
+  it("refuses a single-volume container, which re-creating would leave without its data", async () => {
+    const { docker, calls } = createMemberDocker({ lookups: [runningSingleVolume] })
+
+    const refused = await runRefusedAdd({
+      envContent: remoteEnv("https://vault.example.com"),
+      docker,
+      calls,
+    })
+
+    expect(refused.exitCode).toBe(1)
+    expect(refused.errors).toEqual([SINGLE_VOLUME_REFUSAL])
+    expect({
+      envUnchanged: refused.envUnchanged,
+      changedCalls: refused.changedCalls,
+      secretShown: refused.secretShown,
+    }).toEqual({ envUnchanged: true, changedCalls: [], secretShown: false })
+  })
+
   it("refuses when Docker's answer about the container can't be read", async () => {
     const { docker, calls } = createMemberDocker({ lookups: [{ kind: "unknown" }] })
 
@@ -1608,6 +1640,24 @@ describe("runMemberRemove", () => {
       "Removed alex from .env, and the server restarted from it: the sign-ins approved with alex's secret ended at that start.",
     ])
     expect(scripted.outros).toEqual(["Member removed."])
+  })
+
+  it("refuses a single-volume container before writing .env or touching it", async () => {
+    const envContent = remoteEnv("https://vault.example.com", `MEMBER_SECRETS=alex:${SECRET_A}`)
+    const { targetDir, envFilePath } = makeInstall(envContent)
+    const { docker, calls } = createMemberDocker({ lookups: [runningSingleVolume] })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberRemove(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([SINGLE_VOLUME_REFUSAL])
+    expect(calls).toEqual(["lookup:vault-cortex"])
+    expect(readFileSync(envFilePath, "utf8")).toBe(envContent)
   })
 
   it("keeps an entry Compose would read differently when a running CLI container holds the name", async () => {

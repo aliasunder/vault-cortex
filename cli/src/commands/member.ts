@@ -39,6 +39,7 @@ import {
   describeMemberAlreadyListed,
   describeMemberNotListed,
   describeRemovalOutcome,
+  describeSingleVolumeMemberChange,
   describeUnknownComposeProject,
   describeUnknownInstallContainer,
   memberOutcomeSucceeded,
@@ -53,6 +54,7 @@ import {
   describeForeignInstanceContainer,
   mcpUrlFor,
 } from "../rules/messages.js"
+import { mountsSingleVolumeLayout } from "../rules/install-list.js"
 import { isVaultCortexImage } from "../rules/vault-cortex-image.js"
 import { requireInitializedDir, type InitializedDir } from "../steps/deployment.js"
 import { memberChange, type MemberChangeDeps } from "../steps/member-change.js"
@@ -89,6 +91,7 @@ type ResolvedInstall = CliInstall | ComposeInstall | DockerUnavailableInstall
  * The install the container under its name decides, whatever files the
  * folder holds:
  * - Compose's label means a Compose install;
+ * - a container in the remote guide's single-volume layout is a refusal;
  * - any other Vault Cortex container means a CLI install;
  * - any other image is a refusal.
  */
@@ -110,6 +113,13 @@ const resolveInstallFromContainer = (
   }
   if (container.installFolder?.managedBy === "compose") {
     return { ...initialized, kind: "compose", evidence: "container" }
+  }
+  // A CLI change re-creates the container on the CLI's three volumes, so a
+  // single-volume container would come back without its vault or its clients'
+  // sign-ins.
+  if (mountsSingleVolumeLayout(container.mounts)) {
+    prompts.error(describeSingleVolumeMemberChange())
+    return undefined
   }
   return { ...initialized, kind: "cli", container }
 }

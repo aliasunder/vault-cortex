@@ -173,6 +173,18 @@ export const describeComposeMemberRemoval = (params: {
   )
 }
 
+/**
+ * The refusal of a member change on a container in the remote guide's
+ * single-volume layout, before anything is written. The CLI re-creates a
+ * container with its own three volumes, which would start empty.
+ */
+export const describeSingleVolumeMemberChange = (): string => {
+  return (
+    "This install keeps its data in one volume mounted at /persist, as the remote guide's single-volume docker run command sets up. The CLI would re-create its container on three new, empty volumes: Obsidian Sync would download the vault again, and every MCP client would have to sign in again. Nothing was changed. Add or remove the member by hand, as the setup guide shows:\n" +
+    `  ${SETUP_GUIDE_URLS.remote}${SHARING_SECTION}`
+  )
+}
+
 /** The refusal when Docker's answer about the Compose projects that could read the install's .env can't be read. */
 export const describeUnknownComposeProject = (targetDir: string): string => {
   return `Docker did not say whether a Docker Compose project reads ${targetDir}/.env, so nothing was changed. Check that Docker is working, then run the command again.`
