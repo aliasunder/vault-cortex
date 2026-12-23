@@ -1,6 +1,7 @@
 /** MCP server entry point — config, mount routes, listen. */
 
 import express, { type Request, type Response } from "express"
+import type { Server } from "node:http"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { createSearchIndex } from "./search/search-index.js"
@@ -32,6 +33,7 @@ import {
 } from "./config.js"
 import { logger } from "../logger.js"
 import { createClientIpResolver } from "./http/client-ip.js"
+import { KEEP_ALIVE_TIMEOUT_MS } from "./http/keep-alive.js"
 import { createErrorHandler } from "./http/middleware/error-handler.js"
 import { forbidCaching } from "./http/middleware/forbid-caching.js"
 import { describeError, describeErrorForLog } from "../utils/describe-error.js"
@@ -246,14 +248,24 @@ export const startServer = async (): Promise<void> => {
   // extractions before the server listens, so the handler registers now: a SIGTERM during that
   // batch then closes the extractor and those requests reject instead of hanging the drain. A
   // SIGTERM before listen has no requests to drain.
-  let listeningServer: { close: (callback: () => void) => void } | undefined
+  let listeningServer: Pick<Server, "close" | "keepAliveTimeout"> | undefined
   process.once(
     "SIGTERM",
     createShutdownHandler({
       httpServer: {
         close: (callback) => {
-          if (listeningServer) listeningServer.close(callback)
-          else callback()
+          if (!listeningServer) {
+            callback()
+            return
+          }
+          // close() ends only the connections that are quiet now. A connection
+          // whose request is still running would stay open for
+          // KEEP_ALIVE_TIMEOUT_MS after the answer and hold the drain until the
+          // forced exit. Node reads this value as each answer finishes and adds
+          // a one-second buffer, so 1 ms ends the connection a second after its
+          // answer. Zero would turn the timeout off.
+          listeningServer.keepAliveTimeout = 1
+          listeningServer.close(callback)
         },
       },
       bodyTagParser,
@@ -402,6 +414,7 @@ export const startServer = async (): Promise<void> => {
       // this call, so it never delays listening.
       pdfExtractor.startIndexing()
     })
+    httpServer.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS
     listeningServer = httpServer
 
     // Started after listen so a large trash backlog (unlinks at bind-mount

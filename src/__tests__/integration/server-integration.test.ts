@@ -15,7 +15,7 @@ import { DateTime } from "luxon"
 import { createHash } from "node:crypto"
 import { readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { request as httpRequest } from "node:http"
+import { Agent as HttpAgent, request as httpRequest } from "node:http"
 import { connect as connectTcp } from "node:net"
 import Database from "better-sqlite3"
 import { z } from "zod"
@@ -1902,6 +1902,13 @@ describe.each([
     })
   })
 
+  // Node writes the header from the server's keepAliveTimeout setting.
+  it("keeps a quiet connection open for 130 seconds, longer than common proxies do", async () => {
+    const response = await fetch(`http://127.0.0.1:${port}/healthz`)
+
+    expect(response.headers.get("keep-alive")).toBe("timeout=130")
+  })
+
   describe("OAuth rate limiting", () => {
     const register = (forwardedIp: string) => {
       return fetch(`http://127.0.0.1:${port}/register`, {
@@ -2011,6 +2018,79 @@ describe("HOST unset", () => {
       host: "127.0.0.1",
       port,
     })
+  }, 30_000)
+})
+
+// ── SIGTERM during a request ───────────────────────────────────
+
+describe("SIGTERM during a request", () => {
+  // A connection left open after the answer would hold the shutdown until the
+  // forced exit, which ends the process with code 1 after 10 seconds.
+  it("answers the request, then exits 0 while the client still holds the connection open", async () => {
+    const authToken = "shutdown-integration-token".padEnd(64, "x")
+    const server = await startServer(await freePort(), { MCP_AUTH_TOKEN: authToken })
+    onTestFinished(server.cleanup)
+    const exitCode = new Promise<number | null>((resolveExitCode) => {
+      server.child.once("close", resolveExitCode)
+    })
+    const keepAliveAgent = new HttpAgent({ keepAlive: true })
+    onTestFinished(() => keepAliveAgent.destroy())
+    const requestBody = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-03-26",
+        capabilities: {},
+        clientInfo: { name: "shutdown-test", version: "1.0.0" },
+      },
+    })
+    const answer = Promise.withResolvers<{ status: number | undefined; body: string }>()
+    const headersReceived = Promise.withResolvers<undefined>()
+    const clientRequest = httpRequest(
+      {
+        host: "127.0.0.1",
+        port: server.port,
+        path: "/mcp",
+        method: "POST",
+        agent: keepAliveAgent,
+        headers: {
+          authorization: `Bearer ${authToken}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "content-length": Buffer.byteLength(requestBody),
+          // The server answers 100 Continue once it has the headers, so the
+          // test knows the request is running before it sends the signal.
+          expect: "100-continue",
+        },
+      },
+      (response) => {
+        const chunks: Buffer[] = []
+        response.on("data", (chunk: Buffer) => chunks.push(chunk))
+        response.on("end", () => {
+          answer.resolve({
+            status: response.statusCode,
+            body: Buffer.concat(chunks).toString("utf8"),
+          })
+        })
+      },
+    )
+    clientRequest.on("continue", () => headersReceived.resolve(undefined))
+    clientRequest.on("error", answer.reject)
+    clientRequest.flushHeaders()
+    await Promise.race([headersReceived.promise, answer.promise])
+
+    server.child.kill("SIGTERM")
+    await vi.waitFor(
+      () => expect(server.stdout()).toContain('"message":"SIGTERM received, draining"'),
+      SPAWNED_SERVER_WAIT,
+    )
+    clientRequest.end(requestBody)
+
+    const { status, body } = await answer.promise
+    expect(status).toBe(200)
+    expect(body).toContain('"serverInfo":{"name":"vault-cortex"')
+    expect(await exitCode).toBe(0)
   }, 30_000)
 })
 
