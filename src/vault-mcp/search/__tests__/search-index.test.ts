@@ -5276,8 +5276,8 @@ describe("a long PDF's later pages", () => {
   it("are not requested when the first read's bytes alone fill the 4 MiB search keeps", async () => {
     const fixture = await createLongPdfFixture()
     await writeFile(join(fixture.vaultPath, "Huge page.pdf"), "controlled PDF bytes")
-    // 4 MiB counted in bytes, and a third of that counted in characters
-    const firstRead = "•".repeat(1_398_102)
+    // Exactly 4 MiB, the most one read returns: about a third of that counted in characters
+    const firstRead = `${"•".repeat(1_398_101)}!`
     const extractForIndex = vi.fn<PdfExtractor["extractForIndex"]>(async () => {
       return { status: "extracted", result: { text: firstRead, totalPages: 60, nextPage: 2 } }
     })

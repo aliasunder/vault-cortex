@@ -1776,8 +1776,8 @@ describe("file watcher — obsolete events and embedding queues", () => {
   })
 
   it("asks for no later page when a new PDF's first read alone fills 4 MiB", async () => {
-    // 4 MiB counted in bytes, and a third of that counted in characters
-    const firstRead = "•".repeat(1_398_102)
+    // Exactly 4 MiB, the most one read returns: about a third of that counted in characters
+    const firstRead = `${"•".repeat(1_398_101)}!`
     const extractForIndex = vi.fn<PdfExtractor["extractForIndex"]>(async () => {
       return { status: "extracted", result: { text: firstRead, totalPages: 60, nextPage: 2 } }
     })
@@ -1793,7 +1793,7 @@ describe("file watcher — obsolete events and embedding queues", () => {
     await vi.waitFor(() => {
       expect(debugSpy).toHaveBeenCalledWith("read a PDF's later pages", {
         path: "Huge page.pdf",
-        textBytes: 4_194_306,
+        textBytes: 4_194_304,
       })
     })
 
