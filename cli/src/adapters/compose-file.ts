@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 
-/** The file names `docker compose` looks for in a folder, in the order it tries them. */
+/** The file names `docker compose` looks for in a folder. */
 const COMPOSE_FILE_NAMES = [
   "compose.yaml",
   "compose.yml",
@@ -9,7 +9,7 @@ const COMPOSE_FILE_NAMES = [
   "docker-compose.yml",
 ]
 
-/** The first Compose file in `folder`, or undefined when it holds none or can't be read. */
-export const findComposeFile = (folder: string): string | undefined => {
-  return COMPOSE_FILE_NAMES.find((fileName) => existsSync(join(folder, fileName)))
+/** Whether `folder` holds a Compose file; false when it can't be read. */
+export const folderHoldsComposeFile = (folder: string): boolean => {
+  return COMPOSE_FILE_NAMES.some((fileName) => existsSync(join(folder, fileName)))
 }

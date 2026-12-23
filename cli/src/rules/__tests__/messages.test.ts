@@ -19,7 +19,7 @@ import {
   buildUploadLinksAdvice,
   describeAdditionOutcome,
   describeComposeManagement,
-  buildComposeMemberEntry,
+  buildComposeEntryInstructions,
   describeAdditionWithoutDocker,
   describeComposeFormRefusal,
   describeComposeMemberNeedsTerminal,
@@ -138,7 +138,13 @@ describe("setup guide links", () => {
     const targetDir = "/srv/vault-cortex"
     return [
       describeComposeMemberNeedsTerminal(mode),
-      buildComposeMemberEntry({ entry: "alex:secret", targetDir, mode }),
+      buildComposeEntryInstructions({
+        entry: "alex:secret",
+        addressShown: true,
+        evidence: "container",
+        targetDir,
+        mode,
+      }),
       describeComposeMemberRemoval({ evidence: "container", targetDir, mode }),
       describeComposeFormRefusal({
         problem: { kind: "other-form" },
@@ -375,7 +381,7 @@ describe("describeComposeFormRefusal", () => {
         mode: "local",
       }),
     ).toBe(
-      "An entry in MEMBER_SECRETS would hold a quote, $, a backslash or a # after a space, which Docker Compose reads differently from the CLI. Nothing was changed.\n" +
+      "An entry in MEMBER_SECRETS would hold a $, a # after a space, or a quote at the start of the list, which Docker Compose reads differently from the CLI. Nothing was changed.\n" +
         "Run the command again once Docker answers: the CLI can then see whether it or Docker Compose runs this install.",
     )
   })

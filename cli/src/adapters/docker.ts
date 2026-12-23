@@ -87,7 +87,7 @@ const volumeMountArgs = (mode: Mode, instanceName: string): string[] => {
 export type DaemonStatus = "running" | "not-running" | "permission-denied" | "not-installed"
 
 /** What a search for a Compose project reading an install folder's .env found. */
-export type ComposeProjectSearch = "found" | "none" | "unknown"
+export type ComposeProjectLookup = "found" | "none" | "unknown"
 
 /** One host port a container publishes, from its run settings. */
 export type PublishedPort = {
@@ -198,7 +198,7 @@ export type DockerRunner = {
    * .env: its project folder label names the folder, or its env-file label
    * names the folder's .env. "unknown" when Docker's answer can't be read.
    */
-  findComposeProjectReading: (installDir: string) => ComposeProjectSearch
+  lookUpComposeProjectReading: (installDir: string) => ComposeProjectLookup
   /** True when a named volume exists. */
   volumeExists: (volumeName: string) => boolean
   /**
@@ -768,6 +768,12 @@ export const parseInstallContainerLookup = (params: {
 }
 
 /**
+ * Go template that prints a container's env-file label, the env files
+ * Compose read, joined by commas: "/srv/vault-cortex/.env,/srv/shared.env".
+ */
+const ENV_FILE_LABEL_FORMAT = `{{index .Config.Labels "${COMPOSE_ENV_FILE_LABEL}"}}`
+
+/**
  * Whether one of the env-file label values in an inspect's output, one
  * container per line, names one of `envFilePaths`. Compose stores the paths
  * absolute, joined by commas.
@@ -791,7 +797,9 @@ export const parseImageCreatedAt = (inspectOutput: string): string | undefined =
  * volume list, an image inspect) may take:
  * - `list` makes the first three; init makes the first two, to name the other
  *   installs and the folder of an install whose name is taken; `member add`
- *   and `member remove` inspect the install's container, and `add` its image.
+ *   and `member remove` inspect the install's container and, when no container
+ *   holds its name, list and inspect the Compose containers whose labels could
+ *   name its folder; `add` also inspects its image.
  * - Docker can answer `docker info` and then hang on a later call. A read
  *   still running at this limit counts as one Docker could not answer: `list`
  *   then fails, init leaves out its note or the folder, the member commands
@@ -862,48 +870,47 @@ const listContainerIds = (filters: ReadonlyArray<string> = []): string[] | undef
 const composeLabelPaths = (folder: string): ReadonlyArray<string> => {
   const resolvedFolder = resolve(folder)
 
-  // A folder whose links can't be followed is labelled, if at all, by its resolved path.
   try {
     return [...new Set([resolvedFolder, realpathSync.native(resolvedFolder)])]
   } catch {
+    // A folder whose links can't be followed is labelled, if at all, by its resolved path.
     return [resolvedFolder]
   }
 }
 
 /** Whether a container whose project folder label is one of `folderPaths` exists. */
-const searchComposeWorkingDirLabels = (
+const lookUpComposeWorkingDirLabels = (
   folderPaths: ReadonlyArray<string>,
-): ComposeProjectSearch => {
+): ComposeProjectLookup => {
   const idLists = folderPaths.map((folderPath) => {
     return listContainerIds([`label=${COMPOSE_WORKING_DIR_LABEL}=${folderPath}`])
   })
 
   if (idLists.some((ids) => !ids)) return "unknown"
-  return idLists.some((ids) => (ids?.length ?? 0) > 0) ? "found" : "none"
+  return idLists.flat().length > 0 ? "found" : "none"
 }
 
 /** Whether a container whose env-file label names one of `envFilePaths` exists. */
-const searchComposeEnvFileLabels = (envFilePaths: ReadonlyArray<string>): ComposeProjectSearch => {
+const lookUpComposeEnvFileLabels = (envFilePaths: ReadonlyArray<string>): ComposeProjectLookup => {
   const labelledIds = listContainerIds([`label=${COMPOSE_ENV_FILE_LABEL}`])
 
   if (!labelledIds) return "unknown"
   if (labelledIds.length === 0) return "none"
   const inspectResult = spawnSync(
     "docker",
-    [
-      "container",
-      "inspect",
-      "--format",
-      `{{index .Config.Labels "${COMPOSE_ENV_FILE_LABEL}"}}`,
-      ...labelledIds,
-    ],
+    ["container", "inspect", "--format", ENV_FILE_LABEL_FORMAT, ...labelledIds],
     { encoding: "utf8", timeout: DOCKER_LOOKUP_TIMEOUT_MS },
   )
 
-  // A container removed after the listing makes inspect exit 1 while it still
-  // prints the others, so only a failed run gives no answer.
   if (inspectResult.error) return "unknown"
-  return envFileLabelsName({ inspectOutput: inspectResult.stdout, envFilePaths }) ? "found" : "none"
+  if (envFileLabelsName({ inspectOutput: inspectResult.stdout, envFilePaths })) return "found"
+  // A container removed after the listing makes inspect exit 1 with a
+  // not-found line while it still prints the others; any other error line
+  // (a daemon that stopped answering) leaves containers unread.
+  const errorLines = inspectResult.stderr.split("\n").filter((line) => line.trim())
+  const onlyRemovedContainers = errorLines.every((line) => NO_SUCH_CONTAINER_PATTERN.test(line))
+
+  return inspectResult.status === 0 || onlyRemovedContainers ? "none" : "unknown"
 }
 
 /**
@@ -1003,15 +1010,16 @@ export const createDockerRunner = (): DockerRunner => ({
     if (inspectResult.error || inspectResult.status !== 0) return undefined
     return parseImageCreatedAt(inspectResult.stdout)
   },
-  // Compose reads .env only from the project folder or from an --env-file,
-  // and labels its containers with both, so a project that reads this .env
-  // under another name than INSTANCE_NAME carries one of them.
-  findComposeProjectReading: (installDir) => {
+  // Compose reads .env only from the project folder or from an --env-file.
+  // It labels its containers with the project folder, and with the env files
+  // when --env-file is given, so a project that reads this .env under a name
+  // other than INSTANCE_NAME carries one of those labels.
+  lookUpComposeProjectReading: (installDir) => {
     const folderPaths = composeLabelPaths(installDir)
-    const workingDirSearch = searchComposeWorkingDirLabels(folderPaths)
+    const workingDirLookup = lookUpComposeWorkingDirLabels(folderPaths)
 
-    if (workingDirSearch !== "none") return workingDirSearch
-    return searchComposeEnvFileLabels(folderPaths.map((folderPath) => join(folderPath, ".env")))
+    if (workingDirLookup !== "none") return workingDirLookup
+    return lookUpComposeEnvFileLabels(folderPaths.map((folderPath) => join(folderPath, ".env")))
   },
   volumeExists: (volumeName) => {
     return spawnSync("docker", ["volume", "inspect", volumeName]).status === 0

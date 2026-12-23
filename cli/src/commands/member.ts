@@ -1,4 +1,4 @@
-import { findComposeFile } from "../adapters/compose-file.js"
+import { folderHoldsComposeFile } from "../adapters/compose-file.js"
 import {
   imageForMode,
   type DaemonStatus,
@@ -16,6 +16,7 @@ import {
   addMemberToEnv,
   describeInvalidMemberName,
   EMPTY_MEMBER_NAME_MESSAGE,
+  formatMemberSecrets,
   imagePredatesMemberSecrets,
   parseMemberSecrets,
   readMemberSecretInputs,
@@ -23,7 +24,7 @@ import {
   showMemberName,
 } from "../rules/member-secrets.js"
 import {
-  buildComposeMemberEntry,
+  buildComposeEntryInstructions,
   buildDaemonUnavailableMessage,
   buildLoopbackMemberNote,
   buildMemberHandOff,
@@ -48,7 +49,8 @@ import {
   memberOutcomeSucceeded,
   type ComposeEvidence,
   type MemberOutcome,
-  type UnvouchedWriteCause,
+  type HandOffTiming,
+  type UnknownManagerCause,
   type OldContainerState,
   type StartStatus,
 } from "../rules/messages.js"
@@ -81,30 +83,29 @@ export type MemberAddDeps = MemberChangeDeps & {
   outputIsTerminal: boolean
 }
 
-/**
- * A CLI install, with the container holding its name when one does. Its
- * envContent is the text every later step works from, and compares the file
- * with before writing.
- */
+/** A CLI install, with the container holding its name when one does. */
 type CliInstall = InitializedDir & { kind: "cli"; container: InstallContainer | undefined }
 
 /** A Docker Compose install, whose .env the member commands never write. */
 type ComposeInstall = InitializedDir & { kind: "compose"; evidence: ComposeEvidence }
 
-/** An install whose Docker did not answer, so no container could be read. */
-type UnansweredDockerInstall = InitializedDir & {
+/** An install whose Docker is not running, refuses this user or is not installed, so no container could be read. */
+type DockerUnavailableInstall = InitializedDir & {
   kind: "docker-unavailable"
   daemonStatus: Exclude<DaemonStatus, "running">
 }
 
-type ResolvedInstall = CliInstall | ComposeInstall | UnansweredDockerInstall
+/** Each kind's envContent is the text every later step works from, and the text a write compares the file with first. */
+type ResolvedInstall = CliInstall | ComposeInstall | DockerUnavailableInstall
 
 /**
- * The install the container under its name decides: Compose's label means
- * Compose, another Vault Cortex container the CLI, and any other image a
- * refusal, whatever files the folder holds.
+ * The install the container under its name decides, whatever files the
+ * folder holds:
+ * - Compose's label means a Compose install;
+ * - any other Vault Cortex container means a CLI install;
+ * - any other image is a refusal.
  */
-const resolveFoundContainer = (
+const resolveInstallFromContainer = (
   params: { initialized: InitializedDir; container: InstallContainer },
   prompts: Prompts,
 ): ResolvedInstall | undefined => {
@@ -127,25 +128,27 @@ const resolveFoundContainer = (
 }
 
 /**
- * The install when no container holds its name: a Compose project can still
- * read its .env under another name, which its labels show; with none, a
- * Compose file in the folder means Compose, and otherwise it is a CLI install.
+ * The install when no container holds its name:
+ * - a Compose container whose labels name this folder or its .env, under
+ *   another container name, means Compose;
+ * - with none, a Compose file in the folder means Compose;
+ * - otherwise it is a CLI install.
  */
 const resolveInstallWithoutContainer = (
   initialized: InitializedDir,
   deps: MemberChangeDeps,
 ): ResolvedInstall | undefined => {
   const { prompts, docker } = deps
-  const composeSearch = docker.findComposeProjectReading(initialized.targetDir)
+  const composeLookup = docker.lookUpComposeProjectReading(initialized.targetDir)
 
-  switch (composeSearch) {
+  switch (composeLookup) {
     case "unknown":
       prompts.error(describeUnknownComposeProject(initialized.targetDir))
       return undefined
     case "found":
       return { ...initialized, kind: "compose", evidence: "container" }
     case "none":
-      if (findComposeFile(initialized.targetDir)) {
+      if (folderHoldsComposeFile(initialized.targetDir)) {
         return { ...initialized, kind: "compose", evidence: "compose-file" }
       }
       return { ...initialized, kind: "cli", container: undefined }
@@ -155,10 +158,11 @@ const resolveInstallWithoutContainer = (
 /**
  * Works out which tool runs the install, before anything changes, and
  * reports each refusal:
- * 1. Docker not answering: a Compose file in the folder means Compose;
- *    otherwise no container can be read ("docker-unavailable").
- * 2. A container under the install's name decides (resolveFoundContainer).
- * 3. No container under it: resolveInstallWithoutContainer.
+ * 1. When Docker is unavailable, a Compose file in the folder means Compose,
+ *    and otherwise no container can be read ("docker-unavailable").
+ * 2. When a container holds the install's name, resolveInstallFromContainer
+ *    decides.
+ * 3. When none does, resolveInstallWithoutContainer decides.
  */
 const resolveInstall = (
   flags: MemberFlags,
@@ -171,7 +175,7 @@ const resolveInstall = (
   const daemonStatus = docker.daemonStatus()
 
   if (daemonStatus !== "running") {
-    if (findComposeFile(initialized.targetDir)) {
+    if (folderHoldsComposeFile(initialized.targetDir)) {
       return { ...initialized, kind: "compose", evidence: "compose-file" }
     }
     return { ...initialized, kind: "docker-unavailable", daemonStatus }
@@ -185,17 +189,18 @@ const resolveInstall = (
     case "none":
       return resolveInstallWithoutContainer(initialized, deps)
     case "found":
-      return resolveFoundContainer({ initialized, container: lookup.container }, prompts)
+      return resolveInstallFromContainer({ initialized, container: lookup.container }, prompts)
   }
 }
 
 /**
- * Refuses a write no CLI container vouches for when Docker Compose could read
- * the new MEMBER_SECRETS differently from the CLI, because Compose may run
- * the install with its Compose file elsewhere. True when it refused.
+ * Refuses the write when Docker Compose could read the new MEMBER_SECRETS
+ * differently from the CLI. Callers use it when no CLI container shows that
+ * the CLI runs the install, since Compose may then run it from a Compose file
+ * elsewhere. True when it refused.
  */
 const refuseComposeFormProblem = (
-  params: { newEnvContent: string; cause: UnvouchedWriteCause; install: InitializedDir },
+  params: { newEnvContent: string; cause: UnknownManagerCause; install: InitializedDir },
   prompts: Prompts,
 ): boolean => {
   const { newEnvContent, cause, install } = params
@@ -211,6 +216,22 @@ const refuseComposeFormProblem = (
     }),
   )
   return true
+}
+
+/**
+ * Refuses a CLI install's write when no container holds its name and Docker
+ * Compose could read the new MEMBER_SECRETS differently: nothing then rules
+ * out a Compose project that reads this .env from a Compose file elsewhere.
+ * True when it refused.
+ */
+const refuseComposeFormProblemWithoutContainer = (
+  params: { newEnvContent: string; install: CliInstall },
+  prompts: Prompts,
+): boolean => {
+  const { newEnvContent, install } = params
+
+  if (install.container) return false
+  return refuseComposeFormProblem({ newEnvContent, cause: "no-container", install }, prompts)
 }
 
 /** Whether a server runs in the container, or is about to run again. */
@@ -396,7 +417,7 @@ const printHandOff = (
     shownName: string
     secret: string
     install: InitializedDir
-    sendWhen: "now" | "once-applied"
+    sendWhen: HandOffTiming
   },
   deps: MemberAddDeps,
 ): void => {
@@ -509,8 +530,10 @@ const showComposeMemberEntry = (
     deps,
   )
   prompts.print(
-    buildComposeMemberEntry({
-      entry: `${memberName}:${addition.secret}`,
+    buildComposeEntryInstructions({
+      entry: formatMemberSecrets([{ name: memberName, secret: addition.secret }]),
+      addressShown: Boolean(readMemberMcpUrl(install.envValues, install.mode)),
+      evidence: install.evidence,
       targetDir: install.targetDir,
       mode: install.mode,
     }),
@@ -520,12 +543,12 @@ const showComposeMemberEntry = (
 }
 
 /**
- * `member add` while Docker does not answer: saves the entry, which takes
+ * `member add` while Docker is unavailable: saves the entry, which takes
  * effect when the server is next re-created from .env, as `configure` saves
  * its settings with Docker stopped.
  */
 const addMemberWithoutDocker = (
-  params: { memberName: string; install: UnansweredDockerInstall },
+  params: { memberName: string; install: DockerUnavailableInstall },
   deps: MemberAddDeps,
 ): number => {
   const { memberName, install } = params
@@ -533,14 +556,12 @@ const addMemberWithoutDocker = (
   const addition = prepareAddition({ memberName, install }, prompts)
 
   if (!addition) return 1
-  if (
-    refuseComposeFormProblem(
-      { newEnvContent: addition.envContent, cause: "docker-unavailable", install },
-      prompts,
-    )
-  ) {
-    return 1
-  }
+  const composeFormRefused = refuseComposeFormProblem(
+    { newEnvContent: addition.envContent, cause: "docker-unavailable", install },
+    prompts,
+  )
+
+  if (composeFormRefused) return 1
   const changeWritten = writeMemberChange(
     { install, newEnvContent: addition.envContent, stoppedContainerRemoved: false },
     prompts,
@@ -582,17 +603,12 @@ const addMemberToCliInstall = async (
   const addition = prepareAddition({ memberName, install }, prompts)
 
   if (!addition) return 1
-  // With no container under the name, nothing rules out a Compose project
-  // that reads this .env from a Compose file elsewhere.
-  if (
-    !install.container &&
-    refuseComposeFormProblem(
-      { newEnvContent: addition.envContent, cause: "no-container", install },
-      prompts,
-    )
-  ) {
-    return 1
-  }
+  const composeFormRefused = refuseComposeFormProblemWithoutContainer(
+    { newEnvContent: addition.envContent, install },
+    prompts,
+  )
+
+  if (composeFormRefused) return 1
   const containerPlan = planContainerChange(install, prompts)
 
   if (containerPlan.kind === "refused") return 1
@@ -697,17 +713,12 @@ const removeMemberFromCliInstall = async (
     case "ok":
       break
   }
-  // With no container under the name, nothing rules out a Compose project
-  // that reads this .env from a Compose file elsewhere.
-  if (
-    !install.container &&
-    refuseComposeFormProblem(
-      { newEnvContent: removal.envContent, cause: "no-container", install },
-      prompts,
-    )
-  ) {
-    return 1
-  }
+  const composeFormRefused = refuseComposeFormProblemWithoutContainer(
+    { newEnvContent: removal.envContent, install },
+    prompts,
+  )
+
+  if (composeFormRefused) return 1
   const containerPlan = planContainerChange(install, prompts)
 
   if (containerPlan.kind === "refused") return 1
@@ -739,9 +750,10 @@ const removeMemberFromCliInstall = async (
 
 /**
  * Removes a member from a CLI install, whose server then ends the sign-ins
- * approved with their secret. It refuses a Docker Compose install, and an
- * install whose Docker does not answer: Docker resumes a stopped container
- * with the old list when it starts again.
+ * approved with their secret. It refuses a Docker Compose install. It also
+ * refuses an install whose Docker is unavailable, because a stopped container
+ * it can't remove then would resume with the old list when Docker starts
+ * again.
  */
 export const runMemberRemove = async (
   name: string,

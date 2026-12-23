@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, onTestFinished } from "vitest"
 
-import { findComposeFile } from "../compose-file.js"
+import { folderHoldsComposeFile } from "../compose-file.js"
 
 /** An empty temp folder, removed when the test ends. */
 const makeFolder = (): string => {
@@ -14,35 +14,27 @@ const makeFolder = (): string => {
   return folder
 }
 
-describe("findComposeFile", () => {
+describe("folderHoldsComposeFile", () => {
   it.each([
     { fileName: "compose.yaml" },
     { fileName: "compose.yml" },
     { fileName: "docker-compose.yaml" },
     { fileName: "docker-compose.yml" },
-  ])("finds $fileName", ({ fileName }) => {
+  ])("is true for a folder holding $fileName", ({ fileName }) => {
     const folder = makeFolder()
     writeFileSync(join(folder, fileName), "services: {}\n")
 
-    expect(findComposeFile(folder)).toBe(fileName)
+    expect(folderHoldsComposeFile(folder)).toBe(true)
   })
 
-  it("prefers compose.yaml when the folder holds two, as docker compose does", () => {
-    const folder = makeFolder()
-    writeFileSync(join(folder, "docker-compose.yml"), "services: {}\n")
-    writeFileSync(join(folder, "compose.yaml"), "services: {}\n")
-
-    expect(findComposeFile(folder)).toBe("compose.yaml")
-  })
-
-  it("finds none in a folder holding only a .env", () => {
+  it("is false for a folder holding only a .env", () => {
     const folder = makeFolder()
     writeFileSync(join(folder, ".env"), "PORT=8000\n")
 
-    expect(findComposeFile(folder)).toBe(undefined)
+    expect(folderHoldsComposeFile(folder)).toBe(false)
   })
 
-  it("finds none in a folder that does not exist", () => {
-    expect(findComposeFile(join(makeFolder(), "missing"))).toBe(undefined)
+  it("is false for a folder that does not exist", () => {
+    expect(folderHoldsComposeFile(join(makeFolder(), "missing"))).toBe(false)
   })
 })

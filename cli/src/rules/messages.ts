@@ -952,7 +952,7 @@ const describeCliStartBeforeMemberChange = (params: {
 
 /** The refusal of `member add` on a Compose install for a name Compose's .env parser would change. */
 export const describeComposeSpecialMemberName = (shownName: string): string => {
-  return `Docker Compose reads a quote, $, a backslash or a # after a space in .env differently from the CLI, so it would not read "${shownName}" as written. Choose a name without them.`
+  return `Docker Compose reads a $, a # after a space, or a quote at the start of the list in .env differently from the CLI, so it might not read "${shownName}" as written. Choose a name without them.`
 }
 
 /** The refusal of `member add` on a Compose install when output isn't a terminal, before any secret is made. */
@@ -969,17 +969,22 @@ export const describeComposeMemberNeedsTerminal = (mode: Mode): string => {
  * saved, because Compose may read another .env, and reads some text
  * differently from the CLI.
  */
-export const buildComposeMemberEntry = (params: {
+export const buildComposeEntryInstructions = (params: {
   entry: string
+  /** Whether the hand-off above printed an address, which came from this folder's .env. */
+  addressShown: boolean
+  evidence: ComposeEvidence
   targetDir: string
   mode: Mode
 }): string => {
-  const { entry, targetDir, mode } = params
+  const { entry, addressShown, evidence, targetDir, mode } = params
+  const addressSource = addressShown ? ` The address above is PUBLIC_URL in ${targetDir}/.env.` : ""
   return (
-    `Nothing was saved: this install is managed by Docker Compose. The address above is PUBLIC_URL in ${targetDir}/.env. Add this entry to MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), with a comma before it when the list has entries:\n` +
+    `Nothing was saved: this install is managed by Docker Compose.${addressSource} Add this entry to MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), with a comma before it when the list has entries:\n` +
     `    ${paint("cyan", entry)}\n` +
     "Then apply it with docker compose up -d, run with the same files and options you start it with, as its setup guide shows:\n" +
-    `  ${SETUP_GUIDE_URLS[mode]}${RESTART_SECTION}`
+    `  ${SETUP_GUIDE_URLS[mode]}${RESTART_SECTION}` +
+    describeCliStartBeforeMemberChange({ evidence, targetDir })
   )
 }
 
@@ -1002,10 +1007,10 @@ export const describeUnknownComposeProject = (targetDir: string): string => {
   return `Docker did not say whether a Docker Compose project reads ${targetDir}/.env, so nothing was changed. Check that Docker is working, then run the command again.`
 }
 
-/** Why a write the CLI can't vouch for would reach the server: Docker did not answer, or no container holds the name. */
-export type UnvouchedWriteCause = "docker-unavailable" | "no-container"
+/** Why the CLI can't tell whether it or Docker Compose runs the install: Docker is unavailable, or no container holds the install's name. */
+export type UnknownManagerCause = "docker-unavailable" | "no-container"
 
-/** What the canonical-form refusal names as the problem in .env. */
+/** What describeComposeFormRefusal names as the problem in .env. */
 const describeComposeFormProblem = (params: {
   problem: ComposeFormProblem
   targetDir: string
@@ -1014,17 +1019,17 @@ const describeComposeFormProblem = (params: {
 
   switch (problem.kind) {
     case "other-form":
-      return `A line in ${targetDir}/.env sets MEMBER_SECRETS in a form the CLI doesn't read (with export, a colon, or a space before the equals sign), and Docker Compose would read that line.`
+      return `A line in ${targetDir}/.env sets MEMBER_SECRETS in a form the CLI doesn't read (indented, or with export, a colon, or a space before the equals sign), and Docker Compose would read that line.`
     case "special-character": {
-      const entry = problem.entryName ? `The entry for "${problem.entryName}"` : "An entry"
-      return `${entry} in MEMBER_SECRETS would hold a quote, $, a backslash or a # after a space, which Docker Compose reads differently from the CLI.`
+      const entrySubject = problem.entryName ? `The entry for "${problem.entryName}"` : "An entry"
+      return `${entrySubject} in MEMBER_SECRETS would hold a $, a # after a space, or a quote at the start of the list, which Docker Compose reads differently from the CLI.`
     }
   }
 }
 
-/** What the canonical-form refusal tells the owner to do, by what kept the CLI from seeing the server. */
-const describeUnvouchedWriteRemedy = (params: {
-  cause: UnvouchedWriteCause
+/** What describeComposeFormRefusal tells the owner to do, by what kept the CLI from telling which tool runs the install. */
+const describeUnknownManagerRemedy = (params: {
+  cause: UnknownManagerCause
   targetDir: string
   mode: Mode
 }): string => {
@@ -1044,22 +1049,23 @@ const describeUnvouchedWriteRemedy = (params: {
 }
 
 /**
- * The refusal of a member change that no CLI container vouches for, when
- * Docker Compose could read the written MEMBER_SECRETS differently from the
- * CLI: Compose may run the install with its Compose file elsewhere.
+ * The refusal of a member change when the CLI can't tell which tool runs the
+ * install and Docker Compose could read the written MEMBER_SECRETS
+ * differently from the CLI: Compose may run the install from a Compose file
+ * elsewhere.
  */
 export const describeComposeFormRefusal = (params: {
   problem: ComposeFormProblem
-  cause: UnvouchedWriteCause
+  cause: UnknownManagerCause
   targetDir: string
   mode: Mode
 }): string => {
   const { problem, cause, targetDir, mode } = params
-  return `${describeComposeFormProblem({ problem, targetDir })} Nothing was changed.\n${describeUnvouchedWriteRemedy({ cause, targetDir, mode })}`
+  return `${describeComposeFormProblem({ problem, targetDir })} Nothing was changed.\n${describeUnknownManagerRemedy({ cause, targetDir, mode })}`
 }
 
-/** How `member add`'s outcome names what Docker said when it did not answer. */
-const describeUnansweredDocker = (daemonStatus: Exclude<DaemonStatus, "running">): string => {
+/** The clause `member add`'s outcome uses to say why Docker is unavailable. */
+const describeUnavailableDocker = (daemonStatus: Exclude<DaemonStatus, "running">): string => {
   switch (daemonStatus) {
     case "not-running":
       return "Docker did not answer"
@@ -1071,7 +1077,7 @@ const describeUnansweredDocker = (daemonStatus: Exclude<DaemonStatus, "running">
 }
 
 /**
- * What `member add` prints after saving while Docker did not answer: the
+ * What `member add` prints after saving while Docker was unavailable: the
  * entry takes effect only when the server is re-created from .env, by the
  * CLI or by Docker Compose, which the CLI could not tell apart.
  */
@@ -1083,7 +1089,7 @@ export const describeAdditionWithoutDocker = (params: {
 }): string => {
   const { shownName, targetDir, mode, daemonStatus } = params
   return (
-    `Added ${shownName} to ${targetDir}/.env, but ${describeUnansweredDocker(daemonStatus)}, so the CLI couldn't check the server. It takes effect when the server is next re-created from .env; a container Docker resumes keeps the old settings, without ${shownName}. Once Docker answers, apply it:\n` +
+    `Added ${shownName} to ${targetDir}/.env, but ${describeUnavailableDocker(daemonStatus)}, so the CLI couldn't check the server. It takes effect when the server is next re-created from .env; a container Docker resumes keeps the old settings, without ${shownName}. Once Docker answers, apply it:\n` +
     `  CLI install:     ${vaultCortexCommand("restart", targetDir)} (or upgrade, when its server is older than 1.5.0)\n` +
     `  Compose install: docker compose up -d in its folder, as its setup guide shows: ${SETUP_GUIDE_URLS[mode]}${RESTART_SECTION}`
   )
@@ -1163,11 +1169,16 @@ export const describeStoppedContainerRemovalFailed = (instanceName: string): str
   return `${buildContainerRemovalFailedMessage(instanceName)}\nNothing was written, so the member is still listed.`
 }
 
+/** When the owner sends the hand-off: now, or once the Compose entry below it is applied. */
+export type HandOffTiming = "now" | "once-applied"
+
 /**
- * What `member add` prints right after the write, for the owner to send:
- * on a terminal the address, when there is one, and the secret, alone on its
- * own line so selecting the line copies only the secret; otherwise where the
- * secret is saved, so redirected output never holds it.
+ * What `member add` prints for the owner to send, right after the write or,
+ * on a Compose install, before the entry to paste:
+ * - on a terminal, the address, when there is one, and the secret, alone on
+ *   its own line so selecting the line copies only the secret;
+ * - otherwise where the secret is saved, so redirected output never holds
+ *   it. The Compose path refuses that case first, since it saves nothing.
  */
 export const buildMemberHandOff = (params: {
   shownName: string
@@ -1175,8 +1186,7 @@ export const buildMemberHandOff = (params: {
   mcpUrl: string | undefined
   targetDir: string
   outputIsTerminal: boolean
-  /** "once-applied" on a Compose install, where the owner pastes the entry before the secret works. */
-  sendWhen: "now" | "once-applied"
+  sendWhen: HandOffTiming
 }): string => {
   const { shownName, secret, mcpUrl, targetDir, outputIsTerminal, sendWhen } = params
 

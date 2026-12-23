@@ -8,7 +8,7 @@ import { envFile } from "../../adapters/env-file.js"
 import {
   LOCAL_IMAGE,
   REMOTE_IMAGE,
-  type ComposeProjectSearch,
+  type ComposeProjectLookup,
   type DockerRunner,
   type InstallContainer,
   type InstallContainerLookup,
@@ -105,7 +105,7 @@ const runningRemote: InstallContainerLookup = {
 const createMemberDocker = (params: {
   lookups: ReadonlyArray<InstallContainerLookup>
   imageCreatedAt?: string
-  composeSearch?: ComposeProjectSearch
+  composeLookup?: ComposeProjectLookup
   overrides?: Partial<DockerRunner>
 }) => {
   const recording = createRecordingDocker()
@@ -120,9 +120,9 @@ const createMemberDocker = (params: {
       return lookup
     },
     imageCreatedAt: () => params.imageCreatedAt,
-    findComposeProjectReading: (installDir) => {
-      recording.calls.push(`compose-search:${installDir}`)
-      return params.composeSearch ?? "none"
+    lookUpComposeProjectReading: (installDir) => {
+      recording.calls.push(`compose-lookup:${installDir}`)
+      return params.composeLookup ?? "none"
     },
     ...params.overrides,
   }
@@ -147,13 +147,23 @@ const composeEntry = (params: {
   name: string
   targetDir: string
   mode?: "local" | "remote"
+  /** "compose-file" when only the folder's Compose file said Compose, which adds the CLI's start. */
+  evidence?: "container" | "compose-file"
+  addressShown?: boolean
 }): string => {
-  const { name, targetDir, mode = "local" } = params
+  const { name, targetDir, mode = "local", evidence = "container", addressShown = true } = params
+  const addressSource = addressShown ? ` The address above is PUBLIC_URL in ${targetDir}/.env.` : ""
+  const cliStart =
+    evidence === "compose-file"
+      ? "\nIf you run this install with the CLI instead (its folder holds a Compose file), start it, then run this command again:\n" +
+        `  npx vault-cortex@latest start --dir '${targetDir}'`
+      : ""
   return (
-    `Nothing was saved: this install is managed by Docker Compose. The address above is PUBLIC_URL in ${targetDir}/.env. Add this entry to MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), with a comma before it when the list has entries:\n` +
+    `Nothing was saved: this install is managed by Docker Compose.${addressSource} Add this entry to MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), with a comma before it when the list has entries:\n` +
     `    ${name}:${NEW_SECRET}\n` +
     "Then apply it with docker compose up -d, run with the same files and options you start it with, as its setup guide shows:\n" +
-    `  https://github.com/aliasunder/vault-cortex/blob/main/deploy/${mode}/README.md#restart`
+    `  https://github.com/aliasunder/vault-cortex/blob/main/deploy/${mode}/README.md#restart` +
+    cliStart
   )
 }
 
@@ -640,7 +650,7 @@ describe("runMemberAdd on an install that does not run", () => {
 
     expect(exitCode).toBe(0)
     expect(readFileSync(envFilePath, "utf8")).toBe(localEnv(`MEMBER_SECRETS=alex:${NEW_SECRET}`))
-    expect(calls).toEqual(["lookup:vault-cortex", `compose-search:${targetDir}`])
+    expect(calls).toEqual(["lookup:vault-cortex", `compose-lookup:${targetDir}`])
     expect(scripted.logs).toEqual([
       `Added alex to .env. It applies when you start the server:\n${startWaysLines(targetDir)}`,
     ])
@@ -999,14 +1009,14 @@ describe("runMemberAdd on a Docker Compose install", () => {
   it("takes the Compose path for a Compose container labelled with the folder when none holds the name", async () => {
     const { docker, calls } = createMemberDocker({
       lookups: [{ kind: "none" }],
-      composeSearch: "found",
+      composeLookup: "found",
     })
 
     const added = await runAdd({ envContent: localEnv(), docker })
 
     expect(added.exitCode).toBe(0)
     expect(added.envUnchanged).toBe(true)
-    expect(calls).toEqual(["lookup:vault-cortex", `compose-search:${added.targetDir}`])
+    expect(calls).toEqual(["lookup:vault-cortex", `compose-lookup:${added.targetDir}`])
     expect(added.scripted.prints).toEqual([
       composeHandOff("alex"),
       composeEntry({ name: "alex", targetDir: added.targetDir }),
@@ -1020,10 +1030,10 @@ describe("runMemberAdd on a Docker Compose install", () => {
 
     expect(added.exitCode).toBe(0)
     expect(added.envUnchanged).toBe(true)
-    expect(calls).toEqual(["lookup:vault-cortex", `compose-search:${added.targetDir}`])
+    expect(calls).toEqual(["lookup:vault-cortex", `compose-lookup:${added.targetDir}`])
     expect(added.scripted.prints).toEqual([
       composeHandOff("alex"),
-      composeEntry({ name: "alex", targetDir: added.targetDir }),
+      composeEntry({ name: "alex", targetDir: added.targetDir, evidence: "compose-file" }),
     ])
   })
 
@@ -1037,7 +1047,7 @@ describe("runMemberAdd on a Docker Compose install", () => {
     expect(calls).toEqual([])
     expect(added.scripted.prints).toEqual([
       composeHandOff("alex"),
-      composeEntry({ name: "alex", targetDir: added.targetDir }),
+      composeEntry({ name: "alex", targetDir: added.targetDir, evidence: "compose-file" }),
     ])
   })
 
@@ -1064,7 +1074,7 @@ describe("runMemberAdd on a Docker Compose install", () => {
     expect(added.exitCode).toBe(1)
     expect(added.envUnchanged).toBe(true)
     expect(added.scripted.errors).toEqual([
-      'Docker Compose reads a quote, $, a backslash or a # after a space in .env differently from the CLI, so it would not read "Sam #2" as written. Choose a name without them.',
+      'Docker Compose reads a $, a # after a space, or a quote at the start of the list in .env differently from the CLI, so it might not read "Sam #2" as written. Choose a name without them.',
     ])
     expect(allOutput(added.scripted).includes(NEW_SECRET)).toBe(false)
   })
@@ -1083,8 +1093,34 @@ describe("runMemberAdd on a Docker Compose install", () => {
     expect(allOutput(added.scripted).includes(NEW_SECRET)).toBe(false)
   })
 
+  it("leaves out the address sentence when the hand-off printed no address", async () => {
+    const { docker } = createMemberDocker({ lookups: [runningCompose()] })
+    const envContent = localEnv().replace("PUBLIC_URL=http://localhost:8000\n", "")
+
+    const added = await runAdd({ envContent, docker })
+
+    expect(added.exitCode).toBe(0)
+    expect(added.scripted.prints).toEqual([
+      `Once the entry below is applied, send alex the secret below, and the server's address (PUBLIC_URL in ${added.targetDir}/.env, then /mcp), by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n` +
+        `  Secret:\n    ${NEW_SECRET}`,
+      composeEntry({ name: "alex", targetDir: added.targetDir, addressShown: false }),
+    ])
+  })
+
+  it("accepts a name with a quote inside it, which Compose reads as written", async () => {
+    const { docker } = createMemberDocker({ lookups: [runningCompose()] })
+
+    const added = await runAdd({ envContent: localEnv(), docker, name: "O'Brien" })
+
+    expect(added.exitCode).toBe(0)
+    expect(added.scripted.prints).toEqual([
+      composeHandOff("O'Brien"),
+      composeEntry({ name: "O'Brien", targetDir: added.targetDir }),
+    ])
+  })
+
   it("refuses when Docker's answer about Compose projects reading the folder can't be read", async () => {
-    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }], composeSearch: "unknown" })
+    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }], composeLookup: "unknown" })
 
     const added = await runAdd({ envContent: localEnv(), docker })
 
@@ -1124,7 +1160,7 @@ describe("runMemberAdd while Docker does not answer", () => {
     expect(added.exitCode).toBe(1)
     expect(added.envUnchanged).toBe(true)
     expect(added.scripted.errors).toEqual([
-      `A line in ${added.targetDir}/.env sets MEMBER_SECRETS in a form the CLI doesn't read (with export, a colon, or a space before the equals sign), and Docker Compose would read that line. Nothing was changed.\n` +
+      `A line in ${added.targetDir}/.env sets MEMBER_SECRETS in a form the CLI doesn't read (indented, or with export, a colon, or a space before the equals sign), and Docker Compose would read that line. Nothing was changed.\n` +
         "Run the command again once Docker answers: the CLI can then see whether it or Docker Compose runs this install.",
     ])
     expect(allOutput(added.scripted).includes(NEW_SECRET)).toBe(false)
@@ -1139,7 +1175,7 @@ describe("runMemberAdd while Docker does not answer", () => {
     expect(added.exitCode).toBe(1)
     expect(added.envUnchanged).toBe(true)
     expect(added.scripted.errors).toEqual([
-      'The entry for "sam" in MEMBER_SECRETS would hold a quote, $, a backslash or a # after a space, which Docker Compose reads differently from the CLI. Nothing was changed.\n' +
+      'The entry for "sam" in MEMBER_SECRETS would hold a $, a # after a space, or a quote at the start of the list, which Docker Compose reads differently from the CLI. Nothing was changed.\n' +
         "Run the command again once Docker answers: the CLI can then see whether it or Docker Compose runs this install.",
     ])
   })
@@ -1154,7 +1190,7 @@ describe("runMemberAdd with no container under the install's name", () => {
     expect(added.exitCode).toBe(1)
     expect(added.envUnchanged).toBe(true)
     expect(added.scripted.errors).toEqual([
-      'The entry for "Sam #2" in MEMBER_SECRETS would hold a quote, $, a backslash or a # after a space, which Docker Compose reads differently from the CLI. Nothing was changed.\n' +
+      'The entry for "Sam #2" in MEMBER_SECRETS would hold a $, a # after a space, or a quote at the start of the list, which Docker Compose reads differently from the CLI. Nothing was changed.\n' +
         noContainerRemedy(added.targetDir),
     ])
     expect(allOutput(added.scripted).includes(NEW_SECRET)).toBe(false)
@@ -1169,7 +1205,7 @@ describe("runMemberAdd with no container under the install's name", () => {
     expect(added.exitCode).toBe(1)
     expect(added.envUnchanged).toBe(true)
     expect(added.scripted.errors).toEqual([
-      `A line in ${added.targetDir}/.env sets MEMBER_SECRETS in a form the CLI doesn't read (with export, a colon, or a space before the equals sign), and Docker Compose would read that line. Nothing was changed.\n` +
+      `A line in ${added.targetDir}/.env sets MEMBER_SECRETS in a form the CLI doesn't read (indented, or with export, a colon, or a space before the equals sign), and Docker Compose would read that line. Nothing was changed.\n` +
         noContainerRemedy(added.targetDir),
     ])
   })
@@ -1388,7 +1424,7 @@ describe("runMemberRemove", () => {
 
     expect(exitCode).toBe(0)
     expect(readFileSync(envFilePath, "utf8")).toBe(localEnv("MEMBER_SECRETS="))
-    expect(calls).toEqual(["lookup:vault-cortex", `compose-search:${targetDir}`])
+    expect(calls).toEqual(["lookup:vault-cortex", `compose-lookup:${targetDir}`])
     expect(scripted.logs).toEqual([
       "Removed alex from .env. The sign-ins approved with alex's secret end when the server next starts:\n" +
         startWaysLines(targetDir),
@@ -1807,7 +1843,7 @@ describe("runMemberRemove on a Docker Compose install or without Docker", () => 
   })
 
   it("refuses a Compose container labelled with the folder when none holds the name", async () => {
-    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }], composeSearch: "found" })
+    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }], composeLookup: "found" })
 
     const removed = await runRemove({ envContent: listedEnv, docker })
 
@@ -1850,23 +1886,23 @@ describe("runMemberRemove on a Docker Compose install or without Docker", () => 
 
   it("refuses with no container when another entry would be read differently by Compose", async () => {
     const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
-    const envContent = localEnv(`MEMBER_SECRETS=alex:${SECRET_A},'Bo':${SECRET_B}`)
+    const envContent = localEnv(`MEMBER_SECRETS=alex:${SECRET_A},bo:${SECRET_B}$x`)
 
     const removed = await runRemove({ envContent, docker })
 
     expect(removed.exitCode).toBe(1)
     expect(removed.envUnchanged).toBe(true)
     expect(removed.scripted.errors).toEqual([
-      `The entry for "'Bo'" in MEMBER_SECRETS would hold a quote, $, a backslash or a # after a space, which Docker Compose reads differently from the CLI. Nothing was changed.\n` +
+      `The entry for "bo" in MEMBER_SECRETS would hold a $, a # after a space, or a quote at the start of the list, which Docker Compose reads differently from the CLI. Nothing was changed.\n` +
         noContainerRemedy(removed.targetDir),
     ])
   })
 
   it("removes, with no container, the one entry Compose would read differently", async () => {
     const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
-    const envContent = localEnv(`MEMBER_SECRETS=alex:${SECRET_A},'Bo':${SECRET_B}`)
+    const envContent = localEnv(`MEMBER_SECRETS=alex:${SECRET_A},bo:${SECRET_B}$x`)
 
-    const removed = await runRemove({ envContent, docker, name: "'Bo'" })
+    const removed = await runRemove({ envContent, docker, name: "bo" })
 
     expect(removed.exitCode).toBe(0)
     expect(removed.envContent).toBe(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`))

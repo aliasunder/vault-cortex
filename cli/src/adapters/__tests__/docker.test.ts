@@ -1454,7 +1454,7 @@ describe("envFileLabelsName", () => {
   })
 })
 
-describe("findComposeProjectReading", () => {
+describe("lookUpComposeProjectReading", () => {
   /** A real folder for the search, so following its links has something to read; removed when the test ends. */
   const makeInstallFolder = (): string => {
     const installDir = mkdtempSync(join(tmpdir(), "vault-cli-compose-search-"))
@@ -1470,7 +1470,7 @@ describe("findComposeProjectReading", () => {
       `case "$*" in *"working_dir=${installDir}") echo compose-id; exit 0;; esac; exit 0`,
     )
 
-    expect(createDockerRunner().findComposeProjectReading(installDir)).toBe("found")
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("found")
   })
 
   it("finds a container whose project folder label is the folder a link points to", () => {
@@ -1484,7 +1484,7 @@ describe("findComposeProjectReading", () => {
       `case "$*" in *"working_dir=${installDir}") echo compose-id; exit 0;; esac; exit 0`,
     )
 
-    expect(createDockerRunner().findComposeProjectReading(linkDir)).toBe("found")
+    expect(createDockerRunner().lookUpComposeProjectReading(linkDir)).toBe("found")
   })
 
   it("finds a container whose env-file label names the install folder's .env", () => {
@@ -1497,7 +1497,7 @@ describe("findComposeProjectReading", () => {
       ].join("\n"),
     )
 
-    expect(createDockerRunner().findComposeProjectReading(installDir)).toBe("found")
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("found")
   })
 
   it("finds none when the only env-file label names another folder's .env", () => {
@@ -1510,7 +1510,7 @@ describe("findComposeProjectReading", () => {
       ].join("\n"),
     )
 
-    expect(createDockerRunner().findComposeProjectReading(installDir)).toBe("none")
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("none")
   })
 
   it("finds none, inspecting nothing, when no container has either label", () => {
@@ -1520,13 +1520,13 @@ describe("findComposeProjectReading", () => {
       `if [ "$1 $2" = "container inspect" ]; then echo "${installDir}/.env"; fi; exit 0`,
     )
 
-    expect(createDockerRunner().findComposeProjectReading(installDir)).toBe("none")
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("none")
   })
 
   it("reads a failed listing as unknown", () => {
     installFakeDocker("echo 'Cannot connect to the Docker daemon' >&2; exit 1")
 
-    expect(createDockerRunner().findComposeProjectReading(makeInstallFolder())).toBe("unknown")
+    expect(createDockerRunner().lookUpComposeProjectReading(makeInstallFolder())).toBe("unknown")
   })
 
   it("asks docker for each Compose label, then the env-file label of each labelled container, with a 30-second limit", () => {
@@ -1540,7 +1540,7 @@ describe("findComposeProjectReading", () => {
     )
     vi.mocked(spawnSync).mockClear()
 
-    expect(createDockerRunner().findComposeProjectReading(installDir)).toBe("none")
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("none")
     expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(3)
     expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
       1,
@@ -1583,7 +1583,7 @@ describe("findComposeProjectReading", () => {
       ].join("\n"),
     )
 
-    expect(createDockerRunner().findComposeProjectReading(installDir)).toBe("unknown")
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("unknown")
   })
 
   it("reads the search as unknown when the listing for the folder a link points to fails", () => {
@@ -1595,7 +1595,7 @@ describe("findComposeProjectReading", () => {
     })
     installFakeDocker(`case "$*" in *"working_dir=${installDir}") exit 1;; esac; exit 0`)
 
-    expect(createDockerRunner().findComposeProjectReading(linkDir)).toBe("unknown")
+    expect(createDockerRunner().lookUpComposeProjectReading(linkDir)).toBe("unknown")
   })
 
   it("keeps the labels inspect printed when it exits 1 for a container removed after the listing", () => {
@@ -1608,7 +1608,33 @@ describe("findComposeProjectReading", () => {
       ].join("\n"),
     )
 
-    expect(createDockerRunner().findComposeProjectReading(installDir)).toBe("found")
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("found")
+  })
+
+  it("finds none when inspect exits 1 only for a container removed after the listing", () => {
+    const installDir = makeInstallFolder()
+    installFakeDocker(
+      [
+        'case "$*" in *working_dir*) exit 0;; esac',
+        'if [ "$1 $2" = "container ls" ]; then echo compose-id; echo gone-id; exit 0; fi',
+        `echo "/srv/other/.env"; echo 'Error: No such container: gone-id' >&2; exit 1`,
+      ].join("\n"),
+    )
+
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("none")
+  })
+
+  it("reads an inspect that fails to reach Docker after the listing as unknown", () => {
+    const installDir = makeInstallFolder()
+    installFakeDocker(
+      [
+        'case "$*" in *working_dir*) exit 0;; esac',
+        'if [ "$1 $2" = "container ls" ]; then echo compose-id; exit 0; fi',
+        "echo 'failed to connect to the docker API at unix:///var/run/docker.sock' >&2; exit 1",
+      ].join("\n"),
+    )
+
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("unknown")
   })
 
   it("reads an inspect that times out after the listing as unknown", () => {
@@ -1634,7 +1660,7 @@ describe("findComposeProjectReading", () => {
         }
       })
 
-    expect(createDockerRunner().findComposeProjectReading(installDir)).toBe("unknown")
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("unknown")
     expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(3)
   })
 })

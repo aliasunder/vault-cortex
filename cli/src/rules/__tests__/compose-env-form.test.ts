@@ -8,19 +8,21 @@ const SECRET_B = "b".repeat(64)
 
 describe("holdsComposeSpecialCharacter", () => {
   it.each([
-    { label: "a double quote", text: 'Sam "S"' },
-    { label: "a single quote", text: "O'Brien" },
+    { label: "a leading double quote", text: '"Sam"' },
+    { label: "a leading single quote", text: "'Bo'" },
     { label: "a dollar sign", text: "Al$ex" },
-    { label: "a backslash", text: "Sam\\Lee" },
     { label: "a # after a space", text: "Team #2" },
-    { label: "a # after a tab", text: "Team\t#2" },
   ])("is true for $label", ({ text }) => {
     expect(holdsComposeSpecialCharacter(text)).toBe(true)
   })
 
+  // Compose 2.40.3 reads each of these as written in an unquoted value.
   it.each([
     { label: "a plain name", text: "alex" },
     { label: "accents and a space", text: "María García" },
+    { label: "a quote inside the name", text: "O'Brien" },
+    { label: "a backslash", text: "Sam\\Lee" },
+    { label: "a # after a tab", text: "Team\t#2" },
     { label: "a # with no space before it", text: "Team#2" },
   ])("is false for $label", ({ text }) => {
     expect(holdsComposeSpecialCharacter(text)).toBe(false)
@@ -49,6 +51,14 @@ describe("findComposeFormProblem", () => {
     { label: "a colon line", line: `MEMBER_SECRETS: alex:${SECRET_A}` },
     { label: "a space before the equals sign", line: `MEMBER_SECRETS =alex:${SECRET_A}` },
     { label: "an indented line", line: `  MEMBER_SECRETS=alex:${SECRET_A}` },
+    {
+      label: "a line after a byte order mark",
+      line: `${String.fromCodePoint(0xfeff)}MEMBER_SECRETS=alex:${SECRET_A}`,
+    },
+    {
+      label: "a line indented with a no-break space",
+      line: `${String.fromCodePoint(0xa0)}MEMBER_SECRETS=alex:${SECRET_A}`,
+    },
   ])("finds another form in $label", ({ line }) => {
     expect(findComposeFormProblem(`MEMBER_SECRETS=sam:${SECRET_B}\n${line}\n`)).toEqual({
       kind: "other-form",
@@ -67,6 +77,20 @@ describe("findComposeFormProblem", () => {
       kind: "special-character",
       entryName: "Team #2",
     })
+  })
+
+  it("finds none in a quote that starts a later entry, which Compose reads as written", () => {
+    expect(findComposeFormProblem(`MEMBER_SECRETS=alex:${SECRET_A},'Bo':${SECRET_B}\n`)).toBe(
+      undefined,
+    )
+  })
+
+  it("names the later entry that holds a $, not an earlier one that starts with a quote", () => {
+    expect(
+      findComposeFormProblem(
+        `MEMBER_SECRETS=alex:${SECRET_A},'Bo':${SECRET_B},sam:${SECRET_A}$x\n`,
+      ),
+    ).toEqual({ kind: "special-character", entryName: "sam" })
   })
 
   it("finds a quoted value, naming its first entry with the quote", () => {
