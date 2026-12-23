@@ -91,7 +91,7 @@ generate your [Obsidian Sync token](#get-sync-token) during the flow.
 **Running a second vault** on the same machine:
 
 1. Start Docker, so init can check which names and ports are in use. Without
-   that check, init saves the install but doesn't start it.
+   it, init writes the config files but doesn't start the server.
 2. Run init again with a new `--dir`:
 
    ```bash
@@ -140,9 +140,10 @@ Shows the same settings chooser as [`init`](#init), pre-filled with your
 current values, saves your picks to `.env`, and offers to restart the
 container so they take effect.
 
-It stops before its first question on a [Compose install](#compose-installs),
-and in a folder that holds a Compose file until [`start`](#start) has run the
-server there, because Compose reads some values differently.
+On a [Compose install](#compose-installs), `configure` stops before its first
+question, because Compose reads some `.env` values differently: edit `.env` by
+hand there. It also stops in a folder that holds a Compose file but no
+container the CLI started. Run [`start`](#start) there first.
 
 Settings not in the chooser live in `.env` too: edit the value there, then
 run [`restart`](#restart). That's also how you clear a daily notes setting
@@ -215,13 +216,12 @@ This is the command the CLI's own guidance points to whenever the server
 isn't running — after [`down`](#down), or an `init` where the server wasn't
 started. It's the same cycle as [`restart`](#restart) under the name you'd
 look for: the install's existing container is replaced, and Docker pulls the
-server image automatically on a first start. `start` stops with an error, and
-your current server keeps running, when:
+server image automatically on a first start. `start` stops
+with an error, and leaves a running server alone, when:
 
 - Docker Compose runs the install (see [Compose installs](#compose-installs))
-- the install's container keeps its data outside the CLI's volumes, as the
-  remote guide's single-volume `docker run` command sets it up: a new container
-  would start without that data
+- the container keeps its data outside the CLI's volumes, as the remote guide's
+  single-volume `docker run` does, so a new one would start without it
 - a container of another app holds the install's name; the error names it
 - another program or container already uses the install's port
 
@@ -272,8 +272,8 @@ npx vault-cortex@latest down
 
 Safe by design: your vault, search index, and `.env` settings all live
 outside the container, so nothing is lost. Start again any time with
-[`start`](#start). When the CLI doesn't run the install, `down` prints how to
-start it again. Running `down` when nothing is running is fine — it just tells
+[`start`](#start). On a [Compose install](#compose-installs), `down` prints
+the `docker compose` command that starts it again. Running `down` when nothing is running is fine — it just tells
 you there's nothing to stop.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
@@ -331,8 +331,8 @@ To have the CLI run the install instead:
    with, but without `-v`, which deletes your data.
 2. If you named the project yourself (`-p` or `COMPOSE_PROJECT_NAME`), set
    `INSTANCE_NAME` in the `.env` to that name, so the CLI finds its data.
-3. Run `npx vault-cortex@latest start --dir <path>` with the `.env`'s folder.
-   It warns about the Compose file, then starts the server.
+3. Run `npx vault-cortex@latest start --dir <path>` with the folder that
+   holds the `.env`. It warns about the Compose file, then starts the server.
 
 The CLI uses the volumes the guides' Compose files create, so your search
 index, your clients' sign-ins and a remote server's synced vault carry over.

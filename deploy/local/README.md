@@ -680,8 +680,7 @@ On a Mac, don't use `docker start` here: it would create that empty folder.
    the old container would create the folder.
 
 **"container name vault-cortex already in use" from `docker compose up`.** A
-container from another setup method, such as the CLI, holds the name. To run
-the install with Compose, remove that container first with
+container from another setup method, such as the CLI, holds the name. Remove it with
 `docker rm -f vault-cortex` (your data stays in its volumes), then run
 `docker compose up -d` again. Setting up a second vault? Give it its own name
 instead — see [Run more than one vault](#run-more-than-one-vault).
@@ -697,8 +696,8 @@ the server as a different user from yours, so it can't write to your vault.
    export PODMAN_USERNS=keep-id:uid=1000,gid=1000
    ```
 
-2. Remove what the failed start left behind. The server never ran, so there is
-   no data in it yet:
+2. If a start has already failed, remove what it left behind. The server never
+   ran, so there is no data in it yet:
 
    ```bash
    docker rm -f vault-cortex
