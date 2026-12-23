@@ -189,6 +189,17 @@ const OTHER_STORAGE_CASES = [
     refusal: remoteOtherStorageRefusal,
   },
   {
+    label: "the install's volumes with one mounted at another path",
+    envContent: remoteEnv("https://vault.example.com", `MEMBER_SECRETS=alex:${SECRET_A}`),
+    lookup: remoteContainerWith([
+      { type: "volume", name: "vault-cortex_vault_data", destination: "/vault" },
+      { type: "volume", name: "vault-cortex_mcp_data", destination: "/data" },
+      { type: "volume", name: "vault-cortex_obsidian_config", destination: "/obsidian-config" },
+      { type: "volume", name: "3".repeat(64), destination: "/home/obsidian/.config" },
+    ]),
+    refusal: remoteOtherStorageRefusal,
+  },
+  {
     label: "no mounts Docker's answer could be read for",
     envContent: remoteEnv("https://vault.example.com", `MEMBER_SECRETS=alex:${SECRET_A}`),
     lookup: remoteContainerWith([]),
@@ -1797,6 +1808,46 @@ describe("runMemberRemove", () => {
     expect(calls).toEqual(["lookup:vault-cortex", "rm:vault-cortex", "run:vault-cortex"])
     expect(readFileSync(envFilePath, "utf8")).toBe(
       remoteEnv("https://vault.example.com", "MEMBER_SECRETS="),
+    )
+  })
+
+  it("re-creates a container on the volumes named for the INSTANCE_NAME in .env", async () => {
+    const envContent = `${remoteEnv("https://vault.example.com", `MEMBER_SECRETS=alex:${SECRET_A}`)}INSTANCE_NAME=work\n`
+    const { targetDir, envFilePath } = makeInstall(envContent)
+    const { docker, calls } = createMemberDocker({
+      lookups: [
+        {
+          kind: "found",
+          container: installContainer({
+            id: "work",
+            name: "work",
+            image: REMOTE_IMAGE,
+            mounts: [
+              { type: "volume", name: "work_vault_data", destination: "/vault" },
+              { type: "volume", name: "work_mcp_data", destination: "/data" },
+              {
+                type: "volume",
+                name: "work_obsidian_config",
+                destination: "/home/obsidian/.config",
+              },
+            ],
+          }),
+        },
+      ],
+    })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberRemove(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchOk },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.errors).toEqual([])
+    expect(calls).toEqual(["lookup:work", "rm:work", "run:work"])
+    expect(readFileSync(envFilePath, "utf8")).toBe(
+      `${remoteEnv("https://vault.example.com", "MEMBER_SECRETS=")}INSTANCE_NAME=work\n`,
     )
   })
 
