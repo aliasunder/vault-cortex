@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, onTestFinished, vi } from 
 import express from "express"
 import { randomUUID } from "node:crypto"
 import { DateTime } from "luxon"
+import { request as httpRequest } from "node:http"
 import type { Server } from "node:http"
 import { createClientIpResolver } from "../../http/client-ip.js"
 import { createMcpRoutes } from "../mcp-routes.js"
@@ -1556,6 +1557,27 @@ describe("createMcpRoutes — Origin check", () => {
     await response.arrayBuffer()
 
     expect(response.status).toBe(202)
+    expect(harness.transportInstances).toHaveLength(1)
+  })
+
+  it("admits a client that reaches a local install by its network address", async () => {
+    const harness = await setupHarness()
+
+    // fetch() drops a caller-set Host header; node:http sends it as given.
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      const clientRequest = httpRequest(
+        harness.url(),
+        { method: "POST", headers: { ...baseHeaders, host: "192.0.2.10:8000" } },
+        (response) => {
+          response.resume()
+          response.once("end", () => resolve(response.statusCode))
+        },
+      )
+      clientRequest.once("error", reject)
+      clientRequest.end(JSON.stringify(initializeBody))
+    })
+
+    expect(status).toBe(202)
     expect(harness.transportInstances).toHaveLength(1)
   })
 })

@@ -119,6 +119,16 @@ describe("isOtherSiteRequest", () => {
     },
   )
 
+  it("is true for a local server when Host is not a valid hostname", () => {
+    const headers = { host: "not a hostname" }
+
+    expect(isOtherSiteRequest({ headers, serverUrl: LOCAL_SERVER_URL })).toBe(true)
+  })
+
+  it("is false for a local server when the request has no Host", () => {
+    expect(isOtherSiteRequest({ headers: {}, serverUrl: LOCAL_SERVER_URL })).toBe(false)
+  })
+
   it("is false for a public server behind a proxy that rewrites Host", () => {
     const headers = { host: "internal-gateway:8000" }
 

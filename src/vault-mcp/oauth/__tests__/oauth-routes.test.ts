@@ -2386,8 +2386,8 @@ describe("OAuth requests from other sites' pages", () => {
     const requestId = await readRequestId(await server.send({ path: "/authorize", query: signIn }))
 
     const burst = { form: { x: "1" }, headers: OTHER_SITE_POST, count: 6 }
-    await sendFromOwnerIp(server, { path: "/oauth/decide", ...burst })
-    await sendFromOwnerIp(server, { path: "/token", ...burst })
+    const consentBurst = await sendFromOwnerIp(server, { path: "/oauth/decide", ...burst })
+    const tokenBurst = await sendFromOwnerIp(server, { path: "/token", ...burst })
 
     const approval = await server.send({
       path: "/oauth/decide",
@@ -2406,7 +2406,15 @@ describe("OAuth requests from other sites' pages", () => {
       clientIp: OWNER_IP,
     })
 
-    expect({ approval: approval.status, redemption: redemption.status }).toEqual({
+    expect({
+      consentBurst,
+      tokenBurst,
+      approval: approval.status,
+      redemption: redemption.status,
+    }).toEqual({
+      // Refused before the limiter, so with no RateLimit headers.
+      consentBurst: Array(6).fill("403 of null"),
+      tokenBurst: ["400 of 5", "400 of 5", "429 of 2", "429 of 2", "429 of 2", "429 of 2"],
       approval: 302,
       redemption: 200,
     })
@@ -2464,7 +2472,7 @@ describe("OAuth requests from other sites' pages", () => {
   })
 
   it.each(ENDPOINTS)(
-    "refuses a third at $path with the endpoint's own 429, logged and not cached",
+    "refuses a third at $path with the endpoint's own 429 and CORS answer, logged and not cached",
     async ({ path, request, otherSite, limitedRequests, allowOrigin }) => {
       const server = await startOAuthServer()
       await sendFromOwnerIp(server, { path, ...request, headers: otherSite, count: 2 })
