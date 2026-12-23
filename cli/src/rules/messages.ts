@@ -239,9 +239,6 @@ export const SETUP_GUIDE_URLS: Readonly<Record<Mode, string>> = {
 /** The guides' Updating section, followed by Restart and Stop: a Compose install's commands. */
 const UPDATING_SECTION = "#updating"
 
-/** The guides' section on giving each person their own member secret. */
-export const SHARING_SECTION = "#sharing-a-vault-with-several-people"
-
 /** The guides' table of settings, for an owner who edits .env by hand. */
 const CONFIGURATION_SECTION = "#configuration"
 
@@ -383,12 +380,11 @@ export const describeOtherInstalls = (
  */
 export const buildInUseNameQuestion = (params: {
   requestedName: string
-  existingInstall: ContainerInstall | undefined
+  cliInstallFolder: string | undefined
 }): string => {
-  const { requestedName, existingInstall } = params
-  const installFolder = existingInstall?.installFolder
+  const { requestedName, cliInstallFolder } = params
 
-  if (!installFolder) {
+  if (!cliInstallFolder) {
     return (
       `An install named "${requestedName}" already exists on this machine (its container or data volumes are here).\n` +
       `To use that install instead, press Ctrl-C and use its folder: ${MANAGE_FROM_FOLDER}.\n` +
@@ -397,7 +393,7 @@ export const buildInUseNameQuestion = (params: {
     )
   }
   return [
-    `An install named "${requestedName}" already exists on this machine, as ${describeInstallFolder(installFolder)}.`,
+    `An install named "${requestedName}" already exists on this machine, as a CLI install in ${cliInstallFolder}.`,
     "To use that install instead, press Ctrl-C and pass that folder with --dir.",
     "What should this install do?",
   ].join("\n")
@@ -450,13 +446,6 @@ export const describeForeignInstanceContainer = (params: {
     `Or change INSTANCE_NAME in ${envFilePath}: the install then starts on new, empty volumes.`
   )
 }
-
-/**
- * What told a command that Docker Compose runs an install: a Compose container
- * (under the install's name, or labelled with its folder), or only a Compose
- * file in the folder, which a CLI install can also hold.
- */
-export type ComposeEvidence = "container" | "compose-file"
 
 /** The end of a refusal over a Docker answer that can't be read. */
 const CHECK_DOCKER_AND_RETRY =

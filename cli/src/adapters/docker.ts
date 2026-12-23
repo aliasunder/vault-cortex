@@ -641,10 +641,9 @@ export const parsePublishedHostPorts = (params: {
     ...records.map((record) => record.containerId),
     ...readRemovedContainerIds(stderr),
   ]
-  const uniqueAccountedIds = new Set(accountedIds)
   const accountsForEachOnce =
     accountedIds.length === containerIds.length &&
-    containerIds.every((containerId) => uniqueAccountedIds.has(containerId))
+    containerIds.every((containerId) => accountedIds.includes(containerId))
 
   if (!accountsForEachOnce) return undefined
   return records.flatMap((record) => record.ports)
@@ -693,10 +692,10 @@ const readServerHostPort = (portsJson: unknown): number | undefined => {
   const bindings = portsJson[SERVER_PORT_KEY]
 
   if (!Array.isArray(bindings)) return undefined
-  const publishedPorts = bindings
+  const hostPorts = bindings
     .filter(isHostPortBinding)
     .flatMap((binding) => expandHostPort(binding.HostPort))
-  return publishedPorts.at(0)
+  return hostPorts.at(0)
 }
 
 /** The install folder from the CLI's label, else Compose's, with the tool whose label it came from. Empty values count as missing. */

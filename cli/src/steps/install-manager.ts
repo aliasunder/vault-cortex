@@ -30,13 +30,13 @@ export type InstallIdentity = Pick<
 >
 
 /** What Docker and the folder show about who runs an install. */
-export type InstallManager =
+export type InstallManagerAnswer =
   /** Nothing points to another tool; `container` is the one under the install's name, when there is one. */
   | { kind: "cli"; container: InstallContainer | undefined }
   /** A container Compose runs is under the install's name. */
   | { kind: "compose"; container: InstallContainer }
   /** Nothing is under the name, and a Compose project's labels name the folder or its .env. */
-  | { kind: "compose-labels" }
+  | { kind: "compose-labels"; container: undefined }
   /** Nothing is under the name, and the folder holds a Compose file, as a CLI install's folder can too. */
   | { kind: "compose-file"; container: undefined }
   /**
@@ -84,7 +84,7 @@ export const canRecreateContainer = (
 const resolveFromContainer = (
   params: { install: InstallIdentity; container: InstallContainer },
   prompts: Prompts,
-): InstallManager | undefined => {
+): InstallManagerAnswer | undefined => {
   const { install, container } = params
   const { instanceName, envFilePath } = install
 
@@ -102,7 +102,7 @@ const resolveFromContainer = (
 const resolveWithoutContainer = (
   targetDir: string,
   deps: { prompts: Prompts; docker: DockerRunner },
-): InstallManager | undefined => {
+): InstallManagerAnswer | undefined => {
   const composeLookup = deps.docker.lookUpComposeProjectReading(targetDir)
 
   switch (composeLookup) {
@@ -110,7 +110,7 @@ const resolveWithoutContainer = (
       deps.prompts.error(describeUnknownComposeProject(targetDir))
       return undefined
     case "found":
-      return { kind: "compose-labels" }
+      return { kind: "compose-labels", container: undefined }
     case "none":
       if (folderHoldsComposeFile(targetDir)) return { kind: "compose-file", container: undefined }
       return { kind: "cli", container: undefined }
@@ -126,7 +126,7 @@ const resolveWithoutContainer = (
 export const resolveInstallManager = (
   install: InstallIdentity,
   deps: { prompts: Prompts; docker: DockerRunner },
-): InstallManager | undefined => {
+): InstallManagerAnswer | undefined => {
   const { prompts, docker } = deps
   const { targetDir, instanceName } = install
   const daemonStatus = docker.daemonStatus()

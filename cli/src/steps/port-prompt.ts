@@ -60,9 +60,8 @@ export const askFreePort = async (
 }
 
 /**
- * Acts on decidePort's decision for init: a free port is used, a taken one
- * stops a non-interactive run and is asked again otherwise, and an unknown
- * one is asked for.
+ * Acts on decidePort's decision for init: a free port is used, and a taken one
+ * stops a non-interactive run and is asked again otherwise.
  */
 export const choosePort = async (
   params: { request: PortRequest; portsInUse: PortsInUse; interactive: boolean },
@@ -87,7 +86,5 @@ export const choosePort = async (
       prompts.warn(message)
       return { kind: "ok", settings: { PORT: await askFreePort({ portsInUse }, prompts) } }
     }
-    case "ask":
-      return { kind: "ok", settings: { PORT: await askFreePort({ portsInUse }, prompts) } }
   }
 }

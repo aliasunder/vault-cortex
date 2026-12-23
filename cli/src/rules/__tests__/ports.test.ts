@@ -147,12 +147,6 @@ describe("decidePort", () => {
       containerName: "other-app",
     })
   })
-
-  it("asks for an unknown port even when the default is free", () => {
-    expect(decidePort({ request: { kind: "unknown" }, portsInUse: new Map() })).toEqual({
-      kind: "ask",
-    })
-  })
 })
 
 /** A running container publishing TCP port 8000 on this address, unless the test says otherwise. */

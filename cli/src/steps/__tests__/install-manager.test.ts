@@ -14,7 +14,7 @@ import {
   type InstallContainer,
   type Mode,
 } from "../../adapters/docker.js"
-import { resolveInstallManager, type InstallManager } from "../install-manager.js"
+import { resolveInstallManager, type InstallManagerAnswer } from "../install-manager.js"
 
 const LOCAL_CLI_MOUNTS: InspectedMount[] = [
   { type: "bind", name: "", destination: "/vault" },
@@ -61,7 +61,7 @@ const resolveWorkInstall = (params: {
   composeLookup?: ReturnType<DockerRunner["lookUpComposeProjectReading"]>
   withComposeFile?: boolean
 }): {
-  manager: InstallManager | undefined
+  manager: InstallManagerAnswer | undefined
   errors: string[]
   composeSearches: string[]
   targetDir: string

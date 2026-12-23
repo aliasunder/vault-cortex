@@ -13,7 +13,7 @@ import {
   resolveDeployment,
   type InitializedDir,
 } from "../steps/deployment.js"
-import { resolveInstallManager, type InstallManager } from "../steps/install-manager.js"
+import { resolveInstallManager, type InstallManagerAnswer } from "../steps/install-manager.js"
 
 export type DownFlags = {
   dir?: string
@@ -46,7 +46,10 @@ export type RecreateDeps = {
 }
 
 /** The answers down and logs act on; the others end the command. */
-type StoppableManager = Exclude<InstallManager, { kind: "docker-unavailable" | "compose-labels" }>
+type StoppableManager = Exclude<
+  InstallManagerAnswer,
+  { kind: "docker-unavailable" | "compose-labels" }
+>
 
 /**
  * The install down or logs acts on, with the container under its name when

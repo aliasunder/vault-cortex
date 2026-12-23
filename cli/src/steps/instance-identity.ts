@@ -215,16 +215,6 @@ const requestNewInstallPort = (flags: InstanceIdentityFlags): PortRequest => {
   return flags.port ? { kind: "flag", port: flags.port } : { kind: "default" }
 }
 
-/**
- * A reused install's .env is in another folder, so its port is asked for
- * rather than assumed to be the default; --yes cannot ask and keeps --port
- * or the default.
- */
-const requestReusedInstallPort = (flags: InstanceIdentityFlags): PortRequest => {
-  if (flags.port || flags.yes) return requestNewInstallPort(flags)
-  return { kind: "unknown" }
-}
-
 const nameInUseWithYesFlagMessage = (instanceName: string): string => {
   return (
     `An install named "${instanceName}" already exists on this machine (its container or data volumes are here).\n` +
@@ -234,39 +224,15 @@ const nameInUseWithYesFlagMessage = (instanceName: string): string => {
   )
 }
 
-/**
- * How a new install goes on when its name is already in use:
- * - --instance-name names the install whose data to reuse;
- * - another app's container holds no install's data, so the install takes its own name;
- * - so does one whose name a container the CLI can't re-create holds, because
- *   the start that follows would refuse it;
- * - otherwise the user picks.
- */
-const chooseInUseNameAction = async (
-  params: {
-    mode: Mode
-    requestedName: string
-    instanceNameFlagged: boolean
-    /** The container that holds the name; undefined when only its volumes are left. */
-    container: InstallContainer | undefined
-  },
+/** Asks whether a new install whose name is in use takes its own name or reuses the existing data. */
+const askInUseNameAction = (
+  params: { requestedName: string; cliInstallFolder: string | undefined },
   prompts: Prompts,
 ): Promise<"reuse" | "own-name"> => {
-  const { mode, requestedName, instanceNameFlagged, container } = params
-
-  if (instanceNameFlagged) {
-    prompts.log(`Reusing the data of the existing "${requestedName}" install.`)
-    return "reuse"
-  }
-  if (container && !isVaultCortexImage(container.image)) return "own-name"
-  if (container && !canRecreateContainer(container, { mode, instanceName: requestedName })) {
-    prompts.warn(describeNameHeldElsewhere(requestedName))
-    return "own-name"
-  }
-  const existingInstall = buildContainerInstalls(container ? [container] : []).at(0)
+  const { requestedName, cliInstallFolder } = params
 
   return prompts.select(
-    buildInUseNameQuestion({ requestedName, existingInstall }),
+    buildInUseNameQuestion({ requestedName, cliInstallFolder }),
     [
       {
         value: "own-name",
@@ -407,10 +373,17 @@ const reuseExistingInstall = async (
   const { context, requestedName } = params
   const { flags, flagSettings, publishedPorts } = context
   const portsInUse = portsOfOtherContainers(publishedPorts, requestedName)
-  const portSetting = await choosePort(
-    { request: requestReusedInstallPort(flags), portsInUse, interactive: !flags.yes },
-    prompts,
-  )
+
+  // The reused install's .env is in another folder, so its port is asked for
+  // rather than assumed to be the default. --yes can't ask, so it takes --port
+  // or the default.
+  const portSetting =
+    flags.port || flags.yes
+      ? await choosePort(
+          { request: requestNewInstallPort(flags), portsInUse, interactive: !flags.yes },
+          prompts,
+        )
+      : { kind: "ok" as const, settings: { PORT: await askFreePort({ portsInUse }, prompts) } }
 
   if (portSetting.kind === "exit") return { kind: "exit" }
   const chosen = { ...flagSettings, ...portSetting.settings }
@@ -436,14 +409,20 @@ const askOwnIdentity = async (
 }
 
 /**
- * Decides the identity when a container or a volume holds the requested name.
- * Another app's container holds no install's data, so its name can't be
- * reused: --yes and --instance-name stop, and the prompt asks for a new name.
+ * Decides the identity when a container or a volume holds the requested name:
+ * 1. another app's container holds no install's data, so its name can't be
+ *    reused: --yes and --instance-name stop, and the prompt asks for a new name;
+ * 2. --instance-name names the install whose data to reuse, and --yes stops
+ *    without it;
+ * 3. a container the CLI can't re-create gets no reuse, because the start that
+ *    follows would refuse it;
+ * 4. otherwise the user picks.
  */
 const resolveTakenName = async (
   params: {
     context: NewInstallContext
     requestedName: string
+    /** The container that holds the name; undefined when only its volumes are left. */
     container: InstallContainer | undefined
   },
   deps: { prompts: Prompts; docker: DockerRunner },
@@ -462,15 +441,23 @@ const resolveTakenName = async (
       return { kind: "exit" }
     }
     prompts.warn(nameTakenMessage)
+    return askOwnIdentity(context, deps)
   }
-  if (flags.yes && !flags.instanceName) {
+  if (flags.instanceName) {
+    prompts.log(`Reusing the data of the existing "${requestedName}" install.`)
+    return reuseExistingInstall({ context, requestedName }, prompts)
+  }
+  if (flags.yes) {
     prompts.error(nameInUseWithYesFlagMessage(requestedName))
     return { kind: "exit" }
   }
-  const nameAction = await chooseInUseNameAction(
-    { mode, requestedName, instanceNameFlagged: Boolean(flags.instanceName), container },
-    prompts,
-  )
+  if (container && !canRecreateContainer(container, { mode, instanceName: requestedName })) {
+    prompts.warn(describeNameHeldElsewhere(requestedName))
+    return askOwnIdentity(context, deps)
+  }
+  // canRecreateContainer refused a Compose container, so a folder here is a CLI install's.
+  const cliInstallFolder = container?.installFolder?.path
+  const nameAction = await askInUseNameAction({ requestedName, cliInstallFolder }, prompts)
 
   switch (nameAction) {
     case "reuse":

@@ -61,8 +61,7 @@ const checkSaveAllowed = (
       return undefined
     case "compose":
     case "compose-labels": {
-      const composeFolder =
-        manager.kind === "compose" ? manager.container.installFolder?.path : undefined
+      const composeFolder = manager.container?.installFolder?.path
       prompts.error(describeComposeInstallRefusal({ mode, targetDir, composeFolder }))
       return undefined
     }

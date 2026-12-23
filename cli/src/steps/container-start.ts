@@ -38,7 +38,7 @@ import {
 } from "../rules/messages.js"
 import { findConflictingContainer, ownContainerHoldsPort, withoutBrackets } from "../rules/ports.js"
 import type { Deployment } from "./deployment.js"
-import { resolveInstallManager } from "./install-manager.js"
+import { resolveInstallManager, type InstallManagerAnswer } from "./install-manager.js"
 
 type ContainerStartDeps = { prompts: Prompts; docker: DockerRunner; fetchFn: typeof fetch }
 
@@ -373,17 +373,19 @@ const waitAndReport = async (
   return waitOutcome.kind
 }
 
+/** The answers a start goes ahead on; the others end the command. */
+type StartableManager = Extract<InstallManagerAnswer, { kind: "cli" | "compose-file" }>
+
 /**
  * Checks that the CLI may re-create the install's container, before anything is
  * pulled, removed or written, and returns undefined after printing a refusal.
  * The answer holds the container a start then replaces. Whoever starts the
- * container on it prints describeComposeFileStart first when besideComposeFile
- * is true.
+ * container on a "compose-file" answer prints describeComposeFileStart first.
  */
-const checkManager = (
+const resolveStartableManager = (
   deployment: Deployment,
   deps: { prompts: Prompts; docker: DockerRunner },
-): { container: InstallContainer | undefined; besideComposeFile: boolean } | undefined => {
+): StartableManager | undefined => {
   const { prompts } = deps
   const { mode, instanceName, targetDir } = deployment
   const manager = resolveInstallManager(deployment, deps)
@@ -392,16 +394,15 @@ const checkManager = (
 
   switch (manager.kind) {
     case "cli":
-      return { container: manager.container, besideComposeFile: false }
+      return manager
     // A stopped Compose project and a stopped CLI install both leave a folder
     // with a Compose file and no container. Refusing would stop a CLI user
     // after every down, so a start goes ahead with a warning.
     case "compose-file":
-      return { container: undefined, besideComposeFile: true }
+      return manager
     case "compose":
     case "compose-labels": {
-      const composeFolder =
-        manager.kind === "compose" ? manager.container.installFolder?.path : undefined
+      const composeFolder = manager.container?.installFolder?.path
       prompts.error(describeComposeInstallRefusal({ mode, targetDir, composeFolder }))
       return undefined
     }
@@ -513,11 +514,11 @@ const recreate = async (
   const { deployment, completionWhenRunning } = params
   const { prompts } = deps
   const { mode, publicUrl, targetDir } = deployment
-  const managerCheck = checkManager(deployment, deps)
+  const manager = resolveStartableManager(deployment, deps)
 
-  if (!managerCheck) return 1
-  if (managerCheck.besideComposeFile) prompts.warn(describeComposeFileStart(targetDir))
-  const startStatus = await start({ deployment, container: managerCheck.container }, deps)
+  if (!manager) return 1
+  if (manager.kind === "compose-file") prompts.warn(describeComposeFileStart(targetDir))
+  const startStatus = await start({ deployment, container: manager.container }, deps)
 
   switch (startStatus) {
     case "running":
@@ -536,4 +537,4 @@ const recreate = async (
   }
 }
 
-export const containerStart = { checkManager, checkPort, start, recreate }
+export const containerStart = { resolveStartableManager, checkPort, start, recreate }

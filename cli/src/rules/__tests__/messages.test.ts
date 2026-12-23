@@ -7,7 +7,6 @@ import {
   LOCAL_GUIDE_LINE,
   REMOTE_GUIDE_LINE,
 } from "../../__tests__/command-stubs.js"
-import type { ContainerInstall } from "../install-list.js"
 import {
   buildComposeEntryInstructions,
   buildLoopbackMemberNote,
@@ -246,28 +245,11 @@ describe("setup guide links", () => {
   })
 })
 
-const containerInstallIn = (
-  installFolder: ContainerInstall["installFolder"],
-  mode: ContainerInstall["mode"],
-): ContainerInstall => {
-  return {
-    kind: "container",
-    instanceName: "vault-cortex",
-    mode,
-    state: "running",
-    hostPort: 8000,
-    installFolder,
-  }
-}
-
 describe("buildInUseNameQuestion", () => {
   it("names the existing CLI install's folder and how to manage it from there", () => {
     const question = buildInUseNameQuestion({
       requestedName: "vault-cortex",
-      existingInstall: containerInstallIn(
-        { managedBy: "cli", path: "/home/jane/vault-cortex" },
-        "local",
-      ),
+      cliInstallFolder: "/home/jane/vault-cortex",
     })
 
     expect(question).toBe(
@@ -280,7 +262,7 @@ describe("buildInUseNameQuestion", () => {
   it("says where a CLI install's folder usually is when the existing install's folder is unknown", () => {
     const question = buildInUseNameQuestion({
       requestedName: "work",
-      existingInstall: undefined,
+      cliInstallFolder: undefined,
     })
 
     expect(question).toBe(

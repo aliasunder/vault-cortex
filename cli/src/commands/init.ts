@@ -342,11 +342,12 @@ const offerDockerRun = async (
     prompts.warn(describeUncheckedNameStart({ instanceName, targetDir }))
     return "not-started"
   }
-  const managerCheck = containerStart.checkManager(deployment, deps)
+  const manager = containerStart.resolveStartableManager(deployment, deps)
 
-  // checkManager has already printed the refusal.
-  if (!managerCheck) return "refused"
-  const { container, besideComposeFile } = managerCheck
+  // resolveStartableManager has already printed the refusal.
+  if (!manager) return "refused"
+  const { container } = manager
+  const besideComposeFile = manager.kind === "compose-file"
 
   if (besideComposeFile) prompts.warn(describeComposeFileStart(targetDir))
   // Beside a Compose file, enter keeps Compose in charge: the warning above

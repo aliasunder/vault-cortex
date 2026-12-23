@@ -41,16 +41,15 @@ import {
   describeRemovalOutcome,
   describeUnreadMemberLine,
   memberOutcomeSucceeded,
+  type ComposeEvidence,
   type MemberOutcome,
   type HandOffTiming,
-  type UnknownManagerCause,
 } from "../rules/member-messages.js"
 import {
   buildDaemonUnavailableMessage,
   describeEnvFix,
   describeOtherStorageRefusal,
   mcpUrlFor,
-  type ComposeEvidence,
 } from "../rules/messages.js"
 import { requireInitializedDir, type InitializedDir } from "../steps/deployment.js"
 import { resolveInstallManager } from "../steps/install-manager.js"
@@ -136,46 +135,32 @@ const resolveInstall = (
 }
 
 /**
- * Refuses the write when Docker Compose could read the new MEMBER_SECRETS
- * differently from the CLI. Callers use it when no CLI container shows that
- * the CLI runs the install, since Compose may then run it from a Compose file
- * elsewhere. True when it refused.
+ * Refuses a member change when no container shows that the CLI runs the
+ * install and Docker Compose could read the MEMBER_SECRETS in newEnvContent
+ * differently: nothing then rules out a Compose project that reads this .env
+ * from a Compose file elsewhere. `member remove` also passes the unchanged
+ * .env, for a name it doesn't find.
+ * True when it refused.
  */
 const refuseComposeFormProblem = (
-  params: { newEnvContent: string; cause: UnknownManagerCause; install: InitializedDir },
+  params: { newEnvContent: string; install: CliInstall | DockerUnavailableInstall },
   prompts: Prompts,
 ): boolean => {
-  const { newEnvContent, cause, install } = params
+  const { newEnvContent, install } = params
+
+  if (install.kind === "cli" && install.container) return false
   const problem = findComposeFormProblem(newEnvContent)
 
   if (!problem) return false
   prompts.error(
     describeComposeFormRefusal({
       problem,
-      cause,
+      cause: install.kind === "cli" ? "no-container" : install.kind,
       targetDir: install.targetDir,
       mode: install.mode,
     }),
   )
   return true
-}
-
-/**
- * Refuses a CLI install's member change when no container holds its name and
- * Docker Compose could read the MEMBER_SECRETS in newEnvContent differently:
- * nothing then rules out a Compose project that reads this .env from a Compose
- * file elsewhere. `member remove` also passes the unchanged .env, for a name
- * it doesn't find.
- * True when it refused.
- */
-const refuseComposeFormProblemWithoutContainer = (
-  params: { newEnvContent: string; install: CliInstall },
-  prompts: Prompts,
-): boolean => {
-  const { newEnvContent, install } = params
-
-  if (install.container) return false
-  return refuseComposeFormProblem({ newEnvContent, cause: "no-container", install }, prompts)
 }
 
 /** Whether .env could set MEMBER_SECRETS on a line the CLI doesn't read and Docker Compose may. */
@@ -367,7 +352,7 @@ const addMemberWithoutDocker = (
 
   if (!addition) return 1
   const composeFormRefused = refuseComposeFormProblem(
-    { newEnvContent: addition.envContent, cause: "docker-unavailable", install },
+    { newEnvContent: addition.envContent, install },
     prompts,
   )
 
@@ -416,7 +401,7 @@ const addMemberToCliInstall = async (
   const addition = prepareAddition({ memberName, install }, prompts)
 
   if (!addition) return 1
-  const composeFormRefused = refuseComposeFormProblemWithoutContainer(
+  const composeFormRefused = refuseComposeFormProblem(
     { newEnvContent: addition.envContent, install },
     prompts,
   )
@@ -506,10 +491,7 @@ const removeMemberFromCliInstall = async (
       // listed" would then tell the owner that person has no access.
       const unreadLineRefused =
         holdsUnreadMemberLine(install.envContent) &&
-        refuseComposeFormProblemWithoutContainer(
-          { newEnvContent: install.envContent, install },
-          prompts,
-        )
+        refuseComposeFormProblem({ newEnvContent: install.envContent, install }, prompts)
 
       if (unreadLineRefused) return 1
       prompts.error(
@@ -529,7 +511,7 @@ const removeMemberFromCliInstall = async (
     case "ok":
       break
   }
-  const composeFormRefused = refuseComposeFormProblemWithoutContainer(
+  const composeFormRefused = refuseComposeFormProblem(
     { newEnvContent: removal.envContent, install },
     prompts,
   )

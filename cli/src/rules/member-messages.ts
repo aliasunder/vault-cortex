@@ -6,12 +6,10 @@ import type { DaemonStatus, Mode } from "../adapters/docker.js"
 import type { ComposeFormProblem } from "./compose-env-form.js"
 import {
   SETUP_GUIDE_URLS,
-  SHARING_SECTION,
   buildContainerRemovalFailedMessage,
   paint,
   quoteForShell,
   vaultCortexCommand,
-  type ComposeEvidence,
 } from "./messages.js"
 
 /** Printed in place of a member's name that no single quoting keeps literal in every shell. */
@@ -19,6 +17,9 @@ const MEMBER_NAME_PLACEHOLDER = "<name>"
 
 /** The guides' Restart section, whose note says how a Compose install applies a changed .env. */
 const RESTART_SECTION = "#restart"
+
+/** The guides' section on giving each person their own member secret. */
+const SHARING_SECTION = "#sharing-a-vault-with-several-people"
 
 /** What a second inspect finds of the old container after a start that did not run. */
 export type OldContainerState = "running" | "stopped" | "gone" | "unknown"
@@ -74,6 +75,13 @@ const describeStartWays = (params: { targetDir: string; mode: Mode }): string =>
     describeComposeApplyLine(mode)
   )
 }
+
+/**
+ * What told the member commands that Docker Compose runs an install: a
+ * Compose container (under the install's name, or labelled with its folder),
+ * or only a Compose file in the folder, which a CLI install can also hold.
+ */
+export type ComposeEvidence = "container" | "compose-file"
 
 /** The line a refusal on a Compose install adds when only a Compose file said so. */
 const describeCliStartBeforeMemberChange = (params: {

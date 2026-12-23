@@ -195,8 +195,8 @@ const applyMemberChange = async (
 }
 
 export const memberChange = {
-  apply: applyMemberChange,
   planContainerChange,
   removeStoppedContainer,
   write: writeMemberChange,
+  apply: applyMemberChange,
 }

@@ -31,9 +31,9 @@ export const runUpgrade = async (flags: UpgradeFlags, deps: UpgradeDeps): Promis
 
   // Checked here so a refusal comes before the pull. containerStart.recreate
   // checks again after it, and warns then about a Compose file in the folder.
-  const managerCheck = containerStart.checkManager(deployment, { prompts, docker })
+  const manager = containerStart.resolveStartableManager(deployment, { prompts, docker })
 
-  if (!managerCheck) return 1
+  if (!manager) return 1
   // Checked before the pull too, so a taken port never costs a download;
   // the start checks again after it, since the pull can take minutes.
   const portFree = await containerStart.checkPort(
