@@ -25,17 +25,13 @@ const tryListen = (params: {
 }
 
 /**
- * The test for an empty address, which publishes on every address: it
- * listens on "::", which covers IPv4 too, or on "0.0.0.0" when the host has
- * no IPv6.
+ * The test for an empty address, which publishes on every address. It listens
+ * on both "::" and "0.0.0.0": macOS lets the first through while another
+ * program holds the second, and a host without IPv6 has only the second.
  */
 const isInUseOnEveryAddress = async (port: number): Promise<boolean> => {
-  const everyAddressError = await tryListen({ address: "::", port, ipv6Only: false })
-
-  if (everyAddressError === "EAFNOSUPPORT" || everyAddressError === "EADDRNOTAVAIL") {
-    return (await tryListen({ address: "0.0.0.0", port, ipv6Only: false })) === "EADDRINUSE"
-  }
-  return everyAddressError === "EADDRINUSE"
+  if ((await tryListen({ address: "::", port, ipv6Only: false })) === "EADDRINUSE") return true
+  return (await tryListen({ address: "0.0.0.0", port, ipv6Only: false })) === "EADDRINUSE"
 }
 
 /**
