@@ -680,8 +680,8 @@ On a Mac, don't use `docker start` here: it would create that empty folder.
    the old container would create the folder.
 
 **"container name vault-cortex already in use" from `docker compose up`.** A
-container from another setup method, such as the CLI, holds the name. Remove it with
-`docker rm -f vault-cortex` (your data stays in its volumes), then run
+container from another setup method, such as the CLI, holds the name. Remove it
+with `docker rm -f vault-cortex` (your data stays in its volumes), then run
 `docker compose up -d` again. Setting up a second vault? Give it its own name
 instead — see [Run more than one vault](#run-more-than-one-vault).
 

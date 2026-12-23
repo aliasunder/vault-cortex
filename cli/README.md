@@ -140,10 +140,9 @@ Shows the same settings chooser as [`init`](#init), pre-filled with your
 current values, saves your picks to `.env`, and offers to restart the
 container so they take effect.
 
-On a [Compose install](#compose-installs), `configure` stops before its first
-question, because Compose reads some `.env` values differently: edit `.env` by
-hand there. It also stops in a folder that holds a Compose file but no
-container the CLI started. Run [`start`](#start) there first.
+`configure` refuses a [Compose install](#compose-installs), because Compose
+reads some `.env` values differently: edit `.env` by hand. It also refuses
+beside a Compose file until [`start`](#start) has run there.
 
 Settings not in the chooser live in `.env` too: edit the value there, then
 run [`restart`](#restart). That's also how you clear a daily notes setting
@@ -216,8 +215,8 @@ This is the command the CLI's own guidance points to whenever the server
 isn't running — after [`down`](#down), or an `init` where the server wasn't
 started. It's the same cycle as [`restart`](#restart) under the name you'd
 look for: the install's existing container is replaced, and Docker pulls the
-server image automatically on a first start. `start` stops
-with an error, and leaves a running server alone, when:
+server image automatically on a first start. `start` stops with an error, and
+leaves a running server alone, when:
 
 - Docker Compose runs the install (see [Compose installs](#compose-installs))
 - the container keeps its data outside the CLI's volumes, as the remote guide's
@@ -272,9 +271,9 @@ npx vault-cortex@latest down
 
 Safe by design: your vault, search index, and `.env` settings all live
 outside the container, so nothing is lost. Start again any time with
-[`start`](#start). On a [Compose install](#compose-installs), `down` prints
-the `docker compose` command that starts it again. Running `down` when nothing is running is fine — it just tells
-you there's nothing to stop.
+[`start`](#start). On a [Compose install](#compose-installs), `down` prints the
+`docker compose` command that starts it again. Running `down` when nothing is
+running is fine — it just tells you there's nothing to stop.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
