@@ -746,12 +746,17 @@ describe("runRestart", () => {
     }
     const scripted = createScriptedPrompts()
 
-    await expect(
-      runRestart(
-        { dir: targetDir },
-        { prompts: scripted.prompts, docker: dockerRecordingRemoval, fetchFn: fetchOk },
-      ),
-    ).rejects.toThrow(new Error("EACCES: permission denied"))
+    const exitCode = await runRestart(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerRecordingRemoval, fetchFn: fetchOk },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      `Could not take the quotes off the values in ${join(targetDir, ".env")}: EACCES: permission denied\n` +
+        "Nothing was stopped or removed, so your current server, if any, is still running.\n" +
+        "Fix what the error names (a folder you can't write to, a full disk), then run this again.",
+    ])
     expect(removeCalls).toEqual([])
   })
 

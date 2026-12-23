@@ -459,6 +459,22 @@ export const buildPortTakenMessage = (params: {
   )
 }
 
+/**
+ * The error when start cannot rewrite .env without its quotes. The rewrite
+ * runs before any removal, so the user's current server keeps running.
+ */
+export const buildEnvUnquoteFailedMessage = (params: {
+  envFilePath: string
+  errorMessage: string
+}): string => {
+  const { envFilePath, errorMessage } = params
+  return (
+    `Could not take the quotes off the values in ${envFilePath}: ${errorMessage}\n` +
+    "Nothing was stopped or removed, so your current server, if any, is still running.\n" +
+    "Fix what the error names (a folder you can't write to, a full disk), then run this again."
+  )
+}
+
 /** The error after a failed `docker run`, whose own output is printed above it. */
 export const buildDockerRunFailedMessage = (targetDir: string): string => {
   return (

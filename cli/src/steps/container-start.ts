@@ -18,6 +18,7 @@ import {
 import {
   buildContainerRemovalFailedMessage,
   buildDockerRunFailedMessage,
+  buildEnvUnquoteFailedMessage,
   buildPortTakenMessage,
   buildServerAddressMessage,
   buildSetupModeMessage,
@@ -371,7 +372,13 @@ const start = async (
   // docker run --env-file keeps quotes as part of a value, so the .env's
   // quoted values are unquoted in place first. This runs before the removal,
   // so a .env that cannot be rewritten leaves the running container alone.
-  unquoteEnvFile(envFilePath)
+  try {
+    unquoteEnvFile(envFilePath)
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error)
+    prompts.error(buildEnvUnquoteFailedMessage({ envFilePath, errorMessage }))
+    return "not-started"
+  }
 
   if (!(await checkPort({ deployment }, deps))) return "not-started"
 

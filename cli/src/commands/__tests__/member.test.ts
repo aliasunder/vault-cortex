@@ -572,9 +572,38 @@ describe("runMemberAdd on a running install", () => {
 
   it("reports a start that throws, with the entry saved", async () => {
     const { targetDir, envFilePath } = makeInstall(
+      localEnv("# MEMBER_SECRETS=alex:<secret>,sam:<secret>"),
+    )
+    const { docker } = createMemberDocker({
+      lookups: [runningCli],
+      overrides: {
+        dockerRun: () => {
+          throw new Error("spawn docker ENOENT")
+        },
+      },
+    })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberAdd(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchOk, outputIsTerminal: true },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(readFileSync(envFilePath, "utf8")).toBe(localEnv(`MEMBER_SECRETS=alex:${NEW_SECRET}`))
+    expect(scripted.warnings).toEqual([
+      LOOPBACK_NOTE,
+      "Added alex to .env, but the start did not complete: spawn docker ENOENT\n" +
+        `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    ])
+  })
+
+  it("says the old server still runs when the start can't rewrite .env without its quotes", async () => {
+    const { targetDir, envFilePath } = makeInstall(
       localEnv(`# MEMBER_SECRETS=alex:<secret>,sam:<secret>\n${QUOTED_LINE}`),
     )
-    const { docker } = createMemberDocker({ lookups: [runningCli] })
+    const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
     const scripted = createScriptedPrompts()
     // The member write goes through replaceIfUnchanged, so this throws in the start's quote rewrite.
     vi.spyOn(envFile, "replace").mockImplementationOnce(() => {
@@ -594,9 +623,15 @@ describe("runMemberAdd on a running install", () => {
     expect(readFileSync(envFilePath, "utf8")).toBe(
       localEnv(`MEMBER_SECRETS=alex:${NEW_SECRET}\n${QUOTED_LINE}`),
     )
+    expect(calls).toEqual(["lookup:vault-cortex", "lookup:vault-cortex"])
+    expect(scripted.errors).toEqual([
+      `Could not take the quotes off the values in ${envFilePath}: EACCES: permission denied\n` +
+        "Nothing was stopped or removed, so your current server, if any, is still running.\n" +
+        "Fix what the error names (a folder you can't write to, a full disk), then run this again.",
+    ])
     expect(scripted.warnings).toEqual([
       LOOPBACK_NOTE,
-      "Added alex to .env, but the start did not complete: EACCES: permission denied\n" +
+      "Added alex to .env, but the server was not re-created. The old container still runs with the old settings.\n" +
         `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
     ])
   })
@@ -1952,18 +1987,16 @@ describe("runMemberRemove", () => {
   })
 
   it("reports a start that throws, with the removal saved", async () => {
-    const { targetDir, envFilePath } = makeInstall(
-      localEnv(`MEMBER_SECRETS=alex:${SECRET_A}\n${QUOTED_LINE}`),
-    )
-    const { docker } = createMemberDocker({ lookups: [runningCli] })
+    const { targetDir, envFilePath } = makeInstall(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`))
+    const { docker } = createMemberDocker({
+      lookups: [runningCli],
+      overrides: {
+        dockerRun: () => {
+          throw new Error("spawn docker ENOENT")
+        },
+      },
+    })
     const scripted = createScriptedPrompts()
-    // The member write goes through replaceIfUnchanged, so this throws in the start's quote rewrite.
-    vi.spyOn(envFile, "replace").mockImplementationOnce(() => {
-      throw new Error("EACCES: permission denied")
-    })
-    onTestFinished(() => {
-      vi.restoreAllMocks()
-    })
 
     const exitCode = await runMemberRemove(
       "alex",
@@ -1972,9 +2005,9 @@ describe("runMemberRemove", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(readFileSync(envFilePath, "utf8")).toBe(localEnv(`MEMBER_SECRETS=\n${QUOTED_LINE}`))
+    expect(readFileSync(envFilePath, "utf8")).toBe(localEnv("MEMBER_SECRETS="))
     expect(scripted.warnings).toEqual([
-      "Removed alex from .env, but the start did not complete: EACCES: permission denied\n" +
+      "Removed alex from .env, but the start did not complete: spawn docker ENOENT\n" +
         `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
     ])
   })
