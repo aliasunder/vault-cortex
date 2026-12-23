@@ -132,32 +132,41 @@ const createSeededRandom = (seed: number) => {
   }
 }
 
-/** Pages of about 10 KB each, mixing everything that changes the size of a rendition: headings of
- *  several sizes, code blocks, inline code, right-to-left lines, list markers, accented text,
- *  repeated links and pages with no text. */
+/** One page of about 99 KB, then pages of a line or two, so miscounting even a few bytes of a
+ *  rendition moves the page that reaches 100 KiB. The pages mix everything that changes a
+ *  rendition's size: headings of several sizes, code blocks, inline code, right-to-left lines, list
+ *  markers, accented text, repeated links and pages with no text. */
 const buildMixedPages = (seed: number, pageCount: number): StubPage[] => {
   const random = createSeededRandom(seed)
 
+  const buildMixedItem = (params: { lineIndex: number; wordCount: number }) => {
+    const { lineIndex, wordCount } = params
+    const text = random(20) === 0 ? "1." : `Línea ${lineIndex} ${"word ".repeat(wordCount)}`
+
+    return {
+      str: text,
+      x: 42 + random(3) * 20,
+      y: 2_000 - lineIndex * (random(8) === 0 ? 1 : 15),
+      width: text.length * 6,
+      height: 10,
+      fontSize: random(5) === 0 ? 12 + random(6) * 2 : 8 + random(2) * 2,
+      fontFamily: random(6) === 0 ? "monospace" : "sans-serif",
+      dir: random(15) === 0 ? "rtl" : "ltr",
+      hasEOL: true,
+    } satisfies StructuredTextItem
+  }
+
   return Array.from({ length: pageCount }, (_, pageIndex) => {
-    const linkUrls = Array.from({ length: random(4) }, () => `https://site.example/${random(40)}`)
+    const linkUrls = Array.from({ length: random(3) }, () => `https://site.example/${random(60)}`)
 
-    if (random(9) === 0) return { items: [], linkUrls }
-
-    const items = Array.from({ length: 130 }, (_unused, lineIndex): StructuredTextItem => {
-      const isHeading = random(12) === 0
-      const text = random(20) === 0 ? "1." : `Línea ${pageIndex}-${lineIndex} ${"word ".repeat(14)}`
-
-      return {
-        str: text,
-        x: 42 + random(3) * 20,
-        y: 2_000 - lineIndex * (random(8) === 0 ? 1 : 15),
-        width: text.length * 6,
-        height: 10,
-        fontSize: isHeading ? 12 + random(6) * 2 : 8 + random(2) * 2,
-        fontFamily: random(6) === 0 ? "monospace" : "sans-serif",
-        dir: random(15) === 0 ? "rtl" : "ltr",
-        hasEOL: true,
-      }
+    if (pageIndex === 0) {
+      const items = Array.from({ length: 138 }, (_unused, lineIndex) => {
+        return buildMixedItem({ lineIndex, wordCount: 150 })
+      })
+      return { items, linkUrls }
+    }
+    const items = Array.from({ length: random(3) }, (_unused, lineIndex) => {
+      return buildMixedItem({ lineIndex, wordCount: random(4) })
     })
     return { items, linkUrls }
   })
@@ -481,7 +490,7 @@ describe("extractPdfIndexText", () => {
   it.each(Array.from({ length: 12 }, (_, index) => ({ seed: index + 1 })))(
     "ends a read where the whole rendition of the pages so far first reaches the limit (seed $seed)",
     async ({ seed }) => {
-      const pages = buildMixedPages(seed, 16)
+      const pages = buildMixedPages(seed, 260)
       // The oracle: a full read of the first n pages, for every n
       const renditions: string[] = []
       for (const [pageIndex] of pages.entries()) {
