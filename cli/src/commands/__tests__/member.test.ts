@@ -283,6 +283,49 @@ describe("runMemberAdd on a running install", () => {
     expect(countOccurrences(allOutput(scripted), NEW_SECRET)).toBe(1)
   })
 
+  it("prints the hand-off before the restart, saying to wait for a server that may not come up", async () => {
+    const { targetDir } = makeInstall(localEnv())
+    const { docker, calls } = createMemberDocker({
+      lookups: [
+        runningCli,
+        {
+          kind: "found",
+          container: installContainer({ id: "new-created-id", state: "stopped" }),
+        },
+      ],
+      overrides: { dockerRun: () => false },
+    })
+    const scripted = createScriptedPrompts()
+    // Records each print in Docker's call log, so the log shows what came before the restart.
+    const prompts = {
+      ...scripted.prompts,
+      print: (message: string) => {
+        calls.push("print")
+        scripted.prompts.print(message)
+      },
+    }
+
+    const exitCode = await runMemberAdd(
+      "alex",
+      { dir: targetDir },
+      { prompts, docker, fetchFn: fetchOk, outputIsTerminal: true },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(calls).toEqual([
+      "lookup:vault-cortex",
+      "print",
+      "rm:vault-cortex",
+      "lookup:vault-cortex",
+    ])
+    expect(scripted.prints).toEqual([handOff("alex")])
+    expect(scripted.warnings).toEqual([
+      LOOPBACK_NOTE,
+      "Added alex to .env, but the server was not re-created. No server is running.\n" +
+        `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    ])
+  })
+
   it("says where the secret is saved instead of printing it when output is not a terminal", async () => {
     const { targetDir } = makeInstall(localEnv())
     const { docker } = createMemberDocker({ lookups: [runningCli] })
