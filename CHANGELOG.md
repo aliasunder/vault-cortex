@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.8.0] — 2026-12-23
+
+### Features
+
+- One-time upload links for files too large for base64 (#940)
+- Image and PDF writes through vault_write_file (#939)
+- **cli:** A list command for the installs on a machine (#945)
+
 ## [1.7.4] — 2026-12-21
 
 ### Features
