@@ -195,9 +195,6 @@ const SHELL_SAFE_WINDOWS_TEXT = /^[\p{L}\p{N}\p{M} ._,+=@~:/\\'’()[\]{}#&-]+$/
 /** Printed in place of a folder path that no single quoting keeps literal in every shell. */
 const INSTALL_FOLDER_PLACEHOLDER = "<install folder>"
 
-/** Printed in place of a member's name that no single quoting keeps literal in every shell. */
-export const MEMBER_NAME_PLACEHOLDER = "<name>"
-
 /**
  * Quotes a folder path or a member's name for the shell the user pastes a
  * printed command into: single quotes on macOS and Linux, and double quotes on
@@ -241,12 +238,6 @@ export const SETUP_GUIDE_URLS: Readonly<Record<Mode, string>> = {
 
 /** The guides' Updating section, followed by Restart and Stop: a Compose install's commands. */
 const UPDATING_SECTION = "#updating"
-
-/** The guides' Restart section, whose note says how a Compose install applies a changed .env. */
-export const RESTART_SECTION = "#restart"
-
-/** The guides' section on giving each person their own member secret. */
-export const SHARING_SECTION = "#sharing-a-vault-with-several-people"
 
 /** The guides' section on what an upload link needs and which files it takes. */
 const UPLOAD_LINKS_SECTION = "#upload-links"

@@ -65,8 +65,6 @@ export type MemberListDeps = {
   prompts: Prompts
 }
 
-export type { MemberChangeDeps }
-
 export type MemberAddDeps = MemberChangeDeps & {
   /** Whether standard output is a terminal; the secret is printed only to one. */
   outputIsTerminal: boolean
@@ -335,13 +333,13 @@ const showComposeMemberEntry = (
     currentRead.kind === "ok" ? currentRead.memberSecrets.map(({ name }) => name) : []
 
   // The owner pastes the entry after the listed ones.
-  const nameReadDifferently = pastedEntryHoldsComposeSpecialText({
+  const composeReadsNameDifferently = pastedEntryHoldsComposeSpecialText({
     entryText: memberName,
     listValue: install.envValues.get("MEMBER_SECRETS"),
     listedCount: listedNames.length,
   })
 
-  if (nameReadDifferently) {
+  if (composeReadsNameDifferently) {
     prompts.error(
       describeComposeSpecialMemberName({
         shownName: memberName,
