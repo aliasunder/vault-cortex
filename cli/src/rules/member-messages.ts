@@ -342,21 +342,19 @@ export const describeStoppedContainerRemovalFailed = (instanceName: string): str
 }
 
 /**
- * When the owner sends the hand-off: now, once the Compose entry below it is
- * applied, or once the server runs with the saved entry (Docker unavailable,
- * or no running container to re-create).
+ * When the owner sends the hand-off: once the Compose entry below it is
+ * applied, or once the server runs with the saved entry. A CLI install's
+ * hand-off prints before the restart, so it never says "now".
  */
-export type HandOffTiming = "now" | "once-applied" | "once-restarted"
+export type HandOffTiming = "once-applied" | "once-restarted"
 
 /** The hand-off's opening words, which say when to send. */
 const describeSendLead = (shownName: string, sendWhen: HandOffTiming): string => {
   switch (sendWhen) {
-    case "now":
-      return `Send ${shownName}`
     case "once-applied":
       return `Once the entry below is applied, send ${shownName}`
     case "once-restarted":
-      return `Once the server runs with the new entry, as the lines below say, send ${shownName}`
+      return `Once the server runs with the new entry (the lines after the secret say when), send ${shownName}`
   }
 }
 

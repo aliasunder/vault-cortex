@@ -206,12 +206,12 @@ const startWaysLines = (targetDir: string, mode: "local" | "remote" = "local"): 
   )
 }
 
-/** The hand-off's lead when the saved entry is not served yet (Docker unavailable, no running container). */
+/** The hand-off's lead on a CLI install, printed before the restart, whatever its outcome. */
 const onceRestartedLead = (name: string): string => {
-  return `Once the server runs with the new entry, as the lines below say, send ${name}`
+  return `Once the server runs with the new entry (the lines after the secret say when), send ${name}`
 }
 
-const handOff = (name: string, sendLead = `Send ${name}`): string => {
+const handOff = (name: string, sendLead = onceRestartedLead(name)): string => {
   return (
     `${sendLead} the address and secret below by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n` +
     `  Address: http://localhost:8000/mcp\n  Secret:\n    ${NEW_SECRET}`
@@ -734,7 +734,7 @@ describe("runMemberAdd on an install that does not run", () => {
     )
 
     expect(scripted.prints).toEqual([
-      "Once the server runs with the new entry, as the lines below say, send alex the address and secret below by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n" +
+      "Once the server runs with the new entry (the lines after the secret say when), send alex the address and secret below by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n" +
         `  Address: https://vault.example.com/mcp\n  Secret:\n    ${NEW_SECRET}`,
     ])
     expect(scripted.warnings).toEqual([])
@@ -756,7 +756,7 @@ describe("runMemberAdd on an install that does not run", () => {
     )
 
     expect(scripted.prints).toEqual([
-      "Once the server runs with the new entry, as the lines below say, send alex the address and secret below by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n" +
+      "Once the server runs with the new entry (the lines after the secret say when), send alex the address and secret below by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n" +
         `  Address: https://localhost:8443/mcp\n  Secret:\n    ${NEW_SECRET}`,
     ])
     expect(scripted.warnings).toEqual([
@@ -776,7 +776,7 @@ describe("runMemberAdd on an install that does not run", () => {
     )
 
     expect(scripted.prints).toEqual([
-      `Once the server runs with the new entry, as the lines below say, send alex the secret below, and the server's address (PUBLIC_URL in ${targetDir}/.env, then /mcp), by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n` +
+      `Once the server runs with the new entry (the lines after the secret say when), send alex the secret below, and the server's address (PUBLIC_URL in ${targetDir}/.env, then /mcp), by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n` +
         `  Secret:\n    ${NEW_SECRET}`,
     ])
     expect(scripted.warnings).toEqual([])

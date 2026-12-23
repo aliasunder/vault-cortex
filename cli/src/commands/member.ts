@@ -55,7 +55,7 @@ import {
 } from "../rules/messages.js"
 import { isVaultCortexImage } from "../rules/vault-cortex-image.js"
 import { requireInitializedDir, type InitializedDir } from "../steps/deployment.js"
-import { memberChange, type ContainerPlan, type MemberChangeDeps } from "../steps/member-change.js"
+import { memberChange, type MemberChangeDeps } from "../steps/member-change.js"
 
 export type MemberFlags = {
   dir?: string
@@ -432,17 +432,6 @@ const addMemberWithoutDocker = (
   return 0
 }
 
-const handOffTimingForPlan = (containerPlan: ContainerPlan): HandOffTiming => {
-  switch (containerPlan.kind) {
-    // Only a re-created running container serves the entry once this command ends.
-    case "restart":
-      return "now"
-    case "stopped":
-    case "no-container":
-      return "once-restarted"
-  }
-}
-
 /**
  * `member add` on a CLI install: writes the entry and re-creates a running
  * container so the server reads it. A stopped container is left alone, with a
@@ -485,7 +474,8 @@ const addMemberToCliInstall = async (
       shownName: memberName,
       secret: addition.secret,
       install,
-      sendWhen: handOffTimingForPlan(containerPlan),
+      // The restart runs after this, and can end with the server not running.
+      sendWhen: "once-restarted",
     },
     deps,
   )
