@@ -656,17 +656,23 @@ describe("searchUntilReranked", () => {
     expect(runSearch).toHaveBeenCalledTimes(2)
   })
 
-  it("returns the last search after two minutes without a reranked one", async () => {
-    // The clock passes the deadline during the first search, so the test waits for nothing.
+  it("repeats the search for two minutes, then returns the last one without a reranked result", async () => {
+    // Each search moves the clock, so the test waits only for the pause between the two.
     const clock = vi.spyOn(performance, "now").mockReturnValue(0)
     onTestFinished(() => clock.mockRestore())
-    const runSearch = vi.fn(async () => {
-      clock.mockReturnValue(120_000)
-      return { reranked: false }
-    })
+    const runSearch = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        clock.mockReturnValue(119_999)
+        return { attempt: 1, reranked: false }
+      })
+      .mockImplementationOnce(async () => {
+        clock.mockReturnValue(120_000)
+        return { attempt: 2, reranked: false }
+      })
 
-    expect(await searchUntilReranked(runSearch)).toEqual({ reranked: false })
-    expect(runSearch).toHaveBeenCalledTimes(1)
+    expect(await searchUntilReranked(runSearch)).toEqual({ attempt: 2, reranked: false })
+    expect(runSearch).toHaveBeenCalledTimes(2)
   })
 })
 

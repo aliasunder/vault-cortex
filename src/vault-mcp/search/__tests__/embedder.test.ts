@@ -148,6 +148,20 @@ describe("createEmbedder", () => {
 
       expect(await passage).toEqual(new Float32Array(384).fill(0.1))
     })
+
+    it("keeps a batch of passages waiting until the download ends", async () => {
+      const { finishDownload } = startDownload()
+      const embedder = createEmbedder(E5_SETTINGS, logger)
+      const passages = embedder.embedPassages(["First entry.", "Second entry."])
+
+      await vi.advanceTimersByTimeAsync(600_000)
+      finishDownload()
+
+      expect(await passages).toEqual([
+        new Float32Array(384).fill(0.1),
+        new Float32Array(384).fill(0.2),
+      ])
+    })
   })
 
   describe("text sent to the model", () => {

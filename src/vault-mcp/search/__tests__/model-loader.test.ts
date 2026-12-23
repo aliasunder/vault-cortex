@@ -145,7 +145,7 @@ describe("createModelLoader", () => {
   })
 
   describe("a model that is still downloading", () => {
-    /** Holds the download of the weights until the test finishes it. */
+    /** Holds the download of the weights until the test finishes or fails it. */
     const startDownload = () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
       onTestFinished(() => {
@@ -153,7 +153,10 @@ describe("createModelLoader", () => {
       })
       const download = Promise.withResolvers<typeof library.encoder>()
       library.loadEncoder.mockReturnValueOnce(download.promise)
-      return { finishDownload: () => download.resolve(library.encoder) }
+      return {
+        finishDownload: () => download.resolve(library.encoder),
+        failDownload: () => download.reject(new Error("model download failed")),
+      }
     }
 
     it("gives up on a query after 5 seconds and serves a later one from the same load", async () => {
@@ -176,6 +179,26 @@ describe("createModelLoader", () => {
         runModel: library.encoder,
       })
       expect(library.loadEncoder).toHaveBeenCalledTimes(1)
+    })
+
+    it("starts a new load for the next query when the download fails after a query gave up", async () => {
+      const { failDownload } = startDownload()
+      const loader = createLoader()
+      const refusal = expect(loader.getModelForQuery()).rejects.toThrow(
+        new Error("embedding model example/default-model is still loading"),
+      )
+      await vi.advanceTimersByTimeAsync(5_000)
+      await refusal
+
+      failDownload()
+      // The failure reaches the loader over a few promise turns.
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(await loader.getModelForQuery()).toEqual({
+        tokenizer: library.tokenizer,
+        runModel: library.encoder,
+      })
+      expect(library.loadEncoder).toHaveBeenCalledTimes(2)
     })
 
     it("leaves no timer running once a query has its model", async () => {
