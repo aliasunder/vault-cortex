@@ -3,8 +3,8 @@ import { describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { hostPort } from "../host-port.js"
 
-// Real sockets throughout; one test makes the next server's listen fail as on
-// a host without IPv6.
+// Real sockets, except where a test makes the next server's listen fail, or
+// succeed without holding the port.
 vi.mock("node:net", { spy: true })
 
 /** Listens on a port the OS picks on this address; undefined when the host lacks the address. */
@@ -44,7 +44,7 @@ const holdPort = async (address: string): Promise<number> => {
 const failNextListenWith = (errorCode: string): void => {
   const failingServer = createServer()
   // Counts start here, so a test can tell how many servers isInUse made: for
-  // an empty address, the failing "::" one and the 0.0.0.0 fallback.
+  // an empty address, the failing "::" one and the 0.0.0.0 one.
   vi.mocked(createServer).mockClear()
   // An own property, so only this server's listen fails: vi.spyOn would
   // replace Server.prototype.listen, which every server shares.
@@ -56,6 +56,19 @@ const failNextListenWith = (errorCode: string): void => {
     return failingServer
   }
   vi.mocked(createServer).mockImplementationOnce(() => failingServer)
+}
+
+/** Makes the next server isInUse creates listen without holding a port, as macOS lets "::" beside a 0.0.0.0 holder. */
+const letNextListenThrough = (): void => {
+  const passingServer = createServer()
+  vi.mocked(createServer).mockClear()
+  passingServer.listen = (...listenArgs: unknown[]) => {
+    const onListening = listenArgs.at(-1)
+
+    if (typeof onListening === "function") process.nextTick(() => onListening())
+    return passingServer
+  }
+  vi.mocked(createServer).mockImplementationOnce(() => passingServer)
 }
 
 /** Whether this host can listen on ::1; hosts without IPv6 skip that test. */
@@ -98,19 +111,24 @@ describe("hostPort.isInUse", () => {
     expect(await hostPort.isInUse({ address: "", port: heldPort })).toBe(true)
   })
 
+  it('finds a 0.0.0.0 holder for an empty address though the "::" listen succeeds, as on macOS', async () => {
+    const heldPort = await holdPort("0.0.0.0")
+    letNextListenThrough()
+
+    expect(await hostPort.isInUse({ address: "", port: heldPort })).toBe(true)
+    expect(vi.mocked(createServer)).toHaveBeenCalledTimes(2)
+  })
+
   it.each([
     { label: "without IPv6", errorCode: "EAFNOSUPPORT" },
     { label: "with IPv6 turned off", errorCode: "EADDRNOTAVAIL" },
-  ])(
-    "falls back to 0.0.0.0 for an empty address on a host $label, and finds its holder",
-    async ({ errorCode }) => {
-      const heldPort = await holdPort("0.0.0.0")
-      failNextListenWith(errorCode)
+  ])("finds a 0.0.0.0 holder for an empty address on a host $label", async ({ errorCode }) => {
+    const heldPort = await holdPort("0.0.0.0")
+    failNextListenWith(errorCode)
 
-      expect(await hostPort.isInUse({ address: "", port: heldPort })).toBe(true)
-      expect(vi.mocked(createServer)).toHaveBeenCalledTimes(2)
-    },
-  )
+    expect(await hostPort.isInUse({ address: "", port: heldPort })).toBe(true)
+    expect(vi.mocked(createServer)).toHaveBeenCalledTimes(2)
+  })
 
   it("reports a free port as free on a host without IPv6", async () => {
     const releasedServer = await listenOn("0.0.0.0")
