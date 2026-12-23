@@ -291,11 +291,9 @@ setting uses the same names as the remote quickstart's
 and `LOG_RETENTION_DAYS` for smaller disks — add it as a new environment
 variable.
 
-A later Blueprint sync, such as **Manual sync** on its page under **Blueprints**,
-puts back every value the Blueprint sets: `READONLY_MODE=true` becomes `false`,
-and a larger instance goes back to Standard. Your tokens, vault name, vault
-password and timezone stay, and so do variables you added. After a sync, check
-**Environment**, and the instance size under **Settings**.
+A Blueprint sync (**Manual sync** on the Blueprint's page) puts back the values
+it filled in, so `READONLY_MODE=true` becomes `false`, and the Standard instance
+size. After one, check **Environment** and **Settings**.
 
 Don't set `PUBLIC_URL` or `VAULT_PATH` — the container derives
 them from `STORAGE_ROOT` and Render's own address variable at every start.
