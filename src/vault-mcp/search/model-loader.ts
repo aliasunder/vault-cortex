@@ -45,6 +45,36 @@ export const createModelLoader = (
   // tokenizer again. A multilingual one takes about 100 MB of heap to parse, the background
   // embedding pass retries for every note, and each search retries the reranker.
   let loadedTokenizer: LoadedModel["tokenizer"] | null = null
+
+  const loadModel = async (): Promise<LoadedModel> => {
+    try {
+      const startMs = performance.now()
+      const transformers = await import("@huggingface/transformers")
+      const tokenizer = loadedTokenizer ?? (await transformers.AutoTokenizer.from_pretrained(model))
+      loadedTokenizer = tokenizer
+      const runModel = await transformers[modelClass].from_pretrained(model, {
+        dtype,
+        // Pin ONNX to 1 thread for every model. Its own default (0 = all
+        // cores) saturates the CPU on low-vCPU hosts, and the default models are
+        // too small for intra-op parallelism to offset thread dispatch overhead.
+        session_options: { intraOpNumThreads: 1, interOpNumThreads: 1 },
+      })
+      const elapsedMs = Math.round(performance.now() - startMs)
+      logger.info(`${modelRole} loaded`, { model, dtype, elapsedMs })
+      return { tokenizer, runModel }
+    } catch (error) {
+      logger.warn(`${modelRole} failed to load`, {
+        model,
+        dtype,
+        // createSearchModels redirects a default model's download from `main` to its commit,
+        // but the library's error text can still name `main`.
+        revision: model === defaultModelPin.model ? defaultModelPin.commit : "main",
+        error: describeError(error),
+      })
+      throw error
+    }
+  }
+
   // Set by the first call and kept once the model loads, so concurrent and later callers share
   // one load.
   let modelLoad: Promise<LoadedModel> | null = null
@@ -52,39 +82,14 @@ export const createModelLoader = (
   const getModel = async (): Promise<LoadedModel> => {
     if (modelLoad) return modelLoad
 
-    modelLoad = (async () => {
-      try {
-        const startMs = performance.now()
-        const transformers = await import("@huggingface/transformers")
-        const tokenizer =
-          loadedTokenizer ?? (await transformers.AutoTokenizer.from_pretrained(model))
-        loadedTokenizer = tokenizer
-        const runModel = await transformers[modelClass].from_pretrained(model, {
-          dtype,
-          // Pin ONNX to 1 thread for every model. Its own default (0 = all
-          // cores) saturates the CPU on low-vCPU hosts, and the default models are
-          // too small for intra-op parallelism to offset thread dispatch overhead.
-          session_options: { intraOpNumThreads: 1, interOpNumThreads: 1 },
-        })
-        const elapsedMs = Math.round(performance.now() - startMs)
-        logger.info(`${modelRole} loaded`, { model, dtype, elapsedMs })
-        return { tokenizer, runModel }
-      } catch (error) {
-        logger.warn(`${modelRole} failed to load`, {
-          model,
-          dtype,
-          // createSearchModels redirects a default model's download from `main` to its commit,
-          // but the library's error text can still name `main`.
-          revision: model === defaultModelPin.model ? defaultModelPin.commit : "main",
-          error: describeError(error),
-        })
-        // Allow retry on next call (e.g. transient network failure during download)
-        modelLoad = null
-        throw error
-      }
-    })()
-
-    return modelLoad
+    modelLoad = loadModel()
+    try {
+      return await modelLoad
+    } catch (error) {
+      // Allow retry on next call (e.g. transient network failure during download)
+      modelLoad = null
+      throw error
+    }
   }
 
   /** Throws when the model is still loading after QUERY_MODEL_WAIT_MS. The load goes on, so a later

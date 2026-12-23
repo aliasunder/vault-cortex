@@ -83,7 +83,7 @@ export type EvalSearchProblem = { level: "warn" | "error"; message: string }
  *  includes the reranker's download of about 23 MB. */
 export const RERANKER_WARM_UP_TIMEOUT_MS = 120_000
 
-const RERANKER_WARM_UP_POLL_MS = 1_000
+const PAUSE_BETWEEN_WARM_UP_SEARCHES_MS = 1_000
 
 /** Repeats a search until its results come back reranked, because the first one starts the
  *  reranker's download and a search goes on without a reranker that is still loading. Returns the
@@ -95,7 +95,7 @@ export const searchUntilReranked = async <Search extends Readonly<{ reranked: bo
   // let: the loop keeps only the latest search
   let latestSearch = await runSearch()
   while (!latestSearch.reranked && performance.now() < deadlineMs) {
-    await delay(RERANKER_WARM_UP_POLL_MS)
+    await delay(PAUSE_BETWEEN_WARM_UP_SEARCHES_MS)
     latestSearch = await runSearch()
   }
   return latestSearch

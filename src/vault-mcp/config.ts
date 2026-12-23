@@ -136,7 +136,7 @@ const parseModelId = (
   env: Record<string, string | undefined>,
   { name, defaultModel }: { name: string; defaultModel: string },
 ): string => {
-  const model = env[name]?.trim() || defaultModel
+  const model = readBlankAsUnset(env, name).default(defaultModel).asString()
 
   if (!HUGGING_FACE_MODEL_ID_RE.test(model)) {
     throw new Error(
@@ -167,8 +167,12 @@ const parseEmbedderSettings = (env: Record<string, string | undefined>): Embedde
   return {
     model,
     dimensions,
-    queryPrefix: env.EMBEDDING_QUERY_PREFIX?.trim() || DEFAULT_EMBEDDER_SETTINGS.queryPrefix,
-    passagePrefix: env.EMBEDDING_PASSAGE_PREFIX?.trim() || DEFAULT_EMBEDDER_SETTINGS.passagePrefix,
+    queryPrefix: readBlankAsUnset(env, "EMBEDDING_QUERY_PREFIX")
+      .default(DEFAULT_EMBEDDER_SETTINGS.queryPrefix)
+      .asString(),
+    passagePrefix: readBlankAsUnset(env, "EMBEDDING_PASSAGE_PREFIX")
+      .default(DEFAULT_EMBEDDER_SETTINGS.passagePrefix)
+      .asString(),
   }
 }
 
@@ -182,7 +186,7 @@ const parseRerankerSettings = (env: Record<string, string | undefined>): Reranke
     }),
     dtype: readBlankAsUnset(env, "RERANKER_DTYPE")
       .default(DEFAULT_RERANKER_SETTINGS.dtype)
-      .asEnum([...RERANKER_DTYPES]),
+      .asEnum(RERANKER_DTYPES),
   }
 }
 

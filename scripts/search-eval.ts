@@ -312,7 +312,7 @@ const main = async (): Promise<void> => {
 
   if (probe.search_mode !== "hybrid" || !probe.reranked) {
     throw new Error(
-      `probe query ran search_mode=${probe.search_mode} reranked=${String(probe.reranked)} — expected hybrid + reranked (is the index fully embedded?)`,
+      `probe query ran search_mode=${probe.search_mode} reranked=${String(probe.reranked)} — expected hybrid + reranked (is the index fully embedded, and did the reranker load?)`,
     )
   }
 
