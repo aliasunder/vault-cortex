@@ -1678,6 +1678,18 @@ describe("lookUpComposeProjectReading", () => {
     expect(createDockerRunner().lookUpComposeProjectReading(linkDir)).toBe("unknown")
   })
 
+  it("reads the search as unknown when the listing for the link's own path fails and the folder it points to has none", () => {
+    const installDir = makeInstallFolder()
+    const linkDir = `${installDir}-link`
+    symlinkSync(installDir, linkDir)
+    onTestFinished(() => {
+      rmSync(linkDir, { force: true })
+    })
+    installFakeDocker(`case "$*" in *"working_dir=${linkDir}") exit 1;; esac; exit 0`)
+
+    expect(createDockerRunner().lookUpComposeProjectReading(linkDir)).toBe("unknown")
+  })
+
   it("keeps the labels inspect printed when it exits 1 for a container removed after the listing", () => {
     const installDir = makeInstallFolder()
     installFakeDocker(
