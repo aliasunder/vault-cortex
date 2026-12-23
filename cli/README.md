@@ -148,7 +148,8 @@ Use `--dir <path>` if your config isn't in `./vault-cortex`.
 ## member
 
 Give each person who shares your vault their own secret; removing one signs out
-only them.
+only them. Every person has full access to the vault, and `add` and `remove`
+restart a running server.
 
 ```bash
 npx vault-cortex@latest member add alex
