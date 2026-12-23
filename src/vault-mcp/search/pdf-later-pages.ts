@@ -98,7 +98,7 @@ export const createPdfLaterPagesReader = (params: {
 
   return async (pdf, logger) => {
     // The startup pass publishes every PDF's first read before it reads on in any of them, so this
-    // PDF can have changed since its own
+    // PDF can have changed since its own first read
     if (!pdf.nextPage || !isRowCurrent(pdf)) return
 
     // Both advance with each read
