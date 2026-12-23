@@ -12,6 +12,7 @@ import {
   type InspectedMount,
   type InstallContainer,
   type InstallVolumeMount,
+  type Mode,
 } from "../adapters/docker.js"
 import type { Prompts } from "../adapters/prompts.js"
 import {
@@ -65,13 +66,25 @@ const holdsInstallVolume = (
   })
 }
 
+/** Whether these mounts hold every named volume a CLI run would give this install, so re-creating its container keeps the data. */
+export const keepsDataOnInstallVolumes = (params: {
+  mode: Mode
+  instanceName: string
+  mounts: ReadonlyArray<InspectedMount>
+}): boolean => {
+  const { mode, instanceName, mounts } = params
+  return instanceVolumeMounts({ mode, instanceName }).every((installVolume) => {
+    return holdsInstallVolume(mounts, installVolume)
+  })
+}
+
 /** The answer when a container holds the install's name, which decides whatever files the folder holds. */
 const resolveFromContainer = (
   params: { install: InstallIdentity; container: InstallContainer },
   prompts: Prompts,
 ): InstallManager | undefined => {
   const { install, container } = params
-  const { instanceName, envFilePath } = install
+  const { mode, instanceName, envFilePath } = install
 
   if (!isVaultCortexImage(container.image)) {
     prompts.error(
@@ -82,11 +95,9 @@ const resolveFromContainer = (
   if (container.installFolder?.managedBy === "compose") {
     return { kind: "compose", evidence: "container", container }
   }
-  const keepsDataOnInstallVolumes = instanceVolumeMounts(install).every((installVolume) => {
-    return holdsInstallVolume(container.mounts, installVolume)
-  })
+  const canRecreate = keepsDataOnInstallVolumes({ mode, instanceName, mounts: container.mounts })
 
-  return { kind: keepsDataOnInstallVolumes ? "cli" : "other-storage", container }
+  return { kind: canRecreate ? "cli" : "other-storage", container }
 }
 
 /** The answer when no container holds the install's name. */

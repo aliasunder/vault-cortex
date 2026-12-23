@@ -4136,6 +4136,33 @@ describe("runInit names the installs already on the machine", () => {
     ])
   })
 
+  it("offers no reuse of a name a container on other storage holds", async () => {
+    const scripted = createScriptedPrompts(["work", "8001", [], false])
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: makeTargetDir() },
+      {
+        prompts: scripted.prompts,
+        docker: {
+          ...dockerReadyEmptyHost,
+          lookUpInstallContainer: (instanceName) => {
+            return instanceName === "vault-cortex"
+              ? { kind: "found", container: cliContainer(instanceName, { mounts: [] }) }
+              : { kind: "none" }
+          },
+        },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.warnings).toEqual([
+      "An install named \"vault-cortex\" already exists on this machine, and its container doesn't keep its data on the volumes a local CLI install uses, so init can't reuse that data. This install needs another name.\n" +
+        "To use that install instead, press Ctrl-C.",
+    ])
+    expect(scripted.asked[0]).toBe(NAME_QUESTION)
+  })
+
   it("names the other installs before setting up a new one under a free name", async () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([[], false])
@@ -4410,6 +4437,13 @@ describe("runInit's start offer on an install the CLI does not run", () => {
     expect(exitCode).toBe(0)
     expect(recording.calls).toEqual([])
     expect(scripted.prints[0]).toContain("\nStart the server as the lines above show.\n")
+    // The start offer refused this install, and so would each of these commands.
+    expect(scripted.prints[0]).toContain(
+      "Change settings and update the server as the setup guide shows:\n" +
+        "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#configuration\n" +
+        "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#updating\n",
+    )
+    expect(scripted.prints[0]).not.toMatch(/vault-cortex@latest (configure|restart|upgrade)/)
   })
 
   it("warns beside a Compose file, and its question defaults to no", async () => {

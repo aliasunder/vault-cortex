@@ -224,7 +224,6 @@ your current server keeps running, when:
   would start without that data
 - a container of another app holds the install's name; the error names it
 - another program or container already uses the install's port
-- Docker doesn't say which containers or ports are in use
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
@@ -273,7 +272,8 @@ npx vault-cortex@latest down
 
 Safe by design: your vault, search index, and `.env` settings all live
 outside the container, so nothing is lost. Start again any time with
-[`start`](#start). Running `down` when nothing is running is fine — it
+[`start`](#start), or as `down` prints when the CLI doesn't run the install.
+Running `down` when nothing is running is fine — it
 just tells you there's nothing to stop.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.

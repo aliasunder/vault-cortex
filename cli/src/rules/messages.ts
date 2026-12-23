@@ -421,6 +421,21 @@ export const describeComposeHeldName = (params: {
   ].join("\n")
 }
 
+/**
+ * Said by init when a container that is not on the volumes this install would
+ * mount holds the name, before it asks for another one.
+ */
+export const describeOtherStorageHeldName = (params: {
+  requestedName: string
+  mode: Mode
+}): string => {
+  const { requestedName, mode } = params
+  return (
+    `An install named "${requestedName}" already exists on this machine, and its container doesn't keep its data on the volumes a ${mode} CLI install uses, so init can't reuse that data. This install needs another name.\n` +
+    "To use that install instead, press Ctrl-C."
+  )
+}
+
 /** Printed in place of init's start offer when Docker could not check the install's name. */
 export const describeUncheckedNameStart = (params: {
   instanceName: string
@@ -1074,9 +1089,23 @@ const updateGuidance = (targetDir: string): string => {
   ${vaultCortexCommand("upgrade", targetDir)}`
 }
 
-/** The connect messages' Settings section. The list names what the configure chooser offers in each mode. */
-const settingsGuidance = (params: { targetDir: string; mode: Mode }): string => {
-  const { targetDir, mode } = params
+/**
+ * The connect messages' Settings section. The list names what the configure
+ * chooser offers in each mode. An install the CLI's start refused gets the
+ * guide instead, because configure, restart and upgrade refuse it too.
+ */
+const settingsGuidance = (params: {
+  targetDir: string
+  mode: Mode
+  startStatus: StartOfferStatus
+}): string => {
+  const { targetDir, mode, startStatus } = params
+
+  if (startStatus === "compose-install" || startStatus === "other-storage") {
+    return `Change settings and update the server as the setup guide shows:
+  ${SETUP_GUIDE_URLS[mode]}${CONFIGURATION_SECTION}
+  ${SETUP_GUIDE_URLS[mode]}${UPDATING_SECTION}`
+  }
   const lastSettings = mode === "remote" ? "timezone, sync direction" : "timezone"
 
   return `Adjust optional settings (memory layer and folder, daily notes
@@ -1167,7 +1196,7 @@ ${nonOauthBlocks}
 
 ${sectionRule("Settings")}
 
-${settingsGuidance({ targetDir, mode: "local" })}
+${settingsGuidance({ targetDir, mode: "local", startStatus })}
 
 Full docs: https://github.com/aliasunder/vault-cortex
 
@@ -1245,7 +1274,7 @@ ${remoteHealthCheckBlock(`${publicUrl}/healthz`, startStatus)}
 
 ${sectionRule("Settings")}
 
-${settingsGuidance({ targetDir, mode: "remote" })}
+${settingsGuidance({ targetDir, mode: "remote", startStatus })}
 
 For HTTPS options (API Gateway, Caddy, Cloudflare Tunnel), see:
 ${SETUP_GUIDE_URLS.remote}#https-access

@@ -27,6 +27,7 @@ import {
   describeComposeHeldName,
   describeEnvFix,
   describeOtherInstalls,
+  describeOtherStorageHeldName,
   OTHER_FOLDER_HINT,
   vaultCortexCommand,
 } from "../rules/messages.js"
@@ -40,6 +41,7 @@ import {
   type PortsInUse,
 } from "../rules/ports.js"
 import { isVaultCortexImage } from "../rules/vault-cortex-image.js"
+import { keepsDataOnInstallVolumes } from "./install-manager.js"
 import { askFreePort, choosePort, readPortsOfOtherContainers } from "./port-prompt.js"
 
 export type InstanceIdentityFlags = {
@@ -237,11 +239,13 @@ const nameInUseWithYesFlagMessage = (instanceName: string): string => {
  * How a new install goes on when its name is already in use:
  * - --instance-name names the install whose data to reuse;
  * - another app's container holds no install's data, so the install takes its own name;
- * - so does one whose name a Compose container holds, until its project is stopped;
+ * - so does one whose name a Compose container holds, until its project is stopped,
+ *   and one whose name a container on other storage holds, because start refuses both;
  * - otherwise the user picks.
  */
 const chooseInUseNameAction = async (
   params: {
+    mode: Mode
     requestedName: string
     instanceNameFlagged: boolean
     /** The container that holds the name; undefined when only its volumes are left. */
@@ -249,7 +253,7 @@ const chooseInUseNameAction = async (
   },
   prompts: Prompts,
 ): Promise<"reuse" | "own-name"> => {
-  const { requestedName, instanceNameFlagged, container } = params
+  const { mode, requestedName, instanceNameFlagged, container } = params
 
   if (instanceNameFlagged) {
     prompts.log(`Reusing the data of the existing "${requestedName}" install.`)
@@ -259,7 +263,6 @@ const chooseInUseNameAction = async (
   const existingInstall = buildContainerInstalls(container ? [container] : []).at(0)
   const existingFolder = existingInstall?.installFolder
 
-  // Reusing its data would replace Compose's container, which start refuses.
   if (existingInstall && existingFolder?.managedBy === "compose") {
     prompts.warn(
       describeComposeHeldName({
@@ -268,6 +271,14 @@ const chooseInUseNameAction = async (
         mode: existingInstall.mode,
       }),
     )
+    return "own-name"
+  }
+  const dataIsElsewhere =
+    container &&
+    !keepsDataOnInstallVolumes({ mode, instanceName: requestedName, mounts: container.mounts })
+
+  if (dataIsElsewhere) {
+    prompts.warn(describeOtherStorageHeldName({ requestedName, mode }))
     return "own-name"
   }
 
@@ -455,7 +466,7 @@ const resolveTakenName = async (
   deps: { prompts: Prompts; docker: DockerRunner },
 ): Promise<InstanceIdentityResult> => {
   const { context, requestedName, container } = params
-  const { flags } = context
+  const { mode, flags } = context
   const { prompts } = deps
 
   if (container && !isVaultCortexImage(container.image)) {
@@ -474,7 +485,7 @@ const resolveTakenName = async (
     return { kind: "exit" }
   }
   const nameAction = await chooseInUseNameAction(
-    { requestedName, instanceNameFlagged: Boolean(flags.instanceName), container },
+    { mode, requestedName, instanceNameFlagged: Boolean(flags.instanceName), container },
     prompts,
   )
 
