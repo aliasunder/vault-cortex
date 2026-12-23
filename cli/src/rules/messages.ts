@@ -210,11 +210,17 @@ export const vaultCortexCommand = (
   return `npx vault-cortex@latest ${command}${dirOption}`
 }
 
-/** Each mode's setup guide, whose Updating, Restart and Stop sections give a Compose install's commands. */
+/** Each mode's setup guide, which covers both CLI and Compose installs. */
 const SETUP_GUIDE_URLS: Readonly<Record<Mode, string>> = {
-  local: "https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#updating",
-  remote: "https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#updating",
+  local: "https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md",
+  remote: "https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md",
 }
+
+/** The guides' Updating section, followed by Restart and Stop: a Compose install's commands. */
+const UPDATING_SECTION = "#updating"
+
+/** The guides' section on what an upload link needs and which files it takes. */
+const UPLOAD_LINKS_SECTION = "#upload-links"
 
 const ALL_MODES: ReadonlyArray<Mode> = ["local", "remote"]
 
@@ -230,11 +236,28 @@ export const describeComposeManagement = (
   const guideModes = installModes.includes("unknown")
     ? ALL_MODES
     : ALL_MODES.filter((mode) => installModes.includes(mode))
-  const guideLines = guideModes.map((mode) => `  ${`${mode}:`.padEnd(8)}${SETUP_GUIDE_URLS[mode]}`)
+  const guideLines = guideModes.map((mode) => {
+    const modeLabel = `${mode}:`.padEnd(8)
+    return `  ${modeLabel}${SETUP_GUIDE_URLS[mode]}${UPDATING_SECTION}`
+  })
   return [
     "The vault-cortex commands can't manage a Compose install. Run docker compose in its folder, as the Updating, Restart and Stop sections of its setup guide show:",
     ...guideLines,
   ].join("\n")
+}
+
+/**
+ * Printed when the user turns upload links on: a saved yes gives the agent no
+ * tool while another setting or an older image hides it. The address ends the
+ * text so that no punctuation joins the link.
+ */
+export const describeUploadLinksEnabled = (mode: Mode): string => {
+  return `If your agent doesn't get the vault_get_upload_link tool, check that:
+  - file tools are on and read-only mode is off
+  - DISABLED_TOOLS names neither that tool nor vault_write_file
+  - the server is on the latest release
+What an upload needs:
+  ${SETUP_GUIDE_URLS[mode]}${UPLOAD_LINKS_SECTION}`
 }
 
 /**
@@ -636,8 +659,8 @@ const settingsGuidance = (params: { targetDir: string; mode: Mode }): string => 
   const lastSettings = mode === "remote" ? "timezone, sync direction" : "timezone"
 
   return `Adjust optional settings (memory layer and folder, daily notes
-folder and format, file tools, read-only mode, semantic search, port,
-${lastSettings}):
+folder and format, file tools, upload links, read-only mode, semantic
+search, port, ${lastSettings}):
   ${vaultCortexCommand("configure", targetDir)}
 
 ${editEnvGuidance(targetDir)}

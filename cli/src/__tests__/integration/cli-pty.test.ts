@@ -162,9 +162,9 @@ describe("init local", () => {
   it("navigates optional settings with selections", async () => {
     const { vaultDir, configDir } = createPtyWorkDir()
 
-    // PORT is index 7, TZ is index 8 in the settings list.
-    // Navigate: 7× down to PORT, space to select, 1× down to TZ, space to select, enter.
-    const downToPort = DOWN.repeat(7)
+    // PORT is index 8, TZ is index 9 in the settings list.
+    // Navigate: 8× down to PORT, space to select, 1× down to TZ, space to select, enter.
+    const downToPort = DOWN.repeat(8)
     const selectPortDownToTz = " " + DOWN
     const selectTzAndSubmit = " \r"
 
@@ -316,8 +316,8 @@ describe("configure", () => {
     const { vaultDir, configDir } = createPtyWorkDir()
     seedEnv({ configDir, vaultDir })
 
-    // READONLY_MODE is index 5 in the settings list: 5× down, space, enter
-    const navigateToReadonly = DOWN.repeat(5) + " \r"
+    // READONLY_MODE is index 6 in the settings list: 6× down, space, enter
+    const navigateToReadonly = DOWN.repeat(6) + " \r"
 
     const prompts: PtyPrompt[] = [
       {
@@ -341,6 +341,37 @@ describe("configure", () => {
 
     const envContent = readFileSync(join(configDir, ".env"), "utf8")
     expect(envContent).toContain("READONLY_MODE=true")
+  })
+
+  it("turns upload links on in a .env that has no line for them, and prints the guide", async () => {
+    const { vaultDir, configDir } = createPtyWorkDir()
+    seedEnv({ configDir, vaultDir })
+
+    // UPLOAD_LINKS_ENABLED is index 5 in the settings list: 5× down, space, enter
+    const navigateToUploadLinks = DOWN.repeat(5) + " \r"
+
+    const prompts: PtyPrompt[] = [
+      {
+        match: "Any optional settings",
+        send: navigateToUploadLinks,
+        label: "select UPLOAD_LINKS_ENABLED",
+      },
+      { match: "Enable upload links", send: "y\r", label: "upload links → yes" },
+      { match: "Restart the container", send: "n\r", label: "restart → no" },
+    ]
+
+    const result = await drivePty({
+      args: ["configure", "--dir", configDir],
+      workDir: vaultDir,
+      prompts,
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.promptsAnswered).toBe(result.totalPrompts)
+    expect(result.transcript).toContain("deploy/local/README.md#upload-links")
+
+    const envContent = readFileSync(join(configDir, ".env"), "utf8")
+    expect(envContent.match(/^UPLOAD_LINKS_ENABLED=.*$/gm)).toEqual(["UPLOAD_LINKS_ENABLED=true"])
   })
 })
 

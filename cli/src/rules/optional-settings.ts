@@ -3,6 +3,7 @@
 import type { Mode } from "../adapters/docker.js"
 import type { SelectOption } from "../adapters/prompts.js"
 import { readEnvValue, type EnvValues } from "./env-values.js"
+import { describeUploadLinksEnabled } from "./messages.js"
 import { DEFAULT_PORT } from "./ports.js"
 
 type OptionalSettingBase = {
@@ -33,6 +34,8 @@ export type OptionalSetting =
       /** The server's default when the var is unset — seeds the confirm for
        *  an unset toggle. Omitted means enabled (the common case). */
       defaultEnabled?: boolean
+      /** Advice printed once the user turns the toggle on, for a setting a yes alone may not make work. */
+      describeAfterEnabling?: (mode: Mode) => string
     })
   | (OptionalSettingBase & { kind: "port" })
   | (OptionalSettingBase & { kind: "timezone" })
@@ -138,6 +141,16 @@ const OPTIONAL_SETTINGS: OptionalSetting[] = [
     label: "File tools",
     question:
       "Enable file tools (read images and PDFs, read and write other non-Markdown files, and move or delete any of them)?",
+  },
+  {
+    kind: "toggle",
+    name: "UPLOAD_LINKS_ENABLED",
+    label: "Upload links",
+    question:
+      "Enable upload links (an agent that can run commands sends a large image, PDF or text file straight to the vault; anyone holding a link's one-time code can write that one file)?",
+    defaultEnabled: false,
+    requiresToggle: "FILE_TOOLS_ENABLED",
+    describeAfterEnabling: describeUploadLinksEnabled,
   },
   {
     kind: "toggle",

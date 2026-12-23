@@ -212,6 +212,10 @@ export const askOptionalSettings = async (
       continue
     }
     overrides[setting.name] = value
+
+    const turnedOn = setting.kind === "toggle" && value === "true"
+
+    if (turnedOn && setting.describeAfterEnabling) prompts.log(setting.describeAfterEnabling(mode))
   }
   return overrides
 }

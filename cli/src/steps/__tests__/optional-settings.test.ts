@@ -18,6 +18,7 @@ describe("askOptionalSettings chooser", () => {
       "DAILY_NOTES_FOLDER",
       "DAILY_NOTES_FORMAT",
       "FILE_TOOLS_ENABLED",
+      "UPLOAD_LINKS_ENABLED",
       "READONLY_MODE",
       "EMBEDDING_ENABLED",
       "PORT",
@@ -39,6 +40,7 @@ describe("askOptionalSettings chooser", () => {
       "DAILY_NOTES_FOLDER",
       "DAILY_NOTES_FORMAT",
       "FILE_TOOLS_ENABLED",
+      "UPLOAD_LINKS_ENABLED",
       "READONLY_MODE",
       "EMBEDDING_ENABLED",
       "PORT",
@@ -61,6 +63,7 @@ describe("askOptionalSettings chooser", () => {
       "DAILY_NOTES_FOLDER · currently not set",
       "DAILY_NOTES_FORMAT · currently not set",
       "FILE_TOOLS_ENABLED · currently not set",
+      "UPLOAD_LINKS_ENABLED · currently not set",
       "READONLY_MODE · currently not set",
       "EMBEDDING_ENABLED · currently not set",
       "PORT · currently 9000",
@@ -99,6 +102,22 @@ describe("askOptionalSettings chooser", () => {
     )
     expect(memoryFolderOption?.hint).toBe(
       "MEMORY_DIR · currently not set · not used while Memory layer is off",
+    )
+  })
+
+  it("notes that upload links are not used while file tools are off", async () => {
+    const scripted = createScriptedPrompts([[]])
+
+    await askOptionalSettings(
+      { portsInUse: new Map(), mode: "local", envContent: "FILE_TOOLS_ENABLED=false\n" },
+      scripted.prompts,
+    )
+
+    const uploadLinksOption = scripted.multiselectCalls[0].options.find(
+      (option) => option.value === "UPLOAD_LINKS_ENABLED",
+    )
+    expect(uploadLinksOption?.hint).toBe(
+      "UPLOAD_LINKS_ENABLED · currently not set · not used while File tools is off",
     )
   })
 
@@ -205,6 +224,69 @@ describe("askOptionalSettings per-setting prompts", () => {
     expect(overrides).toEqual({})
     expect(scripted.logs).toEqual(["Kept the current value (true)."])
   })
+
+  it.each([
+    {
+      mode: "local" as const,
+      guideUrl:
+        "https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#upload-links",
+    },
+    {
+      mode: "remote" as const,
+      guideUrl:
+        "https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#upload-links",
+    },
+  ])(
+    "asks about upload links from No, then prints what the tool needs and the $mode guide after a yes",
+    async ({ mode, guideUrl }) => {
+      const scripted = createScriptedPrompts([["UPLOAD_LINKS_ENABLED"], true])
+
+      const overrides = await askOptionalSettings(
+        { portsInUse: new Map(), mode, envContent: "" },
+        scripted.prompts,
+      )
+
+      expect(scripted.confirmCalls).toEqual([
+        {
+          message:
+            "Enable upload links (an agent that can run commands sends a large image, PDF or text file straight to the vault; anyone holding a link's one-time code can write that one file)?",
+          initialValue: false,
+        },
+      ])
+      expect(overrides).toEqual({ UPLOAD_LINKS_ENABLED: "true" })
+      expect(scripted.logs).toEqual([
+        `If your agent doesn't get the vault_get_upload_link tool, check that:
+  - file tools are on and read-only mode is off
+  - DISABLED_TOOLS names neither that tool nor vault_write_file
+  - the server is on the latest release
+What an upload needs:
+  ${guideUrl}`,
+      ])
+    },
+  )
+
+  it.each([
+    { label: "left off", envContent: "", overrides: {}, logs: ["Kept the current value (false)."] },
+    {
+      label: "turned off",
+      envContent: "UPLOAD_LINKS_ENABLED=true\n",
+      overrides: { UPLOAD_LINKS_ENABLED: "false" },
+      logs: [],
+    },
+  ])(
+    "prints no upload links advice when the setting is $label",
+    async ({ envContent, overrides: expectedOverrides, logs }) => {
+      const scripted = createScriptedPrompts([["UPLOAD_LINKS_ENABLED"], false])
+
+      const overrides = await askOptionalSettings(
+        { portsInUse: new Map(), mode: "local", envContent },
+        scripted.prompts,
+      )
+
+      expect(overrides).toEqual(expectedOverrides)
+      expect(scripted.logs).toEqual(logs)
+    },
+  )
 
   it("offers the three Sync modes the client accepts, seeded with the default when the var is absent", async () => {
     const scripted = createScriptedPrompts([["SYNC_MODE"], "pull-only"])
