@@ -419,8 +419,8 @@ this computer, even after
 
 A tunnel or proxy in front of the server (see
 [Sharing](#sharing-a-vault-with-several-people)) must accept a body up to
-`MAX_FILE_BYTES` for an image or PDF, and at least 5 MiB, which every MCP
-request also needs. nginx refuses a body over 1 MB until you raise
+`MAX_FILE_BYTES` for an image or PDF, and up to 5 MiB for a text file or a large
+MCP request. nginx refuses a body over 1 MB until you raise
 `client_max_body_size`.
 
 When the proxy's limit is below `MAX_FILE_BYTES` and you can't raise it, set

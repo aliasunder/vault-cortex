@@ -740,13 +740,13 @@ In claude.ai, first add your server's domain under Settings → Capabilities →
 Allowed websites, or the agent's `curl` cannot reach it.
 
 A proxy in front of the server must accept a body up to `MAX_FILE_BYTES` for an
-image or PDF, and at least 5 MiB, which every MCP request also needs:
+image or PDF, and up to 5 MiB for a text file or a large MCP request:
 
-- API Gateway refuses a request over 10 MB, or one that takes over 30 seconds.
-- nginx refuses a body over 1 MB until you raise `client_max_body_size`.
 - Cloudflare's proxy and Tunnel refuse a body over 100 MB on the Free and Pro
   plans
   ([Error 413](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/)).
+- API Gateway refuses a request over 10 MB, or one that takes over 30 seconds.
+- nginx refuses a body over 1 MB until you raise `client_max_body_size`.
 
 When your proxy's limit is below `MAX_FILE_BYTES` and you can't raise it, set
 `PROXY_MAX_BODY_BYTES` to that limit in bytes: links then take an image or PDF
