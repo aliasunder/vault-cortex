@@ -541,6 +541,38 @@ describe("runConfigure with picked settings", () => {
     ])
   })
 
+  it("keeps the saved change and exits 1 when Docker doesn't give its port list", async () => {
+    const targetDir = makeTempTargetDir()
+    const envFilePath = writeLocalEnv(targetDir)
+    const { docker, calls } = createRecordingDocker()
+    const scripted = createScriptedPrompts([
+      ["MEMORY_ENABLED"],
+      false, // disable the memory layer
+      true, // restart now
+    ])
+
+    const exitCode = await runConfigure(
+      { dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: { ...docker, publishedHostPorts: () => undefined },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      "Docker did not say which ports its containers publish, so the CLI can't tell whether port 8000 is free.\n" +
+        "Your current server, if any, is still running.\n" +
+        "Check that Docker is working, then run:\n" +
+        `  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    ])
+    expect(calls.filter((call) => !call.startsWith("inspect:"))).toEqual([])
+    expect(readFileSync(envFilePath, "utf8")).toBe(
+      LOCAL_ENV_CONTENT.replace("MEMORY_ENABLED=true", "MEMORY_ENABLED=false"),
+    )
+  })
+
   it("keeps the saved change and exits 1 when the vault folder is missing", async () => {
     const targetDir = makeTempTargetDir()
     const envFilePath = join(targetDir, ".env")

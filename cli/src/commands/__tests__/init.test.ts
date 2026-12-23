@@ -4407,6 +4407,31 @@ describe("runInit's start offer on an install the CLI does not run", () => {
     true, // overwrite the existing file
   ]
 
+  it("writes the .env, then starts nothing when Docker doesn't give its port list", async () => {
+    const { vaultDir, targetDir } = writeExistingInstall()
+    const recording = createRecordingDocker()
+    const scripted = createScriptedPrompts([...RERUN_ANSWERS, true]) // start the server now
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: vaultDir, dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: { ...recording.docker, publishedHostPorts: () => undefined },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.logs).toContain(`${join(targetDir, ".env")} — overwritten`)
+    expect(scripted.errors).toEqual([
+      "Docker did not say which ports its containers publish, so the CLI can't tell whether port 8000 is free.\n" +
+        "Your current server, if any, is still running.\n" +
+        "Check that Docker is working, then run:\n" +
+        `  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    ])
+    expect(recording.calls.filter((call) => !call.startsWith("inspect:"))).toEqual([])
+  })
+
   it("prints Compose's way to start in place of the offer, and the connect message points to it", async () => {
     const { vaultDir, targetDir } = writeExistingInstall()
     const recording = createRecordingDocker()
