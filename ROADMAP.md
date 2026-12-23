@@ -4,7 +4,7 @@ Where vault-cortex is heading over roughly the next year — and what it
 deliberately won't do. Priorities shift with real-world usage, and this
 document is updated when they do.
 
-_Last updated: 2026-11-20._
+_Last updated: 2026-12-23._
 
 ## Direction
 
@@ -69,17 +69,6 @@ planned for the 1.x releases:
 - Vault-wide tag rename
 - Templates on note creation, with the core plugin's date, time and
   title placeholders
-
-### Files beyond markdown
-
-The server reads Obsidian canvas and Bases files, and other non-markdown
-files, but cannot write them. Planned:
-
-- Write support for non-markdown text files, canvas and Bases first
-  because they are Obsidian's own formats
-- Whether a file can be written or deleted decided by its content, not by
-  a list of allowed extensions
-- Image and PDF attachments through the same write tool, in a later step
 
 ### Supply-chain hardening
 
