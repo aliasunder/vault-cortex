@@ -148,7 +148,7 @@ const askSettingValue = async (
           question: setting.question,
           placeholder: setting.placeholder,
           validate: setting.validate,
-          currentValue,
+          currentValue: effectiveSettingValue(setting, currentValue),
         },
         prompts,
       )
