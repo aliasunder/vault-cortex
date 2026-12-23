@@ -409,7 +409,7 @@ other client with 503. The page has these protections:
   check by a random single-use id that only a token-checked sign-in
   receives
 - **Rate-limited** — 5 requests per minute per client IP (an IPv6 client
-  by its /56), the same total as each OAuth endpoint
+  by its /56), the same limit as each OAuth endpoint
 - **Credentials are never stored or logged** — the Obsidian email and
   password go to Obsidian's API once; for a two-factor account they wait
   in memory for the code (5-minute expiry, single use) and are never
@@ -447,9 +447,9 @@ redirects on an error:
   expired ones
 - **Size-capped** — a request that would take over 8 KB of JSON to hold is
   refused with `invalid_request`
-- **Rate-limited** — the limit on `/authorize` ([OAuth rate
-  limits](#oauth-rate-limits)) is what bounds how many requests are held, for
-  each client IP
+- **Rate-limited** — `/authorize`'s rate limit ([OAuth rate
+  limits](#oauth-rate-limits)) bounds how many requests each client IP can have
+  held
 - **Errors never redirect** — a malformed authorization request (a wrong
   `response_type`, a missing PKCE challenge, a `resource` naming another
   server, parameters over the cap) is answered with a 400 on the server,
@@ -481,12 +481,12 @@ client by its /56):
   is unaffected
 - **Another site's page gets a share** — a page in the owner's browser uses the
   owner's IP. The server recognizes its requests by browser headers, gives such
-  pages 2 of the 5 together, and refuses them on the consent form. The page can
-  still block the owner at `/authorize`:
+  pages 2 of the 5 between them, and refuses them on the consent form. The page
+  can still block the owner at `/authorize`:
   - after the owner clicks on it
-  - when the browser does not mark the owner's click to sign in (Safari never
+  - when the browser does not report the owner's click to sign in (Safari never
     does)
-  - over plain http, except at `localhost`
+  - over plain http, except `localhost`
 
 ### MCP endpoint
 
@@ -496,14 +496,13 @@ client by its /56):
   send no `Origin`; a browser page on another site does, so a page cannot
   call a tool on a local install through DNS rebinding with a token it holds
 - **Failed sign-ins are rate-limited only for a short token** — when
-  `MCP_AUTH_TOKEN` is under 32 characters, once one client IP (an IPv6
-  client by its /56) has 30 requests with a token in a minute answered 401 or
-  still unanswered, that IP gets 429 for the rest of that minute, valid tokens
+  `MCP_AUTH_TOKEN` is under 32 characters, once 30 requests with a token from
+  one client IP (an IPv6 client by its /56) are answered 401 or still unanswered
+  in a minute, that IP gets 429 for the rest of that minute, valid tokens
   included. A request without a token guesses nothing and is not counted. The
-  server also warns at boot about a short token. A generated
-  token (every install guide makes one of 256 random bits) cannot be guessed,
-  so the limiter stays off and no one sharing the owner's IP or proxy can
-  lock the owner's clients out
+  server also warns at boot about a short token. A generated token (every install
+  guide makes one of 256 random bits) cannot be guessed, so the limiter stays off
+  and no one sharing the owner's IP or proxy can lock the owner's clients out
 - **Sessions expire and stay with their sign-in** — an MCP session idle for
   24 hours closes, and the server keeps at most 300 open, closing the least
   recently used one when a new session starts; a closed session's client gets
@@ -580,7 +579,7 @@ accepts a sign-in already made whether the setting is `true` or `false`.
   `request body too large`, and a registration whose stored JSON would
   exceed 9 KB with `invalid_client_metadata`; real clients store under
   500 bytes
-- **Rate-limited** — the limit on `/register` ([OAuth rate
+- **Rate-limited** — `/register`'s rate limit ([OAuth rate
   limits](#oauth-rate-limits)) bounds how fast registrations arrive
 - **Swept** — a registration that has not signed in within an hour is
   deleted at the next boot or registration. Consent follows registration

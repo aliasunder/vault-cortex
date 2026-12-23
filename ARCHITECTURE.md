@@ -883,7 +883,7 @@ same routes refuse two kinds of request:
 - one whose `Origin` header is not `PUBLIC_URL`'s origin, with **403**, as
   the Streamable HTTP spec requires; MCP clients send no `Origin`, so only
   browser pages are refused
-- any request with a token from a client IP whose refused tokens and
+- any request that carries a token, from a client IP whose refused tokens and
   unfinished requests this minute reach 30, answered **429** until the minute
   ends, valid tokens included; this limiter runs only while `MCP_AUTH_TOKEN`
   is under 32 characters, so a generated token leaves it off
@@ -1104,8 +1104,8 @@ limit that was reached before returning the 429.
 gave, because anyone can register or publish one:
 
 - **A malformed request** gets a 400 from `/authorize` itself.
-- **A denied consent** gets a page. The denial needs no token, so it never sends
-  the browser to an address the client chose.
+- **A denied consent** gets a page. The denial needs no token, so a link to
+  `/authorize` and a click on Deny would otherwise send a visitor to any address.
 - **An unusable metadata document** gets a page that names its host. The reason
   goes only to the log (`oauth_authorize_rejected`), because it could reveal the
   server's network.
