@@ -4103,7 +4103,7 @@ describe("runInit names the installs already on the machine", () => {
     expect(scripted.asked[0]).toBe(IN_USE_QUESTION)
   })
 
-  it("offers no reuse of a name a Compose container holds, and says how to use that install or its data", async () => {
+  it("offers no reuse of a name a Compose container holds", async () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts(["work", "8001", [], false])
 
@@ -4118,10 +4118,8 @@ describe("runInit names the installs already on the machine", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.warnings).toEqual([
-      'An install named "vault-cortex" already exists on this machine, as a Compose install in /srv/vault-cortex, so this install needs another name.\n' +
-        "To use that install instead, press Ctrl-C.\n" +
-        `${COMPOSE_MANAGEMENT_LEAD}${LOCAL_GUIDE_LINE}\n` +
-        "To set up the same vault with the CLI and reuse its data, press Ctrl-C, stop that project with docker compose down, then run init again.",
+      "An install named \"vault-cortex\" already exists on this machine, and init can't reuse its data: Docker Compose runs its container, or the container uses other volumes than the CLI's.\n" +
+        "To use that install instead, press Ctrl-C. Otherwise, give this one its own name.",
     ])
     expect(scripted.asked).toEqual([
       NAME_QUESTION,
@@ -4157,8 +4155,8 @@ describe("runInit names the installs already on the machine", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.warnings).toEqual([
-      "An install named \"vault-cortex\" already exists on this machine, and its container doesn't keep its data on the volumes a local CLI install uses, so init can't reuse that data. This install needs another name.\n" +
-        "To use that install instead, press Ctrl-C.",
+      "An install named \"vault-cortex\" already exists on this machine, and init can't reuse its data: Docker Compose runs its container, or the container uses other volumes than the CLI's.\n" +
+        "To use that install instead, press Ctrl-C. Otherwise, give this one its own name.",
     ])
     expect(scripted.asked[0]).toBe(NAME_QUESTION)
   })
@@ -4377,7 +4375,7 @@ describe("runInit's start offer on an install the CLI does not run", () => {
     true, // overwrite the existing file
   ]
 
-  it("prints Compose's way to start in place of the offer, and names it in the connect message", async () => {
+  it("prints Compose's way to start in place of the offer, and the connect message points to it", async () => {
     const { vaultDir, targetDir } = writeExistingInstall()
     const recording = createRecordingDocker()
     const scripted = createScriptedPrompts(RERUN_ANSWERS)
@@ -4401,16 +4399,16 @@ describe("runInit's start offer on an install the CLI does not run", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.errors).toEqual([
-      "Docker Compose runs this install, so the CLI leaves it alone. Nothing was changed.\n" +
-        "To start the server, run this with the Compose files and options you started it with:\n" +
-        "  docker compose up -d\n" +
-        "Setup guide: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#updating\n" +
-        "To have the CLI run it instead, stop the project with docker compose down and the same files and options, then run:\n" +
+      `Docker Compose runs this install from ${targetDir}, so the CLI leaves the server to Compose. Run these with the Compose files and options you started it with:\n` +
+        "  docker compose up -d   start the server, or apply a changed .env\n" +
+        "  docker compose pull    run this first to upgrade\n" +
+        `Setup guide: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#updating\n` +
+        "To have the CLI run it instead, stop the project with docker compose down, then run:\n" +
         `  npx vault-cortex@latest start --dir '${targetDir}'`,
     ])
     expect(recording.calls).toEqual([])
     expect(scripted.prints[0]).toContain(
-      "Start the server with Docker Compose, as the lines above show:\n  docker compose up -d\n",
+      "The server was not started — the lines above say how to go on.\n",
     )
   })
 
@@ -4436,7 +4434,9 @@ describe("runInit's start offer on an install the CLI does not run", () => {
 
     expect(exitCode).toBe(0)
     expect(recording.calls).toEqual([])
-    expect(scripted.prints[0]).toContain("\nStart the server as the lines above show.\n")
+    expect(scripted.prints[0]).toContain(
+      "\nThe server was not started — the lines above say how to go on.\n",
+    )
     // The start offer refused this install, and so would each of these commands.
     expect(scripted.prints[0]).toContain(
       "Change settings and update the server as the setup guide shows:\n" +

@@ -31,12 +31,9 @@ export const runUpgrade = async (flags: UpgradeFlags, deps: UpgradeDeps): Promis
 
   // Checked here so a refusal comes before the pull; containerStart.recreate
   // checks again after it.
-  const managerCheck = containerStart.checkManager(
-    { deployment, command: "upgrade", done: "nothing" },
-    { prompts, docker },
-  )
+  const managerCheck = containerStart.checkManager(deployment, { prompts, docker })
 
-  if (managerCheck.kind === "refused") return 1
+  if (!managerCheck) return 1
   // Checked before the pull too, so a taken port never costs a download;
   // the start checks again after it, since the pull can take minutes.
   const portFree = await containerStart.checkPort(
@@ -59,8 +56,6 @@ export const runUpgrade = async (flags: UpgradeFlags, deps: UpgradeDeps): Promis
   return containerStart.recreate(
     {
       deployment,
-      command: "upgrade",
-      done: "pulled",
       completionWhenRunning: {
         log: "Your vault data, search index, and settings are preserved.",
         outro: "Upgrade complete.",

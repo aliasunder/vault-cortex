@@ -64,7 +64,7 @@ const resolveInstallToStopOrRead = (
   const initialized = requireInitializedDir(requestedDir, prompts)
 
   if (!initialized) return undefined
-  const manager = resolveInstallManager({ install: initialized, done: "nothing" }, deps)
+  const manager = resolveInstallManager(initialized, deps)
 
   if (!manager) return undefined
   if (manager.kind === "docker-unavailable") {
@@ -172,7 +172,7 @@ export const runLogs = async (flags: LogsFlags, deps: LogsDeps): Promise<number>
 /**
  * Shared start/restart cycle: re-create the container from the .env on disk
  * and verify health. One implementation, two command names: they differ only
- * in their labels and in how a refusal names what the user asked for.
+ * in their labels, phrased for the intent each name serves.
  */
 const runRecreateFromEnv = async (
   flags: RecreateFlags,
@@ -191,8 +191,6 @@ const runRecreateFromEnv = async (
   return containerStart.recreate(
     {
       deployment,
-      command,
-      done: "nothing",
       completionWhenRunning: { log: successLog, outro: outroMessage },
     },
     deps,

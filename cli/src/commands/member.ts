@@ -101,7 +101,7 @@ const resolveInstall = (
   const initialized = requireInitializedDir(flags.dir, prompts)
 
   if (!initialized) return undefined
-  const manager = resolveInstallManager({ install: initialized, done: "nothing" }, deps)
+  const manager = resolveInstallManager(initialized, deps)
 
   if (!manager) return undefined
 
@@ -122,12 +122,10 @@ const resolveInstall = (
     case "other-storage":
       prompts.error(
         describeOtherStorageRefusal({
-          command: "member",
           instanceName: initialized.instanceName,
           mode: initialized.mode,
           targetDir: initialized.targetDir,
           installVolumes: instanceVolumeMounts(initialized),
-          done: "nothing",
         }),
       )
       return undefined

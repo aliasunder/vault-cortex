@@ -1706,11 +1706,11 @@ const LOCAL_GUIDE = "https://github.com/aliasunder/vault-cortex/blob/main/deploy
 
 describe("start and restart on an install the CLI does not run", () => {
   it.each([
-    { command: "start" as const, run: runStart },
-    { command: "restart" as const, run: runRestart },
+    { command: "start", run: runStart },
+    { command: "restart", run: runRestart },
   ])(
     "$command refuses a Compose container under the install's name, touching nothing",
-    async ({ command, run }) => {
+    async ({ run }) => {
       const targetDir = makeTempTargetDir("vault-cli-compose-")
       writeLocalEnv(targetDir)
       const envBefore = readFileSync(join(targetDir, ".env"), "utf8")
@@ -1726,12 +1726,12 @@ describe("start and restart on an install the CLI does not run", () => {
 
       expect(exitCode).toBe(1)
       expect(scripted.errors).toEqual([
-        "Docker Compose runs this install, so the CLI leaves it alone. Nothing was changed.\n" +
-          `To ${command} the server, run this with the Compose files and options you started it with:\n` +
-          "  docker compose up -d\n" +
+        `Docker Compose runs this install from ${targetDir}, so the CLI leaves the server to Compose. Run these with the Compose files and options you started it with:\n` +
+          "  docker compose up -d   start the server, or apply a changed .env\n" +
+          "  docker compose pull    run this first to upgrade\n" +
           `Setup guide: ${LOCAL_GUIDE}#updating\n` +
-          "To have the CLI run it instead, stop the project with docker compose down and the same files and options, then run:\n" +
-          `  npx vault-cortex@latest ${command} --dir '${targetDir}'`,
+          "To have the CLI run it instead, stop the project with docker compose down, then run:\n" +
+          `  npx vault-cortex@latest start --dir '${targetDir}'`,
       ])
       expect(calls).toEqual(["inspect:vault-cortex"])
       expect(readFileSync(join(targetDir, ".env"), "utf8")).toBe(envBefore)
@@ -1754,12 +1754,12 @@ describe("start and restart on an install the CLI does not run", () => {
 
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
-      `A Docker Compose project uses ${targetDir} or its .env (the project may be stopped), so the CLI leaves this install alone. Nothing was changed.\n` +
-        "To restart the server, run this with the Compose files and options you started it with:\n" +
-        "  docker compose up -d\n" +
+      `A Docker Compose project, which may be stopped, uses ${targetDir} or its .env, so the CLI leaves the server to Compose. Run these with the Compose files and options you started it with:\n` +
+        "  docker compose up -d   start the server, or apply a changed .env\n" +
+        "  docker compose pull    run this first to upgrade\n" +
         `Setup guide: ${LOCAL_GUIDE}#updating\n` +
-        "To have the CLI run it instead, stop the project with docker compose down and the same files and options, then run:\n" +
-        `  npx vault-cortex@latest restart --dir '${targetDir}'`,
+        "To have the CLI run it instead, stop the project with docker compose down, then run:\n" +
+        `  npx vault-cortex@latest start --dir '${targetDir}'`,
     ])
     expect(calls).toEqual(["inspect:vault-cortex"])
   })
@@ -1798,7 +1798,7 @@ describe("start and restart on an install the CLI does not run", () => {
     expect(calls).toEqual(["inspect:vault-cortex", "run:vault-cortex"])
   })
 
-  it("restart refuses a container on other storage, with the docker command that restarts it", async () => {
+  it("restart refuses a container on other storage, touching nothing", async () => {
     const targetDir = makeTempTargetDir("vault-cli-storage-")
     writeLocalEnv(targetDir)
     const { docker, calls } = createRecordingDockerHolding({
@@ -1814,9 +1814,8 @@ describe("start and restart on an install the CLI does not run", () => {
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
       'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_mcp_data at /data). Re-creating it on those volumes would start the server without that data, so the search index would rebuild, and every MCP client would have to sign in again. Nothing was changed.\n' +
-        "To restart it with the settings it has:\n" +
-        "  docker restart vault-cortex\n" +
-        "To apply changes in .env, remove the container and create it again with the command you first used.",
+        `To start or restart it as it is, use docker start or docker restart. To change a setting or a member, edit ${targetDir}/.env yourself; to apply that or a new image, remove the container and create it again with the command you first used.\n` +
+        `Setup guide: ${LOCAL_GUIDE}`,
     ])
     expect(calls).toEqual(["inspect:vault-cortex"])
   })
@@ -1841,7 +1840,7 @@ describe("start and restart on an install the CLI does not run", () => {
 
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
-      'Docker did not say whether a container named "vault-cortex" exists, so nothing was changed. Check that Docker is working, then run the command again.',
+      'Docker did not say whether a container named "vault-cortex" exists, so the server was not changed. Check that Docker is working, then run the command again.',
     ])
     expect(recording.calls).toEqual([])
   })
@@ -1978,7 +1977,7 @@ describe("down and logs on an install the CLI does not run", () => {
 
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
-      'Docker did not say whether a container named "vault-cortex" exists, so nothing was changed. Check that Docker is working, then run the command again.',
+      'Docker did not say whether a container named "vault-cortex" exists, so the server was not changed. Check that Docker is working, then run the command again.',
     ])
     expect(recording.calls).toEqual([])
   })

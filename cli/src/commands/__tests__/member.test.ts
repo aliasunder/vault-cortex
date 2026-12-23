@@ -131,8 +131,9 @@ const remoteContainerWith = (mounts: ReadonlyArray<InspectedMount>): InstallCont
 const remoteOtherStorageRefusal = (targetDir: string): string => {
   return (
     'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_vault_data at /vault, vault-cortex_mcp_data at /data, vault-cortex_obsidian_config at /home/obsidian/.config). Re-creating it on those volumes would start the server without that data, so Obsidian Sync would download the vault again, and every MCP client would have to sign in again. ' +
-    `Nothing was changed.\nTo add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself, then remove the container and create it again with the command you first used. The setup guide shows the entry's form:\n` +
-    "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people"
+    "Nothing was changed.\n" +
+    `To start or restart it as it is, use docker start or docker restart. To change a setting or a member, edit ${targetDir}/.env yourself; to apply that or a new image, remove the container and create it again with the command you first used.\n` +
+    "Setup guide: https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md"
   )
 }
 
@@ -140,8 +141,9 @@ const remoteOtherStorageRefusal = (targetDir: string): string => {
 const localOtherStorageRefusal = (targetDir: string): string => {
   return (
     'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_mcp_data at /data). Re-creating it on those volumes would start the server without that data, so the search index would rebuild, and every MCP client would have to sign in again. ' +
-    `Nothing was changed.\nTo add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself, then remove the container and create it again with the command you first used. The setup guide shows the entry's form:\n` +
-    "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people"
+    "Nothing was changed.\n" +
+    `To start or restart it as it is, use docker start or docker restart. To change a setting or a member, edit ${targetDir}/.env yourself; to apply that or a new image, remove the container and create it again with the command you first used.\n` +
+    "Setup guide: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md"
   )
 }
 
@@ -1130,7 +1132,7 @@ describe("runMemberAdd refusals", () => {
     const refused = await runRefusedAdd({ docker, calls })
 
     expect(refused.errors).toEqual([
-      'Docker did not say whether a container named "vault-cortex" exists, so nothing was changed. Check that Docker is working, then run the command again.',
+      'Docker did not say whether a container named "vault-cortex" exists, so the server was not changed. Check that Docker is working, then run the command again.',
     ])
     expect(refused.envUnchanged).toBe(true)
   })
@@ -1605,7 +1607,7 @@ describe("runMemberAdd on a Docker Compose install", () => {
     expect(added.exitCode).toBe(1)
     expect(added.envUnchanged).toBe(true)
     expect(added.scripted.errors).toEqual([
-      `Docker did not say whether a Docker Compose project reads ${added.targetDir}/.env, so nothing was changed. Check that Docker is working, then run the command again.`,
+      `Docker did not say whether a Docker Compose project reads ${added.targetDir}/.env, so the server was not changed. Check that Docker is working, then run the command again.`,
     ])
   })
 })

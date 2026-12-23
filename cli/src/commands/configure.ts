@@ -45,44 +45,31 @@ const checkSaveAllowed = (
 ): { dockerAnswers: boolean } | undefined => {
   const { prompts } = deps
   const { targetDir, mode, instanceName } = initialized
-  const manager = resolveInstallManager({ install: initialized, done: "nothing" }, deps)
+  const manager = resolveInstallManager(initialized, deps)
 
   if (!manager) return undefined
 
   switch (manager.kind) {
     case "cli":
       return { dockerAnswers: true }
-    case "docker-unavailable": {
+    case "docker-unavailable":
       if (!manager.folderHoldsComposeFile) return { dockerAnswers: false }
-      const { daemonStatus } = manager
-      prompts.error(describeComposeFileConfigureRefusal({ mode, targetDir, daemonStatus }))
+      prompts.error(describeComposeFileConfigureRefusal({ mode, targetDir }))
       return undefined
-    }
-    case "compose":
+    case "compose": {
+      const composeFolder = manager.container?.installFolder?.path
       prompts.error(
         manager.evidence === "container"
-          ? describeComposeInstallRefusal({
-              command: "configure",
-              mode,
-              targetDir,
-              composeFolder: manager.container?.installFolder?.path,
-              done: "nothing",
-            })
-          : describeComposeFileConfigureRefusal({ mode, targetDir, daemonStatus: undefined }),
+          ? describeComposeInstallRefusal({ mode, targetDir, composeFolder })
+          : describeComposeFileConfigureRefusal({ mode, targetDir }),
       )
       return undefined
-    case "other-storage":
-      prompts.error(
-        describeOtherStorageRefusal({
-          command: "configure",
-          instanceName,
-          mode,
-          targetDir,
-          installVolumes: instanceVolumeMounts(initialized),
-          done: "nothing",
-        }),
-      )
+    }
+    case "other-storage": {
+      const installVolumes = instanceVolumeMounts(initialized)
+      prompts.error(describeOtherStorageRefusal({ instanceName, mode, targetDir, installVolumes }))
       return undefined
+    }
   }
 }
 
@@ -175,8 +162,6 @@ export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): 
   return containerStart.recreate(
     {
       deployment,
-      command: "restart",
-      done: "saved",
       completionWhenRunning: {
         log: "Applied the current .env settings.",
         outro: "Configure complete.",

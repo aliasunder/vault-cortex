@@ -34,8 +34,6 @@ import {
   describeComposeInstallRefusal,
   describeOtherStorageRefusal,
   vaultCortexCommand,
-  type DoneBeforeRefusal,
-  type RecreateCommand,
   type StartStatus,
 } from "../rules/messages.js"
 import { findConflictingContainer, ownContainerHoldsPort, withoutBrackets } from "../rules/ports.js"
@@ -376,64 +374,43 @@ const waitAndReport = async (
 }
 
 /**
- * Whether a command may re-create the install's container:
- * - "allowed" carries the container a start then replaces, and whether a
- *   Compose file in the folder is a sign that Compose may run the install;
- * - "refused" carries the reason, already reported. "unresolved" is a missing
- *   Docker answer or another app's container under the name.
- */
-type ManagerCheck =
-  | { kind: "allowed"; container: InstallContainer | undefined; besideComposeFile: boolean }
-  | { kind: "refused"; reason: "compose-install" | "other-storage" | "unresolved" }
-
-/**
- * Checks that the CLI may re-create the install's container on its own
- * volumes, before anything is pulled, removed or written, and reports a
- * refusal.
+ * Checks that the CLI may re-create the install's container, before anything is
+ * pulled, removed or written. The answer holds the container a start then
+ * replaces, and whether a Compose file in the folder is a sign that Compose may
+ * run the install. Undefined after reporting a refusal.
  */
 const checkManager = (
-  params: { deployment: Deployment; command: RecreateCommand; done: DoneBeforeRefusal },
+  deployment: Deployment,
   deps: { prompts: Prompts; docker: DockerRunner },
-): ManagerCheck => {
-  const { deployment, command, done } = params
+): { container: InstallContainer | undefined; besideComposeFile: boolean } | undefined => {
   const { prompts } = deps
   const { mode, instanceName, targetDir } = deployment
-  const manager = resolveInstallManager({ install: deployment, done }, deps)
+  const manager = resolveInstallManager(deployment, deps)
 
-  if (!manager) return { kind: "refused", reason: "unresolved" }
+  if (!manager) return undefined
 
   switch (manager.kind) {
-    case "docker-unavailable":
-      prompts.error(buildDaemonUnavailableMessage({ daemonStatus: manager.daemonStatus }))
-      return { kind: "refused", reason: "unresolved" }
-    case "other-storage":
-      prompts.error(
-        describeOtherStorageRefusal({
-          command,
-          instanceName,
-          mode,
-          targetDir,
-          installVolumes: instanceVolumeMounts(deployment),
-          done,
-        }),
-      )
-      return { kind: "refused", reason: "other-storage" }
-    case "compose":
-      if (manager.evidence === "container") {
-        const composeFolder = manager.container?.installFolder?.path
-        prompts.error(
-          describeComposeInstallRefusal({ command, mode, targetDir, composeFolder, done }),
-        )
-        return { kind: "refused", reason: "compose-install" }
-      }
+    case "cli":
+      return { container: manager.container, besideComposeFile: false }
+    case "compose": {
       // A stopped Compose project and a stopped CLI install both leave a folder
       // with a Compose file and no container. Refusing would stop a CLI user
-      // after every down, so the start goes ahead with a warning, which upgrade
-      // has already printed when it checks again after its pull.
-      if (done !== "pulled") prompts.warn(describeComposeFileStart(targetDir))
-      return { kind: "allowed", container: undefined, besideComposeFile: true }
-    case "cli":
-      return { kind: "allowed", container: manager.container, besideComposeFile: false }
+      // after every down, so the callers warn and go ahead.
+      if (manager.evidence === "compose-file") {
+        return { container: undefined, besideComposeFile: true }
+      }
+      const composeFolder = manager.container?.installFolder?.path
+      prompts.error(describeComposeInstallRefusal({ mode, targetDir, composeFolder }))
+      return undefined
+    }
+    case "other-storage": {
+      const installVolumes = instanceVolumeMounts(deployment)
+      prompts.error(describeOtherStorageRefusal({ instanceName, mode, targetDir, installVolumes }))
+      return undefined
+    }
+    case "docker-unavailable":
+      prompts.error(buildDaemonUnavailableMessage({ daemonStatus: manager.daemonStatus }))
+      return undefined
   }
 }
 
@@ -527,19 +504,17 @@ const SETUP_MODE_OUTRO = "Started — waiting for Obsidian Sync sign-in."
 const recreate = async (
   params: {
     deployment: Deployment
-    command: RecreateCommand
-    /** What the caller did before this call, for a refusal here to report. */
-    done: DoneBeforeRefusal
     completionWhenRunning: { log: string; outro: string }
   },
   deps: ContainerStartDeps,
 ): Promise<number> => {
-  const { deployment, command, done, completionWhenRunning } = params
+  const { deployment, completionWhenRunning } = params
   const { prompts } = deps
   const { mode, publicUrl, targetDir } = deployment
-  const managerCheck = checkManager({ deployment, command, done }, deps)
+  const managerCheck = checkManager(deployment, deps)
 
-  if (managerCheck.kind === "refused") return 1
+  if (!managerCheck) return 1
+  if (managerCheck.besideComposeFile) prompts.warn(describeComposeFileStart(targetDir))
   const startStatus = await start({ deployment, container: managerCheck.container }, deps)
 
   switch (startStatus) {

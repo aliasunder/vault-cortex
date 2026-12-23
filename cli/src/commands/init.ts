@@ -18,6 +18,7 @@ import {
   buildDaemonUnavailableMessage,
   buildLocalConnectMessage,
   buildRemoteConnectMessage,
+  describeComposeFileStart,
   describeUncheckedNameStart,
   vaultCortexCommand,
   type StartOfferStatus,
@@ -315,7 +316,7 @@ const buildStartQuestion = (params: {
  * was checked for another install → the CLI may run the install → user consents → the shared start sequence. It calls
  * start, not recreate, because init prints the outcome in its connect message,
  * setup mode included. Returns the start sequence's outcome, "not-started"
- * when a gate failed, or the refusal that start would repeat.
+ * when it never ran, or "refused" for an install start would refuse too.
  */
 const offerDockerRun = async (
   params: { deployment: Deployment; nameChecked: boolean },
@@ -341,16 +342,13 @@ const offerDockerRun = async (
     prompts.warn(describeUncheckedNameStart({ instanceName, targetDir }))
     return "not-started"
   }
-  const managerCheck = containerStart.checkManager(
-    { deployment, command: "start", done: "nothing" },
-    deps,
-  )
+  const managerCheck = containerStart.checkManager(deployment, deps)
 
   // checkManager has already printed the refusal.
-  if (managerCheck.kind === "refused") {
-    return managerCheck.reason === "unresolved" ? "not-started" : managerCheck.reason
-  }
+  if (!managerCheck) return "refused"
   const { container, besideComposeFile } = managerCheck
+
+  if (besideComposeFile) prompts.warn(describeComposeFileStart(targetDir))
   // Beside a Compose file, enter keeps Compose in charge: the warning above
   // the question would not stop someone who presses enter without reading it.
   const startNow = await prompts.confirm(

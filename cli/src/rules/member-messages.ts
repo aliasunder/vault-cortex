@@ -8,7 +8,6 @@ import {
   SETUP_GUIDE_URLS,
   SHARING_SECTION,
   buildContainerRemovalFailedMessage,
-  describeUnavailableDocker,
   paint,
   quoteForShell,
   vaultCortexCommand,
@@ -253,6 +252,18 @@ export const describeComposeFormRefusal = (params: {
 }): string => {
   const { problem, targetDir } = params
   return `${describeComposeFormProblem({ problem, targetDir })} Nothing was changed.\n${describeComposeFormRemedy(params)}`
+}
+
+/** The clause `member add`'s outcome uses to say why Docker is unavailable. */
+const describeUnavailableDocker = (daemonStatus: Exclude<DaemonStatus, "running">): string => {
+  switch (daemonStatus) {
+    case "not-running":
+      return "Docker did not answer"
+    case "permission-denied":
+      return "the container runtime refused access to this user"
+    case "not-installed":
+      return "no container runtime was found"
+  }
 }
 
 /**

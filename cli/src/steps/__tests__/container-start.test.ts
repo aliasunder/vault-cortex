@@ -399,10 +399,11 @@ describe("containerStart.start", () => {
 const PORT_TAKEN_BY_PROGRAM =
   "Port 8000 is in use — another program on this machine holds it, so the server can't publish it.\n" +
   "Your current server, if any, is still running.\n" +
-  "Free the port (a server you just stopped can take a few seconds to release it), then run:\n" +
-  "  npx vault-cortex@latest restart --dir '/srv/vault-cortex'\n" +
-  "Or choose another port with:\n" +
-  "  npx vault-cortex@latest configure --dir '/srv/vault-cortex'"
+  "If you just stopped a server, it can take a few seconds to release the port.\n" +
+  "Free the port, or choose another with:\n" +
+  "  npx vault-cortex@latest configure --dir '/srv/vault-cortex'\n" +
+  "Then run:\n" +
+  "  npx vault-cortex@latest restart --dir '/srv/vault-cortex'"
 
 /** A running container's TCP publication of port 8000 on every address. */
 const publishedBy = (
@@ -485,10 +486,10 @@ describe("containerStart.start port checks", () => {
     expect(scripted.errors).toEqual([
       'Port 8000 is in use — the "other-app" container publishes it, so the server can\'t publish it.\n' +
         "Your current server, if any, is still running.\n" +
-        "Free the port, then run:\n" +
-        "  npx vault-cortex@latest restart --dir '/srv/vault-cortex'\n" +
-        "Or choose another port with:\n" +
-        "  npx vault-cortex@latest configure --dir '/srv/vault-cortex'",
+        "Free the port, or choose another with:\n" +
+        "  npx vault-cortex@latest configure --dir '/srv/vault-cortex'\n" +
+        "Then run:\n" +
+        "  npx vault-cortex@latest restart --dir '/srv/vault-cortex'",
     ])
   })
 

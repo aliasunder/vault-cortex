@@ -14,7 +14,6 @@ import {
   type InstallContainer,
   type Mode,
 } from "../../adapters/docker.js"
-import type { DoneBeforeRefusal } from "../../rules/messages.js"
 import { resolveInstallManager, type InstallManager } from "../install-manager.js"
 
 const LOCAL_CLI_MOUNTS: InspectedMount[] = [
@@ -61,7 +60,6 @@ const resolveWorkInstall = (params: {
   lookup?: ReturnType<DockerRunner["lookUpInstallContainer"]>
   composeLookup?: ReturnType<DockerRunner["lookUpComposeProjectReading"]>
   withComposeFile?: boolean
-  done?: DoneBeforeRefusal
 }): {
   manager: InstallManager | undefined
   errors: string[]
@@ -74,7 +72,6 @@ const resolveWorkInstall = (params: {
     lookup = { kind: "none" },
     composeLookup = "none",
     withComposeFile = false,
-    done = "nothing",
   } = params
   const targetDir = makeInstallFolder({ withComposeFile })
   const { prompts, errors } = createScriptedPrompts()
@@ -89,7 +86,7 @@ const resolveWorkInstall = (params: {
     },
   }
   const install = { targetDir, envFilePath: join(targetDir, ".env"), mode, instanceName: "work" }
-  const manager = resolveInstallManager({ install, done }, { prompts, docker })
+  const manager = resolveInstallManager(install, { prompts, docker })
   return { manager, errors, composeSearches, targetDir }
 }
 
@@ -254,7 +251,7 @@ describe("resolveInstallManager when Docker does not answer", () => {
 
     expect(manager).toBeUndefined()
     expect(errors).toEqual([
-      'Docker did not say whether a container named "work" exists, so nothing was changed. Check that Docker is working, then run the command again.',
+      'Docker did not say whether a container named "work" exists, so the server was not changed. Check that Docker is working, then run the command again.',
     ])
     expect(composeSearches).toEqual([])
   })
@@ -267,24 +264,7 @@ describe("resolveInstallManager when Docker does not answer", () => {
 
     expect(manager).toBeUndefined()
     expect(errors).toEqual([
-      `Docker did not say whether a Docker Compose project reads ${targetDir}/.env, so nothing was changed. Check that Docker is working, then run the command again.`,
-    ])
-  })
-
-  it("says the image was downloaded when it refuses after upgrade's pull", () => {
-    const { errors } = resolveWorkInstall({ lookup: { kind: "unknown" }, done: "pulled" })
-
-    expect(errors).toEqual([
-      'Docker did not say whether a container named "work" exists, so the server was not re-created. The new image is downloaded. Check that Docker is working, then run the command again.',
-    ])
-  })
-
-  it("says the settings were saved, and how to apply them, when it refuses after configure's save", () => {
-    const { errors, targetDir } = resolveWorkInstall({ composeLookup: "unknown", done: "saved" })
-
-    expect(errors).toEqual([
-      `Docker did not say whether a Docker Compose project reads ${targetDir}/.env, so the server was not restarted. Your settings are saved in .env. Check that Docker is working, then apply them with:\n` +
-        `  npx vault-cortex@latest restart --dir '${targetDir}'`,
+      `Docker did not say whether a Docker Compose project reads ${targetDir}/.env, so the server was not changed. Check that Docker is working, then run the command again.`,
     ])
   })
 })

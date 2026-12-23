@@ -30,7 +30,6 @@ import {
   describeComposeManagement,
   describeComposeProjectWithoutContainer,
   describeOtherInstalls,
-  describeOtherStorageRefusal,
   mcpUrlFor,
   vaultCortexCommand,
 } from "../messages.js"
@@ -183,37 +182,22 @@ describe("setup guide links", () => {
     "restart",
   ]
 
-  /** The refusals of an install the CLI does not run, each linking the section with that command's steps. */
+  /** The refusals of an install the CLI does not run that link a guide's section. */
   const managerGuideMessages = (mode: "local" | "remote"): ReadonlyArray<string> => {
-    const install = { mode, targetDir: "/srv/vault-cortex", done: "nothing" as const }
-    const storage = { ...install, instanceName: "vault-cortex", installVolumes: [] }
+    const targetDir = "/srv/vault-cortex"
     return [
-      describeComposeInstallRefusal({ ...install, command: "upgrade", composeFolder: undefined }),
-      describeComposeInstallRefusal({ ...install, command: "configure", composeFolder: undefined }),
-      describeComposeFileConfigureRefusal({ ...install, daemonStatus: undefined }),
-      describeOtherStorageRefusal({ ...storage, command: "start" }),
-      describeOtherStorageRefusal({ ...storage, command: "upgrade" }),
-      describeOtherStorageRefusal({ ...storage, command: "configure" }),
-      describeOtherStorageRefusal({ ...storage, command: "member" }),
+      describeComposeInstallRefusal({ mode, targetDir, composeFolder: undefined }),
+      describeComposeFileConfigureRefusal({ mode, targetDir }),
       describeComposeProjectWithoutContainer({
         command: "down",
         instanceName: "vault-cortex",
         mode,
-        targetDir: "/srv/vault-cortex",
+        targetDir,
       }),
     ]
   }
 
-  /** Re-creating a container on other storage has steps only in the remote guide. */
-  const buildManagerAnchors = (recreateAnchors: ReadonlyArray<string>): ReadonlyArray<string> => [
-    "updating",
-    "configuration",
-    "configuration",
-    ...recreateAnchors,
-    "configuration",
-    "sharing-a-vault-with-several-people",
-    "updating",
-  ]
+  const managerAnchors = ["updating", "configuration", "updating"]
 
   it.each([
     {
@@ -224,7 +208,7 @@ describe("setup guide links", () => {
         ...memberGuideMessages("local"),
         ...managerGuideMessages("local"),
       ],
-      expectedAnchors: ["updating", "upload-links", ...memberAnchors, ...buildManagerAnchors([])],
+      expectedAnchors: ["updating", "upload-links", ...memberAnchors, ...managerAnchors],
     },
     {
       mode: "remote" as const,
@@ -241,7 +225,7 @@ describe("setup guide links", () => {
         "direct-access-testing-only",
         "https-access",
         ...memberAnchors,
-        ...buildManagerAnchors(["updating", "updating"]),
+        ...managerAnchors,
       ],
     },
   ])("all point at headings the $mode guide has", ({ mode, messages, expectedAnchors }) => {

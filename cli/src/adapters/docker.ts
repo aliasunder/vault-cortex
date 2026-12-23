@@ -619,28 +619,21 @@ const readRemovedContainerIds = (stderr: string): string[] => {
     .filter((containerId) => containerId !== undefined)
 }
 
-/** The statuses an inspect exits with when a listed container was removed: Docker's 1 and Podman's 125. */
-const REMOVED_CONTAINER_EXIT_STATUSES: ReadonlyArray<number | null> = [1, 125]
-
 /**
  * Reads an inspect of PUBLISHED_PORTS_FORMAT into one entry per container and
  * port, or undefined unless every listed container is accounted for exactly
  * once, by its line or by an error line that says it was removed. A start
  * removes the old container on this answer, so a partial list must never read
- * as a free port.
- * - An error line that names no container is ignored: Docker prints a warning
- *   about its config file, and Podman's docker wrapper prints a notice.
- * - Any other exit status leaves containers unread.
+ * as a free port. An error line that names no container is ignored: Docker
+ * prints a warning about its config file, and Podman's docker wrapper prints a
+ * notice.
  */
 export const parsePublishedHostPorts = (params: {
   containerIds: ReadonlyArray<string>
-  exitStatus: number | null
   stdout: string
   stderr: string
 }): ReadonlyArray<PublishedPort> | undefined => {
-  const { containerIds, exitStatus, stdout, stderr } = params
-
-  if (exitStatus !== 0 && !REMOVED_CONTAINER_EXIT_STATUSES.includes(exitStatus)) return undefined
+  const { containerIds, stdout, stderr } = params
   const outputLines = readOutputLines(stdout)
   const records = outputLines.map(readPublishedPortsLine).filter((record) => record !== undefined)
 
@@ -1072,9 +1065,10 @@ export const createDockerRunner = (): DockerRunner => ({
     })
 
     if (inspectResult.error) return undefined
+    // Read whatever the exit status: a container removed after the listing
+    // makes inspect fail while it still prints the others.
     return parsePublishedHostPorts({
       containerIds,
-      exitStatus: inspectResult.status,
       stdout: inspectResult.stdout,
       stderr: inspectResult.stderr,
     })

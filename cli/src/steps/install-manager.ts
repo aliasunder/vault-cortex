@@ -19,7 +19,6 @@ import {
   describeForeignInstanceContainer,
   describeUnknownComposeProject,
   describeUnknownInstallContainer,
-  type DoneBeforeRefusal,
 } from "../rules/messages.js"
 import { isVaultCortexImage } from "../rules/vault-cortex-image.js"
 import type { InitializedDir } from "./deployment.js"
@@ -66,15 +65,17 @@ const holdsInstallVolume = (
   })
 }
 
-/** Whether these mounts hold every named volume a CLI run would give this install, so re-creating its container keeps the data. */
-export const keepsDataOnInstallVolumes = (params: {
-  mode: Mode
-  instanceName: string
-  mounts: ReadonlyArray<InspectedMount>
-}): boolean => {
-  const { mode, instanceName, mounts } = params
-  return instanceVolumeMounts({ mode, instanceName }).every((installVolume) => {
-    return holdsInstallVolume(mounts, installVolume)
+/**
+ * Whether the CLI can re-create this Vault Cortex container with its data:
+ * Compose does not run it, and it is on every named volume a CLI run mounts.
+ */
+export const isCliContainer = (
+  container: InstallContainer,
+  install: { mode: Mode; instanceName: string },
+): boolean => {
+  if (container.installFolder?.managedBy === "compose") return false
+  return instanceVolumeMounts(install).every((installVolume) => {
+    return holdsInstallVolume(container.mounts, installVolume)
   })
 }
 
@@ -84,7 +85,7 @@ const resolveFromContainer = (
   prompts: Prompts,
 ): InstallManager | undefined => {
   const { install, container } = params
-  const { mode, instanceName, envFilePath } = install
+  const { instanceName, envFilePath } = install
 
   if (!isVaultCortexImage(container.image)) {
     prompts.error(
@@ -95,22 +96,19 @@ const resolveFromContainer = (
   if (container.installFolder?.managedBy === "compose") {
     return { kind: "compose", evidence: "container", container }
   }
-  const canRecreate = keepsDataOnInstallVolumes({ mode, instanceName, mounts: container.mounts })
-
-  return { kind: canRecreate ? "cli" : "other-storage", container }
+  return { kind: isCliContainer(container, install) ? "cli" : "other-storage", container }
 }
 
 /** The answer when no container holds the install's name. */
 const resolveWithoutContainer = (
-  params: { targetDir: string; done: DoneBeforeRefusal },
+  targetDir: string,
   deps: { prompts: Prompts; docker: DockerRunner },
 ): InstallManager | undefined => {
-  const { targetDir, done } = params
   const composeLookup = deps.docker.lookUpComposeProjectReading(targetDir)
 
   switch (composeLookup) {
     case "unknown":
-      deps.prompts.error(describeUnknownComposeProject({ targetDir, done }))
+      deps.prompts.error(describeUnknownComposeProject(targetDir))
       return undefined
     case "found":
       return { kind: "compose", evidence: "container", container: undefined }
@@ -125,14 +123,11 @@ const resolveWithoutContainer = (
 /**
  * Which tool runs the install, or undefined after reporting a refusal: Docker's
  * answer could not be read, or another app's container holds the name.
- * `done` says what the command already did, so a late refusal never claims
- * that nothing changed.
  */
 export const resolveInstallManager = (
-  params: { install: InstallIdentity; done: DoneBeforeRefusal },
+  install: InstallIdentity,
   deps: { prompts: Prompts; docker: DockerRunner },
 ): InstallManager | undefined => {
-  const { install, done } = params
   const { prompts, docker } = deps
   const { targetDir, instanceName } = install
   const daemonStatus = docker.daemonStatus()
@@ -148,10 +143,10 @@ export const resolveInstallManager = (
 
   switch (lookup.kind) {
     case "unknown":
-      prompts.error(describeUnknownInstallContainer({ instanceName, targetDir, done }))
+      prompts.error(describeUnknownInstallContainer(instanceName))
       return undefined
     case "none":
-      return resolveWithoutContainer({ targetDir, done }, deps)
+      return resolveWithoutContainer(targetDir, deps)
     case "found":
       return resolveFromContainer({ install, container: lookup.container }, prompts)
   }

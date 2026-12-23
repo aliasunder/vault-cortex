@@ -562,7 +562,6 @@ describe("parsePublishedHostPorts", () => {
   }): ReturnType<typeof parsePublishedHostPorts> => {
     return parsePublishedHostPorts({
       containerIds: params.containerIds,
-      exitStatus: 0,
       stdout: `${params.lines.join("\n")}\n`,
       stderr: "",
     })
@@ -684,25 +683,21 @@ describe("parsePublishedHostPorts", () => {
   it.each([
     {
       label: "Docker's line for a container removed since the listing",
-      exitStatus: 1,
       stderr: "Error response from daemon: No such container: bb22\n",
     },
     {
       label: "Podman's line for a container removed since the listing",
-      exitStatus: 125,
       stderr: 'Error: no such container "bb22"\n',
     },
     {
       label: "Podman's line without its prefix, after its docker wrapper's notice",
-      exitStatus: 125,
       stderr:
         "Emulate Docker CLI using podman. Create /etc/containers/nodocker to quiet msg.\n" +
         'no such container "bb22"\n',
     },
-  ])("keeps the other containers' ports beside $label", ({ exitStatus, stderr }) => {
+  ])("keeps the other containers' ports beside $label", ({ stderr }) => {
     const publishedPorts = parsePublishedHostPorts({
       containerIds: ["aa11", "bb22"],
-      exitStatus,
       stdout: `${KEPT_LINE}\n`,
       stderr,
     })
@@ -713,7 +708,6 @@ describe("parsePublishedHostPorts", () => {
   it("lists no port when every listed container was removed since the listing", () => {
     const publishedPorts = parsePublishedHostPorts({
       containerIds: ["aa11", "bb22"],
-      exitStatus: 125,
       stdout: "\n",
       stderr: 'no such container "bb22"\nError: no such container "aa11"\n',
     })
@@ -724,7 +718,6 @@ describe("parsePublishedHostPorts", () => {
   it("reads complete output beside Docker's warning about its config file", () => {
     const publishedPorts = parsePublishedHostPorts({
       containerIds: ["aa11"],
-      exitStatus: 0,
       stdout: `${KEPT_LINE}\n`,
       stderr: "WARNING: Error loading config file: /home/you/.docker/config.json: EOF\n",
     })
@@ -735,67 +728,47 @@ describe("parsePublishedHostPorts", () => {
   it.each([
     {
       label: "a listed container has no line and no removal line",
-      exitStatus: 0,
       stdout: `${KEPT_LINE}\n`,
       stderr: "",
     },
     {
       label: "a daemon error leaves a listed container unread",
-      exitStatus: 1,
       stdout: `${KEPT_LINE}\n`,
       stderr: "Error response from daemon: context deadline exceeded\n",
     },
     {
       label: "the removal line names a container that was not listed",
-      exitStatus: 1,
       stdout: `${KEPT_LINE}\n`,
       stderr: "Error response from daemon: No such container: cc33\n",
     },
     {
       label: "a line names a container that was not listed",
-      exitStatus: 0,
       stdout: `${KEPT_LINE}\ncc33 /unlisted true {}\n`,
       stderr: "",
     },
     {
       label: "one listed container prints twice and the other not at all",
-      exitStatus: 0,
       stdout: `${KEPT_LINE}\n${KEPT_LINE}\n`,
       stderr: "",
     },
     {
       label: "a listed container both prints and is named as removed",
-      exitStatus: 1,
       stdout: `${KEPT_LINE}\nbb22 /other true {}\n`,
       stderr: "Error response from daemon: No such container: bb22\n",
     },
     {
       label: "a line's bindings are cut short",
-      exitStatus: 0,
       stdout: `${KEPT_LINE}\nbb22 /cut true {"8000/tcp":[{"HostIp":"","HostPort":"8001"}\n`,
       stderr: "",
     },
     {
       label: "a line has no running flag",
-      exitStatus: 0,
       stdout: `${KEPT_LINE}\nbb22 /old-template {}\n`,
       stderr: "",
     },
-    {
-      label: "the exit status is neither success nor a removed container's",
-      exitStatus: 2,
-      stdout: `${KEPT_LINE}\nbb22 /other true {}\n`,
-      stderr: "",
-    },
-    {
-      label: "a signal ended docker",
-      exitStatus: null,
-      stdout: `${KEPT_LINE}\nbb22 /other true {}\n`,
-      stderr: "",
-    },
-  ])("gives no answer when $label", ({ exitStatus, stdout, stderr }) => {
+  ])("gives no answer when $label", ({ stdout, stderr }) => {
     expect(
-      parsePublishedHostPorts({ containerIds: ["aa11", "bb22"], exitStatus, stdout, stderr }),
+      parsePublishedHostPorts({ containerIds: ["aa11", "bb22"], stdout, stderr }),
     ).toBeUndefined()
   })
 })

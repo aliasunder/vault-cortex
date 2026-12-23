@@ -657,11 +657,21 @@ describe("runConfigure on an install the CLI does not run", () => {
 
   const composeRefusal = (lead: string, targetDir: string): string => {
     return (
-      `${lead} Nothing was changed.\n` +
-      "To change its settings, edit the .env your Compose project reads, as the setup guide shows, then run this with the Compose files and options you started it with:\n" +
-      "  docker compose up -d\n" +
-      `Setup guide: ${LOCAL_GUIDE}#configuration\n` +
-      "To have the CLI run it instead, stop the project with docker compose down and the same files and options, then run:\n" +
+      `${lead}, so the CLI leaves the server to Compose. Run these with the Compose files and options you started it with:\n` +
+      "  docker compose up -d   start the server, or apply a changed .env\n" +
+      "  docker compose pull    run this first to upgrade\n" +
+      `Setup guide: ${LOCAL_GUIDE}#updating\n` +
+      "To have the CLI run it instead, stop the project with docker compose down, then run:\n" +
+      `  npx vault-cortex@latest start --dir '${targetDir}'`
+    )
+  }
+
+  const composeFileRefusal = (targetDir: string): string => {
+    return (
+      `${targetDir} holds a Docker Compose file, and the CLI sees no container of its own here. Compose reads some .env values differently from the CLI, so nothing was changed.\n` +
+      "If Compose runs this install, edit .env as the setup guide shows:\n" +
+      `  ${LOCAL_GUIDE}#configuration\n` +
+      "If the CLI runs it, start it, then configure it:\n" +
       `  npx vault-cortex@latest start --dir '${targetDir}'\n` +
       `  npx vault-cortex@latest configure --dir '${targetDir}'`
     )
@@ -683,7 +693,7 @@ describe("runConfigure on an install the CLI does not run", () => {
 
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
-      composeRefusal("Docker Compose runs this install, so the CLI leaves it alone.", targetDir),
+      composeRefusal(`Docker Compose runs this install from ${targetDir}`, targetDir),
     ])
     expect(readFileSync(envFilePath, "utf8")).toBe(LOCAL_ENV_CONTENT)
   })
@@ -705,7 +715,7 @@ describe("runConfigure on an install the CLI does not run", () => {
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
       composeRefusal(
-        `A Docker Compose project uses ${targetDir} or its .env (the project may be stopped), so the CLI leaves this install alone.`,
+        `A Docker Compose project, which may be stopped, uses ${targetDir} or its .env`,
         targetDir,
       ),
     ])
@@ -725,18 +735,11 @@ describe("runConfigure on an install the CLI does not run", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual([
-      `${targetDir} holds a Docker Compose file, and no container shows that the CLI runs this install. Compose reads some .env values differently from the CLI, so nothing was changed.\n` +
-        "If Compose runs it, edit .env as the setup guide shows, then run docker compose up -d with the Compose files and options you started it with:\n" +
-        `  ${LOCAL_GUIDE}#configuration\n` +
-        "If the CLI runs it, start it, then configure it:\n" +
-        `  npx vault-cortex@latest start --dir '${targetDir}'\n` +
-        `  npx vault-cortex@latest configure --dir '${targetDir}'`,
-    ])
+    expect(scripted.errors).toEqual([composeFileRefusal(targetDir)])
     expect(readFileSync(envFilePath, "utf8")).toBe(LOCAL_ENV_CONTENT)
   })
 
-  it("refuses beside a Compose file while Docker is stopped, and says to wait for Docker", async () => {
+  it("refuses beside a Compose file while Docker is stopped", async () => {
     const targetDir = makeTempTargetDir()
     const envFilePath = writeLocalEnv(targetDir)
     writeFileSync(join(targetDir, "docker-compose.yml"), "services: {}\n")
@@ -748,12 +751,7 @@ describe("runConfigure on an install the CLI does not run", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual([
-      `${targetDir} holds a Docker Compose file, and Docker did not answer, so the CLI can't tell whether it or Compose runs this install. Compose reads some .env values differently from the CLI, so nothing was changed.\n` +
-        "If Compose runs it, edit .env as the setup guide shows, then run docker compose up -d with the Compose files and options you started it with:\n" +
-        `  ${LOCAL_GUIDE}#configuration\n` +
-        "If the CLI runs it, run configure again once Docker answers.",
-    ])
+    expect(scripted.errors).toEqual([composeFileRefusal(targetDir)])
     expect(readFileSync(envFilePath, "utf8")).toBe(LOCAL_ENV_CONTENT)
   })
 
@@ -771,8 +769,8 @@ describe("runConfigure on an install the CLI does not run", () => {
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
       'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_mcp_data at /data). Re-creating it on those volumes would start the server without that data, so the search index would rebuild, and every MCP client would have to sign in again. Nothing was changed.\n' +
-        `To change its settings, edit ${targetDir}/.env yourself, then remove the container and create it again with the command you first used. The setup guide lists the settings:\n` +
-        `  ${LOCAL_GUIDE}#configuration`,
+        `To start or restart it as it is, use docker start or docker restart. To change a setting or a member, edit ${targetDir}/.env yourself; to apply that or a new image, remove the container and create it again with the command you first used.\n` +
+        `Setup guide: ${LOCAL_GUIDE}`,
     ])
     expect(readFileSync(envFilePath, "utf8")).toBe(LOCAL_ENV_CONTENT)
   })
@@ -793,7 +791,7 @@ describe("runConfigure on an install the CLI does not run", () => {
 
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
-      'Docker did not say whether a container named "vault-cortex" exists, so nothing was changed. Check that Docker is working, then run the command again.',
+      'Docker did not say whether a container named "vault-cortex" exists, so the server was not changed. Check that Docker is working, then run the command again.',
     ])
   })
 
@@ -823,12 +821,12 @@ describe("runConfigure on an install the CLI does not run", () => {
 
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
-      composeRefusal("Docker Compose runs this install, so the CLI leaves it alone.", targetDir),
+      composeRefusal(`Docker Compose runs this install from ${targetDir}`, targetDir),
     ])
     expect(readFileSync(envFilePath, "utf8")).toBe(LOCAL_ENV_CONTENT)
   })
 
-  it("says the settings are saved when Compose takes the name over before the restart", async () => {
+  it("keeps the saved settings and touches no container when Compose takes the name over before the restart", async () => {
     const targetDir = makeTempTargetDir()
     const envFilePath = writeLocalEnv(targetDir)
     const { docker, calls } = createRecordingDocker()
@@ -861,12 +859,7 @@ describe("runConfigure on an install the CLI does not run", () => {
       LOCAL_ENV_CONTENT.replace("MEMORY_ENABLED=true", "MEMORY_ENABLED=false"),
     )
     expect(scripted.errors).toEqual([
-      "Docker Compose runs this install, so the CLI leaves it alone. Your settings are saved in .env, and the server was not restarted.\n" +
-        "To restart the server, run this with the Compose files and options you started it with:\n" +
-        "  docker compose up -d\n" +
-        `Setup guide: ${LOCAL_GUIDE}#updating\n` +
-        "To have the CLI run it instead, stop the project with docker compose down and the same files and options, then run:\n" +
-        `  npx vault-cortex@latest restart --dir '${targetDir}'`,
+      composeRefusal(`Docker Compose runs this install from ${targetDir}`, targetDir),
     ])
   })
 })

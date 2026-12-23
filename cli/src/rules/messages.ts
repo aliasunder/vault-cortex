@@ -404,35 +404,14 @@ export const buildInUseNameQuestion = (params: {
 }
 
 /**
- * Said by init when a Compose container holds the name, before it asks for
- * another one: how to use that install, or its data, instead.
+ * Said by init, before it asks for another name, when Docker Compose runs the
+ * container under the requested one or the container keeps its data off the
+ * CLI's volumes. The start would refuse to replace either.
  */
-export const describeComposeHeldName = (params: {
-  requestedName: string
-  composeFolder: string
-  mode: ContainerInstall["mode"]
-}): string => {
-  const { requestedName, composeFolder, mode } = params
-  return [
-    `An install named "${requestedName}" already exists on this machine, as a Compose install in ${composeFolder}, so this install needs another name.`,
-    "To use that install instead, press Ctrl-C.",
-    describeComposeManagement([mode]),
-    "To set up the same vault with the CLI and reuse its data, press Ctrl-C, stop that project with docker compose down, then run init again.",
-  ].join("\n")
-}
-
-/**
- * Said by init when a container that is not on the volumes this install would
- * mount holds the name, before it asks for another one.
- */
-export const describeOtherStorageHeldName = (params: {
-  requestedName: string
-  mode: Mode
-}): string => {
-  const { requestedName, mode } = params
+export const describeNameHeldElsewhere = (requestedName: string): string => {
   return (
-    `An install named "${requestedName}" already exists on this machine, and its container doesn't keep its data on the volumes a ${mode} CLI install uses, so init can't reuse that data. This install needs another name.\n` +
-    "To use that install instead, press Ctrl-C."
+    `An install named "${requestedName}" already exists on this machine, and init can't reuse its data: Docker Compose runs its container, or the container uses other volumes than the CLI's.\n` +
+    "To use that install instead, press Ctrl-C. Otherwise, give this one its own name."
   )
 }
 
@@ -479,109 +458,34 @@ export const describeForeignInstanceContainer = (params: {
  */
 export type ComposeEvidence = "container" | "compose-file"
 
-/**
- * What a command had already done when a check refused to go on: nothing;
- * downloaded the new image (upgrade); or saved .env (configure).
- */
-export type DoneBeforeRefusal = "nothing" | "pulled" | "saved"
-
-/**
- * The end of a refusal over a Docker answer that can't be read: what was and
- * was not done, then how to go on once Docker answers.
- */
-const describeUnreadAnswerOutcome = (params: {
-  targetDir: string
-  done: DoneBeforeRefusal
-}): string => {
-  const { targetDir, done } = params
-
-  switch (done) {
-    case "nothing":
-      return "so nothing was changed. Check that Docker is working, then run the command again."
-    case "pulled":
-      return "so the server was not re-created. The new image is downloaded. Check that Docker is working, then run the command again."
-    case "saved":
-      return (
-        "so the server was not restarted. Your settings are saved in .env. Check that Docker is working, then apply them with:\n" +
-        `  ${vaultCortexCommand("restart", targetDir)}`
-      )
-  }
-}
+/** The end of a refusal over a Docker answer that can't be read. */
+const CHECK_DOCKER_AND_RETRY =
+  "so the server was not changed. Check that Docker is working, then run the command again."
 
 /** The refusal when Docker's answer about the install's container can't be read. */
-export const describeUnknownInstallContainer = (params: {
-  instanceName: string
-  targetDir: string
-  done: DoneBeforeRefusal
-}): string => {
-  const { instanceName, targetDir, done } = params
-  return `Docker did not say whether a container named "${instanceName}" exists, ${describeUnreadAnswerOutcome({ targetDir, done })}`
+export const describeUnknownInstallContainer = (instanceName: string): string => {
+  return `Docker did not say whether a container named "${instanceName}" exists, ${CHECK_DOCKER_AND_RETRY}`
 }
 
 /** The refusal when Docker's answer about the Compose projects that could read the install's .env can't be read. */
-export const describeUnknownComposeProject = (params: {
-  targetDir: string
-  done: DoneBeforeRefusal
-}): string => {
-  const { targetDir } = params
-  return `Docker did not say whether a Docker Compose project reads ${targetDir}/.env, ${describeUnreadAnswerOutcome(params)}`
+export const describeUnknownComposeProject = (targetDir: string): string => {
+  return `Docker did not say whether a Docker Compose project reads ${targetDir}/.env, ${CHECK_DOCKER_AND_RETRY}`
 }
 
 export const buildContainerRemovalFailedMessage = (instanceName: string): string => {
   return `Could not remove the container — check: docker rm -f ${instanceName}`
 }
 
-/** What a refusal says the command had already done. */
-const describeDoneBeforeRefusal = (done: DoneBeforeRefusal): string => {
-  switch (done) {
-    case "nothing":
-      return "Nothing was changed."
-    case "pulled":
-      return "The new image is downloaded, and nothing else was changed."
-    case "saved":
-      return "Your settings are saved in .env, and the server was not restarted."
-  }
-}
-
-/** A command that re-creates the install's container. Configure's own restart counts as "restart". */
-export type RecreateCommand = "start" | "restart" | "upgrade"
-
 /** Said beside a docker compose command, because one run without the project's own files and options acts on another project. */
 const WITH_COMPOSE_OPTIONS = "with the Compose files and options you started it with"
 
-/** Compose's own commands for what the user asked the CLI to do, one per line. */
-const describeComposeWay = (command: RecreateCommand | "configure"): string => {
-  switch (command) {
-    case "start":
-    case "restart":
-      return `To ${command} the server, run this ${WITH_COMPOSE_OPTIONS}:\n  docker compose up -d`
-    case "upgrade":
-      return `To upgrade the server, run these ${WITH_COMPOSE_OPTIONS}:\n  docker compose pull\n  docker compose up -d`
-    case "configure":
-      return `To change its settings, edit the .env your Compose project reads, as the setup guide shows, then run this ${WITH_COMPOSE_OPTIONS}:\n  docker compose up -d`
-  }
-}
-
-/** The CLI commands that finish what the user asked for once the Compose project is stopped. */
-const listCliCommandsAfterCompose = (
-  command: RecreateCommand | "configure",
-  targetDir: string,
-): string[] => {
-  // configure still refuses while the folder holds only a Compose file, so a
-  // CLI container has to run first.
-  if (command === "configure") {
-    return [vaultCortexCommand("start", targetDir), vaultCortexCommand("configure", targetDir)]
-  }
-  return [vaultCortexCommand(command, targetDir)]
-}
-
 /**
- * The refusal of a command on an install a Docker Compose container runs, or
- * a Compose project reads: re-creating its container would take the install
- * away from Compose, and configure writes values Compose can read differently.
+ * The refusal of start, restart, upgrade and configure on an install a Docker
+ * Compose container runs, or a Compose project reads: re-creating its
+ * container would take the install away from Compose, and configure writes
+ * values Compose can read differently.
  */
 export const describeComposeInstallRefusal = (params: {
-  command: RecreateCommand | "configure"
   mode: Mode
   targetDir: string
   /**
@@ -589,55 +493,39 @@ export const describeComposeInstallRefusal = (params: {
    * install's name; undefined when only labels tie a project to this folder.
    */
   composeFolder: string | undefined
-  done: DoneBeforeRefusal
 }): string => {
-  const { command, mode, targetDir, composeFolder, done } = params
-  // The project's folder is named only when it is not the folder the user gave.
-  const fromFolder = composeFolder === targetDir ? "" : ` from ${composeFolder}`
-  const lead =
-    composeFolder === undefined
-      ? `A Docker Compose project uses ${targetDir} or its .env (the project may be stopped), so the CLI leaves this install alone.`
-      : `Docker Compose runs this install${fromFolder}, so the CLI leaves it alone.`
-  const guideSection = command === "configure" ? CONFIGURATION_SECTION : UPDATING_SECTION
-  const cliCommandLines = listCliCommandsAfterCompose(command, targetDir)
-    .map((commandLine) => `  ${commandLine}`)
-    .join("\n")
+  const { mode, targetDir, composeFolder } = params
+  const lead = composeFolder
+    ? `Docker Compose runs this install from ${composeFolder}`
+    : `A Docker Compose project, which may be stopped, uses ${targetDir} or its .env`
 
   return [
-    `${lead} ${describeDoneBeforeRefusal(done)}`,
-    describeComposeWay(command),
-    `Setup guide: ${SETUP_GUIDE_URLS[mode]}${guideSection}`,
-    "To have the CLI run it instead, stop the project with docker compose down and the same files and options, then run:",
-    cliCommandLines,
+    `${lead}, so the CLI leaves the server to Compose. Run these ${WITH_COMPOSE_OPTIONS}:`,
+    "  docker compose up -d   start the server, or apply a changed .env",
+    "  docker compose pull    run this first to upgrade",
+    `Setup guide: ${SETUP_GUIDE_URLS[mode]}${UPDATING_SECTION}`,
+    "To have the CLI run it instead, stop the project with docker compose down, then run:",
+    `  ${vaultCortexCommand("start", targetDir)}`,
   ].join("\n")
 }
 
 /**
- * The refusal of configure on a folder with a Compose file and no container
- * that shows the CLI runs the install. Compose reads some values configure
+ * The refusal of configure on a folder with a Compose file while no container
+ * shows that the CLI runs the install. Compose reads some values configure
  * writes differently, such as a # after a space.
  */
 export const describeComposeFileConfigureRefusal = (params: {
   mode: Mode
   targetDir: string
-  /** Why Docker could not show a container, when it was unavailable. */
-  daemonStatus: Exclude<DaemonStatus, "running"> | undefined
 }): string => {
-  const { mode, targetDir, daemonStatus } = params
-  const cause = daemonStatus
-    ? `${targetDir} holds a Docker Compose file, and ${describeUnavailableDocker(daemonStatus)}, so the CLI can't tell whether it or Compose runs this install.`
-    : `${targetDir} holds a Docker Compose file, and no container shows that the CLI runs this install.`
-  const cliSteps = daemonStatus
-    ? "If the CLI runs it, run configure again once Docker answers."
-    : "If the CLI runs it, start it, then configure it:\n" +
-      `  ${vaultCortexCommand("start", targetDir)}\n` +
-      `  ${vaultCortexCommand("configure", targetDir)}`
-
+  const { mode, targetDir } = params
   return [
-    `${cause} Compose reads some .env values differently from the CLI, so nothing was changed.`,
-    `If Compose runs it, edit .env as the setup guide shows, then run docker compose up -d ${WITH_COMPOSE_OPTIONS}:`,
+    `${targetDir} holds a Docker Compose file, and the CLI sees no container of its own here. Compose reads some .env values differently from the CLI, so nothing was changed.`,
+    "If Compose runs this install, edit .env as the setup guide shows:",
     `  ${SETUP_GUIDE_URLS[mode]}${CONFIGURATION_SECTION}`,
-    cliSteps,
+    "If the CLI runs it, start it, then configure it:",
+    `  ${vaultCortexCommand("start", targetDir)}`,
+    `  ${vaultCortexCommand("configure", targetDir)}`,
   ].join("\n")
 }
 
@@ -654,20 +542,6 @@ export const describeComposeFileStart = (targetDir: string): string => {
   )
 }
 
-/** The clause that says why Docker is unavailable. */
-export const describeUnavailableDocker = (
-  daemonStatus: Exclude<DaemonStatus, "running">,
-): string => {
-  switch (daemonStatus) {
-    case "not-running":
-      return "Docker did not answer"
-    case "permission-denied":
-      return "the container runtime refused access to this user"
-    case "not-installed":
-      return "no container runtime was found"
-  }
-}
-
 /** What a server re-created on empty CLI volumes loses, by mode: a local install's vault is a host folder, which it keeps. */
 const describeDataLostOnEmptyVolumes = (mode: Mode): string => {
   switch (mode) {
@@ -678,56 +552,27 @@ const describeDataLostOnEmptyVolumes = (mode: Mode): string => {
   }
 }
 
-/** How the owner of a container on other storage does what the command would have done. */
-const describeOtherStorageRemedy = (params: {
-  command: RecreateCommand | "configure" | "member"
-  instanceName: string
-  mode: Mode
-  targetDir: string
-}): string => {
-  const { command, instanceName, mode, targetDir } = params
-  const recreateByHand = "remove the container and create it again with the command you first used"
-  // Only the remote guide has docker run commands; the local one covers the CLI and Compose.
-  const recreateGuide =
-    mode === "remote"
-      ? ` The setup guide shows the commands:\n  ${SETUP_GUIDE_URLS.remote}${UPDATING_SECTION}`
-      : ""
-
-  switch (command) {
-    case "start":
-    case "restart":
-      return `To ${command} it with the settings it has:\n  docker ${command} ${instanceName}\nTo apply changes in .env, ${recreateByHand}.${recreateGuide}`
-    case "upgrade":
-      return `To upgrade it, pull the new image, then ${recreateByHand}.${recreateGuide}`
-    case "configure":
-      return `To change its settings, edit ${targetDir}/.env yourself, then ${recreateByHand}. The setup guide lists the settings:\n  ${SETUP_GUIDE_URLS[mode]}${CONFIGURATION_SECTION}`
-    case "member":
-      return `To add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself, then ${recreateByHand}. The setup guide shows the entry's form:\n  ${SETUP_GUIDE_URLS[mode]}${SHARING_SECTION}`
-  }
-}
-
 /**
  * The refusal of a command on a container that keeps its data somewhere other
  * than the named volumes a CLI re-creation would mount, such as the remote
  * guide's single-volume layout.
  */
 export const describeOtherStorageRefusal = (params: {
-  /** "member" stands for member add and member remove. */
-  command: RecreateCommand | "configure" | "member"
   instanceName: string
   mode: Mode
   targetDir: string
   installVolumes: ReadonlyArray<InstallVolumeMount>
-  done: DoneBeforeRefusal
 }): string => {
-  const { command, instanceName, mode, targetDir, installVolumes, done } = params
+  const { instanceName, mode, targetDir, installVolumes } = params
   const volumeList = installVolumes
     .map((volumeMount) => `${volumeMount.name} at ${volumeMount.mountPath}`)
     .join(", ")
-  return (
-    `The container named "${instanceName}" keeps its data somewhere other than the volumes the CLI uses (${volumeList}). Re-creating it on those volumes would start the server without that data, so ${describeDataLostOnEmptyVolumes(mode)}. ${describeDoneBeforeRefusal(done)}\n` +
-    describeOtherStorageRemedy({ command, instanceName, mode, targetDir })
-  )
+
+  return [
+    `The container named "${instanceName}" keeps its data somewhere other than the volumes the CLI uses (${volumeList}). Re-creating it on those volumes would start the server without that data, so ${describeDataLostOnEmptyVolumes(mode)}. Nothing was changed.`,
+    `To start or restart it as it is, use docker start or docker restart. To change a setting or a member, edit ${targetDir}/.env yourself; to apply that or a new image, remove the container and create it again with the command you first used.`,
+    `Setup guide: ${SETUP_GUIDE_URLS[mode]}`,
+  ].join("\n")
 }
 
 /**
@@ -752,9 +597,6 @@ export const describeComposeProjectWithoutContainer = (params: {
 /** Compose's start command, for the line that says how to start a stopped install again. */
 export const COMPOSE_START_AGAIN = `docker compose up -d, ${WITH_COMPOSE_OPTIONS}`
 
-/** The CLI command that finishes the user's operation once a port problem is fixed. */
-type PortFixCommand = "upgrade" | "restart"
-
 /**
  * The refusal when another container or program holds the install's port.
  * It runs before any removal, so the user's current server keeps running. It
@@ -766,32 +608,24 @@ export const buildPortTakenMessage = (params: {
   targetDir: string
   /** The running container that publishes the port, when Docker named one. */
   containerName?: string
-  finishCommand: PortFixCommand
+  finishCommand: "upgrade" | "restart"
 }): string => {
   const { port, targetDir, containerName, finishCommand } = params
   const holder = containerName
     ? `the "${containerName}" container publishes it`
     : "another program on this machine holds it"
-  const freeStep = containerName
-    ? "Free the port, then run:"
-    : "Free the port (a server you just stopped can take a few seconds to release it), then run:"
-  const finishLine = `  ${vaultCortexCommand(finishCommand, targetDir)}`
-  // configure restarts the server itself, which an upgrade still has to follow.
-  const anotherPortLines =
-    finishCommand === "upgrade"
-      ? [
-          "Or choose another port with configure, then upgrade:",
-          `  ${vaultCortexCommand("configure", targetDir)}`,
-          finishLine,
-        ]
-      : ["Or choose another port with:", `  ${vaultCortexCommand("configure", targetDir)}`]
+  const waitLines = containerName
+    ? []
+    : ["If you just stopped a server, it can take a few seconds to release the port."]
 
   return [
     `Port ${port} is in use — ${holder}, so the server can't publish it.`,
     "Your current server, if any, is still running.",
-    freeStep,
-    finishLine,
-    ...anotherPortLines,
+    ...waitLines,
+    "Free the port, or choose another with:",
+    `  ${vaultCortexCommand("configure", targetDir)}`,
+    "Then run:",
+    `  ${vaultCortexCommand(finishCommand, targetDir)}`,
   ].join("\n")
 }
 
@@ -803,7 +637,7 @@ export const buildPortTakenMessage = (params: {
 export const buildPortListUnreadMessage = (params: {
   port: number
   targetDir: string
-  finishCommand: PortFixCommand
+  finishCommand: "upgrade" | "restart"
 }): string => {
   const { port, targetDir, finishCommand } = params
   return (
@@ -852,11 +686,8 @@ const startingInBackgroundLine = (instanceName: string): string => {
   return `The server is starting in the background — check progress:\n  docker logs ${instanceName}`
 }
 
-/**
- * How init's start offer ended: a start's outcome, or a refusal that start
- * would repeat, so the connect message must not name start as the next step.
- */
-export type StartOfferStatus = StartStatus | "compose-install" | "other-storage"
+/** How init's start offer ended: a start's outcome, or "refused" for an install start would refuse too. */
+export type StartOfferStatus = StartStatus | "refused"
 
 const startStatusLine = (params: {
   startStatus: StartOfferStatus
@@ -876,10 +707,8 @@ const startStatusLine = (params: {
       return startingInBackgroundLine(instanceName)
     case "not-started":
       return startServerLine(targetDir)
-    case "compose-install":
-      return `Start the server with Docker Compose, as the lines above show:\n  docker compose up -d`
-    case "other-storage":
-      return "Start the server as the lines above show."
+    case "refused":
+      return "The server was not started — the lines above say how to go on."
   }
 }
 
@@ -937,8 +766,7 @@ const needsSignInLines = (
       return false
     case "starting":
     case "not-started":
-    case "compose-install":
-    case "other-storage":
+    case "refused":
       return obsidianTokenMissing
   }
 }
@@ -1070,8 +898,7 @@ const remoteHealthCheckBlock = (healthUrl: string, startStatus: StartOfferStatus
   curl ${healthUrl}`
     case "restarting":
     case "not-started":
-    case "compose-install":
-    case "other-storage":
+    case "refused":
       return smokeTest(healthUrl)
   }
 }
@@ -1091,7 +918,7 @@ const updateGuidance = (targetDir: string): string => {
 
 /**
  * The connect messages' Settings section. The list names what the configure
- * chooser offers in each mode. An install the CLI's start refused gets the
+ * chooser offers in each mode. An install whose start was refused gets the
  * guide instead, because configure, restart and upgrade refuse it too.
  */
 const settingsGuidance = (params: {
@@ -1101,7 +928,7 @@ const settingsGuidance = (params: {
 }): string => {
   const { targetDir, mode, startStatus } = params
 
-  if (startStatus === "compose-install" || startStatus === "other-storage") {
+  if (startStatus === "refused") {
     return `Change settings and update the server as the setup guide shows:
   ${SETUP_GUIDE_URLS[mode]}${CONFIGURATION_SECTION}
   ${SETUP_GUIDE_URLS[mode]}${UPDATING_SECTION}`

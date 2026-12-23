@@ -436,10 +436,9 @@ describe("runUpgrade", () => {
     expect(scripted.errors).toEqual([
       'Port 8000 is in use — the "other-app" container publishes it, so the server can\'t publish it.\n' +
         "Your current server, if any, is still running.\n" +
-        "Free the port, then run:\n" +
-        `  npx vault-cortex@latest upgrade --dir '${targetDir}'\n` +
-        "Or choose another port with configure, then upgrade:\n" +
+        "Free the port, or choose another with:\n" +
         `  npx vault-cortex@latest configure --dir '${targetDir}'\n` +
+        "Then run:\n" +
         `  npx vault-cortex@latest upgrade --dir '${targetDir}'`,
     ])
   })
@@ -520,7 +519,7 @@ describe("runUpgrade", () => {
 describe("runUpgrade on an install the CLI does not run", () => {
   const LOCAL_GUIDE = "https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md"
 
-  it("refuses a Compose container before the pull, with Compose's two upgrade commands", async () => {
+  it("refuses a Compose container before the pull, naming the project's folder", async () => {
     const targetDir = makeTempTargetDir()
     writeLocalEnv(targetDir)
     const { docker, calls } = createRecordingDockerHolding({
@@ -535,13 +534,12 @@ describe("runUpgrade on an install the CLI does not run", () => {
 
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
-      "Docker Compose runs this install from /srv/project, so the CLI leaves it alone. Nothing was changed.\n" +
-        "To upgrade the server, run these with the Compose files and options you started it with:\n" +
-        "  docker compose pull\n" +
-        "  docker compose up -d\n" +
+      `Docker Compose runs this install from /srv/project, so the CLI leaves the server to Compose. Run these with the Compose files and options you started it with:\n` +
+        "  docker compose up -d   start the server, or apply a changed .env\n" +
+        "  docker compose pull    run this first to upgrade\n" +
         `Setup guide: ${LOCAL_GUIDE}#updating\n` +
-        "To have the CLI run it instead, stop the project with docker compose down and the same files and options, then run:\n" +
-        `  npx vault-cortex@latest upgrade --dir '${targetDir}'`,
+        "To have the CLI run it instead, stop the project with docker compose down, then run:\n" +
+        `  npx vault-cortex@latest start --dir '${targetDir}'`,
     ])
     expect(calls).toEqual(["inspect:vault-cortex"])
   })
@@ -560,18 +558,19 @@ describe("runUpgrade on an install the CLI does not run", () => {
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
       'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_mcp_data at /data). Re-creating it on those volumes would start the server without that data, so the search index would rebuild, and every MCP client would have to sign in again. Nothing was changed.\n' +
-        "To upgrade it, pull the new image, then remove the container and create it again with the command you first used.",
+        `To start or restart it as it is, use docker start or docker restart. To change a setting or a member, edit ${targetDir}/.env yourself; to apply that or a new image, remove the container and create it again with the command you first used.\n` +
+        `Setup guide: ${LOCAL_GUIDE}`,
     ])
     expect(calls).toEqual(["inspect:vault-cortex"])
   })
 
-  it("warns once beside a Compose file, before the pull, and goes ahead", async () => {
+  it("warns once beside a Compose file, before it runs a container", async () => {
     const targetDir = makeTempTargetDir()
     writeLocalEnv(targetDir)
     writeFileSync(join(targetDir, "docker-compose.yml"), "services: {}\n")
     const { docker, calls } = createRecordingDockerHolding({ container: undefined })
     const scripted = createScriptedPrompts()
-    const warningCountsAtPull: number[] = []
+    const warningCountsAtRun: number[] = []
 
     const exitCode = await runUpgrade(
       { dir: targetDir },
@@ -579,9 +578,9 @@ describe("runUpgrade on an install the CLI does not run", () => {
         prompts: scripted.prompts,
         docker: {
           ...docker,
-          pullImage: (image) => {
-            warningCountsAtPull.push(scripted.warnings.length)
-            return docker.pullImage(image)
+          dockerRun: (params) => {
+            warningCountsAtRun.push(scripted.warnings.length)
+            return docker.dockerRun(params)
           },
         },
         fetchFn: fetchOk,
@@ -589,7 +588,7 @@ describe("runUpgrade on an install the CLI does not run", () => {
     )
 
     expect(exitCode).toBe(0)
-    expect(warningCountsAtPull).toEqual([1])
+    expect(warningCountsAtRun).toEqual([1])
     expect(scripted.warnings).toHaveLength(1)
     expect(calls).toEqual([
       "inspect:vault-cortex",
@@ -599,7 +598,7 @@ describe("runUpgrade on an install the CLI does not run", () => {
     ])
   })
 
-  it("says the image is downloaded when Compose took the name over during the pull", async () => {
+  it("leaves the server alone when Compose took the name over during the pull", async () => {
     const targetDir = makeTempTargetDir()
     writeLocalEnv(targetDir)
     const { docker, calls } = createRecordingDocker()
@@ -623,13 +622,12 @@ describe("runUpgrade on an install the CLI does not run", () => {
 
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
-      "Docker Compose runs this install, so the CLI leaves it alone. The new image is downloaded, and nothing else was changed.\n" +
-        "To upgrade the server, run these with the Compose files and options you started it with:\n" +
-        "  docker compose pull\n" +
-        "  docker compose up -d\n" +
+      `Docker Compose runs this install from ${targetDir}, so the CLI leaves the server to Compose. Run these with the Compose files and options you started it with:\n` +
+        "  docker compose up -d   start the server, or apply a changed .env\n" +
+        "  docker compose pull    run this first to upgrade\n" +
         `Setup guide: ${LOCAL_GUIDE}#updating\n` +
-        "To have the CLI run it instead, stop the project with docker compose down and the same files and options, then run:\n" +
-        `  npx vault-cortex@latest upgrade --dir '${targetDir}'`,
+        "To have the CLI run it instead, stop the project with docker compose down, then run:\n" +
+        `  npx vault-cortex@latest start --dir '${targetDir}'`,
     ])
     expect(calls).toEqual([])
   })
@@ -677,10 +675,10 @@ describe("runUpgrade on an install the CLI does not run", () => {
     expect(scripted.errors).toEqual([
       "Port 8000 is in use — another program on this machine holds it, so the server can't publish it.\n" +
         "Your current server, if any, is still running.\n" +
-        "Free the port (a server you just stopped can take a few seconds to release it), then run:\n" +
-        `  npx vault-cortex@latest upgrade --dir '${targetDir}'\n` +
-        "Or choose another port with configure, then upgrade:\n" +
+        "If you just stopped a server, it can take a few seconds to release the port.\n" +
+        "Free the port, or choose another with:\n" +
         `  npx vault-cortex@latest configure --dir '${targetDir}'\n` +
+        "Then run:\n" +
         `  npx vault-cortex@latest upgrade --dir '${targetDir}'`,
     ])
     expect(calls).toEqual(["inspect:vault-cortex"])
