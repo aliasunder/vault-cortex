@@ -2301,9 +2301,10 @@ describe("OAuth requests from other sites' pages", () => {
   type OAuthServer = Awaited<ReturnType<typeof startOAuthServer>>
   type SentRequest = Parameters<OAuthServer["send"]>[0]
 
-  /** Sends one request several times from the owner's address, one after the
-   *  other, and returns each answer's status and the limit its headers name:
-   *  5 for the endpoint's own, 2 for the share of other sites' pages. */
+  /** Sends one request several times, one after the other, from the owner's
+   *  address unless the request names another. Returns each answer's status and
+   *  the limit its headers name: 5 for the endpoint's own, 2 for the share of
+   *  other sites' pages, null when no limiter ran. */
   const sendFromOwnerIp = async (
     server: OAuthServer,
     { count, ...request }: SentRequest & { count: number },
