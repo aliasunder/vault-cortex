@@ -118,8 +118,9 @@ const requireNonZero = (name: string, value: number): number => {
   return value
 }
 
-/** Reads a setting whose blank or whitespace-only value counts as unset, so a compose file can
- *  pass it through as ${NAME:-} and a default or the unset case still applies. */
+/** Reads a setting with its surrounding whitespace trimmed, so a blank or whitespace-only value
+ *  counts as unset: a compose file can pass it through as ${NAME:-} and a default or the unset
+ *  case still applies. */
 const readBlankAsUnset = (env: Record<string, string | undefined>, name: string) => {
   return envVar.from({ [name]: env[name]?.trim() || undefined }).get(name)
 }
