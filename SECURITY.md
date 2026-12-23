@@ -464,8 +464,9 @@ error:
   still block the owner at `/authorize` in three cases:
   - for a minute after the owner clicks on it, because its requests then look
     like a sign-in the owner opened
-  - when the owner starts a sign-in from a web app in Safari, which does not mark
-    the click, so the sign-in counts in the same share
+  - when the owner starts a sign-in from a web app and the browser does not mark
+    the click, so the sign-in counts in the same share: always in Safari, and in
+    other browsers when the app first opens a page of its own
   - on a remote server whose port answers over plain http, because browsers send
     fewer of those headers there
 - **Submission guessing is rate-limited** — `POST /oauth/decide` allows 5

@@ -124,7 +124,7 @@ export const createMcpRoutes = ({
 
   // Counts only refused tokens: a valid client's 404 (unknown session), 400 (no
   // session) and 405 (GET) never count.
-  // - The library counts every request when it arrives and takes it back
+  // - The library counts every request with a token when it arrives and takes it back
   //   when its response finishes with any status but 401. A response the
   //   client abandons never finishes, so its request counts until the
   //   window resets each minute. A client IP with MCP_FAILED_AUTH_LIMIT
@@ -136,10 +136,9 @@ export const createMcpRoutes = ({
   const failedAuthLimiter = rateLimit({
     windowMs: MCP_FAILED_AUTH_WINDOW_MS,
     limit: MCP_FAILED_AUTH_LIMIT,
-    // A request with no token guesses nothing. A page on another site can make
-    // the owner's browser send only such requests: the browser asks for
-    // permission (a CORS preflight) before it adds this header, and /mcp never
-    // grants it.
+    // A request with no token guesses nothing. A page's requests to another
+    // origin carry none, because the browser asks for permission (a CORS
+    // preflight) before it adds this header, and /mcp never grants it.
     skip: (req: Request) => !req.headers.authorization,
     skipSuccessfulRequests: true,
     requestWasSuccessful: (_req: Request, res: Response) => res.statusCode !== 401,
