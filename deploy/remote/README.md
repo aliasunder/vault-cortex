@@ -953,14 +953,19 @@ out; see [`member`](../../cli/#member).
 
 **Set up with Docker Compose or `docker run`?** With Compose, your
 `docker-compose.yml` must list `MEMBER_SECRETS` under `environment:`, as the
-guide's file has since release 1.5.0, and
-`npx vault-cortex@latest member add alex --dir .` from the Compose folder makes
-the secret and shows the entry. Otherwise make one with `openssl rand -hex 32`.
-Add `alex:<secret>` to `MEMBER_SECRETS` in your `.env`, with a comma between
-people. A name can't hold a comma or a colon, and Compose reads a `$`, a `#`
-after a space, or a quote at the start of the list differently. Apply the edit
-as the **Changed `.env`?** note under [Restart](#restart) says. To remove a
-person, delete their entry and apply the edit the same way.
+guide's file has since release 1.5.0.
+
+1. With Compose, from the Compose folder, run
+   `npx vault-cortex@latest member add alex --dir .`; otherwise make a secret
+   with `openssl rand -hex 32`.
+2. Add the `alex:<secret>` entry to `MEMBER_SECRETS` in your `.env`, with a
+   comma between people. A name can't hold a comma or a colon, and Compose
+   reads a `$`, a `#` after a space, or a quote at the start of the list
+   differently.
+3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
+   says.
+
+To remove a person, delete their entry and apply the edit the same way.
 
 Send each person their secret and `<PUBLIC_URL>/mcp`, which must be an
 [`https` address](#https-access), by copy and paste. They connect with an OAuth
