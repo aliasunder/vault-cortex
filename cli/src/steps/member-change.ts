@@ -34,7 +34,7 @@ const containerRuns = (container: InstallContainer | undefined): boolean => {
  * none, leave or remove a stopped one, or re-create a running one from a
  * deployment.
  */
-type ContainerPlan =
+export type ContainerPlan =
   | { kind: "no-container" }
   | { kind: "stopped"; containerId: string }
   | { kind: "restart"; containerId: string; deployment: Deployment }
