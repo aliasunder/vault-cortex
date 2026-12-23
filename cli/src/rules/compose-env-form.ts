@@ -77,7 +77,7 @@ const QUOTED_START = /^["']/
  */
 export const pastedEntryHoldsComposeSpecialText = (params: {
   entryText: string
-  /** The list's value as the CLI reads it; undefined when .env has no MEMBER_SECRETS line. */
+  /** The MEMBER_SECRETS value parseEnvValues returns, quotes included; undefined when .env has no MEMBER_SECRETS line. */
   listValue: string | undefined
   listedCount: number
 }): boolean => {

@@ -36,7 +36,7 @@ const QUOTED_ENV_VALUE = /^([A-Za-z_][A-Za-z0-9_]*=)(["'])(.*)\2(\s*)$/gm
  * Returns the .env text with the surrounding quotes taken off each quoted
  * value. `docker run --env-file` keeps quotes as part of a value
  * (`VAULT_NAME="My Vault"` becomes `"My Vault"`), while Compose strips them,
- * so the unquoted text reads the same for both.
+ * so docker run then reads each value without them, as Compose does.
  */
 export const stripQuotedEnvValues = (envContent: string): string => {
   return envContent.replace(QUOTED_ENV_VALUE, "$1$3$4")

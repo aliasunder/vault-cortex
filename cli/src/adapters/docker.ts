@@ -725,9 +725,10 @@ export const parseInspectedContainers = (
  * Go template that prints the container holding a name as one JSON object,
  * its ID beside the object INSPECTED_CONTAINER_FORMAT prints:
  * `{"id":"3f9c…","container":{"name":"/work","image":"ghcr.io/…:latest","status":"exited",…}}`.
- * The ID is the bare `{{.Id}}` inside quotes, never `{{json .Id}}`: Podman's
- * field is `ID`, and it rewrites only the bare action to it, so the json form
- * fails on every Podman container. An ID is hex, so the quotes need no escaping.
+ * - The ID is the bare `{{.Id}}` inside quotes. Podman names the field `ID`
+ *   and rewrites a bare `{{.Id}}` to it, but not `{{json .Id}}`, which fails
+ *   on every Podman container.
+ * - An ID is hex, so it needs no escaping inside the quotes.
  */
 const INSTALL_CONTAINER_FORMAT = `{"id":"{{.Id}}","container":${INSPECTED_CONTAINER_FORMAT}}`
 
