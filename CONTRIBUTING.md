@@ -633,7 +633,8 @@ pattern. Not every var goes in every file:
   skip `.env.example` and the guides' Configuration tables.
 - A limit the reference deployment's platform sets (`PROXY_MAX_BODY_BYTES`, API
   Gateway's body limit) is read by the server (step 1), hardcoded in the root
-  `docker-compose.yml`, and skips every other surface below.
+  `docker-compose.yml`, and skips every other surface below. A self-hoster can
+  raise their own proxy's limit, so the guides say that instead.
 - Remote-only vars (`OBSIDIAN_AUTH_TOKEN`, `PUID`, etc.) only go in the remote
   surfaces.
 
