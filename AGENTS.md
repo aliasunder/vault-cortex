@@ -1168,8 +1168,8 @@ test when the unit test already uses real I/O (temp dirs, real SQLite).
 - New config gating axis → config matrix test in
   `server-integration.test.ts` (tool count + key behavior), and add the
   axis to `SURFACE_AXES` in `scripts/tool-surface-capture.ts` so the
-  snapshot combos cover it. For a setting that adds, drops or rewords one
-  tool's text, add a single combo to `SURFACE_COMBOS` instead.
+  snapshot combos cover it. For a setting that changes one tool's words,
+  not just a number, add a single combo to `SURFACE_COMBOS` instead.
 - New prompt → assembly test verifying live vault data, not just the
   instruction wrapper.
 
