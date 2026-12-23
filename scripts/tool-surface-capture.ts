@@ -27,8 +27,8 @@ type SurfaceAxis = {
 /** Boolean config axes that change which tools are registered or the text of
  *  several tools. The snapshot combos are the cross-product of this array — a
  *  new gating axis in config.ts must be added here, or its states go unpinned.
- *  A setting that changes one tool's text gets a single combo in
- *  SURFACE_COMBOS instead. */
+ *  A setting that adds, drops or rewords one tool's text gets a single combo in
+ *  SURFACE_COMBOS instead. A unit test covers one that only changes a number. */
 const SURFACE_AXES: readonly SurfaceAxis[] = [
   { envVar: "READONLY_MODE", flippedValue: "true", label: "readonly" },
   { envVar: "MEMORY_ENABLED", flippedValue: "false", label: "memory-off" },
@@ -76,8 +76,8 @@ const comboFromFlippedAxes = (flippedAxes: readonly SurfaceAxis[]): SurfaceCombo
 }
 
 /** One combo per subset of SURFACE_AXES, because some text renders only when
- *  several settings are flipped together. Four more combos cover settings that
- *  are not axes:
+ *  several settings are flipped together. Three more combos change one setting
+ *  each:
  *  - disabled-tools: vault_patch_note and vault_list_tasks are both
  *    cross-referenced from other tools' descriptions, so the combo verifies
  *    those references disappear and their fallback text renders when the
@@ -87,19 +87,12 @@ const comboFromFlippedAxes = (flippedAxes: readonly SurfaceAxis[]): SurfaceCombo
  *    it; crossing it with the axes would double the baseline without adding a
  *    rendered state.
  *  - author-property: AUTHOR_PROPERTY adds one Behavior bullet to
- *    vault_write_note and changes no other text, for the same reason.
- *  - proxy-body-limit: PROXY_MAX_BODY_BYTES changes one number in
- *    vault_get_upload_link, so the combo turns upload links on and sets the
- *    value the root docker-compose.yml does. */
+ *    vault_write_note and changes no other text, for the same reason. */
 export const SURFACE_COMBOS: readonly SurfaceCombo[] = [
   ...axisSubsets.map(comboFromFlippedAxes),
   { name: "disabled-tools", env: { DISABLED_TOOLS: "vault_patch_note,vault_list_tasks" } },
   { name: "obsidian-sync", env: { OBSIDIAN_SYNC: "true" } },
   { name: "author-property", env: { AUTHOR_PROPERTY: "author" } },
-  {
-    name: "proxy-body-limit",
-    env: { UPLOAD_LINKS_ENABLED: "true", PROXY_MAX_BODY_BYTES: "10485760" },
-  },
 ]
 
 const noop = (): void => {}
@@ -253,7 +246,7 @@ export const measureErrorsSectionChars = (tool: Tool): number => {
 }
 
 /** The combos the size cap in `tool-surface-snapshot.test.ts` checks, which
- *  cover the largest tool lists:
+ *  hold the five largest tool lists:
  *  - default registers every tool a fresh install serves.
  *  - embedding-off renders the search tools' keyword-only text, which default
  *    never shows.
@@ -263,12 +256,11 @@ export const measureErrorsSectionChars = (tool: Tool): number => {
  *  - embedding-off+upload-links holds the changes of embedding-off and of
  *    upload-links.
  *
- *  proxy-body-limit's total equals that of upload-links, because it only swaps
- *  one eight-digit number for another. Every other combo drops tools,
- *  cross-references, or Errors entries from one of these five, so its total is
- *  smaller than a checked total. Its average per tool can still exceed that
- *  cap's `CHARS_PER_TOOL_ALLOWANCE` (memory-off drops five small tools), so the
- *  allowance bounds the checked lists, not every combo's average. */
+ *  Every other combo drops tools, cross-references, or Errors entries from one
+ *  of these five, so its total is smaller than a checked total. Its average per
+ *  tool can still exceed that cap's `CHARS_PER_TOOL_ALLOWANCE` (memory-off
+ *  drops five small tools), so the allowance bounds the checked lists, not
+ *  every combo's average. */
 export const SIZE_CAPPED_COMBO_NAMES = [
   "default",
   "embedding-off",
