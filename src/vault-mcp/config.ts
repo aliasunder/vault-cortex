@@ -86,7 +86,7 @@ const parseVaultFolderList = (raw: string): string[] => {
 const validateDailyNotesFormat = (momentFormat: string): string => {
   const renderedProbe = DateTime.fromISO("2026-01-31").toFormat(momentToLuxonFormat(momentFormat))
 
-  if (renderedProbe.trim().length === 0) {
+  if (!renderedProbe.trim()) {
     throw new Error(`env-var: "DAILY_NOTES_FORMAT" renders to an empty filename`)
   }
   if (momentFormat.includes("..") || renderedProbe.includes("..")) {
@@ -98,6 +98,7 @@ const validateDailyNotesFormat = (momentFormat: string): string => {
   if (momentFormat.endsWith("/") || renderedProbe.endsWith("/")) {
     throw new Error(`env-var: "DAILY_NOTES_FORMAT" must not end with a path separator`)
   }
+
   const unsupportedTokens = findUnsupportedTokens(momentFormat)
 
   if (unsupportedTokens.length > 0) {
