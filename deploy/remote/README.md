@@ -16,7 +16,7 @@ Docker. A hosting platform that allows only one volume runs the same image with
 everything on that volume, as **Single persistent volume** under
 [Setup](#setup) describes.
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Other languages](#search-in-another-language) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -925,10 +925,9 @@ another language, you can set one trained on that language or on many:
 
 1. Pick a model from Hugging Face's
    [Transformers.js list](https://huggingface.co/models?library=transformers.js&pipeline_tag=feature-extraction),
-   which you can filter by language.
-   It needs an `onnx/model_quantized.onnx` file, mean pooling and room for 512
-   tokens. A larger model needs more memory than the default one, which takes
-   about 200 MB.
+   which you can filter by language. It needs an `onnx/model_quantized.onnx`
+   file, mean pooling and room for 512 tokens. A larger model needs more memory
+   than the default one, which takes about 200 MB.
 2. Set these in your `.env`, with the `EMBEDDING_*` values from the model's
    page or the original model it links to. Leave out a prefix the model doesn't
    use:
@@ -942,8 +941,7 @@ another language, you can set one trained on that language or on many:
    ```
 
    If your `.env` already has a `RERANK_MODE` line, change that one. `none`
-   turns off the default reranker, which reorders the top results and is
-   trained on English too.
+   turns off the default reranker, which is trained on English too.
 
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
    says. The server embeds the vault again in the background, and search finds
@@ -957,10 +955,11 @@ In languages written without spaces between words, such as Japanese, Chinese
 and Thai, keyword search finds only whole phrases and semantic search reads
 only the start of a long note, whichever model you set.
 
-### Rerank in another language
+## Rerank in another language
 
-A reranker for your language moves the notes that answer a search closer to the
-top. To use one instead of `RERANK_MODE=none`:
+Once the [embedding model](#search-in-another-language) fits your language, a
+reranker that does too moves the notes that answer a search closer to the top.
+To use one in place of `RERANK_MODE=none`:
 
 1. Pick a cross-encoder from Hugging Face's
    [Transformers.js list](https://huggingface.co/models?library=transformers.js&pipeline_tag=text-ranking).
