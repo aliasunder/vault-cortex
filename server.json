@@ -121,9 +121,20 @@
         },
         {
           "name": "RERANK_MODE",
-          "description": "Cross-encoder reranking mode: blended (position-aware score blending after RRF fusion) or none (skip reranking). The reranker is trained on English. Only takes effect when EMBEDDING_ENABLED is true.",
+          "description": "Cross-encoder reranking mode: blended (position-aware score blending after RRF fusion) or none (skip reranking). The default reranker is trained on English. Only takes effect when EMBEDDING_ENABLED is true.",
           "default": "blended",
           "choices": ["blended", "none"]
+        },
+        {
+          "name": "RERANKER_MODEL",
+          "description": "Cross-encoder that reranks search results, as a Hugging Face id (owner/name) with ONNX weights. The default is trained on English. Only takes effect when RERANK_MODE is blended.",
+          "default": "Xenova/ms-marco-MiniLM-L-6-v2"
+        },
+        {
+          "name": "RERANKER_DTYPE",
+          "description": "Precision of the reranker's weights, which picks the file to download: q8 is onnx/model_quantized.onnx and fp32 is onnx/model.onnx.",
+          "default": "q8",
+          "choices": ["fp32", "fp16", "q8", "int8", "uint8", "q4", "bnb4", "q4f16"]
         },
         {
           "name": "WINDOWS_MODE",

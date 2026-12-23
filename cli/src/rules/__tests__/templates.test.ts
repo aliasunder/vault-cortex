@@ -257,6 +257,25 @@ describe("proxy body limit in the compose files", () => {
   })
 })
 
+describe("reranker settings in the compose files", () => {
+  // A container gets only the settings its Compose file names, and nothing reports a
+  // setting the file leaves out. An empty default, as in `${RERANKER_MODEL:-}`, leaves
+  // the value to the server.
+  it.each([
+    { composePath: "deploy/local/docker-compose.yml" },
+    { composePath: "deploy/remote/docker-compose.yml" },
+    { composePath: "docker-compose.yml" },
+    { composePath: "docker-compose.local.yml" },
+  ])("$composePath passes both settings through with an empty default", ({ composePath }) => {
+    const { RERANKER_MODEL, RERANKER_DTYPE } = readComposeService(composePath).environment
+
+    expect({ RERANKER_MODEL, RERANKER_DTYPE }).toEqual({
+      RERANKER_MODEL: "${RERANKER_MODEL:-}",
+      RERANKER_DTYPE: "${RERANKER_DTYPE:-}",
+    })
+  })
+})
+
 describe("vault mount in the local compose file", () => {
   it("binds VAULT_PATH with the long syntax, so Docker never creates a missing vault folder", () => {
     const composeFile: { services: { "vault-cortex": { volumes: unknown[] } } } = parseYaml(

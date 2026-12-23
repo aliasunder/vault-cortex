@@ -21,6 +21,8 @@ import { isToolName } from "./mcp-core/tool-registry.js"
 import type { ToolName } from "./mcp-core/tool-registry.js"
 import { DEFAULT_EMBEDDER_SETTINGS } from "./search/embedder.js"
 import type { EmbedderSettings } from "./search/embedder.js"
+import { DEFAULT_RERANKER_SETTINGS, RERANKER_DTYPES } from "./search/reranker.js"
+import type { RerankerSettings } from "./search/reranker.js"
 
 // ── Validation ─────────────────────────────────────────────────
 
@@ -129,6 +131,21 @@ const readBlankAsUnset = (env: Record<string, string | undefined>, name: string)
  *  which names a folder in the model cache, can't lead out of it. */
 const HUGGING_FACE_MODEL_ID_RE = /^\w[\w.-]*\/\w[\w.-]*$/
 
+/** Reads a setting that names a Hugging Face model. A blank setting means `defaultModel`. */
+const parseModelId = (
+  env: Record<string, string | undefined>,
+  { name, defaultModel }: { name: string; defaultModel: string },
+): string => {
+  const model = readBlankAsUnset(env, name).default(defaultModel).asString()
+
+  if (!HUGGING_FACE_MODEL_ID_RE.test(model)) {
+    throw new Error(
+      `env-var: "${name}" must be a Hugging Face model id in the form owner/name, got "${model}"`,
+    )
+  }
+  return model
+}
+
 /** Parses the four EMBEDDING_* settings that choose the model.
  *  - A blank value is the default model's, so a compose file can pass each one through without
  *    repeating its default. An install with another model sets that model's dimensions and
@@ -136,14 +153,10 @@ const HUGGING_FACE_MODEL_ID_RE = /^\w[\w.-]*\/\w[\w.-]*$/
  *  - Prefixes are trimmed because launchers disagree on whether a trailing space survives; the
  *    embedder adds the space. */
 const parseEmbedderSettings = (env: Record<string, string | undefined>): EmbedderSettings => {
-  const model = env.EMBEDDING_MODEL?.trim() || DEFAULT_EMBEDDER_SETTINGS.model
-
-  if (!HUGGING_FACE_MODEL_ID_RE.test(model)) {
-    throw new Error(
-      `env-var: "EMBEDDING_MODEL" must be a Hugging Face model id in the form owner/name, got "${model}"`,
-    )
-  }
-
+  const model = parseModelId(env, {
+    name: "EMBEDDING_MODEL",
+    defaultModel: DEFAULT_EMBEDDER_SETTINGS.model,
+  })
   const dimensions = requireNonZero(
     "EMBEDDING_DIMENSIONS",
     readBlankAsUnset(env, "EMBEDDING_DIMENSIONS")
@@ -154,8 +167,26 @@ const parseEmbedderSettings = (env: Record<string, string | undefined>): Embedde
   return {
     model,
     dimensions,
-    queryPrefix: env.EMBEDDING_QUERY_PREFIX?.trim() || DEFAULT_EMBEDDER_SETTINGS.queryPrefix,
-    passagePrefix: env.EMBEDDING_PASSAGE_PREFIX?.trim() || DEFAULT_EMBEDDER_SETTINGS.passagePrefix,
+    queryPrefix: readBlankAsUnset(env, "EMBEDDING_QUERY_PREFIX")
+      .default(DEFAULT_EMBEDDER_SETTINGS.queryPrefix)
+      .asString(),
+    passagePrefix: readBlankAsUnset(env, "EMBEDDING_PASSAGE_PREFIX")
+      .default(DEFAULT_EMBEDDER_SETTINGS.passagePrefix)
+      .asString(),
+  }
+}
+
+/** Parses RERANKER_MODEL and RERANKER_DTYPE. A blank setting means the default value, so a compose
+ *  file can pass both settings through without repeating the default values. */
+const parseRerankerSettings = (env: Record<string, string | undefined>): RerankerSettings => {
+  return {
+    model: parseModelId(env, {
+      name: "RERANKER_MODEL",
+      defaultModel: DEFAULT_RERANKER_SETTINGS.model,
+    }),
+    dtype: readBlankAsUnset(env, "RERANKER_DTYPE")
+      .default(DEFAULT_RERANKER_SETTINGS.dtype)
+      .asEnum(RERANKER_DTYPES),
   }
 }
 
@@ -477,6 +508,13 @@ export type VaultConfig = Readonly<{
    *  "none" skips reranking entirely — no model download, RRF-only ordering.
    *  Only takes effect when embeddingEnabled is true. */
   rerankMode: "none" | "blended"
+  /** The cross-encoder model and the precision of the model's weights, set via RERANKER_MODEL and
+   *  RERANKER_DTYPE.
+   *  - Changing either setting re-embeds nothing. The next search downloads the weights file, unless
+   *    the model folder already holds that file.
+   *  - The settings only take effect when rerankMode is "blended" and embeddingEnabled is true, but
+   *    both settings are always parsed. */
+  rerankerSettings: RerankerSettings
   /** "Windows mode": the vault is bind-mounted from a Windows drive into Docker
    *  Desktop, so it crosses the Docker Desktop ↔ WSL2 bridge. Enables filesystem
    *  polling for the watcher (inotify doesn't cross the bridge) and a
@@ -588,6 +626,8 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     .enum(["none", "blended"])
     .parse(envVar.from(env).get("RERANK_MODE").default("blended").asString())
 
+  const rerankerSettings = parseRerankerSettings(env)
+
   const windowsBindMount = envVar.from(env).get("WINDOWS_MODE").default("false").asBool()
 
   // 50 MiB — matches the most permissive prior art for MCP file reads.
@@ -673,6 +713,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     embeddingEnabled,
     embedderSettings,
     rerankMode,
+    rerankerSettings,
     windowsBindMount,
     maxFileBytes,
     proxyMaxBodyBytes,

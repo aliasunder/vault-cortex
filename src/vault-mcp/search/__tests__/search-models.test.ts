@@ -8,6 +8,7 @@ import {
 } from "../../../__tests__/helpers/run-script-in-child.js"
 import { logger } from "../../../logger.js"
 import { DEFAULT_EMBEDDER_SETTINGS } from "../embedder.js"
+import { DEFAULT_RERANKER_SETTINGS } from "../reranker.js"
 
 const CONFIGURED_EMBEDDER_SETTINGS = {
   model: "example/unpinned-model",
@@ -15,6 +16,8 @@ const CONFIGURED_EMBEDDER_SETTINGS = {
   queryPrefix: "query:",
   passagePrefix: "passage:",
 }
+
+const CONFIGURED_RERANKER_SETTINGS = { model: "example/unpinned-reranker", dtype: "int8" } as const
 
 const PINNED_EMBEDDER_URL =
   "https://huggingface.co/Xenova/bge-small-en-v1.5/resolve/ea104dacec62c0de699686887e3f920caeb4f3e3"
@@ -97,6 +100,7 @@ describe("createSearchModels", () => {
         embeddingEnabled: true,
         embedderSettings: DEFAULT_EMBEDDER_SETTINGS,
         rerankMode: "blended",
+        rerankerSettings: DEFAULT_RERANKER_SETTINGS,
         modelCacheDir: "/test-data/models",
       },
       logger,
@@ -115,6 +119,7 @@ describe("createSearchModels", () => {
         embeddingEnabled: true,
         embedderSettings: DEFAULT_EMBEDDER_SETTINGS,
         rerankMode: "none",
+        rerankerSettings: DEFAULT_RERANKER_SETTINGS,
         modelCacheDir: "/test-data/models",
       },
       logger,
@@ -131,6 +136,7 @@ describe("createSearchModels", () => {
         embeddingEnabled: true,
         embedderSettings: CONFIGURED_EMBEDDER_SETTINGS,
         rerankMode: "none",
+        rerankerSettings: DEFAULT_RERANKER_SETTINGS,
         modelCacheDir: "/test-data/models",
       },
       logger,
@@ -151,6 +157,7 @@ describe("createSearchModels", () => {
         embeddingEnabled: false,
         embedderSettings: DEFAULT_EMBEDDER_SETTINGS,
         rerankMode: "blended",
+        rerankerSettings: DEFAULT_RERANKER_SETTINGS,
         modelCacheDir: "/test-data/models",
       },
       logger,
@@ -176,6 +183,7 @@ describe("createSearchModels", () => {
         embeddingEnabled: true,
         embedderSettings: DEFAULT_EMBEDDER_SETTINGS,
         rerankMode: "blended",
+        rerankerSettings: DEFAULT_RERANKER_SETTINGS,
         modelCacheDir: "/test-data/models",
       },
       logger,
@@ -205,6 +213,7 @@ describe("createSearchModels", () => {
         embeddingEnabled: true,
         embedderSettings: DEFAULT_EMBEDDER_SETTINGS,
         rerankMode: "blended",
+        rerankerSettings: DEFAULT_RERANKER_SETTINGS,
         modelCacheDir: "/test-data/models",
       },
       logger,
@@ -242,6 +251,8 @@ describe("createSearchModels", () => {
         embeddingEnabled: true,
         embedderSettings: DEFAULT_EMBEDDER_SETTINGS,
         rerankMode: "blended",
+        // The default reranker keeps its pinned commit in any precision.
+        rerankerSettings: { ...DEFAULT_RERANKER_SETTINGS, dtype: "fp32" },
         modelCacheDir,
       },
       logger,
@@ -250,7 +261,8 @@ describe("createSearchModels", () => {
       {
         embeddingEnabled: true,
         embedderSettings: CONFIGURED_EMBEDDER_SETTINGS,
-        rerankMode: "none",
+        rerankMode: "blended",
+        rerankerSettings: CONFIGURED_RERANKER_SETTINGS,
         modelCacheDir,
       },
       logger,
@@ -261,6 +273,7 @@ describe("createSearchModels", () => {
       pinnedModels.embedder?.embedQuery("text"),
       pinnedModels.reranker?.rerankPairs("query", ["document"]),
       configuredModels.embedder?.embedQuery("text"),
+      configuredModels.reranker?.rerankPairs("query", ["document"]),
     ])
 
     await vi.waitFor(() => {
@@ -270,13 +283,17 @@ describe("createSearchModels", () => {
         `${PINNED_EMBEDDER_URL}/tokenizer.json`,
         `${PINNED_EMBEDDER_URL}/tokenizer_config.json`,
         `${PINNED_RERANKER_URL}/config.json`,
-        `${PINNED_RERANKER_URL}/onnx/model_quantized.onnx`,
+        `${PINNED_RERANKER_URL}/onnx/model.onnx`,
         `${PINNED_RERANKER_URL}/tokenizer.json`,
         `${PINNED_RERANKER_URL}/tokenizer_config.json`,
         "https://huggingface.co/example/unpinned-model/resolve/main/config.json",
         "https://huggingface.co/example/unpinned-model/resolve/main/onnx/model_quantized.onnx",
         "https://huggingface.co/example/unpinned-model/resolve/main/tokenizer.json",
         "https://huggingface.co/example/unpinned-model/resolve/main/tokenizer_config.json",
+        "https://huggingface.co/example/unpinned-reranker/resolve/main/config.json",
+        "https://huggingface.co/example/unpinned-reranker/resolve/main/onnx/model_int8.onnx",
+        "https://huggingface.co/example/unpinned-reranker/resolve/main/tokenizer.json",
+        "https://huggingface.co/example/unpinned-reranker/resolve/main/tokenizer_config.json",
       ])
     })
   })
@@ -314,6 +331,7 @@ describe("createSearchModels", () => {
             embeddingEnabled: true,
             embedderSettings: ${JSON.stringify(DEFAULT_EMBEDDER_SETTINGS)},
             rerankMode: "blended",
+            rerankerSettings: ${JSON.stringify(DEFAULT_RERANKER_SETTINGS)},
             modelCacheDir: ${JSON.stringify(modelCacheDir)},
           },
           logger,

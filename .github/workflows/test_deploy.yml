@@ -280,6 +280,8 @@ jobs:
           EMBEDDING_DIMENSIONS: ${{ vars.EMBEDDING_DIMENSIONS }}
           EMBEDDING_QUERY_PREFIX: ${{ vars.EMBEDDING_QUERY_PREFIX }}
           EMBEDDING_PASSAGE_PREFIX: ${{ vars.EMBEDDING_PASSAGE_PREFIX }}
+          RERANKER_MODEL: ${{ vars.RERANKER_MODEL }}
+          RERANKER_DTYPE: ${{ vars.RERANKER_DTYPE }}
           AUTHOR_PROPERTY: ${{ vars.AUTHOR_PROPERTY }}
           CIMD_ENABLED: ${{ vars.CIMD_ENABLED }}
           UPLOAD_LINKS_ENABLED: ${{ vars.UPLOAD_LINKS_ENABLED }}
@@ -333,6 +335,8 @@ jobs:
           if [ -n "$EMBEDDING_DIMENSIONS" ]; then echo "EMBEDDING_DIMENSIONS=$EMBEDDING_DIMENSIONS" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$EMBEDDING_QUERY_PREFIX" ]; then echo "EMBEDDING_QUERY_PREFIX=$EMBEDDING_QUERY_PREFIX" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$EMBEDDING_PASSAGE_PREFIX" ]; then echo "EMBEDDING_PASSAGE_PREFIX=$EMBEDDING_PASSAGE_PREFIX" >> "$RUNNER_TEMP/lightsail.env"; fi
+          if [ -n "$RERANKER_MODEL" ]; then echo "RERANKER_MODEL=$RERANKER_MODEL" >> "$RUNNER_TEMP/lightsail.env"; fi
+          if [ -n "$RERANKER_DTYPE" ]; then echo "RERANKER_DTYPE=$RERANKER_DTYPE" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$MEMBER_SECRETS" ]; then echo "MEMBER_SECRETS=$MEMBER_SECRETS" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$AUTHOR_PROPERTY" ]; then echo "AUTHOR_PROPERTY=$AUTHOR_PROPERTY" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$CIMD_ENABLED" ]; then echo "CIMD_ENABLED=$CIMD_ENABLED" >> "$RUNNER_TEMP/lightsail.env"; fi

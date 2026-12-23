@@ -68,6 +68,7 @@ import {
   rankOfFirstExpected,
   rankWithinMaxRank,
   resolveEvalRunPlan,
+  searchUntilReranked,
 } from "./search-eval-plan.js"
 import type { EvalSearchProblem, JudgmentQuery } from "./search-eval-plan.js"
 import { createVaultSnapshot, snapshotMatchesProvenance } from "./search-eval-snapshot.js"
@@ -75,6 +76,7 @@ import type { Logger } from "../src/logger.js"
 import { loadConfig } from "../src/vault-mcp/config.js"
 import { createPdfExtractor } from "../src/vault-mcp/vault-operations/pdf-extractor.js"
 import { DEFAULT_EMBEDDER_SETTINGS } from "../src/vault-mcp/search/embedder.js"
+import { DEFAULT_RERANKER_SETTINGS } from "../src/vault-mcp/search/reranker.js"
 import { createSearchModels } from "../src/vault-mcp/search/search-models.js"
 import { createSearchIndex } from "../src/vault-mcp/search/search-index.js"
 import {
@@ -223,12 +225,14 @@ const main = async (): Promise<void> => {
   const { logger, loggedProblems, loggedVectorSearchStats } = createRecordingLogger()
 
   // The work dir outlives each run, so later runs reuse the downloaded models. The eval scores the
-  // default models only, so an EMBEDDING_* variable in the shell doesn't change its numbers.
+  // default models only, so an EMBEDDING_* or RERANKER_* variable in the shell doesn't change the
+  // scores.
   const { embedder, reranker } = await createSearchModels(
     {
       embeddingEnabled: true,
       embedderSettings: DEFAULT_EMBEDDER_SETTINGS,
       rerankMode: "blended",
+      rerankerSettings: DEFAULT_RERANKER_SETTINGS,
       modelCacheDir: join(workDir, "models"),
     },
     logger,
@@ -302,11 +306,13 @@ const main = async (): Promise<void> => {
   // check independent of the judgment file's query order — with a healthy
   // index, KNN returns neighbors for any text.
   const PROBE_QUERY = "vault search eval probe"
-  const probe = await search.hybridSearch({ query: PROBE_QUERY }, logger)
+  const probe = await searchUntilReranked(() => {
+    return search.hybridSearch({ query: PROBE_QUERY }, logger)
+  })
 
   if (probe.search_mode !== "hybrid" || !probe.reranked) {
     throw new Error(
-      `probe query ran search_mode=${probe.search_mode} reranked=${String(probe.reranked)} — expected hybrid + reranked (is the index fully embedded?)`,
+      `probe query ran search_mode=${probe.search_mode} reranked=${String(probe.reranked)} — expected hybrid + reranked (is the index fully embedded, and did the reranker load?)`,
     )
   }
 

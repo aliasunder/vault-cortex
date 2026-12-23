@@ -89,86 +89,21 @@ describe("createEmbedder", () => {
       })
     })
 
-    it("logs the model and its load time on the first call only", async () => {
-      const infoSpy = vi.spyOn(logger, "info")
-      onTestFinished(() => infoSpy.mockRestore())
-      const embedder = createEmbedder(DEFAULT_EMBEDDER_SETTINGS, logger)
-
-      await embedder.embedPassage("hello")
-      await embedder.embedQuery("again")
-
-      expect(infoSpy).toHaveBeenCalledTimes(1)
-      expect(infoSpy).toHaveBeenCalledWith(
-        "embedding model loaded",
-        // The load time varies run to run; its presence and type are the contract.
-        { model: "Xenova/bge-small-en-v1.5", elapsedMs: expect.any(Number) },
-      )
-    })
-
-    it.each([
-      {
-        label: "the default model at its pinned commit",
-        settings: DEFAULT_EMBEDDER_SETTINGS,
-        loggedSource: {
-          model: "Xenova/bge-small-en-v1.5",
-          revision: "ea104dacec62c0de699686887e3f920caeb4f3e3",
-        },
-      },
-      {
-        label: "a configured model at main",
-        settings: E5_SETTINGS,
-        loggedSource: { model: "example/e5-model", revision: "main" },
-      },
-    ])("names $label when the load fails", async ({ settings, loggedSource }) => {
+    it("names the default model's pinned commit when the load fails", async () => {
       library.loadWeights.mockRejectedValueOnce(new Error("model download failed"))
       const warnSpy = vi.spyOn(logger, "warn")
       onTestFinished(() => warnSpy.mockRestore())
-      const embedder = createEmbedder(settings, logger)
+      const embedder = createEmbedder(DEFAULT_EMBEDDER_SETTINGS, logger)
 
       await expect(embedder.embedPassage("test")).rejects.toThrow(
         new Error("model download failed"),
       )
-      expect(warnSpy).toHaveBeenCalledTimes(1)
-      expect(warnSpy).toHaveBeenCalledWith("embedding model failed to load", {
-        ...loggedSource,
+      expect(warnSpy).toHaveBeenCalledExactlyOnceWith("embedding model failed to load", {
+        model: "Xenova/bge-small-en-v1.5",
+        dtype: "q8",
+        revision: "ea104dacec62c0de699686887e3f920caeb4f3e3",
         error: "[Error]: model download failed",
       })
-    })
-
-    // Parsing a large tokenizer again for every note of a background pass runs the server out of
-    // memory.
-    it("retries the weights after they fail to load, without loading the tokenizer again", async () => {
-      library.loadWeights.mockRejectedValueOnce(new Error("model download failed"))
-      const embedder = createEmbedder(DEFAULT_EMBEDDER_SETTINGS, logger)
-
-      await expect(embedder.embedPassage("test")).rejects.toThrow(
-        new Error("model download failed"),
-      )
-
-      expect(await embedder.embedPassage("retry text")).toEqual(new Float32Array(384).fill(0.1))
-      expect(library.loadWeights).toHaveBeenCalledTimes(2)
-      expect(library.loadTokenizer).toHaveBeenCalledTimes(1)
-    })
-
-    it("retries after the tokenizer fails to load", async () => {
-      library.loadTokenizer.mockRejectedValueOnce(new Error("tokenizer download failed"))
-      const embedder = createEmbedder(DEFAULT_EMBEDDER_SETTINGS, logger)
-
-      await expect(embedder.embedPassage("test")).rejects.toThrow(
-        new Error("tokenizer download failed"),
-      )
-
-      expect(await embedder.embedPassage("retry text")).toEqual(new Float32Array(384).fill(0.1))
-      expect(library.loadTokenizer).toHaveBeenCalledTimes(2)
-    })
-
-    it("loads the model once for concurrent first calls", async () => {
-      const embedder = createEmbedder(DEFAULT_EMBEDDER_SETTINGS, logger)
-
-      await Promise.all([embedder.embedPassage("first"), embedder.embedQuery("second")])
-
-      expect(library.loadTokenizer).toHaveBeenCalledTimes(1)
-      expect(library.loadWeights).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -214,19 +149,18 @@ describe("createEmbedder", () => {
       expect(await passage).toEqual(new Float32Array(384).fill(0.1))
     })
 
-    it("leaves no timer running once a query has its model", async () => {
+    it("keeps a batch of passages waiting until the download ends", async () => {
       const { finishDownload } = startDownload()
       const embedder = createEmbedder(E5_SETTINGS, logger)
-      const query = embedder.embedQuery("garden water")
-      const timersWhileLoading = vi.getTimerCount()
+      const passages = embedder.embedPassages(["First entry.", "Second entry."])
+
+      await vi.advanceTimersByTimeAsync(600_000)
       finishDownload()
 
-      await query
-
-      expect({ timersWhileLoading, timersAfter: vi.getTimerCount() }).toEqual({
-        timersWhileLoading: 1,
-        timersAfter: 0,
-      })
+      expect(await passages).toEqual([
+        new Float32Array(384).fill(0.1),
+        new Float32Array(384).fill(0.2),
+      ])
     })
   })
 

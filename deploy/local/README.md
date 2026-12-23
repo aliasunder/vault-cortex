@@ -3,7 +3,7 @@
 Run Vault Cortex on your machine against a local Obsidian vault. No cloud, no
 Obsidian Sync — just Docker and a folder of `.md` files.
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -493,7 +493,7 @@ the **Changed `.env`?** note under [Restart](#restart) says.
 | `PUBLIC_URL`                | `http://localhost:8000`                       | The address OAuth clients sign in through: `https`, or `http://localhost` with your port. When you change `PORT` or put the server behind an `https` address, change it to match, or MCP clients can't sign in                                                                                                                                                                                                                          |
 | `PORT`                      | `8000`                                        | Host port the server is published on                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `BIND_ADDRESS`              | `127.0.0.1`                                   | Address on this computer the port is published on. `127.0.0.1` keeps the server reachable from this machine only; `0.0.0.0` lets other devices on your network reach it (see [Other computers on your network](#other-computers-on-your-network))                                                                                                                                                                                       |
-| `INSTANCE_NAME`             | `vault-cortex`                                | Names this install's container, Compose project and search-index volume. Set it before the first start to run another vault on this machine (see [Run more than one vault](#run-more-than-one-vault)). Valid values: two or more lowercase letters, digits, hyphens or underscores, starting with a letter or digit                                                                                                                     |
+| `INSTANCE_NAME`             | `vault-cortex`                                | Names this install's container, Compose project and search-index volume. Set it before the first start to run another vault on this machine (see [Run more than one vault](#run-more-than-one-vault)). **Valid values:** two or more lowercase letters, digits, hyphens or underscores, starting with a letter or digit                                                                                                                 |
 | `TZ`                        | `UTC`                                         | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates and timestamps                                                                                                                                                                                                                                                                                                                                                  |
 | `MEMBER_SECRETS`            | none                                          | Consent-page secrets for other people who share the vault, as `name:secret` entries separated by commas; each person types their own secret on the consent page (see [Sharing a vault with several people](#sharing-a-vault-with-several-people)). The server refuses to start on a repeated name or secret, a secret equal to `MCP_AUTH_TOKEN`, a secret shorter than 32 characters, or an `MCP_AUTH_TOKEN` shorter than 32 characters |
 | `AUTHOR_PROPERTY`           | none                                          | Property set to a person's name when they create a note while signed in with their member secret and leave the property out                                                                                                                                                                                                                                                                                                             |
@@ -503,7 +503,9 @@ the **Changed `.env`?** note under [Restart](#restart) says.
 | `EMBEDDING_DIMENSIONS`      | `384`                                         | How many dimensions the model's vectors have, from the model's page. With a wrong number, search falls back to keywords. Changing it embeds the whole vault again                                                                                                                                                                                                                                                                       |
 | `EMBEDDING_QUERY_PREFIX`    | none                                          | The words the model expects before a search, such as `query:`. The server adds the space after them                                                                                                                                                                                                                                                                                                                                     |
 | `EMBEDDING_PASSAGE_PREFIX`  | none                                          | The words the model expects before the text of a note, such as `passage:`. The server adds the space after them. Changing it embeds the whole vault again                                                                                                                                                                                                                                                                               |
-| `RERANK_MODE`               | `blended`                                     | `blended` reranks results with the cross-encoder, adding about 0.2 to 2 seconds per search on a two-core server; `none` skips reranking, for lower latency or for a vault in another language, because the reranker is trained on English. Only takes effect when `EMBEDDING_ENABLED` is true                                                                                                                                           |
+| `RERANK_MODE`               | `blended`                                     | `blended` reranks results with the cross-encoder, adding about 0.2 to 2 seconds per search on a two-core server; `none` skips reranking, for lower latency or for a vault in another language, because the default reranker is trained on English. Only takes effect when `EMBEDDING_ENABLED` is true                                                                                                                                   |
+| `RERANKER_MODEL`            | `Xenova/ms-marco-MiniLM-L-6-v2`               | The cross-encoder that reranks results, as a Hugging Face id (`owner/name`). The default is trained on English (see [Rerank in another language](#rerank-in-another-language)). Only takes effect when `RERANK_MODE` is `blended`                                                                                                                                                                                                       |
+| `RERANKER_DTYPE`            | `q8`                                          | The precision of the reranker's weights, which picks the file in the model's `onnx/` folder: `q8` is `model_quantized.onnx`, `fp32` is `model.onnx`, and the others are `model_<value>.onnx`. Use `fp32` when the model has no `model_quantized.onnx`. **Valid values:** `fp32`, `fp16`, `q8`, `int8`, `uint8`, `q4`, `bnb4`, `q4f16`. An invalid value stops the server at startup                                                     |
 | `MEMORY_ENABLED`            | `true`                                        | Set `false` to hide the memory tools and skip creating the memory folder. `MEMORY_DIR` still supplies the defaults for `PROTECTED_PATHS` and `ORPHAN_EXCLUDE_FOLDERS`                                                                                                                                                                                                                                                                   |
 | `MEMORY_DIR`                | `About Me`                                    | Vault folder for structured memory files. A memory folder missing at startup is created with starter templates, so rename the existing folder in Obsidian before you change this                                                                                                                                                                                                                                                        |
 | `FILE_TOOLS_ENABLED`        | `true`                                        | Set `false` to hide the file tools and leave file content out of search; `DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file` hides only writing, deleting and moving                                                                                                                                                                                                                                                    |
@@ -534,12 +536,13 @@ Semantic search uses an embedding model trained on English. For a vault in
 another language, you can set one trained on that language or on many:
 
 1. Pick a model from Hugging Face's
-   [Transformers.js list](https://huggingface.co/models?library=transformers.js&pipeline_tag=feature-extraction).
-   It needs an `onnx/model_quantized.onnx` file, mean pooling and room for 512
-   tokens. A larger model needs more memory than the default one, which takes
-   about 200 MB.
+   [Transformers.js list](https://huggingface.co/models?library=transformers.js&pipeline_tag=feature-extraction),
+   which you can filter by language. It needs an `onnx/model_quantized.onnx`
+   file, mean pooling and room for 512 tokens. A larger model needs more memory
+   than the default one, which takes about 200 MB.
 2. Set these in your `.env`, with the `EMBEDDING_*` values from the model's
-   page. Leave out a prefix the model doesn't use:
+   page, or from the original model's page when it links to one. Leave out a
+   prefix the model doesn't use:
 
    ```bash
    EMBEDDING_MODEL=owner/name
@@ -550,18 +553,54 @@ another language, you can set one trained on that language or on many:
    ```
 
    If your `.env` already has a `RERANK_MODE` line, change that one. `none`
-   turns off the reranker, which is trained on English too.
+   turns off the default reranker, which is trained on English too. To use one
+   that fits your language instead, see
+   [Rerank in another language](#rerank-in-another-language).
 
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
    says. The server embeds the vault again in the background, and search finds
    a note by keyword only until its turn comes.
-4. Check the [server logs](#verify): `embedding model loaded` names your model.
-   An `embedding model failed to load` or `embedding width mismatch` line says
-   what to fix.
+4. Check the [server logs](#verify): `embedding model loaded` names your model,
+   and `embedding pass complete` follows once the notes are done. A line with
+   `embedding model failed to load` or `embedding width mismatch` says what to
+   fix.
 
 In languages written without spaces between words, such as Japanese, Chinese
 and Thai, keyword search finds only whole phrases and semantic search reads
 only the start of a long note, whichever model you set.
+
+## Rerank in another language
+
+Once the [embedding model](#search-in-another-language) fits your language, a
+reranker that does too moves the notes that answer a search closer to the top.
+Prefer a small one: a multilingual reranker can take two to seven times as long
+per search as the default, and 300 to 700 MB of memory. To use one:
+
+1. Pick a cross-encoder from Hugging Face's
+   [Transformers.js list](https://huggingface.co/models?library=transformers.js&pipeline_tag=text-ranking),
+   which you can filter by language. It needs an `onnx/model_quantized.onnx` or
+   `onnx/model.onnx` file, room for 512 tokens and a single output score (one
+   `id2label` entry in its `config.json`).
+2. Set it in your `.env`, with `RERANK_MODE` back at `blended` if you turned
+   reranking off:
+
+   ```bash
+   RERANK_MODE=blended
+   RERANKER_MODEL=owner/name
+   ```
+
+   If the model has no `onnx/model_quantized.onnx`, add `RERANKER_DTYPE=fp32`.
+
+3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
+   says.
+4. After the [server logs](#verify) show `embedding pass complete`, run a
+   search, which loads the reranker. Results come without reranking until the
+   logs show `reranker model loaded`. A `reranker` warning other than
+   `is still loading` says what to fix.
+
+With another reranker, `vault_memory_recall` can return more or fewer entries,
+because its cutoff is fixed for the default one's scores. It scores up to 200
+entries, so with a slow model it can take longer than your MCP client waits.
 
 ## Sharing a vault with several people
 
