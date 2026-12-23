@@ -972,8 +972,7 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   (`mcp-core/tools/*.ts`): `replaceAllOccurrences: replace_all_occurrences`.
 - Types that ARE the JSON response shape (`PropertyKeyInfo`,
   `SearchResult`, `NoteMetadata`) use `snake_case` for any
-  multi-word fields to match the wire format. Single-word fields
-  (`path`, `title`, `count`) are the same in both conventions.
+  multi-word fields to match the wire format.
 
 ### MCP path conventions
 
@@ -1169,8 +1168,8 @@ test when the unit test already uses real I/O (temp dirs, real SQLite).
 - New config gating axis → config matrix test in
   `server-integration.test.ts` (tool count + key behavior), and add the
   axis to `SURFACE_AXES` in `scripts/tool-surface-capture.ts` so the
-  snapshot combos cover it. For a setting that changes only one tool's
-  text, add a single combo to `SURFACE_COMBOS` instead.
+  snapshot combos cover it. For a setting that changes one tool's words,
+  not just a number, add a single combo to `SURFACE_COMBOS` instead.
 - New prompt → assembly test verifying live vault data, not just the
   instruction wrapper.
 
@@ -1544,6 +1543,5 @@ By file:
 
 **Env var update checklist.** When adding, removing, or changing an env var
 that the server or a `:remote` init script reads, walk
-[CONTRIBUTING.md → Environment variables](./CONTRIBUTING.md#environment-variables):
-it lists every surface, from the deploy compose files to `server.json`, and a
-drift test checks only some of them.
+[CONTRIBUTING.md → Environment variables](./CONTRIBUTING.md#environment-variables),
+which lists every surface.

@@ -236,6 +236,14 @@ describe("container log rotation in the compose files", () => {
   })
 })
 
+describe("proxy body limit in the root compose file", () => {
+  it("tells the server the largest request body API Gateway passes on", () => {
+    expect(readComposeService("docker-compose.yml").environment.PROXY_MAX_BODY_BYTES).toBe(
+      "10485760",
+    )
+  })
+})
+
 describe("vault mount in the local compose file", () => {
   it("binds VAULT_PATH with the long syntax, so Docker never creates a missing vault folder", () => {
     const composeFile: { services: { "vault-cortex": { volumes: unknown[] } } } = parseYaml(
