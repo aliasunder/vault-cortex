@@ -479,17 +479,11 @@ client by its /56):
   can keep using up the limit, and the owner can't sign in while they do; `/mcp`
   is unaffected
 - **Another site's page gets only a share** — a page open in the owner's browser
-  sends its requests from the owner's IP. They can take at most 2 of the 5, and
-  the consent form refuses them. The server recognizes them by headers browsers
-  add (`Origin`, `Sec-Fetch-*`, `Sec-Purpose`). Such a page can still block the
-  owner at `/authorize` in three cases:
-  - for a minute after the owner clicks on it, because its requests then look
-    like a sign-in the owner opened
-  - when the owner starts a sign-in from a web app and the browser does not mark
-    the click, so the sign-in counts in the same share: always in Safari, and in
-    other browsers when the app first opens a page of its own
-  - on a remote server whose port answers over plain http, because browsers send
-    fewer of those headers there
+  sends its requests from the owner's IP. The server recognizes them by headers
+  browsers add, lets them take at most 2 of the 5, and refuses them on the
+  consent form. It can't tell them from the owner's own after a click on that
+  page, when the browser does not mark a click (Safari never does), or over
+  plain http. Such a page can then keep the owner out of `/authorize`
 
 ### MCP endpoint
 
