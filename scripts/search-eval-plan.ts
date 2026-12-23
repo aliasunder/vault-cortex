@@ -83,6 +83,8 @@ export type EvalSearchProblem = { level: "warn" | "error"; message: string }
  *  includes the reranker's download of about 23 MB. */
 export const RERANKER_WARM_UP_TIMEOUT_MS = 120_000
 
+/** A shorter pause runs more whole searches while the model downloads, and a longer one keeps the
+ *  caller waiting after the download has ended. */
 const PAUSE_BETWEEN_WARM_UP_SEARCHES_MS = 1_000
 
 /** Repeats a search until its results come back reranked, because the first one that reaches the
