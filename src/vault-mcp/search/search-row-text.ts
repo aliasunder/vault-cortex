@@ -262,6 +262,24 @@ const findPartBoundary = (textBytes: Buffer, maxEnd: number): number => {
   return maxEnd
 }
 
+/** Cuts a stretch of UTF-8 text into parts of at most DEEP_PART_MAX_BYTES, in order. Both ends of
+ *  the stretch must fall between characters. */
+const cutIntoParts = (params: { textBytes: Buffer; start: number; end: number }): string[] => {
+  const { textBytes, start, end } = params
+  const parts: string[] = []
+
+  // The next part's first byte, advanced past each part as it is cut
+  let partStart = start
+  while (partStart < end) {
+    const maxEnd = toCharacterStart(textBytes, partStart + DEEP_PART_MAX_BYTES)
+    const partEnd = maxEnd >= end ? end : findPartBoundary(textBytes, maxEnd)
+
+    parts.push(textBytes.toString("utf8", partStart, partEnd))
+    partStart = partEnd
+  }
+  return parts
+}
+
 /** The parts of a file's text past its search row that the deep table stores, in order:
  *  - they cover the text from the search row's end up to MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES;
  *  - the first part starts where findPartBoundary would end a part at the search row's end, so a
@@ -282,16 +300,18 @@ export const splitDeepTextParts = (text: string): string[] => {
     Math.min(textBytes.length, MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES),
   )
   const searchRowEnd = toCharacterStart(textBytes, MAX_SEARCH_ROW_TEXT_BYTES)
-  const parts: string[] = []
 
-  // The next part's first byte, advanced past each part as it is cut
-  let partStart = findPartBoundary(textBytes, searchRowEnd)
-  while (partStart < deepTextEnd) {
-    const maxEnd = toCharacterStart(textBytes, partStart + DEEP_PART_MAX_BYTES)
-    const partEnd = maxEnd >= deepTextEnd ? deepTextEnd : findPartBoundary(textBytes, maxEnd)
+  return cutIntoParts({
+    textBytes,
+    start: findPartBoundary(textBytes, searchRowEnd),
+    end: deepTextEnd,
+  })
+}
 
-    parts.push(textBytes.toString("utf8", partStart, partEnd))
-    partStart = partEnd
-  }
-  return parts
+/** The deep parts of text that follows what search already holds of a file, such as a PDF's later
+ *  pages, cut as splitDeepTextParts cuts the text after a search row. The caller keeps the file
+ *  within MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES. */
+export const splitFollowingTextParts = (text: string): string[] => {
+  const textBytes = Buffer.from(text, "utf8")
+  return cutIntoParts({ textBytes, start: 0, end: textBytes.length })
 }

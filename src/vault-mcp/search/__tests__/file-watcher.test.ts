@@ -28,6 +28,7 @@ import {
   createHeldPdfExtractor,
   createInProcessPdfExtractor,
   unusedPdfExtractor,
+  createTestPdfExtractor,
 } from "../../../__tests__/helpers/pdf-extractor.js"
 import { atomicWriteFile } from "../../vault-operations/vault-filesystem.js"
 import { logger } from "../../../logger.js"
@@ -1658,6 +1659,139 @@ describe("file watcher — obsolete events and embedding queues", () => {
       expect(warnSpy).not.toHaveBeenCalled()
     },
   )
+
+  /** A controlled watcher whose PDFs go through the real extractor and its child. Returns the reads
+   *  finished so far, in order. */
+  const createWatcherWithRealExtractor = async (onRequest?: (firstPage: number) => void) => {
+    const finishedReads: string[] = []
+    // The extractor needs the vault the watcher creates; no read is requested before both exist
+    let realExtractor: PdfExtractor = unusedPdfExtractor
+    const controlledWatcher = await createControlledWatcher(undefined, {
+      pdfExtractor: {
+        ...unusedPdfExtractor,
+        extractForIndex: async (params, requestLogger) => {
+          const reading = realExtractor.extractForIndex(params, requestLogger)
+          onRequest?.(params.firstPage)
+          const extraction = await reading
+          finishedReads.push(`${params.path} from ${params.firstPage}`)
+          return extraction
+        },
+      },
+    })
+    realExtractor = createTestPdfExtractor(controlledWatcher.testVault)
+    return { ...controlledWatcher, finishedReads }
+  }
+
+  it(
+    "finds a phrase late in a long PDF after a change, through the real child",
+    { timeout: 20_000 },
+    async () => {
+      const { buildLongTextPdf } = await import("../../obsidian-markdown/__tests__/pdf-fixture.js")
+      const { testVault, search, database, fire } = await createWatcherWithRealExtractor()
+      // Pages 1 to 13 fill the 100 KiB search row; the marker is on page 28 of 30
+      const lastLines = Array.from({ length: 30 }, (_, pageIndex) => {
+        return pageIndex === 27 ? "lateamethyst marker" : `end of page ${pageIndex + 1}`
+      })
+      await writeFile(join(testVault, "Manual.pdf"), buildLongTextPdf(lastLines))
+
+      await fire("add", "Manual.pdf")
+      await vi.waitFor(async () => {
+        expect(await hybridSearchPaths(search, "lateamethyst marker")).toEqual(["Manual.pdf"])
+      }, 10_000)
+
+      const [searchRow] = database
+        .prepare<[], { content: string }>("SELECT content FROM file_content")
+        .all()
+      expect(Buffer.byteLength(searchRow?.content ?? "")).toBe(102_400)
+      expect(searchRow?.content).not.toContain("lateamethyst")
+    },
+  )
+
+  it(
+    "serves another PDF's first read before the next read of a long PDF's later pages",
+    { timeout: 20_000 },
+    async () => {
+      const { buildLongTextPdf, buildMinimalPdf } =
+        await import("../../obsidian-markdown/__tests__/pdf-fixture.js")
+      const laterReadRequested = Promise.withResolvers<undefined>()
+      const { testVault, fire, finishedReads } = await createWatcherWithRealExtractor(
+        (firstPage) => {
+          if (firstPage > 1) laterReadRequested.resolve(undefined)
+        },
+      )
+      const lastLines = Array.from({ length: 40 }, (_, pageIndex) => `end of ${pageIndex + 1}`)
+      await writeFile(join(testVault, "Long.pdf"), buildLongTextPdf(lastLines))
+      await writeFile(join(testVault, "Short.pdf"), buildMinimalPdf())
+
+      await fire("add", "Long.pdf")
+      await laterReadRequested.promise
+      await fire("add", "Short.pdf")
+      await vi.waitFor(() => expect(finishedReads).toHaveLength(5), 10_000)
+
+      expect(finishedReads).toEqual([
+        "Long.pdf from 1",
+        "Long.pdf from 14",
+        "Short.pdf from 1",
+        "Long.pdf from 27",
+        "Long.pdf from 40",
+      ])
+    },
+  )
+
+  it("indexes the next changed file while a long PDF's later pages are still being read", async () => {
+    const laterRead = Promise.withResolvers<PdfIndexExtraction>()
+    const extractForIndex = vi.fn<PdfExtractor["extractForIndex"]>(async ({ firstPage }) => {
+      if (firstPage > 1) return laterRead.promise
+      return { status: "extracted", result: { text: "first pages", totalPages: 60, nextPage: 20 } }
+    })
+    const { testVault, search, database, fire } = await createControlledWatcher(undefined, {
+      pdfExtractor: { ...unusedPdfExtractor, extractForIndex },
+    })
+    const deepTexts = () => database.prepare("SELECT content FROM file_content_deep_fts").all()
+    await writeFile(join(testVault, "Long.pdf"), "controlled PDF bytes")
+    await writeFile(join(testVault, "note.md"), "amber note\n")
+
+    await fire("add", "Long.pdf")
+    await fire("add", "note.md")
+    expect(search.fullTextSearch({ query: "amber" }, logger).map((hit) => hit.path)).toEqual([
+      "note.md",
+    ])
+    await vi.waitFor(() => expect(extractForIndex).toHaveBeenCalledTimes(2))
+    expect(deepTexts()).toEqual([])
+
+    laterRead.resolve({ status: "extracted", result: { text: "later pages", totalPages: 60 } })
+    await vi.waitFor(() => expect(deepTexts()).toEqual([{ content: "later pages" }]))
+  })
+
+  it("drops a long PDF's later text once the PDF is replaced by a short one", async () => {
+    const extractForIndex = vi
+      .fn<PdfExtractor["extractForIndex"]>()
+      .mockResolvedValueOnce({
+        status: "extracted",
+        result: { text: "long first pages", totalPages: 60, nextPage: 20 },
+      })
+      .mockResolvedValueOnce({
+        status: "extracted",
+        result: { text: "long later pages", totalPages: 60 },
+      })
+      .mockResolvedValueOnce({ status: "extracted", result: { text: "short", totalPages: 1 } })
+    const { testVault, database, fire } = await createControlledWatcher(undefined, {
+      pdfExtractor: { ...unusedPdfExtractor, extractForIndex },
+    })
+    const deepTexts = () => database.prepare("SELECT content FROM file_content_deep_fts").all()
+    await writeFile(join(testVault, "Report.pdf"), "long PDF bytes")
+    await fire("add", "Report.pdf")
+    await vi.waitFor(() => expect(deepTexts()).toEqual([{ content: "long later pages" }]))
+
+    await writeFile(join(testVault, "Report.pdf"), "short PDF")
+    await fire("change", "Report.pdf")
+
+    expect(database.prepare("SELECT path, content FROM file_content").all()).toEqual([
+      { path: "Report.pdf", content: "short" },
+    ])
+    expect(deepTexts()).toEqual([])
+    expect(extractForIndex).toHaveBeenCalledTimes(3)
+  })
 
   it("keeps a watched PDF whose extraction was cancelled filename-only without warning", async () => {
     const extractForIndex = vi

@@ -111,6 +111,50 @@ export const buildPdf = (textOps: readonly PdfTextOp[]): Buffer => {
   ])
 }
 
+/** Builds a PDF whose pages each hold about 8 KB of text, so 13 pages pass 100 KiB. Every page is
+ *  the same filler except for its last line, which `lastLines` gives page by page. */
+export const buildLongTextPdf = (lastLines: readonly string[]): Buffer => {
+  const FONT_OBJECT = 3
+  const FIRST_PAGE_OBJECT = 4
+  const fillerLine = "filler words that no search in a test looks for ".repeat(2).trim()
+  const fillerLines = Array.from({ length: 84 }, () => fillerLine)
+  const pageObjectNumber = (pageIndex: number): number => FIRST_PAGE_OBJECT + pageIndex * 2
+
+  const pageObjects = lastLines.flatMap((lastLine, pageIndex) => {
+    const pageNumber = pageObjectNumber(pageIndex)
+    const stream = [...fillerLines, lastLine]
+      .map((line, lineIndex) => {
+        return `BT /F1 6 Tf 1 0 0 1 40 ${780 - lineIndex * 9} Tm (${escapePdfString(line)}) Tj ET`
+      })
+      .join("\n")
+
+    return [
+      [
+        `${pageNumber} 0 obj`,
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]",
+        `   /Contents ${pageNumber + 1} 0 R /Resources << /Font << /F1 ${FONT_OBJECT} 0 R >> >> >>`,
+        "endobj",
+      ].join("\n"),
+      [
+        `${pageNumber + 1} 0 obj`,
+        `<< /Length ${Buffer.byteLength(stream, "ascii")} >>`,
+        "stream",
+        stream,
+        "endstream",
+        "endobj",
+      ].join("\n"),
+    ]
+  })
+  const kids = lastLines.map((_, pageIndex) => `${pageObjectNumber(pageIndex)} 0 R`).join(" ")
+
+  return assemblePdf([
+    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj",
+    `2 0 obj\n<< /Type /Pages /Kids [${kids}] /Count ${lastLines.length} >>\nendobj`,
+    `${FONT_OBJECT} 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj`,
+    ...pageObjects,
+  ])
+}
+
 /** Builds a minimal valid PDF 1.4 buffer containing "Hello PDF" — just enough
  *  structure for unpdf's text extraction to return readable content. */
 export const buildMinimalPdf = (): Buffer => {

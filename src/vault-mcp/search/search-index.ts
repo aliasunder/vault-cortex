@@ -59,6 +59,7 @@ import * as queries from "./search-queries.js"
 import type { DeepFileContentRow, DeepFileContentSearchParams } from "./search-queries.js"
 import { memoryRecall } from "./memory-recall.js"
 import { hybridSearch } from "./hybrid-search.js"
+import { createPdfLaterPages } from "./pdf-later-pages.js"
 import {
   fileTextToIndexedText,
   isCanvasTooLargeToIndex,
@@ -66,6 +67,7 @@ import {
   MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
   readFileSearchText,
   splitDeepTextParts,
+  splitFollowingTextParts,
   type SearchRowReader,
   type FileSearchText,
   type SearchRowTextReader,
@@ -371,8 +373,9 @@ export type RebuildResult = {
   count: number
   embedding: Promise<void>
   bodyTags: Promise<void>
-  /** Resolves once every PDF's text and vectors are published. Rejects only when a PDF's
-   *  embedding failed; an extraction or publish failure is the PDF's own and is logged per file.
+  /** Resolves once every PDF's text and vectors are published, its later pages included. Rejects
+   *  only when a PDF's embedding failed; an extraction or publish failure is the PDF's own and is
+   *  logged per file.
    *  The extractor holds the extractions until `pdfExtractor.startIndexing()`, which server.ts
    *  calls once it listens. */
   pdfPass: Promise<void>
@@ -467,7 +470,8 @@ const resolveNoteTitle = (params: {
 /** Rowids file_content_deep_fts sets aside for one file: part n of the file whose search row has
  *  rowid r, counting from 0, is stored at r × DEEP_PART_ROWIDS_PER_FILE + n, so one rowid range
  *  holds every part. A part is at least three quarters of 100 KiB, so 4 MiB of text makes at
- *  most 55 parts, far under this. */
+ *  most 55 parts. A PDF's later pages are cut read by read, and each read can end in a short part,
+ *  which makes about 90. Both are far under this. */
 const DEEP_PART_ROWIDS_PER_FILE = 1024
 
 /** The first and last rowid file_content_deep_fts sets aside for a file's parts. */
@@ -512,6 +516,10 @@ const prepareFileContentStatements = (db: Database.Database) => {
     ),
     deleteDeepParts: db.prepare<[number, number]>(
       `DELETE FROM file_content_deep_fts WHERE rowid BETWEEN ? AND ?`,
+    ),
+    selectLastDeepPart: db.prepare<[number, number], { rowid: number }>(
+      `SELECT rowid FROM file_content_deep_fts WHERE rowid BETWEEN ? AND ?
+       ORDER BY rowid DESC LIMIT 1`,
     ),
     insertDeepPart: db.prepare<[number, string, string]>(
       `INSERT INTO file_content_deep_fts (rowid, path, content) VALUES (?, ?, ?)`,
@@ -3000,6 +3008,42 @@ export const createSearchIndex = (
     })()
   }
 
+  /** Appends text to a file's deep parts, after the parts already stored, in one transaction. The
+   *  search row, its version and its vectors stay as they are.
+   *  - Throws when the file has no search row, which means the index is inconsistent: the caller
+   *    checks the row's source version first, as fillDeepParts does. */
+  const appendDeepParts = (params: { filePath: string; text: string }): void => {
+    db.transaction(() => {
+      const searchRow = fileContentStatements?.selectRowid.get(params.filePath)
+
+      if (!fileContentStatements || !searchRow) {
+        throw new Error("the file has no search row to append deep parts to")
+      }
+
+      const { first, last } = getDeepPartRowidRange(searchRow.rowid)
+      const lastPart = fileContentStatements.selectLastDeepPart.get(first, last)
+      const nextPartRowid = lastPart ? lastPart.rowid + 1 : first
+
+      for (const [partOffset, deepPart] of splitFollowingTextParts(params.text).entries()) {
+        fileContentStatements.insertDeepPart.run(
+          nextPartRowid + partOffset,
+          params.filePath,
+          deepPart,
+        )
+      }
+    })()
+  }
+
+  const laterPdfPages = createPdfLaterPages({
+    isCurrentVersion: ({ path, sourceVersion }) => {
+      return isScheduledVersionCurrent({ sourcePath: path, scheduledVersion: sourceVersion })
+    },
+    appendDeepText: ({ path, text }) => appendDeepParts({ filePath: path, text }),
+  })
+
+  /** Reads on from a published PDF's first read, in turn with every other PDF's later pages. */
+  const readLaterPdfPages = laterPdfPages.add
+
   /** Fills the deep parts of each text file larger than its search row, after the rebuild's
    *  write, reading and writing one file at a time. The rebuild then holds only search rows, and
    *  startup does not wait for the parts.
@@ -3054,9 +3098,9 @@ export const createSearchIndex = (
     })
   }
 
-  /** Extracts and publishes each PDF in turn, then embeds the published PDFs. The first
-   *  extraction waits inside the extractor until the server has listened, so the pass never
-   *  delays startup. */
+  /** Publishes each PDF's first read in turn, then embeds the published PDFs while the later pages
+   *  of the long ones are read. The first extraction waits inside the extractor until the server has
+   *  listened, so the pass never delays startup. */
   const runPdfPass = async (
     params: {
       pdfExtractor: PdfExtractor
@@ -3117,67 +3161,95 @@ export const createSearchIndex = (
       }
     }
 
+    type PublishedPdf = {
+      path: string
+      sourceVersion: symbol
+      nextPage: number | undefined
+      firstReadBytes: number
+    }
+
+    /** Extracts and publishes the first read of each PDF. An extraction or publish failure is the
+     *  PDF's own, logged per file, and the loop goes on. */
+    const publishFirstReads = async (): Promise<PublishedPdf[]> => {
+      const publishedPdfs: PublishedPdf[] = []
+
+      for (const file of params.pdfsAwaitingText) {
+        const scheduledFileNameRow = {
+          sourcePath: file.relativePath,
+          scheduledVersion: params.fileNameRowVersions.get(file.relativePath),
+        }
+
+        if (!isScheduledVersionCurrent(scheduledFileNameRow)) continue
+
+        const extraction = await extractPdfTextForIndex(file)
+
+        // No await separates this check from the removals below, so a newer watcher write
+        // keeps its own chunks and vectors.
+        if (!isScheduledVersionCurrent(scheduledFileNameRow)) continue
+
+        switch (extraction.status) {
+          // Only shutdown's cancellation gets past the check above, because the watcher replaces
+          // the PDF's row before it supersedes a request. The next boot reuses the kept vectors.
+          case "cancelled":
+            continue
+          // The PDF stays name-only, so its kept chunks and vectors would answer for text that
+          // search no longer has.
+          case "failed":
+            removeUnpublishedPdfChunksAndVectors(file)
+            continue
+          case "extracted": {
+            const publishedVersion = publishPdfText(file, extraction.result.text)
+
+            // A failed write leaves the file-name row, so its kept chunks go, as after a
+            // failed extraction.
+            if (!publishedVersion) {
+              removeUnpublishedPdfChunksAndVectors(file)
+              continue
+            }
+            const { text, nextPage } = extraction.result
+            publishedPdfs.push({
+              path: file.relativePath,
+              sourceVersion: publishedVersion,
+              nextPage,
+              firstReadBytes: Buffer.byteLength(text, "utf8"),
+            })
+            break
+          }
+          // A new extraction status fails to compile here until the pass handles it
+          default: {
+            const unhandledExtraction: never = extraction
+            throw new Error(
+              `unhandled PDF extraction status: ${JSON.stringify(unhandledExtraction)}`,
+            )
+          }
+        }
+      }
+      return publishedPdfs
+    }
+
     const passStart = performance.now()
-    // An extraction or publish failure is the PDF's own, logged per file, and the pass goes on.
+    const firstReads = publishFirstReads()
+    // Later pages wait for every first read, those of PDFs the watcher queues meanwhile included
+    laterPdfPages.startAfter(firstReads)
+
+    // Every PDF's text is published before any PDF is embedded. Each
+    // embedding waits while a tool call or prompt runs, so embedding PDF by PDF
+    // would also hold back the next one's keyword text.
+    const publishedPdfs = await firstReads
+    const laterPagesStored = publishedPdfs.map((pdf) => {
+      return readLaterPdfPages({ ...pdf, pdfExtractor: params.pdfExtractor }, logger)
+    })
+
     // An embedding failure is the server's, so the pass finishes the other files and then
     // rejects, and a caller awaiting completion sees it.
     const embeddingFailures: unknown[] = []
-    // Every PDF's text is published before any PDF is embedded. Each
-    // embedding waits while a tool call or prompt runs, so embedding inside
-    // this loop would also hold back the next PDF's keyword text.
-    const publishedPdfs: Array<{ relativePath: string; sourceVersion: symbol }> = []
-
-    for (const file of params.pdfsAwaitingText) {
-      const scheduledFileNameRow = {
-        sourcePath: file.relativePath,
-        scheduledVersion: params.fileNameRowVersions.get(file.relativePath),
-      }
-
-      if (!isScheduledVersionCurrent(scheduledFileNameRow)) continue
-
-      const extraction = await extractPdfTextForIndex(file)
-
-      // No await separates this check from the removals below, so a newer watcher write
-      // keeps its own chunks and vectors.
-      if (!isScheduledVersionCurrent(scheduledFileNameRow)) continue
-
-      switch (extraction.status) {
-        // Only shutdown's cancellation gets past the check above, because the watcher replaces
-        // the PDF's row before it supersedes a request. The next boot reuses the kept vectors.
-        case "cancelled":
-          continue
-        // The PDF stays name-only, so its kept chunks and vectors would answer for text that
-        // search no longer has.
-        case "failed":
-          removeUnpublishedPdfChunksAndVectors(file)
-          continue
-        case "extracted": {
-          const publishedVersion = publishPdfText(file, extraction.result.text)
-
-          // A failed write leaves the file-name row, so its kept chunks go, as after a
-          // failed extraction.
-          if (!publishedVersion) {
-            removeUnpublishedPdfChunksAndVectors(file)
-            continue
-          }
-          publishedPdfs.push({ relativePath: file.relativePath, sourceVersion: publishedVersion })
-          break
-        }
-        // A new extraction status fails to compile here until the pass handles it
-        default: {
-          const unhandledExtraction: never = extraction
-          throw new Error(`unhandled PDF extraction status: ${JSON.stringify(unhandledExtraction)}`)
-        }
-      }
-    }
-
-    for (const { relativePath, sourceVersion } of publishedPdfs) {
+    for (const { path, sourceVersion } of publishedPdfs) {
       try {
-        await embedAndStoreFileChunks({ filePath: relativePath, sourceVersion }, logger)
+        await embedAndStoreFileChunks({ filePath: path, sourceVersion }, logger)
       } catch (error) {
         embeddingFailures.push(error)
         logger.error("PDF embedding failed", {
-          path: relativePath,
+          path,
           ...describeErrorForLog(error),
         })
       }
@@ -3189,6 +3261,8 @@ export const createSearchIndex = (
       publishedFiles: publishedPdfs.length,
       durationMs: Math.round(performance.now() - passStart),
     })
+
+    await Promise.all(laterPagesStored)
 
     if (embeddingFailures.length > 0) {
       throw new AggregateError(embeddingFailures, "PDF embedding pass failed")
@@ -3914,6 +3988,7 @@ export const createSearchIndex = (
     removeNonMdFile,
     upsertFileContent,
     upsertFileNameOnly,
+    readLaterPdfPages,
     removeFileContent,
     embedFileContent,
     recordTrashEntry,

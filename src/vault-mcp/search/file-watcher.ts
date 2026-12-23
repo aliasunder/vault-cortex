@@ -260,10 +260,12 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       return { status: "failed" }
     }
 
-    /** Writes the file's text to the content index and queues its embedding. Returns the
+    /** Writes the file's text to the content index and queues its embedding. `embedded` is the
      *  embedding's completion, which never rejects: the job logs its own failure and clears only
      *  its own queue entry. */
-    const publishFileContent = (fileText: string): Promise<void> => {
+    const publishFileContent = (
+      fileText: string,
+    ): { sourceVersion: symbol; embedded: Promise<void> } => {
       const sourceVersion = search.upsertFileContent(
         {
           filePath: relativePath,
@@ -290,7 +292,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
         })
       pendingEmbeds.set(relativePath, currentEmbed)
 
-      return currentEmbed
+      const embedded = currentEmbed
         .catch((embedError) => {
           logger.error("file content embedding failed", {
             path: relativePath,
@@ -302,6 +304,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
             pendingEmbeds.delete(relativePath)
           }
         })
+      return { sourceVersion, embedded }
     }
 
     /** Gives the file a search row holding its name only, which drops the content, chunks and
@@ -336,8 +339,23 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       if (extraction.status === "cancelled") return { status: "superseded" }
       if (isEventSuperseded(relativePath, eventToken)) return { status: "superseded" }
 
+      const { text, nextPage } = extraction.result
+      const { sourceVersion, embedded } = publishFileContent(text)
+
+      // Not awaited: a long PDF's later pages take many reads, and the new-folder rescan waits for
+      // this handler before it indexes the next missed file. The queue logs its own failures.
+      void search.readLaterPdfPages(
+        {
+          path: relativePath,
+          nextPage,
+          firstReadBytes: Buffer.byteLength(text, "utf8"),
+          sourceVersion,
+          pdfExtractor,
+        },
+        logger,
+      )
       // Awaited, unlike other files' text, so a held PDF counts as done only with its vectors.
-      await publishFileContent(extraction.result.text)
+      await embedded
       return { status: "file-indexed" }
     }
 
@@ -365,7 +383,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       }
 
       // Neither the live handler nor the startup batch waits on file-content model work.
-      void publishFileContent(fileSearchText.text)
+      publishFileContent(fileSearchText.text)
       return { status: "file-indexed" }
     }
 
