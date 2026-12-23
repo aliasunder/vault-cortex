@@ -398,11 +398,11 @@ N can be higher than the number of files you expect. It includes files that
 your `SYNC_FILE_TYPES`, `SYNC_EXCLUDED_FOLDERS`, or `SYNC_CONFIGS` settings
 leave out, and a sync that completes skips those.
 
-**`ob sync-config --mode '…' failed.`** `SYNC_MODE` isn't one of
-`bidirectional`, `pull-only`, or `mirror-remote`. Before your first Obsidian
-sign-in, the `/setup` page doesn't load and the log says
-`"SYNC_MODE" should be one of …` instead. Fix it under **Environment** and
-save — saving redeploys the service.
+**`ob sync-config --mode '…' failed`, or `"SYNC_MODE" should be one of …`.**
+`SYNC_MODE` isn't one of `bidirectional`, `pull-only`, or `mirror-remote`.
+Before your first Obsidian sign-in, you see the second message, and the
+`/setup` page doesn't load. Fix the value under **Environment** and save —
+saving redeploys the service.
 
 **"This sign-in can't continue", and the page says the server couldn't load the
 app's details.** The server downloads those details from the website of your

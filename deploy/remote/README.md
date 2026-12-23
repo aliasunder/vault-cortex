@@ -778,19 +778,15 @@ or another setting has already hidden.
 
 ## Deleting notes and files
 
-A delete skips the vault's trash, and with the default
-`SYNC_MODE=bidirectional` it syncs to your other devices like a delete made
-in Obsidian. To recover a deleted note or file that Sync uploaded, use
-Obsidian Sync's version history (Settings → Sync → Deleted files). It keeps a
-deleted note for 1 month on Sync Standard and 12 months on Sync Plus, and a
+A delete skips the vault's trash, and it syncs to your other devices like a
+delete made in Obsidian. To recover a deleted note or file that Sync uploaded,
+use Obsidian Sync's version history (Settings → Sync → Deleted files). It keeps
+a deleted note for 1 month on Sync Standard and 12 months on Sync Plus, and a
 deleted attachment for two weeks on either plan.
-
-In `pull-only` and `mirror-remote` the server is
-[read-only](#read-only-mode), so an agent can't delete anything.
 
 A file you remove from the vault volume by hand while the container is stopped
 comes back from Obsidian Sync. To delete it for good, delete it in Obsidian, or
-through your AI agent under the default `SYNC_MODE=bidirectional`.
+through your AI agent unless the server is [read-only](#read-only-mode).
 
 ## Daily notes
 
@@ -1061,11 +1057,11 @@ N can be higher than the number of files you expect. It includes files that
 your `SYNC_FILE_TYPES`, `SYNC_EXCLUDED_FOLDERS`, or `SYNC_CONFIGS` settings
 leave out, and a sync that completes skips those.
 
-**"ob sync-config --mode '…' failed" in `docker logs`, and the container
-stops.** `SYNC_MODE` isn't one of `bidirectional`, `pull-only`, or
-`mirror-remote`. Before your first Obsidian sign-in, the `/setup` page doesn't
-load and the log says `"SYNC_MODE" should be one of …` instead. Fix it in
-`.env` (or `-e SYNC_MODE=...`) and re-create the container, because
+**"ob sync-config --mode '…' failed" or "SYNC_MODE should be one of …" in
+`docker logs`.** `SYNC_MODE` isn't one of `bidirectional`, `pull-only`, or
+`mirror-remote`, so the server can't start. Before your first Obsidian
+sign-in, you see the second message, and the `/setup` page doesn't load. Fix
+the value in `.env` (or `-e SYNC_MODE=...`) and re-create the container, because
 `docker start` keeps the old settings. The **Changed `.env`?** note under
 [Restart](#restart) gives the command for each setup method.
 

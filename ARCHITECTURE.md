@@ -1697,9 +1697,8 @@ Docker hardening, and durability seatbelts above.
 #### Memory layer safety
 
 - **First-sync gate** (`:remote` image): the init chain runs the first
-  Obsidian Sync to completion before the server starts, so in two-way sync
-  the memory bootstrap can never race an incoming sync. In the one-way modes
-  the server is read-only and writes no templates — see
+  Obsidian Sync to completion before the server starts, so the memory
+  bootstrap can never race an incoming sync — see
   [Container startup](#container-startup).
 - **Shrink guard** (`guardAgainstShrink` in `memory-store.ts`): refuses
   an update/delete that would remove >50% of a file's bytes —
