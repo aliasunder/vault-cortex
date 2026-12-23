@@ -119,13 +119,13 @@ Example: vault_search({ query: "decision", filters: { modified: { after: "2026-0
   const searchResultDetailsText = `${searchResultKindText} created is omitted, not null, when a result has none; type is null when the result has no type property; bytes is the on-disk size. With include_leading_callout, each result also carries leading_callout (the opening callout, { type, title, body }) when present.`
 
   const droppedQuerySyntaxText =
-    "the uppercase words AND, OR and NOT (searched as terms in other spellings or inside double quotes), and punctuation such as *, ^, parentheses and colons, are dropped"
+    "the uppercase words AND, OR and NOT (searched as terms in other spellings or inside double quotes) and the characters that split terms are dropped"
 
   // The vector leg embeds the raw query, so an all-operator query still
   // returns semantic neighbours while embeddings are on — unless the query
   // embedding fails, when only the keyword leg runs and finds nothing
   const malformedQueryLine = config.embeddingEnabled
-    ? `- Malformed query syntax never throws: ${droppedQuerySyntaxText} before keyword matching; a query left with no terms is matched by meaning only, or finds nothing when search_mode is "fts".`
+    ? `- Malformed query syntax never throws: ${droppedQuerySyntaxText} before keyword matching; a query left with no terms is matched by meaning only, or finds nothing when the result's search_mode is "fts".`
     : `- Malformed query syntax never throws: ${droppedQuerySyntaxText} before matching; a query left with no terms returns no results.`
 
   // Each kind has a keyword leg, and with embeddings a semantic leg too, so a
@@ -138,7 +138,7 @@ Example: vault_search({ query: "decision", filters: { modified: { after: "2026-0
   const keywordCapExtent = describeCapExtent(SEARCH_LEG_ROW_CAP)
   const hybridCapExtent = describeCapExtent(SEARCH_LEG_ROW_CAP * 2)
   const resultCapSentence = config.embeddingEnabled
-    ? `With search_mode "fts", at most ${keywordCapExtent} come back; with "hybrid", at most ${hybridCapExtent}.`
+    ? `When the result's search_mode is "fts", at most ${keywordCapExtent} come back; when "hybrid", at most ${hybridCapExtent}.`
     : `At most ${keywordCapExtent} come back.`
   const searchBehaviorLine = `Behavior: ${INDEX_LAG_LEAD}. No matches returns an empty results array with total 0, not an error. ${resultCapSentence}${fileContentLimitsText}
 ${malformedQueryLine}`
@@ -191,7 +191,7 @@ Returns: JSON with results array (${searchResultFieldsText}), total (results ret
           related: z
             .array(z.string().min(1))
             .optional()
-            .describe('Require all listed related links (e.g. "[[Projects/alpha|Alpha]]")'),
+            .describe('Links in the related property (e.g. "[[Projects/alpha|Alpha]]")'),
           type: z
             .string()
             .min(1)
