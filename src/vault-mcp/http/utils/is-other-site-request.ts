@@ -1,6 +1,5 @@
 import type { IncomingHttpHeaders } from "node:http"
 import { isLoopbackHostname } from "../../../utils/is-loopback-hostname.js"
-import { headerAsString } from "./header-as-string.js"
 
 /** Whether a request reached a server at a loopback address under some other
  *  hostname. A site can point a hostname of its own at the visitor's computer.
@@ -9,7 +8,9 @@ const reachedLocalServerByAnotherName = (
   hostHeader: string | undefined,
   serverUrl: URL,
 ): boolean => {
-  if (!hostHeader || !isLoopbackHostname(serverUrl.hostname)) return false
+  const serverIsLocal = isLoopbackHostname(serverUrl.hostname)
+
+  if (!serverIsLocal || !hostHeader) return false
   const requestedHostname = URL.parse(`http://${hostHeader}`)?.hostname
   return !requestedHostname || !isLoopbackHostname(requestedHostname)
 }
@@ -30,7 +31,7 @@ export const isOtherSiteRequest = ({
   headers: IncomingHttpHeaders
   serverUrl: URL
 }): boolean => {
-  const fetchSite = headerAsString(headers["sec-fetch-site"])
+  const fetchSite = headers["sec-fetch-site"]
 
   // Read before Origin: a proxy that adds `Referrer-Policy: no-referrer` makes
   // the server's own form post `Origin: null`.
@@ -39,21 +40,27 @@ export const isOtherSiteRequest = ({
   // Every POST from another site carries an Origin, so this comes before the
   // click below. One click on such a page would otherwise let its form
   // through.
-  const origin = headerAsString(headers.origin)
+  const { origin } = headers
 
   if (origin) return origin !== serverUrl.origin
 
   // The browser is loading a page nobody has opened yet. Chrome labels one
   // that another site's speculation rules ask for `Sec-Fetch-Site: none`, as
   // if the person had typed the address.
-  if (headers["sec-purpose"]) return true
+  const isPreload = Boolean(headers["sec-purpose"])
+
+  if (isPreload) return true
 
   // A click opened this page, as a click on "Connect" in a web app opens
   // /authorize. Safari never sends this header.
-  if (headers["sec-fetch-user"] === "?1") return false
+  const openedByClick = headers["sec-fetch-user"] === "?1"
+
+  if (openedByClick) return false
 
   // What is left is a GET the page sent by itself: an image, a frame, or a
   // navigation it cancels before the answer arrives.
-  if (fetchSite === "cross-site" || fetchSite === "same-site") return true
+  const sentByPageItself = fetchSite === "cross-site" || fetchSite === "same-site"
+
+  if (sentByPageItself) return true
   return reachedLocalServerByAnotherName(headers.host, serverUrl)
 }
