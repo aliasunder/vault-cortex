@@ -504,7 +504,7 @@ the **Changed `.env`?** note under [Restart](#restart) says.
 | `EMBEDDING_PASSAGE_PREFIX`  | none                                          | The words the model expects before the text of a note, such as `passage:`. The server adds the space after them. Changing it embeds the whole vault again                                                                                                                                                                                                                                                                               |
 | `RERANK_MODE`               | `blended`                                     | `blended` reranks results with the cross-encoder, adding about 0.2 to 2 seconds per search on a two-core server; `none` skips reranking, for lower latency or for a vault in another language, because the default reranker is trained on English. Only takes effect when `EMBEDDING_ENABLED` is true                                                                                                                                   |
 | `RERANKER_MODEL`            | `Xenova/ms-marco-MiniLM-L-6-v2`               | The cross-encoder that reranks results, as a Hugging Face id (`owner/name`). The default is trained on English (see [Rerank in another language](#rerank-in-another-language)). Only takes effect when `RERANK_MODE` is `blended`                                                                                                                                                                                                       |
-| `RERANKER_DTYPE`            | `q8`                                          | The precision of the reranker's weights, which picks the file to download. Keep `q8` (`onnx/model_quantized.onnx`) unless the model has only `onnx/model.onnx`, which is `fp32`. **Valid values:** `fp32`, `fp16`, `q8`, `int8`, `uint8`, `q4`, `bnb4`, `q4f16`, `q2`, `q2f16`, `q1`, `q1f16`. Any other value stops the server at startup                                                                                              |
+| `RERANKER_DTYPE`            | `q8`                                          | The precision of the reranker's weights, which picks the file in the model's `onnx/` folder: `q8` is `model_quantized.onnx`, `fp32` is `model.onnx`, and any other value is `model_<value>.onnx`. Keep `q8` unless the model has only `model.onnx`. **Valid values:** `fp32`, `fp16`, `q8`, `int8`, `uint8`, `q4`, `bnb4`, `q4f16`, `q2`, `q2f16`, `q1`, `q1f16`. Any other value stops the server at startup                           |
 | `MEMORY_ENABLED`            | `true`                                        | Set `false` to hide the memory tools and skip creating the memory folder. `MEMORY_DIR` still supplies the defaults for `PROTECTED_PATHS` and `ORPHAN_EXCLUDE_FOLDERS`                                                                                                                                                                                                                                                                   |
 | `MEMORY_DIR`                | `About Me`                                    | Vault folder for structured memory files. A memory folder missing at startup is created with starter templates, so rename the existing folder in Obsidian before you change this                                                                                                                                                                                                                                                        |
 | `FILE_TOOLS_ENABLED`        | `true`                                        | Set `false` to hide the file tools and leave file content out of search; `DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file` hides only writing, deleting and moving                                                                                                                                                                                                                                                    |
@@ -540,8 +540,8 @@ another language, you can set one trained on that language or on many:
    file, mean pooling and room for 512 tokens. A larger model needs more memory
    than the default one, which takes about 200 MB.
 2. Set these in your `.env`, with the `EMBEDDING_*` values from the model's
-   page or the original model it links to. Leave out a prefix the model doesn't
-   use:
+   page, or from the original model's page when it links to one. Leave out a
+   prefix the model doesn't use:
 
    ```bash
    EMBEDDING_MODEL=owner/name
@@ -573,15 +573,15 @@ only the start of a long note, whichever model you set.
 Once the [embedding model](#search-in-another-language) fits your language, a
 reranker that does too moves the notes that answer a search closer to the top.
 Prefer a small one: a multilingual reranker can take two to seven times as long
-per search as the default, and 300 to 700 MB of memory. To use one in place of
-`RERANK_MODE=none`:
+per search as the default, and 300 to 700 MB of memory. To use one:
 
 1. Pick a cross-encoder from Hugging Face's
-   [Transformers.js list](https://huggingface.co/models?library=transformers.js&pipeline_tag=text-ranking).
-   It needs an `onnx/model_quantized.onnx` or `onnx/model.onnx` file, room for
-   512 tokens and a single output score (one `id2label` entry in its
-   `config.json`).
-2. Set it in your `.env`:
+   [Transformers.js list](https://huggingface.co/models?library=transformers.js&pipeline_tag=text-ranking),
+   which you can filter by language. It needs an `onnx/model_quantized.onnx` or
+   `onnx/model.onnx` file, room for 512 tokens and a single output score (one
+   `id2label` entry in its `config.json`).
+2. Set it in your `.env`, with `RERANK_MODE` back at `blended` if you turned
+   reranking off:
 
    ```bash
    RERANK_MODE=blended
@@ -599,7 +599,7 @@ per search as the default, and 300 to 700 MB of memory. To use one in place of
 
 With another reranker, `vault_memory_recall` can return more or fewer entries,
 because its cutoff is fixed for the default one's scores. It scores up to 200
-entries, so a slow model can make it time out.
+entries, so with a slow model it can take longer than your MCP client waits.
 
 ## Sharing a vault with several people
 
