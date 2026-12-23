@@ -236,9 +236,8 @@ export const describeComposeManagement = (
   const guideModes = installModes.includes("unknown")
     ? ALL_MODES
     : ALL_MODES.filter((mode) => installModes.includes(mode))
-  const widestModeLabel = "remote: "
   const guideLines = guideModes.map((mode) => {
-    const modeLabel = `${mode}:`.padEnd(widestModeLabel.length)
+    const modeLabel = `${mode}:`.padEnd(8)
     return `  ${modeLabel}${SETUP_GUIDE_URLS[mode]}${UPDATING_SECTION}`
   })
   return [
@@ -248,9 +247,11 @@ export const describeComposeManagement = (
 }
 
 /**
- * Printed when the user turns upload links on: a saved yes gives the agent no
- * tool while another setting or an older image hides it. The address ends the
- * text so that no punctuation joins the link.
+ * Printed as soon as the user says yes to upload links, because a yes gives
+ * the agent no tool while another setting or an older image hides it.
+ * - Disabling vault_write_file hides the link tool too, because an upload goes
+ *   through that tool's checks.
+ * - The address ends the text so that no punctuation joins the link.
  */
 export const buildUploadLinksAdvice = (mode: Mode): string => {
   return `If your agent doesn't get the vault_get_upload_link tool, check that:

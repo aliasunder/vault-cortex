@@ -43,7 +43,7 @@ const askTimezone = async (
   return askTimezone(currentValue, prompts)
 }
 
-/** Re-prompts until the answer is a non-empty folder name. */
+/** Re-prompts until the answer is a non-empty, vault-relative folder name with no `..` segment. */
 const askFolder = async (
   params: {
     question: string
@@ -71,21 +71,21 @@ const askFolder = async (
 
 /**
  * Text prompt for a setting whose absence is meaningful — the server falls
- * back to the vault's own config when the var is unset. Blank-when-unset
- * writes nothing; blank-when-set keeps the current value. Returns undefined
- * on skip or no-op so the caller never rewrites for nothing. No removal
+ * back to the vault's own config when the var is unset. A blank answer keeps
+ * the current value, or returns undefined when there is none. No removal
  * path — clearing is a manual .env edit.
  */
 const askOptionalText = async (
   params: {
     question: string
     placeholder: string
+    validate: ((value: string) => string | undefined) | undefined
     currentValue: string | undefined
   },
   prompts: Prompts,
 ): Promise<string | undefined> => {
-  const { question, placeholder, currentValue } = params
-  const answer = (
+  const { question, placeholder, validate, currentValue } = params
+  const typedAnswer = (
     await prompts.text(question, {
       defaultValue: currentValue,
       // The server reads an empty .env value as unset.
@@ -93,13 +93,19 @@ const askOptionalText = async (
     })
   ).trim()
 
-  if (answer !== "" && answer !== currentValue) return answer
-  if (!currentValue) {
+  const answer = typedAnswer || currentValue
+
+  if (!answer) {
     prompts.log("Left unset — the server reads this setting from your vault's own config.")
     return undefined
   }
-  prompts.log(`Kept the current value (${currentValue}).`)
-  return undefined
+  // A kept value is not checked again, so a hand-written .env value never blocks this prompt.
+  if (answer === currentValue) return answer
+  const problem = validate?.(answer)
+
+  if (!problem) return answer
+  prompts.error(problem)
+  return askOptionalText(params, prompts)
 }
 
 /**
@@ -134,26 +140,16 @@ const askSettingValue = async (
         },
         prompts,
       )
-    case "optionalText": {
-      const value = await askOptionalText(
+    case "optionalText":
+      return askOptionalText(
         {
           question: setting.question,
           placeholder: setting.placeholder,
+          validate: setting.validate,
           currentValue,
         },
         prompts,
       )
-
-      if (value && setting.validate) {
-        const error = setting.validate(value)
-
-        if (error) {
-          prompts.error(error)
-          return askSettingValue(params, prompts)
-        }
-      }
-      return value
-    }
     case "choice":
       return prompts.select(
         setting.question,
@@ -167,8 +163,9 @@ const askSettingValue = async (
  * The guided optional-settings flow shared by init and configure:
  * - one multiselect chooser (enter with nothing picked = change nothing), then
  *   one prompt per picked setting;
- * - returns the chosen values keyed by var name, which the caller applies with
- *   applyPickedSettings.
+ * - returns the chosen values keyed by var name and saves nothing; the caller
+ *   applies them with applyPickedSettings (rules/env-edits.ts) and writes the
+ *   .env.
  */
 export const askOptionalSettings = async (
   params: {

@@ -34,7 +34,7 @@ export type OptionalSetting =
       /** The server's default when the var is unset — seeds the confirm for
        *  an unset toggle. Omitted means enabled (the common case). */
       defaultEnabled?: boolean
-      /** Advice printed once the user turns the toggle on, for a setting a yes alone may not make work. */
+      /** What the user may still need to check, printed when they turn the toggle on. */
       buildAdviceAfterEnabling?: (mode: Mode) => string
     })
   | (OptionalSettingBase & { kind: "port" })
@@ -81,9 +81,11 @@ export const describeInvalidVaultFolder = (folderName: string): string | undefin
   return undefined
 }
 
-// The curated prompt set — settings users most often want without reading
-// .env comments. Everything else stays documented-only in the generated
-// optional block, deliberately: every extra prompt costs init flow length.
+// The settings users most often want to change.
+// - Every other setting is only documented in the generated .env's comments,
+//   because each extra prompt makes init longer.
+// - A setting added here also joins the lists in settingsGuidance
+//   (messages.ts) and cli/README.md.
 const OPTIONAL_SETTINGS: OptionalSetting[] = [
   {
     kind: "toggle",
@@ -118,6 +120,7 @@ const OPTIONAL_SETTINGS: OptionalSetting[] = [
     question: "Filename date format for daily notes (e.g. YYYY-MM-DD):",
     placeholder: "blank = use your vault's daily notes settings",
     validate: (value) => {
+      // The server refuses any ".." in a format; in a folder name, only a whole ".." segment.
       if (value.includes("..")) return "Date format must not contain path traversal (..)."
       if (value.startsWith("/")) return "Date format must not start with a path separator."
       if (value.endsWith("/")) return "Date format must not end with a path separator."
@@ -149,6 +152,8 @@ const OPTIONAL_SETTINGS: OptionalSetting[] = [
     question:
       "Enable upload links (an agent that can run commands sends a large image, PDF or text file straight to the vault; anyone holding a link's one-time code can write that one file)?",
     defaultEnabled: false,
+    // Read-only mode hides the link tool too, but requiresToggle names only a
+    // toggle that must be on, so the advice after a yes covers it.
     requiresToggle: "FILE_TOOLS_ENABLED",
     buildAdviceAfterEnabling: buildUploadLinksAdvice,
   },
