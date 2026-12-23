@@ -32,7 +32,8 @@ export const createSearchModels = async (
 ): Promise<SearchModels> => {
   const { embeddingEnabled, embedderSettings, rerankMode, rerankerSettings, modelCacheDir } = params
 
-  // Return before importing transformers.js, because that import loads the ONNX runtime.
+  // Without vectors, neither search nor memory recall reranks, so both models stay off. Return
+  // before importing transformers.js, because that import loads the ONNX runtime.
   if (!embeddingEnabled) return { embedder: undefined, reranker: undefined }
 
   // Set the cache folder and the pinned commits process-wide, because transformers.js ignores a
@@ -41,7 +42,8 @@ export const createSearchModels = async (
     const { env } = await import("@huggingface/transformers")
     env.cacheDir = modelCacheDir
 
-    // The library still asks for `main`, so it caches each file under a path with no commit:
+    // A pinned model's files come from its commit but are cached under a path with no commit,
+    // because the library still asks for `main`:
     // - Its tokenizer_config.json check looks only at that path, so a cached model loads offline.
     // - A per-call revision would cache the file under the commit instead, and the check would
     //   ask the Hub on every load.

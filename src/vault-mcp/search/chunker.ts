@@ -1,8 +1,8 @@
 /** Heading-aware chunking for embedding, and the text both models read.
- *  - Splits a note into chunks sized for the 512 tokens the embedder reads of
- *    each one, whichever model is set (MAX_INPUT_TOKENS in model-loader.ts). File
- *    content is chunked here too, so "note" in this module covers a file's text
- *    as well.
+ *  - Splits a note into chunks sized, by counting words, for the 512 tokens the
+ *    embedder reads of each one, whichever model is set (MAX_INPUT_TOKENS in
+ *    model-loader.ts). File content is chunked here too, so "note" in this
+ *    module covers a file's text as well.
  *  - Every document text the embedding model or the reranker reads is cut here
  *    (truncateModelInput), and a memory entry's model text is built here
  *    (memoryEntryModelText), because entries reach the models without being

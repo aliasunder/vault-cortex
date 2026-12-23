@@ -85,9 +85,10 @@ export const RERANKER_WARM_UP_TIMEOUT_MS = 120_000
 
 const PAUSE_BETWEEN_WARM_UP_SEARCHES_MS = 1_000
 
-/** Repeats a search until its results come back reranked, because the first one starts the
- *  reranker's download and a search goes on without a reranker that is still loading. Returns the
- *  last search at the deadline, reranked or not, so the caller's own check fails with its cause. */
+/** Repeats a search until its results come back reranked, because the first one that reaches the
+ *  reranker starts its download and a search goes on without a reranker that is still loading.
+ *  Returns the last search at the deadline, reranked or not, so the caller's own check fails with
+ *  its cause. */
 export const searchUntilReranked = async <Search extends Readonly<{ reranked: boolean }>>(
   runSearch: () => Promise<Search>,
 ): Promise<Search> => {

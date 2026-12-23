@@ -4,8 +4,9 @@ import type { DataType } from "@huggingface/transformers"
 import type { Logger } from "../../logger.js"
 import { createModelLoader, MAX_INPUT_TOKENS } from "./model-loader.js"
 
-/** The Hugging Face commit the default model downloads from, so every install that keeps the
- *  default runs the same weights. Any other model downloads from its `main` branch.
+/** The Hugging Face commit the default model downloads from, which search-models.ts applies, so
+ *  every install that keeps the default runs the same weights. Any other model downloads from its
+ *  `main` branch.
  *  Changing the commit needs a migration that deletes the model files installs already have,
  *  because the server reuses them without checking the commit. */
 export const RERANKER_PIN = {
@@ -14,8 +15,10 @@ export const RERANKER_PIN = {
 }
 
 /** The library's names for the precision of a model's weights, each its own file in the model's
- *  repository. `auto` is left out because the file it picks depends on the repository's config. The
- *  library reads a name it doesn't know as `fp32`, so config.ts refuses one. */
+ *  repository.
+ *  - A repository may hold only some of the files, and the load fails when it lacks the chosen one.
+ *  - `auto` is left out because the file it picks depends on the repository's config.
+ *  - The library reads a name it doesn't know as `fp32`, so config.ts refuses one. */
 export const RERANKER_DTYPES = [
   "fp32",
   "fp16",
@@ -34,8 +37,8 @@ export const RERANKER_DTYPES = [
 /** The model the reranker runs. */
 export type RerankerSettings = Readonly<{
   /** A Hugging Face id, `owner/name`, of a cross-encoder that gives one relevance score for a query
-   *  and a text. Memory recall's relevance floor (memory-recall.ts) is tuned to the default model's
-   *  scores, so another model can change which entries a recall keeps. */
+   *  and a text. Memory recall drops an entry that scores below a floor (memory-recall.ts) tuned to
+   *  the default model's scores, so another model can change which entries it returns. */
   model: string
   /** The precision of the model's ONNX weights. */
   dtype: (typeof RERANKER_DTYPES)[number]
@@ -77,7 +80,9 @@ export const createReranker = (settings: RerankerSettings, logger: Logger) => {
   /** Score (query, document) pairs for relevance. Returns one raw logit
    *  score per document — higher means more relevant. Scores are
    *  unnormalized (typically in the range -10 to +10 for ms-marco models).
-   *  Throws when the model is still loading after the loader's wait for a query. */
+   *  Throws when the model fails to load, is still loading after the loader's wait for a query, or
+   *  returns anything but one score for a pair. Callers log the error and go on without the
+   *  reranker. */
   const rerankPairs = async (query: string, documents: readonly string[]): Promise<number[]> => {
     if (documents.length === 0) return []
 
@@ -92,15 +97,18 @@ export const createReranker = (settings: RerankerSettings, logger: Logger) => {
         // sequence so the model can attend across both simultaneously.
         text_pair: document,
         padding: true,
-        // A query and a document together can exceed the limit (chunks are up to 450
-        // tokens), so truncation clips the combined input — the model scores what it sees.
+        // A query and a document together can exceed the limit (a chunk holds up to 450
+        // words, each at least one token), so truncation clips the combined input — the
+        // model scores what it sees.
         truncation: true,
         max_length: MAX_INPUT_TOKENS,
       })
       const output = await runModel(inputs)
-      // A cross-encoder's logits are a Tensor [1, 1], the one relevance score for the pair. A
-      // classifier with several labels returns one score per label, and its first is no measure
-      // of relevance. An embedding model loads here too, and returns no logits.
+      // A cross-encoder's logits are a Tensor [1, 1], the one relevance score for the pair.
+      // Other kinds of model load without an error and show here, on the first pair scored:
+      // - A classifier with several labels returns one score per label, and its first is no
+      //   measure of relevance.
+      // - An embedding model returns no logits.
       const pairScores: ArrayLike<unknown> = output.logits?.data ?? []
 
       if (pairScores.length !== 1) {
@@ -148,8 +156,8 @@ const rrfWeightForRank = (rank: number): number => {
   return 0.4
 }
 
-/** Position-aware score blending — combines RRF retrieval scores with
- *  cross-encoder reranker scores using rank-dependent weights.
+/** Position-aware score blending — combines Reciprocal Rank Fusion (RRF, rrf.ts)
+ *  retrieval scores with cross-encoder reranker scores using rank-dependent weights.
  *
  *  Inspired by qmd: https://github.com/tobi/qmd
  *

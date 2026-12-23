@@ -14,13 +14,14 @@ export type LoadedModel = Readonly<{
   runModel: Awaited<ReturnType<TransformersModule["AutoModel"]["from_pretrained"]>>
 }>
 
-/** Both models read at most this many tokens of an input, the size chunker.ts makes chunks for. A
- *  model that accepts more would otherwise read a long unspaced text, such as a CSV, as one input of
- *  thousands of tokens, and memory use grows with the square of that count. */
+/** Both models read at most this many tokens of an input. chunker.ts sizes its chunks for it by
+ *  counting words. A model that accepts more would otherwise read a long unspaced text, such as a
+ *  CSV, as one input of thousands of tokens, and memory use grows with the square of that count. */
 export const MAX_INPUT_TOKENS = 512
 
 /** How long a query waits for a model that is still loading before its search goes on without it.
- *  - A model already on disk loads within it: a default one takes about a second.
+ *  - A model already on disk loads within it: a default one takes about a second, and one of
+ *    471 MB took 3.3 seconds on 8 cores.
  *  - A first download can take minutes, and a client or gateway gives up on a search long before
  *    that (API Gateway after 30 seconds). */
 const QUERY_MODEL_WAIT_MS = 5_000
@@ -33,7 +34,8 @@ export const createModelLoader = (
     model: string
     /** The precision of the weights, which names the file the library downloads. */
     dtype: DataType
-    /** The default model for this role and the commit it downloads from. */
+    /** The default model for this role and its pinned commit, which only the failed-to-load line
+     *  names here. createSearchModels applies the commit to the download. */
     defaultModelPin: Readonly<{ model: string; commit: string }>
     modelClass: "AutoModel" | "AutoModelForSequenceClassification"
   },
@@ -49,6 +51,8 @@ export const createModelLoader = (
   const loadModel = async (): Promise<LoadedModel> => {
     try {
       const startMs = performance.now()
+      // Imported here because config.ts imports this module through embedder.ts and reranker.ts,
+      // and a static import would load the ONNX runtime with embeddings off.
       const transformers = await import("@huggingface/transformers")
       const tokenizer = loadedTokenizer ?? (await transformers.AutoTokenizer.from_pretrained(model))
       loadedTokenizer = tokenizer

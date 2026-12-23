@@ -483,9 +483,10 @@ export type VaultConfig = Readonly<{
    *  "none" skips reranking entirely — no model download, RRF-only ordering.
    *  Only takes effect when embeddingEnabled is true. */
   rerankMode: "none" | "blended"
-  /** The cross-encoder and the precision of its weights. Set via RERANKER_MODEL and
-   *  RERANKER_DTYPE. Only takes effect when rerankMode is "blended" and embeddingEnabled is
-   *  true, but is still parsed otherwise. */
+  /** The cross-encoder and the precision of its weights. Changing either downloads the new file
+   *  on the next search and re-embeds nothing. Set via RERANKER_MODEL and RERANKER_DTYPE. Only
+   *  takes effect when rerankMode is "blended" and embeddingEnabled is true, but is still parsed
+   *  otherwise. */
   rerankerSettings: RerankerSettings
   /** "Windows mode": the vault is bind-mounted from a Windows drive into Docker
    *  Desktop, so it crosses the Docker Desktop ↔ WSL2 bridge. Enables filesystem

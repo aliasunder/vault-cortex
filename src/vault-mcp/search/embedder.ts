@@ -9,8 +9,9 @@ import type { Logger } from "../../logger.js"
 import { describeError } from "../../utils/describe-error.js"
 import { createModelLoader, MAX_INPUT_TOKENS, type LoadedModel } from "./model-loader.js"
 
-/** The Hugging Face commit the default model downloads from, so every install that keeps the
- *  default runs the same weights. Any other model downloads from its `main` branch.
+/** The Hugging Face commit the default model downloads from, which search-models.ts applies, so
+ *  every install that keeps the default runs the same weights. Any other model downloads from its
+ *  `main` branch.
  *  Changing the commit needs a migration that deletes the model files and vectors installs already
  *  have, because the server reuses both without checking the commit. */
 export const EMBEDDER_PIN = {
