@@ -893,12 +893,16 @@ const composeLabelPaths = (folder: string): ReadonlyArray<string> => {
 const lookUpComposeWorkingDirLabels = (
   folderPaths: ReadonlyArray<string>,
 ): ComposeProjectLookup => {
-  const idLists = folderPaths.map((folderPath) => {
-    return listContainerIds([`label=${COMPOSE_WORKING_DIR_LABEL}=${folderPath}`])
-  })
+  const idLists: Array<ReadonlyArray<string> | undefined> = []
 
-  if (idLists.some((ids) => !ids)) return "unknown"
-  return idLists.flat().length > 0 ? "found" : "none"
+  for (const folderPath of folderPaths) {
+    const ids = listContainerIds([`label=${COMPOSE_WORKING_DIR_LABEL}=${folderPath}`])
+
+    // A container under one path settles the search, whatever another path's listing does.
+    if (ids && ids.length > 0) return "found"
+    idLists.push(ids)
+  }
+  return idLists.some((ids) => !ids) ? "unknown" : "none"
 }
 
 /** Whether a container whose env-file label names one of `envFilePaths` exists. */
