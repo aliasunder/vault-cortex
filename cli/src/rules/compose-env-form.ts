@@ -91,7 +91,9 @@ export const pastedEntryHoldsComposeSpecialText = (params: {
 
 /** The name part of the first entry in `value` that holds special text, up to its first colon. */
 const findSpecialEntryName = (value: string): string | undefined => {
-  const specialEntry = value.split(",").find(entryHoldsComposeSpecialText)
+  const specialEntry = value.split(",").find((entryText, position) => {
+    return entryHoldsComposeSpecialText(entryText, position)
+  })
 
   if (!specialEntry) return undefined
   const separatorIndex = specialEntry.indexOf(":")

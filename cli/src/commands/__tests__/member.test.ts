@@ -2450,21 +2450,33 @@ describe("runMemberRemove on a Docker Compose install or without Docker", () => 
 describe("runMemberRemove on a member line with spaces before it", () => {
   // Deleting only the # of the template's commented line leaves a space, and docker run reads the line.
   it.each([
-    { label: "the only line naming the member", memberLines: ` MEMBER_SECRETS=alex:${SECRET_A}` },
+    {
+      label: "the only line naming the member",
+      memberLines: ` MEMBER_SECRETS=alex:${SECRET_A}`,
+      emptiedLines: "MEMBER_SECRETS=",
+    },
     {
       label: "a second line naming the member",
       memberLines: `MEMBER_SECRETS=alex:${SECRET_A}\n MEMBER_SECRETS=alex:${SECRET_A}`,
+      emptiedLines: "MEMBER_SECRETS=\nMEMBER_SECRETS=",
     },
-  ])("removes the member from $label and re-creates the server", async ({ memberLines }) => {
-    const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
+  ])(
+    "removes the member from $label and re-creates the server",
+    async ({ memberLines, emptiedLines }) => {
+      const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
 
-    const removed = await runRemove({ envContent: localEnv(memberLines), docker, fetchFn: fetchOk })
+      const removed = await runRemove({
+        envContent: localEnv(memberLines),
+        docker,
+        fetchFn: fetchOk,
+      })
 
-    expect(removed.exitCode).toBe(0)
-    expect(removed.scripted.errors).toEqual([])
-    expect(removed.envContent.includes(SECRET_A)).toBe(false)
-    expect(calls).toEqual(["lookup:vault-cortex", "rm:vault-cortex", "run:vault-cortex"])
-  })
+      expect(removed.exitCode).toBe(0)
+      expect(removed.scripted.errors).toEqual([])
+      expect(removed.envContent).toBe(localEnv(emptiedLines))
+      expect(calls).toEqual(["lookup:vault-cortex", "rm:vault-cortex", "run:vault-cortex"])
+    },
+  )
 })
 
 describe("runMemberRemove for a name the CLI doesn't find", () => {
