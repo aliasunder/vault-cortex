@@ -212,9 +212,10 @@ const TOGGLE_VALUE_BY_SPELLING: ReadonlyMap<string, "true" | "false"> = new Map(
 type DefaultedSetting = Extract<OptionalSetting, { kind: "toggle" | "port" | "folder" | "choice" }>
 
 /**
- * The value the server runs with for a defaulted setting, given its .env text,
- * in the spelling the setting's prompt returns. Prompts start from it, and an
- * answer equal to it is not a change.
+ * The value a defaulted setting takes from its own .env text, in the spelling
+ * the setting's prompt returns. Prompts start from it, and an answer equal to
+ * it is not a change. A one-way SYNC_MODE makes the server read-only whatever
+ * this returns for READONLY_MODE.
  * - An unset line means the setting's default, and so does an empty one for
  *   every kind but a toggle.
  * - A toggle reads as "true" or "false" from any spelling the server accepts.
@@ -239,7 +240,7 @@ export const defaultedSettingValue = (
   }
 }
 
-/** The value the server runs with for any setting; one with no default is its .env text. */
+/** The value any setting takes from its own .env text; one with no default is that text. */
 export const effectiveSettingValue = (
   setting: OptionalSetting,
   envText: string | undefined,

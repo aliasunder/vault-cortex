@@ -41,6 +41,8 @@
 #   a file another device adds never needs queuing.
 # - A failed first-sync attempt stops before the scan, so it can't push
 #   deletions either.
+# - The one-way modes push no deletion. There, the queueing is what downloads
+#   the files a widened filter now allows.
 #
 # Lost files: in two-way sync, the same step also queues every file or folder
 # that has a local record but is gone from the vault folder, such as after a
@@ -184,8 +186,8 @@ fi
 # has just written the Sync client's settings for this vault, so a missing or
 # unreadable config means the client can't read its own state either. The
 # vault ID in those settings names the store the client syncs from, and their
-# sync mode is the one the client runs, whatever SYNC_MODE says. Any other
-# store under SYNC_STATE_ROOT belongs to an earlier registration.
+# sync mode is the one the client runs, including when SYNC_MODE is unset. Any
+# other store under SYNC_STATE_ROOT belongs to an earlier registration.
 if ! SYNC_CONFIG_JSON=$(s6-setuidgid obsidian ob sync-config --json); then
   echo "[obsidian-sync] ERROR: Could not read this vault's Sync settings (ob sync-config --json failed)." >&2
   exit 1

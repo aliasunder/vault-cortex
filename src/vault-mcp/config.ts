@@ -164,7 +164,8 @@ const SYNC_MODES = ["bidirectional", "pull-only", "mirror-remote"] as const
 
 type SyncMode = (typeof SYNC_MODES)[number]
 
-/** Reads SYNC_MODE, the direction init-setup-vault runs the Sync client in. A blank value is
+/** Reads SYNC_MODE, the direction init-setup-vault runs the Sync client in. That script stops the
+ *  boot when the mode fails to apply, so the client never runs in another one. An empty value is
  *  two-way there too. */
 const readSyncMode = (env: Record<string, string | undefined>): SyncMode => {
   return readBlankAsUnset(env, "SYNC_MODE").default("bidirectional").asEnum(SYNC_MODES)
