@@ -460,7 +460,7 @@ Whichever path you pick, the server is replaceable and your vault isn't. Your no
 | **Remote · self-hosted** | VPS + Obsidian Sync — access from any device                      | [`deploy/remote/`](./deploy/remote/)                                          |
 | **Remote · AWS (SST)**   | IaC reference deployment — automated infra, defense-in-depth auth | [`DEPLOY.md`](./DEPLOY.md)                                                    |
 
-Every path runs the same image, `ghcr.io/aliasunder/vault-cortex`: `:latest` is the MCP server alone, and `:remote` adds Obsidian Sync in the same container.
+Every path runs the same image, `ghcr.io/aliasunder/vault-cortex`: `:latest` is the MCP server alone, and `:remote` adds Obsidian Sync in the same container. Docker Compose is optional: `docker run`, Podman or another Docker-compatible runtime works too.
 
 > **Also on Docker Hub:** the same images are mirrored to [`aliasunder/vault-cortex`](https://hub.docker.com/r/aliasunder/vault-cortex). GHCR is the primary source; Hub tags are identical.
 

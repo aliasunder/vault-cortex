@@ -683,6 +683,16 @@ the install with Compose, remove that container first with
 `docker compose up -d` again. Setting up a second vault? Give it its own name
 instead — see [Run more than one vault](#run-more-than-one-vault).
 
+**On Podman, `start` says the container keeps exiting, and the log shows
+`EACCES: permission denied` on `/vault`.** On Linux, Podman without root runs
+the server as a different user from yours, so it can't write to your vault.
+Add this line to your shell profile, open a new terminal, and run
+`npx vault-cortex@latest start` again:
+
+```bash
+export PODMAN_USERNS=keep-id:uid=1000,gid=1000
+```
+
 **Another computer on your network can't connect.**
 
 1. Check that you followed every step in
