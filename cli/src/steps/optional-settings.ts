@@ -215,7 +215,9 @@ export const askOptionalSettings = async (
 
     const turnedOn = setting.kind === "toggle" && value === "true"
 
-    if (turnedOn && setting.describeAfterEnabling) prompts.log(setting.describeAfterEnabling(mode))
+    if (turnedOn && setting.buildAdviceAfterEnabling) {
+      prompts.log(setting.buildAdviceAfterEnabling(mode))
+    }
   }
   return overrides
 }

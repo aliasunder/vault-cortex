@@ -236,8 +236,9 @@ export const describeComposeManagement = (
   const guideModes = installModes.includes("unknown")
     ? ALL_MODES
     : ALL_MODES.filter((mode) => installModes.includes(mode))
+  const widestModeLabel = "remote: "
   const guideLines = guideModes.map((mode) => {
-    const modeLabel = `${mode}:`.padEnd(8)
+    const modeLabel = `${mode}:`.padEnd(widestModeLabel.length)
     return `  ${modeLabel}${SETUP_GUIDE_URLS[mode]}${UPDATING_SECTION}`
   })
   return [
@@ -251,7 +252,7 @@ export const describeComposeManagement = (
  * tool while another setting or an older image hides it. The address ends the
  * text so that no punctuation joins the link.
  */
-export const describeUploadLinksEnabled = (mode: Mode): string => {
+export const buildUploadLinksAdvice = (mode: Mode): string => {
   return `If your agent doesn't get the vault_get_upload_link tool, check that:
   - file tools are on and read-only mode is off
   - DISABLED_TOOLS names neither that tool nor vault_write_file

@@ -3,7 +3,7 @@
 import type { Mode } from "../adapters/docker.js"
 import type { SelectOption } from "../adapters/prompts.js"
 import { readEnvValue, type EnvValues } from "./env-values.js"
-import { describeUploadLinksEnabled } from "./messages.js"
+import { buildUploadLinksAdvice } from "./messages.js"
 import { DEFAULT_PORT } from "./ports.js"
 
 type OptionalSettingBase = {
@@ -35,7 +35,7 @@ export type OptionalSetting =
        *  an unset toggle. Omitted means enabled (the common case). */
       defaultEnabled?: boolean
       /** Advice printed once the user turns the toggle on, for a setting a yes alone may not make work. */
-      describeAfterEnabling?: (mode: Mode) => string
+      buildAdviceAfterEnabling?: (mode: Mode) => string
     })
   | (OptionalSettingBase & { kind: "port" })
   | (OptionalSettingBase & { kind: "timezone" })
@@ -150,7 +150,7 @@ const OPTIONAL_SETTINGS: OptionalSetting[] = [
       "Enable upload links (an agent that can run commands sends a large image, PDF or text file straight to the vault; anyone holding a link's one-time code can write that one file)?",
     defaultEnabled: false,
     requiresToggle: "FILE_TOOLS_ENABLED",
-    describeAfterEnabling: describeUploadLinksEnabled,
+    buildAdviceAfterEnabling: buildUploadLinksAdvice,
   },
   {
     kind: "toggle",
@@ -196,7 +196,7 @@ const OPTIONAL_SETTINGS: OptionalSetting[] = [
 ]
 
 /** The toggle spellings the server's env-var asBool accepts, in any case, and the state each means. */
-const TOGGLE_STATES: ReadonlyMap<string, string> = new Map([
+const TOGGLE_VALUE_BY_SPELLING: ReadonlyMap<string, "true" | "false"> = new Map([
   ["true", "true"],
   ["1", "true"],
   ["false", "false"],
@@ -224,7 +224,7 @@ export const defaultedSettingValue = (
   switch (setting.kind) {
     case "toggle":
       if (!envText) return String(setting.defaultEnabled ?? true)
-      return TOGGLE_STATES.get(envText.toLowerCase()) ?? envText
+      return TOGGLE_VALUE_BY_SPELLING.get(envText.toLowerCase()) ?? envText
     case "port":
       return envText || String(DEFAULT_PORT)
     case "folder":
