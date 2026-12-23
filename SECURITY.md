@@ -480,10 +480,10 @@ client by its /56):
   is unaffected
 - **Another site's page gets only a share** — a page open in the owner's browser
   sends its requests from the owner's IP. The server recognizes them by headers
-  browsers add, lets them take at most 2 of the 5, and refuses them on the
-  consent form. It can't tell them from the owner's own after a click on that
-  page, when the browser does not mark a click (Safari never does), or over
-  plain http. Such a page can then keep the owner out of `/authorize`
+  browsers add, gives them 2 of the 5, and refuses them on the consent form. It
+  can't tell them from the owner's own after a click on that page, when the
+  browser marks no click (as in Safari), or over plain http, so such a page can
+  then keep the owner out of `/authorize`
 
 ### MCP endpoint
 
