@@ -1057,7 +1057,7 @@ N can be higher than the number of files you expect. It includes files that
 your `SYNC_FILE_TYPES`, `SYNC_EXCLUDED_FOLDERS`, or `SYNC_CONFIGS` settings
 leave out, and a sync that completes skips those.
 
-**"ob sync-config --mode '…' failed" or "SYNC_MODE should be one of …" in
+**`ob sync-config --mode '…' failed` or `"SYNC_MODE" should be one of …` in
 `docker logs`.** `SYNC_MODE` isn't one of `bidirectional`, `pull-only`, or
 `mirror-remote`, so the server can't start. Before your first Obsidian
 sign-in, you see the second message, and the `/setup` page doesn't load. Fix
