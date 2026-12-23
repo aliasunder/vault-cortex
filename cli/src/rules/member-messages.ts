@@ -199,7 +199,7 @@ export const describeOtherStorageMemberChange = (params: {
     .map((volumeMount) => `${volumeMount.name} at ${volumeMount.mountPath}`)
     .join(", ")
   return (
-    `The container named "${instanceName}" keeps its data somewhere other than the volumes the CLI uses (${volumeList}). Re-creating it on those volumes would start the server without that data, so ${describeDataLostOnEmptyVolumes(mode)}. Nothing was changed. To add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself and apply the edit, as the setup guide shows:\n` +
+    `The container named "${instanceName}" keeps its data somewhere other than the volumes the CLI uses (${volumeList}). Re-creating it on those volumes would start the server without that data, so ${describeDataLostOnEmptyVolumes(mode)}. Nothing was changed. To add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself, then remove the container and create it again with the command you first used. Don't apply the edit with the CLI's restart, which would re-create the container on the CLI's volumes. The setup guide shows the entry's form:\n` +
     `  ${SETUP_GUIDE_URLS[mode]}${SHARING_SECTION}`
   )
 }

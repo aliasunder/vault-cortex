@@ -131,7 +131,7 @@ const remoteContainerWith = (mounts: ReadonlyArray<InspectedMount>): InstallCont
 const remoteOtherStorageRefusal = (targetDir: string): string => {
   return (
     'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_vault_data at /vault, vault-cortex_mcp_data at /data, vault-cortex_obsidian_config at /home/obsidian/.config). Re-creating it on those volumes would start the server without that data, so Obsidian Sync would download the vault again, and every MCP client would have to sign in again. ' +
-    `Nothing was changed. To add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself and apply the edit, as the setup guide shows:\n` +
+    `Nothing was changed. To add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself, then remove the container and create it again with the command you first used. Don't apply the edit with the CLI's restart, which would re-create the container on the CLI's volumes. The setup guide shows the entry's form:\n` +
     "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people"
   )
 }
@@ -140,7 +140,7 @@ const remoteOtherStorageRefusal = (targetDir: string): string => {
 const localOtherStorageRefusal = (targetDir: string): string => {
   return (
     'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_mcp_data at /data). Re-creating it on those volumes would start the server without that data, so the search index would rebuild, and every MCP client would have to sign in again. ' +
-    `Nothing was changed. To add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself and apply the edit, as the setup guide shows:\n` +
+    `Nothing was changed. To add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself, then remove the container and create it again with the command you first used. Don't apply the edit with the CLI's restart, which would re-create the container on the CLI's volumes. The setup guide shows the entry's form:\n` +
     "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people"
   )
 }
