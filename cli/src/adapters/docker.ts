@@ -2,7 +2,7 @@
 
 import { execFile, spawn, spawnSync, type SpawnSyncReturns } from "node:child_process"
 import { realpathSync } from "node:fs"
-import { dirname, join, resolve } from "node:path"
+import { dirname, join } from "node:path"
 import { promisify } from "node:util"
 
 const execFileAsync = promisify(execFile)
@@ -607,27 +607,15 @@ const NO_SUCH_CONTAINER_PATTERN =
   /no such (?:container|object)|multiple IDs found with provided prefix/i
 
 /**
- * Reads an inspect of PUBLISHED_PORTS_FORMAT into one entry per container and
- * port, or undefined unless every listed container has a line it can read or
- * an error line saying it was removed since the listing. A start removes the
- * old container on this answer, so a partial list must never read as a free
- * port.
+ * Reads PUBLISHED_PORTS_FORMAT lines into one entry per container and port, or
+ * undefined when a line can't be read. A start removes the old container on
+ * this answer, so a partial list must never read as a free port.
  */
-export const parsePublishedHostPorts = (params: {
-  containerCount: number
-  stdout: string
-  stderr: string
-}): ReadonlyArray<PublishedPort> | undefined => {
-  const { containerCount, stdout, stderr } = params
-  const containerPorts = readOutputLines(stdout)
-    .map(readPublishedPortsLine)
-    .filter((ports) => ports !== undefined)
-  const removedLines = readOutputLines(stderr).filter((line) => {
-    return NO_SUCH_CONTAINER_PATTERN.test(line)
-  })
-
-  if (containerPorts.length + removedLines.length !== containerCount) return undefined
-  return containerPorts.flat()
+export const parsePublishedHostPorts = (
+  lines: ReadonlyArray<string>,
+): ReadonlyArray<PublishedPort> | undefined => {
+  const containerPorts = lines.map(readPublishedPortsLine).filter((ports) => ports !== undefined)
+  return containerPorts.length === lines.length ? containerPorts.flat() : undefined
 }
 
 /**
@@ -771,21 +759,24 @@ export const parseInstallContainerLookup = (params: {
 }
 
 /**
- * Whether one of the env-file label values in an inspect's output, one
- * container per line, names one of `envFilePaths`. Compose stores the paths
- * absolute, joined by commas.
+ * Go template that prints a Compose container's project folder and the env files
+ * it read, with a tab between them. The second is empty without `--env-file`.
  */
-export const envFileLabelsName = (params: {
-  inspectOutput: string
+const COMPOSE_LABELS_FORMAT = `{{index .Config.Labels "${COMPOSE_WORKING_DIR_LABEL}"}}\t{{index .Config.Labels "${COMPOSE_ENV_FILE_LABEL}"}}`
+
+/**
+ * Whether an env-file label value names one of `envFilePaths`. Compose stores the
+ * paths absolute, joined by commas.
+ */
+export const envFileLabelNames = (params: {
+  envFiles: string
   envFilePaths: ReadonlyArray<string>
 }): boolean => {
-  // A folder's path can hold a comma itself, so splitting a label at commas
-  // could cut a path in two. Each label is wrapped in commas, and a path
+  // A folder's path can hold a comma itself, so splitting the label at commas
+  // could cut a path in two. The label is wrapped in commas, and a path
   // matches only whole, between two of them.
-  const delimitedLabels = params.inspectOutput.split("\n").map((line) => `,${line.trim()},`)
-  return delimitedLabels.some((delimitedLabel) => {
-    return params.envFilePaths.some((envFilePath) => delimitedLabel.includes(`,${envFilePath},`))
-  })
+  const delimitedLabel = `,${params.envFiles},`
+  return params.envFilePaths.some((envFilePath) => delimitedLabel.includes(`,${envFilePath},`))
 }
 
 /** Reads `{{json .Created}}` output: the quoted creation time, or undefined when it is not one. */
@@ -875,35 +866,27 @@ const followLinks = (path: string): string => {
 }
 
 /**
- * Whether a container carries the Compose label with a value `namesInstall`
- * recognizes in the inspect's output, which holds one value per line.
+ * What an inspect of listed containers printed, one line for each, or undefined
+ * unless every container has a line or an error line saying it was removed since
+ * the listing.
  */
-const lookUpComposeLabel = (
-  label: string,
-  namesInstall: (inspectOutput: string) => boolean,
-): ComposeProjectLookup => {
-  const labelledIds = listContainerIds([`label=${label}`])
+const inspectEveryListed = (params: {
+  format: string
+  containerIds: ReadonlyArray<string>
+}): ReadonlyArray<string> | undefined => {
+  const { format, containerIds } = params
 
-  if (!labelledIds) return "unknown"
-  if (labelledIds.length === 0) return "none"
-  const inspectResult = runContainerInspect({
-    format: `{{index .Config.Labels "${label}"}}`,
-    namesOrIds: labelledIds,
+  if (containerIds.length === 0) return []
+  const inspectResult = runContainerInspect({ format, namesOrIds: containerIds })
+
+  // Null means a time limit or a signal stopped it. Any other status is
+  // read, because a container removed since the listing also fails it.
+  if (inspectResult.status === null) return undefined
+  const lines = readOutputLines(inspectResult.stdout)
+  const removedLines = readOutputLines(inspectResult.stderr).filter((line) => {
+    return NO_SUCH_CONTAINER_PATTERN.test(line)
   })
-
-  if (inspectResult.error) return "unknown"
-  if (namesInstall(inspectResult.stdout)) return "found"
-  // A container removed after the listing makes inspect exit 1 with a
-  // not-found line while it still prints the others; any other error line
-  // (a daemon that stopped answering), or none at all (a docker killed by a
-  // signal), leaves containers unread.
-  const errorLines = readOutputLines(inspectResult.stderr)
-  const onlyRemovedContainers =
-    errorLines.length > 0 && errorLines.every((line) => NO_SUCH_CONTAINER_PATTERN.test(line))
-
-  const everyContainerRead = inspectResult.status === 0 || onlyRemovedContainers
-
-  return everyContainerRead ? "none" : "unknown"
+  return lines.length + removedLines.length === containerIds.length ? lines : undefined
 }
 
 /**
@@ -994,36 +977,27 @@ export const createDockerRunner = (): DockerRunner => ({
   // both sides of the folder comparison: run in a linked folder, Compose
   // records the link's path, and the CLI gets the real one.
   lookUpComposeProjectReading: (installDir) => {
-    const installFolder = resolve(installDir)
-    const realInstallFolder = followLinks(installFolder)
-    const workingDirLookup = lookUpComposeLabel(COMPOSE_WORKING_DIR_LABEL, (inspectOutput) => {
-      return readOutputLines(inspectOutput).some((line) => followLinks(line) === realInstallFolder)
-    })
+    const composeIds = listContainerIds([`label=${COMPOSE_WORKING_DIR_LABEL}`])
+    const labelLines =
+      composeIds && inspectEveryListed({ format: COMPOSE_LABELS_FORMAT, containerIds: composeIds })
 
-    if (workingDirLookup !== "none") return workingDirLookup
-    const envFilePaths = [join(installFolder, ".env"), join(realInstallFolder, ".env")]
-    return lookUpComposeLabel(COMPOSE_ENV_FILE_LABEL, (inspectOutput) => {
-      return envFileLabelsName({ inspectOutput, envFilePaths })
+    if (!labelLines) return "unknown"
+    const realInstallFolder = followLinks(installDir)
+    const envFilePaths = [join(installDir, ".env"), join(realInstallFolder, ".env")]
+    const readsInstallEnv = labelLines.some((line) => {
+      const [projectFolder = "", envFiles = ""] = line.split("\t")
+      return (
+        followLinks(projectFolder) === realInstallFolder ||
+        envFileLabelNames({ envFiles, envFilePaths })
+      )
     })
+    return readsInstallEnv ? "found" : "none"
   },
   publishedHostPorts: () => {
     const containerIds = listContainerIds()
-
-    if (!containerIds) return undefined
-    if (containerIds.length === 0) return []
-    const inspectResult = runContainerInspect({
-      format: PUBLISHED_PORTS_FORMAT,
-      namesOrIds: containerIds,
-    })
-
-    // Null means a time limit or a signal stopped it. Any other status is
-    // read, because a container removed since the listing also fails it.
-    if (inspectResult.status === null) return undefined
-    return parsePublishedHostPorts({
-      containerCount: containerIds.length,
-      stdout: inspectResult.stdout,
-      stderr: inspectResult.stderr,
-    })
+    const portLines =
+      containerIds && inspectEveryListed({ format: PUBLISHED_PORTS_FORMAT, containerIds })
+    return portLines && parsePublishedHostPorts(portLines)
   },
   listContainers: () => {
     const containerIds = listContainerIds()

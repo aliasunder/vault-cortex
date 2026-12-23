@@ -22,7 +22,7 @@ import {
   buildEarlierRunLogsArgs,
   classifyDaemonStatus,
   createDockerRunner,
-  envFileLabelsName,
+  envFileLabelNames,
   LOCAL_IMAGE,
   mergeTimestampedLogLines,
   parseContainerState,
@@ -555,17 +555,6 @@ describe("classifyDaemonStatus", () => {
 })
 
 describe("parsePublishedHostPorts", () => {
-  /** A complete inspect: one line for each listed container. */
-  const parseCompleteInspect = (
-    lines: ReadonlyArray<string>,
-  ): ReturnType<typeof parsePublishedHostPorts> => {
-    return parsePublishedHostPorts({
-      containerCount: lines.length,
-      stdout: `${lines.join("\n")}\n`,
-      stderr: "",
-    })
-  }
-
   const KEPT_LINE = '/kept true {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}'
   const KEPT_PORT = {
     hostPort: 8000,
@@ -576,7 +565,7 @@ describe("parsePublishedHostPorts", () => {
   }
 
   it("lists each binding's host port, address and protocol with its container", () => {
-    const publishedPorts = parseCompleteInspect([
+    const publishedPorts = parsePublishedHostPorts([
       '/vault-cortex true {"8000/tcp":[{"HostIp":"127.0.0.1","HostPort":"8000"}]}',
       '/work false {"8000/tcp":[{"HostIp":"","HostPort":"8001"}],"9443/udp":[{"HostIp":"::1","HostPort":"9443"}]}',
       'podman-app true {"80/tcp":[{"HostIp":"0.0.0.0","HostPort":"7000"}]}',
@@ -609,7 +598,7 @@ describe("parsePublishedHostPorts", () => {
   })
 
   it("counts every port of a published host-port range", () => {
-    const publishedPorts = parseCompleteInspect([
+    const publishedPorts = parsePublishedHostPorts([
       '/ranged true {"8000/tcp":[{"HostIp":"","HostPort":"18690-18692"}]}',
     ])
 
@@ -621,7 +610,7 @@ describe("parsePublishedHostPorts", () => {
   })
 
   it("keeps every container that publishes the same host port", () => {
-    const publishedPorts = parseCompleteInspect([
+    const publishedPorts = parsePublishedHostPorts([
       KEPT_LINE,
       '/stopped-test false {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}',
     ])
@@ -639,7 +628,7 @@ describe("parsePublishedHostPorts", () => {
   })
 
   it("accounts for a container whose bindings print as {} or null, with no port", () => {
-    const publishedPorts = parseCompleteInspect([
+    const publishedPorts = parsePublishedHostPorts([
       "/empty-bindings true {}",
       "/null-bindings false null",
       KEPT_LINE,
@@ -649,7 +638,7 @@ describe("parsePublishedHostPorts", () => {
   })
 
   it("lists no port for a binding whose host port the runtime picks", () => {
-    const publishedPorts = parseCompleteInspect([
+    const publishedPorts = parsePublishedHostPorts([
       '/runtime-picked true {"8000/tcp":[{"HostIp":"127.0.0.1","HostPort":""}]}',
     ])
 
@@ -664,7 +653,7 @@ describe("parsePublishedHostPorts", () => {
       '"8004/tcp":[{"HostIp":"","HostPort":"8004"}]}',
     ].join("")
 
-    expect(parseCompleteInspect([oddShapesLine])).toEqual([
+    expect(parsePublishedHostPorts([oddShapesLine])).toEqual([
       {
         hostPort: 8004,
         containerName: "odd-shapes",
@@ -676,41 +665,13 @@ describe("parsePublishedHostPorts", () => {
   })
 
   it.each([
-    { runtime: "Docker", stderr: "Error response from daemon: No such container: bb22\n" },
-    { runtime: "Podman", stderr: 'Error: no such container "bb22"\n' },
-  ])("keeps the other ports when $runtime says a listed container is gone", ({ stderr }) => {
-    expect(
-      parsePublishedHostPorts({ containerCount: 2, stdout: `${KEPT_LINE}\n`, stderr }),
-    ).toEqual([KEPT_PORT])
-  })
-
-  it("reads complete output beside Docker's warning about its config file", () => {
-    const stderr = "WARNING: Error loading config file: /home/you/.docker/config.json: EOF\n"
-
-    expect(
-      parsePublishedHostPorts({ containerCount: 1, stdout: `${KEPT_LINE}\n`, stderr }),
-    ).toEqual([KEPT_PORT])
-  })
-
-  it.each([
-    { label: "a listed container has no line", stdout: `${KEPT_LINE}\n`, stderr: "" },
-    {
-      label: "a daemon error leaves a listed container unread",
-      stdout: `${KEPT_LINE}\n`,
-      stderr: "Error response from daemon: context deadline exceeded\n",
-    },
     {
       label: "a line's bindings are cut short",
-      stdout: `${KEPT_LINE}\n/cut true {"8000/tcp":[{"HostIp":"","HostPort":"8001"}\n`,
-      stderr: "",
+      line: '/cut true {"8000/tcp":[{"HostIp":"","HostPort":"8001"}',
     },
-    {
-      label: "a line has no running flag",
-      stdout: `${KEPT_LINE}\n/old-template {}\n`,
-      stderr: "",
-    },
-  ])("gives no answer when $label", ({ stdout, stderr }) => {
-    expect(parsePublishedHostPorts({ containerCount: 2, stdout, stderr })).toBeUndefined()
+    { label: "a line has no running flag", line: "/old-template {}" },
+  ])("gives no answer when $label", ({ line }) => {
+    expect(parsePublishedHostPorts([KEPT_LINE, line])).toBeUndefined()
   })
 })
 
@@ -806,19 +767,37 @@ describe("publishedHostPorts", () => {
     expect(createDockerRunner().publishedHostPorts()).toBeUndefined()
   })
 
-  it("keeps the ports inspect printed when it exits 1 for a container removed after the listing", () => {
+  /** A docker that lists two containers, prints one's ports, and exits 1 with these error lines. */
+  const installDockerMissingOne = (errorLines: string): void => {
     installFakeDocker(
       [
         'if [ "$2" = "ls" ]; then echo aa11; echo bb22; exit 0; fi',
         'echo \'/kept true {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}\'',
-        "echo 'Error response from daemon: No such container: bb22' >&2",
+        `echo '${errorLines}' >&2`,
         "exit 1",
       ].join("\n"),
     )
+  }
+
+  it.each([
+    { runtime: "Docker", errorLines: "Error response from daemon: No such container: bb22" },
+    { runtime: "Podman", errorLines: 'Error: no such container "bb22"' },
+    {
+      runtime: "Podman's docker command",
+      errorLines: 'Emulate Docker CLI using podman.\nError: no such container "bb22"',
+    },
+  ])("keeps the other ports when $runtime says a listed container is gone", ({ errorLines }) => {
+    installDockerMissingOne(errorLines)
 
     expect(createDockerRunner().publishedHostPorts()).toEqual([
       { hostPort: 8000, containerName: "kept", hostAddress: "", protocol: "tcp", running: true },
     ])
+  })
+
+  it("answers undefined when a daemon error leaves a listed container unread", () => {
+    installDockerMissingOne("Error response from daemon: context deadline exceeded")
+
+    expect(createDockerRunner().publishedHostPorts()).toBeUndefined()
   })
 
   it("reads a ports inspect larger than Node's 1 MiB default buffer", () => {
@@ -1416,20 +1395,11 @@ describe("imageCreatedAt", () => {
   })
 })
 
-describe("envFileLabelsName", () => {
+describe("envFileLabelNames", () => {
   it("finds a path among one container's comma-joined env files", () => {
     expect(
-      envFileLabelsName({
-        inspectOutput: "/srv/other/.env,/srv/vault-cortex/.env\n",
-        envFilePaths: ["/srv/vault-cortex/.env"],
-      }),
-    ).toBe(true)
-  })
-
-  it("finds a path on the second container's line", () => {
-    expect(
-      envFileLabelsName({
-        inspectOutput: "/srv/other/.env\n/srv/vault-cortex/.env\n",
+      envFileLabelNames({
+        envFiles: "/srv/other/.env,/srv/vault-cortex/.env",
         envFilePaths: ["/srv/vault-cortex/.env"],
       }),
     ).toBe(true)
@@ -1437,8 +1407,8 @@ describe("envFileLabelsName", () => {
 
   it("finds a path whose folder name holds a comma", () => {
     expect(
-      envFileLabelsName({
-        inspectOutput: "/srv/shared.env,/srv/notes, work/.env\n",
+      envFileLabelNames({
+        envFiles: "/srv/shared.env,/srv/notes, work/.env",
         envFilePaths: ["/srv/notes, work/.env"],
       }),
     ).toBe(true)
@@ -1446,8 +1416,8 @@ describe("envFileLabelsName", () => {
 
   it("finds none when a label only ends with the path", () => {
     expect(
-      envFileLabelsName({
-        inspectOutput: "/old/srv/vault-cortex/.env\n",
+      envFileLabelNames({
+        envFiles: "/old/srv/vault-cortex/.env",
         envFilePaths: ["/srv/vault-cortex/.env"],
       }),
     ).toBe(false)
@@ -1455,17 +1425,17 @@ describe("envFileLabelsName", () => {
 
   it("finds none when a label only starts with the path", () => {
     expect(
-      envFileLabelsName({
-        inspectOutput: "/srv/vault-cortex/.env.local\n",
+      envFileLabelNames({
+        envFiles: "/srv/vault-cortex/.env.local",
         envFilePaths: ["/srv/vault-cortex/.env"],
       }),
     ).toBe(false)
   })
 
-  it("finds none when every label names another folder's file", () => {
+  it("finds none when every path is another folder's file", () => {
     expect(
-      envFileLabelsName({
-        inspectOutput: "/srv/other/.env\n/srv/vault-cortex-old/.env\n",
+      envFileLabelNames({
+        envFiles: "/srv/other/.env,/srv/vault-cortex-old/.env",
         envFilePaths: ["/srv/vault-cortex/.env"],
       }),
     ).toBe(false)
@@ -1482,17 +1452,6 @@ describe("lookUpComposeProjectReading", () => {
     return realpathSync(installDir)
   }
 
-  /** A docker whose one Compose container has this project folder label, and no env-file label. */
-  const installDockerWithProjectFolder = (projectFolder: string): void => {
-    installFakeDocker(
-      [
-        'case "$*" in *environment_file*) exit 0;; esac',
-        'if [ "$1 $2" = "container ls" ]; then echo compose-id; exit 0; fi',
-        `echo "${projectFolder}"`,
-      ].join("\n"),
-    )
-  }
-
   /** A link to the folder, removed when the test ends. */
   const linkTo = (folder: string): string => {
     const linkPath = `${folder}-link`
@@ -1503,105 +1462,113 @@ describe("lookUpComposeProjectReading", () => {
     return linkPath
   }
 
-  it("finds a container whose project folder label is the install folder", () => {
+  /** A docker that lists these Compose containers, then runs the script for their inspect. */
+  const installComposeDocker = (params: {
+    containerIds: ReadonlyArray<string>
+    inspectScript: ReadonlyArray<string>
+  }): void => {
+    const listScript = params.containerIds.map((containerId) => `echo ${containerId}; `).join("")
+    installFakeDocker(
+      [
+        `if [ "$1 $2" = "container ls" ]; then ${listScript}exit 0; fi`,
+        ...params.inspectScript,
+      ].join("\n"),
+    )
+  }
+
+  /** The command that prints one container's two labels as COMPOSE_LABELS_FORMAT does. */
+  const printLabels = (labels: { projectFolder: string; envFiles?: string }): string => {
+    return `printf '%s\\t%s\\n' '${labels.projectFolder}' '${labels.envFiles ?? ""}'`
+  }
+
+  it.each([
+    {
+      label: "is the install folder",
+      toLabel: (installDir: string) => installDir,
+      toSearched: (installDir: string) => installDir,
+    },
+    {
+      label: "is the folder the searched link points to",
+      toLabel: (installDir: string) => installDir,
+      toSearched: linkTo,
+    },
+    {
+      label: "is a link to the install folder",
+      toLabel: linkTo,
+      toSearched: (installDir: string) => installDir,
+    },
+  ])("finds a container whose project folder label $label", ({ toLabel, toSearched }) => {
     const installDir = makeInstallFolder()
-    installDockerWithProjectFolder(installDir)
+    installComposeDocker({
+      containerIds: ["compose-id"],
+      inspectScript: [printLabels({ projectFolder: toLabel(installDir) })],
+    })
+
+    expect(createDockerRunner().lookUpComposeProjectReading(toSearched(installDir))).toBe("found")
+  })
+
+  it("finds a container of another folder's project whose env-file label names the install folder's .env", () => {
+    const installDir = makeInstallFolder()
+    installComposeDocker({
+      containerIds: ["compose-id"],
+      inspectScript: [
+        printLabels({
+          projectFolder: "/srv/other",
+          envFiles: `/srv/other/.env,${installDir}/.env`,
+        }),
+      ],
+    })
 
     expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("found")
   })
 
-  it("finds a container whose project folder label is the folder a link points to", () => {
+  it("reads an inspect larger than Node's 1 MiB default buffer", () => {
     const installDir = makeInstallFolder()
-    installDockerWithProjectFolder(installDir)
-
-    expect(createDockerRunner().lookUpComposeProjectReading(linkTo(installDir))).toBe("found")
-  })
-
-  it("finds a container whose project folder label is a link to the install folder", () => {
-    const installDir = makeInstallFolder()
-    installDockerWithProjectFolder(linkTo(installDir))
+    // 600 containers of about 2 KB each, which is past 1 MiB, then the install's.
+    const otherLabels = printLabels({ projectFolder: `/srv/${"x".repeat(2_000)}` })
+    installComposeDocker({
+      containerIds: [...Array.from({ length: 600 }, () => "other-id"), "compose-id"],
+      inspectScript: [
+        `count=0; while [ "$count" -lt 600 ]; do ${otherLabels}; count=$((count + 1)); done`,
+        printLabels({ projectFolder: installDir }),
+      ],
+    })
 
     expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("found")
   })
 
-  it("finds none when the only project folder label names another folder", () => {
+  it("finds none when both labels name another folder", () => {
     const installDir = makeInstallFolder()
-    installDockerWithProjectFolder(`${installDir}-old`)
+    installComposeDocker({
+      containerIds: ["compose-id"],
+      inspectScript: [
+        printLabels({ projectFolder: `${installDir}-old`, envFiles: `${installDir}-old/.env` }),
+      ],
+    })
 
     expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("none")
   })
 
-  it("finds a container whose env-file label names the install folder's .env", () => {
+  it("finds none, inspecting nothing, when no Compose container exists", () => {
     const installDir = makeInstallFolder()
-    installFakeDocker(
-      [
-        'case "$*" in *working_dir*) exit 0;; esac',
-        'if [ "$1 $2" = "container ls" ]; then echo compose-id; exit 0; fi',
-        `echo "/srv/other/.env,${installDir}/.env"`,
-      ].join("\n"),
-    )
-
-    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("found")
-  })
-
-  it("reads an env-file label inspect larger than Node's 1 MiB default buffer", () => {
-    const installDir = makeInstallFolder()
-    // 600 labels of about 2 KB each, which is past 1 MiB, then the install's.
-    const otherEnvFile = `/srv/${"x".repeat(2_000)}/.env`
-    installFakeDocker(
-      [
-        'case "$*" in *working_dir*) exit 0;; esac',
-        'if [ "$1 $2" = "container ls" ]; then echo compose-id; exit 0; fi',
-        `count=0; while [ "$count" -lt 600 ]; do echo '${otherEnvFile}'; count=$((count + 1)); done`,
-        `echo "${installDir}/.env"`,
-      ].join("\n"),
-    )
-
-    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("found")
-  })
-
-  it("finds none when the only env-file label names another folder's .env", () => {
-    const installDir = makeInstallFolder()
-    installFakeDocker(
-      [
-        'case "$*" in *working_dir*) exit 0;; esac',
-        'if [ "$1 $2" = "container ls" ]; then echo compose-id; exit 0; fi',
-        'echo "/srv/other/.env"',
-      ].join("\n"),
-    )
+    // An inspect would print the install folder, so only skipping it gives none.
+    installComposeDocker({
+      containerIds: [],
+      inspectScript: [printLabels({ projectFolder: installDir })],
+    })
 
     expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("none")
   })
 
-  it("finds none, inspecting nothing, when no container has either label", () => {
-    const installDir = makeInstallFolder()
-    // An inspect would print the install's .env, so only skipping it gives none.
-    installFakeDocker(
-      `if [ "$1 $2" = "container inspect" ]; then echo "${installDir}/.env"; fi; exit 0`,
-    )
-
-    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("none")
-  })
-
-  it("reads a failed listing as unknown", () => {
-    installFakeDocker("echo 'Cannot connect to the Docker daemon' >&2; exit 1")
-
-    expect(createDockerRunner().lookUpComposeProjectReading(makeInstallFolder())).toBe("unknown")
-  })
-
-  it("asks docker for each Compose label, then the env-file label of each labelled container, with a 30-second limit", () => {
-    const installDir = makeInstallFolder()
-    installFakeDocker(
-      [
-        'case "$*" in *working_dir*) exit 0;; esac',
-        'if [ "$1 $2" = "container ls" ]; then echo compose-id; exit 0; fi',
-        'echo "/srv/other/.env"',
-      ].join("\n"),
-    )
+  it("asks docker for the Compose containers, then for both labels of each, with a 30-second limit", () => {
+    installComposeDocker({
+      containerIds: ["compose-id"],
+      inspectScript: [printLabels({ projectFolder: "/srv/other" })],
+    })
     vi.mocked(spawnSync).mockClear()
 
-    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("none")
-    expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(3)
+    expect(createDockerRunner().lookUpComposeProjectReading(makeInstallFolder())).toBe("none")
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(2)
     expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
       1,
       "docker",
@@ -1611,112 +1578,56 @@ describe("lookUpComposeProjectReading", () => {
     expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
       2,
       "docker",
-      ["container", "ls", "-aq", "--filter", "label=com.docker.compose.project.environment_file"],
-      { encoding: "utf8", timeout: 30_000 },
-    )
-    expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
-      3,
-      "docker",
       [
         "container",
         "inspect",
         "--format",
-        '{{index .Config.Labels "com.docker.compose.project.environment_file"}}',
+        '{{index .Config.Labels "com.docker.compose.project.working_dir"}}\t' +
+          '{{index .Config.Labels "com.docker.compose.project.environment_file"}}',
         "compose-id",
       ],
       { encoding: "utf8", timeout: 30_000, maxBuffer: 16 * 1024 * 1024 },
     )
   })
 
-  it("reads a failed env-file listing as unknown", () => {
-    const installDir = makeInstallFolder()
-    installFakeDocker(
-      [
-        'case "$*" in *working_dir*) exit 0;; esac',
-        "echo 'Cannot connect to the Docker daemon' >&2; exit 1",
-      ].join("\n"),
-    )
-
-    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("unknown")
-  })
-
-  it("keeps the labels inspect printed when it exits 1 for a container removed after the listing", () => {
-    const installDir = makeInstallFolder()
-    installFakeDocker(
-      [
-        'case "$*" in *working_dir*) exit 0;; esac',
-        'if [ "$1 $2" = "container ls" ]; then echo compose-id; echo gone-id; exit 0; fi',
-        `echo "${installDir}/.env"; echo 'Error: No such container: gone-id' >&2; exit 1`,
-      ].join("\n"),
-    )
-
-    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("found")
-  })
-
-  it("finds none when inspect exits 1 only for a container removed after the listing", () => {
-    const installDir = makeInstallFolder()
-    installFakeDocker(
-      [
-        'case "$*" in *working_dir*) exit 0;; esac',
-        'if [ "$1 $2" = "container ls" ]; then echo compose-id; echo gone-id; exit 0; fi',
-        `echo "/srv/other/.env"; echo 'Error: No such container: gone-id' >&2; exit 1`,
-      ].join("\n"),
-    )
-
-    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("none")
-  })
-
-  it("reads an inspect that fails to reach Docker after the listing as unknown", () => {
-    const installDir = makeInstallFolder()
-    installFakeDocker(
-      [
-        'case "$*" in *working_dir*) exit 0;; esac',
-        'if [ "$1 $2" = "container ls" ]; then echo compose-id; exit 0; fi',
-        "echo 'failed to connect to the docker API at unix:///var/run/docker.sock' >&2; exit 1",
-      ].join("\n"),
-    )
-
-    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("unknown")
-  })
-
-  it("reads an inspect killed before it prints anything as unknown", () => {
-    const installDir = makeInstallFolder()
-    installFakeDocker(
-      [
-        'case "$*" in *working_dir*) exit 0;; esac',
-        'if [ "$1 $2" = "container ls" ]; then echo compose-id; exit 0; fi',
-        "kill -9 $$",
-      ].join("\n"),
-    )
-
-    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("unknown")
-  })
-
-  it("reads an inspect that times out after the listing as unknown", () => {
-    const installDir = makeInstallFolder()
-    installFakeDocker("exit 0")
-    vi.mocked(spawnSync).mockClear()
-    vi.mocked(spawnSync)
-      .mockImplementationOnce(() => {
-        return { pid: 0, output: [], stdout: "", stderr: "", status: 0, signal: null }
-      })
-      .mockImplementationOnce(() => {
-        return { pid: 0, output: [], stdout: "compose-id\n", stderr: "", status: 0, signal: null }
-      })
-      .mockImplementationOnce(() => {
-        return {
-          pid: 0,
-          output: [],
-          stdout: "",
-          stderr: "",
-          status: null,
-          signal: "SIGTERM",
-          error: new Error("spawnSync docker ETIMEDOUT"),
-        }
+  it.each([
+    { outcome: "found" as const, toLabel: (installDir: string) => installDir },
+    { outcome: "none" as const, toLabel: () => "/srv/other" },
+  ])(
+    "answers $outcome from the labels it has when a container was removed after the listing",
+    ({ outcome, toLabel }) => {
+      const installDir = makeInstallFolder()
+      installComposeDocker({
+        containerIds: ["compose-id", "gone-id"],
+        inspectScript: [
+          printLabels({ projectFolder: toLabel(installDir) }),
+          "echo 'Error: No such container: gone-id' >&2; exit 1",
+        ],
       })
 
-    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("unknown")
-    expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(3)
+      expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe(outcome)
+    },
+  )
+
+  it("reads a failed listing as unknown", () => {
+    installFakeDocker("echo 'Cannot connect to the Docker daemon' >&2; exit 1")
+
+    expect(createDockerRunner().lookUpComposeProjectReading(makeInstallFolder())).toBe("unknown")
+  })
+
+  it.each([
+    {
+      label: "fails to reach Docker",
+      inspectScript: ["echo 'failed to connect to the docker API' >&2; exit 1"],
+    },
+    {
+      label: "is stopped after it printed every container",
+      inspectScript: [printLabels({ projectFolder: "/srv/other" }), "kill $$"],
+    },
+  ])("reads an inspect that $label as unknown", ({ inspectScript }) => {
+    installComposeDocker({ containerIds: ["compose-id"], inspectScript })
+
+    expect(createDockerRunner().lookUpComposeProjectReading(makeInstallFolder())).toBe("unknown")
   })
 })
 
