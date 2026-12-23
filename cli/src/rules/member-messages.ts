@@ -263,8 +263,8 @@ const describeUnknownManagerRemedy = (params: {
 /**
  * What describeComposeFormRefusal tells the owner to do. A line in another
  * form has to be rewritten whichever tool runs the install: `docker run`
- * refuses a .env with an export, colon or spaced line, so starting the server
- * first would fail.
+ * refuses a .env with an export or spaced line, and never takes a colon line as
+ * this setting, so starting the server first would not apply it.
  */
 const describeComposeFormRemedy = (params: {
   problem: ComposeFormProblem
