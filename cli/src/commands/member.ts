@@ -25,10 +25,8 @@ import {
 } from "../rules/member-secrets.js"
 import {
   buildComposeEntryInstructions,
-  buildDaemonUnavailableMessage,
   buildLoopbackMemberNote,
   buildMemberHandOff,
-  buildSetupModeMessage,
   describeAdditionOutcome,
   describeAdditionWithoutDocker,
   describeComposeFormRefusal,
@@ -37,8 +35,6 @@ import {
   describeComposeMemberRemoval,
   describeComposeSpecialMemberName,
   describeEnvChangedDuringMemberChange,
-  describeEnvFix,
-  describeForeignInstanceContainer,
   describeImageBeforeMemberSecrets,
   describeMemberAlreadyListed,
   describeMemberNotListed,
@@ -46,13 +42,19 @@ import {
   describeStoppedContainerRemovalFailed,
   describeUnknownComposeProject,
   describeUnknownInstallContainer,
-  mcpUrlFor,
   memberOutcomeSucceeded,
   type ComposeEvidence,
   type MemberOutcome,
   type HandOffTiming,
   type UnknownManagerCause,
   type OldContainerState,
+} from "../rules/member-messages.js"
+import {
+  buildDaemonUnavailableMessage,
+  buildSetupModeMessage,
+  describeEnvFix,
+  describeForeignInstanceContainer,
+  mcpUrlFor,
   type StartStatus,
 } from "../rules/messages.js"
 import { isVaultCortexImage } from "../rules/vault-cortex-image.js"

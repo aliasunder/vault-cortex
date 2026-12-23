@@ -9,22 +9,23 @@ import {
 } from "../../__tests__/command-stubs.js"
 import type { ContainerInstall } from "../install-list.js"
 import {
-  buildDaemonUnavailableMessage,
-  buildInUseNameQuestion,
-  buildLocalConnectMessage,
-  buildLoopbackMemberNote,
-  buildRemoteConnectMessage,
-  buildServerAddressMessage,
-  buildSetupModeMessage,
-  buildUploadLinksAdvice,
-  describeAdditionOutcome,
-  describeComposeManagement,
   buildComposeEntryInstructions,
+  buildLoopbackMemberNote,
+  describeAdditionOutcome,
   describeAdditionWithoutDocker,
   describeComposeFormRefusal,
   describeComposeMemberNeedsTerminal,
   describeComposeMemberRemoval,
-  describeMemberAlreadyListed,
+} from "../member-messages.js"
+import {
+  buildDaemonUnavailableMessage,
+  buildInUseNameQuestion,
+  buildLocalConnectMessage,
+  buildRemoteConnectMessage,
+  buildServerAddressMessage,
+  buildSetupModeMessage,
+  buildUploadLinksAdvice,
+  describeComposeManagement,
   describeOtherInstalls,
   mcpUrlFor,
   vaultCortexCommand,
@@ -282,136 +283,6 @@ describe("buildInUseNameQuestion", () => {
         "To use that install instead, press Ctrl-C and use its folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
         "A CLI install's folder is where its .env is: by default vault-cortex inside the folder you first ran init from.\n" +
         "What should this install do?",
-    )
-  })
-})
-
-describe("describeMemberAlreadyListed", () => {
-  it("quotes the name in the commands it prints", () => {
-    expect(
-      describeMemberAlreadyListed({
-        shownName: "María García",
-        targetDir: "/home/me/vault-cortex",
-        platform: "linux",
-      }),
-    ).toBe(
-      '"María García" already has a member secret in /home/me/vault-cortex/.env. To give them a new one, remove them, then add them again:\n' +
-        "  npx vault-cortex@latest member remove 'María García' --dir '/home/me/vault-cortex'\n" +
-        "  npx vault-cortex@latest member add 'María García' --dir '/home/me/vault-cortex'",
-    )
-  })
-
-  it("prints <name> for a name no quoting keeps literal in every shell", () => {
-    expect(
-      describeMemberAlreadyListed({
-        shownName: "O'Brien",
-        targetDir: "/home/me/vault-cortex",
-        platform: "linux",
-      }),
-    ).toBe(
-      `"O'Brien" already has a member secret in /home/me/vault-cortex/.env. To give them a new one, remove them, then add them again:\n` +
-        "  npx vault-cortex@latest member remove <name> --dir '/home/me/vault-cortex'\n" +
-        "  npx vault-cortex@latest member add <name> --dir '/home/me/vault-cortex'",
-    )
-  })
-
-  it("double-quotes the name and the folder on Windows, where double quotes keep an apostrophe literal", () => {
-    expect(
-      describeMemberAlreadyListed({
-        shownName: "María García",
-        targetDir: "C:\\Users\\me\\vault-cortex",
-        platform: "win32",
-      }),
-    ).toBe(
-      '"María García" already has a member secret in C:\\Users\\me\\vault-cortex/.env. To give them a new one, remove them, then add them again:\n' +
-        '  npx vault-cortex@latest member remove "María García" --dir "C:\\Users\\me\\vault-cortex"\n' +
-        '  npx vault-cortex@latest member add "María García" --dir "C:\\Users\\me\\vault-cortex"',
-    )
-    expect(
-      describeMemberAlreadyListed({
-        shownName: "O'Brien",
-        targetDir: "C:\\Users\\me\\vault-cortex",
-        platform: "win32",
-      }),
-    ).toBe(
-      `"O'Brien" already has a member secret in C:\\Users\\me\\vault-cortex/.env. To give them a new one, remove them, then add them again:\n` +
-        `  npx vault-cortex@latest member remove "O'Brien" --dir "C:\\Users\\me\\vault-cortex"\n` +
-        `  npx vault-cortex@latest member add "O'Brien" --dir "C:\\Users\\me\\vault-cortex"`,
-    )
-  })
-})
-
-describe("describeComposeMemberRemoval", () => {
-  it("links the remote guide's Restart section for a remote install that a Compose container runs", () => {
-    expect(
-      describeComposeMemberRemoval({
-        evidence: "container",
-        targetDir: "/srv/vault-cortex",
-        mode: "remote",
-      }),
-    ).toBe(
-      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), then apply it with docker compose up -d, as its setup guide shows:\n" +
-        "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#restart",
-    )
-  })
-
-  it("adds the CLI's start when only a Compose file in the folder said Compose runs it", () => {
-    expect(
-      describeComposeMemberRemoval({
-        evidence: "compose-file",
-        targetDir: "/srv/vault-cortex",
-        mode: "local",
-      }),
-    ).toBe(
-      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), then apply it with docker compose up -d, as its setup guide shows:\n" +
-        "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#restart\n" +
-        "If you run this install with the CLI instead (its folder holds a Compose file), start it, then run this command again:\n" +
-        "  npx vault-cortex@latest start --dir '/srv/vault-cortex'",
-    )
-  })
-})
-
-describe("describeComposeFormRefusal", () => {
-  it("says an entry without a name holds the character, and to wait for Docker when it did not answer", () => {
-    expect(
-      describeComposeFormRefusal({
-        problem: { kind: "special-character", entryName: undefined },
-        cause: "docker-unavailable",
-        targetDir: "/srv/vault-cortex",
-        mode: "local",
-      }),
-    ).toBe(
-      "An entry in MEMBER_SECRETS would hold a $, a # after a space, or a quote at the start of the list, which Docker Compose reads differently from the CLI. Nothing was changed.\n" +
-        "Run the command again once Docker answers: the CLI can then see whether it or Docker Compose runs this install.",
-    )
-  })
-})
-
-describe("describeAdditionWithoutDocker", () => {
-  it.each([
-    {
-      label: "a runtime refusing this user",
-      daemonStatus: "permission-denied" as const,
-      status: "the container runtime refused access to this user",
-    },
-    {
-      label: "no runtime",
-      daemonStatus: "not-installed" as const,
-      status: "no container runtime was found",
-    },
-  ])("names $label as what kept the CLI from checking the server", ({ daemonStatus, status }) => {
-    expect(
-      describeAdditionWithoutDocker({
-        shownName: "alex",
-        targetDir: "/srv/vault-cortex",
-        mode: "remote",
-        daemonStatus,
-      }),
-    ).toBe(
-      `Added alex to /srv/vault-cortex/.env, but ${status}, so the CLI couldn't check the server. It takes effect when the server is next re-created from .env; a container Docker resumes keeps the old settings, without alex. Once Docker answers, apply it:\n` +
-        "  CLI install:     npx vault-cortex@latest restart --dir '/srv/vault-cortex'\n" +
-        "                   (or upgrade, when its server is older than 1.5.0)\n" +
-        "  Compose install: docker compose up -d in its folder, as its setup guide shows: https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#restart",
     )
   })
 })
