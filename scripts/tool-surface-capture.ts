@@ -266,10 +266,9 @@ export const measureErrorsSectionChars = (tool: Tool): number => {
  *  proxy-body-limit's total equals that of upload-links, because it only swaps
  *  one eight-digit number for another. Every other combo drops tools,
  *  cross-references, or Errors entries from one of these five, so its total is
- *  smaller than a checked total. Its average per
- *  tool can still exceed that cap's `CHARS_PER_TOOL_ALLOWANCE` (memory-off
- *  drops five small tools), so the allowance bounds the checked lists, not
- *  every combo's average. */
+ *  smaller than a checked total. Its average per tool can still exceed that
+ *  cap's `CHARS_PER_TOOL_ALLOWANCE` (memory-off drops five small tools), so the
+ *  allowance bounds the checked lists, not every combo's average. */
 export const SIZE_CAPPED_COMBO_NAMES = [
   "default",
   "embedding-off",

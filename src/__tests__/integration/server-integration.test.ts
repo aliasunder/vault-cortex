@@ -2717,8 +2717,8 @@ describe("UPLOAD_LINKS_ENABLED=true", () => {
   })
 })
 
-// The limit is under the size of every file these tests send, so each one shows
-// whether that limit reaches its path.
+// The limit is under the size of every file these tests send or read, so each
+// one shows whether that limit reaches its path.
 describe("PROXY_MAX_BODY_BYTES with upload links on", () => {
   const PROXY_BODY_LIMIT_BYTES = 64
   let client: Client
