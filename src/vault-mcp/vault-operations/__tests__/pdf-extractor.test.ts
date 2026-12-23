@@ -233,6 +233,28 @@ const startRealExtractor = async (prefix: string) => {
   return { vaultPath, extractor, callerLogger, dataLimitLogs }
 }
 
+/** Answers every read of a child's proc status with that child's first one, so
+ *  the extractor sees no data use beyond the child's startup. A child run from
+ *  source loads pdfjs through the TypeScript loader, which leaves it around the
+ *  limit at which the extractor replaces a child, while a compiled child stays
+ *  far below it. */
+const freezeChildDataUse = async (): Promise<void> => {
+  const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+  const firstReads = new Map<string, ReturnType<typeof readFile>>()
+  // vi.restoreAllMocks keeps this implementation, so later tests would read
+  // through it.
+  onTestFinished(() => {
+    vi.mocked(readFile).mockReset()
+  })
+  // In a test that calls this, the extractor's proc status reads are the only
+  // file reads in this process.
+  vi.mocked(readFile).mockImplementation((path, options) => {
+    const firstRead = firstReads.get(String(path)) ?? actualFs.readFile(path, options)
+    firstReads.set(String(path), firstRead)
+    return firstRead
+  })
+}
+
 const writeSmallPng = async (vaultPath: string): Promise<Buffer> => {
   const png = await sharp({
     create: { width: 40, height: 30, channels: 3, background: { r: 10, g: 20, b: 30 } },
@@ -379,6 +401,8 @@ describe("PDF extraction child", () => {
   )
 
   it("reuses a real child after a successful read and a damaged-file error", async () => {
+    // The extractor's own data-use tests cover when it replaces a child.
+    await freezeChildDataUse()
     const vaultPath = await mkdtemp(join(tmpdir(), "probe-pdf-extractor-"))
     const extractor = createPdfExtractor({ vaultPath, maxFileBytes: 1_000_000 })
     extractor.startIndexing()
