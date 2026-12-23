@@ -1068,13 +1068,17 @@ setup method.
 Obsidian Sync setup for another vault, and starting would merge the two.
 [Another vault's Sync setup](#another-vaults-sync-setup) gives the fixes.
 
-**"container name vault-cortex already in use" on start or upgrade.** A
-container from a different management method is still running. The CLI
-(`npx vault-cortex@latest upgrade`) and Docker Compose (`docker compose up -d`)
-manage the container independently — stop the existing one first with
-`docker rm -f vault-cortex`, then retry with your preferred method. Setting
-up a second vault? Give it its own name instead — see
-[Run more than one vault](#run-more-than-one-vault).
+**"container name vault-cortex already in use" from `docker compose up`.** A
+container from another setup method, such as the CLI, holds the name. To run
+the install with Compose, remove that container first with
+`docker rm -f vault-cortex` (your data stays in its volumes), then run
+`docker compose up -d` again. Setting up a second vault? Give it its own name
+instead — see [Run more than one vault](#run-more-than-one-vault).
+
+**"Docker Compose runs this install" from an `npx vault-cortex` command.** The
+CLI doesn't re-create a Compose install's container. Use the Compose commands
+under [Updating](#updating), [Restart](#restart) and [Stop](#stop), or
+[move the install to the CLI](../../cli/#compose-installs).
 
 **`invalid_target` / "The resource parameter is not this server" in the
 browser when connecting.** Your MCP client is connecting through an address

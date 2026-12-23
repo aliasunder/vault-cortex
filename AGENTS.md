@@ -60,7 +60,7 @@ scripts/ # Dev and ops helpers in TypeScript (not shipped in Docker); most open 
 cli/src/ # npx vault-cortex CLI, run on the host: bin (entry) → main (wiring) → program (Commander); layers under "CLI layering"
   adapters/ # The outside world: docker, health, host-port, prompts, env-file, compose-file, vault, token, obsidian-api, vault-key
   rules/ # Decisions and text, no I/O: env-values, env-edits, member-secrets, compose-env-form, ports, bind-address, install-folder, install-list, optional-settings, vault-cortex-image, health-wait, messages, member-messages, env-templates, node-version
-  steps/ # Workflow pieces commands compose: deployment, container-start, member-change, port-prompt, instance-identity, optional-settings, obsidian-sign-in, vault-choice
+  steps/ # Shared steps: deployment, install-manager, container-start, member-change, port-prompt, instance-identity, optional-settings, obsidian-sign-in, vault-choice
   commands/ # A module per command: init, configure, member, upgrade, list, get-sync-token; lifecycle holds start, restart, logs, down
   __tests__/integration/ # Interactive flows in a real PTY: pty-harness, the cli-pty tests, and a fake docker binary in fixtures/
 src/

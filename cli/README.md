@@ -90,7 +90,8 @@ generate your [Obsidian Sync token](#get-sync-token) during the flow.
 
 **Running a second vault** on the same machine:
 
-1. Start Docker, so init can check which names and ports are in use.
+1. Start Docker, so init can check which names and ports are in use. Without
+   that check, init saves the install but doesn't start it.
 2. Run init again with a new `--dir`:
 
    ```bash
@@ -139,6 +140,10 @@ Shows the same settings chooser as [`init`](#init), pre-filled with your
 current values, saves your picks to `.env`, and offers to restart the
 container so they take effect.
 
+It stops before its first question on a [Compose install](#compose-installs),
+and in a folder that holds a Compose file until [`start`](#start) has run the
+server there, because Compose reads some values differently.
+
 Settings not in the chooser live in `.env` too: edit the value there, then
 run [`restart`](#restart). That's also how you clear a daily notes setting
 back to your vault's own configuration — comment out or delete its line.
@@ -164,9 +169,9 @@ A person on another computer needs an `https` address. The setup guide's
 [remote](https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people))
 shows how to get one and how the person signs in.
 
-On a Docker Compose install, `member add <name> --dir .` saves nothing: it shows
-the `MEMBER_SECRETS` entry to paste into your `.env`. To remove a person there,
-delete their entry by hand, as the guide shows.
+On a [Compose install](#compose-installs), `member add <name> --dir .` saves
+nothing: it shows the `MEMBER_SECRETS` entry to paste into your `.env`. To
+remove a person there, delete their entry by hand, as the guide shows.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
@@ -188,15 +193,15 @@ Safe by design:
   upgrades — only the server image is replaced.
 - Any edits you've made to `.env` are applied on the way up (`docker restart`
   alone does not re-read env files).
-- When another program or container already uses the install's port,
-  `upgrade` stops before it downloads anything, and your current server keeps
-  running.
+- When something stops the upgrade, such as another program on the install's
+  port (see the list under [`start`](#start)), `upgrade` stops before it
+  downloads anything, and your current server keeps running.
 
 Prefer Docker Compose? The CLI uses `docker run` for simplicity, but the
 [deploy guides](https://github.com/aliasunder/vault-cortex/blob/main/deploy/)
 include Compose files you can use directly. If you set up with Compose, stick
-with Compose for updates too (`docker compose pull && docker compose up -d`)
-— the CLI and Compose manage the container independently.
+with Compose for updates too (`docker compose pull && docker compose up -d`):
+`upgrade` refuses a [Compose install](#compose-installs).
 
 ## start
 
@@ -210,12 +215,16 @@ This is the command the CLI's own guidance points to whenever the server
 isn't running — after [`down`](#down), or an `init` where the server wasn't
 started. It's the same cycle as [`restart`](#restart) under the name you'd
 look for: the install's existing container is replaced, and Docker pulls the
-server image automatically on a first start. `start` stops with an error when:
+server image automatically on a first start. `start` stops with an error, and
+your current server keeps running, when:
 
-- a container of another app holds the install's name; it is left alone, and
-  the error names it
-- another program or container already uses the install's port; your current
-  server keeps running
+- Docker Compose runs the install (see [Compose installs](#compose-installs))
+- the install's container keeps its data outside the CLI's volumes, as the
+  remote guide's single-volume `docker run` command sets it up: a new container
+  would start without that data
+- a container of another app holds the install's name; the error names it
+- another program or container already uses the install's port
+- Docker doesn't say which containers or ports are in use
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
@@ -230,9 +239,8 @@ npx vault-cortex@latest restart
 Use it after editing `.env` — settings are only read when the container is
 created, so a plain `docker restart` won't pick them up, but this will. Unlike
 [`upgrade`](#upgrade), it never updates the server image: you get the same
-version back, with your current settings applied. If another program or
-container already uses the `PORT` you set, `restart` stops with an error and
-your current server keeps running.
+version back, with your current settings applied. It stops with an error for
+the same reasons as [`start`](#start), such as a `PORT` another program uses.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
@@ -286,6 +294,28 @@ there when it says `compose`.
 A `data only` row is a CLI or Compose install's data volumes left without a
 container. It can also be another app's volume with a matching name, so check
 it with `docker volume inspect` before you remove it.
+
+## Compose installs
+
+The CLI leaves an install that Docker Compose runs to Compose:
+
+- `start`, `restart`, `upgrade` and `configure` stop before they change
+  anything, and print the `docker compose` commands to use instead.
+- `logs` and `down` work on the container the guides' Compose files create.
+  When your project gives its container another name, they print the
+  `docker compose` command instead.
+
+To have the CLI run the install from then on:
+
+1. Stop the project with `docker compose down`, and the same files and options
+   you start it with. Leave out `-v`, which deletes your data.
+2. Run `npx vault-cortex@latest start --dir <path>` with the folder that holds
+   the `.env`. It warns about the Compose file there, then starts the server.
+
+The CLI uses the volumes the guides' Compose files create, so your search
+index, your clients' sign-ins and a remote server's synced vault carry over. A
+project you started under another name (`-p` or `COMPOSE_PROJECT_NAME`) keeps
+its data in its own volumes, and the CLI's server starts without it.
 
 ## get-sync-token
 

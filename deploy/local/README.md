@@ -676,13 +676,17 @@ On a Mac, don't use `docker start` here: it would create that empty folder.
    `docker compose up -d --force-recreate`. Keep the flag: on a Mac, starting
    the old container would create the folder.
 
-**"container name vault-cortex already in use" on start or upgrade.** A
-container from a different management method is still running. The CLI
-(`npx vault-cortex@latest upgrade`) and Docker Compose (`docker compose up -d`)
-manage the container independently — stop the existing one first with
-`docker rm -f vault-cortex`, then retry with your preferred method. Setting
-up a second vault? Give it its own name instead — see
-[Run more than one vault](#run-more-than-one-vault).
+**"container name vault-cortex already in use" from `docker compose up`.** A
+container from another setup method, such as the CLI, holds the name. To run
+the install with Compose, remove that container first with
+`docker rm -f vault-cortex` (your data stays in its volumes), then run
+`docker compose up -d` again. Setting up a second vault? Give it its own name
+instead — see [Run more than one vault](#run-more-than-one-vault).
+
+**"Docker Compose runs this install" from an `npx vault-cortex` command.** The
+CLI doesn't re-create a Compose install's container. Use the Compose commands
+under [Updating](#updating), [Restart](#restart) and [Stop](#stop), or
+[move the install to the CLI](../../cli/#compose-installs).
 
 **Another computer on your network can't connect.**
 
