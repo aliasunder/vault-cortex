@@ -229,6 +229,12 @@ const describeComposeFormProblem = (params: {
   }
 }
 
+/** The warning of `member list` when .env could name members on a line the CLI doesn't read. */
+export const describeUnreadMemberLine = (targetDir: string): string => {
+  const formProblem = describeComposeFormProblem({ problem: { kind: "other-form" }, targetDir })
+  return `${formProblem} Any member on that line is missing from this list.`
+}
+
 /** What describeComposeFormRefusal tells the owner to do, by what kept the CLI from telling which tool runs the install. */
 const describeUnknownManagerRemedy = (params: {
   cause: UnknownManagerCause

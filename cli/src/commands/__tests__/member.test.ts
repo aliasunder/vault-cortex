@@ -2447,6 +2447,44 @@ describe("runMemberRemove on a Docker Compose install or without Docker", () => 
   })
 })
 
+describe("runMemberRemove for a name the CLI doesn't find", () => {
+  it("names the line only Compose may read, not a missing member, when no container holds the name", async () => {
+    const { docker, calls } = createMemberDocker({ lookups: [{ kind: "none" }] })
+
+    const removed = await runRemove({
+      envContent: localEnv(`MEMBER_SECRETS: alex:${SECRET_A}`),
+      docker,
+    })
+
+    expect(removed.exitCode).toBe(1)
+    expect(removed.scripted.errors).toEqual([
+      `A line in ${removed.targetDir}/.env could set MEMBER_SECRETS in a form the CLI doesn't read, and Docker Compose may read that line. The CLI reads only MEMBER_SECRETS= at the very start of a line, with no export, colon or space around the name, no quote before it in a comment, and no carriage return or Unicode line break inside the value. Nothing was changed.\n` +
+        "If you run this install with the CLI, start it, then run the command again:\n" +
+        `  npx vault-cortex@latest start --dir '${removed.targetDir}'\n` +
+        "If Docker Compose runs it, edit MEMBER_SECRETS by hand, as its setup guide shows:\n" +
+        "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people",
+    ])
+    expect(removed.envUnchanged).toBe(true)
+    expect(calls).toEqual(["lookup:vault-cortex", `compose-lookup:${removed.targetDir}`])
+  })
+
+  it("says the name isn't listed when another entry only holds text Compose reads differently", async () => {
+    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
+
+    const removed = await runRemove({
+      envContent: localEnv(`MEMBER_SECRETS=a$b:${SECRET_B}`),
+      docker,
+    })
+
+    expect(removed.exitCode).toBe(1)
+    expect(removed.scripted.errors).toEqual([
+      `No member named "alex" in ${removed.targetDir}/.env. Members: a$b.\n` +
+        "If an earlier member remove saved this removal but the server wasn't re-created, apply it with:\n" +
+        `  npx vault-cortex@latest restart --dir '${removed.targetDir}'`,
+    ])
+  })
+})
+
 describe("runMemberRemove when the start stops before removing a stopped old container", () => {
   it("says the old container would let the person back in if Docker resumed it", async () => {
     const { targetDir } = makeInstall(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`))
@@ -2504,6 +2542,21 @@ describe("runMemberList", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.logs).toEqual([`No members are saved in ${targetDir}/.env.`])
+    expect(scripted.prints).toEqual([])
+    expect(scripted.outros).toEqual(["Done."])
+  })
+
+  it("warns, and does not say there are no members, when .env lists them in a form the CLI doesn't read", async () => {
+    const { targetDir } = makeInstall(localEnv(`MEMBER_SECRETS: alex:${SECRET_A}`))
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberList({ dir: targetDir }, { prompts: scripted.prompts })
+
+    expect(exitCode).toBe(0)
+    expect(scripted.warnings).toEqual([
+      `A line in ${targetDir}/.env could set MEMBER_SECRETS in a form the CLI doesn't read, and Docker Compose may read that line. The CLI reads only MEMBER_SECRETS= at the very start of a line, with no export, colon or space around the name, no quote before it in a comment, and no carriage return or Unicode line break inside the value. Any member on that line is missing from this list.`,
+    ])
+    expect(scripted.logs).toEqual([])
     expect(scripted.prints).toEqual([])
     expect(scripted.outros).toEqual(["Done."])
   })

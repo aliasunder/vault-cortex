@@ -45,6 +45,7 @@ import {
   describeRemovalOutcome,
   describeUnknownComposeProject,
   describeUnknownInstallContainer,
+  describeUnreadMemberLine,
   memberOutcomeSucceeded,
   type ComposeEvidence,
   type MemberOutcome,
@@ -262,6 +263,11 @@ const refuseComposeFormProblemWithoutContainer = (
 
   if (install.container) return false
   return refuseComposeFormProblem({ newEnvContent, cause: "no-container", install }, prompts)
+}
+
+/** Whether .env could set MEMBER_SECRETS on a line the CLI doesn't read and Docker Compose may. */
+const holdsUnreadMemberLine = (envContent: string): boolean => {
+  return findComposeFormProblem(envContent)?.kind === "other-form"
 }
 
 /**
@@ -582,7 +588,17 @@ const removeMemberFromCliInstall = async (
   const removal = removeMemberFromEnv({ envContent: install.envContent, memberName })
 
   switch (removal.kind) {
-    case "not-listed":
+    case "not-listed": {
+      // The member can still be on a line only Docker Compose reads, and "not
+      // listed" would then tell the owner that person has no access.
+      const unreadLineRefused =
+        holdsUnreadMemberLine(install.envContent) &&
+        refuseComposeFormProblemWithoutContainer(
+          { newEnvContent: install.envContent, install },
+          prompts,
+        )
+
+      if (unreadLineRefused) return 1
       prompts.error(
         describeMemberNotListed({
           shownName,
@@ -591,6 +607,7 @@ const removeMemberFromCliInstall = async (
         }),
       )
       return 1
+    }
     case "invalid":
       prompts.error(
         describeMemberSecretsFix({ problem: removal.message, targetDir: install.targetDir }),
@@ -690,7 +707,7 @@ export const runMemberList = async (flags: MemberFlags, deps: MemberListDeps): P
   const initialized = requireInitializedDir(flags.dir, prompts)
 
   if (!initialized) return 1
-  const { targetDir, envValues } = initialized
+  const { targetDir, envContent, envValues } = initialized
   const memberSecretsRead = parseMemberSecrets(readMemberSecretInputs(envValues))
 
   if (memberSecretsRead.kind === "invalid") {
@@ -698,9 +715,11 @@ export const runMemberList = async (flags: MemberFlags, deps: MemberListDeps): P
     return 1
   }
   const { memberSecrets } = memberSecretsRead
+  const memberLineUnread = holdsUnreadMemberLine(envContent)
 
+  if (memberLineUnread) prompts.warn(describeUnreadMemberLine(targetDir))
   if (memberSecrets.length === 0) {
-    prompts.log(`No members are saved in ${targetDir}/.env.`)
+    if (!memberLineUnread) prompts.log(`No members are saved in ${targetDir}/.env.`)
     prompts.outro("Done.")
     return 0
   }
