@@ -118,6 +118,12 @@ const requireNonZero = (name: string, value: number): number => {
   return value
 }
 
+/** Reads a setting whose blank or whitespace-only value counts as unset, so a compose file can
+ *  pass it through as ${NAME:-} and a default or the unset case still applies. */
+const readBlankAsUnset = (env: Record<string, string | undefined>, name: string) => {
+  return envVar.from({ [name]: env[name]?.trim() || undefined }).get(name)
+}
+
 /** Matches a Hugging Face model id, `owner/name`. Neither part can start with a dot, so the id,
  *  which names a folder in the model cache, can't lead out of it. */
 const HUGGING_FACE_MODEL_ID_RE = /^\w[\w.-]*\/\w[\w.-]*$/
@@ -137,12 +143,9 @@ const parseEmbedderSettings = (env: Record<string, string | undefined>): Embedde
     )
   }
 
-  const dimensionsRaw = env.EMBEDDING_DIMENSIONS?.trim() || undefined
   const dimensions = requireNonZero(
     "EMBEDDING_DIMENSIONS",
-    envVar
-      .from({ EMBEDDING_DIMENSIONS: dimensionsRaw })
-      .get("EMBEDDING_DIMENSIONS")
+    readBlankAsUnset(env, "EMBEDDING_DIMENSIONS")
       .default(DEFAULT_EMBEDDER_SETTINGS.dimensions)
       .asIntPositive(),
   )
@@ -459,12 +462,13 @@ export type VaultConfig = Readonly<{
    *  found in search by name only. It also caps what an upload link takes,
    *  where a lower limit can apply:
    *  - an image or a PDF: proxyMaxBodyBytes, when it is set
-   *  - any other file: 5 MiB
+   *  - any other file: 5 MiB, the largest body POST /mcp parses
    *  Set via MAX_FILE_BYTES. */
   maxFileBytes: number
   /** The largest request body the proxy in front of the server passes on, or
    *  undefined when no limit is known. The server uses it only to cap the size
-   *  an upload link states and accepts for an image or a PDF.
+   *  vault_get_upload_link reports, and an upload link accepts, for an image or
+   *  a PDF.
    *  Set via PROXY_MAX_BODY_BYTES. */
   proxyMaxBodyBytes: number | undefined
   /** Byte budget for image output after downscale/recompress, in binary bytes
@@ -552,13 +556,10 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     envVar.from(env).get("MAX_FILE_BYTES").default("52428800").asIntPositive(),
   )
 
-  // A blank value is unset: the deploy compose files pass the setting through
-  // as ${PROXY_MAX_BODY_BYTES:-}, which sends a blank when the user sets nothing.
-  const proxyMaxBodyBytesRaw = env.PROXY_MAX_BODY_BYTES?.trim() || undefined
-  const proxyMaxBodyBytesSetting = envVar
-    .from({ PROXY_MAX_BODY_BYTES: proxyMaxBodyBytesRaw })
-    .get("PROXY_MAX_BODY_BYTES")
-    .asIntPositive()
+  // The deploy compose files and docker-compose.local.yml pass the setting
+  // through as ${PROXY_MAX_BODY_BYTES:-}, which sends a blank when the user
+  // sets nothing.
+  const proxyMaxBodyBytesSetting = readBlankAsUnset(env, "PROXY_MAX_BODY_BYTES").asIntPositive()
   const proxyMaxBodyBytes =
     proxyMaxBodyBytesSetting === undefined
       ? undefined
