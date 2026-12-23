@@ -266,6 +266,33 @@ describe("startServer", () => {
     )
   })
 
+  it.each([
+    {
+      label: "the Sync direction, and read-only mode on, when Obsidian Sync only pulls",
+      syncEnv: { OBSIDIAN_SYNC: "true", SYNC_MODE: "pull-only" },
+      loggedSettings: { syncMode: "pull-only", readOnlyMode: true },
+    },
+    {
+      label: "the Sync direction as none without Obsidian Sync",
+      syncEnv: { OBSIDIAN_SYNC: "false", SYNC_MODE: "pull-only" },
+      loggedSettings: { syncMode: "none", readOnlyMode: false },
+    },
+  ])("logs $label", async ({ syncEnv, loggedSettings }) => {
+    await stubStartupEnvironment()
+    for (const [name, value] of Object.entries(syncEnv)) vi.stubEnv(name, value)
+    const stopStartup = new Error("controlled stop")
+    vi.mocked(createSearchModels).mockRejectedValue(stopStartup)
+    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
+
+    await expect(startServer()).rejects.toBe(stopStartup)
+
+    expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
+      "config loaded",
+      // The line also logs every other feature's settings, which are not this test's concern.
+      expect.objectContaining(loggedSettings),
+    )
+  })
+
   describe("vault folder", () => {
     it("refuses a VAULT_PATH that does not exist, and creates nothing there", async () => {
       const parentFolder = await stubStartupEnvironment()

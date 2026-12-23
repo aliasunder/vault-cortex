@@ -1079,8 +1079,7 @@ describe("loadConfig", () => {
           SYNC_MODE: syncMode,
           READONLY_MODE: "false",
         })
-        expect(config.syncMode).toBe(syncMode)
-        expect(config.readOnlyMode).toBe(true)
+        expect(config).toMatchObject({ syncMode, readOnlyMode: true })
       },
     )
 
@@ -1090,8 +1089,7 @@ describe("loadConfig", () => {
       { label: "blank", syncModeSetting: "" },
     ])("is two-way and leaves write tools on when it is $label", ({ syncModeSetting }) => {
       const config = loadConfig({ OBSIDIAN_SYNC: "true", SYNC_MODE: syncModeSetting })
-      expect(config.syncMode).toBe("bidirectional")
-      expect(config.readOnlyMode).toBe(false)
+      expect(config).toMatchObject({ syncMode: "bidirectional", readOnlyMode: false })
     })
 
     it("keeps read-only mode on in two-way sync when READONLY_MODE is true", () => {
@@ -1105,8 +1103,7 @@ describe("loadConfig", () => {
 
     it("is not read without Obsidian Sync, so a one-way value leaves write tools on", () => {
       const config = loadConfig({ SYNC_MODE: "pull-only" })
-      expect(config.syncMode).toBeUndefined()
-      expect(config.readOnlyMode).toBe(false)
+      expect(config).toMatchObject({ syncMode: undefined, readOnlyMode: false })
     })
 
     it("rejects an unknown mode, naming the three it accepts", () => {
