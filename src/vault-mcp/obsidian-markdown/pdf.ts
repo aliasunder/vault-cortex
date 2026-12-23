@@ -7,16 +7,18 @@ import { createPdfDocumentProxy } from "./pdf-engine.js"
 // most search keeps of a file, by page 1,770 at the latest, so this cap binds only on sparser pages
 // and bounds the index time of a PDF with any number of them.
 export const MAX_INDEXED_PDF_PAGES = 2_000
+
 // One index read ends at whichever of these two limits it reaches first, and the next read goes on
 // from there. They keep each read well inside the extraction deadline on a small host, and a tool
 // read waits for at most one of them. A test pins the byte limit to a file's search row
 // (MAX_SEARCH_ROW_TEXT_BYTES in search-row-text.ts), because a PDF's first read fills that row.
-export const MAX_INDEX_READ_BYTES = 102_400
+export const INDEX_READ_STOP_BYTES = 102_400
 const MAX_INDEX_READ_PAGES = 500
+
 // The most text one index read may return, for a page that expands far past the read's byte limit.
 // A test pins it to the text keyword search keeps of a file (MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES in
 // search-row-text.ts).
-export const MAX_INDEXED_PDF_BYTES = 4 * 1024 * 1024
+export const MAX_INDEX_RESULT_BYTES = 4 * 1024 * 1024
 
 /** pdfjs refuses a Node Buffer, so it gets a plain view over the same bytes; the byte range
  *  excludes any other Buffer sharing the same pool. */
@@ -520,6 +522,7 @@ const createPdfRendition = (params: {
   const linkUrls = new Set<string>()
   const volumeBySize = new Map<number, number>()
   const lineCountBySize = new Map<number, number>()
+
   // The sizes of what the pages added so far, before heading marks
   let pageBytes = 0
   let linkLineBytes = 0
@@ -644,9 +647,9 @@ const readPdfPage = async (
 export type PdfIndexRead = PdfTextResult & Readonly<{ nextPage?: number | undefined }>
 
 /** Reads one stretch of a PDF for search, from `firstPage`, until its markdown rendition reaches
- *  MAX_INDEX_READ_BYTES, it has read MAX_INDEX_READ_PAGES pages, or no page is left.
+ *  INDEX_READ_STOP_BYTES, it has read MAX_INDEX_READ_PAGES pages, or no page is left.
  *  - The page that reaches the byte limit is returned whole, so the text can run past the limit by
- *    that page, and by the whole footer of links. The child cuts only at MAX_INDEXED_PDF_BYTES.
+ *    that page, and by the whole footer of links. The child cuts only at MAX_INDEX_RESULT_BYTES.
  *  - The byte limit ends a read only once a page has visible text, because until then the text is
  *    empty, however large the links footer grows.
  *  - Headings are ranked over the pages of this read alone. */
@@ -662,13 +665,19 @@ export const extractPdfIndexText = async (params: {
     const lastSearchedPage = Math.min(totalPages, MAX_INDEXED_PDF_PAGES)
     const lastPageOfRead = Math.min(lastSearchedPage, firstPage + MAX_INDEX_READ_PAGES - 1)
     const rendition = createPdfRendition({ title: meta.info.Title, totalPages, firstPage })
+
     // Reassigned on each page, because the byte limit can end the read after any of them
     let nextPage = firstPage
     while (nextPage <= lastPageOfRead) {
       rendition.addPage({ pageNumber: nextPage, ...(await readPdfPage(proxy, nextPage)) })
       nextPage += 1
-      if (rendition.hasText() && rendition.byteLength() >= MAX_INDEX_READ_BYTES) break
+
+      const reachedStopBytes =
+        rendition.hasText() && rendition.byteLength() >= INDEX_READ_STOP_BYTES
+
+      if (reachedStopBytes) break
     }
+
     return {
       // A title or a links footer without visible text is not worth a search result
       text: rendition.hasText() ? rendition.toMarkdown() : "",

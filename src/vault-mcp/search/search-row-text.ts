@@ -252,8 +252,9 @@ const isAsciiWordBreak = (byte: number): boolean => {
 const findPartBoundary = (textBytes: Buffer, maxEnd: number): number => {
   const minEnd = maxEnd - PART_BOUNDARY_SEARCH_BYTES
   const lastLineBreak = textBytes.lastIndexOf(LINE_FEED_BYTE, maxEnd - 1)
+  const lineBreakIsInLastQuarter = lastLineBreak >= minEnd
 
-  if (lastLineBreak >= minEnd) return lastLineBreak + 1
+  if (lineBreakIsInLastQuarter) return lastLineBreak + 1
 
   // Walks back over at most a quarter of a part, once per part
   for (let byteIndex = maxEnd - 1; byteIndex >= minEnd; byteIndex--) {

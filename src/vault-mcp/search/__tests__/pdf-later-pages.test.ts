@@ -20,7 +20,9 @@ const createFixture = () => {
   const warnSpy = vi.spyOn(logger, "warn")
   onTestFinished(() => warnSpy.mockRestore())
   const laterPages = createPdfLaterPages({
-    isCurrentVersion: ({ path, sourceVersion }) => versions.get(path) === sourceVersion,
+    isScheduledVersionCurrent: ({ sourcePath, scheduledVersion }) => {
+      return versions.get(sourcePath) === scheduledVersion
+    },
     appendDeepText,
   })
 

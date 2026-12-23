@@ -304,6 +304,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
             pendingEmbeds.delete(relativePath)
           }
         })
+
       return { sourceVersion, embedded }
     }
 
@@ -344,7 +345,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
 
       // Not awaited: a long PDF's later pages take many reads, and the new-folder rescan waits for
       // this handler before it indexes the next missed file. The queue logs its own failures.
-      void search.readLaterPdfPages(
+      void search.readPdfLaterPages(
         {
           path: relativePath,
           nextPage,
@@ -354,6 +355,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
         },
         logger,
       )
+
       // Awaited, unlike other files' text, so a held PDF counts as done only with its vectors.
       await embedded
       return { status: "file-indexed" }
@@ -1242,11 +1244,12 @@ export const watchVaultAndBuildIndex = async (
   // Startup's PDF work is the rebuild's PDFs and the first reads of the held ones; a held PDF's
   // later pages and later live watcher events finish on their own. It rejects only when a rebuild
   // PDF's embedding failed, since the held PDFs log their own failures.
-  const pdfPass = Promise.all([rebuildResult.pdfPass, heldPdfsIndexed]).then(() => undefined)
+  const startupPdfWork = Promise.all([rebuildResult.pdfPass, heldPdfsIndexed]).then(() => undefined)
+
   // Logged here so a caller may leave the pass unawaited; the rebuild's own pass logs its
   // failure too, under its own message.
-  pdfPass.catch((error: unknown) => {
+  startupPdfWork.catch((error: unknown) => {
     logger.error("startup PDF work failed", { error: describeError(error) })
   })
-  return { ...rebuildResult, pdfPass }
+  return { ...rebuildResult, pdfPass: startupPdfWork }
 }

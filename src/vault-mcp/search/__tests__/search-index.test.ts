@@ -5252,7 +5252,7 @@ describe("a long PDF's later pages", () => {
         { filePath: "held.pdf", rawContent: "held first text", fileStat: testStat(1000, 14) },
         logger,
       )
-      const laterPagesStored = fixture.search.readLaterPdfPages(
+      const laterPagesStored = fixture.search.readPdfLaterPages(
         { path: "held.pdf", nextPage: 20, firstReadBytes: 15, sourceVersion, pdfExtractor },
         logger,
       )
@@ -5290,7 +5290,7 @@ describe("a long PDF's later pages", () => {
     const partsOfFirstRead = fixture.deepTexts()
     const rowBefore = fixture.searchRows()
 
-    await fixture.search.readLaterPdfPages(
+    await fixture.search.readPdfLaterPages(
       {
         path: "Manual.pdf",
         nextPage: 20,

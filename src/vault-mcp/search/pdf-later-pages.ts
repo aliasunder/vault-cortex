@@ -16,7 +16,7 @@ import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
 import { MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES } from "./search-row-text.js"
 
 /** A PDF whose first read is published. */
-type PublishedPdf = Readonly<{
+export type PublishedPdf = Readonly<{
   path: string
   /** The page the first read said to go on from; undefined when it read the whole PDF. */
   nextPage: number | undefined
@@ -38,19 +38,20 @@ type PdfLaterPages = {
 }
 
 export const createPdfLaterPages = (params: {
-  isCurrentVersion: (row: { path: string; sourceVersion: symbol }) => boolean
+  isScheduledVersionCurrent: (row: { sourcePath: string; scheduledVersion: symbol }) => boolean
   /** Appends text to the file's deep parts, after the parts already stored. */
   appendDeepText: (deepText: { path: string; text: string }) => void
 }): PdfLaterPages => {
-  const { isCurrentVersion, appendDeepText } = params
+  const { isScheduledVersionCurrent, appendDeepText } = params
 
   /** The next stretch of pages, or undefined when reading ends here: the read failed, which is
    *  logged, or a newer request for the PDF or shutdown cancelled it. */
   const readFromPage = async (
-    pdf: PublishedPdf,
-    firstPage: number,
+    params: { pdf: PublishedPdf; firstPage: number },
     logger: Logger,
   ): Promise<PdfIndexRead | undefined> => {
+    const { pdf, firstPage } = params
+
     try {
       const extraction = await pdf.pdfExtractor.extractForIndex(
         { path: pdf.path, firstPage },
@@ -69,13 +70,13 @@ export const createPdfLaterPages = (params: {
   }
 
   /** Whether the text was stored; a failure is logged. */
-  const storeText = (pdf: PublishedPdf, text: string, logger: Logger): boolean => {
+  const storeText = (params: { path: string; text: string }, logger: Logger): boolean => {
     try {
-      appendDeepText({ path: pdf.path, text })
+      appendDeepText(params)
       return true
     } catch (error) {
       logger.warn("PDF's later pages could not be stored", {
-        path: pdf.path,
+        path: params.path,
         ...describeErrorForLog(error),
       })
       return false
@@ -83,26 +84,29 @@ export const createPdfLaterPages = (params: {
   }
 
   const readLaterPages = async (pdf: PublishedPdf, logger: Logger): Promise<void> => {
+    const scheduledSearchRow = { sourcePath: pdf.path, scheduledVersion: pdf.sourceVersion }
+
     // Both advance with each read
     let nextPage = pdf.nextPage
     let textBytes = pdf.firstReadBytes
 
     while (nextPage && textBytes < MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES) {
       // The row can be replaced while the PDF waits for its turn
-      if (!isCurrentVersion(pdf)) return
+      if (!isScheduledVersionCurrent(scheduledSearchRow)) return
 
-      const read = await readFromPage(pdf, nextPage, logger)
+      const read = await readFromPage({ pdf, firstPage: nextPage }, logger)
 
       // No await separates this check from the write, so text of a replaced PDF is never stored
-      if (!read || !isCurrentVersion(pdf)) return
+      if (!read || !isScheduledVersionCurrent(scheduledSearchRow)) return
 
       const keptText = getUtf8BytePrefix(read.text, MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES - textBytes)
 
-      if (keptText && !storeText(pdf, keptText, logger)) return
+      if (keptText && !storeText({ path: pdf.path, text: keptText }, logger)) return
 
       textBytes += Buffer.byteLength(read.text, "utf8")
       nextPage = read.nextPage
     }
+
     logger.debug("read a PDF's later pages", { path: pdf.path, textBytes })
   }
 

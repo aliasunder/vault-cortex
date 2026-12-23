@@ -59,7 +59,7 @@ import * as queries from "./search-queries.js"
 import type { DeepFileContentRow, DeepFileContentSearchParams } from "./search-queries.js"
 import { memoryRecall } from "./memory-recall.js"
 import { hybridSearch } from "./hybrid-search.js"
-import { createPdfLaterPages } from "./pdf-later-pages.js"
+import { createPdfLaterPages, type PublishedPdf } from "./pdf-later-pages.js"
 import {
   fileTextToIndexedText,
   isCanvasTooLargeToIndex,
@@ -3034,15 +3034,13 @@ export const createSearchIndex = (
     })()
   }
 
-  const laterPdfPages = createPdfLaterPages({
-    isCurrentVersion: ({ path, sourceVersion }) => {
-      return isScheduledVersionCurrent({ sourcePath: path, scheduledVersion: sourceVersion })
-    },
+  const pdfLaterPages = createPdfLaterPages({
+    isScheduledVersionCurrent,
     appendDeepText: ({ path, text }) => appendDeepParts({ filePath: path, text }),
   })
 
   /** Reads on from a published PDF's first read, in turn with every other PDF's later pages. */
-  const readLaterPdfPages = laterPdfPages.add
+  const readPdfLaterPages = pdfLaterPages.add
 
   /** Fills the deep parts of each text file larger than its search row, after the rebuild's
    *  write, reading and writing one file at a time. The rebuild then holds only search rows, and
@@ -3161,13 +3159,6 @@ export const createSearchIndex = (
       }
     }
 
-    type PublishedPdf = {
-      path: string
-      sourceVersion: symbol
-      nextPage: number | undefined
-      firstReadBytes: number
-    }
-
     /** Extracts and publishes the first read of each PDF. An extraction or publish failure is the
      *  PDF's own, logged per file, and the loop goes on. */
     const publishFirstReads = async (): Promise<PublishedPdf[]> => {
@@ -3198,7 +3189,8 @@ export const createSearchIndex = (
             removeUnpublishedPdfChunksAndVectors(file)
             continue
           case "extracted": {
-            const publishedVersion = publishPdfText(file, extraction.result.text)
+            const { text, nextPage } = extraction.result
+            const publishedVersion = publishPdfText(file, text)
 
             // A failed write leaves the file-name row, so its kept chunks go, as after a
             // failed extraction.
@@ -3206,12 +3198,13 @@ export const createSearchIndex = (
               removeUnpublishedPdfChunksAndVectors(file)
               continue
             }
-            const { text, nextPage } = extraction.result
+
             publishedPdfs.push({
               path: file.relativePath,
               sourceVersion: publishedVersion,
               nextPage,
               firstReadBytes: Buffer.byteLength(text, "utf8"),
+              pdfExtractor: params.pdfExtractor,
             })
             break
           }
@@ -3229,16 +3222,15 @@ export const createSearchIndex = (
 
     const passStart = performance.now()
     const firstReads = publishFirstReads()
+
     // Later pages wait for every first read, those of PDFs the watcher queues meanwhile included
-    laterPdfPages.startAfter(firstReads)
+    pdfLaterPages.startAfter(firstReads)
 
     // Every PDF's text is published before any PDF is embedded. Each
     // embedding waits while a tool call or prompt runs, so embedding PDF by PDF
     // would also hold back the next one's keyword text.
     const publishedPdfs = await firstReads
-    const laterPagesStored = publishedPdfs.map((pdf) => {
-      return readLaterPdfPages({ ...pdf, pdfExtractor: params.pdfExtractor }, logger)
-    })
+    const laterPageReads = publishedPdfs.map((pdf) => readPdfLaterPages(pdf, logger))
 
     // An embedding failure is the server's, so the pass finishes the other files and then
     // rejects, and a caller awaiting completion sees it.
@@ -3262,7 +3254,7 @@ export const createSearchIndex = (
       durationMs: Math.round(performance.now() - passStart),
     })
 
-    await Promise.all(laterPagesStored)
+    await Promise.all(laterPageReads)
 
     if (embeddingFailures.length > 0) {
       throw new AggregateError(embeddingFailures, "PDF embedding pass failed")
@@ -3988,7 +3980,7 @@ export const createSearchIndex = (
     removeNonMdFile,
     upsertFileContent,
     upsertFileNameOnly,
-    readLaterPdfPages,
+    readPdfLaterPages,
     removeFileContent,
     embedFileContent,
     recordTrashEntry,

@@ -91,7 +91,7 @@ Example: vault_search({ query: "decision", filters: { modified: { after: "2026-0
   // that mentions file results follows that setting, not any one tool. Scripts
   // are never embedded, which matters to a caller only while semantic matching runs.
   const scriptMatchClause = config.embeddingEnabled ? "; scripts match by keyword only" : ""
-  const nameOnlyLimitMiB = MAX_INDEXED_HTML_OR_SCRIPT_BYTES / (1024 * 1024)
+  const htmlOrScriptLimitMiB = MAX_INDEXED_HTML_OR_SCRIPT_BYTES / (1024 * 1024)
   const keywordLimitMiB = MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES / (1024 * 1024)
   const searchRowKiB = MAX_SEARCH_ROW_TEXT_BYTES / 1024
   // Embeddings come from a file's search row only, which matters to a caller only while
@@ -102,8 +102,13 @@ Example: vault_search({ query: "decision", filters: { modified: { after: "2026-0
   const searchedContentText = config.fileToolsEnabled
     ? `vault notes, file names, and the content of ${SEARCHED_FILE_KINDS_TEXT}`
     : "vault notes"
-  const fileContentLimitsSentence = config.fileToolsEnabled
-    ? ` Files contribute their first ${keywordLimitMiB} MiB of text to keyword search${semanticPrefixClause}; text past ${searchRowKiB} KiB is searched only when no file's name or first ${searchRowKiB} KiB matches (within filters.folder, if given), and needs every query term within ${DEEP_MATCH_MAX_TOKEN_GAP} words of the others. PDFs stop at ${MAX_INDEXED_PDF_PAGES} pages. PDFs over ${config.maxFileBytes} bytes or whose text extraction fails are found by name only; PDF content becomes searchable after startup. An HTML page or script over ${nameOnlyLimitMiB} MiB, or one that is not UTF-8 text, is found by its name only${scriptMatchClause}. A file found by its name only needs every query term in its name, without the extension.`
+  const searchedTextLimitsText = `Files contribute their first ${keywordLimitMiB} MiB of text to keyword search${semanticPrefixClause}; text past ${searchRowKiB} KiB is searched only when no file's name or first ${searchRowKiB} KiB matches (within filters.folder, if given), and needs every query term within ${DEEP_MATCH_MAX_TOKEN_GAP} words of the others.`
+  const pdfLimitsText = `PDFs stop at ${MAX_INDEXED_PDF_PAGES} pages. PDFs over ${config.maxFileBytes} bytes or whose text extraction fails are found by name only; PDF content becomes searchable after startup.`
+  const htmlAndScriptLimitsText = `An HTML page or script over ${htmlOrScriptLimitMiB} MiB, or one that is not UTF-8 text, is found by its name only${scriptMatchClause}.`
+  const nameOnlyMatchText =
+    "A file found by its name only needs every query term in its name, without the extension."
+  const fileContentLimitsText = config.fileToolsEnabled
+    ? ` ${searchedTextLimitsText} ${pdfLimitsText} ${htmlAndScriptLimitsText} ${nameOnlyMatchText}`
     : ""
   const searchResultFieldsText = config.fileToolsEnabled
     ? `path, title, snippet, score, ${tagsFieldsText}, folder (a note's top-level folder; a file's full parent folder), type, kind, extension, created, modified, bytes`
@@ -135,7 +140,7 @@ Example: vault_search({ query: "decision", filters: { modified: { after: "2026-0
   const resultCapSentence = config.embeddingEnabled
     ? `With search_mode "fts", at most ${keywordCapExtent} come back; with "hybrid", at most ${hybridCapExtent}.`
     : `At most ${keywordCapExtent} come back.`
-  const searchBehaviorLine = `Behavior: ${INDEX_LAG_LEAD}. No matches returns an empty results array with total 0, not an error. ${resultCapSentence}${fileContentLimitsSentence}
+  const searchBehaviorLine = `Behavior: ${INDEX_LAG_LEAD}. No matches returns an empty results array with total 0, not an error. ${resultCapSentence}${fileContentLimitsText}
 ${malformedQueryLine}`
   const searchErrorsSection = `Errors:
 - "invalid created.on date: …" or "… is not a calendar date" (any created/modified bound) — pass a real calendar date in YYYY-MM-DD form

@@ -6,8 +6,8 @@ import { createPdfDocumentProxy } from "../pdf-engine.js"
 import {
   extractPdfIndexText,
   extractPdfText,
-  MAX_INDEX_READ_BYTES,
-  MAX_INDEXED_PDF_BYTES,
+  INDEX_READ_STOP_BYTES,
+  MAX_INDEX_RESULT_BYTES,
 } from "../pdf.js"
 import {
   MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
@@ -382,9 +382,9 @@ describe("extractPdfIndexText", () => {
   })
 
   it("ends a read at the size of a file's search row and keeps as much text as other files", () => {
-    expect(MAX_INDEX_READ_BYTES).toBe(102_400)
+    expect(INDEX_READ_STOP_BYTES).toBe(102_400)
     expect(MAX_SEARCH_ROW_TEXT_BYTES).toBe(102_400)
-    expect(MAX_INDEXED_PDF_BYTES).toBe(4_194_304)
+    expect(MAX_INDEX_RESULT_BYTES).toBe(4_194_304)
     expect(MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES).toBe(4_194_304)
   })
 

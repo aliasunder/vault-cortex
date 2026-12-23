@@ -7,7 +7,7 @@ import { isErrnoException } from "../../utils/is-errno-exception.js"
 import {
   extractPdfIndexText,
   extractPdfText,
-  MAX_INDEXED_PDF_BYTES,
+  MAX_INDEX_RESULT_BYTES,
   toPdfData,
 } from "../obsidian-markdown/pdf.js"
 import { readVisibleStoredPath } from "./stored-path.js"
@@ -112,7 +112,7 @@ const replyToRequest = async (request: PdfRequest): Promise<PdfReply> => {
       })
       // One page can expand far past the read's own byte limit. The cut happens here so the parent
       // never receives more than search keeps of a file.
-      const text = getUtf8BytePrefix(result.text, MAX_INDEXED_PDF_BYTES)
+      const text = getUtf8BytePrefix(result.text, MAX_INDEX_RESULT_BYTES)
       return { kind: "index-result", requestId, result: { ...result, text } }
     }
     case "read": {

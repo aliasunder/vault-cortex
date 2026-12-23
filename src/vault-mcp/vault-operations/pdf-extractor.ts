@@ -229,8 +229,8 @@ type ExtractionChild = {
 /** How one request ended, whichever of the child, the deadline or close() ended it. */
 type RequestOutcome =
   | { kind: "reply"; reply: PdfReply }
-  | { kind: "failed"; reason: string; failure: FailureCode; error?: unknown }
-  | { kind: "deadline"; failure: FailureCode }
+  | { kind: "failed"; reason: string; failureCode: FailureCode; error?: unknown }
+  | { kind: "deadline"; failureCode: FailureCode }
   | { kind: "closed" }
 
 /** A child whose process exited or whose IPC channel closed cannot take a request. */
@@ -365,7 +365,7 @@ const waitUntilReady = async (
   const reply = await nextReply(child)
 
   if (reply?.kind !== "ready") {
-    return { kind: "failed", reason: "protocol", failure: "pdf-start" }
+    return { kind: "failed", reason: "protocol", failureCode: "pdf-start" }
   }
   // The child asks the kernel to pick it, never the server, when host memory runs out.
   if (reply.oomPreference === "unavailable") {
@@ -385,7 +385,7 @@ const waitUntilReady = async (
         childPid: child.process.pid,
         ...describeErrorForLog(error),
       })
-      return { kind: "failed", reason: "data limit", failure: "pdf-start" }
+      return { kind: "failed", reason: "data limit", failureCode: "pdf-start" }
     }
   }
   child.ready = true
@@ -399,7 +399,7 @@ const waitUntilReady = async (
 const sendRequest = (child: ExtractionChild, request: PdfRequest): Promise<RequestOutcome> => {
   return new Promise((resolve) => {
     child.process.send(request, (error) => {
-      if (error) resolve({ kind: "failed", reason: "send", failure: "pdf-start", error })
+      if (error) resolve({ kind: "failed", reason: "send", failureCode: "pdf-start", error })
     })
   })
 }
@@ -443,20 +443,20 @@ const isOversizedResult = (reply: PdfReply, request: PdfRequest): boolean => {
 const awaitReply = async (child: ExtractionChild, request: PdfRequest): Promise<RequestOutcome> => {
   const reply = await nextReply(child)
 
-  if (!reply) return { kind: "failed", reason: "protocol", failure: "pdf-protocol" }
+  if (!reply) return { kind: "failed", reason: "protocol", failureCode: "pdf-protocol" }
   if (reply.kind === "ready") {
-    return { kind: "failed", reason: "duplicate readiness", failure: "pdf-protocol" }
+    return { kind: "failed", reason: "duplicate readiness", failureCode: "pdf-protocol" }
   }
   if (reply.requestId !== request.requestId) {
-    return { kind: "failed", reason: "unexpected request ID", failure: "pdf-protocol" }
+    return { kind: "failed", reason: "unexpected request ID", failureCode: "pdf-protocol" }
   }
   // A failure reply means the child caught the error itself and can take the next request.
   if (reply.kind === "failure") return { kind: "reply", reply }
   if (reply.kind !== EXPECTED_REPLY_KIND[request.kind]) {
-    return { kind: "failed", reason: "unexpected result", failure: "pdf-protocol" }
+    return { kind: "failed", reason: "unexpected result", failureCode: "pdf-protocol" }
   }
   if (isOversizedResult(reply, request)) {
-    return { kind: "failed", reason: "oversized result", failure: "pdf-protocol" }
+    return { kind: "failed", reason: "oversized result", failureCode: "pdf-protocol" }
   }
   return { kind: "reply", reply }
 }
@@ -627,14 +627,14 @@ export const createPdfExtractor = (params: {
     const passDeadline = async (): Promise<void> => {
       // Taken before the wait, because a child whose `ready` is read during the wait had no time
       // to work on this PDF.
-      const failure = failureCodeFor(child)
+      const failureCode = failureCodeFor(child)
 
       // A search's vector query can block the server past the deadline. This timer then fires
       // before the child's waiting reply is read, so one turn of the event loop lets that reply
       // answer the request first.
       await setImmediateAsync()
 
-      interruption.resolve({ kind: "deadline", failure })
+      interruption.resolve({ kind: "deadline", failureCode })
     }
 
     const deadlineTimer = setTimeout(() => void passDeadline(), ACTIVE_TIMEOUT_MS)
@@ -643,7 +643,7 @@ export const createPdfExtractor = (params: {
     const deadlineAt = DateTime.now().plus({ milliseconds: ACTIVE_TIMEOUT_MS }).toMillis()
     const requestAbort = new AbortController()
     const failRequest = ({ reason, error }: ChildFailure): void => {
-      interruption.resolve({ kind: "failed", reason, failure: failureCodeFor(child), error })
+      interruption.resolve({ kind: "failed", reason, failureCode: failureCodeFor(child), error })
     }
 
     if (child.failure) failRequest(child.failure)
@@ -695,7 +695,7 @@ export const createPdfExtractor = (params: {
           kind: request.kind,
           timeoutMs: ACTIVE_TIMEOUT_MS,
         })
-        queued.reply.reject(extractionError(request, outcome.failure))
+        queued.reply.reject(extractionError(request, outcome.failureCode))
         break
       case "failed":
         logger.warn("PDF extraction child failed", {
@@ -706,7 +706,7 @@ export const createPdfExtractor = (params: {
           signal: child.process.signalCode,
           ...(outcome.error ? describeErrorForLog(outcome.error) : {}),
         })
-        queued.reply.reject(extractionError(request, outcome.failure))
+        queued.reply.reject(extractionError(request, outcome.failureCode))
         break
     }
     // The caller already has its error. The queue waits for the child to be gone, so the next
