@@ -955,6 +955,19 @@ export const describeComposeSpecialMemberName = (shownName: string): string => {
   return `Docker Compose reads a $, a # after a space, or a quote at the start of the list in .env differently from the CLI, so it might not read "${shownName}" as written. Choose a name without them.`
 }
 
+/** The refusal of `member add` on a Compose install for a name its .env already lists, before any secret is made. */
+export const describeComposeMemberAlreadyListed = (params: {
+  shownName: string
+  targetDir: string
+  mode: Mode
+}): string => {
+  const { shownName, targetDir, mode } = params
+  return (
+    `"${shownName}" already has an entry in MEMBER_SECRETS in ${targetDir}/.env. To give them a new secret, delete their entry where your Compose project reads it, apply that with docker compose up -d, then run member add again, as the setup guide shows:\n` +
+    `  ${SETUP_GUIDE_URLS[mode]}${RESTART_SECTION}`
+  )
+}
+
 /** The refusal of `member add` on a Compose install when output isn't a terminal, before any secret is made. */
 export const describeComposeMemberNeedsTerminal = (mode: Mode): string => {
   return (

@@ -1,19 +1,19 @@
 import { describe, expect, it } from "vitest"
 
-import { findComposeFormProblem, holdsComposeSpecialCharacter } from "../compose-env-form.js"
+import { entryHoldsComposeSpecialText, findComposeFormProblem } from "../compose-env-form.js"
 
 // Made-up 64-character secrets.
 const SECRET_A = "a".repeat(64)
 const SECRET_B = "b".repeat(64)
 
-describe("holdsComposeSpecialCharacter", () => {
+describe("entryHoldsComposeSpecialText for the first entry", () => {
   it.each([
     { label: "a leading double quote", text: '"Sam"' },
     { label: "a leading single quote", text: "'Bo'" },
     { label: "a dollar sign", text: "Al$ex" },
     { label: "a # after a space", text: "Team #2" },
   ])("is true for $label", ({ text }) => {
-    expect(holdsComposeSpecialCharacter(text)).toBe(true)
+    expect(entryHoldsComposeSpecialText(text, 0)).toBe(true)
   })
 
   // Compose 2.40.3 reads each of these as written in an unquoted value.
@@ -25,7 +25,20 @@ describe("holdsComposeSpecialCharacter", () => {
     { label: "a # after a tab", text: "Team\t#2" },
     { label: "a # with no space before it", text: "Team#2" },
   ])("is false for $label", ({ text }) => {
-    expect(holdsComposeSpecialCharacter(text)).toBe(false)
+    expect(entryHoldsComposeSpecialText(text, 0)).toBe(false)
+  })
+})
+
+describe("entryHoldsComposeSpecialText for a later entry", () => {
+  it("is false for a leading quote, which Compose reads as written after a comma", () => {
+    expect(entryHoldsComposeSpecialText("'Bo'", 1)).toBe(false)
+  })
+
+  it.each([
+    { label: "a dollar sign", text: "Al$ex" },
+    { label: "a # after a space", text: "Team #2" },
+  ])("is true for $label", ({ text }) => {
+    expect(entryHoldsComposeSpecialText(text, 1)).toBe(true)
   })
 })
 

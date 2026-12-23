@@ -1093,6 +1093,51 @@ describe("runMemberAdd on a Docker Compose install", () => {
     expect(allOutput(added.scripted).includes(NEW_SECRET)).toBe(false)
   })
 
+  it("accepts a name starting with a quote when the list has entries, since it goes after them", async () => {
+    const { docker } = createMemberDocker({ lookups: [runningCompose()] })
+
+    const added = await runAdd({
+      envContent: localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`),
+      docker,
+      name: "'Bo'",
+    })
+
+    expect(added.exitCode).toBe(0)
+    expect(added.envUnchanged).toBe(true)
+    expect(added.scripted.prints).toEqual([
+      composeHandOff("'Bo'"),
+      composeEntry({ name: "'Bo'", targetDir: added.targetDir }),
+    ])
+  })
+
+  it("refuses a name starting with a quote when it would start the list", async () => {
+    const { docker } = createMemberDocker({ lookups: [runningCompose()] })
+
+    const added = await runAdd({ envContent: localEnv(), docker, name: "'Bo'" })
+
+    expect(added.exitCode).toBe(1)
+    expect(added.scripted.errors).toEqual([
+      `Docker Compose reads a $, a # after a space, or a quote at the start of the list in .env differently from the CLI, so it might not read "'Bo'" as written. Choose a name without them.`,
+    ])
+  })
+
+  it("refuses a name already listed with the Compose way to replace its secret, printing no secret", async () => {
+    const { docker } = createMemberDocker({ lookups: [runningCompose()] })
+
+    const added = await runAdd({
+      envContent: localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`),
+      docker,
+    })
+
+    expect(added.exitCode).toBe(1)
+    expect(added.envUnchanged).toBe(true)
+    expect(added.scripted.errors).toEqual([
+      `"alex" already has an entry in MEMBER_SECRETS in ${added.targetDir}/.env. To give them a new secret, delete their entry where your Compose project reads it, apply that with docker compose up -d, then run member add again, as the setup guide shows:\n` +
+        "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#restart",
+    ])
+    expect(allOutput(added.scripted).includes(NEW_SECRET)).toBe(false)
+  })
+
   it("leaves out the address sentence when the hand-off printed no address", async () => {
     const { docker } = createMemberDocker({ lookups: [runningCompose()] })
     const envContent = localEnv().replace("PUBLIC_URL=http://localhost:8000\n", "")

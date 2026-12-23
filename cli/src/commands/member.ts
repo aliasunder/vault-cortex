@@ -10,7 +10,7 @@ import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { generateToken } from "../adapters/token.js"
 import { urlNamesLoopbackHost } from "../rules/bind-address.js"
-import { findComposeFormProblem, holdsComposeSpecialCharacter } from "../rules/compose-env-form.js"
+import { entryHoldsComposeSpecialText, findComposeFormProblem } from "../rules/compose-env-form.js"
 import { readEnvPublicUrl, validatePublicUrl, type EnvValues } from "../rules/env-values.js"
 import {
   addMemberToEnv,
@@ -32,6 +32,7 @@ import {
   describeAdditionOutcome,
   describeAdditionWithoutDocker,
   describeComposeFormRefusal,
+  describeComposeMemberAlreadyListed,
   describeComposeMemberNeedsTerminal,
   describeComposeMemberRemoval,
   describeComposeSpecialMemberName,
@@ -513,8 +514,24 @@ const showComposeMemberEntry = (
   const { memberName, install } = params
   const { prompts, outputIsTerminal } = deps
 
-  if (holdsComposeSpecialCharacter(memberName)) {
+  const currentRead = parseMemberSecrets(readMemberSecretInputs(install.envValues))
+  const listedNames =
+    currentRead.kind === "ok" ? currentRead.memberSecrets.map(({ name }) => name) : []
+
+  // The owner pastes the entry after the listed ones, so a leading quote
+  // matters only when the list is empty.
+  if (entryHoldsComposeSpecialText(memberName, listedNames.length)) {
     prompts.error(describeComposeSpecialMemberName(memberName))
+    return 1
+  }
+  if (listedNames.includes(memberName)) {
+    prompts.error(
+      describeComposeMemberAlreadyListed({
+        shownName: memberName,
+        targetDir: install.targetDir,
+        mode: install.mode,
+      }),
+    )
     return 1
   }
   // Nothing is saved, so redirected output would leave the secret nowhere.

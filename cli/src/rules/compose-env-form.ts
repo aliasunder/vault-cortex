@@ -17,7 +17,7 @@ const COMPOSE_SPECIAL_TEXT = /^["']|\$| #/
 const COMPOSE_SPECIAL_TEXT_INSIDE = /\$| #/
 
 /** True when Compose's .env parser could read `text`, at the start of a value, differently from the CLI. */
-export const holdsComposeSpecialCharacter = (text: string): boolean => {
+const holdsComposeSpecialCharacter = (text: string): boolean => {
   return COMPOSE_SPECIAL_TEXT.test(text)
 }
 
@@ -43,8 +43,12 @@ const CLI_LINE_START = "MEMBER_SECRETS="
 export type ComposeFormProblem =
   { kind: "other-form" } | { kind: "special-character"; entryName: string | undefined }
 
-/** Whether a value's entry holds special text: the first with the leading-quote rule, the others without it. */
-const entryHoldsSpecialText = (entryText: string, position: number): boolean => {
+/**
+ * Whether the entry at `position` (counted from 0) in a MEMBER_SECRETS value
+ * holds text Compose reads differently from the CLI. A leading quote counts
+ * only in the first entry, where it starts the value.
+ */
+export const entryHoldsComposeSpecialText = (entryText: string, position: number): boolean => {
   return position === 0
     ? COMPOSE_SPECIAL_TEXT.test(entryText)
     : COMPOSE_SPECIAL_TEXT_INSIDE.test(entryText)
@@ -52,7 +56,7 @@ const entryHoldsSpecialText = (entryText: string, position: number): boolean => 
 
 /** The name part of the first entry in `value` that holds special text, up to its first colon. */
 const findSpecialEntryName = (value: string): string | undefined => {
-  const specialEntry = value.split(",").find(entryHoldsSpecialText)
+  const specialEntry = value.split(",").find(entryHoldsComposeSpecialText)
 
   if (!specialEntry) return undefined
   const separatorIndex = specialEntry.indexOf(":")
