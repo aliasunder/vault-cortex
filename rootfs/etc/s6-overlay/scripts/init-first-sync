@@ -64,10 +64,16 @@
 # Local edits in pull-only: once before the attempts, the script drops each
 # queued download that would only bring back the version this device last
 # synced, so a file edited on this device survives a restart.
+# - The MCP server is read-only in the one-way modes. The edit was made under
+#   two-way sync and had not uploaded when SYNC_MODE changed, or it was made
+#   on the volume by hand.
 # - init-setup-vault's filter step makes the engine queue every server file
-#   the filter allows beyond the reset default, downloaded or not.
+#   the filter allows beyond the reset default, downloaded or not. Notes and
+#   media are in that default, so the files queued again are the rest, such
+#   as a CSV.
 # - In pull-only, the engine downloads a queued file over a local copy that
-#   differs. A pull-only edit is never uploaded, so Sync keeps no copy of it.
+#   differs, and Sync has no copy of the edit.
+# - A newer version from another device still replaces the edit.
 # - mirror-remote overwrites local edits by design. Two-way sync keeps a
 #   local edit the server hasn't superseded, and uploads it.
 #
@@ -476,7 +482,7 @@ if [ "$SYNC_MODE_IN_EFFECT" = "bidirectional" ] && [ "$QUEUED_DOWNLOADS" -gt 0 ]
   echo "[obsidian-sync] Refusing to start two-way sync: it could delete those files from Obsidian Sync and your other devices." >&2
   echo "[obsidian-sync] The count may include files excluded by SYNC_FILE_TYPES, SYNC_EXCLUDED_FOLDERS, or SYNC_CONFIGS — those are dropped from the queue during a successful sync." >&2
   echo "[obsidian-sync] Check the network, your Obsidian Sync login, and the log above for a file that keeps failing to download — the container's restart policy retries." >&2
-  echo "[obsidian-sync] To start the MCP server while the downloads retry, set SYNC_MODE=pull-only — it never deletes anything from Obsidian Sync." >&2
+  echo "[obsidian-sync] To start the MCP server while the downloads retry, set SYNC_MODE=pull-only — it never deletes anything from Obsidian Sync. The server is read-only until you set it back." >&2
   exit 1
 fi
 
@@ -502,8 +508,8 @@ fi
 # Checked at decision time, not before the attempts. A failed sync may still
 # have delivered part of the memory folder, and the bootstrap writes templates
 # only when the folder is absent.
-# Two-way sync only: pull-only and mirror-remote never upload, and the real
-# memory files overwrite the templates once they arrive.
+# Two-way sync only: in the one-way modes the MCP server is read-only, so it
+# writes no templates.
 if [ "$SYNC_MODE_IN_EFFECT" = "bidirectional" ] && [ "$MEMORY_IS_ENABLED" = "true" ] && [ ! -d "$VAULT_PATH/$MEMORY_DIR" ]; then
   echo "[obsidian-sync] ERROR: First sync failed and the memory folder ('$MEMORY_DIR') has not synced yet." >&2
   echo "[obsidian-sync] Refusing to start: the MCP server would create memory template files" >&2
