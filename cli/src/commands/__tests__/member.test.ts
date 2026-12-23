@@ -177,6 +177,15 @@ const fetchSetup: typeof fetch = async () => {
 const LOOPBACK_NOTE =
   "http://localhost:8000/mcp works only on this computer. For a member on another computer, give the server an https address that computer can reach, as the setup guide shows: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people"
 
+/** The warning start prints when the new container keeps exiting, naming the restart command for `targetDir`. */
+const restartLoopWarning = (targetDir: string): string => {
+  return (
+    "The container keeps exiting. If the lines above name a setting, fix it in .env,\n" +
+    "then apply it with:\n" +
+    `  npx vault-cortex@latest restart --dir '${targetDir}'`
+  )
+}
+
 describe("runMemberAdd on a running install", () => {
   it("writes the entry over the template line, re-creates the container and prints the secret once", async () => {
     const { targetDir, envFilePath } = makeInstall(localEnv())
@@ -323,10 +332,11 @@ describe("runMemberAdd on a running install", () => {
     })
 
     expect(exitCode).toBe(1)
-    expect(scripted.warnings.at(-1)).toBe(
+    expect(scripted.warnings).toEqual([
+      LOOPBACK_NOTE,
       "Added alex to .env, but the health wait ran out; the server may still be starting from it.\n" +
         `Watch it with: npx vault-cortex@latest logs --dir '${targetDir}' --follow`,
-    )
+    ])
     expect(scripted.outros).toEqual([])
   })
 
@@ -355,9 +365,11 @@ describe("runMemberAdd on a running install", () => {
     })
 
     expect(exitCode).toBe(1)
-    expect(scripted.warnings.at(-1)).toBe(
+    expect(scripted.warnings).toEqual([
+      LOOPBACK_NOTE,
+      restartLoopWarning(targetDir),
       "Added alex to .env, but the new container kept restarting (see the error above).",
-    )
+    ])
   })
 
   it("reports the old container gone when a container docker run could not start holds the name", async () => {
@@ -381,10 +393,11 @@ describe("runMemberAdd on a running install", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.warnings.at(-1)).toBe(
+    expect(scripted.warnings).toEqual([
+      LOOPBACK_NOTE,
       "Added alex to .env, but the server was not re-created. No server is running.\n" +
         `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
-    )
+    ])
   })
 
   it("exits 1 and reports the old container gone when docker run fails after the removal", async () => {
@@ -403,10 +416,11 @@ describe("runMemberAdd on a running install", () => {
 
     expect(exitCode).toBe(1)
     expect(calls).toEqual(["lookup:vault-cortex", "rm:vault-cortex", "lookup:vault-cortex"])
-    expect(scripted.warnings.at(-1)).toBe(
+    expect(scripted.warnings).toEqual([
+      LOOPBACK_NOTE,
       "Added alex to .env, but the server was not re-created. No server is running.\n" +
         `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
-    )
+    ])
   })
 
   it("reports a start that throws, with the entry saved", async () => {
@@ -428,10 +442,11 @@ describe("runMemberAdd on a running install", () => {
 
     expect(exitCode).toBe(1)
     expect(readFileSync(envFilePath, "utf8")).toBe(localEnv(`MEMBER_SECRETS=alex:${NEW_SECRET}`))
-    expect(scripted.warnings.at(-1)).toBe(
+    expect(scripted.warnings).toEqual([
+      LOOPBACK_NOTE,
       "Added alex to .env, but the start did not complete: EACCES: permission denied\n" +
         `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
-    )
+    ])
   })
 
   it("says the old container still runs when the start stops before removing it", async () => {
@@ -449,10 +464,11 @@ describe("runMemberAdd on a running install", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.warnings.at(-1)).toBe(
+    expect(scripted.warnings).toEqual([
+      LOOPBACK_NOTE,
       "Added alex to .env, but the server was not re-created. The old container still runs with the old settings.\n" +
         `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
-    )
+    ])
   })
 
   it("says the old container is stopped when it stopped before a start that did not remove it", async () => {
@@ -470,10 +486,11 @@ describe("runMemberAdd on a running install", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.warnings.at(-1)).toBe(
+    expect(scripted.warnings).toEqual([
+      LOOPBACK_NOTE,
       "Added alex to .env, but the server was not re-created. The old container is stopped with the old settings.\n" +
         `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
-    )
+    ])
   })
 
   it("says Docker did not answer when the old container can't be read after a failed start", async () => {
@@ -492,10 +509,11 @@ describe("runMemberAdd on a running install", () => {
 
     expect(exitCode).toBe(1)
     expect(calls).toEqual(["lookup:vault-cortex", "rm:vault-cortex", "lookup:vault-cortex"])
-    expect(scripted.warnings.at(-1)).toBe(
+    expect(scripted.warnings).toEqual([
+      LOOPBACK_NOTE,
       "Added alex to .env, but the server was not re-created. Docker did not say whether the old container is still there.\n" +
         `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
-    )
+    ])
   })
 
   it("prints no secret and restarts nothing when .env can't be written", async () => {
@@ -1152,10 +1170,10 @@ describe("runMemberRemove", () => {
     })
 
     expect(exitCode).toBe(1)
-    expect(scripted.warnings.at(-1)).toBe(
+    expect(scripted.warnings).toEqual([
       "Removed alex from .env, but the health wait ran out; the server may still be starting from it. If it starts, the sign-ins approved with alex's secret end before it accepts any request.\n" +
         `Watch it with: npx vault-cortex@latest logs --dir '${targetDir}' --follow`,
-    )
+    ])
     expect(scripted.outros).toEqual([])
   })
 
@@ -1335,10 +1353,10 @@ describe("runMemberRemove", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.warnings.at(-1)).toBe(
+    expect(scripted.warnings).toEqual([
       "Removed alex from .env, but the server was not re-created. The old container still runs with the old settings, so alex can still sign in until it is re-created.\n" +
         `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
-    )
+    ])
   })
 
   it("exits 1 when the new container keeps restarting", async () => {
@@ -1366,9 +1384,10 @@ describe("runMemberRemove", () => {
     })
 
     expect(exitCode).toBe(1)
-    expect(scripted.warnings.at(-1)).toBe(
+    expect(scripted.warnings).toEqual([
+      restartLoopWarning(targetDir),
       "Removed alex from .env, but the new container kept restarting (see the error above).",
-    )
+    ])
     expect(scripted.outros).toEqual([])
   })
 
@@ -1391,10 +1410,10 @@ describe("runMemberRemove", () => {
 
     expect(exitCode).toBe(1)
     expect(readFileSync(envFilePath, "utf8")).toBe(localEnv("MEMBER_SECRETS="))
-    expect(scripted.warnings.at(-1)).toBe(
+    expect(scripted.warnings).toEqual([
       "Removed alex from .env, but the start did not complete: EACCES: permission denied\n" +
         `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
-    )
+    ])
   })
 
   it("says no server is running when docker run fails after the old container's removal", async () => {
@@ -1413,10 +1432,10 @@ describe("runMemberRemove", () => {
 
     expect(exitCode).toBe(1)
     expect(calls).toEqual(["lookup:vault-cortex", "rm:vault-cortex", "lookup:vault-cortex"])
-    expect(scripted.warnings.at(-1)).toBe(
+    expect(scripted.warnings).toEqual([
       "Removed alex from .env, but the server was not re-created. No server is running.\n" +
         `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
-    )
+    ])
   })
 
   it("says Docker did not answer when the old container can't be read after a failed start", async () => {
@@ -1435,10 +1454,10 @@ describe("runMemberRemove", () => {
 
     expect(exitCode).toBe(1)
     expect(calls).toEqual(["lookup:vault-cortex", "rm:vault-cortex", "lookup:vault-cortex"])
-    expect(scripted.warnings.at(-1)).toBe(
+    expect(scripted.warnings).toEqual([
       "Removed alex from .env, but the server was not re-created. Docker did not say whether the old container is still there.\n" +
         `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
-    )
+    ])
   })
 
   it("names the remote guide in a remote install's start lines when no container holds the name", async () => {
@@ -1481,10 +1500,10 @@ describe("runMemberRemove when the start stops before removing a stopped old con
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.warnings.at(-1)).toBe(
+    expect(scripted.warnings).toEqual([
       "Removed alex from .env, but the server was not re-created. The old container is stopped with the old settings, and would let alex back in if Docker resumed it.\n" +
         `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
-    )
+    ])
   })
 })
 
