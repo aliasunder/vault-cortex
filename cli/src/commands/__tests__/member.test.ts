@@ -128,14 +128,22 @@ const remoteContainerWith = (mounts: ReadonlyArray<InspectedMount>): InstallCont
 }
 
 /** The refusal of a member change on a remote install's container that doesn't keep its data on the CLI's volumes. */
-const REMOTE_OTHER_STORAGE_REFUSAL =
-  'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_vault_data at /vault, vault-cortex_mcp_data at /data, vault-cortex_obsidian_config at /home/obsidian/.config). Re-creating it on those volumes would start the server without that data, so Obsidian Sync would download the vault again, and every MCP client would have to sign in again. Nothing was changed. Add or remove the member by hand, as the setup guide shows:\n' +
-  "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people"
+const remoteOtherStorageRefusal = (targetDir: string): string => {
+  return (
+    'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_vault_data at /vault, vault-cortex_mcp_data at /data, vault-cortex_obsidian_config at /home/obsidian/.config). Re-creating it on those volumes would start the server without that data, so Obsidian Sync would download the vault again, and every MCP client would have to sign in again. ' +
+    `Nothing was changed. To add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself and apply the edit, as the setup guide shows:\n` +
+    "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people"
+  )
+}
 
 /** The same refusal for a local install, whose vault is a host folder. */
-const LOCAL_OTHER_STORAGE_REFUSAL =
-  'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_mcp_data at /data). Re-creating it on those volumes would start the server without that data, so the search index would rebuild, and every MCP client would have to sign in again. Nothing was changed. Add or remove the member by hand, as the setup guide shows:\n' +
-  "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people"
+const localOtherStorageRefusal = (targetDir: string): string => {
+  return (
+    'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_mcp_data at /data). Re-creating it on those volumes would start the server without that data, so the search index would rebuild, and every MCP client would have to sign in again. ' +
+    `Nothing was changed. To add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself and apply the edit, as the setup guide shows:\n` +
+    "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people"
+  )
+}
 
 /**
  * Containers a member change refuses to re-create, each with the .env the
@@ -150,7 +158,7 @@ const OTHER_STORAGE_CASES = [
       { type: "volume", name: "vault-cortex_storage", destination: "/persist" },
       ...ANONYMOUS_REMOTE_VOLUMES,
     ]),
-    refusal: REMOTE_OTHER_STORAGE_REFUSAL,
+    refusal: remoteOtherStorageRefusal,
   },
   {
     label: "a single volume mounted at another path",
@@ -159,7 +167,7 @@ const OTHER_STORAGE_CASES = [
       { type: "volume", name: "vault-cortex_storage", destination: "/storage" },
       ...ANONYMOUS_REMOTE_VOLUMES,
     ]),
-    refusal: REMOTE_OTHER_STORAGE_REFUSAL,
+    refusal: remoteOtherStorageRefusal,
   },
   {
     label: "a host folder at /persist",
@@ -168,7 +176,7 @@ const OTHER_STORAGE_CASES = [
       { type: "bind", name: "", destination: "/persist" },
       ...ANONYMOUS_REMOTE_VOLUMES,
     ]),
-    refusal: REMOTE_OTHER_STORAGE_REFUSAL,
+    refusal: remoteOtherStorageRefusal,
   },
   {
     label: "volumes named without the install's name",
@@ -178,19 +186,19 @@ const OTHER_STORAGE_CASES = [
       { type: "volume", name: "mcp_data", destination: "/data" },
       { type: "volume", name: "obsidian_config", destination: "/home/obsidian/.config" },
     ]),
-    refusal: REMOTE_OTHER_STORAGE_REFUSAL,
+    refusal: remoteOtherStorageRefusal,
   },
   {
     label: "no mounts Docker's answer could be read for",
     envContent: remoteEnv("https://vault.example.com", `MEMBER_SECRETS=alex:${SECRET_A}`),
     lookup: remoteContainerWith([]),
-    refusal: REMOTE_OTHER_STORAGE_REFUSAL,
+    refusal: remoteOtherStorageRefusal,
   },
   {
     label: "the CLI's local layout under a remote .env",
     envContent: remoteEnv("https://vault.example.com", `MEMBER_SECRETS=alex:${SECRET_A}`),
     lookup: runningCli,
-    refusal: REMOTE_OTHER_STORAGE_REFUSAL,
+    refusal: remoteOtherStorageRefusal,
   },
   {
     label: "a host folder at /data on a local install",
@@ -204,13 +212,13 @@ const OTHER_STORAGE_CASES = [
         ],
       }),
     },
-    refusal: LOCAL_OTHER_STORAGE_REFUSAL,
+    refusal: localOtherStorageRefusal,
   },
 ] satisfies ReadonlyArray<{
   label: string
   envContent: string
   lookup: InstallContainerLookup
-  refusal: string
+  refusal: (targetDir: string) => string
 }>
 
 /**
@@ -1066,7 +1074,7 @@ describe("runMemberAdd refusals", () => {
       const refused = await runRefusedAdd({ envContent, docker, calls })
 
       expect(refused.exitCode).toBe(1)
-      expect(refused.errors).toEqual([refusal])
+      expect(refused.errors).toEqual([refusal(refused.targetDir)])
       expect({
         envUnchanged: refused.envUnchanged,
         changedCalls: refused.changedCalls,
@@ -1759,7 +1767,7 @@ describe("runMemberRemove", () => {
       )
 
       expect(exitCode).toBe(1)
-      expect(scripted.errors).toEqual([refusal])
+      expect(scripted.errors).toEqual([refusal(targetDir)])
       expect(calls).toEqual(["lookup:vault-cortex"])
       expect(readFileSync(envFilePath, "utf8")).toBe(envContent)
     },

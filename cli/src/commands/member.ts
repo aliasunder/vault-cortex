@@ -148,6 +148,7 @@ const resolveInstallFromContainer = (
       describeOtherStorageMemberChange({
         instanceName: initialized.instanceName,
         mode: initialized.mode,
+        targetDir: initialized.targetDir,
         installVolumes,
       }),
     )

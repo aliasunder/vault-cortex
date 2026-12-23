@@ -191,14 +191,15 @@ const describeDataLostOnEmptyVolumes = (mode: Mode): string => {
 export const describeOtherStorageMemberChange = (params: {
   instanceName: string
   mode: Mode
+  targetDir: string
   installVolumes: ReadonlyArray<InstallVolumeMount>
 }): string => {
-  const { instanceName, mode, installVolumes } = params
+  const { instanceName, mode, targetDir, installVolumes } = params
   const volumeList = installVolumes
     .map((volumeMount) => `${volumeMount.name} at ${volumeMount.mountPath}`)
     .join(", ")
   return (
-    `The container named "${instanceName}" keeps its data somewhere other than the volumes the CLI uses (${volumeList}). Re-creating it on those volumes would start the server without that data, so ${describeDataLostOnEmptyVolumes(mode)}. Nothing was changed. Add or remove the member by hand, as the setup guide shows:\n` +
+    `The container named "${instanceName}" keeps its data somewhere other than the volumes the CLI uses (${volumeList}). Re-creating it on those volumes would start the server without that data, so ${describeDataLostOnEmptyVolumes(mode)}. Nothing was changed. To add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself and apply the edit, as the setup guide shows:\n` +
     `  ${SETUP_GUIDE_URLS[mode]}${SHARING_SECTION}`
   )
 }
