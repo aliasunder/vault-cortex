@@ -479,8 +479,8 @@ client by its /56):
   can keep using up the limit, and the owner can't sign in while they do; `/mcp`
   is unaffected
 - **Another site's page gets only a share** — a page in the owner's browser sends
-  requests from the owner's IP. The server recognizes them by headers browsers
-  add, gives them 2 of the 5, and refuses them on the consent form. The page can
+  requests from the owner's IP. The server recognizes them by browser headers,
+  gives them 2 of the 5, and refuses them on the consent form. The page can
   still keep the owner out of `/authorize`:
   - after the owner clicks on it
   - when the browser does not mark the owner's click to sign in (Safari never
