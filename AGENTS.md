@@ -1516,8 +1516,7 @@ Common changes:
   list (`git grep vault_move_file`).
 - A module rename updates `.devin/wiki.json` and `ARCHITECTURE.md`.
 - A new CLI command updates `cli/README.md` (its command list and section), the
-  README's two "Set up with the CLI?" lines with `DOCKERHUB.md` regenerated,
-  and every guide step it replaces.
+  README's two "Set up with the CLI?" lines, and every guide step it replaces.
 
 By file:
 

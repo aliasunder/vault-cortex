@@ -147,9 +147,10 @@ Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
 ## member
 
-Give each person who shares your vault their own secret; removing one signs out
-only them. Every person has full access to the vault. `member add` and
-`member remove` restart a running server.
+Give each person who shares your vault their own secret for the consent page;
+removing one signs out only them. Every person has full access to the vault.
+`member add` makes the secret and shows it for you to send. Adding or removing a
+person restarts a running server.
 
 ```bash
 npx vault-cortex@latest member add alex
@@ -163,9 +164,9 @@ A person on another computer needs an `https` address. The setup guide's
 [remote](https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people))
 shows how to get one and how the person signs in.
 
-On a Docker Compose install, `member add <name> --dir .` only shows the entry
-to paste. To remove a person there, delete their entry by hand, as the guide
-shows.
+On a Docker Compose install, `member add <name> --dir .` saves nothing: it shows
+the `MEMBER_SECRETS` entry to paste into your `.env`. To remove a person there,
+delete their entry by hand, as the guide shows.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
