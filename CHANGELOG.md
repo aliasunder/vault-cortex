@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.8.2] — 2026-12-23
+
+### Maintenance
+
+- **deps:** Bump domutils from 4.0.2 to 4.1.2 (#955)
+
+## [1.8.1] — 2026-12-23
+
+### Features
+
+- PROXY_MAX_BODY_BYTES as a setting any self-hoster can set (#953)
+- **deploy:** Upload links switch in the Render Blueprint (#952)
+- **cli:** Upload links in the init and configure settings (#950)
+- Upload links that state the proxy's body limit (PROXY_MAX_BODY_BYTES) (#948)
+
+### Documentation
+
+- **roadmap:** Drop the shipped file-writes entry from Planned (#954)
+- Image, PDF and upload saves in the README's Files pillar and the Railway template (#949)
+
 ## [1.8.0] — 2026-12-23
 
 ### Features

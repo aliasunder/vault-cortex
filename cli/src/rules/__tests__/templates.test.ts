@@ -139,6 +139,7 @@ const HOSTED_OPTIONAL_ENV = {
   EMBEDDING_ENABLED: String(imageDefaults.embeddingEnabled),
   READONLY_MODE: String(imageDefaults.readOnlyMode),
   FILE_TOOLS_ENABLED: String(imageDefaults.fileToolsEnabled),
+  UPLOAD_LINKS_ENABLED: String(imageDefaults.uploadLinksEnabled),
   SYNC_MODE: "bidirectional",
   CONFLICT_STRATEGY: "merge",
   SYNC_EXCLUDED_FOLDERS: "",
@@ -236,10 +237,22 @@ describe("container log rotation in the compose files", () => {
   })
 })
 
-describe("proxy body limit in the root compose file", () => {
+describe("proxy body limit in the compose files", () => {
   it("tells the server the largest request body API Gateway passes on", () => {
     expect(readComposeService("docker-compose.yml").environment.PROXY_MAX_BODY_BYTES).toBe(
       "10485760",
+    )
+  })
+
+  // An empty default leaves the setting unset, so upload links take an image
+  // or PDF up to MAX_FILE_BYTES unless the user sets their proxy's limit.
+  it.each([
+    { composePath: "deploy/local/docker-compose.yml" },
+    { composePath: "deploy/remote/docker-compose.yml" },
+    { composePath: "docker-compose.local.yml" },
+  ])("$composePath passes the setting through with an empty default", ({ composePath }) => {
+    expect(readComposeService(composePath).environment.PROXY_MAX_BODY_BYTES).toBe(
+      "${PROXY_MAX_BODY_BYTES:-}",
     )
   })
 })
@@ -404,7 +417,7 @@ describe("hosted platform templates", () => {
       return new Map([...tableRows].map((row) => [row[1], row[2] ?? ""]))
     }
 
-    it("records the same fixed and optional values as render.yaml, plus the generated token, Railway's own proxy-hop and health-window settings, and the image's upload-links default", () => {
+    it("records the same fixed and optional values as render.yaml, plus the generated token and Railway's own proxy-hop and health-window settings", () => {
       const tableValues = definitionTableValues()
       const expectedValues = {
         ...HOSTED_FIXED_ENV,
@@ -412,7 +425,6 @@ describe("hosted platform templates", () => {
         MCP_AUTH_TOKEN: '${{secret(64, "0123456789abcdef")}}',
         TRUST_PROXY_HOPS: "2",
         RAILWAY_HEALTHCHECK_TIMEOUT_SEC: "900",
-        UPLOAD_LINKS_ENABLED: String(imageDefaults.uploadLinksEnabled),
       }
       const recordedValues = Object.fromEntries(
         Object.keys(expectedValues).map((key) => [key, tableValues.get(key)]),
