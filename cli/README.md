@@ -158,7 +158,8 @@ npx vault-cortex@latest member list
 
 - `member add <name>` makes the person's secret, saves it in `.env`, restarts a
   running server, and shows the secret and address to send by copy and paste.
-  Quote a name with a space: `member add "Sam Lee"`.
+  Quote a name with a space: `member add "Sam Lee"`. With Docker stopped it
+  still saves the secret; run [`restart`](#restart) once Docker runs.
 - `member remove <name>` deletes their entry and restarts a running server,
   which ends their sign-ins. A stopped server leaves them out when you next run
   [`start`](#start).
@@ -168,9 +169,13 @@ A person on another computer needs an `https` address. The setup guide's
 "Sharing a vault with several people"
 ([local](https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people),
 [remote](https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people))
-shows how to get one and how the person signs in. A Compose install can't use
-`member add` or `member remove`, so edit `MEMBER_SECRETS` by hand as that
-section shows.
+shows how to get one and how the person signs in.
+
+On a Docker Compose install, run `member add <name> --dir .` from the Compose
+folder. It saves nothing: it shows the secret and the `name:secret` entry to
+paste into `MEMBER_SECRETS`, and you apply it with `docker compose up -d`.
+`member remove` doesn't work there; delete the entry by hand as that section
+shows.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 

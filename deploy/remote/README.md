@@ -952,11 +952,17 @@ signs out only them.
 your `.env` and shows what to send. A running server restarts to read the new
 entry; see [`member`](../../cli/#member).
 
-**Set up with Docker Compose or `docker run`?**
+**Set up with Docker Compose or `docker run`?** With Compose, your
+`docker-compose.yml` must be from 1.5.0 or later, which passes
+`MEMBER_SECRETS` to the server.
 
-1. Make a secret: `openssl rand -hex 32`.
+1. Make a secret. With Compose, run
+   `npx vault-cortex@latest member add alex --dir .` from the Compose folder,
+   which shows the secret and the `alex:<secret>` entry and saves nothing. With
+   `docker run`, run `openssl rand -hex 32`, which also works for Compose.
 2. Add `name:secret` to `MEMBER_SECRETS` in your `.env`, with a comma between
-   people. A name can't hold a comma or a colon.
+   people. A name can't hold a comma or a colon, and Compose reads a quote,
+   `$`, a backslash or a `#` after a space differently, so leave those out too.
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
    says.
 
