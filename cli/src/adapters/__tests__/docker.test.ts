@@ -1379,7 +1379,8 @@ describe("lookUpInstallContainer", () => {
         "container",
         "inspect",
         "--format",
-        '{"id":{{json .Id}},"container":{"name":{{json .Name}},"image":{{json .Config.Image}},' +
+        // The bare {{.Id}}, which Podman rewrites to its ID field; {{json .Id}} fails there.
+        '{"id":"{{.Id}}","container":{"name":{{json .Name}},"image":{{json .Config.Image}},' +
           '"status":{{json .State.Status}},"ports":{{json .HostConfig.PortBindings}},' +
           '"labels":{{json .Config.Labels}},"mounts":{{json .Mounts}}}}',
         "work",
