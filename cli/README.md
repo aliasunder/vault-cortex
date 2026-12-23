@@ -327,14 +327,12 @@ When Docker Compose runs an install, the CLI leaves it to Compose:
 
 To have the CLI run the install instead:
 
-1. Run `docker compose down` with the same files and options you start the
-   project with. Leave out `-v`, which deletes your data.
-2. If you started the project under another name (`-p` or
-   `COMPOSE_PROJECT_NAME`), set `INSTANCE_NAME` in the `.env` to that name.
-   Otherwise the CLI's server starts without the project's data, which stays in
-   its own volumes.
-3. Run `npx vault-cortex@latest start --dir <path>` with the folder that holds
-   the `.env`. It warns about the Compose file there, then starts the server.
+1. Run `docker compose down` with the files and options you start the project
+   with, but without `-v`, which deletes your data.
+2. If you named the project yourself (`-p` or `COMPOSE_PROJECT_NAME`), set
+   `INSTANCE_NAME` in the `.env` to that name, so the CLI finds its data.
+3. Run `npx vault-cortex@latest start --dir <path>` with the `.env`'s folder.
+   It warns about the Compose file, then starts the server.
 
 The CLI uses the volumes the guides' Compose files create, so your search
 index, your clients' sign-ins and a remote server's synced vault carry over.
