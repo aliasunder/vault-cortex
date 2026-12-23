@@ -519,7 +519,8 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content and gives every ot
 
 - **Limits:** a 512 MiB V8 heap, a 20 s deadline per request and, on Linux, a data limit of 512 MiB above the startup footprint. Neither memory limit is an RSS ceiling. When the data limit cannot be applied, every request fails. The limits bound memory and time, not code execution: the child runs as the server's user, and a fixed allowlist of environment variables keeps every token and vault setting out of it.
 - **Replacement:** a child that crashes, misses its deadline or is left holding over three quarters of its data limit is replaced on the next request.
-- **Scheduling:** one request at a time, tool reads ahead of queued indexing.
+- **Scheduling:** one request at a time: tool reads first, then a PDF's first read for search, then later pages.
+- **Reading for search:** a PDF is read in steps of 100 KiB of text or 500 pages, so each request keeps inside the deadline on a small host. The first read fills the search row. Later reads (`search/pdf-later-pages.ts`) add deep parts, and long PDFs take turns. When one fails, the PDF keeps the pages before it.
 - **Visible limits:**
   - A PDF page whose images decode past the data limit fails the read, or renders partly white with no error.
   - A progressive JPEG above roughly 80 to 100 megapixels fails.
@@ -695,9 +696,7 @@ The response includes `search_mode: "hybrid" | "fts"` and `reranked: boolean` so
 2. **Pass 2** — extract links (with the complete path list for resolution), then index canvas, SVG, HTML and script content and the [other text formats](#files), and give images and files of other extensions a name-only row. A PDF gets its file-name row now and its text in the PDF pass
 3. **Pass 3 (background)** — embed notes, then the file content pass 2 indexed. Until a note's vectors exist, search finds it by keyword only
 4. **Body-tag pass (background)** — parse each note's body tags again in the body-tag worker thread and write the ones that changed (see **Body tags column**)
-5. **PDF pass (after the server listens)** — extract the PDFs the rebuild and the watcher queued, one at a time in the PDF child (see [Files](#files)), while search answers
-   - **First read:** a PDF is read until its text reaches 100 KiB, or for 500 pages, and its search row holds that text. The pass publishes every PDF's first read when the file is still the version that was read, then embeds the published PDFs. A PDF whose first read or publication fails keeps its file-name row
-   - **Later pages** (`search/pdf-later-pages.ts`): after the pass's first reads, reads of the same size go on from where each stopped, one PDF at a time, and each one's text is stored as [deep parts](#files). Reading in steps keeps each request inside the PDF child's deadline on a small host, and lets tool reads and other PDFs' first reads go in between. When a later read fails, the PDF keeps the pages before it
+5. **PDF pass (after the server listens)** — extract the PDFs the rebuild and the watcher queued in the PDF child (see [Files](#files)), while search answers; publish each PDF's first read when the file is still the version that was read, then embed the published PDFs while their later pages are stored as [deep parts](#files). A PDF whose first read or publication fails keeps its file-name row
 6. **Deep-part pass (background)** — read each file in the other text formats larger than its search row to 4 MiB and write its [deep parts](#files), one file at a time, waiting while a tool call runs. Pass 2 reads such a file only to its search row, never all 4 MiB of it
 
 **Startup order:** `watchVaultAndBuildIndex` (`search/file-watcher.ts`) starts the file watcher before the rebuild, so a change that lands while the rebuild reads the vault is neither missed nor replaced by the rebuild's older read:
@@ -765,7 +764,7 @@ flowchart TD
     FC --> PG[After HTTP Listen]
     PG --> PX[Shared PDF Text Child\nsequential bounded extraction]
     PX --> PP[Publish Every PDF's First Read]
-    PP --> PLP[Read Later Pages\none PDF at a time → deep parts]
+    PP --> PLP[Read Later Pages\nlong PDFs in turn → deep parts]
 
     FW[File Watcher\nchokidar] --> |.md add/change| BT[Parse Body Tags\nworker thread]
     BT --> UP[upsertNote]
@@ -818,7 +817,7 @@ flowchart TD
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `search-index.ts`                               | `createSearchIndex` factory: schema, migrations, index writes (`upsertNote`, `removeNote`, `rebuildFromVault`, `upsertFileContent`, `upsertFileNameOnly`, `removeFileContent`), embedder and reranker wiring; binds the queries through a `SearchQueryContext` closure |
 | `search-row-text.ts`                            | A file's text for search: which reader supplies it, how much the search row keeps and the parts of the rest, for the startup rebuild and the file watcher alike                                                                                                        |
-| `pdf-later-pages.ts`                            | The queue that reads a long PDF on from its first read and stores the text as deep parts, for the startup rebuild and the file watcher alike                                                                                                                           |
+| `pdf-later-pages.ts`                            | Reads a long PDF on from its first read and stores the text as deep parts, for the startup rebuild and the file watcher alike                                                                                                                                          |
 | `search-queries.ts`                             | The read queries other than hybrid search and memory recall (keyword search, tags, properties, tasks, links, orphans, vault stats), the `SearchQueryContext` type, and the shared note-filter SQL (`buildNoteFilterSql`)                                               |
 | `hybrid-search.ts`                              | `hybridSearch`: the four retrieval legs, RRF fusion and reranking, with the FTS-only fallback                                                                                                                                                                          |
 | `memory-recall.ts`                              | `memoryRecall`: the lexical and vector legs over memory entries, RRF fusion, the cross-encoder window and relevance floor, and the fallbacks                                                                                                                           |
