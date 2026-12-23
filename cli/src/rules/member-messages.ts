@@ -341,8 +341,24 @@ export const describeStoppedContainerRemovalFailed = (instanceName: string): str
   return `${buildContainerRemovalFailedMessage(instanceName)}\nNothing was written, so the member is still listed.`
 }
 
-/** When the owner sends the hand-off: now, or once the Compose entry below it is applied. */
-export type HandOffTiming = "now" | "once-applied"
+/**
+ * When the owner sends the hand-off: now, once the Compose entry below it is
+ * applied, or once the server runs with the saved entry (Docker unavailable,
+ * or no running container to re-create).
+ */
+export type HandOffTiming = "now" | "once-applied" | "once-restarted"
+
+/** The hand-off's opening words, which say when to send. */
+const describeSendLead = (shownName: string, sendWhen: HandOffTiming): string => {
+  switch (sendWhen) {
+    case "now":
+      return `Send ${shownName}`
+    case "once-applied":
+      return `Once the entry below is applied, send ${shownName}`
+    case "once-restarted":
+      return `Once the server runs with the new entry, as the lines below say, send ${shownName}`
+  }
+}
 
 /**
  * What `member add` prints for the owner to send, right after the write or,
@@ -371,12 +387,8 @@ export const buildMemberHandOff = (params: {
   const whatToSend = mcpUrl
     ? "the address and secret below"
     : `the secret below, and the server's address (PUBLIC_URL in ${targetDir}/.env, then /mcp),`
-  const sendLead =
-    sendWhen === "once-applied"
-      ? `Once the entry below is applied, send ${shownName}`
-      : `Send ${shownName}`
   return (
-    `${sendLead} ${whatToSend} by copy and paste: a retyped ${secret.length}-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.` +
+    `${describeSendLead(shownName, sendWhen)} ${whatToSend} by copy and paste: a retyped ${secret.length}-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.` +
     `${addressLine}\n  ${paint("dim", "Secret:")}\n    ${paint("cyan", secret)}`
   )
 }

@@ -206,9 +206,14 @@ const startWaysLines = (targetDir: string, mode: "local" | "remote" = "local"): 
   )
 }
 
-const handOff = (name: string): string => {
+/** The hand-off's lead when the saved entry is not served yet (Docker unavailable, no running container). */
+const onceRestartedLead = (name: string): string => {
+  return `Once the server runs with the new entry, as the lines below say, send ${name}`
+}
+
+const handOff = (name: string, sendLead = `Send ${name}`): string => {
   return (
-    `Send ${name} the address and secret below by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n` +
+    `${sendLead} the address and secret below by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n` +
     `  Address: http://localhost:8000/mcp\n  Secret:\n    ${NEW_SECRET}`
   )
 }
@@ -715,7 +720,7 @@ describe("runMemberAdd on an install that does not run", () => {
     )
 
     expect(scripted.prints).toEqual([
-      "Send alex the address and secret below by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n" +
+      "Once the server runs with the new entry, as the lines below say, send alex the address and secret below by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n" +
         `  Address: https://vault.example.com/mcp\n  Secret:\n    ${NEW_SECRET}`,
     ])
     expect(scripted.warnings).toEqual([])
@@ -737,7 +742,7 @@ describe("runMemberAdd on an install that does not run", () => {
     )
 
     expect(scripted.prints).toEqual([
-      "Send alex the address and secret below by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n" +
+      "Once the server runs with the new entry, as the lines below say, send alex the address and secret below by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n" +
         `  Address: https://localhost:8443/mcp\n  Secret:\n    ${NEW_SECRET}`,
     ])
     expect(scripted.warnings).toEqual([
@@ -757,7 +762,7 @@ describe("runMemberAdd on an install that does not run", () => {
     )
 
     expect(scripted.prints).toEqual([
-      `Send alex the secret below, and the server's address (PUBLIC_URL in ${targetDir}/.env, then /mcp), by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n` +
+      `Once the server runs with the new entry, as the lines below say, send alex the secret below, and the server's address (PUBLIC_URL in ${targetDir}/.env, then /mcp), by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n` +
         `  Secret:\n    ${NEW_SECRET}`,
     ])
     expect(scripted.warnings).toEqual([])
@@ -1298,7 +1303,7 @@ describe("runMemberAdd while Docker does not answer", () => {
     expect(added.exitCode).toBe(0)
     expect(added.envContent).toBe(localEnv(`MEMBER_SECRETS=alex:${NEW_SECRET}`))
     expect(calls).toEqual([])
-    expect(added.scripted.prints).toEqual([handOff("alex")])
+    expect(added.scripted.prints).toEqual([handOff("alex", onceRestartedLead("alex"))])
     expect(added.scripted.warnings).toEqual([
       LOOPBACK_NOTE,
       `Added alex to ${added.targetDir}/.env, but Docker did not answer, so the CLI couldn't check the server. It takes effect when the server is next re-created from .env; a container Docker resumes keeps the old settings, without alex. Once Docker answers, apply it:\n` +
@@ -1387,7 +1392,7 @@ describe("runMemberAdd on a remote install", () => {
   /** The hand-off `member add alex` prints with `address`. */
   const handOffAt = (address: string): string => {
     return (
-      "Send alex the address and secret below by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n" +
+      `${onceRestartedLead("alex")} the address and secret below by copy and paste: a retyped 64-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.\n` +
       `  Address: ${address}\n  Secret:\n    ${NEW_SECRET}`
     )
   }

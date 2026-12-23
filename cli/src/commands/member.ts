@@ -416,7 +416,10 @@ const addMemberWithoutDocker = (
   )
 
   if (!changeWritten) return 1
-  printHandOff({ shownName: memberName, secret: addition.secret, install, sendWhen: "now" }, deps)
+  printHandOff(
+    { shownName: memberName, secret: addition.secret, install, sendWhen: "once-restarted" },
+    deps,
+  )
   prompts.warn(
     describeAdditionWithoutDocker({
       shownName: memberName,
@@ -466,7 +469,10 @@ const addMemberToCliInstall = async (
   )
 
   if (!changeWritten) return 1
-  printHandOff({ shownName: memberName, secret: addition.secret, install, sendWhen: "now" }, deps)
+  // Only a re-created running container serves the entry once this command ends.
+  const sendWhen = containerPlan.kind === "restart" ? "now" : "once-restarted"
+
+  printHandOff({ shownName: memberName, secret: addition.secret, install, sendWhen }, deps)
   const outcome = await memberChange.apply(containerPlan, deps)
   const outcomeMessage = describeAdditionOutcome({
     outcome,
