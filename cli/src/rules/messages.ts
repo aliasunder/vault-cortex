@@ -406,7 +406,7 @@ export const buildInUseNameQuestion = (params: {
  */
 export const describeNameHeldElsewhere = (requestedName: string): string => {
   return (
-    `An install named "${requestedName}" already exists on this machine, and init can't reuse its data: Docker Compose runs its container, or the container uses other volumes than the CLI's.\n` +
+    `An install named "${requestedName}" already exists on this machine, and init can't reuse its data: Docker Compose runs its container, or the container isn't on the volumes this setup would use.\n` +
     "To use that install instead, press Ctrl-C. Otherwise, give this one its own name."
   )
 }

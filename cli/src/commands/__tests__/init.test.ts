@@ -4119,7 +4119,7 @@ describe("runInit names the installs already on the machine", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.warnings).toEqual([
-      "An install named \"vault-cortex\" already exists on this machine, and init can't reuse its data: Docker Compose runs its container, or the container uses other volumes than the CLI's.\n" +
+      "An install named \"vault-cortex\" already exists on this machine, and init can't reuse its data: Docker Compose runs its container, or the container isn't on the volumes this setup would use.\n" +
         "To use that install instead, press Ctrl-C. Otherwise, give this one its own name.",
     ])
     expect(scripted.asked).toEqual([
@@ -4156,7 +4156,38 @@ describe("runInit names the installs already on the machine", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.warnings).toEqual([
-      "An install named \"vault-cortex\" already exists on this machine, and init can't reuse its data: Docker Compose runs its container, or the container uses other volumes than the CLI's.\n" +
+      "An install named \"vault-cortex\" already exists on this machine, and init can't reuse its data: Docker Compose runs its container, or the container isn't on the volumes this setup would use.\n" +
+        "To use that install instead, press Ctrl-C. Otherwise, give this one its own name.",
+    ])
+    expect(scripted.asked[0]).toBe(NAME_QUESTION)
+  })
+
+  it("offers a remote setup no reuse of a local CLI install, for a reason that is true of it", async () => {
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts([
+      "work",
+      "8001",
+      "https://work.example.com", // public URL
+      false, // don't generate the token now
+      "Work", // vault name
+      false, // no encryption
+      [], // no optional settings
+      false, // don't start the server
+    ])
+
+    const exitCode = await runInit(
+      { mode: "remote", dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: dockerHoldingDefaultName({ managedBy: "cli", path: "/home/jane/vault-cortex" }),
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    // The CLI runs this container on its own volumes, which are a local install's.
+    expect(scripted.warnings).toEqual([
+      "An install named \"vault-cortex\" already exists on this machine, and init can't reuse its data: Docker Compose runs its container, or the container isn't on the volumes this setup would use.\n" +
         "To use that install instead, press Ctrl-C. Otherwise, give this one its own name.",
     ])
     expect(scripted.asked[0]).toBe(NAME_QUESTION)
