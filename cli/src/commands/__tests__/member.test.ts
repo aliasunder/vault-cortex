@@ -382,8 +382,13 @@ describe("runMemberAdd on a running install", () => {
   it("reads the age of the remote server image on a remote install", async () => {
     const { targetDir, envFilePath } = makeInstall(remoteEnv("https://vault.example.com"))
     const imageCreatedAt = vi.fn(() => "2026-12-11T20:04:31.123456789Z")
+    // The container runs the Docker Hub mirror's image, so only the mode's tag names REMOTE_IMAGE.
+    const runningMirrorRemote: InstallContainerLookup = {
+      kind: "found",
+      container: installContainer({ image: "aliasunder/vault-cortex:remote" }),
+    }
     const { docker } = createMemberDocker({
-      lookups: [runningRemote],
+      lookups: [runningMirrorRemote],
       overrides: { imageCreatedAt },
     })
 
