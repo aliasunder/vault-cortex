@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process"
+import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 
 import {
@@ -14,6 +15,7 @@ import {
   buildRemoteConnectMessage,
   buildServerAddressMessage,
   buildSetupModeMessage,
+  buildUploadLinksAdvice,
   describeComposeManagement,
   describeOtherInstalls,
   mcpUrlFor,
@@ -95,6 +97,44 @@ describe("describeComposeManagement", () => {
       `${COMPOSE_MANAGEMENT_LEAD}${LOCAL_GUIDE_LINE}\n${REMOTE_GUIDE_LINE}`,
     )
   })
+})
+
+describe("setup guide links", () => {
+  /** Matches a link into a guide's section and captures the section's anchor. */
+  const GUIDE_SECTION_LINK = /README\.md#(?<anchor>[\w-]+)/g
+
+  /** Matches a Markdown heading below the title and captures its text. */
+  const SECTION_HEADING = /^#{2,} (?<text>.+)$/gm
+
+  /** GitHub's anchor for a heading: lowercase, punctuation dropped, spaces as hyphens. */
+  const toHeadingAnchor = (headingText: string | undefined): string | undefined => {
+    return headingText
+      ?.toLowerCase()
+      .replaceAll(/[^\w\- ]/g, "")
+      .replaceAll(" ", "-")
+  }
+
+  it.each([{ mode: "local" as const }, { mode: "remote" as const }])(
+    "point at the Updating and Upload links headings the $mode guide has",
+    ({ mode }) => {
+      const guide = readFileSync(
+        new URL(`../../../../deploy/${mode}/README.md`, import.meta.url),
+        "utf8",
+      )
+      const guideAnchors = [...guide.matchAll(SECTION_HEADING)].map((heading) =>
+        toHeadingAnchor(heading.groups?.text),
+      )
+      const messages = `${describeComposeManagement([mode])}\n${buildUploadLinksAdvice(mode)}`
+      const linkedAnchors = [...messages.matchAll(GUIDE_SECTION_LINK)].map(
+        (link) => link.groups?.anchor,
+      )
+
+      expect(linkedAnchors.filter((anchor) => guideAnchors.includes(anchor))).toEqual([
+        "updating",
+        "upload-links",
+      ])
+    },
+  )
 })
 
 const containerInstallIn = (

@@ -266,17 +266,31 @@ What an upload needs:
   )
 
   it.each([
-    { label: "left off", envContent: "", overrides: {}, logs: ["Kept the current value (false)."] },
+    {
+      label: "left off",
+      envContent: "",
+      enableAnswer: false,
+      overrides: {},
+      logs: ["Kept the current value (false)."],
+    },
     {
       label: "turned off",
       envContent: "UPLOAD_LINKS_ENABLED=true\n",
+      enableAnswer: false,
       overrides: { UPLOAD_LINKS_ENABLED: "false" },
       logs: [],
     },
+    {
+      label: "already on and kept on",
+      envContent: "UPLOAD_LINKS_ENABLED=true\n",
+      enableAnswer: true,
+      overrides: {},
+      logs: ["Kept the current value (true)."],
+    },
   ])(
     "prints no upload links advice when the setting is $label",
-    async ({ envContent, overrides: expectedOverrides, logs }) => {
-      const scripted = createScriptedPrompts([["UPLOAD_LINKS_ENABLED"], false])
+    async ({ envContent, enableAnswer, overrides: expectedOverrides, logs }) => {
+      const scripted = createScriptedPrompts([["UPLOAD_LINKS_ENABLED"], enableAnswer])
 
       const overrides = await askOptionalSettings(
         { portsInUse: new Map(), mode: "local", envContent },
@@ -969,6 +983,19 @@ describe("DAILY_NOTES_FORMAT validate callback", () => {
       "Date format should use Moment tokens (YYYY, MM, DD), not digits — wrap literal text in [...] brackets.",
     ])
     expect(overrides).toEqual({ DAILY_NOTES_FORMAT: "YYYY-MM-DD" })
+  })
+
+  it("keeps a hand-written format it would refuse if typed, when its prompt is left blank", async () => {
+    const scripted = createScriptedPrompts([["DAILY_NOTES_FORMAT"], ""])
+
+    const overrides = await askOptionalSettings(
+      { portsInUse: new Map(), mode: "local", envContent: "DAILY_NOTES_FORMAT=2024-MM-DD\n" },
+      scripted.prompts,
+    )
+
+    expect(scripted.errors).toEqual([])
+    expect(overrides).toEqual({})
+    expect(scripted.logs).toEqual(["Kept the current value (2024-MM-DD)."])
   })
 
   it("accepts digits inside bracket escapes", async () => {
