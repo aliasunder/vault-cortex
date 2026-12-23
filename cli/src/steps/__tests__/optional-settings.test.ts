@@ -324,12 +324,12 @@ What an upload needs:
           {
             value: "pull-only",
             label: "Pull-only",
-            hint: "receive changes but never push",
+            hint: "only receive changes; the server is read-only",
           },
           {
             value: "mirror-remote",
             label: "Mirror remote",
-            hint: "receive changes and revert any server-side edit",
+            hint: "only receive changes, undo any made by hand; the server is read-only",
           },
         ],
         initialValue: "bidirectional",

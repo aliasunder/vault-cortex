@@ -192,7 +192,7 @@ Common metadata on all discovery tools (`vault_search`, `vault_search_by_tag`, `
 **Tool gating (registry-driven):** every tool is one entry in a declarative registry (`tool-registry.ts` — name, feature group, MCP annotations), and the served tool set is the registry filtered through one AND-chain of predicates:
 
 1. **Group toggles** — `MEMORY_ENABLED=false` removes the memory group (reads included), `FILE_TOOLS_ENABLED=false` removes the file tools.
-2. **Read-only mode** — `READONLY_MODE=true` keeps exactly the tools whose own `readOnlyHint` annotation says they don't write; write tools are never advertised to clients rather than rejected at call time. The `memory-review` prompt follows its write tool, and the memory bootstrap is skipped.
+2. **Read-only mode** — `READONLY_MODE=true` keeps exactly the tools whose own `readOnlyHint` annotation says they don't write; write tools are never advertised to clients rather than rejected at call time. The `memory-review` prompt follows its write tool, and the memory bootstrap is skipped. The one-way sync modes (`SYNC_MODE=pull-only` and `mirror-remote`) turn it on too, because the Sync client uploads nothing in them and can replace the server's copy without keeping a conflict copy, so an agent's edit could be lost.
 3. **Per-tool disabling** — `DISABLED_TOOLS` subtracts individually named tools. Purely subtractive: it cannot re-enable a tool an earlier predicate removed. Unknown names fail the boot (a typo that silently disabled nothing would mislead the operator).
 4. **Upload links** — `vault_get_upload_link` is served only with `UPLOAD_LINKS_ENABLED=true` and while `vault_write_file` is served, since every upload goes through that tool's write path.
 
@@ -372,7 +372,7 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
 
 **Auto-initialization:** a two-layer bootstrap, so growth beyond the seeded structure needs no manual setup:
 
-- **Startup:** when the memory folder is missing, `MEMORY_ENABLED` is true and `READONLY_MODE` is false, the server seeds it with the template files `MEMORY_TEMPLATE_SPECS` in `memory-store.ts` defines (Me, Opinions, Principles, Routines, Agents; `templates/memory/` holds copies for a manual setup), each file opening with a `> [!info] Scope of this file` callout.
+- **Startup:** when the memory folder is missing, `MEMORY_ENABLED` is true and the server is not read-only, the server seeds it with the template files `MEMORY_TEMPLATE_SPECS` in `memory-store.ts` defines (Me, Opinions, Principles, Routines, Agents; `templates/memory/` holds copies for a manual setup), each file opening with a `> [!info] Scope of this file` callout.
 - **Write-time:** `vault_update_memory` creates a missing file or section on write; a new file gets a placeholder scope callout, and a new section heading gets "(newest first)".
 
 **Section names:** every section heading must end in "(newest first)", and a caller's section name may leave the suffix off. A hand-written heading without it matches no name, and `vault_get_memory`, `vault_update_memory` and `vault_delete_memory` refuse and name that heading. A lookup that accepted both forms would keep `## Tax` working, so nothing would prompt anyone to add the suffix and files would mix the two forms.
@@ -1257,9 +1257,11 @@ process has spawned. The dependency and the first-sync oneshot have distinct job
      device, which downloads without deleting.
   2. **Pull-only edit guard** (once, before the attempts, in `pull-only`
      only): the script drops each queued download that would only bring back
-     the version an edit through Vault Cortex replaced. Every boot re-applies
-     the file-type filter, which queues downloaded files again, and a
-     `pull-only` edit has no copy in Sync.
+     the version a local edit replaced. Every boot re-applies the file-type
+     filter, which queues downloaded files again, and such a download would
+     overwrite an edit that Sync has no copy of. The server is read-only in
+     this mode, so the edit was made under two-way sync and had not uploaded
+     when `SYNC_MODE` changed, or it was made on the volume by hand.
   3. **Missing-file queue** (before each attempt, and once after the last):
      the script queues for download every file the Sync client knows is in
      the vault but this server does not hold, so the first sync does not
@@ -1499,8 +1501,7 @@ Docker hardening, and durability seatbelts above.
     `.trash/`, which never syncs back, and is permanent once it has
     uploaded; Sync's version history is the recovery path. A delete that
     has not uploaded can return at the next start (the **Missing-file
-    queue** under [Container startup](#container-startup)) or, in
-    `mirror-remote`, on the next sync pass.
+    queue** under [Container startup](#container-startup)).
   - **Retention sweep:** once a day the server deletes the files it trashed
     under `system` more than `TRASH_RETENTION_DAYS` ago. It deletes a file
     only while it is still the unchanged one the server trashed, so a file
@@ -1720,9 +1721,8 @@ Docker hardening, and durability seatbelts above.
 #### Memory layer safety
 
 - **First-sync gate** (`:remote` image): the init chain runs the first
-  Obsidian Sync to completion before the server starts, so in two-way sync
-  the memory bootstrap can never race an incoming sync. `pull-only` and
-  `mirror-remote` never upload its templates — see
+  Obsidian Sync to completion before the server starts, so the memory
+  bootstrap can never race an incoming sync — see
   [Container startup](#container-startup).
 - **Shrink guard** (`guardAgainstShrink` in `memory-store.ts`): refuses
   an update/delete that would remove >50% of a file's bytes —

@@ -129,9 +129,9 @@ const HOSTED_FIXED_ENV = {
  * creating variables by hand. A template value that drifts from the image
  * default would silently change behaviour for button deploys only — so the
  * server-side defaults are read from `loadConfig` with an empty environment,
- * not restated here. SYNC_MODE is passed straight to the Obsidian Sync
- * client, whose own default is bidirectional (`deploy/remote/.env.example`
- * documents the same), so it has no server-side source and stays a literal.
+ * not restated here. The server reads SYNC_MODE only on the remote image, so
+ * an empty environment has no value for it, and it stays a literal
+ * (`deploy/remote/.env.example` documents the same default).
  */
 const imageDefaults = loadConfig({})
 const HOSTED_OPTIONAL_ENV = {

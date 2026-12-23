@@ -99,8 +99,8 @@ export type ServerFiles = Record<string, string>
 
 export type FirstSyncDevice = {
   /** Runs the Sync setup step and init-first-sync, as a container start does
-   *  before any service. */
-  start: (options?: { fileTypes?: string }) => Promise<CommandResult>
+   *  before any service. `syncMode` changes the mode for this start only. */
+  start: (options?: { fileTypes?: string; syncMode?: SyncMode }) => Promise<CommandResult>
   /** Writes a file in the vault while nothing runs, as the Sync user. */
   writeToVault: (path: string, text: string) => Promise<void>
   /** Removes files and folders from the vault while nothing runs. */
@@ -226,7 +226,10 @@ export const createFirstSyncDevice = async ({
     conflictStrategy: "merge",
   })
 
-  const start: FirstSyncDevice["start"] = async ({ fileTypes = ALL_FILE_TYPES } = {}) => {
+  const start: FirstSyncDevice["start"] = async ({
+    fileTypes = ALL_FILE_TYPES,
+    syncMode: startSyncMode = syncMode,
+  } = {}) => {
     await dockerOrThrow([
       "exec",
       ...envArgs,
@@ -239,7 +242,7 @@ export const createFirstSyncDevice = async ({
       "sh",
       defaultSettings,
       fileTypes,
-      syncMode,
+      startSyncMode,
     ])
     return docker(["exec", ...envArgs, containerId, "sh", FIRST_SYNC_SCRIPT_PATH])
   }

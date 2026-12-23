@@ -279,6 +279,33 @@ describe("startServer", () => {
     )
   })
 
+  it.each([
+    {
+      label: "the Sync direction, and read-only mode on, when Obsidian Sync only pulls",
+      syncEnv: { OBSIDIAN_SYNC: "true", SYNC_MODE: "pull-only" },
+      loggedSettings: { syncMode: "pull-only", readOnlyMode: true },
+    },
+    {
+      label: "the Sync direction as none without Obsidian Sync",
+      syncEnv: { OBSIDIAN_SYNC: "false", SYNC_MODE: "pull-only" },
+      loggedSettings: { syncMode: "none", readOnlyMode: false },
+    },
+  ])("logs $label", async ({ syncEnv, loggedSettings }) => {
+    await stubStartupEnvironment()
+    for (const [name, value] of Object.entries(syncEnv)) vi.stubEnv(name, value)
+    const stopStartup = new Error("controlled stop")
+    vi.mocked(createSearchModels).mockRejectedValue(stopStartup)
+    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
+
+    await expect(startServer()).rejects.toBe(stopStartup)
+
+    expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
+      "config loaded",
+      // The line also logs every other feature's settings, which are not this test's concern.
+      expect.objectContaining(loggedSettings),
+    )
+  })
+
   describe("vault folder", () => {
     it("refuses a VAULT_PATH that does not exist, and creates nothing there", async () => {
       const parentFolder = await stubStartupEnvironment()
@@ -484,10 +511,16 @@ describe("bootstrapMemoryIfEnabled", () => {
     ])
   })
 
-  it("creates nothing in read-only mode — the vault stays untouched", async () => {
+  it.each([
+    { label: "in read-only mode", env: { READONLY_MODE: "true" } },
+    {
+      label: "when Obsidian Sync only pulls",
+      env: { OBSIDIAN_SYNC: "true", SYNC_MODE: "pull-only" },
+    },
+  ])("creates nothing $label — the vault stays untouched", async ({ env }) => {
     const vault = await createTempVault()
 
-    await bootstrapMemoryIfEnabled(loadConfig({ READONLY_MODE: "true" }), vault)
+    await bootstrapMemoryIfEnabled(loadConfig(env), vault)
 
     // The writable-server test above proves the same call would otherwise
     // create the folder, so an empty vault here can't be a silent no-op.

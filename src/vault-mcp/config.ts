@@ -190,6 +190,31 @@ const parseRerankerSettings = (env: Record<string, string | undefined>): Reranke
   }
 }
 
+/** The directions Obsidian Sync can run in, spelled as the Sync client's `--mode` takes them. */
+const SYNC_MODES = ["bidirectional", "pull-only", "mirror-remote"] as const
+
+type SyncMode = (typeof SYNC_MODES)[number]
+
+/** Reads SYNC_MODE, the direction init-setup-vault runs the Sync client in. That script stops the
+ *  boot when the mode fails to apply, so the client never runs in another one. An empty value is
+ *  two-way there too. */
+const readSyncMode = (env: Record<string, string | undefined>): SyncMode => {
+  return readBlankAsUnset(env, "SYNC_MODE").default("bidirectional").asEnum(SYNC_MODES)
+}
+
+/** True when the Sync client never uploads. Obsidian Sync then holds no copy of what an agent
+ *  writes, and a newer version from another device replaces it with no conflict copy. */
+const isOneWaySync = (syncMode: SyncMode | undefined): boolean => {
+  switch (syncMode) {
+    case "pull-only":
+    case "mirror-remote":
+      return true
+    case "bidirectional":
+    case undefined:
+      return false
+  }
+}
+
 // 32 hex characters carry 128 bits, past guessing. Every documented install
 // path generates 256 random bits: 64 hex characters, or 44 in base64. Length
 // stands in for randomness, which the server cannot measure.
@@ -397,7 +422,7 @@ export type VaultConfig = Readonly<{
    *  is hidden, the memory-review prompt is unregistered, memory bootstrap is
    *  skipped, and server metadata omits write references. Search-index and
    *  OAuth SQLite writes are unaffected — infrastructure, not vault writes.
-   *  Set via READONLY_MODE. */
+   *  Set via READONLY_MODE, and always true when syncMode is one-way. */
   readOnlyMode: boolean
   /** Individual tools hidden from registration — the per-tool escape hatch.
    *  Purely subtractive: it cannot re-enable a tool MEMORY_ENABLED,
@@ -522,6 +547,10 @@ export type VaultConfig = Readonly<{
   /** True when this is a `:remote` deploy with Obsidian Sync. Set by
    *  `ENV OBSIDIAN_SYNC=true` baked into the `:remote` Docker target. */
   obsidianSyncEnabled: boolean
+  /** The direction Obsidian Sync runs in, or undefined without Obsidian Sync.
+   *  "pull-only" and "mirror-remote" are one-way: nothing on the server is
+   *  uploaded. Set via SYNC_MODE. */
+  syncMode: SyncMode | undefined
   /** The SQLite file where the `:remote` image's Sync client lists the files it
    *  holds. init-first-sync sets SYNC_STATE_DB_PATH at boot, and this is
    *  undefined when it did not, as on the local image. It is not a setting for
@@ -555,7 +584,17 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
 
   const fileToolsEnabled = envVar.from(env).get("FILE_TOOLS_ENABLED").default("true").asBool()
 
-  const readOnlyMode = envVar.from(env).get("READONLY_MODE").default("false").asBool()
+  const obsidianSyncEnabled = envVar.from(env).get("OBSIDIAN_SYNC").default("false").asBool()
+  const syncStateDbPath = envVar.from(env).get("SYNC_STATE_DB_PATH").asString() || undefined
+
+  // The local image runs no Sync client, so a SYNC_MODE there means nothing.
+  const syncMode = obsidianSyncEnabled ? readSyncMode(env) : undefined
+
+  // An explicit READONLY_MODE=false can't keep write tools on in one-way sync:
+  // the compose files write false when the user sets nothing, so the two look
+  // the same here.
+  const readOnlySetting = envVar.from(env).get("READONLY_MODE").default("false").asBool()
+  const readOnlyMode = readOnlySetting || isOneWaySync(syncMode)
 
   const cimdEnabled = envVar.from(env).get("CIMD_ENABLED").default("true").asBool()
 
@@ -657,11 +696,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     .default("false")
     .asBool()
 
-  const obsidianSyncEnabled = envVar.from(env).get("OBSIDIAN_SYNC").default("false").asBool()
-  const syncStateDbPath = envVar.from(env).get("SYNC_STATE_DB_PATH").asString() || undefined
-
-  // A blank value turns the author default off, as unset does.
-  const authorProperty = envVar.from(env).get("AUTHOR_PROPERTY").asString()?.trim() || undefined
+  const authorProperty = readBlankAsUnset(env, "AUTHOR_PROPERTY").asString()
 
   return Object.freeze({
     memoryEnabled,
@@ -686,6 +721,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     maxPdfRenderPages,
     trashRetentionDays,
     obsidianSyncEnabled,
+    syncMode,
     syncStateDbPath,
     authorProperty,
   })

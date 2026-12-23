@@ -389,7 +389,8 @@ The memory layer is enabled by default. Set `MEMORY_ENABLED=false` in your
 server runs without it.
 
 When enabled, the server creates a memory folder (default: `About Me/`) with
-starter template files on first startup, and agents grow it from there. See
+starter template files on first startup, and agents grow it from there. A
+[read-only](#read-only-mode) server creates no folder. See
 [Memory](../../README.md#memory) in the main README for how the layer works,
 and [templates/memory](../../templates/memory/README.md) for the file format.
 
