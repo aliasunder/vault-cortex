@@ -570,14 +570,15 @@ only the start of a long note, whichever model you set.
 
 Once the [embedding model](#search-in-another-language) fits your language, a
 reranker that does too moves the notes that answer a search closer to the top.
-To use one in place of `RERANK_MODE=none`:
+Prefer a small one: a multilingual reranker can take two to seven times as long
+per search as the default, and 300 to 700 MB of memory. To use one in place of
+`RERANK_MODE=none`:
 
 1. Pick a cross-encoder from Hugging Face's
    [Transformers.js list](https://huggingface.co/models?library=transformers.js&pipeline_tag=text-ranking).
    It needs an `onnx/model_quantized.onnx` or `onnx/model.onnx` file, room for
    512 tokens and a single output score (one `id2label` entry in its
-   `config.json`). Prefer a small one: a multilingual model can take two to seven
-   times as long per search as the default, and 300 to 700 MB of memory.
+   `config.json`).
 2. Set it in your `.env`:
 
    ```bash
