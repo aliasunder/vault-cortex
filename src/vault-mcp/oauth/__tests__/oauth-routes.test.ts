@@ -2449,7 +2449,11 @@ describe("OAuth requests from other sites' pages", () => {
   it.each([
     {
       label: "a click in a web app",
-      headers: { "sec-fetch-site": "cross-site", "sec-fetch-user": "?1" },
+      headers: {
+        "sec-fetch-site": "cross-site",
+        "sec-fetch-user": "?1",
+        "sec-fetch-dest": "document",
+      },
     },
     { label: "a terminal or a desktop app", headers: { "sec-fetch-site": "none" } },
   ])("gives all 5 requests to a sign-in opened by $label", async ({ headers }) => {

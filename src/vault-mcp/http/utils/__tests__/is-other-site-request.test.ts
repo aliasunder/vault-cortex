@@ -57,6 +57,14 @@ const OTHER_SITE_REQUESTS: RequestCase[] = [
     headers: { "sec-fetch-site": "cross-site", "sec-fetch-dest": "document" },
   },
   {
+    label: "a frame a script steps back in its history, in Chrome",
+    headers: {
+      "sec-fetch-site": "cross-site",
+      "sec-fetch-user": "?1",
+      "sec-fetch-dest": "iframe",
+    },
+  },
+  {
     label: "an image on a sibling subdomain's page",
     headers: { "sec-fetch-site": "same-site", "sec-fetch-dest": "image" },
   },

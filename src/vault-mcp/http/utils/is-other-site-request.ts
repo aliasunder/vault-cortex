@@ -60,9 +60,14 @@ export const isOtherSiteRequest = ({
   if (isPreload) return true
 
   // A click opened this page, as a click on "Connect" in a web app opens
-  // /authorize. Safari never sends this header, so a click there counts as the
-  // page's own request.
-  const openedByClick = headers["sec-fetch-user"] === "?1"
+  // /authorize.
+  // - Safari never sends Sec-Fetch-User, so a click there counts as the page's
+  //   own request.
+  // - Chrome also sends it, with no click, when a script steps a frame back in
+  //   its history. No frame can show this server's pages, so a request for a
+  //   frame is never the person's.
+  const openedByClick =
+    headers["sec-fetch-user"] === "?1" && headers["sec-fetch-dest"] === "document"
 
   if (openedByClick) return false
 
