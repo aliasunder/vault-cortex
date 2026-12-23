@@ -19,7 +19,7 @@ services:
     # limit for a large one (see the guide's First start section).
     healthCheckPath: /healthz
     # A new image deploys only from "Manual Deploy" in the dashboard. This
-    # setting does not cover Blueprint syncs, which apply changes to this file.
+    # setting does not cover Blueprint syncs, which apply this file to the service.
     autoDeployTrigger: off
     disk:
       name: vault-cortex-storage
