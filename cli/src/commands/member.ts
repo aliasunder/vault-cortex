@@ -38,7 +38,6 @@ import {
   describeImageBeforeMemberSecrets,
   describeMemberAlreadyListed,
   describeMemberNotListed,
-  describeOtherStorageMemberChange,
   describeRemovalOutcome,
   describeUnreadMemberLine,
   memberOutcomeSucceeded,
@@ -49,6 +48,7 @@ import {
 import {
   buildDaemonUnavailableMessage,
   describeEnvFix,
+  describeOtherStorageRefusal,
   mcpUrlFor,
   type ComposeEvidence,
 } from "../rules/messages.js"
@@ -121,11 +121,13 @@ const resolveInstall = (
       }
     case "other-storage":
       prompts.error(
-        describeOtherStorageMemberChange({
+        describeOtherStorageRefusal({
+          command: "member",
           instanceName: initialized.instanceName,
           mode: initialized.mode,
           targetDir: initialized.targetDir,
           installVolumes: instanceVolumeMounts(initialized),
+          done: "nothing",
         }),
       )
       return undefined

@@ -37,7 +37,7 @@ export type InstallManager =
    */
   | { kind: "compose"; evidence: "container"; container: InstallContainer | undefined }
   /** No container at all, and a Compose file in the folder, which a CLI install's folder can hold too. */
-  | { kind: "compose"; evidence: "compose-file" }
+  | { kind: "compose"; evidence: "compose-file"; container: undefined }
   /**
    * A container that keeps its data somewhere other than the named volumes a
    * CLI run mounts (one volume, other volume names, a host folder), so
@@ -104,7 +104,9 @@ const resolveWithoutContainer = (
     case "found":
       return { kind: "compose", evidence: "container", container: undefined }
     case "none":
-      if (folderHoldsComposeFile(targetDir)) return { kind: "compose", evidence: "compose-file" }
+      if (folderHoldsComposeFile(targetDir)) {
+        return { kind: "compose", evidence: "compose-file", container: undefined }
+      }
       return { kind: "cli", container: undefined }
   }
 }

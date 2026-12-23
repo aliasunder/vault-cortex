@@ -131,7 +131,7 @@ const remoteContainerWith = (mounts: ReadonlyArray<InspectedMount>): InstallCont
 const remoteOtherStorageRefusal = (targetDir: string): string => {
   return (
     'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_vault_data at /vault, vault-cortex_mcp_data at /data, vault-cortex_obsidian_config at /home/obsidian/.config). Re-creating it on those volumes would start the server without that data, so Obsidian Sync would download the vault again, and every MCP client would have to sign in again. ' +
-    `Nothing was changed. To add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself, then remove the container and create it again with the command you first used. Don't use the CLI's start, restart or upgrade for this: each re-creates the container on the CLI's volumes. The setup guide shows the entry's form:\n` +
+    `Nothing was changed.\nTo add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself, then remove the container and create it again with the command you first used. The setup guide shows the entry's form:\n` +
     "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people"
   )
 }
@@ -140,7 +140,7 @@ const remoteOtherStorageRefusal = (targetDir: string): string => {
 const localOtherStorageRefusal = (targetDir: string): string => {
   return (
     'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_mcp_data at /data). Re-creating it on those volumes would start the server without that data, so the search index would rebuild, and every MCP client would have to sign in again. ' +
-    `Nothing was changed. To add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself, then remove the container and create it again with the command you first used. Don't use the CLI's start, restart or upgrade for this: each re-creates the container on the CLI's volumes. The setup guide shows the entry's form:\n` +
+    `Nothing was changed.\nTo add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself, then remove the container and create it again with the command you first used. The setup guide shows the entry's form:\n` +
     "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people"
   )
 }
@@ -764,6 +764,36 @@ describe("runMemberAdd on a running install", () => {
       `Could not take the quotes off the values in ${envFilePath}: EACCES: permission denied\n` +
         "Nothing was stopped or removed, so your current server, if any, is still running.\n" +
         "Fix what the error names (a folder you can't write to, a full disk), then start the server with:\n" +
+        `  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    ])
+    expect(scripted.warnings).toEqual([
+      LOOPBACK_NOTE,
+      "Added alex to .env, but the server was not re-created. The old container still runs with the old settings.\n" +
+        `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    ])
+  })
+
+  it("says the member is saved and the old container still runs when Docker can't list its ports", async () => {
+    const { targetDir, envFilePath } = makeInstall(localEnv())
+    const { docker, calls } = createMemberDocker({
+      lookups: [runningCli],
+      overrides: { publishedHostPorts: () => undefined },
+    })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberAdd(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchOk, outputIsTerminal: true },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(readFileSync(envFilePath, "utf8")).toBe(localEnv(`MEMBER_SECRETS=alex:${NEW_SECRET}`))
+    expect(calls).toEqual(["lookup:vault-cortex", "lookup:vault-cortex"])
+    expect(scripted.errors).toEqual([
+      "Docker did not say which ports its containers publish, so the CLI can't tell whether port 8000 is free.\n" +
+        "Your current server, if any, is still running.\n" +
+        "Check that Docker is working, then run:\n" +
         `  npx vault-cortex@latest restart --dir '${targetDir}'`,
     ])
     expect(scripted.warnings).toEqual([

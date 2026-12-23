@@ -12,11 +12,16 @@ import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { runInit } from "../init.js"
-import { LOCAL_IMAGE, type DockerRunner, type InstallFolder } from "../../adapters/docker.js"
+import {
+  type DockerRunner,
+  type InstallContainer,
+  type InstallFolder,
+} from "../../adapters/docker.js"
 import { parseEnvValues, readEnvInstanceName } from "../../rules/env-values.js"
 
 import {
   COMPOSE_MANAGEMENT_LEAD,
+  cliContainer,
   createRecordingDocker,
   mountedVaultPath,
   createScriptedPrompts,
@@ -868,7 +873,7 @@ describe("runInit remote flow", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        docker: dockerDaemonOnly,
+        docker: dockerReadyEmptyHost,
         fetchFn: fetchNever,
       },
     )
@@ -1097,7 +1102,7 @@ describe("runInit remote flow", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        docker: dockerDaemonOnly,
+        docker: dockerReadyEmptyHost,
         fetchFn,
       },
     )
@@ -1158,7 +1163,7 @@ describe("runInit remote flow", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        docker: dockerDaemonOnly,
+        docker: dockerReadyEmptyHost,
         fetchFn,
       },
     )
@@ -1210,7 +1215,7 @@ describe("runInit remote flow", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        docker: dockerDaemonOnly,
+        docker: dockerReadyEmptyHost,
         fetchFn: createObsidianAccountFetch("captured-token").fetchFn,
       },
     )
@@ -1244,7 +1249,7 @@ describe("runInit remote flow", () => {
 
     const exitCode = await runInit(
       { mode: "remote", dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerDaemonOnly, fetchFn },
+      { prompts: scripted.prompts, docker: dockerReadyEmptyHost, fetchFn },
     )
 
     expect(exitCode).toBe(0)
@@ -1821,7 +1826,7 @@ describe("runInit remote encryption password", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        docker: dockerDaemonOnly,
+        docker: dockerReadyEmptyHost,
         fetchFn: fetchNever,
       },
     )
@@ -2050,7 +2055,7 @@ describe("runInit sync-token auto-capture fallback", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        docker: dockerDaemonOnly,
+        docker: dockerReadyEmptyHost,
         fetchFn: fetchSigninError,
       },
     )
@@ -2403,12 +2408,13 @@ describe("runInit health-timeout returns starting status", () => {
 const dockerWithExisting = (existingNames: ReadonlyArray<string>): DockerRunner => {
   return {
     ...dockerDaemonOnly,
-    findContainer: (instanceName) => {
+    lookUpInstallContainer: (instanceName) => {
       return existingNames.includes(instanceName)
-        ? { id: instanceName, image: LOCAL_IMAGE }
-        : undefined
+        ? { kind: "found", container: cliContainer(instanceName, { id: instanceName }) }
+        : { kind: "none" }
     },
-    volumeExists: (volumeName) => existingNames.includes(volumeName),
+    lookUpComposeProjectReading: () => "none",
+    listVolumeNames: () => existingNames,
   }
 }
 
@@ -2454,7 +2460,7 @@ const NAME_QUESTION = "Name for this install (lowercase letters, digits, - and _
 const PORT_QUESTION = "Host port for the server:"
 const nameCheckSkippedWarning = (instanceName: string): string => {
   return (
-    `Docker isn't running, so init can't check whether another install on this machine already uses the name "${instanceName}".\n` +
+    `Docker didn't answer, so init couldn't check whether another install on this machine already uses the name "${instanceName}".\n` +
     "If one does, give this install its own INSTANCE_NAME and PORT in its .env before you start it."
   )
 }
@@ -2955,8 +2961,10 @@ describe("runInit when the instance name is already in use", () => {
     ])
     const docker: DockerRunner = {
       ...dockerWithExisting([]),
-      findContainer: (instanceName) => {
-        return instanceName === "vault-cortex" ? { id: "db", image: "postgres:16" } : undefined
+      lookUpInstallContainer: (instanceName) => {
+        return instanceName === "vault-cortex"
+          ? { kind: "found", container: cliContainer(instanceName, { image: "postgres:16" }) }
+          : { kind: "none" }
       },
     }
 
@@ -2988,8 +2996,10 @@ describe("runInit when the instance name is already in use", () => {
     const scripted = createScriptedPrompts()
     const docker: DockerRunner = {
       ...dockerWithExisting([]),
-      findContainer: (instanceName) => {
-        return instanceName === "work" ? { id: "db", image: "postgres:16" } : undefined
+      lookUpInstallContainer: (instanceName) => {
+        return instanceName === "work"
+          ? { kind: "found", container: cliContainer(instanceName, { image: "postgres:16" }) }
+          : { kind: "none" }
       },
     }
 
@@ -3022,9 +3032,9 @@ describe("runInit when the instance name is already in use", () => {
     const recording = createRecordingDocker()
     const docker: DockerRunner = {
       ...recording.docker,
-      findContainer: (instanceName) => {
+      lookUpInstallContainer: (instanceName) => {
         recording.calls.push(`inspect:${instanceName}`)
-        return { id: "db", image: "postgres:16" }
+        return { kind: "found", container: cliContainer(instanceName, { image: "postgres:16" }) }
       },
     }
 
@@ -4029,19 +4039,33 @@ describe("runInit re-run keeps the instance identity", () => {
 })
 
 describe("runInit names the installs already on the machine", () => {
+  /** The default-named local install, with the folder its labels record. */
+  const localInstallContainer = (installFolder: InstallFolder | undefined): InstallContainer => {
+    return cliContainer("vault-cortex", {
+      installFolder,
+      mounts: [
+        { type: "bind", name: "", destination: "/vault" },
+        { type: "volume", name: "vault-cortex_mcp_data", destination: "/data" },
+      ],
+    })
+  }
+
   const listingOneInstall = (
     installFolder: InstallFolder | undefined,
   ): DockerRunner["listContainers"] => {
-    return () => [
-      {
-        name: "vault-cortex",
-        image: LOCAL_IMAGE,
-        state: "running",
-        hostPort: 8000,
-        installFolder,
-        mounts: [{ type: "bind", name: "", destination: "/vault" }],
+    return () => [localInstallContainer(installFolder)]
+  }
+
+  /** A host whose default name that install's container holds, and where every other name is free. */
+  const dockerHoldingDefaultName = (installFolder: InstallFolder | undefined): DockerRunner => {
+    return {
+      ...dockerReadyEmptyHost,
+      lookUpInstallContainer: (instanceName) => {
+        return instanceName === "vault-cortex"
+          ? { kind: "found", container: localInstallContainer(installFolder) }
+          : { kind: "none" }
       },
-    ]
+    }
   }
 
   it("names the existing install's manager and folder in the name-in-use question", async () => {
@@ -4051,10 +4075,7 @@ describe("runInit names the installs already on the machine", () => {
       { mode: "local", vaultPath: makeVault(), dir: makeTargetDir() },
       {
         prompts: scripted.prompts,
-        docker: {
-          ...dockerWithExisting(["vault-cortex"]),
-          listContainers: listingOneInstall({ managedBy: "cli", path: "/home/jane/vault-cortex" }),
-        },
+        docker: dockerHoldingDefaultName({ managedBy: "cli", path: "/home/jane/vault-cortex" }),
         fetchFn: fetchNever,
       },
     )
@@ -4062,7 +4083,7 @@ describe("runInit names the installs already on the machine", () => {
     expect(exitCode).toBe(0)
     expect(scripted.asked[0]).toBe(
       'An install named "vault-cortex" already exists on this machine, as a CLI install in /home/jane/vault-cortex.\n' +
-        "To use that install instead, press Ctrl-C and use that folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
+        "To use that install instead, press Ctrl-C and pass that folder with --dir.\n" +
         "What should this install do?",
     )
   })
@@ -4074,15 +4095,45 @@ describe("runInit names the installs already on the machine", () => {
       { mode: "local", vaultPath: makeVault(), dir: makeTargetDir() },
       {
         prompts: scripted.prompts,
-        docker: {
-          ...dockerWithExisting(["vault-cortex"]),
-          listContainers: listingOneInstall(undefined),
-        },
+        docker: dockerHoldingDefaultName(undefined),
         fetchFn: fetchNever,
       },
     )
 
     expect(scripted.asked[0]).toBe(IN_USE_QUESTION)
+  })
+
+  it("offers no reuse of a name a Compose container holds, and says how to use that install or its data", async () => {
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts(["work", "8001", [], false])
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: dockerHoldingDefaultName({ managedBy: "compose", path: "/srv/vault-cortex" }),
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.warnings).toEqual([
+      'An install named "vault-cortex" already exists on this machine, as a Compose install in /srv/vault-cortex, so this install needs another name.\n' +
+        "To use that install instead, press Ctrl-C.\n" +
+        `${COMPOSE_MANAGEMENT_LEAD}${LOCAL_GUIDE_LINE}\n` +
+        "To set up the same vault with the CLI and reuse its data, press Ctrl-C, stop that project with docker compose down, then run init again.",
+    ])
+    expect(scripted.asked).toEqual([
+      NAME_QUESTION,
+      PORT_QUESTION,
+      "Any optional settings to change? (press enter to skip)",
+      "Start the server now?",
+    ])
+    expect(readIdentityLines(targetDir)).toEqual([
+      "PUBLIC_URL=http://localhost:8001",
+      "INSTANCE_NAME=work",
+      "PORT=8001",
+    ])
   })
 
   it("names the other installs before setting up a new one under a free name", async () => {
@@ -4127,23 +4178,31 @@ describe("runInit names the installs already on the machine", () => {
     ])
   })
 
-  it("reads no volume names, since leftover data volumes have no folder to go back to", async () => {
+  it("asks Docker about the name once, and names no install for another name's leftover volumes", async () => {
     const targetDir = makeTargetDir()
-    const listContainers = vi.fn(() => [])
+    const lookUpInstallContainer = vi.fn(dockerReadyEmptyHost.lookUpInstallContainer)
     const listVolumeNames = vi.fn(() => ["old_mcp_data"])
-    const scripted = createScriptedPrompts([[], false])
+    const listContainers = vi.fn(() => [])
+    const scripted = createScriptedPrompts()
 
+    // --yes starts nothing, so every read here belongs to the identity step.
     await runInit(
-      { mode: "local", vaultPath: makeVault(), dir: targetDir, instanceName: "work" },
+      { mode: "local", vaultPath: makeVault(), dir: targetDir, instanceName: "work", yes: true },
       {
         prompts: scripted.prompts,
-        docker: { ...dockerReadyEmptyHost, listContainers, listVolumeNames },
+        docker: {
+          ...dockerReadyEmptyHost,
+          lookUpInstallContainer,
+          listVolumeNames,
+          listContainers,
+        },
         fetchFn: fetchNever,
       },
     )
 
+    expect(lookUpInstallContainer.mock.calls).toEqual([["work"]])
+    expect(listVolumeNames).toHaveBeenCalledTimes(1)
     expect(listContainers).toHaveBeenCalledTimes(1)
-    expect(listVolumeNames).not.toHaveBeenCalled()
     expect(scripted.logs).toEqual([
       `${join(targetDir, ".env")} — created`,
       "Generated MCP auth token (saved to .env).",
@@ -4167,5 +4226,211 @@ describe("runInit names the installs already on the machine", () => {
 
     expect(exitCode).toBe(0)
     expect(listContainers).not.toHaveBeenCalled()
+  })
+})
+
+describe("runInit when Docker can't say whether the name is taken", () => {
+  const uncheckedStartWarning = (instanceName: string, targetDir: string): string => {
+    return (
+      `Nothing was started, because Docker didn't answer when init checked the name "${instanceName}", and a start replaces a container that already has it.\n` +
+      "Check that no other install uses the name, then start the server:\n" +
+      "  npx vault-cortex@latest list\n" +
+      `  npx vault-cortex@latest start --dir '${targetDir}'`
+    )
+  }
+
+  it.each([
+    {
+      label: "the container lookup can't be read",
+      unread: { lookUpInstallContainer: () => ({ kind: "unknown" as const }) },
+    },
+    { label: "the volumes can't be listed", unread: { listVolumeNames: () => undefined } },
+  ])("saves the name with a warning and starts nothing when $label", async ({ unread }) => {
+    const targetDir = makeTargetDir()
+    const dockerRun = vi.fn(() => true)
+    const stopAndRemoveContainer = vi.fn(() => true)
+    // No answer for a start question: asking one fails the test.
+    const scripted = createScriptedPrompts([[]])
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: targetDir, instanceName: "work" },
+      {
+        prompts: scripted.prompts,
+        docker: { ...dockerReadyEmptyHost, dockerRun, stopAndRemoveContainer, ...unread },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.warnings).toEqual([
+      nameCheckSkippedWarning("work"),
+      uncheckedStartWarning("work", targetDir),
+    ])
+    expect(readIdentityLines(targetDir)).toEqual([
+      "PUBLIC_URL=http://localhost:8000",
+      "INSTANCE_NAME=work",
+      "PORT=8000",
+    ])
+    expect(dockerRun).not.toHaveBeenCalled()
+    expect(stopAndRemoveContainer).not.toHaveBeenCalled()
+  })
+
+  it("starts nothing though Docker answers again by the start offer", async () => {
+    const targetDir = makeTargetDir()
+    const recording = createRecordingDocker()
+    const lookUpInstallContainer = vi
+      .fn(recording.docker.lookUpInstallContainer)
+      .mockReturnValueOnce({ kind: "unknown" })
+    const scripted = createScriptedPrompts([[]])
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: { ...recording.docker, lookUpInstallContainer },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(recording.calls).toEqual([])
+    expect(scripted.warnings).toEqual([
+      nameCheckSkippedWarning("vault-cortex"),
+      uncheckedStartWarning("vault-cortex", targetDir),
+    ])
+  })
+
+  it("accepts a typed name it can't check, with the warning, and starts nothing", async () => {
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts(["own-name", "work", "8001", []])
+    const lookUpInstallContainer: DockerRunner["lookUpInstallContainer"] = (instanceName) => {
+      return instanceName === "work"
+        ? { kind: "unknown" }
+        : dockerWithExisting(["vault-cortex"]).lookUpInstallContainer(instanceName)
+    }
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: { ...dockerReadyEmptyHost, lookUpInstallContainer },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.warnings).toEqual([
+      nameCheckSkippedWarning("work"),
+      uncheckedStartWarning("work", targetDir),
+    ])
+    expect(readIdentityLines(targetDir)).toEqual([
+      "PUBLIC_URL=http://localhost:8001",
+      "INSTANCE_NAME=work",
+      "PORT=8001",
+    ])
+  })
+})
+
+describe("runInit's start offer on an install the CLI does not run", () => {
+  /** A local install's .env and an answer script that re-runs setup over it. */
+  const writeExistingInstall = (): { vaultDir: string; targetDir: string } => {
+    const vaultDir = makeVault()
+    const targetDir = makeTargetDir()
+    mkdirSync(targetDir, { recursive: true })
+    writeFileSync(
+      join(targetDir, ".env"),
+      `MCP_AUTH_TOKEN=old\nVAULT_PATH=${vaultDir}\nPUBLIC_URL=http://localhost:8000\n`,
+    )
+    return { vaultDir, targetDir }
+  }
+
+  const RERUN_ANSWERS = [
+    true, // re-run setup anyway
+    [], // no optional settings
+    true, // overwrite the existing file
+  ]
+
+  it("prints Compose's way to start in place of the offer, and names it in the connect message", async () => {
+    const { vaultDir, targetDir } = writeExistingInstall()
+    const recording = createRecordingDocker()
+    const scripted = createScriptedPrompts(RERUN_ANSWERS)
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: vaultDir, dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: {
+          ...recording.docker,
+          lookUpInstallContainer: (instanceName) => ({
+            kind: "found",
+            container: cliContainer(instanceName, {
+              installFolder: { managedBy: "compose", path: targetDir },
+            }),
+          }),
+        },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.errors).toEqual([
+      "Docker Compose runs this install, so the CLI leaves it alone. Nothing was changed.\n" +
+        "To start the server, run this with the Compose files and options you started it with:\n" +
+        "  docker compose up -d\n" +
+        "Setup guide: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#updating\n" +
+        "To have the CLI run it instead, stop the project with docker compose down and the same files and options, then run:\n" +
+        `  npx vault-cortex@latest start --dir '${targetDir}'`,
+    ])
+    expect(recording.calls).toEqual([])
+    expect(scripted.prints[0]).toContain(
+      "Start the server with Docker Compose, as the lines above show:\n  docker compose up -d\n",
+    )
+  })
+
+  it("points the connect message at the refusal for a container on other storage", async () => {
+    const { vaultDir, targetDir } = writeExistingInstall()
+    const recording = createRecordingDocker()
+    const scripted = createScriptedPrompts(RERUN_ANSWERS)
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: vaultDir, dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: {
+          ...recording.docker,
+          lookUpInstallContainer: (instanceName) => ({
+            kind: "found",
+            container: cliContainer(instanceName, { mounts: [] }),
+          }),
+        },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(recording.calls).toEqual([])
+    expect(scripted.prints[0]).toContain("\nStart the server as the lines above show.\n")
+  })
+
+  it("warns beside a Compose file, and its question defaults to no", async () => {
+    const targetDir = makeTargetDir()
+    mkdirSync(targetDir, { recursive: true })
+    writeFileSync(join(targetDir, "docker-compose.yml"), "services: {}\n")
+    const scripted = createScriptedPrompts([[], false])
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerReadyEmptyHost, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.warnings).toEqual([
+      `${targetDir} holds a Docker Compose file. Starting here makes the CLI run this install, and docker compose up then fails on the container's name or its port.\n` +
+        "To go back to Compose, stop the CLI's container first:\n" +
+        `  npx vault-cortex@latest down --dir '${targetDir}'`,
+    ])
+    expect(scripted.confirmCalls).toEqual([
+      { message: "Start the server now with the CLI?", initialValue: false },
+    ])
   })
 })

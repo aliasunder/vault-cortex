@@ -18,12 +18,12 @@ import {
   buildDaemonUnavailableMessage,
   buildLocalConnectMessage,
   buildRemoteConnectMessage,
+  describeUncheckedNameStart,
   vaultCortexCommand,
-  type StartStatus,
+  type StartOfferStatus,
 } from "../rules/messages.js"
 import { containerStart } from "../steps/container-start.js"
 import {
-  classifyInstanceContainer,
   DEFAULT_TARGET_DIR,
   describeInstallFolderProblem,
   resolveDeployment,
@@ -218,6 +218,24 @@ const describeModeMismatch = (params: { targetDir: string; mode: Mode }): string
 }
 
 /**
+ * The absolute install folder, from --dir or the prompt, or undefined after
+ * reporting why init can't use it.
+ */
+const resolveInitTarget = async (
+  params: { requestedDir: string | undefined; mode: Mode },
+  prompts: Prompts,
+): Promise<string | undefined> => {
+  const { requestedDir, mode } = params
+  const targetDir = resolveTargetDir(requestedDir ?? (await askTargetDir(prompts)))
+  const targetDirProblem =
+    describeInstallFolderProblem(targetDir) ?? describeModeMismatch({ targetDir, mode })
+
+  if (!targetDirProblem) return targetDir
+  prompts.error(targetDirProblem)
+  return undefined
+}
+
+/**
  * Re-init guard, fired the moment the target dir is known (prompt answer or
  * --dir flag): an existing .env there means a live deployment, so the flow
  * checks intent before any further questions are spent — re-running init over
@@ -275,14 +293,35 @@ const writeGeneratedEnv = async (
 }
 
 /**
- * Offers to start the container, walking a gate ladder where each failed
- * gate degrades to instructions instead of an error: daemon running → no
- * other image's container holds the name → user consents → the shared start
- * sequence. It calls start, not recreate, because init prints the outcome in
- * its connect message, setup mode included. Returns the start sequence's
- * outcome (StartStatus), or "not-started" when a gate failed.
+ * The start offer's question. docker run refuses a name an existing container
+ * already holds, so a yes replaces that container the way `start` does, and
+ * the question says so.
  */
-const offerDockerRun = async (deployment: Deployment, deps: InitDeps): Promise<StartStatus> => {
+const buildStartQuestion = (params: {
+  instanceName: string
+  hasContainer: boolean
+  besideComposeFile: boolean
+}): string => {
+  const { instanceName, hasContainer, besideComposeFile } = params
+
+  if (besideComposeFile) return "Start the server now with the CLI?"
+  if (!hasContainer) return "Start the server now?"
+  return `Start the server now? This stops and replaces the existing "${instanceName}" container. Its data volumes are kept.`
+}
+
+/**
+ * Offers to start the container, walking a gate ladder where each failed
+ * gate degrades to instructions instead of an error: daemon running → the name
+ * was checked for another install → the CLI may run the install → user consents → the shared start sequence. It calls
+ * start, not recreate, because init prints the outcome in its connect message,
+ * setup mode included. Returns the start sequence's outcome, "not-started"
+ * when a gate failed, or the refusal that start would repeat.
+ */
+const offerDockerRun = async (
+  params: { deployment: Deployment; nameChecked: boolean },
+  deps: InitDeps,
+): Promise<StartOfferStatus> => {
+  const { deployment, nameChecked } = params
   const { targetDir, instanceName } = deployment
   const { prompts, docker } = deps
   const daemonStatus = docker.daemonStatus()
@@ -296,26 +335,34 @@ const offerDockerRun = async (deployment: Deployment, deps: InitDeps): Promise<S
     )
     return "not-started"
   }
-  const instanceContainer = classifyInstanceContainer(
-    { instanceName, envFilePath: deployment.envFilePath },
-    { prompts, docker },
+  // Docker can answer by now, but the question below would then offer to
+  // replace a container init never showed, and enter accepts it.
+  if (!nameChecked) {
+    prompts.warn(describeUncheckedNameStart({ instanceName, targetDir }))
+    return "not-started"
+  }
+  const managerCheck = containerStart.checkManager(
+    { deployment, command: "start", done: "nothing" },
+    deps,
   )
 
-  // classifyInstanceContainer has already printed the refusal.
-  if (instanceContainer.kind === "foreign") return "not-started"
-  // docker run refuses a name an existing container already holds, so a yes
-  // replaces that container the way `start` does, and the question says so.
-  const startQuestion =
-    instanceContainer.kind === "own"
-      ? `Start the server now? This stops and replaces the existing "${instanceName}" container. Its data volumes are kept.`
-      : "Start the server now?"
-  const startNow = await prompts.confirm(startQuestion, true)
+  // checkManager has already printed the refusal.
+  if (managerCheck.kind === "refused") {
+    return managerCheck.reason === "unresolved" ? "not-started" : managerCheck.reason
+  }
+  const { container, besideComposeFile } = managerCheck
+  // Beside a Compose file, enter keeps Compose in charge: the warning above
+  // the question would not stop someone who presses enter without reading it.
+  const startNow = await prompts.confirm(
+    buildStartQuestion({ instanceName, hasContainer: Boolean(container), besideComposeFile }),
+    !besideComposeFile,
+  )
 
   if (!startNow) return "not-started"
   return containerStart.start(
     {
       deployment,
-      instanceContainer,
+      container,
       healthWaitLabel: "Waiting for the server to come up (first run may take a moment)",
     },
     deps,
@@ -331,16 +378,10 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
   const vaultPath = await resolveVaultPath(flags, { prompts, platform })
 
   if (!vaultPath) return 1
-  const requestedTargetDir =
-    flags.dir ?? (flags.yes ? DEFAULT_TARGET_DIR : await askTargetDir(prompts))
-  const targetDir = resolveTargetDir(requestedTargetDir)
-  const targetDirProblem =
-    describeInstallFolderProblem(targetDir) ?? describeModeMismatch({ targetDir, mode: "local" })
+  const requestedDir = flags.dir ?? (flags.yes ? DEFAULT_TARGET_DIR : undefined)
+  const targetDir = await resolveInitTarget({ requestedDir, mode: "local" }, prompts)
 
-  if (targetDirProblem) {
-    prompts.error(targetDirProblem)
-    return 1
-  }
+  if (!targetDir) return 1
 
   // --yes skips the guard: it's non-interactive by contract, and its own
   // conflict policy (refuse to overwrite, exit 1) already protects the dir.
@@ -410,9 +451,9 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
   const { instanceName, publicUrl } = deployment
 
   // --yes is for scripts/CI, so it never starts Docker.
-  const startStatus: StartStatus = flags.yes
+  const startStatus: StartOfferStatus = flags.yes
     ? "not-started"
-    : await offerDockerRun(deployment, deps)
+    : await offerDockerRun({ deployment, nameChecked: identityResult.nameChecked }, deps)
   prompts.print(
     buildLocalConnectMessage({
       targetDir,
@@ -434,15 +475,9 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
 const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> => {
   const { prompts, fetchFn } = deps
 
-  const requestedTargetDir = flags.dir ?? (await askTargetDir(prompts))
-  const targetDir = resolveTargetDir(requestedTargetDir)
-  const targetDirProblem =
-    describeInstallFolderProblem(targetDir) ?? describeModeMismatch({ targetDir, mode: "remote" })
+  const targetDir = await resolveInitTarget({ requestedDir: flags.dir, mode: "remote" }, prompts)
 
-  if (targetDirProblem) {
-    prompts.error(targetDirProblem)
-    return 1
-  }
+  if (!targetDir) return 1
 
   const continueReinit = await confirmReinitOverExistingEnv(targetDir, prompts)
 
@@ -520,7 +555,10 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
 
   // Started without a Sync token in .env, the container keeps a login saved
   // on its volume, or serves its sign-in page; the closing message covers both.
-  const startStatus = await offerDockerRun(deployment, deps)
+  const startStatus = await offerDockerRun(
+    { deployment, nameChecked: identityResult.nameChecked },
+    deps,
+  )
   prompts.print(
     buildRemoteConnectMessage({
       targetDir,

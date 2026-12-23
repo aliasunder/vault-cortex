@@ -114,9 +114,6 @@ export type PublishedPort = {
   running: boolean
 }
 
-/** The container that holds an install's name. */
-export type FoundContainer = { id: string; image: string }
-
 /** One mount of a container, under the JSON keys Docker and Podman both print. */
 export type InspectedMount = {
   /** "bind" or "volume" (others pass through as printed). */
@@ -192,13 +189,8 @@ export type DockerRunner = {
    */
   stopAndRemoveContainer: (nameOrId: string) => boolean
   /**
-   * The container with this exact name, running or stopped: its full ID and
-   * the image it was created from. Undefined when no container has the name.
-   */
-  findContainer: (instanceName: string) => FoundContainer | undefined
-  /**
-   * The container with this exact name, with its state, image and manager. Unlike
-   * findContainer, a failed or unreadable answer is "unknown", never "none".
+   * The container with this exact name, with its state, image and manager. A
+   * failed or unreadable answer is "unknown", never "none".
    */
   lookUpInstallContainer: (instanceName: string) => InstallContainerLookup
   /**
@@ -212,8 +204,6 @@ export type DockerRunner = {
    * names the folder's .env. "unknown" when Docker's answer can't be read.
    */
   lookUpComposeProjectReading: (installDir: string) => ComposeProjectLookup
-  /** True when a named volume exists. */
-  volumeExists: (volumeName: string) => boolean
   /**
    * Host ports that existing containers publish, stopped ones included: one
    * entry per container and port. Undefined unless the runtime accounts for
@@ -500,34 +490,6 @@ export const classifyDaemonStatus = (spawnResult: {
  * Docker prints it with a leading slash; Podman and nerdctl print it bare.
  */
 const readContainerName = (inspectedName: string): string => inspectedName.replace(/^\//, "")
-
-/** Whether the name `docker container inspect` printed is this name. */
-export const isContainerNamed = (params: {
-  inspectedName: string
-  instanceName: string
-}): boolean => {
-  const { inspectedName, instanceName } = params
-  return readContainerName(inspectedName.trim()) === instanceName
-}
-
-/**
- * Go template that prints a container's name, image and full ID:
- * "/work ghcr.io/aliasunder/vault-cortex:latest 3f9c…".
- */
-const NAME_IMAGE_AND_ID_FORMAT = "{{.Name}} {{.Config.Image}} {{.Id}}"
-
-/** Reads NAME_IMAGE_AND_ID_FORMAT output, or undefined when it names another container. */
-export const parseFoundContainer = (params: {
-  inspectOutput: string
-  instanceName: string
-}): FoundContainer | undefined => {
-  const [inspectedName, image, id] = params.inspectOutput.trim().split(/\s+/)
-
-  if (!image || !id || !isContainerNamed({ inspectedName, instanceName: params.instanceName })) {
-    return undefined
-  }
-  return { id, image }
-}
 
 /**
  * Go template that prints a container's full ID, its name, whether it runs,
@@ -1063,21 +1025,6 @@ export const createDockerRunner = (): DockerRunner => ({
   stopAndRemoveContainer: (nameOrId) => {
     return spawnSync("docker", ["rm", "-f", nameOrId]).status === 0
   },
-  // The printed name is compared because Docker falls back to container-ID
-  // prefixes, so an all-hex name ("2025") could match another container.
-  // It takes no timeout because callers read undefined as no container, so a
-  // timed-out read would let `down` report nothing to stop. Waiting on a hung
-  // Docker removes nothing.
-  findContainer: (instanceName) => {
-    const inspectResult = spawnSync(
-      "docker",
-      ["container", "inspect", "--format", NAME_IMAGE_AND_ID_FORMAT, instanceName],
-      { encoding: "utf8" },
-    )
-
-    if (inspectResult.status !== 0) return undefined
-    return parseFoundContainer({ inspectOutput: inspectResult.stdout, instanceName })
-  },
   lookUpInstallContainer: (instanceName) => {
     const inspectResult = runContainerInspect({
       format: INSTALL_CONTAINER_FORMAT,
@@ -1113,9 +1060,6 @@ export const createDockerRunner = (): DockerRunner => ({
 
     if (workingDirLookup !== "none") return workingDirLookup
     return lookUpComposeEnvFileLabels(folderPaths.map((folderPath) => join(folderPath, ".env")))
-  },
-  volumeExists: (volumeName) => {
-    return spawnSync("docker", ["volume", "inspect", volumeName]).status === 0
   },
   publishedHostPorts: () => {
     const containerIds = listContainerIds()

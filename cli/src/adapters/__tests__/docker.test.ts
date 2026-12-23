@@ -23,10 +23,8 @@ import {
   classifyDaemonStatus,
   createDockerRunner,
   envFileLabelsName,
-  isContainerNamed,
   LOCAL_IMAGE,
   mergeTimestampedLogLines,
-  parseFoundContainer,
   parseContainerState,
   parseImageCreatedAt,
   parseInstallContainerLookup,
@@ -798,47 +796,6 @@ describe("parsePublishedHostPorts", () => {
   ])("gives no answer when $label", ({ exitStatus, stdout, stderr }) => {
     expect(
       parsePublishedHostPorts({ containerIds: ["aa11", "bb22"], exitStatus, stdout, stderr }),
-    ).toBeUndefined()
-  })
-})
-
-describe("isContainerNamed", () => {
-  it.each([
-    { label: "Docker's slash-prefixed name", inspectedName: "/2025\n" },
-    { label: "Podman's bare name", inspectedName: "2025\n" },
-  ])("matches $label", ({ inspectedName }) => {
-    expect(isContainerNamed({ inspectedName, instanceName: "2025" })).toBe(true)
-  })
-
-  it("rejects a container that inspect found by an ID prefix", () => {
-    expect(
-      isContainerNamed({ inspectedName: "/remote-boot-relative-index-db\n", instanceName: "2025" }),
-    ).toBe(false)
-  })
-})
-
-describe("parseFoundContainer", () => {
-  it("reads the image and ID of the container with the exact name", () => {
-    expect(
-      parseFoundContainer({
-        inspectOutput: "/work ghcr.io/aliasunder/vault-cortex:remote 3f9c2b\n",
-        instanceName: "work",
-      }),
-    ).toEqual({ id: "3f9c2b", image: "ghcr.io/aliasunder/vault-cortex:remote" })
-  })
-
-  it("returns undefined for a container that inspect found by an ID prefix", () => {
-    expect(
-      parseFoundContainer({
-        inspectOutput: "/remote-boot-relative-index-db postgres:16 2025ab\n",
-        instanceName: "2025",
-      }),
-    ).toBeUndefined()
-  })
-
-  it("returns undefined when the output has no ID", () => {
-    expect(
-      parseFoundContainer({ inspectOutput: "/work postgres:16\n", instanceName: "work" }),
     ).toBeUndefined()
   })
 })

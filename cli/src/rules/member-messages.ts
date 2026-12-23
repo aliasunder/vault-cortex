@@ -2,11 +2,13 @@
  *  instructions, the hand-off a new member is sent and each command's
  *  outcome), and the outcome type whose kind decides the exit code. */
 
-import type { DaemonStatus, InstallVolumeMount, Mode } from "../adapters/docker.js"
+import type { DaemonStatus, Mode } from "../adapters/docker.js"
 import type { ComposeFormProblem } from "./compose-env-form.js"
 import {
   SETUP_GUIDE_URLS,
+  SHARING_SECTION,
   buildContainerRemovalFailedMessage,
+  describeUnavailableDocker,
   paint,
   quoteForShell,
   vaultCortexCommand,
@@ -18,9 +20,6 @@ const MEMBER_NAME_PLACEHOLDER = "<name>"
 
 /** The guides' Restart section, whose note says how a Compose install applies a changed .env. */
 const RESTART_SECTION = "#restart"
-
-/** The guides' section on giving each person their own member secret. */
-const SHARING_SECTION = "#sharing-a-vault-with-several-people"
 
 /** What a second inspect finds of the old container after a start that did not run. */
 export type OldContainerState = "running" | "stopped" | "gone" | "unknown"
@@ -167,37 +166,6 @@ export const describeComposeMemberRemoval = (params: {
   )
 }
 
-/** What a server re-created on empty CLI volumes loses, by mode: a local install's vault is a host folder, which it keeps. */
-const describeDataLostOnEmptyVolumes = (mode: Mode): string => {
-  switch (mode) {
-    case "local":
-      return "the search index would rebuild, and every MCP client would have to sign in again"
-    case "remote":
-      return "Obsidian Sync would download the vault again, and every MCP client would have to sign in again"
-  }
-}
-
-/**
- * The refusal of a member change, before anything is written, on a container
- * that keeps its data somewhere other than the named volumes a CLI
- * re-creation would mount, such as the remote guide's single-volume layout.
- */
-export const describeOtherStorageMemberChange = (params: {
-  instanceName: string
-  mode: Mode
-  targetDir: string
-  installVolumes: ReadonlyArray<InstallVolumeMount>
-}): string => {
-  const { instanceName, mode, targetDir, installVolumes } = params
-  const volumeList = installVolumes
-    .map((volumeMount) => `${volumeMount.name} at ${volumeMount.mountPath}`)
-    .join(", ")
-  return (
-    `The container named "${instanceName}" keeps its data somewhere other than the volumes the CLI uses (${volumeList}). Re-creating it on those volumes would start the server without that data, so ${describeDataLostOnEmptyVolumes(mode)}. Nothing was changed. To add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself, then remove the container and create it again with the command you first used. Don't use the CLI's start, restart or upgrade for this: each re-creates the container on the CLI's volumes. The setup guide shows the entry's form:\n` +
-    `  ${SETUP_GUIDE_URLS[mode]}${SHARING_SECTION}`
-  )
-}
-
 /** Why the CLI can't tell whether it or Docker Compose runs the install: Docker is unavailable, or no container holds the install's name. */
 export type UnknownManagerCause = "docker-unavailable" | "no-container"
 
@@ -285,18 +253,6 @@ export const describeComposeFormRefusal = (params: {
 }): string => {
   const { problem, targetDir } = params
   return `${describeComposeFormProblem({ problem, targetDir })} Nothing was changed.\n${describeComposeFormRemedy(params)}`
-}
-
-/** The clause `member add`'s outcome uses to say why Docker is unavailable. */
-const describeUnavailableDocker = (daemonStatus: Exclude<DaemonStatus, "running">): string => {
-  switch (daemonStatus) {
-    case "not-running":
-      return "Docker did not answer"
-    case "permission-denied":
-      return "the container runtime refused access to this user"
-    case "not-installed":
-      return "no container runtime was found"
-  }
 }
 
 /**

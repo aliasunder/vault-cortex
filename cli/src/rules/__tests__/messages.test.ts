@@ -25,8 +25,12 @@ import {
   buildServerAddressMessage,
   buildSetupModeMessage,
   buildUploadLinksAdvice,
+  describeComposeFileConfigureRefusal,
+  describeComposeInstallRefusal,
   describeComposeManagement,
+  describeComposeProjectWithoutContainer,
   describeOtherInstalls,
+  describeOtherStorageRefusal,
   mcpUrlFor,
   vaultCortexCommand,
 } from "../messages.js"
@@ -179,6 +183,38 @@ describe("setup guide links", () => {
     "restart",
   ]
 
+  /** The refusals of an install the CLI does not run, each linking the section with that command's steps. */
+  const managerGuideMessages = (mode: "local" | "remote"): ReadonlyArray<string> => {
+    const install = { mode, targetDir: "/srv/vault-cortex", done: "nothing" as const }
+    const storage = { ...install, instanceName: "vault-cortex", installVolumes: [] }
+    return [
+      describeComposeInstallRefusal({ ...install, command: "upgrade", composeFolder: undefined }),
+      describeComposeInstallRefusal({ ...install, command: "configure", composeFolder: undefined }),
+      describeComposeFileConfigureRefusal({ ...install, daemonStatus: undefined }),
+      describeOtherStorageRefusal({ ...storage, command: "start" }),
+      describeOtherStorageRefusal({ ...storage, command: "upgrade" }),
+      describeOtherStorageRefusal({ ...storage, command: "configure" }),
+      describeOtherStorageRefusal({ ...storage, command: "member" }),
+      describeComposeProjectWithoutContainer({
+        command: "down",
+        instanceName: "vault-cortex",
+        mode,
+        targetDir: "/srv/vault-cortex",
+      }),
+    ]
+  }
+
+  const managerAnchors = [
+    "updating",
+    "configuration",
+    "configuration",
+    "updating",
+    "updating",
+    "configuration",
+    "sharing-a-vault-with-several-people",
+    "updating",
+  ]
+
   it.each([
     {
       mode: "local" as const,
@@ -186,8 +222,9 @@ describe("setup guide links", () => {
         describeComposeManagement(["local"]),
         buildUploadLinksAdvice("local"),
         ...memberGuideMessages("local"),
+        ...managerGuideMessages("local"),
       ],
-      expectedAnchors: ["updating", "upload-links", ...memberAnchors],
+      expectedAnchors: ["updating", "upload-links", ...memberAnchors, ...managerAnchors],
     },
     {
       mode: "remote" as const,
@@ -196,6 +233,7 @@ describe("setup guide links", () => {
         buildUploadLinksAdvice("remote"),
         remoteHttpConnectMessage,
         ...memberGuideMessages("remote"),
+        ...managerGuideMessages("remote"),
       ],
       expectedAnchors: [
         "updating",
@@ -203,6 +241,7 @@ describe("setup guide links", () => {
         "direct-access-testing-only",
         "https-access",
         ...memberAnchors,
+        ...managerAnchors,
       ],
     },
   ])("all point at headings the $mode guide has", ({ mode, messages, expectedAnchors }) => {
@@ -249,25 +288,7 @@ describe("buildInUseNameQuestion", () => {
 
     expect(question).toBe(
       'An install named "vault-cortex" already exists on this machine, as a CLI install in /home/jane/vault-cortex.\n' +
-        "To use that install instead, press Ctrl-C and use that folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
-        "What should this install do?",
-    )
-  })
-
-  it("names the existing install as a Compose install and links its mode's guide when Compose manages it", () => {
-    const question = buildInUseNameQuestion({
-      requestedName: "vault-cortex",
-      existingInstall: containerInstallIn(
-        { managedBy: "compose", path: "/srv/vault-cortex" },
-        "local",
-      ),
-    })
-
-    expect(question).toBe(
-      'An install named "vault-cortex" already exists on this machine, as a Compose install in /srv/vault-cortex.\n' +
-        "To use that install instead, press Ctrl-C and use that folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
-        COMPOSE_MANAGEMENT_LEAD +
-        `${LOCAL_GUIDE_LINE}\n` +
+        "To use that install instead, press Ctrl-C and pass that folder with --dir.\n" +
         "What should this install do?",
     )
   })

@@ -3,7 +3,7 @@ import { dirname, join } from "node:path"
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { applyEnvValues } from "../rules/env-edits.js"
-import { parseEnvValues } from "../rules/env-values.js"
+import { detectMode, parseEnvValues } from "../rules/env-values.js"
 import { buildNoEnvFoundMessage, startServerLine } from "../rules/messages.js"
 import { describeInstallFolderProblem, resolveTargetDir } from "../steps/deployment.js"
 import { captureObsidianToken } from "../steps/obsidian-sign-in.js"
@@ -19,12 +19,9 @@ export type GetSyncTokenDeps = {
 
 const TOKEN_CAPTURE_FAILED = "Could not capture the auth token."
 
-/**
- * True for the text of a remote install's .env. A local-mode .env has no
- * OBSIDIAN_AUTH_TOKEN line, and the token belongs only in a remote install's .env.
- */
-const holdsTokenLine = (envContent: string | undefined): envContent is string => {
-  return envContent !== undefined && parseEnvValues(envContent).has("OBSIDIAN_AUTH_TOKEN")
+/** True for the text of a remote install's .env, the only one the token belongs in. */
+const isRemoteEnv = (envContent: string | undefined): envContent is string => {
+  return envContent !== undefined && detectMode(parseEnvValues(envContent)) === "remote"
 }
 
 /**
@@ -75,7 +72,7 @@ const writeSyncToken = async (targetDir: string, deps: GetSyncTokenDeps): Promis
     return 1
   }
   const envContentBeforeSignIn = envFile.read(envFilePath)
-  const targetDirProblem = holdsTokenLine(envContentBeforeSignIn)
+  const targetDirProblem = isRemoteEnv(envContentBeforeSignIn)
     ? undefined
     : describeMissingTokenLine({ envFilePath, envContent: envContentBeforeSignIn })
 
@@ -91,7 +88,7 @@ const writeSyncToken = async (targetDir: string, deps: GetSyncTokenDeps): Promis
   }
   const envContent = envFile.read(envFilePath)
 
-  if (!holdsTokenLine(envContent)) {
+  if (!isRemoteEnv(envContent)) {
     prompts.error(describeMissingTokenLine({ envFilePath, envContent }))
     return 1
   }

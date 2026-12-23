@@ -1,12 +1,19 @@
 import type { DockerRunner } from "../adapters/docker.js"
 import type { Prompts } from "../adapters/prompts.js"
-import { buildContainerRemovalFailedMessage, vaultCortexCommand } from "../rules/messages.js"
+import {
+  buildContainerRemovalFailedMessage,
+  buildDaemonUnavailableMessage,
+  COMPOSE_START_AGAIN,
+  describeComposeProjectWithoutContainer,
+  vaultCortexCommand,
+} from "../rules/messages.js"
 import { containerStart } from "../steps/container-start.js"
 import {
-  requireDaemonRunning,
+  requireInitializedDir,
   resolveDeployment,
-  resolveInstanceContainer,
+  type InitializedDir,
 } from "../steps/deployment.js"
+import { resolveInstallManager, type InstallManager } from "../steps/install-manager.js"
 
 export type DownFlags = {
   dir?: string
@@ -38,6 +45,57 @@ export type RecreateDeps = {
   fetchFn: typeof fetch
 }
 
+/** Who runs an install, once Docker has answered. */
+type AnsweredManager = Exclude<InstallManager, { kind: "docker-unavailable" }>
+
+/**
+ * The install down or logs acts on, with the container under its name when
+ * there is one. A container Compose runs, or one on other storage, is
+ * accepted, because neither command re-creates it. Reports each refusal and
+ * returns undefined, one of them being a Compose project tied to the folder
+ * only by its labels.
+ */
+const resolveInstallToStopOrRead = (
+  params: { command: "down" | "logs"; requestedDir: string | undefined },
+  deps: { prompts: Prompts; docker: DockerRunner },
+): { initialized: InitializedDir; manager: AnsweredManager } | undefined => {
+  const { command, requestedDir } = params
+  const { prompts } = deps
+  const initialized = requireInitializedDir(requestedDir, prompts)
+
+  if (!initialized) return undefined
+  const manager = resolveInstallManager({ install: initialized, done: "nothing" }, deps)
+
+  if (!manager) return undefined
+  if (manager.kind === "docker-unavailable") {
+    prompts.error(buildDaemonUnavailableMessage({ daemonStatus: manager.daemonStatus }))
+    return undefined
+  }
+  const onlyLabelsNameCompose =
+    manager.kind === "compose" && manager.evidence === "container" && !manager.container
+
+  if (onlyLabelsNameCompose) {
+    const { instanceName, mode, targetDir } = initialized
+    prompts.error(
+      describeComposeProjectWithoutContainer({ command, instanceName, mode, targetDir }),
+    )
+    return undefined
+  }
+  return { initialized, manager }
+}
+
+/** How to start the server again after down, by what ran the removed container. */
+const describeStartAgain = (manager: AnsweredManager, targetDir: string): string => {
+  switch (manager.kind) {
+    case "cli":
+      return `Start again with: ${vaultCortexCommand("start", targetDir)}`
+    case "compose":
+      return `Start again with: ${COMPOSE_START_AGAIN}`
+    case "other-storage":
+      return "Create the container again with the command you first used: the CLI's start would not use its data."
+  }
+}
+
 /**
  * Stops and removes the container. Vault data, the search index, and .env
  * settings all live outside the container (bind mount, named volumes, host
@@ -50,18 +108,21 @@ export const runDown = async (flags: DownFlags, deps: DownDeps): Promise<number>
 
   // Teardown only needs to confirm this is an init'd directory — the full
   // .env validation (PORT, VAULT_PATH, PUBLIC_URL) guards container starts.
-  const resolved = resolveInstanceContainer(flags.dir, { prompts, docker })
+  const resolved = resolveInstallToStopOrRead({ command: "down", requestedDir: flags.dir }, deps)
 
   if (!resolved) return 1
-  const { instanceName, targetDir } = resolved.initialized
+  const { initialized, manager } = resolved
+  const { instanceName, targetDir } = initialized
 
-  if (resolved.instanceContainer.kind === "none") {
+  if (!manager.container) {
     prompts.log(`No ${instanceName} container found — nothing to stop.`)
     prompts.outro("Done.")
     return 0
   }
 
-  if (!docker.stopAndRemoveContainer(instanceName)) {
+  // By ID, so a container another command put under the name since the check
+  // is never removed.
+  if (!docker.stopAndRemoveContainer(manager.container.id)) {
     prompts.error(buildContainerRemovalFailedMessage(instanceName))
     return 1
   }
@@ -69,7 +130,7 @@ export const runDown = async (flags: DownFlags, deps: DownDeps): Promise<number>
   prompts.log(
     "Container stopped and removed. Your vault data, search index, and settings are untouched.",
   )
-  prompts.outro(`Start again with: ${vaultCortexCommand("start", targetDir)}`)
+  prompts.outro(describeStartAgain(manager, targetDir))
   return 0
 }
 
@@ -83,15 +144,21 @@ export const runLogs = async (flags: LogsFlags, deps: LogsDeps): Promise<number>
 
   prompts.intro("vault-cortex logs")
 
-  const resolved = resolveInstanceContainer(flags.dir, { prompts, docker })
+  const resolved = resolveInstallToStopOrRead({ command: "logs", requestedDir: flags.dir }, deps)
 
   if (!resolved) return 1
-  const { instanceName, targetDir } = resolved.initialized
+  const { initialized, manager } = resolved
+  const { instanceName, targetDir } = initialized
 
-  if (resolved.instanceContainer.kind === "none") {
-    prompts.error(
-      `No ${instanceName} container — start it with: ${vaultCortexCommand("start", targetDir)}`,
-    )
+  if (!manager.container) {
+    const startCommand = vaultCortexCommand("start", targetDir)
+    // With no container, only a Compose file in the folder points to Compose,
+    // and a CLI install's folder can hold one too.
+    const startWays =
+      manager.kind === "compose"
+        ? `\n  CLI install:     ${startCommand}\n  Compose install: docker compose up -d`
+        : ` ${startCommand}`
+    prompts.error(`No ${instanceName} container — start it with:${startWays}`)
     return 1
   }
 
@@ -104,29 +171,31 @@ export const runLogs = async (flags: LogsFlags, deps: LogsDeps): Promise<number>
 
 /**
  * Shared start/restart cycle: re-create the container from the .env on disk
- * and verify health. One implementation, two command names — the labels are
- * the only divergence, phrased for the intent each name serves.
+ * and verify health. One implementation, two command names: they differ only
+ * in their labels and in how a refusal names what the user asked for.
  */
 const runRecreateFromEnv = async (
   flags: RecreateFlags,
   deps: RecreateDeps,
-  labels: { introTitle: string; successLog: string; outroMessage: string },
+  variant: { command: "start" | "restart"; successLog: string; outroMessage: string },
 ): Promise<number> => {
-  const { prompts, docker, fetchFn } = deps
+  const { prompts } = deps
+  const { command, successLog, outroMessage } = variant
 
-  prompts.intro(labels.introTitle)
+  prompts.intro(`vault-cortex ${command}`)
 
   const deployment = resolveDeployment(flags.dir, prompts)
 
   if (!deployment) return 1
-  if (!requireDaemonRunning(docker, prompts)) return 1
 
   return containerStart.recreate(
     {
       deployment,
-      completionWhenRunning: { log: labels.successLog, outro: labels.outroMessage },
+      command,
+      done: "nothing",
+      completionWhenRunning: { log: successLog, outro: outroMessage },
     },
-    { prompts, docker, fetchFn },
+    deps,
   )
 }
 
@@ -138,7 +207,7 @@ const runRecreateFromEnv = async (
  */
 export const runStart = async (flags: RecreateFlags, deps: RecreateDeps): Promise<number> => {
   return runRecreateFromEnv(flags, deps, {
-    introTitle: "vault-cortex start",
+    command: "start",
     successLog: "Started with the settings from .env.",
     outroMessage: "Start complete.",
   })
@@ -152,7 +221,7 @@ export const runStart = async (flags: RecreateFlags, deps: RecreateDeps): Promis
  */
 export const runRestart = async (flags: RecreateFlags, deps: RecreateDeps): Promise<number> => {
   return runRecreateFromEnv(flags, deps, {
-    introTitle: "vault-cortex restart",
+    command: "restart",
     successLog: "Applied the current .env settings.",
     outroMessage: "Restart complete.",
   })
