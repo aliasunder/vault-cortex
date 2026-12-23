@@ -470,8 +470,8 @@ const resolveNoteTitle = (params: {
 /** Rowids file_content_deep_fts sets aside for one file: part n of the file whose search row has
  *  rowid r, counting from 0, is stored at r × DEEP_PART_ROWIDS_PER_FILE + n, so one rowid range
  *  holds every part. A part is at least three quarters of 100 KiB, so 4 MiB of text makes at
- *  most 55 parts. A PDF's later pages are cut read by read, and each read can end in a short part,
- *  which makes about 90. Both are far under this. */
+ *  most 55 parts. A PDF is cut read by read: 41 reads of 100 KiB make two parts each, and at most
+ *  four more end at the 500-page limit, which makes about 90. Both are far under this. */
 const DEEP_PART_ROWIDS_PER_FILE = 1024
 
 /** The first and last rowid file_content_deep_fts sets aside for a file's parts. */
@@ -1354,6 +1354,7 @@ export const createSearchIndex = (
     return sourceVersions.get(sourcePath) === scheduledVersion
   }
 
+  /** isScheduledVersionCurrent for an embedding job, which logs the job it skips. */
   const isCurrentSourceVersion = (
     params: { sourcePath: string; sourceVersion: symbol },
     logger: Logger,
@@ -1884,7 +1885,8 @@ export const createSearchIndex = (
    *  - Canvas JSON is linearized for FTS, and its graph links are parsed regardless of
    *    fileToolsEnabled.
    *  - An HTML page arrives as its source and is indexed as its visible text.
-   *  - Other files arrive as the text to index, an SVG's and a PDF's already extracted.
+   *  - Other files arrive as the text to index, an SVG's already extracted and a PDF's as its
+   *    first read, which can fill a deep part too.
    *  - FTS storage requires fileToolsEnabled. The search row keeps the text's first
    *    MAX_SEARCH_ROW_TEXT_BYTES, the text embeddings come from; file_content_deep_fts keeps
    *    the rest, up to MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES, in parts. */
@@ -3179,8 +3181,9 @@ export const createSearchIndex = (
         if (!isScheduledVersionCurrent(scheduledFileNameRow)) continue
 
         switch (extraction.status) {
-          // Only shutdown's cancellation gets past the check above, because the watcher replaces
-          // the PDF's row before it supersedes a request. The next boot reuses the kept vectors.
+          // Only shutdown's cancellation gets past the check above, because the watcher's
+          // indexChangedPdf replaces the PDF's row before it supersedes a request. The next boot
+          // reuses the kept vectors.
           case "cancelled":
             continue
           // The PDF stays name-only, so its kept chunks and vectors would answer for text that
@@ -3223,7 +3226,8 @@ export const createSearchIndex = (
     const passStart = performance.now()
     const firstReads = publishFirstReads()
 
-    // Later pages wait for every first read, those of PDFs the watcher queues meanwhile included
+    // No later pages are read before the first reads end, those of PDFs the watcher adds meanwhile
+    // included
     pdfLaterPages.startAfter(firstReads)
 
     // Every PDF's text is published before any PDF is embedded. Each

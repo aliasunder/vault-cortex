@@ -9,9 +9,10 @@ import { createPdfDocumentProxy } from "./pdf-engine.js"
 export const MAX_INDEXED_PDF_PAGES = 2_000
 
 // One index read ends at whichever of these two limits it reaches first, and the next read goes on
-// from there. They keep each read well inside the extraction deadline on a small host, and a tool
-// read waits for at most one of them. A test pins the byte limit to a file's search row
-// (MAX_SEARCH_ROW_TEXT_BYTES in search-row-text.ts), because a PDF's first read fills that row.
+// from there. They keep each read well inside the extractor's deadline for one request on a small
+// host, and a tool call's PDF or image read waits for at most one of them. A PDF's first read fills
+// its search row, so a test pins the byte limit to that row's size (MAX_SEARCH_ROW_TEXT_BYTES in
+// search-row-text.ts, which this layer cannot import).
 export const INDEX_READ_STOP_BYTES = 102_400
 const MAX_INDEX_READ_PAGES = 500
 
@@ -28,8 +29,8 @@ export const toPdfData = (buffer: Buffer): Uint8Array => {
 
 type PageTextContent = Awaited<ReturnType<PDFPageProxy["getTextContent"]>>
 
-/** unpdf's own item mapping reads every page at once, so this per-page copy of it lets index
- *  extraction stop at its budget. */
+/** unpdf's own item mapping reads every page at once, so this per-page copy of it lets an
+ *  index read stop at its byte or page limit. */
 const structuredPageItems = (content: PageTextContent): StructuredTextItem[] => {
   const toStructuredItem = (
     textItem: Extract<PageTextContent["items"][number], { str: string }>,
@@ -502,8 +503,9 @@ const LINKS_HEADING_LINES = ["", "Links:"]
 /** The marks a heading level puts before its line, the space included. */
 const headingMarks = (level: number): string => `${"#".repeat(level)} `
 
-/** Builds a PDF's markdown rendition from its pages, added in order: a header
- *  with the title (only when the pages start at page 1), heading hierarchy from
+/** Builds the markdown rendition of a PDF, or of the pages one index read
+ *  covers, from pages added in order: a header with the title (only when the
+ *  pages start at page 1), heading hierarchy from
  *  font sizes relative to the dominant body size, fenced code blocks for
  *  fully-monospace lines with inline code for monospace runs inside mixed
  *  lines, page separators, and a deduplicated links footer.
@@ -652,12 +654,15 @@ export type PdfIndexRead = PdfTextResult & Readonly<{ nextPage?: number | undefi
  *    that page, and by the whole footer of links. The child cuts only at MAX_INDEX_RESULT_BYTES.
  *  - The byte limit ends a read only once a page has visible text, because until then the text is
  *    empty, however large the links footer grows.
- *  - Headings are ranked over the pages of this read alone. */
+ *  - Headings are ranked over the pages of this read alone.
+ *  - A `firstPage` past the last page, as when the file shrank since the read before, reads nothing
+ *    and returns no `nextPage`. */
 export const extractPdfIndexText = async (params: {
   pdfData: Uint8Array
   firstPage: number
 }): Promise<PdfIndexRead> => {
   const { pdfData, firstPage } = params
+  // Opened again for each read, because the child keeps no document between requests
   const proxy = await createPdfDocumentProxy(pdfData)
   try {
     const meta = await getMeta(proxy)

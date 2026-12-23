@@ -283,8 +283,8 @@ const cutIntoParts = (params: { textBytes: Buffer; start: number; end: number })
 
 /** The parts of a file's text past its search row that the deep table stores, in order:
  *  - they cover the text from the search row's end up to MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES;
- *  - the first part starts where findPartBoundary would end a part at the search row's end, so a
- *    record or word the row's end cuts is whole in one part;
+ *  - the first part overlaps the end of the search row: it starts where findPartBoundary would end
+ *    a part there, so a record or word the row's end cuts is whole in one part;
  *  - each part holds at most DEEP_PART_MAX_BYTES of UTF-8 and ends on a whole character;
  *  - parts do not overlap, so a query whose words fall on both sides of a cut matches neither
  *    part. Cuts land at line breaks, which keeps a CSV record or log line whole, and an overlap
@@ -310,8 +310,9 @@ export const splitDeepTextParts = (text: string): string[] => {
 }
 
 /** The deep parts of text that follows what search already holds of a file, such as a PDF's later
- *  pages, cut as splitDeepTextParts cuts the text after a search row. The caller keeps the file
- *  within MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES. */
+ *  pages. The first part starts at the text's first byte, so a query whose words fall on both sides
+ *  of that join matches neither part. The caller keeps the file within
+ *  MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES. */
 export const splitFollowingTextParts = (text: string): string[] => {
   const textBytes = Buffer.from(text, "utf8")
   return cutIntoParts({ textBytes, start: 0, end: textBytes.length })

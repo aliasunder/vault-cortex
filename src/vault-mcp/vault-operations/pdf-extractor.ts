@@ -310,7 +310,8 @@ const startChild = (): ExtractionChild => {
 /** The child's next IPC message, parsed; undefined when it does not fit the protocol. */
 const nextReply = async (child: ExtractionChild): Promise<PdfReply | undefined> => {
   // A closed iterator yields no message, which fails the parse like a protocol break would. The
-  // outcome is never read then, because the request that closed it has already settled.
+  // outcome is never read then, because stopChild closes the iterator only after the request
+  // reading it has settled.
   const nextEvent = await child.messages.next()
   const [message]: unknown[] = nextEvent.value ?? []
   const parsed = pdfReplySchema.safeParse(message)

@@ -1,9 +1,10 @@
 /** Reads the pages of a long PDF that its first index read left out, and stores their text as deep
- *  parts, which keyword search reads when no file's search row matches.
+ *  parts (search-row-text.ts), which keyword search reads when no file's search row matches.
  *
- *  The first read of a PDF fills its search row, and the startup pass and the file watcher publish
- *  and embed that row themselves. Everything after it happens here, in one queue that works through
- *  one PDF at a time:
+ *  The first read of a PDF fills its search row, which the startup pass (runPdfPass in
+ *  search-index.ts) and the file watcher publish and embed themselves. Later pages are never
+ *  embedded, so search by meaning covers a PDF's first read only. They are read here, in one queue
+ *  that works through one PDF at a time:
  *  - the extractor's child serves index requests oldest first, and only one request for later pages
  *    is ever waiting there, so a PDF's first read waits for at most one of them;
  *  - each read's text is stored as it arrives, so the server never holds a whole long PDF. */
@@ -26,6 +27,7 @@ export type PublishedPdf = Readonly<{
    *  removal replaces it, because that change clears the file's deep parts and a changed PDF is
    *  queued again. */
   sourceVersion: symbol
+  /** Comes with each PDF, because the server creates the search index before the extractor. */
   pdfExtractor: Pick<PdfExtractor, "extractForIndex">
 }>
 
@@ -33,7 +35,7 @@ type PdfLaterPages = {
   /** Queues a PDF, unless its first read left no page out. The promise resolves once its later
    *  pages are stored, and never rejects: a failure is logged, and what was stored before it stays. */
   add: (pdf: PublishedPdf, logger: Logger) => Promise<void>
-  /** Holds every PDF whose turn has not come until the work settles. */
+  /** Holds every PDF added after this call until the work settles. */
   startAfter: (work: Promise<unknown>) => void
 }
 
@@ -45,7 +47,8 @@ export const createPdfLaterPages = (params: {
   const { isScheduledVersionCurrent, appendDeepText } = params
 
   /** The next stretch of pages, or undefined when reading ends here: the read failed, which is
-   *  logged, or a newer request for the PDF or shutdown cancelled it. */
+   *  logged, or it was cancelled, by shutdown or by the watcher's `coalesce` request for the changed
+   *  PDF. */
   const readFromPage = async (
     params: { pdf: PublishedPdf; firstPage: number },
     logger: Logger,
@@ -96,13 +99,18 @@ export const createPdfLaterPages = (params: {
 
       const read = await readFromPage({ pdf, firstPage: nextPage }, logger)
 
-      // No await separates this check from the write, so text of a replaced PDF is never stored
+      // No await separates this check from the write, so text of a replaced PDF is never stored.
+      // The write does not wait for running tool calls as fillDeepParts does, because one read
+      // holds about 100 KiB of text, not up to 4 MiB.
       if (!read || !isScheduledVersionCurrent(scheduledSearchRow)) return
 
       const keptText = getUtf8BytePrefix(read.text, MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES - textBytes)
 
+      // Empty when no page of the read has text, as in a run of scanned pages
       if (keptText && !storeText({ path: pdf.path, text: keptText }, logger)) return
 
+      // Counts the text before the cut, which can end a few bytes short of the limit and would let
+      // the loop ask for another read
       textBytes += Buffer.byteLength(read.text, "utf8")
       nextPage = read.nextPage
     }

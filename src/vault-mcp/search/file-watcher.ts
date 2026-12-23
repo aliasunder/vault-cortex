@@ -142,8 +142,8 @@ type HoldingWatcher = Readonly<{
   ready: Promise<void>
   /** Goes live and starts applying what chokidar reported while holding, and
    *  returns how many distinct paths that is. `applied` resolves once the
-   *  non-PDF writes commit; `heldPdfsIndexed` once the held PDFs have their
-   *  text and vectors. Neither rejects. */
+   *  non-PDF writes commit; `heldPdfsIndexed` once each held PDF has the
+   *  text and vectors of its first read. Neither rejects. */
   applyHeldChanges: () => {
     heldPathCount: number
     applied: Promise<void>
@@ -333,7 +333,8 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       if (tooLargeToExtract) return { status: "file-indexed" }
 
       // coalesce: a newer change to this PDF replaces this request while it is still queued, so
-      // the extractor answers "cancelled", which is this watcher's "superseded".
+      // the extractor answers "cancelled", which is this watcher's "superseded". It also cancels a
+      // queued request for the older version's later pages.
       const extraction = await pdfExtractor.extractForIndex(
         { path: relativePath, firstPage: 1, coalesce: true },
         logger,
@@ -345,7 +346,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       const { text, nextPage } = extraction.result
       const { sourceVersion, embedded } = publishFileContent(text)
 
-      // Not awaited: a long PDF's later pages take many reads, and the new-folder rescan waits for
+      // Not awaited: a long PDF's later pages take many reads, and rescanNewDirectory waits for
       // this handler before it indexes the next missed file. The queue logs its own failures.
       void search.readPdfLaterPages(
         {
@@ -418,8 +419,8 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
 
         if (indexed.status === "superseded") return indexed
       } catch (error) {
-        // A changed PDF keeps its current name-only row on either a resource
-        // failure or a transient failure; its obsolete content was replaced above.
+        // A changed PDF whose extraction fails keeps the name-only row that
+        // indexChangedPdf wrote first, which dropped its obsolete content.
         // Other file kinds retain their prior content on transient failures.
         // describeErrorForLog keeps the cause, which carries the child's own reason.
         logger.warn("file content indexing failed", {
