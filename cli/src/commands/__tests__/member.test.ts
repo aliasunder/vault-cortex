@@ -131,7 +131,7 @@ const remoteContainerWith = (mounts: ReadonlyArray<InspectedMount>): InstallCont
 const remoteOtherStorageRefusal = (targetDir: string): string => {
   return (
     'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_vault_data at /vault, vault-cortex_mcp_data at /data, vault-cortex_obsidian_config at /home/obsidian/.config). Re-creating it on those volumes would start the server without that data, so Obsidian Sync would download the vault again, and every MCP client would have to sign in again. ' +
-    "Nothing was changed.\n" +
+    "The server was not changed.\n" +
     `To start or restart it as it is, use docker start or docker restart. To change a setting or a member, edit ${targetDir}/.env yourself; to apply that or a new image, remove the container and create it again with the command you first used.\n` +
     "Setup guide: https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md"
   )
@@ -141,7 +141,7 @@ const remoteOtherStorageRefusal = (targetDir: string): string => {
 const localOtherStorageRefusal = (targetDir: string): string => {
   return (
     'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_mcp_data at /data). Re-creating it on those volumes would start the server without that data, so the search index would rebuild, and every MCP client would have to sign in again. ' +
-    "Nothing was changed.\n" +
+    "The server was not changed.\n" +
     `To start or restart it as it is, use docker start or docker restart. To change a setting or a member, edit ${targetDir}/.env yourself; to apply that or a new image, remove the container and create it again with the command you first used.\n` +
     "Setup guide: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md"
   )
