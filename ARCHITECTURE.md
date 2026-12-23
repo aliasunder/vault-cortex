@@ -154,8 +154,6 @@ graph TB
 
 **Hybrid query:** MCP client → `vault_search` → FTS5 BM25 ranks (notes + file content) + sqlite-vec KNN ranks (notes + file content) → RRF fusion → cross-encoder reranking → response.
 
-**Connection reuse (every deployment):** the server keeps an idle connection open for 130 seconds (`http/keep-alive.ts`), longer than the Caddy, cloudflared and nginx defaults, so they close it first. If the server did, a request sent at that moment would be lost, and the client would get a 502.
-
 ### MCP requests and sessions
 
 `/mcp` speaks two MCP protocols, with the same tools, prompts and guards. After the guards, `mcp-core/mcp-routes.ts` reads the protocol version a request names and hands it to that protocol's handler:
