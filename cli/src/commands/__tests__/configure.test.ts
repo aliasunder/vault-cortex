@@ -98,7 +98,7 @@ describe("runConfigure with picked settings", () => {
     )
 
     expect(exitCode).toBe(0)
-    // On a Docker that hangs, this read would hold back the first question for a minute.
+    // On a Docker that hangs, this read would hold back the first question for 30 seconds.
     expect(publishedHostPorts).not.toHaveBeenCalled()
     expect(readFileSync(envFilePath, "utf8")).toBe(
       LOCAL_ENV_CONTENT.replace("MEMORY_ENABLED=true", "MEMORY_ENABLED=false"),

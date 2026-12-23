@@ -562,6 +562,7 @@ describe("parsePublishedHostPorts", () => {
     return parsePublishedHostPorts({
       containerCount: lines.length,
       stdout: `${lines.join("\n")}\n`,
+      stderr: "",
     })
   }
 
@@ -675,14 +676,41 @@ describe("parsePublishedHostPorts", () => {
   })
 
   it.each([
-    { label: "a listed container has no line", stdout: `${KEPT_LINE}\n` },
+    { runtime: "Docker", stderr: "Error response from daemon: No such container: bb22\n" },
+    { runtime: "Podman", stderr: 'Error: no such container "bb22"\n' },
+  ])("keeps the other ports when $runtime says a listed container is gone", ({ stderr }) => {
+    expect(
+      parsePublishedHostPorts({ containerCount: 2, stdout: `${KEPT_LINE}\n`, stderr }),
+    ).toEqual([KEPT_PORT])
+  })
+
+  it("reads complete output beside Docker's warning about its config file", () => {
+    const stderr = "WARNING: Error loading config file: /home/you/.docker/config.json: EOF\n"
+
+    expect(
+      parsePublishedHostPorts({ containerCount: 1, stdout: `${KEPT_LINE}\n`, stderr }),
+    ).toEqual([KEPT_PORT])
+  })
+
+  it.each([
+    { label: "a listed container has no line", stdout: `${KEPT_LINE}\n`, stderr: "" },
+    {
+      label: "a daemon error leaves a listed container unread",
+      stdout: `${KEPT_LINE}\n`,
+      stderr: "Error response from daemon: context deadline exceeded\n",
+    },
     {
       label: "a line's bindings are cut short",
       stdout: `${KEPT_LINE}\n/cut true {"8000/tcp":[{"HostIp":"","HostPort":"8001"}\n`,
+      stderr: "",
     },
-    { label: "a line has no running flag", stdout: `${KEPT_LINE}\n/old-template {}\n` },
-  ])("gives no answer when $label", ({ stdout }) => {
-    expect(parsePublishedHostPorts({ containerCount: 2, stdout })).toBeUndefined()
+    {
+      label: "a line has no running flag",
+      stdout: `${KEPT_LINE}\n/old-template {}\n`,
+      stderr: "",
+    },
+  ])("gives no answer when $label", ({ stdout, stderr }) => {
+    expect(parsePublishedHostPorts({ containerCount: 2, stdout, stderr })).toBeUndefined()
   })
 })
 
@@ -778,38 +806,19 @@ describe("publishedHostPorts", () => {
     expect(createDockerRunner().publishedHostPorts()).toBeUndefined()
   })
 
-  it("reads again when a container removed after the listing makes inspect exit 1", () => {
-    installFakeDocker(
-      [
-        'if [ "$2" = "ls" ]; then echo aa11; [ -e "$0.removed" ] || echo bb22; exit 0; fi',
-        'echo \'/kept true {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}\'',
-        '[ -e "$0.removed" ] && exit 0',
-        ': > "$0.removed"',
-        "echo 'Error response from daemon: No such container: bb22' >&2",
-        "exit 1",
-      ].join("\n"),
-    )
-    vi.mocked(spawnSync).mockClear()
-
-    expect(createDockerRunner().publishedHostPorts()).toEqual([
-      { hostPort: 8000, containerName: "kept", hostAddress: "", protocol: "tcp", running: true },
-    ])
-    expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(4)
-  })
-
-  it("answers undefined when the second read fails too", () => {
+  it("keeps the ports inspect printed when it exits 1 for a container removed after the listing", () => {
     installFakeDocker(
       [
         'if [ "$2" = "ls" ]; then echo aa11; echo bb22; exit 0; fi',
         'echo \'/kept true {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}\'',
-        "echo 'Error response from daemon: context deadline exceeded' >&2",
+        "echo 'Error response from daemon: No such container: bb22' >&2",
         "exit 1",
       ].join("\n"),
     )
-    vi.mocked(spawnSync).mockClear()
 
-    expect(createDockerRunner().publishedHostPorts()).toBeUndefined()
-    expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(4)
+    expect(createDockerRunner().publishedHostPorts()).toEqual([
+      { hostPort: 8000, containerName: "kept", hostAddress: "", protocol: "tcp", running: true },
+    ])
   })
 
   it("reads a ports inspect larger than Node's 1 MiB default buffer", () => {

@@ -598,21 +598,35 @@ const readOutputLines = (output: string): string[] => {
 }
 
 /**
+ * Matches the errors Docker and Podman print for a name no container holds:
+ * Docker's "Error: No such container: work" or "No such object", Podman's "no
+ * such container", and Docker's "multiple IDs found with provided prefix",
+ * which it gives for an all-hex name only after no container matched it by name.
+ */
+const NO_SUCH_CONTAINER_PATTERN =
+  /no such (?:container|object)|multiple IDs found with provided prefix/i
+
+/**
  * Reads an inspect of PUBLISHED_PORTS_FORMAT into one entry per container and
- * port, or undefined unless every listed container has a line it can read. A
- * start removes the old container on this answer, so a partial list must never
- * read as a free port.
+ * port, or undefined unless every listed container has a line it can read or
+ * an error line saying it was removed since the listing. A start removes the
+ * old container on this answer, so a partial list must never read as a free
+ * port.
  */
 export const parsePublishedHostPorts = (params: {
   containerCount: number
   stdout: string
+  stderr: string
 }): ReadonlyArray<PublishedPort> | undefined => {
-  const { containerCount, stdout } = params
+  const { containerCount, stdout, stderr } = params
   const containerPorts = readOutputLines(stdout)
     .map(readPublishedPortsLine)
     .filter((ports) => ports !== undefined)
+  const removedLines = readOutputLines(stderr).filter((line) => {
+    return NO_SUCH_CONTAINER_PATTERN.test(line)
+  })
 
-  if (containerPorts.length !== containerCount) return undefined
+  if (containerPorts.length + removedLines.length !== containerCount) return undefined
   return containerPorts.flat()
 }
 
@@ -725,15 +739,6 @@ export const parseInspectedContainers = (
  * - An ID is hex, so it needs no escaping inside the quotes.
  */
 const INSTALL_CONTAINER_FORMAT = `{"id":"{{.Id}}","container":${INSPECTED_CONTAINER_FORMAT}}`
-
-/**
- * Matches the errors Docker and Podman print for a name no container holds:
- * Docker's "Error: No such container: work" or "No such object", Podman's "no
- * such container", and Docker's "multiple IDs found with provided prefix",
- * which it gives for an all-hex name only after no container matched it by name.
- */
-const NO_SUCH_CONTAINER_PATTERN =
-  /no such (?:container|object)|multiple IDs found with provided prefix/i
 
 /**
  * Reads an inspect of INSTALL_CONTAINER_FORMAT by name:
@@ -857,24 +862,6 @@ const inspectContainers = (
   if (inspectResult.error) return undefined
   const containers = parseInspectedContainers(inspectResult.stdout)
   return containers.length > 0 ? containers : undefined
-}
-
-/** One read of the ports every container publishes, or undefined when Docker's answer can't be read. */
-const readPublishedHostPorts = (): ReadonlyArray<PublishedPort> | undefined => {
-  const containerIds = listContainerIds()
-
-  if (!containerIds) return undefined
-  if (containerIds.length === 0) return []
-  const inspectResult = runContainerInspect({
-    format: PUBLISHED_PORTS_FORMAT,
-    namesOrIds: containerIds,
-  })
-
-  if (inspectResult.status !== 0) return undefined
-  return parsePublishedHostPorts({
-    containerCount: containerIds.length,
-    stdout: inspectResult.stdout,
-  })
 }
 
 /** The path with its links followed, or as given when they can't be. */
@@ -1019,9 +1006,25 @@ export const createDockerRunner = (): DockerRunner => ({
       return envFileLabelsName({ inspectOutput, envFilePaths })
     })
   },
-  // Read once more when the first read fails: a container of any app removed
-  // between the list and the inspect fails it, and a start would then refuse.
-  publishedHostPorts: () => readPublishedHostPorts() ?? readPublishedHostPorts(),
+  publishedHostPorts: () => {
+    const containerIds = listContainerIds()
+
+    if (!containerIds) return undefined
+    if (containerIds.length === 0) return []
+    const inspectResult = runContainerInspect({
+      format: PUBLISHED_PORTS_FORMAT,
+      namesOrIds: containerIds,
+    })
+
+    // Null means a time limit or a signal stopped it. Any other status is
+    // read, because a container removed since the listing also fails it.
+    if (inspectResult.status === null) return undefined
+    return parsePublishedHostPorts({
+      containerCount: containerIds.length,
+      stdout: inspectResult.stdout,
+      stderr: inspectResult.stderr,
+    })
+  },
   listContainers: () => {
     const containerIds = listContainerIds()
 
