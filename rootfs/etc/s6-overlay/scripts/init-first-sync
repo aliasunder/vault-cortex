@@ -41,8 +41,9 @@
 #   a file another device adds never needs queuing.
 # - A failed first-sync attempt stops before the scan, so it can't push
 #   deletions either.
-# - The one-way modes push no deletion. There, the queueing is what downloads
-#   the files a widened filter now allows.
+# - The one-way modes push no deletion. In pull-only, the queueing is what
+#   downloads the files a widened filter now allows. mirror-remote restores
+#   them itself.
 #
 # Lost files: in two-way sync, the same step also queues every file or folder
 # that has a local record but is gone from the vault folder, such as after a
