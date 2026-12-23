@@ -405,6 +405,51 @@ describe("remote image boot — three-volume layout (anonymous /vault, /data, /h
   })
 })
 
+describe("remote image boot — one-way sync (SYNC_MODE=pull-only)", () => {
+  const name = uniqueName("pull-only")
+  // READONLY_MODE=false is what the deploy compose files write by default. The
+  // memory layer stays on, so a writable server would create its templates.
+  const env = {
+    ...BASE_ENV,
+    SYNC_MODE: "pull-only",
+    READONLY_MODE: "false",
+    PUBLIC_URL: "http://localhost:8000",
+  }
+
+  // Assigned once the container is up — the beforeAll boot is the one place
+  // these are written; every test only reads them.
+  let handle: ContainerHandle | undefined
+  let port = 0
+
+  beforeAll(async () => {
+    handle = await runContainer({ name, image: IMAGE, env, volumes: [], publishPort: true })
+    port = await publishedPort(name)
+    await waitForHealthz({ name, port, deadlineMs: BOOT_DEADLINE_MS })
+  })
+
+  afterAll(async () => {
+    await handle?.cleanup()
+  })
+
+  it("serves the synced note, and no tool that changes the vault", async () => {
+    const client = await createTestClient(port, { bearer: FAKE_MCP_TOKEN })
+    onTestFinished(() => client.close())
+
+    const { tools } = await client.listTools()
+
+    const writeTools = tools.filter((tool) => !tool.annotations?.readOnlyHint)
+    expect(writeTools.map((tool) => tool.name)).toEqual([])
+    expect(await readSyncedNoteOverMcp(port)).toBe(REMOTE_BOOT_NOTE)
+  })
+
+  it("creates no memory folder", async () => {
+    expect(await listFilesInContainer({ name, directory: "/vault" })).toEqual([
+      "/vault/Projects/Remote Boot.md",
+      "/vault/Sync Log.md",
+    ])
+  })
+})
+
 describe("remote image boot — single-volume layout (STORAGE_ROOT=/persist)", () => {
   const name = uniqueName("single-volume")
   const volume = `${name}-persist`

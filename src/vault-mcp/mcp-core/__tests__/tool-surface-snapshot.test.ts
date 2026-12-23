@@ -150,6 +150,25 @@ describe("tool surface baseline", () => {
     ])
   })
 
+  // The one-way Sync modes get no combo of their own, because the text that
+  // OBSIDIAN_SYNC changes belongs to tools read-only mode hides. A tool served
+  // in read-only mode whose text depends on Sync fails here, and needs a combo.
+  it.each([{ syncMode: "pull-only" }, { syncMode: "mirror-remote" }])(
+    "SYNC_MODE=$syncMode serves exactly the read-only surface",
+    async ({ syncMode }) => {
+      const { env: _oneWayEnv, ...oneWaySurface } = await captureToolSurface({
+        name: "one-way-sync",
+        env: { OBSIDIAN_SYNC: "true", SYNC_MODE: syncMode },
+      })
+      const { env: _readOnlyEnv, ...readOnlySurface } = await captureToolSurface({
+        name: "readonly",
+        env: { READONLY_MODE: "true" },
+      })
+
+      expect(oneWaySurface).toEqual(readOnlySurface)
+    },
+  )
+
   // Guards two gaps vitest's file snapshots leave open: an orphaned file
   // lingering after an axis change (nothing ever asserts it again), and a
   // locally auto-created file that never went through a deliberate regen.

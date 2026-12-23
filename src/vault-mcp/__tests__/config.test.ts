@@ -1068,6 +1068,51 @@ describe("loadConfig", () => {
     })
   })
 
+  describe("SYNC_MODE", () => {
+    // The deploy compose files write READONLY_MODE=false when the user sets
+    // nothing, so a one-way mode has to win over it.
+    it.each([{ syncMode: "pull-only" }, { syncMode: "mirror-remote" }])(
+      "turns read-only mode on for $syncMode, over READONLY_MODE=false",
+      ({ syncMode }) => {
+        const config = loadConfig({
+          OBSIDIAN_SYNC: "true",
+          SYNC_MODE: syncMode,
+          READONLY_MODE: "false",
+        })
+        expect(config).toMatchObject({ syncMode, readOnlyMode: true })
+      },
+    )
+
+    it.each([
+      { label: "bidirectional", syncModeSetting: "bidirectional" },
+      { label: "unset", syncModeSetting: undefined },
+      { label: "blank", syncModeSetting: "" },
+    ])("is two-way and leaves write tools on when it is $label", ({ syncModeSetting }) => {
+      const config = loadConfig({ OBSIDIAN_SYNC: "true", SYNC_MODE: syncModeSetting })
+      expect(config).toMatchObject({ syncMode: "bidirectional", readOnlyMode: false })
+    })
+
+    it("keeps read-only mode on in two-way sync when READONLY_MODE is true", () => {
+      const config = loadConfig({
+        OBSIDIAN_SYNC: "true",
+        SYNC_MODE: "bidirectional",
+        READONLY_MODE: "true",
+      })
+      expect(config.readOnlyMode).toBe(true)
+    })
+
+    it("is not read without Obsidian Sync, so a one-way value leaves write tools on", () => {
+      const config = loadConfig({ SYNC_MODE: "pull-only" })
+      expect(config).toMatchObject({ syncMode: undefined, readOnlyMode: false })
+    })
+
+    it("rejects an unknown mode, naming the three it accepts", () => {
+      expect(() => loadConfig({ OBSIDIAN_SYNC: "true", SYNC_MODE: "pull-onyl" })).toThrow(
+        new EnvVarError('"SYNC_MODE" should be one of [bidirectional, pull-only, mirror-remote]'),
+      )
+    })
+  })
+
   describe("syncStateDbPath", () => {
     it.each([
       { label: "unset", env: EMPTY_ENV },

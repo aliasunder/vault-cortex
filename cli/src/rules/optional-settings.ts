@@ -187,12 +187,12 @@ const OPTIONAL_SETTINGS: OptionalSetting[] = [
       {
         value: "pull-only",
         label: "Pull-only",
-        hint: "receive changes but never push",
+        hint: "only receive changes; the server is read-only",
       },
       {
         value: "mirror-remote",
         label: "Mirror remote",
-        hint: "receive changes and revert any server-side edit",
+        hint: "only receive changes, undo any made by hand; the server is read-only",
       },
     ],
     defaultValue: "bidirectional",
@@ -212,9 +212,10 @@ const TOGGLE_VALUE_BY_SPELLING: ReadonlyMap<string, "true" | "false"> = new Map(
 type DefaultedSetting = Extract<OptionalSetting, { kind: "toggle" | "port" | "folder" | "choice" }>
 
 /**
- * The value the server runs with for a defaulted setting, given its .env text,
- * in the spelling the setting's prompt returns. Prompts start from it, and an
- * answer equal to it is not a change.
+ * The value a defaulted setting takes from its own .env text, in the spelling
+ * the setting's prompt returns. Prompts start from it, and an answer equal to
+ * it is not a change. A one-way SYNC_MODE makes the server read-only whatever
+ * this returns for READONLY_MODE.
  * - An unset line means the setting's default, and so does an empty one for
  *   every kind but a toggle.
  * - A toggle reads as "true" or "false" from any spelling the server accepts.
@@ -239,7 +240,7 @@ export const defaultedSettingValue = (
   }
 }
 
-/** The value the server runs with for any setting; one with no default is its .env text. */
+/** The value any setting takes from its own .env text; one with no default is that text. */
 export const effectiveSettingValue = (
   setting: OptionalSetting,
   envText: string | undefined,
@@ -277,12 +278,18 @@ export const listOfferedSettings = (mode: Mode): OptionalSetting[] => {
 /** A setting's chooser hint: its variable, its current .env value, and a note while a toggle it needs is off. */
 export const describeSettingHint = (setting: OptionalSetting, envValues: EnvValues): string => {
   const currentValue = readEnvValue(envValues, setting.name)
+  const valueHint = `${setting.name} · currently ${currentValue || "not set"}`
+
+  if (!setting.requiresToggle) return valueHint
+
   const requiredToggle = OPTIONAL_SETTINGS.find(
     (candidate) => candidate.name === setting.requiresToggle,
   )
   const requiredToggleOff =
     requiredToggle &&
     effectiveSettingValue(requiredToggle, readEnvValue(envValues, requiredToggle.name)) === "false"
-  const dependencyNote = requiredToggleOff ? ` · not used while ${requiredToggle.label} is off` : ""
-  return `${setting.name} · currently ${currentValue || "not set"}${dependencyNote}`
+
+  return requiredToggleOff
+    ? `${valueHint} · not used while ${requiredToggle.label} is off`
+    : valueHint
 }

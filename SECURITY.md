@@ -179,6 +179,8 @@ These effects are by design:
 
 - `READONLY_MODE=true` hides every vault-writing tool at registration
   time — clients never see a write surface, not even to be rejected.
+- `SYNC_MODE=pull-only` and `mirror-remote` (remote image) turn read-only
+  mode on too, whatever `READONLY_MODE` says.
 - The memory template bootstrap (the one server-initiated vault write)
   is also skipped; only infrastructure writes outside the vault (search
   index, OAuth database) remain.
@@ -260,9 +262,8 @@ The server, and the `:remote` image's setup mode, set these headers:
   pauses 5 seconds, so a slower Obsidian app can still delete the note or file
   on every device; Sync's version history keeps it
 - First-sync gate (remote image): the init chain runs Obsidian Sync to
-  completion before the server starts, so in two-way sync memory bootstrap
-  can never race an incoming sync (`pull-only` and `mirror-remote` never
-  upload its templates)
+  completion before the server starts, so memory bootstrap can never race an
+  incoming sync
 - Sync-state vault guard (remote image): the Sync client's own device
   record of locally held files is read before any sync attempt. If the
   record lists files but the vault volume has no content (notes or
