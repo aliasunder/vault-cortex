@@ -37,6 +37,12 @@ type OAuthRoutesOptions = {
 //   (MAX_STORED_CLIENT_BYTES in db/registrations-store.ts).
 const REGISTRATION_BODY_LIMIT_BYTES = 8 * 1024
 
+// 5 req/min per client IP on each flow endpoint (/authorize, /token,
+// /register, /revoke, /oauth/decide — each mounts its own limiter): a
+// complete OAuth flow touches each endpoint at most twice per minute, so
+// 5/min absorbs reconnect storms while shutting down brute force.
+const ENDPOINT_REQUEST_LIMIT = 5
+
 // How many of an endpoint's 5 requests a minute may come from other sites'
 // pages.
 // - Such a page sends its requests from the address of the person who has it
@@ -74,13 +80,9 @@ export const createOAuthRoutes = ({
     res.status(403).send("This form can only be sent from this server's own page.")
   }
 
-  // 5 req/min per client IP on each flow endpoint (/authorize, /token,
-  // /register, /revoke, /oauth/decide — each mounts its own limiter): a
-  // complete OAuth flow touches each endpoint at most twice per minute, so
-  // 5/min absorbs reconnect storms while shutting down brute force.
   const oauthRateLimitOptions = {
     windowMs: 60 * 1000,
-    limit: 5,
+    limit: ENDPOINT_REQUEST_LIMIT,
     standardHeaders: true,
     legacyHeaders: false,
     // The key is the client IP from resolveClientIp:
@@ -153,15 +155,6 @@ export const createOAuthRoutes = ({
     parseBody: RequestHandler
     handle: RequestHandler
   }): void => {
-    const endpoint = Router()
-    // Every answer of a sign-in path can hold an authorization code, a token,
-    // a client secret or a consent request's ID, so none is cached.
-    endpoint.use(forbidCaching)
-    // Ahead of allowMethods and the limiter, so a page can read their refusals
-    // too. cors() also answers a preflight OPTIONS, which allowMethods would
-    // refuse with a 405.
-    if (readableFromAnyOrigin) endpoint.use(cors())
-    endpoint.use(allowMethods(methods))
     const endpointRateLimitOptions = {
       ...oauthRateLimitOptions,
       message: {
@@ -169,17 +162,29 @@ export const createOAuthRoutes = ({
         error_description: `You have exceeded the rate limit for ${limitedRequests}`,
       },
     }
+    const otherSiteLimiter = rateLimit({
+      ...endpointRateLimitOptions,
+      limit: OTHER_SITE_REQUEST_LIMIT,
+      skip: (req: Request) => !isFromOtherSite(req),
+    })
+    const endpointLimiter = rateLimit(endpointRateLimitOptions)
+
+    const endpoint = Router()
+
+    // Every answer of a sign-in path can hold an authorization code, a token,
+    // a client secret or a consent request's ID, so none is cached.
+    endpoint.use(forbidCaching)
+
+    // Ahead of allowMethods and the limiter, so a page can read their refusals
+    // too. cors() also answers a preflight OPTIONS, which allowMethods would
+    // refuse with a 405.
+    if (readableFromAnyOrigin) endpoint.use(cors())
+    endpoint.use(allowMethods(methods))
 
     // Ahead of the endpoint's own limiter: a request refused here is not
     // counted there, and one let through counts in both.
-    endpoint.use(
-      rateLimit({
-        ...endpointRateLimitOptions,
-        limit: OTHER_SITE_REQUEST_LIMIT,
-        skip: (req: Request) => !isFromOtherSite(req),
-      }),
-    )
-    endpoint.use(rateLimit(endpointRateLimitOptions))
+    endpoint.use(otherSiteLimiter)
+    endpoint.use(endpointLimiter)
     endpoint.use(parseBody)
     endpoint.all("/", handle)
     endpoint.use(createOAuthErrorHandler({ resolveClientIp, logger: routeLogger }))
