@@ -120,7 +120,9 @@ const askSettingValue = async (
   const { setting, currentValue, portsInUse } = params
   switch (setting.kind) {
     case "toggle": {
-      const currentlyEnabled = defaultedSettingValue(setting, currentValue) !== "false"
+      // An empty line starts the confirm at the setting's default, and text the
+      // server refuses starts it at "yes".
+      const currentlyEnabled = defaultedSettingValue(setting, currentValue || undefined) !== "false"
       const enabled = await prompts.confirm(setting.question, currentlyEnabled)
       return String(enabled)
     }

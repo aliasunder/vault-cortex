@@ -215,12 +215,13 @@ type DefaultedSetting = Extract<OptionalSetting, { kind: "toggle" | "port" | "fo
  * The value the server runs with for a defaulted setting, given its .env text,
  * in the spelling the setting's prompt returns. Prompts start from it, and an
  * answer equal to it is not a change.
- * - An unset or empty line means the setting's default, since Compose's
- *   `${VAR:-default}` and env-var's `.default()` both read an empty value as unset.
+ * - An unset line means the setting's default, and so does an empty one for
+ *   every kind but a toggle.
  * - A toggle reads as "true" or "false" from any spelling the server accepts.
- *   Any other spelling stops the server at boot, so it is returned as written:
- *   it then matches no answer, so confirming the toggle rewrites the line, and
- *   the confirm starts at "yes".
+ *   Any other text stops the server at boot, and so does an empty line, because
+ *   `docker run --env-file` passes it on as an empty value. Either one is
+ *   returned as written, so it matches no answer and confirming the toggle
+ *   rewrites the line.
  */
 export const defaultedSettingValue = (
   setting: DefaultedSetting,
@@ -228,7 +229,7 @@ export const defaultedSettingValue = (
 ): string => {
   switch (setting.kind) {
     case "toggle":
-      if (!envText) return String(setting.defaultEnabled ?? true)
+      if (envText === undefined) return String(setting.defaultEnabled ?? true)
       return TOGGLE_VALUE_BY_SPELLING.get(envText.toLowerCase()) ?? envText
     case "port":
       return envText || String(DEFAULT_PORT)

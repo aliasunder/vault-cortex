@@ -189,8 +189,8 @@ describe("askOptionalSettings per-setting prompts", () => {
   })
 
   it("seeds a default-off toggle's confirm as disabled when the var is empty", async () => {
-    // READONLY_MODE= (empty string) is treated as unset by Compose's
-    // ${VAR:-default} and env-var's .default() — the CLI must match.
+    // An empty line is not a choice, so the confirm must not start at the
+    // "yes" that a spelling the server rejects gets.
     const scripted = createScriptedPrompts([["READONLY_MODE"], false])
 
     await askOptionalSettings(
@@ -771,6 +771,24 @@ What an upload needs:
     expect(overrides).toEqual({ MEMORY_ENABLED: "true" })
     expect(scripted.logs).toEqual([])
   })
+
+  it.each([
+    { label: "an empty line", envContent: "UPLOAD_LINKS_ENABLED=\n" },
+    { label: "empty quotes", envContent: 'UPLOAD_LINKS_ENABLED=""\n' },
+  ])(
+    "records a toggle confirmed at its default over $label, which stops the server at boot",
+    async ({ envContent }) => {
+      const scripted = createScriptedPrompts([["UPLOAD_LINKS_ENABLED"], false])
+
+      const overrides = await askOptionalSettings(
+        { portsInUse: new Map(), mode: "local", envContent },
+        scripted.prompts,
+      )
+
+      expect(overrides).toEqual({ UPLOAD_LINKS_ENABLED: "false" })
+      expect(scripted.logs).toEqual([])
+    },
+  )
 
   it("records a toggle turned off over a 1 spelling", async () => {
     const scripted = createScriptedPrompts([["MEMORY_ENABLED"], false])
