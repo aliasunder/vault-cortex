@@ -5403,52 +5403,44 @@ describe("a long PDF's later pages", () => {
     expect(fixture.deepTexts()).toEqual(["a.pdf from 20", "c.pdf from 20"])
   })
 
-  it.each([
-    { outcome: "is read", loopResult: () => ({ text: "loop text", totalPages: 1 }) },
-    {
-      outcome: "fails",
-      loopResult: () => {
-        throw new Error("controlled extraction failure")
-      },
-    },
-  ])(
-    "wait for the startup loop when the watcher publishes a PDF meanwhile, and start once its last PDF $outcome",
-    async ({ loopResult }) => {
-      const fixture = await createLongPdfFixture()
-      const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
-      onTestFinished(() => warnSpy.mockRestore())
-      await writeFile(join(fixture.vaultPath, "startup.pdf"), "controlled PDF bytes")
-      const loopRead = Promise.withResolvers<undefined>()
-      const extractForIndex = vi.fn<PdfExtractor["extractForIndex"]>(async ({ path }) => {
-        if (path !== "startup.pdf") {
-          return { status: "extracted", result: { text: "held later text", totalPages: 60 } }
+  it("are not requested for a PDF that changed after its first read, while the pass read another", async () => {
+    const fixture = await createLongPdfFixture()
+    const warnSpy = vi.spyOn(logger, "warn")
+    onTestFinished(() => warnSpy.mockRestore())
+    for (const fileName of ["a.pdf", "b.pdf"]) {
+      await writeFile(join(fixture.vaultPath, fileName), "controlled PDF bytes")
+    }
+    const requests: string[] = []
+    const rebuilt = await fixture.rebuild({
+      ...unusedPdfExtractor,
+      extractForIndex: async ({ path, firstPage }) => {
+        requests.push(`${path} from ${firstPage}`)
+        if (firstPage > 1) {
+          return { status: "extracted", result: { text: "later pages", totalPages: 60 } }
         }
-        await loopRead.promise
-        return { status: "extracted", result: loopResult() }
-      })
-      const pdfExtractor = { ...unusedPdfExtractor, extractForIndex }
-      const rebuilt = await fixture.rebuild(pdfExtractor)
+        // The watcher publishes a.pdf's change while the pass reads b.pdf
+        if (path === "b.pdf") {
+          fixture.search.upsertFileContent(
+            { filePath: "a.pdf", rawContent: "changed text", fileStat: testStat(1000, 12) },
+            logger,
+          )
+        }
+        return {
+          status: "extracted",
+          result: { text: `${path} first pages`, totalPages: 60, nextPage: 20 },
+        }
+      },
+    })
+    await rebuilt.pdfPass
 
-      const sourceVersion = fixture.search.upsertFileContent(
-        { filePath: "held.pdf", rawContent: "held first text", fileStat: testStat(1000, 14) },
-        logger,
-      )
-      const laterPagesStored = fixture.search.readPdfLaterPages(
-        { path: "held.pdf", nextPage: 20, firstReadBytes: 15, sourceVersion, pdfExtractor },
-        logger,
-      )
-      await setImmediateAsync()
-      expect(extractForIndex.mock.calls.map(([{ path }]) => path)).toEqual(["startup.pdf"])
-
-      loopRead.resolve(undefined)
-      await Promise.all([rebuilt.pdfPass, laterPagesStored])
-      expect(extractForIndex.mock.calls.map(([{ path }]) => path)).toEqual([
-        "startup.pdf",
-        "held.pdf",
-      ])
-      expect(fixture.deepTexts()).toEqual(["held later text"])
-    },
-  )
+    expect(requests).toEqual(["a.pdf from 1", "b.pdf from 1", "b.pdf from 20"])
+    expect(fixture.searchRows()).toEqual([
+      { path: "a.pdf", content: "changed text" },
+      { path: "b.pdf", content: "b.pdf first pages" },
+    ])
+    expect(fixture.deepTexts()).toEqual(["later pages"])
+    expect(warnSpy).not.toHaveBeenCalled()
+  })
 
   it("are appended after the part of the first read that its search row left out", async () => {
     const fixture = await createLongPdfFixture()

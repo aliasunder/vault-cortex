@@ -32,9 +32,10 @@ import {
  * A request's journey:
  * 1. A tool read (`readText`, `renderPages`, `fitImage`) or the index (`extractForIndex`) queues
  *    it.
- * 2. The queue serves one request at a time. Tool reads go ahead of every queued index request,
- *    in the order they arrived, but never interrupt the request already in the child. Index
- *    requests wait until `startIndexing` is called, which the server does after it listens.
+ * 2. The queue serves one request at a time and never interrupts the one already in the child.
+ *    Tool reads go first, then a PDF's first index read, then reads of later pages, each kind in
+ *    the order it arrived. Index requests wait until `startIndexing` is called, which the server
+ *    does after it listens.
  * 3. When no child is alive, one is started. It sends `ready`; on Linux its memory limit is then
  *    applied with prlimit, and only after that does the child count as ready.
  * 4. The request is sent with its deadline, and the child answers with a result or a failure
@@ -608,12 +609,20 @@ export const createPdfExtractor = (params: {
     }
   }
 
-  /** A queued read, else the oldest queued index request once indexing has started. */
+  /** A queued tool read, else, once indexing has started, a PDF's first index read, else a read of
+   *  later pages; the oldest of its kind each time. */
   const takeNextRequest = (): QueuedRequest | undefined => {
     const readPosition = queue.findIndex((queued) => isToolRead(queued.request))
 
     if (readPosition >= 0) return queue.splice(readPosition, 1)[0]
     if (!indexingStarted) return undefined
+
+    // A first read makes a PDF searchable, so it goes ahead of PDFs that already are
+    const firstReadPosition = queue.findIndex(({ request }) => {
+      return request.kind === "index" && request.firstPage === 1
+    })
+
+    if (firstReadPosition >= 0) return queue.splice(firstReadPosition, 1)[0]
     return queue.shift()
   }
 

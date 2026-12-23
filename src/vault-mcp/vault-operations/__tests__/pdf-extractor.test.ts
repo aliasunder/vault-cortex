@@ -8,6 +8,7 @@ import sharp from "sharp"
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { logger } from "../../../logger.js"
 import { buildMinimalPdf } from "../../obsidian-markdown/__tests__/pdf-fixture.js"
+import { pdfRequestSchema } from "../pdf-extraction-protocol.js"
 import { createPdfExtractor, type PdfExtractor } from "../pdf-extractor.js"
 import { createSafeHandlers } from "../../mcp-core/tools/tool-helpers.js"
 import {
@@ -30,7 +31,7 @@ const createControlledChild = (pid = 1234) => {
     pid,
     // A spawned IPC child reports an open channel until it disconnects or exits.
     connected: true,
-    send: vi.fn(() => true),
+    send: vi.fn<(message: unknown) => boolean>(() => true),
     kill: vi.fn(() => true),
   })
 }
@@ -1389,6 +1390,38 @@ describe("PDF extraction ownership", () => {
     await vi.waitFor(() => expect(child.send).toHaveBeenCalledTimes(3))
     finishIndex(child, 1, "queued")
     expect(await queued).toEqual({ status: "extracted", result: { text: "queued", totalPages: 1 } })
+  })
+
+  it("serves a tool read, then a PDF's first index read, then later pages in the order they arrived", async () => {
+    const { extractor, child } = startControlledExtractor()
+    const served: string[] = []
+    vi.mocked(child.send).mockImplementation((message) => {
+      const { kind, path, requestId } = pdfRequestSchema.parse(message)
+      served.push(path)
+      setImmediate(() => {
+        if (kind === "read") finishRead(child, requestId, path)
+        else finishIndex(child, requestId)
+      })
+      return true
+    })
+
+    const requests = [
+      extractor.extractForIndex({ path: "active.pdf", firstPage: 1 }, logger),
+      extractor.extractForIndex({ path: "later pages of a.pdf", firstPage: 14 }, logger),
+      extractor.extractForIndex({ path: "later pages of b.pdf", firstPage: 20 }, logger),
+      extractor.extractForIndex({ path: "first read.pdf", firstPage: 1 }, logger),
+      extractor.readText({ path: "tool read.pdf" }, logger),
+    ]
+    await ready(child)
+    await Promise.all(requests)
+
+    expect(served).toEqual([
+      "active.pdf",
+      "tool read.pdf",
+      "first read.pdf",
+      "later pages of a.pdf",
+      "later pages of b.pdf",
+    ])
   })
 
   it("keeps a queued index job past sixty seconds behind reads", async () => {

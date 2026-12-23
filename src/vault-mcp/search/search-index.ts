@@ -59,7 +59,7 @@ import * as queries from "./search-queries.js"
 import type { DeepFileContentRow, DeepFileContentSearchParams } from "./search-queries.js"
 import { memoryRecall } from "./memory-recall.js"
 import { hybridSearch } from "./hybrid-search.js"
-import { createPdfLaterPages, type PublishedPdf } from "./pdf-later-pages.js"
+import { createPdfLaterPagesReader, type PublishedPdf } from "./pdf-later-pages.js"
 import {
   fileTextToIndexedText,
   isCanvasTooLargeToIndex,
@@ -3036,13 +3036,10 @@ export const createSearchIndex = (
     })()
   }
 
-  const pdfLaterPages = createPdfLaterPages({
+  const readPdfLaterPages = createPdfLaterPagesReader({
     isScheduledVersionCurrent,
     appendDeepText: ({ path, text }) => appendDeepParts({ filePath: path, text }),
   })
-
-  /** Reads on from a published PDF's first read, in turn with every other PDF's later pages. */
-  const readPdfLaterPages = pdfLaterPages.add
 
   /** Fills the deep parts of each text file larger than its search row, after the rebuild's
    *  write, reading and writing one file at a time. The rebuild then holds only search rows, and
@@ -3224,16 +3221,11 @@ export const createSearchIndex = (
     }
 
     const passStart = performance.now()
-    const firstReads = publishFirstReads()
-
-    // No later pages are read before the first reads end, those of PDFs the watcher adds meanwhile
-    // included
-    pdfLaterPages.startAfter(firstReads)
 
     // Every PDF's first read is published before any PDF is embedded. Each
     // embedding waits while a tool call or prompt runs, so embedding PDF by PDF
     // would also hold back the next one's keyword text.
-    const publishedPdfs = await firstReads
+    const publishedPdfs = await publishFirstReads()
     const laterPageReads = publishedPdfs.map((pdf) => readPdfLaterPages(pdf, logger))
 
     // An embedding failure is the server's, so the pass finishes the other files and then

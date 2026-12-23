@@ -1662,7 +1662,7 @@ describe("file watcher — obsolete events and embedding queues", () => {
 
   /** A controlled watcher whose PDFs go through the real extractor and its child. Returns the reads
    *  finished so far, in order. */
-  const createWatcherWithRealExtractor = async (onRequest?: (firstPage: number) => void) => {
+  const createWatcherWithRealExtractor = async (onRequest?: (request: string) => void) => {
     const finishedReads: string[] = []
     // The extractor needs the vault the watcher creates; no read is requested before both exist
     let realExtractor: PdfExtractor = unusedPdfExtractor
@@ -1671,9 +1671,10 @@ describe("file watcher — obsolete events and embedding queues", () => {
         ...unusedPdfExtractor,
         extractForIndex: async (params, requestLogger) => {
           const reading = realExtractor.extractForIndex(params, requestLogger)
-          onRequest?.(params.firstPage)
+          const request = `${params.path} from ${params.firstPage}`
+          onRequest?.(request)
           const extraction = await reading
-          finishedReads.push(`${params.path} from ${params.firstPage}`)
+          finishedReads.push(request)
           return extraction
         },
       },
@@ -1708,32 +1709,37 @@ describe("file watcher — obsolete events and embedding queues", () => {
   )
 
   it(
-    "serves another PDF's first read before the next read of a long PDF's later pages",
+    "serves a changed PDF's first read before waiting later pages, which long PDFs read in turn",
     { timeout: 20_000 },
     async () => {
       const { buildLongTextPdf, buildMinimalPdf } =
         await import("../../obsidian-markdown/__tests__/pdf-fixture.js")
-      const laterReadRequested = Promise.withResolvers<undefined>()
-      const { testVault, fire, finishedReads } = await createWatcherWithRealExtractor(
-        (firstPage) => {
-          if (firstPage > 1) laterReadRequested.resolve(undefined)
-        },
-      )
-      const lastLines = Array.from({ length: 40 }, (_, pageIndex) => `end of ${pageIndex + 1}`)
-      await writeFile(join(testVault, "Long.pdf"), buildLongTextPdf(lastLines))
+      // Each add starts once the request it has to wait behind is made
+      const addOnRequest = new Map([
+        ["A.pdf from 1", "B.pdf"],
+        ["B.pdf from 14", "Short.pdf"],
+      ])
+      const { testVault, fire, finishedReads } = await createWatcherWithRealExtractor((request) => {
+        const nextPdf = addOnRequest.get(request)
+
+        if (nextPdf) void fire("add", nextPdf)
+      })
+      const lastLines = Array.from({ length: 30 }, (_, pageIndex) => `end of ${pageIndex + 1}`)
+      await writeFile(join(testVault, "A.pdf"), buildLongTextPdf(lastLines))
+      await writeFile(join(testVault, "B.pdf"), buildLongTextPdf(lastLines))
       await writeFile(join(testVault, "Short.pdf"), buildMinimalPdf())
 
-      await fire("add", "Long.pdf")
-      await laterReadRequested.promise
-      await fire("add", "Short.pdf")
-      await vi.waitFor(() => expect(finishedReads).toHaveLength(5), 10_000)
+      await fire("add", "A.pdf")
+      await vi.waitFor(() => expect(finishedReads).toHaveLength(7), 15_000)
 
       expect(finishedReads).toEqual([
-        "Long.pdf from 1",
-        "Long.pdf from 14",
+        "A.pdf from 1",
+        "B.pdf from 1",
+        "A.pdf from 14",
         "Short.pdf from 1",
-        "Long.pdf from 27",
-        "Long.pdf from 40",
+        "B.pdf from 14",
+        "A.pdf from 27",
+        "B.pdf from 27",
       ])
     },
   )
@@ -1777,7 +1783,7 @@ describe("file watcher — obsolete events and embedding queues", () => {
     await writeFile(join(testVault, "Huge page.pdf"), "controlled PDF bytes")
 
     await fire("add", "Huge page.pdf")
-    // Logged once the later-pages queue is done with the PDF, which no caller waits for
+    // Logged once reading on in the PDF ends, which no caller waits for
     await vi.waitFor(() => {
       expect(debugSpy).toHaveBeenCalledWith("read a PDF's later pages", {
         path: "Huge page.pdf",

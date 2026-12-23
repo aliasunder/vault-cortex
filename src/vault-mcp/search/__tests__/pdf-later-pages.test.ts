@@ -2,13 +2,13 @@ import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { logger } from "../../../logger.js"
 import type { PdfIndexRead } from "../../obsidian-markdown/pdf.js"
 import type { PdfExtractor, PdfIndexExtraction } from "../../vault-operations/pdf-extractor.js"
-import { createPdfLaterPages } from "../pdf-later-pages.js"
+import { createPdfLaterPagesReader } from "../pdf-later-pages.js"
 
 type ExtractForIndex = PdfExtractor["extractForIndex"]
 
 const KEYWORD_LIMIT_BYTES = 4_194_304
 
-/** The queue over an in-memory index: each path's current version, and its deep text in the order
+/** The reader over an in-memory index: each path's current version, and its deep text in the order
  *  it was stored. */
 const createFixture = () => {
   const versions = new Map<string, symbol>()
@@ -19,21 +19,21 @@ const createFixture = () => {
   const extractForIndex = vi.fn<ExtractForIndex>()
   const warnSpy = vi.spyOn(logger, "warn")
   onTestFinished(() => warnSpy.mockRestore())
-  const laterPages = createPdfLaterPages({
+  const readPdfLaterPages = createPdfLaterPagesReader({
     isScheduledVersionCurrent: ({ sourcePath, scheduledVersion }) => {
       return versions.get(sourcePath) === scheduledVersion
     },
     appendDeepText,
   })
 
-  /** Gives the path a new version, as publishing its first read does, and queues its later pages. */
-  const addPublishedPdf = (
+  /** Reads on in a PDF whose first read was just published, which gives its path a new version. */
+  const readOnFrom = (
     path: string,
-    firstRead: { nextPage?: number; firstReadBytes?: number } = {},
+    firstRead: { nextPage?: number; firstReadBytes?: number },
   ): Promise<void> => {
     const sourceVersion = Symbol(path)
     versions.set(path, sourceVersion)
-    return laterPages.add(
+    return readPdfLaterPages(
       {
         path,
         nextPage: firstRead.nextPage,
@@ -53,8 +53,8 @@ const createFixture = () => {
     appendDeepText,
     extractForIndex,
     warnSpy,
-    laterPages,
-    addPublishedPdf,
+    readPdfLaterPages,
+    readOnFrom,
     requestedPages,
   }
 }
@@ -63,14 +63,14 @@ const extracted = (result: Omit<PdfIndexRead, "totalPages">): PdfIndexExtraction
   return { status: "extracted", result: { totalPages: 300, ...result } }
 }
 
-describe("createPdfLaterPages", () => {
+describe("createPdfLaterPagesReader", () => {
   it("reads on until no page is left, storing each read's text in order", async () => {
     const fixture = createFixture()
     fixture.extractForIndex
       .mockResolvedValueOnce(extracted({ text: "pages 20 to 39", nextPage: 40 }))
       .mockResolvedValueOnce(extracted({ text: "pages 40 to 60" }))
 
-    await fixture.addPublishedPdf("Manual.pdf", { nextPage: 20 })
+    await fixture.readOnFrom("Manual.pdf", { nextPage: 20 })
 
     expect(fixture.extractForIndex.mock.calls).toEqual([
       [{ path: "Manual.pdf", firstPage: 20 }, logger],
@@ -89,7 +89,7 @@ describe("createPdfLaterPages", () => {
       .mockResolvedValueOnce(extracted({ text: "", nextPage: 501 }))
       .mockResolvedValueOnce(extracted({ text: "late text" }))
 
-    await fixture.addPublishedPdf("Scans.pdf", { nextPage: 40 })
+    await fixture.readOnFrom("Scans.pdf", { nextPage: 40 })
 
     expect(fixture.storedTexts).toEqual([{ path: "Scans.pdf", text: "late text" }])
   })
@@ -101,7 +101,7 @@ describe("createPdfLaterPages", () => {
       .mockResolvedValueOnce(extracted({ text: "abcdefgh•more", nextPage: 41 }))
       .mockResolvedValueOnce(extracted({ text: "past the limit" }))
 
-    await fixture.addPublishedPdf("Full.pdf", {
+    await fixture.readOnFrom("Full.pdf", {
       nextPage: 40,
       firstReadBytes: KEYWORD_LIMIT_BYTES - 10,
     })
@@ -113,7 +113,7 @@ describe("createPdfLaterPages", () => {
   it("asks for no page when the first read alone holds 4 MiB", async () => {
     const fixture = createFixture()
 
-    await fixture.addPublishedPdf("Huge page.pdf", {
+    await fixture.readOnFrom("Huge page.pdf", {
       nextPage: 2,
       firstReadBytes: KEYWORD_LIMIT_BYTES,
     })
@@ -128,7 +128,7 @@ describe("createPdfLaterPages", () => {
       .mockResolvedValueOnce(extracted({ text: "kept", nextPage: 40 }))
       .mockRejectedValueOnce(new Error("controlled read failure"))
 
-    await fixture.addPublishedPdf("Broken.pdf", { nextPage: 20 })
+    await fixture.readOnFrom("Broken.pdf", { nextPage: 20 })
 
     expect(fixture.storedTexts).toEqual([{ path: "Broken.pdf", text: "kept" }])
     expect(fixture.requestedPages()).toEqual(["Broken.pdf from 20", "Broken.pdf from 40"])
@@ -145,7 +145,7 @@ describe("createPdfLaterPages", () => {
       .mockResolvedValueOnce(extracted({ text: "kept", nextPage: 40 }))
       .mockResolvedValueOnce({ status: "cancelled" })
 
-    await fixture.addPublishedPdf("Closing.pdf", { nextPage: 20 })
+    await fixture.readOnFrom("Closing.pdf", { nextPage: 20 })
 
     expect(fixture.storedTexts).toEqual([{ path: "Closing.pdf", text: "kept" }])
     expect(fixture.requestedPages()).toEqual(["Closing.pdf from 20", "Closing.pdf from 40"])
@@ -170,102 +170,83 @@ describe("createPdfLaterPages", () => {
         return extracted({ text: "text of the old file", nextPage: 40 })
       })
 
-      await fixture.addPublishedPdf("Edited.pdf", { nextPage: 20 })
+      await fixture.readOnFrom("Edited.pdf", { nextPage: 20 })
 
       expect(fixture.requestedPages()).toEqual(["Edited.pdf from 20"])
       expect(fixture.storedTexts).toEqual([])
     },
   )
 
-  it("asks for no page of a PDF that changed while it waited for its turn", async () => {
+  it.each([
+    {
+      change: "changed",
+      applyChange: (versions: Map<string, symbol>) => versions.set("Edited.pdf", Symbol("newer")),
+    },
+    {
+      change: "removed",
+      applyChange: (versions: Map<string, symbol>) => versions.delete("Edited.pdf"),
+    },
+  ])("asks for no page of a PDF that was $change before it reads on", async ({ applyChange }) => {
     const fixture = createFixture()
-    const firstRead = Promise.withResolvers<PdfIndexExtraction>()
-    fixture.extractForIndex.mockReturnValueOnce(firstRead.promise)
+    const sourceVersion = Symbol("first read")
+    fixture.versions.set("Edited.pdf", sourceVersion)
+    applyChange(fixture.versions)
 
-    const aheadStored = fixture.addPublishedPdf("Ahead.pdf", { nextPage: 20 })
-    const waitingStored = fixture.addPublishedPdf("Waiting.pdf", { nextPage: 20 })
-    fixture.versions.set("Waiting.pdf", Symbol("newer"))
-    firstRead.resolve(extracted({ text: "ahead text" }))
-    await Promise.all([aheadStored, waitingStored])
+    await fixture.readPdfLaterPages(
+      {
+        path: "Edited.pdf",
+        nextPage: 20,
+        firstReadBytes: 102_400,
+        sourceVersion,
+        pdfExtractor: { extractForIndex: fixture.extractForIndex },
+      },
+      logger,
+    )
 
-    expect(fixture.requestedPages()).toEqual(["Ahead.pdf from 20"])
-    expect(fixture.storedTexts).toEqual([{ path: "Ahead.pdf", text: "ahead text" }])
+    expect(fixture.extractForIndex).not.toHaveBeenCalled()
   })
 
-  it("warns once and reads no further when the text cannot be stored, then serves the next PDF", async () => {
+  it("logs no warning when a read fails because its PDF was removed", async () => {
     const fixture = createFixture()
-    fixture.extractForIndex
-      .mockResolvedValueOnce(extracted({ text: "unstored", nextPage: 40 }))
-      .mockResolvedValueOnce(extracted({ text: "next text" }))
+    const debugSpy = vi.spyOn(logger, "debug")
+    onTestFinished(() => debugSpy.mockRestore())
+    fixture.extractForIndex.mockImplementationOnce(async () => {
+      fixture.versions.delete("Removed.pdf")
+      throw new Error('file not found: "Removed.pdf"')
+    })
+
+    await fixture.readOnFrom("Removed.pdf", { nextPage: 20 })
+
+    expect(fixture.warnSpy).not.toHaveBeenCalled()
+    expect(debugSpy).toHaveBeenCalledExactlyOnceWith(
+      "stopped reading a replaced PDF's later pages",
+      { path: "Removed.pdf" },
+    )
+    expect(fixture.requestedPages()).toEqual(["Removed.pdf from 20"])
+    expect(fixture.storedTexts).toEqual([])
+  })
+
+  it("warns once and reads no further when the text cannot be stored", async () => {
+    const fixture = createFixture()
+    fixture.extractForIndex.mockResolvedValueOnce(extracted({ text: "unstored", nextPage: 40 }))
     fixture.appendDeepText.mockImplementationOnce(() => {
       throw new Error("controlled write failure")
     })
 
-    await Promise.all([
-      fixture.addPublishedPdf("Unstored.pdf", { nextPage: 20 }),
-      fixture.addPublishedPdf("Next.pdf", { nextPage: 30 }),
-    ])
+    await fixture.readOnFrom("Unstored.pdf", { nextPage: 20 })
 
-    expect(fixture.requestedPages()).toEqual(["Unstored.pdf from 20", "Next.pdf from 30"])
-    expect(fixture.storedTexts).toEqual([{ path: "Next.pdf", text: "next text" }])
+    expect(fixture.requestedPages()).toEqual(["Unstored.pdf from 20"])
     expect(fixture.warnSpy).toHaveBeenCalledExactlyOnceWith(
       "PDF's later pages could not be stored",
       { path: "Unstored.pdf", error: "[Error]: controlled write failure" },
     )
   })
 
-  it("finishes one PDF's later pages before it asks for the next one's", async () => {
+  it("asks for no page of a PDF its first read read whole", async () => {
     const fixture = createFixture()
-    fixture.extractForIndex.mockImplementation(async ({ path, firstPage }) => {
-      const text = `${path} from ${firstPage}`
-      return extracted(firstPage < 60 ? { text, nextPage: firstPage + 20 } : { text })
-    })
 
-    await Promise.all([
-      fixture.addPublishedPdf("First.pdf", { nextPage: 20 }),
-      fixture.addPublishedPdf("Second.pdf", { nextPage: 40 }),
-    ])
-
-    expect(fixture.requestedPages()).toEqual([
-      "First.pdf from 20",
-      "First.pdf from 40",
-      "First.pdf from 60",
-      "Second.pdf from 40",
-      "Second.pdf from 60",
-    ])
-  })
-
-  it("resolves at once for a PDF its first read read whole, however long the queue is", async () => {
-    const fixture = createFixture()
-    fixture.laterPages.startAfter(new Promise(() => {}))
-
-    await fixture.addPublishedPdf("Short.pdf")
+    await fixture.readOnFrom("Short.pdf", {})
 
     expect(fixture.extractForIndex).not.toHaveBeenCalled()
-  })
-
-  it.each([
-    {
-      outcome: "finishes",
-      settle: (work: PromiseWithResolvers<undefined>) => work.resolve(undefined),
-    },
-    {
-      outcome: "fails",
-      settle: (work: PromiseWithResolvers<undefined>) => work.reject(new Error("controlled")),
-    },
-  ])("holds later pages until the work it starts after $outcome", async ({ settle }) => {
-    const fixture = createFixture()
-    fixture.extractForIndex.mockResolvedValue(extracted({ text: "late text" }))
-    const work = Promise.withResolvers<undefined>()
-    fixture.laterPages.startAfter(work.promise)
-
-    const stored = fixture.addPublishedPdf("Held.pdf", { nextPage: 20 })
-    // Every promise callback queued so far runs before this turn of the event loop
-    await new Promise((resolve) => setImmediate(resolve))
-    expect(fixture.extractForIndex).not.toHaveBeenCalled()
-
-    settle(work)
-    await stored
-    expect(fixture.storedTexts).toEqual([{ path: "Held.pdf", text: "late text" }])
   })
 })

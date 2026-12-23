@@ -347,7 +347,8 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       const { sourceVersion, embedded } = publishFileContent(text)
 
       // Not awaited: a long PDF's later pages take many reads, and rescanNewDirectory waits for
-      // this handler before it indexes the next missed file. The queue logs its own failures.
+      // this handler before it indexes the next missed file. readPdfLaterPages logs its own
+      // failures.
       void search.readPdfLaterPages(
         {
           path: relativePath,
