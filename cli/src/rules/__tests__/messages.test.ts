@@ -100,8 +100,8 @@ describe("describeComposeManagement", () => {
 })
 
 describe("setup guide links", () => {
-  /** Matches a link into a guide's section and captures the section's anchor. */
-  const GUIDE_SECTION_LINK = /README\.md#(?<anchor>[\w-]+)/g
+  /** Matches a link into a guide's section and captures the guide's mode and the section's anchor. */
+  const GUIDE_SECTION_LINK = /deploy\/(?<guideMode>\w+)\/README\.md#(?<anchor>[\w-]+)/g
 
   /** Matches a Markdown heading below the title and captures its text. */
   const SECTION_HEADING = /^#{2,} (?<text>.+)$/gm
@@ -148,11 +148,12 @@ describe("setup guide links", () => {
     const guideAnchors = [...guide.matchAll(SECTION_HEADING)].map((heading) =>
       toHeadingAnchor(heading.groups?.text),
     )
-    const linkedAnchors = [...messages.join("\n").matchAll(GUIDE_SECTION_LINK)].map(
-      (link) => link.groups?.anchor,
-    )
+    const linkedSections = [...messages.join("\n").matchAll(GUIDE_SECTION_LINK)].map((link) => ({
+      guideMode: link.groups?.guideMode,
+      anchor: link.groups?.anchor,
+    }))
 
-    expect(linkedAnchors).toEqual(expectedAnchors)
+    expect(linkedSections).toEqual(expectedAnchors.map((anchor) => ({ guideMode: mode, anchor })))
     expect(guideAnchors).toEqual(expect.arrayContaining(expectedAnchors))
   })
 })
