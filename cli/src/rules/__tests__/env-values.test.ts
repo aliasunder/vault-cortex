@@ -24,6 +24,23 @@ describe("readEnvValue", () => {
     expect(readEnvValue(parseEnvValues("PORT=8000\nTZ=UTC\nPORT=9000\n"), "PORT")).toBe("9000")
   })
 
+  it.each([
+    { label: "spaces", envContent: "PORT=8000\n  PORT=9000\n" },
+    { label: "a tab", envContent: "PORT=8000\n\tPORT=9000\n" },
+  ])("reads a line with $label before the name, as docker --env-file does", ({ envContent }) => {
+    expect(readEnvValue(parseEnvValues(envContent), "PORT")).toBe("9000")
+  })
+
+  it.each([
+    { label: "export before the name", envContent: "export PORT=9000\n" },
+    { label: "a space before the equals sign", envContent: "PORT =9000\n" },
+  ])(
+    "returns undefined for a line with $label, which docker --env-file refuses",
+    ({ envContent }) => {
+      expect(readEnvValue(parseEnvValues(envContent), "PORT")).toBeUndefined()
+    },
+  )
+
   it("returns undefined for a commented-out line", () => {
     expect(readEnvValue(parseEnvValues("# TZ=America/New_York\n"), "TZ")).toBeUndefined()
   })

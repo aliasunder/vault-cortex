@@ -250,9 +250,11 @@ const refuseComposeFormProblem = (
 }
 
 /**
- * Refuses a CLI install's write when no container holds its name and Docker
- * Compose could read the new MEMBER_SECRETS differently: nothing then rules
- * out a Compose project that reads this .env from a Compose file elsewhere.
+ * Refuses a CLI install's member change when no container holds its name and
+ * Docker Compose could read the MEMBER_SECRETS in newEnvContent differently:
+ * nothing then rules out a Compose project that reads this .env from a Compose
+ * file elsewhere. `member remove` also passes the unchanged .env, for a name
+ * it doesn't find.
  * True when it refused.
  */
 const refuseComposeFormProblemWithoutContainer = (
@@ -696,8 +698,8 @@ export const runMemberRemove = async (
 
 /**
  * Prints the names MEMBER_SECRETS holds in the install's .env, or the server's
- * refusal when the list is one the server would refuse. It reads only
- * the file, so it needs no Docker and works on any install folder; a server
+ * refusal when the list is one the server would refuse. It warns when another
+ * line could name members the CLI doesn't read. It reads only the file, so it needs no Docker and works on any install folder; a server
  * started before a hand edit may not have read the names it prints.
  */
 export const runMemberList = async (flags: MemberFlags, deps: MemberListDeps): Promise<number> => {

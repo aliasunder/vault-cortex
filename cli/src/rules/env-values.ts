@@ -14,8 +14,12 @@ import { DEFAULT_PORT, describeInvalidEnvPort, isValidPort } from "./ports.js"
  */
 export type EnvValues = ReadonlyMap<string, string>
 
-/** Matches every active (uncommented) assignment line, capturing the name and the raw value. */
-const ENV_ASSIGNMENT_LINES = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/gm
+/**
+ * Matches every active (uncommented) assignment line, capturing the name and
+ * the raw value. Spaces or tabs may stand before the name, as in a template
+ * line whose # was deleted: `docker run --env-file` and Compose both read it.
+ */
+const ENV_ASSIGNMENT_LINES = /^[ \t]*([A-Za-z_][A-Za-z0-9_]*)=(.*)$/gm
 
 /**
  * Matches a line break of any kind. parseEnvValues ends a line at the

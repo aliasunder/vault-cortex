@@ -105,7 +105,6 @@ describe("findComposeFormProblem", () => {
     { label: "an export line", line: `export MEMBER_SECRETS=alex:${SECRET_A}` },
     { label: "a colon line", line: `MEMBER_SECRETS: alex:${SECRET_A}` },
     { label: "a space before the equals sign", line: `MEMBER_SECRETS =alex:${SECRET_A}` },
-    { label: "an indented line", line: `  MEMBER_SECRETS=alex:${SECRET_A}` },
     {
       label: "a line after a byte order mark",
       line: `${String.fromCodePoint(0xfeff)}MEMBER_SECRETS=alex:${SECRET_A}`,
@@ -133,6 +132,8 @@ describe("findComposeFormProblem", () => {
   })
 
   it.each([
+    { label: "a line indented with spaces", line: `  MEMBER_SECRETS=alex:${SECRET_A}` },
+    { label: "a line indented with a tab", line: `\tMEMBER_SECRETS=alex:${SECRET_A}` },
     { label: "a longer name that ends in it", line: `OLD_MEMBER_SECRETS=alex:${SECRET_A}` },
     { label: "a longer name that starts with it", line: `MEMBER_SECRETS_OLD=alex:${SECRET_A}` },
     {

@@ -9,6 +9,10 @@ import {
 } from "../env-edits.js"
 
 describe("stripQuotedEnvValues", () => {
+  it("strips the quotes on a line with spaces before it, and keeps the spaces", () => {
+    expect(stripQuotedEnvValues('  VAULT_NAME="My Vault"\n')).toBe("  VAULT_NAME=My Vault\n")
+  })
+
   it("returns text with no quoted value unchanged", () => {
     const envContent = "MCP_AUTH_TOKEN=abc\nVAULT_NAME=My Vault\n"
 
@@ -55,6 +59,12 @@ describe("stripQuotedEnvValues", () => {
 })
 
 describe("applyEnvValues", () => {
+  it("writes the new value on every line that sets the variable, taking off the spaces before it", () => {
+    expect(applyEnvValues("A=1\n\n  TZ=UTC\n\tTZ=UTC\nTZ=UTC\n", { TZ: "Europe/Paris" })).toBe(
+      "A=1\n\nTZ=Europe/Paris\nTZ=Europe/Paris\nTZ=Europe/Paris\n",
+    )
+  })
+
   it("refuses a value with a line break, so each setting stays on one line", () => {
     expect(() =>
       applyEnvValues("MEMORY_DIR=About Me\n", {

@@ -148,7 +148,7 @@ describe("setup guide links", () => {
       }),
       describeComposeMemberRemoval({ evidence: "container", targetDir, mode }),
       describeComposeFormRefusal({
-        problem: { kind: "other-form" },
+        problem: { kind: "special-character", entryName: "alex" },
         cause: "no-container",
         targetDir,
         mode,

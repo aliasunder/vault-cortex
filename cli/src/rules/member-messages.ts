@@ -199,7 +199,7 @@ export const describeOtherStorageMemberChange = (params: {
     .map((volumeMount) => `${volumeMount.name} at ${volumeMount.mountPath}`)
     .join(", ")
   return (
-    `The container named "${instanceName}" keeps its data somewhere other than the volumes the CLI uses (${volumeList}). Re-creating it on those volumes would start the server without that data, so ${describeDataLostOnEmptyVolumes(mode)}. Nothing was changed. To add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself, then remove the container and create it again with the command you first used. Don't apply the edit with the CLI's restart, which would re-create the container on the CLI's volumes. The setup guide shows the entry's form:\n` +
+    `The container named "${instanceName}" keeps its data somewhere other than the volumes the CLI uses (${volumeList}). Re-creating it on those volumes would start the server without that data, so ${describeDataLostOnEmptyVolumes(mode)}. Nothing was changed. To add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself, then remove the container and create it again with the command you first used. Don't use the CLI's start, restart or upgrade for this: each re-creates the container on the CLI's volumes. The setup guide shows the entry's form:\n` +
     `  ${SETUP_GUIDE_URLS[mode]}${SHARING_SECTION}`
   )
 }
@@ -221,7 +221,7 @@ const describeComposeFormProblem = (params: {
 
   switch (problem.kind) {
     case "other-form":
-      return `A line in ${targetDir}/.env could set MEMBER_SECRETS in a form the CLI doesn't read, and Docker Compose may read that line. The CLI reads only MEMBER_SECRETS= at the very start of a line, with no export, colon or space around the name, no quote before it in a comment, and no carriage return or Unicode line break inside the value.`
+      return `A line in ${targetDir}/.env could set MEMBER_SECRETS in a form the CLI doesn't read, and Docker Compose may read that line. The CLI reads only MEMBER_SECRETS= at the start of a line (spaces or tabs before it are fine), with no export before the name, no space or colon after it, no quote before it in a comment, and no carriage return or Unicode line break inside the value.`
     case "special-character": {
       const entrySubject = problem.entryName ? `The entry for "${problem.entryName}"` : "An entry"
       return `${entrySubject} in MEMBER_SECRETS would hold a $, a # after a space, or a quote at the start of the list, which Docker Compose reads differently from the CLI.`
@@ -232,10 +232,14 @@ const describeComposeFormProblem = (params: {
 /** The warning of `member list` when .env could name members on a line the CLI doesn't read. */
 export const describeUnreadMemberLine = (targetDir: string): string => {
   const formProblem = describeComposeFormProblem({ problem: { kind: "other-form" }, targetDir })
-  return `${formProblem} Any member on that line is missing from this list.`
+  return `${formProblem} A member on that line may be missing from this list.`
 }
 
-/** What describeComposeFormRefusal tells the owner to do, by what kept the CLI from telling which tool runs the install. */
+/**
+ * What describeComposeFormRefusal tells the owner to do about text Compose
+ * reads differently, by what kept the CLI from telling which tool runs the
+ * install.
+ */
 const describeUnknownManagerRemedy = (params: {
   cause: UnknownManagerCause
   targetDir: string
@@ -257,6 +261,28 @@ const describeUnknownManagerRemedy = (params: {
 }
 
 /**
+ * What describeComposeFormRefusal tells the owner to do. A line in another
+ * form has to be rewritten whichever tool runs the install: `docker run`
+ * refuses a .env with an export, colon or spaced line, so starting the server
+ * first would fail.
+ */
+const describeComposeFormRemedy = (params: {
+  problem: ComposeFormProblem
+  cause: UnknownManagerCause
+  targetDir: string
+  mode: Mode
+}): string => {
+  const { problem, cause, targetDir, mode } = params
+
+  switch (problem.kind) {
+    case "other-form":
+      return "Rewrite that line to start with MEMBER_SECRETS=, or delete it, then run the command again."
+    case "special-character":
+      return describeUnknownManagerRemedy({ cause, targetDir, mode })
+  }
+}
+
+/**
  * The refusal of a member change when the CLI can't tell which tool runs the
  * install and Docker Compose could read the written MEMBER_SECRETS
  * differently from the CLI: Compose may run the install from a Compose file
@@ -268,8 +294,8 @@ export const describeComposeFormRefusal = (params: {
   targetDir: string
   mode: Mode
 }): string => {
-  const { problem, cause, targetDir, mode } = params
-  return `${describeComposeFormProblem({ problem, targetDir })} Nothing was changed.\n${describeUnknownManagerRemedy({ cause, targetDir, mode })}`
+  const { problem, targetDir } = params
+  return `${describeComposeFormProblem({ problem, targetDir })} Nothing was changed.\n${describeComposeFormRemedy(params)}`
 }
 
 /** The clause `member add`'s outcome uses to say why Docker is unavailable. */

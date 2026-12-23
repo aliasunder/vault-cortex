@@ -131,7 +131,7 @@ const remoteContainerWith = (mounts: ReadonlyArray<InspectedMount>): InstallCont
 const remoteOtherStorageRefusal = (targetDir: string): string => {
   return (
     'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_vault_data at /vault, vault-cortex_mcp_data at /data, vault-cortex_obsidian_config at /home/obsidian/.config). Re-creating it on those volumes would start the server without that data, so Obsidian Sync would download the vault again, and every MCP client would have to sign in again. ' +
-    `Nothing was changed. To add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself, then remove the container and create it again with the command you first used. Don't apply the edit with the CLI's restart, which would re-create the container on the CLI's volumes. The setup guide shows the entry's form:\n` +
+    `Nothing was changed. To add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself, then remove the container and create it again with the command you first used. Don't use the CLI's start, restart or upgrade for this: each re-creates the container on the CLI's volumes. The setup guide shows the entry's form:\n` +
     "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people"
   )
 }
@@ -140,7 +140,7 @@ const remoteOtherStorageRefusal = (targetDir: string): string => {
 const localOtherStorageRefusal = (targetDir: string): string => {
   return (
     'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_mcp_data at /data). Re-creating it on those volumes would start the server without that data, so the search index would rebuild, and every MCP client would have to sign in again. ' +
-    `Nothing was changed. To add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself, then remove the container and create it again with the command you first used. Don't apply the edit with the CLI's restart, which would re-create the container on the CLI's volumes. The setup guide shows the entry's form:\n` +
+    `Nothing was changed. To add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself, then remove the container and create it again with the command you first used. Don't use the CLI's start, restart or upgrade for this: each re-creates the container on the CLI's volumes. The setup guide shows the entry's form:\n` +
     "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people"
   )
 }
@@ -1609,8 +1609,8 @@ describe("runMemberAdd while Docker does not answer", () => {
     expect(added.exitCode).toBe(1)
     expect(added.envUnchanged).toBe(true)
     expect(added.scripted.errors).toEqual([
-      `A line in ${added.targetDir}/.env could set MEMBER_SECRETS in a form the CLI doesn't read, and Docker Compose may read that line. The CLI reads only MEMBER_SECRETS= at the very start of a line, with no export, colon or space around the name, no quote before it in a comment, and no carriage return or Unicode line break inside the value. Nothing was changed.\n` +
-        "Run the command again once Docker answers: the CLI can then see whether it or Docker Compose runs this install.",
+      `A line in ${added.targetDir}/.env could set MEMBER_SECRETS in a form the CLI doesn't read, and Docker Compose may read that line. The CLI reads only MEMBER_SECRETS= at the start of a line (spaces or tabs before it are fine), with no export before the name, no space or colon after it, no quote before it in a comment, and no carriage return or Unicode line break inside the value. Nothing was changed.\n` +
+        "Rewrite that line to start with MEMBER_SECRETS=, or delete it, then run the command again.",
     ])
     expect(allOutput(added.scripted).includes(NEW_SECRET)).toBe(false)
   })
@@ -1654,8 +1654,8 @@ describe("runMemberAdd with no container under the install's name", () => {
     expect(added.exitCode).toBe(1)
     expect(added.envUnchanged).toBe(true)
     expect(added.scripted.errors).toEqual([
-      `A line in ${added.targetDir}/.env could set MEMBER_SECRETS in a form the CLI doesn't read, and Docker Compose may read that line. The CLI reads only MEMBER_SECRETS= at the very start of a line, with no export, colon or space around the name, no quote before it in a comment, and no carriage return or Unicode line break inside the value. Nothing was changed.\n` +
-        noContainerRemedy(added.targetDir),
+      `A line in ${added.targetDir}/.env could set MEMBER_SECRETS in a form the CLI doesn't read, and Docker Compose may read that line. The CLI reads only MEMBER_SECRETS= at the start of a line (spaces or tabs before it are fine), with no export before the name, no space or colon after it, no quote before it in a comment, and no carriage return or Unicode line break inside the value. Nothing was changed.\n` +
+        "Rewrite that line to start with MEMBER_SECRETS=, or delete it, then run the command again.",
     ])
   })
 })
@@ -2447,6 +2447,26 @@ describe("runMemberRemove on a Docker Compose install or without Docker", () => 
   })
 })
 
+describe("runMemberRemove on a member line with spaces before it", () => {
+  // Deleting only the # of the template's commented line leaves a space, and docker run reads the line.
+  it.each([
+    { label: "the only line naming the member", memberLines: ` MEMBER_SECRETS=alex:${SECRET_A}` },
+    {
+      label: "a second line naming the member",
+      memberLines: `MEMBER_SECRETS=alex:${SECRET_A}\n MEMBER_SECRETS=alex:${SECRET_A}`,
+    },
+  ])("removes the member from $label and re-creates the server", async ({ memberLines }) => {
+    const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
+
+    const removed = await runRemove({ envContent: localEnv(memberLines), docker, fetchFn: fetchOk })
+
+    expect(removed.exitCode).toBe(0)
+    expect(removed.scripted.errors).toEqual([])
+    expect(removed.envContent.includes(SECRET_A)).toBe(false)
+    expect(calls).toEqual(["lookup:vault-cortex", "rm:vault-cortex", "run:vault-cortex"])
+  })
+})
+
 describe("runMemberRemove for a name the CLI doesn't find", () => {
   it("names the line only Compose may read, not a missing member, when no container holds the name", async () => {
     const { docker, calls } = createMemberDocker({ lookups: [{ kind: "none" }] })
@@ -2458,11 +2478,8 @@ describe("runMemberRemove for a name the CLI doesn't find", () => {
 
     expect(removed.exitCode).toBe(1)
     expect(removed.scripted.errors).toEqual([
-      `A line in ${removed.targetDir}/.env could set MEMBER_SECRETS in a form the CLI doesn't read, and Docker Compose may read that line. The CLI reads only MEMBER_SECRETS= at the very start of a line, with no export, colon or space around the name, no quote before it in a comment, and no carriage return or Unicode line break inside the value. Nothing was changed.\n` +
-        "If you run this install with the CLI, start it, then run the command again:\n" +
-        `  npx vault-cortex@latest start --dir '${removed.targetDir}'\n` +
-        "If Docker Compose runs it, edit MEMBER_SECRETS by hand, as its setup guide shows:\n" +
-        "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people",
+      `A line in ${removed.targetDir}/.env could set MEMBER_SECRETS in a form the CLI doesn't read, and Docker Compose may read that line. The CLI reads only MEMBER_SECRETS= at the start of a line (spaces or tabs before it are fine), with no export before the name, no space or colon after it, no quote before it in a comment, and no carriage return or Unicode line break inside the value. Nothing was changed.\n` +
+        "Rewrite that line to start with MEMBER_SECRETS=, or delete it, then run the command again.",
     ])
     expect(removed.envUnchanged).toBe(true)
     expect(calls).toEqual(["lookup:vault-cortex", `compose-lookup:${removed.targetDir}`])
@@ -2510,7 +2527,7 @@ describe("runMemberRemove when the start stops before removing a stopped old con
 
 /** The warning of `member list` for a .env with a MEMBER_SECRETS line in a form the CLI doesn't read. */
 const unreadMemberLineWarning = (targetDir: string): string => {
-  return `A line in ${targetDir}/.env could set MEMBER_SECRETS in a form the CLI doesn't read, and Docker Compose may read that line. The CLI reads only MEMBER_SECRETS= at the very start of a line, with no export, colon or space around the name, no quote before it in a comment, and no carriage return or Unicode line break inside the value. Any member on that line is missing from this list.`
+  return `A line in ${targetDir}/.env could set MEMBER_SECRETS in a form the CLI doesn't read, and Docker Compose may read that line. The CLI reads only MEMBER_SECRETS= at the start of a line (spaces or tabs before it are fine), with no export before the name, no space or colon after it, no quote before it in a comment, and no carriage return or Unicode line break inside the value. A member on that line may be missing from this list.`
 }
 
 describe("runMemberList", () => {
@@ -2549,6 +2566,17 @@ describe("runMemberList", () => {
     expect(scripted.logs).toEqual([`No members are saved in ${targetDir}/.env.`])
     expect(scripted.prints).toEqual([])
     expect(scripted.outros).toEqual(["Done."])
+  })
+
+  it("prints a name from a line with a space before it, without a warning", async () => {
+    const { targetDir } = makeInstall(localEnv(` MEMBER_SECRETS=alex:${SECRET_A}`))
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberList({ dir: targetDir }, { prompts: scripted.prompts })
+
+    expect(exitCode).toBe(0)
+    expect(scripted.warnings).toEqual([])
+    expect(scripted.prints).toEqual(["alex"])
   })
 
   it("warns, and does not say there are no members, when .env lists them in a form the CLI doesn't read", async () => {

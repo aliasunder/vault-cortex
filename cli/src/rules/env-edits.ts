@@ -21,16 +21,17 @@ export type InstanceIdentity = {
 }
 
 /**
- * Matches every full active (uncommented) assignment line for a var. Built
- * fresh per use, because the /g flag makes an instance stateful via lastIndex.
+ * Matches every full active (uncommented) assignment line for a var, with any
+ * spaces or tabs before it, so a rewrite takes them off. Built fresh per use,
+ * because the /g flag makes an instance stateful via lastIndex.
  */
-const activeLinesPattern = (name: string): RegExp => new RegExp(`^${name}=.*$`, "gm")
+const activeLinesPattern = (name: string): RegExp => new RegExp(`^[ \\t]*${name}=.*$`, "gm")
 
 /** Matches the full commented-out assignment line (`# VAR=...`) for a var. */
 const commentedLinePattern = (name: string): RegExp => new RegExp(`^# ${name}=.*$`, "m")
 
 /** Matches an env line whose value is wrapped in matching quotes. */
-const QUOTED_ENV_VALUE = /^([A-Za-z_][A-Za-z0-9_]*=)(["'])(.*)\2(\s*)$/gm
+const QUOTED_ENV_VALUE = /^([ \t]*[A-Za-z_][A-Za-z0-9_]*=)(["'])(.*)\2(\s*)$/gm
 
 /**
  * Returns the .env text with the surrounding quotes taken off each wholly

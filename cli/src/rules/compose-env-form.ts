@@ -1,8 +1,9 @@
 /**
  * Which MEMBER_SECRETS text Docker Compose's .env parser reads the same way
  * as the CLI's (checked with `docker compose config` on Compose 2.40.3):
- * - the CLI reads only `MEMBER_SECRETS=value` at the start of a line, and
- *   takes the value as written, less one pair of matching surrounding quotes;
+ * - the CLI reads only `MEMBER_SECRETS=value` at the start of a line, after
+ *   any spaces or tabs, and takes the value as written, less one pair of
+ *   matching surrounding quotes;
  * - Compose also reads `export MEMBER_SECRETS=`, `MEMBER_SECRETS: value`, and
  *   assignments with spaces of many kinds around the name, so any other line
  *   that could set it counts as a form the CLI doesn't read;
@@ -37,8 +38,8 @@ const QUOTE = /["']/
 /** Matches a line break the CLI's reader ends a line at and Compose reads as value text. */
 const CLI_ONLY_LINE_BREAK = /[\r\u2028\u2029]/
 
-/** The start of a MEMBER_SECRETS line in the only form the CLI reads and writes. */
-const CLI_LINE_START = "MEMBER_SECRETS="
+/** Matches the start of a MEMBER_SECRETS line in the only form the CLI reads. */
+const CLI_LINE_START = /^[ \t]*MEMBER_SECRETS=/
 
 /** The lines of a .env as Compose reads them: split at line feeds, less a carriage return that ends one. */
 const readComposeLines = (envContent: string): string[] => {
@@ -116,18 +117,19 @@ const couldSetMemberSecrets = (line: string): boolean => {
 /**
  * Why Compose could read the MEMBER_SECRETS this .env text sets differently
  * from the CLI, or undefined when both read the same list: every line that
- * could set it starts with `MEMBER_SECRETS=`, and no value holds special text.
- * A .env with no such line reads as an empty list to both.
+ * could set it starts with `MEMBER_SECRETS=`, after any spaces or tabs, and no
+ * value holds special text. A .env with no such line reads as an empty list to
+ * both.
  */
 export const findComposeFormProblem = (envContent: string): ComposeFormProblem | undefined => {
   const settingLines = readComposeLines(envContent).filter(couldSetMemberSecrets)
   const otherFormLine = settingLines.find((line) => {
-    return !line.startsWith(CLI_LINE_START) || CLI_ONLY_LINE_BREAK.test(line)
+    return !CLI_LINE_START.test(line) || CLI_ONLY_LINE_BREAK.test(line)
   })
 
   if (otherFormLine) return { kind: "other-form" }
   // Both parsers trim the value, so the spaces around it change nothing.
-  const values = settingLines.map((line) => line.slice(CLI_LINE_START.length).trim())
+  const values = settingLines.map((line) => line.replace(CLI_LINE_START, "").trim())
   const specialValue = values.find((value) => COMPOSE_SPECIAL_TEXT.test(value))
 
   if (!specialValue) return undefined
