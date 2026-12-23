@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.8.2] — 2026-12-23
+
+### Maintenance
+
+- **deps:** Bump domutils from 4.0.2 to 4.1.2 (#955)
+
 ## [1.8.1] — 2026-12-23
 
 ### Features
