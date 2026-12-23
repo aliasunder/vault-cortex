@@ -69,8 +69,8 @@ CIMD_ENABLED=true
 # Largest file vault_read_file will read, in bytes (default: 52428800 = 50 MiB).
 # Reading a larger file returns an error instead of content, and a larger PDF
 # is found in search by name only. An upload link takes an image or PDF up to
-# the lower of MAX_FILE_BYTES and PROXY_MAX_BODY_BYTES, and a text file up to
-# the lower of MAX_FILE_BYTES and 5 MB.
+# MAX_FILE_BYTES, or up to PROXY_MAX_BODY_BYTES (below) when that is set and
+# lower, and a text file up to the lower of MAX_FILE_BYTES and 5 MiB.
 MAX_FILE_BYTES=52428800
 
 # Byte budget for images returned by vault_read_file, in binary bytes before
@@ -146,8 +146,10 @@ FILE_TOOLS_ENABLED=true
 # vault_get_upload_link tool and the PUT /upload address it points to, so an
 # agent that can run curl saves a large image, PDF or text file without
 # sending its bytes through the conversation. A link writes one file, once,
-# within 3 minutes, up to the sizes listed under MAX_FILE_BYTES. Its one-time
-# code is its only credential, so /upload answers without your MCP token.
+# within 3 minutes, up to the sizes listed under MAX_FILE_BYTES; a proxy in
+# front of the server must pass that size on, or set PROXY_MAX_BODY_BYTES. Its
+# one-time code is its only credential, so /upload answers without your MCP
+# token.
 # Needs the file tools and vault_write_file; read-only mode hides it.
 UPLOAD_LINKS_ENABLED=false
 # Run the server in read-only mode (default: false).
@@ -249,13 +251,14 @@ BIND_ADDRESS=127.0.0.1
 # TRUST_FORWARDED_HOPS=0
 
 # Largest request body, in bytes, that the proxy or tunnel in front of the
-# server passes on (default: unset, no limit known). Set it when that limit is
-# below MAX_FILE_BYTES and you can't raise it, as with Cloudflare's 100 MB on
-# the Free and Pro plans: an upload link then states and accepts an image or
-# PDF up to this size, so the agent shrinks a larger file before sending it.
-# It does not lower a text file's link, and every MCP request already needs
-# the proxy to accept 5 MB. 0 or a value that isn't a whole number stops the
-# server at startup.
+# server passes on (default: unset, so links take an image or PDF up to
+# MAX_FILE_BYTES). Set it when that limit is below MAX_FILE_BYTES and you
+# can't raise it, as with Cloudflare's 100 MB on the Free and Pro plans once
+# MAX_FILE_BYTES is above 100000000: links then take an image or PDF up to
+# this size, and the agent shrinks a larger file before sending it. A text
+# file's link keeps its 5 MiB limit, and every MCP request needs the proxy to
+# accept 5 MiB, so raise a proxy limit below that. 0 or a value that isn't a
+# whole number stops the server at startup.
 # PROXY_MAX_BODY_BYTES=100000000
 
 # Log verbosity: debug | info | warn | error (default: info).
@@ -375,8 +378,8 @@ WINDOWS_MODE=false
 # Largest file vault_read_file will read, in bytes (default: 52428800 = 50 MiB).
 # Reading a larger file returns an error instead of content, and a larger PDF
 # is found in search by name only. An upload link takes an image or PDF up to
-# the lower of MAX_FILE_BYTES and PROXY_MAX_BODY_BYTES, and a text file up to
-# the lower of MAX_FILE_BYTES and 5 MB.
+# MAX_FILE_BYTES, or up to PROXY_MAX_BODY_BYTES (below) when that is set and
+# lower, and a text file up to the lower of MAX_FILE_BYTES and 5 MiB.
 MAX_FILE_BYTES=52428800
 
 # Byte budget for images returned by vault_read_file, in binary bytes before
@@ -404,8 +407,10 @@ FILE_TOOLS_ENABLED=true
 # vault_get_upload_link tool and the PUT /upload address it points to, so an
 # agent that can run curl saves a large image, PDF or text file without
 # sending its bytes through the conversation. A link writes one file, once,
-# within 3 minutes, up to the sizes listed under MAX_FILE_BYTES. Its one-time
-# code is its only credential, so /upload answers without your MCP token.
+# within 3 minutes, up to the sizes listed under MAX_FILE_BYTES; a proxy in
+# front of the server must pass that size on, or set PROXY_MAX_BODY_BYTES. Its
+# one-time code is its only credential, so /upload answers without your MCP
+# token.
 # Needs the file tools and vault_write_file; read-only mode hides it.
 UPLOAD_LINKS_ENABLED=false
 # Run the server in read-only mode (default: false).
@@ -508,13 +513,14 @@ BIND_ADDRESS=
 # TRUST_FORWARDED_HOPS=0
 
 # Largest request body, in bytes, that the proxy or tunnel in front of the
-# server passes on (default: unset, no limit known). Set it when that limit is
-# below MAX_FILE_BYTES and you can't raise it, as with Cloudflare's 100 MB on
-# the Free and Pro plans: an upload link then states and accepts an image or
-# PDF up to this size, so the agent shrinks a larger file before sending it.
-# It does not lower a text file's link, and every MCP request already needs
-# the proxy to accept 5 MB. 0 or a value that isn't a whole number stops the
-# server at startup.
+# server passes on (default: unset, so links take an image or PDF up to
+# MAX_FILE_BYTES). Set it when that limit is below MAX_FILE_BYTES and you
+# can't raise it, as with Cloudflare's 100 MB on the Free and Pro plans once
+# MAX_FILE_BYTES is above 100000000: links then take an image or PDF up to
+# this size, and the agent shrinks a larger file before sending it. A text
+# file's link keeps its 5 MiB limit, and every MCP request needs the proxy to
+# accept 5 MiB, so raise a proxy limit below that. 0 or a value that isn't a
+# whole number stops the server at startup.
 # PROXY_MAX_BODY_BYTES=100000000
 
 # Log verbosity: debug | info | warn | error (default: info).

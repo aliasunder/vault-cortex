@@ -63,6 +63,8 @@ services:
       # (polling watcher + rename-based moves across the Docker Desktop/WSL2 bridge).
       WINDOWS_MODE: ${WINDOWS_MODE:-false}
       MAX_FILE_BYTES: ${MAX_FILE_BYTES:-52428800}
+      # Empty means unset: upload links then take an image or PDF up to
+      # MAX_FILE_BYTES.
       PROXY_MAX_BODY_BYTES: ${PROXY_MAX_BODY_BYTES:-}
       MAX_IMAGE_OUTPUT_BYTES: ${MAX_IMAGE_OUTPUT_BYTES:-49152}
       MAX_PDF_RENDER_PAGES: ${MAX_PDF_RENDER_PAGES:-5}
