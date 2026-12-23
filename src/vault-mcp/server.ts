@@ -52,8 +52,8 @@ type ShutdownResources = {
  * SIGTERM handler that drains in-flight requests before exiting, so a write
  * can't be interrupted mid-flight.
  * - The PDF extractor and the body-tag parser close as the drain starts.
- * - `httpServer.close()` stops accepting new connections and waits for active
- *   requests to finish.
+ * - `httpServer.close()` stops accepting new connections and waits for every
+ *   open one to end.
  * - The process exits once all three finish: with 0 when each succeeded, and
  *   with 1 after any failure.
  * - The fallback forces exit if a connection hangs the drain longer than
@@ -96,7 +96,7 @@ export const createShutdownHandler = ({
 /**
  * Runs the memory template bootstrap unless config forbids it — memory
  * disabled, or read-only mode (a read-only server never writes to the vault,
- * and this is the one server-initiated vault write).
+ * even without a client's request).
  */
 export const bootstrapMemoryIfEnabled = async (
   config: VaultConfig,
@@ -261,12 +261,15 @@ export const startServer = async (): Promise<void> => {
             callback()
             return
           }
-          // close() ends only the connections that are quiet now. A connection
-          // whose request is still running would stay open for
-          // KEEP_ALIVE_TIMEOUT_MS after the answer and hold the drain until the
-          // forced exit. Node reads this value as each answer finishes and adds
-          // a one-second buffer, so the shortest timeout ends the connection a
-          // second after its answer.
+          // close() waits for every connection but ends only the ones idle now:
+          // - One whose request is still running would stay open for
+          //   KEEP_ALIVE_TIMEOUT_MS after the answer and hold the drain until
+          //   the forced exit.
+          // - Node reads the timeout as each answer finishes, so lowering it
+          //   here reaches connections already open. Its docs say only new ones:
+          //   https://nodejs.org/api/http.html#serverkeepalivetimeout
+          // - Node adds a one-second buffer, so the connection ends a second
+          //   after its answer.
           listeningServer.keepAliveTimeout = SHORTEST_KEEP_ALIVE_TIMEOUT_MS
           listeningServer.close(callback)
         },

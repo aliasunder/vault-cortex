@@ -255,7 +255,7 @@ describe("setup-server entry point", () => {
   })
 
   // Node writes the header from the server's keepAliveTimeout setting.
-  it("keeps a quiet connection open for 130 seconds, longer than common proxies do", async () => {
+  it("keeps an idle connection open for 130 seconds, longer than common proxies do", async () => {
     const server = await spawnSetupServer({ HOME: tmpdir(), MCP_AUTH_TOKEN: AUTH_TOKEN })
     await waitForStart(server)
 

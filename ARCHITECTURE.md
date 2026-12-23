@@ -154,7 +154,7 @@ graph TB
 
 **Hybrid query:** MCP client → `vault_search` → FTS5 BM25 ranks (notes + file content) + sqlite-vec KNN ranks (notes + file content) → RRF fusion → cross-encoder reranking → response.
 
-**Between requests:** a proxy in front of the server sends later requests over connections it already has. The server and its setup mode keep a quiet connection open for 130 seconds (`http/keep-alive.ts`), longer than Caddy, cloudflared and nginx do by default, so the proxy closes it first. If the server closed it first, a request the proxy sent at that moment would be lost and the client would get a 502.
+**Connection reuse (every deployment):** the server and its [setup mode](#setup-mode) keep an idle connection open for 130 seconds (`http/keep-alive.ts`), longer than Caddy, cloudflared and nginx do by default, so the proxy in front closes it first. If the server closed it first, a request the proxy sent at that moment would be lost and the client would get a 502.
 
 ### MCP requests and sessions
 

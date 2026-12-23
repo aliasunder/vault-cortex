@@ -78,7 +78,7 @@ src/
     obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, properties-block-edits, callouts, headings, links, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, memory-sections, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, vault-paths, text-file-syntax
     vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), vault-patcher, mover, letter-case-renamer, sync-client-record (the Sync client's list of files), memory-store, daily-notes, delete-options, vault-folder-config, task-mutations, task-format-config, trash-config, trash-sweeper, asset-operations, asset-text
       pdf-extractor.ts, pdf-extraction-child.ts, pdf-extraction-requests.ts, pdf-extraction-protocol.ts, pdf-page-images.ts # One shared child parses PDFs and images: PDF text reads, raw page images, image fits and deferred indexing
-    http/ # Request code any route can use: client-ip, keep-alive; middleware/ error-handler, security-headers, allow-methods, forbid-caching; utils/ header-as-string
+    http/ # HTTP code any route or either server can use: client-ip, keep-alive; middleware/ error-handler, security-headers, allow-methods, forbid-caching; utils/ header-as-string
     mcp-core/ # MCP protocol surface: mcp-routes (the guards and the choice of handler), session-handler (the 2025 protocol's sessions), sessionless-handler (protocol 2026-07-28), mcp-server-factory (each client's server), server-metadata (the instructions and description every client gets), tool-registry, tool-definitions, prompt-definitions
       tools/ # One <domain>-tools module per data-layer domain (vault-crud, search, task, memory, daily-note, asset), plus tool-helpers (registration plumbing and per-call result text) and tool-description-text (text two or more descriptions share)
       prompts/ # One <name>-prompt module per prompt (vault-orientation, memory-review, daily-review), plus prompt-helpers
@@ -180,9 +180,9 @@ A module's folder is decided by **what it depends on**, not just its topic:
   mode). A sibling surface to `oauth/`, not a layer below it: builds on
   `config.ts`, `src/auth.ts`, `http/` and `utils/`; nothing lower imports it
   (lint-enforced).
-- **`http/`** — request code any route can use. It builds on the loose files and
-  `utils/` in `src/`, never on a domain folder, `config.ts` or `server.ts`
-  (lint-enforced).
+- **`http/`** — HTTP code any route or either server can use. It builds on the
+  loose files and `utils/` in `src/`, never on a domain folder, `config.ts` or
+  `server.ts` (lint-enforced).
 
 Three rules keep this honest:
 

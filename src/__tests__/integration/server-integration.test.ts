@@ -1903,7 +1903,7 @@ describe.each([
   })
 
   // Node writes the header from the server's keepAliveTimeout setting.
-  it("keeps a quiet connection open for 130 seconds, longer than common proxies do", async () => {
+  it("keeps an idle connection open for 130 seconds, longer than common proxies do", async () => {
     const response = await fetch(`http://127.0.0.1:${port}/healthz`)
 
     expect(response.headers.get("keep-alive")).toBe("timeout=130")

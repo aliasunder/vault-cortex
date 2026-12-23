@@ -9,5 +9,8 @@
  * - Caddy, 2 minutes: https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#keepalive
  * - cloudflared, 90 seconds: https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/cloudflared-parameters/origin-parameters/#keepalivetimeout
  * - nginx, 60 seconds: https://nginx.org/en/docs/http/ngx_http_upstream_module.html#keepalive_timeout
+ *
+ * A proxy starts counting when the answer reaches it, a little after the
+ * server does. The 10 seconds above Caddy's default cover that delay.
  */
 export const KEEP_ALIVE_TIMEOUT_MS = 130_000
