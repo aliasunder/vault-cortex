@@ -2,11 +2,9 @@ import { folderHoldsComposeFile } from "../adapters/compose-file.js"
 import {
   imageForMode,
   type DaemonStatus,
-  type DockerRunner,
   type InstallContainer,
   type Mode,
 } from "../adapters/docker.js"
-import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { generateToken } from "../adapters/token.js"
 import { urlNamesLoopbackHost } from "../rules/bind-address.js"
@@ -34,12 +32,10 @@ import {
   describeComposeMemberNeedsTerminal,
   describeComposeMemberRemoval,
   describeComposeSpecialMemberName,
-  describeEnvChangedDuringMemberChange,
   describeImageBeforeMemberSecrets,
   describeMemberAlreadyListed,
   describeMemberNotListed,
   describeRemovalOutcome,
-  describeStoppedContainerRemovalFailed,
   describeUnknownComposeProject,
   describeUnknownInstallContainer,
   memberOutcomeSucceeded,
@@ -47,24 +43,16 @@ import {
   type MemberOutcome,
   type HandOffTiming,
   type UnknownManagerCause,
-  type OldContainerState,
 } from "../rules/member-messages.js"
 import {
   buildDaemonUnavailableMessage,
-  buildSetupModeMessage,
   describeEnvFix,
   describeForeignInstanceContainer,
   mcpUrlFor,
-  type StartStatus,
 } from "../rules/messages.js"
 import { isVaultCortexImage } from "../rules/vault-cortex-image.js"
-import { containerStart } from "../steps/container-start.js"
-import {
-  buildDeployment,
-  requireInitializedDir,
-  type Deployment,
-  type InitializedDir,
-} from "../steps/deployment.js"
+import { requireInitializedDir, type InitializedDir } from "../steps/deployment.js"
+import { memberChange, type MemberChangeDeps } from "../steps/member-change.js"
 
 export type MemberFlags = {
   dir?: string
@@ -74,12 +62,7 @@ export type MemberListDeps = {
   prompts: Prompts
 }
 
-export type MemberChangeDeps = {
-  prompts: Prompts
-  docker: DockerRunner
-  /** Passed on to start, whose health wait polls /healthz with it. */
-  fetchFn: typeof fetch
-}
+export type { MemberChangeDeps }
 
 export type MemberAddDeps = MemberChangeDeps & {
   /** Whether standard output is a terminal; the secret is printed only to one. */
@@ -240,139 +223,6 @@ const refuseComposeFormProblemWithoutContainer = (
 /** Matches a .env value that starts with a quote, as the CLI reads it before stripping quotes. */
 const QUOTED_START = /^["']/
 
-/** Whether a server runs in the container, or is about to run again. */
-const containerRuns = (container: InstallContainer | undefined): boolean => {
-  return Boolean(container && container.state !== "stopped")
-}
-
-/**
- * What the change does to the install's container: nothing when there is
- * none, leave or remove a stopped one, or re-create a running one from a
- * deployment.
- */
-type ContainerPlan =
-  | { kind: "no-container" }
-  | { kind: "stopped"; containerId: string }
-  | { kind: "restart"; containerId: string; deployment: Deployment }
-
-/**
- * Decides the container plan once, before the write. The deployment to
- * re-create is built here so a .env that cannot start stops the command with
- * nothing written. A Deployment holds no MEMBER_SECRETS, so the write leaves
- * it current. A container that does not run is never started.
- */
-const planContainerChange = (
-  install: CliInstall,
-  prompts: Prompts,
-): ContainerPlan | { kind: "refused" } => {
-  const { container } = install
-
-  if (!container) return { kind: "no-container" }
-  if (!containerRuns(container)) return { kind: "stopped", containerId: container.id }
-  const deployment = buildDeployment(install, prompts)
-
-  if (!deployment) return { kind: "refused" }
-  return { kind: "restart", containerId: container.id, deployment }
-}
-
-/**
- * Writes the member change to .env, or reports that another writer changed
- * the file since the command read it. False when nothing was written.
- */
-const writeMemberChange = (
-  params: { install: InitializedDir; newEnvContent: string; stoppedContainerRemoved: boolean },
-  prompts: Prompts,
-): boolean => {
-  const { install, newEnvContent, stoppedContainerRemoved } = params
-  const written = envFile.replaceIfUnchanged({
-    envFilePath: install.envFilePath,
-    oldEnvContent: install.envContent,
-    newEnvContent,
-  })
-
-  if (written) return true
-  prompts.error(
-    describeEnvChangedDuringMemberChange({ targetDir: install.targetDir, stoppedContainerRemoved }),
-  )
-  return false
-}
-
-/**
- * What a second inspect finds of the old container after a start that did not
- * run. Start reports "not-started" both before it removes the old container
- * (a taken port) and after (docker run failed), and the container can change
- * state on its own meanwhile, so only an inspect says whether a server still
- * runs with the old list.
- */
-const findOldContainer = (params: {
-  instanceName: string
-  oldContainerId: string
-  docker: DockerRunner
-}): OldContainerState => {
-  const lookup = params.docker.lookUpInstallContainer(params.instanceName)
-
-  switch (lookup.kind) {
-    case "unknown":
-      return "unknown"
-    case "none":
-      return "gone"
-    case "found":
-      // Another ID under the name is a container docker run created and could not start, so the old one is gone.
-      if (lookup.container.id !== params.oldContainerId) return "gone"
-      return containerRuns(lookup.container) ? "running" : "stopped"
-  }
-}
-
-/**
- * Re-creates the install's running container from the new .env, through
- * start with the checked container ID, and reports how that ended.
- */
-const restartWithChange = async (
-  params: { deployment: Deployment; containerId: string },
-  deps: MemberChangeDeps,
-): Promise<MemberOutcome> => {
-  const { deployment, containerId } = params
-  const { prompts, docker } = deps
-
-  // Declared before the try, so the catch encloses the start alone.
-  let startStatus: StartStatus
-
-  // A throw (start failing to rewrite .env without quotes, say) leaves the start's outcome unknown.
-  try {
-    startStatus = await containerStart.start(
-      { deployment, instanceContainer: { kind: "own", containerId } },
-      deps,
-    )
-  } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error)
-    return { kind: "start-failed", errorMessage }
-  }
-
-  switch (startStatus) {
-    case "running":
-    case "starting":
-    case "restarting":
-      return { kind: startStatus }
-    case "setup":
-      prompts.warn(
-        buildSetupModeMessage({
-          publicUrl: deployment.publicUrl,
-          targetDir: deployment.targetDir,
-        }),
-      )
-      return { kind: "setup" }
-    case "not-started":
-      return {
-        kind: "not-started",
-        oldContainer: findOldContainer({
-          instanceName: deployment.instanceName,
-          oldContainerId: containerId,
-          docker,
-        }),
-      }
-  }
-}
-
 /**
  * Prints the command's outcome text, as a log when the outcome succeeded and
  * a warning otherwise, then the outro on success. Returns the exit code.
@@ -427,28 +277,6 @@ const printHandOff = (
 
   if (mcpUrl && urlNamesLoopbackHost(mcpUrl)) {
     prompts.warn(buildLoopbackMemberNote({ mcpUrl, mode: install.mode }))
-  }
-}
-
-/**
- * After the write, re-creates a running container so its server reads the new
- * list. A stopped one, which `add` leaves and `remove` has already removed, is
- * not started.
- */
-const applyMemberChange = async (
-  containerPlan: ContainerPlan,
-  deps: MemberChangeDeps,
-): Promise<MemberOutcome> => {
-  switch (containerPlan.kind) {
-    case "no-container":
-      return { kind: "no-container" }
-    case "stopped":
-      return { kind: "stopped" }
-    case "restart":
-      return restartWithChange(
-        { deployment: containerPlan.deployment, containerId: containerPlan.containerId },
-        deps,
-      )
   }
 }
 
@@ -584,7 +412,7 @@ const addMemberWithoutDocker = (
   )
 
   if (composeFormRefused) return 1
-  const changeWritten = writeMemberChange(
+  const changeWritten = memberChange.write(
     { install, newEnvContent: addition.envContent, stoppedContainerRemoved: false },
     prompts,
   )
@@ -631,17 +459,17 @@ const addMemberToCliInstall = async (
   )
 
   if (composeFormRefused) return 1
-  const containerPlan = planContainerChange(install, prompts)
+  const containerPlan = memberChange.planContainerChange(install, prompts)
 
   if (containerPlan.kind === "refused") return 1
-  const changeWritten = writeMemberChange(
+  const changeWritten = memberChange.write(
     { install, newEnvContent: addition.envContent, stoppedContainerRemoved: false },
     prompts,
   )
 
   if (!changeWritten) return 1
   printHandOff({ shownName: memberName, secret: addition.secret, install, sendWhen: "now" }, deps)
-  const outcome = await applyMemberChange(containerPlan, deps)
+  const outcome = await memberChange.apply(containerPlan, deps)
   const outcomeMessage = describeAdditionOutcome({
     outcome,
     shownName: memberName,
@@ -686,23 +514,6 @@ export const runMemberAdd = async (
 }
 
 /**
- * After the edit is validated and before the write, `remove` removes a
- * stopped container, so Docker can't resume it with the removed member still
- * listed. Reports a failed removal, after which nothing is written.
- */
-const removeStoppedContainer = (
-  params: { containerPlan: ContainerPlan; instanceName: string },
-  deps: MemberChangeDeps,
-): "removed" | "none-stopped" | "failed" => {
-  const { containerPlan, instanceName } = params
-
-  if (containerPlan.kind !== "stopped") return "none-stopped"
-  if (deps.docker.stopAndRemoveContainer(containerPlan.containerId)) return "removed"
-  deps.prompts.error(describeStoppedContainerRemovalFailed(instanceName))
-  return "failed"
-}
-
-/**
  * `member remove` on a CLI install: deletes every MEMBER_SECRETS entry under
  * the name and re-creates a running container, whose server then ends the
  * sign-ins approved with that secret before it accepts any request. A stopped
@@ -741,16 +552,16 @@ const removeMemberFromCliInstall = async (
   )
 
   if (composeFormRefused) return 1
-  const containerPlan = planContainerChange(install, prompts)
+  const containerPlan = memberChange.planContainerChange(install, prompts)
 
   if (containerPlan.kind === "refused") return 1
-  const stoppedContainerRemoval = removeStoppedContainer(
+  const stoppedContainerRemoval = memberChange.removeStoppedContainer(
     { containerPlan, instanceName: install.instanceName },
     deps,
   )
 
   if (stoppedContainerRemoval === "failed") return 1
-  const changeWritten = writeMemberChange(
+  const changeWritten = memberChange.write(
     {
       install,
       newEnvContent: removal.envContent,
@@ -760,7 +571,7 @@ const removeMemberFromCliInstall = async (
   )
 
   if (!changeWritten) return 1
-  const outcome = await applyMemberChange(containerPlan, deps)
+  const outcome = await memberChange.apply(containerPlan, deps)
   const outcomeMessage = describeRemovalOutcome({
     outcome,
     shownName,
