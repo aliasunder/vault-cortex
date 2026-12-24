@@ -154,7 +154,7 @@ export const runLogs = async (flags: LogsFlags, deps: LogsDeps): Promise<number>
     // and a CLI install's folder can hold one too.
     const startWays =
       manager.kind === "compose-file"
-        ? `\n  CLI install:     ${startCommand}\n  Compose install: docker compose up -d`
+        ? `\n  CLI install:     ${startCommand}\n  Compose install: ${COMPOSE_START_AGAIN}`
         : ` ${startCommand}`
     prompts.error(`No ${instanceName} container — start it with:${startWays}`)
     return 1

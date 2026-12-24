@@ -1970,7 +1970,7 @@ describe("down and logs on an install the CLI does not run", () => {
     expect(scripted.errors).toEqual([
       "No vault-cortex container — start it with:\n" +
         `  CLI install:     npx vault-cortex@latest start --dir '${targetDir}'\n` +
-        "  Compose install: docker compose up -d",
+        "  Compose install: docker compose up -d, with the Compose files and options you started it with",
     ])
   })
 
