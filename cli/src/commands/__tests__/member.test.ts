@@ -2206,6 +2206,35 @@ describe("runMemberRemove", () => {
     expect(readFileSync(envFilePath, "utf8")).toBe(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`))
   })
 
+  it("says the removal is saved and the person can still sign in when Docker can't list its ports", async () => {
+    const { targetDir, envFilePath } = makeInstall(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`))
+    const { docker, calls } = createMemberDocker({
+      lookups: [runningCli],
+      overrides: { publishedHostPorts: () => undefined },
+    })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberRemove(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(readFileSync(envFilePath, "utf8")).toBe(localEnv("MEMBER_SECRETS="))
+    expect(calls).toEqual(["lookup:vault-cortex", "lookup:vault-cortex"])
+    expect(scripted.errors).toEqual([
+      "Docker did not say which ports its containers publish, so the CLI can't tell whether port 8000 is free.\n" +
+        "Your current server, if any, is still running.\n" +
+        "Check that Docker is working, then run:\n" +
+        `  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    ])
+    expect(scripted.warnings).toEqual([
+      "Removed alex from .env, but the server was not re-created. The old container still runs with the old settings, so alex can still sign in until it is re-created.\n" +
+        `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    ])
+  })
+
   it("says the old container still accepts the person when the start stops before removing it", async () => {
     const { targetDir } = makeInstall(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`))
     const { docker } = createMemberDocker({
