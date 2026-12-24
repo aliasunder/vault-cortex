@@ -71,10 +71,10 @@ docker compose up
 
 Add `-d` to run in the background.
 
-**docker run (no Compose):** The command the CLI runs for you, spelled out, for
-when you have neither Node.js nor Compose, or want to run Podman directly (swap
-`docker` for `podman`). It uses the same `.env` file and the same data volume,
-so your data carries over if you switch methods.
+**docker run (no Compose):** The command the CLI runs for you, for when you have
+neither Node.js nor Compose, or want to run Podman directly (swap `docker` for
+`podman`). It uses the same data volume, so your data carries over if you switch
+methods.
 
 Run it from the folder with your `.env`, with your vault's path after `source=`.
 On Windows, use the CLI or Compose instead.
@@ -94,8 +94,10 @@ docker run -d --name vault-cortex \
   ghcr.io/aliasunder/vault-cortex:latest
 ```
 
-The command sets the vault path and the port itself, so `VAULT_PATH`, `PORT` and
-`BIND_ADDRESS` in `.env` have no effect on it.
+The command sets the name, the vault path and the port itself, so
+`INSTANCE_NAME`, `VAULT_PATH`, `PORT` and `BIND_ADDRESS` in `.env` have no effect
+on it. Keep a copy of the command with your own values, because updating the
+server or changing `.env` means running it again.
 
 </details>
 
@@ -193,11 +195,12 @@ and claude.ai web still need the [remote quickstart](../remote/).
    from your network as well as from this computer. Leave `PUBLIC_URL` as it
    is. The server refuses to start with any `http` host there other than
    `localhost`.
-3. Apply the change. Set up with the CLI? Run
-   `npx vault-cortex@latest restart` from the folder you ran `init` in. Set
-   up with Docker Compose? Run `docker compose up -d`. Set up with
-   `docker run`? Remove the container (`docker rm -f vault-cortex`) and re-run
-   the command from [Setup](#setup) with `-p 0.0.0.0:8000:8000`.
+3. Apply the change with the method you set up with:
+   - CLI: run `npx vault-cortex@latest restart` from the folder you ran `init`
+     in.
+   - Docker Compose: run `docker compose up -d`.
+   - `docker run`: remove the container (`docker rm -f vault-cortex`) and re-run
+     the command from [Setup](#setup) with `-p 0.0.0.0:8000:8000`.
 4. Connect the other computer to `http://192.168.1.20:8000/mcp`, using your
    own address, and send `Authorization: Bearer <your MCP_AUTH_TOKEN>` as a
    header. MCP clients refuse to sign in with OAuth over plain `http` to
@@ -290,14 +293,15 @@ docker restart vault-cortex
 ```
 
 > **Changed `.env`?** A restart does **not** re-read `.env` — the container
-> has to be re-created. Set up with the CLI? Run
-> [`npx vault-cortex@latest restart`](../../cli/#restart) — unlike
-> `docker restart`, it re-creates the container, so your edits take effect
-> ([`upgrade`](../../cli/#upgrade) also applies `.env` edits and pulls the
-> latest image on the way). Using Compose? Run `docker compose up -d` — it
-> re-creates services whose configuration changed. Using `docker run`? Remove
-> the container (`docker rm -f vault-cortex`) and re-run the `docker run`
-> command from [Setup](#setup).
+> has to be re-created:
+>
+> - **CLI:** run [`npx vault-cortex@latest restart`](../../cli/#restart).
+>   [`upgrade`](../../cli/#upgrade) also applies `.env` edits, and pulls the
+>   latest image on the way.
+> - **Compose:** run `docker compose up -d`, which re-creates services whose
+>   configuration changed.
+> - **`docker run`:** remove the container (`docker rm -f vault-cortex`) and
+>   re-run the command from [Setup](#setup).
 
 The container also restarts automatically on crash (`restart: unless-stopped`
 policy), Docker daemon restart, or system reboot. If the vault folder is
@@ -392,13 +396,13 @@ For each install:
 - **Use its name in `docker` commands.** The commands in this guide that name
   the container or its volume (`docker logs vault-cortex`,
   `docker restart vault-cortex`, `docker stop vault-cortex`,
-  `docker volume rm vault-cortex_mcp_data`) take the install's
-  `INSTANCE_NAME` instead, for example `docker logs work` and
+  `docker rm -f vault-cortex`, `docker volume rm vault-cortex_mcp_data`) take
+  the install's name instead, for example `docker logs work` and
   `docker volume rm work_mcp_data`.
 
 **Lost track of an install?** `npx vault-cortex@latest list` shows every
-install on this machine with its name, state, port and folder. An install
-built from source isn't listed.
+install on this machine with its name, state and port, and the folder of each
+one set up with the CLI or Compose. An install built from source isn't listed.
 
 ## Windows (Docker Desktop)
 
@@ -548,7 +552,7 @@ the **Changed `.env`?** note under [Restart](#restart) says.
 | `PUBLIC_URL`                | `http://localhost:8000`                       | The address OAuth clients sign in through: `https`, or `http://localhost` with your port. When you change `PORT` or put the server behind an `https` address, change it to match, or MCP clients can't sign in                                                                                                                                                                                                                          |
 | `PORT`                      | `8000`                                        | Host port the CLI and Compose publish the server on. The `docker run` command sets its own with `-p`                                                                                                                                                                                                                                                                                                                                    |
 | `BIND_ADDRESS`              | `127.0.0.1`                                   | Address on this computer the port is published on. `127.0.0.1` keeps the server reachable from this machine only; `0.0.0.0` lets other devices on your network reach it (see [Other computers on your network](#other-computers-on-your-network)). The CLI and Compose read it; the `docker run` command sets its own with `-p`                                                                                                         |
-| `INSTANCE_NAME`             | `vault-cortex`                                | Names this install's container, Compose project and search-index volume. Set it before the first start to run another vault on this machine (see [Run more than one vault](#run-more-than-one-vault)). Valid values: two or more lowercase letters, digits, hyphens or underscores, starting with a letter or digit                                                                                                                     |
+| `INSTANCE_NAME`             | `vault-cortex`                                | Names this install's container, Compose project and search-index volume. Set it before the first start to run another vault on this machine (see [Run more than one vault](#run-more-than-one-vault)). Valid values: two or more lowercase letters, digits, hyphens or underscores, starting with a letter or digit. The CLI and Compose read it; the `docker run` command sets its own with `--name` and the volume name               |
 | `TZ`                        | `UTC`                                         | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates and timestamps                                                                                                                                                                                                                                                                                                                                                  |
 | `MEMBER_SECRETS`            | none                                          | Consent-page secrets for other people who share the vault, as `name:secret` entries separated by commas; each person types their own secret on the consent page (see [Sharing a vault with several people](#sharing-a-vault-with-several-people)). The server refuses to start on a repeated name or secret, a secret equal to `MCP_AUTH_TOKEN`, a secret shorter than 32 characters, or an `MCP_AUTH_TOKEN` shorter than 32 characters |
 | `AUTHOR_PROPERTY`           | none                                          | Property set to a person's name when they create a note while signed in with their member secret and leave the property out                                                                                                                                                                                                                                                                                                             |
@@ -734,10 +738,12 @@ On a Mac, don't use `docker start` here: it would create that empty folder.
 
 **Set up with `docker run` (no Compose)?**
 
-1. The drive wasn't connected? Reconnect it. Start Docker if it isn't running.
-2. Remove the old container with `docker rm -f vault-cortex`.
-3. Re-run the `docker run` command from [Setup](#setup). The vault moved or was
-   renamed? Put its new location after `source=`.
+1. The vault's drive wasn't connected? Reconnect it.
+2. Start Docker if it isn't running.
+3. Remove the old container with `docker rm -f vault-cortex`.
+4. The vault moved or was renamed? Put its new location after `source=` in the
+   `docker run` command from [Setup](#setup).
+5. Run that command again.
 
 **"container name vault-cortex already in use" from `docker compose up` or
 `docker run`.** A container from another setup method, such as the CLI, holds
@@ -745,8 +751,9 @@ the name. Remove it with `docker rm -f vault-cortex` (your data stays in its
 volumes), then run your command again. Setting up a second vault? Give it its
 own name instead — see [Run more than one vault](#run-more-than-one-vault).
 
-**On Podman, the container keeps exiting, and the log shows
-`EACCES: permission denied` on `/vault`.** On Linux, Podman without root runs
+**On Podman, the server keeps exiting after a start with the CLI or
+`docker run`, and the log shows `EACCES: permission denied` on `/vault`.** On
+Linux, Podman without root runs
 the server as a different user from yours, so it can't write to your vault.
 
 1. Add this line to your shell profile, then open a new terminal. It applies to
