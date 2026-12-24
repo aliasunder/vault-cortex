@@ -71,10 +71,8 @@ docker compose up
 
 Add `-d` to run in the background.
 
-**docker run (no Compose):** The command the CLI runs for you, for when you have
-neither Node.js nor Compose, or want to run Podman directly (swap `docker` for
-`podman`). It uses the same data volume, so your data carries over if you switch
-methods.
+**docker run (no Compose):** For when you have neither Node.js nor Compose, or
+run Podman directly (swap `docker` for `podman`).
 
 Run it from the folder with your `.env`, with your vault's path after `source=`.
 On Windows, use the CLI or Compose instead.
@@ -94,10 +92,9 @@ docker run -d --name vault-cortex \
   ghcr.io/aliasunder/vault-cortex:latest
 ```
 
-The command sets the name, the vault path and the port itself, so
-`INSTANCE_NAME`, `VAULT_PATH`, `PORT` and `BIND_ADDRESS` in `.env` have no effect
-on it. Keep a copy of the command with your own values, because updating the
-server or changing `.env` means running it again.
+Keep a copy with your own values, because updates and `.env` changes mean
+running it again. It ignores `INSTANCE_NAME`, `VAULT_PATH`, `PORT` and
+`BIND_ADDRESS` in `.env`.
 
 </details>
 
@@ -374,13 +371,9 @@ under [Setup](#setup), with its own `MCP_AUTH_TOKEN` and `VAULT_PATH`. In its
 [`.env.example`](./.env.example) describes each setting. Run each install's
 `docker compose` commands from its own folder.
 
-**Set up with `docker run` (no Compose)?** Set up a new folder with its own
-`.env`, with a new `MCP_AUTH_TOKEN` and with `PUBLIC_URL` at the new port, such
-as `http://localhost:8001`. Then run the command from [Setup](#setup) with:
-
-- the other vault's path after `source=`
-- `vault-cortex` replaced by the new name in `--name` and the volume name
-- the new port in `-p` (`-p 127.0.0.1:8001:8000`)
+**Set up with `docker run` (no Compose)?** Set up a new folder and `.env` the
+same way. In the command, change the vault's path, the name in `--name` and the
+volume, and the port (`-p 127.0.0.1:8001:8000`).
 
 For each install:
 
@@ -392,7 +385,6 @@ For each install:
     to update, or `npx vault-cortex@latest restart --dir ./vault-cortex-work`
     to restart.
   - With Compose: `docker compose pull && docker compose up -d` in its folder.
-  - With `docker run`: the steps under [Updating](#updating), using its name.
 - **Use its name in `docker` commands.** The commands in this guide that name
   the container or its volume (`docker logs vault-cortex`,
   `docker restart vault-cortex`, `docker stop vault-cortex`,
