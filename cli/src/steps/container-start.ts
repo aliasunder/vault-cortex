@@ -394,9 +394,9 @@ const resolveStartableManager = (
   switch (manager.kind) {
     case "cli":
       return manager
-    // A stopped Compose project and a stopped CLI install both leave a folder
-    // with a Compose file and no container. Refusing would stop a CLI user
-    // after every down, so a start goes ahead with a warning.
+    // A CLI install can still hold the Compose file of an earlier Compose setup,
+    // or one a CLI before 0.5.0 wrote. Refusing here would block its owner after
+    // every down, so a start goes ahead with a warning.
     case "compose-file":
       return manager
     case "compose":

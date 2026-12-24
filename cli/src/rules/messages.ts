@@ -517,8 +517,7 @@ export const describeComposeFileConfigureRefusal = (params: {
 
 /**
  * The warning before a start in a folder that holds a Compose file while no
- * container exists, which both a stopped Compose project and a stopped CLI
- * install leave behind.
+ * container shows which tool runs the install.
  */
 export const describeComposeFileStart = (targetDir: string): string => {
   return (
