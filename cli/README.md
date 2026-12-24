@@ -27,6 +27,8 @@ manages the container so you don't have to.
   token, start the server
 - [`configure`](#configure) — change optional settings interactively and
   restart to apply them
+- [`member`](#member) — add, remove or list the people who share your vault,
+  each with their own secret
 - [`upgrade`](#upgrade) — pull the latest image and re-create the container;
   your data stays
 - [`start`](#start) — start the server with your saved settings, e.g. after
@@ -140,6 +142,31 @@ container so they take effect.
 Settings not in the chooser live in `.env` too: edit the value there, then
 run [`restart`](#restart). That's also how you clear a daily notes setting
 back to your vault's own configuration — comment out or delete its line.
+
+Use `--dir <path>` if your config isn't in `./vault-cortex`.
+
+## member
+
+Give each person who shares your vault their own secret for the consent page;
+removing one signs out only them. Every person has full access to the vault.
+`member add` makes the secret and shows it for you to send. Adding or removing a
+person restarts a running server.
+
+```bash
+npx vault-cortex@latest member add alex
+npx vault-cortex@latest member remove alex
+npx vault-cortex@latest member list
+```
+
+A person on another computer needs an `https` address. The setup guide's
+"Sharing a vault with several people"
+([local](https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people),
+[remote](https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people))
+shows how to get one and how the person signs in.
+
+On a Docker Compose install, `member add <name> --dir .` saves nothing: it shows
+the `MEMBER_SECRETS` entry to paste into your `.env`. To remove a person there,
+delete their entry by hand, as the guide shows.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 

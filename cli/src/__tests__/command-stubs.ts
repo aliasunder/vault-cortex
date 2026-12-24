@@ -174,6 +174,20 @@ export const dockerReady: DockerRunner = {
   pullImage: () => true,
   stopAndRemoveContainer: () => true,
   findContainer: () => ({ id: "own-container-id", image: LOCAL_IMAGE }),
+  lookUpInstallContainer: () => ({
+    kind: "found",
+    container: {
+      id: "own-container-id",
+      name: "vault-cortex",
+      image: LOCAL_IMAGE,
+      state: "running",
+      hostPort: 8000,
+      installFolder: undefined,
+      mounts: [],
+    },
+  }),
+  imageCreatedAt: () => undefined,
+  lookUpComposeProjectReading: () => "none",
   volumeExists: () => true,
   publishedHostPorts: () => [],
   listContainers: () => [],
@@ -190,6 +204,7 @@ export const dockerReady: DockerRunner = {
 export const dockerReadyEmptyHost: DockerRunner = {
   ...dockerReady,
   findContainer: () => undefined,
+  lookUpInstallContainer: () => ({ kind: "none" }),
   volumeExists: () => false,
 }
 
@@ -244,6 +259,9 @@ export const dockerDown: DockerRunner = {
   pullImage: () => false,
   stopAndRemoveContainer: () => false,
   findContainer: () => undefined,
+  lookUpInstallContainer: () => ({ kind: "unknown" }),
+  imageCreatedAt: () => undefined,
+  lookUpComposeProjectReading: () => "unknown",
   volumeExists: () => false,
   publishedHostPorts: () => [],
   listContainers: () => undefined,

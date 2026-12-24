@@ -6,6 +6,7 @@ import type { ConfigureFlags } from "../commands/configure.js"
 import type { GetSyncTokenFlags } from "../commands/get-sync-token.js"
 import type { InitFlags } from "../commands/init.js"
 import type { DownFlags, LogsFlags, RecreateFlags } from "../commands/lifecycle.js"
+import type { MemberFlags } from "../commands/member.js"
 import type { UpgradeFlags } from "../commands/upgrade.js"
 
 const buildCapturingProgram = () => {
@@ -18,6 +19,7 @@ const buildCapturingProgram = () => {
   const downCalls: DownFlags[] = []
   const getSyncTokenCalls: GetSyncTokenFlags[] = []
   const listCallCount = { value: 0 }
+  const memberCalls: string[] = []
   const program = buildProgram({
     version: "0.0.0-test",
     runInit: async (flags) => {
@@ -56,8 +58,26 @@ const buildCapturingProgram = () => {
       getSyncTokenCalls.push(flags)
       return 0
     },
+    runMemberAdd: async (name: string, flags: MemberFlags) => {
+      memberCalls.push(`add ${JSON.stringify({ name, flags })}`)
+      return 0
+    },
+    runMemberRemove: async (name: string, flags: MemberFlags) => {
+      memberCalls.push(`remove ${JSON.stringify({ name, flags })}`)
+      return 0
+    },
+    runMemberList: async (flags: MemberFlags) => {
+      memberCalls.push(`list ${JSON.stringify({ flags })}`)
+      return 0
+    },
   })
-  for (const command of [program, ...program.commands]) {
+  // Nested commands (member add) need the override too, so it reaches every level.
+  const allCommands = [
+    program,
+    ...program.commands.flatMap((command) => [command, ...command.commands]),
+  ]
+
+  for (const command of allCommands) {
     command.exitOverride()
     command.configureOutput({ writeOut: () => {}, writeErr: () => {} })
   }
@@ -72,8 +92,61 @@ const buildCapturingProgram = () => {
     downCalls,
     getSyncTokenCalls,
     listCallCount,
+    memberCalls,
   }
 }
+
+describe("buildProgram member", () => {
+  it("runs member add with the name and --dir", async () => {
+    const { program, memberCalls } = buildCapturingProgram()
+
+    await program.parseAsync(["member", "add", "Sam Lee", "--dir", "/opt/work"], { from: "user" })
+
+    expect(memberCalls).toEqual([
+      `add ${JSON.stringify({ name: "Sam Lee", flags: { dir: "/opt/work" } })}`,
+    ])
+  })
+
+  it("runs member remove with the name", async () => {
+    const { program, memberCalls } = buildCapturingProgram()
+
+    await program.parseAsync(["member", "remove", "alex"], { from: "user" })
+
+    expect(memberCalls).toEqual([`remove ${JSON.stringify({ name: "alex", flags: {} })}`])
+  })
+
+  it("runs member list with --dir", async () => {
+    const { program, memberCalls } = buildCapturingProgram()
+
+    await program.parseAsync(["member", "list", "--dir", "/opt/work"], { from: "user" })
+
+    expect(memberCalls).toEqual([`list ${JSON.stringify({ flags: { dir: "/opt/work" } })}`])
+  })
+
+  it("refuses member add without a name", async () => {
+    const { program, memberCalls } = buildCapturingProgram()
+
+    await expect(program.parseAsync(["member", "add"], { from: "user" })).rejects.toThrow(
+      new CommanderError(1, "commander.missingArgument", "error: missing required argument 'name'"),
+    )
+    expect(memberCalls).toEqual([])
+  })
+
+  it("refuses an unquoted name with a space as too many arguments", async () => {
+    const { program, memberCalls } = buildCapturingProgram()
+
+    await expect(
+      program.parseAsync(["member", "add", "Sam", "Lee"], { from: "user" }),
+    ).rejects.toThrow(
+      new CommanderError(
+        1,
+        "commander.excessArguments",
+        "error: too many arguments for 'add'. Expected 1 argument but got 2: Sam, Lee.",
+      ),
+    )
+    expect(memberCalls).toEqual([])
+  })
+})
 
 describe("buildProgram list", () => {
   it("runs list", async () => {
@@ -93,6 +166,40 @@ describe("buildProgram list", () => {
       new CommanderError(1, "commander.unknownOption", "error: unknown option '--dir'"),
     )
     expect(listCallCount.value).toBe(0)
+  })
+})
+
+describe("buildProgram --dir help", () => {
+  it("describes --dir on every command that takes it", () => {
+    const { program } = buildCapturingProgram()
+    const commandsByPath = program.commands.flatMap((command) => [
+      { path: command.name(), command },
+      ...command.commands.map((subcommand) => ({
+        path: `${command.name()} ${subcommand.name()}`,
+        command: subcommand,
+      })),
+    ])
+    const dirDescriptionsByPath = Object.fromEntries(
+      commandsByPath.flatMap(({ path, command }) => {
+        const dirOption = command.options.find((option) => option.long === "--dir")
+        return dirOption ? [[path, dirOption.description] as const] : []
+      }),
+    )
+    const installDirDescription = "directory containing .env (default: ./vault-cortex)"
+
+    expect(dirDescriptionsByPath).toEqual({
+      init: "directory to write config files into (default: ./vault-cortex)",
+      configure: installDirDescription,
+      upgrade: installDirDescription,
+      start: installDirDescription,
+      restart: installDirDescription,
+      logs: installDirDescription,
+      down: installDirDescription,
+      "member add": installDirDescription,
+      "member remove": installDirDescription,
+      "member list": installDirDescription,
+      "get-sync-token": "directory containing .env to update with the token",
+    })
   })
 })
 

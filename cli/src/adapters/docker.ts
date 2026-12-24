@@ -1,7 +1,8 @@
 /** Runs the docker CLI, for one install or for every container and volume on the machine, and reads what it prints. */
 
 import { execFile, spawn, spawnSync } from "node:child_process"
-import { dirname } from "node:path"
+import { realpathSync } from "node:fs"
+import { dirname, join, resolve } from "node:path"
 import { promisify } from "node:util"
 
 const execFileAsync = promisify(execFile)
@@ -14,24 +15,6 @@ export const REMOTE_IMAGE = "ghcr.io/aliasunder/vault-cortex:remote"
 
 export const imageForMode = (mode: Mode): string => {
   return mode === "local" ? LOCAL_IMAGE : REMOTE_IMAGE
-}
-
-/** The image on GHCR and on its Docker Hub mirror, which Docker also reports without docker.io/. */
-const VAULT_CORTEX_IMAGE_REPOSITORIES = [
-  "ghcr.io/aliasunder/vault-cortex",
-  "aliasunder/vault-cortex",
-  "docker.io/aliasunder/vault-cortex",
-]
-
-/** True for any tag or digest of the Vault Cortex image. */
-export const isVaultCortexImage = (image: string): boolean => {
-  return VAULT_CORTEX_IMAGE_REPOSITORIES.some((repository) => {
-    return (
-      image === repository ||
-      image.startsWith(`${repository}:`) ||
-      image.startsWith(`${repository}@`)
-    )
-  })
 }
 
 type ContainerSettings = {
@@ -81,16 +64,29 @@ const buildVolumeName = (instanceName: string, volume: string): string => {
   return `${instanceName}_${volume}`
 }
 
+/** A named volume the CLI mounts for an install, and where in the container. */
+export type InstallVolumeMount = { name: string; mountPath: string }
+
+/** The named volumes an install of this mode and name mounts, each at its path in the container. */
+export const instanceVolumeMounts = (params: {
+  mode: Mode
+  instanceName: string
+}): InstallVolumeMount[] => {
+  const { mode, instanceName } = params
+  return VOLUME_MOUNTS[mode].map(({ volume, mountPath }) => {
+    return { name: buildVolumeName(instanceName, volume), mountPath }
+  })
+}
+
 /** The named volumes an install of this mode and name mounts. */
 export const instanceVolumeNames = (params: { mode: Mode; instanceName: string }): string[] => {
-  const { mode, instanceName } = params
-  return VOLUME_MOUNTS[mode].map(({ volume }) => buildVolumeName(instanceName, volume))
+  return instanceVolumeMounts(params).map((volumeMount) => volumeMount.name)
 }
 
 const volumeMountArgs = (mode: Mode, instanceName: string): string[] => {
-  return VOLUME_MOUNTS[mode].flatMap(({ volume, mountPath }) => [
+  return instanceVolumeMounts({ mode, instanceName }).flatMap((volumeMount) => [
     "-v",
-    `${buildVolumeName(instanceName, volume)}:${mountPath}`,
+    `${volumeMount.name}:${volumeMount.mountPath}`,
   ])
 }
 
@@ -102,6 +98,9 @@ const volumeMountArgs = (mode: Mode, instanceName: string): string[] => {
  * "install one".
  */
 export type DaemonStatus = "running" | "not-running" | "permission-denied" | "not-installed"
+
+/** What a search for a Compose project reading an install folder's .env found. */
+export type ComposeProjectLookup = "found" | "none" | "unknown"
 
 /** One host port a container publishes, from its run settings. */
 export type PublishedPort = {
@@ -128,13 +127,19 @@ export type InspectedMount = {
   destination: string
 }
 
-/** One container, whatever its image, as `list` needs it. */
+/**
+ * Whether a container runs: "running", "restarting" (Docker is about to run
+ * it again), or "stopped" for every other Docker status (created, exited,
+ * paused, dead).
+ */
+export type InspectedContainerState = "running" | "restarting" | "stopped"
+
+/** One container, whatever its image, as `list` and the member commands need it. */
 export type InspectedContainer = {
   name: string
-  /** Whether it runs any tag or digest of the Vault Cortex image. */
-  usesVaultCortexImage: boolean
-  /** Docker's `.State.Status`: "running", "restarting", "exited", "created", … */
-  status: string
+  /** The image it was created from, as Docker prints it. */
+  image: string
+  state: InspectedContainerState
   /** The first host port published for the server's port, when there is one. */
   hostPort: number | undefined
   /** The install's folder and the tool that manages it, from the CLI's label or Compose's, when either is set. */
@@ -147,6 +152,16 @@ export type InstallFolder = {
   managedBy: "cli" | "compose"
   path: string
 }
+
+/** The container that holds an install's name, with the ID a later removal targets. */
+export type InstallContainer = InspectedContainer & { id: string }
+
+/**
+ * Who holds an install's name. "unknown" is an answer the CLI could not read,
+ * which a command that changes the install treats as a refusal.
+ */
+export type InstallContainerLookup =
+  { kind: "none" } | { kind: "found"; container: InstallContainer } | { kind: "unknown" }
 
 /** A container's current run, from `docker container inspect`. */
 export type ContainerState = {
@@ -181,6 +196,22 @@ export type DockerRunner = {
    * the image it was created from. Undefined when no container has the name.
    */
   findContainer: (instanceName: string) => FoundContainer | undefined
+  /**
+   * The container with this exact name, with its state, image and manager. Unlike
+   * findContainer, a failed or unreadable answer is "unknown", never "none".
+   */
+  lookUpInstallContainer: (instanceName: string) => InstallContainerLookup
+  /**
+   * When a local image was built, as the runtime prints it (RFC 3339).
+   * Undefined when the image is not on the machine or the read fails.
+   */
+  imageCreatedAt: (image: string) => string | undefined
+  /**
+   * Whether a container Docker Compose created reads this install folder's
+   * .env: its project folder label names the folder, or its env-file label
+   * names the folder's .env. "unknown" when Docker's answer can't be read.
+   */
+  lookUpComposeProjectReading: (installDir: string) => ComposeProjectLookup
   /** True when a named volume exists. */
   volumeExists: (volumeName: string) => boolean
   /**
@@ -252,12 +283,17 @@ const buildVaultMountSpec = (vaultPath: string): string => {
 
 /**
  * The label that records an install's folder (where its .env is), so `list`
- * can show it. Display only: no command reads it to decide what to act on.
+ * can show it. A container that has it counts as the CLI's, not Compose's, in
+ * `list` and in the member commands. No command compares the folder with the
+ * one it runs in.
  */
 const INSTALL_DIR_LABEL = "vault-cortex.install-dir"
 
 /** The label Docker Compose sets to the project's folder. */
 const COMPOSE_WORKING_DIR_LABEL = "com.docker.compose.project.working_dir"
+
+/** The label Docker Compose sets, when `--env-file` is given, to the env files it read, joined by commas. */
+const COMPOSE_ENV_FILE_LABEL = "com.docker.compose.project.environment_file"
 
 /** Node one-liner matching the compose healthcheck — exits 0 on HTTP 200. */
 const HEALTH_CMD = `node -e "fetch('http://127.0.0.1:${CONTAINER_PORT}/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"`
@@ -585,7 +621,7 @@ export const parsePublishedHostPorts = (inspectOutput: string): ReadonlyArray<Pu
     const lineFields = PUBLISHED_PORTS_LINE_PATTERN.exec(line.trim())?.groups
 
     if (!lineFields) return []
-    const { inspectedName = "", runningText = "", bindingsJson = "" } = lineFields
+    const { inspectedName, runningText, bindingsJson } = lineFields
     const portBindings = parseJsonOrUndefined(bindingsJson)
 
     if (!isJsonObject(portBindings)) return []
@@ -661,10 +697,13 @@ const readInstallFolder = (labelsJson: unknown): InstallFolder | undefined => {
   return undefined
 }
 
-/** One INSPECTED_CONTAINER_FORMAT line, or undefined when it is not that shape. */
-const readInspectedContainer = (line: string): InspectedContainer | undefined => {
-  const containerJson = parseJsonOrUndefined(line)
+const readContainerState = (status: string): InspectedContainerState => {
+  if (status === "running" || status === "restarting") return status
+  return "stopped"
+}
 
+/** The container an INSPECTED_CONTAINER_FORMAT object describes, or undefined when the value is not that shape. */
+const readInspectedContainer = (containerJson: unknown): InspectedContainer | undefined => {
   if (!isJsonObject(containerJson)) return undefined
   const { name, image, status, ports, labels, mounts } = containerJson
 
@@ -673,12 +712,16 @@ const readInspectedContainer = (line: string): InspectedContainer | undefined =>
   }
   return {
     name: readContainerName(name),
-    usesVaultCortexImage: isVaultCortexImage(image),
-    status,
+    image,
+    state: readContainerState(status),
     hostPort: readServerHostPort(ports),
     installFolder: readInstallFolder(labels),
     mounts: readInspectedMounts(mounts),
   }
+}
+
+const readInspectedContainerLine = (line: string): InspectedContainer | undefined => {
+  return readInspectedContainer(parseJsonOrUndefined(line.trim()))
 }
 
 /** Reads INSPECTED_CONTAINER_FORMAT output, one container per line; other lines give nothing. */
@@ -687,20 +730,106 @@ export const parseInspectedContainers = (
 ): ReadonlyArray<InspectedContainer> => {
   return inspectOutput
     .split("\n")
-    .map((line) => readInspectedContainer(line.trim()))
+    .map(readInspectedContainerLine)
     .filter((container) => container !== undefined)
 }
 
 /**
- * How long one listing read (the container list, the container inspect, the
- * volume list) may take. `list` makes all three; init makes the first two, to
- * name the other installs and the folder of an install whose name is taken:
+ * Go template that prints the container holding a name as one JSON object,
+ * its ID beside the object INSPECTED_CONTAINER_FORMAT prints:
+ * `{"id":"3f9c…","container":{"name":"/work","image":"ghcr.io/…:latest","status":"exited",…}}`.
+ * - The ID is the bare `{{.Id}}` inside quotes. Podman names the field `ID`
+ *   and rewrites a bare `{{.Id}}` to it, but not `{{json .Id}}`, which fails
+ *   on every Podman container.
+ * - An ID is hex, so it needs no escaping inside the quotes.
+ */
+const INSTALL_CONTAINER_FORMAT = `{"id":"{{.Id}}","container":${INSPECTED_CONTAINER_FORMAT}}`
+
+/**
+ * Matches the errors Docker and Podman print for a name no container holds:
+ * Docker's "Error: No such container: work" or "No such object", Podman's "no
+ * such container", and Docker's "multiple IDs found with provided prefix",
+ * which it gives for an all-hex name only after no container matched it by name.
+ */
+const NO_SUCH_CONTAINER_PATTERN =
+  /no such (?:container|object)|multiple IDs found with provided prefix/i
+
+/**
+ * Reads an inspect of INSTALL_CONTAINER_FORMAT by name:
+ * - a non-zero exit is "none" only with the not-found error, and "unknown" otherwise;
+ * - output that is not that shape is "unknown";
+ * - a container printed under another name is "none", because Docker falls
+ *   back to container-ID prefixes, so an all-hex name ("cafe") can reach
+ *   another container when no container holds the name.
+ */
+export const parseInstallContainerLookup = (params: {
+  exitStatus: number | null
+  stdout: string
+  stderr: string
+  instanceName: string
+}): InstallContainerLookup => {
+  const { exitStatus, stdout, stderr, instanceName } = params
+
+  if (exitStatus !== 0) {
+    return NO_SUCH_CONTAINER_PATTERN.test(stderr) ? { kind: "none" } : { kind: "unknown" }
+  }
+  const lookupJson = parseJsonOrUndefined(stdout.trim())
+
+  if (!isJsonObject(lookupJson)) return { kind: "unknown" }
+  const { id, container: containerJson } = lookupJson
+  const container = readInspectedContainer(containerJson)
+
+  if (typeof id !== "string" || !container) return { kind: "unknown" }
+  if (container.name !== instanceName) return { kind: "none" }
+  return { kind: "found", container: { ...container, id } }
+}
+
+/**
+ * Go template that prints a container's env-file label, the env files
+ * Compose read, joined by commas: "/srv/vault-cortex/.env,/srv/shared.env".
+ */
+const ENV_FILE_LABEL_FORMAT = `{{index .Config.Labels "${COMPOSE_ENV_FILE_LABEL}"}}`
+
+/**
+ * Whether one of the env-file label values in an inspect's output, one
+ * container per line, names one of `envFilePaths`. Compose stores the paths
+ * absolute, joined by commas.
+ */
+export const envFileLabelsName = (params: {
+  inspectOutput: string
+  envFilePaths: ReadonlyArray<string>
+}): boolean => {
+  // A folder's path can hold a comma itself, so splitting a label at commas
+  // could cut a path in two. Each label is wrapped in commas, and a path
+  // matches only whole, between two of them.
+  const delimitedLabels = params.inspectOutput.split("\n").map((line) => `,${line.trim()},`)
+  return delimitedLabels.some((delimitedLabel) => {
+    return params.envFilePaths.some((envFilePath) => delimitedLabel.includes(`,${envFilePath},`))
+  })
+}
+
+/** Reads `{{json .Created}}` output: the quoted creation time, or undefined when it is not one. */
+export const parseImageCreatedAt = (inspectOutput: string): string | undefined => {
+  const createdAt = parseJsonOrUndefined(inspectOutput.trim())
+  return typeof createdAt === "string" ? createdAt : undefined
+}
+
+/**
+ * How long one Docker read (the container list, a container inspect, the
+ * volume list, an image inspect) may take:
+ * - `list` makes the first three; init makes the first two, to name the other
+ *   installs and the folder of an install whose name is taken; `member add`
+ *   and `member remove` inspect the install's container and, when no container
+ *   holds its name, list and inspect the Compose containers whose labels could
+ *   name its folder; `add` also inspects its image.
  * - Docker can answer `docker info` and then hang on a later call. A read
  *   still running at this limit counts as one Docker could not answer: `list`
- *   then fails, init leaves out its note or the folder, and nothing is removed.
+ *   then fails, init leaves out its note or the folder, the member commands
+ *   refuse (a timed-out image read only skips `add`'s age check), and nothing
+ *   is removed.
  * - A machine with hundreds of containers answers in a few seconds.
  */
-const DOCKER_LISTING_TIMEOUT_MS = 30_000
+const DOCKER_LOOKUP_TIMEOUT_MS = 30_000
 
 /**
  * The most output an inspect of every container keeps. Node's 1 MiB default
@@ -709,6 +838,8 @@ const DOCKER_LISTING_TIMEOUT_MS = 30_000
  * - An INSPECTED_CONTAINER_FORMAT line carries the image's labels, about
  *   1.7 KB for the Vault Cortex image.
  * - A PUBLISHED_PORTS_FORMAT line carries one entry per published port.
+ * - An ENV_FILE_LABEL_FORMAT line carries each env file a Compose container
+ *   was started with.
  */
 const CONTAINER_INSPECT_MAX_BUFFER_BYTES = 16 * 1024 * 1024
 
@@ -734,7 +865,7 @@ const inspectContainers = (
     {
       encoding: "utf8",
       maxBuffer: CONTAINER_INSPECT_MAX_BUFFER_BYTES,
-      timeout: DOCKER_LISTING_TIMEOUT_MS,
+      timeout: DOCKER_LOOKUP_TIMEOUT_MS,
     },
   )
 
@@ -743,14 +874,79 @@ const inspectContainers = (
   return containers.length > 0 ? containers : undefined
 }
 
-const listContainerIds = (): string[] | undefined => {
-  const listResult = spawnSync("docker", ["container", "ls", "-aq"], {
+/** The IDs of every container matching `filters` (`docker container ls -aq --filter`), or undefined when Docker's answer can't be read. */
+const listContainerIds = (filters: ReadonlyArray<string> = []): string[] | undefined => {
+  const filterArgs = filters.flatMap((filter) => ["--filter", filter])
+  const listResult = spawnSync("docker", ["container", "ls", "-aq", ...filterArgs], {
     encoding: "utf8",
-    timeout: DOCKER_LISTING_TIMEOUT_MS,
+    timeout: DOCKER_LOOKUP_TIMEOUT_MS,
   })
 
   if (listResult.status !== 0) return undefined
   return listResult.stdout.split("\n").filter(Boolean)
+}
+
+/**
+ * The paths a Compose label could hold for a folder: the folder as resolved,
+ * and with its links followed when that can be read. Compose stores the path
+ * it was run with, made absolute, so either can appear.
+ */
+const composeLabelPaths = (folder: string): ReadonlyArray<string> => {
+  const resolvedFolder = resolve(folder)
+
+  try {
+    return [...new Set([resolvedFolder, realpathSync.native(resolvedFolder)])]
+  } catch {
+    // A folder whose links can't be followed is labelled, if at all, by its resolved path.
+    return [resolvedFolder]
+  }
+}
+
+/** Whether a container whose project folder label is one of `folderPaths` exists. */
+const lookUpComposeWorkingDirLabels = (
+  folderPaths: ReadonlyArray<string>,
+): ComposeProjectLookup => {
+  const idLists: Array<ReadonlyArray<string> | undefined> = []
+
+  for (const folderPath of folderPaths) {
+    const ids = listContainerIds([`label=${COMPOSE_WORKING_DIR_LABEL}=${folderPath}`])
+
+    // A container under one path settles the search, whatever another path's listing does.
+    if (ids && ids.length > 0) return "found"
+    idLists.push(ids)
+  }
+  return idLists.some((ids) => !ids) ? "unknown" : "none"
+}
+
+/** Whether a container whose env-file label names one of `envFilePaths` exists. */
+const lookUpComposeEnvFileLabels = (envFilePaths: ReadonlyArray<string>): ComposeProjectLookup => {
+  const labelledIds = listContainerIds([`label=${COMPOSE_ENV_FILE_LABEL}`])
+
+  if (!labelledIds) return "unknown"
+  if (labelledIds.length === 0) return "none"
+  const inspectResult = spawnSync(
+    "docker",
+    ["container", "inspect", "--format", ENV_FILE_LABEL_FORMAT, ...labelledIds],
+    {
+      encoding: "utf8",
+      timeout: DOCKER_LOOKUP_TIMEOUT_MS,
+      maxBuffer: CONTAINER_INSPECT_MAX_BUFFER_BYTES,
+    },
+  )
+
+  if (inspectResult.error) return "unknown"
+  if (envFileLabelsName({ inspectOutput: inspectResult.stdout, envFilePaths })) return "found"
+  // A container removed after the listing makes inspect exit 1 with a
+  // not-found line while it still prints the others; any other error line
+  // (a daemon that stopped answering), or none at all (a docker killed by a
+  // signal), leaves containers unread.
+  const errorLines = inspectResult.stderr.split("\n").filter((line) => line.trim())
+  const onlyRemovedContainers =
+    errorLines.length > 0 && errorLines.every((line) => NO_SUCH_CONTAINER_PATTERN.test(line))
+
+  const everyContainerRead = inspectResult.status === 0 || onlyRemovedContainers
+
+  return everyContainerRead ? "none" : "unknown"
 }
 
 /**
@@ -811,6 +1007,9 @@ export const createDockerRunner = (): DockerRunner => ({
   },
   // The printed name is compared because Docker falls back to container-ID
   // prefixes, so an all-hex name ("2025") could match another container.
+  // It takes no timeout because callers read undefined as no container, so a
+  // timed-out read would let `down` report nothing to stop. Waiting on a hung
+  // Docker removes nothing.
   findContainer: (instanceName) => {
     const inspectResult = spawnSync(
       "docker",
@@ -820,6 +1019,43 @@ export const createDockerRunner = (): DockerRunner => ({
 
     if (inspectResult.status !== 0) return undefined
     return parseFoundContainer({ inspectOutput: inspectResult.stdout, instanceName })
+  },
+  lookUpInstallContainer: (instanceName) => {
+    const inspectResult = spawnSync(
+      "docker",
+      ["container", "inspect", "--format", INSTALL_CONTAINER_FORMAT, instanceName],
+      { encoding: "utf8", timeout: DOCKER_LOOKUP_TIMEOUT_MS },
+    )
+
+    // A timeout or a docker that would not start gives no answer to read.
+    if (inspectResult.error) return { kind: "unknown" }
+    return parseInstallContainerLookup({
+      exitStatus: inspectResult.status,
+      stdout: inspectResult.stdout,
+      stderr: inspectResult.stderr,
+      instanceName,
+    })
+  },
+  imageCreatedAt: (image) => {
+    const inspectResult = spawnSync(
+      "docker",
+      ["image", "inspect", "--format", "{{json .Created}}", image],
+      { encoding: "utf8", timeout: DOCKER_LOOKUP_TIMEOUT_MS },
+    )
+
+    if (inspectResult.error || inspectResult.status !== 0) return undefined
+    return parseImageCreatedAt(inspectResult.stdout)
+  },
+  // Compose reads .env only from the project folder or from an --env-file.
+  // It labels its containers with the project folder, and with the env files
+  // when --env-file is given, so a project that reads this .env under a name
+  // other than INSTANCE_NAME carries one of those labels.
+  lookUpComposeProjectReading: (installDir) => {
+    const folderPaths = composeLabelPaths(installDir)
+    const workingDirLookup = lookUpComposeWorkingDirLabels(folderPaths)
+
+    if (workingDirLookup !== "none") return workingDirLookup
+    return lookUpComposeEnvFileLabels(folderPaths.map((folderPath) => join(folderPath, ".env")))
   },
   volumeExists: (volumeName) => {
     return spawnSync("docker", ["volume", "inspect", volumeName]).status === 0
@@ -855,7 +1091,7 @@ export const createDockerRunner = (): DockerRunner => ({
   listVolumeNames: () => {
     const listResult = spawnSync("docker", ["volume", "ls", "--format", "{{.Name}}"], {
       encoding: "utf8",
-      timeout: DOCKER_LISTING_TIMEOUT_MS,
+      timeout: DOCKER_LOOKUP_TIMEOUT_MS,
     })
 
     if (listResult.status !== 0) return undefined

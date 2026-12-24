@@ -58,11 +58,11 @@ scripts/ # Dev and ops helpers in TypeScript (not shipped in Docker); most open 
   tool-surface-capture.ts # Boots one server per settings combination for the tool-surface snapshot test, size report, and LobeHub manifest; an on/off setting that gates tools goes in its SURFACE_AXES
   obsidian-tag-oracle.ts, generate-body-tag-vectors.ts, compare-body-tags-random.ts # Check body tags, stored links and the %% comment rule against Obsidian's own parser (see CONTRIBUTING.md → Upgrading remark-parse)
 cli/src/ # npx vault-cortex CLI, run on the host: bin (entry) → main (wiring) → program (Commander); layers under "CLI layering"
-  adapters/ # The outside world: docker, health, host-port, prompts, env-file (.env read and write), vault, token, obsidian-api, vault-key
-  rules/ # Decisions and text, with no file, Docker or prompt I/O: env-values, env-edits, ports, bind-address, install-folder, install-list, optional-settings, health-wait, messages, env-templates, node-version
-  steps/ # Workflow pieces commands compose: deployment, container-start, port-prompt, instance-identity, optional-settings, obsidian-sign-in, vault-choice
-  commands/ # A module per command: init, configure, upgrade, list, get-sync-token; lifecycle holds start, restart, logs, down
-  __tests__/integration/ # Interactive flows through node-pty in a real PTY: pty-harness, the cli-pty tests, and a fake docker binary in fixtures/
+  adapters/ # The outside world: docker, health, host-port, prompts, env-file, compose-file, vault, token, obsidian-api, vault-key
+  rules/ # Decisions and text, no I/O: env-values, env-edits, member-secrets, compose-env-form, ports, bind-address, install-folder, install-list, optional-settings, vault-cortex-image, health-wait, messages, member-messages, env-templates, node-version
+  steps/ # Workflow pieces commands compose: deployment, container-start, member-change, port-prompt, instance-identity, optional-settings, obsidian-sign-in, vault-choice
+  commands/ # A module per command: init, configure, member, upgrade, list, get-sync-token; lifecycle holds start, restart, logs, down
+  __tests__/integration/ # Interactive flows in a real PTY: pty-harness, the cli-pty tests, and a fake docker binary in fixtures/
 src/
   logger.ts # Root logger (structured JSON, source location)
   auth.ts # Auth helpers shared by the Lambda authorizer and vault-mcp/
@@ -1515,13 +1515,15 @@ Common changes:
   snapshot. A new file tool also joins each `FILE_TOOLS_ENABLED` tool
   list (`git grep vault_move_file`).
 - A module rename updates `.devin/wiki.json` and `ARCHITECTURE.md`.
+- A new CLI command updates `cli/README.md` (its command list and section), the
+  README's two "Set up with the CLI?" lines, and every guide step it replaces.
 
 By file:
 
 - `README.md`: New deployment mode, new feature worth mentioning in the value prop, new required setting or a switch most installs change (its Configuration table)
-- `ARCHITECTURE.md`: New component, requirement, or design decision; component diagram changes. Write for scannability: bullet lists and numbered pipelines over dense prose — a reader landing on this page should grasp the flow at a glance, not parse nested parentheticals.
-- `ROADMAP.md`: Direction genuinely changes — a priority shifts between Planned and Exploring, or a non-goal is decided. Refreshed in periodic passes (roughly once or twice a year) that remove completed Planned entries; not updated per feature PR, and shipped items are never promoted into Delivered — that section is a static foundations sketch, not a changelog
-- `server.json`: Description changes. `description` has a 100-character limit per the MCP registry schema — counted in code points, not bytes, so em dashes are safe here (CI guards it).
+- `ARCHITECTURE.md`: New component, requirement, or design decision; component diagram changes. Write for scannability: bullet lists and numbered pipelines over dense prose.
+- `ROADMAP.md`: Direction genuinely changes — a priority shifts between Planned and Exploring, or a non-goal is decided. Refreshed in periodic passes that remove completed Planned entries; not updated per feature PR, and shipped items are never promoted into Delivered, a static foundations sketch
+- `server.json`: Description changes. `description` allows 100 code points, so em dashes are safe (CI guards it).
 - `Dockerfile`: OCI `image.description` label — keep in sync with `server.json` and `deploy.yml` descriptions
 - `assets/social-preview.svg` + `.png`: Feature category changes (rendered in the image); regenerate PNG after SVG edits (run `npm run render:social-preview`)
 - `.devin/wiki.json`: New architectural area (new page), new prompt, module renamed/moved (update `repo_notes` or `purpose` references). Purposes stay structural — what the page covers and which modules — never capability narratives, counts, or tuning values.
@@ -1537,7 +1539,7 @@ By file:
 - `GOVERNANCE.md`: Access to a sensitive resource changes — a registry, bot, or workflow credential is added or dropped, or a collaborator gains rights. The Access list and Continuity paragraph name concrete credentials, so they must track the workflows' secrets
 - `SECURITY.md`: The attack surface or its protections change — a new endpoint, auth layer, guard, scanner, or credential kind. The scope, hardening, setup-mode, and Secrets Management sections state what the code and CI actually do, and a stale claim here misleads vulnerability reporters
 - `VERSIONING.md`: A covered surface changes shape — a route, image tag, volume path or vault convention the server reads is added or removed — a covered part is deprecated, the breaking-change flags change, or an enforcement check is added or removed.
-- `DOCKERHUB.md`: Auto-generated — regenerate via `npm run generate:dockerhub-readme` when README.md changes tool/prompt tables, feature descriptions, env var table, or deployment options. Do not edit manually.
+- `DOCKERHUB.md`: Auto-generated — regenerate via `npm run generate:dockerhub-readme` whenever README.md changes. Do not edit manually.
 - `.github/workflows/dockerhub-description.yml`: Description changes. Reads from `DOCKERHUB.md`. Docker Hub limits short descriptions to 100 UTF-8 **bytes**, not characters — an em dash costs 3 (CI guards the byte length).
 - `lhm.plugin.json`: Generated and gitignored — never edit or commit it.
 

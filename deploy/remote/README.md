@@ -995,38 +995,39 @@ entries, so with a slow model it can take longer than your MCP client waits.
 ## Sharing a vault with several people
 
 Give each person their own secret for the consent page, so removing one person
-signs out only them:
+signs out only them.
 
-1. Make a secret: `openssl rand -hex 32`.
-2. Add `name:secret` to `MEMBER_SECRETS` in your `.env`, with a comma between
-   people. A name can't hold a comma or a colon. For two people:
+**Set up with the CLI?** From the folder you ran `init` in, run
+`npx vault-cortex@latest member add alex`, and
+`npx vault-cortex@latest member remove alex` to sign them out; see
+[`member`](../../cli/#member).
 
-   ```bash
-   MEMBER_SECRETS=alice:<alice-secret>,sam:<sam-secret>
-   ```
+**Set up with Docker Compose or `docker run`?**
 
-3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
-   says.
-4. Send the person their secret and `<PUBLIC_URL>/mcp`, which must be an
-   [`https` address](#https-access) for them to sign in. They connect as
-   [Connect your MCP client](#connect-your-mcp-client) says and type the
-   secret on the consent page in place of `MCP_AUTH_TOKEN`.
+1. Make a secret with `openssl rand -hex 32`, or, with Compose, run
+   `npx vault-cortex@latest member add alex --dir .` from the Compose folder,
+   which shows the entry to paste.
+2. List everyone on one line in your `.env`:
+   `MEMBER_SECRETS=alex:<secret>,sam:<secret>`. A name can't hold a comma or a
+   colon.
+3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).
 
 To remove a person, delete their entry and apply the edit the same way.
-Renaming an entry or changing its secret signs that person out too.
+
+Send each person their secret and `<PUBLIC_URL>/mcp` by copy and paste. The
+address must be an [`https` address](#https-access) for them to sign in. They
+connect as [Connect your MCP client](#connect-your-mcp-client) says and paste
+the secret on the consent page.
 
 What the names do and don't do:
 
 - Every person has full access to the vault.
-- A member secret works only on the consent page, so the person needs an
-  OAuth client.
 - Each person connects from their own AI account. Two people on one account
-  share its connection under the name of whoever approved it last, and
-  removing the other person leaves it signed in.
+  share one sign-in under the name of whoever approved it last, so removing the
+  other person leaves it signed in.
 - With `AUTHOR_PROPERTY=author`, a note a person's agent creates records their
-  name. Notes from a connection approved with `MCP_AUTH_TOKEN` get none, so
-  give yourself an entry too. Don't use `tags`, which Obsidian reads as the
-  note's tags.
+  name. Give yourself an entry too and sign your own clients in again with its
+  secret, so your notes get yours.
 
 ## Troubleshooting
 
@@ -1154,21 +1155,36 @@ register the client instead:
 2. Remove the server from the client that can't sign in and add it again, with
    the steps in the entry above.
 
+**"Invalid token" on the consent page even with the correct token.** The
+consent form removes every space and line break from what you paste before
+checking it, so a token that wrapped across lines in a terminal still works. If
+you still see this error, check that the whole secret was copied, because a
+missing or extra character is the usual cause:
+
+- your own sign-in: `MCP_AUTH_TOKEN` from your `.env`;
+- a person who shares the vault: their secret, the part after the colon in their
+  `MEMBER_SECRETS` entry.
+
 **Vault re-syncs from scratch (or the search index is empty) after switching
 between the CLI, Compose, and `docker run`.** Nothing is lost — your data is
 still in the old volumes. All three methods use the same named volumes for
-the same `INSTANCE_NAME`, so data normally carries over — but only when the names match exactly, and a
-mismatch produces **no error**. Docker silently creates fresh, empty volumes
-and the container starts with a clean slate: Obsidian Sync registers a new
-device and re-syncs the vault, and the search index rebuilds.
+the same `INSTANCE_NAME`, so data normally carries over — but only when the
+names match exactly, and a mismatch produces **no error**. Docker silently
+creates fresh, empty volumes and the container starts with a clean slate:
+Obsidian Sync registers a new device and re-syncs the vault, and the search
+index rebuilds.
 
-Confirm with `docker volume ls`: unprefixed names (`vault_data`) alongside prefixed ones
-(`vault-cortex_vault_data`) mean an earlier setup used different volumes.
+Confirm with `docker volume ls`: unprefixed names (`vault_data`) alongside
+prefixed ones (`vault-cortex_vault_data`) mean an earlier setup used different
+volumes.
+
 The same thing happens when switching from the single-volume setup
 (`vault-cortex_storage`) to the CLI or Compose, which create the three-volume
 layout: `vault-cortex_storage` listed alongside the three is the tell, and
 the way back is the single-volume `docker run` command under
-[Setup](#setup). Two ways to recover from a three-volume mismatch:
+[Setup](#setup).
+
+Two ways to recover from a three-volume mismatch:
 
 - **Let the re-sync finish (simplest).** Your vault's source of truth is
   Obsidian Sync, so the fresh volumes repopulate on their own — wait for the

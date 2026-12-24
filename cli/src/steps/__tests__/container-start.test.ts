@@ -1,6 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 
 import type { ContainerState, DockerRunner, PublishedPort } from "../../adapters/docker.js"
+import { envFile } from "../../adapters/env-file.js"
 import { hostPort } from "../../adapters/host-port.js"
 import { createScriptedPrompts, dockerReady } from "../../__tests__/command-stubs.js"
 import { containerStart } from "../container-start.js"
@@ -103,6 +108,41 @@ const runStart = async (deps: {
 }
 
 describe("containerStart.start", () => {
+  it("refuses, removing and running nothing, when .env can't be rewritten without its quotes", async () => {
+    const installDir = mkdtempSync(join(tmpdir(), "vault-cli-start-"))
+    onTestFinished(() => {
+      rmSync(installDir, { recursive: true, force: true })
+    })
+    const envFilePath = join(installDir, ".env")
+    writeFileSync(envFilePath, 'VAULT_NAME="My Vault"\n')
+    vi.spyOn(envFile, "replace").mockImplementationOnce(() => {
+      throw new Error("EACCES: permission denied")
+    })
+    onTestFinished(() => {
+      vi.restoreAllMocks()
+    })
+    const stopAndRemoveContainer = vi.fn(() => true)
+    const dockerRun = vi.fn(() => true)
+    const { docker } = createWaitDocker({ states: [undefined] })
+
+    const { startStatus, scripted } = await runStart({
+      docker: { ...docker, stopAndRemoveContainer, dockerRun },
+      fetchFn: fetchReplying(["serving"]),
+      instanceContainer: { kind: "own", containerId: "3f9c" },
+      deployment: { ...LOCAL_DEPLOYMENT, envFilePath },
+    })
+
+    expect(startStatus).toBe("not-started")
+    expect(scripted.errors).toEqual([
+      `Could not take the quotes off the values in ${envFilePath}: EACCES: permission denied\n` +
+        "Nothing was stopped or removed, so your current server, if any, is still running.\n" +
+        "Fix what the error names (a folder you can't write to, a full disk), then start the server with:\n" +
+        "  npx vault-cortex@latest restart --dir '/srv/vault-cortex'",
+    ])
+    expect(stopAndRemoveContainer).not.toHaveBeenCalled()
+    expect(dockerRun).not.toHaveBeenCalled()
+  })
+
   it("ends in setup when /healthz answers from the sign-in page", async () => {
     const { docker } = createWaitDocker({ states: [undefined] })
 

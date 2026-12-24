@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process"
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
@@ -14,12 +22,14 @@ import {
   buildEarlierRunLogsArgs,
   classifyDaemonStatus,
   createDockerRunner,
+  envFileLabelsName,
   isContainerNamed,
-  isVaultCortexImage,
   LOCAL_IMAGE,
   mergeTimestampedLogLines,
   parseFoundContainer,
   parseContainerState,
+  parseImageCreatedAt,
+  parseInstallContainerLookup,
   parseInspectedContainers,
   parsePublishedHostPorts,
   REMOTE_IMAGE,
@@ -718,30 +728,6 @@ describe("parseFoundContainer", () => {
   })
 })
 
-describe("isVaultCortexImage", () => {
-  it.each([
-    { label: "the local tag on GHCR", image: "ghcr.io/aliasunder/vault-cortex:latest" },
-    { label: "the remote tag on GHCR", image: "ghcr.io/aliasunder/vault-cortex:remote" },
-    { label: "an untagged GHCR name", image: "ghcr.io/aliasunder/vault-cortex" },
-    { label: "a Docker Hub tag", image: "aliasunder/vault-cortex:remote" },
-    { label: "a fully named Docker Hub tag", image: "docker.io/aliasunder/vault-cortex:0.54.16" },
-    { label: "a digest", image: "ghcr.io/aliasunder/vault-cortex@sha256:0123abcd" },
-  ])("accepts $label", ({ image }) => {
-    expect(isVaultCortexImage(image)).toBe(true)
-  })
-
-  it.each([
-    { label: "another image", image: "postgres:16" },
-    {
-      label: "a repository that only starts with the name",
-      image: "aliasunder/vault-cortex-fork:1",
-    },
-    { label: "another owner's image", image: "ghcr.io/someone/vault-cortex:latest" },
-  ])("rejects $label", ({ image }) => {
-    expect(isVaultCortexImage(image)).toBe(false)
-  })
-})
-
 /**
  * Puts a stand-in docker binary with the given sh body first, and only, on
  * PATH, and returns the folder it is in.
@@ -1047,7 +1033,7 @@ describe("mergeTimestampedLogLines", () => {
 const inspectedLine = (fields: {
   name: string
   image: string
-  status: string
+  status: string | null
   ports: unknown
   labels: unknown
   mounts: unknown
@@ -1085,8 +1071,8 @@ const FOREIGN_LINE = inspectedLine({
 
 const CLI_LOCAL_CONTAINER = {
   name: "work",
-  usesVaultCortexImage: true,
-  status: "running",
+  image: "ghcr.io/aliasunder/vault-cortex:latest",
+  state: "running",
   hostPort: 8001,
   installFolder: { managedBy: "cli", path: "/Users/Jane Doe/vaults/work" },
   mounts: [
@@ -1097,8 +1083,8 @@ const CLI_LOCAL_CONTAINER = {
 
 const FOREIGN_CONTAINER = {
   name: "postgres",
-  usesVaultCortexImage: false,
-  status: "running",
+  image: "postgres:17",
+  state: "running",
   hostPort: undefined,
   installFolder: undefined,
   mounts: [{ type: "volume", name: "app_mcp_data", destination: "/var/lib/postgresql/data" }],
@@ -1112,8 +1098,8 @@ describe("parseInspectedContainers", () => {
       CLI_LOCAL_CONTAINER,
       {
         name: "vault-cortex",
-        usesVaultCortexImage: true,
-        status: "exited",
+        image: "ghcr.io/aliasunder/vault-cortex:v1.7.3-remote",
+        state: "stopped",
         hostPort: 8000,
         installFolder: { managedBy: "compose", path: "/srv/vault-cortex" },
         mounts: [{ type: "volume", name: "vault-cortex_vault_data", destination: "/vault" }],
@@ -1153,8 +1139,8 @@ describe("parseInspectedContainers", () => {
     expect(parseInspectedContainers(inspectOutput)).toEqual([
       {
         name: "work",
-        usesVaultCortexImage: true,
-        status: "created",
+        image: LOCAL_IMAGE,
+        state: "stopped",
         hostPort: undefined,
         installFolder: undefined,
         mounts: [],
@@ -1224,6 +1210,563 @@ describe("parseInspectedContainers", () => {
     expect(parseInspectedContainers(inspectOutput).map((container) => container.name)).toEqual([
       "work",
     ])
+  })
+
+  it.each([
+    { label: "running", status: "running", state: "running" },
+    { label: "restarting", status: "restarting", state: "restarting" },
+    { label: "exited", status: "exited", state: "stopped" },
+    { label: "created", status: "created", state: "stopped" },
+    { label: "paused", status: "paused", state: "stopped" },
+    { label: "dead", status: "dead", state: "stopped" },
+  ])("reads Docker's $label status as $state", ({ status, state }) => {
+    const inspectOutput = inspectedLine({
+      name: "/work",
+      image: LOCAL_IMAGE,
+      status,
+      ports: {},
+      labels: {},
+      mounts: [],
+    })
+
+    expect(parseInspectedContainers(inspectOutput).map((container) => container.state)).toEqual([
+      state,
+    ])
+  })
+})
+
+describe("parseInstallContainerLookup", () => {
+  /** What the lookup template prints: the ID beside the list template's object. */
+  const lookupLine = (id: unknown, inspectedContainerLine: string): string => {
+    return `{"id":${JSON.stringify(id)},"container":${inspectedContainerLine}}`
+  }
+
+  it("reads the container's ID beside what the list template reads", () => {
+    expect(
+      parseInstallContainerLookup({
+        exitStatus: 0,
+        stdout: `${lookupLine("3f9c0a", CLI_LOCAL_LINE)}\n`,
+        stderr: "",
+        instanceName: "work",
+      }),
+    ).toEqual({ kind: "found", container: { ...CLI_LOCAL_CONTAINER, id: "3f9c0a" } })
+  })
+
+  it("reads a Compose container's manager from Compose's label", () => {
+    expect(
+      parseInstallContainerLookup({
+        exitStatus: 0,
+        stdout: lookupLine("7b21", COMPOSE_REMOTE_LINE),
+        stderr: "",
+        instanceName: "vault-cortex",
+      }),
+    ).toEqual({
+      kind: "found",
+      container: {
+        id: "7b21",
+        name: "vault-cortex",
+        image: "ghcr.io/aliasunder/vault-cortex:v1.7.3-remote",
+        state: "stopped",
+        hostPort: 8000,
+        installFolder: { managedBy: "compose", path: "/srv/vault-cortex" },
+        mounts: [{ type: "volume", name: "vault-cortex_vault_data", destination: "/vault" }],
+      },
+    })
+  })
+
+  it.each([
+    { label: "Docker's not-found error", stderr: "Error: No such container: work\n" },
+    { label: "Docker's not-found object error", stderr: "Error: No such object: work\n" },
+    { label: "Podman's not-found error", stderr: 'Error: no such container "work"\n' },
+    {
+      label: "Docker's error for a name that starts several container IDs",
+      stderr: "Error response from daemon: multiple IDs found with provided prefix: work\n",
+    },
+  ])("reads $label as no container", ({ stderr }) => {
+    expect(
+      parseInstallContainerLookup({ exitStatus: 1, stdout: "", stderr, instanceName: "work" }),
+    ).toEqual({
+      kind: "none",
+    })
+  })
+
+  it("gives unknown for any other failed inspect", () => {
+    expect(
+      parseInstallContainerLookup({
+        exitStatus: 1,
+        stdout: "",
+        stderr: "Cannot connect to the Docker daemon at unix:///var/run/docker.sock.\n",
+        instanceName: "work",
+      }),
+    ).toEqual({ kind: "unknown" })
+  })
+
+  it("gives unknown for output that is not the template's JSON", () => {
+    expect(
+      parseInstallContainerLookup({
+        exitStatus: 0,
+        stdout: "/work ghcr.io/x 3f9c\n",
+        stderr: "",
+        instanceName: "work",
+      }),
+    ).toEqual({ kind: "unknown" })
+  })
+
+  it.each([
+    {
+      label: "a status that is not text",
+      stdout: lookupLine(
+        "3f9c0a",
+        inspectedLine({
+          name: "/work",
+          image: LOCAL_IMAGE,
+          status: null,
+          ports: {},
+          labels: {},
+          mounts: [],
+        }),
+      ),
+    },
+    { label: "an ID that is not text", stdout: lookupLine(null, CLI_LOCAL_LINE) },
+    { label: "no container object", stdout: JSON.stringify({ id: "3f9c0a" }) },
+  ])("gives unknown for the template's JSON with $label", ({ stdout }) => {
+    expect(
+      parseInstallContainerLookup({ exitStatus: 0, stdout, stderr: "", instanceName: "work" }),
+    ).toEqual({ kind: "unknown" })
+  })
+
+  it("reads a container printed under another name as no container, since Docker matched an ID prefix", () => {
+    expect(
+      parseInstallContainerLookup({
+        exitStatus: 0,
+        stdout: lookupLine("cafe0123", CLI_LOCAL_LINE),
+        stderr: "",
+        instanceName: "cafe",
+      }),
+    ).toEqual({ kind: "none" })
+  })
+})
+
+describe("lookUpInstallContainer", () => {
+  it("gives unknown for a docker that times out", () => {
+    vi.mocked(spawnSync).mockClear()
+    vi.mocked(spawnSync).mockImplementationOnce(() => {
+      return {
+        pid: 0,
+        output: [],
+        stdout: "",
+        stderr: "",
+        status: null,
+        signal: "SIGTERM",
+        error: new Error("spawnSync docker ETIMEDOUT"),
+      }
+    })
+
+    expect(createDockerRunner().lookUpInstallContainer("work")).toEqual({ kind: "unknown" })
+  })
+
+  it("asks docker for the named container in the lookup template, with a 30-second limit", () => {
+    installFakeDocker("echo 'Error: No such container: work' >&2; exit 1")
+    vi.mocked(spawnSync).mockClear()
+
+    const lookup = createDockerRunner().lookUpInstallContainer("work")
+
+    expect(lookup).toEqual({ kind: "none" })
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledWith(
+      "docker",
+      [
+        "container",
+        "inspect",
+        "--format",
+        // The bare {{.Id}}, which Podman rewrites to its ID field; {{json .Id}} fails there.
+        '{"id":"{{.Id}}","container":{"name":{{json .Name}},"image":{{json .Config.Image}},' +
+          '"status":{{json .State.Status}},"ports":{{json .HostConfig.PortBindings}},' +
+          '"labels":{{json .Config.Labels}},"mounts":{{json .Mounts}}}}',
+        "work",
+      ],
+      { encoding: "utf8", timeout: 30_000 },
+    )
+  })
+})
+
+describe("parseImageCreatedAt", () => {
+  it("reads the quoted creation time", () => {
+    expect(parseImageCreatedAt('"2026-12-11T20:04:31.123456789Z"\n')).toBe(
+      "2026-12-11T20:04:31.123456789Z",
+    )
+  })
+
+  it("reads output that is not a quoted time as undefined", () => {
+    expect(parseImageCreatedAt("2026-12-11 20:04:31 +0000 UTC\n")).toBeUndefined()
+  })
+})
+
+describe("imageCreatedAt", () => {
+  it("reads a missing image as undefined", () => {
+    installFakeDocker(
+      "echo 'Error: No such image: ghcr.io/aliasunder/vault-cortex:latest' >&2; exit 1",
+    )
+
+    expect(createDockerRunner().imageCreatedAt(LOCAL_IMAGE)).toBeUndefined()
+  })
+
+  it("asks docker for the image's creation time in JSON", () => {
+    installFakeDocker(`echo '"2026-12-11T20:04:31Z"'`)
+    vi.mocked(spawnSync).mockClear()
+
+    const createdAt = createDockerRunner().imageCreatedAt(LOCAL_IMAGE)
+
+    expect(createdAt).toBe("2026-12-11T20:04:31Z")
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledWith(
+      "docker",
+      ["image", "inspect", "--format", "{{json .Created}}", LOCAL_IMAGE],
+      { encoding: "utf8", timeout: 30_000 },
+    )
+  })
+})
+
+describe("envFileLabelsName", () => {
+  it("finds a path among one container's comma-joined env files", () => {
+    expect(
+      envFileLabelsName({
+        inspectOutput: "/srv/other/.env,/srv/vault-cortex/.env\n",
+        envFilePaths: ["/srv/vault-cortex/.env"],
+      }),
+    ).toBe(true)
+  })
+
+  it("finds a path on the second container's line", () => {
+    expect(
+      envFileLabelsName({
+        inspectOutput: "/srv/other/.env\n/srv/vault-cortex/.env\n",
+        envFilePaths: ["/srv/vault-cortex/.env"],
+      }),
+    ).toBe(true)
+  })
+
+  it("finds a path whose folder name holds a comma", () => {
+    expect(
+      envFileLabelsName({
+        inspectOutput: "/srv/shared.env,/srv/notes, work/.env\n",
+        envFilePaths: ["/srv/notes, work/.env"],
+      }),
+    ).toBe(true)
+  })
+
+  it("finds none when a label only ends with the path", () => {
+    expect(
+      envFileLabelsName({
+        inspectOutput: "/old/srv/vault-cortex/.env\n",
+        envFilePaths: ["/srv/vault-cortex/.env"],
+      }),
+    ).toBe(false)
+  })
+
+  it("finds none when a label only starts with the path", () => {
+    expect(
+      envFileLabelsName({
+        inspectOutput: "/srv/vault-cortex/.env.local\n",
+        envFilePaths: ["/srv/vault-cortex/.env"],
+      }),
+    ).toBe(false)
+  })
+
+  it("finds none when every label names another folder's file", () => {
+    expect(
+      envFileLabelsName({
+        inspectOutput: "/srv/other/.env\n/srv/vault-cortex-old/.env\n",
+        envFilePaths: ["/srv/vault-cortex/.env"],
+      }),
+    ).toBe(false)
+  })
+})
+
+describe("lookUpComposeProjectReading", () => {
+  /** A real folder for the search, so following its links has something to read; removed when the test ends. */
+  const makeInstallFolder = (): string => {
+    const installDir = mkdtempSync(join(tmpdir(), "vault-cli-compose-search-"))
+    onTestFinished(() => {
+      rmSync(installDir, { recursive: true, force: true })
+    })
+    return realpathSync(installDir)
+  }
+
+  it("finds a container whose project folder label is the install folder", () => {
+    const installDir = makeInstallFolder()
+    installFakeDocker(
+      `case "$*" in *"working_dir=${installDir}") echo compose-id; exit 0;; esac; exit 0`,
+    )
+
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("found")
+  })
+
+  it("finds a container whose project folder label is the folder a link points to", () => {
+    const installDir = makeInstallFolder()
+    const linkDir = `${installDir}-link`
+    symlinkSync(installDir, linkDir)
+    onTestFinished(() => {
+      rmSync(linkDir, { force: true })
+    })
+    installFakeDocker(
+      `case "$*" in *"working_dir=${installDir}") echo compose-id; exit 0;; esac; exit 0`,
+    )
+
+    expect(createDockerRunner().lookUpComposeProjectReading(linkDir)).toBe("found")
+  })
+
+  it("finds a container whose env-file label names the install folder's .env", () => {
+    const installDir = makeInstallFolder()
+    installFakeDocker(
+      [
+        'case "$*" in *working_dir*) exit 0;; esac',
+        'if [ "$1 $2" = "container ls" ]; then echo compose-id; exit 0; fi',
+        `echo "/srv/other/.env,${installDir}/.env"`,
+      ].join("\n"),
+    )
+
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("found")
+  })
+
+  it("reads an env-file label inspect larger than Node's 1 MiB default buffer", () => {
+    const installDir = makeInstallFolder()
+    // 600 labels of about 2 KB each, which is past 1 MiB, then the install's.
+    const otherEnvFile = `/srv/${"x".repeat(2_000)}/.env`
+    installFakeDocker(
+      [
+        'case "$*" in *working_dir*) exit 0;; esac',
+        'if [ "$1 $2" = "container ls" ]; then echo compose-id; exit 0; fi',
+        `count=0; while [ "$count" -lt 600 ]; do echo '${otherEnvFile}'; count=$((count + 1)); done`,
+        `echo "${installDir}/.env"`,
+      ].join("\n"),
+    )
+
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("found")
+  })
+
+  it("finds none when the only env-file label names another folder's .env", () => {
+    const installDir = makeInstallFolder()
+    installFakeDocker(
+      [
+        'case "$*" in *working_dir*) exit 0;; esac',
+        'if [ "$1 $2" = "container ls" ]; then echo compose-id; exit 0; fi',
+        'echo "/srv/other/.env"',
+      ].join("\n"),
+    )
+
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("none")
+  })
+
+  it("finds none, inspecting nothing, when no container has either label", () => {
+    const installDir = makeInstallFolder()
+    // An inspect would print the install's .env, so only skipping it gives none.
+    installFakeDocker(
+      `if [ "$1 $2" = "container inspect" ]; then echo "${installDir}/.env"; fi; exit 0`,
+    )
+
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("none")
+  })
+
+  it("reads a failed listing as unknown", () => {
+    installFakeDocker("echo 'Cannot connect to the Docker daemon' >&2; exit 1")
+
+    expect(createDockerRunner().lookUpComposeProjectReading(makeInstallFolder())).toBe("unknown")
+  })
+
+  it("asks docker for each Compose label, then the env-file label of each labelled container, with a 30-second limit", () => {
+    const installDir = makeInstallFolder()
+    installFakeDocker(
+      [
+        'case "$*" in *working_dir*) exit 0;; esac',
+        'if [ "$1 $2" = "container ls" ]; then echo compose-id; exit 0; fi',
+        'echo "/srv/other/.env"',
+      ].join("\n"),
+    )
+    vi.mocked(spawnSync).mockClear()
+
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("none")
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(3)
+    expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
+      1,
+      "docker",
+      [
+        "container",
+        "ls",
+        "-aq",
+        "--filter",
+        `label=com.docker.compose.project.working_dir=${installDir}`,
+      ],
+      { encoding: "utf8", timeout: 30_000 },
+    )
+    expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
+      2,
+      "docker",
+      ["container", "ls", "-aq", "--filter", "label=com.docker.compose.project.environment_file"],
+      { encoding: "utf8", timeout: 30_000 },
+    )
+    expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
+      3,
+      "docker",
+      [
+        "container",
+        "inspect",
+        "--format",
+        '{{index .Config.Labels "com.docker.compose.project.environment_file"}}',
+        "compose-id",
+      ],
+      { encoding: "utf8", timeout: 30_000, maxBuffer: 16 * 1024 * 1024 },
+    )
+  })
+
+  it("reads a failed env-file listing as unknown", () => {
+    const installDir = makeInstallFolder()
+    installFakeDocker(
+      [
+        'case "$*" in *working_dir*) exit 0;; esac',
+        "echo 'Cannot connect to the Docker daemon' >&2; exit 1",
+      ].join("\n"),
+    )
+
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("unknown")
+  })
+
+  it("finds a container under the link's own path though the listing for the folder it points to fails", () => {
+    const installDir = makeInstallFolder()
+    const linkDir = `${installDir}-link`
+    symlinkSync(installDir, linkDir)
+    onTestFinished(() => {
+      rmSync(linkDir, { force: true })
+    })
+    installFakeDocker(
+      [
+        `case "$*" in *"working_dir=${linkDir}") echo compose-id; exit 0;; esac`,
+        `case "$*" in *"working_dir=${installDir}") exit 1;; esac`,
+        "exit 0",
+      ].join("\n"),
+    )
+
+    expect(createDockerRunner().lookUpComposeProjectReading(linkDir)).toBe("found")
+  })
+
+  it("finds a container under the folder a link points to though the listing for the link's own path fails", () => {
+    const installDir = makeInstallFolder()
+    const linkDir = `${installDir}-link`
+    symlinkSync(installDir, linkDir)
+    onTestFinished(() => {
+      rmSync(linkDir, { force: true })
+    })
+    installFakeDocker(
+      [
+        `case "$*" in *"working_dir=${linkDir}") exit 1;; esac`,
+        `case "$*" in *"working_dir=${installDir}") echo compose-id; exit 0;; esac`,
+        "exit 0",
+      ].join("\n"),
+    )
+
+    expect(createDockerRunner().lookUpComposeProjectReading(linkDir)).toBe("found")
+  })
+
+  it("reads the search as unknown when the listing for the folder a link points to fails", () => {
+    const installDir = makeInstallFolder()
+    const linkDir = `${installDir}-link`
+    symlinkSync(installDir, linkDir)
+    onTestFinished(() => {
+      rmSync(linkDir, { force: true })
+    })
+    installFakeDocker(`case "$*" in *"working_dir=${installDir}") exit 1;; esac; exit 0`)
+
+    expect(createDockerRunner().lookUpComposeProjectReading(linkDir)).toBe("unknown")
+  })
+
+  it("reads the search as unknown when the listing for the link's own path fails and the folder it points to has none", () => {
+    const installDir = makeInstallFolder()
+    const linkDir = `${installDir}-link`
+    symlinkSync(installDir, linkDir)
+    onTestFinished(() => {
+      rmSync(linkDir, { force: true })
+    })
+    installFakeDocker(`case "$*" in *"working_dir=${linkDir}") exit 1;; esac; exit 0`)
+
+    expect(createDockerRunner().lookUpComposeProjectReading(linkDir)).toBe("unknown")
+  })
+
+  it("keeps the labels inspect printed when it exits 1 for a container removed after the listing", () => {
+    const installDir = makeInstallFolder()
+    installFakeDocker(
+      [
+        'case "$*" in *working_dir*) exit 0;; esac',
+        'if [ "$1 $2" = "container ls" ]; then echo compose-id; echo gone-id; exit 0; fi',
+        `echo "${installDir}/.env"; echo 'Error: No such container: gone-id' >&2; exit 1`,
+      ].join("\n"),
+    )
+
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("found")
+  })
+
+  it("finds none when inspect exits 1 only for a container removed after the listing", () => {
+    const installDir = makeInstallFolder()
+    installFakeDocker(
+      [
+        'case "$*" in *working_dir*) exit 0;; esac',
+        'if [ "$1 $2" = "container ls" ]; then echo compose-id; echo gone-id; exit 0; fi',
+        `echo "/srv/other/.env"; echo 'Error: No such container: gone-id' >&2; exit 1`,
+      ].join("\n"),
+    )
+
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("none")
+  })
+
+  it("reads an inspect that fails to reach Docker after the listing as unknown", () => {
+    const installDir = makeInstallFolder()
+    installFakeDocker(
+      [
+        'case "$*" in *working_dir*) exit 0;; esac',
+        'if [ "$1 $2" = "container ls" ]; then echo compose-id; exit 0; fi',
+        "echo 'failed to connect to the docker API at unix:///var/run/docker.sock' >&2; exit 1",
+      ].join("\n"),
+    )
+
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("unknown")
+  })
+
+  it("reads an inspect killed before it prints anything as unknown", () => {
+    const installDir = makeInstallFolder()
+    installFakeDocker(
+      [
+        'case "$*" in *working_dir*) exit 0;; esac',
+        'if [ "$1 $2" = "container ls" ]; then echo compose-id; exit 0; fi',
+        "kill -9 $$",
+      ].join("\n"),
+    )
+
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("unknown")
+  })
+
+  it("reads an inspect that times out after the listing as unknown", () => {
+    const installDir = makeInstallFolder()
+    installFakeDocker("exit 0")
+    vi.mocked(spawnSync).mockClear()
+    vi.mocked(spawnSync)
+      .mockImplementationOnce(() => {
+        return { pid: 0, output: [], stdout: "", stderr: "", status: 0, signal: null }
+      })
+      .mockImplementationOnce(() => {
+        return { pid: 0, output: [], stdout: "compose-id\n", stderr: "", status: 0, signal: null }
+      })
+      .mockImplementationOnce(() => {
+        return {
+          pid: 0,
+          output: [],
+          stdout: "",
+          stderr: "",
+          status: null,
+          signal: "SIGTERM",
+          error: new Error("spawnSync docker ETIMEDOUT"),
+        }
+      })
+
+    expect(createDockerRunner().lookUpComposeProjectReading(installDir)).toBe("unknown")
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(3)
   })
 })
 
@@ -1312,8 +1855,8 @@ describe("listContainers", () => {
     )
     const paddedContainer = {
       name: "work",
-      usesVaultCortexImage: true,
-      status: "running",
+      image: LOCAL_IMAGE,
+      state: "running",
       hostPort: undefined,
       installFolder: undefined,
       mounts: [],

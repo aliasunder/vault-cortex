@@ -21,9 +21,6 @@ export type EnvWriteStatus = "created" | "overwritten" | "kept"
 /** .env holds the bearer token (and possibly a vault password), so only its owner may read it. */
 const ENV_FILE_MODE = 0o600
 
-/** Matches an env line whose value is wrapped in matching quotes. */
-const QUOTED_ENV_VALUE = /^([A-Za-z_][A-Za-z0-9_]*=)(["'])(.*)\2(\s*)$/gm
-
 /** The file's text, or undefined when it does not exist. */
 const read = (envFilePath: string): string | undefined => {
   try {
@@ -133,20 +130,19 @@ const writeOwnerOnly = (envFilePath: string, envContent: string): void => {
 }
 
 /**
- * Strips surrounding quotes from env values in the file. `docker run
- * --env-file` passes quotes literally (`VAULT_NAME="My Vault"` becomes
- * the value `"My Vault"` with embedded quotes), while Compose strips
- * them. Removing quotes makes the file work correctly for both paths.
- * Returns true when the file was modified.
+ * Replaces .env only when it still holds the text a command started from: it
+ * reads the file again just before the write, and returns false, writing
+ * nothing, when that read differs.
  */
-const stripQuotedValues = (envFilePath: string): boolean => {
-  const content = read(envFilePath)
+const replaceIfUnchanged = (params: {
+  envFilePath: string
+  oldEnvContent: string
+  newEnvContent: string
+}): boolean => {
+  const { envFilePath, oldEnvContent, newEnvContent } = params
 
-  if (!content) return false
-  const sanitized = content.replace(QUOTED_ENV_VALUE, "$1$3$4")
-
-  if (sanitized === content) return false
-  writeOwnerOnly(envFilePath, sanitized)
+  if (read(envFilePath) !== oldEnvContent) return false
+  writeOwnerOnly(envFilePath, newEnvContent)
   return true
 }
 
@@ -261,7 +257,7 @@ export const envFile = {
   folderOwnership,
   read,
   replace: writeOwnerOnly,
-  stripQuotedValues,
+  replaceIfUnchanged,
   trustedOwnerIds,
   write,
 }

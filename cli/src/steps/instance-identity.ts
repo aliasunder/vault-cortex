@@ -2,7 +2,6 @@ import { basename, join } from "node:path"
 
 import {
   instanceVolumeNames,
-  isVaultCortexImage,
   type DockerRunner,
   type Mode,
   type PublishedPort,
@@ -38,6 +37,7 @@ import {
   type PortRequest,
   type PortsInUse,
 } from "../rules/ports.js"
+import { isVaultCortexImage } from "../rules/vault-cortex-image.js"
 import { askFreePort, choosePort } from "./port-prompt.js"
 
 export type InstanceIdentityFlags = {

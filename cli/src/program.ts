@@ -3,8 +3,12 @@ import { Command } from "commander"
 import type { ConfigureFlags } from "./commands/configure.js"
 import type { GetSyncTokenFlags } from "./commands/get-sync-token.js"
 import type { InitFlags } from "./commands/init.js"
+import type { MemberFlags } from "./commands/member.js"
 import type { DownFlags, LogsFlags, RecreateFlags } from "./commands/lifecycle.js"
 import type { UpgradeFlags } from "./commands/upgrade.js"
+
+/** The --dir description of each command that works on an install's existing .env and defaults to ./vault-cortex. */
+const INSTALL_DIR_DESCRIPTION = "directory containing .env (default: ./vault-cortex)"
 
 export type ProgramOptions = {
   version: string
@@ -16,6 +20,9 @@ export type ProgramOptions = {
   runLogs: (flags: LogsFlags) => Promise<number>
   runDown: (flags: DownFlags) => Promise<number>
   runList: () => Promise<number>
+  runMemberAdd: (name: string, flags: MemberFlags) => Promise<number>
+  runMemberRemove: (name: string, flags: MemberFlags) => Promise<number>
+  runMemberList: (flags: MemberFlags) => Promise<number>
   runGetSyncToken: (flags: GetSyncTokenFlags) => Promise<number>
 }
 
@@ -48,7 +55,7 @@ export const buildProgram = (options: ProgramOptions): Command => {
   program
     .command("configure")
     .description("Change optional settings interactively and restart to apply them")
-    .option("--dir <path>", "directory containing .env (default: ./vault-cortex)")
+    .option("--dir <path>", INSTALL_DIR_DESCRIPTION)
     .action(async (flags: ConfigureFlags) => {
       process.exitCode = await options.runConfigure(flags)
     })
@@ -56,7 +63,7 @@ export const buildProgram = (options: ProgramOptions): Command => {
   program
     .command("upgrade")
     .description("Pull the latest image, re-create the container, and verify health")
-    .option("--dir <path>", "directory containing .env (default: ./vault-cortex)")
+    .option("--dir <path>", INSTALL_DIR_DESCRIPTION)
     .action(async (flags: UpgradeFlags) => {
       process.exitCode = await options.runUpgrade(flags)
     })
@@ -66,7 +73,7 @@ export const buildProgram = (options: ProgramOptions): Command => {
     .description(
       "Start the server with the saved settings and verify health (same cycle as restart)",
     )
-    .option("--dir <path>", "directory containing .env (default: ./vault-cortex)")
+    .option("--dir <path>", INSTALL_DIR_DESCRIPTION)
     .action(async (flags: RecreateFlags) => {
       process.exitCode = await options.runStart(flags)
     })
@@ -76,7 +83,7 @@ export const buildProgram = (options: ProgramOptions): Command => {
     .description(
       "Re-create the container from .env and verify health (applies .env edits; no image pull)",
     )
-    .option("--dir <path>", "directory containing .env (default: ./vault-cortex)")
+    .option("--dir <path>", INSTALL_DIR_DESCRIPTION)
     .action(async (flags: RecreateFlags) => {
       process.exitCode = await options.runRestart(flags)
     })
@@ -84,7 +91,7 @@ export const buildProgram = (options: ProgramOptions): Command => {
   program
     .command("logs")
     .description("Show container logs")
-    .option("--dir <path>", "directory containing .env (default: ./vault-cortex)")
+    .option("--dir <path>", INSTALL_DIR_DESCRIPTION)
     .option("--follow", "stream new log output until interrupted (ctrl-C)")
     .option("--since <time>", 'only logs newer than this (e.g. "10m", "2h", or a timestamp)')
     .action(async (flags: LogsFlags) => {
@@ -94,7 +101,7 @@ export const buildProgram = (options: ProgramOptions): Command => {
   program
     .command("down")
     .description("Stop and remove the container — vault data and settings are preserved")
-    .option("--dir <path>", "directory containing .env (default: ./vault-cortex)")
+    .option("--dir <path>", INSTALL_DIR_DESCRIPTION)
     .action(async (flags: DownFlags) => {
       process.exitCode = await options.runDown(flags)
     })
@@ -106,6 +113,45 @@ export const buildProgram = (options: ProgramOptions): Command => {
     )
     .action(async () => {
       process.exitCode = await options.runList()
+    })
+
+  const memberCommand = program
+    .command("member")
+    .description(
+      "Add, remove or list the people who share this install (their MEMBER_SECRETS entries)",
+    )
+
+  memberCommand
+    .command("add")
+    .description(
+      "Give a person their own secret for the consent page, save it to .env, restart a running server, and show the secret to send them; on a Docker Compose install, only show the entry to paste",
+    )
+    .argument(
+      "<name>",
+      "the person's name, quoted if it has a space; their sign-ins are recorded under it",
+    )
+    .option("--dir <path>", INSTALL_DIR_DESCRIPTION)
+    .action(async (name: string, flags: MemberFlags) => {
+      process.exitCode = await options.runMemberAdd(name, flags)
+    })
+
+  memberCommand
+    .command("remove")
+    .description(
+      "Remove a person's secret from .env and restart a running server, which ends the sign-ins they approved; refused on a Docker Compose install",
+    )
+    .argument("<name>", "the name the person was added under")
+    .option("--dir <path>", INSTALL_DIR_DESCRIPTION)
+    .action(async (name: string, flags: MemberFlags) => {
+      process.exitCode = await options.runMemberRemove(name, flags)
+    })
+
+  memberCommand
+    .command("list")
+    .description("List the names saved in .env")
+    .option("--dir <path>", INSTALL_DIR_DESCRIPTION)
+    .action(async (flags: MemberFlags) => {
+      process.exitCode = await options.runMemberList(flags)
     })
 
   program

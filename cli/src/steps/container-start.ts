@@ -4,6 +4,7 @@ import { PROBE_TIMEOUT_MS, probeHealth } from "../adapters/health.js"
 import { hostPort } from "../adapters/host-port.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { hostHealthUrl } from "../rules/bind-address.js"
+import { stripQuotedEnvValues } from "../rules/env-edits.js"
 import {
   buildRestartLoopMessage,
   FIRST_RESTART_LINE,
@@ -17,6 +18,7 @@ import {
 import {
   buildContainerRemovalFailedMessage,
   buildDockerRunFailedMessage,
+  buildEnvUnquoteFailedMessage,
   buildPortTakenMessage,
   buildServerAddressMessage,
   buildSetupModeMessage,
@@ -27,6 +29,16 @@ import { findConflictingContainer, ownContainerHoldsPort, withoutBrackets } from
 import { classifyInstanceContainer, type Deployment, type InstanceContainer } from "./deployment.js"
 
 type ContainerStartDeps = { prompts: Prompts; docker: DockerRunner; fetchFn: typeof fetch }
+
+/** Rewrites the .env without quotes around its values, when any value is quoted. */
+const unquoteEnvFile = (envFilePath: string): void => {
+  const envContent = envFile.read(envFilePath)
+
+  if (!envContent) return
+  const unquotedEnvContent = stripQuotedEnvValues(envContent)
+
+  if (unquotedEnvContent !== envContent) envFile.replace(envFilePath, unquotedEnvContent)
+}
 
 const DEFAULT_HEALTH_WAIT_LABEL = "Waiting for the server to come up"
 
@@ -336,12 +348,14 @@ const waitAndReport = async (
 /**
  * The start sequence every command shares, run after the caller's daemon and
  * instance-container checks:
- * 1. refuses a taken host port, before anything is removed;
- * 2. removes the install's own container (the one the caller checked, by
+ * 1. takes the quotes off the .env's values in place, refusing when it cannot,
+ *    before anything is removed;
+ * 2. refuses a taken host port, before anything is removed;
+ * 3. removes the install's own container (the one the caller checked, by
  *    ID), since docker run refuses a name in use;
- * 3. runs a new container from the .env on disk;
- * 4. waits for /healthz on this machine, watching the container's restarts;
- * 5. probes a remote PUBLIC_URL once, informationally, when the server answers.
+ * 4. runs a new container from the .env on disk;
+ * 5. waits for /healthz on this machine, watching the container's restarts;
+ * 6. probes a remote PUBLIC_URL once, informationally, when the server answers.
  * Returns how the start ended (StartStatus).
  * healthWaitLabel, when given, replaces the health-wait spinner's default text.
  */
@@ -360,7 +374,13 @@ const start = async (
   // docker run --env-file keeps quotes as part of a value, so the .env's
   // quoted values are unquoted in place first. This runs before the removal,
   // so a .env that cannot be rewritten leaves the running container alone.
-  envFile.stripQuotedValues(envFilePath)
+  try {
+    unquoteEnvFile(envFilePath)
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error)
+    prompts.error(buildEnvUnquoteFailedMessage({ envFilePath, errorMessage, targetDir }))
+    return "not-started"
+  }
 
   if (!(await checkPort({ deployment }, deps))) return "not-started"
 

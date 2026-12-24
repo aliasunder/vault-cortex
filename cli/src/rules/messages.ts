@@ -1,5 +1,6 @@
 /** Text the CLI prints: the container-runtime guidance, the command lines it
- *  tells the user to run, and the connect messages. */
+ *  tells the user to run, and the connect messages. The member commands' own
+ *  text is in member-messages.ts. */
 
 import { styleText } from "node:util"
 
@@ -28,8 +29,9 @@ type TextStyle = Parameters<typeof styleText>[0]
 // is set (any value, including empty — per the NO_COLOR spec) so
 // captured/redirected output stays plain — no stray escape codes in copied
 // commands or logs.
-const paint = (style: TextStyle, text: string): string =>
-  process.stdout.isTTY && !("NO_COLOR" in process.env) ? styleText(style, text) : text
+export const paint = (style: TextStyle, text: string): string => {
+  return process.stdout.isTTY && !("NO_COLOR" in process.env) ? styleText(style, text) : text
+}
 
 // The connect message is framed by a top and a bottom rule only. With no side
 // border, every line between them still copies clean. 56 columns keeps a rule
@@ -162,38 +164,54 @@ export const buildSettingsSavedWithoutRuntimeMessage = (params: {
 }
 
 type CliCommand =
-  "init" | "start" | "restart" | "configure" | "upgrade" | "down" | "list" | "get-sync-token"
+  | "init"
+  | "start"
+  | "restart"
+  | "configure"
+  | "upgrade"
+  | "down"
+  | "logs"
+  | "list"
+  | "get-sync-token"
+  | `member add ${string}`
+  | `member remove ${string}`
 
 /**
- * Matches a folder path that stays literal inside quotes in every shell a
- * printed command may be pasted into (sh, bash, zsh, fish, tcsh, PowerShell
- * and cmd.exe): letters, digits, accents, spaces and plain punctuation.
- * Double quotes of any kind, `$`, backticks, `%`, `!` and control characters
- * each change a path's meaning in one of those shells. So do single quotes
- * and backslashes outside the double quotes Windows uses.
+ * Matches a folder path or a member's name that stays literal inside quotes in
+ * every shell a printed command may be pasted into (sh, bash, zsh, fish, tcsh,
+ * PowerShell and cmd.exe): letters, digits, accents, spaces and plain
+ * punctuation. Double quotes of any kind, `$`, backticks, `%`, `!` and control
+ * characters each change a path's meaning in one of those shells. So do single
+ * quotes and backslashes outside the double quotes Windows uses.
  */
-const SHELL_SAFE_FOLDER = /^[\p{L}\p{N}\p{M} ._,+=@~:/()[\]{}#&-]+$/u
+const SHELL_SAFE_TEXT = /^[\p{L}\p{N}\p{M} ._,+=@~:/()[\]{}#&-]+$/u
 
 /**
- * SHELL_SAFE_FOLDER with the backslash, the separator in Windows paths, and
+ * SHELL_SAFE_TEXT with the backslash, the separator in Windows paths, and
  * the straight and curly apostrophes, which double quotes keep literal.
  */
-const SHELL_SAFE_WINDOWS_FOLDER = /^[\p{L}\p{N}\p{M} ._,+=@~:/\\'’()[\]{}#&-]+$/u
+const SHELL_SAFE_WINDOWS_TEXT = /^[\p{L}\p{N}\p{M} ._,+=@~:/\\'’()[\]{}#&-]+$/u
 
 /** Printed in place of a folder path that no single quoting keeps literal in every shell. */
 const INSTALL_FOLDER_PLACEHOLDER = "<install folder>"
 
 /**
- * Quotes a folder path for the shell the user pastes a printed command into:
- * single quotes on macOS and Linux, and double quotes on Windows, the only
- * quoting cmd.exe understands.
+ * Quotes a folder path or a member's name for the shell the user pastes a
+ * printed command into: single quotes on macOS and Linux, and double quotes on
+ * Windows, the only quoting cmd.exe understands. Text no quoting keeps literal
+ * prints as `placeholder`.
  */
-const quoteFolderForShell = (folderPath: string, platform: NodeJS.Platform): string => {
+export const quoteForShell = (params: {
+  text: string
+  placeholder: string
+  platform: NodeJS.Platform
+}): string => {
+  const { text, placeholder, platform } = params
   const onWindows = platform === "win32"
-  const shellSafeFolder = onWindows ? SHELL_SAFE_WINDOWS_FOLDER : SHELL_SAFE_FOLDER
+  const shellSafeText = onWindows ? SHELL_SAFE_WINDOWS_TEXT : SHELL_SAFE_TEXT
 
-  if (!shellSafeFolder.test(folderPath)) return INSTALL_FOLDER_PLACEHOLDER
-  return onWindows ? `"${folderPath}"` : `'${folderPath}'`
+  if (!shellSafeText.test(text)) return placeholder
+  return onWindows ? `"${text}"` : `'${text}'`
 }
 
 /**
@@ -206,12 +224,14 @@ export const vaultCortexCommand = (
   targetDir?: string,
   platform: NodeJS.Platform = process.platform,
 ): string => {
-  const dirOption = targetDir ? ` --dir ${quoteFolderForShell(targetDir, platform)}` : ""
+  const dirOption = targetDir
+    ? ` --dir ${quoteForShell({ text: targetDir, placeholder: INSTALL_FOLDER_PLACEHOLDER, platform })}`
+    : ""
   return `npx vault-cortex@latest ${command}${dirOption}`
 }
 
 /** Each mode's setup guide, which covers both CLI and Compose installs. */
-const SETUP_GUIDE_URLS: Readonly<Record<Mode, string>> = {
+export const SETUP_GUIDE_URLS: Readonly<Record<Mode, string>> = {
   local: "https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md",
   remote: "https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md",
 }
@@ -393,6 +413,23 @@ export const describeEnvFix = (params: { problem: string; targetDir: string }): 
   return `${params.problem} Fix it in ${params.targetDir}/.env.`
 }
 
+/**
+ * The refusal of a container of another image under the install's name, which
+ * no command may stop, remove or stream.
+ */
+export const describeForeignInstanceContainer = (params: {
+  instanceName: string
+  image: string
+  envFilePath: string
+}): string => {
+  const { instanceName, image, envFilePath } = params
+  return (
+    `A container named "${instanceName}" runs ${image}, not Vault Cortex, so this command leaves it alone.\n` +
+    `To keep this install's data, rename that container: docker rename ${instanceName} <new-name>\n` +
+    `Or change INSTANCE_NAME in ${envFilePath}: the install then starts on new, empty volumes.`
+  )
+}
+
 export const buildContainerRemovalFailedMessage = (instanceName: string): string => {
   return `Could not remove the container — check: docker rm -f ${instanceName}`
 }
@@ -422,6 +459,24 @@ export const buildPortTakenMessage = (params: {
   )
 }
 
+/**
+ * The error when start cannot rewrite .env without its quotes. The rewrite
+ * runs before any removal, so the user's current server keeps running.
+ */
+export const buildEnvUnquoteFailedMessage = (params: {
+  envFilePath: string
+  errorMessage: string
+  targetDir: string
+}): string => {
+  const { envFilePath, errorMessage, targetDir } = params
+  return (
+    `Could not take the quotes off the values in ${envFilePath}: ${errorMessage}\n` +
+    "Nothing was stopped or removed, so your current server, if any, is still running.\n" +
+    "Fix what the error names (a folder you can't write to, a full disk), then start the server with:\n" +
+    `  ${vaultCortexCommand("restart", targetDir)}`
+  )
+}
+
 /** The error after a failed `docker run`, whose own output is printed above it. */
 export const buildDockerRunFailedMessage = (targetDir: string): string => {
   return (
@@ -438,8 +493,9 @@ export const startServerLine = (targetDir: string): string => {
   return `Start the server:\n  ${vaultCortexCommand("start", targetDir)}`
 }
 
-const startingInBackgroundLine = (instanceName: string): string =>
-  `The server is starting in the background — check progress:\n  docker logs ${instanceName}`
+const startingInBackgroundLine = (instanceName: string): string => {
+  return `The server is starting in the background — check progress:\n  docker logs ${instanceName}`
+}
 
 const startStatusLine = (params: {
   startStatus: StartStatus
@@ -596,10 +652,11 @@ const tokenBlock = (params: {
 // docs link) differ. Sharing these blocks keeps the two messages in lockstep.
 // `mcpUrl` is the full endpoint (`<base>/mcp`); `healthUrl` is `<base>/healthz`.
 
-const connectUrlBlock = (mcpUrl: string, tokenLine: string): string =>
-  `Connect your MCP client:
+const connectUrlBlock = (mcpUrl: string, tokenLine: string): string => {
+  return `Connect your MCP client:
   ${paint("dim", "URL:")}        ${paint("cyan", mcpUrl)}
   ${tokenLine}`
+}
 
 // OAuth connect instruction + the Claude Code walkthrough — shared by every
 // variant. You register the server by its URL however your MCP client allows:
@@ -608,21 +665,24 @@ const connectUrlBlock = (mcpUrl: string, tokenLine: string): string =>
 // example. The per-mode caveats (which clients need https, the localhost
 // bridge) are appended by the builders. The connector is named after the
 // instance, so a second instance gets its own entry instead of replacing the first.
-const connectGuidance = (mcpUrl: string, instanceName: string): string =>
-  `Add the URL above as a remote MCP server (leave Client ID/Secret empty),
+const connectGuidance = (mcpUrl: string, instanceName: string): string => {
+  return `Add the URL above as a remote MCP server (leave Client ID/Secret empty),
 then approve the consent page with the token. For example, Claude Code:
   1. claude mcp add --scope user --transport http ${instanceName} ${mcpUrl}
   2. approve the browser consent page with the token above
   3. done — the client holds auto-refreshing access tokens; the token
      never sits in client config`
+}
 
-const curlGuidance = (mcpUrl: string): string =>
-  `Clients without OAuth, scripts, and curl send the token directly:
+const curlGuidance = (mcpUrl: string): string => {
+  return `Clients without OAuth, scripts, and curl send the token directly:
   curl -H "Authorization: Bearer <token>" ${mcpUrl}`
+}
 
-const smokeTest = (healthUrl: string): string =>
-  `Smoke test:
+const smokeTest = (healthUrl: string): string => {
+  return `Smoke test:
   curl ${healthUrl}`
+}
 
 /**
  * Remote health-check block. Running, in setup mode or still starting: the
@@ -646,14 +706,16 @@ const remoteHealthCheckBlock = (healthUrl: string, startStatus: StartStatus): st
 
 // The restart command goes on its own line: it quotes targetDir, so wrapping
 // it in quotes inside a sentence would break the copy-paste.
-const editEnvGuidance = (targetDir: string): string =>
-  `Or edit ${targetDir}/.env directly — change a value (uncommenting it
+const editEnvGuidance = (targetDir: string): string => {
+  return `Or edit ${targetDir}/.env directly — change a value (uncommenting it
 first if needed), then apply it (plain docker restart does not re-read .env):
   ${vaultCortexCommand("restart", targetDir)}`
+}
 
-const updateGuidance = (targetDir: string): string =>
-  `Update to the latest release:
+const updateGuidance = (targetDir: string): string => {
+  return `Update to the latest release:
   ${vaultCortexCommand("upgrade", targetDir)}`
+}
 
 /** The connect messages' Settings section. The list names what the configure chooser offers in each mode. */
 const settingsGuidance = (params: { targetDir: string; mode: Mode }): string => {

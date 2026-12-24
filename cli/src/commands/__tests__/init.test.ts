@@ -4035,8 +4035,8 @@ describe("runInit names the installs already on the machine", () => {
     return () => [
       {
         name: "vault-cortex",
-        usesVaultCortexImage: true,
-        status: "running",
+        image: LOCAL_IMAGE,
+        state: "running",
         hostPort: 8000,
         installFolder,
         mounts: [{ type: "bind", name: "", destination: "/vault" }],

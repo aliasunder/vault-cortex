@@ -13,8 +13,8 @@ const vaultCortexContainer = (
   overrides: Partial<InspectedContainer> & Pick<InspectedContainer, "name">,
 ): InspectedContainer => {
   return {
-    usesVaultCortexImage: true,
-    status: "running",
+    image: "ghcr.io/aliasunder/vault-cortex:latest",
+    state: "running",
     hostPort: 8000,
     installFolder: undefined,
     mounts: [],
@@ -46,8 +46,8 @@ describe("buildContainerInstalls", () => {
         installFolder: { managedBy: "cli", path: "/home/jane/work" },
         mounts: [bindVault],
       }),
-      vaultCortexContainer({ name: "postgres", usesVaultCortexImage: false, mounts: [bindVault] }),
-      vaultCortexContainer({ name: "home", status: "exited", hostPort: undefined }),
+      vaultCortexContainer({ name: "postgres", image: "postgres:17", mounts: [bindVault] }),
+      vaultCortexContainer({ name: "home", state: "stopped", hostPort: undefined }),
     ]
 
     expect(buildContainerInstalls(containers)).toEqual([
@@ -77,18 +77,18 @@ describe("buildInstallList", () => {
       containers: [
         vaultCortexContainer({
           name: "work",
-          status: "restarting",
+          state: "restarting",
           hostPort: 8001,
           installFolder: { managedBy: "compose", path: "/vaults/work" },
           mounts: [bindVault],
         }),
         vaultCortexContainer({
           name: "remote-one",
-          status: "exited",
+          state: "stopped",
           hostPort: undefined,
           mounts: [{ type: "volume", name: "remote-one_vault_data", destination: "/vault" }],
         }),
-        vaultCortexContainer({ name: "plain", status: "running", mounts: [] }),
+        vaultCortexContainer({ name: "plain", state: "running", mounts: [] }),
       ],
       volumeNames: [],
     })
@@ -155,7 +155,7 @@ describe("buildInstallList", () => {
   it("leaves out containers of other images", () => {
     const installRows = buildInstallList({
       containers: [
-        vaultCortexContainer({ name: "postgres", usesVaultCortexImage: false }),
+        vaultCortexContainer({ name: "postgres", image: "postgres:17" }),
         vaultCortexContainer({ name: "work", mounts: [bindVault] }),
       ],
       volumeNames: [],
@@ -201,7 +201,7 @@ describe("buildInstallList", () => {
       containers: [
         vaultCortexContainer({
           name: "other-app",
-          usesVaultCortexImage: false,
+          image: "postgres:17",
           mounts: [{ type: "volume", name: "app_mcp_data", destination: "/data" }],
         }),
       ],
@@ -216,7 +216,7 @@ describe("buildInstallList", () => {
       containers: [
         vaultCortexContainer({
           name: "work",
-          status: "exited",
+          state: "stopped",
           mounts: [bindVault, { type: "volume", name: "work_mcp_data", destination: "/data" }],
         }),
       ],

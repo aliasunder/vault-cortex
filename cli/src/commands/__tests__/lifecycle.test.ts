@@ -702,10 +702,35 @@ describe("runRestart", () => {
     )
   })
 
+  it("leaves a .env with no quoted value unwritten", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-restart-")
+    const vaultDir = makeVaultDir(targetDir)
+    const envContent = `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${vaultDir}\nPUBLIC_URL=http://localhost:8000\n`
+    writeFileSync(join(targetDir, ".env"), envContent)
+    const replaceSpy = vi.spyOn(envFile, "replace")
+    onTestFinished(() => {
+      vi.restoreAllMocks()
+    })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runRestart(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchOk },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.outros).toEqual(["Restart complete."])
+    expect(replaceSpy).not.toHaveBeenCalled()
+    expect(readFileSync(join(targetDir, ".env"), "utf8")).toBe(envContent)
+  })
+
   it("leaves the running container alone when the .env cannot be rewritten", async () => {
     const targetDir = makeTempTargetDir("vault-cli-restart-")
-    writeLocalEnv(targetDir)
-    vi.spyOn(envFile, "stripQuotedValues").mockImplementationOnce(() => {
+    writeFileSync(
+      join(targetDir, ".env"),
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${makeVaultDir(targetDir)}\nPUBLIC_URL=http://localhost:8000\nVAULT_NAME="My Vault"\n`,
+    )
+    vi.spyOn(envFile, "replace").mockImplementationOnce(() => {
       throw new Error("EACCES: permission denied")
     })
     onTestFinished(() => {
@@ -721,12 +746,18 @@ describe("runRestart", () => {
     }
     const scripted = createScriptedPrompts()
 
-    await expect(
-      runRestart(
-        { dir: targetDir },
-        { prompts: scripted.prompts, docker: dockerRecordingRemoval, fetchFn: fetchOk },
-      ),
-    ).rejects.toThrow(new Error("EACCES: permission denied"))
+    const exitCode = await runRestart(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerRecordingRemoval, fetchFn: fetchOk },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      `Could not take the quotes off the values in ${join(targetDir, ".env")}: EACCES: permission denied\n` +
+        "Nothing was stopped or removed, so your current server, if any, is still running.\n" +
+        "Fix what the error names (a folder you can't write to, a full disk), then start the server with:\n" +
+        `  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    ])
     expect(removeCalls).toEqual([])
   })
 

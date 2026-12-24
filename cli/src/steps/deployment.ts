@@ -1,11 +1,6 @@
 import { join, resolve } from "node:path"
 
-import {
-  isVaultCortexImage,
-  type DockerRunner,
-  type DockerRunParams,
-  type Mode,
-} from "../adapters/docker.js"
+import type { DockerRunner, DockerRunParams, Mode } from "../adapters/docker.js"
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { expandTilde, toAbsoluteVaultPath, validateVaultFolder } from "../adapters/vault.js"
@@ -29,7 +24,9 @@ import {
   buildDaemonUnavailableMessage,
   buildNoEnvFoundMessage,
   describeEnvFix,
+  describeForeignInstanceContainer,
 } from "../rules/messages.js"
+import { isVaultCortexImage } from "../rules/vault-cortex-image.js"
 
 /**
  * An init'd deployment on disk, reconstructed from its .env file: the
@@ -68,7 +65,8 @@ export const describeInstallFolderProblem = (targetDir: string): string | undefi
   )
 }
 
-type InitializedDir = {
+/** An install folder with an init'd .env, as read once for every check that follows. */
+export type InitializedDir = {
   targetDir: string
   envFilePath: string
   /** The .env's text as read, for a caller that rewrites the file. */
@@ -83,7 +81,7 @@ type InitializedDir = {
  * Light gate for commands that use an existing deployment without starting a container:
  * - resolves --dir and confirms an init'd .env exists;
  * - reads INSTANCE_NAME, so an invalid name stops every command before it touches Docker.
- * Full start-readiness validation lives in resolveDeployment.
+ * Full start-readiness validation lives in buildDeployment.
  */
 export const requireInitializedDir = (
   requestedDir: string | undefined,
@@ -158,20 +156,16 @@ const readLocalVaultPath = (envValues: EnvValues): LocalVaultPathRead => {
 }
 
 /**
- * Resolves --dir to the on-disk deployment and validates its .env for a
- * container start: mode detection, PORT, BIND_ADDRESS, VAULT_PATH (local: a
- * folder that exists), and PUBLIC_URL (present, and one the server accepts).
- * Reports each failure via prompts.error and returns undefined, and warns
- * when BIND_ADDRESS leaves a loopback PUBLIC_URL unreachable.
- * Shared by init, start, restart, upgrade and configure so their precondition checks can't drift.
+ * The deployment an init'd .env describes, validated for a container start:
+ * PORT, BIND_ADDRESS, VAULT_PATH (local: a folder that exists), and PUBLIC_URL
+ * (present, and one the server accepts). Reports each failure via
+ * prompts.error and returns undefined, and warns when BIND_ADDRESS leaves a
+ * loopback PUBLIC_URL unreachable.
  */
-export const resolveDeployment = (
-  requestedDir: string | undefined,
+export const buildDeployment = (
+  initialized: InitializedDir,
   prompts: Prompts,
 ): Deployment | undefined => {
-  const initialized = requireInitializedDir(requestedDir, prompts)
-
-  if (!initialized) return undefined
   const { targetDir, envFilePath, envValues, mode, instanceName } = initialized
 
   const portRead = readEnvPort(envValues)
@@ -230,6 +224,20 @@ export const resolveDeployment = (
 }
 
 /**
+ * Resolves --dir to the on-disk deployment. Shared by init, start, restart,
+ * upgrade and configure so their precondition checks can't drift.
+ */
+export const resolveDeployment = (
+  requestedDir: string | undefined,
+  prompts: Prompts,
+): Deployment | undefined => {
+  const initialized = requireInitializedDir(requestedDir, prompts)
+
+  if (!initialized) return undefined
+  return buildDeployment(initialized, prompts)
+}
+
+/**
  * Verifies the container runtime is reachable, reporting the shared error
  * message when it isn't. Callers early-return on false.
  */
@@ -265,11 +273,7 @@ export const classifyInstanceContainer = (
   const { id: containerId, image } = foundContainer
 
   if (isVaultCortexImage(image)) return { kind: "own", containerId }
-  deps.prompts.error(
-    `A container named "${instanceName}" runs ${image}, not Vault Cortex, so this command leaves it alone.\n` +
-      `To keep this install's data, rename that container: docker rename ${instanceName} <new-name>\n` +
-      `Or change INSTANCE_NAME in ${envFilePath}: the install then starts on new, empty volumes.`,
-  )
+  deps.prompts.error(describeForeignInstanceContainer({ instanceName, image, envFilePath }))
   return { kind: "foreign" }
 }
 

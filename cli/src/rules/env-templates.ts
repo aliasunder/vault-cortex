@@ -40,8 +40,10 @@ const LOCAL_OPTIONAL_BLOCK = `# Optional ─────────────
 PUBLIC_URL=http://localhost:8000
 
 # Consent-page secrets for the people who share this vault, one per person
-# (default: none). Entries are name:secret, separated by commas; make each
-# secret with: openssl rand -hex 32
+# (default: none). Entries are name:secret, separated by commas.
+# "npx vault-cortex@latest member add <name> --dir <this folder>" makes a
+# secret: on a CLI install it saves the entry here, and on a Compose install
+# it prints the entry to paste. Or make each secret with: openssl rand -hex 32
 # A person types their own secret on the consent page in place of
 # MCP_AUTH_TOKEN, and their name goes on the server's log lines for that
 # connection. Removing or renaming an entry, or changing its secret, ends
@@ -318,8 +320,10 @@ const REMOTE_OPTIONAL_BLOCK = `# Optional ────────────�
 # <this folder>" (plain docker restart does not re-read this file).
 
 # Consent-page secrets for the people who share this vault, one per person
-# (default: none). Entries are name:secret, separated by commas; make each
-# secret with: openssl rand -hex 32
+# (default: none). Entries are name:secret, separated by commas.
+# "npx vault-cortex@latest member add <name> --dir <this folder>" makes a
+# secret: on a CLI install it saves the entry here, and on a Compose install
+# it prints the entry to paste. Or make each secret with: openssl rand -hex 32
 # A person types their own secret on the consent page in place of
 # MCP_AUTH_TOKEN, and their name goes on the server's log lines for that
 # connection. Removing or renaming an entry, or changing its secret, ends

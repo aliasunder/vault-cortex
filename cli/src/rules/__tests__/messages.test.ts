@@ -9,6 +9,15 @@ import {
 } from "../../__tests__/command-stubs.js"
 import type { ContainerInstall } from "../install-list.js"
 import {
+  buildComposeEntryInstructions,
+  buildLoopbackMemberNote,
+  describeAdditionOutcome,
+  describeAdditionWithoutDocker,
+  describeComposeFormRefusal,
+  describeComposeMemberNeedsTerminal,
+  describeComposeMemberRemoval,
+} from "../member-messages.js"
+import {
   buildDaemonUnavailableMessage,
   buildInUseNameQuestion,
   buildLocalConnectMessage,
@@ -125,11 +134,60 @@ describe("setup guide links", () => {
     tokenWritten: true,
   })
 
+  /** The member messages that link a guide: the Compose refusal, the loopback note and the start lines. */
+  const memberGuideMessages = (mode: "local" | "remote"): ReadonlyArray<string> => {
+    const targetDir = "/srv/vault-cortex"
+    return [
+      describeComposeMemberNeedsTerminal({ evidence: "container", targetDir, mode }),
+      buildComposeEntryInstructions({
+        entry: "alex:secret",
+        addressShown: true,
+        evidence: "container",
+        targetDir,
+        mode,
+      }),
+      describeComposeMemberRemoval({ evidence: "container", targetDir, mode }),
+      describeComposeFormRefusal({
+        problem: { kind: "special-character", entryName: "alex" },
+        cause: "no-container",
+        targetDir,
+        mode,
+      }),
+      describeAdditionWithoutDocker({
+        shownName: "alex",
+        targetDir,
+        mode,
+        daemonStatus: "not-running",
+      }),
+      buildLoopbackMemberNote({ mcpUrl: "http://localhost:8000/mcp", mode }),
+      describeAdditionOutcome({
+        outcome: { kind: "no-container" },
+        shownName: "alex",
+        targetDir,
+        mode,
+      }),
+    ]
+  }
+
+  const memberAnchors = [
+    "sharing-a-vault-with-several-people",
+    "restart",
+    "restart",
+    "sharing-a-vault-with-several-people",
+    "restart",
+    "sharing-a-vault-with-several-people",
+    "restart",
+  ]
+
   it.each([
     {
       mode: "local" as const,
-      messages: [describeComposeManagement(["local"]), buildUploadLinksAdvice("local")],
-      expectedAnchors: ["updating", "upload-links"],
+      messages: [
+        describeComposeManagement(["local"]),
+        buildUploadLinksAdvice("local"),
+        ...memberGuideMessages("local"),
+      ],
+      expectedAnchors: ["updating", "upload-links", ...memberAnchors],
     },
     {
       mode: "remote" as const,
@@ -137,8 +195,15 @@ describe("setup guide links", () => {
         describeComposeManagement(["remote"]),
         buildUploadLinksAdvice("remote"),
         remoteHttpConnectMessage,
+        ...memberGuideMessages("remote"),
       ],
-      expectedAnchors: ["updating", "upload-links", "direct-access-testing-only", "https-access"],
+      expectedAnchors: [
+        "updating",
+        "upload-links",
+        "direct-access-testing-only",
+        "https-access",
+        ...memberAnchors,
+      ],
     },
   ])("all point at headings the $mode guide has", ({ mode, messages, expectedAnchors }) => {
     const guide = readFileSync(

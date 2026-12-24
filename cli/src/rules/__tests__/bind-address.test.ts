@@ -4,7 +4,27 @@ import {
   describeUnreachableLoopbackPublicUrl,
   hostHealthUrl,
   isValidBindAddress,
+  urlNamesLoopbackHost,
 } from "../bind-address.js"
+
+describe("urlNamesLoopbackHost", () => {
+  it.each([
+    { label: "localhost", url: "http://localhost:8000/mcp" },
+    { label: "127.0.0.1", url: "https://127.0.0.1:8443/mcp" },
+    { label: "[::1]", url: "http://[::1]:8000/mcp" },
+  ])("accepts a URL whose host is $label", ({ url }) => {
+    expect(urlNamesLoopbackHost(url)).toBe(true)
+  })
+
+  it.each([
+    { label: "a domain", url: "https://vault.example.com/mcp" },
+    { label: "a domain with localhost in its path", url: "https://vault.example.com/localhost" },
+    { label: "a network address", url: "http://192.168.1.20:8000/mcp" },
+    { label: "text that does not parse as a URL", url: "localhost" },
+  ])("refuses $label", ({ url }) => {
+    expect(urlNamesLoopbackHost(url)).toBe(false)
+  })
+})
 
 describe("isValidBindAddress", () => {
   it.each([
