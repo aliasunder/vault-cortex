@@ -4,10 +4,13 @@ import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { type DockerRunner } from "../../adapters/docker.js"
+import { hostPort } from "../../adapters/host-port.js"
 import { runUpgrade } from "../upgrade.js"
 
 import {
+  cliContainer,
   createRecordingDocker,
+  createRecordingDockerHolding,
   createScriptedPrompts,
   dockerDown,
   dockerReady,
@@ -325,7 +328,10 @@ describe("runUpgrade", () => {
     const pulledImages: string[] = []
     const docker: DockerRunner = {
       ...dockerReady,
-      findContainer: () => ({ id: "foreign-container-id", image: "postgres:16" }),
+      lookUpInstallContainer: (instanceName) => ({
+        kind: "found",
+        container: cliContainer(instanceName, { image: "postgres:16" }),
+      }),
       pullImage: (image) => {
         pulledImages.push(image)
         return true
@@ -431,7 +437,9 @@ describe("runUpgrade", () => {
       'Port 8000 is in use — the "other-app" container publishes it, so the server can\'t publish it.\n' +
         "Your current server, if any, is still running.\n" +
         "Free the port, or choose another with:\n" +
-        `  npx vault-cortex@latest configure --dir '${targetDir}'`,
+        `  npx vault-cortex@latest configure --dir '${targetDir}'\n` +
+        "Then run:\n" +
+        `  npx vault-cortex@latest upgrade --dir '${targetDir}'`,
     ])
   })
 
@@ -505,5 +513,180 @@ describe("runUpgrade", () => {
 
     expect(exitCode).toBe(0)
     expect(fetchedUrls).toEqual(["http://127.0.0.1:9000/healthz"])
+  })
+})
+
+describe("runUpgrade on an install the CLI does not run", () => {
+  const LOCAL_GUIDE = "https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md"
+
+  it("refuses a Compose container before the pull, naming the project's folder", async () => {
+    const targetDir = makeTempTargetDir()
+    writeLocalEnv(targetDir)
+    const { docker, calls } = createRecordingDockerHolding({
+      container: { installFolder: { managedBy: "compose", path: "/srv/project" } },
+    })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runUpgrade(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      `Docker Compose runs this install from /srv/project, so the CLI leaves the server to Compose. Run these with the Compose files and options you started it with:\n` +
+        "  docker compose up -d   start the server, or apply a changed .env\n" +
+        "  docker compose pull    run this first to upgrade\n" +
+        "  docker compose logs    show the server's logs\n" +
+        "  docker compose down    stop the server\n" +
+        `Setup guide: ${LOCAL_GUIDE}#updating\n` +
+        "To have the CLI run it instead: https://github.com/aliasunder/vault-cortex/blob/main/cli/README.md#compose-installs",
+    ])
+    expect(calls).toEqual(["inspect:vault-cortex"])
+  })
+
+  it("refuses a container on other storage before the pull", async () => {
+    const targetDir = makeTempTargetDir()
+    writeLocalEnv(targetDir)
+    const { docker, calls } = createRecordingDockerHolding({ container: { mounts: [] } })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runUpgrade(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses. Re-creating it on those volumes would start the server without that data. The server was not changed.\n' +
+        `To start or restart it as it is, use docker start or docker restart. To change a setting or a member, edit ${targetDir}/.env yourself; to apply that or a new image, remove the container and create it again with the command you first used.\n` +
+        `Setup guide: ${LOCAL_GUIDE}`,
+    ])
+    expect(calls).toEqual(["inspect:vault-cortex"])
+  })
+
+  it("warns once beside a Compose file, before it runs a container", async () => {
+    const targetDir = makeTempTargetDir()
+    writeLocalEnv(targetDir)
+    writeFileSync(join(targetDir, "docker-compose.yml"), "services: {}\n")
+    const { docker, calls } = createRecordingDockerHolding({ container: undefined })
+    const scripted = createScriptedPrompts()
+    const warningsAtRun: string[][] = []
+
+    const exitCode = await runUpgrade(
+      { dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: {
+          ...docker,
+          dockerRun: (params) => {
+            warningsAtRun.push([...scripted.warnings])
+            return docker.dockerRun(params)
+          },
+        },
+        fetchFn: fetchOk,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    const composeFileWarning =
+      `${targetDir} holds a Docker Compose file. Starting here makes the CLI run this install, and docker compose up then fails on the container's name or its port.\n` +
+      "To go back to Compose, stop the CLI's container first:\n" +
+      `  npx vault-cortex@latest down --dir '${targetDir}'`
+    expect(warningsAtRun).toEqual([[composeFileWarning]])
+    expect(scripted.warnings).toEqual([composeFileWarning])
+    expect(calls).toEqual([
+      "inspect:vault-cortex",
+      "pull:ghcr.io/aliasunder/vault-cortex:latest",
+      "inspect:vault-cortex",
+      "run:vault-cortex",
+    ])
+  })
+
+  it("leaves the server alone when Compose took the name over during the pull", async () => {
+    const targetDir = makeTempTargetDir()
+    writeLocalEnv(targetDir)
+    const { docker, calls } = createRecordingDockerHolding({ container: undefined })
+    const composeContainer = cliContainer("vault-cortex", {
+      installFolder: { managedBy: "compose", path: targetDir },
+    })
+    const lookUpInstallContainer = vi
+      .fn<DockerRunner["lookUpInstallContainer"]>()
+      .mockReturnValueOnce({ kind: "none" })
+      .mockReturnValueOnce({ kind: "found", container: composeContainer })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runUpgrade(
+      { dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: { ...docker, lookUpInstallContainer },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      `Docker Compose runs this install from ${targetDir}, so the CLI leaves the server to Compose. Run these with the Compose files and options you started it with:\n` +
+        "  docker compose up -d   start the server, or apply a changed .env\n" +
+        "  docker compose pull    run this first to upgrade\n" +
+        "  docker compose logs    show the server's logs\n" +
+        "  docker compose down    stop the server\n" +
+        `Setup guide: ${LOCAL_GUIDE}#updating\n` +
+        "To have the CLI run it instead: https://github.com/aliasunder/vault-cortex/blob/main/cli/README.md#compose-installs",
+    ])
+    expect(calls).toEqual(["pull:ghcr.io/aliasunder/vault-cortex:latest"])
+  })
+
+  it("refuses before the pull when Docker can't list its ports, and names upgrade as the next step", async () => {
+    const targetDir = makeTempTargetDir()
+    writeLocalEnv(targetDir)
+    const { docker, calls } = createRecordingDockerHolding({ container: {} })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runUpgrade(
+      { dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: { ...docker, publishedHostPorts: () => undefined },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      "Docker did not say which ports its containers publish, so the CLI can't tell whether port 8000 is free.\n" +
+        "Your current server, if any, is still running.\n" +
+        "Check that Docker is working, then run:\n" +
+        `  npx vault-cortex@latest upgrade --dir '${targetDir}'`,
+    ])
+    expect(calls).toEqual(["inspect:vault-cortex"])
+  })
+
+  it("names upgrade as the next step when another program holds the port before the pull", async () => {
+    vi.mocked(hostPort.isInUse).mockResolvedValueOnce(true).mockResolvedValueOnce(true)
+    const targetDir = makeTempTargetDir()
+    writeLocalEnv(targetDir)
+    const { docker, calls } = createRecordingDockerHolding({ container: {} })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runOnFakeTimers(() => {
+      return runUpgrade(
+        { dir: targetDir },
+        { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+      )
+    })
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      "Port 8000 is in use — another program on this machine holds it, so the server can't publish it.\n" +
+        "Your current server, if any, is still running.\n" +
+        "If you just stopped a server, it can take a few seconds to release the port.\n" +
+        "Free the port, or choose another with:\n" +
+        `  npx vault-cortex@latest configure --dir '${targetDir}'\n` +
+        "Then run:\n" +
+        `  npx vault-cortex@latest upgrade --dir '${targetDir}'`,
+    ])
+    expect(calls).toEqual(["inspect:vault-cortex"])
   })
 })

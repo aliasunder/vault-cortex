@@ -7,7 +7,9 @@ import { runConfigure } from "../configure.js"
 import { type DockerRunner } from "../../adapters/docker.js"
 
 import {
+  cliContainer,
   createRecordingDocker,
+  createRecordingDockerHolding,
   createScriptedPrompts,
   dockerDown,
   dockerNotInstalled,
@@ -77,20 +79,27 @@ describe("runConfigure with nothing picked", () => {
 })
 
 describe("runConfigure with picked settings", () => {
-  it("saves the changes and prints the restart hint when the daemon is down", async () => {
+  it("saves the changes and prints the restart hint when the daemon is down, reading no ports", async () => {
     const targetDir = makeTempTargetDir()
     const envFilePath = writeLocalEnv(targetDir)
     const scripted = createScriptedPrompts([
       ["MEMORY_ENABLED"],
       false, // disable the memory layer
     ])
+    const publishedHostPorts = vi.fn(dockerDown.publishedHostPorts)
 
     const exitCode = await runConfigure(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: { ...dockerDown, publishedHostPorts },
+        fetchFn: fetchNever,
+      },
     )
 
     expect(exitCode).toBe(0)
+    // On a Docker that hangs, this read would hold back the first question for 30 seconds.
+    expect(publishedHostPorts).not.toHaveBeenCalled()
     expect(readFileSync(envFilePath, "utf8")).toBe(
       LOCAL_ENV_CONTENT.replace("MEMORY_ENABLED=true", "MEMORY_ENABLED=false"),
     )
@@ -142,7 +151,7 @@ describe("runConfigure with picked settings", () => {
     writeLocalEnv(targetDir)
     const daemonStatus = vi
       .fn<DockerRunner["daemonStatus"]>()
-      .mockReturnValueOnce("running")
+      .mockReturnValueOnce("running") // before the first question
       .mockReturnValue("not-running")
     const scripted = createScriptedPrompts([
       ["MEMORY_ENABLED"],
@@ -532,6 +541,38 @@ describe("runConfigure with picked settings", () => {
     ])
   })
 
+  it("keeps the saved change and exits 1 when Docker doesn't give its port list", async () => {
+    const targetDir = makeTempTargetDir()
+    const envFilePath = writeLocalEnv(targetDir)
+    const { docker, calls } = createRecordingDocker()
+    const scripted = createScriptedPrompts([
+      ["MEMORY_ENABLED"],
+      false, // disable the memory layer
+      true, // restart now
+    ])
+
+    const exitCode = await runConfigure(
+      { dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: { ...docker, publishedHostPorts: () => undefined },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      "Docker did not say which ports its containers publish, so the CLI can't tell whether port 8000 is free.\n" +
+        "Your current server, if any, is still running.\n" +
+        "Check that Docker is working, then run:\n" +
+        `  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    ])
+    expect(calls.filter((call) => !call.startsWith("inspect:"))).toEqual([])
+    expect(readFileSync(envFilePath, "utf8")).toBe(
+      LOCAL_ENV_CONTENT.replace("MEMORY_ENABLED=true", "MEMORY_ENABLED=false"),
+    )
+  })
+
   it("keeps the saved change and exits 1 when the vault folder is missing", async () => {
     const targetDir = makeTempTargetDir()
     const envFilePath = join(targetDir, ".env")
@@ -556,7 +597,9 @@ describe("runConfigure with picked settings", () => {
     expect(scripted.errors).toEqual([
       `VAULT_PATH can't be used: Path does not exist: ${missingVaultDir}. Fix it in ${targetDir}/.env.`,
     ])
-    expect(calls).toEqual([])
+    // Configure checks who runs the install before its questions, and the
+    // refused restart touches nothing.
+    expect(calls).toEqual(["inspect:vault-cortex"])
     expect(readFileSync(envFilePath, "utf8")).toBe(
       `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${missingVaultDir}\nPUBLIC_URL=http://localhost:8000\nMEMORY_ENABLED=false\n`,
     )
@@ -624,7 +667,7 @@ describe("runConfigure with picked settings", () => {
     writeLocalEnv(targetDir)
     const dockerRunFails: DockerRunner = {
       ...dockerReady,
-      findContainer: () => undefined,
+      lookUpInstallContainer: () => ({ kind: "none" }),
       dockerRun: () => false,
     }
     const scripted = createScriptedPrompts([
@@ -643,6 +686,193 @@ describe("runConfigure with picked settings", () => {
       "docker run failed — see output above.\n" +
         "If it says the port is in use or already allocated, choose another with:\n" +
         `  npx vault-cortex@latest configure --dir '${targetDir}'`,
+    ])
+  })
+})
+
+describe("runConfigure on an install the CLI does not run", () => {
+  const LOCAL_GUIDE = "https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md"
+
+  const composeRefusal = (lead: string): string => {
+    return (
+      `${lead}, so the CLI leaves the server to Compose. Run these with the Compose files and options you started it with:\n` +
+      "  docker compose up -d   start the server, or apply a changed .env\n" +
+      "  docker compose pull    run this first to upgrade\n" +
+      "  docker compose logs    show the server's logs\n" +
+      "  docker compose down    stop the server\n" +
+      `Setup guide: ${LOCAL_GUIDE}#updating\n` +
+      "To have the CLI run it instead: https://github.com/aliasunder/vault-cortex/blob/main/cli/README.md#compose-installs"
+    )
+  }
+
+  const composeFileRefusal = (targetDir: string): string => {
+    return (
+      `${targetDir} holds a Docker Compose file, and the CLI sees no container of its own here. Compose reads some .env values differently from the CLI, so nothing was changed.\n` +
+      "Edit .env by hand instead, as the setup guide shows:\n" +
+      `  ${LOCAL_GUIDE}#configuration\n` +
+      "Or, if the CLI runs this install, start it, then configure it:\n" +
+      `  npx vault-cortex@latest start --dir '${targetDir}'\n` +
+      `  npx vault-cortex@latest configure --dir '${targetDir}'`
+    )
+  }
+
+  // Each run has no scripted answers, so a question asked before the refusal fails the test.
+  it("refuses a Compose container before its first question", async () => {
+    const targetDir = makeTempTargetDir()
+    const envFilePath = writeLocalEnv(targetDir)
+    const { docker, calls } = createRecordingDockerHolding({
+      container: { installFolder: { managedBy: "compose", path: targetDir } },
+    })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runConfigure(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      composeRefusal(`Docker Compose runs this install from ${targetDir}`),
+    ])
+    expect(calls).toEqual(["inspect:vault-cortex"])
+    expect(readFileSync(envFilePath, "utf8")).toBe(LOCAL_ENV_CONTENT)
+  })
+
+  it("refuses when only labels tie a Compose project to a folder with no Compose file", async () => {
+    const targetDir = makeTempTargetDir()
+    const envFilePath = writeLocalEnv(targetDir)
+    const { docker, calls } = createRecordingDockerHolding({
+      container: undefined,
+      composeLookup: "found",
+    })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runConfigure(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      composeRefusal(
+        `A Docker Compose project, which may be stopped, uses ${targetDir} or its .env`,
+      ),
+    ])
+    expect(calls).toEqual(["inspect:vault-cortex"])
+    expect(readFileSync(envFilePath, "utf8")).toBe(LOCAL_ENV_CONTENT)
+  })
+
+  it("refuses beside a Compose file with no container, with both tools' steps", async () => {
+    const targetDir = makeTempTargetDir()
+    const envFilePath = writeLocalEnv(targetDir)
+    writeFileSync(join(targetDir, "docker-compose.yml"), "services: {}\n")
+    const { docker, calls } = createRecordingDockerHolding({ container: undefined })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runConfigure(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([composeFileRefusal(targetDir)])
+    expect(calls).toEqual(["inspect:vault-cortex"])
+    expect(readFileSync(envFilePath, "utf8")).toBe(LOCAL_ENV_CONTENT)
+  })
+
+  it("refuses beside a Compose file while Docker is stopped", async () => {
+    const targetDir = makeTempTargetDir()
+    const envFilePath = writeLocalEnv(targetDir)
+    writeFileSync(join(targetDir, "docker-compose.yml"), "services: {}\n")
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runConfigure(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([composeFileRefusal(targetDir)])
+    expect(readFileSync(envFilePath, "utf8")).toBe(LOCAL_ENV_CONTENT)
+  })
+
+  it("refuses a container on other storage before its first question", async () => {
+    const targetDir = makeTempTargetDir()
+    const envFilePath = writeLocalEnv(targetDir)
+    const { docker, calls } = createRecordingDockerHolding({ container: { mounts: [] } })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runConfigure(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses. Re-creating it on those volumes would start the server without that data. The server was not changed.\n' +
+        `To start or restart it as it is, use docker start or docker restart. To change a setting or a member, edit ${targetDir}/.env yourself; to apply that or a new image, remove the container and create it again with the command you first used.\n` +
+        `Setup guide: ${LOCAL_GUIDE}`,
+    ])
+    expect(calls).toEqual(["inspect:vault-cortex"])
+    expect(readFileSync(envFilePath, "utf8")).toBe(LOCAL_ENV_CONTENT)
+  })
+
+  it("refuses an answer about the container it can't read", async () => {
+    const targetDir = makeTempTargetDir()
+    const envFilePath = writeLocalEnv(targetDir)
+    const recording = createRecordingDocker()
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runConfigure(
+      { dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: { ...recording.docker, lookUpInstallContainer: () => ({ kind: "unknown" }) },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      "Docker did not say which tool runs this install, so the server was not changed. Check that Docker is working, then run the command again.",
+    ])
+    expect(recording.calls).toEqual([])
+    expect(readFileSync(envFilePath, "utf8")).toBe(LOCAL_ENV_CONTENT)
+  })
+
+  it("keeps the saved settings and touches no container when Compose takes the name over before the restart", async () => {
+    const targetDir = makeTempTargetDir()
+    const envFilePath = writeLocalEnv(targetDir)
+    const { docker, calls } = createRecordingDocker()
+    const composeContainer = cliContainer("vault-cortex", {
+      installFolder: { managedBy: "compose", path: targetDir },
+    })
+    const lookUpInstallContainer = vi
+      .fn<DockerRunner["lookUpInstallContainer"]>()
+      .mockReturnValueOnce({ kind: "none" })
+      .mockReturnValue({ kind: "found", container: composeContainer })
+    const scripted = createScriptedPrompts([
+      ["MEMORY_ENABLED"],
+      false, // disable the memory layer
+      true, // restart now
+    ])
+
+    const exitCode = await runConfigure(
+      { dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: { ...docker, lookUpInstallContainer },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(calls).toEqual([])
+    expect(readFileSync(envFilePath, "utf8")).toBe(
+      LOCAL_ENV_CONTENT.replace("MEMORY_ENABLED=true", "MEMORY_ENABLED=false"),
+    )
+    expect(scripted.errors).toEqual([
+      composeRefusal(`Docker Compose runs this install from ${targetDir}`),
     ])
   })
 })

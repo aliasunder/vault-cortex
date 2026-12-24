@@ -1,8 +1,10 @@
+import type { DockerRunner } from "../adapters/docker.js"
 import type { Prompts } from "../adapters/prompts.js"
 import {
   decidePort,
   isValidPort,
   portInUseMessage,
+  portsOfOtherContainers,
   suggestFreePort,
   VALID_PORT_RANGE,
   type PortRequest,
@@ -11,6 +13,19 @@ import {
 
 /** "ok" carries the .env settings to write for the port; an empty record keeps the default port. */
 type PortSettingResult = { kind: "ok"; settings: Record<string, string> } | { kind: "exit" }
+
+/**
+ * The ports containers other than the install's own publish. It only shapes
+ * what a prompt offers and refuses, so a list Docker can't give counts as no
+ * port taken; the start checks the port again.
+ */
+export const readPortsOfOtherContainers = (
+  params: { instanceName: string; dockerAnswers: boolean },
+  docker: DockerRunner,
+): PortsInUse => {
+  const publishedPorts = params.dockerAnswers ? docker.publishedHostPorts() : undefined
+  return portsOfOtherContainers(publishedPorts ?? [], params.instanceName)
+}
 
 /**
  * Re-prompts until the answer is a valid port no other container on the
@@ -45,9 +60,8 @@ export const askFreePort = async (
 }
 
 /**
- * Acts on decidePort's decision for init: a free port is used, a taken one
- * stops a non-interactive run and is asked again otherwise, and an unknown
- * one is asked for.
+ * Acts on decidePort's decision for init: a free port is used, and a taken one
+ * stops a non-interactive run and is asked again otherwise.
  */
 export const choosePort = async (
   params: { request: PortRequest; portsInUse: PortsInUse; interactive: boolean },
@@ -72,7 +86,5 @@ export const choosePort = async (
       prompts.warn(message)
       return { kind: "ok", settings: { PORT: await askFreePort({ portsInUse }, prompts) } }
     }
-    case "ask":
-      return { kind: "ok", settings: { PORT: await askFreePort({ portsInUse }, prompts) } }
   }
 }

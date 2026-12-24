@@ -1,6 +1,6 @@
 import { join, resolve } from "node:path"
 
-import type { DockerRunner, DockerRunParams, Mode } from "../adapters/docker.js"
+import type { DockerRunParams, Mode } from "../adapters/docker.js"
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { expandTilde, toAbsoluteVaultPath, validateVaultFolder } from "../adapters/vault.js"
@@ -20,13 +20,7 @@ import {
   describeUnprintableInstallFolder,
   describeUntrustedInstallFolder,
 } from "../rules/install-folder.js"
-import {
-  buildDaemonUnavailableMessage,
-  buildNoEnvFoundMessage,
-  describeEnvFix,
-  describeForeignInstanceContainer,
-} from "../rules/messages.js"
-import { isVaultCortexImage } from "../rules/vault-cortex-image.js"
+import { buildNoEnvFoundMessage, describeEnvFix } from "../rules/messages.js"
 
 /**
  * An init'd deployment on disk, reconstructed from its .env file: the
@@ -78,7 +72,7 @@ export type InitializedDir = {
 }
 
 /**
- * Light gate for commands that use an existing deployment without starting a container:
+ * Reads an install's folder and .env, with only the checks every command needs:
  * - resolves --dir and confirms an init'd .env exists;
  * - reads INSTANCE_NAME, so an invalid name stops every command before it touches Docker.
  * Full start-readiness validation lives in buildDeployment.
@@ -235,70 +229,4 @@ export const resolveDeployment = (
 
   if (!initialized) return undefined
   return buildDeployment(initialized, prompts)
-}
-
-/**
- * Verifies the container runtime is reachable, reporting the shared error
- * message when it isn't. Callers early-return on false.
- */
-export const requireDaemonRunning = (docker: DockerRunner, prompts: Prompts): boolean => {
-  const daemonStatus = docker.daemonStatus()
-
-  if (daemonStatus === "running") return true
-  prompts.error(buildDaemonUnavailableMessage({ daemonStatus }))
-  return false
-}
-
-/**
- * Who holds the install's container name: nobody, a Vault Cortex container
- * (with its ID, so a later removal targets the container that was checked),
- * or another app.
- */
-export type InstanceContainer =
-  { kind: "none" } | { kind: "own"; containerId: string } | { kind: "foreign" }
-
-/**
- * Looks up the container that holds the install's name. One running another
- * image is someone else's, so no command may stop, remove or stream it: this
- * reports the refusal, and callers stop on a foreign one.
- */
-export const classifyInstanceContainer = (
-  params: { instanceName: string; envFilePath: string },
-  deps: { prompts: Prompts; docker: DockerRunner },
-): InstanceContainer => {
-  const { instanceName, envFilePath } = params
-  const foundContainer = deps.docker.findContainer(instanceName)
-
-  if (!foundContainer) return { kind: "none" }
-  const { id: containerId, image } = foundContainer
-
-  if (isVaultCortexImage(image)) return { kind: "own", containerId }
-  deps.prompts.error(describeForeignInstanceContainer({ instanceName, image, envFilePath }))
-  return { kind: "foreign" }
-}
-
-/**
- * The gates for a command that acts on an existing container without
- * starting one: an init'd .env, a running daemon, and a container name that
- * is free or holds Vault Cortex. Reports each failure and returns undefined.
- */
-export const resolveInstanceContainer = (
-  requestedDir: string | undefined,
-  deps: { prompts: Prompts; docker: DockerRunner },
-):
-  | {
-      initialized: InitializedDir
-      instanceContainer: Exclude<InstanceContainer, { kind: "foreign" }>
-    }
-  | undefined => {
-  const { prompts, docker } = deps
-  const initialized = requireInitializedDir(requestedDir, prompts)
-
-  if (!initialized) return undefined
-  if (!requireDaemonRunning(docker, prompts)) return undefined
-  const { instanceName, envFilePath } = initialized
-  const instanceContainer = classifyInstanceContainer({ instanceName, envFilePath }, deps)
-
-  if (instanceContainer.kind === "foreign") return undefined
-  return { initialized, instanceContainer }
 }

@@ -90,7 +90,8 @@ generate your [Obsidian Sync token](#get-sync-token) during the flow.
 
 **Running a second vault** on the same machine:
 
-1. Start Docker, so init can check which names and ports are in use.
+1. Start Docker, so init can check which names and ports are in use. Without
+   it, init writes the config files but doesn't start the server.
 2. Run init again with a new `--dir`:
 
    ```bash
@@ -139,6 +140,10 @@ Shows the same settings chooser as [`init`](#init), pre-filled with your
 current values, saves your picks to `.env`, and offers to restart the
 container so they take effect.
 
+`configure` refuses a [Compose install](#compose-installs), because Compose
+reads some `.env` values differently: edit `.env` by hand. It also refuses
+beside a Compose file until [`start`](#start) has run there.
+
 Settings not in the chooser live in `.env` too: edit the value there, then
 run [`restart`](#restart). That's also how you clear a daily notes setting
 back to your vault's own configuration — comment out or delete its line.
@@ -164,9 +169,9 @@ A person on another computer needs an `https` address. The setup guide's
 [remote](https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people))
 shows how to get one and how the person signs in.
 
-On a Docker Compose install, `member add <name> --dir .` saves nothing: it shows
-the `MEMBER_SECRETS` entry to paste into your `.env`. To remove a person there,
-delete their entry by hand, as the guide shows.
+On a [Compose install](#compose-installs), `member add <name> --dir .` saves
+nothing: it shows the `MEMBER_SECRETS` entry to paste into your `.env`. To
+remove a person there, delete their entry by hand, as the guide shows.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
@@ -188,15 +193,15 @@ Safe by design:
   upgrades — only the server image is replaced.
 - Any edits you've made to `.env` are applied on the way up (`docker restart`
   alone does not re-read env files).
-- When another program or container already uses the install's port,
-  `upgrade` stops before it downloads anything, and your current server keeps
-  running.
+- `upgrade` stops for the reasons listed under [`start`](#start), such as
+  another program on the install's port. It checks them before it downloads
+  anything, and your current server keeps running.
 
 Prefer Docker Compose? The CLI uses `docker run` for simplicity, but the
 [deploy guides](https://github.com/aliasunder/vault-cortex/blob/main/deploy/)
 include Compose files you can use directly. If you set up with Compose, stick
-with Compose for updates too (`docker compose pull && docker compose up -d`)
-— the CLI and Compose manage the container independently.
+with Compose for updates too (`docker compose pull && docker compose up -d`):
+`upgrade` refuses a [Compose install](#compose-installs).
 
 ## start
 
@@ -210,12 +215,14 @@ This is the command the CLI's own guidance points to whenever the server
 isn't running — after [`down`](#down), or an `init` where the server wasn't
 started. It's the same cycle as [`restart`](#restart) under the name you'd
 look for: the install's existing container is replaced, and Docker pulls the
-server image automatically on a first start. `start` stops with an error when:
+server image automatically on a first start. `start` stops with an error, and
+leaves a running server alone, when:
 
-- a container of another app holds the install's name; it is left alone, and
-  the error names it
-- another program or container already uses the install's port; your current
-  server keeps running
+- Docker Compose runs the install (see [Compose installs](#compose-installs))
+- the container keeps its data outside the CLI's volumes, as the remote guide's
+  single-volume `docker run` does, so a new one would start without it
+- a container of another app holds the install's name; the error names it
+- another program or container already uses the install's port
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
@@ -230,9 +237,8 @@ npx vault-cortex@latest restart
 Use it after editing `.env` — settings are only read when the container is
 created, so a plain `docker restart` won't pick them up, but this will. Unlike
 [`upgrade`](#upgrade), it never updates the server image: you get the same
-version back, with your current settings applied. If another program or
-container already uses the `PORT` you set, `restart` stops with an error and
-your current server keeps running.
+version back, with your current settings applied. It stops with an error for
+the same reasons as [`start`](#start), such as a `PORT` another program uses.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
@@ -265,8 +271,10 @@ npx vault-cortex@latest down
 
 Safe by design: your vault, search index, and `.env` settings all live
 outside the container, so nothing is lost. Start again any time with
-[`start`](#start). Running `down` when nothing is running is fine — it
-just tells you there's nothing to stop.
+[`start`](#start). If [Docker Compose](#compose-installs) or your own
+`docker run` command started the server, start it again the way `down` prints.
+Running `down` when nothing is running is fine — it just tells you there's
+nothing to stop.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
@@ -305,6 +313,29 @@ npx vault-cortex@latest get-sync-token --dir ./vault-cortex
 ```
 
 During `init --mode remote`, this flow is offered automatically.
+
+## Compose installs
+
+When Docker Compose runs an install, the CLI leaves it to Compose:
+
+- `start`, `restart`, `upgrade` and `configure` stop before they change
+  anything, and print the `docker compose` commands to use instead.
+- `logs` and `down` work on the container that the Compose files in the
+  [deploy guides](https://github.com/aliasunder/vault-cortex/blob/main/deploy/)
+  create. When your project gives its container another name, they stop as well,
+  and print the same commands.
+
+To have the CLI run the install instead:
+
+1. Run `docker compose down` with the files and options you start the project
+   with, but without `-v`, which deletes your data.
+2. If you named the project yourself (`-p` or `COMPOSE_PROJECT_NAME`), set
+   `INSTANCE_NAME` in the `.env` to that name, so the CLI finds its data.
+3. Run `npx vault-cortex@latest start --dir <path>` with the folder that
+   holds the `.env`. It warns about the Compose file, then starts the server.
+
+The CLI uses the volumes the guides' Compose files create, so your search
+index, your clients' sign-ins and a remote server's synced vault carry over.
 
 ## Requirements
 

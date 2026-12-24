@@ -1,15 +1,20 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 
-import type { ContainerState, DockerRunner, PublishedPort } from "../../adapters/docker.js"
+import type {
+  ContainerState,
+  DockerRunner,
+  InstallContainer,
+  PublishedPort,
+} from "../../adapters/docker.js"
 import { envFile } from "../../adapters/env-file.js"
 import { hostPort } from "../../adapters/host-port.js"
-import { createScriptedPrompts, dockerReady } from "../../__tests__/command-stubs.js"
+import { cliContainer, createScriptedPrompts, dockerReady } from "../../__tests__/command-stubs.js"
 import { containerStart } from "../container-start.js"
-import type { Deployment, InstanceContainer } from "../deployment.js"
+import type { Deployment } from "../deployment.js"
 
 // The port check listens on the host; these tests treat every port as free.
 vi.mock("../../adapters/host-port.js", () => ({ hostPort: { isInUse: vi.fn(async () => false) } }))
@@ -76,7 +81,6 @@ const createWaitDocker = (params: {
   const inspectTimeouts: number[] = []
   const docker: DockerRunner = {
     ...dockerReady,
-    findContainer: () => undefined,
     containerState: async ({ timeoutMs }) => {
       inspectTimeouts.push(timeoutMs)
       return remainingStates.length > 1 ? remainingStates.shift() : remainingStates[0]
@@ -93,13 +97,13 @@ const createWaitDocker = (params: {
 const runStart = async (deps: {
   docker: DockerRunner
   fetchFn: typeof fetch
-  instanceContainer?: Exclude<InstanceContainer, { kind: "foreign" }>
+  container?: InstallContainer
   deployment?: Deployment
 }) => {
-  const { instanceContainer = { kind: "none" }, deployment = LOCAL_DEPLOYMENT, ...startDeps } = deps
+  const { container, deployment = LOCAL_DEPLOYMENT, ...startDeps } = deps
   const scripted = createScriptedPrompts()
   const startPromise = containerStart.start(
-    { deployment, instanceContainer },
+    { deployment, container },
     { prompts: scripted.prompts, ...startDeps },
   )
   await vi.runAllTimersAsync()
@@ -128,7 +132,7 @@ describe("containerStart.start", () => {
     const { startStatus, scripted } = await runStart({
       docker: { ...docker, stopAndRemoveContainer, dockerRun },
       fetchFn: fetchReplying(["serving"]),
-      instanceContainer: { kind: "own", containerId: "3f9c" },
+      container: cliContainer("vault-cortex", { id: "3f9c" }),
       deployment: { ...LOCAL_DEPLOYMENT, envFilePath },
     })
 
@@ -395,9 +399,11 @@ describe("containerStart.start", () => {
 const PORT_TAKEN_BY_PROGRAM =
   "Port 8000 is in use — another program on this machine holds it, so the server can't publish it.\n" +
   "Your current server, if any, is still running.\n" +
-  "If you just stopped a server, wait a few seconds and run this again.\n" +
+  "If you just stopped a server, it can take a few seconds to release the port.\n" +
   "Free the port, or choose another with:\n" +
-  "  npx vault-cortex@latest configure --dir '/srv/vault-cortex'"
+  "  npx vault-cortex@latest configure --dir '/srv/vault-cortex'\n" +
+  "Then run:\n" +
+  "  npx vault-cortex@latest restart --dir '/srv/vault-cortex'"
 
 /** A running container's TCP publication of port 8000 on every address. */
 const publishedBy = (
@@ -437,7 +443,7 @@ const createPortDocker = (
   return { docker, calls }
 }
 
-const OWN_CONTAINER = { kind: "own", containerId: "3f9c2b" } as const
+const OWN_CONTAINER = cliContainer("vault-cortex", { id: "3f9c2b" })
 
 describe("containerStart.start port checks", () => {
   it("refuses a port another program holds before removing the old container", async () => {
@@ -448,7 +454,7 @@ describe("containerStart.start port checks", () => {
     const { startStatus, scripted } = await runStart({
       docker,
       fetchFn: fetchReplying(["serving"]),
-      instanceContainer: OWN_CONTAINER,
+      container: OWN_CONTAINER,
     })
 
     expect(startStatus).toBe("not-started")
@@ -481,7 +487,9 @@ describe("containerStart.start port checks", () => {
       'Port 8000 is in use — the "other-app" container publishes it, so the server can\'t publish it.\n' +
         "Your current server, if any, is still running.\n" +
         "Free the port, or choose another with:\n" +
-        "  npx vault-cortex@latest configure --dir '/srv/vault-cortex'",
+        "  npx vault-cortex@latest configure --dir '/srv/vault-cortex'\n" +
+        "Then run:\n" +
+        "  npx vault-cortex@latest restart --dir '/srv/vault-cortex'",
     ])
   })
 
@@ -494,21 +502,38 @@ describe("containerStart.start port checks", () => {
     const { startStatus } = await runStart({
       docker,
       fetchFn: fetchReplying(["serving"]),
-      instanceContainer: OWN_CONTAINER,
+      container: OWN_CONTAINER,
     })
 
     expect(startStatus).toBe("running")
     expect(calls).toEqual(["rm:3f9c2b", "run"])
   })
 
-  it("lets the start go on without a test listen when the runtime cannot list its ports", async () => {
+  it("refuses when Docker can't list its ports, removing nothing and leaving a quoted .env as it was", async () => {
+    const installDir = mkdtempSync(join(tmpdir(), "vault-cli-start-"))
+    onTestFinished(() => {
+      rmSync(installDir, { recursive: true, force: true })
+    })
+    const envFilePath = join(installDir, ".env")
+    writeFileSync(envFilePath, 'VAULT_NAME="My Vault"\n')
     const { docker, calls } = createPortDocker(undefined)
 
-    const { startStatus } = await runStart({ docker, fetchFn: fetchReplying(["serving"]) })
+    const { startStatus, scripted } = await runStart({
+      docker,
+      fetchFn: fetchReplying(["serving"]),
+      container: OWN_CONTAINER,
+      deployment: { ...LOCAL_DEPLOYMENT, envFilePath },
+    })
 
-    expect(startStatus).toBe("running")
-    expect(calls).toEqual(["run"])
-    expect(vi.mocked(hostPort.isInUse)).not.toHaveBeenCalled()
+    expect(startStatus).toBe("not-started")
+    expect(calls).toEqual([])
+    expect(readFileSync(envFilePath, "utf8")).toBe('VAULT_NAME="My Vault"\n')
+    expect(scripted.errors).toEqual([
+      "Docker did not say which ports its containers publish, so the CLI can't tell whether port 8000 is free.\n" +
+        "Your current server, if any, is still running.\n" +
+        "Check that Docker is working, then run:\n" +
+        "  npx vault-cortex@latest restart --dir '/srv/vault-cortex'",
+    ])
   })
 
   it("tests an IPv6 BIND_ADDRESS without its brackets", async () => {
@@ -516,7 +541,7 @@ describe("containerStart.start port checks", () => {
     const scripted = createScriptedPrompts()
 
     await containerStart.checkPort(
-      { deployment: { ...LOCAL_DEPLOYMENT, bindAddress: "[::1]" } },
+      { deployment: { ...LOCAL_DEPLOYMENT, bindAddress: "[::1]" }, finishCommand: "restart" },
       { prompts: scripted.prompts, docker },
     )
 
@@ -529,7 +554,7 @@ describe("containerStart.start port checks", () => {
     const scripted = createScriptedPrompts()
 
     await containerStart.checkPort(
-      { deployment: { ...LOCAL_DEPLOYMENT, bindAddress: "" } },
+      { deployment: { ...LOCAL_DEPLOYMENT, bindAddress: "" }, finishCommand: "restart" },
       { prompts: scripted.prompts, docker },
     )
 

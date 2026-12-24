@@ -1,4 +1,12 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  appendFileSync,
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
@@ -8,7 +16,9 @@ import { envFile } from "../../adapters/env-file.js"
 import { runDown, runLogs, runRestart, runStart } from "../lifecycle.js"
 
 import {
+  cliContainer,
   createRecordingDocker,
+  createRecordingDockerHolding,
   mountedVaultPath,
   createScriptedPrompts,
   dockerDown,
@@ -166,7 +176,7 @@ describe("runDown", () => {
     const removeCalls: string[] = []
     const dockerNoContainer: DockerRunner = {
       ...dockerReady,
-      findContainer: () => undefined,
+      lookUpInstallContainer: () => ({ kind: "none" }),
       stopAndRemoveContainer: () => {
         removeCalls.push("called")
         return true
@@ -311,7 +321,7 @@ describe("runLogs", () => {
     const streamCalls: DockerLogsParams[] = []
     const dockerNoContainer: DockerRunner = {
       ...dockerReady,
-      findContainer: () => undefined,
+      lookUpInstallContainer: () => ({ kind: "none" }),
       streamLogs: async (params) => {
         streamCalls.push(params)
         return 0
@@ -1018,7 +1028,7 @@ describe("runRestart", () => {
     const removeCalls: string[] = []
     const dockerFirstStart: DockerRunner = {
       ...dockerReady,
-      findContainer: () => undefined,
+      lookUpInstallContainer: () => ({ kind: "none" }),
       stopAndRemoveContainer: () => {
         removeCalls.push("called")
         return false
@@ -1300,7 +1310,7 @@ describe("commands on an install with a custom INSTANCE_NAME", () => {
 
     const dockerNoContainer: DockerRunner = {
       ...dockerReady,
-      findContainer: () => undefined,
+      lookUpInstallContainer: () => ({ kind: "none" }),
     }
 
     const exitCode = await runDown(
@@ -1354,7 +1364,10 @@ describe("commands on an install with a custom INSTANCE_NAME", () => {
 
     const exitCode = await runLogs(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: { ...dockerReady, findContainer: () => undefined } },
+      {
+        prompts: scripted.prompts,
+        docker: { ...dockerReady, lookUpInstallContainer: () => ({ kind: "none" }) },
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -1464,9 +1477,12 @@ describe("a container under the install's name that runs another image", () => {
     const recording = createRecordingDocker()
     const docker: DockerRunner = {
       ...recording.docker,
-      findContainer: (instanceName) => {
+      lookUpInstallContainer: (instanceName) => {
         recording.calls.push(`inspect:${instanceName}`)
-        return { id: "db", image: "postgres:16" }
+        return {
+          kind: "found",
+          container: cliContainer(instanceName, { id: "db", image: "postgres:16" }),
+        }
       },
     }
     return { docker, calls: recording.calls }
@@ -1691,5 +1707,294 @@ describe("the vault folder a local start mounts", () => {
     const started = await startAndReadMountedVault(targetDir, "VAULT_PATH=~/Notes")
 
     expect(started.mountedVaultPaths).toEqual([vaultDir])
+  })
+})
+
+const LOCAL_GUIDE = "https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md"
+
+describe("start and restart on an install the CLI does not run", () => {
+  it.each([
+    { command: "start", run: runStart },
+    { command: "restart", run: runRestart },
+  ])(
+    "$command refuses a Compose container under the install's name, touching nothing",
+    async ({ run }) => {
+      const targetDir = makeTempTargetDir("vault-cli-compose-")
+      writeLocalEnv(targetDir)
+      // A start takes the quotes off, so they prove it never reached the file.
+      appendFileSync(join(targetDir, ".env"), 'VAULT_NAME="My Vault"\n')
+      const envBefore = readFileSync(join(targetDir, ".env"), "utf8")
+      const { docker, calls } = createRecordingDockerHolding({
+        container: { installFolder: { managedBy: "compose", path: targetDir } },
+      })
+      const scripted = createScriptedPrompts()
+
+      const exitCode = await run(
+        { dir: targetDir },
+        { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+      )
+
+      expect(exitCode).toBe(1)
+      expect(scripted.errors).toEqual([
+        `Docker Compose runs this install from ${targetDir}, so the CLI leaves the server to Compose. Run these with the Compose files and options you started it with:\n` +
+          "  docker compose up -d   start the server, or apply a changed .env\n" +
+          "  docker compose pull    run this first to upgrade\n" +
+          "  docker compose logs    show the server's logs\n" +
+          "  docker compose down    stop the server\n" +
+          `Setup guide: ${LOCAL_GUIDE}#updating\n` +
+          "To have the CLI run it instead: https://github.com/aliasunder/vault-cortex/blob/main/cli/README.md#compose-installs",
+      ])
+      expect(calls).toEqual(["inspect:vault-cortex"])
+      expect(readFileSync(join(targetDir, ".env"), "utf8")).toBe(envBefore)
+    },
+  )
+
+  it("restart refuses when only labels tie a Compose project to the folder", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-compose-")
+    writeLocalEnv(targetDir)
+    const { docker, calls } = createRecordingDockerHolding({
+      container: undefined,
+      composeLookup: "found",
+    })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runRestart(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      `A Docker Compose project, which may be stopped, uses ${targetDir} or its .env, so the CLI leaves the server to Compose. Run these with the Compose files and options you started it with:\n` +
+        "  docker compose up -d   start the server, or apply a changed .env\n" +
+        "  docker compose pull    run this first to upgrade\n" +
+        "  docker compose logs    show the server's logs\n" +
+        "  docker compose down    stop the server\n" +
+        `Setup guide: ${LOCAL_GUIDE}#updating\n` +
+        "To have the CLI run it instead: https://github.com/aliasunder/vault-cortex/blob/main/cli/README.md#compose-installs",
+    ])
+    expect(calls).toEqual(["inspect:vault-cortex"])
+  })
+
+  it("start warns beside a Compose file before it runs a container, then goes ahead", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-compose-")
+    writeLocalEnv(targetDir)
+    writeFileSync(join(targetDir, "compose.yaml"), "services: {}\n")
+    const { docker, calls } = createRecordingDockerHolding({ container: undefined })
+    const scripted = createScriptedPrompts()
+    const warningsAtRun: string[][] = []
+
+    const exitCode = await runStart(
+      { dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: {
+          ...docker,
+          dockerRun: (params) => {
+            warningsAtRun.push([...scripted.warnings])
+            return docker.dockerRun(params)
+          },
+        },
+        fetchFn: fetchOk,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(warningsAtRun).toEqual([
+      [
+        `${targetDir} holds a Docker Compose file. Starting here makes the CLI run this install, and docker compose up then fails on the container's name or its port.\n` +
+          "To go back to Compose, stop the CLI's container first:\n" +
+          `  npx vault-cortex@latest down --dir '${targetDir}'`,
+      ],
+    ])
+    expect(calls).toEqual(["inspect:vault-cortex", "run:vault-cortex"])
+  })
+
+  it("restart refuses a container on other storage, touching nothing", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-storage-")
+    writeLocalEnv(targetDir)
+    const { docker, calls } = createRecordingDockerHolding({
+      container: { mounts: [{ type: "volume", name: "vault-cortex", destination: "/persist" }] },
+    })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runRestart(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses. Re-creating it on those volumes would start the server without that data. The server was not changed.\n' +
+        `To start or restart it as it is, use docker start or docker restart. To change a setting or a member, edit ${targetDir}/.env yourself; to apply that or a new image, remove the container and create it again with the command you first used.\n` +
+        `Setup guide: ${LOCAL_GUIDE}`,
+    ])
+    expect(calls).toEqual(["inspect:vault-cortex"])
+  })
+
+  it.each([
+    { command: "start", run: runStart },
+    { command: "restart", run: runRestart },
+  ])("$command refuses an answer about the container it can't read", async ({ run }) => {
+    const targetDir = makeTempTargetDir("vault-cli-unread-")
+    writeLocalEnv(targetDir)
+    const recording = createRecordingDocker()
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await run(
+      { dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: { ...recording.docker, lookUpInstallContainer: () => ({ kind: "unknown" }) },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      "Docker did not say which tool runs this install, so the server was not changed. Check that Docker is working, then run the command again.",
+    ])
+    expect(recording.calls).toEqual([])
+  })
+})
+
+describe("down and logs on an install the CLI does not run", () => {
+  it("down removes the checked container by its ID, not its name", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-down-")
+    writeLocalEnv(targetDir)
+    const { docker, calls } = createRecordingDockerHolding({ container: { id: "3f9c2b" } })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runDown({ dir: targetDir }, { prompts: scripted.prompts, docker })
+
+    expect(exitCode).toBe(0)
+    expect(calls).toEqual(["inspect:vault-cortex", "rm:3f9c2b"])
+    expect(scripted.outros).toEqual([
+      `Start again with: npx vault-cortex@latest start --dir '${targetDir}'`,
+    ])
+  })
+
+  it.each([
+    {
+      label: "a Compose container, naming Compose's way to start again",
+      container: { installFolder: { managedBy: "compose" as const, path: "/srv/vault-cortex" } },
+      outro:
+        "Start again with: docker compose up -d, with the Compose files and options you started it with",
+    },
+    {
+      label: "a container on other storage, sending its owner to their first command",
+      container: { mounts: [] },
+      outro:
+        "Create the container again with the command you first used: the CLI's start would not use its data.",
+    },
+  ])("down removes $label", async ({ container, outro }) => {
+    const targetDir = makeTempTargetDir("vault-cli-down-")
+    writeLocalEnv(targetDir)
+    const { docker, calls } = createRecordingDockerHolding({ container })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runDown({ dir: targetDir }, { prompts: scripted.prompts, docker })
+
+    expect(exitCode).toBe(0)
+    expect(calls).toEqual(["inspect:vault-cortex", "rm:own-container-id"])
+    expect(scripted.outros).toEqual([outro])
+  })
+
+  it("logs streams a Compose container under the install's name", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-logs-")
+    writeLocalEnv(targetDir)
+    const { docker, calls } = createRecordingDockerHolding({
+      container: { installFolder: { managedBy: "compose", path: targetDir } },
+    })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runLogs({ dir: targetDir }, { prompts: scripted.prompts, docker })
+
+    expect(exitCode).toBe(0)
+    expect(calls).toEqual(["inspect:vault-cortex", "logs:vault-cortex"])
+  })
+
+  it.each([
+    { command: "down", run: runDown },
+    { command: "logs", run: runLogs },
+  ])(
+    "$command exits 1 with Compose's commands when only labels tie a project to the folder",
+    async ({ run }) => {
+      const targetDir = makeTempTargetDir("vault-cli-labels-")
+      writeLocalEnv(targetDir)
+      const { docker, calls } = createRecordingDockerHolding({
+        container: undefined,
+        composeLookup: "found",
+      })
+      const scripted = createScriptedPrompts()
+
+      const exitCode = await run({ dir: targetDir }, { prompts: scripted.prompts, docker })
+
+      expect(exitCode).toBe(1)
+      expect(scripted.errors).toEqual([
+        `A Docker Compose project, which may be stopped, uses ${targetDir} or its .env, so the CLI leaves the server to Compose. Run these with the Compose files and options you started it with:\n` +
+          "  docker compose up -d   start the server, or apply a changed .env\n" +
+          "  docker compose pull    run this first to upgrade\n" +
+          "  docker compose logs    show the server's logs\n" +
+          "  docker compose down    stop the server\n" +
+          `Setup guide: ${LOCAL_GUIDE}#updating\n` +
+          "To have the CLI run it instead: https://github.com/aliasunder/vault-cortex/blob/main/cli/README.md#compose-installs",
+      ])
+      expect(calls).toEqual(["inspect:vault-cortex"])
+    },
+  )
+
+  it("down finds nothing to stop in a folder with only a Compose file", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-down-")
+    writeLocalEnv(targetDir)
+    writeFileSync(join(targetDir, "docker-compose.yml"), "services: {}\n")
+    const { docker } = createRecordingDockerHolding({ container: undefined })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runDown({ dir: targetDir }, { prompts: scripted.prompts, docker })
+
+    expect(exitCode).toBe(0)
+    expect(scripted.logs).toEqual(["No vault-cortex container found — nothing to stop."])
+  })
+
+  it("logs names both ways to start in a folder with only a Compose file", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-logs-")
+    writeLocalEnv(targetDir)
+    writeFileSync(join(targetDir, "docker-compose.yml"), "services: {}\n")
+    const { docker } = createRecordingDockerHolding({ container: undefined })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runLogs({ dir: targetDir }, { prompts: scripted.prompts, docker })
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      "No vault-cortex container — start it with:\n" +
+        `  CLI install:     npx vault-cortex@latest start --dir '${targetDir}'\n` +
+        "  Compose install: docker compose up -d, with the Compose files and options you started it with",
+    ])
+  })
+
+  it.each([
+    { command: "down", run: runDown },
+    { command: "logs", run: runLogs },
+  ])("$command refuses an answer about the container it can't read", async ({ run }) => {
+    const targetDir = makeTempTargetDir("vault-cli-unread-")
+    writeLocalEnv(targetDir)
+    const recording = createRecordingDocker()
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await run(
+      { dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: { ...recording.docker, lookUpInstallContainer: () => ({ kind: "unknown" }) },
+      },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      "Docker did not say which tool runs this install, so the server was not changed. Check that Docker is working, then run the command again.",
+    ])
+    expect(recording.calls).toEqual([])
   })
 })

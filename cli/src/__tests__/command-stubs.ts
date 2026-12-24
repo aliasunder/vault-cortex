@@ -3,6 +3,7 @@ import {
   type DockerLogsParams,
   type DockerRunner,
   type DockerRunParams,
+  type InstallContainer,
 } from "../adapters/docker.js"
 import type { Prompts, SelectOption } from "../adapters/prompts.js"
 import { vi } from "vitest"
@@ -167,28 +168,47 @@ export const createScriptedPrompts = (answers: ScriptedAnswer[] = []): ScriptedP
   }
 }
 
+/**
+ * The running container of a CLI install under this name. Its mounts are a
+ * remote install's three named volumes, which include a local install's one,
+ * so it reads as the CLI's in either mode.
+ */
+export const cliContainer = (
+  instanceName: string,
+  overrides: Partial<InstallContainer> = {},
+): InstallContainer => {
+  return {
+    id: "own-container-id",
+    name: instanceName,
+    image: LOCAL_IMAGE,
+    state: "running",
+    hostPort: 8000,
+    installFolder: undefined,
+    mounts: [
+      { type: "volume", name: `${instanceName}_vault_data`, destination: "/vault" },
+      { type: "volume", name: `${instanceName}_mcp_data`, destination: "/data" },
+      {
+        type: "volume",
+        name: `${instanceName}_obsidian_config`,
+        destination: "/home/obsidian/.config",
+      },
+    ],
+    ...overrides,
+  }
+}
+
 /** Daemon up and every operation succeeds — the container exists. */
 export const dockerReady: DockerRunner = {
   daemonStatus: () => "running",
   dockerRun: () => true,
   pullImage: () => true,
   stopAndRemoveContainer: () => true,
-  findContainer: () => ({ id: "own-container-id", image: LOCAL_IMAGE }),
-  lookUpInstallContainer: () => ({
+  lookUpInstallContainer: (instanceName) => ({
     kind: "found",
-    container: {
-      id: "own-container-id",
-      name: "vault-cortex",
-      image: LOCAL_IMAGE,
-      state: "running",
-      hostPort: 8000,
-      installFolder: undefined,
-      mounts: [],
-    },
+    container: cliContainer(instanceName),
   }),
   imageCreatedAt: () => undefined,
   lookUpComposeProjectReading: () => "none",
-  volumeExists: () => true,
   publishedHostPorts: () => [],
   listContainers: () => [],
   listVolumeNames: () => [],
@@ -203,9 +223,7 @@ export const dockerReady: DockerRunner = {
  */
 export const dockerReadyEmptyHost: DockerRunner = {
   ...dockerReady,
-  findContainer: () => undefined,
   lookUpInstallContainer: () => ({ kind: "none" }),
-  volumeExists: () => false,
 }
 
 /** The vault folder a recorded docker run mounts; undefined for a remote run. */
@@ -230,9 +248,9 @@ export const createRecordingDocker = (): {
   const docker: DockerRunner = {
     ...dockerReady,
     // The ID is the name, so a removal by ID records the same `rm:<name>`.
-    findContainer: (instanceName) => {
+    lookUpInstallContainer: (instanceName) => {
       calls.push(`inspect:${instanceName}`)
-      return { id: instanceName, image: LOCAL_IMAGE }
+      return { kind: "found", container: cliContainer(instanceName, { id: instanceName }) }
     },
     stopAndRemoveContainer: (instanceName) => {
       calls.push(`rm:${instanceName}`)
@@ -252,18 +270,44 @@ export const createRecordingDocker = (): {
   return { docker, calls, runParams, logsParams }
 }
 
+/**
+ * createRecordingDocker with the container a test puts under the install's
+ * name, or none. It also records each image pull as `pull:<image>`, so an
+ * empty list after the inspects proves that nothing was pulled, removed or run.
+ */
+export const createRecordingDockerHolding = (params: {
+  container: Partial<InstallContainer> | undefined
+  composeLookup?: ReturnType<DockerRunner["lookUpComposeProjectReading"]>
+}): { docker: DockerRunner; calls: string[] } => {
+  const { container, composeLookup = "none" } = params
+  const { docker, calls } = createRecordingDocker()
+  const holdingDocker: DockerRunner = {
+    ...docker,
+    lookUpInstallContainer: (instanceName) => {
+      calls.push(`inspect:${instanceName}`)
+      return container
+        ? { kind: "found", container: cliContainer(instanceName, container) }
+        : { kind: "none" }
+    },
+    lookUpComposeProjectReading: () => composeLookup,
+    pullImage: (image) => {
+      calls.push(`pull:${image}`)
+      return true
+    },
+  }
+  return { docker: holdingDocker, calls }
+}
+
 /** Daemon installed but not running — every operation fails. */
 export const dockerDown: DockerRunner = {
   daemonStatus: () => "not-running",
   dockerRun: () => false,
   pullImage: () => false,
   stopAndRemoveContainer: () => false,
-  findContainer: () => undefined,
   lookUpInstallContainer: () => ({ kind: "unknown" }),
   imageCreatedAt: () => undefined,
   lookUpComposeProjectReading: () => "unknown",
-  volumeExists: () => false,
-  publishedHostPorts: () => [],
+  publishedHostPorts: () => undefined,
   listContainers: () => undefined,
   listVolumeNames: () => undefined,
   streamLogs: async () => 1,
@@ -285,7 +329,7 @@ const INSTALL_LINE =
 
 /** What a message says about a Compose install, before the guide links. */
 export const COMPOSE_MANAGEMENT_LEAD =
-  "The vault-cortex commands can't manage a Compose install. Run docker compose in its folder, as the Updating, Restart and Stop sections of its setup guide show:\n"
+  "The start, restart, upgrade and configure commands refuse a Compose install. Run docker compose in its folder, as the Updating, Restart and Stop sections of its setup guide show:\n"
 
 export const LOCAL_GUIDE_LINE =
   "  local:  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#updating"

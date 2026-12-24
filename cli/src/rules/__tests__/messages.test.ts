@@ -7,7 +7,6 @@ import {
   LOCAL_GUIDE_LINE,
   REMOTE_GUIDE_LINE,
 } from "../../__tests__/command-stubs.js"
-import type { ContainerInstall } from "../install-list.js"
 import {
   buildComposeEntryInstructions,
   buildLoopbackMemberNote,
@@ -25,6 +24,8 @@ import {
   buildServerAddressMessage,
   buildSetupModeMessage,
   buildUploadLinksAdvice,
+  describeComposeFileConfigureRefusal,
+  describeComposeInstallRefusal,
   describeComposeManagement,
   describeOtherInstalls,
   mcpUrlFor,
@@ -179,6 +180,17 @@ describe("setup guide links", () => {
     "restart",
   ]
 
+  /** The refusals of an install the CLI does not run that link a guide's section. */
+  const managerGuideMessages = (mode: "local" | "remote"): ReadonlyArray<string> => {
+    const targetDir = "/srv/vault-cortex"
+    return [
+      describeComposeInstallRefusal({ mode, targetDir, composeFolder: undefined }),
+      describeComposeFileConfigureRefusal({ mode, targetDir }),
+    ]
+  }
+
+  const managerAnchors = ["updating", "configuration"]
+
   it.each([
     {
       mode: "local" as const,
@@ -186,8 +198,9 @@ describe("setup guide links", () => {
         describeComposeManagement(["local"]),
         buildUploadLinksAdvice("local"),
         ...memberGuideMessages("local"),
+        ...managerGuideMessages("local"),
       ],
-      expectedAnchors: ["updating", "upload-links", ...memberAnchors],
+      expectedAnchors: ["updating", "upload-links", ...memberAnchors, ...managerAnchors],
     },
     {
       mode: "remote" as const,
@@ -196,6 +209,7 @@ describe("setup guide links", () => {
         buildUploadLinksAdvice("remote"),
         remoteHttpConnectMessage,
         ...memberGuideMessages("remote"),
+        ...managerGuideMessages("remote"),
       ],
       expectedAnchors: [
         "updating",
@@ -203,6 +217,7 @@ describe("setup guide links", () => {
         "direct-access-testing-only",
         "https-access",
         ...memberAnchors,
+        ...managerAnchors,
       ],
     },
   ])("all point at headings the $mode guide has", ({ mode, messages, expectedAnchors }) => {
@@ -221,53 +236,30 @@ describe("setup guide links", () => {
     expect(linkedSections).toEqual(expectedAnchors.map((anchor) => ({ guideMode: mode, anchor })))
     expect(guideAnchors).toEqual(expect.arrayContaining(expectedAnchors))
   })
-})
 
-const containerInstallIn = (
-  installFolder: ContainerInstall["installFolder"],
-  mode: ContainerInstall["mode"],
-): ContainerInstall => {
-  return {
-    kind: "container",
-    instanceName: "vault-cortex",
-    mode,
-    state: "running",
-    hostPort: 8000,
-    installFolder,
-  }
-}
+  it("points the Compose refusal at a heading the CLI reference has", () => {
+    const refusal = describeComposeInstallRefusal({
+      mode: "local",
+      targetDir: "/srv/vault-cortex",
+      composeFolder: undefined,
+    })
+    const cliReference = readFileSync(new URL("../../../README.md", import.meta.url), "utf8")
+
+    expect(refusal).toContain("/cli/README.md#compose-installs")
+    expect(cliReference).toContain("\n## Compose installs\n")
+  })
+})
 
 describe("buildInUseNameQuestion", () => {
   it("names the existing CLI install's folder and how to manage it from there", () => {
     const question = buildInUseNameQuestion({
       requestedName: "vault-cortex",
-      existingInstall: containerInstallIn(
-        { managedBy: "cli", path: "/home/jane/vault-cortex" },
-        "local",
-      ),
+      cliInstallFolder: "/home/jane/vault-cortex",
     })
 
     expect(question).toBe(
       'An install named "vault-cortex" already exists on this machine, as a CLI install in /home/jane/vault-cortex.\n' +
-        "To use that install instead, press Ctrl-C and use that folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
-        "What should this install do?",
-    )
-  })
-
-  it("names the existing install as a Compose install and links its mode's guide when Compose manages it", () => {
-    const question = buildInUseNameQuestion({
-      requestedName: "vault-cortex",
-      existingInstall: containerInstallIn(
-        { managedBy: "compose", path: "/srv/vault-cortex" },
-        "local",
-      ),
-    })
-
-    expect(question).toBe(
-      'An install named "vault-cortex" already exists on this machine, as a Compose install in /srv/vault-cortex.\n' +
-        "To use that install instead, press Ctrl-C and use that folder: --dir for a CLI install, docker compose there for a Compose install.\n" +
-        COMPOSE_MANAGEMENT_LEAD +
-        `${LOCAL_GUIDE_LINE}\n` +
+        "To use that install instead, press Ctrl-C and pass that folder with --dir.\n" +
         "What should this install do?",
     )
   })
@@ -275,7 +267,7 @@ describe("buildInUseNameQuestion", () => {
   it("says where a CLI install's folder usually is when the existing install's folder is unknown", () => {
     const question = buildInUseNameQuestion({
       requestedName: "work",
-      existingInstall: undefined,
+      cliInstallFolder: undefined,
     })
 
     expect(question).toBe(

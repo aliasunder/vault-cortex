@@ -239,15 +239,16 @@ export const SETUP_GUIDE_URLS: Readonly<Record<Mode, string>> = {
 /** The guides' Updating section, followed by Restart and Stop: a Compose install's commands. */
 const UPDATING_SECTION = "#updating"
 
+/** The guides' table of settings, for an owner who edits .env by hand. */
+const CONFIGURATION_SECTION = "#configuration"
+
 /** The guides' section on what an upload link needs and which files it takes. */
 const UPLOAD_LINKS_SECTION = "#upload-links"
 
 const ALL_MODES: ReadonlyArray<Mode> = ["local", "remote"]
 
 /**
- * Said wherever a message names a Compose install. Start, restart and upgrade
- * on a Compose install's folder re-create its container as a CLI one, which
- * `docker compose up` then refuses, so the message links the guide for each
+ * Said wherever a message names a Compose install, with the guide for each
  * mode given, and both guides when a mode is unknown.
  */
 export const describeComposeManagement = (
@@ -261,7 +262,7 @@ export const describeComposeManagement = (
     return `  ${modeLabel}${SETUP_GUIDE_URLS[mode]}${UPDATING_SECTION}`
   })
   return [
-    "The vault-cortex commands can't manage a Compose install. Run docker compose in its folder, as the Updating, Restart and Stop sections of its setup guide show:",
+    "The start, restart, upgrade and configure commands refuse a Compose install. Run docker compose in its folder, as the Updating, Restart and Stop sections of its setup guide show:",
     ...guideLines,
   ].join("\n")
 }
@@ -326,12 +327,7 @@ export const DATA_ONLY_NOTE =
   "Data only: volumes named like an install's data, with no container using them.\n" +
   "Another app's volumes can match, so check them with docker volume inspect before removing any."
 
-/**
- * How to manage an install that `list` or init finds in another folder.
- * Running start, restart, upgrade or configure's restart on a Compose install's
- * folder re-creates its container as a CLI one, which `docker compose up` then
- * refuses, so the two are told apart.
- */
+/** How to manage an install that init finds in another folder, by the tool that runs it. */
 const MANAGE_FROM_FOLDER = "--dir for a CLI install, docker compose there for a Compose install"
 
 export const LIST_OUTRO =
@@ -378,18 +374,17 @@ export const describeOtherInstalls = (
 /**
  * The question init asks when the name is taken, with how a user who ran init
  * from the wrong folder can stop and use that install instead. It names the
- * existing install's folder and manager when Docker knows them, links the
- * guide when Compose manages it, and otherwise says where a CLI install's
- * folder usually is.
+ * existing install's folder when Docker knows it, and otherwise says where a
+ * CLI install's folder usually is. A Compose container's name gets
+ * describeNameHeldElsewhere instead.
  */
 export const buildInUseNameQuestion = (params: {
   requestedName: string
-  existingInstall: ContainerInstall | undefined
+  cliInstallFolder: string | undefined
 }): string => {
-  const { requestedName, existingInstall } = params
-  const installFolder = existingInstall?.installFolder
+  const { requestedName, cliInstallFolder } = params
 
-  if (!existingInstall || !installFolder) {
+  if (!cliInstallFolder) {
     return (
       `An install named "${requestedName}" already exists on this machine (its container or data volumes are here).\n` +
       `To use that install instead, press Ctrl-C and use its folder: ${MANAGE_FROM_FOLDER}.\n` +
@@ -397,15 +392,38 @@ export const buildInUseNameQuestion = (params: {
       "What should this install do?"
     )
   }
-  const composeLines =
-    installFolder.managedBy === "compose" ? [describeComposeManagement([existingInstall.mode])] : []
-
   return [
-    `An install named "${requestedName}" already exists on this machine, as ${describeInstallFolder(installFolder)}.`,
-    `To use that install instead, press Ctrl-C and use that folder: ${MANAGE_FROM_FOLDER}.`,
-    ...composeLines,
+    `An install named "${requestedName}" already exists on this machine, as a CLI install in ${cliInstallFolder}.`,
+    "To use that install instead, press Ctrl-C and pass that folder with --dir.",
     "What should this install do?",
   ].join("\n")
+}
+
+/**
+ * Said by init, before it asks for another name, when Docker Compose runs the
+ * container under the requested one, or the container is not on the volumes this
+ * setup would use, as when a remote setup meets a local install. The start would
+ * refuse to replace either.
+ */
+export const describeNameHeldElsewhere = (requestedName: string): string => {
+  return (
+    `An install named "${requestedName}" already exists on this machine, and init can't reuse its data: Docker Compose runs its container, or the container isn't on the volumes this setup would use.\n` +
+    "To use that install instead, press Ctrl-C. Otherwise, give this one its own name."
+  )
+}
+
+/** Printed in place of init's start offer when Docker could not check the install's name. */
+export const describeUncheckedNameStart = (params: {
+  instanceName: string
+  targetDir: string
+}): string => {
+  const { instanceName, targetDir } = params
+  return (
+    `Nothing was started, because Docker didn't answer when init checked the name "${instanceName}", and a start replaces a container that already has it.\n` +
+    "Check that no other install uses the name, then start the server:\n" +
+    `  ${vaultCortexCommand("list")}\n` +
+    `  ${vaultCortexCommand("start", targetDir)}`
+  )
 }
 
 /** A problem in a .env value, with where to fix it. */
@@ -430,32 +448,154 @@ export const describeForeignInstanceContainer = (params: {
   )
 }
 
+/** The refusal when Docker's answer about the install's container, or about a Compose project that could read its .env, can't be read. */
+export const INSTALL_MANAGER_UNREAD_MESSAGE =
+  "Docker did not say which tool runs this install, so the server was not changed. Check that Docker is working, then run the command again."
+
 export const buildContainerRemovalFailedMessage = (instanceName: string): string => {
   return `Could not remove the container — check: docker rm -f ${instanceName}`
 }
 
+/** The steps from Compose to the CLI. They warn about data a wrong docker compose down would delete or leave behind. */
+const COMPOSE_TO_CLI_GUIDE_URL =
+  "https://github.com/aliasunder/vault-cortex/blob/main/cli/README.md#compose-installs"
+
+/** Said beside a docker compose command, because one run without the project's own files and options acts on another project. */
+const WITH_COMPOSE_OPTIONS = "with the Compose files and options you started it with"
+
+/**
+ * The refusal of a command on an install Docker Compose runs:
+ * - start, restart and upgrade would take the install away from Compose;
+ * - configure writes values Compose can read differently;
+ * - down and logs act on a container under the install's name, so they refuse
+ *   only when labels alone tie a project to the folder.
+ */
+export const describeComposeInstallRefusal = (params: {
+  mode: Mode
+  targetDir: string
+  /**
+   * The project's folder, from the label of the Compose container under the
+   * install's name; undefined when only labels tie a project to this folder.
+   */
+  composeFolder: string | undefined
+}): string => {
+  const { mode, targetDir, composeFolder } = params
+  const lead = composeFolder
+    ? `Docker Compose runs this install from ${composeFolder}`
+    : `A Docker Compose project, which may be stopped, uses ${targetDir} or its .env`
+
+  return [
+    `${lead}, so the CLI leaves the server to Compose. Run these ${WITH_COMPOSE_OPTIONS}:`,
+    "  docker compose up -d   start the server, or apply a changed .env",
+    "  docker compose pull    run this first to upgrade",
+    "  docker compose logs    show the server's logs",
+    "  docker compose down    stop the server",
+    `Setup guide: ${SETUP_GUIDE_URLS[mode]}${UPDATING_SECTION}`,
+    `To have the CLI run it instead: ${COMPOSE_TO_CLI_GUIDE_URL}`,
+  ].join("\n")
+}
+
+/**
+ * The refusal of configure on a folder with a Compose file while no container
+ * shows that the CLI runs the install. Compose reads some values configure
+ * writes differently, such as a # after a space.
+ */
+export const describeComposeFileConfigureRefusal = (params: {
+  mode: Mode
+  targetDir: string
+}): string => {
+  const { mode, targetDir } = params
+  return [
+    `${targetDir} holds a Docker Compose file, and the CLI sees no container of its own here. Compose reads some .env values differently from the CLI, so nothing was changed.`,
+    "Edit .env by hand instead, as the setup guide shows:",
+    `  ${SETUP_GUIDE_URLS[mode]}${CONFIGURATION_SECTION}`,
+    "Or, if the CLI runs this install, start it, then configure it:",
+    `  ${vaultCortexCommand("start", targetDir)}`,
+    `  ${vaultCortexCommand("configure", targetDir)}`,
+  ].join("\n")
+}
+
+/**
+ * The warning before a start in a folder that holds a Compose file while no
+ * container shows which tool runs the install.
+ */
+export const describeComposeFileStart = (targetDir: string): string => {
+  return (
+    `${targetDir} holds a Docker Compose file. Starting here makes the CLI run this install, and docker compose up then fails on the container's name or its port.\n` +
+    "To go back to Compose, stop the CLI's container first:\n" +
+    `  ${vaultCortexCommand("down", targetDir)}`
+  )
+}
+
+/**
+ * The refusal of a command on a container that keeps its data somewhere other
+ * than the named volumes a CLI re-creation would mount, such as the remote
+ * guide's single-volume layout.
+ */
+export const describeOtherStorageRefusal = (params: {
+  instanceName: string
+  mode: Mode
+  targetDir: string
+}): string => {
+  const { instanceName, mode, targetDir } = params
+  return [
+    `The container named "${instanceName}" keeps its data somewhere other than the volumes the CLI uses. Re-creating it on those volumes would start the server without that data. The server was not changed.`,
+    `To start or restart it as it is, use docker start or docker restart. To change a setting or a member, edit ${targetDir}/.env yourself; to apply that or a new image, remove the container and create it again with the command you first used.`,
+    `Setup guide: ${SETUP_GUIDE_URLS[mode]}`,
+  ].join("\n")
+}
+
+/** Compose's start command, for the line that says how to start a stopped install again. */
+export const COMPOSE_START_AGAIN = `docker compose up -d, ${WITH_COMPOSE_OPTIONS}`
+
 /**
  * The refusal when another container or program holds the install's port.
- * It runs before any removal, so the user's current server keeps running.
+ * It runs before any removal, so the user's current server keeps running. It
+ * names the command to finish with, because running the same one again can do
+ * nothing: configure and member add have already saved their change.
  */
 export const buildPortTakenMessage = (params: {
   port: number
   targetDir: string
   /** The running container that publishes the port, when Docker named one. */
   containerName?: string
+  finishCommand: "upgrade" | "restart"
 }): string => {
-  const { port, targetDir, containerName } = params
+  const { port, targetDir, containerName, finishCommand } = params
   const holder = containerName
     ? `the "${containerName}" container publishes it`
     : "another program on this machine holds it"
-  const waitLine = containerName
-    ? ""
-    : "If you just stopped a server, wait a few seconds and run this again.\n"
+  const waitLines = containerName
+    ? []
+    : ["If you just stopped a server, it can take a few seconds to release the port."]
+
+  return [
+    `Port ${port} is in use — ${holder}, so the server can't publish it.`,
+    "Your current server, if any, is still running.",
+    ...waitLines,
+    "Free the port, or choose another with:",
+    `  ${vaultCortexCommand("configure", targetDir)}`,
+    "Then run:",
+    `  ${vaultCortexCommand(finishCommand, targetDir)}`,
+  ].join("\n")
+}
+
+/**
+ * The refusal when Docker's list of published ports can't be read. Another
+ * container could then hold the port, and a start would remove the current
+ * server before docker run fails on it.
+ */
+export const buildPortListUnreadMessage = (params: {
+  port: number
+  targetDir: string
+  finishCommand: "upgrade" | "restart"
+}): string => {
+  const { port, targetDir, finishCommand } = params
   return (
-    `Port ${port} is in use — ${holder}, so the server can't publish it.\n` +
+    `Docker did not say which ports its containers publish, so the CLI can't tell whether port ${port} is free.\n` +
     "Your current server, if any, is still running.\n" +
-    waitLine +
-    `Free the port, or choose another with:\n  ${vaultCortexCommand("configure", targetDir)}`
+    "Check that Docker is working, then run:\n" +
+    `  ${vaultCortexCommand(finishCommand, targetDir)}`
   )
 }
 
@@ -497,8 +637,11 @@ const startingInBackgroundLine = (instanceName: string): string => {
   return `The server is starting in the background — check progress:\n  docker logs ${instanceName}`
 }
 
+/** How init's start offer ended: a start's outcome, or "refused" for an install start would refuse too. */
+export type StartOfferStatus = StartStatus | "refused"
+
 const startStatusLine = (params: {
-  startStatus: StartStatus
+  startStatus: StartOfferStatus
   instanceName: string
   targetDir: string
 }): string => {
@@ -515,6 +658,8 @@ const startStatusLine = (params: {
       return startingInBackgroundLine(instanceName)
     case "not-started":
       return startServerLine(targetDir)
+    case "refused":
+      return "The server was not started — the lines above say how to go on."
   }
 }
 
@@ -560,7 +705,10 @@ const syncSignInLines = (params: {
  * decides it; where nothing was detected (a start that did not run or did
  * not finish), the .env's missing Sync token does.
  */
-const needsSignInLines = (startStatus: StartStatus, obsidianTokenMissing: boolean): boolean => {
+const needsSignInLines = (
+  startStatus: StartOfferStatus,
+  obsidianTokenMissing: boolean,
+): boolean => {
   switch (startStatus) {
     case "setup":
       return true
@@ -569,6 +717,7 @@ const needsSignInLines = (startStatus: StartStatus, obsidianTokenMissing: boolea
       return false
     case "starting":
     case "not-started":
+    case "refused":
       return obsidianTokenMissing
   }
 }
@@ -578,7 +727,7 @@ const remoteStartLine = (params: {
   targetDir: string
   instanceName: string
   publicUrl: string
-  startStatus: StartStatus
+  startStatus: StartOfferStatus
   obsidianTokenMissing: boolean
 }): string => {
   const { targetDir, instanceName, publicUrl, startStatus, obsidianTokenMissing } = params
@@ -691,7 +840,7 @@ const smokeTest = (healthUrl: string): string => {
  * command stays, reworded as the works-from-any-device check. Not started or
  * exiting: the plain smoke test to run once the server is up.
  */
-const remoteHealthCheckBlock = (healthUrl: string, startStatus: StartStatus): string => {
+const remoteHealthCheckBlock = (healthUrl: string, startStatus: StartOfferStatus): string => {
   switch (startStatus) {
     case "running":
     case "setup":
@@ -700,6 +849,7 @@ const remoteHealthCheckBlock = (healthUrl: string, startStatus: StartStatus): st
   curl ${healthUrl}`
     case "restarting":
     case "not-started":
+    case "refused":
       return smokeTest(healthUrl)
   }
 }
@@ -717,7 +867,10 @@ const updateGuidance = (targetDir: string): string => {
   ${vaultCortexCommand("upgrade", targetDir)}`
 }
 
-/** The connect messages' Settings section. The list names what the configure chooser offers in each mode. */
+/**
+ * The connect messages' Settings section. The list names what the configure
+ * chooser offers in each mode.
+ */
 const settingsGuidance = (params: { targetDir: string; mode: Mode }): string => {
   const { targetDir, mode } = params
   const lastSettings = mode === "remote" ? "timezone, sync direction" : "timezone"
@@ -747,7 +900,7 @@ export const buildLocalConnectMessage = (params: {
   targetDir: string
   instanceName: string
   token: string
-  startStatus: StartStatus
+  startStatus: StartOfferStatus
   publicUrl: string
   tokenWritten: boolean
 }): string => {
@@ -825,7 +978,7 @@ export const buildRemoteConnectMessage = (params: {
   instanceName: string
   token: string
   publicUrl: string
-  startStatus: StartStatus
+  startStatus: StartOfferStatus
   obsidianTokenMissing: boolean
   tokenWritten: boolean
 }): string => {

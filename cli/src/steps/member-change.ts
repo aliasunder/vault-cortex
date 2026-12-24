@@ -37,7 +37,7 @@ const containerRuns = (container: InstallContainer | undefined): boolean => {
 type ContainerPlan =
   | { kind: "no-container" }
   | { kind: "stopped"; containerId: string }
-  | { kind: "restart"; containerId: string; deployment: Deployment }
+  | { kind: "restart"; container: InstallContainer; deployment: Deployment }
 
 /**
  * Decides the container plan once, before the write. The deployment to
@@ -56,7 +56,7 @@ const planContainerChange = (
   const deployment = buildDeployment(install, prompts)
 
   if (!deployment) return { kind: "refused" }
-  return { kind: "restart", containerId: container.id, deployment }
+  return { kind: "restart", container, deployment }
 }
 
 /**
@@ -129,10 +129,10 @@ const findOldContainer = (params: {
  * start with the checked container ID, and reports how that ended.
  */
 const restartWithChange = async (
-  params: { deployment: Deployment; containerId: string },
+  params: { deployment: Deployment; container: InstallContainer },
   deps: MemberChangeDeps,
 ): Promise<MemberOutcome> => {
-  const { deployment, containerId } = params
+  const { deployment, container } = params
   const { prompts, docker } = deps
 
   // Declared before the try, so the catch encloses the start alone.
@@ -141,10 +141,7 @@ const restartWithChange = async (
   // Start reports its own failures as a status, so a throw is unforeseen and
   // leaves the start's outcome unknown.
   try {
-    startStatus = await containerStart.start(
-      { deployment, instanceContainer: { kind: "own", containerId } },
-      deps,
-    )
+    startStatus = await containerStart.start({ deployment, container }, deps)
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error)
     return { kind: "start-failed", errorMessage }
@@ -168,7 +165,7 @@ const restartWithChange = async (
         kind: "not-started",
         oldContainer: findOldContainer({
           instanceName: deployment.instanceName,
-          oldContainerId: containerId,
+          oldContainerId: container.id,
           docker,
         }),
       }
@@ -191,15 +188,15 @@ const applyMemberChange = async (
       return { kind: "stopped" }
     case "restart":
       return restartWithChange(
-        { deployment: containerPlan.deployment, containerId: containerPlan.containerId },
+        { deployment: containerPlan.deployment, container: containerPlan.container },
         deps,
       )
   }
 }
 
 export const memberChange = {
-  apply: applyMemberChange,
   planContainerChange,
   removeStoppedContainer,
   write: writeMemberChange,
+  apply: applyMemberChange,
 }

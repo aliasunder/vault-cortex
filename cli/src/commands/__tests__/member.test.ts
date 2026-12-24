@@ -130,18 +130,20 @@ const remoteContainerWith = (mounts: ReadonlyArray<InspectedMount>): InstallCont
 /** The refusal of a member change on a remote install's container that doesn't keep its data on the CLI's volumes. */
 const remoteOtherStorageRefusal = (targetDir: string): string => {
   return (
-    'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_vault_data at /vault, vault-cortex_mcp_data at /data, vault-cortex_obsidian_config at /home/obsidian/.config). Re-creating it on those volumes would start the server without that data, so Obsidian Sync would download the vault again, and every MCP client would have to sign in again. ' +
-    `Nothing was changed. To add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself, then remove the container and create it again with the command you first used. Don't use the CLI's start, restart or upgrade for this: each re-creates the container on the CLI's volumes. The setup guide shows the entry's form:\n` +
-    "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people"
+    'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses. Re-creating it on those volumes would start the server without that data. ' +
+    "The server was not changed.\n" +
+    `To start or restart it as it is, use docker start or docker restart. To change a setting or a member, edit ${targetDir}/.env yourself; to apply that or a new image, remove the container and create it again with the command you first used.\n` +
+    "Setup guide: https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md"
   )
 }
 
 /** The same refusal for a local install, whose vault is a host folder. */
 const localOtherStorageRefusal = (targetDir: string): string => {
   return (
-    'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses (vault-cortex_mcp_data at /data). Re-creating it on those volumes would start the server without that data, so the search index would rebuild, and every MCP client would have to sign in again. ' +
-    `Nothing was changed. To add or remove the member, edit MEMBER_SECRETS in ${targetDir}/.env yourself, then remove the container and create it again with the command you first used. Don't use the CLI's start, restart or upgrade for this: each re-creates the container on the CLI's volumes. The setup guide shows the entry's form:\n` +
-    "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people"
+    'The container named "vault-cortex" keeps its data somewhere other than the volumes the CLI uses. Re-creating it on those volumes would start the server without that data. ' +
+    "The server was not changed.\n" +
+    `To start or restart it as it is, use docker start or docker restart. To change a setting or a member, edit ${targetDir}/.env yourself; to apply that or a new image, remove the container and create it again with the command you first used.\n` +
+    "Setup guide: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md"
   )
 }
 
@@ -773,6 +775,36 @@ describe("runMemberAdd on a running install", () => {
     ])
   })
 
+  it("says the member is saved and the old container still runs when Docker can't list its ports", async () => {
+    const { targetDir, envFilePath } = makeInstall(localEnv())
+    const { docker, calls } = createMemberDocker({
+      lookups: [runningCli],
+      overrides: { publishedHostPorts: () => undefined },
+    })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberAdd(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchOk, outputIsTerminal: true },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(readFileSync(envFilePath, "utf8")).toBe(localEnv(`MEMBER_SECRETS=alex:${NEW_SECRET}`))
+    expect(calls).toEqual(["lookup:vault-cortex", "lookup:vault-cortex"])
+    expect(scripted.errors).toEqual([
+      "Docker did not say which ports its containers publish, so the CLI can't tell whether port 8000 is free.\n" +
+        "Your current server, if any, is still running.\n" +
+        "Check that Docker is working, then run:\n" +
+        `  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    ])
+    expect(scripted.warnings).toEqual([
+      LOOPBACK_NOTE,
+      "Added alex to .env, but the server was not re-created. The old container still runs with the old settings.\n" +
+        `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    ])
+  })
+
   it("says the old container still runs when the start stops before removing it", async () => {
     const { targetDir } = makeInstall(localEnv())
     const { docker } = createMemberDocker({
@@ -1100,7 +1132,7 @@ describe("runMemberAdd refusals", () => {
     const refused = await runRefusedAdd({ docker, calls })
 
     expect(refused.errors).toEqual([
-      'Docker did not say whether a container named "vault-cortex" exists, so nothing was changed. Check that Docker is working, then run the command again.',
+      "Docker did not say which tool runs this install, so the server was not changed. Check that Docker is working, then run the command again.",
     ])
     expect(refused.envUnchanged).toBe(true)
   })
@@ -1575,7 +1607,7 @@ describe("runMemberAdd on a Docker Compose install", () => {
     expect(added.exitCode).toBe(1)
     expect(added.envUnchanged).toBe(true)
     expect(added.scripted.errors).toEqual([
-      `Docker did not say whether a Docker Compose project reads ${added.targetDir}/.env, so nothing was changed. Check that Docker is working, then run the command again.`,
+      "Docker did not say which tool runs this install, so the server was not changed. Check that Docker is working, then run the command again.",
     ])
   })
 })
@@ -2172,6 +2204,35 @@ describe("runMemberRemove", () => {
 
     expect(exitCode).toBe(0)
     expect(readFileSync(envFilePath, "utf8")).toBe(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`))
+  })
+
+  it("says the removal is saved and the person can still sign in when Docker can't list its ports", async () => {
+    const { targetDir, envFilePath } = makeInstall(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`))
+    const { docker, calls } = createMemberDocker({
+      lookups: [runningCli],
+      overrides: { publishedHostPorts: () => undefined },
+    })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberRemove(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(readFileSync(envFilePath, "utf8")).toBe(localEnv("MEMBER_SECRETS="))
+    expect(calls).toEqual(["lookup:vault-cortex", "lookup:vault-cortex"])
+    expect(scripted.errors).toEqual([
+      "Docker did not say which ports its containers publish, so the CLI can't tell whether port 8000 is free.\n" +
+        "Your current server, if any, is still running.\n" +
+        "Check that Docker is working, then run:\n" +
+        `  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    ])
+    expect(scripted.warnings).toEqual([
+      "Removed alex from .env, but the server was not re-created. The old container still runs with the old settings, so alex can still sign in until it is re-created.\n" +
+        `Fix the problem above, then apply the change with:\n  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    ])
   })
 
   it("says the old container still accepts the person when the start stops before removing it", async () => {

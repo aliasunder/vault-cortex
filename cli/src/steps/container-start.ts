@@ -1,4 +1,9 @@
-import type { ContainerState, DockerRunner, PublishedPort } from "../adapters/docker.js"
+import {
+  type ContainerState,
+  type DockerRunner,
+  type InstallContainer,
+  type PublishedPort,
+} from "../adapters/docker.js"
 import { envFile } from "../adapters/env-file.js"
 import { PROBE_TIMEOUT_MS, probeHealth } from "../adapters/health.js"
 import { hostPort } from "../adapters/host-port.js"
@@ -17,16 +22,22 @@ import {
 } from "../rules/health-wait.js"
 import {
   buildContainerRemovalFailedMessage,
+  buildDaemonUnavailableMessage,
   buildDockerRunFailedMessage,
   buildEnvUnquoteFailedMessage,
+  buildPortListUnreadMessage,
   buildPortTakenMessage,
   buildServerAddressMessage,
   buildSetupModeMessage,
+  describeComposeFileStart,
+  describeComposeInstallRefusal,
+  describeOtherStorageRefusal,
   vaultCortexCommand,
   type StartStatus,
 } from "../rules/messages.js"
 import { findConflictingContainer, ownContainerHoldsPort, withoutBrackets } from "../rules/ports.js"
-import { classifyInstanceContainer, type Deployment, type InstanceContainer } from "./deployment.js"
+import type { Deployment } from "./deployment.js"
+import { resolveInstallManager, type InstallManagerAnswer } from "./install-manager.js"
 
 type ContainerStartDeps = { prompts: Prompts; docker: DockerRunner; fetchFn: typeof fetch }
 
@@ -237,19 +248,17 @@ const PORT_RELEASE_WAIT_MS = 2_000
 
 /**
  * Whether a program outside the install holds the host port. The install's
- * own running container publishing the port is the holder a start replaces,
- * and a holder the runtime can't name (its port list failed) is let through.
+ * own running container publishing the port is the holder a start replaces.
  * Anything else gets one more test after a pause.
  */
 const isPortHeldOutsideInstall = async (params: {
   address: string
   port: number
   instanceName: string
-  publishedPorts: ReadonlyArray<PublishedPort> | undefined
+  publishedPorts: ReadonlyArray<PublishedPort>
 }): Promise<boolean> => {
   const { address, port, instanceName, publishedPorts } = params
 
-  if (!publishedPorts) return false
   if (!(await hostPort.isInUse({ address, port }))) return false
   if (ownContainerHoldsPort({ publishedPorts, instanceName, port })) return false
   await pause(PORT_RELEASE_WAIT_MS)
@@ -259,31 +268,49 @@ const isPortHeldOutsideInstall = async (params: {
 /**
  * Refuses a start whose host port is taken, before anything is removed, so
  * the user's current server keeps running:
- * 1. another running container publishes the port on an overlapping address
- *    (Docker's own record, which holds on every runtime and platform);
- * 2. a program outside Docker listens on it (a test listen on this machine).
- * Returns whether the start may go on; a refusal is reported here.
+ * 1. Docker's record of its containers' ports can't be read, so the port could
+ *    be taken;
+ * 2. another running container publishes the port on an overlapping address
+ *    (that record, which holds on every runtime and platform);
+ * 3. a program outside Docker listens on it (a test listen on this machine).
+ * Returns whether the start may go on; a refusal is reported here, and names
+ * `finishCommand` as the command to run once the port problem is fixed.
  */
 const checkPort = async (
-  params: { deployment: Deployment },
+  params: { deployment: Deployment; finishCommand: "upgrade" | "restart" },
   deps: { prompts: Prompts; docker: DockerRunner },
 ): Promise<boolean> => {
-  const { deployment } = params
+  const { deployment, finishCommand } = params
   const { prompts, docker } = deps
   const { instanceName, port, bindAddress, targetDir } = deployment
   const address = withoutBrackets(bindAddress)
   const publishedPorts = docker.publishedHostPorts()
-  const conflictingContainer = publishedPorts
-    ? findConflictingContainer({ publishedPorts, instanceName, port, bindAddress: address })
-    : undefined
+
+  if (!publishedPorts) {
+    prompts.error(buildPortListUnreadMessage({ port, targetDir, finishCommand }))
+    return false
+  }
+  const conflictingContainer = findConflictingContainer({
+    publishedPorts,
+    instanceName,
+    port,
+    bindAddress: address,
+  })
 
   if (conflictingContainer) {
-    prompts.error(buildPortTakenMessage({ port, targetDir, containerName: conflictingContainer }))
+    prompts.error(
+      buildPortTakenMessage({
+        port,
+        targetDir,
+        containerName: conflictingContainer,
+        finishCommand,
+      }),
+    )
     return false
   }
 
   if (await isPortHeldOutsideInstall({ address, port, instanceName, publishedPorts })) {
-    prompts.error(buildPortTakenMessage({ port, targetDir }))
+    prompts.error(buildPortTakenMessage({ port, targetDir, finishCommand }))
     return false
   }
   return true
@@ -345,12 +372,54 @@ const waitAndReport = async (
   return waitOutcome.kind
 }
 
+/** The answers a start goes ahead on; the others end the command. */
+type StartableManager = Extract<InstallManagerAnswer, { kind: "cli" | "compose-file" }>
+
 /**
- * The start sequence every command shares, run after the caller's daemon and
- * instance-container checks:
- * 1. takes the quotes off the .env's values in place, refusing when it cannot,
+ * Checks that the CLI may re-create the install's container, before anything is
+ * pulled, removed or written, and returns undefined after printing a refusal.
+ * The answer holds the container a start then replaces. Whoever starts the
+ * container on a "compose-file" answer prints describeComposeFileStart first.
+ */
+const resolveStartableManager = (
+  deployment: Deployment,
+  deps: { prompts: Prompts; docker: DockerRunner },
+): StartableManager | undefined => {
+  const { prompts } = deps
+  const { mode, instanceName, targetDir } = deployment
+  const manager = resolveInstallManager(deployment, deps)
+
+  if (!manager) return undefined
+
+  switch (manager.kind) {
+    case "cli":
+      return manager
+    // A CLI install can still hold the Compose file of an earlier Compose setup,
+    // or one a CLI before 0.5.0 wrote. Refusing here would block its owner after
+    // every down, so a start goes ahead with a warning.
+    case "compose-file":
+      return manager
+    case "compose":
+    case "compose-labels": {
+      const composeFolder = manager.container?.installFolder?.path
+      prompts.error(describeComposeInstallRefusal({ mode, targetDir, composeFolder }))
+      return undefined
+    }
+    case "other-storage":
+      prompts.error(describeOtherStorageRefusal({ instanceName, mode, targetDir }))
+      return undefined
+    case "docker-unavailable":
+      prompts.error(buildDaemonUnavailableMessage({ daemonStatus: manager.daemonStatus }))
+      return undefined
+  }
+}
+
+/**
+ * The start sequence every command shares, run after the caller has checked
+ * that the CLI may re-create the container:
+ * 1. refuses a taken host port, or one it can't check, before anything changes;
+ * 2. takes the quotes off the .env's values in place, refusing when it cannot,
  *    before anything is removed;
- * 2. refuses a taken host port, before anything is removed;
  * 3. removes the install's own container (the one the caller checked, by
  *    ID), since docker run refuses a name in use;
  * 4. runs a new container from the .env on disk;
@@ -362,14 +431,19 @@ const waitAndReport = async (
 const start = async (
   params: {
     deployment: Deployment
-    instanceContainer: Exclude<InstanceContainer, { kind: "foreign" }>
+    /** The container the caller checked, which the new one replaces. */
+    container: InstallContainer | undefined
     healthWaitLabel?: string
   },
   deps: ContainerStartDeps,
 ): Promise<StartStatus> => {
-  const { deployment, instanceContainer, healthWaitLabel = DEFAULT_HEALTH_WAIT_LABEL } = params
+  const { deployment, container, healthWaitLabel = DEFAULT_HEALTH_WAIT_LABEL } = params
   const { prompts, docker, fetchFn } = deps
   const { mode, instanceName, envFilePath, targetDir } = deployment
+
+  // By now every caller has saved its change or pulled its image, so a restart
+  // is all that is left to run.
+  if (!(await checkPort({ deployment, finishCommand: "restart" }, deps))) return "not-started"
 
   // docker run --env-file keeps quotes as part of a value, so the .env's
   // quoted values are unquoted in place first. This runs before the removal,
@@ -382,19 +456,13 @@ const start = async (
     return "not-started"
   }
 
-  if (!(await checkPort({ deployment }, deps))) return "not-started"
-
-  // `docker rm -f` on a missing container exits non-zero on engines < 23,
-  // so the bare return value can't distinguish "nothing to remove" from a
-  // real failure — only treat removal as failed when a container exists.
-  // Proceeding after a genuine failure would surface as a confusing
-  // "container name already in use" from docker run. The ID is the one the
-  // caller's image check read, so a container another command put under the
-  // name since then is never removed.
-  if (
-    instanceContainer.kind === "own" &&
-    !docker.stopAndRemoveContainer(instanceContainer.containerId)
-  ) {
+  // - Nothing is removed when no container exists, because `docker rm -f` on a
+  //   missing one fails on engines before 23.
+  // - A failed removal stops here, because docker run would then fail with a
+  //   confusing "container name already in use".
+  // - The ID is the one the caller's check read, so a container another command
+  //   put under the name since then is never removed.
+  if (container && !docker.stopAndRemoveContainer(container.id)) {
     prompts.error(buildContainerRemovalFailedMessage(instanceName))
     return "not-started"
   }
@@ -425,29 +493,30 @@ const start = async (
 const SETUP_MODE_OUTRO = "Started — waiting for Obsidian Sync sign-in."
 
 /**
- * Re-creates the install's container without asking: the instance-container
- * check, then the start sequence, then what the user does next. Returns a
+ * Re-creates the install's container without asking: checks that the CLI may
+ * re-create it, then runs the start sequence, then what the user does next. Returns a
  * process exit code:
  * - running: the server's address, then completionWhenRunning's lines; 0;
  * - setup: the sign-in steps and a setup outro; 0, since the next step is the
  *   user's sign-in, not a fix;
  * - any other outcome: only what the start sequence printed; 1.
- * Callers own the daemon check and any image-pull step.
+ * Callers own any image-pull step.
  */
 const recreate = async (
-  params: { deployment: Deployment; completionWhenRunning: { log: string; outro: string } },
+  params: {
+    deployment: Deployment
+    completionWhenRunning: { log: string; outro: string }
+  },
   deps: ContainerStartDeps,
 ): Promise<number> => {
   const { deployment, completionWhenRunning } = params
   const { prompts } = deps
   const { mode, publicUrl, targetDir } = deployment
-  const instanceContainer = classifyInstanceContainer(
-    { instanceName: deployment.instanceName, envFilePath: deployment.envFilePath },
-    deps,
-  )
+  const manager = resolveStartableManager(deployment, deps)
 
-  if (instanceContainer.kind === "foreign") return 1
-  const startStatus = await start({ deployment, instanceContainer }, deps)
+  if (!manager) return 1
+  if (manager.kind === "compose-file") prompts.warn(describeComposeFileStart(targetDir))
+  const startStatus = await start({ deployment, container: manager.container }, deps)
 
   switch (startStatus) {
     case "running":
@@ -466,4 +535,4 @@ const recreate = async (
   }
 }
 
-export const containerStart = { checkPort, start, recreate }
+export const containerStart = { resolveStartableManager, checkPort, start, recreate }

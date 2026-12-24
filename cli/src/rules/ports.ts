@@ -9,22 +9,17 @@ const HIGHEST_PORT = 65535
 /** Host ports that containers on this machine publish, mapped to each container's name. */
 export type PortsInUse = ReadonlyMap<number, string>
 
-/**
- * The port an install asks for: one given by --port, the default, or none
- * known yet, as for a reused install whose .env is in another folder.
- */
-export type PortRequest = { kind: "flag"; port: string } | { kind: "default" } | { kind: "unknown" }
+/** The port an install asks for: one given by --port, or the default. */
+export type PortRequest = { kind: "flag"; port: string } | { kind: "default" }
 
 /**
  * What to do with a port request:
  * - use: write these settings (an empty record keeps the default port);
- * - taken: another container publishes the requested port;
- * - ask: no port is known, so the user picks one.
+ * - taken: another container publishes the requested port.
  */
 export type PortDecision =
   | { kind: "use"; settings: Record<string, string> }
   | { kind: "taken"; port: string; containerName: string }
-  | { kind: "ask" }
 
 /**
  * Plain digits with no leading zero, in the TCP port range. Number() coercion
@@ -170,8 +165,6 @@ export const decidePort = (params: {
   const { request, portsInUse } = params
 
   switch (request.kind) {
-    case "unknown":
-      return { kind: "ask" }
     case "default": {
       const containerName = portsInUse.get(DEFAULT_PORT)
 

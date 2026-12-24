@@ -2,11 +2,22 @@ import type { DockerRunner } from "../adapters/docker.js"
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { applyPickedSettings } from "../rules/env-edits.js"
-import { buildSettingsSavedWithoutRuntimeMessage, vaultCortexCommand } from "../rules/messages.js"
-import { portsOfOtherContainers } from "../rules/ports.js"
+import {
+  buildSettingsSavedWithoutRuntimeMessage,
+  describeComposeFileConfigureRefusal,
+  describeComposeInstallRefusal,
+  describeOtherStorageRefusal,
+  vaultCortexCommand,
+} from "../rules/messages.js"
 import { containerStart } from "../steps/container-start.js"
-import { requireInitializedDir, resolveDeployment } from "../steps/deployment.js"
+import {
+  requireInitializedDir,
+  resolveDeployment,
+  type InitializedDir,
+} from "../steps/deployment.js"
+import { resolveInstallManager } from "../steps/install-manager.js"
 import { askOptionalSettings } from "../steps/optional-settings.js"
+import { readPortsOfOtherContainers } from "../steps/port-prompt.js"
 
 export type ConfigureFlags = {
   dir?: string
@@ -19,11 +30,54 @@ export type ConfigureDeps = {
 }
 
 /**
+ * Whether configure may save to the install's .env, or undefined after
+ * reporting why not:
+ * - on any sign that Compose runs the install it refuses, because configure
+ *   accepts values Compose reads differently, such as a folder named "Work #1";
+ * - a container on other storage would lose its data at the restart that
+ *   applies the settings;
+ * - with Docker unavailable and no Compose file in the folder it saves, and
+ *   `dockerAnswers` is false.
+ */
+const resolveSavePermission = (
+  initialized: InitializedDir,
+  deps: { prompts: Prompts; docker: DockerRunner },
+): { dockerAnswers: boolean } | undefined => {
+  const { prompts } = deps
+  const { targetDir, mode, instanceName } = initialized
+  const manager = resolveInstallManager(initialized, deps)
+
+  if (!manager) return undefined
+
+  switch (manager.kind) {
+    case "cli":
+      return { dockerAnswers: true }
+    case "docker-unavailable":
+      if (!manager.folderHoldsComposeFile) return { dockerAnswers: false }
+      prompts.error(describeComposeFileConfigureRefusal({ mode, targetDir }))
+      return undefined
+    case "compose-file":
+      prompts.error(describeComposeFileConfigureRefusal({ mode, targetDir }))
+      return undefined
+    case "compose":
+    case "compose-labels": {
+      const composeFolder = manager.container?.installFolder?.path
+      prompts.error(describeComposeInstallRefusal({ mode, targetDir, composeFolder }))
+      return undefined
+    }
+    case "other-storage":
+      prompts.error(describeOtherStorageRefusal({ instanceName, mode, targetDir }))
+      return undefined
+  }
+}
+
+/**
  * Interactively changes optional settings in an existing deployment's .env,
  * then offers to re-create the container so the new values take effect (the
  * env-file is only read at container creation). A stopped daemon or a declined
  * restart still exits 0 with the settings saved and a restart hint printed. An
- * accepted restart that fails exits 1, with the settings still saved.
+ * accepted restart that fails exits 1, with the settings still saved. An
+ * install the CLI does not run is refused before the first question.
  */
 export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): Promise<number> => {
   const { prompts, docker, fetchFn } = deps
@@ -36,9 +90,13 @@ export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): 
 
   if (!initialized) return 1
   const { targetDir, envFilePath, envContent, mode, instanceName } = initialized
-  const daemonRunning = docker.daemonStatus() === "running"
-  const publishedPorts = daemonRunning ? (docker.publishedHostPorts() ?? []) : []
-  const portsInUse = portsOfOtherContainers(publishedPorts, instanceName)
+  const savePermission = resolveSavePermission(initialized, deps)
+
+  if (!savePermission) return 1
+  const portsInUse = readPortsOfOtherContainers(
+    { instanceName, dockerAnswers: savePermission.dockerAnswers },
+    docker,
+  )
   const pickedSettings = await askOptionalSettings({ mode, envContent, portsInUse }, prompts)
 
   if (Object.keys(pickedSettings).length === 0) {
