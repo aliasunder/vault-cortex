@@ -217,7 +217,7 @@ Hybrid search fuses the keyword and vector rankings via Reciprocal Rank Fusion, 
 
 All models run locally (~59MB total, no external API). Set `EMBEDDING_ENABLED=false` for keyword-only search, or `RERANK_MODE=none` to skip reranking for lower latency.
 
-The embedding model and the reranker are trained on English. For a vault in another language, choose another embedding model with `EMBEDDING_MODEL` and turn the reranker off; the [local](./deploy/local/README.md#search-in-another-language) and [remote](./deploy/remote/README.md#search-in-another-language) guides have the steps.
+The default embedding model and reranker are trained on English. For a vault in another language, choose another embedding model with `EMBEDDING_MODEL`, then either another reranker with `RERANKER_MODEL` or no reranking with `RERANK_MODE=none`; the [local](./deploy/local/README.md#search-in-another-language) and [remote](./deploy/remote/README.md#search-in-another-language) guides have the steps.
 
 See [ARCHITECTURE.md → Hybrid Search](./ARCHITECTURE.md#hybrid-search) for model details, blend weights, and the full pipeline breakdown.
 
@@ -282,7 +282,7 @@ Your notes embed screenshots, reference architecture diagrams, and link out to c
 
 Search does not cover all of a big file, so a phrase far into a long CSV, log or PDF can be missed even though the agent can open the file and read it all. Each kind of search covers this much of a file's text:
 
-- **Keyword search** — the first 100 KiB. When no file in your vault matches by name or in that first 100 KiB, keyword search goes on to the first 4 MiB of every file except a PDF. There it matches only when your words sit close together, within about a sentence or one CSV row
+- **Keyword search** — the first 100 KiB. When no file in your vault matches by name or in that first 100 KiB, keyword search goes on to the first 4 MiB of every file. There it matches only when your words sit close together, within about a sentence or one CSV row
 - **Search by meaning** — the first 100 KiB
 
 A scanned PDF with no text layer is found by name only, and so is a PDF over `MAX_FILE_BYTES` (50 MiB by default), the size above which the server refuses to read any file. Every file, images and videos included, is found by the words in its name.

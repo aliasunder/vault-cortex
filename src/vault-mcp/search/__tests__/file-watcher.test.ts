@@ -28,6 +28,7 @@ import {
   createHeldPdfExtractor,
   createInProcessPdfExtractor,
   unusedPdfExtractor,
+  createTestPdfExtractor,
 } from "../../../__tests__/helpers/pdf-extractor.js"
 import { atomicWriteFile } from "../../vault-operations/vault-filesystem.js"
 import { logger } from "../../../logger.js"
@@ -1647,17 +1648,190 @@ describe("file watcher — obsolete events and embedding queues", () => {
       expect(extractForIndex).toHaveBeenCalledTimes(2)
       expect(extractForIndex).toHaveBeenNthCalledWith(
         1,
-        { path: "edited.pdf", coalesce: true },
+        { path: "edited.pdf", firstPage: 1, coalesce: true },
         logger,
       )
       expect(extractForIndex).toHaveBeenNthCalledWith(
         2,
-        { path: "edited.pdf", coalesce: true },
+        { path: "edited.pdf", firstPage: 1, coalesce: true },
         logger,
       )
       expect(warnSpy).not.toHaveBeenCalled()
     },
   )
+
+  /** A controlled watcher whose PDFs go through the real extractor and its child. Returns the reads
+   *  finished so far, in order. */
+  const createWatcherWithRealExtractor = async (onRequest?: (request: string) => void) => {
+    const finishedReads: string[] = []
+    // The extractor needs the vault the watcher creates; no read is requested before both exist
+    let realExtractor: PdfExtractor = unusedPdfExtractor
+    const controlledWatcher = await createControlledWatcher(undefined, {
+      pdfExtractor: {
+        ...unusedPdfExtractor,
+        extractForIndex: async (params, requestLogger) => {
+          const reading = realExtractor.extractForIndex(params, requestLogger)
+          const request = `${params.path} from ${params.firstPage}`
+          onRequest?.(request)
+          const extraction = await reading
+          finishedReads.push(request)
+          return extraction
+        },
+      },
+    })
+    realExtractor = createTestPdfExtractor(controlledWatcher.testVault)
+    return { ...controlledWatcher, finishedReads }
+  }
+
+  it(
+    "finds a phrase late in a long PDF added while the server runs, through the real child",
+    { timeout: 20_000 },
+    async () => {
+      const { buildLongTextPdf } = await import("../../obsidian-markdown/__tests__/pdf-fixture.js")
+      const { testVault, search, database, fire } = await createWatcherWithRealExtractor()
+      // Pages 1 to 13 fill the 100 KiB search row; the marker is on page 28 of 30
+      const lastLines = Array.from({ length: 30 }, (_, pageIndex) => {
+        return pageIndex === 27 ? "lateamethyst marker" : `end of page ${pageIndex + 1}`
+      })
+      await writeFile(join(testVault, "Manual.pdf"), buildLongTextPdf(lastLines))
+
+      await fire("add", "Manual.pdf")
+      await vi.waitFor(async () => {
+        expect(await hybridSearchPaths(search, "lateamethyst marker")).toEqual(["Manual.pdf"])
+      }, 10_000)
+
+      const [searchRow] = database
+        .prepare<[], { content: string }>("SELECT content FROM file_content")
+        .all()
+      expect(Buffer.byteLength(searchRow?.content ?? "")).toBe(102_400)
+      expect(searchRow?.content).not.toContain("lateamethyst")
+    },
+  )
+
+  it(
+    "serves a new PDF's first read before waiting later pages, which long PDFs read in turn",
+    { timeout: 20_000 },
+    async () => {
+      const { buildLongTextPdf, buildMinimalPdf } =
+        await import("../../obsidian-markdown/__tests__/pdf-fixture.js")
+      // Each add starts when the request beside it is made: B.pdf's first read then waits behind
+      // A.pdf's, and Short.pdf's goes ahead of B.pdf's later pages
+      const addOnRequest = new Map([
+        ["A.pdf from 1", "B.pdf"],
+        ["B.pdf from 14", "Short.pdf"],
+      ])
+      const { testVault, fire, finishedReads } = await createWatcherWithRealExtractor((request) => {
+        const nextPdf = addOnRequest.get(request)
+
+        if (nextPdf) void fire("add", nextPdf)
+      })
+      const lastLines = Array.from({ length: 30 }, (_, pageIndex) => `end of ${pageIndex + 1}`)
+      await writeFile(join(testVault, "A.pdf"), buildLongTextPdf(lastLines))
+      await writeFile(join(testVault, "B.pdf"), buildLongTextPdf(lastLines))
+      await writeFile(join(testVault, "Short.pdf"), buildMinimalPdf())
+
+      await fire("add", "A.pdf")
+      await vi.waitFor(() => expect(finishedReads).toHaveLength(7), 15_000)
+
+      const isLongPdfRead = (read: string): boolean => read !== "Short.pdf from 1"
+      expect(finishedReads.filter(isLongPdfRead)).toEqual([
+        "A.pdf from 1",
+        "B.pdf from 1",
+        "A.pdf from 14",
+        "B.pdf from 14",
+        "A.pdf from 27",
+        "B.pdf from 27",
+      ])
+      // Short.pdf's read is requested after B.pdf's later one. Whether A.pdf's has started by then
+      // depends on timing, so its place against that read is left open.
+      expect(finishedReads.indexOf("Short.pdf from 1")).toBeLessThan(
+        finishedReads.indexOf("B.pdf from 14"),
+      )
+    },
+  )
+
+  it("indexes the next new file while a long PDF's later pages are still being read", async () => {
+    const laterRead = Promise.withResolvers<PdfIndexExtraction>()
+    const extractForIndex = vi.fn<PdfExtractor["extractForIndex"]>(async ({ firstPage }) => {
+      if (firstPage > 1) return laterRead.promise
+      return { status: "extracted", result: { text: "first pages", totalPages: 60, nextPage: 20 } }
+    })
+    const { testVault, search, database, fire } = await createControlledWatcher(undefined, {
+      pdfExtractor: { ...unusedPdfExtractor, extractForIndex },
+    })
+    const deepTexts = () => database.prepare("SELECT content FROM file_content_deep_fts").all()
+    await writeFile(join(testVault, "Long.pdf"), "controlled PDF bytes")
+    await writeFile(join(testVault, "note.md"), "amber note\n")
+
+    await fire("add", "Long.pdf")
+    await fire("add", "note.md")
+    expect(search.fullTextSearch({ query: "amber" }, logger).map((hit) => hit.path)).toEqual([
+      "note.md",
+    ])
+    await vi.waitFor(() => expect(extractForIndex).toHaveBeenCalledTimes(2))
+    expect(deepTexts()).toEqual([])
+
+    laterRead.resolve({ status: "extracted", result: { text: "later pages", totalPages: 60 } })
+    await vi.waitFor(() => expect(deepTexts()).toEqual([{ content: "later pages" }]))
+  })
+
+  it("asks for no later page when a new PDF's first read alone fills 4 MiB", async () => {
+    // Exactly 4 MiB, the most one read returns: about a third of that counted in characters
+    const firstRead = `${"•".repeat(1_398_101)}!`
+    const extractForIndex = vi.fn<PdfExtractor["extractForIndex"]>(async () => {
+      return { status: "extracted", result: { text: firstRead, totalPages: 60, nextPage: 2 } }
+    })
+    const debugSpy = vi.spyOn(logger, "debug")
+    onTestFinished(() => debugSpy.mockRestore())
+    const { testVault, fire } = await createControlledWatcher(undefined, {
+      pdfExtractor: { ...unusedPdfExtractor, extractForIndex },
+    })
+    await writeFile(join(testVault, "Huge page.pdf"), "controlled PDF bytes")
+
+    await fire("add", "Huge page.pdf")
+    // Logged once reading on in the PDF ends, which no caller waits for
+    await vi.waitFor(() => {
+      expect(debugSpy).toHaveBeenCalledWith("read a PDF's later pages", {
+        path: "Huge page.pdf",
+        textBytes: 4_194_304,
+      })
+    })
+
+    expect(extractForIndex).toHaveBeenCalledExactlyOnceWith(
+      { path: "Huge page.pdf", firstPage: 1, coalesce: true },
+      logger,
+    )
+  })
+
+  it("drops a long PDF's later text once the PDF is replaced by a short one", async () => {
+    const extractForIndex = vi
+      .fn<PdfExtractor["extractForIndex"]>()
+      .mockResolvedValueOnce({
+        status: "extracted",
+        result: { text: "long first pages", totalPages: 60, nextPage: 20 },
+      })
+      .mockResolvedValueOnce({
+        status: "extracted",
+        result: { text: "long later pages", totalPages: 60 },
+      })
+      .mockResolvedValueOnce({ status: "extracted", result: { text: "short", totalPages: 1 } })
+    const { testVault, database, fire } = await createControlledWatcher(undefined, {
+      pdfExtractor: { ...unusedPdfExtractor, extractForIndex },
+    })
+    const deepTexts = () => database.prepare("SELECT content FROM file_content_deep_fts").all()
+    await writeFile(join(testVault, "Report.pdf"), "long PDF bytes")
+    await fire("add", "Report.pdf")
+    await vi.waitFor(() => expect(deepTexts()).toEqual([{ content: "long later pages" }]))
+
+    await writeFile(join(testVault, "Report.pdf"), "short PDF")
+    await fire("change", "Report.pdf")
+
+    expect(database.prepare("SELECT path, content FROM file_content").all()).toEqual([
+      { path: "Report.pdf", content: "short" },
+    ])
+    expect(deepTexts()).toEqual([])
+    expect(extractForIndex).toHaveBeenCalledTimes(3)
+  })
 
   it("keeps a watched PDF whose extraction was cancelled filename-only without warning", async () => {
     const extractForIndex = vi
@@ -1674,7 +1848,7 @@ describe("file watcher — obsolete events and embedding queues", () => {
     await fire("change", "cancelled.pdf")
 
     expect(extractForIndex).toHaveBeenCalledExactlyOnceWith(
-      { path: "cancelled.pdf", coalesce: true },
+      { path: "cancelled.pdf", firstPage: 1, coalesce: true },
       logger,
     )
     expect(warnSpy).not.toHaveBeenCalled()
@@ -1707,7 +1881,7 @@ describe("file watcher — obsolete events and embedding queues", () => {
     await fire("add", "bounded.PDF")
 
     expect(extractForIndex).toHaveBeenCalledExactlyOnceWith(
-      { path: "bounded.PDF", coalesce: true },
+      { path: "bounded.PDF", firstPage: 1, coalesce: true },
       logger,
     )
     expect(database.prepare("SELECT path, content FROM file_content").all()).toEqual([

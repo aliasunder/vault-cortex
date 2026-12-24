@@ -57,7 +57,8 @@ These change only in a major release:
 - **Settings** — environment variable names, their accepted values, what
   each value does, and their defaults, except that a numeric limit's
   default may rise, `SYNC_FILE_TYPES`'s default may gain a file type, and
-  the default embedding model may change, as "Not covered" says
+  the default embedding model and reranker may change, as "Not covered"
+  says
 - **Deployment contract** — the image name, its Docker Hub mirror and the
   tags (`:latest` is the server alone, `:remote` bundles Obsidian Sync,
   `:vX.Y.Z` and `:vX.Y.Z-remote` pin a release), the container's port
@@ -91,10 +92,11 @@ These may change in any release:
   worked before; lowering one is a breaking change
 - Adding a file type to `SYNC_FILE_TYPES`'s default, because every file
   that synced before still syncs; removing one is a breaking change
-- The defaults of `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS`,
-  `EMBEDDING_QUERY_PREFIX` and `EMBEDDING_PASSAGE_PREFIX`, which change
-  together with the default embedding model; a value you set yourself stays
-  in use
+- The defaults of the settings that choose a search model (a value you set
+  yourself stays in use):
+  - `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS`, `EMBEDDING_QUERY_PREFIX` and
+    `EMBEDDING_PASSAGE_PREFIX` change together with the default embedding model
+  - `RERANKER_MODEL` and `RERANKER_DTYPE` change with the default reranker
 - Log format and log fields
 - Internal module layout and the search index's schema. The server updates
   the index's schema itself when it starts, so a schema change needs nothing

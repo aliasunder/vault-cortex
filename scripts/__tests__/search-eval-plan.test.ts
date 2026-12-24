@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { describe, expect, it, onTestFinished } from "vitest"
+import { setTimeout as delay } from "node:timers/promises"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
 import {
   assertHealthyEvalResult,
   countUnexpectedFilesInWindow,
@@ -10,9 +11,13 @@ import {
   rankWithinMaxRank,
   rankOfFirstExpected,
   resolveEvalRunPlan,
+  searchUntilReranked,
 } from "../search-eval-plan.js"
 import type { JudgmentQuery } from "../search-eval-plan.js"
 import type { HybridSearchResult, SearchResult } from "../../src/vault-mcp/search/search-index.js"
+
+// Lets the searchUntilReranked tests replace the pause between two searches.
+vi.mock("node:timers/promises", { spy: true })
 
 // Test-owned copy of the marker name the snapshot module writes.
 const SNAPSHOT_MARKER = ".search-eval-snapshot"
@@ -643,6 +648,74 @@ const searchResultAt = (path: string, kind: "note" | "file"): SearchResult => {
     kind,
   }
 }
+
+describe("searchUntilReranked", () => {
+  /** Makes the pause between searches end at once. */
+  const stubPause = () => {
+    const pause = vi.mocked(delay).mockResolvedValue(undefined)
+    onTestFinished(() => {
+      pause.mockRestore()
+    })
+    return pause
+  }
+
+  it("returns a reranked first search without pausing or searching again", async () => {
+    const pause = stubPause()
+    const runSearch = vi
+      .fn()
+      .mockRejectedValue(new Error("searched again after a reranked result"))
+      .mockResolvedValueOnce({ attempt: 1, reranked: true })
+
+    expect(await searchUntilReranked(runSearch)).toEqual({ attempt: 1, reranked: true })
+    expect(runSearch).toHaveBeenCalledTimes(1)
+    expect(pause).not.toHaveBeenCalled()
+  })
+
+  it("repeats the search until its results come back reranked, a second apart", async () => {
+    const pause = stubPause()
+    const runSearch = vi
+      .fn()
+      .mockRejectedValue(new Error("searched again after a reranked result"))
+      .mockResolvedValueOnce({ attempt: 1, reranked: false })
+      .mockImplementationOnce(async () => {
+        // This assertion fails when the second search starts before the first pause has ended.
+        expect(pause).toHaveResolvedTimes(1)
+        return { attempt: 2, reranked: false }
+      })
+      .mockImplementationOnce(async () => {
+        // This assertion fails when the third search starts before the second pause has ended.
+        expect(pause).toHaveResolvedTimes(2)
+        return { attempt: 3, reranked: true }
+      })
+
+    expect(await searchUntilReranked(runSearch)).toEqual({ attempt: 3, reranked: true })
+    expect(runSearch).toHaveBeenCalledTimes(3)
+    expect(pause).toHaveBeenCalledTimes(2)
+    expect(pause).toHaveBeenNthCalledWith(1, 1_000)
+    expect(pause).toHaveBeenNthCalledWith(2, 1_000)
+  })
+
+  it("repeats the search for two minutes, then returns the last one without a reranked result", async () => {
+    stubPause()
+    // Each fake search moves the mocked performance.now(), so the test does not wait two real
+    // minutes.
+    const clock = vi.spyOn(performance, "now").mockReturnValue(0)
+    onTestFinished(() => clock.mockRestore())
+    const runSearch = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        clock.mockReturnValue(119_999)
+        return { attempt: 1, reranked: false }
+      })
+      .mockImplementationOnce(async () => {
+        clock.mockReturnValue(120_000)
+        return { attempt: 2, reranked: false }
+      })
+
+    expect(await searchUntilReranked(runSearch)).toEqual({ attempt: 2, reranked: false })
+    expect(runSearch).toHaveBeenCalledTimes(2)
+  })
+})
 
 describe("assertHealthyEvalResult", () => {
   const firstResult = searchResultAt("Reference/first.md", "note")

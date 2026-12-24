@@ -130,9 +130,22 @@ EMBEDDING_ENABLED=true
 # position-aware score blending, adding about 0.2 to 2 seconds per
 # search on a two-core server.
 # "none" skips reranking for lower latency, and suits a vault in another
-# language, because the reranker is trained on English.
-# Only takes effect when EMBEDDING_ENABLED=true.
+# language, because the default reranker is trained on English.
+# RERANK_MODE only takes effect when EMBEDDING_ENABLED=true.
 RERANK_MODE=blended
+
+# Reranker model. The default is trained on English; for a vault in another
+# language, see
+# https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#rerank-in-another-language
+#   RERANKER_MODEL  a Hugging Face model id, owner/name
+#   RERANKER_DTYPE  the precision of the model's weights. q8 downloads
+#                   onnx/model_quantized.onnx, and fp32 downloads
+#                   onnx/model.onnx. Use fp32 when the model has no
+#                   onnx/model_quantized.onnx. Valid values: fp32, fp16, q8,
+#                   int8, uint8, q4, bnb4, q4f16.
+# RERANKER_MODEL and RERANKER_DTYPE only take effect when RERANK_MODE=blended.
+# RERANKER_MODEL=Xenova/ms-marco-MiniLM-L-6-v2
+# RERANKER_DTYPE=q8
 
 # Enable or disable the memory layer (default: true).
 # Set to false to hide memory tools and skip memory-folder creation.
@@ -369,9 +382,22 @@ EMBEDDING_ENABLED=true
 # position-aware score blending, adding about 0.2 to 2 seconds per
 # search on a two-core server.
 # "none" skips reranking for lower latency, and suits a vault in another
-# language, because the reranker is trained on English.
-# Only takes effect when EMBEDDING_ENABLED=true.
+# language, because the default reranker is trained on English.
+# RERANK_MODE only takes effect when EMBEDDING_ENABLED=true.
 RERANK_MODE=blended
+
+# Reranker model. The default is trained on English; for a vault in another
+# language, see
+# https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#rerank-in-another-language
+#   RERANKER_MODEL  a Hugging Face model id, owner/name
+#   RERANKER_DTYPE  the precision of the model's weights. q8 downloads
+#                   onnx/model_quantized.onnx, and fp32 downloads
+#                   onnx/model.onnx. Use fp32 when the model has no
+#                   onnx/model_quantized.onnx. Valid values: fp32, fp16, q8,
+#                   int8, uint8, q4, bnb4, q4f16.
+# RERANKER_MODEL and RERANKER_DTYPE only take effect when RERANK_MODE=blended.
+# RERANKER_MODEL=Xenova/ms-marco-MiniLM-L-6-v2
+# RERANKER_DTYPE=q8
 
 # Windows bind-mount mode (default: false).
 # Set to true when your vault is on a Windows drive (Docker Desktop).
@@ -420,6 +446,7 @@ UPLOAD_LINKS_ENABLED=false
 # Run the server in read-only mode (default: false).
 # Set to true to hide every tool that changes the vault — clients can only
 # read and search. The memory folder is not auto-created in this mode.
+# Always on when SYNC_MODE is pull-only or mirror-remote.
 READONLY_MODE=false
 # Hide individual tools by name, comma-separated (default: none hidden).
 # Names match the README tools table: https://github.com/aliasunder/vault-cortex#tools
@@ -559,9 +586,11 @@ DEVICE_NAME=vault-cortex
 CONFLICT_STRATEGY=merge
 
 # Sync direction: bidirectional | pull-only | mirror-remote (default: bidirectional).
-# 'pull-only': edits made on the server stay on the server and are never uploaded;
-# 'mirror-remote': Obsidian Sync overwrites edits made on the server, so the
-# server always matches your vault.
+# 'pull-only': the server receives changes and never uploads any;
+# 'mirror-remote': the same, and Obsidian Sync also undoes any change made to
+# the server's copy by hand.
+# In both one-way modes, every tool that changes the vault is hidden, whatever
+# READONLY_MODE says.
 # An invalid value stops the container at boot.
 SYNC_MODE=bidirectional
 
@@ -578,12 +607,12 @@ SYNC_EXCLUDED_FOLDERS=
 # HTML, script and other UTF-8 files Vault Cortex reads and writes, plus
 # archives and office files it stores but can't read. SVG syncs as "image",
 # and notes, canvases, and bases always sync.
-# While this list includes "unsupported", the server uploads these files, the
-# ones an agent writes included. Other devices send and receive them only with
-# "Sync all other types" turned on in their own Sync settings, so turn it on
-# for every device that holds or should receive them. To stop syncing them,
-# set SYNC_FILE_TYPES=image,audio,video,pdf; the copies already on the server
-# stay.
+# While this list includes "unsupported", the server uploads these files in
+# two-way sync, the ones an agent writes included. Other devices send and
+# receive them only with "Sync all other types" turned on in their own Sync
+# settings, so turn it on for every device that holds or should receive them.
+# To stop syncing them, set SYNC_FILE_TYPES=image,audio,video,pdf; the copies
+# already on the server stay.
 # A value with an invalid entry is skipped whole, with a warning in the logs,
 # and only image,audio,video,pdf sync.
 SYNC_FILE_TYPES=

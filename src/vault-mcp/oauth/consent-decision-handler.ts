@@ -52,8 +52,8 @@ export const createConsentDecisionHandler = ({
     //   can never grant access.
     // - A denial is answered here, never by a redirect to the client's
     //   registered address. A denial needs no token and anyone can register an
-    //   address, so a page that submits this form could otherwise send a
-    //   visitor from this server's domain to any site.
+    //   address, so a link to /authorize and a click on Deny would otherwise
+    //   send a visitor from this server's domain to any site.
     if (action !== "approve") {
       consentLogger.info("oauth_consent_denied_by_user")
       oauthProvider.denyRequest(requestId)

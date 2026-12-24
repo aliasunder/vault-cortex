@@ -179,6 +179,8 @@ These effects are by design:
 
 - `READONLY_MODE=true` hides every vault-writing tool at registration
   time — clients never see a write surface, not even to be rejected.
+- `SYNC_MODE=pull-only` and `mirror-remote` (remote image) turn read-only
+  mode on too, whatever `READONLY_MODE` says.
 - The memory template bootstrap (the one server-initiated vault write)
   is also skipped; only infrastructure writes outside the vault (search
   index, OAuth database) remain.
@@ -260,9 +262,8 @@ The server, and the `:remote` image's setup mode, set these headers:
   pauses 5 seconds, so a slower Obsidian app can still delete the note or file
   on every device; Sync's version history keeps it
 - First-sync gate (remote image): the init chain runs Obsidian Sync to
-  completion before the server starts, so in two-way sync memory bootstrap
-  can never race an incoming sync (`pull-only` and `mirror-remote` never
-  upload its templates)
+  completion before the server starts, so memory bootstrap can never race an
+  incoming sync
 - Sync-state vault guard (remote image): the Sync client's own device
   record of locally held files is read before any sync attempt. If the
   record lists files but the vault volume has no content (notes or
@@ -372,8 +373,10 @@ The server, and the `:remote` image's setup mode, set these headers:
   memory and time, not code execution: it runs as the server's user
 - Image decoding uses only libvips' JPEG, PNG, GIF and WebP loaders,
   whatever a file's name; a file in another format fails as undecodable
-- Index extraction stops at 100 KiB of text or 500 pages per PDF and
-  starts after the HTTP server listens
+- Index extraction stops at 4 MiB of text or 2,000 pages per PDF and
+  starts after the HTTP server listens. A long PDF is read in several
+  requests, each under the deadline above, and a tool read waits behind at
+  most one of them
 
 ### Container hardening
 
@@ -409,7 +412,7 @@ other client with 503. The page has these protections:
   check by a random single-use id that only a token-checked sign-in
   receives
 - **Rate-limited** — 5 requests per minute per client IP (an IPv6 client
-  by its /56), the same budget as the OAuth endpoints
+  by its /56), the same limit as each OAuth endpoint
 - **Credentials are never stored or logged** — the Obsidian email and
   password go to Obsidian's API once; for a two-factor account they wait
   in memory for the code (5-minute expiry, single use) and are never
@@ -434,9 +437,8 @@ other client with 503. The page has these protections:
 ### OAuth consent requests
 
 `/authorize` and its consent form need no sign-in, so the server names the
-destination before approval, bounds the consent requests it holds and the
-submissions it accepts while the owner decides, and never redirects on an
-error:
+destination before approval, bounds the consent requests it holds, and never
+redirects on an error:
 
 - **Disclosed before approval** — the page shows the scheme and host of the
   client's redirect address (the whole address when it has no host), which is
@@ -448,20 +450,9 @@ error:
   expired ones
 - **Size-capped** — a request that would take over 8 KB of JSON to hold is
   refused with `invalid_request`
-- **Rate-limited** — 5 requests per minute per client IP (an IPv6 client
-  by its /56). The rate limit is what bounds how many requests are held,
-  so it is only as strong as the client IP: set `TRUST_PROXY_HOPS` and
-  `TRUST_FORWARDED_HOPS` above 0 only for a proxy that writes those headers,
-  and `TRUST_CDN_CLIENT_IP_HEADER` only where a CDN that overwrites
-  `CDN-Client-IP` is the only way to reach the server. Someone who shares
-  the owner's IP or proxy can keep using up the limit, and the owner can't sign
-  in while they do; `/mcp` is unaffected
-- **Submission guessing is rate-limited** — `POST /oauth/decide` allows 5
-  submissions per minute per client IP (an IPv6 client by its /56), bounding
-  guesses of `MCP_AUTH_TOKEN` and of every member secret. The
-  server refuses to start with a member secret under 32 characters, or with
-  member secrets and an `MCP_AUTH_TOKEN` under 32 characters, which signs every
-  access token
+- **Rate-limited** — `/authorize`'s rate limit ([OAuth rate
+  limits](#oauth-rate-limits)) bounds how many requests each client IP can have
+  held
 - **Errors never redirect** — a malformed authorization request (a wrong
   `response_type`, a missing PKCE challenge, a `resource` naming another
   server, parameters over the cap) is answered with a 400 on the server,
@@ -474,21 +465,47 @@ error:
   cannot be tricked by another server it uses into sending that server a code
   this one issued (a mix-up attack)
 
+### OAuth rate limits
+
+`/authorize`, `/token`, `/register`, `/revoke` and the consent form
+(`POST /oauth/decide`) each allow 5 requests per minute per client IP (an IPv6
+client by its /56):
+
+- **Guesses are bounded** — on the consent form, the limit bounds guesses of
+  `MCP_AUTH_TOKEN` and of every member secret. The server refuses to start with
+  a member secret under 32 characters, or with member secrets and an
+  `MCP_AUTH_TOKEN` under 32 characters, which signs every access token
+- **Only as strong as the client IP** — set `TRUST_PROXY_HOPS` and
+  `TRUST_FORWARDED_HOPS` above 0 only for a proxy that writes those headers,
+  and `TRUST_CDN_CLIENT_IP_HEADER` only where a CDN that overwrites
+  `CDN-Client-IP` is the only way to reach the server
+- **Shared by everyone at that IP** — someone who shares the owner's IP or proxy
+  can keep using up the limit, and the owner can't sign in while they do; `/mcp`
+  is unaffected
+- **Another site's page gets a share** — a page in the owner's browser uses the
+  owner's IP. The server recognizes its requests by browser headers, gives such
+  pages 2 of the 5 between them, and refuses them on the consent form. The page
+  can still block the owner at `/authorize`:
+  - after the owner clicks on it
+  - when the browser does not report the owner's click to sign in (Safari never
+    does)
+  - over plain http, except `localhost`
+
 ### MCP endpoint
 
 - **Origin is checked** — a `/mcp` request that carries an `Origin` header
   other than `PUBLIC_URL`'s origin is refused with 403 before the token is
   checked, as the MCP Streamable HTTP specification requires. MCP clients
   send no `Origin`; a browser page on another site does, so a page cannot
-  reach a local install through DNS rebinding with a token it holds
+  call a tool on a local install through DNS rebinding with a token it holds
 - **Failed sign-ins are rate-limited only for a short token** — when
-  `MCP_AUTH_TOKEN` is under 32 characters, once one client IP (an IPv6
-  client by its /56) has 30 requests in a minute answered 401 or still
-  unanswered, that IP gets 429 for the rest of that minute, valid tokens
-  included. The server also warns at boot about a short token. A generated
-  token (every install guide makes one of 256 random bits) cannot be guessed,
-  so the limiter stays off and no one sharing the owner's IP or proxy can
-  lock the owner's clients out
+  `MCP_AUTH_TOKEN` is under 32 characters, once 30 requests with a token from
+  one client IP (an IPv6 client by its /56) are answered 401 or still unanswered
+  in a minute, that IP gets 429 for the rest of that minute, valid tokens
+  included. A request without a token guesses nothing and is not counted. The
+  server also warns at boot about a short token. A generated token (every install
+  guide makes one of 256 random bits) cannot be guessed, so the limiter stays off
+  and no one sharing the owner's IP or proxy can lock the owner's clients out
 - **Sessions expire and stay with their sign-in** — an MCP session idle for
   24 hours closes, and the server keeps at most 300 open, closing the least
   recently used one when a new session starts; a closed session's client gets
@@ -565,8 +582,8 @@ accepts a sign-in already made whether the setting is `true` or `false`.
   `request body too large`, and a registration whose stored JSON would
   exceed 9 KB with `invalid_client_metadata`; real clients store under
   500 bytes
-- **Rate-limited** — 5 registrations per minute per client IP (an IPv6
-  client by its /56), the same limit and key as `/authorize`
+- **Rate-limited** — `/register`'s rate limit ([OAuth rate
+  limits](#oauth-rate-limits)) bounds how fast registrations arrive
 - **Swept** — a registration that has not signed in within an hour is
   deleted at the next boot or registration. Consent follows registration
   within minutes, and a consent request and an authorization code each live

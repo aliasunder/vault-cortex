@@ -1,10 +1,12 @@
 // The search eval's logic that other modules import: the judgment file
-// schema, the health check and scoring of each search, and the CLI's run
-// plan. scripts/search-eval.ts and the embedding tests both import it.
+// schema, the wait for the reranker to load, the health check and scoring of
+// each search, and the run plan of scripts/search-eval.ts. That script and the
+// embedding tests both import this file.
 
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
+import { setTimeout as delay } from "node:timers/promises"
 import { z } from "zod"
 import { isHarnessSnapshot } from "./search-eval-snapshot.js"
 import { caseFoldPath } from "../src/utils/case-fold-path.js"
@@ -77,6 +79,32 @@ export const judgmentFileSchema = z.strictObject({
 export type JudgmentQuery = z.infer<typeof judgmentQuerySchema>
 
 export type EvalSearchProblem = { level: "warn" | "error"; message: string }
+
+/** How long searchUntilReranked waits for the first reranked search. With an empty model folder,
+ *  the wait includes the download of the default reranker, about 23 MB. */
+export const RERANKER_WARM_UP_TIMEOUT_MS = 120_000
+
+/** A shorter pause would run more whole searches while the reranker downloads. A longer pause would
+ *  keep the caller of searchUntilReranked waiting after the download has ended. */
+const PAUSE_BETWEEN_WARM_UP_SEARCHES_MS = 1_000
+
+/** Repeats a search until its results come back reranked.
+ *  - The first search to need the reranker starts the reranker's download. A search that stops
+ *    waiting before the download ends returns results that are not reranked.
+ *  - After RERANKER_WARM_UP_TIMEOUT_MS, searchUntilReranked returns the last search even when that
+ *    search was not reranked, so the caller's own health check reports the reason. */
+export const searchUntilReranked = async <Search extends Readonly<{ reranked: boolean }>>(
+  runSearch: () => Promise<Search>,
+): Promise<Search> => {
+  const deadlineMs = performance.now() + RERANKER_WARM_UP_TIMEOUT_MS
+  // let: the loop keeps only the latest search
+  let latestSearch = await runSearch()
+  while (!latestSearch.reranked && performance.now() < deadlineMs) {
+    await delay(PAUSE_BETWEEN_WARM_UP_SEARCHES_MS)
+    latestSearch = await runSearch()
+  }
+  return latestSearch
+}
 
 /** The fields scoring reads from a search result, so the embedding tests can
  *  score the vault_search tool's JSON response the same way the eval scores

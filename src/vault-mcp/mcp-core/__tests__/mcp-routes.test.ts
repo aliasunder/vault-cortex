@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, onTestFinished, vi } from 
 import express from "express"
 import { randomUUID } from "node:crypto"
 import { DateTime } from "luxon"
+import { request as httpRequest } from "node:http"
 import type { Server } from "node:http"
 import { createClientIpResolver } from "../../http/client-ip.js"
 import { createMcpRoutes } from "../mcp-routes.js"
@@ -1523,6 +1524,25 @@ describe("createMcpRoutes — Origin check", () => {
     },
   )
 
+  it("refuses another origin that the browser marks as the server's own page", async () => {
+    const harness = await setupHarness()
+
+    const response = await fetch(harness.url(), {
+      method: "POST",
+      headers: {
+        ...baseHeaders,
+        origin: "https://attacker.example",
+        "sec-fetch-site": "same-origin",
+      },
+      body: JSON.stringify(initializeBody),
+    })
+
+    expect({ status: response.status, body: await response.json() }).toEqual({
+      status: 403,
+      body: { error: "origin not allowed" },
+    })
+  })
+
   it.each([
     { label: "the server's own origin", origin: "http://localhost:8000" },
     { label: "no Origin header", origin: undefined },
@@ -1537,6 +1557,27 @@ describe("createMcpRoutes — Origin check", () => {
     await response.arrayBuffer()
 
     expect(response.status).toBe(202)
+    expect(harness.transportInstances).toHaveLength(1)
+  })
+
+  it("admits a client that reaches a local install by its network address", async () => {
+    const harness = await setupHarness()
+
+    // fetch() drops a caller-set Host header; node:http sends it as given.
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      const clientRequest = httpRequest(
+        harness.url(),
+        { method: "POST", headers: { ...baseHeaders, host: "192.0.2.10:8000" } },
+        (response) => {
+          response.resume()
+          response.once("end", () => resolve(response.statusCode))
+        },
+      )
+      clientRequest.once("error", reject)
+      clientRequest.end(JSON.stringify(initializeBody))
+    })
+
+    expect(status).toBe(202)
     expect(harness.transportInstances).toHaveLength(1)
   })
 })
@@ -1702,6 +1743,20 @@ describe("createMcpRoutes — failed sign-in limiter", () => {
     expect(await statusesOf({ harness, headers: unknownSession, count: 31 })).toEqual(
       Array(31).fill(404),
     )
+    const valid = await initialize(harness, { authorization: RIGHT_TOKEN })
+    await valid.arrayBuffer()
+
+    expect(valid.status).toBe(202)
+  })
+
+  it("never counts requests that carry no token", async () => {
+    const harness = await setupHarness({
+      authMiddleware: tokenAuth,
+      config: TRUSTED_PROXY_CONFIG,
+      failedAuthLimiterEnabled: true,
+    })
+
+    expect(await statusesOf({ harness, headers: {}, count: 40 })).toEqual(Array(40).fill(401))
     const valid = await initialize(harness, { authorization: RIGHT_TOKEN })
     await valid.arrayBuffer()
 

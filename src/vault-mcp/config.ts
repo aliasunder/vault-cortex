@@ -21,6 +21,8 @@ import { isToolName } from "./mcp-core/tool-registry.js"
 import type { ToolName } from "./mcp-core/tool-registry.js"
 import { DEFAULT_EMBEDDER_SETTINGS } from "./search/embedder.js"
 import type { EmbedderSettings } from "./search/embedder.js"
+import { DEFAULT_RERANKER_SETTINGS, RERANKER_DTYPES } from "./search/reranker.js"
+import type { RerankerSettings } from "./search/reranker.js"
 
 // ── Validation ─────────────────────────────────────────────────
 
@@ -129,6 +131,21 @@ const readBlankAsUnset = (env: Record<string, string | undefined>, name: string)
  *  which names a folder in the model cache, can't lead out of it. */
 const HUGGING_FACE_MODEL_ID_RE = /^\w[\w.-]*\/\w[\w.-]*$/
 
+/** Reads a setting that names a Hugging Face model. A blank setting means `defaultModel`. */
+const parseModelId = (
+  env: Record<string, string | undefined>,
+  { name, defaultModel }: { name: string; defaultModel: string },
+): string => {
+  const model = readBlankAsUnset(env, name).default(defaultModel).asString()
+
+  if (!HUGGING_FACE_MODEL_ID_RE.test(model)) {
+    throw new Error(
+      `env-var: "${name}" must be a Hugging Face model id in the form owner/name, got "${model}"`,
+    )
+  }
+  return model
+}
+
 /** Parses the four EMBEDDING_* settings that choose the model.
  *  - A blank value is the default model's, so a compose file can pass each one through without
  *    repeating its default. An install with another model sets that model's dimensions and
@@ -136,14 +153,10 @@ const HUGGING_FACE_MODEL_ID_RE = /^\w[\w.-]*\/\w[\w.-]*$/
  *  - Prefixes are trimmed because launchers disagree on whether a trailing space survives; the
  *    embedder adds the space. */
 const parseEmbedderSettings = (env: Record<string, string | undefined>): EmbedderSettings => {
-  const model = env.EMBEDDING_MODEL?.trim() || DEFAULT_EMBEDDER_SETTINGS.model
-
-  if (!HUGGING_FACE_MODEL_ID_RE.test(model)) {
-    throw new Error(
-      `env-var: "EMBEDDING_MODEL" must be a Hugging Face model id in the form owner/name, got "${model}"`,
-    )
-  }
-
+  const model = parseModelId(env, {
+    name: "EMBEDDING_MODEL",
+    defaultModel: DEFAULT_EMBEDDER_SETTINGS.model,
+  })
   const dimensions = requireNonZero(
     "EMBEDDING_DIMENSIONS",
     readBlankAsUnset(env, "EMBEDDING_DIMENSIONS")
@@ -154,8 +167,51 @@ const parseEmbedderSettings = (env: Record<string, string | undefined>): Embedde
   return {
     model,
     dimensions,
-    queryPrefix: env.EMBEDDING_QUERY_PREFIX?.trim() || DEFAULT_EMBEDDER_SETTINGS.queryPrefix,
-    passagePrefix: env.EMBEDDING_PASSAGE_PREFIX?.trim() || DEFAULT_EMBEDDER_SETTINGS.passagePrefix,
+    queryPrefix: readBlankAsUnset(env, "EMBEDDING_QUERY_PREFIX")
+      .default(DEFAULT_EMBEDDER_SETTINGS.queryPrefix)
+      .asString(),
+    passagePrefix: readBlankAsUnset(env, "EMBEDDING_PASSAGE_PREFIX")
+      .default(DEFAULT_EMBEDDER_SETTINGS.passagePrefix)
+      .asString(),
+  }
+}
+
+/** Parses RERANKER_MODEL and RERANKER_DTYPE. A blank setting means the default value, so a compose
+ *  file can pass both settings through without repeating the default values. */
+const parseRerankerSettings = (env: Record<string, string | undefined>): RerankerSettings => {
+  return {
+    model: parseModelId(env, {
+      name: "RERANKER_MODEL",
+      defaultModel: DEFAULT_RERANKER_SETTINGS.model,
+    }),
+    dtype: readBlankAsUnset(env, "RERANKER_DTYPE")
+      .default(DEFAULT_RERANKER_SETTINGS.dtype)
+      .asEnum(RERANKER_DTYPES),
+  }
+}
+
+/** The directions Obsidian Sync can run in, spelled as the Sync client's `--mode` takes them. */
+const SYNC_MODES = ["bidirectional", "pull-only", "mirror-remote"] as const
+
+type SyncMode = (typeof SYNC_MODES)[number]
+
+/** Reads SYNC_MODE, the direction init-setup-vault runs the Sync client in. That script stops the
+ *  boot when the mode fails to apply, so the client never runs in another one. An empty value is
+ *  two-way there too. */
+const readSyncMode = (env: Record<string, string | undefined>): SyncMode => {
+  return readBlankAsUnset(env, "SYNC_MODE").default("bidirectional").asEnum(SYNC_MODES)
+}
+
+/** True when the Sync client never uploads. Obsidian Sync then holds no copy of what an agent
+ *  writes, and a newer version from another device replaces it with no conflict copy. */
+const isOneWaySync = (syncMode: SyncMode | undefined): boolean => {
+  switch (syncMode) {
+    case "pull-only":
+    case "mirror-remote":
+      return true
+    case "bidirectional":
+    case undefined:
+      return false
   }
 }
 
@@ -366,7 +422,7 @@ export type VaultConfig = Readonly<{
    *  is hidden, the memory-review prompt is unregistered, memory bootstrap is
    *  skipped, and server metadata omits write references. Search-index and
    *  OAuth SQLite writes are unaffected — infrastructure, not vault writes.
-   *  Set via READONLY_MODE. */
+   *  Set via READONLY_MODE, and always true when syncMode is one-way. */
   readOnlyMode: boolean
   /** Individual tools hidden from registration — the per-tool escape hatch.
    *  Purely subtractive: it cannot re-enable a tool MEMORY_ENABLED,
@@ -452,6 +508,13 @@ export type VaultConfig = Readonly<{
    *  "none" skips reranking entirely — no model download, RRF-only ordering.
    *  Only takes effect when embeddingEnabled is true. */
   rerankMode: "none" | "blended"
+  /** The cross-encoder model and the precision of the model's weights, set via RERANKER_MODEL and
+   *  RERANKER_DTYPE.
+   *  - Changing either setting re-embeds nothing. The next search downloads the weights file, unless
+   *    the model folder already holds that file.
+   *  - The settings only take effect when rerankMode is "blended" and embeddingEnabled is true, but
+   *    both settings are always parsed. */
+  rerankerSettings: RerankerSettings
   /** "Windows mode": the vault is bind-mounted from a Windows drive into Docker
    *  Desktop, so it crosses the Docker Desktop ↔ WSL2 bridge. Enables filesystem
    *  polling for the watcher (inotify doesn't cross the bridge) and a
@@ -484,6 +547,10 @@ export type VaultConfig = Readonly<{
   /** True when this is a `:remote` deploy with Obsidian Sync. Set by
    *  `ENV OBSIDIAN_SYNC=true` baked into the `:remote` Docker target. */
   obsidianSyncEnabled: boolean
+  /** The direction Obsidian Sync runs in, or undefined without Obsidian Sync.
+   *  "pull-only" and "mirror-remote" are one-way: nothing on the server is
+   *  uploaded. Set via SYNC_MODE. */
+  syncMode: SyncMode | undefined
   /** The SQLite file where the `:remote` image's Sync client lists the files it
    *  holds. init-first-sync sets SYNC_STATE_DB_PATH at boot, and this is
    *  undefined when it did not, as on the local image. It is not a setting for
@@ -517,7 +584,17 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
 
   const fileToolsEnabled = envVar.from(env).get("FILE_TOOLS_ENABLED").default("true").asBool()
 
-  const readOnlyMode = envVar.from(env).get("READONLY_MODE").default("false").asBool()
+  const obsidianSyncEnabled = envVar.from(env).get("OBSIDIAN_SYNC").default("false").asBool()
+  const syncStateDbPath = envVar.from(env).get("SYNC_STATE_DB_PATH").asString() || undefined
+
+  // The local image runs no Sync client, so a SYNC_MODE there means nothing.
+  const syncMode = obsidianSyncEnabled ? readSyncMode(env) : undefined
+
+  // An explicit READONLY_MODE=false can't keep write tools on in one-way sync:
+  // the compose files write false when the user sets nothing, so the two look
+  // the same here.
+  const readOnlySetting = envVar.from(env).get("READONLY_MODE").default("false").asBool()
+  const readOnlyMode = readOnlySetting || isOneWaySync(syncMode)
 
   const cimdEnabled = envVar.from(env).get("CIMD_ENABLED").default("true").asBool()
 
@@ -548,6 +625,8 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
   const rerankMode = z
     .enum(["none", "blended"])
     .parse(envVar.from(env).get("RERANK_MODE").default("blended").asString())
+
+  const rerankerSettings = parseRerankerSettings(env)
 
   const windowsBindMount = envVar.from(env).get("WINDOWS_MODE").default("false").asBool()
 
@@ -617,11 +696,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     .default("false")
     .asBool()
 
-  const obsidianSyncEnabled = envVar.from(env).get("OBSIDIAN_SYNC").default("false").asBool()
-  const syncStateDbPath = envVar.from(env).get("SYNC_STATE_DB_PATH").asString() || undefined
-
-  // A blank value turns the author default off, as unset does.
-  const authorProperty = envVar.from(env).get("AUTHOR_PROPERTY").asString()?.trim() || undefined
+  const authorProperty = readBlankAsUnset(env, "AUTHOR_PROPERTY").asString()
 
   return Object.freeze({
     memoryEnabled,
@@ -638,6 +713,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     embeddingEnabled,
     embedderSettings,
     rerankMode,
+    rerankerSettings,
     windowsBindMount,
     maxFileBytes,
     proxyMaxBodyBytes,
@@ -645,6 +721,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     maxPdfRenderPages,
     trashRetentionDays,
     obsidianSyncEnabled,
+    syncMode,
     syncStateDbPath,
     authorProperty,
   })

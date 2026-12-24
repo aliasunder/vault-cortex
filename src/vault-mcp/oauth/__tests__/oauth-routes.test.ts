@@ -10,6 +10,7 @@ import {
   OAuthProtectedResourceMetadataSchema,
   OAuthMetadataSchema,
   OAuthClientInformationFullSchema,
+  OAuthTokensSchema,
 } from "@modelcontextprotocol/core"
 import { createOAuthProvider } from "../oauth-provider.js"
 import type { OAuthProvider } from "../oauth-provider.js"
@@ -20,7 +21,12 @@ import { renderClosedRequestPage } from "../pages/closed-request-page.js"
 import { renderUnknownClientPage } from "../pages/unknown-client-page.js"
 import { renderAccessDeniedPage } from "../pages/consent-page.js"
 import { logger } from "../../../logger.js"
-import { authorizeParams, readAnswer, startOAuthServer } from "./helpers/oauth-test-server.js"
+import {
+  authorizeParams,
+  readAnswer,
+  startOAuthServer,
+  startPkce,
+} from "./helpers/oauth-test-server.js"
 import { recordingLogger, type LogCall } from "../../../__tests__/helpers/recording-logger.js"
 
 // The documented local-dev placeholder (.gitleaks.toml allowlist, also used in
@@ -682,8 +688,8 @@ describe("OAuth consent audit logging", () => {
     })
   })
 
-  // A denial needs no token, so a page anyone serves could submit it; the
-  // answer therefore never redirects to the client's registered address.
+  // A denial needs no token and anyone can register an address, so the answer
+  // never redirects to the client's registered address.
   it("answers a deny on the server with the access-denied page and no redirect", async () => {
     const { requestId, clientId } = await startPendingRequest()
     logs.length = 0
@@ -899,6 +905,7 @@ describe("OAuth endpoint rate limiting", () => {
         component: "oauth-routes",
         clientIp: "203.0.113.9",
         path: "/register",
+        limit: 5,
       },
     })
   })
@@ -926,6 +933,7 @@ describe("OAuth endpoint rate limiting", () => {
           component: "oauth-routes",
           clientIp: "203.0.113.77",
           path: "/register/" + "x".repeat(245) + "…",
+          limit: 5,
         },
       },
     ])
@@ -1001,6 +1009,7 @@ describe("OAuth endpoint rate limiting", () => {
           component: "oauth-routes",
           clientIp: "203.0.113.9",
           path: "/oauth/decide",
+          limit: 5,
         },
       },
     ])
@@ -1243,6 +1252,7 @@ describe("OAuth rate limiting when the Forwarded header is not trusted (default)
           component: "oauth-routes",
           clientIp: expect.toBeOneOf(LOOPBACK_ADDRESSES),
           path: "/oauth/decide",
+          limit: 5,
         },
       },
     ])
@@ -1265,6 +1275,7 @@ describe("OAuth rate limiting when the Forwarded header is not trusted (default)
         component: "oauth-routes",
         clientIp: expect.toBeOneOf(LOOPBACK_ADDRESSES),
         path: "/register",
+        limit: 5,
       },
     })
   })
@@ -2013,9 +2024,9 @@ describe("OAuth refresh over HTTP", () => {
     expect(client.client_secret).toMatch(/^[a-f0-9]{64}$/)
   })
 
-  it.each(["authorization_code", "refresh_token"])(
-    "rejects missing and wrong secrets without consuming the %s grant",
-    async (grantType) => {
+  it.each([{ grantType: "authorization_code" }, { grantType: "refresh_token" }])(
+    "rejects missing and wrong secrets without consuming the $grantType grant",
+    async ({ grantType }) => {
       const { baseUrl } = await createRefreshTest()
       const client = await registerClient(baseUrl, "203.0.113.10")
       const createGrant = async (): Promise<Record<string, string>> => {
@@ -2187,6 +2198,13 @@ describe("OAuth refresh over HTTP", () => {
   })
 })
 
+const readRequestId = async (consentPage: Response): Promise<string> => {
+  const requestId = REQUEST_ID_PATTERN.exec(await consentPage.text())?.[1]
+
+  if (!requestId) throw new Error("no request_id in consent HTML")
+  return requestId
+}
+
 /** Opens the consent page for a new client and returns its request ID. */
 const openConsentPage = async (
   server: Awaited<ReturnType<typeof startOAuthServer>>,
@@ -2195,10 +2213,7 @@ const openConsentPage = async (
     path: "/authorize",
     query: authorizeParams(await server.registerClient()),
   })
-  const requestId = REQUEST_ID_PATTERN.exec(await consentPage.text())?.[1]
-
-  if (!requestId) throw new Error("no request_id in consent HTML")
-  return requestId
+  return readRequestId(consentPage)
 }
 
 describe("OAuth consent decision", () => {
@@ -2273,7 +2288,336 @@ describe("OAuth consent decision", () => {
     expect({
       status: response.status,
       allowOrigin: response.headers.get("access-control-allow-origin"),
-    }).toEqual({ status: 200, allowOrigin: null })
+    }).toEqual({ status: 403, allowOrigin: null })
+  })
+})
+
+describe("OAuth requests from other sites' pages", () => {
+  const OWNER_IP = "192.0.2.1"
+  // What a browser adds to a request that another site's page sends.
+  const OTHER_SITE_POST = { origin: "https://other.example", "sec-fetch-site": "cross-site" }
+  const OTHER_SITE_IMAGE = { "sec-fetch-site": "cross-site", "sec-fetch-dest": "image" }
+
+  type OAuthServer = Awaited<ReturnType<typeof startOAuthServer>>
+  type SentRequest = Parameters<OAuthServer["send"]>[0]
+
+  /** Sends one request several times, one after the other, from the owner's
+   *  address unless the request names another. Returns each answer's status and
+   *  the limit its headers name: 5 for the endpoint's own, 2 for the share of
+   *  other sites' pages, null when no limiter ran. */
+  const sendFromOwnerIp = async (
+    server: OAuthServer,
+    { count, ...request }: SentRequest & { count: number },
+  ): Promise<string[]> => {
+    const answers: string[] = []
+
+    for (let attempt = 0; attempt < count; attempt++) {
+      const response = await server.send({ clientIp: OWNER_IP, ...request })
+      await response.arrayBuffer()
+      answers.push(`${response.status} of ${response.headers.get("ratelimit-limit")}`)
+    }
+    return answers
+  }
+
+  // Each request is one its handler answers with a 400 of its own.
+  const ENDPOINTS = [
+    {
+      path: "/authorize",
+      request: { query: { client_id: "unknown" } },
+      otherSite: OTHER_SITE_IMAGE,
+      limitedRequests: "authorization requests",
+      // No client reads this endpoint's answers from its own page.
+      allowOrigin: null,
+    },
+    {
+      path: "/token",
+      request: { form: { grant_type: "authorization_code" } },
+      otherSite: OTHER_SITE_POST,
+      limitedRequests: "token requests",
+      allowOrigin: "*",
+    },
+    {
+      path: "/register",
+      request: { json: {} },
+      otherSite: OTHER_SITE_POST,
+      limitedRequests: "client registration requests",
+      allowOrigin: "*",
+    },
+    {
+      path: "/revoke",
+      request: { form: { token: "nonexistent-token" } },
+      otherSite: OTHER_SITE_POST,
+      limitedRequests: "token revocation requests",
+      allowOrigin: "*",
+    },
+  ]
+
+  it.each(ENDPOINTS)(
+    "gives them 2 of the 5 requests a minute at $path and leaves the owner 3",
+    async ({ path, request, otherSite }) => {
+      const server = await startOAuthServer()
+
+      const fromOtherSite = await sendFromOwnerIp(server, {
+        path,
+        ...request,
+        headers: otherSite,
+        count: 6,
+      })
+      const fromOwner = await sendFromOwnerIp(server, { path, ...request, count: 4 })
+      const fromOtherSiteElsewhere = await sendFromOwnerIp(server, {
+        path,
+        ...request,
+        headers: otherSite,
+        clientIp: "192.0.2.2",
+        count: 1,
+      })
+
+      expect({ fromOtherSite, fromOwner, fromOtherSiteElsewhere }).toEqual({
+        fromOtherSite: ["400 of 5", "400 of 5", "429 of 2", "429 of 2", "429 of 2", "429 of 2"],
+        fromOwner: ["400 of 5", "400 of 5", "400 of 5", "429 of 5"],
+        fromOtherSiteElsewhere: ["400 of 5"],
+      })
+    },
+  )
+
+  it("lets the owner approve and the client redeem its code after a burst of them", async () => {
+    const server = await startOAuthServer()
+    const client = await server.registerClient()
+    const { code_verifier, ...signIn } = startPkce(client)
+    const requestId = await readRequestId(await server.send({ path: "/authorize", query: signIn }))
+
+    const burst = { form: { x: "1" }, headers: OTHER_SITE_POST, count: 6 }
+    const consentBurst = await sendFromOwnerIp(server, { path: "/oauth/decide", ...burst })
+    const tokenBurst = await sendFromOwnerIp(server, { path: "/token", ...burst })
+
+    const approval = await server.send({
+      path: "/oauth/decide",
+      form: { request_id: requestId, token: AUTH_TOKEN, action: "approve" },
+      clientIp: OWNER_IP,
+    })
+    const location = approval.headers.get("location")
+
+    if (!location) throw new Error("the approval did not redirect")
+    const code = new URL(location).searchParams.get("code")
+
+    if (!code) throw new Error("the redirect carried no code")
+    const redemption = await server.send({
+      path: "/token",
+      form: { ...client, grant_type: "authorization_code", code, code_verifier },
+      clientIp: OWNER_IP,
+    })
+
+    expect({
+      consentBurst,
+      tokenBurst,
+      approval: approval.status,
+      redemption: redemption.status,
+    }).toEqual({
+      // Refused before the limiter, so with no RateLimit headers.
+      consentBurst: Array(6).fill("403 of null"),
+      tokenBurst: ["400 of 5", "400 of 5", "429 of 2", "429 of 2", "429 of 2", "429 of 2"],
+      approval: 302,
+      redemption: 200,
+    })
+  })
+
+  it("counts an image, a prefetch and a navigation with no click in one share", async () => {
+    const server = await startOAuthServer()
+    const send = (headers: Record<string, string>): Promise<string[]> => {
+      return sendFromOwnerIp(server, {
+        path: "/authorize",
+        query: { client_id: "unknown" },
+        headers,
+        count: 1,
+      })
+    }
+
+    const image = await send(OTHER_SITE_IMAGE)
+    const speculationPrefetch = await send({ "sec-fetch-site": "none", "sec-purpose": "prefetch" })
+    const navigationWithNoClick = await send({
+      "sec-fetch-site": "cross-site",
+      "sec-fetch-dest": "document",
+    })
+
+    expect({ image, speculationPrefetch, navigationWithNoClick }).toEqual({
+      image: ["400 of 5"],
+      speculationPrefetch: ["400 of 5"],
+      navigationWithNoClick: ["429 of 2"],
+    })
+  })
+
+  it.each([
+    {
+      label: "a click in a web app",
+      headers: {
+        "sec-fetch-site": "cross-site",
+        "sec-fetch-user": "?1",
+        "sec-fetch-dest": "document",
+      },
+    },
+    { label: "a terminal or a desktop app", headers: { "sec-fetch-site": "none" } },
+  ])("gives all 5 requests to a sign-in opened by $label", async ({ headers }) => {
+    const server = await startOAuthServer()
+
+    const answers = await sendFromOwnerIp(server, {
+      path: "/authorize",
+      query: { client_id: "unknown" },
+      headers,
+      count: 6,
+    })
+
+    expect(answers).toEqual([
+      "400 of 5",
+      "400 of 5",
+      "400 of 5",
+      "400 of 5",
+      "400 of 5",
+      "429 of 5",
+    ])
+  })
+
+  it.each(ENDPOINTS)(
+    "refuses a third at $path with the endpoint's own 429 and CORS answer, logged and not cached",
+    async ({ path, request, otherSite, limitedRequests, allowOrigin }) => {
+      const server = await startOAuthServer()
+      await sendFromOwnerIp(server, { path, ...request, headers: otherSite, count: 2 })
+      const logs: LogCall[] = []
+      recordingLogger(logs)
+
+      const refused = await server.send({
+        path,
+        ...request,
+        headers: otherSite,
+        clientIp: OWNER_IP,
+      })
+
+      expect({
+        ...(await readAnswer(refused)),
+        cache: refused.headers.get("cache-control"),
+        allowOrigin: refused.headers.get("access-control-allow-origin"),
+      }).toEqual({
+        status: 429,
+        body: {
+          error: "too_many_requests",
+          error_description: `You have exceeded the rate limit for ${limitedRequests}`,
+        },
+        cache: "no-store",
+        allowOrigin,
+      })
+      expect(logs).toEqual([
+        {
+          level: "warn",
+          message: "oauth_rate_limited",
+          data: { component: "oauth-routes", clientIp: OWNER_IP, path, limit: 2 },
+        },
+      ])
+    },
+  )
+
+  it.each([
+    { label: "another site", headers: OTHER_SITE_POST },
+    {
+      label: "another site after a click",
+      headers: { ...OTHER_SITE_POST, "sec-fetch-user": "?1" },
+    },
+    { label: "a page that hides its origin", headers: { origin: "null" } },
+  ])("refuses a consent submission from $label", async ({ headers }) => {
+    const server = await startOAuthServer()
+    const requestId = await openConsentPage(server)
+    const logs: LogCall[] = []
+    recordingLogger(logs)
+
+    const response = await server.send({
+      path: "/oauth/decide",
+      headers,
+      form: { request_id: requestId, token: AUTH_TOKEN, action: "approve" },
+      clientIp: OWNER_IP,
+    })
+
+    expect({
+      status: response.status,
+      location: response.headers.get("location"),
+      cache: response.headers.get("cache-control"),
+      body: await response.text(),
+    }).toEqual({
+      status: 403,
+      location: null,
+      cache: "no-store",
+      body: "This form can only be sent from this server's own page.",
+    })
+    expect(logs).toEqual([
+      {
+        level: "warn",
+        message: "oauth_origin_rejected",
+        data: { component: "oauth-routes", clientIp: OWNER_IP, origin: headers.origin },
+      },
+    ])
+  })
+
+  it.each([
+    { label: "names its origin", headers: { origin: "http://localhost:8000" } },
+    {
+      label: "had its origin hidden by a proxy",
+      headers: { origin: "null", "sec-fetch-site": "same-origin" },
+    },
+  ])(
+    "approves a consent submission from the server's own page that $label",
+    async ({ headers }) => {
+      const server = await startOAuthServer()
+      const requestId = await openConsentPage(server)
+
+      const response = await server.send({
+        path: "/oauth/decide",
+        headers,
+        form: { request_id: requestId, token: AUTH_TOKEN, action: "approve" },
+      })
+
+      expect(response.status).toBe(302)
+    },
+  )
+
+  it("lets a client on another site register, redeem its code and renew within a minute", async () => {
+    const server = await startOAuthServer()
+    const sendFromClientPage = async (request: SentRequest) => {
+      const response = await server.send({
+        ...request,
+        headers: OTHER_SITE_POST,
+        clientIp: OWNER_IP,
+      })
+      const allowOrigin = response.headers.get("access-control-allow-origin")
+      return { status: response.status, allowOrigin, json: await response.json() }
+    }
+
+    const registration = await sendFromClientPage({
+      path: "/register",
+      json: { redirect_uris: [REDIRECT_URI] },
+    })
+    const { client_id, client_secret } = OAuthClientInformationFullSchema.parse(registration.json)
+
+    if (!client_secret) throw new Error("registration returned no client_secret")
+    const client = { client_id, client_secret }
+    const redemption = await sendFromClientPage({
+      path: "/token",
+      form: await server.obtainCodeGrant(client),
+    })
+    const { refresh_token } = OAuthTokensSchema.parse(redemption.json)
+
+    if (!refresh_token) throw new Error("the code exchange returned no refresh token")
+    const renewal = await sendFromClientPage({
+      path: "/token",
+      form: { ...client, grant_type: "refresh_token", refresh_token },
+    })
+
+    expect(
+      [registration, redemption, renewal].map(({ status, allowOrigin }) => ({
+        status,
+        allowOrigin,
+      })),
+    ).toEqual([
+      { status: 201, allowOrigin: "*" },
+      { status: 200, allowOrigin: "*" },
+      { status: 200, allowOrigin: "*" },
+    ])
   })
 })
 

@@ -192,7 +192,7 @@ Common metadata on all discovery tools (`vault_search`, `vault_search_by_tag`, `
 **Tool gating (registry-driven):** every tool is one entry in a declarative registry (`tool-registry.ts` — name, feature group, MCP annotations), and the served tool set is the registry filtered through one AND-chain of predicates:
 
 1. **Group toggles** — `MEMORY_ENABLED=false` removes the memory group (reads included), `FILE_TOOLS_ENABLED=false` removes the file tools.
-2. **Read-only mode** — `READONLY_MODE=true` keeps exactly the tools whose own `readOnlyHint` annotation says they don't write; write tools are never advertised to clients rather than rejected at call time. The `memory-review` prompt follows its write tool, and the memory bootstrap is skipped.
+2. **Read-only mode** — `READONLY_MODE=true` keeps exactly the tools whose own `readOnlyHint` annotation says they don't write; write tools are never advertised to clients rather than rejected at call time. The `memory-review` prompt follows its write tool, and the memory bootstrap is skipped. The one-way sync modes (`SYNC_MODE=pull-only` and `mirror-remote`) turn it on too, because the Sync client uploads nothing in them and can replace the server's copy without keeping a conflict copy, so an agent's edit could be lost.
 3. **Per-tool disabling** — `DISABLED_TOOLS` subtracts individually named tools. Purely subtractive: it cannot re-enable a tool an earlier predicate removed. Unknown names fail the boot (a typo that silently disabled nothing would mislead the operator).
 4. **Upload links** — `vault_get_upload_link` is served only with `UPLOAD_LINKS_ENABLED=true` and while `vault_write_file` is served, since every upload goes through that tool's write path.
 
@@ -372,7 +372,7 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
 
 **Auto-initialization:** a two-layer bootstrap, so growth beyond the seeded structure needs no manual setup:
 
-- **Startup:** when the memory folder is missing, `MEMORY_ENABLED` is true and `READONLY_MODE` is false, the server seeds it with the template files `MEMORY_TEMPLATE_SPECS` in `memory-store.ts` defines (Me, Opinions, Principles, Routines, Agents; `templates/memory/` holds copies for a manual setup), each file opening with a `> [!info] Scope of this file` callout.
+- **Startup:** when the memory folder is missing, `MEMORY_ENABLED` is true and the server is not read-only, the server seeds it with the template files `MEMORY_TEMPLATE_SPECS` in `memory-store.ts` defines (Me, Opinions, Principles, Routines, Agents; `templates/memory/` holds copies for a manual setup), each file opening with a `> [!info] Scope of this file` callout.
 - **Write-time:** `vault_update_memory` creates a missing file or section on write; a new file gets a placeholder scope callout, and a new section heading gets "(newest first)".
 
 **Section names:** every section heading must end in "(newest first)", and a caller's section name may leave the suffix off. A hand-written heading without it matches no name, and `vault_get_memory`, `vault_update_memory` and `vault_delete_memory` refuse and name that heading. A lookup that accepted both forms would keep `## Tax` working, so nothing would prompt anyone to add the suffix and files would mix the two forms.
@@ -499,14 +499,14 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content and gives every ot
 | Kind                         | Indexed text                                                                                                                                                                                                             | Embedded |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
 | Canvas                       | Linearized outline; file cards and text-card links also go to the link graph (see Canvas above); a canvas over 5 MiB is found by file name only, with no links                                                           | Yes      |
-| PDF                          | Text from `obsidian-markdown/pdf.ts`, up to 100 KiB or 500 pages, extracted by the PDF child after the server listens; a scanned PDF, one over `MAX_FILE_BYTES` or one whose extraction fails is found by file name only | Yes      |
+| PDF                          | Text from `obsidian-markdown/pdf.ts`, up to 4 MiB or 2,000 pages, extracted by the PDF child after the server listens; a scanned PDF, one over `MAX_FILE_BYTES` or one whose first read fails is found by file name only | Yes      |
 | SVG (`.svg`)                 | Labels, titles and descriptions from `obsidian-markdown/html.ts`, read from the file's first 4 MiB of source; bytes that are not UTF-8 are replaced rather than refused                                                  | Yes      |
 | Other text formats (item 3)  | The file's first 4 MiB, which is all indexing reads; bytes that are not UTF-8 are replaced rather than refused                                                                                                           | Yes      |
 | HTML (`.html`/`.htm`)        | The text a browser shows, from `obsidian-markdown/html.ts`; a page over 16 MiB, or one that is not UTF-8 text, is found by file name only                                                                                | Yes      |
 | Scripts (`.py`/`.sh`/`.ps1`) | The file's source; a script over 16 MiB, or one that is not UTF-8 text, is found by file name only                                                                                                                       | No       |
 | Images and other extensions  | None: a name-only row                                                                                                                                                                                                    | No       |
 
-- **Deep parts** (`file_content_deep_fts`, `search/search-row-text.ts`) are at most 100 KiB each and have their own FTS table, because BM25 takes its statistics from the whole table and parts beside the search rows would change the rank of every search-row match. They are searched only when no file's search row matches, and a part matches only when every query term falls within 30 words of the others. A file's parts are written with its search row; at startup, the deep-part pass ([Indexing](#indexing) item 6) fills the parts of each large file in the other text formats after the rebuild. The reranker scores a deep-only file on its title and a 64-word snippet of its best part.
+- **Deep parts** (`file_content_deep_fts`, `search/search-row-text.ts`) are at most 100 KiB each and have their own FTS table, because BM25 takes its statistics from the whole table and parts beside the search rows would change the rank of every search-row match. They are searched only when no file's search row matches, and a part matches only when every query term falls within 30 words of the others. A file's parts are written with its search row. Two kinds come later: a PDF's later pages, and at startup the large files in the other text formats ([Indexing](#indexing) items 5 and 6). The reranker scores a deep-only file on its title and a 64-word snippet of its best part.
 - **HTML extraction** (`obsidian-markdown/html.ts`) runs htmlparser2's tokenizer without an element stack, so unclosed tags cost no more than closed ones, and a hidden element ends only at a closing tag with its own name, so a stray closing tag never shows hidden text. Extraction stops at 4 MiB of visible text, runs on the main thread, and the 16 MiB page limit keeps its measured worst case under 2 seconds.
 - **SVG extraction** (`extractSvgText`, the same module) reads an SVG file as SVG rather than HTML, so a self-closing element closes and CDATA is text. It keeps the file's titles and descriptions, the names its author gave the image, which HTML extraction drops inside an inline `<svg>`. `readFileSearchText` (`search/search-row-text.ts`) extracts an SVG's text as it reads the file, so the rebuild holds only the text.
 - **HTML pages and scripts are read as bytes** and indexed only when `utils/decode-text-buffer.ts` accepts them, the test `vault_read_file` applies, so search never holds text a read refuses as binary or as not UTF-8. That test needs the whole file, so indexing reads a page or script whole and skips one over 16 MiB, which bounds one read's memory. Search finds such a file by name, even when `vault_read_file` would refuse it.
@@ -519,11 +519,13 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content and gives every ot
 
 - **Limits:** a 512 MiB V8 heap, a 20 s deadline per request and, on Linux, a data limit of 512 MiB above the startup footprint. Neither memory limit is an RSS ceiling. When the data limit cannot be applied, every request fails. The limits bound memory and time, not code execution: the child runs as the server's user, and a fixed allowlist of environment variables keeps every token and vault setting out of it.
 - **Replacement:** a child that crashes, misses its deadline or is left holding over three quarters of its data limit is replaced on the next request.
-- **Scheduling:** one request at a time, tool reads ahead of queued indexing.
+- **Scheduling:** one request at a time; tool reads go first, then a PDF's first read for search, then the reads of later pages.
 - **Visible limits:**
   - A PDF page whose images decode past the data limit fails the read, or renders partly white with no error.
   - A progressive JPEG above roughly 80 to 100 megapixels fails.
   - The server holds about 3.7 times the delivered image bytes per read, so a raised `MAX_IMAGE_OUTPUT_BYTES` costs that much more.
+
+**Long PDFs:** search reads a PDF in steps of 100 KiB of text or 500 pages, so each request stays inside the child's deadline on a small host. The first read fills the search row; later reads (`search/pdf-later-pages.ts`) add deep parts, one read per PDF in turn. When a later read fails, the PDF keeps the text read before it.
 
 How extracted text reaches the index, and when, is under [Indexing](#indexing).
 
@@ -610,12 +612,17 @@ Alongside tools, the server registers MCP **prompts** (`prompts/list` / `prompts
 
 Both models lazy-load on first use (~1–2 s cold start each, kept in memory after). The first load downloads each model in the table from a pinned Hugging Face commit, so every install that keeps the defaults runs the same weights. The files are kept in `models/` beside the search index, on the data volume, so a recreated container reuses them.
 
-`EMBEDDING_MODEL` replaces the embedding model, for a vault that is not in English ([steps](./deploy/remote/README.md#search-in-another-language)):
+Both models can be replaced, for a vault that is not in English. A replacement is not pinned: an install keeps the version it first downloaded from `main`.
+
+`EMBEDDING_MODEL` replaces the embedding model ([steps](./deploy/remote/README.md#search-in-another-language)):
 
 - **Width:** a vector that is not `EMBEDDING_DIMENSIONS` wide is refused, which leaves search on keywords.
 - **Prefixes:** `EMBEDDING_QUERY_PREFIX` and `EMBEDDING_PASSAGE_PREFIX` are added as the model is called, so stored chunks, snippets and the reranker never see them.
-- **Version:** not pinned. An install keeps the version it first downloaded from `main`.
-- **Reranker:** not replaceable. The multilingual ones Transformers.js can load are about twelve times its size, and memory recall's relevance floor is tuned to its scores.
+
+`RERANKER_MODEL` replaces the reranker ([steps](./deploy/remote/README.md#rerank-in-another-language)), and `RERANKER_DTYPE` picks the precision of its weights:
+
+- **Scores:** a model that returns anything but one score for a query and a text is refused, which leaves search on the fused order.
+- **Memory recall:** the relevance floor in its [query pipeline](#memory) stays tuned to the default model's scores, so another model can keep more or fewer entries.
 
 ### Query fusion
 
@@ -647,7 +654,7 @@ After RRF fusion, the cross-encoder model from the component table above rescore
 - **Ranks 4–10:** 50% / 50% — even blend in the middle
 - **Ranks 11+:** 40% RRF / 60% reranker — let the reranker rescue demoted results
 
-Both scores are min-max normalized to [0, 1] before blending. Reranker failure is non-fatal — the pipeline falls back to RRF-only ordering with a warning log, the ordering `RERANK_MODE=none` gives on purpose.
+Both scores are min-max normalized to [0, 1] before blending. Reranker failure is non-fatal — the pipeline falls back to RRF-only ordering with a warning log, the ordering `RERANK_MODE=none` gives on purpose. A reranker that is still loading after the search has waited 5 s for it counts as a failure, because a first download can take longer than a client waits; the load goes on for later searches.
 
 The reranker reads the top `limit` candidates and never fewer than five (`MIN_RANKING_LIMIT`): a search with a smaller `limit` ranks five and returns the first `limit` of them. With fewer, a file found only by its keywords, which fusion counts at half weight, is more often cut before the reranker can lift it.
 
@@ -695,7 +702,7 @@ The response includes `search_mode: "hybrid" | "fts"` and `reranked: boolean` so
 2. **Pass 2** — extract links (with the complete path list for resolution), then index canvas, SVG, HTML and script content and the [other text formats](#files), and give images and files of other extensions a name-only row. A PDF gets its file-name row now and its text in the PDF pass
 3. **Pass 3 (background)** — embed notes, then the file content pass 2 indexed. Until a note's vectors exist, search finds it by keyword only
 4. **Body-tag pass (background)** — parse each note's body tags again in the body-tag worker thread and write the ones that changed (see **Body tags column**)
-5. **PDF pass (after the server listens)** — extract the PDFs the rebuild and the watcher queued, one at a time in the PDF child (see [Files](#files)), while search answers; publish each PDF's text when the file is still the version that was read, then embed the published PDFs. A PDF whose extraction or publication fails keeps its file-name row
+5. **PDF pass (after the server listens)** — read the PDFs the rebuild and the watcher queued, in the PDF child (see [Files](#files)), while search answers; publish each first read when the file is still the version that was read, then embed the published PDFs while their later pages are read into [deep parts](#files)
 6. **Deep-part pass (background)** — read each file in the other text formats larger than its search row to 4 MiB and write its [deep parts](#files), one file at a time, waiting while a tool call runs. Pass 2 reads such a file only to its search row, never all 4 MiB of it
 
 **Startup order:** `watchVaultAndBuildIndex` (`search/file-watcher.ts`) starts the file watcher before the rebuild, so a change that lands while the rebuild reads the vault is neither missed nor replaced by the rebuild's older read:
@@ -712,7 +719,7 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 **Vector persistence:** vector tables survive restarts and rebuilds; only the source tables are reset. Pass 3 removes the chunks and vectors of deleted notes and files, then embeds only chunks whose content hash (SHA-256 of the chunk text) has no stored vector in the same note or file, so an edit near the top of a long note re-embeds only the chunks whose text changed. An embedding failure deletes no vectors: chunks embedded before it keep their new vectors and the rest keep their old ones until the next successful indexing.
 
 - **Changed embedding settings:** vectors made with different settings can't be compared, so the index records the model, width and passage prefix its vectors were made with. A start with different ones empties every vector and chunk table, and the background passes embed the whole vault again.
-- **PDFs:** a restart keeps a PDF's chunks and vectors, so semantic search answers from them until the PDF pass re-embeds the chunks whose text changed. A PDF that changes while the server runs loses them until it is embedded again. One over `MAX_FILE_BYTES`, or whose extraction or publication fails, is found by file name only.
+- **PDFs:** a restart keeps a PDF's chunks and vectors, so semantic search answers from them until the PDF pass re-embeds the chunks whose text changed. A PDF that changes while the server runs loses them until it is embedded again. One over `MAX_FILE_BYTES`, or whose first read or publication fails, is found by file name only.
 
 **Embedding freshness:** a background job that outlived its source writes nothing:
 
@@ -734,7 +741,7 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 - **Sub-splitting:** an oversized section splits at paragraph boundaries within the chunk budget (450 words, `MAX_CHUNK_TOKENS`, minus the prefix's cost), and a trailing fragment under 50 words (`MIN_CHUNK_TOKENS`) merges into the one before it
 - **Prefix part length:** the title, the metadata line and each heading name are cut to 2,000 code points (`MAX_CHUNK_PREFIX_PART_CODE_POINTS`) before joining a prefix, about 370 of the model's 512 tokens in English, so a long title cannot push the body out of view; the TOC chunk keeps them whole
 - **Chunk limits:** a note's or file's chunks stop at 16,384 (`MAX_NOTE_CHUNKS`), or once their text reaches 50 times the stripped body's length (`MAX_CHUNK_TEXT_TO_BODY_RATIO`) or 50 million characters (`MAX_NOTE_CHUNK_TEXT_CHARACTERS`), whichever comes first, so embedding work stays proportional to note length; the first chunk and the TOC chunk always stay, and full-text search covers a note past the limit in full. The constants in `chunker.ts` carry the measurements behind them
-- **Model input cut:** before the embedding model or the reranker reads a chunk, a memory entry or a search result, its text is cut to 32,768 code points (`MAX_MODEL_INPUT_CODE_POINTS`), because tokenizing time grows with a text's length; the embedder reads only the first 512 tokens with any model (`MAX_INPUT_TOKENS`), as does the reranker, so the cut changes no vector or score for ordinary text
+- **Model input cut:** before the embedding model or the reranker reads a chunk, a memory entry or a search result, its text is cut to 32,768 code points (`MAX_MODEL_INPUT_CODE_POINTS`), because tokenizing time grows with a text's length; both read only the first 512 tokens with any model (`MAX_INPUT_TOKENS`), so the cut changes no vector or score for ordinary text
 
 **Schema:** the file and vector tables live in the same SQLite database as FTS5; memory entry vectors are described under [Memory](#memory):
 
@@ -762,7 +769,8 @@ flowchart TD
     FC --> DPP[Deep-Part Pass\nread other text formats to 4 MiB\none at a time → deep parts]
     FC --> PG[After HTTP Listen]
     PG --> PX[Shared PDF Text Child\nsequential bounded extraction]
-    PX --> PP[Publish Every PDF's Text\nthen embed the published PDFs]
+    PX --> PP[Publish Every PDF's First Read]
+    PP --> PLP[Read Later Pages\nlong PDFs in turn → deep parts]
 
     FW[File Watcher\nchokidar] --> |.md add/change| BT[Parse Body Tags\nworker thread]
     BT --> UP[upsertNote]
@@ -815,6 +823,7 @@ flowchart TD
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `search-index.ts`                               | `createSearchIndex` factory: schema, migrations, index writes (`upsertNote`, `removeNote`, `rebuildFromVault`, `upsertFileContent`, `upsertFileNameOnly`, `removeFileContent`), embedder and reranker wiring; binds the queries through a `SearchQueryContext` closure |
 | `search-row-text.ts`                            | A file's text for search: which reader supplies it, how much the search row keeps and the parts of the rest, for the startup rebuild and the file watcher alike                                                                                                        |
+| `pdf-later-pages.ts`                            | The pages a long PDF's first read left out: reads them and stores their text as deep parts, for the startup rebuild and the file watcher alike                                                                                                                         |
 | `search-queries.ts`                             | The read queries other than hybrid search and memory recall (keyword search, tags, properties, tasks, links, orphans, vault stats), the `SearchQueryContext` type, and the shared note-filter SQL (`buildNoteFilterSql`)                                               |
 | `hybrid-search.ts`                              | `hybridSearch`: the four retrieval legs, RRF fusion and reranking, with the FTS-only fallback                                                                                                                                                                          |
 | `memory-recall.ts`                              | `memoryRecall`: the lexical and vector legs over memory entries, RRF fusion, the cross-encoder window and relevance floor, and the fallbacks                                                                                                                           |
@@ -822,6 +831,7 @@ flowchart TD
 | `fts-query.ts`                                  | FTS5 query sanitization                                                                                                                                                                                                                                                |
 | `rrf.ts`, `reranker.ts`                         | `computeRrfScores`; the cross-encoder and the position-aware blend                                                                                                                                                                                                     |
 | `chunker.ts`, `embedder.ts`, `search-models.ts` | Chunking; the lazy-loading embedding model; building the models the config turns on                                                                                                                                                                                    |
+| `model-loader.ts`                               | Loading each search model once, on first use, with the 512-token input limit and the 5 s query wait both share                                                                                                                                                         |
 | `file-watcher.ts`                               | The chokidar watcher, startup holding and the new-directory rescan                                                                                                                                                                                                     |
 | `body-tag-parser.ts`, `body-tag-worker.ts`      | The body-tag worker thread, one note at a time under its time limit                                                                                                                                                                                                    |
 
@@ -883,10 +893,10 @@ same routes refuse two kinds of request:
 - one whose `Origin` header is not `PUBLIC_URL`'s origin, with **403**, as
   the Streamable HTTP spec requires; MCP clients send no `Origin`, so only
   browser pages are refused
-- any request from a client IP whose **401** answers and unfinished
-  requests this minute reach 30, answered **429** until the minute ends,
-  valid tokens included; this limiter runs only while `MCP_AUTH_TOKEN` is
-  under 32 characters, so a generated token leaves it off
+- any request that carries a token, from a client IP whose refused tokens and
+  unfinished requests this minute reach 30, answered **429** until the minute
+  ends, valid tokens included; this limiter runs only while `MCP_AUTH_TOKEN`
+  is under 32 characters, so a generated token leaves it off
 
 Both layers verify JWTs with the same HMAC key (`MCP_AUTH_TOKEN`) and compare
 the static token with `safeEqual` from `src/auth.ts`.
@@ -1052,9 +1062,23 @@ Expired rows are removed two ways:
   rotation never accumulate.
 
 **Rate limiting:** OAuth endpoints (`/token`, `/register`, `/authorize`,
-`/revoke`, `/oauth/decide`) allow 5 requests a minute per client IP, an IPv6
-client keyed by its /56; the setup page's own 5-per-minute limiter keys the
-same way. Three settings, read in this order, supply that IP:
+`/revoke`, `/oauth/decide`) each allow 5 requests a minute per client IP, an
+IPv6 client keyed by its /56; the setup page's own 5-per-minute limiter keys the
+same way.
+
+A page on another site sends its requests from the address of the person who
+has it open, so it gets only a share of that person's limit:
+
+- `/token`, `/register`, `/authorize` and `/revoke` let such requests take 2 of
+  the 5. A limiter of their own counts them, so the ones it refuses use up none
+  of the person's limit.
+- `/oauth/decide` refuses them, because only the server's own page posts there.
+- `http/utils/is-other-site-request.ts` tells them from the person's own by the
+  headers browsers add. [SECURITY.md → OAuth rate
+  limits](./SECURITY.md#oauth-rate-limits) says when such a page can still block
+  a sign-in.
+
+Three settings, read in this order, supply the client IP:
 
 - `TRUST_CDN_CLIENT_IP_HEADER`: the `CDN-Client-IP` header, which a rule on
   the CDN writes over any copy a client sent. It exists because a gateway
@@ -1083,15 +1107,15 @@ Each limiter keys on `ipKeyGenerator` of the client IP that
 express-rate-limit's default key generator, so the library's proxy-header
 checks, which live in that default, do not fire behind the reverse proxy;
 its other validators still run. A tripped OAuth limiter emits an
-`oauth_rate_limited` warn log with the client IP and endpoint path before
-returning the 429.
+`oauth_rate_limited` warn log with the client IP, the endpoint path and the
+limit that was reached before returning the 429.
 
 **Authorization errors:** an error never redirects to the address the client
 gave, because anyone can register or publish one:
 
 - **A malformed request** gets a 400 from `/authorize` itself.
-- **A denied consent** gets a page. The denial needs no token, so a page anyone
-  serves could submit it.
+- **A denied consent** gets a page. The denial needs no token, so a link to
+  `/authorize` and a click on Deny would otherwise send a visitor to any address.
 - **An unusable metadata document** gets a page that names its host. The reason
   goes only to the log (`oauth_authorize_rejected`), because it could reveal the
   server's network.
@@ -1233,9 +1257,11 @@ process has spawned. The dependency and the first-sync oneshot have distinct job
      device, which downloads without deleting.
   2. **Pull-only edit guard** (once, before the attempts, in `pull-only`
      only): the script drops each queued download that would only bring back
-     the version an edit through Vault Cortex replaced. Every boot re-applies
-     the file-type filter, which queues downloaded files again, and a
-     `pull-only` edit has no copy in Sync.
+     the version a local edit replaced. Every boot re-applies the file-type
+     filter, which queues downloaded files again, and such a download would
+     overwrite an edit that Sync has no copy of. The server is read-only in
+     this mode, so the edit was made under two-way sync and had not uploaded
+     when `SYNC_MODE` changed, or it was made on the volume by hand.
   3. **Missing-file queue** (before each attempt, and once after the last):
      the script queues for download every file the Sync client knows is in
      the vault but this server does not hold, so the first sync does not
@@ -1475,8 +1501,7 @@ Docker hardening, and durability seatbelts above.
     `.trash/`, which never syncs back, and is permanent once it has
     uploaded; Sync's version history is the recovery path. A delete that
     has not uploaded can return at the next start (the **Missing-file
-    queue** under [Container startup](#container-startup)) or, in
-    `mirror-remote`, on the next sync pass.
+    queue** under [Container startup](#container-startup)).
   - **Retention sweep:** once a day the server deletes the files it trashed
     under `system` more than `TRASH_RETENTION_DAYS` ago. It deletes a file
     only while it is still the unchanged one the server trashed, so a file
@@ -1696,9 +1721,8 @@ Docker hardening, and durability seatbelts above.
 #### Memory layer safety
 
 - **First-sync gate** (`:remote` image): the init chain runs the first
-  Obsidian Sync to completion before the server starts, so in two-way sync
-  the memory bootstrap can never race an incoming sync. `pull-only` and
-  `mirror-remote` never upload its templates — see
+  Obsidian Sync to completion before the server starts, so the memory
+  bootstrap can never race an incoming sync — see
   [Container startup](#container-startup).
 - **Shrink guard** (`guardAgainstShrink` in `memory-store.ts`): refuses
   an update/delete that would remove >50% of a file's bytes —

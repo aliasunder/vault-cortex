@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, beforeEach, onTestFinished } from "vitest"
-import { normalizeScores, blendScores } from "../reranker.js"
+import {
+  blendScores,
+  createReranker,
+  DEFAULT_RERANKER_SETTINGS,
+  normalizeScores,
+} from "../reranker.js"
 import { logger } from "../../../logger.js"
 
 // ── Mock for cross-encoder factory tests ──────────────────────
@@ -17,8 +22,12 @@ const mockModel = vi.fn().mockImplementation(() =>
   }),
 )
 
+const CONFIGURED_RERANKER_SETTINGS = {
+  model: "example/multilingual-reranker",
+  dtype: "fp32",
+} as const
+
 vi.mock("@huggingface/transformers", () => ({
-  pipeline: vi.fn().mockResolvedValue(vi.fn()),
   AutoTokenizer: {
     from_pretrained: vi.fn().mockResolvedValue(mockTokenizer),
   },
@@ -172,144 +181,124 @@ describe("blendScores", () => {
 
 // ── Cross-encoder factory tests ───────────────────────────────
 
+describe("DEFAULT_RERANKER_SETTINGS", () => {
+  it("is ms-marco-MiniLM-L-6-v2 with 8-bit weights", () => {
+    expect(DEFAULT_RERANKER_SETTINGS).toEqual({
+      model: "Xenova/ms-marco-MiniLM-L-6-v2",
+      dtype: "q8",
+    })
+  })
+})
+
 describe("createReranker", () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
-  const loadReranker = async () => {
-    const { createReranker } = await import("../reranker.js")
-    return createReranker(logger)
-  }
-
   describe("rerankPairs", () => {
     it("returns one score per document", async () => {
-      const reranker = await loadReranker()
+      const reranker = createReranker(DEFAULT_RERANKER_SETTINGS, logger)
       const scores = await reranker.rerankPairs("query", ["doc1", "doc2", "doc3"])
 
       expect(scores).toEqual([0.95, 0.95, 0.95])
     })
 
-    it("returns the logit value from the model output", async () => {
-      const reranker = await loadReranker()
-      const scores = await reranker.rerankPairs("query", ["document"])
-
-      expect(scores).toEqual([0.95])
-    })
-
     it("returns empty array for empty documents without loading the model", async () => {
-      const transformers = await import("@huggingface/transformers")
-      const mockedAutoModel = vi.mocked(transformers.AutoModelForSequenceClassification)
+      const { AutoModelForSequenceClassification } = await import("@huggingface/transformers")
 
-      const reranker = await loadReranker()
+      const reranker = createReranker(DEFAULT_RERANKER_SETTINGS, logger)
       const scores = await reranker.rerankPairs("query", [])
 
       expect(scores).toEqual([])
-      expect(mockedAutoModel.from_pretrained).not.toHaveBeenCalled()
+      expect(AutoModelForSequenceClassification.from_pretrained).not.toHaveBeenCalled()
     })
 
-    it("logs model load time on first call only", async () => {
-      const infoSpy = vi.spyOn(logger, "info")
-      onTestFinished(() => infoSpy.mockRestore())
-      const reranker = await loadReranker()
-      await reranker.rerankPairs("query", ["doc"])
-      await reranker.rerankPairs("again", ["doc"])
+    it("loads the configured classifier and its tokenizer in the configured precision", async () => {
+      const { AutoModelForSequenceClassification, AutoTokenizer } =
+        await import("@huggingface/transformers")
 
-      expect(infoSpy).toHaveBeenCalledTimes(1)
-      expect(infoSpy).toHaveBeenCalledWith(
-        "reranker model loaded",
-        // The load time varies run to run; its presence and type are the contract.
-        { model: "Xenova/ms-marco-MiniLM-L-6-v2", elapsedMs: expect.any(Number) },
-      )
-    })
-
-    it("passes query and document as text_pair to the tokenizer", async () => {
-      const reranker = await loadReranker()
-      await reranker.rerankPairs("search query", ["relevant document"])
-
-      expect(mockTokenizer).toHaveBeenCalledTimes(1)
-      expect(mockTokenizer).toHaveBeenCalledWith("search query", {
-        text_pair: "relevant document",
-        padding: true,
-        truncation: true,
-      })
-    })
-
-    it("pins ONNX to single-threaded execution to prevent CPU saturation", async () => {
-      const transformers = await import("@huggingface/transformers")
-      const mockedAutoModel = vi.mocked(transformers.AutoModelForSequenceClassification)
-
-      const reranker = await loadReranker()
+      const reranker = createReranker(CONFIGURED_RERANKER_SETTINGS, logger)
       await reranker.rerankPairs("trigger load", ["doc"])
 
-      expect(mockedAutoModel.from_pretrained).toHaveBeenCalledTimes(1)
-      expect(mockedAutoModel.from_pretrained).toHaveBeenCalledWith(
-        "Xenova/ms-marco-MiniLM-L-6-v2",
+      expect(AutoTokenizer.from_pretrained).toHaveBeenCalledExactlyOnceWith(
+        "example/multilingual-reranker",
+      )
+      expect(AutoModelForSequenceClassification.from_pretrained).toHaveBeenCalledExactlyOnceWith(
+        "example/multilingual-reranker",
         {
-          dtype: "q8",
+          dtype: "fp32",
           session_options: { intraOpNumThreads: 1, interOpNumThreads: 1 },
         },
       )
     })
 
-    it("loads the reranker model's tokenizer with no per-call options", async () => {
-      const transformers = await import("@huggingface/transformers")
-      const mockedAutoTokenizer = vi.mocked(transformers.AutoTokenizer)
+    it("sends the query and the document as one pair, cut at 512 tokens", async () => {
+      const reranker = createReranker(DEFAULT_RERANKER_SETTINGS, logger)
+      await reranker.rerankPairs("search query", ["relevant document"])
 
-      const reranker = await loadReranker()
-      await reranker.rerankPairs("trigger load", ["doc"])
-
-      expect(mockedAutoTokenizer.from_pretrained).toHaveBeenCalledTimes(1)
-      expect(mockedAutoTokenizer.from_pretrained).toHaveBeenCalledWith(
-        "Xenova/ms-marco-MiniLM-L-6-v2",
-      )
+      expect(mockTokenizer).toHaveBeenCalledExactlyOnceWith("search query", {
+        text_pair: "relevant document",
+        padding: true,
+        truncation: true,
+        max_length: 512,
+      })
     })
 
-    it("logs the model and its pinned commit when the model fails to load", async () => {
-      const transformers = await import("@huggingface/transformers")
-      const mockedAutoModel = vi.mocked(transformers.AutoModelForSequenceClassification)
-      mockedAutoModel.from_pretrained.mockRejectedValueOnce(new Error("download failed"))
-
+    it("names the default model's pinned commit when the load fails", async () => {
+      const { AutoModelForSequenceClassification } = await import("@huggingface/transformers")
+      vi.mocked(AutoModelForSequenceClassification.from_pretrained).mockRejectedValueOnce(
+        new Error("download failed"),
+      )
       const warnSpy = vi.spyOn(logger, "warn")
       onTestFinished(() => warnSpy.mockRestore())
-      const reranker = await loadReranker()
+      const reranker = createReranker(DEFAULT_RERANKER_SETTINGS, logger)
 
       await expect(reranker.rerankPairs("q", ["d"])).rejects.toThrow(new Error("download failed"))
-      expect(warnSpy).toHaveBeenCalledTimes(1)
-      expect(warnSpy).toHaveBeenCalledWith("reranker model failed to load", {
+      expect(warnSpy).toHaveBeenCalledExactlyOnceWith("reranker model failed to load", {
         model: "Xenova/ms-marco-MiniLM-L-6-v2",
+        dtype: "q8",
         revision: "a09144355adeed5f58c8ed011d209bf8ee5a1fec",
         error: "[Error]: download failed",
       })
     })
 
-    it("retries after a model load failure", async () => {
-      const transformers = await import("@huggingface/transformers")
-      const mockedAutoModel = vi.mocked(transformers.AutoModelForSequenceClassification)
-      mockedAutoModel.from_pretrained.mockRejectedValueOnce(new Error("download failed"))
-      const reranker = await loadReranker()
+    it("gives up after 5 seconds on a model that is still downloading", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+      onTestFinished(() => {
+        vi.useRealTimers()
+      })
+      const { AutoModelForSequenceClassification } = await import("@huggingface/transformers")
+      const unfinishedDownload = Promise.withResolvers<never>()
+      vi.mocked(AutoModelForSequenceClassification.from_pretrained).mockReturnValueOnce(
+        unfinishedDownload.promise,
+      )
+      const reranker = createReranker(CONFIGURED_RERANKER_SETTINGS, logger)
+      const refusal = expect(reranker.rerankPairs("q", ["d"])).rejects.toThrow(
+        new Error("reranker model example/multilingual-reranker is still loading"),
+      )
 
-      await expect(reranker.rerankPairs("q", ["d"])).rejects.toThrow(new Error("download failed"))
+      await vi.advanceTimersByTimeAsync(5_000)
 
-      // modelLoad was reset in the catch block, allowing retry.
-      // The mock reverts to its default (success), proving retry works.
-      const scores = await reranker.rerankPairs("retry", ["doc"])
-      expect(scores).toEqual([0.95])
+      await refusal
     })
 
-    it("loads the model once for concurrent first calls", async () => {
-      const transformers = await import("@huggingface/transformers")
-      const reranker = await loadReranker()
+    it.each([
+      {
+        label: "a classifier with three labels",
+        output: { logits: { data: [0.4, -0.8, 0.3] } },
+        returnedScores: 3,
+      },
+      // transformers.js loads an embedding model as a classifier, but the embedding model's output
+      // holds no logits.
+      { label: "an embedding model", output: { logits: undefined }, returnedScores: 0 },
+    ])("refuses the output of $label", async ({ output, returnedScores }) => {
+      mockModel.mockResolvedValueOnce(output)
+      const reranker = createReranker(CONFIGURED_RERANKER_SETTINGS, logger)
 
-      const scores = await Promise.all([
-        reranker.rerankPairs("first", ["doc"]),
-        reranker.rerankPairs("second", ["doc"]),
-      ])
-
-      expect(scores).toEqual([[0.95], [0.95]])
-      expect(transformers.AutoTokenizer.from_pretrained).toHaveBeenCalledTimes(1)
-      expect(transformers.AutoModelForSequenceClassification.from_pretrained).toHaveBeenCalledTimes(
-        1,
+      await expect(reranker.rerankPairs("query", ["document"])).rejects.toThrow(
+        new Error(
+          `reranker model example/multilingual-reranker must return one score for each text, but returned ${returnedScores}`,
+        ),
       )
     })
 
@@ -321,7 +310,7 @@ describe("createReranker", () => {
         .mockResolvedValueOnce({ logits: { data: [0.1] } })
         .mockResolvedValueOnce({ logits: { data: [0.2] } })
 
-      const reranker = await loadReranker()
+      const reranker = createReranker(DEFAULT_RERANKER_SETTINGS, logger)
       const scores = await reranker.rerankPairs("query", ["a", "b", "c"])
 
       expect(scores).toEqual([0.3, 0.1, 0.2])

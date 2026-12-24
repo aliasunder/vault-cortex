@@ -252,8 +252,9 @@ const isAsciiWordBreak = (byte: number): boolean => {
 const findPartBoundary = (textBytes: Buffer, maxEnd: number): number => {
   const minEnd = maxEnd - PART_BOUNDARY_SEARCH_BYTES
   const lastLineBreak = textBytes.lastIndexOf(LINE_FEED_BYTE, maxEnd - 1)
+  const lineBreakIsInLastQuarter = lastLineBreak >= minEnd
 
-  if (lastLineBreak >= minEnd) return lastLineBreak + 1
+  if (lineBreakIsInLastQuarter) return lastLineBreak + 1
 
   // Walks back over at most a quarter of a part, once per part
   for (let byteIndex = maxEnd - 1; byteIndex >= minEnd; byteIndex--) {
@@ -262,10 +263,28 @@ const findPartBoundary = (textBytes: Buffer, maxEnd: number): number => {
   return maxEnd
 }
 
+/** Cuts a stretch of UTF-8 text into parts of at most DEEP_PART_MAX_BYTES, in order. Both ends of
+ *  the stretch must fall between characters. */
+const cutIntoParts = (params: { textBytes: Buffer; start: number; end: number }): string[] => {
+  const { textBytes, start, end } = params
+  const parts: string[] = []
+
+  // The next part's first byte, advanced past each part as it is cut
+  let partStart = start
+  while (partStart < end) {
+    const maxEnd = toCharacterStart(textBytes, partStart + DEEP_PART_MAX_BYTES)
+    const partEnd = maxEnd >= end ? end : findPartBoundary(textBytes, maxEnd)
+
+    parts.push(textBytes.toString("utf8", partStart, partEnd))
+    partStart = partEnd
+  }
+  return parts
+}
+
 /** The parts of a file's text past its search row that the deep table stores, in order:
  *  - they cover the text from the search row's end up to MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES;
- *  - the first part starts where findPartBoundary would end a part at the search row's end, so a
- *    record or word the row's end cuts is whole in one part;
+ *  - the first part overlaps the end of the search row: it starts where findPartBoundary would end
+ *    a part there, so a record or word the row's end cuts is whole in one part;
  *  - each part holds at most DEEP_PART_MAX_BYTES of UTF-8 and ends on a whole character;
  *  - parts do not overlap, so a query whose words fall on both sides of a cut matches neither
  *    part. Cuts land at line breaks, which keeps a CSV record or log line whole, and an overlap
@@ -282,16 +301,19 @@ export const splitDeepTextParts = (text: string): string[] => {
     Math.min(textBytes.length, MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES),
   )
   const searchRowEnd = toCharacterStart(textBytes, MAX_SEARCH_ROW_TEXT_BYTES)
-  const parts: string[] = []
 
-  // The next part's first byte, advanced past each part as it is cut
-  let partStart = findPartBoundary(textBytes, searchRowEnd)
-  while (partStart < deepTextEnd) {
-    const maxEnd = toCharacterStart(textBytes, partStart + DEEP_PART_MAX_BYTES)
-    const partEnd = maxEnd >= deepTextEnd ? deepTextEnd : findPartBoundary(textBytes, maxEnd)
+  return cutIntoParts({
+    textBytes,
+    start: findPartBoundary(textBytes, searchRowEnd),
+    end: deepTextEnd,
+  })
+}
 
-    parts.push(textBytes.toString("utf8", partStart, partEnd))
-    partStart = partEnd
-  }
-  return parts
+/** The deep parts of text that follows what search already holds of a file, such as a PDF's later
+ *  pages. The first part starts at the text's first byte, so a query whose words fall on both sides
+ *  of that join matches neither part. The caller keeps the file within
+ *  MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES. */
+export const splitFollowingTextParts = (text: string): string[] => {
+  const textBytes = Buffer.from(text, "utf8")
+  return cutIntoParts({ textBytes, start: 0, end: textBytes.length })
 }

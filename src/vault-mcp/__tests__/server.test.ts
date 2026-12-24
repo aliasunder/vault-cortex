@@ -117,16 +117,18 @@ describe("startServer", () => {
     })
   })
 
-  describe("embedding model settings", () => {
+  describe("search model settings", () => {
     /** Starts the server with the given settings and stops it where it builds the search models. */
-    const startUntilSearchModels = async (embeddingEnv: {
+    const startUntilSearchModels = async (searchModelEnv: {
       EMBEDDING_MODEL: string
       EMBEDDING_DIMENSIONS: string
       EMBEDDING_QUERY_PREFIX: string
       EMBEDDING_PASSAGE_PREFIX: string
+      RERANKER_MODEL: string
+      RERANKER_DTYPE: string
     }) => {
       const vaultPath = await stubStartupEnvironment()
-      for (const [name, value] of Object.entries(embeddingEnv)) vi.stubEnv(name, value)
+      for (const [name, value] of Object.entries(searchModelEnv)) vi.stubEnv(name, value)
       const stopStartup = new Error("controlled stop")
       vi.mocked(createSearchModels).mockRejectedValue(stopStartup)
       const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
@@ -136,12 +138,14 @@ describe("startServer", () => {
       return { infoSpy, modelCacheDir: join(vaultPath, "models") }
     }
 
-    it("builds the search models from the configured embedding model", async () => {
+    it("builds the configured search models", async () => {
       const { modelCacheDir } = await startUntilSearchModels({
         EMBEDDING_MODEL: "example/other-model",
         EMBEDDING_DIMENSIONS: "256",
         EMBEDDING_QUERY_PREFIX: "query:",
         EMBEDDING_PASSAGE_PREFIX: "passage:",
+        RERANKER_MODEL: "example/other-reranker",
+        RERANKER_DTYPE: "fp32",
       })
 
       expect(createSearchModels).toHaveBeenCalledExactlyOnceWith(
@@ -154,6 +158,7 @@ describe("startServer", () => {
             passagePrefix: "passage:",
           },
           rerankMode: "blended",
+          rerankerSettings: { model: "example/other-reranker", dtype: "fp32" },
           modelCacheDir,
         },
         logger,
@@ -171,23 +176,31 @@ describe("startServer", () => {
         prefixEnv: { EMBEDDING_QUERY_PREFIX: "", EMBEDDING_PASSAGE_PREFIX: "" },
         loggedPrefixes: { embeddingQueryPrefix: "none", embeddingPassagePrefix: "none" },
       },
-    ])("logs the configured model with $label", async ({ prefixEnv, loggedPrefixes }) => {
-      const { infoSpy } = await startUntilSearchModels({
-        EMBEDDING_MODEL: "example/other-model",
-        EMBEDDING_DIMENSIONS: "256",
-        ...prefixEnv,
-      })
+    ])(
+      "logs the configured models, the embedding model with $label",
+      async ({ prefixEnv, loggedPrefixes }) => {
+        const { infoSpy } = await startUntilSearchModels({
+          EMBEDDING_MODEL: "example/other-model",
+          EMBEDDING_DIMENSIONS: "256",
+          ...prefixEnv,
+          RERANKER_MODEL: "example/other-reranker",
+          RERANKER_DTYPE: "fp32",
+        })
 
-      expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
-        "config loaded",
-        // The line also logs every other feature's settings, which are not this test's concern.
-        expect.objectContaining({
-          embeddingModel: "example/other-model",
-          embeddingDimensions: 256,
-          ...loggedPrefixes,
-        }),
-      )
-    })
+        expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
+          "config loaded",
+          // The "config loaded" line holds every feature's settings. This test checks only the
+          // search models' settings.
+          expect.objectContaining({
+            embeddingModel: "example/other-model",
+            embeddingDimensions: 256,
+            ...loggedPrefixes,
+            rerankerModel: "example/other-reranker",
+            rerankerDtype: "fp32",
+          }),
+        )
+      },
+    )
   })
 
   describe("sharing settings", () => {
@@ -263,6 +276,33 @@ describe("startServer", () => {
       "config loaded",
       // The line also logs every other feature's settings, which are not this test's concern.
       expect.objectContaining({ uploadLinksEnabled: true }),
+    )
+  })
+
+  it.each([
+    {
+      label: "the Sync direction, and read-only mode on, when Obsidian Sync only pulls",
+      syncEnv: { OBSIDIAN_SYNC: "true", SYNC_MODE: "pull-only" },
+      loggedSettings: { syncMode: "pull-only", readOnlyMode: true },
+    },
+    {
+      label: "the Sync direction as none without Obsidian Sync",
+      syncEnv: { OBSIDIAN_SYNC: "false", SYNC_MODE: "pull-only" },
+      loggedSettings: { syncMode: "none", readOnlyMode: false },
+    },
+  ])("logs $label", async ({ syncEnv, loggedSettings }) => {
+    await stubStartupEnvironment()
+    for (const [name, value] of Object.entries(syncEnv)) vi.stubEnv(name, value)
+    const stopStartup = new Error("controlled stop")
+    vi.mocked(createSearchModels).mockRejectedValue(stopStartup)
+    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
+
+    await expect(startServer()).rejects.toBe(stopStartup)
+
+    expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
+      "config loaded",
+      // The line also logs every other feature's settings, which are not this test's concern.
+      expect.objectContaining(loggedSettings),
     )
   })
 
@@ -471,10 +511,16 @@ describe("bootstrapMemoryIfEnabled", () => {
     ])
   })
 
-  it("creates nothing in read-only mode — the vault stays untouched", async () => {
+  it.each([
+    { label: "in read-only mode", env: { READONLY_MODE: "true" } },
+    {
+      label: "when Obsidian Sync only pulls",
+      env: { OBSIDIAN_SYNC: "true", SYNC_MODE: "pull-only" },
+    },
+  ])("creates nothing $label — the vault stays untouched", async ({ env }) => {
     const vault = await createTempVault()
 
-    await bootstrapMemoryIfEnabled(loadConfig({ READONLY_MODE: "true" }), vault)
+    await bootstrapMemoryIfEnabled(loadConfig(env), vault)
 
     // The writable-server test above proves the same call would otherwise
     // create the folder, so an empty vault here can't be a silent no-op.

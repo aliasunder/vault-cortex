@@ -40,11 +40,11 @@ type McpRoutesOptions = {
   failedAuthLimiterEnabled: boolean
 }
 
-// How many 401 answers a minute one client IP (an IPv6 client by its /56)
-// may collect before /mcp answers 429, when the limiter is on. A valid
-// client produces a 401 on its first request, which carries no token, when
-// its six-hour access token expires, and once more after a revocation or a
-// token rotation, so thirty a minute is far above any honest rate.
+// How many refused tokens a minute one client IP (an IPv6 client by its /56)
+// may send before /mcp answers 429, when the limiter is on. A valid client
+// sends one when its six-hour access token expires, and once more after a
+// revocation or a token rotation, so thirty a minute is far above any honest
+// rate.
 const MCP_FAILED_AUTH_LIMIT = 30
 const MCP_FAILED_AUTH_WINDOW_MS = 60 * 1000
 
@@ -105,7 +105,9 @@ export const createMcpRoutes = ({
   // a local install and reads the answers. Bearer auth stops such a page
   // unless it has the token; this check stops it either way. MCP clients call
   // /mcp from outside a browser, so they send no Origin, and only the server's
-  // own origin, PUBLIC_URL's, is admitted.
+  // own origin, PUBLIC_URL's, is admitted. isOtherSiteRequest (http/utils/) is
+  // not used here, because it counts a local install reached by its network
+  // address as another site, and clients on other computers reach it that way.
   const originCheck = (req: Request, res: Response, next: NextFunction): void => {
     const origin = headerAsString(req.headers.origin)
 
@@ -120,11 +122,11 @@ export const createMcpRoutes = ({
     res.status(403).json({ error: "origin not allowed" })
   }
 
-  // Counts only 401 answers: a valid client's 404 (unknown session), 400 (no
+  // Counts only refused tokens: a valid client's 404 (unknown session), 400 (no
   // session) and 405 (GET) never count.
-  // - The library counts every request when it arrives and takes it back
-  //   when its response finishes with any status but 401. A response the
-  //   client abandons never finishes, so its request counts until the
+  // - The library counts every request with a token when it arrives and takes
+  //   it back when its response finishes with any status but 401. A response
+  //   the client abandons never finishes, so its request counts until the
   //   window resets each minute. A client IP with MCP_FAILED_AUTH_LIMIT
   //   unfinished requests is therefore refused its next one too.
   // - Refusing before the token is checked is what bounds guessing, so a
@@ -134,6 +136,10 @@ export const createMcpRoutes = ({
   const failedAuthLimiter = rateLimit({
     windowMs: MCP_FAILED_AUTH_WINDOW_MS,
     limit: MCP_FAILED_AUTH_LIMIT,
+    // A request with no token guesses nothing. A page's requests to another
+    // origin carry none, because the browser asks for permission (a CORS
+    // preflight) before it adds this header, and /mcp never grants it.
+    skip: (req: Request) => !req.headers.authorization,
     skipSuccessfulRequests: true,
     requestWasSuccessful: (_req: Request, res: Response) => res.statusCode !== 401,
     keyGenerator: (req: Request) => {

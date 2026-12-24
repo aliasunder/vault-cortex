@@ -144,7 +144,7 @@ describe("first sync with the image's Sync engine — two-way sync", () => {
         "[obsidian-sync] Refusing to start two-way sync: it could delete those files from Obsidian Sync and your other devices.",
         "[obsidian-sync] The count may include files excluded by SYNC_FILE_TYPES, SYNC_EXCLUDED_FOLDERS, or SYNC_CONFIGS — those are dropped from the queue during a successful sync.",
         "[obsidian-sync] Check the network, your Obsidian Sync login, and the log above for a file that keeps failing to download — the container's restart policy retries.",
-        "[obsidian-sync] To start the MCP server while the downloads retry, set SYNC_MODE=pull-only — it never deletes anything from Obsidian Sync.",
+        "[obsidian-sync] To start the MCP server while the downloads retry, set SYNC_MODE=pull-only — it never deletes anything from Obsidian Sync. The server is read-only until you set it back.",
       ])
 
       await device.setDownloadsFail(false)
@@ -235,6 +235,28 @@ describe("first sync with the image's Sync engine — pull-only edits", () => {
       ])
     },
   )
+})
+
+describe("first sync with the image's Sync engine — SYNC_MODE changed between starts", () => {
+  it("keeps a two-way edit that never uploaded through a pull-only start, and uploads it once sync is two-way again", async () => {
+    const device = await createSyncedDevice({
+      syncMode: "bidirectional",
+      layout: "three volumes",
+    })
+    await device.writeToVault("data.csv", "edited here")
+
+    const pullOnlyStart = await device.start({ syncMode: "pull-only" })
+
+    expect(pullOnlyStart.code).toBe(0)
+    expect(await device.readVault()).toEqual({ ...ALL_VAULT_FILES, "data.csv": "edited here" })
+    expect(await device.readPushes()).toEqual([])
+
+    const twoWayStart = await device.start({ syncMode: "bidirectional" })
+
+    expect(twoWayStart.code).toBe(0)
+    expect(await device.readVault()).toEqual({ ...ALL_VAULT_FILES, "data.csv": "edited here" })
+    expect(await device.readPushes()).toEqual(["upload data.csv"])
+  })
 })
 
 describe("first sync with the image's Sync engine — the whole vault is gone", () => {

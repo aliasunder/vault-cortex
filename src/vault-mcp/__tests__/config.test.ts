@@ -471,6 +471,53 @@ describe("loadConfig", () => {
     })
   })
 
+  describe("reranker model settings", () => {
+    const DEFAULT_RERANKER_SETTINGS = { model: "Xenova/ms-marco-MiniLM-L-6-v2", dtype: "q8" }
+
+    it("defaults to the shipped model when unset", () => {
+      expect(loadConfig(EMPTY_ENV).rerankerSettings).toEqual(DEFAULT_RERANKER_SETTINGS)
+    })
+
+    it("reads a blank value as the default, as compose passes an unset setting", () => {
+      const config = loadConfig({ RERANKER_MODEL: "", RERANKER_DTYPE: " " })
+
+      expect(config.rerankerSettings).toEqual(DEFAULT_RERANKER_SETTINGS)
+    })
+
+    it("reads the configured model and precision, ignoring spaces around them", () => {
+      const config = loadConfig({
+        RERANKER_MODEL: " example-org/Some_Reranker.v2 ",
+        RERANKER_DTYPE: " fp32 ",
+      })
+
+      expect(config.rerankerSettings).toEqual({
+        model: "example-org/Some_Reranker.v2",
+        dtype: "fp32",
+      })
+    })
+
+    it("refuses a model id that leads out of the model folder", () => {
+      expect(() => loadConfig({ RERANKER_MODEL: "../models" })).toThrow(
+        new Error(
+          'env-var: "RERANKER_MODEL" must be a Hugging Face model id in the form owner/name, got "../models"',
+        ),
+      )
+    })
+
+    // transformers.js runs an unknown dtype name as fp32 and logs nothing about the name.
+    it.each([
+      { label: "a name the library doesn't know", dtype: "int4" },
+      { label: "a known name in capitals", dtype: "Q8" },
+      { label: "auto, whose file depends on the model's repository", dtype: "auto" },
+    ])("refuses $label", ({ dtype }) => {
+      expect(() => loadConfig({ RERANKER_DTYPE: dtype })).toThrow(
+        new EnvVarError(
+          '"RERANKER_DTYPE" should be one of [fp32, fp16, q8, int8, uint8, q4, bnb4, q4f16]',
+        ),
+      )
+    })
+  })
+
   describe("EMBEDDING_ENABLED", () => {
     it("defaults to true when unset", () => {
       const config = loadConfig(EMPTY_ENV)
@@ -1065,6 +1112,51 @@ describe("loadConfig", () => {
     it("is false when OBSIDIAN_SYNC is false", () => {
       const config = loadConfig({ OBSIDIAN_SYNC: "false" })
       expect(config.obsidianSyncEnabled).toBe(false)
+    })
+  })
+
+  describe("SYNC_MODE", () => {
+    // The deploy compose files write READONLY_MODE=false when the user sets
+    // nothing, so a one-way mode has to win over it.
+    it.each([{ syncMode: "pull-only" }, { syncMode: "mirror-remote" }])(
+      "turns read-only mode on for $syncMode, over READONLY_MODE=false",
+      ({ syncMode }) => {
+        const config = loadConfig({
+          OBSIDIAN_SYNC: "true",
+          SYNC_MODE: syncMode,
+          READONLY_MODE: "false",
+        })
+        expect(config).toMatchObject({ syncMode, readOnlyMode: true })
+      },
+    )
+
+    it.each([
+      { label: "bidirectional", syncModeSetting: "bidirectional" },
+      { label: "unset", syncModeSetting: undefined },
+      { label: "blank", syncModeSetting: "" },
+    ])("is two-way and leaves write tools on when it is $label", ({ syncModeSetting }) => {
+      const config = loadConfig({ OBSIDIAN_SYNC: "true", SYNC_MODE: syncModeSetting })
+      expect(config).toMatchObject({ syncMode: "bidirectional", readOnlyMode: false })
+    })
+
+    it("keeps read-only mode on in two-way sync when READONLY_MODE is true", () => {
+      const config = loadConfig({
+        OBSIDIAN_SYNC: "true",
+        SYNC_MODE: "bidirectional",
+        READONLY_MODE: "true",
+      })
+      expect(config.readOnlyMode).toBe(true)
+    })
+
+    it("is not read without Obsidian Sync, so a one-way value leaves write tools on", () => {
+      const config = loadConfig({ SYNC_MODE: "pull-only" })
+      expect(config).toMatchObject({ syncMode: undefined, readOnlyMode: false })
+    })
+
+    it("rejects an unknown mode, naming the three it accepts", () => {
+      expect(() => loadConfig({ OBSIDIAN_SYNC: "true", SYNC_MODE: "pull-onyl" })).toThrow(
+        new EnvVarError('"SYNC_MODE" should be one of [bidirectional, pull-only, mirror-remote]'),
+      )
     })
   })
 
