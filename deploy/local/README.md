@@ -679,11 +679,11 @@ On a Mac, don't use `docker start` here: it would create that empty folder.
    `docker compose up -d --force-recreate`. Keep the flag: on a Mac, starting
    the old container would create the folder.
 
-**"container name vault-cortex already in use" from `docker compose up`.** A
-container from another setup method, such as the CLI, holds the name. Remove it
-with `docker rm -f vault-cortex` (your data stays in its volumes), then run
-`docker compose up -d` again. Setting up a second vault? Give it its own name
-instead — see [Run more than one vault](#run-more-than-one-vault).
+**"container name vault-cortex already in use" from `docker compose up` or
+`docker run`.** A container from another setup method, such as the CLI, holds
+the name. Remove it with `docker rm -f vault-cortex` (your data stays in its
+volumes), then run your command again. Setting up a second vault? Give it its
+own name instead — see [Run more than one vault](#run-more-than-one-vault).
 
 **On Podman, `start` says the container keeps exiting, and the log shows
 `EACCES: permission denied` on `/vault`.** On Linux, Podman without root runs
