@@ -42,35 +42,49 @@ const TAG_SEARCH_LIMIT = 20
 /** The result shape the five tools that return note metadata share. The
  *  tags clause names the tools that edit each tag field, so it is passed in. */
 const describeNoteMetadataResult = (tagsFieldsText: string): string => {
-  return `JSON array of note metadata: path, title (the title property; file name without .md when missing or not text), ${tagsFieldsText}, related ([] when missing), folder (top-level, "" at the root), type (null when missing or not text), created (null when missing or not an ISO date), modified (ISO 8601 file time), bytes (on-disk size), and when present leading_callout (the opening callout, { type, title, body }) and additional_properties (every property but title, type, created, related and tags).`
+  return `JSON array of note metadata: path, title (the title property; file name without .md when missing or not text), ${tagsFieldsText}, related ([] when missing), folder (top-level, "" at the root), type (null when missing or not text), created (null when missing or not readable as a date), modified (ISO 8601 file time), bytes (on-disk size), and when present leading_callout (the opening callout, { type, title, body }) and additional_properties (every property but related and tags; title, type and created only when their own field could not use the value).`
 }
 
-// Five frontmatter keys are promoted to top-level fields on NoteMetadata and
-// so are stripped from additional_properties, which would otherwise repeat
-// them. Four have one fixed spelling. The fifth, `tags`, is spelled per note:
-// the index reads the first key spelled `tags` in any letter case (`tags`,
-// `Tags`, `TAGS`), as Obsidian does, so that key is the one stripped, and a
-// later tags-spelled key, which the index ignores, stays in
-// additional_properties.
-const FIXED_PROMOTED_KEYS = new Set(["title", "type", "created", "related"])
+/** Whether `additional_properties` leaves out a property because the note's
+ *  own field covers it. The index falls back to the file name or null for a
+ *  title, type or created value it cannot use, so those three are covered only
+ *  when the field took the value, or when the property is empty. */
+const isCoveredByOwnField = (params: {
+  note: NoteMetadata
+  key: string
+  value: unknown
+}): boolean => {
+  const { note, key, value } = params
 
-/** The promoted keys of one note: the fixed four plus the tags key its
- *  frontmatter spells, when it has one. */
-const resolvePromotedKeys = (properties: Record<string, unknown>): ReadonlySet<string> => {
-  const noteTagsKey = Object.keys(properties).find(isTagsKey)
-  return noteTagsKey ? new Set([...FIXED_PROMOTED_KEYS, noteTagsKey]) : FIXED_PROMOTED_KEYS
+  switch (key) {
+    case "title":
+    case "type":
+      return value === null || value === note[key]
+    case "created":
+      // The field holds the date in full ISO form, so it rarely equals the property
+      return value === null || note.created !== null
+    case "related":
+      return true
+    default:
+      return false
+  }
 }
 
 /** Reshapes NoteMetadata for client responses: keeps the top-level fields,
  *  leaving out a null leading_callout, and replaces `properties` (full
- *  frontmatter, mostly duplicated) with `additional_properties` (only
- *  unpromoted keys like topic, agent, date), left out when there are none. */
+ *  frontmatter, mostly duplicated) with `additional_properties` (only what no
+ *  top-level field shows), left out when there are none. */
 export const formatNoteMetadata = (note: NoteMetadata): Record<string, unknown> => {
   const { properties, leading_callout: leadingCallout, ...fields } = note
 
-  const promotedKeys = resolvePromotedKeys(properties)
+  // The index reads the first key spelled `tags` in any letter case (`tags`,
+  // `Tags`, `TAGS`), as Obsidian does. It ignores a later one, so that one stays
+  // in additional_properties.
+  const noteTagsKey = Object.keys(properties).find(isTagsKey)
   const additionalProperties = Object.fromEntries(
-    Object.entries(properties).filter(([key]) => !promotedKeys.has(key)),
+    Object.entries(properties).filter(([key, value]) => {
+      return key !== noteTagsKey && !isCoveredByOwnField({ note, key, value })
+    }),
   )
 
   return {
@@ -122,7 +136,7 @@ export const registerSearchTools = ({
 - type: the type property, matched exactly, letter case included
 - related: every listed link must appear in the related property, written as it is there, brackets and alias included
 - properties: keys and text values match exactly, letter case included; values compare by exact type — pass a number as a number, not "4". Exception: true and false compare as 1 and 0, so true or 1 matches a checked checkbox and the number 1. A list property matches when any element equals the value.
-- created / modified: bounds compare whole calendar days in the server's time zone (returned created and modified values show its UTC offset). A note whose created property is missing or not an ISO date never matches a created filter`
+- created / modified: bounds compare whole calendar days in the server's time zone (returned created and modified values show its UTC offset). A note whose created property is missing or not an ISO date (a space may replace the T) never matches a created filter`
 
   const searchSharedExamples = `Example: vault_search({ query: "kubernetes networking", filters: { tags: ["reference"] } })
 Example: vault_search({ query: "meeting notes", filters: { type: "meeting", folder: "Work" } })
@@ -443,7 +457,7 @@ When to use: Catching up on vault changes, finding recent work, or orienting aft
 
 Parameters:
 - sort_by "modified" uses filesystem mtime. Any file write counts (content edits, property changes, sync touches), so recently-synced notes appear recent even without user edits.
-- sort_by "created" uses the created property; notes where it is missing or not an ISO date sort after every dated note, so a small limit can leave them out — use "modified" to see them.
+- sort_by "created" uses the created property; notes where it is missing or not an ISO date (a space may replace the T) sort after every dated note, so a small limit can leave them out — use "modified" to see them.
 
 Behavior: ${INDEX_LAG_LEAD}. An empty vault returns an empty array, not an error.
 

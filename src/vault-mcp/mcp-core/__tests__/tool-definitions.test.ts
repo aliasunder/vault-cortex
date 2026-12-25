@@ -492,7 +492,7 @@ describe("registerTools", () => {
     expect(sortLines).toBe(
       [
         '- sort_by "modified" uses filesystem mtime. Any file write counts (content edits, property changes, sync touches), so recently-synced notes appear recent even without user edits.',
-        '- sort_by "created" uses the created property; notes where it is missing or not an ISO date sort after every dated note, so a small limit can leave them out — use "modified" to see them.',
+        '- sort_by "created" uses the created property; notes where it is missing or not an ISO date (a space may replace the T) sort after every dated note, so a small limit can leave them out — use "modified" to see them.',
       ].join("\n"),
     )
   })
@@ -742,7 +742,7 @@ describe("sentences shared across sibling tools", () => {
     {
       label: "the note-metadata result shape",
       sentence:
-        'Returns: JSON array of note metadata: path, title (the title property; file name without .md when missing or not text), tags (the tags property; vault_update_properties edits it), body_tags (#tags in the note\'s text, one per spelling; vault_replace_in_note edits them; absent when none), related ([] when missing), folder (top-level, "" at the root), type (null when missing or not text), created (null when missing or not an ISO date), modified (ISO 8601 file time), bytes (on-disk size), and when present leading_callout (the opening callout, { type, title, body }) and additional_properties (every property but title, type, created, related and tags).',
+        'Returns: JSON array of note metadata: path, title (the title property; file name without .md when missing or not text), tags (the tags property; vault_update_properties edits it), body_tags (#tags in the note\'s text, one per spelling; vault_replace_in_note edits them; absent when none), related ([] when missing), folder (top-level, "" at the root), type (null when missing or not text), created (null when missing or not readable as a date), modified (ISO 8601 file time), bytes (on-disk size), and when present leading_callout (the opening callout, { type, title, body }) and additional_properties (every property but related and tags; title, type and created only when their own field could not use the value).',
       tools: NOTE_METADATA_TOOLS,
     },
     {

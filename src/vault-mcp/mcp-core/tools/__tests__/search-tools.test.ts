@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest"
+import { DateTime } from "luxon"
+import { createSearchIndex } from "../../../search/search-index.js"
 import type { NoteMetadata } from "../../../search/search-index.js"
+import { logger } from "../../../../logger.js"
 import { formatNoteMetadata } from "../search-tools.js"
 
 /** The metadata of a note with no properties, overridden by the fields a test is about. */
@@ -70,6 +73,54 @@ describe("formatNoteMetadata", () => {
       ...FORMATTED_FIELDS,
       tags: ["x"],
       additional_properties: { tags: ["y"] },
+    })
+  })
+
+  it.each([
+    { label: "a title that is not text", properties: { title: 2024 } },
+    { label: "a type that is a list", properties: { type: ["meeting", "1:1"] } },
+    { label: "a created value that is not a date", properties: { created: "next week" } },
+    { label: "an empty created text", properties: { created: "" } },
+  ])("shows $label, which its own field could not use", ({ properties }) => {
+    const formatted = formatNoteMetadata(noteMetadata({ properties }))
+
+    expect(formatted).toEqual({ ...FORMATTED_FIELDS, additional_properties: properties })
+  })
+
+  it("leaves out an empty title, type or created, and keeps any other empty property", () => {
+    const formatted = formatNoteMetadata(
+      noteMetadata({ properties: { title: null, type: null, created: null, topic: null } }),
+    )
+
+    expect(formatted).toEqual({ ...FORMATTED_FIELDS, additional_properties: { topic: null } })
+  })
+
+  it("repeats no value the index used, and shows the one it could not", () => {
+    const index = createSearchIndex(":memory:")
+    // The spaces around the title show that the index stores it as written: a
+    // trimmed title would differ from the property and be repeated
+    index.upsertNote(
+      {
+        filePath: "plan.md",
+        rawContent:
+          '---\ntitle: " Plan "\ntype: [meeting, 1:1]\ncreated: 2024-03-02 10:00\n---\nbody\n',
+        fileStat: { mtimeMs: 1000, size: 100 },
+        bodyTags: [],
+      },
+      logger,
+    )
+
+    const [note] = index.recentNotes({}, logger)
+
+    if (!note) throw new Error("the index returned no note")
+
+    expect(formatNoteMetadata(note)).toEqual({
+      ...FORMATTED_FIELDS,
+      path: "plan.md",
+      title: " Plan ",
+      created: DateTime.fromISO("2024-03-02T10:00").toISO(),
+      modified: DateTime.fromMillis(1000).toISO(),
+      additional_properties: { type: ["meeting", "1:1"] },
     })
   })
 })
