@@ -364,7 +364,6 @@ export default defineConfig(
     files: ["**/__tests__/**/*.ts", "**/*.test.ts"],
     rules: {
       "@typescript-eslint/consistent-type-assertions": ["warn", { assertionStyle: "never" }],
-      "@typescript-eslint/no-non-null-assertion": "warn",
     },
   },
   {
@@ -677,6 +676,8 @@ export default defineConfig(
     ],
   }),
   {
-    ignores: ["dist/", "cli/dist/", ".sst/", "sst-env.d.ts"],
+    // .claude/worktrees/ holds other checkouts of this repository. Each one is
+    // linted from its own root.
+    ignores: ["dist/", "cli/dist/", ".sst/", "sst-env.d.ts", ".claude/worktrees/"],
   },
 )
