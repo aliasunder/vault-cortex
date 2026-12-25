@@ -638,12 +638,10 @@ const findLaneCards = ({
       walkIndex++
       continue
     }
-    const isUpdatedTaskLine = walkIndex === updatedTaskLineIndex
-    const insideFenceOrComment = !isUpdatedTaskLine && lineKinds[walkIndex] !== "text"
-    const excludedFromLane =
-      insideFenceOrComment || isNonTaskCheckbox({ taskLine: line, statusRegistry })
+    const canBeCard = walkIndex === updatedTaskLineIndex || lineKinds[walkIndex] === "text"
+    const isCard = canBeCard && !isNonTaskCheckbox({ taskLine: line, statusRegistry })
 
-    if (!excludedFromLane) cardStartIndices.push(walkIndex)
+    if (isCard) cardStartIndices.push(walkIndex)
     walkIndex = findTaskBlockEnd(lines, walkIndex)
   }
   return { cardStartIndices, firstChildStart }
@@ -1692,10 +1690,11 @@ const KANBAN_PLUGIN_LINE = /^kanban-plugin:/m
  *  keeps them, because the plugin reads the note as a board again once the
  *  block is repaired. */
 const isKanbanBoardNote = (textBeforeBody: string): boolean => {
-  const { data, unreadableBlockError } = parseNoteSkippingUnreadableBlock(textBeforeBody)
+  const { data: properties, unreadableBlockError } =
+    parseNoteSkippingUnreadableBlock(textBeforeBody)
 
   if (unreadableBlockError) return KANBAN_PLUGIN_LINE.test(textBeforeBody)
-  return Boolean(data["kanban-plugin"])
+  return Boolean(properties["kanban-plugin"])
 }
 
 /** Reads the note a task edit changes. Callers hold the note's write lock. */
@@ -1723,7 +1722,7 @@ const readNoteForTaskEdit = async (params: {
  *  lines counted on the note as written. */
 type ReportedTasks = Readonly<{
   /** The created or updated task. Absent when the edit removed it. */
-  taskLine?: number
+  taskLineNumber?: number
   subtasks?: readonly SubtaskPosition[] | undefined
   nextOccurrence?: NextOccurrencePosition | undefined
 }>
@@ -1741,13 +1740,14 @@ const assertReportedTasksOutsideCode = ({
   editedBodyLines: readonly string[]
   reportedTasks: ReportedTasks
 }): void => {
-  const { taskLine, subtasks = [], nextOccurrence } = reportedTasks
+  const { taskLineNumber, subtasks = [], nextOccurrence } = reportedTasks
   const lineKinds = findLineKinds(editedBodyLines)
   const isCodeLine = (fileLine: number): boolean => {
-    return lineKinds[fileLine - note.writtenBodyStartLine - 1] === "code"
+    const bodyLineIndex = fileLine - note.writtenBodyStartLine - 1
+    return lineKinds[bodyLineIndex] === "code"
   }
 
-  if (taskLine && isCodeLine(taskLine)) {
+  if (taskLineNumber && isCodeLine(taskLineNumber)) {
     throw new Error(
       "nothing was written: the task would be inside a code block that is not closed above it",
     )
@@ -2007,7 +2007,7 @@ const createTask = async (params: CreateTaskParams, logger: Logger): Promise<Cre
       {
         note,
         editedBodyLines: resultLines,
-        reportedTasks: { taskLine: finalLine, subtasks: subtaskPositions },
+        reportedTasks: { taskLineNumber: finalLine, subtasks: subtaskPositions },
       },
       logger,
     )
@@ -2057,7 +2057,7 @@ const dateFieldValues = ({
 /** The field values an update submitted, for the round-trip check against
  *  what the written line parses back as. A field left undefined was not
  *  submitted; null clears it and is checked as such. */
-const submittedTaskFields = (params: UpdateTaskParams): SubmittedTaskFields => {
+const submittedUpdateFields = (params: UpdateTaskParams): SubmittedTaskFields => {
   const { description, priority, taskId, dependsOn, recurrence, onCompletion } = params
   const submittedDates = Object.fromEntries(
     dateFieldValues(params)
@@ -2594,9 +2594,9 @@ const resolveTargetLane = ({
     throw headingNotFoundError({ heading: targetHeadingParam, availableHeadings: laneHeadings })
   }
 
-  const autoDoneLane = status === "done" && isKanbanBoard && !isSubtask
+  const movesToDoneLane = status === "done" && isKanbanBoard && !isSubtask
 
-  if (autoDoneLane) return detectDoneLane(lines, laneHeadings)
+  if (movesToDoneLane) return detectDoneLane(lines, laneHeadings)
   if (!position) return undefined
 
   // Kept as a HeadingInfo (not .text) so an empty-named heading is not
@@ -2856,7 +2856,7 @@ const updateTask = async (params: UpdateTaskParams, logger: Logger): Promise<Upd
         taskLine: mutatedLine,
         priorTaskLine: originalTaskLine,
         submitted: {
-          ...submittedTaskFields(params),
+          ...submittedUpdateFields(params),
           ...statusImpliedDateFields({ status, config: formatConfig, today }),
         },
       }),
@@ -2972,7 +2972,7 @@ const updateTask = async (params: UpdateTaskParams, logger: Logger): Promise<Upd
       {
         note,
         editedBodyLines: resultLines,
-        reportedTasks: { taskLine: finalLine, subtasks: subtaskPositions, nextOccurrence },
+        reportedTasks: { taskLineNumber: finalLine, subtasks: subtaskPositions, nextOccurrence },
       },
       logger,
     )

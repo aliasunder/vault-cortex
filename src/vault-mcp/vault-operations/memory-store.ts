@@ -859,7 +859,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     const isAboveCommentBlock = insertIndex < contentLines.length
     const insertedLines = isAboveCommentBlock ? ["", ...sectionLines] : sectionLines
     const editedLines = contentLines.toSpliced(insertIndex, 0, ...insertedLines)
-    const entryLineIndex = insertIndex + insertedLines.length - 1
+    const entryLineIndex = insertIndex + insertedLines.indexOf(bullet)
     assertEntryOutsideCode({ editedLines, entryLineIndex, file })
 
     const serialized = joinMemoryFile({

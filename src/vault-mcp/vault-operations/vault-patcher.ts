@@ -130,7 +130,7 @@ const isAppendReadAsCode = (params: {
   const { lines, contentLines, bodyEndLine } = params
   const appendLine = findAppendLine(lines, bodyEndLine)
   const kindsAlone = findLineKinds(contentLines)
-  const kindsInNote = findLineKinds([...lines.slice(0, appendLine), ...contentLines])
+  const kindsInNote = findLineKinds(appendToBody(params))
 
   return contentLines.some((contentLine, offset) => {
     return (
