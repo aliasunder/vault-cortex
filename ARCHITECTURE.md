@@ -1553,8 +1553,9 @@ Docker hardening, and durability seatbelts above.
     (`MAX_BACKLINK_VERIFY_RETRIES`) aborts the move with nothing written.
     The scan reads what it can: a file it cannot read, or a Canvas whose
     JSON does not parse, is skipped with a warning and aborts the move only
-    when the index lists it as a backlink, and a note whose properties block
-    is not valid YAML is scanned for its body links.
+    when the index lists it as a backlink or as holding a link the move would
+    redirect, and a note whose properties block is not valid YAML is scanned
+    for its body links.
   - **Nothing is written until everything is computed.** The move reads
     every affected file and computes every rewrite first, so a failed read
     mutates no file.

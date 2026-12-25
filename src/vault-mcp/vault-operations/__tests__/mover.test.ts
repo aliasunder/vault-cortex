@@ -6668,6 +6668,26 @@ describe("a move among files that share a name", () => {
       pruned_empty_folders: 0,
     })
   })
+
+  it("aborts with nothing written when a note whose link it would redirect is gone from the disk", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("m/real.md", "# Linked\n")
+    await writeFixture("z/q/real.md", "# Moved\n")
+
+    await expect(
+      moveNote({
+        oldPath: "z/q/real.md",
+        newPath: "p/x/q/real.md",
+        linksNamingDestination: [{ source: "p/deleted.md", rawTarget: "real" }],
+      }),
+    ).rejects.toThrow(
+      new Error(
+        'move aborted: could not read backlink source "p/deleted.md". Nothing was written.',
+      ),
+    )
+
+    expect(await readNote("z/q/real.md")).toBe("# Moved\n")
+  })
 })
 
 describe("a rename that adds or removes a file's last extension", () => {
