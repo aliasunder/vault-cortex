@@ -1593,13 +1593,8 @@ kanban-plugin: board
 
     const result = await index.searchTasks({ query: "watering plants in my garden" }, logger)
 
-    expect(result).toEqual({
-      search_mode: "fts",
-      tasks: [
-        expect.objectContaining({ description: "Water the plants #garden" }),
-        expect.objectContaining({ description: "Buy compost #garden" }),
-      ],
-    })
+    expect(result.search_mode).toBe("fts")
+    expect(toDescriptions(result)).toEqual(["Water the plants #garden", "Buy compost #garden"])
   })
 
   it("does not rank a task first for sharing only a function word with the query", async () => {
@@ -1658,6 +1653,28 @@ kanban-plugin: board
     expect(toDescriptions(result)).toEqual(["Buy compost #garden"])
   })
 
+  it("finds a new task by its words among tasks already ranked by meaning", async () => {
+    const index = await createGardenIndex(createTopicEmbedder(TASK_ANGLES))
+    // Saved without embedNote, so this task alone has no vector
+    index.upsertNote(
+      withBodyTags({
+        filePath: "new.md",
+        rawContent: "- [ ] Repot the orchid\n",
+        fileStat: testStat(1000),
+      }),
+      logger,
+    )
+
+    const result = await index.searchTasks({ query: "orchids and plants", limit: 3 }, logger)
+
+    expect(result.search_mode).toBe("hybrid")
+    expect(toDescriptions(result)).toEqual([
+      "Water the plants #garden",
+      "Repot the orchid",
+      "Buy compost #garden",
+    ])
+  })
+
   it("ranks only the tasks the filters keep, leaving out a nearer one", async () => {
     const index = await createGardenIndex(createTopicEmbedder(TASK_ANGLES))
 
@@ -1689,6 +1706,19 @@ kanban-plugin: board
 
     expect(toDescriptions(ascending)).toEqual(["Water the plants #garden", "Buy compost #garden"])
     expect(toDescriptions(descending)).toEqual(["Buy compost #garden", "Water the plants #garden"])
+  })
+
+  it("keeps the best match first when a sort direction comes without a sort key", async () => {
+    const index = await createGardenIndex(createTopicEmbedder(TASK_ANGLES))
+
+    const result = await index.searchTasks({ query: "horticulture", sortDirection: "desc" }, logger)
+
+    expect(toDescriptions(result)).toEqual([
+      "Water the plants #garden",
+      "Buy compost #garden",
+      "Renew the passport",
+      "File the tax return",
+    ])
   })
 
   it("returns every task that shares one description, in path and line order", async () => {

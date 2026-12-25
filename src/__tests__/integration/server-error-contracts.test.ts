@@ -3617,10 +3617,10 @@ describe("unknown parameters", () => {
   })
 
   it("serves a tool with no parameters when the call carries a placeholder argument", async () => {
-    const resultWithoutArgs = await callTool({ client, name: "vault_list_tags", args: {} })
+    const resultWithoutArgs = await callTool({ client, name: "vault_list_memory_files", args: {} })
     const result = await callTool({
       client,
-      name: "vault_list_tags",
+      name: "vault_list_memory_files",
       args: { random_string: "placeholder" },
     })
     expect(resultWithoutArgs.isError).toBeUndefined()

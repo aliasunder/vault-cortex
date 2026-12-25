@@ -1,11 +1,13 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { setImmediate as setImmediateAsync } from "node:timers/promises"
 import Database from "better-sqlite3"
 import * as sqliteVec from "sqlite-vec"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { unusedPdfExtractor } from "../../../__tests__/helpers/pdf-extractor.js"
 import { logger } from "../../../logger.js"
+import type { BodyTagParser } from "../body-tag-parser.js"
 import type { Embedder } from "../embedder.js"
 import { createSearchIndex, type SearchIndex } from "../search-index.js"
 import { inProcessBodyTagParser, withBodyTags } from "./body-tag-test-helpers.js"
@@ -62,11 +64,11 @@ const openStoredTexts = (dbPath: string) => {
   }
 }
 
-const saveNote = async (
-  index: SearchIndex,
-  note: { notePath: string; rawContent: string },
-): Promise<void> => {
-  const sourceVersion = index.upsertNote(
+type TestNote = { notePath: string; rawContent: string }
+
+/** Indexes a note without starting any embedding. */
+const storeNote = (index: SearchIndex, note: TestNote): symbol => {
+  return index.upsertNote(
     withBodyTags({
       filePath: note.notePath,
       rawContent: note.rawContent,
@@ -74,19 +76,27 @@ const saveNote = async (
     }),
     logger,
   )
+}
+
+const saveNote = async (index: SearchIndex, note: TestNote): Promise<void> => {
+  const sourceVersion = storeNote(index, note)
   await index.embedNote({ sourceVersion, ...note }, logger)
 }
 
-const rebuild = async (index: SearchIndex, vaultPath: string): Promise<void> => {
-  const { embedding, bodyTags } = await index.rebuildFromVault(
-    {
-      vaultPath,
-      bodyTagParser: inProcessBodyTagParser,
-      pdfExtractor: unusedPdfExtractor,
-      maxFileBytes: 1_000_000,
-    },
+/** Resolves once every note is indexed, with the background passes still running. */
+const startRebuild = (
+  index: SearchIndex,
+  params: { vaultPath: string; bodyTagParser?: BodyTagParser },
+) => {
+  const { vaultPath, bodyTagParser = inProcessBodyTagParser } = params
+  return index.rebuildFromVault(
+    { vaultPath, bodyTagParser, pdfExtractor: unusedPdfExtractor, maxFileBytes: 1_000_000 },
     logger,
   )
+}
+
+const rebuild = async (index: SearchIndex, vaultPath: string): Promise<void> => {
+  const { embedding, bodyTags } = await startRebuild(index, { vaultPath })
   await Promise.all([embedding, bodyTags])
 }
 
@@ -109,6 +119,17 @@ describe("saved texts", () => {
     expect(openStoredTexts(dbPath).keywordTexts()).toEqual(stored)
   })
 
+  it("stores no text for a task with no description", async () => {
+    const dbPath = join(await createTempFolder(), "index.db")
+    const index = createSearchIndex(dbPath)
+
+    storeNote(index, { notePath: "a.md", rawContent: "- [ ] 📅 2026-01-01\n- [ ] Water plants\n" })
+
+    const { tasks } = index.listTasks({}, logger)
+    expect(tasks.map((task) => task.description)).toEqual(["", "Water plants"])
+    expect(openStoredTexts(dbPath).textNames()).toEqual(["Water plants"])
+  })
+
   it("leaves no text behind when the note's save rolls back", async () => {
     const dbPath = join(await createTempFolder(), "index.db")
     const index = createSearchIndex(dbPath)
@@ -126,7 +147,11 @@ describe("saved texts", () => {
       rawContent: "[[Other]]\n\n- [ ] Water plants\n",
     })
 
-    await expect(save).rejects.toThrow("links refused")
+    // A SqliteError also carries its stack, so only its code and message are matched
+    await expect(save).rejects.toMatchObject({
+      code: "SQLITE_CONSTRAINT_TRIGGER",
+      message: "links refused",
+    })
     expect(openStoredTexts(dbPath).textNames()).toEqual([])
     expect(openStoredTexts(dbPath).keywordTexts()).toEqual([])
   })
@@ -180,15 +205,7 @@ describe("background embedding", () => {
     const index = createSearchIndex(dbPath, embedder)
     // Ten texts saved with no embedding are the backlog
     const backlog = Array.from({ length: 10 }, (_, taskNumber) => `- [ ] Old task ${taskNumber}`)
-    const backlogContent = `${backlog.join("\n")}\n`
-    index.upsertNote(
-      withBodyTags({
-        filePath: "backlog.md",
-        rawContent: backlogContent,
-        fileStat: { mtimeMs: 1000, size: 100 },
-      }),
-      logger,
-    )
+    storeNote(index, { notePath: "backlog.md", rawContent: `${backlog.join("\n")}\n` })
     await saveNote(index, { notePath: "first.md", rawContent: "First note.\n" })
 
     await saveNote(index, { notePath: "second.md", rawContent: "Second note.\n" })
@@ -201,6 +218,89 @@ describe("background embedding", () => {
     const lastBacklogPosition = embeddedTexts.findLastIndex((text) => text.startsWith("Old task"))
     expect(secondNotePosition).toBeGreaterThan(-1)
     expect(secondNotePosition).toBeLessThan(lastBacklogPosition)
+  })
+
+  it("embeds each text once, newest first, when several notes are saved during a backlog", async () => {
+    const dbPath = join(await createTempFolder(), "index.db")
+    const embedder = createCountingEmbedder()
+    const index = createSearchIndex(dbPath, embedder)
+    storeNote(index, { notePath: "a.md", rawContent: "- [ ] Task one\n" })
+    storeNote(index, { notePath: "b.md", rawContent: "- [ ] Task two\n" })
+    storeNote(index, { notePath: "c.md", rawContent: "- [ ] Task three\n" })
+
+    await Promise.all([
+      saveNote(index, { notePath: "first.md", rawContent: "First note.\n" }),
+      saveNote(index, { notePath: "second.md", rawContent: "Second note.\n" }),
+    ])
+    await vi.waitFor(() => {
+      expect(openStoredTexts(dbPath).vectorTextIds()).toEqual([1, 2, 3])
+    })
+
+    const taskCalls = embedder.embedPassage.mock.calls.filter(([text]) => text.startsWith("Task"))
+    expect(taskCalls).toEqual([["Task three"], ["Task two"], ["Task one"]])
+  })
+
+  it("waits while a tool call runs, and embeds once it returns", async () => {
+    const embedder = createCountingEmbedder()
+    const index = createSearchIndex(":memory:", embedder)
+    const embeddedNote = { notePath: "a.md", rawContent: "A note with no task.\n" }
+    await saveNote(index, embeddedNote)
+    storeNote(index, { notePath: "b.md", rawContent: "- [ ] Water plants\n" })
+    const toolCall = Promise.withResolvers<undefined>()
+    const trackedCall = index.trackForegroundWork(() => toolCall.promise)
+
+    // Its own chunk is embedded already, so this save only starts the embedding of the stored task
+    await saveNote(index, embeddedNote)
+    // Two turns let the task's job reach its wait
+    await setImmediateAsync()
+    await setImmediateAsync()
+    expect(embedder.embedPassage).not.toHaveBeenCalledWith("Water plants")
+
+    toolCall.resolve(undefined)
+    await trackedCall
+    await vi.waitFor(() => {
+      expect(embedder.embedPassage).toHaveBeenCalledWith("Water plants")
+    })
+  })
+
+  it("cuts a task longer than the model input limit", async () => {
+    const embedder = createCountingEmbedder()
+    const index = createSearchIndex(":memory:", embedder)
+
+    await saveNote(index, { notePath: "a.md", rawContent: `- [ ] ${"x".repeat(32_769)}\n` })
+
+    await vi.waitFor(() => {
+      expect(embedder.embedPassage).toHaveBeenCalledWith("x".repeat(32_768))
+    })
+  })
+
+  it("stores no vector for a text deleted while the model read it", async () => {
+    const folder = await createTempFolder()
+    const dbPath = join(folder, "index.db")
+    const vaultPath = join(folder, "vault")
+    await mkdir(vaultPath)
+    await writeFile(join(vaultPath, "a.md"), "- [ ] New wording\n")
+    const embedder = createCountingEmbedder()
+    const oldTextVector = Promise.withResolvers<Float32Array>()
+    embedder.embedPassage.mockImplementation(async (text) => {
+      if (text === "Old wording") return oldTextVector.promise
+      return new Float32Array(DIMENSIONS).fill(0.1)
+    })
+    const index = createSearchIndex(dbPath, embedder)
+    await saveNote(index, { notePath: "a.md", rawContent: "- [ ] Old wording\n" })
+    await vi.waitFor(() => {
+      expect(embedder.embedPassage).toHaveBeenCalledWith("Old wording")
+    })
+
+    const { embedding, bodyTags } = await startRebuild(index, { vaultPath })
+    expect(openStoredTexts(dbPath).textNames()).toEqual(["New wording"])
+    oldTextVector.resolve(new Float32Array(DIMENSIONS).fill(0.1))
+    await Promise.all([embedding, bodyTags])
+
+    await vi.waitFor(() => {
+      expect(openStoredTexts(dbPath).texts()).toEqual([{ id: 2, text: "New wording", embedded: 1 }])
+    })
+    expect(openStoredTexts(dbPath).vectorTextIds()).toEqual([2])
   })
 
   it("tries a failing model once for each saved note, with one warning", async () => {
@@ -238,15 +338,16 @@ describe("startup rebuild", () => {
     const dbPath = join(folder, "index.db")
     const vaultPath = join(folder, "vault")
     await mkdir(vaultPath)
-    await writeFile(join(vaultPath, "a.md"), "---\ntags: [garden]\n---\n\n- [ ] Water plants\n")
-    const stored = [
-      { id: 1, text: "Water plants", embedded: 1 },
-      { id: 2, text: "garden", embedded: 1 },
-    ]
+    await writeFile(
+      join(vaultPath, "a.md"),
+      "---\ntags: [garden]\n---\n\n#seeds\n\n- [ ] Water plants\n",
+    )
     await rebuild(createSearchIndex(dbPath, createCountingEmbedder()), vaultPath)
     await vi.waitFor(() => {
-      expect(openStoredTexts(dbPath).texts()).toEqual(stored)
+      expect(openStoredTexts(dbPath).vectorTextIds()).toHaveLength(3)
     })
+    const stored = openStoredTexts(dbPath).texts()
+    expect(openStoredTexts(dbPath).textNames()).toEqual(["Water plants", "garden", "seeds"])
 
     const restartedEmbedder = createCountingEmbedder()
     await rebuild(createSearchIndex(dbPath, restartedEmbedder), vaultPath)
@@ -262,14 +363,7 @@ describe("startup rebuild", () => {
     await mkdir(vaultPath)
     await writeFile(join(vaultPath, "a.md"), "- [ ] Water plants\n")
     const stoppedIndex = createSearchIndex(dbPath, createCountingEmbedder())
-    stoppedIndex.upsertNote(
-      withBodyTags({
-        filePath: "a.md",
-        rawContent: "- [ ] Water plants\n",
-        fileStat: { mtimeMs: 1000, size: 19 },
-      }),
-      logger,
-    )
+    storeNote(stoppedIndex, { notePath: "a.md", rawContent: "- [ ] Water plants\n" })
     expect(openStoredTexts(dbPath).texts()).toEqual([{ id: 1, text: "Water plants", embedded: 0 }])
 
     await rebuild(createSearchIndex(dbPath, createCountingEmbedder()), vaultPath)
@@ -295,9 +389,9 @@ describe("startup rebuild", () => {
     await writeFile(join(vaultPath, "a.md"), "- [ ] Water plants\n")
     await rebuild(createSearchIndex(dbPath, createCountingEmbedder()), vaultPath)
 
-    expect(openStoredTexts(dbPath).textNames()).toEqual(["Water plants"])
+    expect(openStoredTexts(dbPath).texts()).toEqual([{ id: 2, text: "Water plants", embedded: 1 }])
     expect(openStoredTexts(dbPath).keywordTexts()).toEqual(["Water plants"])
-    expect(openStoredTexts(dbPath).vectorTextIds()).toHaveLength(1)
+    expect(openStoredTexts(dbPath).vectorTextIds()).toEqual([2])
   })
 
   it("stores and embeds a body tag that only the background tag pass finds", async () => {
@@ -306,12 +400,51 @@ describe("startup rebuild", () => {
     const vaultPath = join(folder, "vault")
     await mkdir(vaultPath)
     await writeFile(join(vaultPath, "a.md"), "A note about #seeds.\n")
+    const embeddingPass = Promise.withResolvers<undefined>()
+    const lateParser: BodyTagParser = {
+      ...inProcessBodyTagParser,
+      parse: async (params, parseLogger) => {
+        await embeddingPass.promise
+        return inProcessBodyTagParser.parse(params, parseLogger)
+      },
+    }
 
-    await rebuild(createSearchIndex(dbPath, createCountingEmbedder()), vaultPath)
+    const { embedding, bodyTags } = await startRebuild(
+      createSearchIndex(dbPath, createCountingEmbedder()),
+      { vaultPath, bodyTagParser: lateParser },
+    )
+    // The tag is found only after the embedding pass has looked for texts with no vector
+    await embedding
+    expect(openStoredTexts(dbPath).texts()).toEqual([])
+    embeddingPass.resolve(undefined)
+    await bodyTags
 
     await vi.waitFor(() => {
       expect(openStoredTexts(dbPath).texts()).toEqual([{ id: 1, text: "seeds", embedded: 1 }])
     })
+  })
+
+  it("embeds the stored texts when the body-tag pass cannot run", async () => {
+    const folder = await createTempFolder()
+    const dbPath = join(folder, "index.db")
+    const vaultPath = join(folder, "vault")
+    await mkdir(vaultPath)
+    await writeFile(join(vaultPath, "a.md"), "- [ ] Water plants\n")
+    const parse = vi
+      .fn<BodyTagParser["parse"]>()
+      .mockImplementation(async () => ({ outcome: "unavailable" }))
+
+    await startRebuild(createSearchIndex(dbPath, createCountingEmbedder()), {
+      vaultPath,
+      bodyTagParser: { parse, close: async () => undefined },
+    })
+
+    await vi.waitFor(() => {
+      expect(openStoredTexts(dbPath).texts()).toEqual([
+        { id: 1, text: "Water plants", embedded: 1 },
+      ])
+    })
+    expect(parse).toHaveBeenCalledTimes(1)
   })
 
   it("never gives a new text the vector of one deleted while embeddings were off", async () => {
