@@ -314,27 +314,33 @@ describe.each([
       })
     })
 
-    it("vault_read_note — outline narrowed by depth and prefix", async () => {
-      const readOutline = async (filters: Record<string, unknown>) => {
-        const result = await callTool({
-          client,
-          name: "vault_read_note",
-          args: { path: "Projects/alpha.md", outline: true, ...filters },
-        })
-        expect(result.isError).not.toBe(true)
-        const { max_heading_level, headings_omitted, headings } = JSON.parse(textContent(result))
-        return { max_heading_level, headings_omitted, headings }
-      }
-
-      expect(await readOutline({ heading_depth: 1 })).toEqual({
-        max_heading_level: 2,
-        headings_omitted: 2,
-        headings: [{ level: 1, text: "Project Alpha", bytes: 362 }],
+    it.each([
+      {
+        label: "heading_depth",
+        filter: { heading_depth: 1 },
+        listedHeading: { level: 1, text: "Project Alpha", bytes: 362 },
+      },
+      {
+        label: "heading_prefix",
+        filter: { heading_prefix: "tas" },
+        listedHeading: { level: 2, text: "Tasks", bytes: 198 },
+      },
+    ])("vault_read_note — outline narrowed by $label", async ({ filter, listedHeading }) => {
+      const result = await callTool({
+        client,
+        name: "vault_read_note",
+        args: { path: "Projects/alpha.md", outline: true, ...filter },
       })
-      expect(await readOutline({ heading_prefix: "tas" })).toEqual({
+      expect(result.isError).not.toBe(true)
+      const fixtureStats = await stat(join(vaultPath, "Projects/alpha.md"))
+      const outline = JSON.parse(textContent(result))
+      // Compared as an instant, because the server's time zone can differ from the test's
+      expect({ ...outline, modified: DateTime.fromISO(outline.modified).toMillis() }).toEqual({
+        bytes: 518,
+        modified: Math.round(fixtureStats.mtimeMs),
         max_heading_level: 2,
         headings_omitted: 2,
-        headings: [{ level: 2, text: "Tasks", bytes: 198 }],
+        headings: [listedHeading],
       })
     })
 

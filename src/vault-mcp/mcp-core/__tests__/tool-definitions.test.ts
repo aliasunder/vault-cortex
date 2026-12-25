@@ -1094,8 +1094,10 @@ describe("error handling", () => {
     const result = toToolResult(
       await handler({ path: "note.md", outline: true, heading_level: 2 }, requestContext),
     )
-    expect(result.isError).toBe(true)
-    expect(result.content[0]?.text).toBe("heading_level requires a heading")
+    expect(result).toEqual({
+      isError: true,
+      content: [{ type: "text", text: "heading_level requires a heading" }],
+    })
   })
 
   it.each([
@@ -1109,8 +1111,10 @@ describe("error handling", () => {
   ])("vault_read_note rejects $label, without outline", async ({ args }) => {
     const [, , handler] = requireCall(TOOL_NAMES.VAULT_READ_NOTE)
     const result = toToolResult(await handler({ path: "note.md", ...args }, requestContext))
-    expect(result.isError).toBe(true)
-    expect(result.content[0]?.text).toBe("heading_depth and heading_prefix require outline")
+    expect(result).toEqual({
+      isError: true,
+      content: [{ type: "text", text: "heading_depth and heading_prefix require outline" }],
+    })
   })
 })
 

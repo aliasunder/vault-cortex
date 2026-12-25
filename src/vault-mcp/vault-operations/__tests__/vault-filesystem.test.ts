@@ -5055,6 +5055,19 @@ describe("readNoteOutline", () => {
     },
   )
 
+  it("lists headings of all six levels when no filter is given", async () => {
+    const body = "# One\n\n## Two\n\n### Three\n\n#### Four\n\n##### Five\n\n###### Six\n"
+    await writeFile(join(vault, "all-levels.md"), body, "utf8")
+
+    const outline = await readNoteOutline({ vaultPath: vault, path: "all-levels.md" }, logger)
+
+    expect({ ...outline, headings: outline.headings.map((heading) => heading.text) }).toEqual({
+      ...(await getExpectedFileMetadata("all-levels.md")),
+      max_heading_level: 6,
+      headings: ["One", "Two", "Three", "Four", "Five", "Six"],
+    })
+  })
+
   it("lists a level-6 heading at depth 6 and leaves nothing out", async () => {
     await writeFile(join(vault, "deepest.md"), "# Title\n\n###### Deepest\n", "utf8")
 
@@ -5123,6 +5136,22 @@ describe("readNoteOutline", () => {
     })
   })
 
+  it("matches a prefix typed with a capital sharp s to a heading written with the small one", async () => {
+    await writeFile(join(vault, "sharp-s.md"), "## Straße\n\n## Strand\n", "utf8")
+
+    expect(
+      await readNoteOutline(
+        { vaultPath: vault, path: "sharp-s.md", headingPrefix: "STRAẞ" },
+        logger,
+      ),
+    ).toEqual({
+      ...(await getExpectedFileMetadata("sharp-s.md")),
+      max_heading_level: 2,
+      headings_omitted: 1,
+      headings: [{ level: 2, text: "Straße", bytes: Buffer.byteLength("## Straße\n") }],
+    })
+  })
+
   it("lists a heading only when it passes both the depth and the prefix", async () => {
     // Depth 2 alone keeps "Notes", and the prefix alone keeps "Week 1 details"
     const body = "## Week 1\n\n### Week 1 details\n\n## Notes\n"
@@ -5182,6 +5211,26 @@ describe("readNoteOutline", () => {
     })
     expect("max_heading_level" in outline).toBe(false)
     expect("headings_omitted" in outline).toBe(false)
+  })
+
+  it("logs how many headings it listed beside how many the filters left out", async () => {
+    const body = "Intro.\n\n## Week 1\n\nbody\n\n### Detail\n\n## Notes\n"
+    await writeFile(join(vault, "logged.md"), body, "utf8")
+    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
+    onTestFinished(() => infoSpy.mockRestore())
+
+    await readNoteOutline({ vaultPath: vault, path: "logged.md", headingPrefix: "week" }, logger)
+
+    expect(infoSpy).toHaveBeenCalledTimes(1)
+    expect(infoSpy).toHaveBeenCalledWith("read note outline", {
+      path: "logged.md",
+      headingCount: 1,
+      headingsOmitted: 2,
+      hasCallout: false,
+      hasLeadingContent: true,
+      fileBytes: Buffer.byteLength(body, "utf8"),
+      totalSectionBytes: Buffer.byteLength("## Week 1\n\nbody\n\n### Detail\n", "utf8"),
+    })
   })
 
   it("throws note not found for a missing path", async () => {
