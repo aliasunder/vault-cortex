@@ -4085,6 +4085,13 @@ describe("the link tools check the path before the index is read", () => {
       path: "attachments/photo.png",
       refusal: 'path must end in ".md" or ".canvas" (received "attachments/photo.png")',
     },
+    {
+      label: "vault_get_outgoing_links refuses a note whose .MD is uppercase",
+      tool: TOOL_NAMES.VAULT_GET_OUTGOING_LINKS,
+      method: "getOutgoingLinks" as const,
+      path: "Projects/Plan.MD",
+      refusal: 'path must end in ".md" or ".canvas" (received "Projects/Plan.MD")',
+    },
   ])("$label", async ({ tool, method, path, refusal }) => {
     const query = vi.fn()
     const search = stubSearchIndex({ [method]: query })
@@ -4108,6 +4115,7 @@ describe("the link tools check the path before the index is read", () => {
     { label: "an image", path: "attachments/photo.png" },
     { label: "a PDF with an uppercase extension", path: "papers/research.PDF" },
     { label: "a data file", path: "exports/data.csv" },
+    { label: "a note whose name holds a dot, given without .md", path: "People/Dr. Smith" },
   ])("vault_get_backlinks passes the path of $label to the index", async ({ path }) => {
     const getBacklinks = vi.fn().mockReturnValue([{ path: "Hub.md", title: "Hub", bytes: 9 }])
     const search = stubSearchIndex({ getBacklinks })
@@ -4128,6 +4136,38 @@ describe("the link tools check the path before the index is read", () => {
     expect(result).toEqual({ content: [{ type: "text", text: JSON.stringify(expectedResult) }] })
     expect(getBacklinks).toHaveBeenCalledTimes(1)
     expect(getBacklinks).toHaveBeenCalledWith({ path }, expect.anything())
+  })
+
+  it.each([
+    { label: "a canvas", path: "Boards/roadmap.canvas" },
+    { label: "a canvas with an uppercase extension", path: "Boards/roadmap.CANVAS" },
+  ])("vault_get_outgoing_links passes the path of $label to the index", async ({ path }) => {
+    const planLink = {
+      path: "Projects/Plan.md",
+      title: "Plan",
+      exists: true,
+      kind: "note",
+      bytes: 9,
+      daily_note_forward_ref: false,
+    }
+    const getOutgoingLinks = vi.fn().mockReturnValue([planLink])
+    const outgoingLinksCall = registerWithConfig(
+      { DAILY_NOTES_FOLDER: "Journal", DAILY_NOTES_FORMAT: "DD.MM.YYYY" },
+      { search: stubSearchIndex({ getOutgoingLinks }) },
+    ).find(([toolName]) => toolName === TOOL_NAMES.VAULT_GET_OUTGOING_LINKS)
+
+    if (!outgoingLinksCall) throw new Error("vault_get_outgoing_links was not registered")
+    const [, , outgoingLinksHandler] = outgoingLinksCall
+
+    const result = await outgoingLinksHandler({ path }, requestContext)
+
+    const expectedResult = { path, outgoing_links: [planLink], count: 1 }
+    expect(result).toEqual({ content: [{ type: "text", text: JSON.stringify(expectedResult) }] })
+    expect(getOutgoingLinks).toHaveBeenCalledTimes(1)
+    expect(getOutgoingLinks).toHaveBeenCalledWith(
+      { path, dailyNotesFolder: "Journal", dailyNotesFormat: "DD.MM.YYYY" },
+      expect.anything(),
+    )
   })
 })
 

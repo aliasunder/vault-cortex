@@ -507,11 +507,14 @@ describe.each([
         args: { path: "Attachments/site photo.png" },
       })
 
-      expect(result.isError).not.toBe(true)
-      expect(JSON.parse(textContent(result))).toEqual({
+      const expectedBacklinks = {
         path: "Attachments/site photo.png",
         backlinks: [{ path: embeddingNotePath, title: "Orphan Note", bytes: embeddingNote.size }],
         count: 1,
+      }
+      expect(result).toEqual({
+        content: [{ type: "text", text: JSON.stringify(expectedBacklinks) }],
+        ...resultMeta,
       })
     })
 
