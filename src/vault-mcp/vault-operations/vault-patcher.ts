@@ -661,7 +661,13 @@ const patchNote = async (
       ...note.lines.slice(firstLineBelow),
     ]
 
-    assertSectionEndsBelowKept({ lines: note.lines, updatedLines, firstLineBelow })
+    assertSectionEndsBelowKept({
+      lines: note.lines,
+      // A `\r\r\n` in the content leaves a `\r` at the end of its line, which the
+      // next read of the note drops. Splitting again checks the lines as read.
+      updatedLines: splitIntoLines(updatedLines.join("\n")),
+      firstLineBelow,
+    })
 
     const appendReadAsCode =
       operation === "append" && isAppendReadAsCode({ updatedLines, contentLines, contentStartLine })

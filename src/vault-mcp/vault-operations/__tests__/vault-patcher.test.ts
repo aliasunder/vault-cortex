@@ -2192,6 +2192,17 @@ describe("patchNote — what ends a section below the content", () => {
       corrected: "plain",
       written: "## Log\nplain\n  %%\n  private\n  %%\n",
     },
+    {
+      // A lone hyphen is a bullet only once the extra \r is gone, as it is when
+      // the saved note is read.
+      label: "a bullet that ends in two returns",
+      note: "## Log\nold\n  %%\n  private\n  %%\n",
+      request: { operation: "replace", heading: "Log" } as const,
+      content: "-\r\r",
+      lostEnd: "the comment that ends the note",
+      corrected: "plain",
+      written: "## Log\nplain\n  %%\n  private\n  %%\n",
+    },
   ])(
     "refuses $label, and writes the corrected content",
     async ({ note, request, content, lostEnd, corrected, written }) => {
