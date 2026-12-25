@@ -343,11 +343,11 @@ export type OutgoingLinkEntry = {
 //      links ([text](target) / ![alt](target)) from the note body (skipping fenced code
 //      blocks and inline code spans); links.extractFromFrontmatter() adds
 //      [[wikilinks]] from frontmatter property values (e.g. related:).
-//   2. links.resolve() maps each raw target to a note path by trying
+//   2. links.resolveNoteOrAsset(), which the mover uses too, maps each raw
+//      target to a note path by trying
 //      exact match → relative-to-source match → shortest path ending with the target,
 //      first in the link's own letter case, then with letter case folded. A
-//      target no note matches goes to links.resolveAsset() over the
-//      non_md_files paths, the resolver the mover uses for file links.
+//      target no note matches is looked up among the non_md_files paths.
 //   3. upsertNote stores each link's resolved target beside its text. Unresolved
 //      targets are stored as-is (raw text) for broken-link detection.
 //   4. Each link re-resolves from its text when the files it could name change:
@@ -1799,19 +1799,9 @@ export const createSearchIndex = (
       cachedNonMarkdownPaths = undefined
 
       // A link names the file by its full filename ([[photo.png]]) or by its
-      // stem ([[Trip Route]] for Trip Route.canvas). A link's key drops a
-      // trailing ".md" only when the link spells it in lowercase, yet the
-      // folded pass can match either spelling, so each name gives two keys.
-      // For the stem `x.MD` of `x.MD.png`:
-      // - lowercased first, it keys as `x`, like the link [[x.md]], which the
-      //   folded pass matches to this file;
-      // - with ".md" added, it keys as `x.md`, like the link [[x.MD]].
+      // stem ([[Trip Route]] for Trip Route.canvas).
       const fileNames = [basename(filePath), baseFilename]
-      const linkNames = fileNames.flatMap((fileName) => [
-        links.pathToLinkName(fileName.toLowerCase()),
-        links.pathToLinkName(`${fileName}.md`),
-      ])
-      reResolveLinksNaming(linkNames)
+      reResolveLinksNaming(fileNames.map(links.pathToLinkName))
     }).immediate
 
     runListChangingWrite(upsertNonMdFileRow)
@@ -2355,10 +2345,13 @@ export const createSearchIndex = (
       insertTypedLinks({ source: note.path, linkTexts: links.extractAll(noteBody, frontmatter) })
 
       // An edit leaves the set of paths, and so every other link's answer,
-      // unchanged; a new path can claim the links that name it. A note path
-      // ends in a lowercase ".md", so every link that can reach the note
-      // shares this one key.
-      if (isNewNote) reResolveLinksNaming([links.pathToLinkName(note.path)])
+      // unchanged; a new path can claim the links that name it, by its full
+      // name or without ".md". The two keys differ only for a name that ends
+      // in ".md" twice, such as `x.MD.md`, which [[x.MD]] reaches.
+      if (isNewNote) {
+        const noteNames = [note.path, links.stripExtension(note.path)]
+        reResolveLinksNaming(noteNames.map(links.pathToLinkName))
+      }
     }).immediate
 
     runListChangingWrite(upsertNoteRows)

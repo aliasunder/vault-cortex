@@ -8726,6 +8726,85 @@ describe("links after a file is added or removed", () => {
     },
   )
 
+  describe("a link Obsidian matches in another accent form or letter case", () => {
+    const CASES = [
+      {
+        label: "a decomposed link to a composed note name",
+        link: "[[Cafe\u0301]]",
+        target: "Food/Caf\u00e9.md",
+      },
+      {
+        label: "a composed link to a decomposed note name",
+        link: "[[Caf\u00e9]]",
+        target: "Food/Cafe\u0301.md",
+      },
+      {
+        label: "a composed embed of a decomposed file name",
+        link: "![[Caf\u00e9.png]]",
+        target: "Food/Cafe\u0301.png",
+      },
+      {
+        label: "a file link whose accented letter differs in case",
+        link: "![[\u00e9clair.png]]",
+        target: "Food/\u00c9clair.png",
+      },
+      {
+        label: "a stem link whose accented letter differs in case",
+        link: "[[\u00e9clair]]",
+        target: "Food/\u00c9clair.canvas",
+      },
+      { label: "a link written with .MD", link: "[[Note.MD]]", target: "Food/Note.md" },
+      {
+        label: "a link written with .MD to a name ending in .MD.md",
+        link: "[[Note.MD]]",
+        target: "Food/Note.MD.md",
+      },
+    ]
+
+    const saveTarget = (search: SearchIndex, target: string): void => {
+      if (target.endsWith(".md")) saveLinkTestNote(search, target)
+      else saveAttachment(search, target)
+    }
+
+    const expectLinkResolves = async (params: {
+      search: SearchIndex
+      source: VaultFile
+      target: string
+    }): Promise<void> => {
+      const { search, source, target } = params
+      const targetContent = target.endsWith(".canvas") ? linkTestCanvasJson([]) : "# Note\n"
+      await expectViewAsRebuilt({
+        search,
+        files: [source, { path: target, content: targetContent }],
+        source: source.path,
+        backlinksOf: [target],
+        expected: {
+          outgoing: [{ path: target, exists: true }],
+          backlinks: { [target]: [source.path] },
+          orphans: [source.path],
+        },
+      })
+    }
+
+    it.each(CASES)("resolves $label when the link is saved last", async ({ link, target }) => {
+      const search = createSearchIndex(":memory:")
+      const source = { path: "source.md", content: `# Source\n\n${link}\n` }
+      saveTarget(search, target)
+      saveLinkTestNote(search, source.path, source.content)
+
+      await expectLinkResolves({ search, source, target })
+    })
+
+    it.each(CASES)("resolves $label when its file is added last", async ({ link, target }) => {
+      const search = createSearchIndex(":memory:")
+      const source = { path: "source.md", content: `# Source\n\n${link}\n` }
+      saveLinkTestNote(search, source.path, source.content)
+      saveTarget(search, target)
+
+      await expectLinkResolves({ search, source, target })
+    })
+  })
+
   it("leaves [[../B]] unresolved once the root B.md moves into a folder", async () => {
     const search = createSearchIndex(":memory:")
     const source = { path: "sub/source.md", content: "# Source\n\n[[../B]]\n" }
@@ -9225,6 +9304,12 @@ describe("links that differ from their file only in letter case", () => {
       expected: "boards/Trip Route.canvas",
     },
     {
+      label: "a non-ASCII name in another case and accent form",
+      assetPaths: ["\u00c9clair.png", "Eclair.png"],
+      target: "e\u0301clair.png",
+      expected: "\u00c9clair.png",
+    },
+    {
       label: "a third spelling of two files that differ only in case",
       assetPaths: ["photo.png", "Photo.png"],
       target: "PHOTO.png",
@@ -9276,34 +9361,6 @@ describe("links that differ from their file only in letter case", () => {
       links.resolveAsset({
         target: "x\u0000garbage",
         allAssetPaths: ["dir/x"],
-        sourcePath: "source.md",
-      }),
-    ).toBeNull()
-  })
-
-  it("leaves a link to a non-ASCII file name in another case unresolved in both resolvers", () => {
-    index.upsertNonMdFile("Éclair.png", 100)
-    indexNote("source.md", "![[éclair.png]]\n")
-
-    expect(
-      index.getOutgoingLinks(
-        { path: "source.md", dailyNotesFormat: DEFAULT_DAILY_NOTES_FORMAT },
-        logger,
-      ),
-    ).toEqual([
-      {
-        path: "éclair.png",
-        title: null,
-        exists: false,
-        kind: "note",
-        bytes: null,
-        daily_note_forward_ref: false,
-      },
-    ])
-    expect(
-      links.resolveAsset({
-        target: "éclair.png",
-        allAssetPaths: ["Éclair.png"],
         sourcePath: "source.md",
       }),
     ).toBeNull()

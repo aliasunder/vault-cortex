@@ -14,6 +14,7 @@ import { MAX_PATH_BYTES } from "../../utils/assert-path-within-max-length.js"
 import { createTextJoiner, replaceAllInBatches } from "../../utils/batched-text.js"
 import { compareByUtf8Bytes } from "../../utils/compare-utf8-bytes.js"
 import { isRecord } from "../../utils/is-record.js"
+import { toComposedUnicode } from "../../utils/to-composed-unicode.js"
 import { classifyLines } from "./lines.js"
 
 // ── Grammar (private) ───────────────────────────────────────────
@@ -1168,7 +1169,9 @@ const stripExtension = (filePath: string): string => {
 const FINAL_SIGMA_CODE_UNIT = "ς".charCodeAt(0)
 const SIGMA_CODE_UNIT = "σ".charCodeAt(0)
 
-/** Lowercases text with "ς" folded to "σ":
+/** Lowercases text with accents composed and "ς" folded to "σ":
+ *  - a name spelled with combining marks and the same name spelled with
+ *    composed letters give one result, whichever the disk or the link holds;
  *  - toLowerCase turns a capital "Σ" into either one depending on what follows
  *    it, so one name could otherwise lowercase two ways (`ΟΣ` alone as `ος`,
  *    before `.md` as `οσ`);
@@ -1176,7 +1179,7 @@ const SIGMA_CODE_UNIT = "σ".charCodeAt(0)
  *    batches, allocates a piece per "ς", about 30 bytes of heap per character on
  *    a long text dense with them; a lone surrogate is copied as it is. */
 const lowercaseLinkName = (text: string): string => {
-  const lowercase = text.toLowerCase()
+  const lowercase = toComposedUnicode(text.toLowerCase())
 
   if (!lowercase.includes("ς")) return lowercase
   const codeUnits = new Uint16Array(lowercase.length)
@@ -1190,13 +1193,12 @@ const lowercaseLinkName = (text: string): string => {
 /** The key that pairs a link's text with the files it could name. A link and
  *  a file a resolver could match must share a key; a key shared more widely
  *  costs only an extra re-resolve of the search index's links rows, which
- *  store it as link_name. The key is the last path segment, minus one
- *  trailing ".md" (case-sensitive, as noteTargetWithExtension adds it),
- *  through lowercaseLinkName. */
+ *  store it as link_name. The key is the last path segment through
+ *  lowercaseLinkName, minus one trailing ".md", which is dropped after the
+ *  fold so that "Note.MD" and "note" share a key. */
 const pathToLinkName = (path: string): string => {
-  const lastSegment = posix.basename(path)
-  const name = lastSegment.endsWith(".md") ? lastSegment.slice(0, -".md".length) : lastSegment
-  return lowercaseLinkName(name)
+  const name = lowercaseLinkName(posix.basename(path))
+  return name.endsWith(".md") ? name.slice(0, -".md".length) : name
 }
 
 /** Splits a matched wikilink into its embed `!`, target, `#heading` and
@@ -1419,10 +1421,6 @@ const extractFromFrontmatter = (data: Record<string, unknown>): string[] => {
  *  String.length reports, so a non-BMP character, which takes two UTF-16
  *  units, counts as one. */
 const codePointLength = (path: string): number => [...path].length
-
-const foldAsciiCase = (path: string): string => {
-  return path.replace(/[A-Z]/g, (letter) => letter.toLowerCase())
-}
 
 /** Orders same-tier resolution matches, winner first: the path with fewer
  *  code points, then the one earlier in UTF-8 byte order, so the winner never
@@ -1661,28 +1659,17 @@ const createComparablePaths = (params: {
 
 const keepPath = (path: string): string => path
 
-/** The folded note form lowercases every letter, so `[[éclair]]` reaches
- *  `Éclair.md`; file links fold ASCII letters only (assetPathForComparison). */
-const lowercaseNotePath = (path: string): string => path.toLowerCase()
-
-/** The form of a note path or link target that one pass compares. */
-const notePathForComparison = (path: string, letterCase: LetterCase): string => {
+/** The form of a vault path or link target that one pass compares. Both forms
+ *  have their accents composed, because Obsidian matches a name whichever way
+ *  the link and the disk spell its accents. The folded form composes after
+ *  lowercasing: "H" with a macron below has no composed capital, while its
+ *  lowercase has one. */
+const pathForComparison = (path: string, letterCase: LetterCase): string => {
   switch (letterCase) {
     case "exact":
-      return path
+      return toComposedUnicode(path)
     case "folded":
-      return lowercaseNotePath(path)
-  }
-}
-
-/** The form of an asset path or link target that one pass compares. */
-const assetPathForComparison = (path: string, letterCase: LetterCase): string => {
-  switch (letterCase) {
-    case "exact":
-      return path
-    case "folded":
-      // Folding every letter would change which file an existing link names.
-      return foldAsciiCase(path)
+      return toComposedUnicode(path.toLowerCase())
   }
 }
 
@@ -1693,7 +1680,7 @@ const createNoteLookups = (paths: readonly string[]): Record<LetterCase, NoteLoo
   const createLookupsInLetterCase = (letterCase: LetterCase): NoteLookups => {
     const getComparablePaths = createComparablePaths({
       paths,
-      toComparablePath: (path) => notePathForComparison(path, letterCase),
+      toComparablePath: (path) => pathForComparison(path, letterCase),
     })
 
     return {
@@ -1714,7 +1701,7 @@ type AssetLookupsInLetterCase = {
   pathWithBareStem: FormLookup
 }
 
-/** The asset lookups. The two suffix lookups compare ASCII-folded forms and
+/** The asset lookups. The two suffix lookups compare folded forms and
  *  serve the exact pass only, as resolveAssetInLetterCase explains. */
 type AssetLookups = {
   inLetterCase: Record<LetterCase, AssetLookupsInLetterCase>
@@ -1727,11 +1714,11 @@ const pathToBareStem = (path: string): string => stripExtension(posix.basename(p
 const createAssetLookups = (paths: readonly string[]): AssetLookups => {
   const getExactPaths = createComparablePaths({
     paths,
-    toComparablePath: (path) => assetPathForComparison(path, "exact"),
+    toComparablePath: (path) => pathForComparison(path, "exact"),
   })
-  const getAsciiFoldedPaths = createComparablePaths({
+  const getFoldedPaths = createComparablePaths({
     paths,
-    toComparablePath: (path) => assetPathForComparison(path, "folded"),
+    toComparablePath: (path) => pathForComparison(path, "folded"),
   })
 
   const createLookupsOverComparablePaths = (
@@ -1747,16 +1734,16 @@ const createAssetLookups = (paths: readonly string[]): AssetLookups => {
   return {
     inLetterCase: {
       exact: createLookupsOverComparablePaths(getExactPaths),
-      folded: createLookupsOverComparablePaths(getAsciiFoldedPaths),
+      folded: createLookupsOverComparablePaths(getFoldedPaths),
     },
     foldedPathEndingWith: createSuffixLookup({
-      getComparablePaths: getAsciiFoldedPaths,
+      getComparablePaths: getFoldedPaths,
       toForm: keepPath,
     }),
-    // ASCII folding keeps every "." and "/", so stripping the extension from
-    // the folded path gives the folded stem.
+    // Folding keeps every "." and "/" and makes no new one, so stripping the
+    // extension from the folded path gives the folded stem.
     foldedStemEndingWith: createSuffixLookup({
-      getComparablePaths: getAsciiFoldedPaths,
+      getComparablePaths: getFoldedPaths,
       toForm: stripExtension,
     }),
   }
@@ -1776,7 +1763,7 @@ const resolveNoteInLetterCase = (params: {
 }): string | null => {
   const { targetWithExtension, targetRelativeToSource, lookups, letterCase } = params
   const { pathWithForm, pathEndingWith } = lookups[letterCase]
-  const comparableTarget = notePathForComparison(targetWithExtension, letterCase)
+  const comparableTarget = pathForComparison(targetWithExtension, letterCase)
 
   // Exact path match ("path from vault folder"): "folder/Note.md" or "Note.md"
   const exactMatch = pathWithForm(comparableTarget)
@@ -1787,7 +1774,7 @@ const resolveNoteInLetterCase = (params: {
   // to the linking note's folder, so "../C/target" and "sub/target" land on
   // the right note.
   if (targetRelativeToSource) {
-    const relativeMatch = pathWithForm(notePathForComparison(targetRelativeToSource, letterCase))
+    const relativeMatch = pathWithForm(pathForComparison(targetRelativeToSource, letterCase))
 
     if (relativeMatch) return relativeMatch
   }
@@ -1801,7 +1788,8 @@ const resolveNoteInLetterCase = (params: {
 }
 
 /** Adds ".md" unless the target already ends with it in lowercase, so
- *  `[[x.MD]]` looks for `x.MD.md`. pathToLinkName strips the same ending. */
+ *  `[[x.MD]]` looks for `x.MD.md` here, and resolveNoteOrAsset tries `x.md`
+ *  last. */
 const noteTargetWithExtension = (target: string): string => {
   return target.endsWith(".md") ? target : `${target}.md`
 }
@@ -1820,9 +1808,9 @@ const joinToOptionalSourceFolder = (
 
 /** Resolves a link target the way `resolve` does, but only in the link's own
  *  letter case, so `[[real]]` misses `Folder/Real.md`. A match means the link
- *  already spells the path in that path's letter case. The move rewriter
- *  asks it whether a link still reaches a note whose file name the move
- *  changes. */
+ *  already spells the path in that path's letter case, with its accents
+ *  composed or not. The move rewriter asks it whether a link still reaches a
+ *  note whose file name the move changes. */
 const resolveInExactCase = (params: {
   target: string
   allPaths: readonly string[]
@@ -1892,9 +1880,9 @@ const resolveAssetInLetterCase = (params: {
 }): string | null => {
   const { target, relativeTarget, lookups, letterCase } = params
   const { pathWithForm, pathWithStem, pathWithBareStem } = lookups.inLetterCase[letterCase]
-  const comparableTarget = assetPathForComparison(target, letterCase)
+  const comparableTarget = pathForComparison(target, letterCase)
   const comparableRelativeTarget = relativeTarget
-    ? assetPathForComparison(relativeTarget, letterCase)
+    ? pathForComparison(relativeTarget, letterCase)
     : null
 
   // ── Full-filename family: exact → relative → path suffix ──
@@ -1909,13 +1897,13 @@ const resolveAssetInLetterCase = (params: {
     if (relativeMatch) return relativeMatch
   }
 
-  // The suffix tiers compare ASCII-folded paths in the exact pass, so the
+  // The suffix tiers compare folded paths in the exact pass, so the
   // shortest path wins whatever its letter case: ![[photo.png]] reaches
   // A/Photo.PNG over B/sub/photo.png. The other tiers compare in the pass's
   // letter case. Folded from the start, a suffix tier could only repeat its
   // miss in the folded pass, so that pass skips it.
   const runsSuffixTiers = letterCase === "exact"
-  const foldedTarget = assetPathForComparison(target, "folded")
+  const foldedTarget = pathForComparison(target, "folded")
   const fullPathSuffixMatch = runsSuffixTiers ? lookups.foldedPathEndingWith(foldedTarget) : null
 
   if (fullPathSuffixMatch) return fullPathSuffixMatch
@@ -1933,8 +1921,8 @@ const resolveAssetInLetterCase = (params: {
   }
 
   // The pass's last tier. A target with folder segments matches the stem
-  // that ends with it, ASCII-folded and in the exact pass only, like the
-  // full-path suffix tier.
+  // that ends with it, letter case folded and in the exact pass only, like
+  // the full-path suffix tier.
   if (target.includes("/")) {
     return runsSuffixTiers ? lookups.foldedStemEndingWith(foldedTarget) : null
   }
@@ -1953,7 +1941,7 @@ const resolveAssetInLetterCase = (params: {
  *     to the source note's folder, then the shortest stem ending with a
  *     target that has folders, or the shortest path whose file name's stem
  *     equals a bare target ([[Trip Route]] → Trip Route.canvas).
- *  3. Tiers 1 and 2 again with ASCII letter case folded, without the two
+ *  3. Tiers 1 and 2 again with letter case folded, without the two
  *     suffix tiers, so `![[Photo.PNG]]` reaches `photo.png` only when no file
  *     matches it exactly.
  *
@@ -1961,7 +1949,7 @@ const resolveAssetInLetterCase = (params: {
  *    inner dots: [[photo.png]] prefers photo.png over photo.png.canvas, whose
  *    stem is "photo.png", and still reaches photo.png.canvas when no
  *    photo.png exists, as Obsidian's stem matching does.
- *  - The two suffix tiers fold ASCII letter case already in tiers 1 and 2, so
+ *  - The two suffix tiers fold letter case already in tiers 1 and 2, so
  *    `![[photo.png]]` reaches the shorter of `A/Photo.PNG` and `B/sub/photo.png`.
  *  - A target over the link-target limit resolves to null.
  *  - The lookups built over `allAssetPaths` are cached by the array, so the
@@ -1986,9 +1974,20 @@ const resolveAsset = (params: {
 
 type ResolvedLinkTarget = { kind: "note" | "asset"; path: string }
 
+/** The target with a ".md" ending written in another letter case lowercased
+ *  (`Note.MD` gives `Note.md`), or null when it has no such ending. */
+const lowercaseNoteEnding = (target: string): string | null => {
+  const ending = target.slice(-".md".length)
+  const isOtherCaseEnding = ending !== ".md" && ending.toLowerCase() === ".md"
+  return isOtherCaseEnding ? `${target.slice(0, -".md".length)}.md` : null
+}
+
 /** Resolves a link target to a note, or to a non-markdown file when no note
  *  matches, so a target that names both reaches the note. Returns null when
- *  neither matches. */
+ *  neither matches.
+ *  A target ending in `.MD` that reaches nothing as written is tried once more
+ *  as a note. It comes last because a `README.MD` on disk is a non-markdown
+ *  file here, and a `README.md` in another folder must not take its links. */
 const resolveNoteOrAsset = (params: {
   target: string
   allPaths: readonly string[]
@@ -2002,7 +2001,13 @@ const resolveNoteOrAsset = (params: {
 
   const assetPath = resolveAsset({ ...targetAndSource, allAssetPaths })
 
-  return assetPath ? { kind: "asset", path: assetPath } : null
+  if (assetPath) return { kind: "asset", path: assetPath }
+
+  const noteTarget = lowercaseNoteEnding(params.target)
+  const otherCaseNotePath = noteTarget
+    ? resolve({ ...targetAndSource, target: noteTarget, allPaths })
+    : null
+  return otherCaseNotePath ? { kind: "note", path: otherCaseNotePath } : null
 }
 
 /** A note's complete link set — body links unioned with frontmatter wikilinks,

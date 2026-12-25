@@ -1623,6 +1623,128 @@ describe("moveNote — selectivity (must-not-rewrite cases)", () => {
   })
 })
 
+describe("moveNote — accent forms and a .MD ending", () => {
+  it("keeps the folder of a path link written in the other accent form", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Food/Caf\u00e9.md", "# Menu\n")
+    await writeFixture("Linker.md", "See [[Food/Cafe\u0301]].\n")
+
+    const result = await moveNote({
+      oldPath: "Food/Caf\u00e9.md",
+      newPath: "Places/Bistro.md",
+      backlinkSources: ["Linker.md"],
+    })
+
+    expect(await readNote("Linker.md")).toBe("See [[Places/Bistro]].\n")
+    expect(result).toEqual({
+      moved_to: "Places/Bistro.md",
+      links_updated: 1,
+      updated_notes: ["Linker.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("leaves a link in the other accent form alone while it still reaches the moved note", async () => {
+    const { writeFixture, moveNote, noteExists, readNote } = setupVault()
+    await writeFixture("Food/Caf\u00e9.md", "# Menu\n")
+    await writeFixture("Linker.md", "See [[Cafe\u0301]].\n")
+
+    const result = await moveNote({
+      oldPath: "Food/Caf\u00e9.md",
+      newPath: "Places/Caf\u00e9.md",
+      backlinkSources: ["Linker.md"],
+    })
+
+    expect(await noteExists("Places/Caf\u00e9.md")).toBe(true)
+    expect(await readNote("Linker.md")).toBe("See [[Cafe\u0301]].\n")
+    expect(result).toEqual({
+      moved_to: "Places/Caf\u00e9.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("leaves [[Note.MD]] alone on a folder move, since it still reaches the note", async () => {
+    const { writeFixture, moveNote, noteExists, readNote } = setupVault()
+    await writeFixture("Inbox/Note.md", "# Note\n")
+    await writeFixture("Linker.md", "See [[Note.MD]] and [[Inbox/Note]].\n")
+
+    const result = await moveNote({
+      oldPath: "Inbox/Note.md",
+      newPath: "Done/Note.md",
+      backlinkSources: ["Linker.md"],
+    })
+
+    expect(await noteExists("Done/Note.md")).toBe(true)
+    expect(await readNote("Linker.md")).toBe("See [[Note.MD]] and [[Done/Note]].\n")
+    expect(result).toEqual({
+      moved_to: "Done/Note.md",
+      links_updated: 1,
+      updated_notes: ["Linker.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("leaves both accent forms alone when a rename changes only the accent form", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Cafe\u0301.md", "# Menu\n")
+    // The link in capitals is rewritten, which shows the rename read this note.
+    await writeFixture("Linker.md", "[[Cafe\u0301]] [[Caf\u00e9]] [[CAF\u00c9]]\n")
+    stubRenameWait()
+
+    const result = await moveNote({
+      oldPath: "Cafe\u0301.md",
+      newPath: "Caf\u00e9.md",
+      backlinkSources: ["Linker.md"],
+    })
+
+    expect(await readNote("Linker.md")).toBe("[[Cafe\u0301]] [[Caf\u00e9]] [[Caf\u00e9]]\n")
+    expect(result).toEqual({
+      moved_to: "Caf\u00e9.md",
+      links_updated: 1,
+      updated_notes: ["Linker.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("rewrites a wikilink and a markdown link that write the note's .md as .MD", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Note.md", "# Note\n")
+    await writeFixture("Linker.md", "See [[Note.MD]] and [note](Note.MD).\n")
+
+    const result = await moveNote({ oldPath: "Note.md", newPath: "Plan.md", backlinkSources: [] })
+
+    expect(await readNote("Linker.md")).toBe("See [[Plan]] and [note](Plan.md).\n")
+    expect(result).toEqual({
+      moved_to: "Plan.md",
+      links_updated: 2,
+      updated_notes: ["Linker.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+})
+
+describe("moveNote — links another file's name must not take", () => {
+  it("leaves a link to a README.MD file alone when a README.md note in another folder is renamed", async () => {
+    const { writeFixture, moveNote, noteExists, readNote } = setupVault()
+    await writeFixture("one/README.MD", "# One\n")
+    await writeFixture("two/README.md", "# Two\n")
+    await writeFixture("one/index.md", "[[README.MD]] and [x](README.MD)\n")
+
+    const result = await moveNote({ oldPath: "two/README.md", newPath: "two/Overview.md" })
+
+    expect(await noteExists("two/Overview.md")).toBe(true)
+    expect(await readNote("one/index.md")).toBe("[[README.MD]] and [x](README.MD)\n")
+    expect(result).toEqual({
+      moved_to: "two/Overview.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+  })
+})
+
 describe("moveNote — asset link rewriting", () => {
   it("leaves the moved note's empty-target wikilinks alone when a file shares its old folder's name", async () => {
     const { writeFixture, moveNote, readNote } = setupVault()
@@ -4860,6 +4982,85 @@ describe("moveNote — filesystem backlink verification", () => {
     )
   })
 
+  it.each([
+    {
+      label: "a decomposed link to a composed name",
+      oldPath: "Caf\u00e9.md",
+      linkText: "Cafe\u0301",
+    },
+    {
+      label: "a composed link to a decomposed name",
+      oldPath: "Cafe\u0301.md",
+      linkText: "Caf\u00e9",
+    },
+    {
+      label: "a decomposed link in another letter case",
+      oldPath: "Caf\u00e9.md",
+      linkText: "CAFE\u0301",
+    },
+  ])("discovers and rewrites $label the index missed", async ({ oldPath, linkText }) => {
+    const { writeFixture, moveNote, readNote, logger } = setupVault()
+    await writeFixture(oldPath, "# Menu\n")
+    await writeFixture("Linker.md", `See [[${linkText}]] and [menu](${linkText}.md).\n`)
+
+    const result = await moveNote({ oldPath, newPath: "Bistro.md", backlinkSources: [] })
+
+    expect(result).toEqual({
+      moved_to: "Bistro.md",
+      links_updated: 2,
+      updated_notes: ["Linker.md"],
+      pruned_empty_folders: 0,
+    })
+    expect(await readNote("Linker.md")).toBe("See [[Bistro]] and [menu](Bistro.md).\n")
+    expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
+      "backlink verification discovered sources the index missed",
+      { from: oldPath, to: "Bistro.md", additionalSources: ["Linker.md"], attempt: 0 },
+    )
+  })
+
+  it.each([
+    { label: "an ASCII name", oldPath: "Why;.md" },
+    { label: "a name stored with that character", oldPath: "Why\u037e.md" },
+  ])("discovers a link writing a Greek question mark for the ; of $label", async ({ oldPath }) => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture(oldPath, "# Why\n")
+    await writeFixture("Linker.md", "See [[Why\u037e]].\n")
+
+    const result = await moveNote({ oldPath, newPath: "Reasons.md" })
+
+    expect(await readNote("Linker.md")).toBe("See [[Reasons]].\n")
+    expect(result).toEqual({
+      moved_to: "Reasons.md",
+      links_updated: 1,
+      updated_notes: ["Linker.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("discovers a Canvas link whose JSON escapes a decomposed accent", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Caf\u00e9.md", "# Menu\n")
+    await writeFixture(
+      "Board.canvas",
+      '{"nodes":[{"id":"t1","type":"text","text":"See [[Cafe\\u0301]]","x":0,"y":0,"width":250,"height":60}],"edges":[]}',
+    )
+
+    const result = await moveNote({ oldPath: "Caf\u00e9.md", newPath: "Bistro.md" })
+
+    expect(result).toEqual({
+      moved_to: "Bistro.md",
+      links_updated: 1,
+      updated_notes: ["Board.canvas"],
+      pruned_empty_folders: 0,
+    })
+    expect(JSON.parse(await readNote("Board.canvas"))).toEqual({
+      nodes: [
+        { id: "t1", type: "text", text: "See [[Bistro]]", x: 0, y: 0, width: 250, height: 60 },
+      ],
+      edges: [],
+    })
+  })
+
   it("discovers backlinks in frontmatter the index missed", async () => {
     const { writeFixture, moveNote, readNote } = setupVault()
     await writeFixture("Foo.md", "# Foo\n")
@@ -6179,6 +6380,72 @@ describe("moveFile — letter case", () => {
       pruned_empty_folders: 0,
     })
   })
+})
+
+describe("moveFile — accented names", () => {
+  it("keeps an extension the link writes in the other accent form", async () => {
+    const { writeFixture, moveFile, readNote } = setupVault()
+    await writeFixture("x.e\u0301", "data\n")
+    // [f](y) would reach this note, so only the link with its extension works.
+    await writeFixture("y.md", "# Y\n")
+    await writeFixture("Hub.md", "[f](x.\u00e9)\n")
+
+    const result = await moveFile({ oldPath: "x.e\u0301", newPath: "y.\u00e9" })
+
+    expect(await readNote("Hub.md")).toBe("[f](y.%C3%A9)\n")
+    expect(result).toEqual({
+      moved_to: "y.\u00e9",
+      links_updated: 1,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it.each([
+    { label: "another letter case", oldPath: "\u00c9clair.png", written: "\u00e9clair" },
+    { label: "a decomposed spelling", oldPath: "\u00c9clair.png", written: "E\u0301clair" },
+    { label: "a composed spelling", oldPath: "E\u0301clair.png", written: "\u00c9clair" },
+  ])("rewrites links in $label of the file's name", async ({ oldPath, written }) => {
+    const { writeBytes, writeFixture, moveFile, readNote } = setupVault()
+    await writeBytes(oldPath, BINARY_BYTES)
+    await writeFixture("Hub.md", `![[${written}.png]] and [[${written}]]\n`)
+
+    const result = await moveFile({ oldPath, newPath: "Cake.png", backlinkSources: [] })
+
+    expect(await readNote("Hub.md")).toBe("![[Cake.png]] and [[Cake]]\n")
+    expect(result).toEqual({
+      moved_to: "Cake.png",
+      links_updated: 2,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it.each([
+    { label: "decomposed", newName: "\u00c9clair.png", writtenNewName: "E\u0301clair.png" },
+    { label: "composed", newName: "E\u0301clair.png", writtenNewName: "\u00c9clair.png" },
+  ])(
+    "leaves a link that already writes the new name in $label form",
+    async ({ newName, writtenNewName }) => {
+      const { writeBytes, writeFixture, moveFile, readNote } = setupVault()
+      await writeBytes("Sweets/\u00e9clair.png", BINARY_BYTES)
+      await writeFixture("Hub.md", `Old ![[\u00e9clair.png]], new ![[${writtenNewName}]].\n`)
+
+      const result = await moveFile({
+        oldPath: "Sweets/\u00e9clair.png",
+        newPath: `Cakes/${newName}`,
+        backlinkSources: ["Hub.md"],
+      })
+
+      expect(await readNote("Hub.md")).toBe(`Old ![[${newName}]], new ![[${writtenNewName}]].\n`)
+      expect(result).toEqual({
+        moved_to: `Cakes/${newName}`,
+        links_updated: 1,
+        updated_notes: ["Hub.md"],
+        pruned_empty_folders: 0,
+      })
+    },
+  )
 })
 
 describe("moveFile — refusals", () => {

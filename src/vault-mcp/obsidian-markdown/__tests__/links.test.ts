@@ -1768,6 +1768,47 @@ describe("resolve", () => {
     )
   })
 
+  it.each([
+    { label: "a decomposed link to a composed name", target: "Cafe\u0301", noteName: "Caf\u00e9" },
+    { label: "a composed link to a decomposed name", target: "Caf\u00e9", noteName: "Cafe\u0301" },
+    {
+      label: "a decomposed link to a decomposed name",
+      target: "Cafe\u0301",
+      noteName: "Cafe\u0301",
+    },
+    {
+      label: "a link that differs in letter case and in accent form",
+      target: "CAFE\u0301",
+      noteName: "Caf\u00e9",
+    },
+    {
+      label: "a letter whose capital has no composed form",
+      target: "\u1e96",
+      noteName: "H\u0331",
+    },
+  ])("resolves $label, by name and by path, to the stored path", ({ target, noteName }) => {
+    const allPaths = [`Recipes/${noteName}.md`, "Recipes/Cafe.md", "Recipes/h.md"]
+
+    expect(links.resolve({ target, allPaths })).toBe(`Recipes/${noteName}.md`)
+    expect(links.resolve({ target: `Recipes/${target}`, allPaths })).toBe(`Recipes/${noteName}.md`)
+    expect(
+      links.resolve({ target: `../Recipes/${target}`, allPaths, sourcePath: "Notes/source.md" }),
+    ).toBe(`Recipes/${noteName}.md`)
+  })
+
+  it("resolves a link whose folder differs from the disk only in its accent form", () => {
+    expect(
+      links.resolve({ target: "E\u0301te\u0301/Plan", allPaths: ["Trips/\u00c9t\u00e9/Plan.md"] }),
+    ).toBe("Trips/\u00c9t\u00e9/Plan.md")
+  })
+
+  it("sends every accent form to the shorter of two notes whose names compose alike", () => {
+    const allPaths = ["Cafe\u0301.md", "Caf\u00e9.md"]
+
+    expect(links.resolve({ target: "Cafe\u0301", allPaths })).toBe("Caf\u00e9.md")
+    expect(links.resolve({ target: "Caf\u00e9", allPaths })).toBe("Caf\u00e9.md")
+  })
+
   it("leaves a link unresolved when no note matches even with case folded", () => {
     expect(links.resolve({ target: "missing", allPaths: ["Folder/Real.md"] })).toBeNull()
   })
@@ -1797,6 +1838,22 @@ describe("resolveInExactCase", () => {
         sourcePath: "A/B/note.md",
       }),
     ).toBe("A/C/target.md")
+  })
+
+  it("resolves a link that differs from its note only in accent form", () => {
+    expect(
+      links.resolveInExactCase({ target: "Cafe\u0301", allPaths: ["Recipes/Caf\u00e9.md"] }),
+    ).toBe("Recipes/Caf\u00e9.md")
+  })
+
+  it("leaves a link that writes .MD unresolved, since it writes the note's name in another case", () => {
+    const allPaths = ["Folder/Note.md"]
+
+    expect(links.resolveNoteOrAsset({ target: "Note.MD", allPaths, allAssetPaths: [] })).toEqual({
+      kind: "note",
+      path: "Folder/Note.md",
+    })
+    expect(links.resolveInExactCase({ target: "Note.MD", allPaths })).toBeNull()
   })
 
   it("picks the exact-case note over a shorter note that differs only in letter case", () => {
@@ -1837,6 +1894,12 @@ describe("lowercaseLinkName", () => {
     expect(links.lowercaseLinkName("See [[ΟΣ]] and [x](ΟΣ.md)")).toBe("see [[οσ]] and [x](οσ.md)")
   })
 
+  it("composes the accents of the lowercased text", () => {
+    expect(links.lowercaseLinkName("See [[CAFE\u0301]] and [[H\u0331]]")).toBe(
+      "see [[caf\u00e9]] and [[\u1e96]]",
+    )
+  })
+
   it("lowercases a text with no sigma", () => {
     expect(links.lowercaseLinkName("Café [[A]]")).toBe("café [[a]]")
   })
@@ -1869,8 +1932,15 @@ describe("pathToLinkName", () => {
     expect([links.pathToLinkName("ΟΔΟΣ"), links.pathToLinkName("οδοσ")]).toEqual(["οδοσ", "οδοσ"])
   })
 
-  it("keeps an uppercase .MD, which resolve does not treat as the note extension", () => {
-    expect(links.pathToLinkName("B.MD")).toBe("b.md")
+  it("strips .md in any letter case", () => {
+    expect(links.pathToLinkName("B.MD")).toBe("b")
+  })
+
+  it("gives a name's composed and decomposed spellings one key", () => {
+    expect([
+      links.pathToLinkName("Recipes/Cafe\u0301.md"),
+      links.pathToLinkName("CAF\u00c9"),
+    ]).toEqual(["caf\u00e9", "caf\u00e9"])
   })
 
   it("strips only one trailing .md", () => {
@@ -1988,13 +2058,36 @@ describe("resolveAsset", () => {
     ).toBe("Photo.png")
   })
 
-  it("folds only ASCII letters in asset links", () => {
+  it.each([
+    { label: "a letter in another case", written: "\u00e9clair", stored: "\u00c9clair" },
+    { label: "a decomposed link", written: "E\u0301clair", stored: "\u00c9clair" },
+    { label: "a decomposed file name", written: "\u00c9clair", stored: "E\u0301clair" },
+    { label: "both differences", written: "e\u0301clair", stored: "\u00c9clair" },
+  ])("resolves $label in a non-ASCII name through every tier", ({ written, stored }) => {
+    const allAssetPaths = [`Sweets/${stored}.png`, "Sweets/Eclair.png"]
+    const targets = [
+      `Sweets/${written}.png`,
+      `../Sweets/${written}.png`,
+      `${written}.png`,
+      `Sweets/${written}`,
+      `../Sweets/${written}`,
+      written,
+    ]
+
+    expect(
+      targets.map((target) => {
+        return links.resolveAsset({ target, allAssetPaths, sourcePath: "Notes/source.md" })
+      }),
+    ).toEqual(targets.map(() => `Sweets/${stored}.png`))
+  })
+
+  it("prefers the shorter path over one in the link's own case, for a non-ASCII letter too", () => {
     expect(
       links.resolveAsset({
-        target: "éclair.png",
-        allAssetPaths: ["Éclair.png"],
+        target: "\u00e9clair.png",
+        allAssetPaths: ["A/\u00c9clair.png", "B/sub/\u00e9clair.png"],
       }),
-    ).toBeNull()
+    ).toBe("A/\u00c9clair.png")
   })
 
   it("resolves an exact path with extension", () => {
@@ -2079,6 +2172,56 @@ describe("resolveAsset", () => {
 // ── resolveNoteOrAsset ───────────────────────────────────────────
 
 describe("resolveNoteOrAsset", () => {
+  it.each([
+    { label: "a bare name", target: "Note.MD" },
+    { label: "a folder path", target: "folder/note.Md" },
+    { label: "a relative path", target: "../Folder/Note.MD" },
+  ])("resolves $label written with .md in another letter case to its note", ({ target }) => {
+    expect(
+      links.resolveNoteOrAsset({
+        target,
+        allPaths: ["Folder/Note.md", "Other/Notes.md"],
+        allAssetPaths: ["Note.png"],
+        sourcePath: "Inbox/source.md",
+      }),
+    ).toEqual({ kind: "note", path: "Folder/Note.md" })
+  })
+
+  it.each([
+    { label: "by relative path", target: "README.MD", sourcePath: "one/index.md" },
+    { label: "by vault path", target: "one/README.MD", sourcePath: "index.md" },
+    { label: "in another letter case", target: "one/readme.MD", sourcePath: "index.md" },
+  ])("keeps a link to a README.MD file $label over a README.md note", ({ target, sourcePath }) => {
+    expect(
+      links.resolveNoteOrAsset({
+        target,
+        allPaths: ["two/README.md", "sub/one/README.md"],
+        allAssetPaths: ["one/README.MD"],
+        sourcePath,
+      }),
+    ).toEqual({ kind: "asset", path: "one/README.MD" })
+  })
+
+  it("sends a link that names a note and a file in different accent forms to the note", () => {
+    expect(
+      links.resolveNoteOrAsset({
+        target: "Cafe\u0301.png",
+        allPaths: ["Caf\u00e9.png.md"],
+        allAssetPaths: ["Cafe\u0301.png"],
+      }),
+    ).toEqual({ kind: "note", path: "Caf\u00e9.png.md" })
+  })
+
+  it("keeps [[x.MD]] on a note named x.MD.md beside x.md", () => {
+    expect(
+      links.resolveNoteOrAsset({
+        target: "x.MD",
+        allPaths: ["x.md", "deep/x.MD.md"],
+        allAssetPaths: [],
+      }),
+    ).toEqual({ kind: "note", path: "deep/x.MD.md" })
+  })
+
   const allAssetPaths = ["Trip Route.canvas", "assets/photo.png"]
 
   it("resolves to the note when a note and a file share the link's name", () => {
@@ -2146,6 +2289,8 @@ const SEGMENT_TOKENS = [
   "b",
   "É",
   "é",
+  "E\u0301",
+  "e\u0301",
   "ß",
   "SS",
   "ss",

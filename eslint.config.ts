@@ -433,6 +433,7 @@ export default defineConfig(
           "!**/utils/compare-utf8-bytes.js",
           "!**/utils/is-record.js",
           "!**/utils/levenshtein-distance.js",
+          "!**/utils/to-composed-unicode.js",
           "!**/utils/truncate-to-code-point-limit.js",
         ],
         allowTypeImports: true,
