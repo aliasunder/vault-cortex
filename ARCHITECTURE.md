@@ -222,7 +222,7 @@ Two more rules hold around the predicate chain:
 - The default returns the full note.
 - `properties_only` returns the parsed properties.
 - `heading` returns one section; `heading_level` picks among duplicate names.
-- `outline` returns the note's headings as JSON; `heading_depth` and `heading_prefix` narrow the list.
+- `outline` returns the note's headings and the text above the first one as JSON; `heading_depth` and `heading_prefix` narrow the headings.
 
 Each heading carries the `bytes` a `heading` read of its section would return, so the outline doubles as a budget for section reads. A narrowed outline still gives the note's deepest heading level and how many headings it left out.
 

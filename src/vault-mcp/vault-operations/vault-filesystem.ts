@@ -781,9 +781,10 @@ const DEEPEST_MARKDOWN_HEADING_LEVEL = 6
 
 /** Makes heading texts comparable in any letter case. It lowercases, then uppercases,
  *  because neither step does that alone:
- *  - Lowercasing, which is also `caseFoldPath`'s last step, writes "Σ" as "ς" at the
- *    end of a word and "σ" inside it, so the prefix "ΚΟΣ" would miss "ΚΟΣΜΟΣ".
- *  - Uppercasing keeps "ẞ" apart from "ß". */
+ *  - Lowercasing alone turns "ΚΟΣ" into "κος" and "ΚΟΣΜΟΣ" into "κοσμος", because "Σ"
+ *    becomes "ς" at the end of a word and "σ" inside it, so that prefix would miss that
+ *    heading. `caseFoldPath` ends in lowercase, so it would miss it too.
+ *  - Uppercasing alone leaves "ẞ" as it is but turns "ß" into "SS". */
 const foldHeadingLetterCase = (text: string): string => text.toLowerCase().toUpperCase()
 
 /** Returns file metadata and the note's headings without section bodies, plus visible content above the first heading.
