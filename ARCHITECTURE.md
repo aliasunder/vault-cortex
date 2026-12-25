@@ -555,7 +555,7 @@ Each row carries its attribution — note path, full parent folder, 1-based file
 - **Topic search** — `query` ranks the tasks the filters keep by how near their descriptions are to a topic, and `vault_list_tags` ranks tags the same way:
   - **Storage** — each distinct description and tag is stored once, keyed by its text, with a keyword row and a vector. Saving a note replaces all its task rows, so rows keyed by task would index and embed a whole board again on every edit.
   - **Ranking** — a match on any query word (bm25) and the distance to every candidate's vector, fused by RRF. The vectors are few enough to scan in full, so the filters apply before ranking and nothing is cut before `limit`.
-  - **No cross-encoder and no relevance cut** — scoring the default 20 results would hold the main thread for about half a second a call, and distances do not separate matches from the rest. So with embeddings on, the result is the nearest tasks, matching or not, and carries no `total`; with embeddings off, it is the tasks that share a word with the topic.
+  - **No cross-encoder and no relevance cut** — scoring the default 20 results would hold the main thread for about half a second a call, and distances do not separate matches from the rest. So the result carries no `total`: with embeddings on, it is the nearest tasks, matching or not; with embeddings off, it is the tasks that share a word with the topic.
   - **Defaults** — a query searches every status unless `status` is set, because a finished task left out would read as no such task.
   - **Embedding** — runs in the background, one text at a time in turn with notes and files, so a changed note never waits for the backlog a first start or a new model leaves.
 
