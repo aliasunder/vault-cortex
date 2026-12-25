@@ -1,4 +1,5 @@
-/** Memory-entry grammar parser — the dated-bullet format of About Me/ memory files.
+/** Defines the dated-bullet entry grammar of About Me/ memory files, and the
+ * file-name rule that the memory store and the search index share.
  *
  * Memory files record facts as dated bullets (`- **YYYY-MM-DD**: text…`) under
  * H2 topic sections. This module parses a file's body into individual entries so
@@ -6,9 +7,10 @@
  * for `vault_memory_recall` — where the heading parser stops at section
  * granularity and the chunker (chunker.ts) deliberately merges whole sections.
  *
- * Like the task-line grammar in tasks.ts, this is a vault convention rather than
- * Obsidian-native syntax, but it lives here because it is a pure lines→data
- * transform composing the shared heading and fence/comment machinery.
+ * Like the task-line grammar in tasks.ts, the entry grammar is a vault convention
+ * rather than Obsidian-native syntax, but it lives here because its parser is a
+ * pure lines→data transform composing the shared heading and fence/comment
+ * machinery.
  */
 
 import { parseHeadings } from "./headings.js"
