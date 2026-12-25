@@ -2970,6 +2970,12 @@ describe("deleteMemory of an entry whose code or comment holds another entry or 
       remaining: `## S (newest first)\n${NEXT}`,
     },
     {
+      // Read alone, "a" above "-" would look like an underlined heading.
+      label: "a formula with a lone minus sign",
+      notes: `## S (newest first)\n${TARGET}$$\na\n-\nb\n$$\n${NEXT}`,
+      remaining: `## S (newest first)\n${NEXT}`,
+    },
+    {
       label: "a comment with no entry or section in it",
       notes: `## S (newest first)\n${TARGET}%%\nprivate\n%%\n${NEXT}`,
       remaining: `## S (newest first)\n${NEXT}`,
