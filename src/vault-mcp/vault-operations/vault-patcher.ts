@@ -179,14 +179,17 @@ const assertSectionEndsBelowKept = (params: {
 }): void => {
   const { lines, updatedLines, firstLineBelow } = params
   const lineShift = updatedLines.length - lines.length
-  const updatedNamesByLine = new Map(
-    findSectionEnds(updatedLines).map((sectionEnd) => [sectionEnd.line, sectionEnd.name]),
+  const updatedEndLines = new Set(
+    findSectionEnds(updatedLines).map((sectionEnd) => sectionEnd.line),
   )
+
+  // The patch moves the lines below the content and keeps their text, so a line
+  // that still ends a section is the same heading or comment as before.
   const lostEnd = findSectionEnds(lines).find((sectionEnd) => {
     const isBelowContent = sectionEnd.line >= firstLineBelow
-    const nameAfterPatch = updatedNamesByLine.get(sectionEnd.line + lineShift)
+    const stillEndsSection = updatedEndLines.has(sectionEnd.line + lineShift)
 
-    return isBelowContent && nameAfterPatch !== sectionEnd.name
+    return isBelowContent && !stillEndsSection
   })
 
   if (!lostEnd) return
