@@ -1,7 +1,8 @@
+import { fileURLToPath } from "node:url"
 import js from "@eslint/js"
 import stylistic from "@stylistic/eslint-plugin"
 import type { Linter } from "eslint"
-import { defineConfig } from "eslint/config"
+import { defineConfig, includeIgnoreFile } from "eslint/config"
 import tseslint from "typescript-eslint"
 import eslintConfigPrettier from "eslint-config-prettier"
 
@@ -364,7 +365,6 @@ export default defineConfig(
     files: ["**/__tests__/**/*.ts", "**/*.test.ts"],
     rules: {
       "@typescript-eslint/consistent-type-assertions": ["warn", { assertionStyle: "never" }],
-      "@typescript-eslint/no-non-null-assertion": "warn",
     },
   },
   {
@@ -676,7 +676,8 @@ export default defineConfig(
       UPLOADS_TYPES_ONLY_RESTRICTION,
     ],
   }),
-  {
-    ignores: ["dist/", "cli/dist/", ".sst/", "sst-env.d.ts"],
-  },
+  // Lint skips what git ignores, such as build output and other checkouts under .claude/worktrees/.
+  includeIgnoreFile(fileURLToPath(new URL(".gitignore", import.meta.url))),
+  // sst-env.d.ts is generated but committed, so .gitignore cannot list it.
+  { ignores: ["sst-env.d.ts"] },
 )
