@@ -483,9 +483,9 @@ const resolveNoteType = (frontmatter: Record<string, unknown>): string | null =>
  *  `2024-03-02 10:00` by default, and Obsidian reads that form as a date. */
 const DATE_TIME_SPACE_PATTERN = /(?<=^\d{4}-\d{2}-\d{2}) (?=\d{2}:\d{2})/
 
-/** Matches text that is a date up to its `T` or its end. Luxon reads a time with no date
- *  (`10:00`, `1030Z`) as that time on the current day. */
-const DATE_START_PATTERN = /^[+-]?\d{4}[\dW-]*(?:T|$)/
+/** Matches text that is a date up to its `T` (Luxon also takes `t`) or its end. Luxon reads a
+ *  time with no date (`10:00`, `1030Z`) as that time on the current day. */
+const DATE_START_PATTERN = /^[+-]?\d{4}[\dW-]*(?:[Tt]|$)/
 
 /** The note's `created` property as a full ISO timestamp with the server's UTC offset, or null
  *  when it is missing or not a date.

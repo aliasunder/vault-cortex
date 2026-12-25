@@ -1217,6 +1217,22 @@ describe("upsertNote", () => {
     },
   )
 
+  it("reads a created value with a lowercase t before the time", () => {
+    index.upsertNote(
+      withBodyTags({
+        filePath: "lowercase.md",
+        rawContent: "---\ncreated: 2026-01-15t10:30:45\n---\nbody\n",
+        fileStat: testStat(1000),
+      }),
+      logger,
+    )
+
+    const notes = index.recentNotes({}, logger)
+    expect(notes.map((note) => note.created)).toEqual([
+      DateTime.fromISO("2026-01-15T10:30:45").toISO(),
+    ])
+  })
+
   it.each([
     { label: "a range of years", created: "1950-60" },
     { label: "a day the calendar lacks", created: "2026-02-30 10:00" },
