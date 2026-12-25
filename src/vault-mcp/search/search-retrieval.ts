@@ -2,6 +2,7 @@
 // no log line, so it can run on another thread and connection than the rest of hybrid-search.ts.
 
 import type Database from "better-sqlite3"
+import type { Logger } from "../../logger.js"
 import { describeError } from "../../utils/describe-error.js"
 import { getFileKind } from "../obsidian-markdown/file-kinds.js"
 import { truncateModelInput } from "./chunker.js"
@@ -140,6 +141,13 @@ export type SearchRetrieval = {
     rerankTextMs: number
   }
 }
+
+/** How a search reaches retrieveSearchCandidates, on this thread or in a worker. `queueMs` is how
+ *  long the search waited before its reads could start. */
+export type RetrieveSearchCandidates = (
+  params: SearchRetrievalParams,
+  logger: Logger,
+) => Promise<SearchRetrieval & { queueMs: number }>
 
 /** Runs one stage of the retrieval and measures it. */
 const timeStage = <Result>(runStage: () => Result): { result: Result; elapsedMs: number } => {
