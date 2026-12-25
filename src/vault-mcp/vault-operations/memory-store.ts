@@ -630,9 +630,8 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     return stringifyNote(body, frontmatter)
   }
 
-  /** Refuses an entry that would be inside a fenced code block. No memory read
-   *  returns an entry there, so a retry would not find it and would add another
-   *  copy. */
+  /** Refuses an entry that would be inside a fenced code block, where no memory
+   *  tool reads one. */
   const assertEntryOutsideCode = ({
     editedLines,
     entryLineIndex,
