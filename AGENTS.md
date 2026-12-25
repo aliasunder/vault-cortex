@@ -809,9 +809,10 @@ the description and each parameter's Zod `.describe()` text.
   schema rejects first is not listed.
 - **An `Errors:` bullet opens with a short label, never a quoted message.**
   The label uses the message's own words, with parameters under their wire
-  names (`block_id`, not `blockId`). Leave out a quoted value, and write `N`
-  or `<format>` only where the label needs it to read. After the dash, say
-  only what the label does not.
+  names (`block_id`, not `blockId`). Leave out the parts that vary, such as a
+  quoted path, and put a placeholder (`N`, `<format>`) only where the label
+  makes no sense without one. After the dash, say only what the label does
+  not.
   - Wrong: `- "note not found" — path does not exist; verify path with vault_list_notes`
   - Right: `- note not found — verify path with vault_list_notes`
 - **Errors sharing a remedy share one bullet.** Its label joins only the

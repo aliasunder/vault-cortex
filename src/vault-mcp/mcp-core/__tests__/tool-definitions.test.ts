@@ -4372,6 +4372,17 @@ describe("DISABLED_TOOLS", () => {
     },
     {
       label:
+        "vault_get_upload_link's markdown-note entry keeps a remedy when vault_write_note is disabled",
+      toolName: TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
+      disabledTool: "vault_write_note",
+      linePrefix: "- path is a markdown note",
+      servedEntry:
+        "- path is a markdown note (.md in any letter case) — write notes with vault_write_note",
+      disabledEntry:
+        "- path is a markdown note (.md in any letter case) — ask the vault's owner to write it in Obsidian",
+    },
+    {
+      label:
         "vault_move_file's markdown-note entry keeps a remedy when vault_move_note is disabled",
       toolName: TOOL_NAMES.VAULT_MOVE_FILE,
       disabledTool: "vault_move_note",
@@ -4800,16 +4811,39 @@ describe("DISABLED_TOOLS", () => {
   })
 
   it.each([
-    { toolName: TOOL_NAMES.VAULT_UPDATE_MEMORY },
-    { toolName: TOOL_NAMES.VAULT_DELETE_MEMORY },
-  ])("$toolName carries the shared filesystem Errors entry", ({ toolName }) => {
+    { toolName: TOOL_NAMES.VAULT_UPDATE_MEMORY, expectedEntry: SHARED_FILESYSTEM_ENTRY },
+    { toolName: TOOL_NAMES.VAULT_DELETE_MEMORY, expectedEntry: SHARED_FILESYSTEM_ENTRY },
+    { toolName: TOOL_NAMES.VAULT_WRITE_FILE, expectedEntry: SHARED_FILESYSTEM_ENTRY },
+    {
+      toolName: TOOL_NAMES.VAULT_MOVE_NOTE,
+      expectedEntry: `${SHARED_FILESYSTEM_ENTRY}; nothing was written.`,
+    },
+    {
+      toolName: TOOL_NAMES.VAULT_MOVE_FILE,
+      expectedEntry: `${SHARED_FILESYSTEM_ENTRY}; nothing was written.`,
+    },
+  ])("$toolName carries the shared filesystem Errors entry", ({ toolName, expectedEntry }) => {
     const filesystemEntry = findDescriptionLine({
       registeredCalls: registerWithConfig({}),
       toolName,
       linePrefix: "- filesystem error code, such as ENAMETOOLONG",
     })
-    expect(filesystemEntry).toBe(SHARED_FILESYSTEM_ENTRY)
+    expect(filesystemEntry).toBe(expectedEntry)
   })
+
+  it.each([{ toolName: TOOL_NAMES.VAULT_MOVE_NOTE }, { toolName: TOOL_NAMES.VAULT_MOVE_FILE }])(
+    "$toolName's search-index Errors entry says nothing was written",
+    ({ toolName }) => {
+      const indexEntry = findDescriptionLine({
+        registeredCalls: registerWithConfig({}),
+        toolName,
+        linePrefix: "- SqliteError",
+      })
+      expect(indexEntry).toBe(
+        "- SqliteError — the search index failed and nothing was written; the message says what to do.",
+      )
+    },
+  )
 
   it("vault_update_memory lists the memory folder's own failure with the owner's remedy", () => {
     const folderEntry = findDescriptionLine({
@@ -5383,7 +5417,8 @@ describe("DISABLED_TOOLS", () => {
     {
       label: "sends the caller to vault_write_note while it is served",
       disabledTools: "",
-      expectedEntry: "- note not found — create the note first with vault_write_note",
+      expectedEntry:
+        "- note not found — check the path, or create the note first with vault_write_note",
     },
     {
       label: "sends the caller to vault_list_notes when vault_write_note is disabled",

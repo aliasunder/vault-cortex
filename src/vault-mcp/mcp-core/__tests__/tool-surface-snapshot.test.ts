@@ -78,7 +78,7 @@ describe("tool surface baseline", () => {
    *  - The allowance is the largest checked combo's average plus 2%, so growth
    *    within that margin passes.
    *  Raising the allowance is a deliberate change with its reason in the PR. */
-  const CHARS_PER_TOOL_ALLOWANCE = 3965
+  const CHARS_PER_TOOL_ALLOWANCE = 3964
 
   it.each(SIZE_CAPPED_COMBO_NAMES)(
     "combo %s stays within the average per-tool size allowance",

@@ -33,8 +33,11 @@ export const registerTaskTools = ({
   vaultPath,
   search,
 }: ToolRegistrationContext): void => {
+  const noteNotFoundRemedy = isToolEnabled("vault_list_notes")
+    ? "check the path with vault_list_notes"
+    : "check the path's spelling and letter case"
   // The note-not-found Errors entry of both task write tools.
-  const noteNotFoundErrorEntry = `- note not found — check the path${isToolEnabled("vault_list_notes") ? " with vault_list_notes" : "'s spelling and letter case"}`
+  const noteNotFoundErrorEntry = `- note not found — ${noteNotFoundRemedy}`
 
   // The heading-not-found Errors entry of both task write tools, given what
   // each one lists: vault_update_task leaves out headings inside the moving

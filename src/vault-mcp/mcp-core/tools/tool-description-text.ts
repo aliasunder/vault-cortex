@@ -44,8 +44,9 @@ export const HEADING_LIST_CAP_CLAUSE = `past ${MAX_LISTED_HEADINGS}, only the fi
 export const OPENING_BLOCK_ERROR_ENTRY =
   "- note would open with a properties block the server cannot keep — the write would leave it with no properties and --- lines at its top; the error says how to avoid it"
 
-/** The Errors entry of every tool that reads or writes a vault file, for a
- *  filesystem error. The message carries its remedy, so the entry names none:
+/** The Errors entry for a filesystem error, of a tool that opens, writes, moves
+ *  or deletes one vault file. The message carries its remedy, so the entry names
+ *  none:
  *  - Node's own message has its path made vault-relative and a remedy sentence
  *    appended (coded-error-remedy.ts).
  *  - A refusal the server words in the same form, such as a second spelling of a
@@ -79,8 +80,8 @@ export const TRASH_CONFIG_ERROR_ENTRY =
   "- cannot read trash config — ask the vault's owner to repair .obsidian/app.json, then retry"
 
 /** The Errors entry of both delete tools for a .trash/ with no free name left.
- *  Each tool words its other trash failure itself, because it says what stays
- *  put. */
+ *  Each tool words its other trash failure itself, because that entry
+ *  says whether a note or a file stays put. */
 export const TRASH_COLLISION_ERROR_ENTRY = `- cannot move to trash, ${TRASH_NAME_SUFFIX_LIMIT} collisions in .trash/ — it holds this name and ${TRASH_NAME_SUFFIX_LIMIT} numbered copies; ask the vault's owner to clear old copies, then retry`
 
 /** The Errors entry of both move tools for an index failure. It says that
@@ -88,9 +89,12 @@ export const TRASH_COLLISION_ERROR_ENTRY = `- cannot move to trash, ${TRASH_NAME
 export const MOVE_INDEX_ERROR_ENTRY =
   "- SqliteError — the search index failed and nothing was written; the message says what to do"
 
-/** What both delete tools and both move tools say about prune_empty_folders. */
+/** What both delete tools and both move tools say about the folders pruning keeps. */
 export const PRUNE_KEEPS_FOLDER_SENTENCE =
   "prune_empty_folders keeps a folder that holds any file, even a hidden .DS_Store."
+
+/** What both delete tools and vault_move_note say about a folder that pruning
+ *  can't remove. */
 export const PRUNE_BEST_EFFORT_SENTENCE =
   "Pruning is best-effort: a folder that can't be removed never fails the call."
 
