@@ -67,7 +67,7 @@ export const CONTENT_CONTROL_CHARACTER_ERROR_ENTRY =
  *  and Obsidian can read a fence indented unlike the opening one differently:
  *  the server ends the block there, and Obsidian opens a new one. */
 export const INSIDE_CODE_BLOCK_ERROR_ENTRY =
-  "- would be inside a code block — close that block where its code ends, its fence indented like the opening one, then retry"
+  "- written line would be inside a code block — close that block where its code ends, its fence indented like the opening one, then retry"
 
 /** The Errors entry of a tool whose path must name a markdown note. */
 export const NOTE_EXTENSION_ERROR_ENTRY = "- path must end in .md — add the extension"
