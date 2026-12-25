@@ -68,7 +68,7 @@ const describeNoteMetadataResult = (tagsFieldsText: string): string => {
 /** Whether `additional_properties` leaves out a property because the note's
  *  own field covers it. The index falls back to the file name or null for a
  *  title, type or created value it cannot use, so those three are covered only
- *  when the field took the value, or when the property is empty. */
+ *  when the field took the value, or when the property is null. */
 const isCoveredByOwnField = (params: {
   note: NoteMetadata
   key: string

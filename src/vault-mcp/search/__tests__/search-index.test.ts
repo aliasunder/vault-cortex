@@ -1226,6 +1226,8 @@ describe("upsertNote", () => {
     { label: "a month with no day before the time", created: "2026-01 10:30" },
     { label: "a time with no date", created: "10:30" },
     { label: "an hour and a zone with no date", created: "10Z" },
+    { label: "a time written as four digits and a zone", created: "1030Z" },
+    { label: "a year followed by a zone", created: "2024-05:00" },
   ])("stores created as null for $label", ({ created }) => {
     index.upsertNote(
       withBodyTags({
