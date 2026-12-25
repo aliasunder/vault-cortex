@@ -4,9 +4,9 @@ import { join } from "node:path"
 import { readTaskFormatConfig } from "../task-format-config.js"
 import type { StatusClassification } from "../task-format-config.js"
 import { logger } from "../../../logger.js"
+import { jsonParseFailureMessage } from "../../../__tests__/helpers/json-parse-failure-message.js"
 import { createTempVault } from "./helpers/create-temp-vault.js"
 import { folderReadFailureMessage } from "./helpers/folder-read-failure-message.js"
-import { jsonParseFailureMessage } from "./helpers/json-parse-failure-message.js"
 import { writeTasksPluginConfig } from "./helpers/write-tasks-plugin-config.js"
 
 const createVault = (): Promise<string> => createTempVault("task-format-config-test-")

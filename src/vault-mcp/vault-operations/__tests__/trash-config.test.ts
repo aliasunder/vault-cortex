@@ -2,10 +2,10 @@ import { describe, it, expect, onTestFinished, vi } from "vitest"
 import { writeFile, mkdir } from "node:fs/promises"
 import { join } from "node:path"
 import { logger } from "../../../logger.js"
+import { jsonParseFailureMessage } from "../../../__tests__/helpers/json-parse-failure-message.js"
 import { readTrashConfig } from "../trash-config.js"
 import { createTempVault } from "./helpers/create-temp-vault.js"
 import { folderReadFailureMessage } from "./helpers/folder-read-failure-message.js"
-import { jsonParseFailureMessage } from "./helpers/json-parse-failure-message.js"
 
 const createVault = (): Promise<string> => createTempVault("trash-config-test-")
 
