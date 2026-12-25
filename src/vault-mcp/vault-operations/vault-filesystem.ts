@@ -779,7 +779,14 @@ type NoteOutline = Readonly<{
 
 const DEEPEST_MARKDOWN_HEADING_LEVEL = 6
 
-/** Returns file metadata and the heading tree without section bodies, plus visible content above the first heading.
+/** Makes heading texts comparable in any letter case. It lowercases, then uppercases,
+ *  because neither step does that alone:
+ *  - Lowercasing, which is also `caseFoldPath`'s last step, writes "Σ" as "ς" at the
+ *    end of a word and "σ" inside it, so the prefix "ΚΟΣ" would miss "ΚΟΣΜΟΣ".
+ *  - Uppercasing keeps "ẞ" apart from "ß". */
+const foldHeadingLetterCase = (text: string): string => text.toLowerCase().toUpperCase()
+
+/** Returns file metadata and the note's headings without section bodies, plus visible content above the first heading.
  *  `headingDepth` (the deepest level listed) and `headingPrefix` (in any letter case) narrow `headings` alone. */
 const readNoteOutline = async (
   params: {
@@ -790,19 +797,14 @@ const readNoteOutline = async (
   },
   logger: Logger,
 ): Promise<NoteOutline> => {
-  // The defaults keep every heading, so a read without filters needs no path of its own
+  // The defaults keep every heading, so a read without filters needs no branch of its own
   const { headingDepth = DEEPEST_MARKDOWN_HEADING_LEVEL, headingPrefix = "" } = params
   assertPathHasExtension(params.path, ".md")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
-  const content = await readExistingNote({
-    vaultPath: params.vaultPath,
-    fullPath,
-    path: params.path,
-  })
-  const fileStats = await statOrNull(fullPath)
+  await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
+  const [content, fileStats] = await Promise.all([readFileOrNull(fullPath), statOrNull(fullPath)])
 
-  // Another program, such as Obsidian Sync, can delete the note after the read
-  if (!fileStats) {
+  if (content === null || fileStats === null) {
     throw new Error(`note not found: "${params.path}"`)
   }
 
@@ -821,21 +823,19 @@ const readNoteOutline = async (
   )
   const leadingContent = trimBlankEdgeLines(leadingLinesOutsideCallout).join("\n")
 
-  // Lowercasing alone writes "Σ" as "ς" at the end of a word and "σ" inside it,
-  // so the prefix "ΚΟΣ" would miss the heading "ΚΟΣΜΟΣ". Uppercasing alone keeps
-  // "ẞ" apart from "ß".
-  const foldLetterCase = (text: string): string => text.toLowerCase().toUpperCase()
-  const foldedPrefix = foldLetterCase(headingPrefix)
+  const foldedPrefix = foldHeadingLetterCase(headingPrefix)
   const listedHeadings = headings.filter((heading) => {
-    return heading.level <= headingDepth && foldLetterCase(heading.text).startsWith(foldedPrefix)
+    return (
+      heading.level <= headingDepth && foldHeadingLetterCase(heading.text).startsWith(foldedPrefix)
+    )
   })
   const headingsOmitted = headings.length - listedHeadings.length
   const maxHeadingLevel = headings.reduce((deepest, { level }) => Math.max(deepest, level), 0)
 
   const headingOutlines = listedHeadings.map((heading) => {
-    // The section span runs from the heading line through bodyEndLine (the
-    // same span a section read returns), so the size hint matches what
-    // reading it would cost.
+    // The section span runs from the heading line up to, but not including,
+    // bodyEndLine (the same span a section read returns), so the size hint
+    // matches what reading it would cost.
     const sectionText = lines.slice(heading.startLine, heading.bodyEndLine).join("\n")
     return {
       level: heading.level,

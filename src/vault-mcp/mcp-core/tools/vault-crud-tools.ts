@@ -225,7 +225,7 @@ ${PATH_SAFETY_ERROR_ENTRY}
 - properties block is not valid YAML — only properties_only raises it; a full read, outline and heading still work; the error says how to repair it
 ${FILESYSTEM_ERROR_ENTRY}
 
-Returns: Raw markdown string (default); JSON object of properties, {} when the note has none (properties_only); JSON outline object, shaped as the outline parameter describes (outline); raw markdown of the section, heading line included (heading). When start_line or limit is given, the result is preceded by a window-metadata text block ("path — lines 1–20 of 250 (continue with start_line: 21)"). Unpaged full reads return the file's exact bytes; heading sections and paged reads use LF line endings. In the outline, bytes at the root is the whole file's size, modified its modification time (ISO 8601), and each heading's bytes the size of the text heading mode returns for that section; an empty heading appears with text: "". max_heading_level is the deepest level in the whole note, filters aside; headings_omitted counts the headings they left out.`,
+Returns: Raw markdown string (default); JSON object of properties, {} when the note has none (properties_only); JSON outline object, shaped as the outline parameter describes (outline); raw markdown of the section, heading line included (heading). When start_line or limit is given, the result is preceded by a window-metadata text block ("path — lines 1–20 of 250 (continue with start_line: 21)"). Unpaged full reads return the file's exact bytes; heading sections and paged reads use LF line endings. In the outline, bytes at the root is the whole file's size, modified its modification time (ISO 8601), and each heading's bytes the size of the text heading mode returns for that section; an empty heading appears with text: "". max_heading_level is the whole note's deepest level, listed or not; headings_omitted counts the headings that heading_depth and heading_prefix left out.`,
       inputSchema: {
         path: z
           .string()
@@ -313,13 +313,12 @@ Returns: Raw markdown string (default); JSON object of properties, {} when the n
 
       const returnError = (message: string) => toolInputErrorResult({ message, logger: reqLogger })
 
-      // The read modes select different content; allowing more than one would
-      // make the result ambiguous, so reject the combination up front. The
-      // schema's min(1) rejects an empty heading or heading_prefix and a 0 for
-      // any number, so truthy checks below find every value sent; a
-      // whitespace-only heading still counts as section mode, so the heading
-      // lookup rejects it rather than the read silently falling through to a
-      // full one.
+      // - The read modes select different content, so a call that sets more than
+      //   one is refused.
+      // - The schema's min(1) rejects an empty heading or heading_prefix and a 0
+      //   for any number, so the truthy checks here and below find every value sent.
+      // - A whitespace-only heading still counts as section mode, so the heading
+      //   lookup rejects it rather than the read falling through to a full one.
       const selectedModeCount = [properties_only, outline, Boolean(heading)].filter(Boolean).length
 
       if (selectedModeCount > 1) {
