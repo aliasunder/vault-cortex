@@ -6,11 +6,14 @@ import { recordingLogger } from "../../../__tests__/helpers/recording-logger.js"
 import {
   DISK_PROPERTY_TIMEOUT_MS,
   fixedRuns,
+} from "../../obsidian-markdown/__tests__/helpers/property-test-settings.js"
+import {
   inlineText,
   lineBreak,
   lineWithTopLevelComment,
   plainWords,
 } from "../../obsidian-markdown/__tests__/helpers/random-markdown.js"
+import { findLineKinds, splitIntoLines } from "../../obsidian-markdown/lines.js"
 import { createMemoryStore } from "../memory-store.js"
 import { captureRejection } from "./helpers/capture-rejection.js"
 import { createTempVault } from "./helpers/create-temp-vault.js"
@@ -41,9 +44,10 @@ const newEntry = fc.record({
   position: fc.constantFrom("top", "bottom"),
 })
 
-/** The refusals these inputs can meet. */
-const EXPECTED_REFUSAL =
-  /^entry not added: in "About Me\/Notes\.md" it would be inside a code block |would open with a properties block the server cannot keep/
+/** The one refusal these inputs can meet. */
+const CODE_BLOCK_REFUSAL = new Error(
+  'entry not added: in "About Me/Notes.md" it would be inside a code block that is not closed above it',
+)
 
 describe("updateMemory on random memory files", () => {
   it(
@@ -79,9 +83,8 @@ describe("updateMemory on random memory files", () => {
           outcomes.add(settled.status === "fulfilled" ? settled.value : "refused")
 
           if (settled.status === "rejected") {
-            expect(await captureRejection(firstWrite)).toMatchObject({
-              message: expect.stringMatching(EXPECTED_REFUSAL),
-            })
+            expect(await captureRejection(firstWrite)).toEqual(CODE_BLOCK_REFUSAL)
+            expect(findLineKinds(splitIntoLines(content))).toContain("code")
             expect(await readFileText()).toBe(content)
             return
           }

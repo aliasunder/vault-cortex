@@ -1,8 +1,10 @@
 import { isDeepStrictEqual } from "node:util"
 import * as fc from "fast-check"
 import { describe, expect, it } from "vitest"
+import { isRecord } from "../../../utils/is-record.js"
 import { extractCanvasLinks, rewriteCanvasLinks } from "../canvas.js"
-import { fixedRuns, markdownLines } from "./helpers/random-markdown.js"
+import { fixedRuns } from "./helpers/property-test-settings.js"
+import { markdownLines } from "./helpers/random-markdown.js"
 
 const OLD_PATH = "Folder/Old.md"
 const NEW_PATH = 'New "folder"/Néw\\1.md'
@@ -55,10 +57,6 @@ const canvas = fc
   )
   .map(([others, nodes, edges]) => ({ ...others, nodes, edges }))
 
-const isRecord = (value: unknown): value is Record<string, unknown> => {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-}
-
 /** The node a move from OLD_PATH to NEW_PATH should leave. */
 const moveNode = (node: unknown): unknown => {
   if (!isRecord(node)) return node
@@ -102,12 +100,17 @@ describe("rewriteCanvasLinks on random canvases", () => {
   })
 
   it("writes a canvas that reads back with the new links in place of the old ones", async () => {
+    const newLinksRead = new Set<string>()
+
     await fc.assert(
       fc.property(canvas, (canvasData) => {
         const canvasJson = JSON.stringify(canvasData)
         const before = extractCanvasLinks(canvasJson)
         const rewritten = rewriteCanvasLinks({ canvasJson, rewriteCardText, rewriteFilePath })
         const after = extractCanvasLinks(rewritten?.content ?? canvasJson)
+
+        if (after.fileCardPaths.includes(NEW_PATH)) newLinksRead.add("file card")
+        if (after.textCardLinks.includes("Moved")) newLinksRead.add("text card")
 
         expect(after.fileCardPaths).toEqual(
           before.fileCardPaths.map((path) => (path === OLD_PATH ? NEW_PATH : path)),
@@ -118,5 +121,8 @@ describe("rewriteCanvasLinks on random canvases", () => {
       }),
       fixedRuns(200),
     )
+
+    // Both kinds of card held a moved link in some canvas
+    expect(newLinksRead).toEqual(new Set(["file card", "text card"]))
   })
 })

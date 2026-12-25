@@ -1,16 +1,24 @@
 import * as fc from "fast-check"
 import { describe, expect, it } from "vitest"
 import { classifyLines, findLineKinds, splitIntoLines } from "../lines.js"
-import { fixedRuns, lineBreak, markdownLines } from "./helpers/random-markdown.js"
+import { fixedRuns } from "./helpers/property-test-settings.js"
+import { lineBreak, markdownLines } from "./helpers/random-markdown.js"
 
 describe("findLineKinds on random Markdown", () => {
   it("gives every line one kind and never throws", async () => {
+    const kindsFound = new Set<string>()
+
     await fc.assert(
       fc.property(markdownLines, (lines) => {
-        expect(findLineKinds(lines)).toHaveLength(lines.length)
+        const lineKinds = findLineKinds(lines)
+        for (const lineKind of lineKinds) kindsFound.add(lineKind)
+
+        expect(lineKinds).toHaveLength(lines.length)
       }),
       fixedRuns(1_000),
     )
+
+    expect(kindsFound).toEqual(new Set(["text", "code", "comment"]))
   })
 })
 

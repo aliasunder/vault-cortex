@@ -1,7 +1,7 @@
 import * as fc from "fast-check"
 import { describe, expect, it } from "vitest"
 import { links } from "../links.js"
-import { fixedRuns } from "./helpers/random-markdown.js"
+import { fixedRuns } from "./helpers/property-test-settings.js"
 
 /** Characters a file name can hold, most of which mean something in a link. It
  *  leaves out the three kinds that encodeMarkdownDestination cannot write: `#`

@@ -1,7 +1,7 @@
 import * as fc from "fast-check"
 import { describe, expect, it } from "vitest"
 import { DEFAULT_STATUS_REGISTRY, tasks } from "../tasks.js"
-import { fixedRuns } from "./helpers/random-markdown.js"
+import { fixedRuns } from "./helpers/property-test-settings.js"
 import { taskFields, taskFormat } from "./helpers/random-tasks.js"
 
 describe("buildTaskLine on random fields", () => {

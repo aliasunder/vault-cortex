@@ -2,7 +2,7 @@ import * as fc from "fast-check"
 import { describe, expect, it } from "vitest"
 import { parseNote, serializePropertiesBlock } from "../frontmatter.js"
 import { mergePropertiesIntoBlock } from "../properties-block-edits.js"
-import { fixedRuns } from "./helpers/random-markdown.js"
+import { fixedRuns } from "./helpers/property-test-settings.js"
 import { noteProperties } from "./helpers/random-properties.js"
 
 /** The properties a merge should leave: the updates over the current ones,
@@ -11,9 +11,10 @@ const applyUpdates = (
   current: Readonly<Record<string, unknown>>,
   updates: Readonly<Record<string, unknown>>,
 ): Record<string, unknown> => {
-  const kept = Object.entries(current).filter(([name]) => !Object.hasOwn(updates, name))
-  const written = Object.entries(updates).filter(([, value]) => value !== null)
-  return Object.fromEntries([...kept, ...written])
+  const merged = Object.entries({ ...current, ...updates })
+  return Object.fromEntries(
+    merged.filter(([name, value]) => value !== null || !Object.hasOwn(updates, name)),
+  )
 }
 
 /** Current properties and an update of them. Some of the updated names are taken
@@ -39,7 +40,12 @@ describe("mergePropertiesIntoBlock on random properties", () => {
           updates,
         })
 
-        expect(parseNote(merged)).toEqual({ data: applyUpdates(current, updates), content: "" })
+        const expected = applyUpdates(current, updates)
+        const readBack = parseNote(merged)
+
+        expect(readBack).toEqual({ data: expected, content: "" })
+        // toEqual ignores the order of an object's keys
+        expect(Object.keys(readBack.data)).toEqual(Object.keys(expected))
       }),
       fixedRuns(300),
     )

@@ -6,6 +6,8 @@ import { recordingLogger } from "../../../__tests__/helpers/recording-logger.js"
 import {
   DISK_PROPERTY_TIMEOUT_MS,
   fixedRuns,
+} from "../../obsidian-markdown/__tests__/helpers/property-test-settings.js"
+import {
   lineBreak,
   lineWithTopLevelComment,
   plainWords,
@@ -32,10 +34,13 @@ const card = fc
   )
   .map((parts) => parts.join(""))
 
-const laneLines = fc.array(fc.oneof(card, lineWithTopLevelComment), { maxLength: 8 })
+/** No heading here is indented, because the lines indented under a card belong to it. */
+const laneLine = lineWithTopLevelComment.filter((line) => !/^ {1,3}(?:#|[=-]+\s*$)/.test(line))
+
+const laneLines = fc.array(fc.oneof(card, laneLine), { maxLength: 8 })
 
 /** A note with three lanes of cards among other Markdown. Some are Kanban boards. */
-const board = fc
+const anyBoard = fc
   .tuple(
     fc.constantFrom("", "---\nkanban-plugin: board\n---\n"),
     fc.tuple(laneLines, laneLines, laneLines),
@@ -48,6 +53,13 @@ const board = fc
     ])
     return `${propertiesBlock}${bodyLines.join("\n")}\n`.replaceAll("\n", noteLineBreak)
   })
+
+/** Half the boards hold no code block, because most random boards hold one and
+ *  some checks need a board without. */
+const board = fc.oneof(
+  anyBoard,
+  anyBoard.filter((content) => !/```|~~~/.test(content)),
+)
 
 const lane = fc.constantFrom(...LANES)
 const position = fc.constantFrom<"top" | "bottom" | number>("top", "bottom", 1, 2, 9)
@@ -73,9 +85,19 @@ const pickAt = <Item>(items: readonly Item[], index: number): Item | undefined =
   return items[index % items.length]
 }
 
-/** The refusals these inputs can meet. */
-const EXPECTED_REFUSAL =
-  /^nothing was written: (?:the task|a subtask|the next occurrence) would be inside (?:a|the) code block|^heading "(?:Active|Waiting|Done)" not found(?:; | after line removal$)|the heading appears \d+ times; rename one section|^no done lane detected$/
+/** Matches the refusals a new task can meet on these boards. */
+const CREATE_REFUSAL =
+  /^nothing was written: the task would be inside a code block that is not closed above it$|^heading "(?:Waiting|Done)" not found; /
+
+/** Matches the refusals an update can meet on these boards. */
+const UPDATE_REFUSAL =
+  /^nothing was written: (?:(?:the task|a subtask) would be inside a code block that is not closed above it|the next occurrence would be inside the code block under the task)$|^heading "(?:Waiting|Done)" not found(?:; | after line removal$)|^no done lane detected$/
+
+/** Whether a board holds a code block or a comment. Each refusal above needs one,
+ *  to hold the new line or to hide a heading. */
+const hasHiddenLine = (content: string): boolean => {
+  return readBodyLineKinds(content).some((lineKind) => lineKind !== "text")
+}
 
 const createBoardFile = async () => {
   // Keeps the log lines of every run out of a failure's output
@@ -142,16 +164,15 @@ describe("createTask on random notes", () => {
 
             if (settled.status === "rejected") {
               expect(await captureRejection(creation)).toMatchObject({
-                message: expect.stringMatching(EXPECTED_REFUSAL),
+                message: expect.stringMatching(CREATE_REFUSAL),
               })
+              expect(hasHiddenLine(content)).toBe(true)
               expect(await read()).toBe(content)
               return
             }
 
             const { line, subtasks: writtenSubtasks = [] } = settled.value
             const contentAfter = await read()
-
-            if (isCommentLine(contentAfter, line)) return
             const newLines = [line, ...writtenSubtasks.map((subtask) => subtask.line)]
             const tasksAfter = tasks.extractTasks(contentAfter)
             const newTasks = tasksAfter.filter((task) => newLines.includes(task.line))
@@ -173,6 +194,7 @@ describe("createTask on random notes", () => {
               taskId: fields.taskId ?? null,
               dependsOn: fields.dependsOn ?? [],
               blockId: blockId ?? null,
+              ...("heading" in place && { heading: place.heading }),
             })
             expect(otherTasks.map(describeTask)).toEqual(tasksBefore.map(describeTask))
           },
@@ -221,11 +243,11 @@ describe("updateTask on random notes", () => {
           await write(content)
           const tasksBefore = tasks.extractTasks(content)
           const fileLines = splitIntoLines(content)
+          // An update refuses a heading or a position for a sub-task
           const cards = tasksBefore.filter(({ line }) => fileLines[line - 1]?.startsWith("- ["))
           const updatedCard = pickAt(cards, cardIndex)
 
           fc.pre(updatedCard !== undefined && Object.keys(changes).length > 0)
-          if (!updatedCard) return
 
           const update = taskMutations.updateTask(
             { ...noteParams, line: updatedCard.line, ...changes },
@@ -237,8 +259,9 @@ describe("updateTask on random notes", () => {
 
           if (settled.status === "rejected") {
             expect(await captureRejection(update)).toMatchObject({
-              message: expect.stringMatching(EXPECTED_REFUSAL),
+              message: expect.stringMatching(UPDATE_REFUSAL),
             })
+            expect(hasHiddenLine(content)).toBe(true)
             expect(await read()).toBe(content)
             return
           }
@@ -255,6 +278,7 @@ describe("updateTask on random notes", () => {
             description: changes.description ?? updatedCard.description,
             status: changes.status ?? updatedCard.status,
             dueDate: changes.due === undefined ? updatedCard.dueDate : changes.due,
+            ...(changes.heading && { heading: changes.heading }),
           })
           expect(subtasks.map(({ description }) => description)).toEqual(changes.addSubtasks ?? [])
           for (const subtask of subtasks) {
@@ -263,7 +287,7 @@ describe("updateTask on random notes", () => {
           if (nextOccurrence) {
             outcomes.add("next occurrence")
             expectListed(nextOccurrence.line, {
-              description: nextOccurrence.description,
+              description: changes.description ?? updatedCard.description,
               status: "todo",
             })
           }
@@ -282,12 +306,15 @@ describe("updateTask on random notes", () => {
           expect(otherTasks.map(describeTask).toSorted()).toEqual(
             otherTasksBefore.map(describeTask).toSorted(),
           )
+          outcomes.add("other tasks checked")
         }),
         fixedRuns(300),
       )
 
       // The boards reached every side of the property
-      expect(outcomes).toEqual(new Set(["fulfilled", "rejected", "next occurrence"]))
+      expect(outcomes).toEqual(
+        new Set(["fulfilled", "rejected", "next occurrence", "other tasks checked"]),
+      )
     },
   )
 })
