@@ -10,7 +10,8 @@
  *    stores the links inside comments.
  *
  *  Single-line rules that more than one module needs are here too:
- *  isThematicBreak, findListItemTextStart and closesMathBlock.
+ *  isThematicBreak, findListItemTextStart, findMathBlockOpenerRunLength and
+ *  closesMathBlock.
  *
  *  pageTextByLines is the shared line-paging primitive used by both vault_read_note
  *  and vault_read_file to deliver text in 1-based line windows, and
@@ -338,6 +339,17 @@ export const advanceFence = (line: string, openFence: OpenFence): FenceResult =>
 }
 
 // ── Math blocks ─────────────────────────────────────────────────
+
+/** Matches a line that opens a `$$` math block, and captures its run of `$`: two
+ *  or more after at most three spaces, with no other `$` on the line. A line that
+ *  also holds a closer is inline math. */
+const MATH_BLOCK_OPENER = /^ {0,3}(\$\$+)[^$]*$/
+
+/** The length of the `$` run that opens a `$$` math block on this line, or null
+ *  when the line opens none. */
+export const findMathBlockOpenerRunLength = (line: string): number | null => {
+  return MATH_BLOCK_OPENER.exec(line)?.[1]?.length ?? null
+}
 
 /** Matches a line that ends in a run of `$`, and captures the run: no `$` stands
  *  before it and only spaces after it. */

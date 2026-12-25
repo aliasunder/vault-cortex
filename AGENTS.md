@@ -1344,7 +1344,7 @@ and run that package's re-verification first.
 
 On any edit of `src/vault-mcp/obsidian-markdown/obsidian-remark-parser.ts`,
 `body-tags.ts`, `remark-ports/`, the markdown link grammar and destination
-encoder in `links.ts`, the `%%` comment and closing `$$` rules in `lines.ts`, or
+encoder in `links.ts`, the `%%` comment and `$$` rules in `lines.ts`, or
 the setext and formula rules in `headings.ts`, not only an upgrade: NEVER open,
 read or copy Obsidian's app code (`worker.js`, `app.js`). Obsidian is
 proprietary and this repo is MIT, so that code is written from Obsidian's

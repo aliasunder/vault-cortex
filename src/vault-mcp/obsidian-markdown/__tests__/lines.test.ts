@@ -7,6 +7,7 @@ import {
   classifyLines,
   closesMathBlock,
   findLineKinds,
+  findMathBlockOpenerRunLength,
   isThematicBreak,
   pageTextByLines,
   type OpenFence,
@@ -445,6 +446,30 @@ describe("isThematicBreak", () => {
     { label: "marks indented by a tab", line: "\t***" },
   ])("does not read $label as a thematic break", ({ line }) => {
     expect(isThematicBreak(line)).toBe(false)
+  })
+})
+
+// ── findMathBlockOpenerRunLength ─────────────────────────────────
+
+describe("findMathBlockOpenerRunLength", () => {
+  it.each([
+    { label: "two dollar signs", line: "$$", expected: 2 },
+    { label: "a longer run", line: "$$$", expected: 3 },
+    { label: "a run after three spaces", line: "   $$", expected: 2 },
+    { label: "a run with text after it", line: "$$ E = mc^2", expected: 2 },
+  ])("measures $label", ({ line, expected }) => {
+    expect(findMathBlockOpenerRunLength(line)).toBe(expected)
+  })
+
+  it.each([
+    { label: "one dollar sign", line: "$" },
+    { label: "a run after four spaces", line: "    $$" },
+    { label: "a run after a tab", line: "\t$$" },
+    { label: "a run after text", line: "mc^2 $$" },
+    { label: "inline math", line: "$$ x $$" },
+    { label: "an empty line", line: "" },
+  ])("opens no block on $label", ({ line }) => {
+    expect(findMathBlockOpenerRunLength(line)).toBeNull()
   })
 })
 

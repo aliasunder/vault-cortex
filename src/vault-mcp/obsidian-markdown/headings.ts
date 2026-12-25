@@ -12,6 +12,7 @@ import {
   closesMathBlock,
   DEEP_INDENT,
   findLineKinds,
+  findMathBlockOpenerRunLength,
   INITIAL_LINE_STATE,
   isThematicBreak,
   type LineKind,
@@ -155,12 +156,6 @@ export const findEndBeforeTrailingComment = (lines: readonly string[]): number =
 
 // ── Formulas ────────────────────────────────────────────────────
 
-/** Matches the line that opens a `$$` math block, and captures its run of `$`:
- *  two or more after at most three spaces, with no other `$` on the line. The
- *  body-tag parser's own pattern (MATH_BLOCK_OPENER_RE) also needs a line feed
- *  after the line. */
-const MATH_BLOCK_OPENER = /^ {0,3}(\$\$+)[^$]*$/
-
 const isLoneSign = (line: string): boolean => line === "=" || line === "-"
 
 /** Finds the lines that hold a formula's own `=` or `-` and nothing else: the
@@ -193,8 +188,8 @@ const findFormulaSignLines = (
     }
 
     if (!openFormula) {
-      const openerRun = MATH_BLOCK_OPENER.exec(line)?.[1]
-      openFormula = openerRun ? { openerRunLength: openerRun.length, signLines: [] } : null
+      const openerRunLength = findMathBlockOpenerRunLength(line)
+      openFormula = openerRunLength ? { openerRunLength, signLines: [] } : null
       continue
     }
 

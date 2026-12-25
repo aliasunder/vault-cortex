@@ -510,7 +510,7 @@ release:
    3. Leave the tests titled "unlike Obsidian" as they are, because they differ
       on purpose. Fix the code until every row passes:
       - a comment row: fix `advanceLineState` in `lines.ts`;
-      - a heading row: fix `headings.ts`, or `closesMathBlock` in `lines.ts`.
+      - a heading row: fix `headings.ts`, or the `$$` rules in `lines.ts`.
 
 For a one-off question, `npm run oracle:body-tags -- <dir>/worker.js <inputs.json>`
 prints Obsidian's raw tags, listed names, stored links, headings and task
