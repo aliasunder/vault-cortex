@@ -149,7 +149,10 @@ export const stripMarkdownSyntax = (text: string): string => {
     .replace(/^ {0,3}(?:=+|-+)[ \t]*$/gm, "")
     // Bold/italic markers
     .replace(/\*{1,3}([^*]+)\*{1,3}/g, "$1")
-    .replace(/_{1,3}([^_]+)_{1,3}/g, "$1")
+    // An underscore inside a word is text, as in CommonMark, or MAX_FILE_BYTES
+    // would become MAXFILEBYTES:
+    // https://spec.commonmark.org/0.31.2/#emphasis-and-strong-emphasis
+    .replace(/(?<![\p{L}\p{N}_])_{1,3}([^_]+)_{1,3}(?![\p{L}\p{N}_])/gu, "$1")
   const withoutCallouts = stripCalloutMarkers(withoutFormatting)
   // Block quotes: > text → text
   return withoutCallouts.replace(/^>\s?/gm, "")

@@ -14,6 +14,7 @@ describe("stripMarkdownSyntax", () => {
     { variant: "plaintext-wiki", expectedBytes: [20_009, 40_009, 80_009] },
     { variant: "plaintext-markdown", expectedBytes: [20_012, 40_012, 80_012] },
     { variant: "callout", expectedBytes: [20_009, 40_009, 80_009] },
+    { variant: "plaintext-underscore", expectedBytes: [20_009, 40_009, 80_009] },
   ])(
     "bounds repeated failing $variant openers in an externally killed child",
     ({ variant, expectedBytes }) => {
@@ -138,6 +139,51 @@ describe("stripMarkdownSyntax", () => {
       name: "italic markers stripped (underscore)",
       input: "This is _italic text_ here",
       expected: "This is italic text here",
+    },
+    {
+      name: "bold markers stripped (underscore)",
+      input: "This is __bold text__ here",
+      expected: "This is bold text here",
+    },
+    {
+      name: "italic markers beside punctuation stripped (underscore)",
+      input: "Two words (_italic text_), then more",
+      expected: "Two words (italic text), then more",
+    },
+    {
+      name: "name with underscores kept whole",
+      input: "Raise MAX_FILE_BYTES first",
+      expected: "Raise MAX_FILE_BYTES first",
+    },
+    {
+      name: "names with one underscore each kept whole across paragraphs",
+      input: "Compare user_id here.\n\nThen read account_id there.",
+      expected: "Compare user_id here.\n\nThen read account_id there.",
+    },
+    {
+      name: "double underscores inside a word kept",
+      input: "Call snake__double__case next",
+      expected: "Call snake__double__case next",
+    },
+    {
+      name: "name with underscores in non-Latin letters kept whole",
+      input: "Открой имя_файла_лога сейчас",
+      expected: "Открой имя_файла_лога сейчас",
+    },
+    {
+      name: "italic markers stripped on both sides of a name with underscores",
+      input: "_first_ MAX_FILE_BYTES _second_",
+      expected: "first MAX_FILE_BYTES second",
+    },
+    {
+      name: "italic text that holds a name with an underscore kept as written",
+      input: "This is _italic user_id text_ here",
+      expected: "This is _italic user_id text_ here",
+    },
+    {
+      name: "double underscores around a file name's first word stripped as bold",
+      input: "Open __init__.py now",
+      expected: "Open init.py now",
     },
     {
       name: "bold italic markers stripped",
