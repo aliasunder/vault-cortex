@@ -1206,6 +1206,7 @@ describe("upsertNote", () => {
     { label: "a space before the offset", created: "2026-01-15 10:30:00 -0500" },
     { label: "a comma before the time", created: "2026-01-15, 10:30" },
     { label: "a time with no date", created: "10:30" },
+    { label: "an hour and a zone with no date", created: "10Z" },
   ])("stores created as null for $label", ({ created }) => {
     index.upsertNote(
       withBodyTags({

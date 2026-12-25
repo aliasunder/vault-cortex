@@ -477,8 +477,9 @@ const resolveNoteTitle = (params: {
  *  `2024-03-02 10:00` by default, and Obsidian reads that form as a date. */
 const DATE_TIME_SPACE_PATTERN = /(?<=^\d{4}-\d{2}-\d{2}) (?=\d{2}:\d{2})/
 
-/** Matches a time with no date. Luxon reads `10:00` as that time on the current day. */
-const TIME_ONLY_PATTERN = /^\d{2}(?::|$)/
+/** Matches a time with no date (`10:00`, `10Z`), which Luxon reads as that time on the
+ *  current day. A date starts with at least four digits. */
+const TIME_ONLY_PATTERN = /^\d{2}(?!\d)/
 
 /** The note's `created` property in ISO form, or null when it is missing or not a date.
  *  A note with a null created date never matches a created filter. */
