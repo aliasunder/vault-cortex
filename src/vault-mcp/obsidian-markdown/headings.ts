@@ -1,5 +1,6 @@
-/** Markdown heading parser (ATX + setext) — shared section-span logic for read
- * and write.
+/** Reads a note's headings (ATX and setext) and the line span of each section,
+ * and finds one section by its heading. When no heading matches, the lookup's
+ * error lists the note's headings, and when several match, it lists those.
  *
  * Both the read side (`vault_read_note` outline + section reads) and the write
  * side (`vault_patch_note`) target sections by heading, so they share one
