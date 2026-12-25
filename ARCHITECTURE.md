@@ -548,7 +548,7 @@ A `tasks` table in the same SQLite database stores checkbox task lines, parsed b
 
 Each row carries its attribution — note path, full parent folder, 1-based file line number, and the nearest heading when the task sits under one (the Kanban lane on a board) — so no follow-up reads are needed to locate a task. Rows are replaced per note inside `upsertNote`, deleted in `removeNote`, and wiped on rebuild — the same lifecycle as the FTS rows.
 
-`vault_list_tasks` queries the table with structured filters and sort keys:
+`vault_list_tasks` queries the table with structured filters, sort keys and an optional topic:
 
 - **Filters** — status; six date fields (due, scheduled, start, created, done, cancelled), each with before/on/after bounds; priority; folder, tag, heading, and path scoping; `top_level_only`, which excludes sub-tasks from board reads.
 - **Sort keys** — `due`, `scheduled`, `start`, `created`, `done`, `priority`, `note_mtime`, `position`.
@@ -701,7 +701,7 @@ The response includes `search_mode: "hybrid" | "fts"` and `reranked: boolean` so
 
 - **Storage:** each distinct task description and tag is stored once, keyed by its text, with a keyword row and a vector. Saving a note replaces all its task rows, so rows keyed by task would index and embed a whole board again on every edit.
 - **Ranking:** a match on any query word (bm25) and the vector distance to every candidate, fused by RRF. The filters apply first, and nothing is cut before `limit`, because the vectors are few enough to scan in full.
-- **No cross-encoder:** scoring the default 20 results would hold the main thread for about half a second a call. Distances alone do not separate matches from the rest, so with embeddings on a query returns the nearest tasks or tags, matching or not, and no `total`.
+- **No cross-encoder:** scoring the default 20 results would hold the main thread for about half a second a call. Distances alone do not separate matches from the rest, so with embeddings on a query returns the nearest tasks or tags, matching or not. A task query never returns a `total`.
 
 ### Indexing
 
@@ -709,7 +709,7 @@ The response includes `search_mode: "hybrid" | "fts"` and `reranked: boolean` so
 
 1. **Pass 1** — index notes (FTS5 + metadata), each with the body tags stored before the rebuild
 2. **Pass 2** — extract links (with the complete path list for resolution), then index canvas, SVG, HTML and script content and the [other text formats](#files), and give images and files of other extensions a name-only row. A PDF gets its file-name row now and its text in the PDF pass
-3. **Pass 3 (background)** — embed notes, then the file content pass 2 indexed. Until a note's vectors exist, search finds it by keyword only
+3. **Pass 3 (background)** — embed notes, then the file content pass 2 indexed, then tasks and tags. Until a note's vectors exist, search finds it by keyword only
 4. **Body-tag pass (background)** — parse each note's body tags again in the body-tag worker thread and write the ones that changed (see **Body tags column**)
 5. **PDF pass (after the server listens)** — read the PDFs the rebuild and the watcher queued, in the PDF child (see [Files](#files)), while search answers; publish each first read when the file is still the version that was read, then embed the published PDFs while their later pages are read into [deep parts](#files)
 6. **Deep-part pass (background)** — read each file in the other text formats larger than its search row to 4 MiB and write its [deep parts](#files), one file at a time, waiting while a tool call runs. Pass 2 reads such a file only to its search row, never all 4 MiB of it
@@ -760,7 +760,7 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 - `note_vectors` (vec0): Float32 embeddings keyed by chunk ID, `EMBEDDING_DIMENSIONS` wide (384 by default)
 - `file_content_chunks`: chunk text, position index and content hash per non-markdown file (canvas, PDF, text, SVG, HTML; scripts are never embedded)
 - `file_content_vectors` (vec0): Float32 embeddings keyed by chunk ID, as wide as `note_vectors`
-- `task_tag_texts` + `task_tag_texts_fts`: each distinct task description and tag, once, with its Float32 embedding in an ordinary column that a query scans in full, and its FTS5 index
+- `task_tag_texts` + `task_tag_texts_fts`: each distinct task description and tag, with its Float32 embedding in an ordinary column, and its FTS5 index
 - `search_settings`: the embedding settings the stored vectors were made with
 
 **New-directory rescan:** chokidar can lose a file created in a directory it has just discovered ([chokidar#1471](https://github.com/paulmillr/chokidar/issues/1471)), and the server's atomic write into a freshly created folder hits that window, leaving the note invisible to search until an unrelated event touches it. The watcher therefore rescans every new directory once, 4 s later (twice the 2 s write-stability threshold, so in-flight writes settle first), indexes what chokidar missed and registers it so later events fire (`rescanNewDirectory` in `file-watcher.ts`).
