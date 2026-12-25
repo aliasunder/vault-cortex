@@ -6,8 +6,8 @@ import { posix } from "node:path"
 
 /** What a call would add to the vault. */
 type NewNames = Readonly<{
-  /** The path's names that don't exist yet, in order. */
-  newNames: readonly string[]
+  /** The part of the path that doesn't exist yet, or "" when all of it does. */
+  addedPath: string
   /** For a move, the path the note or file leaves. */
   sourcePath?: string | undefined
 }>
@@ -36,9 +36,8 @@ const LINK_SYNTAX_CHARACTERS = ["#", "^", "[", "]", "|"] as const
  *  - The messages start with an error code, as a Node filesystem error's do, so
  *    the tools' FILESYSTEM_ERROR_ENTRY covers them. The errors carry no `code`,
  *    so the tool layer adds no second remedy. */
-export const assertNewNameCharactersAllowed = ({ newNames, sourcePath = "" }: NewNames): void => {
-  const joinedNewNames = newNames.join("/")
-  const charactersNotInSource = [...joinedNewNames].filter((character) => {
+export const assertNewNameCharactersAllowed = ({ addedPath, sourcePath = "" }: NewNames): void => {
+  const charactersNotInSource = [...addedPath].filter((character) => {
     return !sourcePath.includes(character)
   })
   const controlCharacter = charactersNotInSource.find((character) => {
@@ -54,7 +53,7 @@ export const assertNewNameCharactersAllowed = ({ newNames, sourcePath = "" }: Ne
 
   if (charactersNotInSource.includes(":")) {
     throw new Error(
-      `EINVAL: Obsidian does not allow ":" in a name, and Obsidian Sync skips "${joinedNewNames}" on every other device; use a name without ":"`,
+      `EINVAL: Obsidian does not allow ":" in a name, and Obsidian Sync skips "${addedPath}" on every other device; use a name without ":"`,
     )
   }
 }
@@ -78,27 +77,26 @@ const quoteCharacters = (characters: readonly string[]): string => {
  *    because a link can write the file name alone. "[[notes]]" reaches
  *    "C#/notes.md", but "[[C# notes]]" names a heading in a note "C".
  *  - A new folder's name counts, because a link can also write the path. */
-export const describeNewNameLimits = ({ newNames, sourcePath = "" }: NewNames): string[] => {
-  const joinedNewNames = newNames.join("/")
+export const describeNewNameLimits = ({ addedPath, sourcePath = "" }: NewNames): string[] => {
   const sourceFileName = posix.basename(sourcePath)
   const deviceLimitedCharacters = DEVICE_LIMITED_CHARACTERS.filter((character) => {
-    return joinedNewNames.includes(character) && !sourcePath.includes(character)
+    return addedPath.includes(character) && !sourcePath.includes(character)
   })
   const linkSyntaxCharacters = LINK_SYNTAX_CHARACTERS.filter((character) => {
-    return joinedNewNames.includes(character) && !sourceFileName.includes(character)
+    return addedPath.includes(character) && !sourceFileName.includes(character)
   })
   const advisories: string[] = []
 
   if (deviceLimitedCharacters.length > 0) {
     const pronoun = deviceLimitedCharacters.length === 1 ? "it" : "them"
     advisories.push(
-      `Windows and Android can't store ${quoteCharacters(deviceLimitedCharacters)} in a name, so "${joinedNewNames}" can't be kept on a device that runs either; a name without ${pronoun} can.`,
+      `Windows and Android can't store ${quoteCharacters(deviceLimitedCharacters)} in a name, so "${addedPath}" can't be kept on a device that runs either; a name without ${pronoun} can.`,
     )
   }
   if (linkSyntaxCharacters.length > 0) {
     const pronoun = linkSyntaxCharacters.length === 1 ? "it" : "them"
     advisories.push(
-      `Links to "${joinedNewNames}" may not work, because Obsidian uses ${quoteCharacters(linkSyntaxCharacters)} in link syntax; a name without ${pronoun} avoids that.`,
+      `Links to "${addedPath}" may not work, because Obsidian uses ${quoteCharacters(linkSyntaxCharacters)} in link syntax; a name without ${pronoun} avoids that.`,
     )
   }
   return advisories

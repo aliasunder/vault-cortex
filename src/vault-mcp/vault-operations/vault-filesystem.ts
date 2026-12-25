@@ -453,10 +453,10 @@ export const checkNewNamesAndCreateParents = async (params: {
       )
     }
 
-    const newNames = listNewNames(storedPath)
-    assertNewNameCharactersAllowed({ newNames, sourcePath })
+    const addedPath = listNewNames(storedPath).join("/")
+    assertNewNameCharactersAllowed({ addedPath, sourcePath })
     await mkdir(dirname(fullPath), { recursive: true })
-    return describeNewNameLimits({ newNames, sourcePath })
+    return describeNewNameLimits({ addedPath, sourcePath })
   })
 }
 

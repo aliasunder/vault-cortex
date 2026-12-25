@@ -437,7 +437,7 @@ Returns: "Added entry to ${config.memoryDir}/<file>.md → ## <section>", plus a
               const scopeCalloutNudge = `Created a new memory file with a placeholder scope callout — ${createdFileReplyReplaceStep} its "(describe what belongs in this file — and what doesn't)" placeholder with what the file contains, so other agents know what it is for.`
               // The folder's name is left out, because it is a server setting
               // (MEMORY_DIR) the caller can't change.
-              const advisories = describeNewNameLimits({ newNames: [`${file}.md`] })
+              const advisories = describeNewNameLimits({ addedPath: `${file}.md` })
               return appendSentences(confirmation, [scopeCalloutNudge, ...advisories])
             }
             case "created-section":
