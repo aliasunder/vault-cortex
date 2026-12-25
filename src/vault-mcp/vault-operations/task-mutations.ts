@@ -616,8 +616,8 @@ const findLaneCards = ({
   heading: HeadingInfo
   /** The line of the task this update edits. It counts as a card wherever a move
    *  put it, because the update already found it as a card. A quoted card can
-   *  land inside an open comment in the same quote. One that lands in a code
-   *  block is refused when the note is saved. */
+   *  land inside an open comment in the same quote. When the card lands in a
+   *  code block, writeEditedTaskNote refuses the save. */
   updatedTaskLineIndex?: number
   statusRegistry: ReadonlyMap<string, StatusClassification>
 }): { cardStartIndices: readonly number[]; firstChildStart: number | undefined } => {
@@ -1730,7 +1730,9 @@ type ReportedTasks = Readonly<{
 /** Refuses an edit that would leave a reported task inside a fenced code block.
  *  No tool lists a task there, so the caller could not find it again. The check
  *  reads the lines about to be saved, because a move can put a task below an
- *  open block or carry one above it. */
+ *  open block or carry one above it. Only code is refused: placement already
+ *  goes above an open comment wherever it can (insertIndexOutsideOpenComment,
+ *  findEndBeforeTrailingComment). */
 const assertReportedTasksOutsideCode = ({
   note,
   editedBodyLines,
@@ -1757,8 +1759,9 @@ const assertReportedTasksOutsideCode = ({
       "nothing was written: a subtask would be inside a code block that is not closed above it",
     )
   }
-  // The next occurrence is written beside the task, where a task was listed, so
-  // only the task's own block, moved above it, can hide it.
+  // The next occurrence stays where the task was listed, which is outside code.
+  // It ends up inside code only when the task moves above it and takes along a
+  // code block without its closing fence.
   if (nextOccurrence && isCodeLine(nextOccurrence.line)) {
     throw new Error(
       "nothing was written: the next occurrence would be inside the code block under the task",
@@ -2441,9 +2444,9 @@ type PlacedSpawn = {
  *  matching how the plugin writes the pair. Without a spawn, the lines and the
  *  task's index come back as they were.
  *
- *  A spawn written below sits between the completed line and its checklist, so
- *  the checklist belongs to the spawn from then on (in Obsidian too) and a later
- *  lane move takes the completed line alone. The spawn never rides that move:
+ *  A checklist belongs to the task line right above it. So a spawn written below
+ *  takes over the completed task's checklist (in Obsidian too), and a later lane
+ *  move takes the completed line alone. The spawn never rides that move:
  *  the next instance stays in the source lane. */
 const insertNextOccurrence = ({
   lines,
@@ -2517,7 +2520,7 @@ const deleteTaskOnCompletion = async (
       : "on_completion: task removed (🏁 delete)"
 
   // A spawn written below the task keeps the task's indentation, so the deleted
-  // block ends where the spawn starts and moves it up by the block's length.
+  // block is the task line alone, and the spawn moves up by that one line.
   const spawnFinalIndex = (spawn: PlacedSpawn): number => {
     return spawn.writtenBelow ? spawn.insertIndex - deleteCount : spawn.insertIndex
   }

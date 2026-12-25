@@ -631,7 +631,8 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
   }
 
   /** Refuses an entry that would be inside a fenced code block, where no memory
-   *  tool reads one. */
+   *  tool reads one. A comment needs no check, because a new entry already goes
+   *  above one that never closes. */
   const assertEntryOutsideCode = ({
     editedLines,
     entryLineIndex,
@@ -954,9 +955,9 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
    *  - "unchanged": the section already held the same dated entry. */
   const updateMemory: MemoryStore["updateMemory"] = async (params, logger) => {
     // updateMemory writes an entry as one dated bullet line. A multiline entry
-    // would write a block that neither the duplicate guard below nor deleteMemory's
-    // exact line match can ever see — reject loudly at the boundary instead
-    // of writing an entry the memory tools can't detect or delete.
+    // would write a block that neither appendMemoryEntry's duplicate check nor
+    // deleteMemory's exact line match can ever see — reject loudly at the boundary
+    // instead of writing an entry the memory tools can't detect or delete.
     if (MEMORY_ENTRY_LINE_BREAK_PATTERN.test(params.entry)) {
       throw new Error(
         "entry must be a single line: memory entries are single dated bullets — collapse newlines or append multiple entries",

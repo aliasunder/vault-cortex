@@ -48,8 +48,8 @@ export type DisplacedLeadingContent = Readonly<{
   firstHeading: PatchedNoteFirstHeading | null
 }>
 
-/** What a completed patch reports: the confirmation line, plus what the caller
- *  may not expect of a write that did what it asked. */
+/** What a completed patch reports: the confirmation line, plus any surprising
+ *  effect of a write that did what the caller asked. */
 type PatchNoteResult = Readonly<{
   message: string
   /** Set when a prepend nested pre-existing content inside a newly inserted heading. */
@@ -79,8 +79,7 @@ const leadingHeadingOfContent = (contentLines: readonly string[]): HeadingInfo |
 /** What a heading-led, no-heading prepend would swallow: the body above the
  *  note's first heading, which the inserted heading now owns. Null when nothing
  *  sits there (the common, safe case) — including when the note's very first
- *  line is a heading, where a prepended heading of any level terminates at it
- *  and displaces nothing. */
+ *  line is a heading, because the content under that heading stays under it. */
 const findDisplacedLeadingContent = (lines: readonly string[]): DisplacedLeadingContent | null => {
   const headings = parseHeadings(lines)
   const linesAboveFirstHeading = trimBlankEdgeLines(linesBeforeFirstHeading(lines, headings))
@@ -98,9 +97,9 @@ const findDisplacedLeadingContent = (lines: readonly string[]): DisplacedLeading
  *  - At the note's end, a final line break splits off an empty last element
  *    that only ends the line before it, so the content goes above that element
  *    (`"a\n"` → `["a", ""]` → content at index 1).
- *  - A body ending at a heading keeps its last empty line, and the content goes
- *    below it. One ending at a trailing `%% %%` comment block stops above the
- *    empty lines before the block, so the content goes above them. */
+ *  - Anywhere else it is `bodyEndLine`. parseHeadings puts that below the empty
+ *    lines above the next heading, and above the empty lines before a trailing
+ *    `%% %%` comment block. */
 const findAppendLine = (lines: readonly string[], bodyEndLine: number): number => {
   const endsWithLineTerminator = bodyEndLine === lines.length && lines.at(-1) === ""
   return endsWithLineTerminator ? bodyEndLine - 1 : bodyEndLine
@@ -118,10 +117,14 @@ const appendToBody = (params: {
   return [...lines.slice(0, appendLine), ...contentLines, ...lines.slice(appendLine)]
 }
 
-/** Whether an append puts text of its content inside a code block the note left
- *  open: a line that is text in the content alone and code in the note. The rest
- *  of an unfinished code sample has such lines too, so the write goes ahead and
- *  the caller is told. A line that only closes the block is code either way. */
+/** Whether an append puts text of its content inside a code block. Such a line is
+ *  text in the content alone and code in the note, as `## Next` is below a fence
+ *  that never closes.
+ *  - The rest of an unfinished code sample has such lines too, so the write goes
+ *    ahead and the caller is told.
+ *  - A line that only closes the block is code either way, so it does not count.
+ *  - No other operation is checked. The others write at a heading or at the top
+ *    of the body, and a block still open at a heading would make it code. */
 const isAppendReadAsCode = (params: {
   lines: readonly string[]
   contentLines: readonly string[]
