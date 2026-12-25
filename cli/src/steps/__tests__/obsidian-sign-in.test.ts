@@ -26,12 +26,25 @@ const fetchTimeout = (): typeof fetch => async () => {
   throw error
 }
 
+const NON_JSON_BODY = "<html>Server Error</html>"
+
 /** Builds a mock fetch that returns a non-JSON response. */
 const fetchNonJson = (): typeof fetch => async () =>
-  new Response("<html>Server Error</html>", {
+  new Response(NON_JSON_BODY, {
     status: 200,
     headers: { "Content-Type": "text/html" },
   })
+
+/** The message Response.json() rejects with for `body`. Its wording varies by
+ *  engine version, so the test reads it from the engine. */
+const responseJsonFailureMessage = async (body: string): Promise<string> => {
+  try {
+    await new Response(body).json()
+  } catch (error) {
+    if (error instanceof SyntaxError) return error.message
+  }
+  throw new Error("expected Response.json() to reject the body")
+}
 
 /** Builds a mock fetch that returns 200 but no token field. */
 const fetchMalformedSuccess = (): typeof fetch => async () =>
@@ -310,7 +323,7 @@ describe("captureObsidianToken", () => {
 
     expect(token).toBeUndefined()
     expect(scripted.warnings).toEqual([
-      expect.stringMatching(/^Could not sign in: Unexpected response from Obsidian API \(.+\)$/),
+      `Could not sign in: Unexpected response from Obsidian API (${await responseJsonFailureMessage(NON_JSON_BODY)})`,
     ])
   })
 
