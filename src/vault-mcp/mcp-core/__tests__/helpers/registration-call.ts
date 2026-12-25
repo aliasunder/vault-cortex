@@ -4,7 +4,7 @@
 export type RegistrationCall = [
   name: string,
   config: object,
-  handler: (...args: unknown[]) => Promise<unknown>,
+  handler: (...args: unknown[]) => unknown,
 ]
 
 export const isRegistrationCall = (call: ReadonlyArray<unknown>): call is RegistrationCall => {

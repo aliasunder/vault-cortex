@@ -21,18 +21,18 @@ import { stubSearchIndex } from "../../__tests__/helpers/stub-search-index.js"
 
 // ── Types ───────────────────────────────────────────────────────
 
-// A captured registerPrompt(name, config, handler) call. The handler arity
-// varies: vault-orientation is (requestContext) =>, the others are
-// (args, requestContext) =>.
 type PromptConfig = {
   title?: string
   description?: string
   argsSchema?: z.ZodObject
 }
-type RegisterPromptCall = [name: string, config: PromptConfig, handler: RegistrationCall[2]]
-export type PromptRequestContext = { mcpReq: { id: string } }
 
-export const fakeRequestContext: PromptRequestContext = { mcpReq: { id: "1" } }
+// A captured registerPrompt(name, config, handler) call. The handler arity
+// varies: vault-orientation is (requestContext) =>, the others are
+// (args, requestContext) =>.
+type RegisterPromptCall = [name: string, config: PromptConfig, handler: RegistrationCall[2]]
+
+export const fakeRequestContext = { mcpReq: { id: "1" } }
 
 // ── Recording logger ────────────────────────────────────────────
 
@@ -110,7 +110,9 @@ const registerPromptsCaptured = (
     }
     const [name, config, handler] = call
 
-    if (!hasZodArgsSchema(config)) throw new Error(`prompt ${name} has a schema that is not Zod's`)
+    if (!hasZodArgsSchema(config)) {
+      throw new Error(`prompt ${name}'s argsSchema is not a z.object()`)
+    }
     return [name, config, handler]
   })
 }
