@@ -15,6 +15,7 @@ import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { assetOperations } from "../vault-operations/asset-operations.js"
 import type { AssetWriteResult } from "../vault-operations/asset-operations.js"
 import { appendRemedy, remedyForCodedError } from "../mcp-core/utils/coded-error-remedy.js"
+import { formatAssetWriteResult } from "../mcp-core/utils/write-result-text.js"
 import type { ClaimedUpload, UploadLinks, UploadOutcome } from "./upload-links.js"
 
 export const UPLOAD_ROUTE_PATH = "/upload"
@@ -84,17 +85,6 @@ type UploadResult = Readonly<{ outcome: UploadOutcome; answer: UploadAnswer | un
 type SaveResult =
   | Readonly<{ status: "written"; writeResult: AssetWriteResult }>
   | Readonly<{ status: "refused" | "failed"; message: string }>
-
-/** The answer to a written upload. For an image or PDF it adds the size and
- *  SHA-256, which the uploader compares with the file it sent. */
-const formatWrittenUpload = (path: string, writeResult: AssetWriteResult): string => {
-  switch (writeResult.kind) {
-    case "text":
-      return `Wrote ${path}`
-    case "binary":
-      return `Wrote ${path} (${writeResult.bytes} bytes, SHA-256 ${writeResult.sha256})`
-  }
-}
 
 const SERVER_FAULT_RESULT: UploadResult = {
   outcome: "failed",
@@ -212,7 +202,7 @@ export const createUploadRoutes = ({
       outcome: "written",
       answer: {
         status: 200,
-        text: formatWrittenUpload(upload.path, saved.writeResult),
+        text: formatAssetWriteResult(upload.path, saved.writeResult),
         closeConnection: false,
       },
     }
