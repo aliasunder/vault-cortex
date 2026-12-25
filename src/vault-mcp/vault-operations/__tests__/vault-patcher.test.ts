@@ -2041,8 +2041,6 @@ describe("patchNote — insert_before", () => {
   })
 })
 
-// ── Frontmatter preservation ────────────────────────────────────
-
 describe("patchNote — what ends a section below the content", () => {
   const THREE_SECTIONS = "# Note\n\n## Log\nold\n\n## Next\nkeep\n\n## Last\nkeep too\n"
   const KANBAN_SETTINGS = '%% kanban:settings\n```\n{"kanban-plugin":"board"}\n```\n%%\n'
@@ -2379,6 +2377,8 @@ describe("patchNote — what ends a section below the content", () => {
     expect(await readTestNote("log.md")).toBe(`${repairedNote}more\n`)
   })
 })
+
+// ── Frontmatter preservation ────────────────────────────────────
 
 describe("frontmatter preservation", () => {
   // NOTE_WITH_SECTIONS writes `tags: [test]` in flow style, so a whole-note

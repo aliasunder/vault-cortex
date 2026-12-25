@@ -166,8 +166,7 @@ const findSectionEnds = (lines: readonly string[]): SectionEnd[] => {
  *  comment open does that to the headings below it.
  *  - `firstLineBelow` is the first line the patch keeps below its content. The
  *    headings a `replace` drops are above that line, so they are not checked.
- *  - Headings above the content are not checked either, so content can still
- *    complete a `$$` formula that starts there. */
+ *  - Headings above the content are not checked either. */
 const assertSectionEndsBelowKept = (params: {
   lines: readonly string[]
   updatedLines: readonly string[]
