@@ -2354,6 +2354,44 @@ type PlacedSpawn = {
   writtenBelow: boolean
 }
 
+/** Puts a completed recurring task's next occurrence on the line beside it:
+ *  above by default, directly below with the plugin's recurrenceOnNextLine,
+ *  matching how the plugin writes the pair. Without a spawn, the lines and the
+ *  task's index come back as they were.
+ *
+ *  A spawn written below sits between the completed line and its checklist, so
+ *  the checklist belongs to the spawn from then on (in Obsidian too) and a later
+ *  lane move takes the completed line alone. The spawn never rides that move:
+ *  the next instance stays in the source lane. */
+const insertNextOccurrence = ({
+  lines,
+  taskLineIndex,
+  recurrenceSpawn,
+  nextBlockId,
+  writtenBelow,
+}: {
+  lines: readonly string[]
+  taskLineIndex: number
+  recurrenceSpawn: RecurrenceSpawn
+  nextBlockId: string | undefined
+  writtenBelow: boolean
+}): {
+  lines: readonly string[]
+  taskLineIndex: number
+  placedSpawn: PlacedSpawn | undefined
+} => {
+  if (recurrenceSpawn.kind !== "spawn") return { lines, taskLineIndex, placedSpawn: undefined }
+
+  const spawn = spawnWithNextBlockId({ spawn: recurrenceSpawn, nextBlockId })
+  const insertIndex = writtenBelow ? taskLineIndex + 1 : taskLineIndex
+  return {
+    lines: lines.toSpliced(insertIndex, 0, spawn.spawnedLine),
+    // A spawn written above the task pushes the task down one line.
+    taskLineIndex: writtenBelow ? taskLineIndex : taskLineIndex + 1,
+    placedSpawn: { spawn, insertIndex, writtenBelow },
+  }
+}
+
 /** Removes a task completed under onCompletion "delete", with the lines
  *  nested under it, and writes the note. A spawned next occurrence survives
  *  the removal:
@@ -2514,7 +2552,8 @@ const resolveTargetLane = ({
 /** Edits one task line and places the result. The stages, in order:
  *  1. Refuse bad parameters, then find the task on the note as read.
  *  2. Edit the task line in place (editTaskLine).
- *  3. Write the next occurrence of a completed recurring task beside it.
+ *  3. Put the next occurrence of a completed recurring task beside it
+ *     (insertNextOccurrence).
  *  4. Either remove a task completed under onCompletion "delete"
  *     (deleteTaskOnCompletion), or move the task to its lane and append
  *     its checklist items, then write the note.
@@ -2702,28 +2741,17 @@ const updateTask = async (params: UpdateTaskParams, logger: Logger): Promise<Upd
       validateBlockId({ blockId: nextBlockId, bodyLines: linesWithEdits })
     }
 
-    // The spawned occurrence is written on the line directly adjacent to
-    // the completed task line — above it by default, directly below it
-    // with recurrenceOnNextLine — matching how the plugin writes the pair.
-    // Below-placement puts the spawn between the completed line and its
-    // checklist, so the checklist belongs to the spawn from then on (in
-    // Obsidian too) and a later lane move takes the completed line
-    // alone. The spawn never rides that move: the next instance stays in
-    // the source lane.
-    const placedSpawn: PlacedSpawn | undefined =
-      recurrenceSpawn.kind === "spawn"
-        ? {
-            spawn: spawnWithNextBlockId({ spawn: recurrenceSpawn, nextBlockId }),
-            insertIndex: formatConfig.recurrenceOnNextLine ? taskLineIndex + 1 : taskLineIndex,
-            writtenBelow: formatConfig.recurrenceOnNextLine,
-          }
-        : undefined
-    const linesWithSpawn = placedSpawn
-      ? linesWithEdits.toSpliced(placedSpawn.insertIndex, 0, placedSpawn.spawn.spawnedLine)
-      : linesWithEdits
-    // A spawn written above the task pushes the task down one line.
-    const completedIndexAfterSpawn =
-      placedSpawn && !placedSpawn.writtenBelow ? taskLineIndex + 1 : taskLineIndex
+    const {
+      lines: linesWithSpawn,
+      taskLineIndex: completedIndexAfterSpawn,
+      placedSpawn,
+    } = insertNextOccurrence({
+      lines: linesWithEdits,
+      taskLineIndex,
+      recurrenceSpawn,
+      nextBlockId,
+      writtenBelow: formatConfig.recurrenceOnNextLine,
+    })
 
     // The spawn insert shifts every heading below it by one line — the lane
     // move must see re-parsed positions or it lands on a stale boundary.
