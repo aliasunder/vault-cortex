@@ -86,7 +86,7 @@ const holdsOnlyComments = (line: string): boolean => {
 
 /** Matches a line that holds a run of two or more `$` and nothing else, which
  *  opens or closes a `$$` math block. */
-const BARE_MATH_DELIMITER = /^ {0,3}\$+[ \t]*$/
+const BARE_MATH_DELIMITER = /^ {0,3}\$\$+[ \t]*$/
 
 /** Whether a line outside fenced code and comments can be a setext heading's text,
  *  which only paragraph text can be. A line indented by four or more columns is
