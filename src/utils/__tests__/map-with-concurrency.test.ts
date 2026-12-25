@@ -112,7 +112,7 @@ describe("mapWithConcurrency", () => {
           return label
         },
       }),
-    ).rejects.toThrow("mapper failed")
+    ).rejects.toThrow(new Error("mapper failed"))
 
     // "never" is in the batch after "boom", so it must not have started.
     expect(started).toEqual(["ok", "boom"])
@@ -121,13 +121,13 @@ describe("mapWithConcurrency", () => {
   it("rejects when concurrency is not a positive integer", async () => {
     const mapper = async (item: number): Promise<number> => item
     await expect(mapWithConcurrency({ items: [1], concurrency: 0, mapper })).rejects.toThrow(
-      "concurrency must be a positive integer, got 0",
+      new Error("concurrency must be a positive integer, got 0"),
     )
     await expect(mapWithConcurrency({ items: [1], concurrency: -1, mapper })).rejects.toThrow(
-      "concurrency must be a positive integer, got -1",
+      new Error("concurrency must be a positive integer, got -1"),
     )
     await expect(mapWithConcurrency({ items: [1], concurrency: 1.5, mapper })).rejects.toThrow(
-      "concurrency must be a positive integer, got 1.5",
+      new Error("concurrency must be a positive integer, got 1.5"),
     )
   })
 })

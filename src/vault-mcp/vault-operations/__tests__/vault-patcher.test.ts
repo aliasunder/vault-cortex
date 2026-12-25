@@ -4607,7 +4607,7 @@ title: Shopping
     await insertAtAnchor(repeatedInsert, logger)
 
     await expect(insertAtAnchor(repeatedInsert, logger)).rejects.toThrow(
-      'ambiguous anchor in "shopping.md": "- Bananas" matches 2 lines',
+      new Error('ambiguous anchor in "shopping.md": "- Bananas" matches 2 lines'),
     )
     expect(await readTestNote("shopping.md")).toBe(
       LIST_NOTE.replace("- Bananas\n", "- Bananas\n- Bananas, frozen\n"),

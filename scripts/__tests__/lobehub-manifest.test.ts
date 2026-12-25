@@ -95,7 +95,9 @@ describe("buildLobehubManifest", () => {
     })
 
     await expect(buildLobehubManifest()).rejects.toThrow(
-      'tool "vault_read_note" has no description; every tool and prompt must declare one',
+      new Error(
+        'tool "vault_read_note" has no description; every tool and prompt must declare one',
+      ),
     )
   })
 
@@ -103,7 +105,9 @@ describe("buildLobehubManifest", () => {
     stubListPrompts({ prompts: [{ name: "vault-orientation" }] })
 
     await expect(buildLobehubManifest()).rejects.toThrow(
-      'prompt "vault-orientation" has no description; every tool and prompt must declare one',
+      new Error(
+        'prompt "vault-orientation" has no description; every tool and prompt must declare one',
+      ),
     )
   })
 })

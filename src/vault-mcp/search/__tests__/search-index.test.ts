@@ -11191,7 +11191,7 @@ Shared datefilter content for boundary tests.
         { query: "datefilter", filters: { created: { on: "March 10" } } },
         logger,
       )
-    }).toThrow(/^invalid created\.on date: "March 10"\. Use YYYY-MM-DD \(e\.g\. 2026-07-03\)\.$/)
+    }).toThrow(new Error('invalid created.on date: "March 10". Use YYYY-MM-DD (e.g. 2026-07-03).'))
   })
 
   it("rejects a created date the calendar lacks, saying so rather than naming the format", () => {
@@ -11205,7 +11205,9 @@ Shared datefilter content for boundary tests.
         logger,
       )
     }).toThrow(
-      /^created\.before date "2026-02-31" is not a calendar date\. Pass a real date in YYYY-MM-DD format\.$/,
+      new Error(
+        'created.before date "2026-02-31" is not a calendar date. Pass a real date in YYYY-MM-DD format.',
+      ),
     )
   })
 
@@ -11217,7 +11219,9 @@ Shared datefilter content for boundary tests.
         logger,
       )
     }).toThrow(
-      /^created\.after date "2026-04-31" is not a calendar date\. Pass a real date in YYYY-MM-DD format\.$/,
+      new Error(
+        'created.after date "2026-04-31" is not a calendar date. Pass a real date in YYYY-MM-DD format.',
+      ),
     )
   })
 })
@@ -11309,7 +11313,7 @@ Shared datefilter content for mtime boundary tests.
         logger,
       )
     }).toThrow(
-      /^invalid modified\.after date: "yesterday"\. Use YYYY-MM-DD \(e\.g\. 2026-07-03\)\.$/,
+      new Error('invalid modified.after date: "yesterday". Use YYYY-MM-DD (e.g. 2026-07-03).'),
     )
   })
 
@@ -11324,7 +11328,9 @@ Shared datefilter content for mtime boundary tests.
         logger,
       )
     }).toThrow(
-      /^modified\.before date "2026-02-31" is not a calendar date\. Pass a real date in YYYY-MM-DD format\.$/,
+      new Error(
+        'modified.before date "2026-02-31" is not a calendar date. Pass a real date in YYYY-MM-DD format.',
+      ),
     )
   })
 
