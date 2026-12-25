@@ -5,6 +5,7 @@ import { logger } from "../../../logger.js"
 import { readTrashConfig } from "../trash-config.js"
 import { createTempVault } from "./helpers/create-temp-vault.js"
 import { folderReadFailureMessage } from "./helpers/folder-read-failure-message.js"
+import { jsonParseFailureMessage } from "./helpers/json-parse-failure-message.js"
 
 const createVault = (): Promise<string> => createTempVault("trash-config-test-")
 
@@ -15,17 +16,6 @@ const writeAppConfig = async (
   const obsidianDir = join(vaultPath, ".obsidian")
   await mkdir(obsidianDir, { recursive: true })
   await writeFile(join(obsidianDir, "app.json"), JSON.stringify(config), "utf8")
-}
-
-/** The message JSON.parse throws for `malformedJson`. Its wording varies by
- *  engine version, so tests read it from the engine. */
-const jsonParseFailureMessage = (malformedJson: string): string => {
-  try {
-    JSON.parse(malformedJson)
-  } catch (error) {
-    if (error instanceof SyntaxError) return error.message
-  }
-  throw new Error("expected JSON.parse to throw a SyntaxError")
 }
 
 describe("readTrashConfig", () => {
