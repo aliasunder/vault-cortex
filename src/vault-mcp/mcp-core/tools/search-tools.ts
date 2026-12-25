@@ -347,7 +347,7 @@ Example: vault_list_tags({ query: "job hunting" }) — finds a tag such as job-s
 
 When to use: Discovering what tags exist before searching by tag, or finding the tag for a topic. Good first step for vault orientation.${listTagsAlternativesLine}
 
-Behavior: ${INDEX_LAG_LEAD}. An empty array, not an error, means no tagged notes or, with query, no match.
+Behavior: ${INDEX_LAG_LEAD}. An empty array, not an error, means no tagged notes or, with query, that only words could be matched and none did.
 - Tags in the tags property and #tags written in note bodies both count, and count is unique notes, not occurrences.
 - Spellings that differ only in letter case are one tag, shown as the spelling written most often.
 - Each hierarchical tag appears as one full entry, not split into segments.
