@@ -6,8 +6,12 @@ import { links } from "./links.js"
 
 /**
  * Reads and edits the text of an Obsidian .canvas file (JSON Canvas 1.0 —
- * https://jsoncanvas.org). It renders the canvas as readable markdown, extracts
- * and rewrites the links its cards hold, and checks its top-level shape.
+ * https://jsoncanvas.org):
+ * - renders the canvas as readable markdown;
+ * - extracts and rewrites the links its cards hold, for the search index and
+ *   the mover;
+ * - checks its top-level shape when a caller writes a whole canvas.
+ *
  * Obsidian calls nodes "cards": a text card is a `text` node, and a file card
  * is a `file` node.
  *
@@ -34,9 +38,6 @@ import { links } from "./links.js"
  * extra properties and occasionally partial entries, so unknown props are
  * ignored and entries missing their required fields are skipped rather than
  * thrown.
- *
- * The search index and the mover use the links, and the shape check runs when
- * a caller writes a whole canvas.
  */
 
 /** The JSON Canvas 1.0 node shape this module reads. parseNode drops every
