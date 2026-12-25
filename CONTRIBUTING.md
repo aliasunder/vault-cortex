@@ -448,7 +448,7 @@ docstring), and calendar-invalid dates are nulled at parse time
 (`calendarValidOrNull` in `tasks.ts`). A behavior change in either is a
 decision, not a drift fix.
 
-### Upgrading remark-parse (body-tag, link and comment parity)
+### Upgrading remark-parse (body-tag, link, comment and heading parity)
 
 `obsidian-markdown/body-tags.ts` finds a note's `#tags` with
 `remark-parse@8.0.3`, the version Obsidian's metadata cache forked, plus
@@ -462,11 +462,11 @@ parse-entities pin only together with remark-parse.
 Never open, read or copy Obsidian's app code (`worker.js`, `app.js`) when
 editing `obsidian-remark-parser.ts`, `body-tags.ts`, `remark-ports/`, the
 markdown link grammar and destination encoder in `links.ts`, the `%%` comment
-rule in `lines.ts` (`advanceLineState`), or the setext and formula rules in
-`headings.ts`: Obsidian is proprietary and this repo is MIT, so that code is
-written from Obsidian's observed behaviour only. The only permitted contact is
-running `worker.js` as a black box and reading its answers, as the scripts below
-do.
+and closing `$$` rules in `lines.ts` (`advanceLineState`, `closesMathBlock`), or
+the setext and formula rules in `headings.ts`: Obsidian is proprietary and this
+repo is MIT, so that code is written from Obsidian's observed behaviour only.
+The only permitted contact is running `worker.js` as a black box and reading its
+answers, as the scripts below do.
 [AGENTS.md](./AGENTS.md#upgrading-pinned-dependencies) states the same rule
 for agents.
 
@@ -507,13 +507,16 @@ rules against Obsidian when remark-parse changes and when Obsidian ships a new r
       and copy each `headings` and `taskLines` answer into its row.
    2. Run
       `npx vitest run src/vault-mcp/obsidian-markdown/__tests__/headings.test.ts src/vault-mcp/obsidian-markdown/__tests__/tasks.test.ts`
-      and fix `advanceLineState` in `lines.ts` until every row passes.
+      and fix `advanceLineState` in `lines.ts` until every comment row passes. A
+      failing test titled "reads the setext headings Obsidian reads" belongs to
+      step 7.
 7. Re-record the heading vectors:
    1. Run `npm run oracle:body-tags -- <dir>/worker.js src/vault-mcp/obsidian-markdown/__tests__/fixtures/obsidian-heading-vectors.json`
       and copy each `headings` answer into its row.
    2. Run `npx vitest run src/vault-mcp/obsidian-markdown/__tests__/headings.test.ts`
-      and fix `headings.ts` until every row passes. The cases that test file
-      marks "unlike Obsidian" differ on purpose, so leave those.
+      and fix `headings.ts` until every row passes. Leave the tests titled "unlike
+      Obsidian" as they are. Their notes are written in the test file, not in the
+      vectors, and differ from Obsidian on purpose.
 
 For a one-off question, `npm run oracle:body-tags -- <dir>/worker.js <inputs.json>`
 prints Obsidian's raw tags, listed names, stored links, headings and task

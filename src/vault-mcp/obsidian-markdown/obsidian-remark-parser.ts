@@ -14,7 +14,7 @@
  *  re-done beside highlight, because Obsidian reads both with one grammar. */
 
 import { createRequire } from "node:module"
-import { MATH_BLOCK_CLOSER } from "./lines.js"
+import { closesMathBlock } from "./lines.js"
 import { blockquote } from "./remark-ports/blockquote.js"
 import { getIndentation } from "./remark-ports/get-indentation.js"
 import { interrupt } from "./remark-ports/interrupt.js"
@@ -438,9 +438,11 @@ const findInlineMathClose = (value: string): number => {
   return -1
 }
 
-/** Matches a math block's opening line, which is up to three spaces, a run
- *  of two or more `$`, a rest with no `$` in it (a line that also holds a
- *  closer is inline math) and a line feed (a last line is inline math too). */
+/** Matches a math block's opening line:
+ *  - up to three spaces and a run of two or more `$`;
+ *  - a rest with no `$` in it, because a line that also holds a closer is
+ *    inline math;
+ *  - a line feed, because a `$$` line that ends the note is read as text. */
 const MATH_BLOCK_OPENER_RE = /^ {0,3}(\$\$+)[^$\n]*\n/
 
 /** A `$$` math block, whose content is never read. It runs to the first line
@@ -479,10 +481,8 @@ const findMathBlockCloserEnd = ({
   while (lineStart < value.length) {
     const lineFeedIndex = value.indexOf("\n", lineStart)
     const lineEnd = lineFeedIndex === -1 ? value.length : lineFeedIndex
-    const closer = MATH_BLOCK_CLOSER.exec(value.slice(lineStart, lineEnd))
-    const closerRun = closer?.[1]
 
-    if (closerRun && closerRun.length >= openerRunLength) return lineEnd
+    if (closesMathBlock(value.slice(lineStart, lineEnd), openerRunLength)) return lineEnd
 
     lineStart = lineEnd + 1
   }

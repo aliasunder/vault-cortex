@@ -9,6 +9,9 @@
  *  - advanceFence (CommonMark §4.5 fenced code) alone for links, because Obsidian
  *    stores the links inside comments.
  *
+ *  Single-line rules that more than one module needs are here too:
+ *  isThematicBreak, findListItemTextStart and closesMathBlock.
+ *
  *  pageTextByLines is the shared line-paging primitive used by both vault_read_note
  *  and vault_read_file to deliver text in 1-based line windows, and
  *  collapseEmptyLineRunsAtEdits shrinks the run of empty lines a note edit leaves. */
@@ -336,11 +339,17 @@ export const advanceFence = (line: string, openFence: OpenFence): FenceResult =>
 
 // ── Math blocks ─────────────────────────────────────────────────
 
-/** Matches a line that can close a `$$` math block, and captures its run of `$`.
- *  No `$` may stand before the run and only spaces after it, so `a $$` closes a
- *  block, and `$ $$` or a run with a tab after it does not. The run must also be
- *  at least as long as the one that opened the block. */
-export const MATH_BLOCK_CLOSER = /^[^$]*(\$+) *$/
+/** Matches a line that ends in a run of `$`, and captures the run: no `$` stands
+ *  before it and only spaces after it. */
+const MATH_BLOCK_CLOSER = /^[^$]*(\$+) *$/
+
+/** Whether a line closes a `$$` math block that a run of `openerRunLength` `$`
+ *  opened. The closing run is at least as long. `a $$` closes a block, and `$ $$`
+ *  or a run with a tab after it does not. */
+export const closesMathBlock = (line: string, openerRunLength: number): boolean => {
+  const closerRun = MATH_BLOCK_CLOSER.exec(line)?.[1]
+  return Boolean(closerRun && closerRun.length >= openerRunLength)
+}
 
 // ── Fence and comment state ─────────────────────────────────────
 
