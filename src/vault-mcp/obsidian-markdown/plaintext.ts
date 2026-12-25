@@ -10,6 +10,7 @@ const WHITESPACE = /\s/
 const LINE_TERMINATOR = /[\n\r\u2028\u2029]/
 
 /** Matches text that underscores mark as bold or italic, and captures the text.
+ *  Text that itself holds an underscore, as in _italic user_id_, does not match.
  *  An underscore inside a word is text, as in CommonMark, or MAX_FILE_BYTES
  *  would become MAXFILEBYTES:
  *  https://spec.commonmark.org/0.31.2/#emphasis-and-strong-emphasis
