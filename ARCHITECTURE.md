@@ -699,7 +699,8 @@ The response includes `search_mode: "hybrid" | "fts"` and `reranked: boolean` so
 better-sqlite3 queries are synchronous, so on the main thread a search over a large index or a slow disk would hold up every other request. The server therefore runs a search's database reads ([the four legs and their fusion](#query-fusion), and the reranker's texts) in one worker thread with a read-only connection of its own. Embedding the query and reranking stay on the main thread.
 
 - **One snapshot per search:** a search's reads share one read transaction, so the search sees none of a write that commits during them.
-- **One search at a time:** a second worker would read the same disk into a page cache of its own, so the other searches wait for the running one. The `hybrid search` log line gives the time each stage took, and how long the search waited for the worker (`queueMs`).
+- **One search at a time:** a second worker would read the same disk into a page cache of its own, so the other searches wait for the running one.
+- **Timings:** the `hybrid search` log line gives the time each stage took, and how long the search waited for the worker (`queueMs`).
 - **Failure:** a worker that stops fails the search it was serving, and the next search starts a new worker. No search falls back to reading on the main thread.
 - **Not covered:** every other read of the index runs on the main thread, `vault_memory_recall`'s included.
 
