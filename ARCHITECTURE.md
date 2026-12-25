@@ -285,7 +285,7 @@ Tag inputs share these rules:
 - **Nesting:** every tag input matches the tags nested under it (`project` matches `project/a/b` but not `projects`), unless `exact: true` is set on `vault_search_by_tag`.
 - **`#`:** a leading `#` on an input is dropped, and an input that is only `#` is rejected.
 
-`vault_list_tags` counts property tags and body tags together, as Obsidian's Tags view does, and merges spellings that differ only in letter case into one entry. The entry shows the spelling with the most occurrences across both, where a repeat within one note counts again, and its count is the number of notes carrying any of the spellings in either place. With `query`, it returns the 20 entries nearest a topic ([Topic search](#topic-search-over-tasks-and-tags)).
+`vault_list_tags` counts property tags and body tags together, as Obsidian's Tags view does, and merges spellings that differ only in letter case into one entry. The entry shows the spelling with the most occurrences across both, where a repeat within one note counts again, and its count is the number of notes carrying any of the spellings in either place. With `query`, it returns at most 20 entries, those nearest the query ([Topic search](#topic-search-over-tasks-and-tags)).
 
 ### Property discovery + daily notes
 
@@ -699,9 +699,10 @@ The response includes `search_mode: "hybrid" | "fts"` and `reranked: boolean` so
 
 `vault_list_tasks` and `vault_list_tags` take a `query`, and `search/task-tag-texts.ts` ranks their results:
 
-- **Storage:** each distinct task description and tag is stored once, keyed by its text, with a keyword row and a vector. Saving a note replaces all its task rows, so rows keyed by task would index and embed a whole board again on every edit.
-- **Ranking:** a match on any query word (bm25) and the vector distance to every candidate, fused by RRF. The filters apply first, and nothing is cut before `limit`, because the vectors are few enough to scan in full.
-- **No cross-encoder:** scoring the default 20 results would hold the main thread for about half a second a call. Distances alone do not separate matches from the rest, so with embeddings on a query returns the nearest tasks or tags, matching or not. A task query never returns a `total`.
+- **Storage:** each distinct task description and tag is stored once, keyed by its text, with a keyword row and a vector, so saving a board, which replaces all its task rows, indexes and embeds only the descriptions that changed.
+- **Ranking:** RRF fuses two lists: the candidates holding any query word, in BM25 order, and every candidate with a vector, by its distance from the query's. `vault_list_tasks`' filters choose the candidates, and neither list is cut before `limit`, because the vectors are few enough to scan in full.
+- **No cross-encoder:** scoring the default 20 results would hold the server's one JavaScript thread for about half a second a call.
+- **No relevance cut-off:** distances alone do not separate matches from the rest, so with embeddings on, a query returns the nearest tasks or tags even when none fits it. A task query returns no `total`, because the count would be every task the filters keep.
 
 ### Indexing
 
@@ -834,10 +835,10 @@ flowchart TD
 | `search-index.ts`                               | `createSearchIndex` factory: schema, migrations, index writes (`upsertNote`, `removeNote`, `rebuildFromVault`, `upsertFileContent`, `upsertFileNameOnly`, `removeFileContent`), embedder and reranker wiring; binds the queries through a `SearchQueryContext` closure |
 | `search-row-text.ts`                            | A file's text for search: which reader supplies it, how much the search row keeps and the parts of the rest, for the startup rebuild and the file watcher alike                                                                                                        |
 | `pdf-later-pages.ts`                            | The pages a long PDF's first read left out: reads them and stores their text as deep parts, for the startup rebuild and the file watcher alike                                                                                                                         |
-| `search-queries.ts`                             | The read queries with no module of their own below (keyword search, tags, properties, links, orphans, vault stats), the `SearchQueryContext` type, and the shared note-filter SQL (`buildNoteFilterSql`)                                                               |
+| `search-queries.ts`                             | The read queries for keyword search, tags, properties, links, orphans and vault stats, the `SearchQueryContext` type, and the shared note-filter SQL (`buildNoteFilterSql`)                                                                                            |
 | `hybrid-search.ts`                              | `hybridSearch`: the four retrieval legs, RRF fusion and reranking, with the FTS-only fallback                                                                                                                                                                          |
 | `memory-recall.ts`                              | `memoryRecall`: the lexical and vector legs over memory entries, RRF fusion, the cross-encoder window and relevance floor, and the fallbacks                                                                                                                           |
-| `task-queries.ts`, `tag-queries.ts`             | `listTasks`, with its filters and sort keys; `searchTasks` and `searchTags`, the topic searches                                                                                                                                                                        |
+| `task-queries.ts`, `tag-queries.ts`             | `listTasks` and `searchTasks`, with the task filters and sort keys; `searchTags`, the topic search over tags                                                                                                                                                           |
 | `task-tag-texts.ts`                             | The stored text of each task and tag, with its keyword row and vector: the tables, their upkeep, the background embedding, and the ranking both topic searches use                                                                                                     |
 | `search-helpers.ts`                             | Pure row mappers and tag comparison                                                                                                                                                                                                                                    |
 | `fts-query.ts`                                  | FTS5 query sanitization                                                                                                                                                                                                                                                |
