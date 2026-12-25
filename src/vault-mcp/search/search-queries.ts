@@ -91,8 +91,8 @@ export type RankingTuning = {
  *  these in its closure and binds it into every exported query function, so
  *  the query modules stay plain functions with no state of their own. */
 export type SearchQueryContext = {
-  /** Carries the fold_tag and property_value_text SQL functions that
-   *  registerSearchExtensions (search-statements.ts) adds. */
+  /** Carries the SQL functions fold_tag (registerSearchExtensions in
+   *  search-statements.ts) and property_value_text (createSearchIndex). */
   readonly db: Database.Database
   /** Runs hybridSearch's database reads: in the server's search worker, or on
    *  `db` for an index created without one. */

@@ -34,6 +34,37 @@ const waitUntilReady = (startingWorker: Worker): Promise<Worker> => {
   })
 }
 
+/** How a request ended when the worker stopped before it replied. */
+export type WorkerStop = { kind: "crashed"; error: Error } | { kind: "exited"; exitCode: number }
+
+/** Posts one request to a ready worker and resolves with the message `isReply` accepts, or with how
+ *  the worker stopped before one came. */
+export const requestFromWorker = async <Reply>(params: {
+  readyWorker: Worker
+  request: unknown
+  isReply: (message: unknown) => message is Reply
+}): Promise<Reply | WorkerStop> => {
+  const { readyWorker, request, isReply } = params
+  const { promise: ended, resolve: endRequest } = Promise.withResolvers<Reply | WorkerStop>()
+
+  const handleMessage = (message: unknown): void => {
+    if (isReply(message)) endRequest(message)
+  }
+  const handleError = (error: Error): void => endRequest({ kind: "crashed", error })
+  const handleExit = (exitCode: number): void => endRequest({ kind: "exited", exitCode })
+
+  readyWorker.on("message", handleMessage)
+  readyWorker.once("error", handleError)
+  readyWorker.once("exit", handleExit)
+  readyWorker.postMessage(request)
+
+  const requestEnd = await ended
+  readyWorker.off("message", handleMessage)
+  readyWorker.off("error", handleError)
+  readyWorker.off("exit", handleExit)
+  return requestEnd
+}
+
 /**
  * One worker thread, started on first use and again after it stops, whatever stopped it.
  * - The worker's entry module posts `{ kind: "ready" }` once it can take messages.

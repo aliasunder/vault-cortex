@@ -26,16 +26,10 @@ export type SearchRetrievalSettings = Readonly<{
 
 // ── SQL functions ─────────────────────────────────────────────
 
-/** Loads sqlite-vec and registers the SQL functions the index's queries call. Every connection
+/** Loads sqlite-vec and registers the SQL function a tag filter calls. Every connection
  *  needs it before it prepares a query or creates a vector table. */
 export const registerSearchExtensions = (db: Database.Database): void => {
   sqliteVec.load(db)
-
-  /** Lets the property-value counts in search-queries.ts group by JavaScript's client spelling:
-   * String(1e-7) is "1e-7", while SQLite's CAST to TEXT produces "1.0e-07". */
-  db.function("property_value_text", { deterministic: true }, (value: unknown): string => {
-    return String(value)
-  })
 
   // SQL tag predicates and query inputs use the same Obsidian case-folding rule.
   // A stored tag SQLite passes as a number or null is index damage, so it

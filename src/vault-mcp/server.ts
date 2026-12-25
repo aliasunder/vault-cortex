@@ -11,10 +11,7 @@ import {
   type BodyTagParser,
 } from "./search/body-tag-parser.js"
 import { createSearchModels } from "./search/search-models.js"
-import {
-  createSearchRetrievalHost,
-  type SearchRetrievalHost,
-} from "./search/search-retrieval-host.js"
+import { createSearchRetrievalHost } from "./search/search-retrieval-host.js"
 import { createMemoryStore } from "./vault-operations/memory-store.js"
 import { createPdfExtractor, type PdfExtractor } from "./vault-operations/pdf-extractor.js"
 import { readTaskFormatConfig } from "./vault-operations/task-format-config.js"
@@ -49,7 +46,6 @@ type ShutdownResources = {
   httpServer: { close: (callback: () => void) => void }
   bodyTagParser: Pick<BodyTagParser, "close">
   pdfExtractor: Pick<PdfExtractor, "close">
-  searchRetrievalHost: Pick<SearchRetrievalHost, "close">
   forceExitMs?: number
 }
 
@@ -59,10 +55,8 @@ type ShutdownResources = {
  * - The PDF extractor and the body-tag parser close as the drain starts.
  * - `httpServer.close()` stops accepting new connections and waits for every
  *   open one to end.
- * - The search worker closes only after that drain, so a search that is
- *   running or queued when the signal arrives is still answered.
- * - The process exits once all of these finish: with 0 when each succeeded,
- *   and with 1 after any failure.
+ * - The process exits once all three finish: with 0 when each succeeded, and
+ *   with 1 after any failure.
  * - The fallback forces exit if a connection hangs the drain longer than
  *   `forceExitMs`.
  */
@@ -70,7 +64,6 @@ export const createShutdownHandler = ({
   httpServer,
   bodyTagParser,
   pdfExtractor,
-  searchRetrievalHost,
   forceExitMs = 10_000,
 }: ShutdownResources): (() => void) => {
   return (): void => {
@@ -79,17 +72,9 @@ export const createShutdownHandler = ({
     // Close extraction before draining HTTP so active reads get a defined error immediately.
     const extractionClosed = pdfExtractor.close()
     const parserClosed = bodyTagParser.close()
-    const drainThenCloseSearch = async (): Promise<void> => {
-      await new Promise<void>((resolveDrain) => httpServer.close(resolveDrain))
-      await searchRetrievalHost.close()
-    }
-    const drainedAndSearchClosed = drainThenCloseSearch()
+    const drained = new Promise<void>((resolveDrain) => httpServer.close(resolveDrain))
     const finishShutdown = async (): Promise<void> => {
-      const cleanupResults = await Promise.allSettled([
-        extractionClosed,
-        parserClosed,
-        drainedAndSearchClosed,
-      ])
+      const cleanupResults = await Promise.allSettled([extractionClosed, parserClosed, drained])
       const failedCleanups = cleanupResults.filter((result) => result.status === "rejected")
 
       for (const failedCleanup of failedCleanups) {
@@ -242,21 +227,13 @@ export const startServer = async (): Promise<void> => {
   // The status registry is captured at boot so listings and writes classify
   // with one map; format and date toggles are read live per task write.
   const { statusRegistry } = await readTaskFormatConfig(vaultPath, logger)
-  // Its worker opens the database at the first search, after createSearchIndex below has created
-  // the tables. Its settings must match what createSearchIndex works out from the same config and
-  // embedder. It lives until the shutdown handler closes it.
-  const searchRetrievalHost = createSearchRetrievalHost({
-    indexDbPath: searchDbPath,
-    settings: {
-      fileToolsEnabled: config.fileToolsEnabled,
-      embeddingEnabled: Boolean(embedder),
-    },
-  })
   const search = createSearchIndex(searchDbPath, embedder, reranker, {
     memoryDir: config.memoryEnabled ? config.memoryDir : undefined,
     fileToolsEnabled: config.fileToolsEnabled,
     statusRegistry,
-    retrieveSearchCandidates: searchRetrievalHost.retrieve,
+    createRetrieve: (settings) => {
+      return createSearchRetrievalHost({ indexDbPath: searchDbPath, settings }).retrieve
+    },
   })
 
   // Before the watcher starts, so its template writes are not held and re-read.
@@ -266,14 +243,10 @@ export const startServer = async (): Promise<void> => {
   const bodyTagParser = createBodyTagParser({ timeoutMs: BODY_TAG_PARSE_TIMEOUT_MS })
   const pdfExtractor = createPdfExtractor({ vaultPath, maxFileBytes: config.maxFileBytes })
 
-  // Startup failure and a bind failure both leave the PDF child process and the worker threads to
-  // close.
+  // Startup failure and a bind failure both leave the PDF child process and the body-tag worker
+  // thread to close.
   const closeStartupResources = async (): Promise<void> => {
-    const cleanupResults = await Promise.allSettled([
-      pdfExtractor.close(),
-      bodyTagParser.close(),
-      searchRetrievalHost.close(),
-    ])
+    const cleanupResults = await Promise.allSettled([pdfExtractor.close(), bodyTagParser.close()])
 
     for (const cleanupResult of cleanupResults) {
       if (cleanupResult.status === "rejected") {
@@ -311,7 +284,6 @@ export const startServer = async (): Promise<void> => {
       },
       bodyTagParser,
       pdfExtractor,
-      searchRetrievalHost,
     }),
   )
 

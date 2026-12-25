@@ -2,7 +2,7 @@
  * Worker-thread entry that runs `retrieveSearchCandidates` off the main thread, on a read-only
  * connection of its own. `search-retrieval-host.ts` starts it with `{ indexDbPath, settings }` as
  * `workerData`. The worker posts `{ kind: "ready" }`, which `restartable-worker.ts` waits for, once
- * its statements are prepared, then answers each `{ requestId, params }` with the retrieval or the
+ * its statements are prepared, then answers each `{ params }` with the retrieval or the
  * error that ended it.
  */
 import { parentPort, workerData } from "node:worker_threads"
@@ -29,7 +29,7 @@ const isSearchWorkerData = (data: unknown): data is SearchWorkerData => {
 /** Checks the fields that tell a request apart and trusts `params`, which only the host sends and
  *  which the host's own types already checked. */
 const isRetrievalRequest = (message: unknown): message is RetrievalRequest => {
-  return isRecord(message) && typeof message.requestId === "number" && isRecord(message.params)
+  return isRecord(message) && isRecord(message.params)
 }
 
 /** The parts of an error the host rebuilds it from, because an error posted as a message loses its
@@ -60,7 +60,7 @@ const retrievalContext = {
   ranking: settings.ranking,
 }
 
-const answerRequest = ({ requestId, params }: RetrievalRequest): RetrievalReply => {
+const answerRequest = ({ params }: RetrievalRequest): RetrievalReply => {
   const { queryEmbedding } = params
 
   try {
@@ -72,9 +72,9 @@ const answerRequest = ({ requestId, params }: RetrievalRequest): RetrievalReply 
         queryEmbedding &&
         Buffer.from(queryEmbedding.buffer, queryEmbedding.byteOffset, queryEmbedding.byteLength),
     })
-    return { kind: "retrieved", requestId, retrieval }
+    return { kind: "retrieved", retrieval }
   } catch (error) {
-    return { kind: "failed", requestId, error: toRetrievalError(error) }
+    return { kind: "failed", error: toRetrievalError(error) }
   }
 }
 

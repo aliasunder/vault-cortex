@@ -4,7 +4,8 @@ import type { Logger } from "../../logger.js"
 import { hasTagCandidate } from "../obsidian-markdown/body-tags.js"
 import { describeError } from "../../utils/describe-error.js"
 import { isRecord } from "../../utils/is-record.js"
-import { createRestartableWorker } from "../../utils/restartable-worker.js"
+import { createRestartableWorker, requestFromWorker } from "../../utils/restartable-worker.js"
+import type { WorkerStop } from "../../utils/restartable-worker.js"
 import { siblingModuleUrl } from "../../utils/sibling-module-url.js"
 
 /** How one note's body-tag parse ended.
@@ -59,11 +60,7 @@ type ParseReply =
 
 /** How a job posted to the worker ended: the worker's reply, or whichever of
  *  the others came before one. */
-type JobEnd =
-  | ParseReply
-  | { kind: "crashed"; error: Error }
-  | { kind: "exited"; exitCode: number }
-  | { kind: "over-limit" }
+type JobEnd = ParseReply | WorkerStop | { kind: "over-limit" }
 
 const isParseReply = (message: unknown): message is ParseReply => {
   if (!isRecord(message) || typeof message.requestId !== "number") return false
@@ -128,34 +125,27 @@ export const createBodyTagParser = (params: { timeoutMs: number }): BodyTagParse
   /** Posts one job to the worker and resolves with how it ended. */
   const parseInWorker = async (job: ParseJob, readyWorker: Worker): Promise<JobEnd> => {
     const requestId = nextRequestId++
-    const { promise: ended, resolve: endJob } = Promise.withResolvers<JobEnd>()
-
-    const handleReply = (message: unknown): void => {
-      if (!isParseReply(message)) return
-      if (message.requestId === requestId) endJob(message)
+    const isReplyToJob = (message: unknown): message is ParseReply => {
+      return isParseReply(message) && message.requestId === requestId
     }
-    const handleError = (error: Error): void => endJob({ kind: "crashed", error })
-    const handleExit = (exitCode: number): void => endJob({ kind: "exited", exitCode })
+    const { promise: limitPassed, resolve: endAtLimit } = Promise.withResolvers<JobEnd>()
     const passLimit = async (): Promise<void> => {
       // A synchronous index query or model run can block the main thread past
       // the limit. This timer then fires before the worker's finished reply is
       // read, so one turn of the event loop lets that reply end the job first.
       await setImmediateAsync()
 
-      endJob({ kind: "over-limit" })
+      endAtLimit({ kind: "over-limit" })
     }
 
-    readyWorker.on("message", handleReply)
-    readyWorker.once("error", handleError)
-    readyWorker.once("exit", handleExit)
     const limitTimer = setTimeout(() => void passLimit(), timeoutMs)
-    readyWorker.postMessage({ requestId, body: job.body })
-
-    const jobEnd = await ended
+    const requestEnd = requestFromWorker({
+      readyWorker,
+      request: { requestId, body: job.body },
+      isReply: isReplyToJob,
+    })
+    const jobEnd = await Promise.race([requestEnd, limitPassed])
     clearTimeout(limitTimer)
-    readyWorker.off("message", handleReply)
-    readyWorker.off("error", handleError)
-    readyWorker.off("exit", handleExit)
     return jobEnd
   }
 

@@ -1,7 +1,6 @@
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { setImmediate as setImmediateAsync } from "node:timers/promises"
 import { Worker } from "node:worker_threads"
 import Database from "better-sqlite3"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
@@ -41,7 +40,10 @@ const createTestHost = (
   settings: SearchRetrievalSettings = FILE_BACKED_INDEX_SETTINGS,
 ): SearchRetrievalHost => {
   const host = createSearchRetrievalHost({ indexDbPath, settings })
-  onTestFinished(() => host.close())
+  onTestFinished(async () => {
+    const startedWorkers = vi.mocked(Worker).mock.instances
+    await Promise.all(startedWorkers.map((worker) => worker.terminate()))
+  })
   return host
 }
 
@@ -143,13 +145,12 @@ describe("createSearchRetrievalHost", () => {
     const doughSearch = host.retrieve(doughParams, logger)
     const soilSearch = host.retrieve(soilParams, logger)
     const doughRetrieval = await doughSearch
-    // The warm-up was request 0
     expect(postMessage).toHaveBeenCalledTimes(2)
-    expect(postMessage).toHaveBeenLastCalledWith({ requestId: 1, params: doughParams })
+    expect(postMessage).toHaveBeenLastCalledWith({ params: doughParams })
     const soilRetrieval = await soilSearch
 
     expect(postMessage).toHaveBeenCalledTimes(3)
-    expect(postMessage).toHaveBeenLastCalledWith({ requestId: 2, params: soilParams })
+    expect(postMessage).toHaveBeenLastCalledWith({ params: soilParams })
     expect(
       [doughRetrieval, soilRetrieval].map(({ candidates }) => candidates.map(({ path }) => path)),
     ).toEqual([
@@ -172,26 +173,6 @@ describe("createSearchRetrievalHost", () => {
     // The slow search also scans vectors, so the wait is longer than its keyword query alone
     expect(slowRetrieval.timings.noteKeywordMs).toBeGreaterThan(0)
     expect(queuedRetrieval.queueMs).toBeGreaterThan(slowRetrieval.timings.noteKeywordMs)
-  })
-
-  it("ignores a reply for another request and waits for the search's own", async () => {
-    const { index, indexDbPath } = await createFileBackedIndex()
-    await indexNote(index, SLOW_NOTE)
-    const host = createTestHost(indexDbPath)
-    await host.retrieve(await toRetrievalParams({ query: "slowword" }), logger)
-
-    // The warm-up was request 0, so the slow search is request 1
-    const slowSearch = host.retrieve(await toRetrievalParams(SLOW_SEARCH), logger)
-    // One turn lets the host post the search to its ready worker
-    await setImmediateAsync()
-    latestWorker().emit("message", {
-      kind: "failed",
-      requestId: 99,
-      error: { name: "Error", message: "another request's failure" },
-    })
-    const retrieval = await slowSearch
-
-    expect(retrieval.candidates.map((candidate) => candidate.path)).toEqual(["slow.md"])
   })
 
   it("finds a note that was indexed after the search before", async () => {
@@ -381,68 +362,5 @@ describe("createSearchRetrievalHost", () => {
     expect(requestLogger.error).toHaveBeenCalledExactlyOnceWith("search worker failed to start", {
       error: "[TypeError]: In-memory/temporary databases cannot be readonly",
     })
-  })
-
-  it("refuses the running search, the queued ones and later ones once it closes, without logging", async () => {
-    const { index, indexDbPath } = await createFileBackedIndex()
-    await indexNote(index, SLOW_NOTE)
-    const host = createTestHost(indexDbPath)
-    const requestLogger = createErrorLogger()
-    const quickParams = await toRetrievalParams({ query: "slowword" })
-    await host.retrieve(quickParams, logger)
-    const runningWorker = latestWorker()
-
-    const runningSearch = host.retrieve(await toRetrievalParams(SLOW_SEARCH), requestLogger)
-    await vi.waitFor(() => expect(runningWorker.postMessage).toHaveBeenCalledTimes(2))
-    const queuedSearch = host.retrieve(quickParams, requestLogger)
-    const refusals = Promise.allSettled([runningSearch, queuedSearch])
-    await host.close()
-    const lateSearch = host.retrieve(quickParams, requestLogger)
-
-    const closedError = new Error("search is shutting down")
-    await expect(lateSearch).rejects.toThrow(closedError)
-    expect(await refusals).toEqual([
-      { status: "rejected", reason: closedError },
-      { status: "rejected", reason: closedError },
-    ])
-    expect(vi.mocked(Worker)).toHaveBeenCalledTimes(1)
-    expect(requestLogger.error).not.toHaveBeenCalled()
-  })
-
-  it("refuses a search without logging when it closes while the worker starts", async () => {
-    const { indexDbPath } = await createFileBackedIndex()
-    const host = createTestHost(indexDbPath)
-    const requestLogger = createErrorLogger()
-
-    const startingSearch = host.retrieve(await toRetrievalParams({ query: "dough" }), requestLogger)
-    // One turn lets the host create its worker, which takes far longer to report ready
-    await setImmediateAsync()
-    const startingWorker = latestWorker()
-    const refusal = expect(startingSearch).rejects.toThrow(new Error("search is shutting down"))
-    await host.close()
-
-    await refusal
-    expect(startingWorker.postMessage).not.toHaveBeenCalled()
-    expect(requestLogger.error).not.toHaveBeenCalled()
-  })
-
-  it("posts nothing to a worker that reports ready after the host has closed", async () => {
-    const { indexDbPath } = await createFileBackedIndex()
-    const host = createTestHost(indexDbPath)
-    const requestLogger = createErrorLogger()
-
-    const startingSearch = host.retrieve(await toRetrievalParams({ query: "dough" }), requestLogger)
-    // One turn lets the host create its worker, which takes far longer to report ready
-    await setImmediateAsync()
-    const startingWorker = latestWorker()
-    const refusal = expect(startingSearch).rejects.toThrow(new Error("search is shutting down"))
-    const closing = host.close()
-    // The ready message arrives after terminate() starts but before "exit"
-    startingWorker.emit("message", { kind: "ready" })
-    await closing
-
-    await refusal
-    expect(startingWorker.postMessage).not.toHaveBeenCalled()
-    expect(requestLogger.error).not.toHaveBeenCalled()
   })
 })

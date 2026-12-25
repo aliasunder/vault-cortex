@@ -701,7 +701,6 @@ better-sqlite3 reads on the thread that calls it, so a search over a large index
 - **One state of the index:** a search's reads share one read transaction, so a write that commits during them is wholly absent from its results.
 - **One search at a time:** the others wait for the running one. The `hybrid search` log line gives that wait (`queueMs`) and the time each stage took.
 - **Failure:** a worker that stops fails the search it was serving, and the next search starts another. A search never reads on the main thread instead.
-- **Shutdown:** the worker closes only after in-flight requests have drained, so a running search is still answered.
 - **Limit:** the index queries of every other tool, `vault_memory_recall` included, run on the main thread.
 
 ### Indexing

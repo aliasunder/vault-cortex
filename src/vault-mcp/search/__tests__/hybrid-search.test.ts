@@ -3619,3 +3619,30 @@ describe("hybridSearch — vectors of a path the index has no row for", () => {
     ])
   })
 })
+
+describe("createSearchIndex's createRetrieve", () => {
+  it.each([
+    {
+      label: "every feature on",
+      embedder: { ...DEFAULT_MODEL_STUB, embedPassage: vi.fn(), embedPassages: vi.fn() },
+      options: { fileToolsEnabled: true, ranking: { fileLegWeight: 0.25 } },
+      expectedSettings: {
+        fileToolsEnabled: true,
+        embeddingEnabled: true,
+        ranking: { fileLegWeight: 0.25 },
+      },
+    },
+    {
+      label: "every feature off",
+      embedder: undefined,
+      options: { fileToolsEnabled: false },
+      expectedSettings: { fileToolsEnabled: false, embeddingEnabled: false, ranking: undefined },
+    },
+  ])("gets the index's own settings, with $label", ({ embedder, options, expectedSettings }) => {
+    const createRetrieve = vi.fn(() => vi.fn())
+
+    createSearchIndex(":memory:", embedder, undefined, { ...options, createRetrieve })
+
+    expect(createRetrieve).toHaveBeenCalledExactlyOnceWith(expectedSettings)
+  })
+})

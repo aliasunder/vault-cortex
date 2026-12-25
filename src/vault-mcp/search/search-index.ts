@@ -819,12 +819,11 @@ export const createSearchIndex = (
      *  every note when flipped. Omitted in production; the search-eval
      *  harness sets these to measure candidate values. */
     ranking?: queries.RankingTuning | undefined
-    /** How hybridSearch reads the index, for a server that reads it in a worker
-     *  (search-retrieval-host.ts). It must read the same database with this
-     *  index's settings, `ranking`'s query-time overrides included, which then
-     *  have no effect here. When omitted, a search reads on this index's own
-     *  connection, on the calling thread. */
-    retrieveSearchCandidates?: RetrieveSearchCandidates | undefined
+    /** Gives hybridSearch another way to read this same database, with this
+     *  index's settings: a server passes one that reads in a worker
+     *  (search-retrieval-host.ts). When omitted, a search reads on this
+     *  index's own connection, on the calling thread. */
+    createRetrieve?: ((settings: SearchRetrievalSettings) => RetrieveSearchCandidates) | undefined
   },
   // Most of the factory's complexity comes from its feature-gated
   // `condition ? db.prepare(…) : null` statements, not from branching logic.
@@ -836,6 +835,11 @@ export const createSearchIndex = (
   const db = new Database(dbPath)
 
   registerSearchExtensions(db)
+  // Lets the property-value counts in search-queries.ts group by JavaScript's client spelling:
+  // String(1e-7) is "1e-7", while SQLite's CAST to TEXT produces "1.0e-07"
+  db.function("property_value_text", { deterministic: true }, (value: unknown): string => {
+    return String(value)
+  })
 
   db.pragma("journal_mode = WAL")
   db.pragma("synchronous = NORMAL")
@@ -3780,15 +3784,16 @@ export const createSearchIndex = (
 
   // ── Query context + delegation ───────────────────────────────
 
+  const retrievalSettings: SearchRetrievalSettings = {
+    fileToolsEnabled,
+    embeddingEnabled: Boolean(embedder),
+    ranking: options?.ranking,
+  }
   const queryContext: queries.SearchQueryContext = {
     db,
     retrieveSearchCandidates:
-      options?.retrieveSearchCandidates ??
-      createOwnConnectionRetrieve(db, {
-        fileToolsEnabled,
-        embeddingEnabled: Boolean(embedder),
-        ranking: options?.ranking,
-      }),
+      options?.createRetrieve?.(retrievalSettings) ??
+      createOwnConnectionRetrieve(db, retrievalSettings),
     embedder,
     reranker,
     // Null when no memory dir is configured — memoryRecall rejects with a
