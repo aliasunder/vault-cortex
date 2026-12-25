@@ -1059,40 +1059,22 @@ What the names do and don't do:
 
 ## Troubleshooting
 
-**The `/setup` page shows an error after signing in.** The page says what went
-wrong:
+**The `/setup` page shows an error after signing in.** After a wrong email,
+password or two-factor code, try again on the same page. If the page names
+`VAULT_NAME` or `VAULT_PASSWORD`, fix that value in `.env`, re-create the
+container (see **Changed `.env`?** under [Restart](#restart)), then sign in on
+the page again.
 
-- **Wrong email, password or two-factor code:** try again on the same page.
-- **"There is no vault named …":** `VAULT_NAME` doesn't match a vault in your
-  Obsidian account exactly (it is case-sensitive). The page lists the account's
-  vaults. Fix `VAULT_NAME` in `.env`.
-- **"… is end-to-end encrypted, and `VAULT_PASSWORD` is not set":** add the
-  vault's encryption password to `.env` as `VAULT_PASSWORD`.
-- **"Obsidian did not accept `VAULT_PASSWORD`":** the encryption password is
-  wrong. Fix `VAULT_PASSWORD` in `.env`.
+**"could not log in to Obsidian" in `docker logs`, and the container stops.** If
+the lines above it show an "HTTP Error 5xx" or a network error, Obsidian couldn't
+be reached, and the container retries on its own. Otherwise Obsidian rejected
+your `OBSIDIAN_AUTH_TOKEN`: get a new one as step 3 of **Manual setup** under
+[Setup](#setup) shows, set it in `.env`, and re-create the container.
 
-After an `.env` edit, re-create the container (see **Changed `.env`?** under
-[Restart](#restart)), then sign in on the page again.
-
-**"could not log in to Obsidian" in `docker logs`, and the container stops.**
-The server couldn't sign in with the `OBSIDIAN_AUTH_TOKEN` in your `.env`. Look
-at the lines just above:
-
-- **"HTTP Error 5xx" or a network error:** Obsidian's login service couldn't be
-  reached. The container retries on its own.
-- **A message from Obsidian, such as "Not logged in":** Obsidian rejected the
-  token. Get a new one as step 3 of **Manual setup** under [Setup](#setup)
-  shows, set it in `.env`, and re-create the container (see **Changed `.env`?**
-  under [Restart](#restart)).
-
-**"ob sync-setup failed" in `docker logs`, and the container stops.** The server
-signed in to Obsidian but couldn't open the vault. Fix these in `.env`, then
-re-create the container (see **Changed `.env`?** under [Restart](#restart)):
-
-- `VAULT_NAME` must match the vault's name in Obsidian exactly, upper and lower
-  case included.
-- `VAULT_PASSWORD` must be the vault's encryption password if it uses end-to-end
-  encryption.
+**"ob sync-setup failed" in `docker logs`, and the container stops.** In `.env`,
+check that `VAULT_NAME` matches the vault's name in Obsidian exactly (it is
+case-sensitive) and, for a vault with end-to-end encryption, that
+`VAULT_PASSWORD` is its encryption password. Then re-create the container.
 
 **"VAULT_NAME is not set" in `docker logs`, and the container stops.** The
 container needs your vault name to know which vault to sync. This guide's
@@ -1231,13 +1213,8 @@ signing in.** The server accepts five sign-in requests a minute from one address
 Wait a minute, then try again.
 
 If one person's sign-ins keep blocking another's, the server is counting everyone
-behind your tunnel, proxy or gateway as one address. To count each person
-separately, follow the end of your option's section, which closes port 8000 and
-then sets `TRUST_PROXY_HOPS=1`:
-[Cloudflare Tunnel](#cloudflare-tunnel-no-open-ports--free) or
-[Reverse proxy](#reverse-proxy-requires-a-domain). With API Gateway, everyone
-shares one address until the gateway is the only way to reach the server, as
-[its section](#api-gateway-aws--no-domain-needed) says.
+behind your tunnel, proxy or gateway as one address. Your option's section under
+[HTTPS access](#https-access) says how to count them separately.
 
 **Vault re-syncs from scratch (or the search index is empty) after switching
 between the CLI, Compose, and `docker run`.** Nothing is lost — your data is
