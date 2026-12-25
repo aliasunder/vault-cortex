@@ -13,7 +13,9 @@ import {
 } from "../../search/search-row-text.js"
 import { DEEP_MATCH_MAX_TOKEN_GAP, SEARCH_LEG_ROW_CAP } from "../../search/search-retrieval.js"
 import { assertLinkQueryPath } from "../../search/search-queries.js"
-import { createStrictInputObject, dateFilterSchema, formatNoteMetadata } from "./tool-helpers.js"
+import type { NoteMetadata } from "../../search/search-index.js"
+import { isTagsKey } from "../../obsidian-markdown/tags.js"
+import { createStrictInputObject, dateFilterSchema } from "./tool-helpers.js"
 import {
   EMPTY_TAG_ERROR_ENTRY,
   formatServedSentencesLine,
@@ -41,6 +43,43 @@ const TAG_SEARCH_LIMIT = 20
  *  tags clause names the tools that edit each tag field, so it is passed in. */
 const describeNoteMetadataResult = (tagsFieldsText: string): string => {
   return `JSON array of note metadata: path, title (the title property; file name without .md when missing or not text), ${tagsFieldsText}, related ([] when missing), folder (top-level, "" at the root), type (null when missing or not text), created (null when missing or not an ISO date), modified (ISO 8601 file time), bytes (on-disk size), and when present leading_callout (the opening callout, { type, title, body }) and additional_properties (every property but title, type, created, related and tags).`
+}
+
+// Five frontmatter keys are promoted to top-level fields on NoteMetadata and
+// so are stripped from additional_properties, which would otherwise repeat
+// them. Four have one fixed spelling. The fifth, `tags`, is spelled per note:
+// the index reads the first key spelled `tags` in any letter case (`tags`,
+// `Tags`, `TAGS`), as Obsidian does, so that key is the one stripped, and a
+// later tags-spelled key, which the index ignores, stays in
+// additional_properties.
+const FIXED_PROMOTED_KEYS = new Set(["title", "type", "created", "related"])
+
+/** The promoted keys of one note: the fixed four plus the tags key its
+ *  frontmatter spells, when it has one. */
+const resolvePromotedKeys = (properties: Record<string, unknown>): ReadonlySet<string> => {
+  const noteTagsKey = Object.keys(properties).find(isTagsKey)
+  return noteTagsKey ? new Set([...FIXED_PROMOTED_KEYS, noteTagsKey]) : FIXED_PROMOTED_KEYS
+}
+
+/** Reshapes NoteMetadata for client responses: keeps the top-level fields,
+ *  leaving out a null leading_callout, and replaces `properties` (full
+ *  frontmatter, mostly duplicated) with `additional_properties` (only
+ *  unpromoted keys like topic, agent, date), left out when there are none. */
+export const formatNoteMetadata = (note: NoteMetadata): Record<string, unknown> => {
+  const { properties, leading_callout: leadingCallout, ...fields } = note
+
+  const promotedKeys = resolvePromotedKeys(properties)
+  const additionalProperties = Object.fromEntries(
+    Object.entries(properties).filter(([key]) => !promotedKeys.has(key)),
+  )
+
+  return {
+    ...fields,
+    ...(leadingCallout ? { leading_callout: leadingCallout } : {}),
+    ...(Object.keys(additionalProperties).length > 0
+      ? { additional_properties: additionalProperties }
+      : {}),
+  }
 }
 
 /** The link-graph tools accept a canvas as well as a note. */
