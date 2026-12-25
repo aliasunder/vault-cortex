@@ -13,6 +13,8 @@ import {
   findLineKinds,
   INITIAL_LINE_STATE,
   isThematicBreak,
+  type LineKind,
+  MATH_BLOCK_CLOSER,
 } from "./lines.js"
 
 // ── Types ───────────────────────────────────────────────────────
@@ -143,6 +145,61 @@ export const findEndBeforeTrailingComment = (lines: readonly string[]): number =
   return lines.slice(0, trailingBlockStart).findLastIndex((line) => line.trim() !== "") + 1
 }
 
+// ── Formulas ────────────────────────────────────────────────────
+
+/** Matches the line that opens a `$$` math block, and captures its run of `$`:
+ *  two or more after at most three spaces, with no other `$` on the line. */
+const MATH_BLOCK_OPENER = /^ {0,3}(\$\$+)[^$]*$/
+
+const isLoneSign = (line: string): boolean => line === "=" || line === "-"
+
+/** Finds the lines that hold a formula's own `=` or `-` and nothing else: the
+ *  ones between a `$$` line and the line that closes it. They underline nothing.
+ *
+ *  Obsidian reads no heading at all in a math block, and lets a stray `$$` hide
+ *  the text below it. Doing the same here would let a replace of the section
+ *  above delete every heading the `$$` hides, so this stops short of Obsidian:
+ *  - only a lone sign is skipped, never a `#` heading or a longer underline;
+ *  - a blank line, a `#` heading, or a code or comment line below the `$$` shows
+ *    that it opened no formula. */
+const findFormulaSignLines = (
+  lines: readonly string[],
+  lineKinds: readonly LineKind[],
+): ReadonlySet<number> => {
+  const formulaSignLines = new Set<number>()
+
+  // The `$$` line above the current one and the lone signs since then, until a
+  // line closes the formula or shows there is none.
+  let openFormula: { delimiterLength: number; signLines: number[] } | null = null
+
+  for (const [i, line] of lines.entries()) {
+    const showsNoFormula = lineKinds[i] !== "text" || line.trim() === "" || HEADING_REGEX.test(line)
+
+    if (showsNoFormula) {
+      openFormula = null
+      continue
+    }
+
+    if (!openFormula) {
+      const openingRun = MATH_BLOCK_OPENER.exec(line)?.[1]
+      openFormula = openingRun ? { delimiterLength: openingRun.length, signLines: [] } : null
+      continue
+    }
+
+    if (isLoneSign(line)) {
+      openFormula.signLines.push(i)
+      continue
+    }
+
+    const closingRun = MATH_BLOCK_CLOSER.exec(line)?.[1] ?? ""
+
+    if (closingRun.length < openFormula.delimiterLength) continue
+    for (const signLine of openFormula.signLines) formulaSignLines.add(signLine)
+    openFormula = null
+  }
+  return formulaSignLines
+}
+
 // ── Collecting headings ─────────────────────────────────────────
 
 /** A heading before its section's end is known. */
@@ -152,6 +209,7 @@ type CollectedHeading = Omit<HeadingInfo, "bodyEndLine">
 const collectHeadings = (lines: readonly string[]): CollectedHeading[] => {
   const collectedHeadings: CollectedHeading[] = []
   const lineKinds = findLineKinds(lines)
+  const formulaSignLines = findFormulaSignLines(lines, lineKinds)
 
   // The previous line when it is paragraph text — a candidate for setext
   // heading text if the current line is an underline. Carried across lines.
@@ -161,7 +219,7 @@ const collectHeadings = (lines: readonly string[]): CollectedHeading[] => {
   let setextCandidate: { text: string; index: number } | null = null
 
   for (const [i, line] of lines.entries()) {
-    if (lineKinds[i] !== "text") {
+    if (lineKinds[i] !== "text" || formulaSignLines.has(i)) {
       setextCandidate = null
       continue
     }

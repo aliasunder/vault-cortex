@@ -289,6 +289,46 @@ describe("parseHeadings", () => {
     )
   })
 
+  // Obsidian reads no heading in these. A stray `$$` hides the text below it
+  // there, and here a replace of the section above would then delete that text.
+  it.each([
+    {
+      label: "a # heading and the setext heading below it, between two $$ lines",
+      lines: ["$$", "# Real", "Title", "-", "$$"],
+      expected: ["# Real", "## Title"],
+    },
+    {
+      label: "a heading with a longer underline between two $$ lines",
+      lines: ["$$", "Title", "---", "text", "$$"],
+      expected: ["## Title"],
+    },
+    {
+      label: "a heading above a single hyphen, below a $$ that never closes",
+      lines: ["$$ cheap", "Title", "-", "text"],
+      expected: ["## Title"],
+    },
+    {
+      label: "a line above a single equals sign, with a blank line below the $$",
+      lines: ["$$", "", "Title", "=", "text", "$$"],
+      expected: ["# Title"],
+    },
+    {
+      label: "a line above a single equals sign, with a code block below the $$",
+      lines: ["$$", "```", "code", "```", "Title", "=", "text", "$$"],
+      expected: ["# Title"],
+    },
+    {
+      label: "a line above a single equals sign, with a comment block below the $$",
+      lines: ["$$", "%%", "note", "%%", "Title", "=", "text", "$$"],
+      expected: ["# Title"],
+    },
+  ])("keeps $label, unlike Obsidian", ({ lines, expected }) => {
+    const headings = parseHeadings(lines)
+    expect(headings.map((heading) => `${"#".repeat(heading.level)} ${heading.text}`)).toEqual(
+      expected,
+    )
+  })
+
   it("parses a single-character = underline as H1", () => {
     expect(parseHeadings(["Title", "="])).toEqual([
       {

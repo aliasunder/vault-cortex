@@ -334,6 +334,14 @@ export const advanceFence = (line: string, openFence: OpenFence): FenceResult =>
   }
 }
 
+// ── Math blocks ─────────────────────────────────────────────────
+
+/** Matches a line that can close a `$$` math block, and captures its run of `$`.
+ *  No `$` may stand before the run and only spaces after it, so `a $$` closes a
+ *  block, and `$ $$` or a run with a tab after it does not. The run must also be
+ *  at least as long as the one that opened the block. */
+export const MATH_BLOCK_CLOSER = /^[^$]*(\$+) *$/
+
 // ── Fence and comment state ─────────────────────────────────────
 
 /** Marks the start and end of an Obsidian comment. */

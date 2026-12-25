@@ -48,5 +48,60 @@
     "label": "heading text with spaces around it above a bare rule",
     "input": "  Title  \n---\n",
     "headings": ["## Title"]
+  },
+  {
+    "label": "a lone equals sign in a formula",
+    "input": "## Energy\n$$\nE\n=\nmc^2\n$$\n\n## Next\n",
+    "headings": ["## Energy", "## Next"]
+  },
+  {
+    "label": "a lone hyphen in a formula",
+    "input": "$$\na\n-\nb\n$$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a formula that starts on its opening line",
+    "input": "$$ E\n=\nmc^2\n$$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a formula between longer runs of dollar signs, with a shorter run inside",
+    "input": "$$$\nE\n$$\nF\n=\nm\n$$$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a formula closed at the end of a line of text",
+    "input": "$$\nE\n=\nmc^2 $$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a formula whose closing line has trailing spaces",
+    "input": "$$\nE\n=\nmc^2\n$$  \n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a formula right below a list item",
+    "input": "- item\n$$\nE\n=\nmc^2\n$$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "an indented formula in a list item",
+    "input": "- item\n\n  $$\n  E\n  =\n  mc^2\n  $$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a formula in a center tag",
+    "input": "<center>\n$$\nE\n=\nmc^2\n$$\n</center>\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a heading above a single hyphen, right below a formula",
+    "input": "$$\nE\n=\nmc^2\n$$\nTitle\n-\n\n## Next\n",
+    "headings": ["## Title", "## Next"]
+  },
+  {
+    "label": "a lone hyphen between inline math and a formula",
+    "input": "$$ x $$\n-\n$$\ny\n$$\n",
+    "headings": ["## $$ x $$"]
   }
 ]

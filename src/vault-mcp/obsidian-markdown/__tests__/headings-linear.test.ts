@@ -231,4 +231,60 @@ describe("heading traversal compatibility", () => {
     },
     CHILD_TEST_TIMEOUT_MS,
   )
+
+  it(
+    "bounds the search for a formula's end in a child",
+    () => {
+      const headingsUrl = new URL("../headings.ts", import.meta.url).href
+      const timingUrl = new URL("./helpers/linear-timing.ts", import.meta.url).href
+      const output = execFileSync(
+        process.execPath,
+        [
+          "--expose-gc",
+          "--import",
+          "tsx",
+          "--input-type=module",
+          "--eval",
+          `
+      import assert from 'node:assert/strict';
+      import { parseHeadings } from ${JSON.stringify(headingsUrl)};
+      import { assertLinearGrowth, measureCpuMedians } from ${JSON.stringify(timingUrl)};
+      // One line of dollar signs that does not close its formula, and many
+      // opening lines with no closing line below them.
+      const variants=[
+        {variant:'dollar run',sizes:[4000000,8000000,16000000],buildLines:size=>['$$','$'.repeat(size)+'x']},
+        {variant:'unclosed formulas',sizes:[50000,100000,200000],buildLines:size=>Array.from({length:size},()=>'$$ a')},
+      ];
+      const measurements=variants.map(({variant,sizes,buildLines})=>{
+        const medians=measureCpuMedians({sizes, prepareRun: size => {
+          const lines=buildLines(size);
+          return () => assert.deepEqual(parseHeadings(lines),[]);
+        }});
+        assertLinearGrowth({label:variant, sizes, medians, floorMs:${TIMING_FLOOR_MS}});
+        return {variant,sizes,medians};
+      });
+      process.stdout.write(JSON.stringify(measurements));
+    `,
+        ],
+        { encoding: "utf8", timeout: CHILD_DEADLINE_MS, killSignal: "SIGKILL" },
+      )
+
+      const measurements: unknown = JSON.parse(output)
+
+      expect(measurements).toEqual([
+        {
+          variant: "dollar run",
+          sizes: [4_000_000, 8_000_000, 16_000_000],
+          medians: [expect.any(Number), expect.any(Number), expect.any(Number)],
+        },
+        {
+          variant: "unclosed formulas",
+          sizes: [50_000, 100_000, 200_000],
+          medians: [expect.any(Number), expect.any(Number), expect.any(Number)],
+        },
+      ])
+      process.stdout.write(`Formula search timings ${output}\n`)
+    },
+    CHILD_TEST_TIMEOUT_MS,
+  )
 })
