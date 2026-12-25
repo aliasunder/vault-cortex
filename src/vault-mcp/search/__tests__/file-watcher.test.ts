@@ -12,6 +12,7 @@ import {
   readFile,
   readdir,
 } from "node:fs/promises"
+import { once } from "node:events"
 import { join, resolve } from "node:path"
 import { tmpdir } from "node:os"
 import { watch, FSWatcher } from "chokidar"
@@ -150,7 +151,7 @@ const REAL_WATCHER_OPTIONS = {
 }
 
 // watchVaultAndBuildIndex returns no handle to close its watcher, so each test
-// closes the real watchers it started, found through the spied chokidar.watch.
+// closes the watchers it started, found through the spied chokidar.watch.
 // Left open, they keep watching temp vaults the tests have already deleted.
 afterEach(async () => {
   const startedWatchers = vi
@@ -3010,6 +3011,8 @@ describe("watchVaultAndBuildIndex — changes during startup", HELD_BATCH_TIMEOU
       },
       logger,
     )
+    // The rebuild starts on ready, so a test's first event must land while it runs.
+    await once(watcher, "ready")
 
     const fire = async (
       event: "add" | "change" | "unlink" | "addDir",
