@@ -12,7 +12,11 @@ import {
   lineWithTopLevelComment,
   plainWords,
 } from "../../obsidian-markdown/__tests__/helpers/random-markdown.js"
-import { taskFields, taskFormat } from "../../obsidian-markdown/__tests__/helpers/random-tasks.js"
+import {
+  taskFields,
+  taskFormat,
+  toListedFields,
+} from "../../obsidian-markdown/__tests__/helpers/random-tasks.js"
 import { findBodyStartLine, splitPropertiesBlock } from "../../obsidian-markdown/frontmatter.js"
 import { findLineKinds, splitIntoLines, type LineKind } from "../../obsidian-markdown/lines.js"
 import { DEFAULT_STATUS_REGISTRY, tasks, type ParsedTask } from "../../obsidian-markdown/tasks.js"
@@ -76,9 +80,24 @@ const isCommentLine = (content: string, fileLine: number): boolean => {
   return readBodyLineKinds(content)[fileLine - findBodyStartLine(content) - 1] === "comment"
 }
 
-/** What identifies a task that a write should have left alone. */
-const describeTask = ({ description, status, blockId, dueDate }: ParsedTask): string => {
-  return JSON.stringify({ description, status, blockId, dueDate })
+/** What a write leaves alone in the other tasks. A new or moved card can change
+ *  the line, the parent and the depth of the tasks below it, and it takes its own
+ *  checklist to another heading. */
+const describeTask = (task: ParsedTask): string => {
+  const { line: _line, parentLine: _parentLine, depth: _depth, heading: _heading, ...kept } = task
+  return JSON.stringify(kept)
+}
+
+/** Whether a line of the file is a card or a sub-task of one, written as the boards
+ *  above write them. */
+const isCardLine = (content: string, fileLine: number): boolean => {
+  return /^(?: {2})?- \[/.test(splitIntoLines(content)[fileLine - 1] ?? "")
+}
+
+/** The lines of the tasks a task is nested under, nearest first. */
+const listAncestorLines = (listedTasks: readonly ParsedTask[], task: ParsedTask): number[] => {
+  const parent = listedTasks.find(({ line }) => line === task.parentLine)
+  return parent ? [parent.line, ...listAncestorLines(listedTasks, parent)] : []
 }
 
 const pickAt = <Item>(items: readonly Item[], index: number): Item | undefined => {
@@ -140,8 +159,8 @@ describe("createTask on random notes", () => {
           async (content, place, fields, format, subtasks) => {
             await write(content)
             const tasksBefore = tasks.extractTasks(content)
-            const parent =
-              "parentIndex" in place ? pickAt(tasksBefore, place.parentIndex) : undefined
+            const cards = tasksBefore.filter(({ line }) => isCardLine(content, line))
+            const parent = "parentIndex" in place ? pickAt(cards, place.parentIndex) : undefined
 
             fc.pre("heading" in place || parent !== undefined)
 
@@ -187,25 +206,28 @@ describe("createTask on random notes", () => {
             expect(newTasks[0]).toMatchObject({
               line,
               status: "todo",
-              priority: fields.priority ?? null,
-              recurrence: fields.recurrence ?? null,
-              onCompletion: fields.onCompletion ?? null,
-              startDate: fields.start ?? null,
-              scheduledDate: fields.scheduled ?? null,
-              dueDate: fields.due ?? null,
-              taskId: fields.taskId ?? null,
-              dependsOn: fields.dependsOn ?? [],
+              ...toListedFields(fields),
               blockId: blockId ?? null,
-              ...("heading" in place && { heading: place.heading }),
+              heading: "heading" in place ? place.heading : parent?.heading,
             })
             expect(otherTasks.map(describeTask)).toEqual(tasksBefore.map(describeTask))
+
+            // A card's own lines can be indented unevenly, so the new task can be
+            // nested under one of its sub-tasks
+            if (parent) {
+              outcomes.add("sub-task")
+              const ancestorLines = newTasks
+                .slice(0, 1)
+                .flatMap((newTask) => listAncestorLines(tasksAfter, newTask))
+              expect(ancestorLines).toContain(parent.line)
+            }
           },
         ),
         fixedRuns(200),
       )
 
-      // The boards reached both sides of the property
-      expect(outcomes).toEqual(new Set(["fulfilled", "rejected"]))
+      // The boards reached every side of the property
+      expect(outcomes).toEqual(new Set(["fulfilled", "rejected", "sub-task"]))
     },
   )
 })
@@ -297,6 +319,7 @@ describe("updateTask on random notes", () => {
           // A moved card takes the lines under it along, and a code block among them
           // changes how the lines around it read
           if (readBodyLineKinds(content).includes("code")) return
+          if (nextOccurrence) expectListed(nextOccurrence.line, { heading: updatedCard.heading })
           const writtenLines = [
             line,
             nextOccurrence?.line,

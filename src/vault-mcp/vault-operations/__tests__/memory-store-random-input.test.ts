@@ -14,6 +14,7 @@ import {
   plainWords,
 } from "../../obsidian-markdown/__tests__/helpers/random-markdown.js"
 import { findLineKinds, splitIntoLines } from "../../obsidian-markdown/lines.js"
+import type { MemoryEntry } from "../../obsidian-markdown/memory-entries.js"
 import { createMemoryStore } from "../memory-store.js"
 import { captureRejection } from "./helpers/capture-rejection.js"
 import { createTempVault } from "./helpers/create-temp-vault.js"
@@ -44,6 +45,9 @@ const newEntry = fc.record({
   position: fc.constantFrom("top", "bottom"),
 })
 
+/** What a write leaves alone in the other entries, whose lines it can shift. */
+const describeEntry = ({ section, text }: MemoryEntry): string => `${section}: ${text}`
+
 /** The one refusal these inputs can meet. */
 const CODE_BLOCK_REFUSAL = new Error(
   'entry not added: in "About Me/Notes.md" it would be inside a code block that is not closed above it',
@@ -61,9 +65,8 @@ describe("updateMemory on random memory files", () => {
       await mkdir(join(vaultPath, "About Me"))
 
       const readFileText = (): Promise<string> => readFile(filePath, "utf8")
-      const listEntries = async (): Promise<Array<{ section: string; text: string }>> => {
-        const entries = await getMemoryEntries({ vaultPath, file: "Notes" }, logger)
-        return entries.map(({ section, text }) => ({ section, text }))
+      const listEntries = (): Promise<readonly MemoryEntry[]> => {
+        return getMemoryEntries({ vaultPath, file: "Notes" }, logger)
       }
       const outcomes = new Set<string>()
 
@@ -97,8 +100,16 @@ describe("updateMemory on random memory files", () => {
             return text.split("\n")[0] === `- **${NEW_ENTRY_DATE}**: ${entry}`
           })
 
-          expect(entriesAfter[addedIndex]?.section).toBe(`${section} (newest first)`)
-          expect(entriesAfter.toSpliced(addedIndex, 1)).toEqual(entriesBefore)
+          const addedEntry = entriesAfter[addedIndex]
+          const sectionEntries = entriesAfter.filter(({ sectionStartLine }) => {
+            return sectionStartLine === addedEntry?.sectionStartLine
+          })
+
+          expect(addedEntry?.section).toBe(`${section} (newest first)`)
+          expect(sectionEntries.at(position === "top" ? 0 : -1)).toBe(addedEntry)
+          expect(entriesAfter.toSpliced(addedIndex, 1).map(describeEntry)).toEqual(
+            entriesBefore.map(describeEntry),
+          )
 
           // A retry finds the entry and writes no second copy
           expect(await addEntry()).toBe("unchanged")

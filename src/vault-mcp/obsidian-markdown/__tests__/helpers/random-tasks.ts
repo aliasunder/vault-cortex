@@ -41,4 +41,22 @@ export const taskFields = fc.record({
   blockId: optional(blockId),
 })
 
+type TaskFields = typeof taskFields extends fc.Arbitrary<infer Fields> ? Fields : never
+
+/** How the reader lists the fields a new task line was built from. The created
+ *  date is left out, because a tool sets it to the current day. */
+export const toListedFields = (fields: TaskFields) => {
+  return {
+    description: fields.description,
+    priority: fields.priority ?? null,
+    recurrence: fields.recurrence ?? null,
+    onCompletion: fields.onCompletion ?? null,
+    startDate: fields.start ?? null,
+    scheduledDate: fields.scheduled ?? null,
+    dueDate: fields.due ?? null,
+    taskId: fields.taskId ?? null,
+    dependsOn: fields.dependsOn ?? [],
+  }
+}
+
 export const taskFormat = fc.constantFrom("emoji", "dataview")

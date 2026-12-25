@@ -80,6 +80,8 @@ const rewriteFilePath = (filePath: string): string | null => {
 
 describe("rewriteCanvasLinks on random canvases", () => {
   it("changes the moved links and nothing else", async () => {
+    const movedCounts = new Set<number>()
+
     await fc.assert(
       fc.property(canvas, fc.constantFrom(undefined, 2, "\t"), (canvasData, indent) => {
         const canvasJson = JSON.stringify(canvasData, null, indent)
@@ -89,14 +91,22 @@ describe("rewriteCanvasLinks on random canvases", () => {
         }).length
 
         const rewritten = rewriteCanvasLinks({ canvasJson, rewriteCardText, rewriteFilePath })
+        movedCounts.add(Math.min(movedCount, 2))
 
         // A canvas without a moved link is not written again
-        const content = rewritten?.content ?? canvasJson
-        expect(rewritten?.linksRewritten ?? 0).toBe(movedCount)
-        expect(JSON.parse(content)).toEqual({ ...canvasData, nodes: movedNodes })
+        if (movedCount === 0) {
+          expect(rewritten).toBeNull()
+          return
+        }
+
+        expect(rewritten?.linksRewritten).toBe(movedCount)
+        expect(JSON.parse(rewritten?.content ?? "")).toEqual({ ...canvasData, nodes: movedNodes })
       }),
       fixedRuns(200),
     )
+
+    // Some canvases held no moved link, some one, and some several
+    expect(movedCounts).toEqual(new Set([0, 1, 2]))
   })
 
   it("writes a canvas that reads back with the new links in place of the old ones", async () => {
