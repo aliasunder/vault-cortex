@@ -9,14 +9,19 @@
 
 import {
   advanceLineState,
+  closesMathBlock,
   DEEP_INDENT,
   findLineKinds,
+  findMathBlockOpenerRunLength,
   INITIAL_LINE_STATE,
   isThematicBreak,
+  type LineKind,
 } from "./lines.js"
 
 // ── Types ───────────────────────────────────────────────────────
 
+/** A heading and the span of its section, as 0-based indexes into the lines.
+ *  `bodyEndLine` is the index just past the body's last line. */
 export type HeadingInfo = Readonly<{
   text: string
   level: number
@@ -60,13 +65,11 @@ const stripClosingHashes = (text: string): string => {
   return isClosingSequence ? text.slice(0, boundary) : text
 }
 
-/** Matches setext heading underlines per CommonMark §4.3: 0-3 leading spaces,
- *  one or more `=` (H1) or `-` (H2) characters, optional trailing whitespace.
- *  A valid setext heading requires a non-blank text line immediately above.
- *  Multi-line content before the underline is not supported — only the single
- *  immediately preceding line becomes the heading text. This matches Obsidian,
- *  which renders multi-line setext inconsistently (Edit mode ≠ Reading mode). */
-const SETEXT_UNDERLINE_REGEX = /^ {0,3}(=+|-+)[ \t]*$/
+/** Matches the underline of a setext heading as Obsidian reads one: `=` (H1) or
+ *  `-` (H2) characters and nothing else on the line. CommonMark §4.3 also allows
+ *  spaces around them. Obsidian does not, so an empty bullet (`- `) below a line
+ *  of text underlines nothing. */
+const SETEXT_UNDERLINE_REGEX = /^(=+|-+)$/
 
 /** Matches block-level line openers (list items, blockquotes) that can't be
  *  setext heading content per CommonMark §4.3 — only paragraph text qualifies.
@@ -81,21 +84,33 @@ const holdsOnlyComments = (line: string): boolean => {
   return line.trim() !== "" && line.replace(INLINE_COMMENT, "").trim() === ""
 }
 
-/** Whether a line outside code and comments can be a setext heading's text,
- *  which only paragraph text can be. A line that is only a comment cannot, unlike
- *  in Obsidian, so a private note right above a `---` rule does not become a
- *  heading. */
+/** Matches a line that holds nothing but a run of two or more `$`, after at most
+ *  three spaces. Such a line opens or closes a `$$` math block. */
+const BARE_MATH_DELIMITER = /^ {0,3}\$\$+[ \t]*$/
+
+/** Matches the start of a line that Obsidian never reads as a setext heading's
+ *  text: four spaces or a tab. DEEP_INDENT also matches one to three spaces and
+ *  then a tab, and there Obsidian does read the heading. */
+const CODE_INDENT = /^(?: {4}|\t)/
+
+/** Whether a line outside fenced code and comments can be a setext heading's text,
+ *  which only paragraph text can be. A line that starts with four spaces or a tab
+ *  is code, or part of the paragraph or list item above it. A line that is only a
+ *  comment cannot be one either, unlike in Obsidian, so a private note right above
+ *  a `---` rule does not become a heading. */
 const canBeSetextHeadingText = (line: string): boolean => {
   return (
     line.trim() !== "" &&
+    !CODE_INDENT.test(line) &&
     !BLOCK_LEVEL_LINE_REGEX.test(line.trimStart()) &&
     !isThematicBreak(line) &&
+    !BARE_MATH_DELIMITER.test(line) &&
     !holdsOnlyComments(line)
   )
 }
 
 /** Matches a line with text after its first `%%`. */
-const TEXT_AFTER_DELIMITER = /%%\s*\S/
+const TEXT_AFTER_COMMENT_DELIMITER = /%%\s*\S/
 
 /**
  * Finds the exclusive end of the content above a trailing Obsidian comment
@@ -113,15 +128,15 @@ export const findEndBeforeTrailingComment = (lines: readonly string[]): number =
   let trailingBlockStart: number | null = null
 
   for (const [lineIndex, line] of lines.entries()) {
-    const { state, lineKind, continuesComment } = advanceLineState(line, lineState)
-    lineState = state
+    const { state: stateAfterLine, lineKind, continuesComment } = advanceLineState(line, lineState)
+    lineState = stateAfterLine
 
     if (line.trim() === "") continue
 
     if (continuesComment) {
       // Text after a closing `%%` on the same line is content below the block,
       // so a block that closes mid-line cannot be the trailing one.
-      const closesMidLine = !state.openComment && TEXT_AFTER_DELIMITER.test(line)
+      const closesMidLine = !stateAfterLine.openComment && TEXT_AFTER_COMMENT_DELIMITER.test(line)
 
       if (closesMidLine) trailingBlockStart = null
       continue
@@ -130,7 +145,7 @@ export const findEndBeforeTrailingComment = (lines: readonly string[]): number =
     // A comment in a quote or list item is part of it, so it starts no block.
     // A task or heading added right below ends the quote or item, so the comment
     // does not hide it.
-    const isInQuoteOrList = line.trimStart().startsWith(">") || state.isListOpen
+    const isInQuoteOrList = line.trimStart().startsWith(">") || stateAfterLine.isListOpen
     const isCommentLine = lineKind === "comment" || (lineKind === "text" && holdsOnlyComments(line))
     // Outside a list, a line indented four or more columns is indented code or
     // part of the paragraph above, not a comment block of its own.
@@ -145,31 +160,82 @@ export const findEndBeforeTrailingComment = (lines: readonly string[]): number =
   return lines.slice(0, trailingBlockStart).findLastIndex((line) => line.trim() !== "") + 1
 }
 
-// ── Exported parser ─────────────────────────────────────────────
+// ── Formulas ────────────────────────────────────────────────────
 
-/**
- * Heading parser for H1–H6 with code-block and comment awareness. Recognizes
- * both ATX (`## Title`) and setext (`Title` over `===`/`---`) headings.
- * Skips content inside fenced code blocks and `%% %%` comment blocks.
- * Section body = heading line(s)+1 through next same-or-higher heading (or EOF).
- */
-export const parseHeadings = (lines: readonly string[]): HeadingInfo[] => {
-  // Phase 1: collect headings. A setext heading is a text line and the
-  // underline below it, so the loop carries the previous line.
-  const collectedHeadings: Array<{
-    text: string
-    level: number
-    startLine: number
-    bodyStartLine: number
-  }> = []
+const isLoneSign = (line: string): boolean => line === "=" || line === "-"
+
+/** Finds the lines that hold a formula's own `=` or `-` and nothing else: the
+ *  ones between a `$$` line and the line that closes it. They underline nothing.
+ *
+ *  Obsidian reads no heading at all in a math block, and lets a stray `$$` hide
+ *  the text below it. Here, each hidden heading would become body text of the
+ *  section above, and a replace of that section would delete it. So this stops
+ *  short of Obsidian:
+ *  - only a lone sign is skipped, never a `#` heading or a longer underline;
+ *  - a `$$` opened no formula when no line closes it, or when a blank line, a `#`
+ *    heading, or a code or comment line comes first. */
+const findFormulaSignLines = (
+  lines: readonly string[],
+  lineKinds: readonly LineKind[],
+): ReadonlySet<number> => {
+  const formulaSignLines = new Set<number>()
+
+  // The `$$` line above the current one and the lone signs since then, until a
+  // line closes the formula or shows there is none.
+  let openFormula: { openerRunLength: number; signLines: number[] } | null = null
+
+  for (const [i, line] of lines.entries()) {
+    const canBeInFormula =
+      lineKinds[i] === "text" && line.trim() !== "" && !HEADING_REGEX.test(line)
+
+    if (!canBeInFormula) {
+      openFormula = null
+      continue
+    }
+
+    if (!openFormula) {
+      const openerRunLength = findMathBlockOpenerRunLength(line)
+      openFormula = openerRunLength ? { openerRunLength, signLines: [] } : null
+      continue
+    }
+
+    if (isLoneSign(line)) {
+      openFormula.signLines.push(i)
+      continue
+    }
+
+    if (!closesMathBlock(line, openFormula.openerRunLength)) continue
+
+    for (const signLine of openFormula.signLines) {
+      formulaSignLines.add(signLine)
+    }
+    openFormula = null
+  }
+  return formulaSignLines
+}
+
+// ── Collecting headings ─────────────────────────────────────────
+
+/** A heading before its section's end is known. */
+type CollectedHeading = Omit<HeadingInfo, "bodyEndLine">
+
+/** The note's headings in document order, without their section ends. */
+const collectHeadings = (lines: readonly string[]): CollectedHeading[] => {
+  const collectedHeadings: CollectedHeading[] = []
   const lineKinds = findLineKinds(lines)
+  const formulaSignLines = findFormulaSignLines(lines, lineKinds)
 
-  // The previous line when it is paragraph text — a candidate for setext
-  // heading text if the current line is an underline. Carried across lines.
+  // Carries the previous line when it is paragraph text, which an underline on
+  // the current line turns into a heading.
+  // - Obsidian reads no heading when that line ends a longer paragraph. Here it
+  //   is still one, because a section edit writes its text right above the next
+  //   heading: `Done.` can land above `Budget` and its `------`.
+  // - If `Budget` then stopped being a heading, it would be body text of the
+  //   edited section, and the next replace would delete it.
   let setextCandidate: { text: string; index: number } | null = null
 
   for (const [i, line] of lines.entries()) {
-    if (lineKinds[i] !== "text") {
+    if (lineKinds[i] !== "text" || formulaSignLines.has(i)) {
       setextCandidate = null
       continue
     }
@@ -189,8 +255,6 @@ export const parseHeadings = (lines: readonly string[]): HeadingInfo[] => {
       continue
     }
 
-    // Setext underline check — a setext heading is a paragraph line followed
-    // by a `===` (H1) or `---` (H2) underline (CommonMark §4.3).
     if (setextCandidate) {
       const setextMatch = SETEXT_UNDERLINE_REGEX.exec(line)
       const underlineChars = setextMatch?.[1]
@@ -209,15 +273,19 @@ export const parseHeadings = (lines: readonly string[]): HeadingInfo[] => {
 
     setextCandidate = canBeSetextHeadingText(line) ? { text: line, index: i } : null
   }
+  return collectedHeadings
+}
 
-  // Phase 2: compute body ranges — each section's body ends where the next
-  // heading of the same or higher level starts. Sections with no such heading
-  // run to EOF, but must stop before a trailing `%% %%` comment block (e.g. a
-  // Kanban board's `%% kanban:settings %%`) so replace/append don't clobber it.
-  const lastSectionEnd = findEndBeforeTrailingComment(lines)
+// ── Section ends ────────────────────────────────────────────────
 
-  // Every body starts out ending at EOF or at the trailing block; the loop
-  // below moves the end up for each heading that a later heading closes.
+/** Adds each heading's section end: the next heading of the same or a higher
+ *  level, or `lastSectionEnd` when no such heading follows. */
+const addSectionEnds = (
+  collectedHeadings: readonly CollectedHeading[],
+  lastSectionEnd: number,
+): HeadingInfo[] => {
+  // Every body starts out ending at `lastSectionEnd`; the loop below moves the
+  // end up for each heading that a later heading closes.
   const completedHeadings = collectedHeadings.map((heading) => ({
     ...heading,
     bodyEndLine: lastSectionEnd,
@@ -227,8 +295,9 @@ export const parseHeadings = (lines: readonly string[]): HeadingInfo[] => {
   // heading sets the bodyEndLine this function returns.
   const openHeadings: Array<(typeof completedHeadings)[number]> = []
 
-  // Each heading is pushed and closed once; only same-or-deeper levels close
-  // here. An empty stack reads as level 0, below every heading's level.
+  // Each heading closes the open headings of its own level or a deeper one, so
+  // it is pushed once and closed at most once. An empty stack reads as level 0,
+  // below every heading's level.
   for (const heading of completedHeadings) {
     while ((openHeadings.at(-1)?.level ?? 0) >= heading.level) {
       const closedHeading = openHeadings.pop()
@@ -238,6 +307,21 @@ export const parseHeadings = (lines: readonly string[]): HeadingInfo[] => {
     openHeadings.push(heading)
   }
   return completedHeadings
+}
+
+// ── Exported parser ─────────────────────────────────────────────
+
+/**
+ * Heading parser for H1–H6 with code-block and comment awareness. Recognizes
+ * both ATX (`## Title`) and setext (`Title` over `===`/`---`) headings.
+ * Skips content inside fenced code blocks and `%% %%` comment blocks.
+ * A section's body runs from below its heading to the next heading of the same or
+ * a higher level, or else to a trailing comment block or the note's end.
+ */
+export const parseHeadings = (lines: readonly string[]): HeadingInfo[] => {
+  // The last sections stop before a trailing `%% %%` comment block (e.g. a
+  // Kanban board's `%% kanban:settings %%`) so replace/append don't clobber it.
+  return addSectionEnds(collectHeadings(lines), findEndBeforeTrailingComment(lines))
 }
 
 /**

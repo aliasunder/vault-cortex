@@ -56,7 +56,7 @@ scripts/ # Dev and ops helpers in TypeScript (not shipped in Docker); most open 
   deployment-env.ts # Loads ~/.config/vault-cortex/.env; shell variables override its values
   instance-env.ts # Derives PUBLIC_URL for manual deploys (npm run lightsail:up) the same way sst.config.ts and deploy.yml do, or the Lambda authorizer rejects tokens
   tool-surface-capture.ts # Boots one server per settings combination for the tool-surface snapshot test, size report, and LobeHub manifest; an on/off setting that gates tools goes in its SURFACE_AXES
-  obsidian-tag-oracle.ts, generate-body-tag-vectors.ts, compare-body-tags-random.ts # Check body tags, stored links and the %% comment rule against Obsidian's own parser (see CONTRIBUTING.md → Upgrading remark-parse)
+  obsidian-tag-oracle.ts, generate-body-tag-vectors.ts, compare-body-tags-random.ts # Check body tags, stored links, the %% comment rule and the heading rules against Obsidian's own parser (see CONTRIBUTING.md → Upgrading remark-parse)
 cli/src/ # npx vault-cortex CLI, run on the host: bin (entry) → main (wiring) → program (Commander); layers under "CLI layering"
   adapters/ # The outside world: docker, health, host-port, prompts, env-file, compose-file, vault, token, obsidian-api, vault-key
   rules/ # Decisions and text, no I/O: env-values, env-edits, member-secrets, compose-env-form, ports, bind-address, install-folder, install-list, optional-settings, vault-cortex-image, health-wait, messages, member-messages, env-templates, node-version
@@ -114,6 +114,9 @@ A module's folder is decided by **what it depends on**, not just its topic:
       or `advanceLineState`.
     - Code that reads links calls `classifyLines`, which tracks fences only,
       because Obsidian also stores links inside comments.
+    - `advanceLineState` does not track `$$` math blocks, because a stray `$$`
+      would then hide every heading and task below it. `headings.ts` finds
+      formulas itself (`findFormulaSignLines`).
     - Body tags (`obsidian-remark-parser.ts`) and embedding text
       (`plaintext.ts`) are not line walks and find comments on their own.
   - **PDF engine exception:** `pdf-engine.ts` is the one module in this folder
@@ -485,7 +488,7 @@ satisfy it.
 
 - No `function` declarations, and `type` over `interface`.
 - No `any` or `!` non-null assertions, and no `as` casts other than
-  `as const`. In tests, a cast is only a warning.
+  `as const`.
 - No nested ternaries, and no `else` after `return`.
 - No single-character identifiers (lint allows `i`, `a`/`b`, `k`, `_`).
 - No empty `catch {}` blocks (lint does not flag `.catch(() => {})`).
@@ -1344,13 +1347,17 @@ or merging such a PR, read
 [CONTRIBUTING.md → Upgrading pinned dependencies](./CONTRIBUTING.md#upgrading-pinned-dependencies)
 and run that package's re-verification first.
 
-On any edit of `src/vault-mcp/obsidian-markdown/obsidian-remark-parser.ts`,
-`body-tags.ts`, `remark-ports/`, the markdown link grammar and destination
-encoder in `links.ts`, or the `%%` comment rule in `lines.ts`, not only an
-upgrade: NEVER open, read or copy Obsidian's app code (`worker.js`, `app.js`).
-Obsidian is proprietary and this repo is MIT, so that code is written from
+NEVER open, read or copy Obsidian's app code (`worker.js`, `app.js`) on any
+edit, not only an upgrade, of this code in `src/vault-mcp/obsidian-markdown/`:
+
+- `obsidian-remark-parser.ts`, `body-tags.ts` and `remark-ports/`
+- the markdown link grammar and destination encoder in `links.ts`
+- the `%%` comment and `$$` rules in `lines.ts`
+- the setext and formula rules in `headings.ts`
+
+Obsidian is proprietary and this repo is MIT, so the code above is written from
 Obsidian's observed behaviour only. The only permitted contact is running
-`worker.js` as a black box and reading its answers, as the body-tag scripts in
+`worker.js` as a black box and reading its answers, as the scripts in
 CONTRIBUTING.md's "Upgrading remark-parse" do.
 
 ## Operational docs

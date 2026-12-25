@@ -21,6 +21,10 @@ env:
   # https://registry.modelcontextprotocol.io"). Must also be recent enough to
   # accept server.json's $schema (2025-12-11); older builds reject it. Bump intentionally.
   MCP_PUBLISHER_VERSION: "1.7.9"
+  # SHA-256 of that version's mcp-publisher_linux_amd64.tar.gz, from the
+  # release's registry_<version>_checksums.txt. Change it with the version.
+  # Kept here because a replaced release could replace its checksum file too.
+  MCP_PUBLISHER_SHA256: "ab128162b0616090b47cf245afe0a23f3ef08936fdce19074f5ba0a4469281ac"
 
 jobs:
   publish:
@@ -44,9 +48,11 @@ jobs:
       - name: Install mcp-publisher (pinned)
         run: |
           # Asset name carries no version segment (changed at v1.3.0); runner is ubuntu-latest (linux/amd64).
-          curl -sSL \
-            "https://github.com/modelcontextprotocol/registry/releases/download/v${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz" \
-            | tar xz mcp-publisher
+          ARCHIVE=mcp-publisher_linux_amd64.tar.gz
+          curl -fsSL -o "$ARCHIVE" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/v${MCP_PUBLISHER_VERSION}/$ARCHIVE"
+          echo "$MCP_PUBLISHER_SHA256  $ARCHIVE" | sha256sum --check --strict
+          tar xzf "$ARCHIVE" mcp-publisher
 
       - name: Authenticate via GitHub OIDC
         run: ./mcp-publisher login github-oidc

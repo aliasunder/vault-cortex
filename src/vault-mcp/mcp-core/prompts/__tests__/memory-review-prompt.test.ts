@@ -8,7 +8,6 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client"
 import { McpServer } from "@modelcontextprotocol/server"
 import type { Logger } from "../../../../logger.js"
 import {
-  type RegisterPromptCall,
   fakeRequestContext,
   recordingLogger,
   type LogCall,
@@ -180,17 +179,7 @@ describe("memory-review handler", () => {
       "utf8",
     )
 
-    const calls: RegisterPromptCall[] = []
-    const server = {
-      registerPrompt: vi.fn((...args: unknown[]) => calls.push(args as RegisterPromptCall)),
-    }
-    registerPrompts({
-      server: server as unknown as McpServer,
-      vaultPath: vault,
-      search,
-      logger,
-      config,
-    })
+    const calls = registerWithSearch(vault, search, logger, config)
     const handler = findCall(calls, PROMPT_NAMES.MEMORY_REVIEW)[2]
     const text = textOf(await handler({}, fakeRequestContext))
 
