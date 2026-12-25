@@ -794,10 +794,15 @@ const readNoteOutline = async (
   const { headingDepth = DEEPEST_MARKDOWN_HEADING_LEVEL, headingPrefix = "" } = params
   assertPathHasExtension(params.path, ".md")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
-  await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
-  const [content, fileStats] = await Promise.all([readFileOrNull(fullPath), statOrNull(fullPath)])
+  const content = await readExistingNote({
+    vaultPath: params.vaultPath,
+    fullPath,
+    path: params.path,
+  })
+  const fileStats = await statOrNull(fullPath)
 
-  if (content === null || fileStats === null) {
+  // Another program, such as Obsidian Sync, can delete the note after the read
+  if (!fileStats) {
     throw new Error(`note not found: "${params.path}"`)
   }
 
@@ -809,12 +814,12 @@ const readNoteOutline = async (
   // linesBeforeFirstHeading returns a prefix of `lines`, so the callout span's
   // line indices filter it directly; a callout below the first heading lies
   // past the prefix and filters nothing.
-  const regionLines = linesBeforeFirstHeading(lines, headings)
-  const regionOutsideCallout = regionLines.filter(
+  const leadingLines = linesBeforeFirstHeading(lines, headings)
+  const leadingLinesOutsideCallout = leadingLines.filter(
     (_line, index) =>
       calloutSpan === null || index < calloutSpan.startLine || index >= calloutSpan.endLine,
   )
-  const leadingContent = trimBlankEdgeLines(regionOutsideCallout).join("\n")
+  const leadingContent = trimBlankEdgeLines(leadingLinesOutsideCallout).join("\n")
 
   // Lowercasing alone writes "Σ" as "ς" at the end of a word and "σ" inside it,
   // so the prefix "ΚΟΣ" would miss the heading "ΚΟΣΜΟΣ". Uppercasing alone keeps
@@ -827,7 +832,7 @@ const readNoteOutline = async (
   const headingsOmitted = headings.length - listedHeadings.length
   const maxHeadingLevel = headings.reduce((deepest, { level }) => Math.max(deepest, level), 0)
 
-  const outline = listedHeadings.map((heading) => {
+  const headingOutlines = listedHeadings.map((heading) => {
     // The section span runs from the heading line through bodyEndLine (the
     // same span a section read returns), so the size hint matches what
     // reading it would cost.
@@ -838,10 +843,10 @@ const readNoteOutline = async (
       bytes: Buffer.byteLength(sectionText, "utf8"),
     }
   })
-  const totalSectionBytes = outline.reduce((sum, section) => sum + section.bytes, 0)
+  const totalSectionBytes = headingOutlines.reduce((sum, section) => sum + section.bytes, 0)
   logger.info("read note outline", {
     path: params.path,
-    headingCount: outline.length,
+    headingCount: headingOutlines.length,
     headingsOmitted,
     hasCallout: calloutSpan !== null,
     hasLeadingContent: leadingContent !== "",
@@ -856,7 +861,7 @@ const readNoteOutline = async (
     ...(leadingContent ? { leading_content: leadingContent } : {}),
     ...(maxHeadingLevel ? { max_heading_level: maxHeadingLevel } : {}),
     ...(headingsOmitted ? { headings_omitted: headingsOmitted } : {}),
-    headings: outline,
+    headings: headingOutlines,
   }
 }
 
