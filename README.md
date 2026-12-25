@@ -247,7 +247,7 @@ Task metadata lives in plain markdown — scattered across files, encoded in emo
 
 The task layer handles this so agents don't have to:
 
-- **Find** — filter by status, any of the Tasks plugin's date fields, priority, folder, or Kanban lane. Each result says which note and line holds the task and the heading or lane it sits under, so no follow-up read is needed to locate it
+- **Find** — search by topic, matched by words and by meaning, or filter by status, any of the Tasks plugin's date fields, priority, folder, or Kanban lane. Each result says which note and line holds the task and the heading or lane it sits under, so no follow-up read is needed to locate it
 - **Create** — add a correctly-formatted task in one step, with description, priority, dates, recurrence, "On completion" action, dependencies, block ID (`^id`) and checklist items, under a heading at a chosen position or nested under a parent task as a sub-task. On a Kanban board, a sub-task takes no block ID
 - **Update** — reprioritize, edit the text, set or clear dates, recurrence, and the "On completion" action, add checklist items, move tasks between headings, and reorder within a lane in a single call
 - **Complete** — marking a task done stamps the completion date when the Tasks plugin's "Set done date" setting is on, and on a Kanban board moves the card to the done lane; marking it not done removes the date. Completion also runs the plugin's own behaviors:
@@ -313,8 +313,8 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 |                 | `vault_search_by_tag`        | Find notes by tag, including the tags nested under it                                                                          |
 |                 | `vault_search_by_folder`     | Browse notes in a folder with metadata                                                                                         |
 |                 | `vault_recent_notes`         | Recently modified or created notes                                                                                             |
-|                 | `vault_list_tags`            | All tags with usage counts                                                                                                     |
-| **Tasks**       | `vault_list_tasks`           | Vault-wide task index with sub-task depth — Kanban-aware, date/priority/heading filters                                        |
+|                 | `vault_list_tags`            | All tags with usage counts, or the ones nearest a topic                                                                        |
+| **Tasks**       | `vault_list_tasks`           | Vault-wide task index with sub-task depth — topic search, Kanban-aware, date/priority/heading filters                          |
 |                 | `vault_create_task`          | Create a correctly-formatted task — dates, priority, recurrence, on_completion, sub-tasks, block_id                            |
 |                 | `vault_update_task`          | Edit any task field in one call — completing a recurring task creates its next occurrence                                      |
 | **Memory**      | `vault_get_memory`           | Read structured memory (file, section, or all)                                                                                 |
