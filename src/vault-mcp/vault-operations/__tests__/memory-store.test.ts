@@ -2883,6 +2883,11 @@ describe("deleteMemory of an entry whose code or comment holds another entry or 
       hiddenStart: "## Sample (newest first) ##",
     },
     {
+      label: "a heading with the suffix in another letter case inside a closed block",
+      notes: `## S (newest first)\n${TARGET}\`\`\`md\n## Sample (Newest First)\n\`\`\`\n${NEXT}`,
+      hiddenStart: "## Sample (Newest First)",
+    },
+    {
       // With one fence missing, a block that looks closed can hold a section.
       label: "a heading inside a closed block while a later block is not closed",
       notes: `## S (newest first)\n${TARGET}\`\`\`md\n## Sample\n\`\`\`\n\n## Later (newest first)\n${NEXT}\`\`\`\ncode\n`,
@@ -2896,6 +2901,19 @@ describe("deleteMemory of an entry whose code or comment holds another entry or 
 
     await expect(deleteTarget(vaultPath)).rejects.toThrow(refusal)
     await expect(deleteTarget(vaultPath)).rejects.toThrow(refusal)
+    expect(await readNotes()).toBe(notes)
+  })
+
+  it("names the section it holds, not the file's shrink, when the entry is most of the file", async () => {
+    const longSection = `## Later (newest first)\n- **2025-01-01**: ${"x".repeat(1400)}\n`
+    const notes = `## S (newest first)\n${TARGET}\`\`\`\ncode\n\n${longSection}`
+    const { vaultPath, readNotes } = await createNotesVault(notes)
+
+    await expect(deleteTarget(vaultPath)).rejects.toThrow(
+      new Error(
+        'nothing was deleted: code or a comment in the entry holds another entry or section, "## Later (newest first)"',
+      ),
+    )
     expect(await readNotes()).toBe(notes)
   })
 
@@ -2913,6 +2931,11 @@ describe("deleteMemory of an entry whose code or comment holds another entry or 
     {
       label: "a block that is not closed at the end of the file",
       notes: `## S (newest first)\n${NEXT}${TARGET}\`\`\`\ncode\n`,
+      remaining: `## S (newest first)\n${NEXT}`,
+    },
+    {
+      label: "a shell sample with a # comment that is not closed at the end of the file",
+      notes: `## S (newest first)\n${NEXT}${TARGET}\`\`\`sh\n# install\nnpm ci\n`,
       remaining: `## S (newest first)\n${NEXT}`,
     },
     {
@@ -2937,7 +2960,7 @@ describe("deleteMemory of an entry whose code or comment holds another entry or 
       remaining: `## S (newest first)\n${NEXT}`,
     },
     {
-      label: "a comment with a section below it that ends the file",
+      label: "a comment below it that holds a section and ends the file",
       notes: `## S (newest first)\n${TARGET}\n%%\n## Hidden (newest first)\n%%\n`,
       remaining: "## S (newest first)\n\n%%\n## Hidden (newest first)\n%%\n",
     },
