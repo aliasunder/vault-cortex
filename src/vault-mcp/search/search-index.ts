@@ -444,7 +444,9 @@ const createStoredVectorLookup = (
   let vectorsByHash: Map<string, Buffer> | null = null
 
   const loadVectorsByHash = (): Map<string, Buffer> => {
-    vectorsByHash ??= new Map(readStoredVectors().map((row) => [row.content_hash, row.embedding]))
+    vectorsByHash ??= new Map(
+      readStoredVectors().map((vector) => [vector.content_hash, vector.embedding]),
+    )
     return vectorsByHash
   }
 
@@ -2497,7 +2499,7 @@ export const createSearchIndex = (
 
     // Load existing hashes for content-hash gating
     const existingHashes = new Map(
-      selectChunkHashesStmt.all(notePath).map((row) => [row.chunk_index, row.content_hash]),
+      selectChunkHashesStmt.all(notePath).map((chunk) => [chunk.chunk_index, chunk.content_hash]),
     )
 
     const storedVectors = createStoredVectorLookup(() => selectNoteVectorsStmt.all(notePath))
@@ -3289,9 +3291,9 @@ export const createSearchIndex = (
     const storedBodyTags = new Map(
       selectAllBodyTagsStmt
         .all()
-        .map((row) => [
-          row.path,
-          readStoredBodyTags({ bodyTagsJson: row.body_tags, path: row.path }, logger),
+        .map((note) => [
+          note.path,
+          readStoredBodyTags({ bodyTagsJson: note.body_tags, path: note.path }, logger),
         ]),
     )
 
@@ -3476,7 +3478,7 @@ export const createSearchIndex = (
           )
           const deletedMemoryFiles = selectDistinctMemoryFilesStmt
             .all()
-            .map((row) => row.file)
+            .map((memoryFile) => memoryFile.file)
             .filter((fileName) => !memoryFilesOnDisk.has(fileName))
           for (const deletedFile of deletedMemoryFiles) {
             removeMemoryEntriesForFile(deletedFile)
