@@ -139,6 +139,7 @@ export type NoteMetadata = {
   created: string | null
   modified: string
   bytes: number
+  /** Every property of the note, the ones with a field of their own included. */
   properties: Record<string, unknown>
   leading_callout: LeadingCallout | null
 }
@@ -486,7 +487,8 @@ const DATE_TIME_SPACE_PATTERN = /(?<=^\d{4}-\d{2}-\d{2}) (?=\d{2}:\d{2})/
  *  current day. A date starts with at least four digits. */
 const TIME_ONLY_PATTERN = /^\d{2}(?!\d)/
 
-/** The note's `created` property in ISO form, or null when it is missing or not a date.
+/** The note's `created` property as a full ISO timestamp with the server's UTC offset, or null
+ *  when it is missing or not a date.
  *  A note with a null created date never matches a created filter. */
 const resolveCreatedDate = (frontmatter: Record<string, unknown>): string | null => {
   const { created } = frontmatter

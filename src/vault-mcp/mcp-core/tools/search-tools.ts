@@ -79,6 +79,8 @@ const isCoveredByOwnField = (params: {
   switch (key) {
     case "title":
     case "type":
+      // The index keeps a text title or type as written and refuses any other
+      // kind of value, so equality means the field took this one
       return value === null || value === note[key]
     case "created":
       // The field holds the date in full ISO form, so it rarely equals the property
@@ -92,8 +94,8 @@ const isCoveredByOwnField = (params: {
 
 /** Reshapes NoteMetadata for client responses: keeps the top-level fields,
  *  leaving out a null leading_callout, and replaces `properties` (full
- *  frontmatter, mostly duplicated) with `additional_properties` (only what no
- *  top-level field shows), left out when there are none. */
+ *  frontmatter, mostly duplicated) with `additional_properties` (only the
+ *  properties no top-level field covers), left out when there are none. */
 export const formatNoteMetadata = (note: NoteMetadata): Record<string, unknown> => {
   const { properties, leading_callout: leadingCallout, ...fields } = note
 
@@ -207,7 +209,7 @@ Example: vault_search({ query: "decision", filters: { modified: { after: "2026-0
   const searchResultKindText = config.fileToolsEnabled
     ? `kind is "note" or, for non-markdown content, "file", which also carries extension (e.g. ".pdf"); snippet is empty for a file found by its name only.`
     : `kind is always "note".`
-  const searchResultDetailsText = `${searchResultKindText} created is omitted, not null, when a result has none; type is null when the result has no type property; bytes is the on-disk size. With include_leading_callout, each result also carries leading_callout (the opening callout, { type, title, body }) when present.`
+  const searchResultDetailsText = `${searchResultKindText} created is omitted, not null, when a result has none; type is null when the result's type property is missing or not text; bytes is the on-disk size. With include_leading_callout, each result also carries leading_callout (the opening callout, { type, title, body }) when present.`
 
   const droppedQuerySyntaxText =
     "the uppercase words AND, OR and NOT (searched as terms in other spellings or inside double quotes), and punctuation such as *, ^, parentheses and colons, are dropped"
