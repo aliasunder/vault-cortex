@@ -101,7 +101,7 @@ export const hybridSearch = async (
   const embedMs = Math.round(performance.now() - embedStartMs)
 
   const { candidates, searchMode, rerankTexts, warnings, counts, timings, queueMs } =
-    await context.retrieve(
+    await context.retrieveSearchCandidates(
       {
         query,
         filters: params.filters,

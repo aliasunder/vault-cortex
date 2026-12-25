@@ -96,7 +96,7 @@ export type SearchQueryContext = {
   readonly db: Database.Database
   /** Runs hybridSearch's database reads: in the server's search worker, or on
    *  `db` for an index created without one. */
-  readonly retrieve: RetrieveSearchCandidates
+  readonly retrieveSearchCandidates: RetrieveSearchCandidates
   readonly embedder: Embedder | undefined
   readonly reranker: Reranker | undefined
   /** Null when no memory dir is configured. Both KNN statements are null

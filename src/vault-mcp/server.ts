@@ -79,17 +79,16 @@ export const createShutdownHandler = ({
     // Close extraction before draining HTTP so active reads get a defined error immediately.
     const extractionClosed = pdfExtractor.close()
     const parserClosed = bodyTagParser.close()
-    const drained = new Promise<void>((resolveDrain) => httpServer.close(resolveDrain))
-    const closeSearchAfterDrain = async (): Promise<void> => {
-      await drained
+    const drainThenCloseSearch = async (): Promise<void> => {
+      await new Promise<void>((resolveDrain) => httpServer.close(resolveDrain))
       await searchRetrievalHost.close()
     }
-    const searchClosed = closeSearchAfterDrain()
+    const drainedAndSearchClosed = drainThenCloseSearch()
     const finishShutdown = async (): Promise<void> => {
       const cleanupResults = await Promise.allSettled([
         extractionClosed,
         parserClosed,
-        searchClosed,
+        drainedAndSearchClosed,
       ])
       const failedCleanups = cleanupResults.filter((result) => result.status === "rejected")
 
@@ -256,7 +255,7 @@ export const startServer = async (): Promise<void> => {
     memoryDir: config.memoryEnabled ? config.memoryDir : undefined,
     fileToolsEnabled: config.fileToolsEnabled,
     statusRegistry,
-    retrieve: searchRetrievalHost.retrieve,
+    retrieveSearchCandidates: searchRetrievalHost.retrieve,
   })
 
   // Before the watcher starts, so its template writes are not held and re-read.

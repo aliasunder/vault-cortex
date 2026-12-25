@@ -13,6 +13,27 @@ const isReadyMessage = (message: unknown): boolean => {
   return isRecord(message) && message.kind === "ready"
 }
 
+/** Resolves with a starting worker once it reports ready. Rejects when it fails or exits first. */
+const waitUntilReady = (startingWorker: Worker): Promise<Worker> => {
+  return new Promise((resolveReady, rejectReady) => {
+    const handleReadyMessage = (message: unknown): void => {
+      if (!isReadyMessage(message)) return
+
+      startingWorker.off("message", handleReadyMessage)
+      startingWorker.off("error", rejectReady)
+      startingWorker.off("exit", handleEarlyExit)
+      resolveReady(startingWorker)
+    }
+    const handleEarlyExit = (exitCode: number): void => {
+      rejectReady(new Error(`worker exited with code ${exitCode} before it was ready`))
+    }
+
+    startingWorker.on("message", handleReadyMessage)
+    startingWorker.once("error", rejectReady)
+    startingWorker.once("exit", handleEarlyExit)
+  })
+}
+
 /**
  * One worker thread, started on first use and again after it stops, whatever stopped it.
  * - The worker's entry module posts `{ kind: "ready" }` once it can take messages.
@@ -49,23 +70,7 @@ export const createRestartableWorker = (params: {
     startingWorker.on("error", forgetStoppedWorker)
     startingWorker.on("exit", forgetStoppedWorker)
 
-    return new Promise((resolveReady, rejectReady) => {
-      const handleReadyMessage = (message: unknown): void => {
-        if (!isReadyMessage(message)) return
-
-        startingWorker.off("message", handleReadyMessage)
-        startingWorker.off("error", rejectReady)
-        startingWorker.off("exit", handleEarlyExit)
-        resolveReady(startingWorker)
-      }
-      const handleEarlyExit = (exitCode: number): void => {
-        rejectReady(new Error(`worker exited with code ${exitCode} before it was ready`))
-      }
-
-      startingWorker.on("message", handleReadyMessage)
-      startingWorker.once("error", rejectReady)
-      startingWorker.once("exit", handleEarlyExit)
-    })
+    return waitUntilReady(startingWorker)
   }
 
   // Async, so the Worker constructor's own throw, when Node cannot create the

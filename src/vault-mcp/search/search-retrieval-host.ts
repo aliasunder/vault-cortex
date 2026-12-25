@@ -84,7 +84,7 @@ export const createSearchRetrievalHost = (params: {
   let nextRequestId = 0
   let lastRetrieval: Promise<unknown> = Promise.resolve()
 
-  const assertOpen = (): void => {
+  const throwIfClosed = (): void => {
     if (closed) throw new Error("search is shutting down")
   }
 
@@ -103,7 +103,7 @@ export const createSearchRetrievalHost = (params: {
       return await getReadyWorker()
     } catch (error) {
       // close() terminates a starting worker, which is not a failure to log
-      assertOpen()
+      throwIfClosed()
       // The caller picks its advice for a damaged or unreadable index by this code
       if (isErrnoException(error) && error.code.startsWith("SQLITE_")) throw error
 
@@ -143,7 +143,7 @@ export const createSearchRetrievalHost = (params: {
   const toRetrieval = (requestEnd: RetrievalEnd, logger: Logger): SearchRetrieval => {
     if (requestEnd.kind === "retrieved") return requestEnd.retrieval
     // close() stops the worker in the middle of a search, which is not a failure to log
-    assertOpen()
+    throwIfClosed()
 
     const stoppedMessage = "search worker stopped during a search"
     switch (requestEnd.kind) {
@@ -166,10 +166,10 @@ export const createSearchRetrievalHost = (params: {
     const queuedAtMs = performance.now()
 
     const runInTurn = async (): Promise<SearchRetrieval & { queueMs: number }> => {
-      assertOpen()
+      throwIfClosed()
       const readyWorker = await getWorkerForSearch(logger)
       // close() during start-up already terminated the worker, ready or not
-      assertOpen()
+      throwIfClosed()
 
       const queueMs = Math.round(performance.now() - queuedAtMs)
       const requestId = nextRequestId++

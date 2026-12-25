@@ -3,6 +3,7 @@ import type { Worker } from "node:worker_threads"
 import type { Logger } from "../../logger.js"
 import { hasTagCandidate } from "../obsidian-markdown/body-tags.js"
 import { describeError } from "../../utils/describe-error.js"
+import { isRecord } from "../../utils/is-record.js"
 import { createRestartableWorker } from "../../utils/restartable-worker.js"
 import { siblingModuleUrl } from "../../utils/sibling-module-url.js"
 
@@ -65,11 +66,9 @@ type JobEnd =
   | { kind: "over-limit" }
 
 const isParseReply = (message: unknown): message is ParseReply => {
-  if (typeof message !== "object" || message === null || !("kind" in message)) return false
-  if (!("requestId" in message) || typeof message.requestId !== "number") return false
-  if (message.kind === "failed") return "reason" in message && typeof message.reason === "string"
-  if (message.kind !== "parsed") return false
-  if (!("tags" in message) || !Array.isArray(message.tags)) return false
+  if (!isRecord(message) || typeof message.requestId !== "number") return false
+  if (message.kind === "failed") return typeof message.reason === "string"
+  if (message.kind !== "parsed" || !Array.isArray(message.tags)) return false
   return message.tags.every((tag: unknown) => typeof tag === "string")
 }
 
@@ -197,6 +196,19 @@ export const createBodyTagParser = (params: { timeoutMs: number }): BodyTagParse
     }
   }
 
+  /** Runs one queued job and resolves with its note's result. */
+  const runJob = async (job: ParseJob): Promise<BodyTagParseResult> => {
+    if (job.signal?.aborted) return { outcome: "dropped" }
+
+    const readyWorker = await getWorkerForJob(job)
+
+    // close() during start-up already terminated the worker, ready or not
+    if (closed) return { outcome: "closed" }
+    if (!readyWorker) return { outcome: "unavailable" }
+
+    return toParseResult(job, await parseInWorker(job, readyWorker))
+  }
+
   /** Runs queued jobs one at a time until the queue is empty or the parser
    *  closes. It never rejects: every failure settles its job as an outcome. */
   const drainQueue = async (): Promise<void> => {
@@ -209,36 +221,18 @@ export const createBodyTagParser = (params: { timeoutMs: number }): BodyTagParse
       const job = queue.shift()
 
       if (!job) break
-      if (job.signal?.aborted) {
-        job.settle({ outcome: "dropped" })
-        continue
-      }
 
-      const readyWorker = await getWorkerForJob(job)
-
-      // close() during start-up already terminated the worker, ready or not
-      if (closed) {
-        job.settle({ outcome: "closed" })
-        break
-      }
-      if (!readyWorker) {
-        job.settle({ outcome: "unavailable" })
-        continue
-      }
-
-      const jobEnd = await parseInWorker(job, readyWorker)
-      job.settle(toParseResult(job, jobEnd))
+      const parseResult = await runJob(job)
+      job.settle(parseResult)
 
       // The worker is still parsing the note that passed its limit. The next
       // job waits until it has stopped, so the two never run at once.
-      if (jobEnd.kind === "over-limit") await stopWorker()
+      if (parseResult.outcome === "over-limit") await stopWorker()
     }
     draining = false
   }
 
-  const parse: BodyTagParser["parse"] = (params, logger) => {
-    const { notePath, body, signal } = params
-
+  const parse: BodyTagParser["parse"] = ({ notePath, body, signal }, logger) => {
     if (closed) return Promise.resolve({ outcome: "closed" })
     if (!hasTagCandidate(body)) return Promise.resolve({ outcome: "no-candidate" })
 

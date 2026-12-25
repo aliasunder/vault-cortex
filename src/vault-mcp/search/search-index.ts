@@ -823,7 +823,7 @@ export const createSearchIndex = (
      *  (search-retrieval-host.ts). It must read the same database with this
      *  index's settings. When omitted, a search reads on this index's own
      *  connection, on the calling thread. */
-    retrieve?: RetrieveSearchCandidates | undefined
+    retrieveSearchCandidates?: RetrieveSearchCandidates | undefined
   },
   // Most of the factory's complexity comes from its feature-gated
   // `condition ? db.prepare(…) : null` statements, not from branching logic.
@@ -3781,8 +3781,8 @@ export const createSearchIndex = (
 
   const queryContext: queries.SearchQueryContext = {
     db,
-    retrieve:
-      options?.retrieve ??
+    retrieveSearchCandidates:
+      options?.retrieveSearchCandidates ??
       createOwnConnectionRetrieve(db, {
         fileToolsEnabled,
         embeddingEnabled: Boolean(embedder),

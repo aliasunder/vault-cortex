@@ -170,9 +170,32 @@ type VectorScan = {
 
 const EMPTY_VECTOR_SCAN: VectorScan = { hits: [], chunkCount: 0 }
 
+/** How many times its chunk limit a vector scan fetches, so that chunks tied at the limit are kept
+ *  by path order.
+ *  - sqlite-vec picks its k rows before ORDER BY sorts them, so with k at the limit, scan order
+ *    would decide which of the tied chunks are kept.
+ *  - A tie that runs past the last fetched row still keeps scan order. */
+const VECTOR_SCAN_OVERFETCH_FACTOR = 2
+
+/** Cuts over-fetched chunks to the scan's limit and keeps the closest chunk of each note or file.
+ *  `nearestChunks` come nearest first, so a path's first chunk is its closest. */
+const keepClosestChunkPerPath = (
+  nearestChunks: readonly VectorHit[],
+  chunkLimit: number,
+): VectorScan => {
+  const keptChunks = nearestChunks.slice(0, chunkLimit)
+
+  const closestChunkByPath = new Map<string, VectorHit>()
+  for (const chunk of keptChunks) {
+    if (!closestChunkByPath.has(chunk.path)) closestChunkByPath.set(chunk.path, chunk)
+  }
+
+  return { hits: [...closestChunkByPath.values()], chunkCount: keptChunks.length }
+}
+
 /** Picks the nearest chunks from notes that pass the filters, then keeps each
  *  note's closest chunk. */
-const vectorSearch = (
+const scanNoteVectors = (
   context: SearchRetrievalContext,
   params: {
     queryEmbedding: Buffer
@@ -185,9 +208,7 @@ const vectorSearch = (
 
   if (!noteVectors) return EMPTY_VECTOR_SCAN
 
-  // sqlite-vec picks its k rows before ORDER BY sorts them. With k at twice the limit, ties at
-  // `slice(0, params.chunkLimit)` below sort by path. A tie that runs past row k keeps scan order.
-  const overFetchedK = params.chunkLimit * 2
+  const overFetchedK = params.chunkLimit * VECTOR_SCAN_OVERFETCH_FACTOR
 
   const readNoteVectorRows = (): NoteVectorHitRow[] => {
     // KNN sees only chunks of notes that pass every filter, so excluded notes can't take all k
@@ -228,23 +249,13 @@ const vectorSearch = (
   }
 
   try {
-    const overFetchedNoteRows = readNoteVectorRows()
-    const noteKnnRows = overFetchedNoteRows.slice(0, params.chunkLimit)
+    const nearestChunks = readNoteVectorRows().map((knnRow) => ({
+      path: knnRow.note_path,
+      distance: knnRow.distance,
+      chunkText: knnRow.chunk_text,
+    }))
 
-    // Deduplicate to best chunk per note — rows are ordered by distance
-    // ascending, so the first occurrence of each path is the closest match.
-    const bestChunkPerNote = new Map<string, VectorHit>()
-    for (const knnRow of noteKnnRows) {
-      if (!bestChunkPerNote.has(knnRow.note_path)) {
-        bestChunkPerNote.set(knnRow.note_path, {
-          path: knnRow.note_path,
-          distance: knnRow.distance,
-          chunkText: knnRow.chunk_text,
-        })
-      }
-    }
-
-    return { hits: [...bestChunkPerNote.values()], chunkCount: noteKnnRows.length }
+    return keepClosestChunkPerPath(nearestChunks, params.chunkLimit)
   } catch (error) {
     // A tag filter also folds the stored tags of notes the keyword query missed,
     // so this leg may be the only one to read a tag stored as a number or null.
@@ -264,7 +275,7 @@ const vectorSearch = (
 /** KNN over file content vectors that keeps each file's closest chunk. A folder pattern
  *  limits the search to that folder's chunks. Empty when file content vectors are disabled
  *  or the query fails. */
-const fileContentVectorSearch = (
+const scanFileVectors = (
   context: SearchRetrievalContext,
   params: {
     queryEmbedding: Buffer
@@ -277,8 +288,7 @@ const fileContentVectorSearch = (
   if (!fileVectors) return EMPTY_VECTOR_SCAN
 
   try {
-    // Fetch twice the limit so ties sort by path, as in vectorSearch.
-    const overFetchedK = params.chunkLimit * 2
+    const overFetchedK = params.chunkLimit * VECTOR_SCAN_OVERFETCH_FACTOR
     const overFetchedFileRows = params.folderPathPattern
       ? fileVectors.knnSearchInFolder.all(
           params.queryEmbedding,
@@ -286,20 +296,13 @@ const fileContentVectorSearch = (
           params.folderPathPattern,
         )
       : fileVectors.knnSearch.all(params.queryEmbedding, overFetchedK)
-    const fileKnnRows = overFetchedFileRows.slice(0, params.chunkLimit)
+    const nearestChunks = overFetchedFileRows.map((knnRow) => ({
+      path: knnRow.file_path,
+      distance: knnRow.distance,
+      chunkText: knnRow.chunk_text,
+    }))
 
-    const bestChunkPerFile = new Map<string, VectorHit>()
-    for (const knnRow of fileKnnRows) {
-      if (!bestChunkPerFile.has(knnRow.file_path)) {
-        bestChunkPerFile.set(knnRow.file_path, {
-          path: knnRow.file_path,
-          distance: knnRow.distance,
-          chunkText: knnRow.chunk_text,
-        })
-      }
-    }
-
-    return { hits: [...bestChunkPerFile.values()], chunkCount: fileKnnRows.length }
+    return keepClosestChunkPerPath(nearestChunks, params.chunkLimit)
   } catch (error) {
     return {
       ...EMPTY_VECTOR_SCAN,
@@ -320,7 +323,7 @@ type FileKeywordRow = FileContentFtsRow & { deep_part_rowid: number | null }
  *  - only when no file's search row matches, the files found in their deep parts, each by its
  *    best part. A deep part matches only when it holds every query term within
  *    DEEP_MATCH_MAX_TOKEN_GAP words of the others. */
-const runFileContentFts = (
+const searchFileKeywords = (
   context: SearchRetrievalContext,
   params: {
     query: string
@@ -359,8 +362,8 @@ const runFileContentFts = (
 
 /** Maps one search leg's results to the identifier shape computeRrfScores
  *  fuses on — path is the identity all four hybrid-search legs share. */
-const toRankedList = (items: readonly { path: string }[]): { identifier: string }[] => {
-  return items.map((item) => ({ identifier: item.path }))
+const toRankedList = (legHits: readonly { path: string }[]): { identifier: string }[] => {
+  return legHits.map((legHit) => ({ identifier: legHit.path }))
 }
 
 /** Fuses the four legs' ranks with RRF and builds one search result per path, best first. Each
@@ -371,47 +374,49 @@ const toRankedList = (items: readonly { path: string }[]): { identifier: string 
 const fuseLegResults = (
   context: SearchRetrievalContext,
   params: {
-    ftsResults: readonly SearchResult[]
-    vectorHits: readonly VectorHit[]
-    fileContentResults: readonly FileKeywordRow[]
-    fileContentVectorHits: readonly VectorHit[]
+    noteKeywordResults: readonly SearchResult[]
+    noteVectorHits: readonly VectorHit[]
+    fileKeywordRows: readonly FileKeywordRow[]
+    fileVectorHits: readonly VectorHit[]
     fileLegWeight: number
     snippetTokens: number
     includeLeadingCallout: boolean
   },
 ): SearchResult[] => {
-  const ftsResultsByPath = new Map(params.ftsResults.map((result) => [result.path, result]))
-  const vectorHitsByPath = new Map(params.vectorHits.map((hit) => [hit.path, hit]))
-  const fileKeywordRowsByPath = new Map(params.fileContentResults.map((row) => [row.path, row]))
-  const fileContentVectorHitsByPath = new Map(
-    params.fileContentVectorHits.map((hit) => [hit.path, hit]),
+  const noteKeywordResultsByPath = new Map(
+    params.noteKeywordResults.map((result) => [result.path, result]),
   )
+  const noteVectorHitsByPath = new Map(params.noteVectorHits.map((hit) => [hit.path, hit]))
+  const fileKeywordRowsByPath = new Map(
+    params.fileKeywordRows.map((keywordRow) => [keywordRow.path, keywordRow]),
+  )
+  const fileVectorHitsByPath = new Map(params.fileVectorHits.map((hit) => [hit.path, hit]))
 
   // The file-content legs are down-weighted so a large file matching scattered common words
   // across its chunks cannot out-rank topical notes on leg rank alone.
   const rrfScores = computeRrfScores({
     rankedLists: [
-      { items: toRankedList(params.ftsResults) }, // note FTS
-      { items: toRankedList(params.vectorHits) }, // note KNN
-      { items: toRankedList(params.fileContentResults), weight: params.fileLegWeight },
-      { items: toRankedList(params.fileContentVectorHits), weight: params.fileLegWeight },
+      { items: toRankedList(params.noteKeywordResults) }, // note FTS
+      { items: toRankedList(params.noteVectorHits) }, // note KNN
+      { items: toRankedList(params.fileKeywordRows), weight: params.fileLegWeight },
+      { items: toRankedList(params.fileVectorHits), weight: params.fileLegWeight },
     ],
   })
 
   const buildResult = (path: string, score: number): SearchResult | null => {
-    const ftsResult = ftsResultsByPath.get(path)
+    const noteKeywordResult = noteKeywordResultsByPath.get(path)
 
-    if (ftsResult) return { ...ftsResult, score }
+    if (noteKeywordResult) return { ...noteKeywordResult, score }
 
     const fileKeywordRow = fileKeywordRowsByPath.get(path)
 
     if (fileKeywordRow) return fileContentRowToSearchResult(fileKeywordRow, score)
 
-    // vectorSearch applied every note filter in SQL, so a note only vectors found needs no
+    // scanNoteVectors applied every note filter in SQL, so a note only vectors found needs no
     // filter check here
-    const vectorHit = vectorHitsByPath.get(path)
+    const noteVectorHit = noteVectorHitsByPath.get(path)
 
-    if (vectorHit) {
+    if (noteVectorHit) {
       const noteRow = context.statements.selectNoteMetadata.get(path)
 
       // A hit can have vectors and no metadata: a note the last rebuild failed to index, or a
@@ -419,14 +424,14 @@ const fuseLegResults = (
       if (!noteRow) return null
       return noteRowToSearchResult({
         row: noteRow,
-        snippet: buildSnippetFromChunkText(vectorHit.chunkText, params.snippetTokens),
+        snippet: buildSnippetFromChunkText(noteVectorHit.chunkText, params.snippetTokens),
         score,
         includeLeadingCallout: params.includeLeadingCallout,
       })
     }
 
     // The file legs filter by folder in SQL too
-    const fileVectorHit = fileContentVectorHitsByPath.get(path)
+    const fileVectorHit = fileVectorHitsByPath.get(path)
     const fileMetadata = context.statements.fileKeywords?.selectMetadata.get(path)
 
     if (!fileVectorHit || !fileMetadata) return null
@@ -449,9 +454,9 @@ const fuseLegResults = (
 type RerankTextParams = {
   query: string
   candidates: readonly SearchResult[]
-  vectorHits: readonly VectorHit[]
-  fileContentResults: readonly FileKeywordRow[]
-  fileContentVectorHits: readonly VectorHit[]
+  noteVectorHits: readonly VectorHit[]
+  fileKeywordRows: readonly FileKeywordRow[]
+  fileVectorHits: readonly VectorHit[]
 }
 
 /** The text the cross-encoder reads for each candidate, in candidate order. */
@@ -459,11 +464,11 @@ const readRerankTexts = (context: SearchRetrievalContext, params: RerankTextPara
   const rerankKindPrefix = context.ranking?.rerankKindPrefix ?? DEFAULT_RERANK_KIND_PREFIX
   const { noteVectors, fileKeywords, fileVectors } = context.statements
   const deepQuery = toDeepMatchQuery(params.query)
-  const vectorHitsByPath = new Map(params.vectorHits.map((hit) => [hit.path, hit]))
-  const fileKeywordRowsByPath = new Map(params.fileContentResults.map((row) => [row.path, row]))
-  const fileContentVectorHitsByPath = new Map(
-    params.fileContentVectorHits.map((hit) => [hit.path, hit]),
+  const noteVectorHitsByPath = new Map(params.noteVectorHits.map((hit) => [hit.path, hit]))
+  const fileKeywordRowsByPath = new Map(
+    params.fileKeywordRows.map((keywordRow) => [keywordRow.path, keywordRow]),
   )
+  const fileVectorHitsByPath = new Map(params.fileVectorHits.map((hit) => [hit.path, hit]))
 
   /** The text for a file found only in its deep parts: its title and a 64-word snippet of its best
    *  part, whatever snippet length the caller asked for. Null for every other result. */
@@ -494,12 +499,12 @@ const readRerankTexts = (context: SearchRetrievalContext, params: RerankTextPara
     if (deepMatchText) return deepMatchText
 
     // Prefer note vector chunk text (best semantic match for this note)
-    const vectorHit = vectorHitsByPath.get(result.path)
+    const noteVectorHit = noteVectorHitsByPath.get(result.path)
 
-    if (vectorHit) return vectorHit.chunkText
+    if (noteVectorHit) return noteVectorHit.chunkText
 
     // File content vector chunk text
-    const fileVectorHit = fileContentVectorHitsByPath.get(result.path)
+    const fileVectorHit = fileVectorHitsByPath.get(result.path)
 
     if (fileVectorHit) return fileVectorHit.chunkText
 
@@ -573,7 +578,7 @@ const runSearchLegs = (
   // would surface whenever the candidate window has room.
   const skipFileContentLegs = noteFilterSql.hasNoteSpecificFilters || params.fileLegWeight === 0
 
-  const noteKeywords = timeStage(() => {
+  const noteKeywordLeg = timeStage(() => {
     return fullTextSearch(context, {
       query,
       filters,
@@ -582,34 +587,34 @@ const runSearchLegs = (
       include_leading_callout: params.includeLeadingCallout,
     })
   })
-  const fileKeywords = timeStage(() => {
+  const fileKeywordLeg = timeStage(() => {
     if (skipFileContentLegs) return []
-    return runFileContentFts(context, {
+    return searchFileKeywords(context, {
       query,
       snippetTokens,
       limit: legRowLimit,
       folderPathPattern,
     })
   })
-  const noteVectors = timeStage(() => {
+  const noteVectorLeg = timeStage(() => {
     if (!queryEmbedding) return EMPTY_VECTOR_SCAN
-    return vectorSearch(context, {
+    return scanNoteVectors(context, {
       queryEmbedding,
       chunkLimit: legRowLimit,
       folderPathPattern,
       noteFilterSql,
     })
   })
-  const fileVectors = timeStage(() => {
+  const fileVectorLeg = timeStage(() => {
     if (skipFileContentLegs || !queryEmbedding) return EMPTY_VECTOR_SCAN
-    return fileContentVectorSearch(context, {
+    return scanFileVectors(context, {
       queryEmbedding,
       chunkLimit: legRowLimit,
       folderPathPattern,
     })
   })
 
-  return { noteKeywords, fileKeywords, noteVectors, fileVectors }
+  return { noteKeywordLeg, fileKeywordLeg, noteVectorLeg, fileVectorLeg }
 }
 
 /** The work of retrieveSearchCandidates, which wraps it in one read transaction. */
@@ -619,22 +624,22 @@ const readSearchCandidates = (
 ): SearchRetrieval => {
   const fileLegWeight = context.ranking?.fileLegWeight ?? DEFAULT_FILE_LEG_WEIGHT
   const legs = runSearchLegs(context, { ...params, fileLegWeight })
-  const ftsResults = legs.noteKeywords.result
-  const fileContentResults = legs.fileKeywords.result
-  const vectorHits = legs.noteVectors.result.hits
-  const fileContentVectorHits = legs.fileVectors.result.hits
+  const noteKeywordResults = legs.noteKeywordLeg.result
+  const fileKeywordRows = legs.fileKeywordLeg.result
+  const noteVectorHits = legs.noteVectorLeg.result.hits
+  const fileVectorHits = legs.fileVectorLeg.result.hits
 
-  const hasAnyVectorHits = vectorHits.length > 0 || fileContentVectorHits.length > 0
-  const needsFusion = hasAnyVectorHits || fileContentResults.length > 0
+  const hasAnyVectorHits = noteVectorHits.length > 0 || fileVectorHits.length > 0
+  const needsFusion = hasAnyVectorHits || fileKeywordRows.length > 0
 
   const fusion = timeStage(() => {
     // Note keyword results alone have nothing to fuse with, so they keep their own scores
-    if (!needsFusion) return ftsResults
+    if (!needsFusion) return noteKeywordResults
     return fuseLegResults(context, {
-      ftsResults,
-      vectorHits,
-      fileContentResults,
-      fileContentVectorHits,
+      noteKeywordResults,
+      noteVectorHits,
+      fileKeywordRows,
+      fileVectorHits,
       fileLegWeight,
       snippetTokens: params.snippetTokens,
       includeLeadingCallout: params.includeLeadingCallout,
@@ -652,9 +657,9 @@ const readSearchCandidates = (
     return tryReadRerankTexts(context, {
       query: params.query,
       candidates,
-      vectorHits,
-      fileContentResults,
-      fileContentVectorHits,
+      noteVectorHits,
+      fileKeywordRows,
+      fileVectorHits,
     })
   })
 
@@ -663,24 +668,24 @@ const readSearchCandidates = (
     searchMode: hasAnyVectorHits ? "hybrid" : "fts",
     rerankTexts: rerankTexts.result.texts,
     warnings: [
-      legs.noteVectors.result.warning,
-      legs.fileVectors.result.warning,
+      legs.noteVectorLeg.result.warning,
+      legs.fileVectorLeg.result.warning,
       rerankTexts.result.warning,
     ].filter((warning) => warning !== undefined),
     counts: {
-      ftsResults: ftsResults.length,
-      vectorChunks: legs.noteVectors.result.chunkCount,
-      vectorHits: vectorHits.length,
-      fileContentResults: fileContentResults.length,
-      fileContentVectorChunks: legs.fileVectors.result.chunkCount,
-      fileContentVectorHits: fileContentVectorHits.length,
+      ftsResults: noteKeywordResults.length,
+      vectorChunks: legs.noteVectorLeg.result.chunkCount,
+      vectorHits: noteVectorHits.length,
+      fileContentResults: fileKeywordRows.length,
+      fileContentVectorChunks: legs.fileVectorLeg.result.chunkCount,
+      fileContentVectorHits: fileVectorHits.length,
       mergedResults: fusion.result.length,
     },
     timings: {
-      noteKeywordMs: legs.noteKeywords.elapsedMs,
-      fileKeywordMs: legs.fileKeywords.elapsedMs,
-      noteVectorMs: legs.noteVectors.elapsedMs,
-      fileVectorMs: legs.fileVectors.elapsedMs,
+      noteKeywordMs: legs.noteKeywordLeg.elapsedMs,
+      fileKeywordMs: legs.fileKeywordLeg.elapsedMs,
+      noteVectorMs: legs.noteVectorLeg.elapsedMs,
+      fileVectorMs: legs.fileVectorLeg.elapsedMs,
       fusionMs: fusion.elapsedMs,
       rerankTextMs: rerankTexts.elapsedMs,
     },
