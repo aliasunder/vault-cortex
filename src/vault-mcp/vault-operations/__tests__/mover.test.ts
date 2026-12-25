@@ -3992,6 +3992,20 @@ describe("moveNote — failure safety", () => {
     expect(await readNote("Hub.md")).toBe("Links [[Foo]].\n")
   })
 
+  it("creates no destination folder when a backlink source cannot be read", async () => {
+    const { vault, writeFixture, moveNote } = setupVault()
+    await writeFixture("Foo.md", "content\n")
+
+    // "Ghost.md" is listed as a backlink source but has no file on disk, so
+    // reading it fails after the destination was found free.
+    await expect(
+      moveNote({ oldPath: "Foo.md", newPath: "New/Folder/Foo.md", backlinkSources: ["Ghost.md"] }),
+    ).rejects.toThrow(
+      new Error('move aborted: could not read backlink source "Ghost.md". Nothing was written.'),
+    )
+    expect(await readdir(vault)).toEqual(["Foo.md"])
+  })
+
   it("aborts without writing anything when a backlink source path cannot be resolved", async () => {
     const { writeFixture, moveNote, noteExists, readNote } = setupVault()
     await writeFixture("Foo.md", "content\n")
