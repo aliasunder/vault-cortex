@@ -35,6 +35,10 @@ const INDEX_FOLDER_SCOPE_CLAUSE =
 /** What a limit on an index-backed listing never tells the caller. */
 const LIMIT_TRUNCATION_CLAUSE = "nothing in the response signals truncation; raise limit for more"
 
+/** When a note has no created date, so a created filter never matches it and a created sort puts
+ *  it last. */
+const NO_CREATED_DATE_CLAUSE = "missing or not an ISO date (a space may replace the T)"
+
 /** The most tags vault_list_tags returns for a query. The right tag is nearly always among the first
  *  few, and a tag costs a caller about 40 characters. */
 const TAG_SEARCH_LIMIT = 20
@@ -42,7 +46,23 @@ const TAG_SEARCH_LIMIT = 20
 /** The result shape the five tools that return note metadata share. The
  *  tags clause names the tools that edit each tag field, so it is passed in. */
 const describeNoteMetadataResult = (tagsFieldsText: string): string => {
-  return `JSON array of note metadata: path, title (the title property; file name without .md when missing or not text), ${tagsFieldsText}, related ([] when missing), folder (top-level, "" at the root), type (null when missing or not text), created (null when missing or not readable as a date), modified (ISO 8601 file time), bytes (on-disk size), and when present leading_callout (the opening callout, { type, title, body }) and additional_properties (every property but related and tags; title, type and created only when their own field could not use the value).`
+  const fieldsText = [
+    "path",
+    "title (the title property; file name without .md when missing or not text)",
+    tagsFieldsText,
+    "related ([] when missing)",
+    'folder (top-level, "" at the root)',
+    "type (null when missing or not text)",
+    "created (null when missing or not readable as a date)",
+    "modified (ISO 8601 file time)",
+    "bytes (on-disk size)",
+  ].join(", ")
+  const whenPresentFieldsText = [
+    "leading_callout (the opening callout, { type, title, body })",
+    "additional_properties (every property but related and tags; title, type and created only when their own field could not use the value)",
+  ].join(" and ")
+
+  return `JSON array of note metadata: ${fieldsText}, and when present ${whenPresentFieldsText}.`
 }
 
 /** Whether `additional_properties` leaves out a property because the note's
@@ -62,7 +82,7 @@ const isCoveredByOwnField = (params: {
       return value === null || value === note[key]
     case "created":
       // The field holds the date in full ISO form, so it rarely equals the property
-      return value === null || note.created !== null
+      return value === null || Boolean(note.created)
     case "related":
       return true
     default:
@@ -136,7 +156,7 @@ export const registerSearchTools = ({
 - type: the type property, matched exactly, letter case included
 - related: every listed link must appear in the related property, written as it is there, brackets and alias included
 - properties: keys and text values match exactly, letter case included; values compare by exact type — pass a number as a number, not "4". Exception: true and false compare as 1 and 0, so true or 1 matches a checked checkbox and the number 1. A list property matches when any element equals the value.
-- created / modified: bounds compare whole calendar days in the server's time zone (returned created and modified values show its UTC offset). A note whose created property is missing or not an ISO date (a space may replace the T) never matches a created filter`
+- created / modified: bounds compare whole calendar days in the server's time zone (returned created and modified values show its UTC offset). A note whose created property is ${NO_CREATED_DATE_CLAUSE} never matches a created filter`
 
   const searchSharedExamples = `Example: vault_search({ query: "kubernetes networking", filters: { tags: ["reference"] } })
 Example: vault_search({ query: "meeting notes", filters: { type: "meeting", folder: "Work" } })
@@ -457,7 +477,7 @@ When to use: Catching up on vault changes, finding recent work, or orienting aft
 
 Parameters:
 - sort_by "modified" uses filesystem mtime. Any file write counts (content edits, property changes, sync touches), so recently-synced notes appear recent even without user edits.
-- sort_by "created" uses the created property; notes where it is missing or not an ISO date (a space may replace the T) sort after every dated note, so a small limit can leave them out — use "modified" to see them.
+- sort_by "created" uses the created property; notes where it is ${NO_CREATED_DATE_CLAUSE} sort after every dated note, so a small limit can leave them out — use "modified" to see them.
 
 Behavior: ${INDEX_LAG_LEAD}. An empty vault returns an empty array, not an error.
 
