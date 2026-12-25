@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 // Pass-through spies, so a test can stub the identity reads the path walk
 // makes (helpers/stub-entry-identity.ts) and see which files were read
 vi.mock("node:fs/promises", { spy: true })
-import { vaultPatcher } from "../vault-patcher.js"
+import { SectionEndLostError, vaultPatcher } from "../vault-patcher.js"
 import { captureRejection } from "./helpers/capture-rejection.js"
 import { stubLstatAliases } from "./helpers/stub-entry-identity.js"
 import { UnkeepableOpeningBlockError } from "../../obsidian-markdown/frontmatter.js"
@@ -2042,6 +2042,343 @@ describe("patchNote — insert_before", () => {
 })
 
 // ── Frontmatter preservation ────────────────────────────────────
+
+describe("patchNote — what ends a section below the content", () => {
+  const THREE_SECTIONS = "# Note\n\n## Log\nold\n\n## Next\nkeep\n\n## Last\nkeep too\n"
+  const KANBAN_SETTINGS = '%% kanban:settings\n```\n{"kanban-plugin":"board"}\n```\n%%\n'
+
+  it.each([
+    {
+      label: "a replace whose code block is cut off",
+      note: THREE_SECTIONS,
+      request: { operation: "replace", heading: "Log" } as const,
+      content: "Steps:\n```sh\nnpm ci\n",
+      lostEnd: 'the heading "## Next"',
+      corrected: "Steps:\n```sh\nnpm ci\n```\n",
+      written:
+        "# Note\n\n## Log\nSteps:\n```sh\nnpm ci\n```\n\n## Next\nkeep\n\n## Last\nkeep too\n",
+    },
+    {
+      label: "a replace with same-length nested fences",
+      note: THREE_SECTIONS,
+      request: { operation: "replace", heading: "Log" } as const,
+      content: "```md\nRun:\n```sh\nnpm ci\n```\nDone.\n```\n",
+      lostEnd: 'the heading "## Next"',
+      corrected: "````md\nRun:\n```sh\nnpm ci\n```\nDone.\n````\n",
+      written:
+        "# Note\n\n## Log\n````md\nRun:\n```sh\nnpm ci\n```\nDone.\n````\n\n## Next\nkeep\n\n## Last\nkeep too\n",
+    },
+    {
+      label: "a replace with an open comment",
+      note: "## Log\nold\n\n## Next\nkeep\n\n%%\nprivate\n%%\n\n## Last\nkeep too\n",
+      request: { operation: "replace", heading: "Log" } as const,
+      content: "%% todo\n",
+      lostEnd: 'the heading "## Next"',
+      corrected: "%% todo %%\n",
+      written: "## Log\n%% todo %%\n\n## Next\nkeep\n\n%%\nprivate\n%%\n\n## Last\nkeep too\n",
+    },
+    {
+      label: "an append with an open code block",
+      note: THREE_SECTIONS,
+      request: { operation: "append", heading: "Log" } as const,
+      content: "```sh\nnpm ci\n",
+      lostEnd: 'the heading "## Next"',
+      corrected: "```sh\nnpm ci\n```\n",
+      written:
+        "# Note\n\n## Log\nold\n\n```sh\nnpm ci\n```\n\n## Next\nkeep\n\n## Last\nkeep too\n",
+    },
+    {
+      label: "a prepend with an open code block",
+      note: THREE_SECTIONS,
+      request: { operation: "prepend", heading: "Log" } as const,
+      content: "```sh\nnpm ci\n",
+      lostEnd: 'the heading "## Next"',
+      corrected: "```sh\nnpm ci\n```\n",
+      written:
+        "# Note\n\n## Log\n```sh\nnpm ci\n```\n\nold\n\n## Next\nkeep\n\n## Last\nkeep too\n",
+    },
+    {
+      label: "an insert_before with an open code block",
+      note: THREE_SECTIONS,
+      request: { operation: "insert_before", heading: "Last" } as const,
+      content: "```sh\nnpm ci\n",
+      lostEnd: 'the heading "## Last"',
+      corrected: "```sh\nnpm ci\n```\n",
+      written:
+        "# Note\n\n## Log\nold\n\n## Next\nkeep\n\n```sh\nnpm ci\n```\n\n## Last\nkeep too\n",
+    },
+    {
+      label: "a body prepend with an open code block",
+      note: THREE_SECTIONS,
+      request: { operation: "prepend" } as const,
+      content: "```sh\nnpm ci\n",
+      lostEnd: 'the heading "# Note"',
+      corrected: "```sh\nnpm ci\n```\n",
+      written:
+        "```sh\nnpm ci\n```\n\n# Note\n\n## Log\nold\n\n## Next\nkeep\n\n## Last\nkeep too\n",
+    },
+    {
+      // The child's own closing fence ends the open block, so Next stays readable.
+      label: "a prepend that hides only a child",
+      note: "## Log\ntext\n\n### Child\n```\nx\n```\n\n## Next\nkeep\n",
+      request: { operation: "prepend", heading: "Log" } as const,
+      content: "```sh\nnpm ci\n",
+      lostEnd: 'the heading "### Child"',
+      corrected: "```sh\nnpm ci\n```\n",
+      written: "## Log\n```sh\nnpm ci\n```\n\ntext\n\n### Child\n```\nx\n```\n\n## Next\nkeep\n",
+    },
+    {
+      // Below a bullet the indented %% is part of the list item, and an
+      // underlined heading does not end the list. Without the bullet, the
+      // comment runs on over Child.
+      label: "a replace that hides a later heading",
+      note: "## Log\n- item\nNext\n=\n  %%\n## Child\nkeep\n",
+      request: { operation: "replace", heading: "Log" } as const,
+      content: "plain",
+      lostEnd: 'the heading "## Child"',
+      corrected: "- plain",
+      written: "## Log\n- plain\nNext\n=\n  %%\n## Child\nkeep\n",
+    },
+    {
+      label: "code left open above the last comment",
+      note: "## Log\ntext\n\n%%\nprivate one\nprivate two\n%%\n",
+      request: { operation: "append", heading: "Log" } as const,
+      content: "```sh\nnpm ci\n",
+      lostEnd: "the comment that ends the note",
+      corrected: "```sh\nnpm ci\n```",
+      written: "## Log\ntext\n```sh\nnpm ci\n```\n\n%%\nprivate one\nprivate two\n%%\n",
+    },
+    {
+      label: "a comment left open above the last one",
+      note: "## Log\ntext\n\n%%\nprivate one\nprivate two\n%%\n",
+      request: { operation: "append", heading: "Log" } as const,
+      content: "%% todo",
+      lostEnd: "the comment that ends the note",
+      corrected: "%% todo %%",
+      written: "## Log\ntext\n%% todo %%\n\n%%\nprivate one\nprivate two\n%%\n",
+    },
+    {
+      label: "a comment left open above a one-liner",
+      note: "## Log\ntext\n\n%% private %%\n",
+      request: { operation: "replace", heading: "Log" } as const,
+      content: "%% todo",
+      lostEnd: "the comment that ends the note",
+      corrected: "%% todo %%",
+      written: "## Log\n%% todo %%\n\n%% private %%\n",
+    },
+    {
+      label: "code left open above Kanban settings",
+      note: `## Done\n\n- [x] Task\n\n${KANBAN_SETTINGS}`,
+      request: { operation: "append", heading: "Done" } as const,
+      content: "```sh\nnpm ci",
+      lostEnd: "the comment that ends the note",
+      corrected: "```sh\nnpm ci\n```",
+      written: `## Done\n\n- [x] Task\n\`\`\`sh\nnpm ci\n\`\`\`\n\n${KANBAN_SETTINGS}`,
+    },
+    {
+      // The bullet takes the indented comment into its list item.
+      label: "a bullet above an indented last comment",
+      note: "## Log\nold\n  %%\n  private\n  %%\n",
+      request: { operation: "replace", heading: "Log" } as const,
+      content: "- item",
+      lostEnd: "the comment that ends the note",
+      corrected: "plain",
+      written: "## Log\nplain\n  %%\n  private\n  %%\n",
+    },
+  ])(
+    "refuses $label, and writes the corrected content",
+    async ({ note, request, content, lostEnd, corrected, written }) => {
+      await writeTestNote("log.md", note)
+      const refusal = new SectionEndLostError(
+        `nothing was written: with this content, ${lostEnd} would no longer be read as one`,
+      )
+      const patchLog = (patchContent: string) => {
+        return patchNote(
+          { vaultPath: vault, path: "log.md", content: patchContent, ...request },
+          logger,
+        )
+      }
+
+      await expect(patchLog(content)).rejects.toThrow(refusal)
+      expect(await readTestNote("log.md")).toBe(note)
+      await expect(patchLog(content)).rejects.toThrow(refusal)
+      expect(await readTestNote("log.md")).toBe(note)
+
+      await patchLog(corrected)
+      expect(await readTestNote("log.md")).toBe(written)
+    },
+  )
+
+  it.each([
+    {
+      label: "a closed shell sample with a # comment",
+      note: THREE_SECTIONS,
+      request: { operation: "append", heading: "Log", content: "```sh\n# install\nnpm ci\n```\n" },
+      written:
+        "# Note\n\n## Log\nold\n\n```sh\n# install\nnpm ci\n```\n\n## Next\nkeep\n\n## Last\nkeep too\n",
+    },
+    {
+      label: "a replace that swaps child headings",
+      note: "## Log\nold\n\n### Dropped\nx\n\n## Next\nkeep\n",
+      request: {
+        operation: "replace",
+        heading: "Log",
+        content: "new\n\n### Added\ny\n",
+        includeChildren: true,
+      },
+      written: "## Log\nnew\n\n### Added\ny\n\n## Next\nkeep\n",
+    },
+    {
+      label: "an open code block in the last section",
+      note: THREE_SECTIONS,
+      request: { operation: "append", heading: "Last", content: "```sh\nnpm ci" },
+      written: `${THREE_SECTIONS}\`\`\`sh\nnpm ci\n`,
+    },
+    {
+      label: "code left open above the last text",
+      note: THREE_SECTIONS,
+      request: { operation: "prepend", heading: "Last", content: "```" },
+      written: "# Note\n\n## Log\nold\n\n## Next\nkeep\n\n## Last\n```\nkeep too\n",
+    },
+    {
+      label: "code left open inside a quote",
+      note: THREE_SECTIONS,
+      request: { operation: "append", heading: "Log", content: "> ```sh\n> npm ci\n" },
+      written: "# Note\n\n## Log\nold\n\n> ```sh\n> npm ci\n\n## Next\nkeep\n\n## Last\nkeep too\n",
+    },
+    {
+      label: "text right above an underlined heading",
+      note: "## Log\nold\nBudget\n---\nkeep\n",
+      request: { operation: "append", heading: "Log", content: "tail" },
+      written: "## Log\nold\ntail\nBudget\n---\nkeep\n",
+    },
+    {
+      label: "a bullet above a one-line last comment",
+      note: "## Log\nold\n%% private %%\n",
+      request: { operation: "append", heading: "Log", content: "- item" },
+      written: "## Log\nold\n- item\n%% private %%\n",
+    },
+    {
+      label: "a body append below the last comment",
+      note: "## Log\nold\n\n%% private %%\n",
+      request: { operation: "append", content: "## Next" },
+      written: "## Log\nold\n\n%% private %%\n## Next\n",
+    },
+    {
+      label: "a replace that restores hidden headings",
+      note: "## Log\n```sh\nnpm ci\n\n## Next\nkeep\n",
+      request: {
+        operation: "replace",
+        heading: "Log",
+        content: "```sh\nnpm ci\n```\n\n## Next\nkeep\n",
+      },
+      written: "## Log\n```sh\nnpm ci\n```\n\n## Next\nkeep\n",
+    },
+  ] as const)("writes $label", async ({ note, request, written }) => {
+    await writeTestNote("log.md", note)
+
+    await patchNote({ vaultPath: vault, path: "log.md", ...request }, logger)
+
+    expect(await readTestNote("log.md")).toBe(written)
+  })
+
+  it("refuses a code block that starts on a list marker's line, and writes one that starts below it", async () => {
+    await writeTestNote("log.md", THREE_SECTIONS)
+    const appendToLog = (content: string) => {
+      return patchNote(
+        { vaultPath: vault, path: "log.md", operation: "append", heading: "Log", content },
+        logger,
+      )
+    }
+
+    // The block is complete Markdown. The line reader does not see a fence behind
+    // a list marker, so it takes the closing fence for an opening one.
+    await expect(appendToLog("- ```sh\n  npm ci\n  ```\n")).rejects.toThrow(
+      new SectionEndLostError(
+        'nothing was written: with this content, the heading "## Next" would no longer be read as one',
+      ),
+    )
+    expect(await readTestNote("log.md")).toBe(THREE_SECTIONS)
+
+    await appendToLog("-\n  ```sh\n  npm ci\n  ```\n")
+    expect(await readTestNote("log.md")).toBe(
+      "# Note\n\n## Log\nold\n\n-\n  ```sh\n  npm ci\n  ```\n\n## Next\nkeep\n\n## Last\nkeep too\n",
+    )
+  })
+
+  it("leaves a repair that takes back a false heading to insertAtAnchor", async () => {
+    // Run's code block never closes, so the fences below it pair up wrongly: the
+    // comment in the shell sample reads as a heading, and Next and Last do not.
+    const note = "### Run\n```sh\nnpm ci\n\n## Next\n```\n# install\nnpm i\n```\n\n## Last\nkeep\n"
+    await writeTestNote("log.md", note)
+
+    await expect(
+      patchNote(
+        { vaultPath: vault, path: "log.md", operation: "append", heading: "Run", content: "```" },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new SectionEndLostError(
+        'nothing was written: with this content, the heading "# install" would no longer be read as one',
+      ),
+    )
+    expect(await readTestNote("log.md")).toBe(note)
+
+    await insertAtAnchor(
+      { vaultPath: vault, path: "log.md", anchor: "npm ci", position: "after", content: "```" },
+      logger,
+    )
+    const repairedNote =
+      "### Run\n```sh\nnpm ci\n```\n\n## Next\n```\n# install\nnpm i\n```\n\n## Last\nkeep\n"
+    expect(await readTestNote("log.md")).toBe(repairedNote)
+
+    // Last can be named again only when its heading is read as one.
+    await patchNote(
+      { vaultPath: vault, path: "log.md", operation: "append", heading: "Last", content: "more" },
+      logger,
+    )
+    expect(await readTestNote("log.md")).toBe(`${repairedNote}more\n`)
+  })
+
+  it("leaves a repair that moves the comment ending the note to replaceInNote", async () => {
+    // Log's comment never closes, so the last %% of the private block opens a
+    // comment that runs to the end of the note, over Last.
+    const note = "## Log\n%% todo\n\n## Next\nkeep\n\n%%\nprivate\n%%\n\n## Last\nkeep\n"
+    await writeTestNote("log.md", note)
+
+    await expect(
+      patchNote(
+        {
+          vaultPath: vault,
+          path: "log.md",
+          operation: "replace",
+          heading: "Log",
+          content: "%% todo %%\n\n## Next\nkeep\n\n%%\nprivate",
+        },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new SectionEndLostError(
+        "nothing was written: with this content, the comment that ends the note would no longer be read as one",
+      ),
+    )
+    expect(await readTestNote("log.md")).toBe(note)
+
+    await replaceInNote(
+      { vaultPath: vault, path: "log.md", oldText: "%% todo", newText: "%% todo %%" },
+      logger,
+    )
+    const repairedNote = "## Log\n%% todo %%\n\n## Next\nkeep\n\n%%\nprivate\n%%\n\n## Last\nkeep\n"
+    expect(await readTestNote("log.md")).toBe(repairedNote)
+
+    // Last can be named again only when its heading is read as one.
+    await patchNote(
+      { vaultPath: vault, path: "log.md", operation: "append", heading: "Last", content: "more" },
+      logger,
+    )
+    expect(await readTestNote("log.md")).toBe(`${repairedNote}more\n`)
+  })
+})
 
 describe("frontmatter preservation", () => {
   // NOTE_WITH_SECTIONS writes `tags: [test]` in flow style, so a whole-note

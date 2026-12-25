@@ -13,6 +13,7 @@ import { truncateToCodePointLimit } from "../../utils/truncate-to-code-point-lim
 import { withExclusiveFileLock } from "../../utils/file-write-lock.js"
 import {
   parseHeadings,
+  findEndBeforeTrailingComment,
   findHeading,
   formatHeadingList,
   linesBeforeFirstHeading,
@@ -58,6 +59,10 @@ type PatchNoteResult = Readonly<{
    *  not closed. */
   appendReadAsCode: boolean
 }>
+
+/** A patch refused because a heading below it, or the comment that ends the
+ *  note, would no longer be read as one. */
+export class SectionEndLostError extends Error {}
 
 // ── Internal helpers ────────────────────────────────────────────
 
@@ -129,6 +134,58 @@ const isAppendReadAsCode = (params: {
       kindsInNote[contentStartLine + offset] === "code"
     )
   })
+}
+
+/** A line that ends the section above it, with the name a message gives it. */
+type SectionEnd = Readonly<{ line: number; name: string }>
+
+/** The lines that end a section: the first line of each heading, and of the
+ *  comment that ends the note. */
+const findSectionEnds = (lines: readonly string[]): SectionEnd[] => {
+  const headingEnds = parseHeadings(lines).map((heading) => {
+    return {
+      line: heading.startLine,
+      name: `the heading "${"#".repeat(heading.level)} ${heading.text}"`,
+    }
+  })
+
+  // Blank lines can stand between the last section and the comment.
+  const lastSectionEnd = findEndBeforeTrailingComment(lines)
+  const endingCommentLine = lines.findIndex((line, index) => {
+    return index >= lastSectionEnd && line.trim() !== ""
+  })
+
+  if (endingCommentLine === -1) return headingEnds
+  // The name does not quote the comment, because the server logs each refusal
+  // and a comment can be private.
+  return [...headingEnds, { line: endingCommentLine, name: "the comment that ends the note" }]
+}
+
+/** Refuses a patch after which a heading below it, or the comment that ends the
+ *  note, would no longer be read as one. Content that leaves a code block or a
+ *  comment open does that to the headings below it.
+ *  - `firstLineBelow` is the first line the patch keeps below its content. The
+ *    headings a `replace` drops are above that line, so they are not checked.
+ *  - Headings above the content are not checked either, so content can still
+ *    complete a `$$` formula that starts there. */
+const assertSectionEndsBelowKept = (params: {
+  lines: readonly string[]
+  updatedLines: readonly string[]
+  firstLineBelow: number
+}): void => {
+  const { lines, updatedLines, firstLineBelow } = params
+  const lineShift = updatedLines.length - lines.length
+  const updatedNamesByLine = new Map(
+    findSectionEnds(updatedLines).map((end) => [end.line, end.name]),
+  )
+  const lostEnd = findSectionEnds(lines).find((end) => {
+    return end.line >= firstLineBelow && updatedNamesByLine.get(end.line + lineShift) !== end.name
+  })
+
+  if (!lostEnd) return
+  throw new SectionEndLostError(
+    `nothing was written: with this content, ${lostEnd.name} would no longer be read as one`,
+  )
 }
 
 /** Where a patch puts its content: the line it starts on, and how many of the
@@ -598,6 +655,11 @@ const patchNote = async (
       ...contentLines,
       ...note.lines.slice(contentStartLine + replacedLineCount),
     ]
+    assertSectionEndsBelowKept({
+      lines: note.lines,
+      updatedLines,
+      firstLineBelow: contentStartLine + replacedLineCount,
+    })
     const appendReadAsCode =
       operation === "append" && isAppendReadAsCode({ updatedLines, contentLines, contentStartLine })
 
