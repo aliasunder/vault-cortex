@@ -139,15 +139,23 @@ const createFileGroup = (params: {
 }
 
 /** The rank of the group's best file that is in both `wanted` ranges, or
- *  Infinity when no file is. */
-const findBestRank = (group: FileGroup, wanted: OrderRanges): number => {
+ *  `bestSoFar` when no file there is better. */
+const findBestRank = (params: {
+  group: FileGroup
+  wanted: OrderRanges
+  bestSoFar: number
+}): number => {
+  const { group, wanted, bestSoFar } = params
+
+  if (group.bestRank >= bestSoFar) return bestSoFar
+
   const mayHoldWantedFile =
     group.pathStart < wanted.pathEnd &&
     wanted.pathStart < group.pathEnd &&
     group.endingStart < wanted.endingEnd &&
     wanted.endingStart < group.endingEnd
 
-  if (!mayHoldWantedFile) return Infinity
+  if (!mayHoldWantedFile) return bestSoFar
 
   const everyFileIsWanted =
     wanted.pathStart <= group.pathStart &&
@@ -158,7 +166,8 @@ const findBestRank = (group: FileGroup, wanted: OrderRanges): number => {
   if (everyFileIsWanted || !group.halves) return group.bestRank
 
   const [first, second] = group.halves
-  return Math.min(findBestRank(first, wanted), findBestRank(second, wanted))
+  const bestInFirst = findBestRank({ group: first, wanted, bestSoFar })
+  return findBestRank({ group: second, wanted, bestSoFar: bestInFirst })
 }
 
 /** Reverses a text's UTF-16 units. Splitting an emoji is harmless, because
@@ -171,9 +180,9 @@ const reverseText = (text: string): string => text.split("").reverse().join("")
 type EndingQuery = { pathEnding: string; sourceFolder: string }
 
 /** Builds the lookup over every file of one name, and takes a query in the
- *  compared form. A query visits few of the groups, about the square root of
- *  the number of files at most. The groups depend on the files alone, so no set
- *  of links can make them grow. */
+ *  compared form. The groups a query visits grow with the square root of the
+ *  number of files at most. The groups depend on the files alone, so no set of
+ *  links can make them grow. */
 const createSharedNameLookup = (
   files: readonly LinkableFile[],
 ): ((query: EndingQuery) => string | null) => {
@@ -217,13 +226,13 @@ const createSharedNameLookup = (
   return ({ pathEnding, sourceFolder }) => {
     const endings = findPrefixRange(backwardsPaths, reverseText(pathEnding))
     const findBestFile = (paths: IndexRange): LinkableFile | undefined => {
-      const bestRank = findBestRank(allFiles, {
+      const wanted = {
         pathStart: paths.start,
         pathEnd: paths.end,
         endingStart: endings.start,
         endingEnd: endings.end,
-      })
-      return filesByRank[bestRank]
+      }
+      return filesByRank[findBestRank({ group: allFiles, wanted, bestSoFar: Infinity })]
     }
 
     // The folder's text has no "/" after it: Obsidian also puts `Trips 2024/`

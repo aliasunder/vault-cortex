@@ -146,12 +146,13 @@ type LinkGrammar = "wikilink" | "markdown"
 
 // ── Target classification + construction ────────────────────────
 
-/** Whether a link's text carries the extension of the file it reaches, in any
- *  letter case and accent form. Every text carries an empty extension. */
+/** Whether a link writes the whole name of the file it reaches, extension
+ *  included, in any letter case and accent form. `[[photo.png]]` does not when
+ *  it reaches `photo.png.webp`. */
 const carriesExtension = (params: { rawTarget: string; resolvedPath: string }): boolean => {
   const { rawTarget, resolvedPath } = params
-  const extension = posix.extname(resolvedPath)
-  return links.foldLinkText(rawTarget).endsWith(links.foldLinkText(extension))
+  const writtenName = links.foldLinkText(posix.basename(rawTarget))
+  return writtenName === links.foldLinkText(posix.basename(resolvedPath))
 }
 
 const startsWithStep = (rawTarget: string): boolean => {
@@ -283,17 +284,20 @@ const TARGET_START = /^(?:\/|(?:\.\.?\/)+)/
  *  name, and the folders it writes, in their own letter case, so the rename
  *  leaves it as it is. Accents count as written either way: for
  *  `Assets/photo.png`, `photo.png`, `/Assets/photo.png` and
- *  `../Assets/photo.png` pass; `Photo.PNG` and `assets/photo.png` do not. */
+ *  `../Assets/photo.png` pass; `Photo.PNG` and `assets/photo.png` do not.
+ *  A link that wrote the old name with its extension (`carriedExtension`) must
+ *  write the new extension too: `photo.jpg` does not pass for `photo.jpg.webp`. */
 const linkWritesNewNameExactly = (params: {
   rawTarget: string
   newTargetPath: string
+  carriedExtension: boolean
 }): boolean => {
-  const { rawTarget, newTargetPath } = params
+  const { rawTarget, newTargetPath, carriedExtension } = params
   const writtenPath = rawTarget.replace(TARGET_START, "")
-  const extension = carriesExtension({ rawTarget, resolvedPath: newTargetPath })
-    ? ""
-    : posix.extname(newTargetPath)
-  return toComposedUnicode(newTargetPath).endsWith(toComposedUnicode(`${writtenPath}${extension}`))
+  const pathWithExtension = `${writtenPath}${posix.extname(newTargetPath)}`
+  const spellings = carriedExtension ? [writtenPath] : [writtenPath, pathWithExtension]
+  const composedNewPath = toComposedUnicode(newTargetPath)
+  return spellings.some((spelling) => composedNewPath.endsWith(toComposedUnicode(spelling)))
 }
 
 /** Whether a link that named its target by a `./` or `../` path still does
@@ -319,8 +323,9 @@ const relativePathStillNamesTarget = (params: {
 }
 
 /** Returns the replacement target for one link, or null to leave it unchanged.
- *  Null when unresolved, still pointing at the right path, not affected, or
- *  when no spelling reaches the target from the new location. A target
+ *  Null when unresolved, still pointing at the right path, not affected, left
+ *  to a note that takes its name, or when no spelling reaches the target from
+ *  the new location. A target
  *  matching both a note and an asset resolves to the note. Only a link to the
  *  moved path follows the move. A link to any other file is rewritten only when
  *  its source note moves, or when the moved file would take it: a `real.md`
@@ -399,7 +404,12 @@ const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): stri
       newSourcePath: context.newSourcePath,
       desiredTarget,
     }) &&
-    (!mustWriteNewName || linkWritesNewNameExactly({ rawTarget, newTargetPath: desiredTarget }))
+    (!mustWriteNewName ||
+      linkWritesNewNameExactly({
+        rawTarget,
+        newTargetPath: desiredTarget,
+        carriedExtension: carriesResolvedExtension,
+      }))
 
   if (staysAsWritten) return null
 
@@ -422,8 +432,8 @@ const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): stri
 
   return buildReplacementTarget({
     grammar,
-    // Such a link has the basename form when its steps end at the vault root
-    // and its target is in another folder.
+    // Such a link has the basename form when the resolver found its target by
+    // searching the vault, not at the path its steps name.
     form: writesRelativeStart ? "relative" : form,
     desiredTarget,
     newSourcePath: context.newSourcePath,

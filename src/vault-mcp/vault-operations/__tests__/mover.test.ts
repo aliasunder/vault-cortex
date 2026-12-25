@@ -6690,6 +6690,49 @@ describe("a move among files that share a name", () => {
   })
 })
 
+describe("a rename that adds or removes a file's last extension", () => {
+  it.each([
+    {
+      label: "photo.jpg to photo.jpg.webp",
+      oldPath: "a/photo.jpg",
+      newPath: "a/photo.jpg.webp",
+      written: "![[photo.jpg]] and [x](a/photo.jpg)\n",
+      expected: "![[photo.jpg.webp]] and [x](a/photo.jpg.webp)\n",
+    },
+    {
+      label: "LICENSE to LICENSE.txt",
+      oldPath: "LICENSE",
+      newPath: "LICENSE.txt",
+      written: "[[LICENSE]] and [x](LICENSE)\n",
+      expected: "[[LICENSE.txt]] and [x](LICENSE.txt)\n",
+    },
+    {
+      label: "photo.jpg.webp to photo.jpg",
+      oldPath: "a/photo.jpg.webp",
+      newPath: "a/photo.jpg",
+      written: "![[photo.jpg.webp]] and [x](a/photo.jpg.webp)\n",
+      expected: "![[photo.jpg]] and [x](a/photo.jpg)\n",
+    },
+  ])(
+    "rewrites the links that write the whole name: $label",
+    async ({ oldPath, newPath, written, expected }) => {
+      const { writeFixture, writeBytes, moveFile, readNote } = setupVault()
+      await writeBytes(oldPath, BINARY_BYTES)
+      await writeFixture("s.md", written)
+
+      const result = await moveFile({ oldPath, newPath })
+
+      expect(await readNote("s.md")).toBe(expected)
+      expect(result).toEqual({
+        moved_to: newPath,
+        links_updated: 2,
+        updated_notes: ["s.md"],
+        pruned_empty_folders: 0,
+      })
+    },
+  )
+})
+
 describe("links that write where their path starts", () => {
   // Obsidian reads a link that holds ":" as a URL unless it starts with "./"
   // or "../". Here the steps end at the vault root, and the note is found in
