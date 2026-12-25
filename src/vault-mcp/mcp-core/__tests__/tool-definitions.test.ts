@@ -12,9 +12,10 @@ import { z } from "zod"
 import { computeEnabledToolNames, registerTools } from "../tool-definitions.js"
 import { TOOL_NAMES, TOOL_REGISTRY } from "../tool-registry.js"
 import { loadConfig } from "../../config.js"
-import { McpServer } from "@modelcontextprotocol/server"
+import { McpServer, type ToolAnnotations } from "@modelcontextprotocol/server"
 import { createSearchIndex } from "../../search/search-index.js"
 import type { SearchIndex } from "../../search/search-index.js"
+import { isRegistrationCall, type RegistrationCall } from "./helpers/registration-call.js"
 import { stubSearchIndex } from "./helpers/stub-search-index.js"
 import { recordingLogger, type LogCall } from "../prompts/__tests__/prompt-test-harness.js"
 import { assetOperations } from "../../vault-operations/asset-operations.js"
@@ -71,9 +72,9 @@ type RegisterToolCall = [
     title?: string
     description?: string
     inputSchema?: z.ZodObject<Record<string, z.ZodType>>
-    annotations?: Record<string, boolean>
+    annotations?: ToolAnnotations
   },
-  handler: (...args: unknown[]) => Promise<unknown>,
+  handler: RegistrationCall[2],
 ]
 
 type ToolResult = {
@@ -81,15 +82,10 @@ type ToolResult = {
   isError?: boolean
 }
 
-const isRegisterToolCall = (call: ReadonlyArray<unknown>): call is RegisterToolCall => {
-  const [name, config, handler] = call
-
-  return (
-    typeof name === "string" &&
-    typeof config === "object" &&
-    config !== null &&
-    typeof handler === "function"
-  )
+const hasZodInputSchema = (config: {
+  inputSchema?: unknown
+}): config is Pick<RegisterToolCall[1], "inputSchema"> => {
+  return config.inputSchema === undefined || config.inputSchema instanceof z.ZodObject
 }
 
 const isToolResult = (value: unknown): value is ToolResult => {
@@ -138,9 +134,13 @@ const registerToolsCaptured = (
   registerTools({ ...params, uploadLinks, server })
 
   return registerToolSpy.mock.calls.map((call) => {
-    if (!isRegisterToolCall(call))
+    if (!isRegistrationCall(call)) {
       throw new Error("registerTool was called with an unexpected shape")
-    return call
+    }
+    const [name, config, handler] = call
+
+    if (!hasZodInputSchema(config)) throw new Error(`tool ${name} has a schema that is not Zod's`)
+    return [name, config, handler]
   })
 }
 
