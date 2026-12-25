@@ -151,8 +151,8 @@ export const findEndBeforeTrailingComment = (lines: readonly string[]): number =
 
 /** Matches the line that opens a `$$` math block, and captures its run of `$`:
  *  two or more after at most three spaces, with no other `$` on the line. The
- *  body-tag parser's own pattern (MATH_BLOCK_OPENER_RE) also needs a line feed,
- *  so the two cannot be one. */
+ *  body-tag parser's own pattern (MATH_BLOCK_OPENER_RE) also needs a line feed
+ *  after the line. */
 const MATH_BLOCK_OPENER = /^ {0,3}(\$\$+)[^$]*$/
 
 const isLoneSign = (line: string): boolean => line === "=" || line === "-"

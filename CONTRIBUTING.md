@@ -470,8 +470,8 @@ answers, as the scripts below do.
 [AGENTS.md](./AGENTS.md#upgrading-pinned-dependencies) states the same rule
 for agents.
 
-Re-check the parser, the link scanner, the `%%` comment rule and the heading
-rules against Obsidian when remark-parse changes and when Obsidian ships a new release:
+Re-check the parser, the link scanner and the `%%` comment rule against
+Obsidian when remark-parse changes and when Obsidian ships a new release:
 
 1. Extract `worker.js` from the installed app:
    `npx -y @electron/asar extract "<app-dir>/obsidian-<version>.asar" <dir>`
@@ -507,16 +507,12 @@ rules against Obsidian when remark-parse changes and when Obsidian ships a new r
       and copy each `headings` and `taskLines` answer into its row.
    2. Run
       `npx vitest run src/vault-mcp/obsidian-markdown/__tests__/headings.test.ts src/vault-mcp/obsidian-markdown/__tests__/tasks.test.ts`
-      and fix `advanceLineState` in `lines.ts` until every comment row passes. A
-      failing test titled "reads the setext headings Obsidian reads" belongs to
-      step 7.
-7. Re-record the heading vectors:
-   1. Run `npm run oracle:body-tags -- <dir>/worker.js src/vault-mcp/obsidian-markdown/__tests__/fixtures/obsidian-heading-vectors.json`
-      and copy each `headings` answer into its row.
-   2. Run `npx vitest run src/vault-mcp/obsidian-markdown/__tests__/headings.test.ts`
-      and fix `headings.ts` until every row passes. Leave the tests titled "unlike
-      Obsidian" as they are. Their notes are written in the test file, not in the
-      vectors, and differ from Obsidian on purpose.
+      and fix `advanceLineState` in `lines.ts` until every row passes.
+
+The heading rules have vectors too, and step 6's test run checks them.
+Re-record `obsidian-heading-vectors.json` the same way, and fix a failing row
+in `headings.ts`, or in `closesMathBlock` in `lines.ts`. Leave the tests titled
+"unlike Obsidian" as they are: they differ from Obsidian on purpose.
 
 For a one-off question, `npm run oracle:body-tags -- <dir>/worker.js <inputs.json>`
 prints Obsidian's raw tags, listed names, stored links, headings and task
