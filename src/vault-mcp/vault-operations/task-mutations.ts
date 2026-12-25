@@ -1807,6 +1807,68 @@ const submittedCreateFields = ({
   }
 }
 
+/** Refuses a create call before the note is read: its text must be single
+ *  visible lines, its dates and ids ones the task line grammar can write, and it
+ *  must name at most one place for the task. */
+const assertCreateTaskParams = (params: CreateTaskParams): void => {
+  const {
+    description,
+    heading,
+    parentBlockId,
+    parentLine,
+    due,
+    scheduled,
+    start,
+    recurrence,
+    taskId,
+    dependsOn,
+    subtasks,
+  } = params
+
+  if (!description.trim()) {
+    throw new Error("description is empty")
+  }
+  if (TASK_TEXT_LINE_BREAK_PATTERN.test(description)) {
+    throw new Error("description must be a single line")
+  }
+
+  if (due) {
+    assertTaskDate(due, "due")
+  }
+  if (scheduled) {
+    assertTaskDate(scheduled, "scheduled")
+  }
+  if (start) {
+    assertTaskDate(start, "start")
+  }
+
+  if (parentBlockId && parentLine) {
+    throw new Error("parentBlockId and parentLine are mutually exclusive")
+  }
+
+  // A sub-task lives wherever its parent lives — a heading has nothing to
+  // place, so a parent and a heading are exclusive.
+  if ((parentBlockId || parentLine) && heading !== undefined) {
+    throw new Error("parent and heading are mutually exclusive")
+  }
+  if (dependsOn?.length === 0) {
+    throw new Error("dependsOn cannot be empty")
+  }
+  assertTaskIdGrammar({ taskId, dependsOn })
+  assertRecurrenceRuleGrammar(recurrence)
+  if (subtasks?.some((subtaskText) => !subtaskText.trim())) {
+    throw new Error("subtasks cannot contain an empty item")
+  }
+  if (subtasks?.some((subtaskText) => TASK_TEXT_LINE_BREAK_PATTERN.test(subtaskText))) {
+    throw new Error("subtasks items must be a single line")
+  }
+}
+
+/** Adds one task line, and the checklist lines under it, to a note:
+ *  1. Refuse bad parameters, then read the note under its write lock.
+ *  2. Refuse a block id the note or its Kanban board cannot take.
+ *  3. Find the line the task goes at (resolveNewTaskPlacement).
+ *  4. Build the lines and save the note, which refuses a task inside code. */
 const createTask = async (params: CreateTaskParams, logger: Logger): Promise<CreateTaskResult> => {
   const {
     vaultPath,
@@ -1830,45 +1892,8 @@ const createTask = async (params: CreateTaskParams, logger: Logger): Promise<Cre
     format,
   } = params
 
-  if (!description.trim()) {
-    throw new Error("description is empty")
-  }
-  if (TASK_TEXT_LINE_BREAK_PATTERN.test(description)) {
-    throw new Error("description must be a single line")
-  }
-
-  if (due) {
-    assertTaskDate(due, "due")
-  }
-  if (scheduled) {
-    assertTaskDate(scheduled, "scheduled")
-  }
-  if (start) {
-    assertTaskDate(start, "start")
-  }
-
-  if (parentBlockId && parentLine) {
-    throw new Error("parentBlockId and parentLine are mutually exclusive")
-  }
+  assertCreateTaskParams(params)
   const parentLocator = parentTaskLocatorFrom({ parentBlockId, parentLine })
-
-  // A sub-task lives wherever its parent lives — a heading has nothing to
-  // place, so a parent locator and a heading are exclusive.
-  if (parentLocator && heading !== undefined) {
-    throw new Error("parent and heading are mutually exclusive")
-  }
-  if (dependsOn?.length === 0) {
-    throw new Error("dependsOn cannot be empty")
-  }
-  assertTaskIdGrammar({ taskId, dependsOn })
-  assertRecurrenceRuleGrammar(recurrence)
-  if (subtasks?.some((subtaskText) => !subtaskText.trim())) {
-    throw new Error("subtasks cannot contain an empty item")
-  }
-  if (subtasks?.some((subtaskText) => TASK_TEXT_LINE_BREAK_PATTERN.test(subtaskText))) {
-    throw new Error("subtasks items must be a single line")
-  }
-
   const fullPath = resolveNotePath({ vaultPath, path })
 
   return withExclusiveFileLock(fullPath, async () => {
