@@ -27,10 +27,12 @@ import {
   SEARCHED_FILE_KINDS_TEXT,
 } from "./tool-description-text.js"
 
-/** Backlinks cover every kind of vault file, as Obsidian's Backlinks pane does.
- *  The index stores full file names, so a note's name without ".md" matches
- *  nothing and reads as a note with no backlinks. This check refuses such a name
- *  unless it contains a dot ("Dr. Smith"). */
+/** Obsidian's Backlinks pane covers every kind of vault file, so any extension passes.
+ *  - The index stores full file names, so a note's name without ".md" matches
+ *    nothing and reads as a note with no backlinks. This check refuses such a
+ *    name unless it contains a dot ("Dr. Smith").
+ *  - The check stays out of getBacklinks, because a file move also reads the
+ *    backlinks of a file with no extension ("LICENSE"). */
 const assertBacklinksPath = (path: string): void => {
   if (posix.extname(path)) return
   throw new Error(`path must end in a file extension, such as ".md" (received "${path}")`)
@@ -421,7 +423,10 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Newest first by the sort_
     },
   )
 
-  const folderLinkTools = formatEnabledToolList(["vault_get_backlinks", "vault_get_outgoing_links"])
+  const folderLinkTools = formatEnabledToolList([
+    TOOL_NAMES.VAULT_GET_BACKLINKS,
+    TOOL_NAMES.VAULT_GET_OUTGOING_LINKS,
+  ])
   const searchByFolderAlternativesLine = formatServedSentencesLine([
     whenToolEnabledText("vault_list_notes", "Prefer vault_list_notes when you only need paths."),
     whenToolEnabledText("vault_search", "Prefer vault_search when you have a text query."),
@@ -656,13 +661,13 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Sorted by most recently m
     },
   )
 
-  // Both link tools return an empty result for a path the index does not hold.
+  // A mistyped path gives both link tools an empty result, not an error.
   // Every path-finding tool can be dropped via DISABLED_TOOLS, so the remedy
   // falls back to checking the path itself when none is served.
   const linkPathFinders = formatEnabledToolList([
-    "vault_search",
-    "vault_list_notes",
-    "vault_list_files",
+    TOOL_NAMES.VAULT_SEARCH,
+    TOOL_NAMES.VAULT_LIST_NOTES,
+    TOOL_NAMES.VAULT_LIST_FILES,
   ])
   const linkEmptyResultRemedy = linkPathFinders
     ? `find valid paths with ${linkPathFinders}`

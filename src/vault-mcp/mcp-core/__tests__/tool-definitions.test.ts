@@ -4103,12 +4103,12 @@ describe("the link tools check the path before the index is read", () => {
   })
 
   it.each([
-    "Projects/Plan.md",
-    "Boards/roadmap.canvas",
-    "attachments/photo.png",
-    "papers/research.PDF",
-    "exports/data.csv",
-  ])("vault_get_backlinks passes %s to the index", async (path) => {
+    { label: "a note", path: "Projects/Plan.md" },
+    { label: "a canvas", path: "Boards/roadmap.canvas" },
+    { label: "an image", path: "attachments/photo.png" },
+    { label: "a PDF with an uppercase extension", path: "papers/research.PDF" },
+    { label: "a data file", path: "exports/data.csv" },
+  ])("vault_get_backlinks passes the path of $label to the index", async ({ path }) => {
     const getBacklinks = vi.fn().mockReturnValue([{ path: "Hub.md", title: "Hub", bytes: 9 }])
     const search = stubSearchIndex({ getBacklinks })
     const backlinksCall = registerWithConfig({}, { search }).find(

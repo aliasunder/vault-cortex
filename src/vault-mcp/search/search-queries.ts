@@ -1148,10 +1148,10 @@ const createDailyNoteForwardRefCheck = (params: {
 }
 
 /** Returns notes and files that link TO the given path (incoming links /
- *  backlinks), for any path the index stores as a target: a note, a canvas, an
- *  image or any other file. A canvas appears as a backlink source when a link
- *  typed in one of its text cards resolves to the path, or a file card names
- *  it. */
+ *  backlinks). The path can be a note, a canvas, an image or any other file, or
+ *  a broken link's target text. A canvas appears as a backlink source when a
+ *  link typed in one of its text cards resolves to the path, or a file card
+ *  names it. */
 export const getBacklinks = (
   context: SearchQueryContext,
   params: { path: string },
@@ -1187,8 +1187,8 @@ export const getBacklinks = (
 /** Returns notes and files that the given path links TO (outgoing links).
  *  Each entry carries a `kind` discriminator: "note" for .md targets,
  *  "file" for resolved non-markdown files (.canvas, .base, images, etc.),
- *  defaulting to "note" for unresolved (broken) links. Its tool handler
- *  limits the path to a note or a canvas (assertOutgoingLinksPath). A canvas's
+ *  defaulting to "note" for unresolved (broken) links. Only notes and canvases
+ *  have links in the index, so any other path returns an empty list. A canvas's
  *  outgoing links are the links typed in its text cards and the exact paths
  *  its file cards name.
  *  A broken link to a daily note not yet created, as
@@ -1265,9 +1265,10 @@ export const findOrphans = (
   const escapedExcludeFolders = excludeFolders.map((folder) =>
     escapeLikeWildcards(stripTrailingSlashes(folder)),
   )
-  const folderExclusionsSql = escapedExcludeFolders
-    .map(() => "AND path NOT LIKE ? || '/%' ESCAPE '\\'")
-    .join(" ")
+  const folderExclusions = Array(escapedExcludeFolders.length)
+    .fill("path NOT LIKE ? || '/%' ESCAPE '\\'")
+    .join(" AND ")
+  const whereClause = escapedExcludeFolders.length > 0 ? `AND ${folderExclusions}` : ""
 
   // Self-links (source = target) are excluded from the backlink subquery
   // so a note that only links to itself is still considered an orphan.
@@ -1275,7 +1276,7 @@ export const findOrphans = (
     SELECT ${NOTE_METADATA_COLUMNS_SQL}
     FROM notes
     WHERE path NOT IN (SELECT DISTINCT target FROM links WHERE source != target)
-      ${folderExclusionsSql}
+      ${whereClause}
     ORDER BY mtime DESC, path
     LIMIT ?
   `
