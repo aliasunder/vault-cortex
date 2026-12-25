@@ -872,17 +872,6 @@ const resolveNewTaskPlacement = ({
   }
 }
 
-/** Today's calendar date for a completion stamp; Luxon's null case is
- *  unreachable for a valid `now()`, so it throws rather than degrading. */
-const todayIsoDate = (): string => {
-  const today = DateTime.now().toISODate()
-
-  if (today === null) {
-    throw new Error("failed to determine today's date")
-  }
-  return today
-}
-
 /** One in-line edit to a task line and the `changes` entry that describes it. */
 type LineEdit = {
   apply: (taskLine: string) => string
@@ -1846,7 +1835,7 @@ const createTask = async (params: CreateTaskParams, logger: Logger): Promise<Cre
       statusRegistry,
     }
 
-    const today = todayIsoDate()
+    const today = DateTime.now().toISODate()
 
     // Every field is new on create, so each entry reads "(none) → value".
     const metadataFields: ReadonlyArray<{
@@ -2641,7 +2630,7 @@ const updateTask = async (params: UpdateTaskParams, logger: Logger): Promise<Upd
       rejectKanbanChecklistBlockIds(addSubtasks)
     }
 
-    const today = todayIsoDate()
+    const today = DateTime.now().toISODate()
     const { mutatedLine, lineChanges, deduplicatedTags } = editTaskLine({
       params,
       originalTaskLine,

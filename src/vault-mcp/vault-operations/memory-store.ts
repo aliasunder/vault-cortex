@@ -603,11 +603,6 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     bullet: string
   }): string => {
     const created = DateTime.now().toISO()
-
-    if (!created) {
-      throw new Error("DateTime.now().toISO() returned null")
-    }
-
     const frontmatter = {
       title: params.fileName,
       type: "profile",
@@ -1151,11 +1146,6 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     await mkdir(dirPath, { recursive: true })
 
     const created = DateTime.now().toISO()
-
-    if (!created) {
-      throw new Error("DateTime.now().toISO() returned null")
-    }
-
     const templates = MEMORY_TEMPLATE_SPECS.map((spec) => {
       return renderMemoryTemplate(spec, created)
     })

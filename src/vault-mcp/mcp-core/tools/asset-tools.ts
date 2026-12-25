@@ -138,15 +138,13 @@ const formatAssetWriteResult = (path: string, writeResult: AssetWriteResult): st
  *  failure, which leaves the link usable). */
 const formatUploadLink = (link: UploadLink): string => {
   const authorization = `Bearer ${link.code}`
-  const expiresAt = link.expiresAt.toISO()
 
-  if (!expiresAt) throw new Error("an upload link's expiresAt.toISO() returned null")
   return JSON.stringify(
     {
       url: link.url,
       method: "PUT",
       headers: { Authorization: authorization },
-      expires_at: expiresAt,
+      expires_at: link.expiresAt.toISO(),
       max_bytes: link.maxBytes,
       command: `curl -sS --fail-with-body --retry 3 -T '<local file>' -H 'Authorization: ${authorization}' '${link.url}'`,
     },
