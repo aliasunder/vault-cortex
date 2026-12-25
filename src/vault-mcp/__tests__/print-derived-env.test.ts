@@ -178,9 +178,17 @@ describe("print-derived-env — storage layout", () => {
 
 describe("print-derived-env — PUBLIC_URL", () => {
   it.each([
-    ["RENDER_EXTERNAL_URL", "https://x.onrender.com", "https://x.onrender.com"],
-    ["RAILWAY_PUBLIC_DOMAIN", "x.up.railway.app", "https://x.up.railway.app"],
-  ])("derives PUBLIC_URL from %s", (platformVar, platformValue, expectedUrl) => {
+    {
+      platformVar: "RENDER_EXTERNAL_URL",
+      platformValue: "https://x.onrender.com",
+      expectedUrl: "https://x.onrender.com",
+    },
+    {
+      platformVar: "RAILWAY_PUBLIC_DOMAIN",
+      platformValue: "x.up.railway.app",
+      expectedUrl: "https://x.up.railway.app",
+    },
+  ])("derives PUBLIC_URL from $platformVar", ({ platformVar, platformValue, expectedUrl }) => {
     const run = runPrinter({
       VAULT_PATH: "/vault",
       INDEX_DB_PATH: "/data/index.db",

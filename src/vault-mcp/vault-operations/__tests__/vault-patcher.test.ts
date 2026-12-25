@@ -959,13 +959,13 @@ describe("patchNote — leading-content advisory", () => {
   })
 
   it.each([
-    ["a tag line", "#project note"],
-    ["a bare tag", "#project"],
-    ["seven hashes", "####### Seven"],
-    ["a fenced heading", "```md\n## Example\n```"],
-    ["a callout", "> [!note] Hi"],
-    ["plain prose", "Just a line."],
-  ])("reports nothing when the content starts with %s", async (_label, content) => {
+    { label: "a tag line", content: "#project note" },
+    { label: "a bare tag", content: "#project" },
+    { label: "seven hashes", content: "####### Seven" },
+    { label: "a fenced heading", content: "```md\n## Example\n```" },
+    { label: "a callout", content: "> [!note] Hi" },
+    { label: "plain prose", content: "Just a line." },
+  ])("reports nothing when the content starts with $label", async ({ content }) => {
     await writeTestNote("intro.md", NOTE_WITH_INTRO)
 
     const result = await patchNote(

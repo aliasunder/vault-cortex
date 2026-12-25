@@ -452,7 +452,7 @@ ${expectedBottomRule()}`)
 
     const lines = message.split("\n")
     expect(lines[0]).toBe(expectedTopRule("Connect"))
-    expect(lines[lines.length - 1]).toBe(expectedBottomRule())
+    expect(lines.at(-1)).toBe(expectedBottomRule())
   })
 
   it("includes MCP client, Non-OAuth, and Settings section dividers", () => {
@@ -777,7 +777,7 @@ ${expectedBottomRule()}`)
 
     const lines = message.split("\n")
     expect(lines[0]).toBe(expectedTopRule("Connect"))
-    expect(lines[lines.length - 1]).toBe(expectedBottomRule())
+    expect(lines.at(-1)).toBe(expectedBottomRule())
   })
 
   it("includes MCP client, Non-OAuth, and Settings section dividers", () => {

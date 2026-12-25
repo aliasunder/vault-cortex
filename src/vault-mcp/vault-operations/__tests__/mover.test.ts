@@ -1978,7 +1978,7 @@ describe("moveNote — asset link rewriting", () => {
     const { writeFixture, moveNote, readNote } = setupVault()
     // "a/Target.md" defeats the basename fallback (shorter than
     // deep/x/Target.md), so the link must be rewritten to keep pointing at
-    // the deep note — before this fix it was left to break.
+    // the deep note; left as written, it would open the decoy.
     await writeFixture("a/Target.md", "decoy\n")
     await writeFixture("deep/x/Target.md", "content\n")
     await writeFixture("deep/x/Note.md", "See [text](Target).\n")
@@ -2989,7 +2989,7 @@ describe("moveNote — counts and summary", () => {
     expect(result).toEqual({
       moved_to: "Bar.md",
       links_updated: 25,
-      updated_notes: [...sources].sort(),
+      updated_notes: sources.toSorted(),
       pruned_empty_folders: 0,
     })
   })

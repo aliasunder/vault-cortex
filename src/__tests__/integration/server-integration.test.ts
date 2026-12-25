@@ -3463,12 +3463,12 @@ describe("trash retention sweep gating", () => {
   }, 30_000)
 
   it.each([
-    ["READONLY_MODE=true", { READONLY_MODE: "true" }],
-    ["OBSIDIAN_SYNC=true", { OBSIDIAN_SYNC: "true" }],
-    ["TRASH_RETENTION_DAYS=none", { TRASH_RETENTION_DAYS: "none" }],
+    { label: "READONLY_MODE=true", envOverrides: { READONLY_MODE: "true" } },
+    { label: "OBSIDIAN_SYNC=true", envOverrides: { OBSIDIAN_SYNC: "true" } },
+    { label: "TRASH_RETENTION_DAYS=none", envOverrides: { TRASH_RETENTION_DAYS: "none" } },
   ])(
-    "the sweep never starts under %s",
-    async (_config, envOverrides) => {
+    "the sweep never starts under $label",
+    async ({ envOverrides }) => {
       const server = await startServer(await freePort(), envOverrides)
       onTestFinished(() => server.cleanup())
       const client = await createTestClient(server.port)

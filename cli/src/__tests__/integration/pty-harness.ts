@@ -62,7 +62,7 @@ type PtyResult = {
 
 const stripAnsi = (text: string): string =>
   text.replace(
-    // eslint-disable-next-line no-control-regex
+    // eslint-disable-next-line no-control-regex -- terminal escape sequences start with ESC (\x1B), and OSC ones end with BEL (\x07)
     /\x1B\[[0-9;]*[A-Za-z]|\x1B\][^\x07]*\x07|\x1B\[[?]?[0-9;]*[a-zA-Z]/g,
     "",
   )

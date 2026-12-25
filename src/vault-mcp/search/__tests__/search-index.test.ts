@@ -10861,6 +10861,7 @@ It has multiple sentences to verify chunking works correctly.
       await writeFile(join(vaultDir, "note2.md"), "---\ntitle: Note 2\n---\nSecond note content.")
 
       const warnSpy = vi.spyOn(logger, "warn")
+      onTestFinished(() => warnSpy.mockRestore())
       const { count, embedding } = await embeddingIndex.rebuildFromVault(
         {
           vaultPath: vaultDir,
@@ -10880,7 +10881,6 @@ It has multiple sentences to verify chunking works correctly.
       })
       // Both notes attempted embedding (first failed, second succeeded)
       expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(2)
-      warnSpy.mockRestore()
     })
 
     it("embeds file content during rebuild Pass 3", async () => {

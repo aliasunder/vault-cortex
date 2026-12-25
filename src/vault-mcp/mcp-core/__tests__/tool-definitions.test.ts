@@ -1935,8 +1935,7 @@ describe("FILE_TOOLS_ENABLED=false", () => {
   it("registers exactly the non-file tools", () => {
     const disabledCalls = registerWithDisabledFileTools()
     const registeredNames = disabledCalls.map(([toolName]) => toolName)
-    expect(new Set(registeredNames)).toEqual(new Set(EXPECTED_NON_FILE_TOOLS))
-    expect(registeredNames).toHaveLength(EXPECTED_NON_FILE_TOOLS.length)
+    expect(registeredNames.toSorted()).toEqual(EXPECTED_NON_FILE_TOOLS.toSorted())
   })
 
   it("non-file tool descriptions do not reference file tools", () => {
@@ -2267,8 +2266,7 @@ describe("READONLY_MODE=true", () => {
   it(`registers exactly the ${READ_ONLY_TOOLS.length} read-only tools`, () => {
     const readOnlyCalls = registerReadOnly()
     const registeredNames = readOnlyCalls.map(([toolName]) => toolName)
-    expect(new Set(registeredNames)).toEqual(new Set(READ_ONLY_TOOLS))
-    expect(registeredNames).toHaveLength(READ_ONLY_TOOLS.length)
+    expect(registeredNames.toSorted()).toEqual(READ_ONLY_TOOLS.toSorted())
   })
 
   it("surviving tool descriptions do not reference mutating tools", () => {
@@ -2290,8 +2288,7 @@ describe("READONLY_MODE=true", () => {
       TOOL_NAMES.VAULT_MEMORY_RECALL,
     ])
     const expectedTools = READ_ONLY_TOOLS.filter((toolName) => !memoryReadTools.has(toolName))
-    expect(new Set(registeredNames)).toEqual(new Set(expectedTools))
-    expect(registeredNames).toHaveLength(expectedTools.length)
+    expect(registeredNames.toSorted()).toEqual(expectedTools.toSorted())
   })
 
   it("with FILE_TOOLS_ENABLED=false registers the read-only tools minus file tools", () => {
@@ -2299,8 +2296,7 @@ describe("READONLY_MODE=true", () => {
     const registeredNames = readOnlyCalls.map(([toolName]) => toolName)
     const fileTools = new Set<string>([TOOL_NAMES.VAULT_READ_FILE, TOOL_NAMES.VAULT_LIST_FILES])
     const expectedTools = READ_ONLY_TOOLS.filter((toolName) => !fileTools.has(toolName))
-    expect(new Set(registeredNames)).toEqual(new Set(expectedTools))
-    expect(registeredNames).toHaveLength(expectedTools.length)
+    expect(registeredNames.toSorted()).toEqual(expectedTools.toSorted())
   })
 })
 
@@ -4182,8 +4178,7 @@ describe("DISABLED_TOOLS", () => {
     const expectedNames = ALL_TOOL_NAMES.filter((toolName) => {
       return toolName !== TOOL_NAMES.VAULT_WRITE_NOTE && toolName !== TOOL_NAMES.VAULT_FIND_ORPHANS
     })
-    expect(new Set(registeredNames)).toEqual(new Set(expectedNames))
-    expect(registeredNames).toHaveLength(expectedNames.length)
+    expect(registeredNames.toSorted()).toEqual(expectedNames.toSorted())
   })
 
   it("cannot resurrect a tool another flag already hides", () => {
@@ -4195,13 +4190,11 @@ describe("DISABLED_TOOLS", () => {
     const nonMemoryNames = TOOL_REGISTRY.filter((entry) => entry.group !== "memory").map(
       (entry) => entry.name,
     )
+    // The flag already hides the whole memory group, so the overlap adds nothing.
     expect(registeredNames.toSorted()).toEqual(nonMemoryNames.toSorted())
-    // The whole 5-tool memory group is flag-hidden; the overlap adds nothing.
-    expect(registeredCalls).toHaveLength(ALL_TOOL_NAMES.length - 5)
   })
 
   it("composes with READONLY_MODE — subtracts a read tool from the read-only surface", () => {
-    const readOnlyCalls = registerWithConfig({ READONLY_MODE: "true" })
     const subtractedCalls = registerWithConfig({
       READONLY_MODE: "true",
       DISABLED_TOOLS: "vault_search",
@@ -4210,7 +4203,6 @@ describe("DISABLED_TOOLS", () => {
     expect(subtractedNames.toSorted()).toEqual(
       READ_ONLY_TOOLS.filter((toolName) => toolName !== TOOL_NAMES.VAULT_SEARCH).toSorted(),
     )
-    expect(subtractedCalls).toHaveLength(readOnlyCalls.length - 1)
   })
 
   it("disabling every tool of a group registers none of that group", () => {
@@ -4223,7 +4215,6 @@ describe("DISABLED_TOOLS", () => {
         toolName !== TOOL_NAMES.VAULT_READ_FILE && toolName !== TOOL_NAMES.VAULT_LIST_FILES,
     )
     expect(registeredNames.toSorted()).toEqual(remainingNames.toSorted())
-    expect(registeredCalls).toHaveLength(ALL_TOOL_NAMES.length - 2)
   })
 
   it("a disabled tool disappears from availability-keyed cross-references", () => {

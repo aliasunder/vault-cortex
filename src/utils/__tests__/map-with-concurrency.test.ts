@@ -29,7 +29,7 @@ describe("mapWithConcurrency", () => {
       },
     })
 
-    expect(seen.sort()).toEqual([1, 2, 3])
+    expect(seen.toSorted()).toEqual([1, 2, 3])
   })
 
   it("returns an empty array and never calls the mapper for empty input", async () => {
