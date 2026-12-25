@@ -7084,9 +7084,7 @@ describe("rebuildFromVault", () => {
     ).toBe(0)
   })
 
-  it("resolves a case-differing asset target through the suffix tier's letter-case fold", async () => {
-    // The stored path differs from the link target only in case, so only the
-    // path-suffix tier, which folds letter case in its first pass, matches it.
+  it("resolves a file link whose name differs from the file only in letter case", async () => {
     await mkdir(join(vaultDir, "photos"), { recursive: true })
     await writeFile(join(vaultDir, "source.md"), "# Source\n\n![[sunset.png]]\n", "utf8")
     await writeFile(join(vaultDir, "photos", "Sunset.png"), "binary", "utf8")
@@ -7871,10 +7869,9 @@ describe("forward reference resolution", () => {
   })
 
   it("keeps a ../ forward reference unresolved past a same-basename note in another folder", () => {
-    // A ../ target resolves only through the relative tier (exact membership of
-    // the path computed from the link's source), so a same-basename note
-    // elsewhere must neither capture the link nor evict it from the unresolved
-    // set before the intended target exists.
+    // A ../ target whose steps end in a folder names one path from there, so a
+    // same-basename note elsewhere must neither capture the link nor evict it
+    // from the unresolved set before the intended target exists.
     index.upsertNote(
       withBodyTags({
         filePath: "Areas/Work/early.md",
@@ -10242,8 +10239,8 @@ describe("file targets written with extensions", () => {
 
   it("prefers a full-filename match over a multi-dot stem match", () => {
     // "photo.png.canvas" strips to base_path "photo.png" — the same text as
-    // the target — so the stem tiers would hit it. The full-filename family
-    // must win: the target names an actual .png that exists elsewhere.
+    // the target — so the lookup without extensions would hit it. The full
+    // file name must win: the target names an actual .png that exists elsewhere.
     index.upsertNonMdFile("photo.png.canvas", 100)
     index.upsertNonMdFile("a/photo.png", 100)
     index.upsertNote(
@@ -10274,7 +10271,7 @@ describe("file targets written with extensions", () => {
   it("falls back to a multi-dot stem match when no full-filename match exists", () => {
     // With only photo.png.canvas in the vault, [[photo.png]] still resolves
     // via its stem — the same matching that gives [[Trip Route]] →
-    // Trip Route.canvas. The stem tiers are a fallback, not dead code.
+    // Trip Route.canvas.
     index.upsertNonMdFile("photo.png.canvas", 100)
     index.upsertNote(
       withBodyTags({

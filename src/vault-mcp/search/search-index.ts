@@ -1276,8 +1276,9 @@ export const createSearchIndex = (
 
   // ── Non-markdown file awareness ────────────────────────────────
   //
-  // Obsidian resolves extensionless wikilinks (e.g. [[Trip Route]]) against
-  // ALL vault files, not just .md. The non_md_files table tracks non-markdown
+  // Extensionless wikilinks (e.g. [[Trip Route]]) resolve against ALL vault
+  // files, not just .md, although Obsidian leaves one that names no note
+  // broken. The non_md_files table tracks non-markdown
   // file paths so unresolved link targets can be checked against it before
   // being counted as broken. Populated during rebuildFromVault, maintained
   // incrementally by the file watcher.
@@ -1678,11 +1679,11 @@ export const createSearchIndex = (
   const getLinksNaming = (
     params: { path: string },
     logger: Logger,
-  ): Pick<StoredLink, "source" | "linkText">[] => {
+  ): { source: string; rawTarget: string }[] => {
     const linksNamingPath = selectLinksNaming(params.path).map(({ source, linkText }) => {
-      return { source, linkText }
+      return { source, rawTarget: linkText }
     })
-    logger.debug("read links by file name", { path: params.path, count: linksNamingPath.length })
+    logger.info("read links by file name", { path: params.path, count: linksNamingPath.length })
     return linksNamingPath
   }
 
