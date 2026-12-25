@@ -5,15 +5,18 @@ import { stripLeadingBom } from "./frontmatter.js"
 import { links } from "./links.js"
 
 /**
- * Linearizes an Obsidian .canvas file (JSON Canvas 1.0 —
- * https://jsoncanvas.org) into a readable markdown rendition.
+ * Reads and edits the text of an Obsidian .canvas file (JSON Canvas 1.0 —
+ * https://jsoncanvas.org). It renders the canvas as readable markdown, extracts
+ * and rewrites the links its cards hold, and checks its top-level shape.
+ * Obsidian calls nodes "cards": a text card is a `text` node, and a file card
+ * is a `file` node.
  *
- * Why this exists: a canvas file is meaning buried in presentation. Its
- * content (card text, file references) and relationships (grouping,
- * labeled edges) are scattered through coordinate records and joined by
- * opaque node ids — a reader consuming the raw JSON spends most of its
- * attention on `x`/`y`/`width`/`height` noise and mental id-joins. This
- * transform keeps exactly what carries meaning and re-expresses it as
+ * The rendition exists because a canvas file is meaning buried in
+ * presentation. Its content (card text, file references) and relationships
+ * (grouping, labeled edges) are scattered through coordinate records and
+ * joined by opaque node ids — a reader consuming the raw JSON spends most of
+ * its attention on `x`/`y`/`width`/`height` noise and mental id-joins. The
+ * rendition keeps exactly what carries meaning and re-expresses it as
  * document structure: spatial grouping becomes heading nesting (up to a size
  * limit, see CANVAS_GROUP_PAIR_LIMIT), canvas position becomes reading order
  * (top-to-bottom, left-to-right), and edges become an `A → B (label)` list
@@ -27,13 +30,13 @@ import { links } from "./links.js"
  * purpose-built for model reading, where token economy and explicit
  * relationships matter more than layout.
  *
- * Lenient by design: real Obsidian canvases carry extra properties and
- * occasionally partial entries, so unknown props are ignored and entries
- * missing their required fields are skipped rather than thrown.
+ * Reading nodes and edges is lenient by design. Real Obsidian canvases carry
+ * extra properties and occasionally partial entries, so unknown props are
+ * ignored and entries missing their required fields are skipped rather than
+ * thrown.
  *
- * The module also extracts and rewrites the links a canvas holds, for the
- * search index and the mover. Obsidian calls nodes "cards": a text card
- * is a `text` node, and a file card is a `file` node.
+ * The search index and the mover use the links, and the shape check runs when
+ * a caller writes a whole canvas.
  */
 
 /** The JSON Canvas 1.0 node shape this module reads. parseNode drops every
