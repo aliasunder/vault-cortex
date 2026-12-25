@@ -100,6 +100,23 @@ const getComposedPaths = createComparablePathsCache(composeAccents)
 
 const getFoldedPaths = createComparablePathsCache(foldCase)
 
+// A stem folds without its extension, as the target it is compared with does.
+const getComposedStems = createComparablePathsCache((path) => composeAccents(stripExtension(path)))
+
+const getFoldedStems = createComparablePathsCache((path) => foldCase(stripExtension(path)))
+
+const getComparableStems = (
+  paths: readonly string[],
+  letterCase: LetterCase,
+): readonly ComparablePath[] => {
+  switch (letterCase) {
+    case "exact":
+      return getComposedStems(paths)
+    case "folded":
+      return getFoldedStems(paths)
+  }
+}
+
 const getComparablePaths = (
   paths: readonly string[],
   letterCase: LetterCase,
@@ -261,6 +278,10 @@ const resolveAssetInLetterCase = (params: {
   const findPathsWhere = (comparablePathMatches: (comparablePath: string) => boolean): string[] => {
     return findStoredPathsWhere(comparablePaths, comparablePathMatches)
   }
+  const comparableStems = getComparableStems(allAssetPaths, letterCase)
+  const findStemsWhere = (comparableStemMatches: (comparableStem: string) => boolean): string[] => {
+    return findStoredPathsWhere(comparableStems, comparableStemMatches)
+  }
 
   // ── Full-filename family: exact → relative → path suffix ──
 
@@ -295,18 +316,14 @@ const resolveAssetInLetterCase = (params: {
   // ── Stem family: exact → relative → suffix/basename ──
 
   const exactStemMatch = shortestOf(
-    findPathsWhere(
-      (comparableAssetPath) => stripExtension(comparableAssetPath) === comparableTarget,
-    ),
+    findStemsWhere((comparableStem) => comparableStem === comparableTarget),
   )
 
   if (exactStemMatch) return exactStemMatch
 
   if (comparableRelativeTarget) {
     const relativeStemMatch = shortestOf(
-      findPathsWhere(
-        (comparableAssetPath) => stripExtension(comparableAssetPath) === comparableRelativeTarget,
-      ),
+      findStemsWhere((comparableStem) => comparableStem === comparableRelativeTarget),
     )
 
     if (relativeStemMatch) return relativeStemMatch
@@ -320,19 +337,14 @@ const resolveAssetInLetterCase = (params: {
   if (target.includes("/")) {
     if (!runsSuffixTiers) return null
 
-    // Folding keeps every "." and "/", so stripping the extension from the
-    // folded path gives the folded stem.
     return shortestOf(
-      findStoredPathsWhere(foldedAssetPaths, (foldedPath) => {
-        return stripExtension(foldedPath).endsWith(foldedTargetSuffix)
+      findStoredPathsWhere(getFoldedStems(allAssetPaths), (foldedStem) => {
+        return foldedStem.endsWith(foldedTargetSuffix)
       }),
     )
   }
   return shortestOf(
-    findPathsWhere(
-      (comparableAssetPath) =>
-        stripExtension(posix.basename(comparableAssetPath)) === comparableTarget,
-    ),
+    findStemsWhere((comparableStem) => posix.basename(comparableStem) === comparableTarget),
   )
 }
 

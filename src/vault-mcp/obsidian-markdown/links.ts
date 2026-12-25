@@ -1450,11 +1450,10 @@ const buildOnFirstCall = <Built>(build: () => Built): (() => Built) => {
  *  nothing, so a link that resolves with its own letter case keeps its target. */
 type LetterCase = "exact" | "folded"
 
-/** A stored path beside its comparable path, the form pathForComparison gives
- *  it for one pass. A lookup's form is what its `toForm` derives from the comparable
- *  path: the path itself, the path without its extension, or the file name
- *  without its extension. */
-type ComparablePath = { storedPath: string; comparablePath: string }
+/** A stored path beside the form of it that one lookup compares: the path
+ *  itself, the path without its extension, or the file name without its
+ *  extension, each through pathForComparison. */
+type FormedPath = { storedPath: string; form: string }
 
 /** The shortest stored path whose form equals `form`, or null. */
 type FormLookup = (form: string) => string | null
@@ -1466,16 +1465,10 @@ type SuffixLookup = (formSuffix: string) => string | null
 
 /** Builds a map from each form of a list's paths to the shortest stored path
  *  with that form, on the first lookup. */
-const createFormLookup = (params: {
-  getComparablePaths: () => readonly ComparablePath[]
-  toForm: (comparablePath: string) => string
-}): FormLookup => {
-  const { getComparablePaths, toForm } = params
-
+const createFormLookup = (getFormedPaths: () => readonly FormedPath[]): FormLookup => {
   const getShortestPathByForm = buildOnFirstCall(() => {
     const shortestPathByForm = new Map<string, string>()
-    for (const { storedPath, comparablePath } of getComparablePaths()) {
-      const form = toForm(comparablePath)
+    for (const { storedPath, form } of getFormedPaths()) {
       const shortestPathSoFar = shortestPathByForm.get(form)
       // Most forms belong to one path, so the comparison, which measures both
       // paths, runs only when a second path shares the form.
@@ -1569,17 +1562,9 @@ const getLastSegment = (form: string): string => form.slice(form.lastIndexOf("/"
  *    suffix tree's root;
  *  - every lookup then walks one node per folder segment of the suffix, so a
  *    lookup's walk does not grow with the list. */
-const createSuffixLookup = (params: {
-  getComparablePaths: () => readonly ComparablePath[]
-  toForm: (comparablePath: string) => string
-}): SuffixLookup => {
-  const { getComparablePaths, toForm } = params
-
+const createSuffixLookup = (getFormedPaths: () => readonly FormedPath[]): SuffixLookup => {
   const getPathsByLastSegment = buildOnFirstCall(() => {
-    const formedPaths = getComparablePaths().map(({ storedPath, comparablePath }) => {
-      return { storedPath, form: toForm(comparablePath) }
-    })
-    return Map.groupBy(formedPaths, ({ form }) => getLastSegment(form))
+    return Map.groupBy(getFormedPaths(), ({ form }) => getLastSegment(form))
   })
   const rootsByLastSegment = new Map<string, SuffixNode>()
 
@@ -1656,31 +1641,38 @@ const pathForComparison = (path: string, letterCase: LetterCase): string => {
   }
 }
 
-/** Pairs each path of a list with its comparable path in one pass, on the
- *  first call. */
-const createComparablePaths = (
-  paths: readonly string[],
-  letterCase: LetterCase,
-): (() => readonly ComparablePath[]) => {
+const keepPath = (path: string): string => path
+
+const pathToBareStem = (path: string): string => stripExtension(posix.basename(path))
+
+/** Pairs each path of a list with its form in one pass, on the first call.
+ *  `toComparedPart` runs before the fold, because a link that omits the
+ *  extension is folded without it: a "Σ" that ends the name lowercases to "ς",
+ *  and one before ".pdf" to "σ". */
+const createFormedPaths = (params: {
+  paths: readonly string[]
+  toComparedPart: (path: string) => string
+  letterCase: LetterCase
+}): (() => readonly FormedPath[]) => {
+  const { paths, toComparedPart, letterCase } = params
+
   return buildOnFirstCall(() => {
     return paths.map((storedPath) => {
-      return { storedPath, comparablePath: pathForComparison(storedPath, letterCase) }
+      return { storedPath, form: pathForComparison(toComparedPart(storedPath), letterCase) }
     })
   })
 }
 
-const keepPath = (path: string): string => path
-
-/** One letter case's note lookups, over its comparable paths. */
+/** One letter case's note lookups. */
 type NoteLookups = { pathWithForm: FormLookup; pathEndingWith: SuffixLookup }
 
 const createNoteLookups = (paths: readonly string[]): Record<LetterCase, NoteLookups> => {
   const createLookupsInLetterCase = (letterCase: LetterCase): NoteLookups => {
-    const getComparablePaths = createComparablePaths(paths, letterCase)
+    const getFormedPaths = createFormedPaths({ paths, toComparedPart: keepPath, letterCase })
 
     return {
-      pathWithForm: createFormLookup({ getComparablePaths, toForm: keepPath }),
-      pathEndingWith: createSuffixLookup({ getComparablePaths, toForm: keepPath }),
+      pathWithForm: createFormLookup(getFormedPaths),
+      pathEndingWith: createSuffixLookup(getFormedPaths),
     }
   }
 
@@ -1689,7 +1681,7 @@ const createNoteLookups = (paths: readonly string[]): Record<LetterCase, NoteLoo
 
 const getNoteLookups = createLookupsCache(createNoteLookups)
 
-/** One letter case's asset lookups, over its comparable paths. */
+/** One letter case's asset lookups. */
 type AssetLookupsInLetterCase = {
   pathWithForm: FormLookup
   pathWithStem: FormLookup
@@ -1704,37 +1696,28 @@ type AssetLookups = {
   foldedStemEndingWith: SuffixLookup
 }
 
-const pathToBareStem = (path: string): string => stripExtension(posix.basename(path))
-
 const createAssetLookups = (paths: readonly string[]): AssetLookups => {
-  const getExactPaths = createComparablePaths(paths, "exact")
-  const getFoldedPaths = createComparablePaths(paths, "folded")
+  const createLookupsInLetterCase = (letterCase: LetterCase) => {
+    const getPaths = createFormedPaths({ paths, toComparedPart: keepPath, letterCase })
+    const getStems = createFormedPaths({ paths, toComparedPart: stripExtension, letterCase })
+    const getBareStems = createFormedPaths({ paths, toComparedPart: pathToBareStem, letterCase })
 
-  const createLookupsOverComparablePaths = (
-    getComparablePaths: () => readonly ComparablePath[],
-  ): AssetLookupsInLetterCase => {
     return {
-      pathWithForm: createFormLookup({ getComparablePaths, toForm: keepPath }),
-      pathWithStem: createFormLookup({ getComparablePaths, toForm: stripExtension }),
-      pathWithBareStem: createFormLookup({ getComparablePaths, toForm: pathToBareStem }),
+      pathWithForm: createFormLookup(getPaths),
+      pathWithStem: createFormLookup(getStems),
+      pathWithBareStem: createFormLookup(getBareStems),
+      pathEndingWith: createSuffixLookup(getPaths),
+      stemEndingWith: createSuffixLookup(getStems),
     }
   }
 
+  const exact = createLookupsInLetterCase("exact")
+  const folded = createLookupsInLetterCase("folded")
+
   return {
-    inLetterCase: {
-      exact: createLookupsOverComparablePaths(getExactPaths),
-      folded: createLookupsOverComparablePaths(getFoldedPaths),
-    },
-    foldedPathEndingWith: createSuffixLookup({
-      getComparablePaths: getFoldedPaths,
-      toForm: keepPath,
-    }),
-    // Folding keeps every "." and "/" and makes no new one, so stripping the
-    // extension from the folded path gives the folded stem.
-    foldedStemEndingWith: createSuffixLookup({
-      getComparablePaths: getFoldedPaths,
-      toForm: stripExtension,
-    }),
+    inLetterCase: { exact, folded },
+    foldedPathEndingWith: folded.pathEndingWith,
+    foldedStemEndingWith: folded.stemEndingWith,
   }
 }
 

@@ -6423,6 +6423,7 @@ describe("moveFile — accented names", () => {
     { label: "another letter case", oldPath: "\u00c9clair.png", written: "\u00e9clair" },
     { label: "a decomposed spelling", oldPath: "\u00c9clair.png", written: "E\u0301clair" },
     { label: "a composed spelling", oldPath: "E\u0301clair.png", written: "\u00c9clair" },
+    { label: "capitals ending in a sigma", oldPath: "ΣΧΕΔΙΑ/ΧΑΡΤΗΣ.png", written: "ΣΧΕΔΙΑ/ΧΑΡΤΗΣ" },
   ])("rewrites links in $label of the file's name", async ({ oldPath, written }) => {
     const { writeBytes, writeFixture, moveFile, readNote } = setupVault()
     await writeBytes(oldPath, BINARY_BYTES)

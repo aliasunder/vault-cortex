@@ -1812,6 +1812,13 @@ describe("resolve", () => {
     expect(links.resolve({ target: "Caf\u00e9", allPaths })).toBe("Caf\u00e9.md")
   })
 
+  it("keeps a final sigma apart from σ in a note link, as Obsidian does", () => {
+    const allPaths = ["Λέξεις/ΟΣ.md"]
+
+    expect(links.resolve({ target: "οσ", allPaths })).toBe("Λέξεις/ΟΣ.md")
+    expect(links.resolve({ target: "ος", allPaths })).toBeNull()
+  })
+
   it("leaves a link unresolved when no note matches even with case folded", () => {
     expect(links.resolve({ target: "missing", allPaths: ["Folder/Real.md"] })).toBeNull()
   })
@@ -2085,6 +2092,17 @@ describe("resolveAsset", () => {
     ).toEqual(targets.map(() => `Menu/Sweets/${stored}.png`))
   })
 
+  it.each([
+    { label: "by path", target: "ΣΧΕΔΙΑ/ΧΑΡΤΗΣ" },
+    { label: "by path in lowercase", target: "σχεδια/χαρτης" },
+    { label: "by name in lowercase", target: "χαρτης" },
+    { label: "with its extension in lowercase", target: "χαρτησ.pdf" },
+  ])("resolves a link $label to a file name ending in a capital sigma", ({ target }) => {
+    const allAssetPaths = ["Έργα/ΣΧΕΔΙΑ/ΧΑΡΤΗΣ.pdf"]
+
+    expect(links.resolveAsset({ target, allAssetPaths })).toBe("Έργα/ΣΧΕΔΙΑ/ΧΑΡΤΗΣ.pdf")
+  })
+
   it("prefers the shorter path over one in the link's own case, for a non-ASCII letter too", () => {
     expect(
       links.resolveAsset({
@@ -2295,6 +2313,8 @@ const SEGMENT_TOKENS = [
   "é",
   "E\u0301",
   "e\u0301",
+  "ΟΣ",
+  "ος",
   "ß",
   "SS",
   "ss",
