@@ -38,6 +38,8 @@ breaking:
 - A new refusal of a call that can destroy a note or file the call does not
   name, such as creating `findings.md` beside `Findings.md`, which lets Obsidian
   Sync replace one note's text with the other's
+- A new refusal of a note, file or folder name that Obsidian allows on no
+  platform, such as one holding `:`, or that holds a control character
 - A change to anything listed under "Not covered" below
 
 ## Covered

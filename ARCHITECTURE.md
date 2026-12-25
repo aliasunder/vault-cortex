@@ -1538,6 +1538,15 @@ Docker hardening, and durability seatbelts above.
     - **The `:latest` image** can only wait 5 seconds. An Obsidian app that
       takes longer to notice can still delete the note or file on every device;
       Sync's version history is then the recovery path.
+- **Characters in a new name** (`obsidian-markdown/name-characters.ts`): each
+  tool that can add a note, file or folder checks the names it adds.
+  - **A colon or a control character is refused.** Obsidian allows a colon in a
+    name on no platform, and not every device can store a control character.
+  - **Other characters are allowed,** as in Obsidian on macOS and Linux, and the
+    result says what they limit: Windows and Android can't store `* ? " < > |`
+    in a name, and links to a name holding one of `# ^ [ ] |` may not work.
+  - **A name the vault already has is never checked,** and a move or rename may
+    keep a refused character its source path holds.
 - **Content-hash gating** (`search-index.ts`): each chunk's SHA-256 is
   saved in the same transaction as its vector, so a crash can never mark a
   chunk as embedded while its vector is missing — the gating
