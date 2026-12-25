@@ -145,7 +145,8 @@ export const createEmbedder = (settings: EmbedderSettings, logger: Logger) => {
     return computeVectors(loadedModel, [joinPrefix(queryPrefix, query)])
   }
 
-  /** A passage is any text a search can find: a note's or file's chunk, or a memory entry. */
+  /** A passage is any text a search can find: a note's or file's chunk, a memory entry, a
+   *  task or a tag. */
   const embedPassage = async (passage: string): Promise<Float32Array> => {
     const loadedModel = await modelLoader.getModel()
     return computeVectors(loadedModel, [joinPrefix(passagePrefix, passage)])

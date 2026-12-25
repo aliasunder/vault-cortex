@@ -557,7 +557,7 @@ Each row carries its attribution — note path, full parent folder, 1-based file
   - **Ranking** — a match on any query word (bm25) and the distance to every candidate's vector, fused by RRF. The vectors are few enough to scan in full, so the filters apply before ranking and nothing is cut before `limit`.
   - **No cross-encoder and no relevance floor** — scoring 20 tasks would hold the main thread for about half a second a call, and distances do not separate matches from the rest. So the result is the nearest tasks, matching or not, and carries no `total`.
   - **Defaults** — a query searches every status unless `status` is set, because a finished task left out would read as no such task.
-  - **Embedding** — runs in the background after the notes', one text at a time, so a changed note never waits for the backlog a first start or a new model leaves.
+  - **Embedding** — runs in the background, one text at a time in turn with notes and files, so a changed note never waits for the backlog a first start or a new model leaves.
 
 Four design choices shape that query surface:
 
@@ -746,8 +746,8 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 
 **Background embedding and tool calls:** model inference runs synchronously on the server's one JavaScript thread.
 
-- Before each background model call (a chunk, or a batch of 16 memory entries, `MEMORY_EMBED_BATCH_SIZE`), the job waits until no tool call or prompt is running, for at most 5 s (`BACKGROUND_EMBED_MAX_WAIT_MS`), so a tool call that outlasts that cap waits behind one model call each time the cap elapses. A tool call or prompt that arrives while a model call runs still waits for the model call to finish.
-- The index runs one note or file embedding job at a time, whether the watcher or the rebuild queued it, so when that wait times out, one of these jobs' model calls runs, not one per waiting job. The server also holds one note's or file's chunks at a time.
+- Before each background model call (a chunk, a task or tag, or a batch of 16 memory entries, `MEMORY_EMBED_BATCH_SIZE`), the job waits until no tool call or prompt is running, for at most 5 s (`BACKGROUND_EMBED_MAX_WAIT_MS`), so a tool call that outlasts that cap waits behind one model call each time the cap elapses. A tool call or prompt that arrives while a model call runs still waits for the model call to finish.
+- The index runs one embedding job at a time for notes, files, tasks and tags, whether the watcher or the rebuild queued it, so when that wait times out, one of these jobs' model calls runs, not one per waiting job. The server also holds one note's or file's chunks at a time.
 
 **Embedding pipeline:** markdown syntax is stripped before embedding (`plaintext.ts`). A short note (under 500 body words, `CHUNK_THRESHOLD_TOKENS`) stays one title-prefixed chunk, and splits like a long note only when the prefix pushes it past the chunk budget. A split that yields no fragment falls back to one whole-body chunk. A long note splits by heading in `chunker.ts`:
 

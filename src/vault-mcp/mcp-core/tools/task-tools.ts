@@ -80,7 +80,7 @@ Example: vault_list_tasks({ query: "slow search after a restart" }) — the task
 
 When to use: Finding a task by its topic, such as before creating one. Reading task status and order on one board (path + sort_by: "position"; add status: "all" to include done and cancelled cards). Also any vault-wide task triage question — "what's overdue?", "what's open per project?", "what did I finish this week?" — in one call instead of per-board reads.${listTasksAlternativesLine}
 
-Behavior: A file change takes a few seconds to appear here. No matches returns { total: 0, tasks: [] }, not an error.
+Behavior: A file change takes a few seconds to appear here. No matches returns an empty tasks array, not an error.
 
 Parameters:
 - ${queryBullet} An explicit sort_by then reorders only the tasks limit kept.
@@ -95,7 +95,7 @@ ${NOTE_EXTENSION_ERROR_ENTRY}
 ${EMPTY_TAG_ERROR_ENTRY}
 ${INDEX_ERROR_ENTRY}
 
-Returns: JSON { total, tasks }, or with query { tasks, search_mode } ("hybrid" when meaning was matched, "fts" when only words were). Every task carries path, line, status, status_char (the checkbox character, such as "x" or "/"), description, folder (the task note's parent folder), depth (0 for top-level, 1+ for sub-tasks), is_kanban_task (true when the task's note has kanban-plugin in its properties), depends_on, and tags (the arrays are [] when empty). Every other field appears only when the task has it: heading (nearest heading above the task), created/scheduled/start/due/done/cancelled dates, priority, recurrence, on_completion, task_id, block_id, parent_block_id (sub-tasks whose parent carries a ^block-id), done_lanes (Kanban boards only: the headings of the lanes whose first line is **Complete**), and subtask_progress ({ done, total } over the task's DIRECT checklist children; done counts status "done" only, a cancelled child counts toward total, and the counts ignore the query's filters).`,
+Returns: JSON { total, tasks }, or with query { tasks, search_mode } ("hybrid" when meaning was matched, "fts" when only words were). Every task carries path, line, status, status_char (the checkbox character, such as "x" or "/"), description, folder (the task note's parent folder), depth (0 for top-level, 1+ for sub-tasks), is_kanban_task (true when the task's note is a Kanban board), depends_on, and tags (the arrays are [] when empty). Every other field appears only when the task has it: heading (nearest heading above the task), created/scheduled/start/due/done/cancelled dates, priority, recurrence, on_completion, task_id, block_id, parent_block_id (sub-tasks whose parent carries a ^block-id), done_lanes (Kanban boards only: the headings of the lanes whose first line is **Complete**), and subtask_progress ({ done, total } over the task's DIRECT checklist children; done counts status "done" only, a cancelled child counts toward total, and the counts ignore the query's filters).`,
       inputSchema: {
         query: z.string().min(1).optional().describe("Topic to find tasks by, in natural language"),
         status: z
@@ -154,7 +154,7 @@ Returns: JSON { total, tasks }, or with query { tasks, search_mode } ("hybrid" w
           .min(1)
           .optional()
           .describe(
-            "Max results (default 50, or 20 with query); total always reports the full match count",
+            "Max results (default 50, or 20 with query); without query, total reports the full match count",
           ),
         sort_by: z
           .enum([

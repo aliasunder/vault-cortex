@@ -2307,11 +2307,11 @@ export const createSearchIndex = (
     return Buffer.from(embedding.buffer, embedding.byteOffset, embedding.byteLength)
   }
 
-  // The note or file embedding job queued last. Reassigned as each job joins,
+  // The embedding job queued last. Reassigned as each job joins,
   // so `let`.
   let lastEmbeddingJob: Promise<unknown> = Promise.resolve()
 
-  /** Runs a note or file embedding job after the previous one settles, whatever
+  /** Runs a note, file, task or tag embedding job after the previous one settles, whatever
    *  its outcome, and returns the job's own result or rejection.
    *  - Jobs for different paths take turns, so the server holds one note's or
    *    file's chunks at a time.
