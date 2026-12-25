@@ -214,6 +214,29 @@ describe("task indexing lifecycle", () => {
     expect(boardTasks.every((entry) => entry.is_kanban_task === true)).toBe(true)
   })
 
+  it.each([
+    { label: "false", propertyValue: "false" },
+    { label: "0", propertyValue: "0" },
+    { label: "an empty string", propertyValue: '""' },
+    { label: "empty", propertyValue: "" },
+  ])("marks tasks as is_kanban_task false when kanban-plugin is $label", ({ propertyValue }) => {
+    const index = createTestIndex()
+    index.upsertNote(
+      withBodyTags({
+        filePath: "notes.md",
+        rawContent: `---\nkanban-plugin: ${propertyValue}\n---\n\n- [ ] A task`,
+        fileStat: testStat(1000),
+      }),
+      logger,
+    )
+
+    const result = index.listTasks({}, logger)
+
+    expect(result.tasks.map((entry) => [entry.description, entry.is_kanban_task])).toEqual([
+      ["A task", false],
+    ])
+  })
+
   it("marks tasks from plain notes as is_kanban_task false", () => {
     const result = indexWithBoardAndPlain().listTasks({ status: "all" }, logger)
     const plainTasks = result.tasks.filter((entry) => entry.path === "Inbox/notes.md")

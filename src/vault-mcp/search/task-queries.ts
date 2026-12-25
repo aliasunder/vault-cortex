@@ -249,8 +249,9 @@ const readTaskEntries = (
     limit: number
   },
 ): TaskEntry[] => {
-  // Kanban detection: notes with kanban-plugin in frontmatter are Kanban boards,
-  // so their tasks need lane moves (not checkbox toggles) to complete.
+  // Kanban detection: a note is a Kanban board when its kanban-plugin property is
+  // truthy, the plugin's own test, so false, 0, "" and an empty property are not
+  // boards. A board's tasks need lane moves (not checkbox toggles) to complete.
   // The children join aggregates each task's DIRECT children over the whole
   // tasks table — deliberately outside the WHERE, so a card's checklist
   // progress is unaffected by the query's filters. The group key
@@ -264,8 +265,7 @@ const readTaskEntries = (
            t.depth, t.parent_line, t.parent_block_id,
            COALESCE(children.subtask_done, 0) AS subtask_done,
            COALESCE(children.subtask_total, 0) AS subtask_total,
-           CASE WHEN json_extract(n.properties, '$.kanban-plugin') IS NOT NULL
-                THEN 1 ELSE 0 END AS is_kanban_task,
+           COALESCE(json_extract(n.properties, '$.kanban-plugin') NOT IN (0, ''), 0) AS is_kanban_task,
            n.kanban_done_lanes
     FROM tasks t
     JOIN notes n ON n.path = t.note_path
