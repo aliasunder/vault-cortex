@@ -80,6 +80,7 @@ describe("formatNoteMetadata", () => {
     { label: "a title that is not text", properties: { title: 2024 } },
     { label: "a type that is a list", properties: { type: ["meeting", "1:1"] } },
     { label: "a created value that is not a date", properties: { created: "next week" } },
+    { label: "a created epoch number", properties: { created: 1710000000000 } },
     { label: "an empty created text", properties: { created: "" } },
   ])("shows $label, which its own field could not use", ({ properties }) => {
     const formatted = formatNoteMetadata(noteMetadata({ properties }))

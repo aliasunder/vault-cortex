@@ -1240,6 +1240,7 @@ describe("upsertNote", () => {
     { label: "a comma before the time", created: "2026-01-15, 10:30" },
     { label: "a space before an hour with no minutes", created: "2026-01-15 10" },
     { label: "a month with no day before the time", created: "2026-01 10:30" },
+    { label: "an epoch number", created: "1710000000000" },
     { label: "a time with no date", created: "10:30" },
     { label: "an hour and a zone with no date", created: "10Z" },
     { label: "a time written as four digits and a zone", created: "1030Z" },
