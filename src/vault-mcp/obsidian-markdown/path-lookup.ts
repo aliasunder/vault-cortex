@@ -11,6 +11,7 @@
  *  best file that is in one range of each order. */
 
 import { compareByUtf8Bytes } from "../../utils/compare-utf8-bytes.js"
+import { findFirstIndex } from "../../utils/find-first-index.js"
 import { toComposedUnicode } from "../../utils/to-composed-unicode.js"
 
 /** The form in which paths are compared. Letter case and the way an accent is
@@ -52,21 +53,6 @@ const compareText = (left: string, right: string): number => {
 
 /** A range of list indexes; `end` is the first index after it. */
 type IndexRange = { start: number; end: number }
-
-/** The first index below `count` that `isReached` accepts, or `count`. From
- *  that index on, `isReached` must accept every index. */
-const findFirstIndex = (count: number, isReached: (index: number) => boolean): number => {
-  // The answer lies from `low` to `high`; each step halves the distance.
-  let low = 0
-  let high = count
-  while (low < high) {
-    const middle = Math.floor((low + high) / 2)
-
-    if (isReached(middle)) high = middle
-    else low = middle + 1
-  }
-  return low
-}
 
 /** Where the texts that start with `prefix` are in a list in compareText
  *  order. They are neighbours, so the range ends at the first text from

@@ -6668,26 +6668,6 @@ describe("a move among files that share a name", () => {
       pruned_empty_folders: 0,
     })
   })
-
-  it("moves the note although the index still lists a deleted note's link to its new name", async () => {
-    const { writeFixture, moveNote, readNote } = setupVault()
-    await writeFixture("m/real.md", "# Linked\n")
-    await writeFixture("z/q/real.md", "# Moved\n")
-
-    const result = await moveNote({
-      oldPath: "z/q/real.md",
-      newPath: "p/x/q/real.md",
-      linksNamingDestination: [{ source: "p/deleted.md", rawTarget: "real" }],
-    })
-
-    expect(await readNote("p/x/q/real.md")).toBe("# Moved\n")
-    expect(result).toEqual({
-      moved_to: "p/x/q/real.md",
-      links_updated: 0,
-      updated_notes: [],
-      pruned_empty_folders: 0,
-    })
-  })
 })
 
 describe("a rename that adds or removes a file's last extension", () => {

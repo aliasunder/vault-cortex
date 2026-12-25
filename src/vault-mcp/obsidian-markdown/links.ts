@@ -80,9 +80,9 @@ const replaceNoBreakSpaces = (text: string): string => {
   return replaceAllInBatches({ text, pattern: NO_BREAK_SPACES, replacement: () => " " })
 }
 
-/** A link that starts in the linking note's folder (`./`) or its parent
- *  (`../`), which Obsidian keeps as a vault link even when it holds a `:`. */
-const RELATIVE_LINK_START = /^\.\.?\//
+/** Matches the `./` and `../` steps a target starts with. Obsidian keeps a link
+ *  that has them as a vault link even when it holds a `:`. */
+const LEADING_STEPS = /^(?:\.\.?\/)+/
 
 /** JavaScript's line terminators: LF, CR, the line separator (U+2028) and
  *  the paragraph separator (U+2029). */
@@ -375,7 +375,7 @@ const readStoredTarget = (params: {
   const storedLink = replaceNoBreakSpaces(decodedLink).trim()
   // Obsidian checks how the link starts before percent-decoding and trimming, so
   // `%2E%2E/a:b.md` and `< ../a:b.md>` are still URLs.
-  const readsAsUrl = storedLink.includes(":") && !RELATIVE_LINK_START.test(decoded)
+  const readsAsUrl = storedLink.includes(":") && !LEADING_STEPS.test(decoded)
 
   if (readsAsUrl) return null
 
@@ -1428,9 +1428,6 @@ const getAssetLookups = createLookupsCache((paths) => ({
   byFullName: createPathLookup({ paths, toComparedPart: (path) => path }),
   byStem: createPathLookup({ paths, toComparedPart: stripExtension }),
 }))
-
-/** Matches the `./` and `../` steps a target starts with. */
-const LEADING_STEPS = /^(?:\.\.?\/)+/
 
 /** Which file a target asks for:
  *  - "path": the one file at this vault path, or none;

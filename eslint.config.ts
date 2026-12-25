@@ -425,6 +425,7 @@ export default defineConfig(
           "!**/utils/assert-path-within-max-length.js",
           "!**/utils/batched-text.js",
           "!**/utils/compare-utf8-bytes.js",
+          "!**/utils/find-first-index.js",
           "!**/utils/is-record.js",
           "!**/utils/levenshtein-distance.js",
           "!**/utils/to-composed-unicode.js",

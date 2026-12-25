@@ -2565,7 +2565,7 @@ const SEGMENT_TOKENS = [
 /** "dir" ends "sub dir", so a target can start inside a folder's name. */
 const TARGET_ONLY_TOKENS = ["..", ".", "", "dir"]
 
-/** One name shared by many more files than a lookup scans in one block. */
+/** One name shared by many files, so its lookup has groups several levels deep. */
 const SHARED_NAME = "shared"
 const SHARED_NAME_COUNT = 200
 const ASSET_EXTENSIONS = [".png", ".PNG", ".gif", ".canvas", ".md.png", ""]

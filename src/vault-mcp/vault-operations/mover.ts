@@ -285,17 +285,17 @@ const TARGET_START = /^(?:\/|(?:\.\.?\/)+)/
  *  leaves it as it is. Accents count as written either way: for
  *  `Assets/photo.png`, `photo.png`, `/Assets/photo.png` and
  *  `../Assets/photo.png` pass; `Photo.PNG` and `assets/photo.png` do not.
- *  A link that wrote the old name with its extension (`carriedExtension`) must
- *  write the new extension too: `photo.jpg` does not pass for `photo.jpg.webp`. */
+ *  A link that keeps its extension must write the new one too: `photo.jpg` does
+ *  not pass for `photo.jpg.webp`. */
 const linkWritesNewNameExactly = (params: {
   rawTarget: string
   newTargetPath: string
-  carriedExtension: boolean
+  keepsExtension: boolean
 }): boolean => {
-  const { rawTarget, newTargetPath, carriedExtension } = params
+  const { rawTarget, newTargetPath, keepsExtension } = params
   const writtenPath = rawTarget.replace(TARGET_START, "")
   const pathWithExtension = `${writtenPath}${posix.extname(newTargetPath)}`
-  const spellings = carriedExtension ? [writtenPath] : [writtenPath, pathWithExtension]
+  const spellings = keepsExtension ? [writtenPath] : [writtenPath, pathWithExtension]
   const composedNewPath = toComposedUnicode(newTargetPath)
   return spellings.some((spelling) => composedNewPath.endsWith(toComposedUnicode(spelling)))
 }
@@ -386,6 +386,18 @@ const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): stri
     resolvedTarget: resolvedBefore,
   })
 
+  // The replacement keeps the original link's extension state. The extension
+  // is kept only when the original carried the file's real extension before
+  // the move, in any letter case, since ![[Photo.PNG]] resolves to photo.png;
+  // the replacement then writes the extension the file has after the move,
+  // which a rename can change. As a result:
+  // - a markdown link keeps its extension state, with or without one;
+  // - a wikilink to a note and a stem-form asset link stay extensionless,
+  //   except a wikilink whose extensionless spelling does not reach its
+  //   target, which buildReplacementTarget writes with the extension.
+  const grammarWritesExtension = targetKind === "asset" || grammar === "markdown"
+  const keepExtension = grammarWritesExtension && carriesResolvedExtension
+
   // A link that already resolves correctly from the new location is left
   // alone. When the move changes the file name, even only in letter case, a
   // link to the moved path must also write the new name in its own letter
@@ -408,29 +420,17 @@ const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): stri
       linkWritesNewNameExactly({
         rawTarget,
         newTargetPath: desiredTarget,
-        carriedExtension: carriesResolvedExtension,
+        keepsExtension: keepExtension,
       }))
 
   if (staysAsWritten) return null
-
-  // The replacement keeps the original link's extension state. The extension
-  // is kept only when the original carried the file's real extension before
-  // the move, in any letter case, since ![[Photo.PNG]] resolves to photo.png;
-  // the replacement then writes the extension the file has after the move,
-  // which a rename can change. As a result:
-  // - a markdown link keeps its extension state, with or without one;
-  // - a wikilink to a note and a stem-form asset link stay extensionless,
-  //   except a wikilink whose extensionless spelling does not reach its
-  //   target, which buildReplacementTarget writes with the extension.
-  const grammarWritesExtension = targetKind === "asset" || grammar === "markdown"
-  const keepExtension = grammarWritesExtension && carriesResolvedExtension
 
   // A markdown link that starts with "./" or "../" keeps a relative start.
   // Without one, Obsidian reads a link holding a ":", such as a ":" in its
   // heading, as a URL.
   const writesRelativeStart = grammar === "markdown" && startsWithStep(rawTarget)
 
-  const replacement = buildReplacementTarget({
+  return buildReplacementTarget({
     grammar,
     // Such a link has the basename form when the resolver found its target by
     // searching the vault, not at the path its steps name.
@@ -442,7 +442,6 @@ const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): stri
     resolveFromNewSource,
     readsBack,
   })
-  return replacement === rawTarget ? null : replacement
 }
 
 /** Whether the move would send a link in another note to a different file than
@@ -466,16 +465,13 @@ const isRedirectedByMove = (link: LinkFromSource, pathLists: MovePathLists): boo
   return after?.path !== before.path
 }
 
-/** The notes and canvases holding a link that the move would redirect. A
- *  source missing from the path lists is left out: the index can still list a
- *  note deleted moments ago, and a source that cannot be read aborts the move. */
+/** The notes and canvases holding a link that the move would redirect. */
 const listRedirectedSources = (
   linksNamingDestination: readonly LinkFromSource[],
   pathLists: MovePathLists,
 ): string[] => {
-  const listedPaths = new Set([...pathLists.allNotePaths, ...pathLists.allAssetPaths])
   return linksNamingDestination
-    .filter((link) => listedPaths.has(link.source) && isRedirectedByMove(link, pathLists))
+    .filter((link) => isRedirectedByMove(link, pathLists))
     .map((link) => link.source)
 }
 
