@@ -782,6 +782,16 @@ describe("sentences shared across sibling tools", () => {
       ],
     },
     {
+      label: "the code-block error entry",
+      sentence:
+        "- written line would be inside a code block — close that block where its code ends, its fence indented like the opening one, then retry",
+      tools: [
+        TOOL_NAMES.VAULT_UPDATE_MEMORY,
+        TOOL_NAMES.VAULT_CREATE_TASK,
+        TOOL_NAMES.VAULT_UPDATE_TASK,
+      ],
+    },
+    {
       label: "the file kinds search indexes by content",
       sentence:
         "canvases, PDFs, HTML pages (.html/.htm, visible text), SVG text, scripts (.py/.sh/.ps1), and .txt/.csv/.json/.xml/.log/.yaml/.yml/.base files",
