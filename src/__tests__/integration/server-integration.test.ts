@@ -187,6 +187,14 @@ const DEFAULT_TOOL_NAMES = [
   "vault_write_note",
 ]
 
+/** The paths a vault_search returned, best first. */
+const readResultPaths = (result: CallToolResult): string[] => {
+  const { results } = z
+    .object({ results: z.array(z.object({ path: z.string() })) })
+    .parse(JSON.parse(textContent(result)))
+  return results.map(({ path }) => path)
+}
+
 const defaultToolNamesWithout = (hiddenToolNames: ReadonlyArray<string>): string[] => {
   return DEFAULT_TOOL_NAMES.filter((toolName) => !hiddenToolNames.includes(toolName))
 }
@@ -2133,13 +2141,6 @@ describe("a slow search", () => {
     return { server, readLogLines, beginSlowSearch }
   }
 
-  const readResultPaths = (result: CallToolResult): string[] => {
-    const { results } = z
-      .object({ results: z.array(z.object({ path: z.string() })) })
-      .parse(JSON.parse(textContent(result)))
-    return results.map(({ path }) => path)
-  }
-
   it("leaves the server answering other requests until it is done", async () => {
     const { server, beginSlowSearch } = await startServerWithSlowNote()
     const { search } = await beginSlowSearch()
@@ -2850,6 +2851,12 @@ describe("FILE_TOOLS_ENABLED=false", () => {
         "vault_move_file",
       ]),
     )
+  })
+
+  it("vault_search finds notes, and not a text file that also matches", async () => {
+    const result = await callTool({ client, name: "vault_search", args: { query: "text" } })
+
+    expect(readResultPaths(result)).toEqual(["Ambiguous Headings.md", "Multi Column Template.md"])
   })
 
   it("all 3 prompts present", async () => {

@@ -12,6 +12,8 @@ import { createBodyTagParser } from "../search/body-tag-parser.js"
 import { createPdfExtractor } from "../vault-operations/pdf-extractor.js"
 import { watchVaultAndBuildIndex } from "../search/file-watcher.js"
 import { createSearchModels } from "../search/search-models.js"
+import { createSearchRetrievalHost } from "../search/search-retrieval-host.js"
+import { WORD_EMBEDDER } from "../search/__tests__/helpers/word-embedder.js"
 import { loadConfig } from "../config.js"
 import { logger } from "../../logger.js"
 
@@ -19,6 +21,7 @@ vi.mock("../search/body-tag-parser.js", { spy: true })
 vi.mock("../vault-operations/pdf-extractor.js", { spy: true })
 vi.mock("../search/file-watcher.js", { spy: true })
 vi.mock("../search/search-models.js", { spy: true })
+vi.mock("../search/search-retrieval-host.js", { spy: true })
 
 describe("startServer", () => {
   const stubStartupEnvironment = async (): Promise<string> => {
@@ -88,6 +91,9 @@ describe("startServer", () => {
     const parserClose = vi.fn(async () => {
       throw new Error("parser close failed", { cause: new Error("worker termination failed") })
     })
+    const searchHostClose = vi.fn(async () => {
+      throw new Error("search host close failed", { cause: new Error("search worker is stuck") })
+    })
     vi.mocked(createPdfExtractor).mockReturnValue({
       close: pdfClose,
       extractForIndex: vi.fn(),
@@ -97,6 +103,10 @@ describe("startServer", () => {
       startIndexing: vi.fn(),
     })
     vi.mocked(createBodyTagParser).mockReturnValue({ close: parserClose, parse: vi.fn() })
+    vi.mocked(createSearchRetrievalHost).mockReturnValue({
+      close: searchHostClose,
+      retrieve: vi.fn(),
+    })
     vi.mocked(watchVaultAndBuildIndex).mockRejectedValue(startupError)
     vi.spyOn(process, "once").mockReturnValue(process)
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
@@ -106,7 +116,8 @@ describe("startServer", () => {
     expect(watchVaultAndBuildIndex).toHaveBeenCalledTimes(1)
     expect(pdfClose).toHaveBeenCalledExactlyOnceWith()
     expect(parserClose).toHaveBeenCalledExactlyOnceWith()
-    expect(errorSpy).toHaveBeenCalledTimes(2)
+    expect(searchHostClose).toHaveBeenCalledExactlyOnceWith()
+    expect(errorSpy).toHaveBeenCalledTimes(3)
     expect(errorSpy).toHaveBeenNthCalledWith(1, "startup cleanup failed", {
       error: "[Error]: PDF close failed",
       cause: "[Error]: PDF termination failed",
@@ -115,7 +126,43 @@ describe("startServer", () => {
       error: "[Error]: parser close failed",
       cause: "[Error]: worker termination failed",
     })
+    expect(errorSpy).toHaveBeenNthCalledWith(3, "startup cleanup failed", {
+      error: "[Error]: search host close failed",
+      cause: "[Error]: search worker is stuck",
+    })
   })
+
+  it.each([
+    {
+      label: "file tools and an embedding model",
+      fileToolsSetting: "true",
+      searchModels: { embedder: WORD_EMBEDDER, reranker: undefined },
+      expectedSettings: { fileToolsEnabled: true, embeddingEnabled: true },
+    },
+    {
+      label: "neither file tools nor an embedding model",
+      fileToolsSetting: "false",
+      searchModels: { embedder: undefined, reranker: undefined },
+      expectedSettings: { fileToolsEnabled: false, embeddingEnabled: false },
+    },
+  ])(
+    "gives the search worker the index's own settings, with $label",
+    async ({ fileToolsSetting, searchModels, expectedSettings }) => {
+      const vaultPath = await stubStartupEnvironment()
+      vi.stubEnv("FILE_TOOLS_ENABLED", fileToolsSetting)
+      vi.mocked(createSearchModels).mockResolvedValue(searchModels)
+      const stopStartup = new Error("controlled stop")
+      vi.mocked(watchVaultAndBuildIndex).mockRejectedValue(stopStartup)
+      vi.spyOn(process, "once").mockReturnValue(process)
+
+      await expect(startServer()).rejects.toBe(stopStartup)
+
+      expect(createSearchRetrievalHost).toHaveBeenCalledExactlyOnceWith({
+        indexDbPath: join(vaultPath, "search.db"),
+        settings: expectedSettings,
+      })
+    },
+  )
 
   describe("search model settings", () => {
     /** Starts the server with the given settings and stops it where it builds the search models. */
@@ -509,7 +556,7 @@ describe("createShutdownHandler", () => {
     }
   })
 
-  it("logs every failed cleanup when extraction and the parser both fail to close", async () => {
+  it("logs every failed cleanup when extraction, the parser and the search worker all fail to close", async () => {
     const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never)
     onTestFinished(() => exitSpy.mockRestore())
 
@@ -517,16 +564,21 @@ describe("createShutdownHandler", () => {
       httpServer: { close: vi.fn((callback: () => void) => callback()) },
       bodyTagParser: { close: vi.fn(async () => Promise.reject(new Error("terminate failed"))) },
       pdfExtractor: { close: vi.fn(async () => Promise.reject(new Error("kill failed"))) },
-      searchRetrievalHost: createClosingResource(),
+      searchRetrievalHost: {
+        close: vi.fn(async () => Promise.reject(new Error("search terminate failed"))),
+      },
     })()
     await vi.advanceTimersByTimeAsync(0)
 
-    expect(logger.warn).toHaveBeenCalledTimes(2)
+    expect(logger.warn).toHaveBeenCalledTimes(3)
     expect(logger.warn).toHaveBeenNthCalledWith(1, "shutdown cleanup failed", {
       error: "[Error]: kill failed",
     })
     expect(logger.warn).toHaveBeenNthCalledWith(2, "shutdown cleanup failed", {
       error: "[Error]: terminate failed",
+    })
+    expect(logger.warn).toHaveBeenNthCalledWith(3, "shutdown cleanup failed", {
+      error: "[Error]: search terminate failed",
     })
     expect(exitSpy).toHaveBeenCalledExactlyOnceWith(1)
   })

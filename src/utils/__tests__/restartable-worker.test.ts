@@ -1,4 +1,6 @@
+import { execFile } from "node:child_process"
 import { once } from "node:events"
+import { promisify } from "node:util"
 import type { Worker } from "node:worker_threads"
 import { describe, expect, it, onTestFinished } from "vitest"
 import { createRestartableWorker } from "../restartable-worker.js"
@@ -61,19 +63,54 @@ describe("createRestartableWorker", () => {
   it.each([
     {
       label: "throws while it loads",
-      source: `throw new Error("cannot load")`,
+      failure: `throw new Error("cannot load")`,
       message: "cannot load",
     },
     {
       label: "exits before it is ready",
-      source: `process.exit(3)`,
+      failure: `process.exit(3)`,
       message: "worker exited with code 3 before it was ready",
     },
-  ])("rejects when the worker $label", async ({ source, message }) => {
-    const { getReadyWorker } = createTestWorker({ entry: workerEntry(source) })
+  ])(
+    "rejects when the worker $label, and starts another for the next call",
+    async ({ failure, message }) => {
+      // Every worker shares this counter, so only the first one fails
+      const startCount = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT))
+      const { getReadyWorker } = createTestWorker({
+        entry: workerEntry(`
+          import { parentPort, workerData } from "node:worker_threads"
+          if (Atomics.add(workerData, 0, 1) === 0) ${failure}
+          parentPort.postMessage({ kind: "ready" })
+        `),
+        workerData: startCount,
+      })
 
-    await expect(getReadyWorker()).rejects.toThrow(new Error(message))
-    // A second start fails the same way, rather than handing out the first one's result
-    await expect(getReadyWorker()).rejects.toThrow(new Error(message))
-  })
+      await expect(getReadyWorker()).rejects.toThrow(new Error(message))
+      await getReadyWorker()
+
+      expect(startCount[0]).toBe(2)
+    },
+  )
+
+  it("lets the process exit while its worker is idle", async () => {
+    const moduleUrl = new URL("../restartable-worker.ts", import.meta.url).href
+    // The interval keeps the process alive until the worker is ready
+    const script = `
+      import { createRestartableWorker } from ${JSON.stringify(moduleUrl)}
+      const startUp = setInterval(() => {}, 1_000)
+      const entry = new URL(${JSON.stringify(ECHO_ENTRY.href)})
+      await createRestartableWorker({ entry }).getReadyWorker()
+      console.log("worker is idle")
+      clearInterval(startUp)
+    `
+
+    // Rejects when the process is still running at the timeout
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      ["--import", "tsx", "--input-type=module", "--eval", script],
+      { timeout: 10_000 },
+    )
+
+    expect(stdout).toBe("worker is idle\n")
+  }, 15_000)
 })

@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { setImmediate as setImmediateAsync } from "node:timers/promises"
 import { Worker } from "node:worker_threads"
 import Database from "better-sqlite3"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
@@ -160,6 +161,26 @@ describe("createSearchRetrievalHost", () => {
     ])
   })
 
+  it("ignores a reply for another request and waits for the search's own", async () => {
+    const { index, indexDbPath } = await createFileBackedIndex()
+    await indexNote(index, SLOW_NOTE)
+    const host = createTestHost(indexDbPath)
+    await host.retrieve(await toRetrievalParams({ query: "slowword" }), logger)
+
+    // The warm-up was request 0, so the slow search is request 1
+    const slowSearch = host.retrieve(await toRetrievalParams(SLOW_SEARCH), logger)
+    // One turn lets the host post the search to its ready worker
+    await setImmediateAsync()
+    latestWorker().emit("message", {
+      kind: "failed",
+      requestId: 99,
+      error: { name: "Error", message: "another request's failure" },
+    })
+    const retrieval = await slowSearch
+
+    expect(retrieval.candidates.map((candidate) => candidate.path)).toEqual(["slow.md"])
+  }, 30_000)
+
   it("finds a note that was indexed after the search before", async () => {
     const { index, indexDbPath } = await createFileBackedIndex()
     await indexNote(index, BREAD_NOTE)
@@ -253,7 +274,7 @@ describe("createSearchRetrievalHost", () => {
     const error: unknown = await host
       .retrieve(damagedSearch, requestLogger)
       .catch((reason: unknown) => reason)
-    openIndexDatabase(indexDbPath).prepare("UPDATE notes SET tags = '[]'").run()
+    openIndexDatabase(indexDbPath).prepare("UPDATE notes SET tags = ?").run('["any"]')
     const nextRetrieval = await host.retrieve(damagedSearch, requestLogger)
 
     expect({
@@ -261,7 +282,7 @@ describe("createSearchRetrievalHost", () => {
       description: describeError(error),
       code: isErrnoException(error) ? error.code : undefined,
     }).toEqual(expected)
-    expect(nextRetrieval.candidates).toEqual([])
+    expect(nextRetrieval.candidates.map((candidate) => candidate.path)).toEqual(["bread.md"])
     // The worker is still healthy after an error it caught
     expect(vi.mocked(Worker)).toHaveBeenCalledTimes(1)
     expect(requestLogger.error).not.toHaveBeenCalled()
@@ -382,11 +403,34 @@ describe("createSearchRetrievalHost", () => {
     const requestLogger = createErrorLogger()
 
     const startingSearch = host.retrieve(await toRetrievalParams({ query: "dough" }), requestLogger)
-    await vi.waitFor(() => expect(vi.mocked(Worker)).toHaveBeenCalledTimes(1))
+    // One turn lets the host create its worker, which takes far longer to report ready
+    await setImmediateAsync()
+    const startingWorker = latestWorker()
     const refusal = expect(startingSearch).rejects.toThrow(new Error("search is shutting down"))
     await host.close()
 
     await refusal
+    expect(startingWorker.postMessage).not.toHaveBeenCalled()
+    expect(requestLogger.error).not.toHaveBeenCalled()
+  })
+
+  it("posts nothing to a worker that reports ready after the host has closed", async () => {
+    const { indexDbPath } = await createFileBackedIndex()
+    const host = createTestHost(indexDbPath)
+    const requestLogger = createErrorLogger()
+
+    const startingSearch = host.retrieve(await toRetrievalParams({ query: "dough" }), requestLogger)
+    // One turn lets the host create its worker, which takes far longer to report ready
+    await setImmediateAsync()
+    const startingWorker = latestWorker()
+    const refusal = expect(startingSearch).rejects.toThrow(new Error("search is shutting down"))
+    const closing = host.close()
+    // The ready message arrives after terminate() starts but before "exit"
+    startingWorker.emit("message", { kind: "ready" })
+    await closing
+
+    await refusal
+    expect(startingWorker.postMessage).not.toHaveBeenCalled()
     expect(requestLogger.error).not.toHaveBeenCalled()
   })
 })
