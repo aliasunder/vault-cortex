@@ -356,6 +356,14 @@ describe("splitWikilink", () => {
 // ── splitMarkdownLink ────────────────────────────────────────────
 
 describe("splitMarkdownLink", () => {
+  // As many "./" steps as a pattern that reads them all runs out of V8's regex
+  // stack on.
+  it("reads a link that holds a colon after 8,400,000 steps", () => {
+    const target = `${"./".repeat(8_400_000)}a:b.md`
+
+    expect(links.splitMarkdownLink(`[x](${target})`)?.storedTarget === target).toBe(true)
+  })
+
   const scenarios = [
     {
       name: "splits a plain markdown link, capturing the .md extension",

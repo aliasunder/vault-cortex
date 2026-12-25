@@ -6669,25 +6669,48 @@ describe("a move among files that share a name", () => {
     })
   })
 
-  it("aborts with nothing written when a note whose link it would redirect is gone from the disk", async () => {
+  it("moves a note onto the path of a note just deleted, whose own link the index still lists", async () => {
     const { writeFixture, moveNote, readNote } = setupVault()
-    await writeFixture("m/real.md", "# Linked\n")
-    await writeFixture("z/q/real.md", "# Moved\n")
+    await writeFixture("x/B.md", "# Other\n")
+    await writeFixture("A.md", "# Moved\n")
 
-    await expect(
-      moveNote({
-        oldPath: "z/q/real.md",
-        newPath: "p/x/q/real.md",
-        linksNamingDestination: [{ source: "p/deleted.md", rawTarget: "real" }],
-      }),
-    ).rejects.toThrow(
-      new Error(
-        'move aborted: could not read backlink source "p/deleted.md". Nothing was written.',
-      ),
-    )
+    const result = await moveNote({
+      oldPath: "A.md",
+      newPath: "B.md",
+      linksNamingDestination: [{ source: "B.md", rawTarget: "B" }],
+    })
 
-    expect(await readNote("z/q/real.md")).toBe("# Moved\n")
+    expect(await readNote("B.md")).toBe("# Moved\n")
+    expect(result).toEqual({
+      moved_to: "B.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
   })
+
+  it.skipIf(runsAsRoot)(
+    "aborts with nothing written when a note whose link it would redirect cannot be read",
+    async () => {
+      const { vault, writeFixture, moveNote, readNote } = setupVault()
+      await writeFixture("m/real.md", "# Linked\n")
+      await writeFixture("z/q/real.md", "# Moved\n")
+      await writeFixture("p/s.md", "[[real]]\n")
+      await chmod(join(vault, "p/s.md"), 0o000)
+
+      await expect(
+        moveNote({
+          oldPath: "z/q/real.md",
+          newPath: "p/x/q/real.md",
+          linksNamingDestination: [{ source: "p/s.md", rawTarget: "real" }],
+        }),
+      ).rejects.toThrow(
+        new Error('move aborted: could not read backlink source "p/s.md". Nothing was written.'),
+      )
+
+      expect(await readNote("z/q/real.md")).toBe("# Moved\n")
+    },
+  )
 })
 
 describe("a rename that adds or removes a file's last extension", () => {

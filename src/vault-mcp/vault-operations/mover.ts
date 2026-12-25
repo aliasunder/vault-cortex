@@ -465,13 +465,17 @@ const isRedirectedByMove = (link: LinkFromSource, pathLists: MovePathLists): boo
   return after?.path !== before.path
 }
 
-/** The notes and canvases holding a link that the move would redirect. */
+/** The notes and canvases holding a link that the move would redirect. A
+ *  source missing from the path lists is left out, because the index can still
+ *  list a note deleted moments ago, such as one deleted to free the
+ *  destination, and a source that cannot be read aborts the move. */
 const listRedirectedSources = (
   linksNamingDestination: readonly LinkFromSource[],
   pathLists: MovePathLists,
 ): string[] => {
+  const listedPaths = new Set([...pathLists.allNotePaths, ...pathLists.allAssetPaths])
   return linksNamingDestination
-    .filter((link) => isRedirectedByMove(link, pathLists))
+    .filter((link) => listedPaths.has(link.source) && isRedirectedByMove(link, pathLists))
     .map((link) => link.source)
 }
 
