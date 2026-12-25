@@ -1161,6 +1161,58 @@ describe("patchNote — section-level replace", () => {
   })
 })
 
+describe("patchNote — text that only looks like a setext heading", () => {
+  // The line above an empty bullet belongs to the Meeting section.
+  const MEETING_BODY = "\n**Attendees**: \n- \n\nNotes here.\n\n"
+
+  it("appends below a bold line that stands above an empty bullet", async () => {
+    await writeTestNote("meeting.md", `## Meeting\n${MEETING_BODY}## Next\nOther.\n`)
+    await patchNote(
+      {
+        vaultPath: vault,
+        path: "meeting.md",
+        operation: "append",
+        content: "Added.",
+        heading: "Meeting",
+      },
+      logger,
+    )
+    expect(await readTestNote("meeting.md")).toBe(
+      `## Meeting\n${MEETING_BODY}Added.\n## Next\nOther.\n`,
+    )
+  })
+
+  it("replaces a bold line that stands above an empty bullet with the rest of its section", async () => {
+    await writeTestNote("meeting.md", `## Meeting\n${MEETING_BODY}## Next\nOther.\n`)
+    await patchNote(
+      {
+        vaultPath: vault,
+        path: "meeting.md",
+        operation: "replace",
+        content: "Moved to Friday.\n",
+        heading: "Meeting",
+      },
+      logger,
+    )
+    expect(await readTestNote("meeting.md")).toBe(
+      "## Meeting\nMoved to Friday.\n\n## Next\nOther.\n",
+    )
+  })
+
+  it("keeps the setext section below when the one above it is replaced twice", async () => {
+    await writeTestNote("plan.md", "Status\n------\nold\n\nBudget\n------\nkeep me\n")
+    for (const content of ["Done.", "Done again."]) {
+      await patchNote(
+        { vaultPath: vault, path: "plan.md", operation: "replace", content, heading: "Status" },
+        logger,
+      )
+    }
+    expect(await readTestNote("plan.md")).toBe(
+      "Status\n------\nDone again.\nBudget\n------\nkeep me\n",
+    )
+  })
+})
+
 describe("patchNote — child-section guard", () => {
   it("blocks replace when the target has a child heading", async () => {
     await writeTestNote("note.md", NOTE_WITH_SECTIONS)

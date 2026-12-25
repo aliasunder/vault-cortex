@@ -1,0 +1,52 @@
+[
+  {
+    "label": "a bold line above an empty bullet with a space after its hyphen",
+    "input": "## Meeting\n\n**Attendees**: \n- \n\nNotes here.\n",
+    "headings": ["## Meeting"]
+  },
+  {
+    "label": "a rule with a trailing space below a line of text",
+    "input": "Title\n--- \n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "equals signs with a trailing tab",
+    "input": "Title\n===\t\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a rule indented by one space",
+    "input": "Title\n ---\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "equals signs indented by three spaces",
+    "input": "Title\n   ===\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a bare rule",
+    "input": "Title\n---\n\n## Next\n",
+    "headings": ["## Title", "## Next"]
+  },
+  {
+    "label": "bare equals signs",
+    "input": "Title\n===\n\n## Next\n",
+    "headings": ["# Title", "## Next"]
+  },
+  {
+    "label": "a single bare hyphen",
+    "input": "Title\n-\n\n## Next\n",
+    "headings": ["## Title", "## Next"]
+  },
+  {
+    "label": "a single bare equals sign",
+    "input": "Title\n=\n\n## Next\n",
+    "headings": ["# Title", "## Next"]
+  },
+  {
+    "label": "heading text with spaces around it above a bare rule",
+    "input": "  Title  \n---\n",
+    "headings": ["## Title"]
+  }
+]

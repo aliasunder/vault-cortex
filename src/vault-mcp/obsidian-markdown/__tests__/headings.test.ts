@@ -7,6 +7,7 @@ import {
 } from "../headings.js"
 import { splitIntoLines } from "../lines.js"
 import commentVectors from "./fixtures/obsidian-comment-vectors.json" with { type: "json" }
+import headingVectors from "./fixtures/obsidian-heading-vectors.json" with { type: "json" }
 
 describe("parseHeadings", () => {
   it("parses H1–H6 with each section spanning to the next same-or-higher heading", () => {
@@ -280,25 +281,12 @@ describe("parseHeadings", () => {
     ])
   })
 
-  it("parses setext underlines with 0-3 leading spaces", () => {
-    const headings = parseHeadings(["H1", " ===", "H2", "  ---"])
-    expect(headings.map((heading) => ({ text: heading.text, level: heading.level }))).toEqual([
-      { text: "H1", level: 1 },
-      { text: "H2", level: 2 },
-    ])
-  })
+  it.each(headingVectors)("reads the setext headings Obsidian reads: $label", (vector) => {
+    const parsedHeadings = parseHeadings(splitIntoLines(vector.input))
 
-  it("parses setext underlines with trailing whitespace", () => {
-    const headings = parseHeadings(["Title", "=== \t "])
-    expect(headings).toEqual([
-      {
-        text: "Title",
-        level: 1,
-        startLine: 0,
-        bodyStartLine: 2,
-        bodyEndLine: 2,
-      },
-    ])
+    expect(parsedHeadings.map((heading) => `${"#".repeat(heading.level)} ${heading.text}`)).toEqual(
+      vector.headings,
+    )
   })
 
   it("parses a single-character = underline as H1", () => {

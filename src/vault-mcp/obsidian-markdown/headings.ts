@@ -60,13 +60,11 @@ const stripClosingHashes = (text: string): string => {
   return isClosingSequence ? text.slice(0, boundary) : text
 }
 
-/** Matches setext heading underlines per CommonMark §4.3: 0-3 leading spaces,
- *  one or more `=` (H1) or `-` (H2) characters, optional trailing whitespace.
- *  A valid setext heading requires a non-blank text line immediately above.
- *  Multi-line content before the underline is not supported — only the single
- *  immediately preceding line becomes the heading text. This matches Obsidian,
- *  which renders multi-line setext inconsistently (Edit mode ≠ Reading mode). */
-const SETEXT_UNDERLINE_REGEX = /^ {0,3}(=+|-+)[ \t]*$/
+/** Matches the underline of a setext heading as Obsidian reads one: `=` (H1) or
+ *  `-` (H2) characters and nothing else on the line. CommonMark §4.3 also allows
+ *  spaces around them. Obsidian does not, so an empty bullet (`- `) below a line
+ *  of text underlines nothing. */
+const SETEXT_UNDERLINE_REGEX = /^(=+|-+)$/
 
 /** Matches block-level line openers (list items, blockquotes) that can't be
  *  setext heading content per CommonMark §4.3 — only paragraph text qualifies.
@@ -157,6 +155,9 @@ const collectHeadings = (lines: readonly string[]): CollectedHeading[] => {
 
   // The previous line when it is paragraph text — a candidate for setext
   // heading text if the current line is an underline. Carried across lines.
+  // The last line of a longer paragraph is a candidate too, unlike in Obsidian.
+  // An edit writes its text right above the next heading, so a setext heading
+  // there would stop counting, and the next replace would delete its section.
   let setextCandidate: { text: string; index: number } | null = null
 
   for (const [i, line] of lines.entries()) {
