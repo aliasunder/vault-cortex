@@ -660,10 +660,12 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     entry: MemoryEntry
   }): void => {
     // A line added at the end of the file is code only below a code block that
-    // never closes. The question is about the whole file, because one missing
-    // fence makes the fences below it pair up wrongly, and then a block that
-    // looks closed can hold a real section.
+    // never closes.
     const lineKinds = findLineKinds([...lines, ""])
+
+    // The whole file is checked, because one missing fence makes the fences
+    // below it pair up wrongly, and a block that looks closed can then hold a
+    // real section.
     const hasUnclosedCodeBlock = lineKinds.at(-1) === "code"
 
     const isHiddenSectionStart = (lineIndex: number): boolean => {
@@ -677,6 +679,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
 
       // In closed code, "## " can be a shell comment or part of a Markdown
       // sample, so only the suffix every memory section has makes it a section.
+      // A dated bullet needs no such test, because only memory files use its form.
       const isInClosedCode = lineKinds[lineIndex] === "code" && !hasUnclosedCodeBlock
 
       if (isInClosedCode) return hasNewestFirstSuffix(heading.text)
@@ -694,8 +697,8 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
 
     if (!hiddenLineText) return
 
-    // Refusals are logged, so this one names an entry by its date and leaves
-    // out what the entry says.
+    // The refusal is logged and the caller did not send this line, so a hidden
+    // entry is named by its date only.
     const hiddenEntryDate = memoryEntryLineDate(hiddenLineText)
     const hiddenStart = hiddenEntryDate ? `- **${hiddenEntryDate}**` : hiddenLineText
     throw new Error(

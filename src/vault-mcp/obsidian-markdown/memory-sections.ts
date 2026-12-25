@@ -48,11 +48,11 @@ export type ParsedSection = Readonly<{
  * dated entries.
  *
  * Section spans come from the shared heading parser (headings.ts), so memory
- * files resolve sections exactly the way vault_read_note and vault_patch_note do
- * — including its fence-awareness, so a "## ..."-looking line inside a code block
- * is not mistaken for a section. Memory headings are only ever H1 (title) or H2,
- * so deeper headings are filtered out. Entries are matched to their H2 by its
- * line, so two H2s with the same text keep their own entries.
+ * files resolve sections exactly the way vault_read_note and vault_patch_note
+ * do. That parser skips code blocks and %% comments, so a "## ..."-looking line
+ * inside either is not mistaken for a section. Memory headings are only ever H1
+ * (title) or H2, so deeper headings are filtered out. Entries are matched to
+ * their H2 by its line, so two H2s with the same text keep their own entries.
  */
 export const parseMemoryHeadings = (
   lines: readonly string[],
