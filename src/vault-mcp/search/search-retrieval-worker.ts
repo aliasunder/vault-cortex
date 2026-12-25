@@ -26,8 +26,8 @@ const isSearchWorkerData = (data: unknown): data is SearchWorkerData => {
   )
 }
 
-/** Checks the fields that tell a request apart and trusts `params`, which only the host sends and
- *  which the host's own types already checked. */
+/** Checks only that `params` is an object and trusts its fields, which only the host sends and which
+ *  the host's own types already checked. */
 const isRetrievalRequest = (message: unknown): message is RetrievalRequest => {
   return isRecord(message) && isRecord(message.params)
 }

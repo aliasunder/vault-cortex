@@ -38,7 +38,8 @@ const waitUntilReady = (startingWorker: Worker): Promise<Worker> => {
 export type WorkerStop = { kind: "crashed"; error: Error } | { kind: "exited"; exitCode: number }
 
 /** Posts one request to a ready worker and resolves with the message `isReply` accepts, or with how
- *  the worker stopped before one came. */
+ *  the worker stopped before one came. When requests to one worker can overlap, `isReply` must accept
+ *  only the reply to its own request. */
 export const requestFromWorker = async <Reply>(params: {
   readyWorker: Worker
   request: unknown

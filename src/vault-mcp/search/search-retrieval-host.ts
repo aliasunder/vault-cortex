@@ -57,7 +57,8 @@ const WORKER_ENTRY = siblingModuleUrl({
  * - When the worker otherwise fails to start, crashes or exits, the search it was serving rejects
  *   with an error that names no path on the server, and the cause is logged. The next search gets a
  *   fresh worker. A search never reads on the main thread instead.
- * - Nothing stops the worker but the end of the process, which waits for a running SQLite query.
+ * - The host never stops the worker. The end of the process does, after waiting for a running
+ *   SQLite query.
  */
 export const createSearchRetrievalHost = (params: {
   indexDbPath: string
@@ -128,7 +129,9 @@ export const createSearchRetrievalHost = (params: {
       const queueMs = Math.round(performance.now() - queuedAtMs)
 
       const request: RetrievalRequest = { params: searchParams }
-      // No time limit, because stopping the worker would wait for the running SQLite query anyway
+
+      // The request has no time limit, because stopping the worker would wait for the running SQLite
+      // query anyway
       const requestEnd = await requestFromWorker({
         readyWorker,
         request,

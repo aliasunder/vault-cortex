@@ -835,6 +835,7 @@ export const createSearchIndex = (
   const db = new Database(dbPath)
 
   registerSearchExtensions(db)
+
   // Lets the property-value counts in search-queries.ts group by JavaScript's client spelling:
   // String(1e-7) is "1e-7", while SQLite's CAST to TEXT produces "1.0e-07"
   db.function("property_value_text", { deterministic: true }, (value: unknown): string => {

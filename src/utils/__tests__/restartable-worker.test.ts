@@ -147,21 +147,34 @@ describe("createRestartableWorker", () => {
 })
 
 describe("requestFromWorker", () => {
+  const countListeners = (worker: Worker): number[] => {
+    return ["message", "error", "exit"].map((eventName) => worker.listenerCount(eventName))
+  }
+  const isAnyMessage = (message: unknown): message is unknown => Boolean(message)
+
+  it("leaves no listener on the worker after it replies", async () => {
+    const { getReadyWorker } = createTestWorker({ entry: ECHO_ENTRY })
+    const readyWorker = await getReadyWorker()
+    const listenersBefore = countListeners(readyWorker)
+
+    const reply = await requestFromWorker({ readyWorker, request: "hello", isReply: isAnyMessage })
+
+    expect(reply).toEqual({ message: "hello", workerData: undefined })
+    expect(countListeners(readyWorker)).toEqual(listenersBefore)
+  })
+
   it("leaves no listener on the worker after a request that cannot be cloned", async () => {
     const { getReadyWorker } = createTestWorker({ entry: ECHO_ENTRY })
     const readyWorker = await getReadyWorker()
-    const countListeners = (): number[] => {
-      return ["message", "error", "exit"].map((eventName) => readyWorker.listenerCount(eventName))
-    }
-    const listenersBefore = countListeners()
+    const listenersBefore = countListeners(readyWorker)
 
     const refusedRequest = requestFromWorker({
       readyWorker,
       request: () => "a function",
-      isReply: (message): message is unknown => Boolean(message),
+      isReply: isAnyMessage,
     })
 
     await expect(refusedRequest).rejects.toMatchObject({ name: "DataCloneError" })
-    expect(countListeners()).toEqual(listenersBefore)
+    expect(countListeners(readyWorker)).toEqual(listenersBefore)
   })
 })

@@ -26,7 +26,7 @@ export type SearchRetrievalSettings = Readonly<{
 
 // ── SQL functions ─────────────────────────────────────────────
 
-/** Loads sqlite-vec and registers the SQL function a tag filter calls. Every connection
+/** Loads sqlite-vec and registers fold_tag, which the tag filters and the tag list call. Every connection
  *  needs it before it prepares a query or creates a vector table. */
 export const registerSearchExtensions = (db: Database.Database): void => {
   sqliteVec.load(db)

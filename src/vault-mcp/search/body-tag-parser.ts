@@ -128,7 +128,9 @@ export const createBodyTagParser = (params: { timeoutMs: number }): BodyTagParse
     const isReplyToJob = (message: unknown): message is ParseReply => {
       return isParseReply(message) && message.requestId === requestId
     }
-    const { promise: limitPassed, resolve: endAtLimit } = Promise.withResolvers<JobEnd>()
+    const { promise: limitPassed, resolve: endAtLimit } = Promise.withResolvers<{
+      kind: "over-limit"
+    }>()
     const passLimit = async (): Promise<void> => {
       // A synchronous index query or model run can block the main thread past
       // the limit. This timer then fires before the worker's finished reply is

@@ -696,12 +696,12 @@ The response includes `search_mode: "hybrid" | "fts"` and `reranked: boolean` so
 
 ### Search worker
 
-better-sqlite3 reads on the thread that calls it, so a search over a large index or a slow disk would hold up every other request. The server therefore runs a search's database reads ([the four legs and their fusion](#query-fusion), and the texts the reranker reads) in one worker thread with a read-only connection of its own. Embedding the query and reranking stay on the main thread.
+better-sqlite3 queries are synchronous, so on the main thread a search over a large index or a slow disk would hold up every other request. The server therefore runs a search's database reads ([the four legs and their fusion](#query-fusion), and the reranker's texts) in one worker thread with a read-only connection of its own. Embedding the query and reranking stay on the main thread.
 
-- **One state of the index:** a search's reads share one read transaction, so a write that commits during them is wholly absent from its results.
-- **One search at a time:** the others wait for the running one. The `hybrid search` log line gives that wait (`queueMs`) and the time each stage took.
-- **Failure:** a worker that stops fails the search it was serving, and the next search starts another. A search never reads on the main thread instead.
-- **Limit:** the index queries of every other tool, `vault_memory_recall` included, run on the main thread.
+- **One snapshot per search:** a search's reads share one read transaction, so the search sees none of a write that commits during them.
+- **One search at a time:** a second worker would read the same disk into a page cache of its own, so the other searches wait for the running one. The `hybrid search` log line gives the time each stage took, and how long the search waited for the worker (`queueMs`).
+- **Failure:** a worker that stops fails the search it was serving, and the next search starts a new worker. No search falls back to reading on the main thread.
+- **Not covered:** every other read of the index runs on the main thread, `vault_memory_recall`'s included.
 
 ### Indexing
 
@@ -836,7 +836,7 @@ flowchart TD
 | `search-queries.ts`                                      | The read queries other than hybrid search and memory recall (keyword search, tags, properties, tasks, links, orphans, vault stats), the `SearchQueryContext` type, and the shared note-filter SQL (`buildNoteFilterSql`)                                               |
 | `hybrid-search.ts`                                       | `hybridSearch`: embeds the query, gets the candidates from `retrieveSearchCandidates`, reranks them and logs the search                                                                                                                                                |
 | `search-retrieval.ts`                                    | `retrieveSearchCandidates`: every database read of one hybrid search (the four retrieval legs, RRF fusion, the reranker's texts), with the FTS-only fallback                                                                                                           |
-| `search-statements.ts`                                   | The statements and SQL functions a hybrid search reads with, for any connection to the index                                                                                                                                                                           |
+| `search-statements.ts`                                   | The statements and SQL functions a hybrid search reads with, for the index's own connection and the search worker's                                                                                                                                                    |
 | `search-retrieval-host.ts`, `search-retrieval-worker.ts` | The search worker thread, which runs `retrieveSearchCandidates` on a read-only connection, one search at a time                                                                                                                                                        |
 | `memory-recall.ts`                                       | `memoryRecall`: the lexical and vector legs over memory entries, RRF fusion, the cross-encoder window and relevance floor, and the fallbacks                                                                                                                           |
 | `search-helpers.ts`                                      | Pure row mappers and tag comparison                                                                                                                                                                                                                                    |
