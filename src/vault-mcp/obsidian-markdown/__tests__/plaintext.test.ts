@@ -146,6 +146,11 @@ describe("stripMarkdownSyntax", () => {
       expected: "This is bold text here",
     },
     {
+      name: "bold italic markers stripped (underscore)",
+      input: "This is ___bold italic___ here",
+      expected: "This is bold italic here",
+    },
+    {
       name: "italic markers beside punctuation stripped (underscore)",
       input: "Two words (_italic text_), then more",
       expected: "Two words (italic text), then more",
@@ -164,6 +169,26 @@ describe("stripMarkdownSyntax", () => {
       name: "double underscores inside a word kept",
       input: "Call snake__double__case next",
       expected: "Call snake__double__case next",
+    },
+    {
+      name: "name kept whole when it ends in an underscore and has a double one inside",
+      input: "Call snake__case_ next",
+      expected: "Call snake__case_ next",
+    },
+    {
+      name: "name kept whole when it starts with an underscore and has a double one inside",
+      input: "Call _snake__case next",
+      expected: "Call _snake__case next",
+    },
+    {
+      name: "underscores after a digit kept",
+      input: "Read v2_beta_ next",
+      expected: "Read v2_beta_ next",
+    },
+    {
+      name: "underscores before a digit kept",
+      input: "Read _beta_2 next",
+      expected: "Read _beta_2 next",
     },
     {
       name: "name with underscores in non-Latin letters kept whole",
