@@ -24,8 +24,9 @@ const PENDING_REQUEST_TTL_S = 10 * 60
 const MAX_PENDING_REQUEST_BYTES = 8 * 1024
 // Bounds the memory all held requests take together.
 // - 20,000 requests of the largest size were measured at up to 345 MB of heap.
-// - That fits the 2 GB tiers the hosted deploy guides recommend, beside the
-//   sessions MAX_MCP_SESSIONS in mcp-core/session-handler.ts allows.
+// - That fits the 2 GB tiers the hosted deploy guides recommend. A server with
+//   the search models loaded, the most sessions MAX_MCP_SESSIONS allows
+//   (mcp-core/session-handler.ts) and this many requests used about 1.1 GB.
 const MAX_PENDING_REQUESTS = 20_000
 // An unknown code, an expired one and one issued to another client all get this
 // message, so a client learns nothing about a code that is not its own.
