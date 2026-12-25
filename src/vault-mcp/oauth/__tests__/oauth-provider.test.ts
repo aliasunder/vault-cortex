@@ -3,6 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { createHmac } from "node:crypto"
+import { setFlagsFromString } from "node:v8"
+import { runInNewContext } from "node:vm"
 import Database from "better-sqlite3"
 import { DateTime } from "luxon"
 import { OAuthError as SdkOAuthError, OAuthErrorCode } from "@modelcontextprotocol/server"
@@ -1331,6 +1333,36 @@ describe("OAuth pending consent request storage", () => {
     app.name = "Changed after the request"
 
     expect(oauth.getPendingRequest(requestId, testLogger)?.app).toEqual(DOCUMENT_APP)
+  })
+
+  it("keeps none of the request body a parameter was read from", async () => {
+    const { testLogger, oauth, client } = await setupAuditTest()
+    const REQUEST_COUNT = 200
+    const BODY_BYTES = 100_000
+    setFlagsFromString("--expose-gc")
+    const collectGarbage: unknown = runInNewContext("gc")
+
+    if (typeof collectGarbage !== "function") throw new Error("V8 exposed no garbage collector")
+    collectGarbage()
+    const heapBytesBefore = process.memoryUsage().heapUsed
+
+    const requestIds = Array.from({ length: REQUEST_COUNT }, () => {
+      // V8 stores this `state` as a slice that points into the whole body.
+      const state = Buffer.alloc(BODY_BYTES, "s").toString("latin1").slice(0, 40)
+      return oauth.startAuthorization({
+        app: toApp(client),
+        request: { ...SIGN_IN_REQUEST, state },
+      })
+    })
+
+    collectGarbage()
+    const heapGrowthBytes = process.memoryUsage().heapUsed - heapBytesBefore
+    // The bodies add up to 20 MB. What the server keeps of them is under 1 MB.
+    expect(heapGrowthBytes).toBeLessThan((REQUEST_COUNT * BODY_BYTES) / 4)
+    const heldStates = requestIds.map((requestId) => {
+      return oauth.getPendingRequest(requestId, testLogger)?.params.state
+    })
+    expect(heldStates).toEqual(requestIds.map(() => "s".repeat(40)))
   })
 
   it("counts every field of the app toward the cap", async () => {

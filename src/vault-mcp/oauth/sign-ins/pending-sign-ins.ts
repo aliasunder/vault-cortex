@@ -23,7 +23,7 @@ const PENDING_REQUEST_TTL_S = 10 * 60
 // parser that oauth-routes.ts puts on /authorize.
 const MAX_PENDING_REQUEST_BYTES = 8 * 1024
 // Bounds the memory all held requests take together.
-// - 20,000 requests of the largest size were measured at up to 320 MB of heap.
+// - 20,000 requests of the largest size were measured at up to 345 MB of heap.
 // - That fits the 2 GB tiers the hosted deploy guides recommend, beside the
 //   sessions MAX_MCP_SESSIONS in mcp-core/session-handler.ts allows.
 const MAX_PENDING_REQUESTS = 20_000
@@ -196,9 +196,12 @@ export const createPendingSignIns = ({
     // - The drop runs after the checks above, so a refused request drops nothing.
     dropOldestPendingRequestIfFull()
     pendingRequests.set(requestId, {
-      // A deep copy of `heldRequest`, whose `app` is the caller's object, so a
-      // later change to that object cannot change the app the person is asked
-      // to approve.
+      // The copy must cover every string of `heldRequest`:
+      // - `app` is the caller's object. A later change to that object must not
+      //   change the app the person is asked to approve.
+      // - V8 can keep a parameter as a slice of the request body it was read
+      //   from, and a slice keeps the whole body in memory. The size cap counts
+      //   only the parameter.
       ...structuredClone(heldRequest),
       expiresAt: DateTime.now().plus({ seconds: PENDING_REQUEST_TTL_S }),
     })
