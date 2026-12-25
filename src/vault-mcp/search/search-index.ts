@@ -58,6 +58,7 @@ import { prepareSearchStatements, registerSearchExtensions } from "./search-stat
 import type { SearchRetrievalSettings } from "./search-statements.js"
 import { memoryRecall } from "./memory-recall.js"
 import { hybridSearch } from "./hybrid-search.js"
+import { listTasks } from "./task-queries.js"
 import { createPdfLaterPagesReader, type PublishedPdf } from "./pdf-later-pages.js"
 import {
   fileTextToIndexedText,
@@ -3832,7 +3833,7 @@ export const createSearchIndex = (
     memoryRecall: bindQueryContext(memoryRecall),
     searchByTag: bindQueryContext(queries.searchByTag),
     searchByFolder: bindQueryContext(queries.searchByFolder),
-    listTasks: bindQueryContext(queries.listTasks),
+    listTasks: bindQueryContext(listTasks),
     listAllTags: bindQueryContext(queries.listAllTags),
     recentNotes: bindQueryContext(queries.recentNotes),
     listPropertyKeys: bindQueryContext(queries.listPropertyKeys),

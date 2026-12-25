@@ -1,4 +1,4 @@
-// The search index's read queries (full-text, discovery, tasks, tags, properties, links and
+// The search index's read queries (full-text, discovery, tags, properties, links and
 // vault aggregates), with the query context every query takes and the note-filter SQL that
 // hybrid search shares.
 
@@ -17,7 +17,6 @@ import { sanitizeFtsQuery } from "./fts-query.js"
 import type { Reranker } from "./reranker.js"
 import {
   rowToMetadata,
-  rowToTaskEntry,
   noteRowToSearchResult,
   parseStringArray,
   escapeLikeWildcards,
@@ -44,12 +43,6 @@ import type {
   SearchFilters,
   BacklinkEntry,
   OutgoingLinkEntry,
-  TaskRow,
-  TaskStatusFilter,
-  DateFilter,
-  TaskPriorityFilter,
-  TaskSortKey,
-  ListTasksResult,
 } from "./search-index.js"
 import type { Embedder } from "./embedder.js"
 
@@ -114,10 +107,8 @@ export type SearchQueryContext = {
 // ── Date filter validation ─────────────────────────────────────
 
 /** Rejects a date filter bound that isn't in YYYY-MM-DD form or names a day
- *  the calendar lacks.
- *  - Used by the note created/modified filters and the task date filters
- *  - vault_search and vault_list_tasks quote both messages in their Errors sections */
-const assertFilterDate = (value: string, filterName: string): void => {
+ *  the calendar lacks. The note created/modified filters and the task date filters use it. */
+export const assertFilterDate = (value: string, filterName: string): void => {
   const dateClass = classifyIsoDate(value)
 
   if (dateClass === "calendar-date") return
@@ -450,296 +441,6 @@ export const searchByFolder = (
     resultCount: results.length,
   })
   return results
-}
-
-// ── Task listing ───────────────────────────────────────────────
-
-/** Date cascade priority — when the primary sort date is NULL, fall through
- *  to the next most-actionable date so dateless tasks still sort meaningfully
- *  instead of landing in arbitrary file-path order. Each date key cascades
- *  through the remaining columns in urgency order (due → scheduled → start →
- *  created), then note mtime as a final recency tiebreaker before file
- *  position. `done` is a terminal-state date that doesn't cascade — it
- *  stands alone with an mtime tiebreaker. */
-const DATE_CASCADE: Record<string, readonly string[]> = {
-  due: ["scheduled", "start", "created"],
-  scheduled: ["due", "start", "created"],
-  start: ["due", "scheduled", "created"],
-  created: ["due", "scheduled", "start"],
-}
-
-/** Sort keys that default to descending — "most recent first" is the natural
- *  view for "what did I start/create/finish lately?". The remaining keys
- *  ("due", "scheduled") default ascending — soonest deadline first (overdue
- *  triage). "priority" also defaults ascending (highest priority first). */
-const DESCENDING_BY_DEFAULT: ReadonlySet<string> = new Set([
-  "start",
-  "created",
-  "done",
-  "note_mtime",
-])
-
-const toSqlDirection = (direction: "asc" | "desc" | undefined): "ASC" | "DESC" | undefined => {
-  if (direction === undefined) return undefined
-  return direction === "desc" ? "DESC" : "ASC"
-}
-
-/** Date sorts put NULLs last and cascade through related task dates.
- *  - An explicit direction applies to every task-date column.
- *  - Without one, each task-date column uses its natural default.
- *  - Note mtime stays descending as the final recency tiebreaker. */
-const buildDateOrderBy = (
-  column: string,
-  explicitDirection: "ASC" | "DESC" | undefined,
-): string => {
-  const directionFor = (dateColumn: string): "ASC" | "DESC" => {
-    return explicitDirection ?? (DESCENDING_BY_DEFAULT.has(dateColumn) ? "DESC" : "ASC")
-  }
-
-  const cascade = DATE_CASCADE[column]
-  const primary = `t.${column} IS NULL, t.${column} ${directionFor(column)}`
-
-  if (cascade === undefined) {
-    return `${primary}, n.mtime DESC`
-  }
-  const fallbacks = cascade
-    .map((dateColumn) => `t.${dateColumn} IS NULL, t.${dateColumn} ${directionFor(dateColumn)}`)
-    .join(", ")
-  return `${primary}, ${fallbacks}, n.mtime DESC`
-}
-
-/** ORDER BY fragment per sort key. Values are trusted SQL assembled from the
- *  whitelisted TaskSortKey union — never raw user input. Date keys cascade
- *  through related date columns so dateless tasks sort by the next available
- *  date rather than falling to arbitrary file-path order; when direction is
- *  omitted each cascade column uses its own default so the primary field's
- *  direction doesn't bleed into unrelated fallbacks. Priority maps levels
- *  to the plugin's numeric order (highest=0 … lowest=5, none=3 between medium
- *  and low, the ELSE arm since none is stored as NULL). Position sorts by file
- *  path then line number — the natural order for Kanban boards. */
-const TASK_ORDER_BY: Record<
-  TaskSortKey,
-  (explicitDirection: "ASC" | "DESC" | undefined) => string
-> = {
-  due: (direction) => buildDateOrderBy("due", direction),
-  scheduled: (direction) => buildDateOrderBy("scheduled", direction),
-  start: (direction) => buildDateOrderBy("start", direction),
-  created: (direction) => buildDateOrderBy("created", direction),
-  done: (direction) => buildDateOrderBy("done", direction),
-  priority: (direction) =>
-    `CASE t.priority WHEN 'highest' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 4 WHEN 'lowest' THEN 5 ELSE 3 END ${direction ?? "ASC"}`,
-  note_mtime: (direction) => `n.mtime ${direction ?? "DESC"}`,
-  position: (direction) => {
-    const sortDirection = direction ?? "ASC"
-    return `n.path ${sortDirection}, t.line ${sortDirection}`
-  },
-}
-
-/** Lists indexed tasks with structured filters and sorting. All filters
- *  AND-combine; the default view is actionable work (not_done = todo +
- *  in_progress), sorted overdue-first (due ascending, dateless last).
- *  Returns the total match count alongside the limited page so callers can
- *  tell "50 of 338" from "all 50". */
-export const listTasks = (
-  context: SearchQueryContext,
-  params: {
-    status?: TaskStatusFilter | TaskStatusFilter[] | undefined
-    due?: DateFilter | undefined
-    scheduled?: DateFilter | undefined
-    start?: DateFilter | undefined
-    done?: DateFilter | undefined
-    created?: DateFilter | undefined
-    cancelled?: DateFilter | undefined
-    priority?: TaskPriorityFilter[] | undefined
-    folder?: string | undefined
-    tag?: string | undefined
-    heading?: string | string[] | undefined
-    path?: string | undefined
-    topLevelOnly?: boolean | undefined
-    limit?: number | undefined
-    sortBy?: TaskSortKey | undefined
-    sortDirection?: "asc" | "desc" | undefined
-  },
-  logger: Logger,
-  // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
-): ListTasksResult => {
-  const conditions: string[] = []
-  const queryParams: unknown[] = []
-
-  // Normalize status to concrete DB values (todo/in_progress/done/cancelled),
-  // expanding virtual values: not_done → todo + in_progress, all → skip the filter.
-  const statusInput = params.status ?? "not_done"
-  const statusValues = Array.isArray(statusInput) ? statusInput : [statusInput]
-  const CONCRETE_STATUSES = ["todo", "in_progress", "done", "cancelled"] as const
-  // Expand virtual values to concrete DB statuses, then deduplicate so
-  // ["not_done", "todo"] doesn't double-bind "todo" in the IN clause.
-  const statusValuesWithExpansions = statusValues.flatMap((value) => {
-    if (value === "all") return [...CONCRETE_STATUSES]
-    if (value === "not_done") return ["todo", "in_progress"] as const
-    return [value]
-  })
-  const expandedStatusValues = [...new Set(statusValuesWithExpansions)]
-  const coversAllStatuses = CONCRETE_STATUSES.every((status) =>
-    expandedStatusValues.includes(status),
-  )
-  const needsStatusFilter = expandedStatusValues.length > 0 && !coversAllStatuses
-
-  if (needsStatusFilter) {
-    conditions.push(`t.status IN (${expandedStatusValues.map(() => "?").join(", ")})`)
-    queryParams.push(...expandedStatusValues)
-  }
-
-  // A date filter only ever matches tasks that HAVE that date — SQL comparison
-  // with NULL is never true, so undated tasks drop out automatically.
-  const dateFilters: ReadonlyArray<{
-    column: "due" | "scheduled" | "start" | "done" | "created" | "cancelled"
-    filter: DateFilter | undefined
-  }> = [
-    { column: "due", filter: params.due },
-    { column: "scheduled", filter: params.scheduled },
-    { column: "start", filter: params.start },
-    { column: "done", filter: params.done },
-    { column: "created", filter: params.created },
-    { column: "cancelled", filter: params.cancelled },
-  ]
-
-  // column does two jobs:
-  // - names the SQL column, safe to interpolate because its type allows only
-  //   the six names above
-  // - names the filter in error messages, which vault_list_tasks' Errors
-  //   section quotes ("invalid due.before date: …")
-  for (const { column, filter } of dateFilters) {
-    if (!filter) continue
-
-    if (filter.on !== undefined) {
-      assertFilterDate(filter.on, `${column}.on`)
-      conditions.push(`t.${column} = ?`)
-      queryParams.push(filter.on)
-    }
-    if (filter.before !== undefined) {
-      assertFilterDate(filter.before, `${column}.before`)
-      conditions.push(`t.${column} < ?`)
-      queryParams.push(filter.before)
-    }
-    if (filter.after !== undefined) {
-      assertFilterDate(filter.after, `${column}.after`)
-      conditions.push(`t.${column} > ?`)
-      queryParams.push(filter.after)
-    }
-  }
-
-  if (params.priority !== undefined && params.priority.length > 0) {
-    // Priority values OR-combine (a task has exactly one level); "none"
-    // selects tasks with no priority signifier, stored as NULL.
-    const namedLevels = params.priority.filter((level) => level !== "none")
-    const priorityClauses: string[] = []
-
-    if (namedLevels.length > 0) {
-      priorityClauses.push(`t.priority IN (${namedLevels.map(() => "?").join(", ")})`)
-      queryParams.push(...namedLevels)
-    }
-    if (params.priority.includes("none")) {
-      priorityClauses.push("t.priority IS NULL")
-    }
-    conditions.push(`(${priorityClauses.join(" OR ")})`)
-  }
-
-  if (params.folder !== undefined) {
-    conditions.push("t.note_path LIKE ? ESCAPE '\\'")
-    queryParams.push(folderLikePattern(params.folder))
-  }
-
-  if (params.tag !== undefined) {
-    // Same nested-tag semantics as searchByTag without `exact`: "project"
-    // matches the stored task tags project and project/vault-cortex (kept
-    // without "#"), in any letter case.
-    conditions.push(`EXISTS (SELECT 1 FROM json_each(t.tags) WHERE ${NESTED_TAG_PREDICATE_SQL})`)
-    queryParams.push(nestedTagLikePattern(params.tag))
-  }
-
-  if (params.heading !== undefined) {
-    const headings = Array.isArray(params.heading) ? params.heading : [params.heading]
-
-    if (headings.length > 0) {
-      conditions.push(`t.heading IN (${headings.map(() => "?").join(", ")})`)
-      queryParams.push(...headings)
-    }
-  }
-
-  if (params.path !== undefined) {
-    assertPathHasExtension(params.path, ".md")
-    conditions.push("t.note_path = ?")
-    queryParams.push(params.path)
-  }
-
-  if (params.topLevelOnly) {
-    conditions.push("t.depth = 0")
-  }
-
-  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : ""
-
-  const sortBy = params.sortBy ?? "due"
-  const explicitDirection = toSqlDirection(params.sortDirection)
-  const orderBy = TASK_ORDER_BY[sortBy](explicitDirection)
-
-  // Math.floor: SQLite rejects a non-integer LIMIT binding with a cryptic
-  // "datatype mismatch" error, so a fractional limit is floored instead.
-  const limit = Math.max(0, Math.floor(params.limit ?? 50))
-
-  const countRow = context.db
-    .prepare<unknown[], { total: number }>(
-      `SELECT COUNT(*) as total FROM tasks t JOIN notes n ON n.path = t.note_path ${whereClause}`,
-    )
-    .get(...queryParams)
-
-  // An aggregate query with no GROUP BY returns exactly one row, even over an
-  // empty table.
-  if (!countRow) throw new Error("task count query returned no row")
-  const { total } = countRow
-
-  // Kanban detection: notes with kanban-plugin in frontmatter are Kanban boards,
-  // so their tasks need lane moves (not checkbox toggles) to complete.
-  // The children join aggregates each task's DIRECT children over the whole
-  // tasks table — deliberately outside the WHERE, so a card's checklist
-  // progress is unaffected by the query's filters. The group key
-  // (note_path, parent_line) is unique per parent, so the join never
-  // multiplies rows.
-  const sql = `
-    SELECT t.note_path, t.line, t.status_char, t.status, t.description,
-           t.created, t.scheduled, t.start, t.due, t.done, t.cancelled,
-           t.priority, t.recurrence, t.on_completion, t.task_id, t.depends_on,
-           t.tags, t.block_id, t.heading, t.folder,
-           t.depth, t.parent_line, t.parent_block_id,
-           COALESCE(children.subtask_done, 0) AS subtask_done,
-           COALESCE(children.subtask_total, 0) AS subtask_total,
-           CASE WHEN json_extract(n.properties, '$.kanban-plugin') IS NOT NULL
-                THEN 1 ELSE 0 END AS is_kanban_task,
-           n.kanban_done_lanes
-    FROM tasks t
-    JOIN notes n ON n.path = t.note_path
-    LEFT JOIN (
-      SELECT note_path, parent_line,
-             SUM(status = 'done') AS subtask_done,
-             COUNT(*) AS subtask_total
-      FROM tasks
-      WHERE parent_line IS NOT NULL
-      GROUP BY note_path, parent_line
-    ) children ON children.note_path = t.note_path
-               AND children.parent_line = t.line
-    ${whereClause}
-    ORDER BY ${orderBy}, t.note_path ASC, t.line ASC
-    LIMIT ?
-  `
-  const rows = context.db.prepare<unknown[], TaskRow>(sql).all(...queryParams, limit)
-  const taskEntries = rows.map(rowToTaskEntry)
-
-  logger.info("list tasks", {
-    status: statusInput,
-    sortBy,
-    resultCount: taskEntries.length,
-    total,
-  })
-  return { total, tasks: taskEntries }
 }
 
 /** Returns all tags in the vault, from the tags property and from note bodies,
