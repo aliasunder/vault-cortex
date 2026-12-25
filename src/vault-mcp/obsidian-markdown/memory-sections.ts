@@ -8,7 +8,8 @@ import { parseHeadings } from "./headings.js"
 import { parseMemoryEntries, type MemoryEntry } from "./memory-entries.js"
 import { isWithinEditDistance } from "../../utils/levenshtein-distance.js"
 
-const hasNewestFirstSuffix = (sectionName: string): boolean => {
+/** Whether a heading's text ends in "(newest first)", in any letter case. */
+export const hasNewestFirstSuffix = (sectionName: string): boolean => {
   return sectionName.trimEnd().toLowerCase().endsWith("(newest first)")
 }
 

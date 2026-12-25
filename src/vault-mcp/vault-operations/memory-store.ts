@@ -37,13 +37,14 @@ import {
   describeHeadingMissingSuffix,
   findNearMissSection,
   findSection,
+  hasNewestFirstSuffix,
   headingWithNewestFirstSuffix,
   listSectionHeadings,
   parseMemoryHeadings,
   parseSections,
   type ParsedSection,
 } from "../obsidian-markdown/memory-sections.js"
-import { findEndBeforeTrailingComment } from "../obsidian-markdown/headings.js"
+import { findEndBeforeTrailingComment, parseHeadings } from "../obsidian-markdown/headings.js"
 import { findLineKinds, splitIntoLines } from "../obsidian-markdown/lines.js"
 import { DateTime } from "luxon"
 import type { Logger } from "../../logger.js"
@@ -649,6 +650,50 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     )
   }
 
+  /** Refuses to delete an entry that runs on over another entry or section: one
+   *  below a code block that is missing its closing fence, or one that a %%
+   *  comment hides. */
+  const assertEntryHoldsNoOther = ({
+    lines,
+    entry,
+  }: {
+    lines: readonly string[]
+    entry: MemoryEntry
+  }): void => {
+    // A line added at the end of the file is code only below a code block that
+    // never closes.
+    const lineKinds = findLineKinds([...lines, ""])
+    const hasUnclosedCodeBlock = lineKinds.at(-1) === "code"
+
+    // Outside code and comments, a line that starts an entry or a section ends
+    // the entry above it, so any found below the first line is a hidden one.
+    const firstContinuationLine = entry.startLine + 1
+    const continuationLines = lines.slice(firstContinuationLine, entry.endLine)
+    const hiddenStartLine = continuationLines.find((line, offset) => {
+      if (memoryEntryLineDate(line)) return true
+
+      // Parsed without the lines above, so the block around it hides nothing.
+      // The second line can be the underline that makes the first a heading.
+      const lineIndex = firstContinuationLine + offset
+      const [heading] = parseHeadings(lines.slice(lineIndex, lineIndex + 2))
+      const startsSection = heading?.startLine === 0 && heading.level === 2
+
+      if (!startsSection) return false
+
+      // Closed code blocks hold shell comments and Markdown samples that look
+      // like H2 headings, so there only the suffix every memory section has
+      // makes the line a section.
+      const canBeSampleText = lineKinds[lineIndex] === "code" && !hasUnclosedCodeBlock
+      return !canBeSampleText || hasNewestFirstSuffix(heading.text)
+    })
+
+    if (hiddenStartLine === undefined) return
+
+    throw new Error(
+      `nothing was deleted: code or a comment in the entry holds another entry or section, "${hiddenStartLine}"`,
+    )
+  }
+
   // ── Exported functions ──────────────────────────────────────────
 
   const getMemory: MemoryStore["getMemory"] = async (params, logger) => {
@@ -1112,6 +1157,8 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
           `no entry matching (${params.date}, "${params.entry}") under ## ${match.heading} in ${memoryDir}/${params.file}.md`,
         )
       }
+
+      assertEntryHoldsNoOther({ lines, entry: matchedEntry })
 
       // Remove the matched entry's full span (bullet + continuation lines),
       // not just the bullet — leaving continuations would fold them into the
