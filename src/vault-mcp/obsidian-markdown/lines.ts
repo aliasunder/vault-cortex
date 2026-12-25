@@ -637,9 +637,10 @@ export const findLineKinds = (lines: readonly string[]): LineKind[] => {
  *  can hold the note's own text. The signs are:
  *  - a block outside any blockquote is still open at the end of the note. A quoted
  *    block ends with its quote, so it hides nothing below it;
- *  - a block holds a fence of its own character, at least as long as its own, with a
- *    language tag. A closing fence has no tag, and a sample that shows such a fence
- *    needs a longer fence around it, or one of the other character. */
+ *  - a block holds a fence of its own character, at least as long as its own, that
+ *    has a language tag or follows a list marker. A closing fence has neither, and a
+ *    sample that shows such a fence needs a longer fence around it, or one of the
+ *    other character. */
 export const hasSignOfMissingFence = (lines: readonly string[]): boolean => {
   // The walk threads the fence and comment state from line to line.
   let state = INITIAL_LINE_STATE
@@ -653,13 +654,13 @@ export const hasSignOfMissingFence = (lines: readonly string[]): boolean => {
     if (!fenceAbove || !state.openFence) continue
 
     // A line that closes the block was skipped above, so a fence here of the same
-    // character, at least as long, carries a tag.
-    const innerFence = advanceFence(line, null).openFence
-    const holdsTaggedFence =
+    // character, at least as long, carries a tag or follows a list marker.
+    const innerFence = advanceFence(line.replace(LIST_ITEM_START, ""), null).openFence
+    const holdsOpeningFence =
       innerFence?.quoteDepth === fenceAbove.quoteDepth &&
       innerFence.delimiter.startsWith(fenceAbove.delimiter)
 
-    if (holdsTaggedFence) return true
+    if (holdsOpeningFence) return true
   }
   return state.openFence?.quoteDepth === 0
 }

@@ -431,6 +431,14 @@ describe("hasSignOfMissingFence", () => {
       content: "```\ncode\n````js\nx\n````\n",
     },
     {
+      label: "a fence after a bullet inside a block",
+      content: "```\ncode\n\ntext\n- ```\n  x\n  ```\n",
+    },
+    {
+      label: "a fence after a list number inside a block",
+      content: "```\ncode\n\ntext\n1. ```sh\n   x\n   ```\n",
+    },
+    {
       label: "a tagged fence inside a block of the same quote",
       content: "> ```\n> code\n> ```js\n> x\n> ```\n",
     },
