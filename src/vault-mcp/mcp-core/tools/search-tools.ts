@@ -703,7 +703,7 @@ Behavior: ${INDEX_LAG_LEAD}. A path nothing links to returns an empty result (co
 Returns: JSON with path (as queried), backlinks (array of { path, title, bytes } sorted by title; bytes is the source's on-disk size), and count.
 
 Errors:
-- "path must end in …" — add the file's extension
+- "path must end in …" — add the file's extension; a file without one is refused
 ${INDEX_ENGINE_ERROR_ENTRY}`,
       inputSchema: {
         path: z
