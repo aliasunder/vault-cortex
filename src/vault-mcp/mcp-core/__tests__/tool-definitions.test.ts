@@ -4058,41 +4058,41 @@ describe("the link tools check the path before the index is read", () => {
 
   it.each([
     {
-      label: "vault_get_backlinks refuses a path with no extension",
+      label: "a path with no extension",
       tool: TOOL_NAMES.VAULT_GET_BACKLINKS,
       method: "getBacklinks" as const,
       path: "Projects/Plan",
       refusal: 'path must end in a file extension, such as ".md" (received "Projects/Plan")',
     },
     {
-      label: "vault_get_backlinks refuses a path whose only dot is in a folder name",
+      label: "a path dotted only in a folder name",
       tool: TOOL_NAMES.VAULT_GET_BACKLINKS,
       method: "getBacklinks" as const,
       path: "v1.2 release/Plan",
       refusal: 'path must end in a file extension, such as ".md" (received "v1.2 release/Plan")',
     },
     {
-      label: "vault_get_outgoing_links refuses a path with no extension",
+      label: "a path with no extension",
       tool: TOOL_NAMES.VAULT_GET_OUTGOING_LINKS,
       method: "getOutgoingLinks" as const,
       path: "Projects/Plan",
       refusal: 'path must end in ".md" or ".canvas" (received "Projects/Plan")',
     },
     {
-      label: "vault_get_outgoing_links refuses an image",
+      label: "an image",
       tool: TOOL_NAMES.VAULT_GET_OUTGOING_LINKS,
       method: "getOutgoingLinks" as const,
       path: "attachments/photo.png",
       refusal: 'path must end in ".md" or ".canvas" (received "attachments/photo.png")',
     },
     {
-      label: "vault_get_outgoing_links refuses a note whose .MD is uppercase",
+      label: "a note whose .MD is uppercase",
       tool: TOOL_NAMES.VAULT_GET_OUTGOING_LINKS,
       method: "getOutgoingLinks" as const,
       path: "Projects/Plan.MD",
       refusal: 'path must end in ".md" or ".canvas" (received "Projects/Plan.MD")',
     },
-  ])("$label", async ({ tool, method, path, refusal }) => {
+  ])("$tool refuses $label", async ({ tool, method, path, refusal }) => {
     const query = vi.fn()
     const search = stubSearchIndex({ [method]: query })
     const linkCall = registerWithConfig({}, { search }).find(([toolName]) => toolName === tool)
@@ -4115,7 +4115,7 @@ describe("the link tools check the path before the index is read", () => {
     { label: "an image", path: "attachments/photo.png" },
     { label: "a PDF with an uppercase extension", path: "papers/research.PDF" },
     { label: "a data file", path: "exports/data.csv" },
-    { label: "a note whose name holds a dot, given without .md", path: "People/Dr. Smith" },
+    { label: "a dotted note name without .md", path: "People/Dr. Smith" },
   ])("vault_get_backlinks passes the path of $label to the index", async ({ path }) => {
     const getBacklinks = vi.fn().mockReturnValue([{ path: "Hub.md", title: "Hub", bytes: 9 }])
     const search = stubSearchIndex({ getBacklinks })
