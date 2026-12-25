@@ -7242,6 +7242,53 @@ describe("round-trip advisories", () => {
       )
     })
 
+    it("reports no advisory when every field is set on create", async () => {
+      const vault = await createVault()
+      await writeTestNote(vault, "tasks.md", "## Active\n- [ ] First ^first\n")
+
+      const result = await taskMutations.createTask(
+        {
+          statusRegistry: DEFAULT_STATUS_REGISTRY,
+          vaultPath: vault,
+          path: "tasks.md",
+          description: "Water plants",
+          blockId: "water",
+          heading: "Active",
+          priority: "high",
+          recurrence: "every week",
+          onCompletion: "keep",
+          start: "2026-05-13",
+          scheduled: "2026-05-14",
+          due: "2026-05-15",
+          taskId: "water-1",
+          dependsOn: ["dep-a", "dep-b"],
+        },
+        logger,
+      )
+
+      expect(result).toEqual({
+        path: "tasks.md",
+        line: 3,
+        description: "Water plants",
+        block_id: "water",
+        heading: "Active",
+        changes: [
+          `created: (none) → ${today()}`,
+          "priority: (none) → high",
+          "recurrence: (none) → every week",
+          "on_completion: (none) → keep",
+          "due: (none) → 2026-05-15",
+          "scheduled: (none) → 2026-05-14",
+          "start: (none) → 2026-05-13",
+          "task_id: (none) → water-1",
+          "depends_on: (none) → dep-a,dep-b",
+        ],
+      })
+      expect(await readTestNote(vault, "tasks.md")).toBe(
+        `## Active\n- [ ] First ^first\n- [ ] Water plants ⏫ 🔁 every week 🏁 keep ➕ ${today()} 🛫 2026-05-13 ⏳ 2026-05-14 📅 2026-05-15 🆔 water-1 ⛔ dep-a,dep-b ^water\n`,
+      )
+    })
+
     it("names the subtask whose text truncates and stays silent on clean subtasks", async () => {
       const vault = await createVault()
       await writeTestNote(vault, "tasks.md", SIMPLE_NOTE)
@@ -9697,7 +9744,14 @@ describe("a task that would be inside a code block", () => {
 
       const created = await taskMutations.createTask(params, logger)
 
-      expect(created.line).toBe(lineWhenClosed)
+      expect(created).toEqual({
+        path: "notes.md",
+        line: lineWhenClosed,
+        description: "New task",
+        block_id: "new-task",
+        ...(placement.heading && { heading: placement.heading }),
+        changes: [`created: (none) → ${today()}`],
+      })
       const written = `${noteAbove}${closingFence}${textBeforeTask}- [ ] New task ➕ ${today()} ^new-task\n${noteBelow}`
       expect(await readTestNote(vault, "notes.md")).toBe(written)
       await expect(taskMutations.createTask(params, logger)).rejects.toThrow(
@@ -9727,14 +9781,14 @@ describe("a task that would be inside a code block", () => {
       refusal: TASK_REFUSAL,
     },
     {
-      label: "that reorder with a status change",
+      label: "a status change in a reorder to the bottom of a lane that ends in an open block",
       note: "## Active\n- [ ] First ^first\n- [ ] Second ^second\n```\ncode\n",
       update: { position: "bottom" as const, status: "in_progress" as const },
       refusal: TASK_REFUSAL,
     },
     {
       // Its block goes with it, above the next occurrence written in its place.
-      label: "completing a recurring task into a lane above when the task holds an open block",
+      label: "completing a recurring task that holds an open block into a lane above",
       note: "## Done\n\n## Active\n- [ ] First 🔁 every day 📅 2026-05-15 ^first\n  ```\n  code\n",
       update: { status: "done" as const, heading: "Done" },
       refusal:
@@ -9742,7 +9796,8 @@ describe("a task that would be inside a code block", () => {
     },
     {
       // The unindented closing fence is not part of the task, so it stays behind.
-      label: "completing it when its block's closing fence is not indented",
+      label:
+        "completing a recurring task whose block's closing fence is not indented into a lane above",
       note: "## Done\n\n## Active\n- [ ] First 🔁 every day 📅 2026-05-15 ^first\n  ```\n  code\n```\n",
       update: { status: "done" as const, heading: "Done" },
       refusal:
@@ -9833,10 +9888,18 @@ describe("a task that would be inside a code block", () => {
       logger,
     )
 
-    expect(completed.next_occurrence).toEqual({
-      line: 8,
+    expect(completed).toEqual({
+      path: "notes.md",
+      line: 2,
       description: "First",
-      due: "2026-05-16",
+      block_id: "first",
+      heading: "Done",
+      changes: [
+        "status: todo → done",
+        "heading: Active → Done",
+        "next_occurrence: (none) → line 8",
+      ],
+      next_occurrence: { line: 8, description: "First", due: "2026-05-16" },
     })
     expect(await readTestNote(vault, "notes.md")).toBe(
       `## Done\n- [x] First 🔁 every day 📅 2026-05-15 ✅ ${today()} ^first\n  \`\`\`\n  code\n  \`\`\`\n\n## Active\n- [ ] First 🔁 every day 📅 2026-05-16\n`,
