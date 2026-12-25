@@ -93,8 +93,10 @@ const CREATE_REFUSAL =
 const UPDATE_REFUSAL =
   /^nothing was written: (?:(?:the task|a subtask) would be inside a code block that is not closed above it|the next occurrence would be inside the code block under the task)$|^heading "(?:Waiting|Done)" not found(?:; | after line removal$)|^no done lane detected$/
 
-/** Whether a board holds a code block or a comment. Each refusal above needs one,
- *  to hold the new line or to hide a heading. */
+/** Whether a board holds a code block or a comment. Each refusal above needs one:
+ *  - a new line is refused only inside a code block;
+ *  - every board has all three lanes, so a lane is missing only when its heading
+ *    is hidden. A board with no visible `Done` heading has no done lane. */
 const hasHiddenLine = (content: string): boolean => {
   return readBodyLineKinds(content).some((lineKind) => lineKind !== "text")
 }
