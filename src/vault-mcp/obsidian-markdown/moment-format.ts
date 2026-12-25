@@ -1,5 +1,6 @@
-/** Moment.js → Luxon format-string conversion — Obsidian stores daily-note
- *  formats in Moment tokens; the server renders with Luxon. */
+/** Converts Obsidian's Moment.js date formats to Luxon, and tells whether a note
+ *  name is a date as a daily-note format writes it. Obsidian stores daily-note
+ *  formats in Moment tokens, and the server renders and parses dates with Luxon. */
 
 import { DateTime } from "luxon"
 
@@ -49,8 +50,9 @@ const convertMomentTokens = (formatSpan: string): string => {
  *  escapes become Luxon 'literal' quotes (single quotes doubled), and token
  *  replacement runs only OUTSIDE literals so literal text containing token
  *  letters ("[Week A]") is preserved verbatim. Moment tokens with no Luxon
- *  equivalent (see findUnsupportedTokens) are rejected by getDailyNotePath
- *  before the converter runs. */
+ *  equivalent are not refused here. The converted format then renders different
+ *  text than Obsidian does, so a caller that builds or matches note names with
+ *  it must check findUnsupportedTokens first. */
 export const momentToLuxonFormat = (momentFormat: string): string => {
   return momentFormat
     .split(MOMENT_ESCAPE_RE)

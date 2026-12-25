@@ -5,21 +5,26 @@ import { stripLeadingBom } from "./frontmatter.js"
 import { links } from "./links.js"
 
 /**
- * Linearizes an Obsidian .canvas file (JSON Canvas 1.0 —
- * https://jsoncanvas.org) into a readable markdown rendition.
+ * Reads and edits the text of an Obsidian .canvas file (JSON Canvas 1.0 —
+ * https://jsoncanvas.org):
+ * - renders the canvas as readable markdown;
+ * - extracts and rewrites the links its cards hold, for the search index and
+ *   the mover;
+ * - checks its top-level shape when a caller writes a whole canvas.
  *
- * Why this exists: a canvas file is meaning buried in presentation. Its
- * content (card text, file references) and relationships (grouping,
- * labeled edges) are scattered through coordinate records and joined by
- * opaque node ids — a reader consuming the raw JSON spends most of its
- * attention on `x`/`y`/`width`/`height` noise and mental id-joins. This
- * transform keeps exactly what carries meaning and re-expresses it as
- * document structure: spatial grouping becomes heading nesting (up to a size
- * limit, see CANVAS_GROUP_PAIR_LIMIT), canvas position becomes reading order
- * (top-to-bottom, left-to-right), and edges become an `A → B (label)` list
- * with ids resolved to display names. Geometry is dropped entirely — it is
- * presentation, and the rendition is a reading surface, not a round-trippable
- * format (callers wanting fidelity request the raw source instead).
+ * Obsidian calls nodes "cards": a text card is a `text` node, and a file card
+ * is a `file` node.
+ *
+ * The rendition exists because a canvas file is meaning buried in
+ * presentation. Its content (card text, file references) and relationships
+ * (grouping, labeled edges) are scattered through coordinate records and
+ * joined by opaque node ids — a reader consuming the raw JSON spends most of
+ * its attention on `x`/`y`/`width`/`height` noise and mental id-joins. The
+ * rendition keeps exactly what carries meaning and re-expresses it as
+ * document structure (see linearizeCanvas). Geometry is dropped entirely — it
+ * is presentation, and the rendition is a reading surface, not a
+ * round-trippable format (callers wanting fidelity request the raw source
+ * instead).
  *
  * The canvas-to-document idea has community precedent — e.g. the
  * Canvas2Document plugin (https://github.com/slnsys/obsidian-canvas2document)
@@ -27,13 +32,10 @@ import { links } from "./links.js"
  * purpose-built for model reading, where token economy and explicit
  * relationships matter more than layout.
  *
- * Lenient by design: real Obsidian canvases carry extra properties and
- * occasionally partial entries, so unknown props are ignored and entries
- * missing their required fields are skipped rather than thrown.
- *
- * The module also extracts and rewrites the links a canvas holds, for the
- * search index and the mover. Obsidian calls nodes "cards": a text card
- * is a `text` node, and a file card is a `file` node.
+ * Reading nodes and edges is lenient by design. Real Obsidian canvases carry
+ * extra properties and occasionally partial entries, so unknown props are
+ * ignored and entries missing their required fields are skipped rather than
+ * thrown.
  */
 
 /** The JSON Canvas 1.0 node shape this module reads. parseNode drops every
@@ -376,11 +378,12 @@ export const assertCanvasTopLevel = (canvasJson: string): void => {
  * node content first, each group's content under a `Group:` heading (nested
  * groups one level deeper), then a `Connections` edge list in `A → B (label)`
  * form with ids resolved to display names, each cut at
- * EDGE_NAME_CODE_POINT_LIMIT code points. A canvas too large for nesting
- * (see canNestCanvasGroups) keeps node content and group headings flat, in
- * reading order. Throws on unparseable JSON. Every valid node is rendered
- * once, even when IDs repeat; an edge to a repeated ID names the last such
- * node in reading order.
+ * EDGE_NAME_CODE_POINT_LIMIT code points. A node belongs to the smallest group
+ * whose rectangle contains it, and nodes and groups come in reading order (see
+ * byReadingOrder). A canvas too large for nesting (see canNestCanvasGroups)
+ * keeps node content and group headings flat, in reading order. Throws on
+ * unparseable JSON. Every valid node is rendered once, even when IDs repeat; an
+ * edge to a repeated ID names the last such node in reading order.
  */
 export const linearizeCanvas = (canvasJson: string): string => {
   const parsed = parseCanvasJson(canvasJson)
