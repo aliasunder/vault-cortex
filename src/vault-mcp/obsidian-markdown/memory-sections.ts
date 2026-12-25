@@ -234,8 +234,8 @@ export const findNearMissSection = (
 
 /** The line of the first dated bullet or H2 heading inside an entry's code or
  *  %% comment, as an index into `lines`, or undefined when the entry holds none.
- *  An H2 in a code block that is surely closed counts only with the
- *  "(newest first)" suffix. */
+ *  An H2 in a closed code block counts only with the "(newest first)" suffix,
+ *  unless the file shows a sign of a missing closing fence. */
 export const findHiddenStartLine = ({
   lines,
   entry,

@@ -653,8 +653,9 @@ export const hasSignOfMissingFence = (lines: readonly string[]): boolean => {
     // fences.
     if (!fenceAbove || !state.openFence) continue
 
-    // A line that closes the block was skipped above, so a fence here of the same
-    // character, at least as long, carries a tag or follows a list marker.
+    // The block's own closing fence was skipped above, so a fence here of the same
+    // character and quote depth, at least as long, carries a tag or follows a list
+    // marker.
     const innerFence = advanceFence(line.replace(LIST_ITEM_START, ""), null).openFence
     const holdsOpeningFence =
       innerFence?.quoteDepth === fenceAbove.quoteDepth &&
