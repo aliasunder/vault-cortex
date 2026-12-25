@@ -767,6 +767,7 @@ describe("sentences shared across sibling tools", () => {
         TOOL_NAMES.VAULT_DELETE_NOTE,
         TOOL_NAMES.VAULT_MOVE_NOTE,
         TOOL_NAMES.VAULT_DELETE_FILE,
+        TOOL_NAMES.VAULT_MOVE_FILE,
       ],
     },
     {
@@ -777,6 +778,7 @@ describe("sentences shared across sibling tools", () => {
         TOOL_NAMES.VAULT_DELETE_NOTE,
         TOOL_NAMES.VAULT_MOVE_NOTE,
         TOOL_NAMES.VAULT_DELETE_FILE,
+        TOOL_NAMES.VAULT_MOVE_FILE,
       ],
     },
     {
