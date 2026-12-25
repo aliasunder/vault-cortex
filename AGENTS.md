@@ -803,22 +803,21 @@ the description and each parameter's Zod `.describe()` text.
   goes under `Behavior:`, not `Errors:`. Include `Obsidian syntax:` on
   write tools.
 - **`Errors:` lists only failures a client can receive, each proven end
-  to end.** A message appears only when a schema-valid call over the
+  to end.** A failure is listed only when a schema-valid call over the
   real transport returns it and a test in
-  `server-error-contracts.test.ts` makes that call; a message the input
+  `server-error-contracts.test.ts` makes that call; one the input
   schema rejects first is not listed.
 - **An `Errors:` bullet opens with a short label, never a quoted message.**
   The label uses the message's own words, with parameters under their wire
-  names (`block_id`, not `blockId`). Leave out the parts that vary, such as a
-  quoted path, and put a placeholder (`N`, `<format>`) only where the label
-  makes no sense without one. After the dash, say only what the label does
-  not.
+  names (`block_id`, not `blockId`). It leaves out the parts that vary, such
+  as the path the message quotes, and takes a placeholder (`N`, `<format>`)
+  only where it makes no sense without one. After the dash comes only what
+  the label does not say.
   - Wrong: `- "note not found" — path does not exist; verify path with vault_list_notes`
   - Right: `- note not found — verify path with vault_list_notes`
 - **Errors sharing a remedy share one bullet.** Its label joins only the
-  failures that tool can raise (`absolute, traversal or hidden path blocked`),
-  and the remedy they share follows the dash. Every bullet still keeps a
-  remedy.
+  failures the tool can raise (`absolute, traversal or hidden path blocked`).
+  Every bullet still keeps a remedy.
 - **Split parameter facts between `.describe()` and the tool
   description.** The calling model receives `.describe()` inside the
   input schema, so the description earns its space (and its grader
