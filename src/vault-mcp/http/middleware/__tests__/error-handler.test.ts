@@ -1,8 +1,6 @@
 import { describe, it, expect, vi, onTestFinished } from "vitest"
-import { IncomingMessage, ServerResponse } from "node:http"
-import { Socket } from "node:net"
 import express from "express"
-import type { RequestHandler } from "express"
+import type { Request, Response } from "express"
 import { createClientIpResolver } from "../../client-ip.js"
 import { createErrorHandler } from "../error-handler.js"
 import { logger } from "../../../../logger.js"
@@ -16,40 +14,26 @@ const resolveToReqIp = createClientIpResolver({
   trustCdnClientIpHeader: false,
 })
 
-/** The request and response Express hands a middleware, with no server listening. */
-const createExpressReqRes = () => {
-  const message = new IncomingMessage(new Socket())
-  // Express matches no route, and so calls no middleware, without a URL.
-  message.url = "/"
-  const middleware = vi.fn<RequestHandler>()
-  const app = express()
-  app.use(middleware)
-  app(message, new ServerResponse(message))
-  const middlewareCall = middleware.mock.calls[0]
-
-  if (!middlewareCall) throw new Error("Express did not call the middleware")
-  const [req, res] = middlewareCall
-  return { req, res }
-}
-
 const createMockReqRes = (
-  reqOverrides: Partial<{
+  overrides: Partial<{
     headers: Record<string, string | undefined>
     ip: string
     method: string
     path: string
+    headersSent: boolean
   }> = {},
-  headersSent = false,
 ) => {
-  const { req, res } = createExpressReqRes()
-  req.headers = reqOverrides.headers ?? {}
-  req.method = reqOverrides.method ?? "POST"
-  vi.spyOn(req, "ip", "get").mockReturnValue(reqOverrides.ip ?? "10.0.0.1")
-  vi.spyOn(req, "path", "get").mockReturnValue(reqOverrides.path ?? "/mcp")
+  // Express uses these prototypes, and a response method the test does not spy on must fail, not run.
+  const req: Request = Object.create(express.request)
+  const res: Response = Object.create(express.response)
+  req.headers = overrides.headers ?? {}
+  req.method = overrides.method ?? "POST"
+  vi.spyOn(req, "ip", "get").mockReturnValue(overrides.ip ?? "10.0.0.1")
+  vi.spyOn(req, "path", "get").mockReturnValue(overrides.path ?? "/mcp")
 
   const resJson = vi.spyOn(res, "json").mockReturnValue(res)
   const resStatus = vi.spyOn(res, "status").mockReturnValue(res)
-  vi.spyOn(res, "headersSent", "get").mockReturnValue(headersSent)
+  vi.spyOn(res, "headersSent", "get").mockReturnValue(overrides.headersSent ?? false)
 
   const next = vi.fn<(error?: unknown) => void>()
 
@@ -64,7 +48,7 @@ describe("createErrorHandler", () => {
       vi.restoreAllMocks()
     })
     const middleware = createErrorHandler({ resolveClientIp: resolveToReqIp })
-    const { req, res, resStatus, resJson, next } = createMockReqRes({}, true)
+    const { req, res, resStatus, resJson, next } = createMockReqRes({ headersSent: true })
     const error = Object.assign(new Error("private body"), { status: 400, expose: true })
 
     middleware(error, req, res, next)
@@ -197,7 +181,7 @@ describe("createErrorHandler", () => {
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
     onTestFinished(() => errorSpy.mockRestore())
     const middleware = createErrorHandler({ resolveClientIp: resolveToReqIp })
-    const { req, res, resStatus, resJson, next } = createMockReqRes({}, true)
+    const { req, res, resStatus, resJson, next } = createMockReqRes({ headersSent: true })
     const err = new Error("boom")
 
     middleware(err, req, res, next)
@@ -334,7 +318,7 @@ describe("createErrorHandler", () => {
       path: "/api",
     })
     const err = new Error("no stack")
-    Reflect.deleteProperty(err, "stack")
+    delete err.stack
 
     middleware(err, req, res, next)
 
