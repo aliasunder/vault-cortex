@@ -19,8 +19,8 @@ const CONTROL_CHARACTER_RE = /[\x00-\x1F\x7F]/
 
 /** The characters that neither Windows nor Android can store in a name.
  *  Obsidian allows them on macOS and Linux, so a name holding one is created
- *  with an advisory. Neither can store ":" either, but Obsidian refuses it on
- *  every platform. */
+ *  with an advisory. Two more are left out: Obsidian refuses ":" on every
+ *  platform, and no new name holds "\", which separates folders. */
 const DEVICE_LIMITED_CHARACTERS = ["*", "?", '"', "<", ">", "|"] as const
 
 /** The characters Obsidian warns about when a file is named: "Links will not
@@ -32,9 +32,10 @@ const LINK_SYNTAX_CHARACTERS = ["#", "^", "[", "]", "|"] as const
  *    one is already limited, whichever of its names has it, so a move or a
  *    rename makes it no worse.
  *  - Control characters are judged first, because the colon's message quotes the
- *    name.
- *  - The messages take a filesystem error's form, which the path tools' "another
- *    filesystem error" entry covers. */
+ *    name, and a line break in it would split the message.
+ *  - The messages start with an error code, as a Node filesystem error's do, so
+ *    the tools' FILESYSTEM_ERROR_ENTRY covers them. The errors carry no `code`,
+ *    so the tool layer adds no second remedy. */
 export const assertNewNameCharactersAllowed = ({ newNames, sourcePath = "" }: NewNames): void => {
   const joinedNewNames = newNames.join("/")
   const charactersNotInSource = [...joinedNewNames].filter((character) => {
@@ -60,7 +61,8 @@ export const assertNewNameCharactersAllowed = ({ newNames, sourcePath = "" }: Ne
 
 const listFormat = new Intl.ListFormat("en", { type: "conjunction" })
 
-/** Quotes each character, in single quotes when it is the double quote. */
+/** Quotes each character and joins them with "and". The double quote goes in
+ *  single quotes. */
 const quoteCharacters = (characters: readonly string[]): string => {
   return listFormat.format(
     characters.map((character) => (character === '"' ? `'"'` : `"${character}"`)),
@@ -72,9 +74,10 @@ const quoteCharacters = (characters: readonly string[]): string => {
  *  work. Each names what avoids the limit.
  *  - A device character is left out when the source path holds it, as in
  *    assertNewNameCharactersAllowed.
- *  - A link character is left out only when the source's own file name holds
- *    it: a link that writes just the file name reaches a note in the folder
- *    "C#", and stops when the note itself becomes "C# notes.md". */
+ *  - A link character is left out only when the source's own file name holds it,
+ *    because a link can write the file name alone. "[[notes]]" reaches
+ *    "C#/notes.md", but "[[C# notes]]" names a heading in a note "C".
+ *  - A new folder's name counts, because a link can also write the path. */
 export const describeNewNameLimits = ({ newNames, sourcePath = "" }: NewNames): string[] => {
   const joinedNewNames = newNames.join("/")
   const sourceFileName = posix.basename(sourcePath)

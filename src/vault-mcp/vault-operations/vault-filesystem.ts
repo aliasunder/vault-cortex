@@ -422,13 +422,15 @@ const newEntryLockKey = (vaultPath: string): string => join(vaultPath, ".new-ent
  *  - The checks and the folder creation share one lock per vault. "Notes/a.md"
  *    and "notes/b.md" have separate file locks, so two calls could otherwise
  *    both pass the checks and create both folders.
- *  - Two spellings of one whole path already share the caller's file lock, whose
- *    key is case-folded, so this lock can end before the file is created.
+ *  - The caller must hold the file lock on `fullPath`. That lock's key is
+ *    case-folded, so two spellings of one whole path are never checked at once,
+ *    and this lock can end before the file is created.
  *  - `ignoredSiblingName` is the name a rename takes away.
  *  - `sourcePath` is the vault path a move takes its note or file from, whose
  *    characters its new names may keep.
- *  - The messages take a filesystem error's form, which the path tools'
- *    "another filesystem error" entry covers. */
+ *  - The messages start with an error code, as a Node filesystem error's do, so
+ *    the tools' FILESYSTEM_ERROR_ENTRY covers them. The errors carry no `code`,
+ *    so a caller that catches EEXIST from the folder creation lets them through. */
 export const assertNewNamesAllowedAndCreateParents = async (params: {
   vaultPath: string
   fullPath: string

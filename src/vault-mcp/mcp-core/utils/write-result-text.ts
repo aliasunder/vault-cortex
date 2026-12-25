@@ -1,9 +1,11 @@
-/** The text a client reads after a write: what was written, and any advisories
- *  about a name the write added. The write tools and PUT /upload share it. */
+/** The text a client reads after a write: what was written, then any sentences
+ *  about it, such as the advisories for a new name. The write tools and
+ *  PUT /upload share it. */
 
 import type { AssetWriteResult } from "../../vault-operations/asset-operations.js"
 
-/** A confirmation with any full sentences the result adds after it. */
+/** A confirmation, passed without its full stop, and any sentences the result
+ *  adds after it. */
 export const appendSentences = (confirmation: string, sentences: readonly string[]): string => {
   if (sentences.length === 0) return confirmation
   return `${confirmation}. ${sentences.join(" ")}`

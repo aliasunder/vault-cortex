@@ -103,7 +103,9 @@ const PATH_ERROR_CODES: ReadonlySet<string> = new Set([
   "ELOOP",
 ])
 
-/** True for a coded Node error the path does not cause, such as a full disk. */
+/** True for a coded Node error the path does not cause, such as a full disk.
+ *  The server's own refusals carry no `code`, even one whose text starts with
+ *  "EINVAL:". */
 const isServerFailure = (error: unknown): boolean => {
   return isErrnoException(error) && !PATH_ERROR_CODES.has(error.code)
 }

@@ -30,7 +30,8 @@ export type StoredPath = Readonly<{
 }>
 
 /** The names a path would add to the vault: every name past its last existing
- *  entry, and none when the whole path exists. */
+ *  entry, and none when the whole path exists. Pass a stored path read before
+ *  the write or move, because every name exists afterwards. */
 export const listNewNames = (storedPath: StoredPath): readonly string[] => {
   return storedPath.names.slice(storedPath.identities.length)
 }
