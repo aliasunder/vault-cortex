@@ -1542,9 +1542,10 @@ Docker hardening, and durability seatbelts above.
   tool that can add a note, file or folder checks the names it adds.
   - **A colon or a control character is refused.** Obsidian allows a colon in a
     name on no platform, and not every device can store a control character.
-  - **Other characters are allowed,** as in Obsidian on macOS and Linux, and the
-    result says what they limit: Windows and Android can't store `* ? " < > |`
-    in a name, and links to a name holding one of `# ^ [ ] |` may not work.
+  - **Other characters are allowed,** as in Obsidian on macOS and Linux. The
+    tool's result says when a new name has one of these limits:
+    - Windows and Android can't store `* ? " < > |` in a name.
+    - Links to a name holding one of `# ^ [ ] |` may not work.
   - **A name the vault already has is never checked,** and a move or rename may
     keep a refused character its source path holds.
 - **Content-hash gating** (`search-index.ts`): each chunk's SHA-256 is
