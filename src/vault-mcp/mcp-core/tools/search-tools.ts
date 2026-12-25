@@ -15,18 +15,32 @@ import { DEEP_MATCH_MAX_TOKEN_GAP, SEARCH_LEG_ROW_CAP } from "../../search/hybri
 import { assertLinkQueryPath } from "../../search/search-queries.js"
 import { createStrictInputObject, dateFilterSchema, formatNoteMetadata } from "./tool-helpers.js"
 import {
-  describeNoteMetadataResult,
+  EMPTY_TAG_ERROR_ENTRY,
   formatServedSentencesLine,
   INDEX_ENGINE_ERROR_ENTRY,
   INDEX_ERROR_ENTRY,
-  INDEX_FOLDER_SCOPE_CLAUSE,
-  INDEX_LAG_LEAD,
-  LIMIT_TRUNCATION_CLAUSE,
   SEARCHED_FILE_KINDS_TEXT,
 } from "./tool-description-text.js"
 
+/** The index-lag sentence the search tools' Behavior sections open with. */
+const INDEX_LAG_LEAD = "Results can lag a file change by a few seconds"
+
+/** How an index-backed folder input scopes its matches. The filesystem
+ *  listing tools match case-sensitively, so they state their own rule. */
+const INDEX_FOLDER_SCOPE_CLAUSE =
+  'a whole folder, subfolders included: "Projects" covers "Projects/Archive" but not "ProjectsOld/", ignoring ASCII letter case'
+
+/** What a limit on an index-backed listing never tells the caller. */
+const LIMIT_TRUNCATION_CLAUSE = "nothing in the response signals truncation; raise limit for more"
+
+/** The result shape the five tools that return note metadata share. The
+ *  tags clause names the tools that edit each tag field, so it is passed in. */
+const describeNoteMetadataResult = (tagsFieldsText: string): string => {
+  return `JSON array of note metadata: path, title (the title property; file name without .md when missing or not text), ${tagsFieldsText}, related ([] when missing), folder (top-level, "" at the root), type (null when missing or not text), created (null when missing or not an ISO date), modified (ISO 8601 file time), bytes (on-disk size), and when present leading_callout (the opening callout, { type, title, body }) and additional_properties (every property but title, type, created, related and tags).`
+}
+
 /** The link-graph tools accept a canvas as well as a note. */
-const LINK_GRAPH_EXTENSION_ERROR_ENTRY = '- "path must end in …" — add the .md or .canvas extension'
+const LINK_GRAPH_EXTENSION_ERROR_ENTRY = "- path must end in .md or .canvas — add the extension"
 
 export const registerSearchTools = ({
   registerTool,
@@ -143,8 +157,8 @@ Example: vault_search({ query: "decision", filters: { modified: { after: "2026-0
   const searchBehaviorLine = `Behavior: ${INDEX_LAG_LEAD}. No matches returns an empty results array with total 0, not an error. ${resultCapSentence}${fileContentLimitsText}
 ${malformedQueryLine}`
   const searchErrorsSection = `Errors:
-- "invalid created.on date: …" or "… is not a calendar date" (any created/modified bound) — pass a real calendar date in YYYY-MM-DD form
-- "tag must not be empty …" — a tags entry is only "#"; pass the tag name
+- invalid date, or not a calendar date (any created/modified bound) — pass a real calendar date in YYYY-MM-DD form
+- tag must not be empty — a tags entry is only "#"; pass the tag name
 ${INDEX_ERROR_ENTRY}`
 
   registerTool(
@@ -276,7 +290,7 @@ Parameters:
 Behavior: ${INDEX_LAG_LEAD}. An unknown tag or no matches returns an empty array, not an error.
 
 Errors:
-- "tag must not be empty …" — tag is "#" alone; pass the tag name.
+${EMPTY_TAG_ERROR_ENTRY}.
 ${INDEX_ERROR_ENTRY}
 
 Returns: ${describeNoteMetadataResult(tagsFieldsText)} Tags keep the note's letter case. Sorted by most recently modified, then by path.`,
@@ -831,7 +845,7 @@ Parameters:
 Behavior: ${INDEX_LAG_LEAD}. An empty array means no orphans were found (after exclusions), not an error.
 
 Errors:
-- "too many excluded folders" — pass at most ${maxOrphanExcludeFolders} exclude_folders entries, then retry.
+- too many excluded folders — pass at most ${maxOrphanExcludeFolders} exclude_folders entries, then retry.
 ${INDEX_ERROR_ENTRY}
 
 Returns: ${describeNoteMetadataResult(tagsFieldsText)} Sorted by most recently modified.`,

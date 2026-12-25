@@ -614,9 +614,10 @@ const findLaneCards = ({
 }: {
   lines: readonly string[]
   heading: HeadingInfo
-  /** The line of the task this update edits. It counts as a card even inside a
-   *  code block that never closes, where a move to the bottom of the lane can
-   *  put it, because the update already found it as a card. */
+  /** The line of the task this update edits. It counts as a card wherever a move
+   *  put it, because the update already found it as a card. A quoted card can
+   *  land inside an open comment in the same quote. When the card lands in a
+   *  code block, assertReportedTasksOutsideCode refuses the update. */
   updatedTaskLineIndex?: number
   statusRegistry: ReadonlyMap<string, StatusClassification>
 }): { cardStartIndices: readonly number[]; firstChildStart: number | undefined } => {
@@ -637,12 +638,10 @@ const findLaneCards = ({
       walkIndex++
       continue
     }
-    const isUpdatedTaskLine = walkIndex === updatedTaskLineIndex
-    const insideFenceOrComment = !isUpdatedTaskLine && lineKinds[walkIndex] !== "text"
-    const excludedFromLane =
-      insideFenceOrComment || isNonTaskCheckbox({ taskLine: line, statusRegistry })
+    const canBeCard = walkIndex === updatedTaskLineIndex || lineKinds[walkIndex] === "text"
+    const isCard = canBeCard && !isNonTaskCheckbox({ taskLine: line, statusRegistry })
 
-    if (!excludedFromLane) cardStartIndices.push(walkIndex)
+    if (isCard) cardStartIndices.push(walkIndex)
     walkIndex = findTaskBlockEnd(lines, walkIndex)
   }
   return { cardStartIndices, firstChildStart }
@@ -761,7 +760,7 @@ type NewTaskPlacement = {
 }
 
 /** The error both task write tools raise for a heading they cannot place a
- *  task under; their tool descriptions quote its text. */
+ *  task under. Their tool descriptions list it by its opening words. */
 const headingNotFoundError = ({
   heading,
   availableHeadings,
@@ -870,17 +869,6 @@ const resolveNewTaskPlacement = ({
     indent: "",
     heading: headings.at(-1)?.text,
   }
-}
-
-/** Today's calendar date for a completion stamp; Luxon's null case is
- *  unreachable for a valid `now()`, so it throws rather than degrading. */
-const todayIsoDate = (): string => {
-  const today = DateTime.now().toISODate()
-
-  if (today === null) {
-    throw new Error("failed to determine today's date")
-  }
-  return today
 }
 
 /** One in-line edit to a task line and the `changes` entry that describes it. */
@@ -1583,8 +1571,8 @@ const assertRecurrenceRuleGrammar = (recurrenceText: string | null | undefined):
 const TASK_TEXT_LINE_BREAK_PATTERN = /[\r\n\u2028\u2029]/u
 
 /** Rejects a task date param that isn't in YYYY-MM-DD form or names a day the
- *  calendar lacks. Both messages open with "invalid date", which the
- *  vault_create_task and vault_update_task Errors sections quote. */
+ *  calendar lacks. Both messages open with "invalid date", the label the
+ *  vault_create_task and vault_update_task Errors sections use. */
 const assertTaskDate = (date: string, fieldName: string): void => {
   const dateClass = classifyIsoDate(date)
 
@@ -1702,10 +1690,11 @@ const KANBAN_PLUGIN_LINE = /^kanban-plugin:/m
  *  keeps them, because the plugin reads the note as a board again once the
  *  block is repaired. */
 const isKanbanBoardNote = (textBeforeBody: string): boolean => {
-  const { data, unreadableBlockError } = parseNoteSkippingUnreadableBlock(textBeforeBody)
+  const { data: properties, unreadableBlockError } =
+    parseNoteSkippingUnreadableBlock(textBeforeBody)
 
   if (unreadableBlockError) return KANBAN_PLUGIN_LINE.test(textBeforeBody)
-  return Boolean(data["kanban-plugin"])
+  return Boolean(properties["kanban-plugin"])
 }
 
 /** Reads the note a task edit changes. Callers hold the note's write lock. */
@@ -1729,6 +1718,53 @@ const readNoteForTaskEdit = async (params: {
   }
 }
 
+/** Refuses an edit that would leave a task it reports inside a fenced code block.
+ *  No tool lists a task there, so the caller could not find it again. The check
+ *  reads the lines about to be saved, because a move can put a task below an
+ *  open block, or take an open block above the task's next occurrence. A comment
+ *  is not refused. Placement goes above an open one where it can
+ *  (insertIndexOutsideOpenComment, findEndBeforeTrailingComment). It cannot when,
+ *  for example, a quoted card moves to the end of a quote that holds one. */
+const assertReportedTasksOutsideCode = ({
+  note,
+  editedBodyLines,
+  taskLineNumber,
+  subtasks = [],
+  nextOccurrence,
+}: {
+  note: TaskNote
+  editedBodyLines: readonly string[]
+  /** A file line counted on the note as written, as in the two fields below. */
+  taskLineNumber: number
+  subtasks?: readonly SubtaskPosition[] | undefined
+  nextOccurrence?: NextOccurrencePosition | undefined
+}): void => {
+  const lineKinds = findLineKinds(editedBodyLines)
+  const isCodeLine = (fileLine: number): boolean => {
+    const bodyLineIndex = fileLine - note.writtenBodyStartLine - 1
+    return lineKinds[bodyLineIndex] === "code"
+  }
+
+  if (isCodeLine(taskLineNumber)) {
+    throw new Error(
+      "nothing was written: the task would be inside a code block that is not closed above it",
+    )
+  }
+  if (subtasks.some(({ line }) => isCodeLine(line))) {
+    throw new Error(
+      "nothing was written: a subtask would be inside a code block that is not closed above it",
+    )
+  }
+  // The next occurrence stays where the task was listed, which is outside code.
+  // It ends up inside code only when the task moves above it and takes along a
+  // code block without its closing fence.
+  if (nextOccurrence && isCodeLine(nextOccurrence.line)) {
+    throw new Error(
+      "nothing was written: the next occurrence would be inside the code block under the task",
+    )
+  }
+}
+
 /** Writes the edited body back under the note's original properties block, atomically. */
 const writeEditedTaskNote = async (
   params: { note: TaskNote; editedBodyLines: readonly string[] },
@@ -1744,6 +1780,92 @@ const writeEditedTaskNote = async (
 
 // ── createTask ──────────────────────────────────────────────────
 
+/** The field values a create call submitted, for the round-trip check against
+ *  what the written line parses back as. An empty value was not submitted. */
+const submittedCreateFields = ({
+  params,
+  today,
+}: {
+  params: CreateTaskParams
+  today: string
+}): SubmittedTaskFields => {
+  const { priority, recurrence, onCompletion, due, scheduled, start, taskId, dependsOn } = params
+  return {
+    description: params.description,
+    createdDate: today,
+    ...(priority && { priority }),
+    ...(recurrence && { recurrence }),
+    ...(onCompletion && { onCompletion }),
+    ...(due && { dueDate: due }),
+    ...(scheduled && { scheduledDate: scheduled }),
+    ...(start && { startDate: start }),
+    ...(taskId && { taskId }),
+    ...(dependsOn && { dependsOn }),
+  }
+}
+
+/** Refuses a create call before the note is read: its text must be single
+ *  visible lines, its dates and ids ones the task line grammar can write, and it
+ *  must name at most one place for the task. */
+const assertCreateTaskParams = (params: CreateTaskParams): void => {
+  const {
+    description,
+    heading,
+    parentBlockId,
+    parentLine,
+    due,
+    scheduled,
+    start,
+    recurrence,
+    taskId,
+    dependsOn,
+    subtasks,
+  } = params
+
+  if (!description.trim()) {
+    throw new Error("description is empty")
+  }
+  if (TASK_TEXT_LINE_BREAK_PATTERN.test(description)) {
+    throw new Error("description must be a single line")
+  }
+
+  if (due) {
+    assertTaskDate(due, "due")
+  }
+  if (scheduled) {
+    assertTaskDate(scheduled, "scheduled")
+  }
+  if (start) {
+    assertTaskDate(start, "start")
+  }
+
+  if (parentBlockId && parentLine) {
+    throw new Error("parentBlockId and parentLine are mutually exclusive")
+  }
+
+  // A sub-task lives wherever its parent lives — a heading has nothing to
+  // place, so a parent and a heading are exclusive.
+  if ((parentBlockId || parentLine) && heading !== undefined) {
+    throw new Error("parent and heading are mutually exclusive")
+  }
+  if (dependsOn?.length === 0) {
+    throw new Error("dependsOn cannot be empty")
+  }
+  assertTaskIdGrammar({ taskId, dependsOn })
+  assertRecurrenceRuleGrammar(recurrence)
+  if (subtasks?.some((subtaskText) => !subtaskText.trim())) {
+    throw new Error("subtasks cannot contain an empty item")
+  }
+  if (subtasks?.some((subtaskText) => TASK_TEXT_LINE_BREAK_PATTERN.test(subtaskText))) {
+    throw new Error("subtasks items must be a single line")
+  }
+}
+
+/** Adds one task line, and the checklist lines under it, to a note:
+ *  1. Refuse bad parameters, then read the note under its write lock.
+ *  2. Refuse a block id the note or its Kanban board cannot take.
+ *  3. Find the line the task goes at (resolveNewTaskPlacement).
+ *  4. Build the lines, refuse a task inside code, and save the note. */
 const createTask = async (params: CreateTaskParams, logger: Logger): Promise<CreateTaskResult> => {
   const {
     vaultPath,
@@ -1767,48 +1889,10 @@ const createTask = async (params: CreateTaskParams, logger: Logger): Promise<Cre
     format,
   } = params
 
-  if (!description.trim()) {
-    throw new Error("description is empty")
-  }
-  if (TASK_TEXT_LINE_BREAK_PATTERN.test(description)) {
-    throw new Error("description must be a single line")
-  }
-
-  if (due) {
-    assertTaskDate(due, "due")
-  }
-  if (scheduled) {
-    assertTaskDate(scheduled, "scheduled")
-  }
-  if (start) {
-    assertTaskDate(start, "start")
-  }
-
-  if (parentBlockId && parentLine) {
-    throw new Error("parentBlockId and parentLine are mutually exclusive")
-  }
+  assertCreateTaskParams(params)
   const parentLocator = parentTaskLocatorFrom({ parentBlockId, parentLine })
-
-  // A sub-task lives wherever its parent lives — a heading has nothing to
-  // place, so a parent locator and a heading are exclusive.
-  if (parentLocator && heading !== undefined) {
-    throw new Error("parent and heading are mutually exclusive")
-  }
-  if (dependsOn?.length === 0) {
-    throw new Error("dependsOn cannot be empty")
-  }
-  assertTaskIdGrammar({ taskId, dependsOn })
-  assertRecurrenceRuleGrammar(recurrence)
-  if (subtasks?.some((subtaskText) => !subtaskText.trim())) {
-    throw new Error("subtasks cannot contain an empty item")
-  }
-  if (subtasks?.some((subtaskText) => TASK_TEXT_LINE_BREAK_PATTERN.test(subtaskText))) {
-    throw new Error("subtasks items must be a single line")
-  }
-
   const fullPath = resolveNotePath({ vaultPath, path })
 
-  // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
   return withExclusiveFileLock(fullPath, async () => {
     // A parent named by line is found on the note as read, and reported lines
     // are counted on the note as written.
@@ -1846,7 +1930,7 @@ const createTask = async (params: CreateTaskParams, logger: Logger): Promise<Cre
       statusRegistry,
     }
 
-    const today = todayIsoDate()
+    const today = DateTime.now().toISODate()
 
     // Every field is new on create, so each entry reads "(none) → value".
     const metadataFields: ReadonlyArray<{
@@ -1904,18 +1988,7 @@ const createTask = async (params: CreateTaskParams, logger: Logger): Promise<Cre
       ...roundTripAdvisories({
         taskLine,
         priorTaskLine: null,
-        submitted: {
-          description,
-          createdDate: today,
-          ...(priority && { priority }),
-          ...(recurrence && { recurrence }),
-          ...(onCompletion && { onCompletion }),
-          ...(due && { dueDate: due }),
-          ...(scheduled && { scheduledDate: scheduled }),
-          ...(start && { startDate: start }),
-          ...(taskId && { taskId }),
-          ...(dependsOn && { dependsOn }),
-        },
+        submitted: submittedCreateFields({ params, today }),
       }),
       ...subtaskRoundTripAdvisories(subtasks ?? []),
     ]
@@ -1950,9 +2023,14 @@ const createTask = async (params: CreateTaskParams, logger: Logger): Promise<Cre
         })
       : undefined
 
-    await writeEditedTaskNote({ note, editedBodyLines: resultLines }, logger)
-
     const finalLine = writtenBodyStartLine + insertAt + 1
+
+    assertReportedTasksOutsideCode({
+      note,
+      editedBodyLines: resultLines,
+      taskLineNumber: finalLine,
+    })
+    await writeEditedTaskNote({ note, editedBodyLines: resultLines }, logger)
 
     logger.info("task created", {
       path,
@@ -1999,7 +2077,7 @@ const dateFieldValues = ({
 /** The field values an update submitted, for the round-trip check against
  *  what the written line parses back as. A field left undefined was not
  *  submitted; null clears it and is checked as such. */
-const submittedTaskFields = (params: UpdateTaskParams): SubmittedTaskFields => {
+const submittedUpdateFields = (params: UpdateTaskParams): SubmittedTaskFields => {
   const { description, priority, taskId, dependsOn, recurrence, onCompletion } = params
   const submittedDates = Object.fromEntries(
     dateFieldValues(params)
@@ -2353,6 +2431,44 @@ type PlacedSpawn = {
   writtenBelow: boolean
 }
 
+/** Puts a completed recurring task's next occurrence on the line beside it:
+ *  above by default, directly below with the plugin's recurrenceOnNextLine,
+ *  matching how the plugin writes the pair. Without a spawn, the lines and the
+ *  task's index come back as they were.
+ *
+ *  A checklist belongs to the task line right above it. So a spawn written below
+ *  takes over the completed task's checklist (in Obsidian too), and a later lane
+ *  move takes the completed line alone. The spawn never rides that move:
+ *  the next instance stays in the source lane. */
+const insertNextOccurrence = ({
+  lines,
+  taskLineIndex,
+  recurrenceSpawn,
+  nextBlockId,
+  writtenBelow,
+}: {
+  lines: readonly string[]
+  taskLineIndex: number
+  recurrenceSpawn: RecurrenceSpawn
+  nextBlockId: string | undefined
+  writtenBelow: boolean
+}): {
+  lines: readonly string[]
+  taskLineIndex: number
+  placedSpawn: PlacedSpawn | undefined
+} => {
+  if (recurrenceSpawn.kind !== "spawn") return { lines, taskLineIndex, placedSpawn: undefined }
+
+  const spawn = spawnWithNextBlockId({ spawn: recurrenceSpawn, nextBlockId })
+  const insertIndex = writtenBelow ? taskLineIndex + 1 : taskLineIndex
+  return {
+    lines: lines.toSpliced(insertIndex, 0, spawn.spawnedLine),
+    // A spawn written above the task pushes the task down one line.
+    taskLineIndex: writtenBelow ? taskLineIndex : taskLineIndex + 1,
+    placedSpawn: { spawn, insertIndex, writtenBelow },
+  }
+}
+
 /** Removes a task completed under onCompletion "delete", with the lines
  *  nested under it, and writes the note. A spawned next occurrence survives
  *  the removal:
@@ -2396,7 +2512,7 @@ const deleteTaskOnCompletion = async (
       : "on_completion: task removed (🏁 delete)"
 
   // A spawn written below the task keeps the task's indentation, so the deleted
-  // block ends where the spawn starts and moves it up by the block's length.
+  // block is the task line alone, and the spawn moves up by that one line.
   const spawnFinalIndex = (spawn: PlacedSpawn): number => {
     return spawn.writtenBelow ? spawn.insertIndex - deleteCount : spawn.insertIndex
   }
@@ -2495,9 +2611,9 @@ const resolveTargetLane = ({
     throw headingNotFoundError({ heading: targetHeadingParam, availableHeadings: laneHeadings })
   }
 
-  const autoDoneLane = status === "done" && isKanbanBoard && !isSubtask
+  const movesToDoneLane = status === "done" && isKanbanBoard && !isSubtask
 
-  if (autoDoneLane) return detectDoneLane(lines, laneHeadings)
+  if (movesToDoneLane) return detectDoneLane(lines, laneHeadings)
   if (!position) return undefined
 
   // Kept as a HeadingInfo (not .text) so an empty-named heading is not
@@ -2513,7 +2629,8 @@ const resolveTargetLane = ({
 /** Edits one task line and places the result. The stages, in order:
  *  1. Refuse bad parameters, then find the task on the note as read.
  *  2. Edit the task line in place (editTaskLine).
- *  3. Write the next occurrence of a completed recurring task beside it.
+ *  3. Put the next occurrence of a completed recurring task beside it
+ *     (insertNextOccurrence).
  *  4. Either remove a task completed under onCompletion "delete"
  *     (deleteTaskOnCompletion), or move the task to its lane and append
  *     its checklist items, then write the note.
@@ -2641,7 +2758,7 @@ const updateTask = async (params: UpdateTaskParams, logger: Logger): Promise<Upd
       rejectKanbanChecklistBlockIds(addSubtasks)
     }
 
-    const today = todayIsoDate()
+    const today = DateTime.now().toISODate()
     const { mutatedLine, lineChanges, deduplicatedTags } = editTaskLine({
       params,
       originalTaskLine,
@@ -2701,28 +2818,17 @@ const updateTask = async (params: UpdateTaskParams, logger: Logger): Promise<Upd
       validateBlockId({ blockId: nextBlockId, bodyLines: linesWithEdits })
     }
 
-    // The spawned occurrence is written on the line directly adjacent to
-    // the completed task line — above it by default, directly below it
-    // with recurrenceOnNextLine — matching how the plugin writes the pair.
-    // Below-placement puts the spawn between the completed line and its
-    // checklist, so the checklist belongs to the spawn from then on (in
-    // Obsidian too) and a later lane move takes the completed line
-    // alone. The spawn never rides that move: the next instance stays in
-    // the source lane.
-    const placedSpawn: PlacedSpawn | undefined =
-      recurrenceSpawn.kind === "spawn"
-        ? {
-            spawn: spawnWithNextBlockId({ spawn: recurrenceSpawn, nextBlockId }),
-            insertIndex: formatConfig.recurrenceOnNextLine ? taskLineIndex + 1 : taskLineIndex,
-            writtenBelow: formatConfig.recurrenceOnNextLine,
-          }
-        : undefined
-    const linesWithSpawn = placedSpawn
-      ? linesWithEdits.toSpliced(placedSpawn.insertIndex, 0, placedSpawn.spawn.spawnedLine)
-      : linesWithEdits
-    // A spawn written above the task pushes the task down one line.
-    const completedIndexAfterSpawn =
-      placedSpawn && !placedSpawn.writtenBelow ? taskLineIndex + 1 : taskLineIndex
+    const {
+      lines: linesWithSpawn,
+      taskLineIndex: completedIndexAfterSpawn,
+      placedSpawn,
+    } = insertNextOccurrence({
+      lines: linesWithEdits,
+      taskLineIndex,
+      recurrenceSpawn,
+      nextBlockId,
+      writtenBelow: formatConfig.recurrenceOnNextLine,
+    })
 
     // The spawn insert shifts every heading below it by one line — the lane
     // move must see re-parsed positions or it lands on a stale boundary.
@@ -2767,7 +2873,7 @@ const updateTask = async (params: UpdateTaskParams, logger: Logger): Promise<Upd
         taskLine: mutatedLine,
         priorTaskLine: originalTaskLine,
         submitted: {
-          ...submittedTaskFields(params),
+          ...submittedUpdateFields(params),
           ...statusImpliedDateFields({ status, config: formatConfig, today }),
         },
       }),
@@ -2877,9 +2983,17 @@ const updateTask = async (params: UpdateTaskParams, logger: Logger): Promise<Upd
       throw new Error(`task line index ${finalTaskIndex} out of bounds`)
     }
 
+    const finalLine = note.writtenBodyStartLine + finalTaskIndex + 1
+
+    assertReportedTasksOutsideCode({
+      note,
+      editedBodyLines: resultLines,
+      taskLineNumber: finalLine,
+      subtasks: subtaskPositions,
+      nextOccurrence,
+    })
     await writeEditedTaskNote({ note, editedBodyLines: resultLines }, logger)
 
-    const finalLine = note.writtenBodyStartLine + finalTaskIndex + 1
     const finalBlockId = trailingBlockIdOf(finalTaskLine)
     const finalHeading = parseHeadings(resultLines).findLast(
       (heading) => heading.startLine < finalTaskIndex,

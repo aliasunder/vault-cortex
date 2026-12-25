@@ -87,8 +87,8 @@ export const assertRelativePath = (notePath: string): void => {
 
 /** Refuses a path holding a NUL character. Node's file calls would reject one
  *  with a TypeError that no tool description's `Errors:` section names, so the
- *  refusal takes a filesystem error's form, which the path tools' "another
- *  filesystem error" entry covers. */
+ *  refusal takes a filesystem error's form, which the path tools' "filesystem
+ *  error code" entry covers. */
 const assertPathHasNoNul = (notePath: string): void => {
   if (!notePath.includes("\u0000")) return
   throw new Error(`EINVAL: a path cannot contain a NUL character, '${notePath}'`)
@@ -201,7 +201,7 @@ const SAVED_AS_NOTE_NAME_RE = /\.md[. ]*$/i
  *  spaces, so `x.md.` is saved as `x.md`. The refusal holds even on a
  *  filesystem that would keep the name as given.
  *  - The message takes a filesystem error's form, which the path tools'
- *    "another filesystem error" entry covers. */
+ *    "filesystem error code" entry covers. */
 export const assertNewNameNotSavedAsNote = (params: {
   createdPath: string
   path: string
@@ -416,7 +416,7 @@ const newEntryLockKey = (vaultPath: string): string => join(vaultPath, ".new-ent
  *    key is case-folded, so this lock can end before the file is created.
  *  - `ignoredSiblingName` is the name a rename takes away.
  *  - The message takes a filesystem error's form, which the path tools'
- *    "another filesystem error" entry covers. */
+ *    "filesystem error code" entry covers. */
 export const assertNoSecondSpellingAndCreateParents = async (params: {
   vaultPath: string
   fullPath: string

@@ -80,7 +80,7 @@ src/
       pdf-extractor.ts, pdf-extraction-child.ts, pdf-extraction-requests.ts, pdf-extraction-protocol.ts, pdf-page-images.ts # One shared child parses PDFs and images: PDF text reads, raw page images, image fits and deferred indexing
     http/ # HTTP code any route or entry point can use: client-ip, keep-alive; middleware/ error-handler, security-headers, allow-methods, forbid-caching; utils/ header-as-string, is-other-site-request
     mcp-core/ # MCP protocol surface: mcp-routes (the guards and the choice of handler), session-handler (the 2025 protocol's sessions), sessionless-handler (protocol 2026-07-28), mcp-server-factory (each client's server), server-metadata (the instructions and description every client gets), tool-registry, tool-definitions, prompt-definitions
-      tools/ # One <domain>-tools module per data-layer domain (vault-crud, search, task, memory, daily-note, asset), plus tool-helpers (registration plumbing and per-call result text) and tool-description-text (text two or more descriptions share)
+      tools/ # One <domain>-tools module per data-layer domain (vault-crud, search, task, memory, daily-note, asset), plus tool-helpers (registration plumbing and per-call result text) and tool-description-text (text two or more tool groups share)
       prompts/ # One <name>-prompt module per prompt (vault-orientation, memory-review, daily-review), plus prompt-helpers
       utils/ # Supporting files for the modules above: describe-mcp-request (a request's log fields, for both handlers), tool-availability, coded-error-remedy
     search/ # SQLite FTS5, hybrid search, file watching, embedding: search-index, search-row-text (a file's search row and deep parts), pdf-later-pages, search-queries, fts-query, hybrid-search, memory-recall, search-helpers, rrf, embedder, reranker, model-loader, search-models, chunker, file-watcher, body-tag-parser + body-tag-worker
@@ -162,9 +162,8 @@ A module's folder is decided by **what it depends on**, not just its topic:
     `safeHandler` / `safeHandlerContent` from the registration context.
     `tool-helpers.ts` holds the registration plumbing and the `format*`
     helpers for result text built per call. `tool-description-text.ts` holds
-    text that two or more descriptions state word for word, and the
-    `describe*` builders for description text that depends on the config or
-    the enabled set.
+    description text that two or more tool groups state in the same words;
+    text only one group states stays in that group's module.
   - **Tool handlers stay thin**: schema, wire mapping (snake_case ↔ camelCase),
     one data-layer call, and content-block/JSON formatting. Multi-step
     composition — filtering, counting, pagination, dispatching across parsers
@@ -662,8 +661,8 @@ The rest are the author's responsibility at write time.
 
 - No `as` or `!` (`as const` exempt); runtime guards or type-guard
   functions instead. When a library returns `T | null` and the null case
-  is unreachable (`DateTime.now().toISO()`), throw on null, never
-  `?? ""` or another sentinel.
+  is unreachable (`DateTime.fromJSDate(date).toISODate()` on a `Date` known
+  to be valid), throw on null, never `?? ""` or another sentinel.
 - Truthy/falsy checks over explicit comparisons (`if (!taskLine)`),
   unless `0`, `""` or `false` are legitimate values. Optional chaining
   and nullish coalescing flatten guards (`heading?.text ?? "(none)"`).
@@ -807,15 +806,21 @@ the description and each parameter's Zod `.describe()` text.
   goes under `Behavior:`, not `Errors:`. Include `Obsidian syntax:` on
   write tools.
 - **`Errors:` lists only failures a client can receive, each proven end
-  to end.** A message appears only when a schema-valid call over the
+  to end.** A failure is listed only when a schema-valid call over the
   real transport returns it and a test in
-  `server-error-contracts.test.ts` makes that call; a message the input
-  schema rejects first is not listed, and a quoted message is the exact
-  text the server sends.
-- **Errors sharing a remedy share one bullet.** The bullet lists only the
-  messages that tool can raise (`"absolute path blocked"`,
-  `"path traversal blocked"`, `"hidden path blocked"`), then the remedy they
-  share. Every bullet still keeps a remedy.
+  `server-error-contracts.test.ts` makes that call; one the input
+  schema rejects first is not listed.
+- **An `Errors:` bullet opens with a short label, never a quoted message.**
+  The label uses the message's own words, with parameters under their wire
+  names (`block_id`, not `blockId`). It leaves out the parts that vary, such
+  as the path the message quotes, and takes a placeholder (`N`, `<format>`)
+  only where it makes no sense without one. After the dash comes only what
+  the label does not say.
+  - Wrong: `- "note not found" — path does not exist; verify path with vault_list_notes`
+  - Right: `- note not found — verify path with vault_list_notes`
+- **Errors sharing a remedy share one bullet.** Its label joins only the
+  failures the tool can raise (`absolute, traversal or hidden path blocked`).
+  Every bullet still keeps a remedy.
 - **Split parameter facts between `.describe()` and the tool
   description.** The calling model receives `.describe()` inside the
   input schema, so the description earns its space (and its grader
