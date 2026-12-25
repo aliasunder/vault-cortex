@@ -13,8 +13,8 @@ import { truncateToCodePointLimit } from "../../utils/truncate-to-code-point-lim
 import { withExclusiveFileLock } from "../../utils/file-write-lock.js"
 import {
   parseHeadings,
-  findEndBeforeTrailingComment,
   findHeading,
+  findTrailingCommentStart,
   formatHeadingList,
   linesBeforeFirstHeading,
   type HeadingInfo,
@@ -150,15 +150,9 @@ const findSectionEnds = (lines: readonly string[]): SectionEnd[] => {
     }
   })
 
-  const lastSectionEnd = findEndBeforeTrailingComment(lines)
-  const hasTrailingComment = lastSectionEnd < lines.length
+  const trailingCommentLine = findTrailingCommentStart(lines)
 
-  if (!hasTrailingComment) return headingEnds
-
-  // Blank lines can stand between the last section and the comment.
-  const trailingCommentLine = lines.findIndex((line, index) => {
-    return index >= lastSectionEnd && line.trim() !== ""
-  })
+  if (trailingCommentLine === null) return headingEnds
 
   // The name does not quote the comment, because the server logs each refusal
   // and a comment can be private.
