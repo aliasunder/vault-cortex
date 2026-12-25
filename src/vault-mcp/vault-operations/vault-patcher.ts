@@ -135,7 +135,8 @@ const isAppendReadAsCode = (params: {
  *  note's lines it takes the place of. */
 type Placement = Readonly<{ contentStartLine: number; replacedLineCount: number }>
 
-/** Where each of the four operations puts content in the section of `target`. */
+/** Where each of the four operations puts its content, relative to the section
+ *  of `target`. */
 const findSectionPlacement = (params: {
   lines: readonly string[]
   target: HeadingInfo

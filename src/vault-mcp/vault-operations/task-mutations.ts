@@ -1722,9 +1722,9 @@ const readNoteForTaskEdit = async (params: {
  *  No tool lists a task there, so the caller could not find it again. The check
  *  reads the lines about to be saved, because a move can put a task below an
  *  open block, or take an open block above the task's next occurrence. A comment
- *  is not refused. Placement goes above an open one (insertIndexOutsideOpenComment,
- *  findEndBeforeTrailingComment), except when a quoted card moves to the end of a
- *  quote that holds one. */
+ *  is not refused. Placement goes above an open one where it can
+ *  (insertIndexOutsideOpenComment, findEndBeforeTrailingComment). It cannot when,
+ *  for example, a quoted card moves to the end of a quote that holds one. */
 const assertReportedTasksOutsideCode = ({
   note,
   editedBodyLines,
