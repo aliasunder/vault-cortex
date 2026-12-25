@@ -34,10 +34,13 @@ const UNDERSCORES_INSIDE_WORD = /(?<=[\p{L}\p{N}])_+(?=[\p{L}\p{N}])/gu
 export const createTaskTagTextTables = (db: Database.Database): void => {
   db.exec(`
     CREATE TABLE IF NOT EXISTS task_tag_texts (
-      id        INTEGER PRIMARY KEY,
+      id        INTEGER PRIMARY KEY AUTOINCREMENT,
       text      TEXT NOT NULL UNIQUE,
       embedding BLOB
     );
+    -- Each note save looks for a text with no vector, which would otherwise scan every text
+    CREATE INDEX IF NOT EXISTS idx_task_tag_texts_unembedded
+      ON task_tag_texts(id) WHERE embedding IS NULL;
     CREATE VIRTUAL TABLE IF NOT EXISTS task_tag_texts_fts USING fts5(
       text, tokenize='porter unicode61'
     );
@@ -75,12 +78,14 @@ export const createTaskTagTexts = (params: {
   `)
   const deleteFtsStmt = db.prepare<[number]>("DELETE FROM task_tag_texts_fts WHERE rowid = ?")
   // Newest first, so a task just written is found by meaning before an older backlog is done
-  const selectNextUnembeddedStmt = db.prepare<[], { text: string }>(
-    "SELECT text FROM task_tag_texts WHERE embedding IS NULL ORDER BY id DESC LIMIT 1",
+  const selectNextUnembeddedStmt = db.prepare<[], { id: number; text: string }>(
+    "SELECT id, text FROM task_tag_texts WHERE embedding IS NULL ORDER BY id DESC LIMIT 1",
   )
-  // By text, not id: SQLite can give a deleted text's id to a new one while the model runs
-  const updateEmbeddingStmt = db.prepare<{ text: string; embedding: Buffer }>(
-    "UPDATE task_tag_texts SET embedding = @embedding WHERE text = @text",
+  // By id, not text: a tag with half an emoji does not read back as the text SQLite stored, and an
+  // update that misses its row would make the loop embed that text forever. AUTOINCREMENT never
+  // gives a deleted text's id to a new one while the model runs.
+  const updateEmbeddingStmt = db.prepare<{ id: number; embedding: Buffer }>(
+    "UPDATE task_tag_texts SET embedding = @embedding WHERE id = @id",
   )
 
   /** Stores the texts of a note's tasks and tags that are not stored yet. It reads them from the
@@ -114,14 +119,16 @@ export const createTaskTagTexts = (params: {
   const embedMissingTexts = async (logger: Logger): Promise<void> => {
     if (!embedder || isEmbedding) return
 
-    const embedText = async (text: string): Promise<void> => {
+    const embedText = async (params: { id: number; text: string }): Promise<void> => {
+      const { id, text } = params
+
       // Waits once its turn has come, so when the wait times out one model call runs, not one per
       // queued job
       await waitForForegroundWork()
       const plainText = stripMarkdownSyntax(text.replace(UNDERSCORES_INSIDE_WORD, " "))
       const vector = await embedder.embedPassage(truncateModelInput(plainText))
       const embedding = Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength)
-      updateEmbeddingStmt.run({ text, embedding })
+      updateEmbeddingStmt.run({ id, embedding })
     }
 
     // Counted across the loop for the log line, so `let`
@@ -133,8 +140,8 @@ export const createTaskTagTexts = (params: {
     try {
       let nextRow = selectNextUnembeddedStmt.get()
       while (nextRow) {
-        const { text } = nextRow
-        await runEmbeddingJob(() => embedText(text))
+        const { id, text } = nextRow
+        await runEmbeddingJob(() => embedText({ id, text }))
         embeddedCount++
         nextRow = selectNextUnembeddedStmt.get()
       }
@@ -177,8 +184,8 @@ export const rankByText = (
   const { query, queryEmbedding, candidatesSql, candidatesBoundValues } = params
 
   // One row per candidate, with its text's bm25 score (lower is better) when a query word is in it,
-  // and its distance when both it and the query have a vector. MATERIALIZED, because FTS5 computes bm25 only in the
-  // query that runs the MATCH.
+  // and its distance when both it and the query have a vector. MATERIALIZED, because FTS5 computes
+  // bm25 only in the query that runs the MATCH.
   const scoredCandidates = db
     .prepare<
       unknown[],

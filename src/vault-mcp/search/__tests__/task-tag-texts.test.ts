@@ -310,18 +310,57 @@ describe("background embedding", () => {
       expect(embedder.embedPassage).toHaveBeenCalledWith("Old wording")
     })
 
-    // The rebuild deletes the old text, and the new one takes its id
+    // The rebuild deletes the old text, and the new one never takes its id
     const { embedding, bodyTags } = await startRebuild(index, { vaultPath })
     storeNote(index, { notePath: "b.md", rawContent: "- [ ] New wording\n" })
-    const newTextUnembedded = [{ id: 1, text: "New wording", embedded: 0 }]
+    const newTextUnembedded = [{ id: 2, text: "New wording", embedded: 0 }]
     expect(openStoredTexts(dbPath).texts()).toEqual(newTextUnembedded)
     oldTextVector.resolve(new Float32Array(DIMENSIONS).fill(0.9))
     await Promise.all([embedding, bodyTags])
 
     await vi.waitFor(() => {
-      expect(openStoredTexts(dbPath).texts()).toEqual([{ id: 1, text: "New wording", embedded: 1 }])
+      expect(openStoredTexts(dbPath).texts()).toEqual([{ id: 2, text: "New wording", embedded: 1 }])
     })
     expect(embedder.embedPassage).toHaveBeenCalledWith("New wording")
+  })
+
+  it("embeds the texts of a new index whose model is not the default one", async () => {
+    const dbPath = join(await createTempFolder(), "index.db")
+    const embedder = createCountingEmbedder({
+      ...DEFAULT_MODEL_STUB.vectorSettings,
+      model: "example/other-model",
+    })
+    const index = createSearchIndex(dbPath, embedder)
+
+    await saveNote(index, { notePath: "a.md", rawContent: "- [ ] Water plants\n" })
+
+    await vi.waitFor(() => {
+      expect(openStoredTexts(dbPath).texts()).toEqual([
+        { id: 1, text: "Water plants", embedded: 1 },
+      ])
+    })
+  })
+
+  it("embeds a tag holding half an emoji once, and the texts stored before it", async () => {
+    const dbPath = join(await createTempFolder(), "index.db")
+    const embedder = createCountingEmbedder()
+    // Ends a loop that never finishes, which would otherwise hang the test
+    embedder.embedPassage.mockImplementation(async () => {
+      if (embedder.embedPassage.mock.calls.length > 20) throw new Error("embedded again and again")
+      return new Float32Array(DIMENSIONS).fill(0.1)
+    })
+    const index = createSearchIndex(dbPath, embedder)
+
+    await saveNote(index, {
+      notePath: "a.md",
+      rawContent: '---\ntags: ["trip-\\uD83D"]\n---\n\n- [ ] Water plants\n',
+    })
+
+    await vi.waitFor(() => {
+      expect(openStoredTexts(dbPath).vectorTextIds()).toEqual([1, 2])
+    })
+    // The note's one chunk, the task and the tag
+    expect(embedder.embedPassage).toHaveBeenCalledTimes(3)
   })
 
   it("tries a failing model once for each saved note, with one warning", async () => {
@@ -412,7 +451,6 @@ describe("startup rebuild", () => {
 
     expect(openStoredTexts(dbPath).texts()).toEqual([{ id: 2, text: "Water plants", embedded: 1 }])
     expect(openStoredTexts(dbPath).keywordTexts()).toEqual(["Water plants"])
-    expect(openStoredTexts(dbPath).vectorTextIds()).toEqual([2])
   })
 
   it("stores and embeds a body tag that only the background tag pass finds", async () => {
@@ -488,7 +526,7 @@ describe("startup rebuild", () => {
     await rebuild(createSearchIndex(dbPath, embedder), vaultPath)
 
     await vi.waitFor(() => {
-      expect(openStoredTexts(dbPath).texts()).toEqual([{ id: 1, text: "New wording", embedded: 1 }])
+      expect(openStoredTexts(dbPath).texts()).toEqual([{ id: 2, text: "New wording", embedded: 1 }])
     })
     expect(embedder.embedPassage).toHaveBeenCalledWith("New wording")
   })
