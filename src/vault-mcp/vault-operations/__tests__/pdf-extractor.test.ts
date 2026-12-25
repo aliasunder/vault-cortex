@@ -1706,6 +1706,50 @@ describe("PDF extraction ownership", () => {
     child.emit("exit", null, "SIGKILL")
   })
 
+  it.each([
+    { label: "the page the read began at", nextPage: 5 },
+    { label: "a page before it", nextPage: 4 },
+    { label: "a page past the last one search reads", nextPage: 2_001 },
+  ])("discards a reader whose index result goes on from $label", async ({ nextPage }) => {
+    const { extractor, child } = startControlledExtractor()
+    const request = extractor.extractForIndex({ path: "long.pdf", firstPage: 5 }, logger)
+    const rejection = expect(request).rejects.toThrow(
+      pdfFailureError(
+        'PDF text extraction stopped: "long.pdf" could not be completed; retry later',
+        "pdf-protocol",
+      ),
+    )
+    await ready(child)
+    child.emit("message", {
+      kind: "index-result",
+      requestId: 0,
+      result: { text: "page text", totalPages: 3_000, nextPage },
+    })
+    await rejection
+    expect(child.kill).toHaveBeenCalledTimes(1)
+    expect(child.kill).toHaveBeenCalledWith("SIGKILL")
+    child.emit("exit", null, "SIGKILL")
+  })
+
+  it.each([
+    { label: "the page right after the one the read began at", nextPage: 6 },
+    { label: "the last page search reads", nextPage: 2_000 },
+  ])("accepts an index result that goes on from $label", async ({ nextPage }) => {
+    const { extractor, child } = startControlledExtractor()
+    const request = extractor.extractForIndex({ path: "long.pdf", firstPage: 5 }, logger)
+    await ready(child)
+    child.emit("message", {
+      kind: "index-result",
+      requestId: 0,
+      result: { text: "page text", totalPages: 3_000, nextPage },
+    })
+    expect(await request).toEqual({
+      status: "extracted",
+      result: { text: "page text", totalPages: 3_000, nextPage },
+    })
+    expect(child.kill).not.toHaveBeenCalled()
+  })
+
   it("terminates an active extraction at the deadline and settles it once", async () => {
     vi.useFakeTimers()
     const { extractor, child } = startControlledExtractor()

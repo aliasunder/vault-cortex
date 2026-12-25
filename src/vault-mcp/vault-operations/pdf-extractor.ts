@@ -13,7 +13,7 @@ import { describeErrorForLog } from "../../utils/describe-error.js"
 import type { FittedImage } from "../../utils/fit-image-to-byte-budget.js"
 import { siblingModuleUrl } from "../../utils/sibling-module-url.js"
 import type { AssetTextResult } from "./asset-text.js"
-import type { PdfIndexRead } from "../obsidian-markdown/pdf.js"
+import { MAX_INDEXED_PDF_PAGES, type PdfIndexRead } from "../obsidian-markdown/pdf.js"
 import type { PdfPageImages } from "./pdf-page-images.js"
 import {
   isToolRead,
@@ -441,6 +441,17 @@ const isOversizedResult = (reply: PdfReply, request: PdfRequest): boolean => {
   return false
 }
 
+/** True when an index result's next page is not after the page the read began at, or is past the
+ *  last page search reads. Only a misbehaving child sends one. Indexing reads on from that page, so
+ *  without this check the reads of one PDF might never end. */
+const isNextPageOutOfRange = (reply: PdfReply, request: PdfRequest): boolean => {
+  if (reply.kind !== "index-result" || request.kind !== "index") return false
+  const { nextPage } = reply.result
+
+  if (!nextPage) return false
+  return nextPage <= request.firstPage || nextPage > MAX_INDEXED_PDF_PAGES
+}
+
 /** Reads the child's reply to the request and checks that it answers that request. */
 const awaitReply = async (child: ExtractionChild, request: PdfRequest): Promise<RequestOutcome> => {
   const reply = await nextReply(child)
@@ -459,6 +470,9 @@ const awaitReply = async (child: ExtractionChild, request: PdfRequest): Promise<
   }
   if (isOversizedResult(reply, request)) {
     return { kind: "failed", reason: "oversized result", failureCode: "pdf-protocol" }
+  }
+  if (isNextPageOutOfRange(reply, request)) {
+    return { kind: "failed", reason: "next page out of range", failureCode: "pdf-protocol" }
   }
   return { kind: "reply", reply }
 }
