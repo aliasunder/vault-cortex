@@ -676,6 +676,7 @@ export default defineConfig(
       UPLOADS_TYPES_ONLY_RESTRICTION,
     ],
   }),
+  // Lint skips what git ignores, such as build output and other checkouts under .claude/worktrees/.
   includeIgnoreFile(fileURLToPath(new URL(".gitignore", import.meta.url))),
   // sst-env.d.ts is generated but committed, so .gitignore cannot list it.
   { ignores: ["sst-env.d.ts"] },
