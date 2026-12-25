@@ -43,8 +43,8 @@ export const HEADING_LIST_CAP_CLAUSE = `past ${MAX_LISTED_HEADINGS}, only the fi
 export const OPENING_BLOCK_ERROR_ENTRY =
   "- note would open with a properties block the server cannot keep — it has no properties, and the write would leave --- lines at its top; the error says how to avoid it"
 
-/** The Errors entry of every tool that reads or writes a vault file, for a
- *  filesystem error. The message carries its remedy, so the entry names none:
+/** The Errors entry for a filesystem error, of a tool that reads or edits vault
+ *  files and creates none at a new path. The message carries its remedy, so the entry names none:
  *  - Node's own message has its path made vault-relative and a remedy sentence
  *    appended (coded-error-remedy.ts).
  *  - A refusal the server words in the same form, such as a second spelling of a
@@ -54,8 +54,8 @@ export const FILESYSTEM_ERROR_ENTRY =
 
 /** The same entry for a tool that can create a note, a file or a folder. EEXIST
  *  is named because a new name that differs from an existing one only in letter
- *  case is refused under that code, and reads like the tool's own "already
- *  exists" entry. */
+ *  case is refused under that code, and a caller could take that refusal for
+ *  the tool's "already exists" or "destination exists" entry. */
 export const CREATE_FILESYSTEM_ERROR_ENTRY =
   "- filesystem error code, such as ENAMETOOLONG or EEXIST — the message says what to do"
 
@@ -97,6 +97,10 @@ export const INDEX_ERROR_ENTRY =
 export const INDEX_ENGINE_ERROR_ENTRY =
   "- SqliteError — the index failed, not the call; the message says what to do"
 
+/** The Errors entry of both move tools for a new_path that respells a folder. */
+export const FOLDER_LETTER_CASE_ERROR_ENTRY =
+  "- cannot change only the letter case of the folder — the message says what to do."
+
 // Text that depends on the server's config: built once at registration, so it
 // names defaults and the tools that show the values in use.
 
@@ -121,10 +125,6 @@ export const describeProtectedPaths = (params: {
   )
   return `${config.memoryDir}/ and the daily notes folder (${DEFAULT_DAILY_NOTES_FOLDER}/ by default${dailyNotePathClause}; not protected when Obsidian's Daily Notes folder setting is the vault root or blank)`
 }
-
-/** The Errors entry of both move tools for a new_path that respells a folder. */
-export const FOLDER_LETTER_CASE_ERROR_ENTRY =
-  "- cannot change only the letter case of the folder — the message says what to do."
 
 /** The move tools' Errors entry for a case-only rename that Obsidian Sync's own
  *  state stops, starting with a line break because it joins a list mid-way. It is

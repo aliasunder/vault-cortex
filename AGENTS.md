@@ -808,14 +808,9 @@ the description and each parameter's Zod `.describe()` text.
   `server-error-contracts.test.ts` makes that call; a message the input
   schema rejects first is not listed.
 - **An `Errors:` bullet opens with a short label, never a quoted message.**
-  The label is the message's own words, so a caller can match the text it
-  received and a reviewer can search the source for it.
-  - Leave out quotation marks and the parts that vary (a path, a line
-    number), and write a parameter by its wire name (`block_id`, where the
-    message says `blockId`).
-  - Keep the words that separate it from another failure of the same tool.
-  - After the dash, say only what the label does not: the condition, the
-    state left behind, the remedy.
+  The label uses the message's own words, without the parts that vary and
+  with parameters under their wire names (`block_id`, not `blockId`). After
+  the dash, say only what the label does not.
   - Wrong: `- "note not found" — path does not exist; verify path with vault_list_notes`
   - Right: `- note not found — verify path with vault_list_notes`
 - **Errors sharing a remedy share one bullet.** Its label joins the failures

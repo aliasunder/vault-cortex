@@ -175,13 +175,12 @@ export const registerAssetTools = ({
     : " This is the discovery surface for every file that is not a markdown note."
 
   // Each remedy in this module names its tool only while that tool is served,
-  // and keeps a remedy that needs no tool otherwise. readFileNotFoundRemedy
-  // and fileNotFoundRemedy differ only in their tools' established wording.
+  // and keeps a remedy that needs no tool otherwise.
   const readMarkdownNoteRemedy = isToolEnabled("vault_read_note")
     ? "read notes with vault_read_note"
     : "ask the vault's owner for the note's text"
-  const readFileNotFoundRemedy = isToolEnabled("vault_list_files")
-    ? "discover valid paths via vault_list_files"
+  const fileNotFoundRemedy = isToolEnabled("vault_list_files")
+    ? "verify the path with vault_list_files"
     : "check the path's spelling and letter case"
 
   registerTool(
@@ -206,7 +205,7 @@ Behavior: A paged window comes back with \\n line endings and no trailing newlin
 
 Errors:
 - path is a markdown note (.md) — ${readMarkdownNoteRemedy}
-- file not found (a folder is not a file) — ${readFileNotFoundRemedy}
+- file not found (a folder is not a file) — ${fileNotFoundRemedy}
 ${PATH_SAFETY_ERROR_ENTRY}
 - file too large — over the file-size cap (MAX_FILE_BYTES, default 50 MiB), which the server's operator can raise
 - text output too large — page it with start_line and limit, or reduce limit when a single window overflows
@@ -336,7 +335,7 @@ Errors:
 - content is not a <format> file — use the extension of the format the message names
 - content is not a valid <format> file — the bytes are damaged; send the original
 - file ends early — send the whole file
-- path is not a file — a folder or a broken symlink already has this name; choose another path
+- cannot write file, that path is not a file — a folder or a broken symlink already has this name; choose another path
 ${PATH_SAFETY_ERROR_ENTRY}
 - concurrent write in progress — re-read the file and retry
 ${CONTENT_CONTROL_CHARACTER_ERROR_ENTRY}
@@ -461,9 +460,6 @@ Returns: JSON with url, method (PUT), headers (the Authorization header the uplo
   const deleteMarkdownNoteRemedy = isToolEnabled("vault_delete_note")
     ? "delete a note with vault_delete_note, and ask the vault's owner to delete a .MD file in Obsidian"
     : "ask the vault's owner to delete it in Obsidian"
-  const fileNotFoundRemedy = isToolEnabled("vault_list_files")
-    ? "verify the path with vault_list_files"
-    : "check the path's spelling and letter case"
 
   registerTool(
     TOOL_NAMES.VAULT_DELETE_FILE,

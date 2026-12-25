@@ -397,9 +397,14 @@ describe("registerTools", () => {
   // Deleting an entry is the only memory write that can shrink a file; an
   // append only adds lines, so vault_update_memory never reaches the guard
   it("vault_delete_memory description documents the shrink-guard error", () => {
-    const [, config] = requireCall(TOOL_NAMES.VAULT_DELETE_MEMORY)
-    expect(config.description).toContain("Errors:")
-    expect(config.description).toContain("refusing memory write")
+    const shrinkGuardEntry = findDescriptionLine({
+      registeredCalls: calls,
+      toolName: TOOL_NAMES.VAULT_DELETE_MEMORY,
+      linePrefix: "- refusing memory write",
+    })
+    expect(shrinkGuardEntry).toBe(
+      "- refusing memory write, would shrink content — the delete would remove more than half the file; re-read it with vault_get_memory, and remove an entry that really is that large with vault_delete_span or a manual edit.",
+    )
   })
 
   it("vault_update_memory opener states the append-only default and the living opt-in", () => {
@@ -458,8 +463,12 @@ describe("registerTools", () => {
   })
 
   it("vault_write_note description documents the already-exists error", () => {
-    const [, config] = requireCall(TOOL_NAMES.VAULT_WRITE_NOTE)
-    expect(config.description).toContain("note already exists")
+    const alreadyExistsEntry = findDescriptionLine({
+      registeredCalls: calls,
+      toolName: TOOL_NAMES.VAULT_WRITE_NOTE,
+      linePrefix: "- note already exists",
+    })
+    expect(alreadyExistsEntry).toBe("- note already exists — set overwrite: true to replace it")
   })
 
   it("vault_write_note exposes an optional overwrite boolean in its schema", () => {
@@ -810,6 +819,32 @@ describe("sentences shared across sibling tools", () => {
       })
       .map(([toolName]) => toolName)
     expect(toolsWithEmptyResultErrors).toEqual([])
+  })
+
+  // Regenerating the tool-surface baseline accepts any wording, so the entry
+  // form AGENTS.md sets is checked here. Whether a label uses the message's own
+  // words is left to review.
+  it.each([
+    { label: "by default", env: {} },
+    { label: "with Obsidian Sync on", env: { OBSIDIAN_SYNC: "true" } },
+    { label: "with upload links on", env: { UPLOAD_LINKS_ENABLED: "true" } },
+  ])("every Errors entry is an unquoted label, a dash and a remedy $label", ({ env }) => {
+    /** A label with no quotation mark and no "…" for a part that varies, then
+     *  the dash and the start of what follows it. */
+    const ERRORS_ENTRY_PATTERN = /^- [^"…]+? — \S/
+    const malformedEntries = registerWithConfig(env).flatMap(([toolName, config]) => {
+      const [, errorsAndAfter] = requireDescription(config, toolName).split("\nErrors:")
+
+      // A tool with no Errors section has no entry to check
+      if (!errorsAndAfter) return []
+
+      const [errorsSection = ""] = errorsAndAfter.split("\n\n")
+      const [, ...entries] = errorsSection.split("\n")
+      return entries
+        .filter((entry) => !ERRORS_ENTRY_PATTERN.test(entry))
+        .map((entry) => `${toolName}: ${entry}`)
+    })
+    expect(malformedEntries).toEqual([])
   })
 
   it("no tool restates Obsidian's properties as frontmatter", () => {
@@ -4321,7 +4356,7 @@ describe("DISABLED_TOOLS", () => {
       disabledTool: "vault_list_files",
       linePrefix: "- file not found",
       servedEntry:
-        "- file not found (a folder is not a file) — discover valid paths via vault_list_files",
+        "- file not found (a folder is not a file) — verify the path with vault_list_files",
       disabledEntry:
         "- file not found (a folder is not a file) — check the path's spelling and letter case",
     },
@@ -4746,7 +4781,7 @@ describe("DISABLED_TOOLS", () => {
     { label: "when vault_move_note is disabled", disabledTools: "vault_move_note" },
   ])("the filesystem Errors entry reads the same $label", ({ disabledTools }) => {
     const registeredCalls = registerWithConfig({ DISABLED_TOOLS: disabledTools })
-    // One tool from each module that lists the shared entry
+    // vault_write_note can create a note, so its entry also names EEXIST
     const filesystemEntries = [
       TOOL_NAMES.VAULT_REPLACE_IN_NOTE,
       TOOL_NAMES.VAULT_UPDATE_TASK,
@@ -4767,18 +4802,28 @@ describe("DISABLED_TOOLS", () => {
     ])
   })
 
-  // The memory folder is protected from moves, so the memory tools say where
-  // a shorter name is given
-  it.each([
-    { toolName: TOOL_NAMES.VAULT_UPDATE_MEMORY, expectedEntry: SHARED_CREATE_FILESYSTEM_ENTRY },
-    { toolName: TOOL_NAMES.VAULT_DELETE_MEMORY, expectedEntry: SHARED_FILESYSTEM_ENTRY },
-  ])("$toolName carries the shared filesystem Errors entry", ({ toolName, expectedEntry }) => {
+  it("vault_delete_memory carries the shared filesystem Errors entry", () => {
     const filesystemEntry = findDescriptionLine({
       registeredCalls: registerWithConfig({}),
-      toolName,
+      toolName: TOOL_NAMES.VAULT_DELETE_MEMORY,
       linePrefix: "- filesystem error code, such as ENAMETOOLONG",
     })
-    expect(filesystemEntry).toBe(expectedEntry)
+    expect(filesystemEntry).toBe(SHARED_FILESYSTEM_ENTRY)
+  })
+
+  it("exactly the tools that can create a note, file or folder name EEXIST", () => {
+    const toolsNamingEexist = registerWithConfig({})
+      .filter(([toolName, config]) => {
+        return requireDescription(config, toolName).includes(SHARED_CREATE_FILESYSTEM_ENTRY)
+      })
+      .map(([toolName]) => toolName)
+    expect(toolsNamingEexist.toSorted()).toEqual([
+      TOOL_NAMES.VAULT_MOVE_FILE,
+      TOOL_NAMES.VAULT_MOVE_NOTE,
+      TOOL_NAMES.VAULT_UPDATE_MEMORY,
+      TOOL_NAMES.VAULT_WRITE_FILE,
+      TOOL_NAMES.VAULT_WRITE_NOTE,
+    ])
   })
 
   it("vault_update_memory lists the memory folder's own failure with the owner's remedy", () => {
@@ -5321,18 +5366,50 @@ describe("DISABLED_TOOLS", () => {
       toolName: TOOL_NAMES.VAULT_INSERT_AT_ANCHOR,
       expectedEntry: "- note not found — check the path's spelling and letter case",
     },
+    {
+      toolName: TOOL_NAMES.VAULT_READ_NOTE,
+      expectedEntry: "- note not found — check the path's spelling and letter case",
+    },
+    {
+      toolName: TOOL_NAMES.VAULT_MOVE_NOTE,
+      expectedEntry: "- note not found at old_path — check the path's spelling and letter case.",
+    },
   ])(
     "$toolName's note-not-found entry keeps a remedy without vault_list_notes",
     ({ toolName, expectedEntry }) => {
-      const noteNotFoundEntry = extractDescriptionSection({
+      const noteNotFoundEntry = findDescriptionLine({
         registeredCalls: registerWithConfig({ DISABLED_TOOLS: "vault_list_notes" }),
         toolName,
-        startMarker: "- note not found",
-        endMarker: "\n- path must end in",
+        linePrefix: "- note not found",
       })
       expect(noteNotFoundEntry).toBe(expectedEntry)
     },
   )
+
+  it.each([
+    {
+      label: "sends the caller to vault_write_note while it is served",
+      disabledTools: "",
+      expectedEntry: "- note not found — create the note first with vault_write_note",
+    },
+    {
+      label: "sends the caller to vault_list_notes when vault_write_note is disabled",
+      disabledTools: "vault_write_note",
+      expectedEntry: "- note not found — verify path with vault_list_notes",
+    },
+    {
+      label: "keeps a remedy when both tools are disabled",
+      disabledTools: "vault_write_note,vault_list_notes",
+      expectedEntry: "- note not found — check the path's spelling and letter case",
+    },
+  ])("vault_update_properties' note-not-found entry $label", ({ disabledTools, expectedEntry }) => {
+    const noteNotFoundEntry = findDescriptionLine({
+      registeredCalls: registerWithConfig({ DISABLED_TOOLS: disabledTools }),
+      toolName: TOOL_NAMES.VAULT_UPDATE_PROPERTIES,
+      linePrefix: "- note not found",
+    })
+    expect(noteNotFoundEntry).toBe(expectedEntry)
+  })
 
   const PATCH_NOTE_SECTION_BOUNDARIES =
     '- A section spans from its heading to the next heading with the same or a smaller level number (or EOF), so it includes its child headings. Empty headings ("##" with no text) act as boundaries but cannot be targeted'
