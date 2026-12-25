@@ -53,7 +53,7 @@ const describeNoteMetadataResult = (tagsFieldsText: string): string => {
     "related ([] when missing)",
     'folder (top-level, "" at the root)',
     "type (null when missing or not text)",
-    "created (null when missing or not readable as a date)",
+    "created (null when missing or not an ISO date; a space may replace the T)",
     "modified (ISO 8601 file time)",
     "bytes (on-disk size)",
   ].join(", ")
@@ -209,7 +209,7 @@ Example: vault_search({ query: "decision", filters: { modified: { after: "2026-0
   const searchResultKindText = config.fileToolsEnabled
     ? `kind is "note" or, for non-markdown content, "file", which also carries extension (e.g. ".pdf"); snippet is empty for a file found by its name only.`
     : `kind is always "note".`
-  const searchResultDetailsText = `${searchResultKindText} created is omitted, not null, when a result has none; type is null when the result's type property is missing or not text; bytes is the on-disk size. With include_leading_callout, each result also carries leading_callout (the opening callout, { type, title, body }) when present.`
+  const searchResultDetailsText = `${searchResultKindText} created is omitted, not null, when the result's created property is missing or not an ISO date; type is null when the result's type property is missing or not text; bytes is the on-disk size. With include_leading_callout, each result also carries leading_callout (the opening callout, { type, title, body }) when present.`
 
   const droppedQuerySyntaxText =
     "the uppercase words AND, OR and NOT (searched as terms in other spellings or inside double quotes), and punctuation such as *, ^, parentheses and colons, are dropped"

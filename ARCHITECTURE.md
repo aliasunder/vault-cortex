@@ -307,7 +307,7 @@ Tag inputs share these rules:
     - a restart keeps each note's stored tags until a background pass of `rebuildFromVault` (`search/search-index.ts`) parses it again, so tag queries answer without waiting for the parser; on a first index, a note has none until the pass reaches it
     - the pass and the file watcher (`search/file-watcher.ts`) each write a parse result only while the note version they read is still current
     - when the worker cannot start, or on SIGTERM, every note keeps its stored tags; `BodyTagParseResult` in `search/body-tag-parser.ts` documents the result kinds and their handling
-- **Other properties:** every key lives in a JSON `properties` column, and an unpromoted one lives only there — functional for any schema, but without dedicated columns. The property queries match a key as data through `json_each` over that column, never as a JSON path, so a property named `a.b` or `k[0]` is matched like any other. Array values are unpacked via `json_each`, so scalar and list properties both match.
+- **Other properties:** every key lives in a JSON `properties` column, and an unpromoted one lives only there, so any property schema works. The property queries match a key as data through `json_each` over that column, never as a JSON path, so a property named `a.b` or `k[0]` is matched like any other. Array values are unpacked via `json_each`, so scalar and list properties both match.
 
 Property queries count and match values by these rules:
 
