@@ -404,14 +404,15 @@ export const pruneEmptyParents = async (
   return pruneFrom(start, 0)
 }
 
-/** The serializing-lock key that every assertNewNamesAllowedAndCreateParents
+/** The serializing-lock key that every checkNewNamesAndCreateParents
  *  call for a vault shares. It is an in-memory key for file-write-lock's map,
  *  and it spells a hidden path no tool can open, so no entry's own lock uses
  *  it. */
 const newEntryLockKey = (vaultPath: string): string => join(vaultPath, ".new-entry")
 
-/** Refuses a path that would add a name the vault should not get, then creates
- *  the path's missing folders. Two kinds of new name are refused:
+/** Checks the names a path would add to the vault, then creates the path's
+ *  missing folders. Returns the advisories for the allowed names, which the
+ *  tool's result adds (describeNewNameLimits). Two kinds of new name are refused:
  *  - A second spelling of an existing name. Obsidian Sync loses one of two names
  *    that differ only in letter case: a device that ignores letter case saves
  *    both into one file and uploads it over the first.
@@ -431,14 +432,14 @@ const newEntryLockKey = (vaultPath: string): string => join(vaultPath, ".new-ent
  *  - The messages start with an error code, as a Node filesystem error's do, so
  *    the tools' FILESYSTEM_ERROR_ENTRY covers them. The errors carry no `code`,
  *    so a caller that catches EEXIST from the folder creation lets them through. */
-export const assertNewNamesAllowedAndCreateParents = async (params: {
+export const checkNewNamesAndCreateParents = async (params: {
   vaultPath: string
   fullPath: string
   ignoredSiblingName?: string | undefined
   sourcePath?: string | undefined
-}): Promise<void> => {
+}): Promise<string[]> => {
   const { vaultPath, fullPath, sourcePath } = params
-  await withFileLock(newEntryLockKey(vaultPath), async () => {
+  return withFileLock(newEntryLockKey(vaultPath), async () => {
     const storedPath = await readStoredPath({ rootPath: vaultPath, fullPath })
     const collision = await findNewNameCollision({
       rootPath: vaultPath,
@@ -451,8 +452,10 @@ export const assertNewNamesAllowedAndCreateParents = async (params: {
         `EEXIST: a device that ignores letter case can't keep "${collision.newPath}" apart from the existing "${collision.existingPath}"; use that spelling, or a name that differs in more than letter case`,
       )
     }
-    assertNewNameCharactersAllowed({ newNames: listNewNames(storedPath), sourcePath })
+    const newNames = listNewNames(storedPath)
+    assertNewNameCharactersAllowed({ newNames, sourcePath })
     await mkdir(dirname(fullPath), { recursive: true })
+    return describeNewNameLimits({ newNames, sourcePath })
   })
 }
 
@@ -953,9 +956,9 @@ const writeNote = async (
   const fullPath = resolveSafePath(params.vaultPath, params.path)
   const noteExistsMessage = `note already exists: "${params.path}"`
   return withExclusiveFileLock(fullPath, async () => {
-    // The hidden check runs first, so a refused path creates no folders
-    const storedPath = await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
-    const advisories = describeNewNameLimits({ newNames: listNewNames(storedPath) })
+    // Runs before the read, so a path that opens a hidden note is refused as
+    // hidden, not as a note that already exists
+    await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
     const existing = await readFileOrNull(fullPath)
 
     if (existing !== null && !params.overwrite) throw new Error(noteExistsMessage)
@@ -981,7 +984,10 @@ const writeNote = async (
 
     // Creates the folders only once the body is accepted, so a refused body
     // leaves no empty folder behind.
-    await assertNewNamesAllowedAndCreateParents({ vaultPath: params.vaultPath, fullPath })
+    const advisories = await checkNewNamesAndCreateParents({
+      vaultPath: params.vaultPath,
+      fullPath,
+    })
 
     if (existing === null) {
       try {

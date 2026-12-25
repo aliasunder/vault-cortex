@@ -5,7 +5,7 @@ import {
   assertNewNameNotSavedAsNote,
   assertNotMarkdownNote,
   atomicWriteFileExclusive,
-  assertNewNamesAllowedAndCreateParents,
+  checkNewNamesAndCreateParents,
   filterVaultPathsByGlob,
   resolveSafePath,
   resolveStoredPath,
@@ -20,7 +20,6 @@ import type { RenderedPdfPage } from "./pdf-page-images.js"
 import { linearizeCanvas } from "../obsidian-markdown/canvas.js"
 import { getExtensionsOfKind, getFileKind } from "../obsidian-markdown/file-kinds.js"
 import type { FileKind } from "../obsidian-markdown/file-kinds.js"
-import { describeNewNameLimits } from "../obsidian-markdown/name-characters.js"
 import { assertTextFileSyntax } from "../obsidian-markdown/text-file-syntax.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import {
@@ -665,7 +664,7 @@ const toSavedContent = (prepared: PreparedWrite): SavedContent => {
  * Saves checked content at fullPath under its write lock, creating any
  * missing parent folders once the stored names pass. Refuses:
  * - a path that opens a hidden entry, or what assertStoredPathWritable or
- *   assertNewNamesAllowedAndCreateParents refuses;
+ *   checkNewNamesAndCreateParents refuses;
  * - an existing file without `overwrite`;
  * - a folder or a broken symlink at the path;
  * - an existing file holding a NUL byte in its first NUL_SEARCH_WINDOW_BYTES,
@@ -691,8 +690,10 @@ const saveAsset = async (
     // checks, so the names the entries are stored under are judged too.
     const storedPath = await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
     assertStoredPathWritable({ storedPath, path, prepared })
-    const advisories = describeNewNameLimits({ newNames: listNewNames(storedPath) })
-    await assertNewNamesAllowedAndCreateParents({ vaultPath: params.vaultPath, fullPath })
+    const advisories = await checkNewNamesAndCreateParents({
+      vaultPath: params.vaultPath,
+      fullPath,
+    })
 
     const existingStats = await statOrNull(fullPath)
 

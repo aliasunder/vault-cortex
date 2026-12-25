@@ -879,11 +879,10 @@ the description and each parameter's Zod `.describe()` text.
    - a delete or move: also `isInsideProtectedFolderEntry` (the
      `PROTECTED_PATHS` folders);
    - a write that can create a note, file or folder: last,
-     `assertNewNamesAllowedAndCreateParents` (`vault-filesystem.ts`), which
+     `checkNewNamesAndCreateParents` (`vault-filesystem.ts`), which
      refuses a name that differs from an existing one only in letter case or
-     holds a refused character, and creates the parent folders in place of
-     `mkdir`. The tool's result adds the advisories `describeNewNameLimits`
-     (`name-characters.ts`) returns for the new names.
+     holds a refused character, creates the parent folders in place of `mkdir`
+     and returns the advisories the tool's result adds.
 4. **Tests** — unit tests for the data-layer function beside its module,
    handler tests in `mcp-core/__tests__/tool-definitions.test.ts`, and a
    happy-path case in `server-integration.test.ts` (see "Integration tests —
@@ -893,7 +892,7 @@ the description and each parameter's Zod `.describe()` text.
      (`stubLstatAliases` in
      `vault-operations/__tests__/helpers/stub-entry-identity.ts`) and asserts
      the refusal and that the operation never ran.
-   - For `assertNewNamesAllowedAndCreateParents`, in the same test file, two
+   - For `checkNewNamesAndCreateParents`, in the same test file, two
      tests that assert the refusal:
      - Call the function with a new name holding a colon.
      - Create one name, then call the function with it in another letter case.

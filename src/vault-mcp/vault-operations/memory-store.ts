@@ -13,7 +13,7 @@ import {
   UnkeepableOpeningBlockError,
 } from "../obsidian-markdown/frontmatter.js"
 import type { ParsedNote } from "../obsidian-markdown/frontmatter.js"
-import { atomicWriteFile, assertNewNamesAllowedAndCreateParents } from "./vault-filesystem.js"
+import { atomicWriteFile, checkNewNamesAndCreateParents } from "./vault-filesystem.js"
 import { findNewNameCollision, readStoredPath } from "./stored-path.js"
 import type { NewNameCollision } from "./stored-path.js"
 import { readFileOrNull, statOrNull } from "../../utils/fs.js"
@@ -728,7 +728,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
 
     const folderCollision = await findMemoryFolderCollision(params.vaultPath)
 
-    // Checked apart from assertNewNamesAllowedAndCreateParents, whose
+    // Checked apart from checkNewNamesAndCreateParents, whose
     // message tells the caller to use the other spelling. The caller cannot
     // name the folder, which is a server setting.
     if (folderCollision) {
@@ -738,7 +738,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     }
 
     try {
-      await assertNewNamesAllowedAndCreateParents({
+      await checkNewNamesAndCreateParents({
         vaultPath: params.vaultPath,
         fullPath: filePath,
       })

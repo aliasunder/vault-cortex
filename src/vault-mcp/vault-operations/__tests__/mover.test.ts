@@ -3505,6 +3505,30 @@ describe("moveNote — guards", () => {
     },
   )
 
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "refuses a destination that is a second spelling of a note named like the source",
+    async () => {
+      const { vault, writeFixture, moveNote, readNote } = setupVault()
+      await writeFixture("Drafts/Plan.md", "# Draft\n")
+      await writeFixture("Notes/Plan.md", "# Plan\n")
+
+      await expect(
+        moveNote({ oldPath: "Drafts/Plan.md", newPath: "Notes/plan.md" }),
+      ).rejects.toThrow(
+        new Error(
+          'EEXIST: a device that ignores letter case can\'t keep "Notes/plan.md" apart from the existing "Notes/Plan.md"; use that spelling, or a name that differs in more than letter case',
+        ),
+      )
+      expect((await readdir(vault, { recursive: true })).toSorted()).toEqual([
+        "Drafts",
+        "Drafts/Plan.md",
+        "Notes",
+        "Notes/Plan.md",
+      ])
+      expect(await readNote("Drafts/Plan.md")).toBe("# Draft\n")
+    },
+  )
+
   it("refuses a rename to the name the note is already stored under", async () => {
     const { vault, writeFixture, moveNote } = setupVault()
     await writeFixture("Foo.md", "# Foo\n")
