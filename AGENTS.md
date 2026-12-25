@@ -993,11 +993,11 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   and the same split for the write, delete and move tools). Error
   messages never name tools; routing guidance lives in each tool's
   description.
-- **The two link tools take more than notes,** and each handler checks its own
-  path:
-  - `vault_get_backlinks` accepts any path with an extension. The query
-    underneath takes any path, because `vault_move_file` also reads the
-    backlinks of a file with no extension.
+- **The two link tools take more than notes,** and each checks its path in its
+  handler, not in the data layer:
+  - `vault_get_backlinks` accepts any path with an extension. The check stays
+    out of `getBacklinks`, because `vault_move_file` reads the backlinks of a
+    file with no extension through it.
   - `vault_get_outgoing_links` accepts `.md` or `.canvas`, the only files whose
     links the index stores.
 - **A `\` in an input that opens a file is a folder separator,** as
