@@ -7,8 +7,8 @@ import { listAllTags, type SearchQueryContext } from "./search-queries.js"
 import { rankByText } from "./task-tag-texts.js"
 
 /** The most tags a query returns. The right tag is nearly always among the first few, and a tag
- *  costs a caller about 40 characters. */
-const TAG_SEARCH_LIMIT = 20
+ *  costs a caller about 40 characters. The vault_list_tags description quotes it. */
+export const TAG_SEARCH_LIMIT = 20
 
 /** Finds the tags nearest a query, best first, as listAllTags spells and counts them. Tags that
  *  match equally well keep listAllTags' order, most-used first. */

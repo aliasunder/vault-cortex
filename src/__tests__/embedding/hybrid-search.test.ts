@@ -9,7 +9,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import type { Client } from "@modelcontextprotocol/client"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
 
 import {
@@ -120,6 +120,14 @@ const NAME_ONLY_PAGE = "Manuals/greenhouse-misting-guide.html"
 const NAME_ONLY_PAGE_FOLDER = "Manuals"
 const NAME_ONLY_PAGE_NAME_QUERY = "greenhouse misting guide"
 const NAME_ONLY_PAGE_MEANING_QUERY = "how to run the greenhouse misting system"
+
+// Neither query shares a word with its answer, by keyword stem either, so only the answer's vector reaches it. The board
+// holds 70 tasks, and the vault's other tags name other subjects.
+const TASK_BOARD = "Projects/willow-ferry/Board.md"
+const TASK_MEANING_QUERY = "alternative energy"
+const TAG_MEANING_QUERY = "money and invoices"
+// Tasks and tags are embedded after the notes, so past the "embedding pass complete" line
+const TASK_TAG_EMBEDDING_WAIT = { timeout: 45_000, interval: 500 }
 
 // No memory entry holds "I", so the all-terms keyword match finds nothing and
 // only the entry vectors reach the deep-work entry. Without those vectors,
@@ -244,6 +252,13 @@ const waitForEmbeddingPass = async (server: ServerHandle): Promise<void> => {
     `no "embedding pass complete" line within ${EMBEDDING_PASS_TIMEOUT_MS / 1000} s; stdout tail:\n${stdoutTail}\nstderr tail:\n${stderrTail}`,
   )
 }
+
+const taskSearchSchema = z.object({
+  tasks: z.array(z.object({ description: z.string() })),
+  search_mode: z.string(),
+})
+
+const tagSearchSchema = z.array(z.object({ tag: z.string(), count: z.number() }))
 
 const searchResponseSchema = z.object({
   results: z.array(
@@ -520,6 +535,37 @@ describe("hybrid search with the embedding model and the reranker", () => {
       byNamePaths: [NAME_ONLY_PAGE],
       byMeaningPaths: [],
     })
+  })
+
+  it("finds a task by its meaning when they share no word", async () => {
+    await vi.waitFor(async () => {
+      const toolResult = await callTool({
+        ...connected(),
+        name: "vault_list_tasks",
+        args: { query: TASK_MEANING_QUERY, path: TASK_BOARD, limit: 3 },
+      })
+      const { tasks, search_mode: searchMode } = taskSearchSchema.parse(
+        JSON.parse(textContent(toolResult)),
+      )
+
+      expect({ searchMode, nearestTask: tasks[0]?.description }).toEqual({
+        searchMode: "hybrid",
+        nearestTask: "Put solar panels on the flat roof",
+      })
+    }, TASK_TAG_EMBEDDING_WAIT)
+  })
+
+  it("finds a tag by its meaning when they share no word", async () => {
+    await vi.waitFor(async () => {
+      const toolResult = await callTool({
+        ...connected(),
+        name: "vault_list_tags",
+        args: { query: TAG_MEANING_QUERY },
+      })
+      const tagCounts = tagSearchSchema.parse(JSON.parse(textContent(toolResult)))
+
+      expect(tagCounts[0]).toEqual({ tag: "finances", count: 1 })
+    }, TASK_TAG_EMBEDDING_WAIT)
   })
 
   it("recalls the matching memory entry through its vectors", async () => {

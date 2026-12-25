@@ -251,6 +251,11 @@ describe("sanitizeFtsQueryAnyTerm", () => {
       expected: "opinions OR testing",
     },
     {
+      name: "prepositions, auxiliaries and pronouns dropped",
+      input: "power from sunlight that we could have had",
+      expected: "power OR sunlight",
+    },
+    {
       name: "compound → quoted phrase, OR-joined with bare term",
       input: "vault-cortex testing",
       expected: '"vault cortex" OR testing',

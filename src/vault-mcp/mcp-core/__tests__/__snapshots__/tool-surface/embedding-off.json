@@ -640,11 +640,18 @@
     {
       "name": "vault_list_tags",
       "title": "List Tags",
-      "description": "List all tags in the vault with note counts, ordered by count descending, then by tag name.\n\nExample: vault_list_tags() returns [{ tag: \"session-log\", count: 42 }, { tag: \"project/vault-cortex\", count: 8 }, ...]\n\nWhen to use: Discovering what tags exist before searching by tag. Good first step for vault orientation.\nPrefer vault_search_by_tag once you know which tag to query. To count tags property values in one folder, or only the most-used ones, use vault_list_property_values({ key: \"tags\" }) with folder or limit; it does not count #tags in note bodies.\n\nBehavior: Results can lag a file change by a few seconds. A vault with no tagged notes returns an empty array, not an error.\n- Tags in the tags property and #tags written in note bodies both count, and count is unique notes, not occurrences.\n- Spellings that differ only in letter case are one tag, shown as the spelling written most often.\n- Each hierarchical tag appears as one full entry, not split into segments.\n\nErrors:\n- SqliteError or IndexIntegrityError — the index failed, not the call; the message says what to do\n\nReturns: JSON array of { tag, count }; tag omits the \"#\" prefix.",
+      "description": "List all tags in the vault with note counts, ordered by count descending, then by tag name.\n\nExample: vault_list_tags() returns [{ tag: \"session-log\", count: 42 }, { tag: \"project/vault-cortex\", count: 8 }, ...]\nExample: vault_list_tags({ query: \"job hunting\" }) — finds a tag such as job-search\n\nWhen to use: Discovering what tags exist before searching by tag, or finding the tag for a topic. Good first step for vault orientation.\nPrefer vault_search_by_tag once you know which tag to query. To count tags property values in one folder, or only the most-used ones, use vault_list_property_values({ key: \"tags\" }) with folder or limit; it does not count #tags in note bodies.\n\nBehavior: Results can lag a file change by a few seconds. A vault with no tagged notes returns an empty array, not an error.\n- Tags in the tags property and #tags written in note bodies both count, and count is unique notes, not occurrences.\n- Spellings that differ only in letter case are one tag, shown as the spelling written most often.\n- Each hierarchical tag appears as one full entry, not split into segments.\n- With query, at most 20 tags that share a word with the topic come back, best match first.\n\nErrors:\n- SqliteError or IndexIntegrityError — the index failed, not the call; the message says what to do\n\nReturns: JSON array of { tag, count }; tag omits the \"#\" prefix.",
       "inputSchema": {
         "type": "object",
-        "properties": {},
-        "$schema": "https://json-schema.org/draft/2020-12/schema"
+        "properties": {
+          "query": {
+            "description": "Topic to find tags by, in natural language",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": true,
@@ -656,13 +663,21 @@
     {
       "name": "vault_list_tasks",
       "title": "List Tasks",
+<<<<<<< HEAD
       "description": "List checkbox tasks across the whole vault with structured filters — the Tasks-plugin data model over MCP. Both task metadata formats are indexed: emoji signifiers (📅 due, ⏫ priority, 🔁 recurrence, ...) and Dataview inline fields ([due:: 2026-07-04], [priority:: high], ...). Task lines inside fenced code blocks and %% %% comment blocks are not indexed. Checkboxes typed NON_TASK in the Tasks plugin's status settings are also excluded.\n\nExample: vault_list_tasks({ due: { before: \"2026-07-04\" } }) — overdue triage; the default status (not_done) and sort (due ascending) make this the \"what's overdue?\" call\nExample: vault_list_tasks({ path: \"Code Projects/vault-cortex/TASKS.md\", heading: [\"Active\", \"Up Next\", \"Waiting On\"], sort_by: \"position\" }) — actionable Kanban lanes in board order\nExample: vault_list_tasks({ folder: \"Code Projects/vault-cortex\" }) — all open tasks across a project tree (TASKS.md + task-notes/ subdirectories)\nExample: vault_list_tasks({ status: \"done\", done: { after: \"2026-06-26\" } }) — what got completed this week\n\nWhen to use: Reading task status and order on one board (path + sort_by: \"position\"; add status: \"all\" to include done and cancelled cards). Also any vault-wide task triage question — \"what's overdue?\", \"what's open per project?\", \"what did I finish this week?\" — in one call instead of per-board reads.\nPrefer vault_read_note (heading mode) only when you need a lane's verbatim Markdown or a task's state right after a write. Prefer vault_search for full-text queries over note content.\n\nBehavior: A file change takes a few seconds to appear here. No matches returns { total: 0, tasks: [] }, not an error.\n\nParameters:\n- status: \"not_done\" and \"all\" expand in arrays — [\"not_done\", \"done\"] matches todo + in_progress + done.\n- due / scheduled / start / done / created / cancelled: a date filter only matches tasks that HAVE that date.\n- folder: a whole folder, subfolders included (\"Projects\" covers \"Projects/Archive\" but not \"ProjectsOld/\"), ignoring ASCII letter case.\n- sort_by: a task with none of a date sort's dates comes last; \"priority\" ascending puts highest first, and tasks with no priority sort between medium and low.\n\nErrors:\n- invalid date, or not a calendar date (any date filter's bound) — pass a real day in YYYY-MM-DD form\n- path must end in .md — add the extension\n- tag must not be empty — tag is \"#\" alone; pass the tag name\n- SqliteError or IndexIntegrityError — the index failed, not the call; the message says what to do\n\nReturns: JSON { total, tasks }. Every task carries path, line, status, status_char (the checkbox character, such as \"x\" or \"/\"), description, folder (the task note's parent folder), depth (0 for top-level, 1+ for sub-tasks), is_kanban_task (true when the task's note has kanban-plugin in its properties), depends_on, and tags (the arrays are [] when empty). Every other field appears only when the task has it: heading (nearest heading above the task), created/scheduled/start/due/done/cancelled dates, priority, recurrence, on_completion, task_id, block_id, parent_block_id (sub-tasks whose parent carries a ^block-id), done_lanes (Kanban boards only: the headings of the lanes whose first line is **Complete**), and subtask_progress ({ done, total } over the task's DIRECT checklist children; done counts status \"done\" only, a cancelled child counts toward total, and the counts ignore the query's filters).",
+=======
+      "description": "List checkbox tasks across the whole vault with structured filters — the Tasks-plugin data model over MCP. Both task metadata formats are indexed: emoji signifiers (📅 due, ⏫ priority, 🔁 recurrence, ...) and Dataview inline fields ([due:: 2026-07-04], [priority:: high], ...). Task lines inside fenced code blocks and %% %% comment blocks are not indexed. Checkboxes typed NON_TASK in the Tasks plugin's status settings are also excluded.\n\nExample: vault_list_tasks({ due: { before: \"2026-07-04\" } }) — overdue triage; the default status (not_done) and sort (due ascending) make this the \"what's overdue?\" call\nExample: vault_list_tasks({ path: \"Code Projects/vault-cortex/TASKS.md\", heading: [\"Active\", \"Up Next\", \"Waiting On\"], sort_by: \"position\" }) — actionable Kanban lanes in board order\nExample: vault_list_tasks({ folder: \"Code Projects/vault-cortex\" }) — all open tasks across a project tree (TASKS.md + task-notes/ subdirectories)\nExample: vault_list_tasks({ status: \"done\", done: { after: \"2026-06-26\" } }) — what got completed this week\nExample: vault_list_tasks({ query: \"slow search after a restart\" }) — the tasks nearest a topic, finished ones included\n\nWhen to use: Finding a task by its topic, such as before creating one. Reading task status and order on one board (path + sort_by: \"position\"; add status: \"all\" to include done and cancelled cards). Also any vault-wide task triage question — \"what's overdue?\", \"what's open per project?\", \"what did I finish this week?\" — in one call instead of per-board reads.\nPrefer vault_read_note (heading mode) only when you need a lane's verbatim Markdown or a task's state right after a write. Prefer vault_search for full-text queries over note content.\n\nBehavior: A file change takes a few seconds to appear here. No matches returns { total: 0, tasks: [] }, not an error.\n\nParameters:\n- query: returns the tasks that share a word with the topic, best match first. An explicit sort_by then reorders only the tasks limit kept.\n- status: \"not_done\" and \"all\" expand in arrays — [\"not_done\", \"done\"] matches todo + in_progress + done.\n- due / scheduled / start / done / created / cancelled: a date filter only matches tasks that HAVE that date.\n- folder: a whole folder, subfolders included (\"Projects\" covers \"Projects/Archive\" but not \"ProjectsOld/\"), ignoring ASCII letter case.\n- sort_by: a task with none of a date sort's dates comes last; \"priority\" ascending puts highest first, and tasks with no priority sort between medium and low.\n\nErrors:\n- invalid date, or not a calendar date (any date filter's bound) — pass a real day in YYYY-MM-DD form (2026-02-30 is refused)\n- path must end in .md — add the extension\n- tag must not be empty — tag is \"#\" alone; pass the tag name\n- SqliteError or IndexIntegrityError — the index failed, not the call; the message says what to do\n\nReturns: JSON { total, tasks }, or with query { tasks, search_mode } (\"hybrid\" when meaning was matched, \"fts\" when only words were). Every task carries path, line, status, status_char (the checkbox character, such as \"x\" or \"/\"), description, folder (the task note's parent folder), depth (0 for top-level, 1+ for sub-tasks), is_kanban_task (true when the task's note has kanban-plugin in its properties), depends_on, and tags (the arrays are [] when empty). Every other field appears only when the task has it: heading (nearest heading above the task), created/scheduled/start/due/done/cancelled dates, priority, recurrence, on_completion, task_id, block_id, parent_block_id (sub-tasks whose parent carries a ^block-id), done_lanes (Kanban boards only: the headings of the lanes whose first line is **Complete**), and subtask_progress ({ done, total } over the task's DIRECT checklist children; done counts status \"done\" only, a cancelled child counts toward total, and the counts ignore the query's filters).",
+>>>>>>> 44145e89 (feat(tools): query on vault_list_tasks and vault_list_tags)
       "inputSchema": {
         "type": "object",
         "properties": {
+          "query": {
+            "description": "Topic to find tasks by, in natural language",
+            "type": "string",
+            "minLength": 1
+          },
           "status": {
-            "default": "not_done",
-            "description": "Status filter, OR-combined (default \"not_done\" = todo + in_progress).",
+            "description": "Status filter, OR-combined (default \"not_done\" = todo + in_progress, or \"all\" with query).",
             "anyOf": [
               {
                 "type": "string",
@@ -878,15 +893,13 @@
             "type": "boolean"
           },
           "limit": {
-            "default": 50,
-            "description": "Max results (default 50); total always reports the full match count",
+            "description": "Max results (default 50, or 20 with query); total always reports the full match count",
             "type": "integer",
             "minimum": 1,
             "maximum": 9007199254740991
           },
           "sort_by": {
-            "default": "due",
-            "description": "Sort key (default \"due\"). Date sorts cascade through related fields when the primary is absent (through the rest of due → scheduled → start → created, in that order; done does not cascade). \"position\" sorts by file path then line number.",
+            "description": "Sort key (default \"due\", or best match first with query). Date sorts cascade through related fields when the primary is absent (through the rest of due → scheduled → start → created, in that order; done does not cascade). \"position\" sorts by file path then line number.",
             "type": "string",
             "enum": [
               "due",

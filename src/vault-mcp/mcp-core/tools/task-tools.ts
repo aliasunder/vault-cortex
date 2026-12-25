@@ -32,6 +32,7 @@ export const registerTaskTools = ({
   isToolEnabled,
   whenToolEnabledText,
   vaultPath,
+  config,
   search,
 }: ToolRegistrationContext): void => {
   const noteNotFoundRemedy = isToolEnabled("vault_list_notes")
@@ -60,6 +61,11 @@ export const registerTaskTools = ({
     ),
   ])
 
+  // With embeddings, a query ranks every task the filters keep, so something always comes back
+  const queryBullet = config.embeddingEnabled
+    ? "query: returns the tasks nearest the topic by word or meaning, best first, even when none is about it."
+    : "query: returns the tasks that share a word with the topic, best match first."
+
   registerTool(
     TOOL_NAMES.VAULT_LIST_TASKS,
     {
@@ -70,12 +76,14 @@ Example: vault_list_tasks({ due: { before: "2026-07-04" } }) — overdue triage;
 Example: vault_list_tasks({ path: "Code Projects/vault-cortex/TASKS.md", heading: ["Active", "Up Next", "Waiting On"], sort_by: "position" }) — actionable Kanban lanes in board order
 Example: vault_list_tasks({ folder: "Code Projects/vault-cortex" }) — all open tasks across a project tree (TASKS.md + task-notes/ subdirectories)
 Example: vault_list_tasks({ status: "done", done: { after: "2026-06-26" } }) — what got completed this week
+Example: vault_list_tasks({ query: "slow search after a restart" }) — the tasks nearest a topic, finished ones included
 
-When to use: Reading task status and order on one board (path + sort_by: "position"; add status: "all" to include done and cancelled cards). Also any vault-wide task triage question — "what's overdue?", "what's open per project?", "what did I finish this week?" — in one call instead of per-board reads.${listTasksAlternativesLine}
+When to use: Finding a task by its topic, such as before creating one. Reading task status and order on one board (path + sort_by: "position"; add status: "all" to include done and cancelled cards). Also any vault-wide task triage question — "what's overdue?", "what's open per project?", "what did I finish this week?" — in one call instead of per-board reads.${listTasksAlternativesLine}
 
 Behavior: A file change takes a few seconds to appear here. No matches returns { total: 0, tasks: [] }, not an error.
 
 Parameters:
+- ${queryBullet} An explicit sort_by then reorders only the tasks limit kept.
 - status: "not_done" and "all" expand in arrays — ["not_done", "done"] matches todo + in_progress + done.
 - due / scheduled / start / done / created / cancelled: a date filter only matches tasks that HAVE that date.
 - folder: a whole folder, subfolders included ("Projects" covers "Projects/Archive" but not "ProjectsOld/"), ignoring ASCII letter case.
@@ -87,16 +95,18 @@ ${NOTE_EXTENSION_ERROR_ENTRY}
 ${EMPTY_TAG_ERROR_ENTRY}
 ${INDEX_ERROR_ENTRY}
 
-Returns: JSON { total, tasks }. Every task carries path, line, status, status_char (the checkbox character, such as "x" or "/"), description, folder (the task note's parent folder), depth (0 for top-level, 1+ for sub-tasks), is_kanban_task (true when the task's note has kanban-plugin in its properties), depends_on, and tags (the arrays are [] when empty). Every other field appears only when the task has it: heading (nearest heading above the task), created/scheduled/start/due/done/cancelled dates, priority, recurrence, on_completion, task_id, block_id, parent_block_id (sub-tasks whose parent carries a ^block-id), done_lanes (Kanban boards only: the headings of the lanes whose first line is **Complete**), and subtask_progress ({ done, total } over the task's DIRECT checklist children; done counts status "done" only, a cancelled child counts toward total, and the counts ignore the query's filters).`,
+Returns: JSON { total, tasks }, or with query { tasks, search_mode } ("hybrid" when meaning was matched, "fts" when only words were). Every task carries path, line, status, status_char (the checkbox character, such as "x" or "/"), description, folder (the task note's parent folder), depth (0 for top-level, 1+ for sub-tasks), is_kanban_task (true when the task's note has kanban-plugin in its properties), depends_on, and tags (the arrays are [] when empty). Every other field appears only when the task has it: heading (nearest heading above the task), created/scheduled/start/due/done/cancelled dates, priority, recurrence, on_completion, task_id, block_id, parent_block_id (sub-tasks whose parent carries a ^block-id), done_lanes (Kanban boards only: the headings of the lanes whose first line is **Complete**), and subtask_progress ({ done, total } over the task's DIRECT checklist children; done counts status "done" only, a cancelled child counts toward total, and the counts ignore the query's filters).`,
       inputSchema: {
+        query: z.string().min(1).optional().describe("Topic to find tasks by, in natural language"),
         status: z
           .union([
             z.enum(["not_done", "todo", "in_progress", "done", "cancelled", "all"]),
             z.array(z.enum(["not_done", "todo", "in_progress", "done", "cancelled", "all"])).min(1),
           ])
           .optional()
-          .default("not_done")
-          .describe('Status filter, OR-combined (default "not_done" = todo + in_progress).'),
+          .describe(
+            'Status filter, OR-combined (default "not_done" = todo + in_progress, or "all" with query).',
+          ),
         due: dateFilterSchema.describe("Due date (📅 / [due:: ]) bounds"),
         scheduled: dateFilterSchema.describe("Scheduled date (⏳ / [scheduled:: ]) bounds"),
         start: dateFilterSchema.describe("Start date (🛫 / [start:: ]) bounds"),
@@ -143,8 +153,9 @@ Returns: JSON { total, tasks }. Every task carries path, line, status, status_ch
           .int()
           .min(1)
           .optional()
-          .default(50)
-          .describe("Max results (default 50); total always reports the full match count"),
+          .describe(
+            "Max results (default 50, or 20 with query); total always reports the full match count",
+          ),
         sort_by: z
           .enum([
             "due",
@@ -157,9 +168,8 @@ Returns: JSON { total, tasks }. Every task carries path, line, status, status_ch
             "position",
           ])
           .optional()
-          .default("due")
           .describe(
-            'Sort key (default "due"). Date sorts cascade through related fields when the primary is absent (through the rest of due → scheduled → start → created, in that order; done does not cascade). "position" sorts by file path then line number.',
+            'Sort key (default "due", or best match first with query). Date sorts cascade through related fields when the primary is absent (through the rest of due → scheduled → start → created, in that order; done does not cascade). "position" sorts by file path then line number.',
           ),
         sort_direction: z
           .enum(["asc", "desc"])
@@ -171,6 +181,7 @@ Returns: JSON { total, tasks }. Every task carries path, line, status, status_ch
     },
     async (
       {
+        query,
         status,
         due,
         scheduled,
@@ -191,6 +202,7 @@ Returns: JSON { total, tasks }. Every task carries path, line, status, status_ch
       reqLogger,
     ) => {
       reqLogger.info("tool_call", {
+        query,
         status,
         due,
         scheduled,
@@ -211,32 +223,32 @@ Returns: JSON { total, tasks }. Every task carries path, line, status, status_ch
       return safeHandler(
         reqLogger,
         async () => {
-          return search.listTasks(
-            {
-              status,
-              due,
-              scheduled,
-              start,
-              done,
-              created,
-              cancelled,
-              priority,
-              folder,
-              tag,
-              heading,
-              path,
-              topLevelOnly: top_level_only,
-              limit,
-              sortBy: sort_by,
-              sortDirection: sort_direction,
-            },
-            reqLogger,
-          )
+          const listParams = {
+            status,
+            due,
+            scheduled,
+            start,
+            done,
+            created,
+            cancelled,
+            priority,
+            folder,
+            tag,
+            heading,
+            path,
+            topLevelOnly: top_level_only,
+            limit,
+            sortBy: sort_by,
+            sortDirection: sort_direction,
+          }
+
+          if (query === undefined) return search.listTasks(listParams, reqLogger)
+          return search.searchTasks({ query, ...listParams }, reqLogger)
         },
         (result) => {
           reqLogger.info("tool_result", {
             resultCount: result.tasks.length,
-            total: result.total,
+            ...("total" in result ? { total: result.total } : { searchMode: result.search_mode }),
           })
           return JSON.stringify(result)
         },

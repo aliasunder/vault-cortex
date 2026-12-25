@@ -1,4 +1,5 @@
 ---
+tags: [climate, finances]
 type: note
 ---
 

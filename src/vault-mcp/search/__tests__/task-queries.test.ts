@@ -1602,6 +1602,22 @@ kanban-plugin: board
     })
   })
 
+  it("does not rank a task first for sharing only a function word with the query", async () => {
+    const index = await createTaskIndex(
+      [
+        {
+          notePath: "a.md",
+          rawContent: "- [ ] Fetch papers from the broker\n- [ ] Fit solar panels\n",
+        },
+      ],
+      createTopicEmbedder({ "Fit solar panels": 10, "Fetch papers from the broker": 80 }),
+    )
+
+    const result = await index.searchTasks({ query: "power from sunlight" }, logger)
+
+    expect(toDescriptions(result)).toEqual(["Fit solar panels", "Fetch papers from the broker"])
+  })
+
   it("returns no task when embeddings are off and no task holds a query word", async () => {
     const index = await createGardenIndex()
 

@@ -11,7 +11,8 @@ import {
   MAX_INDEXED_HTML_OR_SCRIPT_BYTES,
   MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
 } from "../../search/search-row-text.js"
-import { DEEP_MATCH_MAX_TOKEN_GAP, SEARCH_LEG_ROW_CAP } from "../../search/search-retrieval.js"
+import { TAG_SEARCH_LIMIT } from "../../search/tag-queries.js"
+import { DEEP_MATCH_MAX_TOKEN_GAP, SEARCH_LEG_ROW_CAP } from "../../search/hybrid-search.js"
 import { assertLinkQueryPath } from "../../search/search-queries.js"
 import { createStrictInputObject, dateFilterSchema, formatNoteMetadata } from "./tool-helpers.js"
 import {
@@ -331,6 +332,10 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Tags keep the note's lett
     ),
   ])
 
+  const tagQueryBullet = config.embeddingEnabled
+    ? `With query, the ${TAG_SEARCH_LIMIT} tags nearest the topic by word or meaning come back, best first, even when none fits it.`
+    : `With query, at most ${TAG_SEARCH_LIMIT} tags that share a word with the topic come back, best match first.`
+
   registerTool(
     TOOL_NAMES.VAULT_LIST_TAGS,
     {
@@ -338,25 +343,32 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Tags keep the note's lett
       description: `List all tags in the vault with note counts, ordered by count descending, then by tag name.
 
 Example: vault_list_tags() returns [{ tag: "session-log", count: 42 }, { tag: "project/vault-cortex", count: 8 }, ...]
+Example: vault_list_tags({ query: "job hunting" }) — finds a tag such as job-search
 
-When to use: Discovering what tags exist before searching by tag. Good first step for vault orientation.${listTagsAlternativesLine}
+When to use: Discovering what tags exist before searching by tag, or finding the tag for a topic. Good first step for vault orientation.${listTagsAlternativesLine}
 
 Behavior: ${INDEX_LAG_LEAD}. A vault with no tagged notes returns an empty array, not an error.
 - Tags in the tags property and #tags written in note bodies both count, and count is unique notes, not occurrences.
 - Spellings that differ only in letter case are one tag, shown as the spelling written most often.
 - Each hierarchical tag appears as one full entry, not split into segments.
+- ${tagQueryBullet}
 
 Errors:
 ${INDEX_ERROR_ENTRY}
 
 Returns: JSON array of { tag, count }; tag omits the "#" prefix.`,
-      inputSchema: {},
+      inputSchema: {
+        query: z.string().min(1).optional().describe("Topic to find tags by, in natural language"),
+      },
     },
-    async (_args, reqLogger) => {
-      reqLogger.info("tool_call")
+    async ({ query }, reqLogger) => {
+      reqLogger.info("tool_call", { query })
       return safeHandler(
         reqLogger,
-        async () => search.listAllTags({}, reqLogger),
+        async () => {
+          if (query === undefined) return search.listAllTags({}, reqLogger)
+          return search.searchTags({ query }, reqLogger)
+        },
         (tags) => {
           reqLogger.info("tool_result", { resultCount: tags.length })
           return JSON.stringify(tags)

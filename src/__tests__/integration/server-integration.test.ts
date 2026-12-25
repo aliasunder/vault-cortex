@@ -447,6 +447,21 @@ describe.each([
       expect(text).toContain("test")
     })
 
+    it("vault_list_tags — query returns only the tags that share its words", async () => {
+      await vi.waitFor(async () => {
+        const result = await callTool({
+          client,
+          name: "vault_list_tags",
+          args: { query: "body headings" },
+        })
+        expect(result.isError).not.toBe(true)
+        expect(JSON.parse(textContent(result))).toEqual([
+          { tag: "fixture-body", count: 1 },
+          { tag: "fixture-heading", count: 1 },
+        ])
+      }, SPAWNED_SERVER_WAIT)
+    })
+
     it("vault_recent_notes", async () => {
       const result = await callTool({ client, name: "vault_recent_notes" })
       expect(result.isError).not.toBe(true)
@@ -683,6 +698,48 @@ describe.each([
       const text = textContent(result)
       expect(text).toContain("alpha-task-1")
       expect(text).toContain("alpha-task-2")
+    })
+
+    it("vault_list_tasks — query finds a finished task by any of its words, with no total", async () => {
+      const result = await callTool({
+        client,
+        name: "vault_list_tasks",
+        args: { query: "shipping parcels" },
+      })
+
+      expect(result.isError).not.toBe(true)
+      expect(JSON.parse(textContent(result))).toEqual({
+        tasks: [
+          {
+            path: "Projects/board.md",
+            line: 21,
+            status: "done",
+            status_char: "x",
+            description: "Shipped item",
+            heading: "Done",
+            folder: "Projects",
+            created: "2026-01-01",
+            done: "2026-01-14",
+            depends_on: [],
+            tags: [],
+            block_id: "board-done-1",
+            depth: 0,
+            is_kanban_task: true,
+          },
+        ],
+        search_mode: "fts",
+      })
+    })
+
+    it("vault_list_tasks — query combines with an explicit status filter", async () => {
+      const result = await callTool({
+        client,
+        name: "vault_list_tasks",
+        args: { query: "shipping parcels", status: "not_done" },
+      })
+
+      expect(result.isError).not.toBe(true)
+      expect(JSON.parse(textContent(result))).toEqual({ tasks: [], search_mode: "fts" })
     })
 
     it("vault_list_tasks — boot-time status registry excludes NON_TASK checkboxes", async () => {
