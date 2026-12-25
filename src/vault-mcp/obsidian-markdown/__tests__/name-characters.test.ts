@@ -55,14 +55,22 @@ describe("assertNewNameCharactersAllowed", () => {
     expect(() => assertNewNameCharactersAllowed({ addedPath: name })).not.toThrow()
   })
 
-  it.each(["*", "?", '"', "<", ">", "|", "#", "^", "[", "]"])(
-    "allows %s, which only some devices or links can't use",
-    (character) => {
-      expect(() => {
-        assertNewNameCharactersAllowed({ addedPath: `a${character}b.md` })
-      }).not.toThrow()
-    },
-  )
+  it.each([
+    { character: "*" },
+    { character: "?" },
+    { character: '"' },
+    { character: "<" },
+    { character: ">" },
+    { character: "|" },
+    { character: "#" },
+    { character: "^" },
+    { character: "[" },
+    { character: "]" },
+  ])("allows $character, which only some devices or links can't use", ({ character }) => {
+    expect(() => {
+      assertNewNameCharactersAllowed({ addedPath: `a${character}b.md` })
+    }).not.toThrow()
+  })
 
   it("allows a path that adds no name", () => {
     expect(() => assertNewNameCharactersAllowed({ addedPath: "" })).not.toThrow()
@@ -111,13 +119,16 @@ describe("describeNewNameLimits", () => {
     ])
   })
 
-  it.each(["#", "^", "[", "]"])("says links may not work for %s", (character) => {
-    const name = `a${character}b.md`
+  it.each([{ character: "#" }, { character: "^" }, { character: "[" }, { character: "]" }])(
+    "says links may not work for $character",
+    ({ character }) => {
+      const name = `a${character}b.md`
 
-    expect(describeNewNameLimits({ addedPath: name })).toEqual([
-      linkAdvisory({ quotedCharacter: `"${character}"`, addedPath: name }),
-    ])
-  })
+      expect(describeNewNameLimits({ addedPath: name })).toEqual([
+        linkAdvisory({ quotedCharacter: `"${character}"`, addedPath: name }),
+      ])
+    },
+  )
 
   it("gives both advisories for a pipe", () => {
     expect(describeNewNameLimits({ addedPath: "Docs | Temporal.md" })).toEqual([
