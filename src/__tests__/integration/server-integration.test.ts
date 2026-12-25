@@ -305,11 +305,36 @@ describe.each([
       expect(outline).toEqual({
         bytes: 518,
         modified: outline.modified,
+        max_heading_level: 2,
         headings: [
           { level: 1, text: "Project Alpha", bytes: 362 },
           { level: 2, text: "Tasks", bytes: 198 },
           { level: 2, text: "Notes", bytes: 97 },
         ],
+      })
+    })
+
+    it("vault_read_note — outline narrowed by depth and prefix", async () => {
+      const readOutline = async (filters: Record<string, unknown>) => {
+        const result = await callTool({
+          client,
+          name: "vault_read_note",
+          args: { path: "Projects/alpha.md", outline: true, ...filters },
+        })
+        expect(result.isError).not.toBe(true)
+        const { max_heading_level, headings_omitted, headings } = JSON.parse(textContent(result))
+        return { max_heading_level, headings_omitted, headings }
+      }
+
+      expect(await readOutline({ heading_depth: 1 })).toEqual({
+        max_heading_level: 2,
+        headings_omitted: 2,
+        headings: [{ level: 1, text: "Project Alpha", bytes: 362 }],
+      })
+      expect(await readOutline({ heading_prefix: "tas" })).toEqual({
+        max_heading_level: 2,
+        headings_omitted: 2,
+        headings: [{ level: 2, text: "Tasks", bytes: 198 }],
       })
     })
 

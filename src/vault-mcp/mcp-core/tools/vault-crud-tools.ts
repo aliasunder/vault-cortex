@@ -202,10 +202,11 @@ export const registerVaultCrudTools = ({
 
 Example: vault_read_note({ path: "Projects/vault-cortex.md" })
 Example: vault_read_note({ path: "TASKS.md", outline: true })
+Example: vault_read_note({ path: "Journal.md", outline: true, heading_depth: 3, heading_prefix: "Week" }) — headings at levels 1 to 3 that start with "Week"
 Example: vault_read_note({ path: "TASKS.md", heading: "Active" })
 Example: vault_read_note({ path: "TASKS.md", heading: "Done", start_line: 1, limit: 20 })
 
-When to use: You know the exact path and need a specific note's content. For a large note (a long Kanban board or doc), use outline: true to see its headings and any text sitting above them, then heading: "..." to read just the one section you need. For a note or section too long for one response, page it with start_line and limit to read a window at a time. To check a note's or section's line count, request start_line: 1 with limit: 1 — one line plus the total.${readNoteAlternativesLine}
+When to use: You know the exact path and need a specific note's content. For a large note (a long Kanban board or doc), use outline: true to see its headings and any text sitting above them (add heading_depth: 2 for its top sections only), then heading: "..." to read just the one section you need. For a note or section too long for one response, page it with start_line and limit to read a window at a time. To check a note's or section's line count, request start_line: 1 with limit: 1 — one line plus the total.${readNoteAlternativesLine}
 
 Behavior: a section spans from its heading to the next heading with the same or a smaller level number (or EOF), so it includes its child headings. Empty headings ("##" with no text) act as boundaries but cannot be targeted; read the parent section or the full note${whenToolEnabledText("vault_replace_in_note", ", and edit them via vault_replace_in_note")}.
 
@@ -214,7 +215,8 @@ ${noteNotFoundErrorEntry}
 ${HEADING_NOT_FOUND_ERROR_ENTRY}
 - ambiguous heading — use heading_level to disambiguate, or read the full note (omit heading) when headings share the same level
 - outline, heading and properties_only are mutually exclusive — set at most one
-- heading_level requires a heading — pass heading with it
+- heading_level requires a heading — pass heading with it, or heading_depth to limit an outline
+- heading_depth and heading_prefix require outline — pass outline: true with them
 ${EMPTY_HEADING_ERROR_ENTRY}
 - line paging is not available in outline or properties_only mode — start_line and limit page only a full read or a heading section
 - start line past the end — the message states the line count; resend a start_line within it
@@ -223,7 +225,7 @@ ${PATH_SAFETY_ERROR_ENTRY}
 - properties block is not valid YAML — only properties_only raises it; a full read, outline and heading still work; the error says how to repair it
 ${FILESYSTEM_ERROR_ENTRY}
 
-Returns: Raw markdown string (default); JSON object of properties, {} when the note has none (properties_only); JSON outline object, shaped as the outline parameter describes (outline); raw markdown of the section, heading line included (heading). When start_line or limit is given, the result is preceded by a window-metadata text block ("path — lines 1–20 of 250 (continue with start_line: 21)"). Unpaged full reads return the file's exact bytes; heading sections and paged reads use LF line endings. In the outline, bytes at the root is the whole file's size, modified its modification time (ISO 8601), and each heading's bytes the size of the text heading mode returns for that section; an empty heading appears with text: "".`,
+Returns: Raw markdown string (default); JSON object of properties, {} when the note has none (properties_only); JSON outline object, shaped as the outline parameter describes (outline); raw markdown of the section, heading line included (heading). When start_line or limit is given, the result is preceded by a window-metadata text block ("path — lines 1–20 of 250 (continue with start_line: 21)"). Unpaged full reads return the file's exact bytes; heading sections and paged reads use LF line endings. In the outline, bytes at the root is the whole file's size, modified its modification time (ISO 8601), and each heading's bytes the size of the text heading mode returns for that section; an empty heading appears with text: "". max_heading_level is the deepest level in the whole note, filters aside; headings_omitted counts the headings they left out.`,
       inputSchema: {
         path: z
           .string()
@@ -239,7 +241,7 @@ Returns: Raw markdown string (default); JSON object of properties, {} when the n
           .boolean()
           .optional()
           .describe(
-            "If true, returns { bytes, modified, leading_callout?, leading_content?, headings } as JSON instead of body content. headings: [{ level, text, bytes }]; leading_callout: { type, title, body } when the note has a top-of-file callout; leading_content: the rest of the body text above the first heading (callout lines excluded) when the note has any.",
+            "If true, returns { bytes, modified, leading_callout?, leading_content?, max_heading_level?, headings_omitted?, headings } as JSON instead of body content. headings: [{ level, text, bytes }]; leading_callout: { type, title, body } when the note has a top-of-file callout; leading_content: the rest of the body text above the first heading (callout lines excluded) when the note has any.",
           ),
         heading: z
           .string()
@@ -254,6 +256,20 @@ Returns: Raw markdown string (default); JSON object of properties, {} when the n
           .optional()
           .describe(
             "Heading level (1-6) for disambiguation when multiple headings share the same text",
+          ),
+        heading_depth: z
+          .number()
+          .int()
+          .min(1)
+          .max(6)
+          .optional()
+          .describe("Deepest heading level the outline lists (1-6)."),
+        heading_prefix: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            "The outline lists only headings whose text starts with this, in any letter case.",
           ),
         start_line: z
           .number()
@@ -270,7 +286,17 @@ Returns: Raw markdown string (default); JSON object of properties, {} when the n
       },
     },
     async (
-      { path, properties_only, outline, heading, heading_level, start_line, limit },
+      {
+        path,
+        properties_only,
+        outline,
+        heading,
+        heading_level,
+        heading_depth,
+        heading_prefix,
+        start_line,
+        limit,
+      },
       reqLogger,
     ) => {
       reqLogger.info("tool_call", {
@@ -279,6 +305,8 @@ Returns: Raw markdown string (default); JSON object of properties, {} when the n
         outline,
         heading,
         headingLevel: heading_level,
+        headingDepth: heading_depth,
+        headingPrefix: heading_prefix,
         startLine: start_line,
         limit,
       })
@@ -287,8 +315,8 @@ Returns: Raw markdown string (default); JSON object of properties, {} when the n
 
       // The read modes select different content; allowing more than one would
       // make the result ambiguous, so reject the combination up front. The
-      // schema's min(1) rejects an empty heading and a 0 for heading_level,
-      // start_line and limit, so truthy checks below find every value sent; a
+      // schema's min(1) rejects an empty heading or heading_prefix and a 0 for
+      // any number, so truthy checks below find every value sent; a
       // whitespace-only heading still counts as section mode, so the heading
       // lookup rejects it rather than the read silently falling through to a
       // full one.
@@ -304,6 +332,14 @@ Returns: Raw markdown string (default); JSON object of properties, {} when the n
       // silently ignored, so require its companion explicitly.
       if (heading_level && !heading) {
         return returnError("heading_level requires a heading")
+      }
+
+      // Without outline the filters would be silently ignored, and an agent that
+      // asked for a short outline would get the whole note.
+      const hasOutlineFilter = Boolean(heading_depth || heading_prefix)
+
+      if (hasOutlineFilter && !outline) {
+        return returnError("heading_depth and heading_prefix require outline")
       }
 
       const isPagedRead = Boolean(start_line || limit)
@@ -346,7 +382,12 @@ Returns: Raw markdown string (default); JSON object of properties, {} when the n
       if (outline) {
         return safeHandler(
           reqLogger,
-          () => vaultFs.readNoteOutline({ vaultPath, path }, reqLogger),
+          () => {
+            return vaultFs.readNoteOutline(
+              { vaultPath, path, headingDepth: heading_depth, headingPrefix: heading_prefix },
+              reqLogger,
+            )
+          },
           (noteOutline) => {
             reqLogger.info("tool_result", { mode: "outline" })
             return JSON.stringify(noteOutline)

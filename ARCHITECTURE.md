@@ -203,26 +203,26 @@ Two more rules hold around the predicate chain:
 
 ### Vault read/write
 
-| Tool                      | Input                                                                             | Annotation       |
-| ------------------------- | --------------------------------------------------------------------------------- | ---------------- |
-| `vault_read_note`         | `path, properties_only?, outline?, heading?, heading_level?, start_line?, limit?` | readOnlyHint     |
-| `vault_write_note`        | `path, body, properties?, overwrite?`                                             | destructiveHint  |
-| `vault_patch_note`        | `path, operation, content, heading?, heading_level?, include_children?`           | destructiveHint  |
-| `vault_replace_in_note`   | `path, old_text, new_text, replace_all_occurrences?`                              | destructiveHint  |
-| `vault_delete_span`       | `path, start_anchor, end_anchor?, first_match?`                                   | destructiveHint  |
-| `vault_replace_span`      | `path, start_anchor, end_anchor?, content, first_match?`                          | destructiveHint  |
-| `vault_insert_at_anchor`  | `path, anchor, position, content, first_match?`                                   | !destructiveHint |
-| `vault_list_notes`        | `folder?, glob?`                                                                  | readOnlyHint     |
-| `vault_delete_note`       | `path, prune_empty_folders?`                                                      | destructiveHint  |
-| `vault_move_note`         | `old_path, new_path, prune_empty_folders?`                                        | destructiveHint  |
-| `vault_update_properties` | `path, properties, replace?`                                                      | destructiveHint  |
+| Tool                      | Input                                                                                                              | Annotation       |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------- |
+| `vault_read_note`         | `path, properties_only?, outline?, heading_depth?, heading_prefix?, heading?, heading_level?, start_line?, limit?` | readOnlyHint     |
+| `vault_write_note`        | `path, body, properties?, overwrite?`                                                                              | destructiveHint  |
+| `vault_patch_note`        | `path, operation, content, heading?, heading_level?, include_children?`                                            | destructiveHint  |
+| `vault_replace_in_note`   | `path, old_text, new_text, replace_all_occurrences?`                                                               | destructiveHint  |
+| `vault_delete_span`       | `path, start_anchor, end_anchor?, first_match?`                                                                    | destructiveHint  |
+| `vault_replace_span`      | `path, start_anchor, end_anchor?, content, first_match?`                                                           | destructiveHint  |
+| `vault_insert_at_anchor`  | `path, anchor, position, content, first_match?`                                                                    | !destructiveHint |
+| `vault_list_notes`        | `folder?, glob?`                                                                                                   | readOnlyHint     |
+| `vault_delete_note`       | `path, prune_empty_folders?`                                                                                       | destructiveHint  |
+| `vault_move_note`         | `old_path, new_path, prune_empty_folders?`                                                                         | destructiveHint  |
+| `vault_update_properties` | `path, properties, replace?`                                                                                       | destructiveHint  |
 
 `vault_read_note` has four read shapes:
 
 - The default returns the full note.
 - `properties_only` returns the parsed properties.
 - `heading` returns one section; `heading_level` picks among duplicate names.
-- `outline` returns `{ bytes, modified, leading_callout?, leading_content?, headings }`. Each heading's `bytes` is the UTF-8 length of exactly the text `heading` mode returns for that section, so the outline doubles as a budget for section reads.
+- `outline` returns `{ bytes, modified, leading_callout?, leading_content?, max_heading_level?, headings_omitted?, headings }`. Each heading's `bytes` is the UTF-8 length of exactly the text `heading` mode returns for that section, so the outline doubles as a budget for section reads. `heading_depth` and `heading_prefix` shorten `headings` for a note with hundreds of them, and the two counts say how deep the note goes and how many headings were left out.
 
 `start_line` and `limit` page the full note or a heading section by line range; the JSON shapes do not page.
 

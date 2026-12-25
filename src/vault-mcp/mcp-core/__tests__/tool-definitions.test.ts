@@ -328,7 +328,7 @@ describe("registerTools", () => {
     // The only guard against this drifting from the actual response shape.
     const [, config] = requireCall(TOOL_NAMES.VAULT_READ_NOTE)
     expect(config.inputSchema.shape.outline?.description).toBe(
-      "If true, returns { bytes, modified, leading_callout?, leading_content?, headings } as JSON instead of body content. headings: [{ level, text, bytes }]; leading_callout: { type, title, body } when the note has a top-of-file callout; leading_content: the rest of the body text above the first heading (callout lines excluded) when the note has any.",
+      "If true, returns { bytes, modified, leading_callout?, leading_content?, max_heading_level?, headings_omitted?, headings } as JSON instead of body content. headings: [{ level, text, bytes }]; leading_callout: { type, title, body } when the note has a top-of-file callout; leading_content: the rest of the body text above the first heading (callout lines excluded) when the note has any.",
     )
   })
 
@@ -1088,6 +1088,30 @@ describe("error handling", () => {
     expect(result.isError).toBe(true)
     expect(result.content[0]?.text).toBe("heading_level requires a heading")
   })
+
+  it("vault_read_note rejects heading_level with an outline", async () => {
+    const [, , handler] = requireCall(TOOL_NAMES.VAULT_READ_NOTE)
+    const result = toToolResult(
+      await handler({ path: "note.md", outline: true, heading_level: 2 }, requestContext),
+    )
+    expect(result.isError).toBe(true)
+    expect(result.content[0]?.text).toBe("heading_level requires a heading")
+  })
+
+  it.each([
+    { label: "heading_depth alone", args: { heading_depth: 2 } },
+    { label: "heading_prefix alone", args: { heading_prefix: "Week" } },
+    { label: "heading_depth with a heading", args: { heading: "Active", heading_depth: 2 } },
+    {
+      label: "heading_prefix with properties_only",
+      args: { properties_only: true, heading_prefix: "Week" },
+    },
+  ])("vault_read_note rejects $label, without outline", async ({ args }) => {
+    const [, , handler] = requireCall(TOOL_NAMES.VAULT_READ_NOTE)
+    const result = toToolResult(await handler({ path: "note.md", ...args }, requestContext))
+    expect(result.isError).toBe(true)
+    expect(result.content[0]?.text).toBe("heading_depth and heading_prefix require outline")
+  })
 })
 
 describe("vault_read_note line paging", () => {
@@ -1577,11 +1601,11 @@ describe("vault_patch_note handler", () => {
 describe("vault_read_note outline mode", () => {
   const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
-  it("serializes file metadata, leading content, and headings in that order", async () => {
+  it("serializes file metadata, leading content, heading counts, and headings in that order", async () => {
     const tempVault = await mkdtemp(join(tmpdir(), "tool-definitions-outline-"))
     onTestFinished(() => rm(tempVault, { recursive: true, force: true }))
     const content =
-      "> [!info] Scope\n> the callout body\n\nProse after the callout.\n\n## Section\n"
+      "> [!info] Scope\n> the callout body\n\nProse after the callout.\n\n## Section\n\n### Section detail\n\n## Other\n"
     const modifiedAt = DateTime.fromISO("2026-09-17T14:30:00.000Z")
 
     if (!modifiedAt.isValid) throw new Error("invalid test timestamp")
@@ -1599,7 +1623,11 @@ describe("vault_read_note outline mode", () => {
 
     if (!readCall) throw new Error("vault_read_note not registered")
 
-    const result = await readCall[2]({ path: "both.md", outline: true }, requestContext)
+    // Each filter drops one heading, so both have to reach the read
+    const result = await readCall[2](
+      { path: "both.md", outline: true, heading_depth: 2, heading_prefix: "section" },
+      requestContext,
+    )
 
     const expectedOutline = JSON.stringify({
       bytes: Buffer.byteLength(content, "utf8"),
@@ -1610,7 +1638,9 @@ describe("vault_read_note outline mode", () => {
         body: "the callout body",
       },
       leading_content: "Prose after the callout.",
-      headings: [{ level: 2, text: "Section", bytes: 11 }],
+      max_heading_level: 3,
+      headings_omitted: 2,
+      headings: [{ level: 2, text: "Section", bytes: 31 }],
     })
 
     // Exact JSON pins key order, which the conditional spreads determine.

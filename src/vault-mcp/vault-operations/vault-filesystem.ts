@@ -770,14 +770,28 @@ type NoteOutline = Readonly<{
   modified: string
   leading_callout?: LeadingCallout
   leading_content?: string
+  /** Deepest level in the whole note, omitted when it has no headings. */
+  max_heading_level?: number
+  /** How many headings the filters left out, omitted when none. */
+  headings_omitted?: number
   headings: HeadingOutline[]
 }>
 
-/** Returns file metadata and the heading tree without section bodies, plus visible content above the first heading. */
+const DEEPEST_MARKDOWN_HEADING_LEVEL = 6
+
+/** Returns file metadata and the heading tree without section bodies, plus visible content above the first heading.
+ *  `headingDepth` (the deepest level listed) and `headingPrefix` (in any letter case) narrow `headings` alone. */
 const readNoteOutline = async (
-  params: { vaultPath: string; path: string },
+  params: {
+    vaultPath: string
+    path: string
+    headingDepth?: number | undefined
+    headingPrefix?: string | undefined
+  },
   logger: Logger,
 ): Promise<NoteOutline> => {
+  // The defaults keep every heading, so a read without filters needs no path of its own
+  const { headingDepth = DEEPEST_MARKDOWN_HEADING_LEVEL, headingPrefix = "" } = params
   assertPathHasExtension(params.path, ".md")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
   await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
@@ -802,7 +816,14 @@ const readNoteOutline = async (
   )
   const leadingContent = trimBlankEdgeLines(regionOutsideCallout).join("\n")
 
-  const outline = headings.map((heading) => {
+  const lowercasePrefix = headingPrefix.toLowerCase()
+  const listedHeadings = headings.filter((heading) => {
+    return heading.level <= headingDepth && heading.text.toLowerCase().startsWith(lowercasePrefix)
+  })
+  const headingsOmitted = headings.length - listedHeadings.length
+  const maxHeadingLevel = headings.reduce((deepest, { level }) => Math.max(deepest, level), 0)
+
+  const outline = listedHeadings.map((heading) => {
     // The section span runs from the heading line through bodyEndLine (the
     // same span a section read returns), so the size hint matches what
     // reading it would cost.
@@ -817,17 +838,20 @@ const readNoteOutline = async (
   logger.info("read note outline", {
     path: params.path,
     headingCount: outline.length,
+    headingsOmitted,
     hasCallout: calloutSpan !== null,
     hasLeadingContent: leadingContent !== "",
     fileBytes: fileStats.size,
     totalSectionBytes,
   })
-  // Omit either key when absent, rather than emitting an explicit null.
+  // Each optional key is omitted when it has nothing to say, rather than sent as null or 0.
   return {
     bytes: fileStats.size,
     modified: mtimeToIso(fileStats.mtimeMs),
     ...(calloutSpan ? { leading_callout: calloutSpan.callout } : {}),
     ...(leadingContent ? { leading_content: leadingContent } : {}),
+    ...(maxHeadingLevel ? { max_heading_level: maxHeadingLevel } : {}),
+    ...(headingsOmitted ? { headings_omitted: headingsOmitted } : {}),
     headings: outline,
   }
 }
