@@ -2,7 +2,11 @@
 
 import { z } from "zod"
 import type { CallToolResult } from "@modelcontextprotocol/server"
-import { vaultFs, resolveVaultRelativePath } from "../../vault-operations/vault-filesystem.js"
+import {
+  vaultFs,
+  resolveVaultRelativePath,
+  TRASH_NAME_SUFFIX_LIMIT,
+} from "../../vault-operations/vault-filesystem.js"
 import { mover } from "../../vault-operations/mover.js"
 import { resolveDeleteOptions } from "../../vault-operations/delete-options.js"
 import { vaultPatcher } from "../../vault-operations/vault-patcher.js"
@@ -21,7 +25,6 @@ import {
 import {
   CONCURRENT_WRITE_RETRY_ERROR_ENTRY,
   CONTENT_CONTROL_CHARACTER_ERROR_ENTRY,
-  CREATE_FILESYSTEM_ERROR_ENTRY,
   FILESYSTEM_ERROR_ENTRY,
   FOLDER_LETTER_CASE_ERROR_ENTRY,
   GLOB_TIMEOUT_ERROR_ENTRY,
@@ -31,7 +34,10 @@ import {
   describeDailyNotesConfigErrorEntry,
   describeLetterCaseSyncErrorEntry,
   describeProtectedPaths,
-  describeTrashMoveErrorEntries,
+  TRASH_COLLISION_ERROR_ENTRY,
+  MOVE_INDEX_ERROR_ENTRY,
+  PRUNE_KEEPS_FOLDER_SENTENCE,
+  PRUNE_BEST_EFFORT_SENTENCE,
   SAME_PATH_MOVE_ERROR_ENTRY,
   TRASH_CONFIG_ERROR_ENTRY,
   formatServedSentencesLine,
@@ -493,7 +499,7 @@ Errors:
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 - body contains a control character — remove the character the message names
-${CREATE_FILESYSTEM_ERROR_ENTRY}
+${FILESYSTEM_ERROR_ENTRY}
 - properties block is not valid YAML, holds a list or a single value, or uses a YAML tag on a property given a new value — with overwrite: true and properties; the error says how to repair it
 ${OPENING_BLOCK_ERROR_ENTRY}
 
@@ -1148,7 +1154,9 @@ Returns: Confirmation message "Inserted <N> line(s) <before|after> anchor in <pa
   - "Move to system trash" moves the note to \`.trash/\`. Notes this server moved there are deleted after its retention period (TRASH_RETENTION_DAYS: 30 days by default, never when set to none).
   - "Move to Obsidian trash" moves the note to \`.trash/\` and keeps it forever.
   - "Permanently delete" removes the note for good.`,
-        trashMoveErrorEntries: describeTrashMoveErrorEntries("note"),
+        trashMoveErrorEntries: `
+${TRASH_COLLISION_ERROR_ENTRY}
+- cannot move to trash (other than ${TRASH_NAME_SUFFIX_LIMIT} collisions) — the note stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry`,
         trashConfigErrorEntry: `\n${TRASH_CONFIG_ERROR_ENTRY}`,
         returns: `Confirmation message naming the outcome — "Deleted <path>" for permanent removal, "Moved <path> to trash (<.trash/ path>)" when the note landed in .trash/.`,
       }
@@ -1174,7 +1182,7 @@ Behavior:${deleteNoteText.trashOutcomeEntries}
 - Links to the note from other notes become broken${whenToolEnabledText("vault_get_backlinks", "; list them first with vault_get_backlinks")}. Protected paths are refused: ${protectedPathsText}.
 
 Parameters:
-- prune_empty_folders keeps a folder that holds any file, even a hidden .DS_Store. Pruning is best-effort: a folder that can't be removed never fails the call.
+- ${PRUNE_KEEPS_FOLDER_SENTENCE} ${PRUNE_BEST_EFFORT_SENTENCE}
 
 Errors:
 - cannot delete protected path — ${protectedPathRemedy}
@@ -1260,7 +1268,7 @@ Example: vault_move_note({ old_path: "Inbox/Spec.md", new_path: "Projects/Spec.m
 When to use: Renaming a note or relocating it to a different folder while keeping the link graph intact.${moveRoutingLine}
 
 Parameters:
-- prune_empty_folders keeps a folder that holds any file, even a hidden .DS_Store. An in-place rename or a move into a subfolder of the source prunes nothing. Pruning is best-effort: a folder that can't be removed never fails the call.
+- ${PRUNE_KEEPS_FOLDER_SENTENCE} An in-place rename or a move into a subfolder of the source prunes nothing. ${PRUNE_BEST_EFFORT_SENTENCE}
 
 Behavior:
 - A link is only rewritten when leaving it unchanged would break it, or would keep the old letter case after the note's file name changes, so a short [[Note]] that stays unambiguous after a folder move is left alone.
@@ -1280,8 +1288,8 @@ ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}.
 - move aborted: could not rewrite — the message says why a note could not be saved with its links rewritten, and how to fix it; nothing was written.
 - move aborted: could not write or rename to new_path — new parent folders it needed may remain; retry once, then ask the vault's owner to fix the folder or disk.${describeLetterCaseSyncErrorEntry(config)}
 - move incomplete — no data is lost; the message names what failed, the state it left, and the next step.
-${CREATE_FILESYSTEM_ERROR_ENTRY}; nothing was written.
-- SqliteError — the search index failed and nothing was written; the message says what to do.
+${FILESYSTEM_ERROR_ENTRY}; nothing was written.
+${MOVE_INDEX_ERROR_ENTRY}.
 
 Obsidian syntax: Link rewrites preserve each link's existing form — embed marker (!), heading anchor (#…), and alias (|…) are kept; a markdown link keeps its original extension and link text.
 

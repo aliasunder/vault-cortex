@@ -5,7 +5,11 @@ import type { CallToolResult } from "@modelcontextprotocol/server"
 import { MAX_TEXT_OUTPUT_BYTES } from "../../vault-operations/asset-text.js"
 import { assetOperations } from "../../vault-operations/asset-operations.js"
 import type { AssetReadResult, AssetWriteResult } from "../../vault-operations/asset-operations.js"
-import { resolveVaultRelativePath, vaultFs } from "../../vault-operations/vault-filesystem.js"
+import {
+  resolveVaultRelativePath,
+  vaultFs,
+  TRASH_NAME_SUFFIX_LIMIT,
+} from "../../vault-operations/vault-filesystem.js"
 import { resolveDeleteOptions } from "../../vault-operations/delete-options.js"
 import { mover } from "../../vault-operations/mover.js"
 import type { FittedImage } from "../../../utils/fit-image-to-byte-budget.js"
@@ -24,11 +28,13 @@ import {
   describeDailyNotesConfigErrorEntry,
   describeLetterCaseSyncErrorEntry,
   describeProtectedPaths,
-  describeTrashMoveErrorEntries,
+  TRASH_COLLISION_ERROR_ENTRY,
+  MOVE_INDEX_ERROR_ENTRY,
+  PRUNE_KEEPS_FOLDER_SENTENCE,
+  PRUNE_BEST_EFFORT_SENTENCE,
   SAME_PATH_MOVE_ERROR_ENTRY,
   TRASH_CONFIG_ERROR_ENTRY,
   CONCURRENT_WRITE_RETRY_ERROR_ENTRY,
-  CREATE_FILESYSTEM_ERROR_ENTRY,
   FILESYSTEM_ERROR_ENTRY,
   FOLDER_LETTER_CASE_ERROR_ENTRY,
   GLOB_TIMEOUT_ERROR_ENTRY,
@@ -341,7 +347,7 @@ ${PATH_SAFETY_ERROR_ENTRY}
 ${CONTENT_CONTROL_CHARACTER_ERROR_ENTRY}
 - invalid .canvas JSON, JSON or .base YAML — fix what the message names
 - cannot overwrite, it holds binary data — a text write over a file that holds a NUL byte near its start; replace or remove it outside the server, or write to another path
-${CREATE_FILESYSTEM_ERROR_ENTRY}
+${FILESYSTEM_ERROR_ENTRY}
 
 Obsidian syntax: .canvas is JSON Canvas 1.0: nodes carry id, type (text, file, link or group), x, y, width and height, plus text, file, url or label; edges carry id, fromNode and toNode. .base is Obsidian Bases YAML (filters, formulas, properties, views).
 
@@ -449,7 +455,9 @@ Returns: JSON with url, method (PUT), headers (the Authorization header the uplo
   - "Move to system trash" moves the file to \`.trash/\`. Files this server moved there are deleted after its retention period (TRASH_RETENTION_DAYS: 30 days by default, never when set to none).
   - "Move to Obsidian trash" moves the file to \`.trash/\` and keeps it forever.
   - "Permanently delete" removes the file for good.`,
-        trashMoveErrorEntries: describeTrashMoveErrorEntries("file"),
+        trashMoveErrorEntries: `
+${TRASH_COLLISION_ERROR_ENTRY}
+- cannot move to trash (other than ${TRASH_NAME_SUFFIX_LIMIT} collisions) — the file stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry`,
         trashConfigErrorEntry: `\n${TRASH_CONFIG_ERROR_ENTRY}`,
         returns: `Confirmation message naming the outcome — "Deleted <path>" for permanent removal, "Moved <path> to trash (<.trash/ path>)" when the file landed in .trash/.`,
       }
@@ -473,7 +481,7 @@ Behavior:${deleteFileText.trashOutcomeEntries}
 - Links and embeds to the file from notes and canvases become broken${whenToolEnabledText("vault_get_backlinks", "; for a canvas, list them first with vault_get_backlinks")}. Protected paths are refused: ${protectedPathsText}.
 
 Parameters:
-- prune_empty_folders keeps a folder that holds any file, even a hidden .DS_Store. Pruning is best-effort: a folder that can't be removed never fails the call.
+- ${PRUNE_KEEPS_FOLDER_SENTENCE} ${PRUNE_BEST_EFFORT_SENTENCE}
 
 Errors:
 - cannot delete protected path — ask the vault's owner to delete the file in Obsidian
@@ -553,7 +561,7 @@ Example: vault_move_file({ old_path: "Assets/Photo.PNG", new_path: "Assets/photo
 When to use: Renaming or moving an image, PDF, canvas, Base or other file while every note that links it keeps working.${moveNoteRouting}
 
 Parameters:
-- prune_empty_folders keeps a folder that holds any file, even a hidden .DS_Store.
+- ${PRUNE_KEEPS_FOLDER_SENTENCE}
 
 Behavior:
 - A link is rewritten only when leaving it would break it or keep the old letter case after a rename, so a bare ![[photo.png]] that stays unambiguous after a folder move is left alone.
@@ -574,8 +582,8 @@ ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}.
 - move aborted: could not read or rewrite — the message names the linking note or canvas; nothing was written. A read failure (the file vanished, or a canvas's JSON does not parse): retry, then ask the vault's owner to fix that file. A rewrite failure says how to fix that note.
 - move aborted: could not write or rename to new_path — the file could not be read or new_path could not be created; retry once, then ask the vault's owner to check the file, the folder and the disk.${describeLetterCaseSyncErrorEntry(config)}
 - move incomplete — no data is lost; the message names what failed and the next step.
-${CREATE_FILESYSTEM_ERROR_ENTRY}; nothing was written.
-- SqliteError — the index failed, nothing was written; the message says what to do.
+${FILESYSTEM_ERROR_ENTRY}; nothing was written.
+${MOVE_INDEX_ERROR_ENTRY}.
 
 Obsidian syntax: Link rewrites keep each link's form — embed marker (!), heading anchor (#…), alias (|…) and link text; a link without the extension keeps that spelling while it still reaches the file.
 

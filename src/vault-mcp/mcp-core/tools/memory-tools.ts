@@ -6,7 +6,6 @@ import { TOOL_NAMES } from "../tool-registry.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import { createStrictInputObject, toolInputErrorResult } from "./tool-helpers.js"
 import {
-  CREATE_FILESYSTEM_ERROR_ENTRY,
   FILESYSTEM_ERROR_ENTRY,
   formatServedSentencesLine,
   INDEX_ENGINE_ERROR_ENTRY,
@@ -368,7 +367,7 @@ ${MEMORY_FILE_NAME_ERROR_ENTRY}
 - section is nearly identical to an existing one — use the existing heading or a clearly different name.
 ${memoryFileReadErrorEntry}
 ${MEMORY_FILE_IS_FOLDER_ERROR_ENTRY}
-${CREATE_FILESYSTEM_ERROR_ENTRY}
+${FILESYSTEM_ERROR_ENTRY}
 ${MEMORY_FOLDER_ERROR_ENTRY}
 ${MEMORY_OPENING_BLOCK_ERROR_ENTRY}
 

@@ -44,21 +44,14 @@ export const HEADING_LIST_CAP_CLAUSE = `past ${MAX_LISTED_HEADINGS}, only the fi
 export const OPENING_BLOCK_ERROR_ENTRY =
   "- note would open with a properties block the server cannot keep — the write would leave it with no properties and --- lines at its top; the error says how to avoid it"
 
-/** The Errors entry for a filesystem error, of a tool that reads or edits vault
- *  files and creates none at a new path. The message carries its remedy, so the entry names none:
+/** The Errors entry of every tool that reads or writes a vault file, for a
+ *  filesystem error. The message carries its remedy, so the entry names none:
  *  - Node's own message has its path made vault-relative and a remedy sentence
  *    appended (coded-error-remedy.ts).
  *  - A refusal the server words in the same form, such as a second spelling of a
  *    name, states its remedy itself. */
 export const FILESYSTEM_ERROR_ENTRY =
   "- filesystem error code, such as ENAMETOOLONG — the message says what to do"
-
-/** The same entry for a tool that can create a note, a file or a folder. EEXIST
- *  is named because a new name that differs from an existing one only in letter
- *  case is refused under that code, and a caller could take that refusal for
- *  the tool's "already exists" or "destination exists" entry. */
-export const CREATE_FILESYSTEM_ERROR_ENTRY =
-  "- filesystem error code, such as ENAMETOOLONG or EEXIST — the message says what to do"
 
 /** The Errors entry of a tool that resolves a single note or file path. */
 export const PATH_SAFETY_ERROR_ENTRY =
@@ -85,13 +78,21 @@ export const SAME_PATH_MOVE_ERROR_ENTRY =
 export const TRASH_CONFIG_ERROR_ENTRY =
   "- cannot read trash config — ask the vault's owner to repair .obsidian/app.json, then retry"
 
-/** The two Errors entries of both delete tools for a failed move to .trash/,
- *  starting with a line break because they join a list mid-way. */
-export const describeTrashMoveErrorEntries = (deletedKind: "note" | "file"): string => {
-  return `
-- cannot move to trash, ${TRASH_NAME_SUFFIX_LIMIT} collisions in .trash/ — it holds this name and ${TRASH_NAME_SUFFIX_LIMIT} numbered copies; ask the vault's owner to clear old copies, then retry
-- cannot move to trash (other than ${TRASH_NAME_SUFFIX_LIMIT} collisions) — the ${deletedKind} stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry`
-}
+/** The Errors entry of both delete tools for a .trash/ with no free name left.
+ *  Each tool words its other trash failure itself, because it says what stays
+ *  put. */
+export const TRASH_COLLISION_ERROR_ENTRY = `- cannot move to trash, ${TRASH_NAME_SUFFIX_LIMIT} collisions in .trash/ — it holds this name and ${TRASH_NAME_SUFFIX_LIMIT} numbered copies; ask the vault's owner to clear old copies, then retry`
+
+/** The Errors entry of both move tools for an index failure. It says that
+ *  nothing was written, since a move reads the index before it writes. */
+export const MOVE_INDEX_ERROR_ENTRY =
+  "- SqliteError — the search index failed and nothing was written; the message says what to do"
+
+/** What both delete tools and both move tools say about prune_empty_folders. */
+export const PRUNE_KEEPS_FOLDER_SENTENCE =
+  "prune_empty_folders keeps a folder that holds any file, even a hidden .DS_Store."
+export const PRUNE_BEST_EFFORT_SENTENCE =
+  "Pruning is best-effort: a folder that can't be removed never fails the call."
 
 /** The Errors entry of a tool that filters by one tag. */
 export const EMPTY_TAG_ERROR_ENTRY = '- tag must not be empty — tag is "#" alone; pass the tag name'

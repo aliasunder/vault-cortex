@@ -827,7 +827,6 @@ describe("sentences shared across sibling tools", () => {
   it.each([
     { label: "by default", env: {} },
     { label: "with Obsidian Sync on", env: { OBSIDIAN_SYNC: "true" } },
-    { label: "with upload links on", env: { UPLOAD_LINKS_ENABLED: "true" } },
   ])("every Errors entry is an unquoted label, a dash and a remedy $label", ({ env }) => {
     /** A label with no quotation mark and no "…" for a part that varies, then
      *  the dash and the start of what follows it. */
@@ -4769,9 +4768,6 @@ describe("DISABLED_TOOLS", () => {
 
   const SHARED_FILESYSTEM_ENTRY =
     "- filesystem error code, such as ENAMETOOLONG — the message says what to do"
-  // A tool that can create a note, file or folder also names EEXIST
-  const SHARED_CREATE_FILESYSTEM_ENTRY =
-    "- filesystem error code, such as ENAMETOOLONG or EEXIST — the message says what to do"
 
   // The rename remedy, and its gated vault_move_note name, now live in the
   // message the boundary appends (coded-error-remedy.test.ts pins both forms),
@@ -4781,7 +4777,7 @@ describe("DISABLED_TOOLS", () => {
     { label: "when vault_move_note is disabled", disabledTools: "vault_move_note" },
   ])("the filesystem Errors entry reads the same $label", ({ disabledTools }) => {
     const registeredCalls = registerWithConfig({ DISABLED_TOOLS: disabledTools })
-    // vault_write_note can create a note, so its entry also names EEXIST
+    // Tools from several modules, since the entry is one shared constant
     const filesystemEntries = [
       TOOL_NAMES.VAULT_REPLACE_IN_NOTE,
       TOOL_NAMES.VAULT_UPDATE_TASK,
@@ -4797,33 +4793,21 @@ describe("DISABLED_TOOLS", () => {
     expect(filesystemEntries).toEqual([
       SHARED_FILESYSTEM_ENTRY,
       SHARED_FILESYSTEM_ENTRY,
-      SHARED_CREATE_FILESYSTEM_ENTRY,
+      SHARED_FILESYSTEM_ENTRY,
       SHARED_FILESYSTEM_ENTRY,
     ])
   })
 
-  it("vault_delete_memory carries the shared filesystem Errors entry", () => {
+  it.each([
+    { toolName: TOOL_NAMES.VAULT_UPDATE_MEMORY },
+    { toolName: TOOL_NAMES.VAULT_DELETE_MEMORY },
+  ])("$toolName carries the shared filesystem Errors entry", ({ toolName }) => {
     const filesystemEntry = findDescriptionLine({
       registeredCalls: registerWithConfig({}),
-      toolName: TOOL_NAMES.VAULT_DELETE_MEMORY,
+      toolName,
       linePrefix: "- filesystem error code, such as ENAMETOOLONG",
     })
     expect(filesystemEntry).toBe(SHARED_FILESYSTEM_ENTRY)
-  })
-
-  it("exactly the tools that can create a note, file or folder name EEXIST", () => {
-    const toolsNamingEexist = registerWithConfig({})
-      .filter(([toolName, config]) => {
-        return requireDescription(config, toolName).includes(SHARED_CREATE_FILESYSTEM_ENTRY)
-      })
-      .map(([toolName]) => toolName)
-    expect(toolsNamingEexist.toSorted()).toEqual([
-      TOOL_NAMES.VAULT_MOVE_FILE,
-      TOOL_NAMES.VAULT_MOVE_NOTE,
-      TOOL_NAMES.VAULT_UPDATE_MEMORY,
-      TOOL_NAMES.VAULT_WRITE_FILE,
-      TOOL_NAMES.VAULT_WRITE_NOTE,
-    ])
   })
 
   it("vault_update_memory lists the memory folder's own failure with the owner's remedy", () => {
