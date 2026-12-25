@@ -40,6 +40,7 @@ import {
 import { tempDiskIgnoresLetterCase } from "../helpers/temp-disk-ignores-letter-case.js"
 import { createSyncClientDb } from "../helpers/sync-client-db.js"
 import { jsonParseFailureMessage } from "../helpers/json-parse-failure-message.js"
+import { colonNameMessage, controlCharacterNameMessage } from "../helpers/new-name-messages.js"
 import { runsAsRoot } from "../runs-as-root.js"
 import { MALFORMED_GIF_BYTES, ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
 
@@ -3143,6 +3144,53 @@ describe("letter-case error contracts", () => {
     expect(rootNames.filter((rootName) => rootName.toLowerCase() === "cased")).toEqual(["Cased"])
   })
 
+  it.each([
+    {
+      name: "vault_write_note",
+      args: { path: "Cased/Standup 10:30.md", body: "refused" },
+      message: colonNameMessage("Standup 10:30.md"),
+    },
+    {
+      name: "vault_write_file",
+      args: { path: "Cased/one\ntwo.txt", content: "refused" },
+      message: controlCharacterNameMessage("U+000A"),
+    },
+    {
+      name: "vault_move_note",
+      args: { old_path: "Cased/Spec.md", new_path: "Cased/Spec 10:30.md" },
+      message: colonNameMessage("Spec 10:30.md"),
+    },
+    {
+      name: "vault_move_file",
+      args: { old_path: "Cased/Data.csv", new_path: "Cased/At 10:30/Data.csv" },
+      message: colonNameMessage("At 10:30/Data.csv"),
+    },
+  ])(
+    "$name refuses a colon or a control character in a new name and changes nothing",
+    async ({ name, args, message }) => {
+      const { readFolder } = await plantCaseFolder(serverVaultPath)
+
+      const result = await callTool({ client, name, args })
+
+      expect(result).toEqual(toolErrorResult(`[Error]: ${message}`))
+      await expect(readFolder()).resolves.toEqual(PLANTED_FILES)
+    },
+  )
+
+  it("vault_update_memory refuses a new file name holding a colon", async () => {
+    const memoryFolder = join(serverVaultPath, "About Me")
+    const namesBefore = await readdir(memoryFolder)
+
+    const result = await callTool({
+      client,
+      name: "vault_update_memory",
+      args: { file: "Q3: goals", section: "Goals", entry: "refused" },
+    })
+
+    expect(result).toEqual(toolErrorResult(`[Error]: ${colonNameMessage("Q3: goals.md")}`))
+    await expect(readdir(memoryFolder)).resolves.toEqual(namesBefore)
+  })
+
   it.skipIf(tempDiskIgnoresLetterCase).each([
     {
       name: "vault_write_note",
@@ -6121,6 +6169,22 @@ describe("refusals on a server that serves upload links", () => {
     const result = await requestLink(path())
 
     expect(result).toEqual({ content: [{ type: "text", text: text() }], isError: true })
+  })
+
+  it("answers an upload to a new name holding a colon with the refusal", async () => {
+    const namesBefore = await readdir(linkVaultPath)
+    const linkResult = await requestLink("Uploads/scan 10:30.csv")
+    const link = z
+      .object({ url: z.string(), headers: z.object({ Authorization: z.string() }) })
+      .parse(JSON.parse(textContent(linkResult)))
+
+    const answer = await fetch(link.url, { method: "PUT", headers: link.headers, body: "a,b\n" })
+
+    expect({ status: answer.status, text: await answer.text() }).toEqual({
+      status: 400,
+      text: `[Error]: ${colonNameMessage("Uploads/scan 10:30.csv")}\n`,
+    })
+    await expect(readdir(linkVaultPath)).resolves.toEqual(namesBefore)
   })
 
   it("refuses a path longer than any filesystem accepts", async () => {

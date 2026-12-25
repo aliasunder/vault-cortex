@@ -22,6 +22,7 @@ import { createMemoryStore } from "../memory-store.js"
 import { logger } from "../../../logger.js"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import { tempDiskIgnoresLetterCase } from "../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
+import { colonNameMessage } from "../../../__tests__/helpers/new-name-messages.js"
 import { stubLstatAliases } from "./helpers/stub-entry-identity.js"
 vi.mock("node:fs/promises", { spy: true })
 
@@ -1655,6 +1656,39 @@ describe("updateMemory auto-creation", () => {
       expect(await readFile(join(vault, "About Me/Opinions.md"), "utf8")).toBe(OPINIONS_MD)
     },
   )
+
+  it("refuses a new memory file whose name holds a colon", async () => {
+    const filesBefore = await readdir(join(vault, "About Me"))
+
+    await expect(
+      updateMemory(
+        { vaultPath: vault, file: "Q3: goals", section: "Goals", entry: "Ship it" },
+        logger,
+      ),
+    ).rejects.toThrow(new Error(colonNameMessage("Q3: goals.md")))
+    expect(await readdir(join(vault, "About Me"))).toEqual(filesBefore)
+  })
+
+  it("adds an entry to an existing memory file whose name holds a colon", async () => {
+    const filePath = join(vault, "About Me/Q3: goals.md")
+    await writeFile(filePath, "# Q3\n\n## Goals (newest first)\n- **2026-01-02**: First\n", "utf8")
+
+    const outcome = await updateMemory(
+      {
+        vaultPath: vault,
+        file: "Q3: goals",
+        section: "Goals (newest first)",
+        entry: "Second",
+        date: "2026-01-03",
+      },
+      logger,
+    )
+
+    expect(outcome).toBe("appended")
+    expect(await readFile(filePath, "utf8")).toBe(
+      "# Q3\n\n## Goals (newest first)\n- **2026-01-03**: Second\n- **2026-01-02**: First\n",
+    )
+  })
 
   it.skipIf(tempDiskIgnoresLetterCase)(
     "refuses to create the memory folder beside another spelling of it",

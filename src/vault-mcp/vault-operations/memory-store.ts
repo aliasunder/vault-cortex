@@ -13,7 +13,7 @@ import {
   UnkeepableOpeningBlockError,
 } from "../obsidian-markdown/frontmatter.js"
 import type { ParsedNote } from "../obsidian-markdown/frontmatter.js"
-import { atomicWriteFile, assertNoSecondSpellingAndCreateParents } from "./vault-filesystem.js"
+import { atomicWriteFile, assertNewNamesAllowedAndCreateParents } from "./vault-filesystem.js"
 import { findNewNameCollision, readStoredPath } from "./stored-path.js"
 import type { NewNameCollision } from "./stored-path.js"
 import { readFileOrNull, statOrNull } from "../../utils/fs.js"
@@ -728,7 +728,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
 
     const folderCollision = await findMemoryFolderCollision(params.vaultPath)
 
-    // Checked apart from assertNoSecondSpellingAndCreateParents, whose
+    // Checked apart from assertNewNamesAllowedAndCreateParents, whose
     // message tells the caller to use the other spelling. The caller cannot
     // name the folder, which is a server setting.
     if (folderCollision) {
@@ -738,7 +738,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     }
 
     try {
-      await assertNoSecondSpellingAndCreateParents({
+      await assertNewNamesAllowedAndCreateParents({
         vaultPath: params.vaultPath,
         fullPath: filePath,
       })
@@ -753,8 +753,8 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
       //   tell the caller to choose another path or to retry; the memory
       //   tools' Errors entry names the owner's fix instead;
       // - other failures pass through unchanged. The tool layer appends its
-      //   remedy hint to one with a code, and the refusal of a second
-      //   spelling has no code and states its own remedy.
+      //   remedy hint to one with a code, and the refusals of a new name
+      //   have no code and state their own remedy.
       const folderPathBlocked =
         isErrnoException(error, "EEXIST") ||
         isErrnoException(error, "ENOTDIR") ||

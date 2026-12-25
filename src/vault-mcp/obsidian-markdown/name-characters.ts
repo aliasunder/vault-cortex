@@ -1,0 +1,99 @@
+/** Which characters a new note, file or folder name may hold, and what a caller
+ *  is told about the ones that some devices or links can't use. Only a name a
+ *  call adds is judged, so a name already in the vault keeps working. */
+
+import { posix } from "node:path"
+
+/** What a call would add to the vault. */
+type NewNames = Readonly<{
+  /** The path's names that don't exist yet, in order. */
+  newNames: readonly string[]
+  /** For a move, the path the note or file leaves. */
+  sourcePath?: string | undefined
+}>
+
+/** Matches an ASCII control character: U+0000 to U+001F, which Windows and
+ *  Android can't store in a name, or U+007F, which Android can't. */
+// eslint-disable-next-line no-control-regex -- matching control characters is the purpose of this rule
+const CONTROL_CHARACTER_RE = /[\x00-\x1F\x7F]/
+
+/** The characters that neither Windows nor Android can store in a name.
+ *  Obsidian allows them on macOS and Linux, so a name holding one is created
+ *  with an advisory. Neither can store ":" either, but Obsidian refuses it on
+ *  every platform. */
+const DEVICE_LIMITED_CHARACTERS = ["*", "?", '"', "<", ">", "|"] as const
+
+/** The characters Obsidian warns about when a file is named: "Links will not
+ *  work with file names containing any of these characters". */
+const LINK_SYNTAX_CHARACTERS = ["#", "^", "[", "]", "|"] as const
+
+/** Refuses new names that hold a control character or a colon.
+ *  - A character the source path already holds is let through. A path that holds
+ *    one is already limited, whichever of its names has it, so a move or a
+ *    rename makes it no worse.
+ *  - Control characters are judged first, so the colon's message never prints
+ *    one from the name it quotes.
+ *  - The messages take a filesystem error's form, which the path tools' "another
+ *    filesystem error" entry covers. */
+export const assertNewNameCharactersAllowed = ({ newNames, sourcePath = "" }: NewNames): void => {
+  const addedPath = newNames.join("/")
+  const controlCharacter = [...addedPath].find((character) => {
+    return CONTROL_CHARACTER_RE.test(character) && !sourcePath.includes(character)
+  })
+
+  if (controlCharacter) {
+    const codePointHex = controlCharacter.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")
+    throw new Error(
+      `EINVAL: a name can't hold a control character (U+${codePointHex}), which not every device can store; use a name without it`,
+    )
+  }
+
+  if (addedPath.includes(":") && !sourcePath.includes(":")) {
+    throw new Error(
+      `EINVAL: Obsidian does not allow ":" in a name, and Obsidian Sync skips "${addedPath}" on every other device; use a name without ":"`,
+    )
+  }
+}
+
+const listFormat = new Intl.ListFormat("en", { type: "conjunction" })
+
+/** Quotes each character, in single quotes when it is the double quote. */
+const quoteCharacters = (characters: readonly string[]): string => {
+  return listFormat.format(
+    characters.map((character) => (character === '"' ? `'"'` : `"${character}"`)),
+  )
+}
+
+/** The advisories for new names that are allowed but limited: one sentence when
+ *  Windows and Android can't store them, and one when links to them may not
+ *  work. Each names what avoids the limit.
+ *  - A device character is left out when the source path holds it, as in
+ *    assertNewNameCharactersAllowed.
+ *  - A link character is left out only when the source's own file name holds
+ *    it: a link that writes just the file name reaches a note in the folder
+ *    "C#", and stops when the note itself becomes "C# notes.md". */
+export const describeNewNameLimits = ({ newNames, sourcePath = "" }: NewNames): string[] => {
+  const addedPath = newNames.join("/")
+  const sourceFileName = posix.basename(sourcePath)
+  const deviceLimitedCharacters = DEVICE_LIMITED_CHARACTERS.filter((character) => {
+    return addedPath.includes(character) && !sourcePath.includes(character)
+  })
+  const linkSyntaxCharacters = LINK_SYNTAX_CHARACTERS.filter((character) => {
+    return addedPath.includes(character) && !sourceFileName.includes(character)
+  })
+  const advisories: string[] = []
+
+  if (deviceLimitedCharacters.length > 0) {
+    const pronoun = deviceLimitedCharacters.length === 1 ? "it" : "them"
+    advisories.push(
+      `Windows and Android can't store ${quoteCharacters(deviceLimitedCharacters)} in a name, so "${addedPath}" can't be kept on a device that runs either; a name without ${pronoun} can.`,
+    )
+  }
+  if (linkSyntaxCharacters.length > 0) {
+    const pronoun = linkSyntaxCharacters.length === 1 ? "it" : "them"
+    advisories.push(
+      `Links to "${addedPath}" may not work, because Obsidian uses ${quoteCharacters(linkSyntaxCharacters)} in link syntax; a name without ${pronoun} avoids that.`,
+    )
+  }
+  return advisories
+}

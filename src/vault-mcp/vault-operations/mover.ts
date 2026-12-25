@@ -52,18 +52,24 @@ import {
   atomicWriteFileExclusive,
   atomicCopyFileExclusive,
   carriedMode,
-  assertNoSecondSpellingAndCreateParents,
+  assertNewNamesAllowedAndCreateParents,
   pruneEmptyParents,
 } from "./vault-filesystem.js"
 import { assetOperations } from "./asset-operations.js"
 import { letterCaseRenamer } from "./letter-case-renamer.js"
 import type { SyncClient } from "./letter-case-renamer.js"
-import { isSameEntry, readIdentityOrNull, readVisibleStoredPath } from "./stored-path.js"
+import {
+  isSameEntry,
+  listNewNames,
+  readIdentityOrNull,
+  readVisibleStoredPath,
+} from "./stored-path.js"
 import type { StoredPath } from "./stored-path.js"
 import { links } from "../obsidian-markdown/links.js"
 import { classifyLines } from "../obsidian-markdown/lines.js"
 import { extractCanvasLinks, rewriteCanvasLinks } from "../obsidian-markdown/canvas.js"
 import { isCanvasPath } from "../obsidian-markdown/file-kinds.js"
+import { describeNewNameLimits } from "../obsidian-markdown/name-characters.js"
 import { applyTextEdits, type TextEdit } from "../../utils/apply-text-edits.js"
 import { replaceAllInBatches } from "../../utils/batched-text.js"
 import { withExclusiveMultiFileLock } from "../../utils/file-write-lock.js"
@@ -96,6 +102,9 @@ type MoveResult = {
   /** Number of now-empty source folders removed after the move. Always 0 unless
    *  pruneEmptyFolders was set. */
   pruned_empty_folders: number
+  /** What some devices or links can't do with a name the move added. Present
+   *  only when there is something to say. */
+  advisories?: string[]
 }
 
 /** Context for rewriting links in one note. Two paths are in play, named by
@@ -946,12 +955,16 @@ type CommitParams = {
  *    replaces the destination in the instant before the publish is
  *    overwritten.
  *  Returns how many of the note's own links it rewrote, or 0 for a file. Throws
- *  the move's own errors, or the error of the spelling check and folder creation
+ *  the move's own errors, or the error of the new-name checks and folder creation
  *  that run first. No note or file is written when it throws. */
 const commitDestination = async (params: CommitParams, logger: Logger): Promise<number> => {
   const { vaultPath, oldFullPath, newFullPath, oldPath, newPath, moved, hardLinksSupported } =
     params
-  await assertNoSecondSpellingAndCreateParents({ vaultPath, fullPath: newFullPath })
+  await assertNewNamesAllowedAndCreateParents({
+    vaultPath,
+    fullPath: newFullPath,
+    sourcePath: oldPath,
+  })
 
   try {
     if (moved.kind === "file") {
@@ -1003,10 +1016,11 @@ const commitLetterCaseRename = async (
 
   // The old name is the one sibling the new name may collide with, because the
   // rename takes it away.
-  await assertNoSecondSpellingAndCreateParents({
+  await assertNewNamesAllowedAndCreateParents({
     vaultPath,
     fullPath: newFullPath,
     ignoredSiblingName: posix.basename(oldPath),
+    sourcePath: oldPath,
   })
   await letterCaseRenamer.renameLetterCase(
     {
@@ -1736,6 +1750,11 @@ const moveNoteOrFile = async (
           prunedFolderCount,
         })
 
+        const advisories = describeNewNameLimits({
+          newNames: listNewNames(storedPaths.newStoredPath),
+          sourcePath: listedOldPath,
+        })
+
         return {
           retry: false as const,
           result: {
@@ -1743,6 +1762,7 @@ const moveNoteOrFile = async (
             links_updated: linksUpdated,
             updated_notes: writtenRewrites.map((rewrite) => rewrite.source).toSorted(),
             pruned_empty_folders: prunedFolderCount,
+            ...(advisories.length > 0 && { advisories }),
           },
         }
       })

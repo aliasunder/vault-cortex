@@ -13,7 +13,7 @@
 import { describe, it, expect, beforeAll, afterAll, onTestFinished, vi } from "vitest"
 import { DateTime } from "luxon"
 import { createHash } from "node:crypto"
-import { readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
+import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { Agent as HttpAgent, request as httpRequest } from "node:http"
 import { connect as connectTcp } from "node:net"
@@ -44,6 +44,7 @@ import type { TestProtocolVersion } from "./test-harness.js"
 import { createSyncClientDb } from "../helpers/sync-client-db.js"
 import { MINIMAL_PDF_TEXT, ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
 import { ISO_TIMESTAMP_PATTERN } from "../helpers/iso-timestamp-pattern.js"
+import { deviceAdvisory, linkAdvisory } from "../helpers/new-name-messages.js"
 import { buildMinimalPdf } from "../../vault-mcp/obsidian-markdown/__tests__/pdf-fixture.js"
 
 vi.setConfig({ testTimeout: 15_000 })
@@ -1262,6 +1263,88 @@ describe.each([
         ...resultMeta,
       })
       expect(await readFile(join(vaultPath, path), "utf8")).toBe(body)
+    })
+
+    it("tells the caller what the characters in a new name limit, on a write and on a move", async () => {
+      const folderPath = join(vaultPath, "Scratch/Limits")
+      onTestFinished(() => rm(folderPath, { recursive: true, force: true }))
+      await mkdir(folderPath, { recursive: true })
+
+      const written = await callTool({
+        client,
+        name: "vault_write_note",
+        args: { path: "Scratch/Limits/C# notes.md", body: "text" },
+      })
+      const moved = await callTool({
+        client,
+        name: "vault_move_note",
+        args: {
+          old_path: "Scratch/Limits/C# notes.md",
+          new_path: "Scratch/Limits/What is it?.md",
+        },
+      })
+
+      expect(written).toEqual({
+        content: [
+          {
+            type: "text",
+            text: `Wrote Scratch/Limits/C# notes.md. ${linkAdvisory({ quotedCharacter: '"#"', addedPath: "C# notes.md" })}`,
+          },
+        ],
+        ...resultMeta,
+      })
+      expect(JSON.parse(textContent(moved))).toEqual({
+        moved_to: "Scratch/Limits/What is it?.md",
+        links_updated: 0,
+        updated_notes: [],
+        pruned_empty_folders: 0,
+        advisories: [deviceAdvisory({ quotedCharacter: '"?"', addedPath: "What is it?.md" })],
+      })
+      expect(await readdir(folderPath)).toEqual(["What is it?.md"])
+    })
+
+    it("lists, reads, moves and deletes a note whose stored name holds a colon", async () => {
+      const folderPath = join(vaultPath, "Scratch/Stored")
+      onTestFinished(() => rm(folderPath, { recursive: true, force: true }))
+      await mkdir(folderPath, { recursive: true })
+      await writeFile(join(folderPath, "Standup 10:30.md"), "the note\n", "utf8")
+
+      const listed = await callTool({
+        client,
+        name: "vault_list_notes",
+        args: { folder: "Scratch/Stored" },
+      })
+      const read = await callTool({
+        client,
+        name: "vault_read_note",
+        args: { path: "Scratch/Stored/Standup 10:30.md" },
+      })
+      const moved = await callTool({
+        client,
+        name: "vault_move_note",
+        args: {
+          old_path: "Scratch/Stored/Standup 10:30.md",
+          new_path: "Scratch/Stored/Old/Standup 10:30.md",
+        },
+      })
+      const movedText = await readFile(join(folderPath, "Old/Standup 10:30.md"), "utf8")
+      const deleted = await callTool({
+        client,
+        name: "vault_delete_note",
+        args: { path: "Scratch/Stored/Old/Standup 10:30.md" },
+      })
+
+      expect(JSON.parse(textContent(listed))).toEqual(["Scratch/Stored/Standup 10:30.md"])
+      expect(textContent(read)).toBe("the note\n")
+      expect(JSON.parse(textContent(moved))).toEqual({
+        moved_to: "Scratch/Stored/Old/Standup 10:30.md",
+        links_updated: 0,
+        updated_notes: [],
+        pruned_empty_folders: 0,
+      })
+      expect(movedText).toBe("the note\n")
+      expect(deleted.isError).toBeUndefined()
+      expect(await readdir(join(folderPath, "Old"))).toEqual([])
     })
 
     it("keeps a hand-written properties block through a property merge and a task completion", async () => {

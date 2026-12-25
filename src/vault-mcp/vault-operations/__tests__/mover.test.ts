@@ -34,6 +34,12 @@ import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
 import { statOrNull } from "../../../utils/fs.js"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import { tempDiskIgnoresLetterCase } from "../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
+import {
+  colonNameMessage,
+  controlCharacterNameMessage,
+  deviceAdvisory,
+  linkAdvisory,
+} from "../../../__tests__/helpers/new-name-messages.js"
 import { captureRejection } from "./helpers/capture-rejection.js"
 import { entryExists } from "./helpers/entry-exists.js"
 import { stubLstatAliases, stubZeroInodes } from "./helpers/stub-entry-identity.js"
@@ -1004,6 +1010,9 @@ describe("moveNote — markdown link destinations", () => {
       newPath: "a<b>c.md",
       written: '[a](<a%3Cb%3Ec.md>) [b](a\\<b\\>c.md "tip") [c](a\\<b\\>c.md) and `code`',
       obsidian: ["a<b>c.md", "a<b>c.md", "a<b>c.md"],
+      advisories: [
+        `Windows and Android can't store "<" and ">" in a name, so "a<b>c.md" can't be kept on a device that runs either; a name without them can.`,
+      ],
     },
     {
       newPath: "Half (open.md",
@@ -1015,7 +1024,7 @@ describe("moveNote — markdown link destinations", () => {
 
   it.each(destinationCases)(
     "rewrites angle, titled and escaped links in their own forms on a move to $newPath",
-    async ({ newPath, written }) => {
+    async ({ newPath, written, advisories }) => {
       const { writeFixture, moveNote, readNote } = setupVault()
       await writeFixture("Old (v1).md", "content\n")
       await writeFixture("Hub.md", `${HUB_LINE}\n`)
@@ -1032,6 +1041,7 @@ describe("moveNote — markdown link destinations", () => {
         links_updated: 3,
         updated_notes: ["Hub.md"],
         pruned_empty_folders: 0,
+        ...(advisories && { advisories }),
       })
     },
   )
@@ -1539,6 +1549,7 @@ describe("moveNote — selectivity (must-not-rewrite cases)", () => {
       links_updated: 0,
       updated_notes: [],
       pruned_empty_folders: 0,
+      advisories: [linkAdvisory({ quotedCharacter: '"#"', addedPath: "a#b.md" })],
     })
   })
 
@@ -3770,6 +3781,166 @@ describe("moveNote — guards", () => {
     await expect(moveNote({ oldPath: "Foo.md", newPath: "../escape.md" })).rejects.toThrow(
       new Error('path traversal blocked: "../escape.md" escapes vault root'),
     )
+  })
+})
+
+describe("moveNote — characters in the new name", () => {
+  it.each([
+    { label: "a colon", newPath: "Q: A.md", message: colonNameMessage("Q: A.md") },
+    {
+      label: "a colon in a new folder's name",
+      newPath: "Meeting 10:30/A.md",
+      message: colonNameMessage("Meeting 10:30/A.md"),
+    },
+    {
+      label: "a control character",
+      newPath: "A\tB.md",
+      message: controlCharacterNameMessage("U+0009"),
+    },
+  ])("refuses $label before anything changes", async ({ newPath, message }) => {
+    const { vault, writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("A.md", "# A\n")
+    await writeFixture("Hub.md", "Links [[A]].\n")
+
+    await expect(
+      moveNote({ oldPath: "A.md", newPath, backlinkSources: ["Hub.md"] }),
+    ).rejects.toThrow(new Error(message))
+    expect((await readdir(vault)).toSorted()).toEqual(["A.md", "Hub.md"])
+    expect(await readNote("A.md")).toBe("# A\n")
+    expect(await readNote("Hub.md")).toBe("Links [[A]].\n")
+  })
+
+  it.each([
+    { label: "to another folder", newPath: "Archive/Q: A | B.md" },
+    { label: "to a new name that keeps them", newPath: "Q: A | B (old).md" },
+    { label: "to a plain name", newPath: "A.md" },
+  ])("moves a note whose name holds a colon and a pipe $label", async ({ newPath }) => {
+    const { writeFixture, moveNote, readNote, noteExists } = setupVault()
+    await writeFixture("Q: A | B.md", "# A\n")
+
+    const result = await moveNote({ oldPath: "Q: A | B.md", newPath })
+
+    expect(result).toEqual({
+      moved_to: newPath,
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+    expect(await readNote(newPath)).toBe("# A\n")
+    expect(await noteExists("Q: A | B.md")).toBe(false)
+  })
+
+  it("moves a note between folders whose names hold a colon", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Meeting 10:30/a.md", "# A\n")
+
+    const result = await moveNote({
+      oldPath: "Meeting 10:30/a.md",
+      newPath: "Meetings 10:30/a.md",
+    })
+
+    expect(result).toEqual({
+      moved_to: "Meetings 10:30/a.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+    expect(await readNote("Meetings 10:30/a.md")).toBe("# A\n")
+  })
+
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "changes the letter case of a name holding a colon on a disk that keeps both spellings",
+    async () => {
+      const { vault, writeFixture, moveNote, readNote } = setupVault()
+      await writeFixture("Q: a.md", "# A\n")
+      stubRenameWait()
+
+      const result = await moveNote({ oldPath: "Q: a.md", newPath: "q: a.md" })
+
+      expect(result).toEqual({
+        moved_to: "q: a.md",
+        links_updated: 0,
+        updated_notes: [],
+        pruned_empty_folders: 0,
+      })
+      expect((await readdir(vault)).filter((name) => name.endsWith(".md"))).toEqual(["q: a.md"])
+      expect(await readNote("q: a.md")).toBe("# A\n")
+    },
+  )
+
+  it("changes the letter case of a name holding a colon where both spellings open one entry", async () => {
+    const { vault, writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Q: a.md", "# A\n")
+    stubRenameWait()
+    stubLstatAliases(new Map([[join(vault, "q: a.md"), join(vault, "Q: a.md")]]))
+
+    const result = await moveNote({ oldPath: "Q: a.md", newPath: "q: a.md" })
+
+    expect(result).toEqual({
+      moved_to: "q: a.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+    expect(await readNote("q: a.md")).toBe("# A\n")
+  })
+
+  it("reports a new folder's character beside the links it rewrote", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("A.md", "# A\n")
+    await writeFixture("Hub.md", "Links [x](A.md).\n")
+
+    const result = await moveNote({
+      oldPath: "A.md",
+      newPath: "What?/B.md",
+      backlinkSources: ["Hub.md"],
+    })
+
+    expect(await readNote("Hub.md")).toBe("Links [x](What?/B.md).\n")
+    expect(result).toEqual({
+      moved_to: "What?/B.md",
+      links_updated: 1,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+      advisories: [deviceAdvisory({ quotedCharacter: '"?"', addedPath: "What?/B.md" })],
+    })
+  })
+
+  it("says links may not work even when it could rewrite them", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("A.md", "# A\n")
+    await writeFixture("Hub.md", "Links [[A]].\n")
+
+    const result = await moveNote({
+      oldPath: "A.md",
+      newPath: "a^b.md",
+      backlinkSources: ["Hub.md"],
+    })
+
+    expect(await readNote("Hub.md")).toBe("Links [[a^b]].\n")
+    expect(result).toEqual({
+      moved_to: "a^b.md",
+      links_updated: 1,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+      advisories: [linkAdvisory({ quotedCharacter: '"^"', addedPath: "a^b.md" })],
+    })
+  })
+
+  it("reports a hash in the new file name when only the source's folder held one", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("C#/notes.md", "# Notes\n")
+
+    const result = await moveNote({ oldPath: "C#/notes.md", newPath: "C#/C# notes.md" })
+
+    expect(result).toEqual({
+      moved_to: "C#/C# notes.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+      advisories: [linkAdvisory({ quotedCharacter: '"#"', addedPath: "C# notes.md" })],
+    })
+    expect(await readNote("C#/C# notes.md")).toBe("# Notes\n")
   })
 })
 
@@ -6178,6 +6349,59 @@ describe("moveFile — letter case", () => {
       updated_notes: ["Folder/Source.md"],
       pruned_empty_folders: 0,
     })
+  })
+})
+
+describe("moveFile — characters in the new name", () => {
+  it("refuses a colon before anything changes", async () => {
+    const { vault, writeFixture, moveFile, readNote } = setupVault()
+    await writeFixture("chart.svg", "<svg/>")
+    await writeFixture("Hub.md", "![[chart.svg]]\n")
+
+    await expect(
+      moveFile({
+        oldPath: "chart.svg",
+        newPath: "chart 10:30.svg",
+        backlinkSources: ["Hub.md"],
+      }),
+    ).rejects.toThrow(new Error(colonNameMessage("chart 10:30.svg")))
+    expect((await readdir(vault)).toSorted()).toEqual(["Hub.md", "chart.svg"])
+    expect(await readNote("chart.svg")).toBe("<svg/>")
+    expect(await readNote("Hub.md")).toBe("![[chart.svg]]\n")
+  })
+
+  it("moves a file whose name holds a colon to another folder", async () => {
+    const { writeFixture, moveFile, readNote } = setupVault()
+    await writeFixture("chart 10:30.svg", "<svg/>")
+
+    const result = await moveFile({
+      oldPath: "chart 10:30.svg",
+      newPath: "Archive/chart 10:30.svg",
+    })
+
+    expect(result).toEqual({
+      moved_to: "Archive/chart 10:30.svg",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+    expect(await readNote("Archive/chart 10:30.svg")).toBe("<svg/>")
+  })
+
+  it("reports what a new name's character limits", async () => {
+    const { writeFixture, moveFile, readNote } = setupVault()
+    await writeFixture("chart.svg", "<svg/>")
+
+    const result = await moveFile({ oldPath: "chart.svg", newPath: "C# chart.svg" })
+
+    expect(result).toEqual({
+      moved_to: "C# chart.svg",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+      advisories: [linkAdvisory({ quotedCharacter: '"#"', addedPath: "C# chart.svg" })],
+    })
+    expect(await readNote("C# chart.svg")).toBe("<svg/>")
   })
 })
 

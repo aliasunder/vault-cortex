@@ -5,13 +5,13 @@ import {
   assertNewNameNotSavedAsNote,
   assertNotMarkdownNote,
   atomicWriteFileExclusive,
-  assertNoSecondSpellingAndCreateParents,
+  assertNewNamesAllowedAndCreateParents,
   filterVaultPathsByGlob,
   resolveSafePath,
   resolveStoredPath,
   vaultFs,
 } from "./vault-filesystem.js"
-import { readVisibleStoredPath } from "./stored-path.js"
+import { listNewNames, readVisibleStoredPath } from "./stored-path.js"
 import type { StoredPath } from "./stored-path.js"
 import { buildTextResult, requestsLineWindow } from "./asset-text.js"
 import type { AssetTextResult } from "./asset-text.js"
@@ -20,6 +20,7 @@ import type { RenderedPdfPage } from "./pdf-page-images.js"
 import { linearizeCanvas } from "../obsidian-markdown/canvas.js"
 import { getExtensionsOfKind, getFileKind } from "../obsidian-markdown/file-kinds.js"
 import type { FileKind } from "../obsidian-markdown/file-kinds.js"
+import { describeNewNameLimits } from "../obsidian-markdown/name-characters.js"
 import { assertTextFileSyntax } from "../obsidian-markdown/text-file-syntax.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import {
@@ -642,10 +643,14 @@ const assertStoredPathWritable = (params: {
 /** What a write saved: nothing more for text, and for an image or PDF its size
  *  and SHA-256, which a caller compares with its source file's to catch damage
  *  the format checks cannot see. */
-export type AssetWriteResult =
+type SavedContent =
   Readonly<{ kind: "text" }> | Readonly<{ kind: "binary"; bytes: number; sha256: string }>
 
-const describeSavedContent = (prepared: PreparedWrite): AssetWriteResult => {
+/** What a write saved, and what some devices or links can't do with a name the
+ *  write added. */
+export type AssetWriteResult = SavedContent & Readonly<{ advisories: readonly string[] }>
+
+const describeSavedContent = (prepared: PreparedWrite): SavedContent => {
   switch (prepared.kind) {
     case "text":
       return { kind: "text" }
@@ -661,8 +666,8 @@ const describeSavedContent = (prepared: PreparedWrite): AssetWriteResult => {
 /**
  * Saves checked content at fullPath under its write lock, creating any
  * missing parent folders once the stored names pass. Refuses:
- * - a path that opens a hidden entry, what assertStoredPathWritable refuses,
- *   or a second spelling of an existing name;
+ * - a path that opens a hidden entry, or what assertStoredPathWritable or
+ *   assertNewNamesAllowedAndCreateParents refuses;
  * - an existing file without `overwrite`;
  * - a folder or a broken symlink at the path;
  * - an existing file holding a NUL byte in its first NUL_SEARCH_WINDOW_BYTES,
@@ -683,12 +688,12 @@ const saveAsset = async (
   const { path, fullPath, prepared, overwrite } = params
   const content = prepared.kind === "text" ? prepared.content : prepared.bytes
 
-  await withExclusiveFileLock(fullPath, async () => {
+  const advisories = await withExclusiveFileLock(fullPath, async () => {
     // A mount can open an entry under a spelling that passes writeAssetContent's
     // checks, so the names the entries are stored under are judged too.
     const storedPath = await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
     assertStoredPathWritable({ storedPath, path, prepared })
-    await assertNoSecondSpellingAndCreateParents({ vaultPath: params.vaultPath, fullPath })
+    await assertNewNamesAllowedAndCreateParents({ vaultPath: params.vaultPath, fullPath })
 
     const existingStats = await statOrNull(fullPath)
 
@@ -725,8 +730,9 @@ const saveAsset = async (
       beforeBytes: existingStats?.size ?? 0,
       afterBytes: Buffer.byteLength(content),
     })
+    return describeNewNameLimits({ newNames: listNewNames(storedPath) })
   })
-  return describeSavedContent(prepared)
+  return { ...describeSavedContent(prepared), advisories }
 }
 
 /**
