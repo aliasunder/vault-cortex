@@ -453,9 +453,9 @@ redirects on an error:
 - **Rate-limited** — `/authorize`'s rate limit ([OAuth rate
   limits](#oauth-rate-limits)) bounds how many requests each client IP can have
   held
-- **Bounded in total** — at most 20,000 are held at a time. A new one past that
-  drops the oldest, so the limit never stops anyone from starting a sign-in. The
-  person whose request was dropped starts again from their app
+- **Bounded in total** — at most 20,000 are held at a time. Past that, each new
+  request drops the oldest, so this bound never stops anyone from starting a
+  sign-in. The person whose request was dropped starts again from their app
 - **Errors never redirect** — a malformed authorization request (a wrong
   `response_type`, a missing PKCE challenge, a `resource` naming another
   server, parameters over the cap) is answered with a 400 on the server,
