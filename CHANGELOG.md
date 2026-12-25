@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.9.1] — 2026-12-25
+
+### Features
+
+- **cli:** Member commands to add, remove and list the people who share a vault (#947)
+
+### Bug Fixes
+
+- **search:** Bounds check on the page a long PDF's index read goes on from (#963)
+- **cli:** Refusal of Docker Compose installs by start, restart, upgrade and configure (#961)
+
 ## [1.9.0] — 2026-12-23
 
 ### Features
