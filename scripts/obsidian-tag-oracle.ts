@@ -144,7 +144,8 @@ export const storedLinksIn = (reply: WorkerReply): string[] => {
 
 /**
  * The headings a reply holds, each written as `## Plan`, to copy by hand into the
- * `headings` field of a row in obsidian-comment-vectors.json.
+ * `headings` field of a row in obsidian-comment-vectors.json or
+ * obsidian-heading-vectors.json.
  */
 export const headingsIn = (reply: WorkerReply): string[] => {
   return (reply?.headings ?? []).map(({ heading, level }) => `${"#".repeat(level)} ${heading}`)

@@ -461,16 +461,17 @@ parse-entities pin only together with remark-parse.
 
 Never open, read or copy Obsidian's app code (`worker.js`, `app.js`) when
 editing `obsidian-remark-parser.ts`, `body-tags.ts`, `remark-ports/`, the
-markdown link grammar and destination encoder in `links.ts`, or the `%%`
-comment rule in `lines.ts` (`advanceLineState`): Obsidian is proprietary and
-this repo is MIT, so that code is written from Obsidian's observed behaviour
-only. The only permitted contact is running `worker.js` as a black box and
-reading its answers, as the scripts below do.
+markdown link grammar and destination encoder in `links.ts`, the `%%` comment
+rule in `lines.ts` (`advanceLineState`), or the setext and formula rules in
+`headings.ts`: Obsidian is proprietary and this repo is MIT, so that code is
+written from Obsidian's observed behaviour only. The only permitted contact is
+running `worker.js` as a black box and reading its answers, as the scripts below
+do.
 [AGENTS.md](./AGENTS.md#upgrading-pinned-dependencies) states the same rule
 for agents.
 
-Re-check the parser, the link scanner and the `%%` comment rule against
-Obsidian when remark-parse changes and when Obsidian ships a new release:
+Re-check the parser, the link scanner, the `%%` comment rule and the heading
+rules against Obsidian when remark-parse changes and when Obsidian ships a new release:
 
 1. Extract `worker.js` from the installed app:
    `npx -y @electron/asar extract "<app-dir>/obsidian-<version>.asar" <dir>`
@@ -507,6 +508,12 @@ Obsidian when remark-parse changes and when Obsidian ships a new release:
    2. Run
       `npx vitest run src/vault-mcp/obsidian-markdown/__tests__/headings.test.ts src/vault-mcp/obsidian-markdown/__tests__/tasks.test.ts`
       and fix `advanceLineState` in `lines.ts` until every row passes.
+7. Re-record the heading vectors:
+   1. Run `npm run oracle:body-tags -- <dir>/worker.js src/vault-mcp/obsidian-markdown/__tests__/fixtures/obsidian-heading-vectors.json`
+      and copy each `headings` answer into its row.
+   2. Run `npx vitest run src/vault-mcp/obsidian-markdown/__tests__/headings.test.ts`
+      and fix `headings.ts` until every row passes. The cases that test file
+      marks "unlike Obsidian" differ on purpose, so leave those.
 
 For a one-off question, `npm run oracle:body-tags -- <dir>/worker.js <inputs.json>`
 prints Obsidian's raw tags, listed names, stored links, headings and task
