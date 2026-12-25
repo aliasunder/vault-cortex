@@ -818,9 +818,11 @@ Content about quarterly planning and roadmaps.
       mockEmbedder.embedQuery.mockResolvedValue(seededEmbedding(0))
       const hybridIndex = createSearchIndex(":memory:", mockEmbedder)
 
-      // Seeding is sequential so each note consumes its own controlled vector.
+      // Seeding is sequential so each note's chunk gets its own controlled vector. The other texts
+      // embedded are the notes' tags, which note search does not read.
       for (const note of notes) {
         const rawContent = `---\ntitle: Candidate\n${note.metadata}\n---\n\n${note.body ?? "Planning notes."}\n`
+        const isNoteChunk = (text: string): boolean => text.startsWith("Candidate")
         const sourceVersion = hybridIndex.upsertNote(
           withBodyTags({
             filePath: note.path,
@@ -829,10 +831,16 @@ Content about quarterly planning and roadmaps.
           }),
           logger,
         )
-        mockEmbedder.embedPassage.mockClear().mockResolvedValueOnce(note.embedding)
+        const embeddedChunks: string[] = []
+        mockEmbedder.embedPassage.mockImplementation((text: string) => {
+          if (!isNoteChunk(text)) return Promise.resolve(seededEmbedding(0))
+
+          embeddedChunks.push(text)
+          return Promise.resolve(note.embedding)
+        })
 
         await hybridIndex.embedNote({ sourceVersion, notePath: note.path, rawContent }, logger)
-        expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(1)
+        expect(embeddedChunks).toEqual([expect.stringMatching(/^Candidate\n/)])
       }
 
       return hybridIndex
@@ -1787,15 +1795,17 @@ This is a note with many words that should be truncated when using a small snipp
       const mockReranker = createMockReranker([1, 0, 0, 0.6058])
       const tieIndex = createSearchIndex(":memory:", mockEmbedder, mockReranker)
       const notePathsNearestFirst = ["first.md", "second.md", "third.md", "fourth.md"]
+      // A tag would be embedded too, and take a vector meant for a note
+      const rawContent = "---\ntitle: Career Goals\n---\n\nPlanning notes.\n"
       for (const [index, notePath] of notePathsNearestFirst.entries()) {
         const sourceVersion = tieIndex.upsertNote(
-          withBodyTags({ filePath: notePath, rawContent: NOTE_A, fileStat: testStat(1000) }),
+          withBodyTags({ filePath: notePath, rawContent, fileStat: testStat(1000) }),
           logger,
         )
         const embedding = seededEmbedding(0)
         embedding[1] = index / 10
         mockEmbedder.embedPassage.mockResolvedValueOnce(embedding)
-        await tieIndex.embedNote({ sourceVersion, notePath, rawContent: NOTE_A }, logger)
+        await tieIndex.embedNote({ sourceVersion, notePath, rawContent }, logger)
       }
 
       const { results } = await tieIndex.hybridSearch({ query: "zzqq" }, logger)

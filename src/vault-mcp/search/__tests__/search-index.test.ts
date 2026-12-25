@@ -10572,9 +10572,9 @@ describe("embedding pipeline", () => {
     }),
   })
 
+  // No tags or tasks, whose texts are embedded too, so each test counts chunk embeddings only
   const NOTE_FOR_EMBEDDING = `---
 title: Test Note
-tags: [test]
 ---
 
 This is a test note with enough content to be indexed.

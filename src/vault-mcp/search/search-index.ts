@@ -58,7 +58,9 @@ import { prepareSearchStatements, registerSearchExtensions } from "./search-stat
 import type { SearchRetrievalSettings } from "./search-statements.js"
 import { memoryRecall } from "./memory-recall.js"
 import { hybridSearch } from "./hybrid-search.js"
-import { listTasks } from "./task-queries.js"
+import { searchTags } from "./tag-queries.js"
+import { listTasks, searchTasks } from "./task-queries.js"
+import { createTaskTagTexts } from "./task-tag-texts.js"
 import { createPdfLaterPagesReader, type PublishedPdf } from "./pdf-later-pages.js"
 import {
   fileTextToIndexedText,
@@ -290,6 +292,10 @@ export type TaskSortKey =
 /** listTasks response: tasks is the limit-capped page, total the full match
  *  count — so callers can tell "50 of 338" from "all 50". */
 export type ListTasksResult = { total: number; tasks: TaskEntry[] }
+
+/** searchTasks response: the tasks nearest the query. It has no total, because with vectors every
+ *  task the filters keep is ranked, so a count would say nothing about matches. */
+export type SearchTasksResult = { tasks: TaskEntry[]; search_mode: "hybrid" | "fts" }
 
 /** One recalled memory entry on the wire. file + section feed directly back
  *  into vault_get_memory / vault_delete_memory; text is the raw entry
@@ -546,8 +552,8 @@ const serializeVectorSettings = (vectorSettings: VectorSettings): string => {
   return JSON.stringify({ model, dimensions, passagePrefix })
 }
 
-/** Creates the tables that hold embedded text and its vectors, for notes always and for memory
- *  entries and files while their feature is on.
+/** Creates the tables that hold embedded text and its vectors, for notes, tasks and tags always
+ *  and for memory entries and files while their feature is on.
  *  - When the stored vectors were made with other settings, it drops the tables first, and the
  *    embedding pass then embeds the whole vault again. Deleting the rows would not do, because a
  *    vector column's width is fixed when its table is created.
@@ -582,6 +588,7 @@ const createVectorTables = (
       db.exec(`
         DROP TABLE IF EXISTS note_vectors;
         DROP TABLE IF EXISTS note_chunks;
+        DROP TABLE IF EXISTS task_tag_vectors;
         DROP TABLE IF EXISTS memory_entry_vectors;
         DROP TABLE IF EXISTS file_content_vectors;
         DROP TABLE IF EXISTS file_content_chunks;
@@ -602,6 +609,13 @@ const createVectorTables = (
       CREATE VIRTUAL TABLE IF NOT EXISTS note_vectors USING vec0(
         chunk_id  INTEGER PRIMARY KEY,
         ${vectorColumn}
+      );
+
+      -- The vectors of task_tag_texts rows (task-tag-texts.ts). An ordinary table, because a query
+      -- measures the distance to every task or tag its filters keep, which needs no KNN index.
+      CREATE TABLE IF NOT EXISTS task_tag_vectors (
+        text_id   INTEGER PRIMARY KEY,
+        embedding BLOB NOT NULL
       );
     `)
 
@@ -2194,6 +2208,10 @@ export const createSearchIndex = (
         })
       }
 
+      // Reads the note and task rows written above. Before the skipLinks return, so rebuild
+      // Pass 1 covers it.
+      taskTagTexts.saveNoteTexts(note.path)
+
       // Memory files additionally maintain their entry-granular index. Placed
       // before the skipLinks return so rebuild Pass 1 covers it.
       if (memoryFile) {
@@ -2235,6 +2253,12 @@ export const createSearchIndex = (
     })
     return sourceVersion
   }
+
+  /** Replaces a note's stored body tags without indexing the note again. */
+  const updateBodyTags = db.transaction((params: { notePath: string; bodyTagsJson: string }) => {
+    updateBodyTagsStmt.run(params.bodyTagsJson, params.notePath)
+    taskTagTexts.saveNoteTexts(params.notePath)
+  })
 
   // ── Embedding pipeline ─────────────────────────────────────────
 
@@ -2303,6 +2327,15 @@ export const createSearchIndex = (
     lastEmbeddingJob = currentJob
     return currentJob
   }
+
+  const taskTagTexts = createTaskTagTexts({
+    db,
+    embedder,
+    runEmbeddingJob,
+    waitForForegroundWork: () => {
+      return foregroundWork.waitUntilIdle({ maxWaitMs: BACKGROUND_EMBED_MAX_WAIT_MS })
+    },
+  })
 
   /** Embeds a note's chunks.
    *  - `rawContent` is the content upsertNote indexed under `sourceVersion`, so upsertNote
@@ -2552,6 +2585,9 @@ export const createSearchIndex = (
     if (memoryFile && isCurrentSourceVersion({ sourcePath: notePath, sourceVersion }, logger)) {
       await embedMemoryEntriesForFile({ memoryFile, notePath, sourceVersion }, logger)
     }
+    // Not awaited: after an upgrade it embeds every task and tag in the vault, and the file watcher
+    // embeds a path's next write only once this call returns
+    void taskTagTexts.embedMissingTexts(logger)
   }
 
   /** Embeds a file's indexed text from file_content. The return counts changed
@@ -3429,6 +3465,8 @@ export const createSearchIndex = (
       throw error
     }
 
+    taskTagTexts.deleteUnusedTexts()
+
     /** The rebuild count excludes notes whose Pass 1 index write failed; embedding uses the same set. */
     const indexedNotes = noteContents.filter((note) => !skippedNotePaths.has(note.relativePath))
     const totalBytes = indexedNotes.reduce((sum, note) => sum + note.sizeBytes, 0)
@@ -3596,6 +3634,8 @@ export const createSearchIndex = (
               })
             }
 
+            void taskTagTexts.embedMissingTexts(logger)
+
             logger.info("embedding pass complete", {
               notes: indexedNoteSources.length,
               chunksEmbedded,
@@ -3669,7 +3709,7 @@ export const createSearchIndex = (
         // Pass 1 wrote the stored tags into this note's row, so only a change
         // needs a write
         if (bodyTagsJson !== storedBodyTagsJson) {
-          updateBodyTagsStmt.run(bodyTagsJson, note.relativePath)
+          updateBodyTags({ notePath: note.relativePath, bodyTagsJson })
           updatedPaths.push(note.relativePath)
         }
         await setImmediateAsync()
@@ -3678,6 +3718,8 @@ export const createSearchIndex = (
       const countNoteResults = (result: (typeof noteResults)[number]): number => {
         return noteResults.filter((noteResult) => noteResult === result).length
       }
+      void taskTagTexts.embedMissingTexts(logger)
+
       logger.info("body-tag pass complete", {
         notes: indexedNoteSources.length,
         parsed: countNoteResults("parsed"),
@@ -3834,7 +3876,9 @@ export const createSearchIndex = (
     searchByTag: bindQueryContext(queries.searchByTag),
     searchByFolder: bindQueryContext(queries.searchByFolder),
     listTasks: bindQueryContext(listTasks),
+    searchTasks: bindQueryContext(searchTasks),
     listAllTags: bindQueryContext(queries.listAllTags),
+    searchTags: bindQueryContext(searchTags),
     recentNotes: bindQueryContext(queries.recentNotes),
     listPropertyKeys: bindQueryContext(queries.listPropertyKeys),
     listPropertyValues: bindQueryContext(queries.listPropertyValues),

@@ -1,0 +1,232 @@
+// Keeps the text of every task and tag once, with its keyword row and its vector, and ranks tasks
+// or tags against a query by those texts. Rows are keyed by the text itself, so saving a board of a
+// thousand tasks writes and embeds only the descriptions that changed.
+
+import type Database from "better-sqlite3"
+import type { Logger } from "../../logger.js"
+import { compareByUtf8Bytes } from "../../utils/compare-utf8-bytes.js"
+import { describeError } from "../../utils/describe-error.js"
+import { stripMarkdownSyntax } from "../obsidian-markdown/plaintext.js"
+import { truncateModelInput } from "./chunker.js"
+import type { Embedder } from "./embedder.js"
+import { sanitizeFtsQueryAnyTerm } from "./fts-query.js"
+import { computeRrfScores } from "./rrf.js"
+
+// ── Storage ────────────────────────────────────────────────────
+
+/** Every tag in the tags property or the body of the notes `noteCondition` keeps, and every task
+ *  description in them. */
+const taskAndTagTextsSql = (noteCondition: { tasks: string; notes: string }): string => `
+  SELECT description AS text FROM tasks WHERE ${noteCondition.tasks}
+  UNION
+  SELECT value FROM notes, json_each(notes.tags) WHERE ${noteCondition.notes}
+  UNION
+  SELECT value FROM notes, json_each(notes.body_tags) WHERE ${noteCondition.notes}
+`
+
+/** Creates the stored texts' tables and returns the operations that keep them current. The vector
+ *  table is not among them: createVectorTables in search-index.ts makes it, because it empties
+ *  every vector table when the embedding settings change. */
+export const createTaskTagTexts = (params: {
+  db: Database.Database
+  embedder: Embedder | undefined
+  /** Runs one embedding job in its turn among the note and file jobs. */
+  runEmbeddingJob: (job: () => Promise<void>) => Promise<void>
+  /** Resolves once no tool call or prompt runs, or after a time limit. */
+  waitForForegroundWork: () => Promise<void>
+}) => {
+  const { db, embedder, runEmbeddingJob, waitForForegroundWork } = params
+
+  // AUTOINCREMENT never gives a new text the id of a deleted one, which may still have a vector:
+  // texts deleted while embeddings are off leave theirs behind
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS task_tag_texts (
+      id   INTEGER PRIMARY KEY AUTOINCREMENT,
+      text TEXT NOT NULL UNIQUE
+    );
+    CREATE VIRTUAL TABLE IF NOT EXISTS task_tag_texts_fts USING fts5(
+      text, tokenize='porter unicode61'
+    );
+  `)
+
+  const insertNoteTextsStmt = db.prepare<{ notePath: string }, { id: number; text: string }>(`
+    INSERT OR IGNORE INTO task_tag_texts (text)
+    SELECT text FROM (${taskAndTagTextsSql({ tasks: "note_path = @notePath", notes: "notes.path = @notePath" })})
+    WHERE text <> ''
+    RETURNING id, text
+  `)
+  const insertFtsStmt = db.prepare<[number, string]>(
+    "INSERT INTO task_tag_texts_fts (rowid, text) VALUES (?, ?)",
+  )
+  const deleteUnusedTextsStmt = db.prepare<[], { id: number }>(`
+    DELETE FROM task_tag_texts
+    WHERE text NOT IN (${taskAndTagTextsSql({ tasks: "TRUE", notes: "TRUE" })})
+    RETURNING id
+  `)
+  const deleteFtsStmt = db.prepare<[number]>("DELETE FROM task_tag_texts_fts WHERE rowid = ?")
+  const vectorStatements = embedder
+    ? {
+        embedder,
+        deleteOrphans: db.prepare(
+          "DELETE FROM task_tag_vectors WHERE text_id NOT IN (SELECT id FROM task_tag_texts)",
+        ),
+        // Newest first, so a task just written is found by meaning before an older backlog is done
+        selectNextUnembedded: db.prepare<[], { id: number; text: string }>(`
+          SELECT id, text FROM task_tag_texts
+          WHERE id NOT IN (SELECT text_id FROM task_tag_vectors)
+          ORDER BY id DESC LIMIT 1
+        `),
+        // Selects from the texts, so a text deleted while the model ran gets no vector
+        insertVector: db.prepare<{ textId: number; embedding: Buffer }>(`
+          INSERT OR IGNORE INTO task_tag_vectors (text_id, embedding)
+          SELECT id, @embedding FROM task_tag_texts WHERE id = @textId
+        `),
+      }
+    : null
+
+  /** Stores the texts of a note's tasks and tags that are not stored yet. It reads them from the
+   *  note's index rows, so it runs after those are written, in the same transaction. */
+  const saveNoteTexts = (notePath: string): void => {
+    // RETURNING yields only the rows inserted, and all() finishes the insert before the next write
+    for (const { id, text } of insertNoteTextsStmt.all({ notePath })) {
+      insertFtsStmt.run(id, text)
+    }
+  }
+
+  /** Deletes the texts no task or tag has any more. It scans every note's tags, so only the startup
+   *  rebuild runs it, once its first pass has refilled the tasks and notes tables. A text that
+   *  falls out of use in between is never returned, because a query starts from the current tasks
+   *  or tags. */
+  const deleteUnusedTexts = (): void => {
+    db.transaction(() => {
+      for (const { id } of deleteUnusedTextsStmt.all()) deleteFtsStmt.run(id)
+      vectorStatements?.deleteOrphans.run()
+    })()
+  }
+
+  // True while the loop below runs; reassigned as it starts and ends, so `let`
+  let isEmbedding = false
+
+  /** Embeds the stored texts that have no vector, in the background. Safe to call after any write:
+   *  - A call while the loop runs does nothing, because the loop reads the next text from the table
+   *    each time and so reaches the new ones.
+   *  - Each text is a job of its own, so a changed note waits for one text and not for the backlog
+   *    an upgrade leaves.
+   *  - The first failure ends the loop until the next call. Going on would repeat a failure that
+   *    concerns the model, not the text, for every text in the vault. */
+  const embedMissingTexts = async (logger: Logger): Promise<void> => {
+    if (!vectorStatements || isEmbedding) return
+
+    const { embedder: textEmbedder, selectNextUnembedded, insertVector } = vectorStatements
+    // Counted across the loop for the log line, so `let`
+    let embeddedCount = 0
+    isEmbedding = true
+
+    // No await separates the last read, which finds no text, from the reset in `finally`, so a text
+    // stored after that read finds the flag cleared
+    try {
+      let nextText = selectNextUnembedded.get()
+      while (nextText) {
+        const { id: textId, text } = nextText
+        await runEmbeddingJob(async () => {
+          await waitForForegroundWork()
+          const vector = await textEmbedder.embedPassage(
+            truncateModelInput(stripMarkdownSyntax(text)),
+          )
+          const embedding = Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength)
+          insertVector.run({ textId, embedding })
+        })
+        embeddedCount++
+        nextText = selectNextUnembedded.get()
+      }
+    } catch (error) {
+      logger.warn("failed to embed a task or tag", { error: describeError(error) })
+    } finally {
+      isEmbedding = false
+    }
+
+    if (embeddedCount > 0) logger.debug("embedded tasks and tags", { embeddedCount })
+  }
+
+  return { saveNoteTexts, deleteUnusedTexts, embedMissingTexts }
+}
+
+// ── Ranking ────────────────────────────────────────────────────
+
+/** Whether vectors helped rank a result, or only keyword matching did. */
+export type TextSearchMode = "hybrid" | "fts"
+
+/** Ranks candidates by how well their stored text matches a query, best first.
+ *  - `candidatesSql` selects the candidates as (identifier, text) rows. The identifier names a
+ *    candidate, not its text, so two tasks with one description both rank. Candidates that match
+ *    equally well rank in the identifiers' byte order.
+ *  - A candidate is ranked when its text holds any of the query's words, or has a vector and the
+ *    query was embedded. With vectors that is every candidate, however far its meaning is from the
+ *    query, so the caller cuts the list.
+ *  - The caller embeds the query first. This function awaits nothing, so what it ranks is still
+ *    current when the caller reads the ranked rows right after. */
+export const rankByText = (
+  db: Database.Database,
+  params: {
+    query: string
+    queryEmbedding: Buffer | null
+    candidatesSql: string
+    candidatesBoundValues: readonly unknown[]
+  },
+): { identifiers: string[]; searchMode: TextSearchMode } => {
+  const { query, queryEmbedding, candidatesSql, candidatesBoundValues } = params
+  // The vector table does not exist on an install that never had an embedder
+  const { distanceSql, vectorJoinSql, distanceBoundValues } = queryEmbedding
+    ? {
+        distanceSql:
+          "CASE WHEN vector.embedding IS NULL THEN NULL ELSE vec_distance_cosine(vector.embedding, ?) END",
+        vectorJoinSql: "LEFT JOIN task_tag_vectors vector ON vector.text_id = stored.id",
+        distanceBoundValues: [queryEmbedding],
+      }
+    : { distanceSql: "NULL", vectorJoinSql: "", distanceBoundValues: [] }
+
+  // One row per candidate, with its text's bm25 score (lower is better) when a query word is in it,
+  // and its distance when it has a vector. MATERIALIZED, because FTS5 computes bm25 only in the
+  // query that runs the MATCH.
+  const rows = db
+    .prepare<
+      unknown[],
+      { identifier: string; keyword_score: number | null; distance: number | null }
+    >(
+      `
+      WITH candidate AS (${candidatesSql}),
+      keyword_hit AS MATERIALIZED (
+        SELECT rowid AS text_id, bm25(task_tag_texts_fts) AS score
+        FROM task_tag_texts_fts WHERE task_tag_texts_fts MATCH ?
+      )
+      SELECT candidate.identifier, keyword_hit.score AS keyword_score, ${distanceSql} AS distance
+      FROM candidate
+      JOIN task_tag_texts stored ON stored.text = candidate.text
+      LEFT JOIN keyword_hit ON keyword_hit.text_id = stored.id
+      ${vectorJoinSql}
+    `,
+    )
+    .all(...candidatesBoundValues, sanitizeFtsQueryAnyTerm(query), ...distanceBoundValues)
+
+  const orderByScore = (
+    scoredRows: ReadonlyArray<{ identifier: string; score: number | null }>,
+  ): { identifier: string }[] => {
+    return scoredRows
+      .flatMap(({ identifier, score }) => (score === null ? [] : [{ identifier, score }]))
+      .toSorted((a, b) => a.score - b.score || compareByUtf8Bytes(a.identifier, b.identifier))
+  }
+  const keywordRanking = orderByScore(
+    rows.map((row) => ({ identifier: row.identifier, score: row.keyword_score })),
+  )
+  const meaningRanking = orderByScore(
+    rows.map((row) => ({ identifier: row.identifier, score: row.distance })),
+  )
+  const fusedScores = computeRrfScores({
+    rankedLists: [{ items: keywordRanking }, { items: meaningRanking }],
+  })
+
+  return {
+    identifiers: fusedScores.map(({ identifier }) => identifier),
+    searchMode: meaningRanking.length > 0 ? "hybrid" : "fts",
+  }
+}

@@ -1,12 +1,14 @@
 import { unusedPdfExtractor } from "../../../__tests__/helpers/pdf-extractor.js"
-import { describe, it, expect, onTestFinished } from "vitest"
+import { describe, it, expect, onTestFinished, vi } from "vitest"
 import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { createSearchIndex } from "../search-index.js"
-import type { TaskEntry } from "../search-index.js"
+import type { SearchIndex, SearchTasksResult, TaskEntry } from "../search-index.js"
+import type { Embedder } from "../embedder.js"
 import { logger } from "../../../logger.js"
 import { inProcessBodyTagParser, withBodyTags } from "./body-tag-test-helpers.js"
+import { createTopicEmbedder } from "./helpers/topic-embedder.js"
 
 const createTestIndex = () => createSearchIndex(":memory:")
 
@@ -1486,5 +1488,247 @@ describe("listTasks subtask_progress", () => {
       { block_id: "ship-feature", subtask_progress: { done: 2, total: 4 } },
       { block_id: "leaf-card" },
     ])
+  })
+})
+
+describe("searchTasks", () => {
+  const TASK_ANGLES = {
+    "Water the plants #garden": 10,
+    "Buy compost #garden": 30,
+    "Renew the passport": 60,
+    "File the tax return": 80,
+  }
+
+  const GARDEN_BOARD = `---
+kanban-plugin: board
+---
+
+## Active
+
+- [ ] File the tax return 📅 2026-01-05 ^tax
+- [ ] Buy compost 📅 2026-03-01 #garden
+
+## Done
+
+- [x] Water the plants 📅 2026-02-01 #garden
+- [ ] Renew the passport 📅 2026-01-01
+`
+
+  const saveAndEmbed = async (
+    index: SearchIndex,
+    note: { notePath: string; rawContent: string },
+  ): Promise<void> => {
+    const sourceVersion = index.upsertNote(
+      withBodyTags({
+        filePath: note.notePath,
+        rawContent: note.rawContent,
+        fileStat: testStat(1000),
+      }),
+      logger,
+    )
+    await index.embedNote({ sourceVersion, ...note }, logger)
+  }
+
+  /** An index over the notes. With an embedder, it resolves once every task has a vector, which a
+   *  query that shares no word with any task shows by returning them all. */
+  const createTaskIndex = async (
+    notes: ReadonlyArray<{ notePath: string; rawContent: string }>,
+    embedder?: Embedder,
+  ): Promise<SearchIndex> => {
+    const index = createSearchIndex(":memory:", embedder)
+    for (const note of notes) await saveAndEmbed(index, note)
+
+    if (!embedder) return index
+    const { total } = index.listTasks({ status: "all" }, logger)
+    await vi.waitFor(async () => {
+      const { tasks } = await index.searchTasks({ query: "zzqq", limit: total }, logger)
+      expect(tasks.map((task) => task.description)).toHaveLength(total)
+    })
+    return index
+  }
+
+  const createGardenIndex = (embedder?: Embedder): Promise<SearchIndex> => {
+    return createTaskIndex([{ notePath: "board.md", rawContent: GARDEN_BOARD }], embedder)
+  }
+
+  const toDescriptions = (result: SearchTasksResult): string[] => {
+    return result.tasks.map((task) => task.description)
+  }
+
+  it("finds tasks by meaning when no word is shared, nearest first and finished ones included", async () => {
+    const index = await createGardenIndex(createTopicEmbedder(TASK_ANGLES))
+
+    const result = await index.searchTasks({ query: "horticulture" }, logger)
+
+    expect(result.search_mode).toBe("hybrid")
+    expect(toDescriptions(result)).toEqual([
+      "Water the plants #garden",
+      "Buy compost #garden",
+      "Renew the passport",
+      "File the tax return",
+    ])
+  })
+
+  it("returns each task whole, as listTasks does", async () => {
+    const index = await createGardenIndex()
+
+    const { tasks } = await index.searchTasks({ query: "tax" }, logger)
+
+    expect(tasks).toEqual(
+      index.listTasks({}, logger).tasks.filter((task) => task.block_id === "tax"),
+    )
+    expect(tasks.map((task) => task.block_id)).toEqual(["tax"])
+  })
+
+  it("ranks a task that also shares the query's word above a nearer one that does not", async () => {
+    const index = await createGardenIndex(createTopicEmbedder(TASK_ANGLES))
+
+    const result = await index.searchTasks({ query: "passports", limit: 2 }, logger)
+
+    expect(toDescriptions(result)).toEqual(["Renew the passport", "Water the plants #garden"])
+  })
+
+  it("matches any query word by keyword only, best match first, without embeddings", async () => {
+    const index = await createGardenIndex()
+
+    const result = await index.searchTasks({ query: "watering plants in my garden" }, logger)
+
+    expect(result).toEqual({
+      search_mode: "fts",
+      tasks: [
+        expect.objectContaining({ description: "Water the plants #garden" }),
+        expect.objectContaining({ description: "Buy compost #garden" }),
+      ],
+    })
+  })
+
+  it("returns no task when embeddings are off and no task holds a query word", async () => {
+    const index = await createGardenIndex()
+
+    expect(await index.searchTasks({ query: "horticulture" }, logger)).toEqual({
+      search_mode: "fts",
+      tasks: [],
+    })
+  })
+
+  it("falls back to keyword matching when the query cannot be embedded", async () => {
+    const embedder = createTopicEmbedder(TASK_ANGLES)
+    const index = await createGardenIndex(embedder)
+    embedder.embedQuery.mockRejectedValue(new Error("model unavailable"))
+
+    const result = await index.searchTasks({ query: "compost" }, logger)
+
+    expect(result.search_mode).toBe("fts")
+    expect(toDescriptions(result)).toEqual(["Buy compost #garden"])
+  })
+
+  it("finds a task by its words while its vector is missing, and says fts when none has one", async () => {
+    const embedder = createTopicEmbedder(TASK_ANGLES)
+    const index = createSearchIndex(":memory:", embedder)
+    // Saved without embedNote, so nothing is embedded
+    index.upsertNote(
+      withBodyTags({
+        filePath: "board.md",
+        rawContent: GARDEN_BOARD,
+        fileStat: testStat(1000),
+      }),
+      logger,
+    )
+
+    const result = await index.searchTasks({ query: "compost" }, logger)
+
+    expect(embedder.embedQuery).toHaveBeenCalledTimes(1)
+    expect(result.search_mode).toBe("fts")
+    expect(toDescriptions(result)).toEqual(["Buy compost #garden"])
+  })
+
+  it("ranks only the tasks the filters keep, leaving out a nearer one", async () => {
+    const index = await createGardenIndex(createTopicEmbedder(TASK_ANGLES))
+
+    const openTasks = await index.searchTasks({ query: "horticulture", status: "not_done" }, logger)
+    const taggedOpenTasks = await index.searchTasks(
+      { query: "horticulture", status: "not_done", tag: "garden", path: "board.md" },
+      logger,
+    )
+
+    expect(toDescriptions(openTasks)).toEqual([
+      "Buy compost #garden",
+      "Renew the passport",
+      "File the tax return",
+    ])
+    expect(toDescriptions(taggedOpenTasks)).toEqual(["Buy compost #garden"])
+  })
+
+  it("chooses tasks by relevance and only then applies an explicit sort", async () => {
+    const index = await createGardenIndex(createTopicEmbedder(TASK_ANGLES))
+
+    const ascending = await index.searchTasks(
+      { query: "horticulture", limit: 2, sortBy: "due" },
+      logger,
+    )
+    const descending = await index.searchTasks(
+      { query: "horticulture", limit: 2, sortBy: "due", sortDirection: "desc" },
+      logger,
+    )
+
+    expect(toDescriptions(ascending)).toEqual(["Water the plants #garden", "Buy compost #garden"])
+    expect(toDescriptions(descending)).toEqual(["Buy compost #garden", "Water the plants #garden"])
+  })
+
+  it("returns every task that shares one description, in path and line order", async () => {
+    const index = await createTaskIndex(
+      [
+        { notePath: "b.md", rawContent: "- [ ] Buy compost\n" },
+        { notePath: "a.md", rawContent: "- [ ] Buy compost\n\n- [ ] Other\n- [x] Buy compost\n" },
+      ],
+      createTopicEmbedder({ "Buy compost": 10 }),
+    )
+    const toPlaces = (result: SearchTasksResult): string[] => {
+      return result.tasks.map((task) => `${task.path}:${task.line}`)
+    }
+
+    const allStatuses = await index.searchTasks({ query: "compost", limit: 3 }, logger)
+    const openOnly = await index.searchTasks({ query: "compost", limit: 2, status: "todo" }, logger)
+
+    expect(toPlaces(allStatuses)).toEqual(["a.md:1", "a.md:4", "b.md:1"])
+    expect(toPlaces(openOnly)).toEqual(["a.md:1", "b.md:1"])
+  })
+
+  it("no longer finds a task by words an edit or a deletion removed", async () => {
+    const index = await createTaskIndex([
+      { notePath: "a.md", rawContent: "- [ ] Buy compost\n" },
+      { notePath: "b.md", rawContent: "- [ ] Spread compost\n" },
+    ])
+
+    await saveAndEmbed(index, { notePath: "a.md", rawContent: "- [ ] Buy seeds\n" })
+    index.removeNote("b.md")
+
+    expect(toDescriptions(await index.searchTasks({ query: "compost" }, logger))).toEqual([])
+    expect(toDescriptions(await index.searchTasks({ query: "seeds" }, logger))).toEqual([
+      "Buy seeds",
+    ])
+  })
+
+  it("returns 20 tasks by default", async () => {
+    const taskLines = Array.from({ length: 25 }, (_, taskNumber) => `- [ ] Plant ${taskNumber}`)
+    const index = await createTaskIndex([
+      { notePath: "a.md", rawContent: `${taskLines.join("\n")}\n` },
+    ])
+
+    const { tasks } = await index.searchTasks({ query: "plant" }, logger)
+
+    expect(tasks.map((task) => task.line)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1))
+  })
+
+  it("refuses a malformed date filter before the query is embedded", async () => {
+    const embedder = createTopicEmbedder(TASK_ANGLES)
+    const index = createSearchIndex(":memory:", embedder)
+
+    await expect(
+      index.searchTasks({ query: "compost", due: { before: "soon" } }, logger),
+    ).rejects.toThrow(
+      new Error('invalid due.before date: "soon". Use YYYY-MM-DD (e.g. 2026-07-03).'),
+    )
+    expect(embedder.embedQuery).not.toHaveBeenCalled()
   })
 })

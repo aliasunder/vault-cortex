@@ -1,7 +1,9 @@
-// Lists the indexed tasks, by structured filters and sort keys, behind vault_list_tasks.
+// Lists the indexed tasks by structured filters and sort keys, and finds them by their words and
+// meaning, behind vault_list_tasks.
 
 import type { Logger } from "../../logger.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
+import { embedQueryForKnn } from "./embedder.js"
 import {
   folderLikePattern,
   nestedTagLikePattern,
@@ -11,6 +13,7 @@ import {
 import type {
   DateFilter,
   ListTasksResult,
+  SearchTasksResult,
   TaskEntry,
   TaskPriorityFilter,
   TaskRow,
@@ -18,6 +21,7 @@ import type {
   TaskStatusFilter,
 } from "./search-index.js"
 import { assertFilterDate, type SearchQueryContext } from "./search-queries.js"
+import { rankByText } from "./task-tag-texts.js"
 
 // ── Filters ────────────────────────────────────────────────────
 
@@ -327,4 +331,68 @@ export const listTasks = (
 
   logger.info("list tasks", { status, sortBy, resultCount: taskEntries.length, total })
   return { total, tasks: taskEntries }
+}
+
+/** How many tasks a query returns by default, as vault_search does. */
+const DEFAULT_TASK_SEARCH_LIMIT = 20
+
+/** Names a task for ranking, by its note's path and its line. The line is padded, so tasks that
+ *  match equally well rank in board order. NUL cannot appear in a path. Must build what
+ *  TASK_IDENTIFIER_SQL builds. */
+const toTaskIdentifier = (task: { path: string; line: number }): string => {
+  return `${task.path}\u0000${String(task.line).padStart(9, "0")}`
+}
+
+const TASK_IDENTIFIER_SQL = "t.note_path || char(0) || printf('%09d', t.line)"
+
+/** Finds the tasks nearest a query, best first, among those the filters keep.
+ *  - Every status is searched by default, because a finished task left out without a sign reads as
+ *    "no such task".
+ *  - `sortBy` orders the tasks `limit` kept. It never chooses them. */
+export const searchTasks = async (
+  context: SearchQueryContext,
+  params: TaskFilters & {
+    query: string
+    limit?: number | undefined
+    sortBy?: TaskSortKey | undefined
+    sortDirection?: "asc" | "desc" | undefined
+  },
+  logger: Logger,
+): Promise<SearchTasksResult> => {
+  const { query, limit: requestedLimit, sortBy, sortDirection, ...filters } = params
+  // Built before the model runs, so a filter that is refused costs no inference
+  const { whereClause, boundValues } = buildTaskFilterSql(filters)
+  const limit = Math.max(0, Math.floor(requestedLimit ?? DEFAULT_TASK_SEARCH_LIMIT))
+
+  // The only await. Ranking and reading the rows then see one state of the index, so a task's line
+  // still names it when its row is read.
+  const queryEmbedding = await embedQueryForKnn(context.vector.embedder, query, logger)
+
+  const { identifiers, searchMode } = rankByText(context.db, {
+    query,
+    queryEmbedding,
+    candidatesSql: `
+      SELECT ${TASK_IDENTIFIER_SQL} AS identifier, t.description AS text
+      FROM tasks t JOIN notes n ON n.path = t.note_path ${whereClause}
+    `,
+    candidatesBoundValues: boundValues,
+  })
+  const nearestIdentifiers = identifiers.slice(0, limit)
+
+  const nearestTasks = readTaskEntries(context, {
+    whereClause: `WHERE ${TASK_IDENTIFIER_SQL} IN (SELECT value FROM json_each(?))`,
+    boundValues: [JSON.stringify(nearestIdentifiers)],
+    orderBy: TASK_ORDER_BY[sortBy ?? "position"](toSqlDirection(sortDirection)),
+    limit,
+  })
+  const rankByIdentifier = new Map(nearestIdentifiers.map((identifier, rank) => [identifier, rank]))
+  const getRank = (task: TaskEntry): number => {
+    return rankByIdentifier.get(toTaskIdentifier(task)) ?? nearestIdentifiers.length
+  }
+  const taskEntries = sortBy
+    ? nearestTasks
+    : nearestTasks.toSorted((a, b) => getRank(a) - getRank(b))
+
+  logger.info("search tasks", { query, searchMode, sortBy, resultCount: taskEntries.length })
+  return { tasks: taskEntries, search_mode: searchMode }
 }

@@ -141,8 +141,8 @@ const ANY_TERM_STOPWORDS = new Set([
 ])
 
 /** Any-term (OR) variant of sanitizeFtsQuery — an entry matches when it
- *  contains ANY sanitized content word instead of all tokens. Used only by
- *  memoryRecall's zero-result rescue. Stopwords are dropped so only content
+ *  contains ANY sanitized content word instead of all tokens. Used by
+ *  memoryRecall's zero-result rescue and by task and tag search. Stopwords are dropped so only content
  *  words can anchor a match — an OR hit on "on" is every entry, not a signal
  *  — and bm25's idf weighting orders the survivors by their rarest stems.
  *  Quoted phrases and punctuated compounds are deliberate and always kept. */
