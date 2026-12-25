@@ -23,7 +23,8 @@ const createMockReqRes = (
     headersSent: boolean
   }> = {},
 ) => {
-  // Express uses these prototypes, and a response method the test does not spy on must fail, not run.
+  // Express uses these prototypes. They have no header store, so setting a header or ending the
+  // response without a spy throws.
   const req: Request = Object.create(express.request)
   const res: Response = Object.create(express.response)
   req.headers = overrides.headers ?? {}
