@@ -124,7 +124,7 @@ const appendToBody = (params: {
  *    ahead and the caller is told.
  *  - A line that only closes the block is code either way, so it does not count.
  *  - No other operation is checked. The others write at a heading or at the top
- *    of the body, and a block still open at a heading would make it code. */
+ *    of the body, where only a quoted block can still be open. */
 const isAppendReadAsCode = (params: {
   lines: readonly string[]
   contentLines: readonly string[]

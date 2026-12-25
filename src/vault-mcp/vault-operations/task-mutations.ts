@@ -1730,9 +1730,9 @@ type ReportedTasks = Readonly<{
 /** Refuses an edit that would leave a reported task inside a fenced code block.
  *  No tool lists a task there, so the caller could not find it again. The check
  *  reads the lines about to be saved, because a move can put a task below an
- *  open block or carry one above it. Only code is refused: placement already
- *  goes above an open comment wherever it can (insertIndexOutsideOpenComment,
- *  findEndBeforeTrailingComment). */
+ *  open block, or take an open block above the task's next occurrence. Only code
+ *  is refused: placement already goes above an open comment wherever it can
+ *  (insertIndexOutsideOpenComment, findEndBeforeTrailingComment). */
 const assertReportedTasksOutsideCode = ({
   note,
   editedBodyLines,

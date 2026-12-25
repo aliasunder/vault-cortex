@@ -708,8 +708,8 @@ Returns: Confirmation message — "Applied <operation> to <path> → <target>", 
             displaced: Boolean(result.displacedLeadingContent),
             appendReadAsCode: result.appendReadAsCode,
           })
-          // Only an append is read as code, and only a prepend displaces content,
-          // so at most one advisory applies.
+          // Only an append sets appendReadAsCode, and only a prepend sets
+          // displacedLeadingContent, so at most one advisory applies.
           if (result.appendReadAsCode) return `${result.message}. ${APPEND_READ_AS_CODE_ADVISORY}`
           if (!result.displacedLeadingContent) return result.message
           return `${result.message}. ${describeDisplacedLeadingContent(result.displacedLeadingContent)}`
