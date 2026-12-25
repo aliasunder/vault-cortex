@@ -126,14 +126,13 @@ const appendToBody = (params: {
  *  - No other operation is checked. The others write at a heading or at the top
  *    of the body, where only a quoted block can still be open. */
 const isAppendReadAsCode = (params: {
-  lines: readonly string[]
+  updatedLines: readonly string[]
   contentLines: readonly string[]
-  bodyEndLine: number
+  appendLine: number
 }): boolean => {
-  const { lines, contentLines, bodyEndLine } = params
-  const appendLine = findAppendLine(lines, bodyEndLine)
+  const { updatedLines, contentLines, appendLine } = params
   const kindsAlone = findLineKinds(contentLines)
-  const kindsInNote = findLineKinds(appendToBody(params))
+  const kindsInNote = findLineKinds(updatedLines)
 
   return contentLines.some((contentLine, offset) => {
     return (
@@ -459,77 +458,65 @@ const resolveSpanLines = (params: {
 
 // ── Patching the body or a section ──────────────────────────────
 
-/** Appends to the end of a note's body, or prepends to its top. Runs under the
- *  note's write lock. */
-const patchBody = async (
-  params: {
-    note: PatchableNote
-    path: string
-    operation: Operation
-    contentLines: readonly string[]
-  },
-  logger: Logger,
-): Promise<PatchNoteResult> => {
-  const { note, path, operation, contentLines } = params
-  const { fullPath, textBeforeBody, lines, beforeBytes } = note
+/** A patch worked out but not saved yet. */
+type PreparedPatch = Readonly<{
+  updatedLines: readonly string[]
+  /** What the confirmation line and the log name as edited. */
+  target: string
+  /** The line the content went in at, for an append. */
+  appendLine: number | undefined
+  displacedLeadingContent: DisplacedLeadingContent | null
+}>
+
+/** The patch that appends to the end of a note's body or prepends to its top. */
+const prepareBodyPatch = (params: {
+  note: PatchableNote
+  operation: Operation
+  contentLines: readonly string[]
+}): PreparedPatch => {
+  const { note, operation, contentLines } = params
+  const { lines } = note
+  const target = "file body"
 
   if (operation === "replace" || operation === "insert_before") {
     throw new Error(`operation "${operation}" requires a heading target`)
   }
+  if (operation === "append") {
+    return {
+      updatedLines: appendToBody({ lines, contentLines, bodyEndLine: lines.length }),
+      target,
+      appendLine: findAppendLine(lines, lines.length),
+      displacedLeadingContent: null,
+    }
+  }
 
-  // A no-heading prepend inserts at body line 0. When the inserted block
-  // starts with a heading and the note already has content above its first
-  // heading, that content silently becomes the new section's body. The write
-  // is what was asked for, so report it rather than reject it. Guards run
-  // cheapest-first: only a heading-led prepend pays for the body parse.
-  // Detection runs on the pre-patch lines — afterwards the note's first
-  // heading is the inserted one.
-  const insertsLeadingHeading =
-    operation === "prepend" && leadingHeadingOfContent(contentLines) !== null
-  const displacedLeadingContent = insertsLeadingHeading ? findDisplacedLeadingContent(lines) : null
-  const appendReadAsCode =
-    operation === "append" && isAppendReadAsCode({ lines, contentLines, bodyEndLine: lines.length })
-
-  const updatedLines =
-    operation === "append"
-      ? appendToBody({ lines, contentLines, bodyEndLine: lines.length })
-      : [...contentLines, ...lines]
-  const afterBytes = await writePatchedNote(
-    { fullPath, textBeforeBody, lines: updatedLines },
-    logger,
-  )
-  logger.info("patched note", {
-    path,
-    operation,
-    target: "file body",
-    beforeBytes,
-    afterBytes,
-    displacedBytes: displacedLeadingContent?.bytes,
-    appendReadAsCode,
-  })
+  // The content goes in at body line 0. When it starts with a heading and the
+  // note already has content above its first heading, that content silently
+  // becomes the new section's body. The write is what was asked for, so report it
+  // rather than reject it. Only a heading-led prepend pays for the body parse.
+  // Detection runs on the pre-patch lines — afterwards the note's first heading
+  // is the inserted one.
+  const insertsLeadingHeading = leadingHeadingOfContent(contentLines) !== null
   return {
-    message: `Applied ${operation} to ${path} → file body`,
-    displacedLeadingContent,
-    appendReadAsCode,
+    updatedLines: [...contentLines, ...lines],
+    target,
+    appendLine: undefined,
+    displacedLeadingContent: insertsLeadingHeading ? findDisplacedLeadingContent(lines) : null,
   }
 }
 
-/** Applies one of the four operations to the section under a heading. Runs under
- *  the note's write lock. */
-const patchSection = async (
-  params: {
-    note: PatchableNote
-    path: string
-    operation: Operation
-    contentLines: readonly string[]
-    heading: string
-    headingLevel: number | undefined
-    includeChildren: boolean | undefined
-  },
-  logger: Logger,
-): Promise<PatchNoteResult> => {
-  const { note, path, operation, contentLines, heading, headingLevel, includeChildren } = params
-  const { fullPath, textBeforeBody, lines, bodyStartFileLine, beforeBytes } = note
+/** The patch that applies one of the four operations to the section under a
+ *  heading. */
+const prepareSectionPatch = (params: {
+  note: PatchableNote
+  operation: Operation
+  contentLines: readonly string[]
+  heading: string
+  headingLevel: number | undefined
+  includeChildren: boolean | undefined
+}): PreparedPatch => {
+  const { note, operation, contentLines, heading, headingLevel, includeChildren } = params
+  const { lines, bodyStartFileLine } = note
   const headings = parseHeadings(lines)
   const target = findHeading({
     headings,
@@ -575,27 +562,11 @@ const patchSection = async (
     }
   }
 
-  const appendReadAsCode =
-    operation === "append" &&
-    isAppendReadAsCode({ lines, contentLines, bodyEndLine: target.bodyEndLine })
-  const updatedLines = applySectionOperation({ lines, contentLines, target, operation })
-
-  const afterBytes = await writePatchedNote(
-    { fullPath, textBeforeBody, lines: updatedLines },
-    logger,
-  )
-  logger.info("patched note", {
-    path,
-    operation,
-    target: targetHeadingMarkdown,
-    beforeBytes,
-    afterBytes,
-    appendReadAsCode,
-  })
   return {
-    message: `Applied ${operation} to ${path} → ${targetHeadingMarkdown}`,
+    updatedLines: applySectionOperation({ lines, contentLines, target, operation }),
+    target: targetHeadingMarkdown,
+    appendLine: operation === "append" ? findAppendLine(lines, target.bodyEndLine) : undefined,
     displacedLeadingContent: null,
-    appendReadAsCode,
   }
 }
 
@@ -630,11 +601,37 @@ const patchNote = async (
     // breaks; splitIntoLines turns them into the LF lines the body uses.
     const contentLines = splitIntoLines(content)
 
-    if (!heading) return patchBody({ note, path, operation, contentLines }, logger)
-    return patchSection(
-      { note, path, operation, contentLines, heading, headingLevel, includeChildren },
+    const { updatedLines, target, appendLine, displacedLeadingContent } = heading
+      ? prepareSectionPatch({
+          note,
+          operation,
+          contentLines,
+          heading,
+          headingLevel,
+          includeChildren,
+        })
+      : prepareBodyPatch({ note, operation, contentLines })
+    const appendReadAsCode =
+      appendLine !== undefined && isAppendReadAsCode({ updatedLines, contentLines, appendLine })
+
+    const afterBytes = await writePatchedNote(
+      { fullPath: note.fullPath, textBeforeBody: note.textBeforeBody, lines: updatedLines },
       logger,
     )
+    logger.info("patched note", {
+      path,
+      operation,
+      target,
+      beforeBytes: note.beforeBytes,
+      afterBytes,
+      displacedBytes: displacedLeadingContent?.bytes,
+      appendReadAsCode,
+    })
+    return {
+      message: `Applied ${operation} to ${path} → ${target}`,
+      displacedLeadingContent,
+      appendReadAsCode,
+    }
   })
 }
 
