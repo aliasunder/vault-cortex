@@ -115,8 +115,8 @@ A module's folder is decided by **what it depends on**, not just its topic:
     - Code that reads links calls `classifyLines`, which tracks fences only,
       because Obsidian also stores links inside comments.
     - The shared walk does not track `$$` math blocks, because a stray `$$`
-      would then hide the headings, tasks and entries below it. `headings.ts`
-      finds a formula's own `=` and `-` lines itself (`findFormulaSignLines`).
+      would then hide the lines below it. `headings.ts` finds formulas itself
+      (`findFormulaSignLines`).
     - Body tags (`obsidian-remark-parser.ts`) and embedding text
       (`plaintext.ts`) are not line walks and find comments on their own.
   - **PDF engine exception:** `pdf-engine.ts` is the one module in this folder
