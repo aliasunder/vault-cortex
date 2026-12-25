@@ -1,7 +1,6 @@
 import { describe, it, expect, onTestFinished, vi } from "vitest"
-import { mkdtemp, rm, writeFile, readFile, mkdir } from "node:fs/promises"
+import { writeFile, readFile, mkdir } from "node:fs/promises"
 import { join } from "node:path"
-import { tmpdir } from "node:os"
 import { DateTime } from "luxon"
 
 // Pass-through spies, so a test can stub the identity reads the path walk
@@ -9,6 +8,7 @@ import { DateTime } from "luxon"
 vi.mock("node:fs/promises", { spy: true })
 import { taskMutations } from "../task-mutations.js"
 import { captureRejection } from "./helpers/capture-rejection.js"
+import { createTempVault } from "./helpers/create-temp-vault.js"
 import { stubLstatAliases } from "./helpers/stub-entry-identity.js"
 import { writeTasksPluginConfig } from "./helpers/write-tasks-plugin-config.js"
 import * as lineParsers from "../../obsidian-markdown/lines.js"
@@ -21,11 +21,7 @@ import { logger } from "../../../logger.js"
 
 // ── Helpers ─────────────────────────────────────────────────────
 
-const createVault = async (): Promise<string> => {
-  const vaultPath = await mkdtemp(join(tmpdir(), "task-mutations-test-"))
-  onTestFinished(async () => rm(vaultPath, { recursive: true }))
-  return vaultPath
-}
+const createVault = (): Promise<string> => createTempVault("task-mutations-test-")
 
 const writeTestNote = async (
   vaultPath: string,

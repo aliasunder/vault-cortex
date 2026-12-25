@@ -1,8 +1,7 @@
 import { describe, it, expect, onTestFinished, vi } from "vitest"
 import { DateTime } from "luxon"
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises"
+import { writeFile, mkdir } from "node:fs/promises"
 import { join } from "node:path"
-import { tmpdir } from "node:os"
 import { logger } from "../../../logger.js"
 import {
   readDailyNotesConfig,
@@ -10,12 +9,12 @@ import {
   getDailyNotePath,
   getDailyNote,
 } from "../daily-notes.js"
+import { createTempVault } from "./helpers/create-temp-vault.js"
 import { folderReadFailureMessage } from "./helpers/folder-read-failure-message.js"
 import { jsonParseFailureMessage } from "./helpers/json-parse-failure-message.js"
 
 const createVault = async (): Promise<string> => {
-  const vaultDir = await mkdtemp(join(tmpdir(), "daily-notes-test-"))
-  onTestFinished(async () => rm(vaultDir, { recursive: true }))
+  const vaultDir = await createTempVault("daily-notes-test-")
   await mkdir(join(vaultDir, ".obsidian"), { recursive: true })
   return vaultDir
 }
@@ -55,8 +54,7 @@ describe("readDailyNotesConfig", () => {
   })
 
   it("falls back to defaults when .obsidian is a file rather than a folder", async () => {
-    const vaultDir = await mkdtemp(join(tmpdir(), "daily-notes-test-"))
-    onTestFinished(async () => rm(vaultDir, { recursive: true }))
+    const vaultDir = await createTempVault("daily-notes-test-")
     await writeFile(join(vaultDir, ".obsidian"), "not a folder", "utf8")
     const warnSpy = vi.spyOn(logger, "warn")
     onTestFinished(() => warnSpy.mockRestore())
@@ -455,8 +453,7 @@ describe("readProtectedDailyNotesFolder", () => {
   })
 
   it("falls back to Daily Notes when .obsidian is a file rather than a folder", async () => {
-    const vaultDir = await mkdtemp(join(tmpdir(), "daily-notes-test-"))
-    onTestFinished(async () => rm(vaultDir, { recursive: true }))
+    const vaultDir = await createTempVault("daily-notes-test-")
     await writeFile(join(vaultDir, ".obsidian"), "not a folder", "utf8")
 
     const folder = await readProtectedDailyNotesFolder(vaultDir, logger)

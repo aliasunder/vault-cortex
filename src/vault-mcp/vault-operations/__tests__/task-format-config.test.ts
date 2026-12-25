@@ -1,19 +1,15 @@
 import { describe, it, expect, onTestFinished, vi } from "vitest"
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises"
+import { writeFile, mkdir } from "node:fs/promises"
 import { join } from "node:path"
-import { tmpdir } from "node:os"
 import { readTaskFormatConfig } from "../task-format-config.js"
 import type { StatusClassification } from "../task-format-config.js"
 import { logger } from "../../../logger.js"
+import { createTempVault } from "./helpers/create-temp-vault.js"
 import { folderReadFailureMessage } from "./helpers/folder-read-failure-message.js"
 import { jsonParseFailureMessage } from "./helpers/json-parse-failure-message.js"
 import { writeTasksPluginConfig } from "./helpers/write-tasks-plugin-config.js"
 
-const createVault = async (): Promise<string> => {
-  const vaultPath = await mkdtemp(join(tmpdir(), "task-format-config-test-"))
-  onTestFinished(async () => rm(vaultPath, { recursive: true }))
-  return vaultPath
-}
+const createVault = (): Promise<string> => createTempVault("task-format-config-test-")
 
 const DEFAULT_STATUS_REGISTRY: ReadonlyMap<string, StatusClassification> = new Map([
   [" ", "todo"],

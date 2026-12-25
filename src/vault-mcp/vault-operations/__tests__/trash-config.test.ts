@@ -1,16 +1,12 @@
 import { describe, it, expect, onTestFinished, vi } from "vitest"
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises"
+import { writeFile, mkdir } from "node:fs/promises"
 import { join } from "node:path"
-import { tmpdir } from "node:os"
 import { logger } from "../../../logger.js"
 import { readTrashConfig } from "../trash-config.js"
+import { createTempVault } from "./helpers/create-temp-vault.js"
 import { folderReadFailureMessage } from "./helpers/folder-read-failure-message.js"
 
-const createVault = async (): Promise<string> => {
-  const vaultPath = await mkdtemp(join(tmpdir(), "trash-config-test-"))
-  onTestFinished(async () => rm(vaultPath, { recursive: true }))
-  return vaultPath
-}
+const createVault = (): Promise<string> => createTempVault("trash-config-test-")
 
 const writeAppConfig = async (
   vaultPath: string,
