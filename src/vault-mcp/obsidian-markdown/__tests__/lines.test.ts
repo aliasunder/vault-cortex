@@ -439,7 +439,7 @@ describe("hasSignOfMissingFence", () => {
   })
 
   it.each([
-    { label: "no code", content: "text\n" },
+    { label: "a note with no code", content: "text\n" },
     { label: "closed blocks right below each other", content: "```\na\n```\n```js\nb\n```\n" },
     { label: "a closing fence that ends the note", content: "```js\ncode\n```" },
     {

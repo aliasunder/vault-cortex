@@ -2898,6 +2898,16 @@ describe("deleteMemory of an entry whose code or comment holds another entry or 
       notes: `## S (newest first)\n${TARGET}\`\`\`md\n## Sample\n\`\`\`\n\n## Later (newest first)\n${NEXT}\`\`\`\ncode\n`,
       hiddenLine: 3,
     },
+    {
+      label: "a heading below a block that is not closed, as the section's second entry",
+      notes: `## S (newest first)\n${NEXT}${TARGET}\`\`\`\ncode\n\n## Tax\nkept\n`,
+      hiddenLine: 5,
+    },
+    {
+      label: "a heading inside a closed block while a block above the entry is not closed",
+      notes: `## A (newest first)\n- **2026-02-01**: Above\n\`\`\`\ncode\n\n\`\`\`js\nx\n\`\`\`\n\n## S (newest first)\n${TARGET}\`\`\`md\n## Sample\n\`\`\`\n${NEXT}`,
+      hiddenLine: 3,
+    },
   ])("refuses when it holds $label, on a repeat too", async ({ notes, hiddenLine }) => {
     const { vaultPath, readNotes } = await createNotesVault(notes)
     const refusal = new Error(
