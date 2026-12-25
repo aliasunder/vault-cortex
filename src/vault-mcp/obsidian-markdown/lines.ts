@@ -632,6 +632,38 @@ export const findLineKinds = (lines: readonly string[]): LineKind[] => {
   return lineKinds
 }
 
+/** Whether a note's code block looks to be missing its closing fence. The fences
+ *  below such a block pair up wrongly, so a block there that looks closed can
+ *  hold the note's own text. Either of these is a sign:
+ *  - a block is still open at the end of the note, outside any blockquote, which
+ *    would end its own blocks;
+ *  - a block holds an opening fence with a language tag that is at least as long
+ *    as its own. No closing fence has a tag, and a sample that shows such a fence
+ *    needs a longer one around it. */
+export const hasUnclosedCodeBlock = (lines: readonly string[]): boolean => {
+  // The walk threads the fence and comment state from line to line.
+  let state = INITIAL_LINE_STATE
+
+  for (const line of lines) {
+    const fenceAbove = state.openFence
+    state = advanceLineState(line, state).state
+
+    // advanceFence returns the same fence for a line that leaves it open.
+    const staysInBlock = fenceAbove !== null && state.openFence === fenceAbove
+
+    if (!staysInBlock) continue
+    // A line that would close the block was ruled out above, so a fence of the
+    // block's own character and length here carries a tag.
+    const innerFence = advanceFence(line, null).openFence
+    const holdsTaggedFence =
+      innerFence?.quoteDepth === fenceAbove.quoteDepth &&
+      innerFence.delimiter.startsWith(fenceAbove.delimiter)
+
+    if (holdsTaggedFence) return true
+  }
+  return state.openFence?.quoteDepth === 0
+}
+
 // ── Line classification ─────────────────────────────────────────
 
 /** One line tagged with whether it sits in a fenced code block (a fence

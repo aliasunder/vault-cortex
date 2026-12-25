@@ -6,6 +6,7 @@ import {
   advanceFence,
   classifyLines,
   findLineKinds,
+  hasUnclosedCodeBlock,
   isThematicBreak,
   pageTextByLines,
   type OpenFence,
@@ -418,6 +419,45 @@ describe("findLineKinds", () => {
 })
 
 // ── isThematicBreak ──────────────────────────────────────────────
+
+describe("hasUnclosedCodeBlock", () => {
+  it.each([
+    { label: "a block still open at the end", content: "```\ncode\n" },
+    { label: "a tilde block still open at the end", content: "~~~\ncode\n```\n" },
+    { label: "an open block below a closed one", content: "```\na\n```\n```js\ncode" },
+    { label: "a tagged fence inside a block", content: "```\ncode\n\ntext\n```js\nx\n```\n" },
+    {
+      label: "a longer tagged fence inside a block",
+      content: "```\ncode\n````js\nx\n````\n",
+    },
+    {
+      label: "a tagged fence inside a block of the same quote",
+      content: "> ```\n> code\n> ```js\n> x\n> ```\n",
+    },
+  ])("finds $label", ({ content }) => {
+    expect(hasUnclosedCodeBlock(splitIntoLines(content))).toBe(true)
+  })
+
+  it.each([
+    { label: "no code", content: "text\n" },
+    { label: "closed blocks right below each other", content: "```\na\n```\n```js\nb\n```\n" },
+    { label: "a closing fence that ends the note", content: "```js\ncode\n```" },
+    {
+      label: "a tagged fence inside a longer fence",
+      content: "````md\n```js\nx\n```\n````\n",
+    },
+    {
+      label: "a tagged fence of the other character",
+      content: "~~~md\n```js\nx\n```\n~~~\n",
+    },
+    { label: "a quoted fence inside a block", content: "```md\n> ```js\n> x\n```\n" },
+    { label: "a quote that ends with its block open", content: "> ```\n> code\n\ntext\n" },
+    { label: "a quote that ends the note with its block open", content: "> ```\n> code" },
+    { label: "a fence inside a comment", content: "%%\n```js\n%%\n" },
+  ])("finds nothing in $label", ({ content }) => {
+    expect(hasUnclosedCodeBlock(splitIntoLines(content))).toBe(false)
+  })
+})
 
 describe("isThematicBreak", () => {
   it.each([

@@ -45,7 +45,7 @@ import {
   type ParsedSection,
 } from "../obsidian-markdown/memory-sections.js"
 import { findEndBeforeTrailingComment, parseHeadings } from "../obsidian-markdown/headings.js"
-import { findLineKinds, splitIntoLines } from "../obsidian-markdown/lines.js"
+import { findLineKinds, hasUnclosedCodeBlock, splitIntoLines } from "../obsidian-markdown/lines.js"
 import { DateTime } from "luxon"
 import type { Logger } from "../../logger.js"
 
@@ -659,14 +659,10 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     lines: readonly string[]
     entry: MemoryEntry
   }): void => {
-    // A line added at the end of the file is code only below a code block that
-    // never closes.
-    const lineKinds = findLineKinds([...lines, ""])
-
-    // The whole file is checked, because one missing fence makes the fences
-    // below it pair up wrongly, and a block that looks closed can then hold a
-    // real section.
-    const hasUnclosedCodeBlock = lineKinds.at(-1) === "code"
+    const lineKinds = findLineKinds(lines)
+    // With a closing fence missing anywhere in the file, a block that looks
+    // closed can hold a real section.
+    const canTrustClosedCode = !hasUnclosedCodeBlock(lines)
 
     const isHiddenSectionStart = (lineIndex: number): boolean => {
       // The line is parsed without the lines above it, so the code or comment
@@ -680,7 +676,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
       // In closed code, "## " can be a shell comment or part of a Markdown
       // sample, so only the suffix every memory section has makes it a section.
       // A dated bullet needs no such test, because only memory files use its form.
-      const isInClosedCode = lineKinds[lineIndex] === "code" && !hasUnclosedCodeBlock
+      const isInClosedCode = lineKinds[lineIndex] === "code" && canTrustClosedCode
 
       if (isInClosedCode) return hasNewestFirstSuffix(heading.text)
       return true

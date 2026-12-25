@@ -2832,6 +2832,11 @@ describe("deleteMemory of an entry whose code or comment holds another entry or 
       hiddenLine: 5,
     },
     {
+      label: "a heading without the suffix below a block that a later tagged block closes",
+      notes: `## S (newest first)\n${TARGET}\`\`\`\ncode\n\n## Tax\nkept\n\`\`\`js\nx\n\`\`\`\n`,
+      hiddenLine: 5,
+    },
+    {
       label: "a section below a block that is indented under the entry and not closed",
       notes: `## S (newest first)\n${TARGET}  \`\`\`\n  code\n\n## Later (newest first)\n${NEXT}`,
       hiddenLine: 5,
