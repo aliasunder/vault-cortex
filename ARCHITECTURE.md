@@ -401,7 +401,7 @@ Link queries use a `links` table populated during indexing:
   - **Stored target:** each target is read the way Obsidian stores the link. Escape backslashes are dropped, character references decoded (`&amp;`), and percent escapes decoded like `decodeURI`, so reserved escapes such as `%26` stay encoded: `[x](Q%26A.md)` does not reach `Q&A.md`. A link with a malformed escape is skipped, while an embed (`![alt](100%.png)`) keeps its text undecoded. A link holding a `:` is skipped unless it starts with `./` or `../`, because Obsidian reads it as a URL.
 - **Resolution:** Each target other than a Canvas file card is resolved against the note paths, then against the other files, by the rules Obsidian follows when several files share a name, for links in all three "New link format" settings:
   1. `/folder/Note` names one path from the vault root.
-  2. `./Note` and `../Note` name one path from the linking note's folder. When their steps end at the vault root, the rest is looked up by rule 3, as a link in a root note.
+  2. `./Note` and `../Note` name one path from the linking note's folder. When their steps end at the vault root or climb past it, the rest is looked up by rule 3, as a link in a root note.
   3. Any other target reaches the file whose whole path it is, else a file whose path ends with it (`[[sub/Note]]` reaches `A/sub/Note.md`). Among several, a path that starts with the linking note's folder wins, then the shortest path.
   - Rule 3 compares text, not folder names: a note in `Trips/` also prefers a file in `Trips 2024/`. Only the file's own name must match whole.
   - A tie goes to byte order. Obsidian takes the file it indexed first, which can change when it restarts.

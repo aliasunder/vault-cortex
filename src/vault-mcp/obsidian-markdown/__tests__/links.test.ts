@@ -1442,8 +1442,8 @@ describe("link name fold memory", () => {
    *  release, so every line shares one bound. */
   const BYTES_PER_CHARACTER = 8
 
-  /** Room for what the worker allocates beside those copies, about 1 MB. One
-   *  more copy of the line would take 20 MB. */
+  /** Room for what the worker allocates beside those copies: twice the 0.9 MB
+   *  measured on a CI runner. One more copy of the line would take 20 MB. */
   const OTHER_ALLOCATIONS_BYTES = 2_000_000
 
   const foldCases = [
