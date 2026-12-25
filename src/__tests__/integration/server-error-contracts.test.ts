@@ -2494,7 +2494,7 @@ describe("memory errors", () => {
     })
     expect(result).toEqual(
       toolErrorResult(
-        '[Error]: nothing was deleted: code or a comment in the entry holds another entry or section, "- **2026-01-01**: hidden"',
+        '[Error]: nothing was deleted: code or a comment in the entry holds another entry or section, "- **2026-01-01**"',
       ),
     )
     await expect(readFile(join(serverVaultPath, "About Me", "Hidden.md"), "utf8")).resolves.toBe(

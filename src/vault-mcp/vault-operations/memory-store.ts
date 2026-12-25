@@ -650,10 +650,9 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     )
   }
 
-  /** Refuses to delete an entry that runs on over another entry or section: one
-   *  below a code block that is missing its closing fence, or one that a %%
-   *  comment hides. */
-  const assertEntryHoldsNoOther = ({
+  /** Refuses an entry whose code or %% comment holds what reads as another
+   *  dated entry or H2 section, because one call deletes one entry. */
+  const assertHoldsNoOtherEntryOrSection = ({
     lines,
     entry,
   }: {
@@ -661,42 +660,47 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     entry: MemoryEntry
   }): void => {
     // A line added at the end of the file is code only below a code block that
-    // never closes.
+    // never closes. The question is about the whole file, because one missing
+    // fence makes the fences below it pair up wrongly, and then a block that
+    // looks closed can hold a real section.
     const lineKinds = findLineKinds([...lines, ""])
     const hasUnclosedCodeBlock = lineKinds.at(-1) === "code"
 
-    // Outside code and comments, a line that starts an entry or a section ends
-    // the entry above it, so any found below the first line is a hidden one.
-    const firstContinuationLine = entry.startLine + 1
-    const continuationLines = lines.slice(firstContinuationLine, entry.endLine)
-    const hiddenStartLine = continuationLines.find((line, offset) => {
-      if (memoryEntryLineDate(line)) return true
-
-      // Parsed without the lines above, so the block around it hides nothing.
-      // The second line can be the underline that makes the first a heading.
-      const lineIndex = firstContinuationLine + offset
+    const isHiddenSectionStart = (lineIndex: number): boolean => {
+      // The line is parsed without the lines above it, so the code or comment
+      // around it hides nothing. The line below it comes along, because it can
+      // be the underline that makes this one a heading.
       const [heading] = parseHeadings(lines.slice(lineIndex, lineIndex + 2))
-      const startsSection = heading?.startLine === 0 && heading.level === 2
 
-      if (!startsSection) return false
+      if (heading?.startLine !== 0 || heading.level !== 2) return false
 
-      // A `---` line right below a comment is a rule, not an underline that
-      // makes the comment's last line a heading.
-      const headingEndLine = lineIndex + heading.bodyStartLine - 1
+      // In closed code, "## " can be a shell comment or part of a Markdown
+      // sample, so only the suffix every memory section has makes it a section.
+      const isInClosedCode = lineKinds[lineIndex] === "code" && !hasUnclosedCodeBlock
 
-      if (lineKinds[headingEndLine] === "text") return false
+      if (isInClosedCode) return hasNewestFirstSuffix(heading.text)
+      return true
+    }
 
-      // Closed code blocks hold shell comments and Markdown samples that look
-      // like H2 headings, so there only the suffix every memory section has
-      // makes the line a section.
-      const canBeSampleText = lineKinds[lineIndex] === "code" && !hasUnclosedCodeBlock
-      return !canBeSampleText || hasNewestFirstSuffix(heading.text)
-    })
+    // parseMemoryEntries ends an entry above the next one and above any heading
+    // it can see, so a start found below the first line is in code or a comment.
+    const firstContinuationLine = entry.startLine + 1
+    const hiddenStartLine = lines
+      .slice(firstContinuationLine, entry.endLine)
+      .find((line, offset) => {
+        return (
+          Boolean(memoryEntryLineDate(line)) || isHiddenSectionStart(firstContinuationLine + offset)
+        )
+      })
 
     if (hiddenStartLine === undefined) return
 
+    // Refusals are logged, so this one names an entry by its date and leaves
+    // out what the entry says.
+    const hiddenEntryDate = memoryEntryLineDate(hiddenStartLine)
+    const hiddenStart = hiddenEntryDate ? `- **${hiddenEntryDate}**` : hiddenStartLine
     throw new Error(
-      `nothing was deleted: code or a comment in the entry holds another entry or section, "${hiddenStartLine}"`,
+      `nothing was deleted: code or a comment in the entry holds another entry or section, "${hiddenStart}"`,
     )
   }
 
@@ -1164,7 +1168,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
         )
       }
 
-      assertEntryHoldsNoOther({ lines, entry: matchedEntry })
+      assertHoldsNoOtherEntryOrSection({ lines, entry: matchedEntry })
 
       // Remove the matched entry's full span (bullet + continuation lines),
       // not just the bullet — leaving continuations would fold them into the

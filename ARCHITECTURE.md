@@ -1493,8 +1493,9 @@ Docker hardening, and durability seatbelts above.
   would land inside an unclosed fenced code block, because no tool reads it
   there. A `vault_patch_note` append there can be the rest of a code sample,
   so it is saved, and the reply says that part of it is read as code.
-  `vault_delete_memory` refuses an entry whose code or `%%` comment holds what
-  reads as another entry or section, because one call deletes one entry.
+  `vault_delete_memory` refuses an entry when a code block, open or closed, or
+  a `%%` comment in it holds what reads as another entry or section, because one
+  call deletes one entry.
 - **Trash handling** (`moveToTrash` in `vault-filesystem.ts`,
   `trash-sweeper.ts`): what a delete does depends on whether the server
   runs Obsidian Sync:
