@@ -394,7 +394,7 @@ All data-layer functions take named params and a **required** logger:
 ```typescript
 vaultFs.readNote({ vaultPath, path }, reqLogger)
 memoryStore.getMemory({ vaultPath, file, section }, reqLogger)
-search.fullTextSearch({ query, filters }, reqLogger) // search: the SearchIndex on ToolRegistrationContext
+search.hybridSearch({ query, filters }, reqLogger) // search: the SearchIndex on ToolRegistrationContext
 ```
 
 **Log levels:**

@@ -1,5 +1,7 @@
 // The database half of a hybrid search: every index read one search makes, with no model call and
 // no log line, so it can run on another thread and connection than the rest of hybrid-search.ts.
+// It searches in four legs: a keyword query (FTS5) and a vector scan (sqlite-vec) over notes, and
+// the same two over files.
 
 import type Database from "better-sqlite3"
 import type { Logger } from "../../logger.js"
@@ -257,15 +259,15 @@ const scanNoteVectors = (
 
     return keepClosestChunkPerPath(nearestChunks, params.chunkLimit)
   } catch (error) {
-    // A tag filter also folds the stored tags of notes the keyword query missed,
-    // so this leg may be the only one to read a tag stored as a number or null.
-    // The resulting IndexIntegrityError propagates, as it does from the keyword
-    // leg, because falling back to FTS-only would hide the damage.
+    // Damaged index data fails the search, as it does in the keyword leg,
+    // because going on without this leg would hide the damage. This leg can be
+    // the only one to find it: a tag filter also reads the tags of notes the
+    // keyword query missed, and one stored as a number or null throws.
     if (error instanceof IndexIntegrityError) throw error
     return {
       ...EMPTY_VECTOR_SCAN,
       warning: {
-        message: "vector search failed, falling back to FTS-only",
+        message: "note vector search failed",
         error: describeError(error),
       },
     }
@@ -304,6 +306,8 @@ const scanFileVectors = (
 
     return keepClosestChunkPerPath(nearestChunks, params.chunkLimit)
   } catch (error) {
+    // No IndexIntegrityError to rethrow, unlike in scanNoteVectors, because a
+    // search with a tag filter skips the file legs
     return {
       ...EMPTY_VECTOR_SCAN,
       warning: { message: "file content vector search failed", error: describeError(error) },
@@ -703,9 +707,11 @@ export const retrieveSearchCandidates = (
   params: SearchRetrievalParams,
 ): SearchRetrieval => {
   // Not db.transaction(), because SQLite itself ends the transaction when a read fails on the disk
-  // (https://sqlite.org/lang_transaction.html#response_to_errors_within_a_transaction). A vector
-  // scan that failed so has its keyword fallback, which db.transaction() would then lose to its
-  // own failed COMMIT.
+  // (https://sqlite.org/lang_transaction.html#response_to_errors_within_a_transaction).
+  // - A vector scan that fails this way is only a warning, and the search goes on. Each later read
+  //   then sees the index as it is at that moment.
+  // - db.transaction() would still run its COMMIT, with no transaction open, and that error would
+  //   fail the whole search.
   context.db.exec("BEGIN")
   try {
     return readSearchCandidates(context, params)

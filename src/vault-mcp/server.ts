@@ -242,8 +242,9 @@ export const startServer = async (): Promise<void> => {
   // The status registry is captured at boot so listings and writes classify
   // with one map; format and date toggles are read live per task write.
   const { statusRegistry } = await readTaskFormatConfig(vaultPath, logger)
-  // Its worker starts at the first search, which the server takes only after the rebuild, so the
-  // database and its tables exist by then. It lives until the shutdown handler closes it.
+  // Its worker opens the database at the first search, after createSearchIndex below has created
+  // the tables. Its settings must match what createSearchIndex works out from the same config and
+  // embedder. It lives until the shutdown handler closes it.
   const searchRetrievalHost = createSearchRetrievalHost({
     indexDbPath: searchDbPath,
     settings: {

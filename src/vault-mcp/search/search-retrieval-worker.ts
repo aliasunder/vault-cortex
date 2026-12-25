@@ -1,8 +1,9 @@
 /**
  * Worker-thread entry that runs `retrieveSearchCandidates` off the main thread, on a read-only
  * connection of its own. `search-retrieval-host.ts` starts it with `{ indexDbPath, settings }` as
- * `workerData` and owns its protocol: the worker posts `{ kind: "ready" }` once its statements are
- * prepared, then answers each `{ requestId, params }` with the retrieval or the error that ended it.
+ * `workerData`. The worker posts `{ kind: "ready" }`, which `restartable-worker.ts` waits for, once
+ * its statements are prepared, then answers each `{ requestId, params }` with the retrieval or the
+ * error that ended it.
  */
 import { parentPort, workerData } from "node:worker_threads"
 import Database from "better-sqlite3"
@@ -15,6 +16,7 @@ import type { SearchRetrievalSettings } from "./search-statements.js"
 
 type SearchWorkerData = { indexDbPath: string; settings: SearchRetrievalSettings }
 
+/** Checks the required fields and trusts `ranking`, which the host's own types already checked. */
 const isSearchWorkerData = (data: unknown): data is SearchWorkerData => {
   if (!isRecord(data) || typeof data.indexDbPath !== "string") return false
   if (!isRecord(data.settings)) return false
@@ -30,8 +32,8 @@ const isRetrievalRequest = (message: unknown): message is RetrievalRequest => {
   return isRecord(message) && typeof message.requestId === "number" && isRecord(message.params)
 }
 
-/** The parts of an error the host rebuilds it from, because a thrown class instance loses its class
- *  and its `code` between threads. */
+/** The parts of an error the host rebuilds it from, because an error posted as a message loses its
+ *  class, its `code` and a custom `name`. */
 const toRetrievalError = (error: unknown): RetrievalError => {
   if (!(error instanceof Error)) return { name: "Error", message: String(error) }
   return {
@@ -49,6 +51,7 @@ if (!isSearchWorkerData(workerData)) {
 }
 
 const { indexDbPath, settings } = workerData
+// Waits up to 5 s for a lock, better-sqlite3's default and the busy_timeout search-index.ts sets
 const db = new Database(indexDbPath, { readonly: true })
 registerSearchExtensions(db)
 const retrievalContext = {

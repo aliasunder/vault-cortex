@@ -31,8 +31,8 @@ export type SearchRetrievalSettings = Readonly<{
 export const registerSearchExtensions = (db: Database.Database): void => {
   sqliteVec.load(db)
 
-  /** Group by JavaScript's client spelling: String(1e-7) is "1e-7",
-   * while SQLite's CAST to TEXT produces "1.0e-07". */
+  /** Lets the property-value counts in search-queries.ts group by JavaScript's client spelling:
+   * String(1e-7) is "1e-7", while SQLite's CAST to TEXT produces "1.0e-07". */
   db.function("property_value_text", { deterministic: true }, (value: unknown): string => {
     return String(value)
   })
@@ -169,6 +169,7 @@ const prepareFileKeywordStatements = (db: Database.Database): FileKeywordStateme
     // The folder predicate runs before ORDER BY/LIMIT so a folder-scoped search
     // sees every in-folder match, not just those that rank inside the candidate
     // window vault-wide; callers bind "%" when no folder filter applies.
+    // snippet() takes its column by index, and 2 is the content column.
     searchRows: db.prepare<[number, string, string, number], FileContentFtsRow>(
       `SELECT fc.path, fc.title, fc.folder, fc.mtime, fc.bytes,
               snippet(file_content_fts, 2, '', '', '...', ?) as snippet
@@ -223,7 +224,9 @@ const prepareFileKeywordStatements = (db: Database.Database): FileKeywordStateme
 }
 
 /** Compiles the statements a search runs on this connection. registerSearchExtensions must have run
- *  on it, and the tables of each feature that is on must exist. */
+ *  on it, and the tables of each feature that is on must exist. Two queries are compiled at each
+ *  search instead, because their SQL depends on its filters: fullTextSearch's, and the note vector
+ *  scan with metadata filters (scanNoteVectors). */
 export const prepareSearchStatements = (
   db: Database.Database,
   settings: SearchRetrievalSettings,

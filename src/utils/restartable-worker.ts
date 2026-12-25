@@ -62,6 +62,8 @@ export const createRestartableWorker = (params: {
     // also needs a listener for "error": with none, Node rethrows it on the
     // main thread and the process exits.
     const forgetStoppedWorker = (): void => {
+      // A crash emits "error" and then "exit", and a caller can start the
+      // replacement in between, which the late "exit" must not forget
       if (worker !== startingWorker) return
 
       worker = null

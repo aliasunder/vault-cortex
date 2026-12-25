@@ -59,13 +59,13 @@ const WORKER_ENTRY = siblingModuleUrl({
 /**
  * Runs `retrieveSearchCandidates` in one worker thread, one search at a time, so a search that
  * reads a slow disk or a large index never blocks the main thread. The other searches wait their
- * turn, because each connection keeps a page cache of its own and one disk serves them all.
+ * turn, because a second worker would fill a page cache of its own and read from the same disk.
  * - The worker starts at the first search, by which time the index database must exist.
  * - An error the retrieval throws, and a SQLite error that keeps the worker from opening the index,
  *   reject that search with the same name, message and `code`.
- * - A worker that otherwise fails to start, crashes or exits rejects the search it was serving, with an error
- *   that names no internal path, and logs the cause. The next search gets a fresh worker. A search
- *   never reads on the main thread instead.
+ * - When the worker otherwise fails to start, crashes or exits, the search it was serving rejects
+ *   with an error that names no path on the server, and the cause is logged. The next search gets a
+ *   fresh worker. A search never reads on the main thread instead.
  * - `close()` stops the worker and rejects the running search, the queued ones and any later one.
  *   Stopping waits for a running SQLite query, which cannot be interrupted.
  */
@@ -104,7 +104,8 @@ export const createSearchRetrievalHost = (params: {
     } catch (error) {
       // close() terminates a starting worker, which is not a failure to log
       throwIfClosed()
-      // The caller picks its advice for a damaged or unreadable index by this code
+      // The tool layer picks its advice about the index by this code (coded-error-remedy.ts). Node
+      // keeps the code of an error the worker throws, though not of one it posts.
       if (isErrnoException(error) && error.code.startsWith("SQLITE_")) throw error
 
       throw reportWorkerFailure(
@@ -114,7 +115,8 @@ export const createSearchRetrievalHost = (params: {
     }
   }
 
-  /** Posts one request to the worker and resolves with how it ended. */
+  /** Posts one request to the worker and resolves with how it ended. It has no time limit, because
+   *  stopping the worker would wait for the running SQLite query anyway. */
   const retrieveInWorker = async (
     readyWorker: Worker,
     request: RetrievalRequest,

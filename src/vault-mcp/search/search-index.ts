@@ -821,7 +821,8 @@ export const createSearchIndex = (
     ranking?: queries.RankingTuning | undefined
     /** How hybridSearch reads the index, for a server that reads it in a worker
      *  (search-retrieval-host.ts). It must read the same database with this
-     *  index's settings. When omitted, a search reads on this index's own
+     *  index's settings, `ranking`'s query-time overrides included, which then
+     *  have no effect here. When omitted, a search reads on this index's own
      *  connection, on the calling thread. */
     retrieveSearchCandidates?: RetrieveSearchCandidates | undefined
   },

@@ -2068,7 +2068,7 @@ describe("hybridSearch — file content vector search", () => {
 
       // The note KNN throw is caught (warn logged) and the search degrades to
       // FTS-only ordering instead of propagating the error
-      expect(warnSpy).toHaveBeenCalledWith("vector search failed, falling back to FTS-only", {
+      expect(warnSpy).toHaveBeenCalledWith("note vector search failed", {
         error: `[Error]: ${knnPoison.message}`,
       })
       expect(search_mode).toBe("fts")
