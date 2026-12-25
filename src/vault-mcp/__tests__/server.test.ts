@@ -502,7 +502,7 @@ describe("bootstrapMemoryIfEnabled", () => {
     await bootstrapMemoryIfEnabled(loadConfig({}), vault)
 
     const memoryFiles = await readdir(join(vault, "About Me"))
-    expect(memoryFiles.sort()).toEqual([
+    expect(memoryFiles.toSorted()).toEqual([
       "Agents.md",
       "Me.md",
       "Opinions.md",

@@ -366,13 +366,13 @@ export const createTestClient = async (
 /** Sorted tool names from a connected client. */
 export const toolNames = async (client: Client): Promise<string[]> => {
   const result = await client.listTools()
-  return result.tools.map((tool) => tool.name).sort()
+  return result.tools.map((tool) => tool.name).toSorted()
 }
 
 /** Sorted prompt names from a connected client. */
 export const promptNames = async (client: Client): Promise<string[]> => {
   const result = await client.listPrompts()
-  return result.prompts.map((prompt) => prompt.name).sort()
+  return result.prompts.map((prompt) => prompt.name).toSorted()
 }
 
 // ── Shared tool-call helpers ────────────────────────────────────

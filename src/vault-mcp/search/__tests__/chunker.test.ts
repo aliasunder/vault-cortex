@@ -308,8 +308,8 @@ describe("chunkContent", () => {
 
       const chunks = chunkContent({ noteTitle: "Note", bodyContent: body })
 
-      // Sub-MIN sections are no longer merged across headings — the tiny
-      // section keeps its own chunk and its own Section attribution
+      // Merging never crosses a heading, so the tiny section, though under
+      // MIN_CHUNK_TOKENS, keeps its own chunk and its own Section line
       expect(chunks).toEqual([
         { index: 0, text: `Note\nSection: Tiny\n\n${tinySection}` },
         { index: 1, text: `Note\nSection: Normal\n\n${normalSection}` },
