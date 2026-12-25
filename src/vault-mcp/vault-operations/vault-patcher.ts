@@ -160,7 +160,7 @@ const findSectionEnds = (lines: readonly string[]): SectionEnd[] => {
   return [...headingEnds, { line: trailingCommentLine, name: "the comment that ends the note" }]
 }
 
-/** Refuses a patch after which a heading below it would no longer be read as a
+/** Refuses a patch after which a heading it keeps would no longer be read as a
  *  heading, or the comment that ends the note as that comment. That happens, for
  *  example, when the content leaves a properties block, a code block or a comment
  *  open.

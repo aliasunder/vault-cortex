@@ -318,7 +318,7 @@ const LINE_EDIT_TOOLS = [
  *  reads that line as text and the closing fence as an opening one. */
 const describeSectionEndRemedy = (isToolEnabled: (name: ToolName) => boolean): string => {
   const contentStep =
-    "In the content, close every code block, %% comment and properties block (a --- line at the top of the note opens one), move a code fence that shares a line with a list marker onto the line below it, and put a longer fence around a code block that contains a fence line."
+    "In the content, close every code block, %% comment and properties block (a --- line at the top of the note opens one, and the next --- line closes it), move a code fence that shares a line with a list marker onto the line below it, and put a longer fence around a code block that contains a fence line."
   const lineEditTools = LINE_EDIT_TOOLS.filter(isToolEnabled)
 
   if (lineEditTools.length === 0) return contentStep
@@ -347,7 +347,7 @@ export const createSafeHandlers = (params: {
   /** How to fix an error, or undefined when its own text stands:
    *  - a way around `---` lines a write would leave at the top of the note;
    *  - the repair steps for a properties block already in the vault;
-   *  - how to write content that keeps the headings below it;
+   *  - how to write content that keeps the note's headings;
    *  - the remedy for a raw filesystem or index error. The errors above carry no
    *    code, so at most one of these applies. */
   const describeToolErrorRemedy = (error: unknown): string | undefined => {

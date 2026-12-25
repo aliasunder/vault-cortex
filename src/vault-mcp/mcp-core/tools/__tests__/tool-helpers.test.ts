@@ -373,7 +373,7 @@ describe("safeHandler", () => {
         content: [
           {
             type: "text",
-            text: `[Error]: ${refusal}. In the content, close every code block, %% comment and properties block (a --- line at the top of the note opens one), move a code fence that shares a line with a list marker onto the line below it, and put a longer fence around a code block that contains a fence line.${lineEditStep}`,
+            text: `[Error]: ${refusal}. In the content, close every code block, %% comment and properties block (a --- line at the top of the note opens one, and the next --- line closes it), move a code fence that shares a line with a list marker onto the line below it, and put a longer fence around a code block that contains a fence line.${lineEditStep}`,
           },
         ],
         isError: true,
