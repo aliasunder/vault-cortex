@@ -1493,9 +1493,9 @@ Docker hardening, and durability seatbelts above.
   would land inside an unclosed fenced code block, because no tool reads it
   there. A `vault_patch_note` append there can be the rest of a code sample,
   so it is saved, and the reply says that part of it is read as code. The same
-  tool refuses content after which a heading below it, or the comment that ends
-  the note, would no longer be read as one, so every section below an edit can
-  still be found and edited.
+  tool refuses content that would hide a heading below it, or the `%% %%`
+  comment that ends the note, so every section below an edit can still be found
+  and edited.
 - **Trash handling** (`moveToTrash` in `vault-filesystem.ts`,
   `trash-sweeper.ts`): what a delete does depends on whether the server
   runs Obsidian Sync:
@@ -1700,9 +1700,9 @@ Docker hardening, and durability seatbelts above.
   return a structured `isError` response with the error's name and message,
   plus one remedy sentence for a raw filesystem or search-index error
   (`coded-error-remedy.ts`, keyed on the error's code and syscall) or
-  how to fix a properties-block refusal — no stack traces. A buggy tool
-  never crashes the server. The prompts' fallback messages carry the same
-  remedy sentence.
+  how to fix a refused properties block or section edit — no stack traces. A
+  buggy tool never crashes the server. The prompts' fallback messages carry the
+  same remedy sentence.
 - **Library errors**: an image sharp cannot decode, a password-protected
   PDF, a damaged PDF, and a PDF reader that fails to start (pdf.js or the
   canvas library failing to load, whose error quotes install paths) each

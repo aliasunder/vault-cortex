@@ -222,8 +222,8 @@ type SafeHandlers = {
    *  returned as an isError result that holds only text, so the error's
    *  cause and stack never reach the client. The text is:
    *  - `[ErrorName]: message`, with a Node error's paths made vault-relative;
-   *  - then how to fix it, for a raw filesystem or index error or a
-   *    properties-block refusal.
+   *  - then how to fix it, for a raw filesystem or index error, a
+   *    properties-block refusal or a refused section patch.
    *
    *  The format callback produces the full content-block array — text, image,
    *  or mixed (the SDK union) — for tools whose results aren't a single text
@@ -304,7 +304,8 @@ const describeOverwriteRepair = (isToolEnabled: (name: ToolName) => boolean): st
 const OPENING_BLOCK_REMEDY =
   "To write it, give the note at least one property, put a line of text above the --- lines, or remove those lines."
 
-/** The tools that edit lines without the check behind SectionEndLostError. */
+/** The tools a refused section patch points to. One adds lines and the other
+ *  changes text, and neither checks the headings below the edit. */
 const LINE_EDIT_TOOLS = [
   "vault_insert_at_anchor",
   "vault_replace_in_note",
@@ -312,8 +313,8 @@ const LINE_EDIT_TOOLS = [
 
 /** How to get past a refused section patch: complete the content, or edit the
  *  lines when the content is complete or the change is meant. A fence that
- *  starts on a list marker's line is complete Markdown that the server's line
- *  reader does not see as a fence. */
+ *  starts on a list marker's line is complete Markdown, but `findLineKinds`
+ *  reads that line as text and the closing fence as an opening one. */
 const describeSectionEndRemedy = (isToolEnabled: (name: ToolName) => boolean): string => {
   const contentStep =
     "In the content, close every code block, %% comment and $$ formula, start no code fence on a list marker's line, and put a longer fence around a block that holds one."

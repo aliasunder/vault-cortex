@@ -60,8 +60,8 @@ type PatchNoteResult = Readonly<{
   appendReadAsCode: boolean
 }>
 
-/** A patch refused because a heading below it, or the comment that ends the
- *  note, would no longer be read as one. */
+/** A patch refused because a heading below it would no longer be read as a
+ *  heading, or the comment that ends the note as that comment. */
 export class SectionEndLostError extends Error {}
 
 // ── Internal helpers ────────────────────────────────────────────
@@ -139,8 +139,9 @@ const isAppendReadAsCode = (params: {
 /** A line that ends the section above it, with the name a message gives it. */
 type SectionEnd = Readonly<{ line: number; name: string }>
 
-/** The lines that end a section: the first line of each heading, and of the
- *  comment that ends the note. */
+/** The lines that end a section: the first line of each heading, and of a
+ *  trailing `%% %%` comment, which a message calls the comment that ends the
+ *  note. */
 const findSectionEnds = (lines: readonly string[]): SectionEnd[] => {
   const headingEnds = parseHeadings(lines).map((heading) => {
     return {
@@ -164,12 +165,13 @@ const findSectionEnds = (lines: readonly string[]): SectionEnd[] => {
   return [...headingEnds, { line: trailingCommentLine, name: "the comment that ends the note" }]
 }
 
-/** Refuses a patch after which a heading below it, or the comment that ends the
- *  note, would no longer be read as one. Content that leaves a code block or a
- *  comment open does that to the headings below it.
+/** Refuses a patch after which a heading below it would no longer be read as a
+ *  heading, or the comment that ends the note as that comment. Content that
+ *  leaves a code block or a comment open does that.
  *  - `firstLineBelow` is the first line the patch keeps below its content. The
  *    headings a `replace` drops are above that line, so they are not checked.
- *  - Headings above the content are not checked either. */
+ *  - A heading above the content is not checked either, nor is a trailing
+ *    comment that an append to the body goes below. */
 const assertSectionEndsBelowKept = (params: {
   lines: readonly string[]
   updatedLines: readonly string[]
