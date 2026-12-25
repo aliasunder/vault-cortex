@@ -3,8 +3,8 @@
  *  - findByEnding: the best of the files whose path ends with a text, which is
  *    how a link reaches one of several files that share a name.
  *
- *  Neither visits the whole list. The first link to a shared name sorts that
- *  name's files twice: by path, where the paths that start with one folder's
+ *  The first link prepares the list, and from then on no link visits all of it.
+ *  The first link to a shared name also sorts that name's files twice: by path, where the paths that start with one folder's
  *  text are neighbours, and by path read backwards, where the paths that end
  *  with one link's text are neighbours. Each link then asks for the best file
  *  that is in one range of each order. */
@@ -79,15 +79,20 @@ const findPrefixRange = (sortedTexts: readonly string[], prefix: string): IndexR
 }
 
 /** One range in the order of the paths, and one in the order of the paths read
- *  backwards. */
-type OrderRanges = { byPath: IndexRange; byEnding: IndexRange }
+ *  backwards. Each end is the first index after its range. */
+type OrderRanges = {
+  pathStart: number
+  pathEnd: number
+  endingStart: number
+  endingEnd: number
+}
 
 /** Files that are near each other in both orders. The groups form a k-d tree
  *  (https://en.wikipedia.org/wiki/K-d_tree): each one is halved by one order,
- *  and its halves by the other. */
-type FileGroup = {
-  /** The smallest ranges that hold every file of the group. */
-  ranges: OrderRanges
+ *  and its halves by the other. The ranges are the smallest that hold every file
+ *  of the group. They are plain fields, because an object for each range takes
+ *  about 40% more memory. */
+type FileGroup = OrderRanges & {
   /** The rank of the group's best file: its place in compareShortestPathFirst
    *  order, 0 for the best of all. */
   bestRank: number
@@ -95,69 +100,64 @@ type FileGroup = {
   halves: readonly [FileGroup, FileGroup] | null
 }
 
-const joinRanges = (left: IndexRange, right: IndexRange): IndexRange => {
-  return { start: Math.min(left.start, right.start), end: Math.max(left.end, right.end) }
-}
-
 /** Joins groups of one file into one group. Both lists hold the same files, so
  *  taking half of one list and filtering the other keeps both sorted. */
 const createFileGroup = (params: {
-  splitOrder: keyof OrderRanges
+  splitBy: "pathStart" | "endingStart"
   inSplitOrder: readonly FileGroup[]
   inOtherOrder: readonly FileGroup[]
 }): FileGroup => {
-  const { splitOrder, inSplitOrder, inOtherOrder } = params
+  const { splitBy, inSplitOrder, inOtherOrder } = params
   const middle = Math.floor(inSplitOrder.length / 2)
   const middleFile = inSplitOrder[middle]
 
   if (!middleFile) throw new Error("createFileGroup takes at least one file")
   if (middle === 0) return middleFile
 
-  const otherOrder = splitOrder === "byPath" ? "byEnding" : "byPath"
-  const splitAt = middleFile.ranges[splitOrder].start
+  // Every file has an index of its own in each order, even beside a file with
+  // the same compared path, so exactly half of them come before the middle.
+  const splitAt = middleFile[splitBy]
+  const splitHalvesBy = splitBy === "pathStart" ? "endingStart" : "pathStart"
   const first = createFileGroup({
-    splitOrder: otherOrder,
-    inSplitOrder: inOtherOrder.filter(({ ranges }) => ranges[splitOrder].start < splitAt),
+    splitBy: splitHalvesBy,
+    inSplitOrder: inOtherOrder.filter((file) => file[splitBy] < splitAt),
     inOtherOrder: inSplitOrder.slice(0, middle),
   })
   const second = createFileGroup({
-    splitOrder: otherOrder,
-    inSplitOrder: inOtherOrder.filter(({ ranges }) => ranges[splitOrder].start >= splitAt),
+    splitBy: splitHalvesBy,
+    inSplitOrder: inOtherOrder.filter((file) => file[splitBy] >= splitAt),
     inOtherOrder: inSplitOrder.slice(middle),
   })
   return {
-    ranges: {
-      byPath: joinRanges(first.ranges.byPath, second.ranges.byPath),
-      byEnding: joinRanges(first.ranges.byEnding, second.ranges.byEnding),
-    },
+    pathStart: Math.min(first.pathStart, second.pathStart),
+    pathEnd: Math.max(first.pathEnd, second.pathEnd),
+    endingStart: Math.min(first.endingStart, second.endingStart),
+    endingEnd: Math.max(first.endingEnd, second.endingEnd),
     bestRank: Math.min(first.bestRank, second.bestRank),
     halves: [first, second],
   }
 }
 
-const rangesOverlap = (left: IndexRange, right: IndexRange): boolean => {
-  return left.start < right.end && right.start < left.end
-}
-
-const rangeHolds = (outer: IndexRange, inner: IndexRange): boolean => {
-  return outer.start <= inner.start && inner.end <= outer.end
-}
-
 /** The rank of the group's best file that is in both `wanted` ranges, or
  *  Infinity when no file is. */
 const findBestRank = (group: FileGroup, wanted: OrderRanges): number => {
-  const { ranges, bestRank, halves } = group
   const mayHoldWantedFile =
-    rangesOverlap(ranges.byPath, wanted.byPath) && rangesOverlap(ranges.byEnding, wanted.byEnding)
+    group.pathStart < wanted.pathEnd &&
+    wanted.pathStart < group.pathEnd &&
+    group.endingStart < wanted.endingEnd &&
+    wanted.endingStart < group.endingEnd
 
   if (!mayHoldWantedFile) return Infinity
 
   const everyFileIsWanted =
-    rangeHolds(wanted.byPath, ranges.byPath) && rangeHolds(wanted.byEnding, ranges.byEnding)
+    wanted.pathStart <= group.pathStart &&
+    group.pathEnd <= wanted.pathEnd &&
+    wanted.endingStart <= group.endingStart &&
+    group.endingEnd <= wanted.endingEnd
 
-  if (everyFileIsWanted || !halves) return bestRank
+  if (everyFileIsWanted || !group.halves) return group.bestRank
 
-  const [first, second] = halves
+  const [first, second] = group.halves
   return Math.min(findBestRank(first, wanted), findBestRank(second, wanted))
 }
 
@@ -198,28 +198,32 @@ const createSharedNameLookup = (
 
   const groupsOfOneFile = filesByEnding.map(({ rank, pathIndex }, endingIndex): FileGroup => {
     return {
-      ranges: {
-        byPath: { start: pathIndex, end: pathIndex + 1 },
-        byEnding: { start: endingIndex, end: endingIndex + 1 },
-      },
+      pathStart: pathIndex,
+      pathEnd: pathIndex + 1,
+      endingStart: endingIndex,
+      endingEnd: endingIndex + 1,
       bestRank: rank,
       halves: null,
     }
   })
   const allFiles = createFileGroup({
-    splitOrder: "byPath",
-    inSplitOrder: groupsOfOneFile.toSorted((left, right) => {
-      return left.ranges.byPath.start - right.ranges.byPath.start
-    }),
+    splitBy: "pathStart",
+    inSplitOrder: groupsOfOneFile.toSorted((left, right) => left.pathStart - right.pathStart),
     inOtherOrder: groupsOfOneFile,
   })
   const comparedPaths = filesByPath.map(({ comparedPath }) => comparedPath)
   const backwardsPaths = filesByEnding.map(({ backwardsPath }) => backwardsPath)
 
   return ({ pathEnding, sourceFolder }) => {
-    const byEnding = findPrefixRange(backwardsPaths, reverseText(pathEnding))
-    const findBestFile = (byPath: IndexRange): LinkableFile | undefined => {
-      return filesByRank[findBestRank(allFiles, { byPath, byEnding })]
+    const endings = findPrefixRange(backwardsPaths, reverseText(pathEnding))
+    const findBestFile = (paths: IndexRange): LinkableFile | undefined => {
+      const bestRank = findBestRank(allFiles, {
+        pathStart: paths.start,
+        pathEnd: paths.end,
+        endingStart: endings.start,
+        endingEnd: endings.end,
+      })
+      return filesByRank[bestRank]
     }
 
     // The folder's text has no "/" after it: Obsidian also puts `Trips 2024/`
