@@ -70,6 +70,21 @@
     "headings": ["## Next"]
   },
   {
+    "label": "a formula with an equals sign and a hyphen, each on its own line",
+    "input": "$$\na\n=\nb\n-\nc\n$$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a formula with an equals sign right above a longer row of hyphens",
+    "input": "$$\na\n=\n---\nb\n$$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a formula closed by a longer run of dollar signs",
+    "input": "$$\nE\n=\nmc^2\n$$$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
     "label": "a formula closed at the end of a line of text",
     "input": "$$\nE\n=\nmc^2 $$\n\n## Next\n",
     "headings": ["## Next"]
@@ -78,6 +93,16 @@
     "label": "a formula whose closing line has trailing spaces",
     "input": "$$\nE\n=\nmc^2\n$$  \n\n## Next\n",
     "headings": ["## Next"]
+  },
+  {
+    "label": "a formula between $$ lines indented by three spaces",
+    "input": "   $$\nE\n=\nmc^2\n   $$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a heading above a single equals sign, below a $$ indented by four spaces",
+    "input": "    $$\nE\n=\nmc^2\n    $$\n\n## Next\n",
+    "headings": ["# E", "## Next"]
   },
   {
     "label": "a formula right below a list item",
@@ -97,6 +122,11 @@
   {
     "label": "a heading above a single hyphen, right below a formula",
     "input": "$$\nE\n=\nmc^2\n$$\nTitle\n-\n\n## Next\n",
+    "headings": ["## Title", "## Next"]
+  },
+  {
+    "label": "a heading above a single hyphen between two formulas",
+    "input": "$$\na\n$$\nTitle\n-\n$$\nb\n$$\n\n## Next\n",
     "headings": ["## Title", "## Next"]
   },
   {

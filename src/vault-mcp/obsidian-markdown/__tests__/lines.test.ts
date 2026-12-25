@@ -5,6 +5,7 @@ import {
   collapseEmptyLineRunsAtEdits,
   advanceFence,
   classifyLines,
+  closesMathBlock,
   findLineKinds,
   isThematicBreak,
   pageTextByLines,
@@ -444,6 +445,31 @@ describe("isThematicBreak", () => {
     { label: "marks indented by a tab", line: "\t***" },
   ])("does not read $label as a thematic break", ({ line }) => {
     expect(isThematicBreak(line)).toBe(false)
+  })
+})
+
+// ── closesMathBlock ──────────────────────────────────────────────
+
+describe("closesMathBlock", () => {
+  it.each([
+    { label: "a run as long as the opener's", line: "$$", openerRunLength: 2 },
+    { label: "a run longer than the opener's", line: "$$$", openerRunLength: 2 },
+    { label: "an indented run", line: "    $$", openerRunLength: 2 },
+    { label: "a run after text", line: "mc^2 $$", openerRunLength: 2 },
+    { label: "a run with spaces after it", line: "$$  ", openerRunLength: 2 },
+  ])("closes the block on $label", ({ line, openerRunLength }) => {
+    expect(closesMathBlock(line, openerRunLength)).toBe(true)
+  })
+
+  it.each([
+    { label: "a run shorter than the opener's", line: "$$", openerRunLength: 3 },
+    { label: "a run with another $ before it", line: "$ $$", openerRunLength: 2 },
+    { label: "a run with text after it", line: "$$ x", openerRunLength: 2 },
+    { label: "a run with a tab after it", line: "$$\t", openerRunLength: 2 },
+    { label: "a line with no $", line: "mc^2", openerRunLength: 2 },
+    { label: "an empty line", line: "", openerRunLength: 2 },
+  ])("keeps the block open on $label", ({ line, openerRunLength }) => {
+    expect(closesMathBlock(line, openerRunLength)).toBe(false)
   })
 })
 

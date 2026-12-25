@@ -303,22 +303,32 @@ describe("parseHeadings", () => {
       expected: ["## Title"],
     },
     {
+      label: "a heading with an underline of two hyphens between two $$ lines",
+      lines: ["$$", "Title", "--", "text", "$$"],
+      expected: ["## Title"],
+    },
+    {
+      label: "a heading above a single hyphen, between two lines with one $ each",
+      lines: ["$5 fee", "Title", "-", "or 6$"],
+      expected: ["## Title"],
+    },
+    {
       label: "a heading above a single hyphen, below a $$ that never closes",
       lines: ["$$ cheap", "Title", "-", "text"],
       expected: ["## Title"],
     },
     {
-      label: "a line above a single equals sign, with a blank line below the $$",
+      label: "a heading above a single equals sign, with a blank line below the $$",
       lines: ["$$", "", "Title", "=", "text", "$$"],
       expected: ["# Title"],
     },
     {
-      label: "a line above a single equals sign, with a code block below the $$",
+      label: "a heading above a single equals sign, with a code block below the $$",
       lines: ["$$", "```", "code", "```", "Title", "=", "text", "$$"],
       expected: ["# Title"],
     },
     {
-      label: "a line above a single equals sign, with a comment block below the $$",
+      label: "a heading above a single equals sign, with a comment block below the $$",
       lines: ["$$", "%%", "note", "%%", "Title", "=", "text", "$$"],
       expected: ["# Title"],
     },
@@ -394,7 +404,7 @@ describe("parseHeadings", () => {
     ])
   })
 
-  it("does not parse a setext underline with 4+ leading spaces", () => {
+  it("does not parse a setext underline indented by four spaces", () => {
     expect(parseHeadings(["Title", "    ==="])).toEqual([])
   })
 
