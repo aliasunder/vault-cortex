@@ -5110,6 +5110,19 @@ describe("readNoteOutline", () => {
     })
   })
 
+  it("matches a Greek prefix whose last capital sigma sits inside the heading's word", async () => {
+    await writeFile(join(vault, "greek.md"), "## ΚΟΣΜΟΣ\n\n## ΚΟΡΗ\n", "utf8")
+
+    expect(
+      await readNoteOutline({ vaultPath: vault, path: "greek.md", headingPrefix: "ΚΟΣ" }, logger),
+    ).toEqual({
+      ...(await getExpectedFileMetadata("greek.md")),
+      max_heading_level: 2,
+      headings_omitted: 1,
+      headings: [{ level: 2, text: "ΚΟΣΜΟΣ", bytes: Buffer.byteLength("## ΚΟΣΜΟΣ\n") }],
+    })
+  })
+
   it("lists a heading only when it passes both the depth and the prefix", async () => {
     // Depth 2 alone keeps "Notes", and the prefix alone keeps "Week 1 details"
     const body = "## Week 1\n\n### Week 1 details\n\n## Notes\n"

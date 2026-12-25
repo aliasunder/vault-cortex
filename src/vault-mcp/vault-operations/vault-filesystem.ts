@@ -816,9 +816,13 @@ const readNoteOutline = async (
   )
   const leadingContent = trimBlankEdgeLines(regionOutsideCallout).join("\n")
 
-  const lowercasePrefix = headingPrefix.toLowerCase()
+  // Lowercasing alone writes "Σ" as "ς" at the end of a word and "σ" inside it,
+  // so the prefix "ΚΟΣ" would miss the heading "ΚΟΣΜΟΣ". Uppercasing alone keeps
+  // "ẞ" apart from "ß".
+  const foldLetterCase = (text: string): string => text.toLowerCase().toUpperCase()
+  const foldedPrefix = foldLetterCase(headingPrefix)
   const listedHeadings = headings.filter((heading) => {
-    return heading.level <= headingDepth && heading.text.toLowerCase().startsWith(lowercasePrefix)
+    return heading.level <= headingDepth && foldLetterCase(heading.text).startsWith(foldedPrefix)
   })
   const headingsOmitted = headings.length - listedHeadings.length
   const maxHeadingLevel = headings.reduce((deepest, { level }) => Math.max(deepest, level), 0)
