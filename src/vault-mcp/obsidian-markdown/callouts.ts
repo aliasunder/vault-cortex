@@ -33,8 +33,10 @@ export type LeadingCalloutSpan = Readonly<{
 // ── Internal regexes ────────────────────────────────────────────
 
 /** Matches a callout opener line `> [!type] Title`: captures the type, an
- *  optional fold marker (+/-), and the (possibly empty) title. */
-const CALLOUT_OPENER_REGEX = /^>\s*\[!([A-Za-z][\w-]*)\]([+-]?)\s*(.*)$/
+ *  optional fold marker (+/-), and the (possibly empty) title. A title that is
+ *  not empty starts at a non-space character, so any line is read in linear
+ *  time. */
+const CALLOUT_OPENER_REGEX = /^>\s*\[!([A-Za-z][\w-]*)\]([+-]?)\s*((?:\S.*)?)$/
 
 /** Matches any blockquote/callout body line `> text` (one optional space). A
  *  blank line has no `>` and so does not match — it ends the callout body. */

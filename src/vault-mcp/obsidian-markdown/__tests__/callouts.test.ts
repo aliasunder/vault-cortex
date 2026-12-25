@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest"
 import { parseLeadingCallout, parseLeadingCalloutSpan } from "../callouts.js"
+import { assertLinearGrowth, measureCpuMedians, TIMING_FLOOR_MS } from "./helpers/linear-timing.js"
+
+/** U+2028, which a regular expression's `.` never matches. */
+const LINE_SEPARATOR = String.fromCodePoint(0x2028)
 
 describe("parseLeadingCallout", () => {
   it("parses a callout that is the first body line (before any heading)", () => {
@@ -170,6 +174,30 @@ describe("parseLeadingCallout", () => {
       title: "",
       body: "heads up",
     })
+  })
+
+  it("reads an opener with only spaces after the type as an empty title", () => {
+    const lines = ["> [!warning]   ", "> heads up"]
+    expect(parseLeadingCallout(lines)).toEqual({
+      type: "warning",
+      title: "",
+      body: "heads up",
+    })
+  })
+
+  it("reads an opener line in linear time", () => {
+    const sizes = [10_000, 20_000, 40_000]
+    const medians = measureCpuMedians({
+      sizes,
+      prepareRun: (size) => {
+        const lines = [`> [!note]${" ".repeat(size)}x${LINE_SEPARATOR}y`]
+        return () => {
+          expect(parseLeadingCallout(lines)).toBeNull()
+        }
+      },
+    })
+
+    assertLinearGrowth({ label: "callout opener", sizes, medians, floorMs: TIMING_FLOOR_MS })
   })
 
   it("stops the body at the first non-blockquote line", () => {
