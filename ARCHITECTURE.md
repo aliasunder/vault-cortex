@@ -719,7 +719,7 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 **Index preload:** once the server listens, it reads the whole index file in the background (`search/index-preload.ts`), so the operating system holds the file in memory before the first search.
 
 - **Why:** a search reads the index synchronously on the server's one JavaScript thread, so while the index is only on disk, as after a host restart, one search makes every client wait for the disk.
-- **Limits:** a search that arrives before the preload finishes still reads the rest from disk, and so does a later one when the system has dropped the file from memory.
+- **Limits:** a search still waits for the disk when it arrives before the preload finishes, or after the system has dropped the file from memory.
 
 **Vector persistence:** vector tables survive restarts and rebuilds; only the source tables are reset. Pass 3 removes the chunks and vectors of deleted notes and files, then embeds only chunks whose content hash (SHA-256 of the chunk text) has no stored vector in the same note or file, so an edit near the top of a long note re-embeds only the chunks whose text changed. An embedding failure deletes no vectors: chunks embedded before it keep their new vectors and the rest keep their old ones until the next successful indexing.
 

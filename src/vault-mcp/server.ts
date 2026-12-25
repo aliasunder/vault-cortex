@@ -424,8 +424,9 @@ export const startServer = async (): Promise<void> => {
       // PDF text extraction for the rebuild and for held and live watcher changes waits for
       // this call, so it never delays listening.
       pdfExtractor.startIndexing()
-      // Not awaited, so requests are answered while it reads, and started here so it takes no disk
-      // time from the rebuild that listening waits for.
+      // The preload is not awaited, so requests are answered while it reads the file. It starts
+      // only here because listening waits for the rebuild, and an earlier start would compete with
+      // the rebuild for the disk.
       void preloadIndexFile({ indexDbPath: searchDbPath }, logger)
     })
     listeningServer.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS

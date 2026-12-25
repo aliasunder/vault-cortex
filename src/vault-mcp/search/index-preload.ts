@@ -1,8 +1,8 @@
 /** Reads the search index file into the operating system's file cache after startup.
  *
  *  A search reads its vectors through better-sqlite3, which runs on the server's one JavaScript
- *  thread. While the index is only on disk, as after a host restart or a large image pull, that
- *  read stops every client for as long as the disk takes. */
+ *  thread. While the index is only on disk, as after a host restart or after a Docker image pull
+ *  pushes it out of memory, that read makes every client wait for the disk. */
 
 import { open, read } from "node:fs"
 import { promisify } from "node:util"
@@ -25,10 +25,12 @@ export const preloadIndexFile = async (
   const preloadStart = performance.now()
 
   try {
-    // Never closed. The process holds SQLite's lock on this file, and closing any descriptor of a
-    // file drops every POSIX lock the process has on it, which can corrupt the index:
-    // https://www.sqlite.org/howtocorrupt.html#_posix_advisory_locks_canceled_by_a_separate_thread_doing_close_
-    // A FileHandle from node:fs/promises would be closed when it is garbage-collected.
+    // This descriptor stays open for the life of the process:
+    // - The process holds SQLite's lock on this file, and closing any descriptor of a file drops
+    //   every POSIX lock the process has on it, which can corrupt the index:
+    //   https://www.sqlite.org/howtocorrupt.html#_posix_advisory_locks_canceled_by_a_separate_thread_doing_close_
+    // - A FileHandle from node:fs/promises can't stand in for the descriptor, because Node closes
+    //   one and throws an uncaught error when it is garbage-collected.
     const indexFileDescriptor = await openFile(indexDbPath, "r")
     const readBuffer = Buffer.allocUnsafe(READ_BUFFER_BYTES)
     // Both change with each read: the loop ends at the first read that returns nothing.
@@ -36,13 +38,7 @@ export const preloadIndexFile = async (
     let lastBytesRead: number
 
     do {
-      const { bytesRead } = await readFromFile(
-        indexFileDescriptor,
-        readBuffer,
-        0,
-        READ_BUFFER_BYTES,
-        null,
-      )
+      const { bytesRead } = await readFromFile(indexFileDescriptor, { buffer: readBuffer })
       lastBytesRead = bytesRead
       totalBytesRead += bytesRead
     } while (lastBytesRead > 0)

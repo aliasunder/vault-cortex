@@ -9,7 +9,7 @@ import {
   startServer,
 } from "../server.js"
 import { createBodyTagParser } from "../search/body-tag-parser.js"
-import { createPdfExtractor } from "../vault-operations/pdf-extractor.js"
+import { createPdfExtractor, type PdfExtractor } from "../vault-operations/pdf-extractor.js"
 import { watchVaultAndBuildIndex } from "../search/file-watcher.js"
 import { preloadIndexFile } from "../search/index-preload.js"
 import { createSearchModels } from "../search/search-models.js"
@@ -28,6 +28,8 @@ describe("startServer", () => {
     const vaultPath = await mkdtemp(join(tmpdir(), "server-startup-"))
     onTestFinished(async () => {
       vi.unstubAllEnvs()
+      // restoreAllMocks keeps the results a test set on the mocked modules, so they are reset first.
+      vi.resetAllMocks()
       vi.restoreAllMocks()
       await rm(vaultPath, { recursive: true, force: true })
     })
@@ -40,18 +42,21 @@ describe("startServer", () => {
     return vaultPath
   }
 
+  /** A PDF extractor that does nothing, closed by the given function. */
+  const stubPdfExtractor = (close: PdfExtractor["close"]): PdfExtractor => ({
+    close,
+    extractForIndex: vi.fn(),
+    readText: vi.fn(),
+    renderPages: vi.fn(),
+    fitImage: vi.fn(),
+    startIndexing: vi.fn(),
+  })
+
   it("installs the SIGTERM handler before the index rebuild, and a SIGTERM then closes the child and exits 0", async () => {
     await stubStartupEnvironment()
     const pdfClose = vi.fn(async () => undefined)
     const parserClose = vi.fn(async () => undefined)
-    vi.mocked(createPdfExtractor).mockReturnValue({
-      close: pdfClose,
-      extractForIndex: vi.fn(),
-      readText: vi.fn(),
-      renderPages: vi.fn(),
-      fitImage: vi.fn(),
-      startIndexing: vi.fn(),
-    })
+    vi.mocked(createPdfExtractor).mockReturnValue(stubPdfExtractor(pdfClose))
     vi.mocked(createBodyTagParser).mockReturnValue({ close: parserClose, parse: vi.fn() })
     // The rebuild never finishes, so the signal arrives before any HTTP server exists.
     vi.mocked(watchVaultAndBuildIndex).mockReturnValue(new Promise(() => undefined))
@@ -91,14 +96,7 @@ describe("startServer", () => {
     const parserClose = vi.fn(async () => {
       throw new Error("parser close failed", { cause: new Error("worker termination failed") })
     })
-    vi.mocked(createPdfExtractor).mockReturnValue({
-      close: pdfClose,
-      extractForIndex: vi.fn(),
-      readText: vi.fn(),
-      renderPages: vi.fn(),
-      fitImage: vi.fn(),
-      startIndexing: vi.fn(),
-    })
+    vi.mocked(createPdfExtractor).mockReturnValue(stubPdfExtractor(pdfClose))
     vi.mocked(createBodyTagParser).mockReturnValue({ close: parserClose, parse: vi.fn() })
     vi.mocked(watchVaultAndBuildIndex).mockRejectedValue(startupError)
     vi.spyOn(process, "once").mockReturnValue(process)
@@ -120,20 +118,13 @@ describe("startServer", () => {
     })
   })
 
-  it("reads the index file only once it listens, and answers requests while the read is unfinished", async () => {
+  it("starts reading the index file only after it listens, and answers requests before the read ends", async () => {
     const dataFolder = await stubStartupEnvironment()
     const port = await freePort()
     vi.stubEnv("PORT", String(port))
     // A read-only server starts none of the trash bookkeeping, which this test does not stop.
     vi.stubEnv("READONLY_MODE", "true")
-    vi.mocked(createPdfExtractor).mockReturnValue({
-      close: vi.fn(async () => undefined),
-      extractForIndex: vi.fn(),
-      readText: vi.fn(),
-      renderPages: vi.fn(),
-      fitImage: vi.fn(),
-      startIndexing: vi.fn(),
-    })
+    vi.mocked(createPdfExtractor).mockReturnValue(stubPdfExtractor(vi.fn(async () => undefined)))
     vi.mocked(createBodyTagParser).mockReturnValue({
       close: vi.fn(async () => undefined),
       parse: vi.fn(),
@@ -161,6 +152,18 @@ describe("startServer", () => {
     })
 
     await startServer()
+    const stopServer = await sigtermHandler.promise
+    // Runs before the cleanup that restores the mocks and removes the folder, and also when an
+    // assertion below fails.
+    onTestFinished(async () => {
+      // As in the SIGTERM test above, the fake clock drops the handler's 10 s force-exit timer
+      // before the real process.exit comes back.
+      vi.useFakeTimers()
+      stopServer()
+      await vi.waitFor(() => expect(exitSpy).toHaveBeenCalledExactlyOnceWith(0))
+      vi.clearAllTimers()
+      vi.useRealTimers()
+    })
     await vi.waitFor(() => expect(preloadIndexFile).toHaveBeenCalledTimes(1))
     const response = await fetch(`http://127.0.0.1:${port}/healthz`)
 
@@ -170,11 +173,6 @@ describe("startServer", () => {
       { indexDbPath: join(dataFolder, "search.db") },
       logger,
     )
-
-    // Stops the listening server before the test's folder is removed.
-    const stopServer = await sigtermHandler.promise
-    stopServer()
-    await vi.waitFor(() => expect(exitSpy).toHaveBeenCalledExactlyOnceWith(0))
   })
 
   describe("search model settings", () => {
