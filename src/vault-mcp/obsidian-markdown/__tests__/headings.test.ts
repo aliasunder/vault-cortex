@@ -308,11 +308,6 @@ describe("parseHeadings", () => {
       expected: ["## Title"],
     },
     {
-      label: "a - heading between lines with one $",
-      lines: ["$5 fee", "Title", "-", "or 6$"],
-      expected: ["## Title"],
-    },
-    {
       label: "a - heading below an unclosed $$",
       lines: ["$$ cheap", "Title", "-", "text"],
       expected: ["## Title"],
@@ -337,6 +332,12 @@ describe("parseHeadings", () => {
     expect(headings.map((heading) => `${"#".repeat(heading.level)} ${heading.text}`)).toEqual(
       expected,
     )
+  })
+
+  it("keeps a - heading between lines with one $ each, unlike Obsidian", () => {
+    expect(parseHeadings(["$5 fee", "Title", "-", "or 6$"])).toEqual([
+      { text: "Title", level: 2, startLine: 1, bodyStartLine: 3, bodyEndLine: 4 },
+    ])
   })
 
   it("parses a single-character = underline as H1", () => {
