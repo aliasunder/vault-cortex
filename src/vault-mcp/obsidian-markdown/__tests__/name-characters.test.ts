@@ -7,7 +7,7 @@ import {
 } from "../../../__tests__/helpers/new-name-messages.js"
 import { assertNewNameCharactersAllowed, describeNewNameLimits } from "../name-characters.js"
 
-/** Names every device can store and every link can write. */
+/** Names that are allowed and get no advisory. */
 const PLAIN_NAMES = [
   { label: "a plain name", name: "Meeting notes.md" },
   { label: "accents and other scripts", name: "Résumé 会議 Ωμέγα.md" },
