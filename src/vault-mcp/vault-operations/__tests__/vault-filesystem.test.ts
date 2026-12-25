@@ -1938,26 +1938,6 @@ describe("writeNote", () => {
     expect(await readdir(vault)).toEqual([])
   })
 
-  it("creates no folder for a new note whose body is refused", async () => {
-    const refusal = await captureRejection(
-      writeNote(
-        {
-          vaultPath: vault,
-          path: "New/Folder/plan.md",
-          body: "---\n\nSome text\n\n---\n",
-          windowsBindMount: false,
-        },
-        logger,
-      ),
-    )
-
-    expect(describeOutputRefusal(refusal)).toEqual({
-      message: `the note would open with a properties block the server cannot keep: ${SINGLE_VALUE_MESSAGE}`,
-      causeIsBlockRefusal: true,
-    })
-    expect(await readdir(vault)).toEqual([])
-  })
-
   it("replaces an existing note whose name holds a colon and a pipe, with no advisory", async () => {
     await writeFile(join(vault, "Q: A | B.md"), "first\n", "utf8")
 
@@ -1974,6 +1954,27 @@ describe("writeNote", () => {
 
     expect(result).toEqual({ advisories: [] })
     expect(await readFile(join(vault, "Q: A | B.md"), "utf8")).toBe("second\n")
+  })
+
+  it("checks the names before it reads the note it overwrites", async () => {
+    await writeFile(join(vault, "plan.md"), "first\n", "utf8")
+    vi.mocked(mkdir).mockClear()
+    vi.mocked(readFile).mockClear()
+
+    await writeNote(
+      {
+        vaultPath: vault,
+        path: "plan.md",
+        body: "second\n",
+        overwrite: true,
+        windowsBindMount: false,
+      },
+      logger,
+    )
+
+    // The shared name check ends by creating the note's missing folders
+    expect(mkdir).toHaveBeenCalledBefore(vi.mocked(readFile))
+    expect(await readFile(join(vault, "plan.md"), "utf8")).toBe("second\n")
   })
 
   it("creates a note in an existing folder whose name holds a colon and a hash", async () => {

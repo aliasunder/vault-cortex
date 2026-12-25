@@ -930,8 +930,6 @@ const placeFileBytes = async (
 
 /** What both commits take. */
 type CommitParams = {
-  vaultPath: string
-  oldFullPath: string
   newFullPath: string
   oldPath: string
   newPath: string
@@ -950,7 +948,10 @@ type CommitParams = {
  *    overwritten.
  *  Returns how many of the note's own links it rewrote, or 0 for a file. No note
  *  or file is written when it throws. */
-const commitDestination = async (params: CommitParams, logger: Logger): Promise<number> => {
+const commitDestination = async (
+  params: CommitParams & { oldFullPath: string },
+  logger: Logger,
+): Promise<number> => {
   const { oldFullPath, newFullPath, oldPath, newPath, moved, hardLinksSupported } = params
 
   try {
@@ -994,7 +995,7 @@ const commitDestination = async (params: CommitParams, logger: Logger): Promise<
  *  many of the note's own links it rewrote. */
 const commitLetterCaseRename = async (
   params: CommitParams &
-    Pick<MoveParams, "syncClient"> & {
+    Pick<MoveParams, "vaultPath" | "syncClient"> & {
       rewriteMovedNote: (rawContent: string) => ReturnType<typeof rewriteNoteContent>
     },
   logger: Logger,
@@ -1619,13 +1620,13 @@ const moveNoteOrFile = async (
           vaultPath,
           fullPath: newFullPath,
           sourcePath: listedOldPath,
-          // The old name is the one sibling the new name may collide with,
-          // because a letter-case rename takes it away.
+          // The old name is the one sibling a letter-case rename may collide
+          // with, because the rename takes it away. On any other move, a
+          // sibling with that name is another note or file.
           ignoredSiblingName: isLetterCaseRename ? posix.basename(listedOldPath) : undefined,
         })
+
         const commitParams: CommitParams = {
-          vaultPath,
-          oldFullPath,
           newFullPath,
           oldPath: listedOldPath,
           newPath,
@@ -1635,10 +1636,10 @@ const moveNoteOrFile = async (
 
         const movedLinksRewritten = isLetterCaseRename
           ? await commitLetterCaseRename(
-              { ...commitParams, syncClient: params.syncClient, rewriteMovedNote },
+              { ...commitParams, vaultPath, syncClient: params.syncClient, rewriteMovedNote },
               logger,
             )
-          : await commitDestination(commitParams, logger)
+          : await commitDestination({ ...commitParams, oldFullPath }, logger)
 
         /** The rewrite of a source's text as it is now. A letter-case rename
          *  waits for seconds, and Obsidian or its Sync client can save the

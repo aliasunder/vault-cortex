@@ -738,6 +738,9 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     }
 
     try {
+      // The returned advisories go unused, because they can name the memory
+      // folder, a server setting the caller can't change. The tool layer
+      // describes the file's own name.
       await checkNewNamesAndCreateParents({
         vaultPath: params.vaultPath,
         fullPath: filePath,

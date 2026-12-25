@@ -452,6 +452,7 @@ export const checkNewNamesAndCreateParents = async (params: {
         `EEXIST: a device that ignores letter case can't keep "${collision.newPath}" apart from the existing "${collision.existingPath}"; use that spelling, or a name that differs in more than letter case`,
       )
     }
+
     const newNames = listNewNames(storedPath)
     assertNewNameCharactersAllowed({ newNames, sourcePath })
     await mkdir(dirname(fullPath), { recursive: true })
@@ -956,9 +957,16 @@ const writeNote = async (
   const fullPath = resolveSafePath(params.vaultPath, params.path)
   const noteExistsMessage = `note already exists: "${params.path}"`
   return withExclusiveFileLock(fullPath, async () => {
-    // Runs before the read, so a path that opens a hidden note is refused as
-    // hidden, not as a note that already exists
+    // The hidden check runs first, so a refused path creates no folders
     await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
+
+    // Runs before the read below, because an edit that Obsidian Sync delivers
+    // between the read and the save is lost
+    const advisories = await checkNewNamesAndCreateParents({
+      vaultPath: params.vaultPath,
+      fullPath,
+    })
+
     const existing = await readFileOrNull(fullPath)
 
     if (existing !== null && !params.overwrite) throw new Error(noteExistsMessage)
@@ -981,13 +989,6 @@ const writeNote = async (
       newNoteProperties: params.newNoteProperties,
     })
     const serialized = serializeNote(existing, params.body, properties)
-
-    // Creates the folders only once the body is accepted, so a refused body
-    // leaves no empty folder behind.
-    const advisories = await checkNewNamesAndCreateParents({
-      vaultPath: params.vaultPath,
-      fullPath,
-    })
 
     if (existing === null) {
       try {
