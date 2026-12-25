@@ -473,6 +473,19 @@ const resolveNoteTitle = (params: {
   return isString(frontmatter.title) ? frontmatter.title : basename(notePath, ".md")
 }
 
+/** Matches the space between a full date and HH:MM. Templater writes created dates as
+ *  `2024-03-02 10:00` by default, and Obsidian reads that form as a date. */
+const DATE_TIME_SPACE_PATTERN = /(?<=^\d{4}-\d{2}-\d{2}) (?=\d{2}:\d{2})/
+
+/** The note's `created` property in ISO form, or null when it is missing or not a date.
+ *  A note with a null created date never matches a created filter. */
+const resolveCreatedDate = (frontmatter: Record<string, unknown>): string | null => {
+  if (!isString(frontmatter.created)) return null
+
+  // toISO() returns null for text Luxon cannot parse
+  return DateTime.fromISO(frontmatter.created.replace(DATE_TIME_SPACE_PATTERN, "T")).toISO()
+}
+
 // ── File content statements ─────────────────────────────────────
 
 /** Rowids file_content_deep_fts sets aside for one file: part n of the file whose search row has
@@ -2101,9 +2114,7 @@ export const createSearchIndex = (
       // Metadata reports the top-level folder; folder filters use the full note path.
       folder: filePath.includes("/") ? filePath.split("/")[0] : "",
       type: isString(frontmatter.type) ? frontmatter.type : null,
-      // toISO() returns null for a value Luxon cannot parse, so such a note
-      // has no created date and never matches a created filter
-      created: isString(frontmatter.created) ? DateTime.fromISO(frontmatter.created).toISO() : null,
+      created: resolveCreatedDate(frontmatter),
       mtime: fileStat.mtimeMs,
       properties: JSON.stringify(frontmatter),
       leading_callout: leadingCallout ? JSON.stringify(leadingCallout) : null,

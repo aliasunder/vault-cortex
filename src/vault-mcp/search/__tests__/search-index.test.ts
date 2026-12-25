@@ -1184,6 +1184,43 @@ describe("upsertNote", () => {
     expect(results.map((result) => result.folder)).toEqual(["About Me"])
   })
 
+  it("reads a created value with a space before the time as that date and time", () => {
+    index.upsertNote(
+      withBodyTags({
+        filePath: "spaced.md",
+        rawContent: "---\ncreated: 2026-01-15 10:30\n---\nbody\n",
+        fileStat: testStat(1000),
+      }),
+      logger,
+    )
+
+    const notes = index.recentNotes({}, logger)
+    expect(notes.map((note) => note.created)).toEqual([
+      DateTime.fromISO("2026-01-15T10:30").toISO(),
+    ])
+  })
+
+  it.each([
+    { label: "a range of years", created: "1950-60" },
+    { label: "a day the calendar lacks", created: "2026-02-30 10:00" },
+    { label: "a space before the offset", created: "2026-01-15 10:30:00 -0500" },
+    { label: "a comma before the time", created: "2026-01-15, 10:30" },
+  ])("stores created as null for $label", ({ created }) => {
+    index.upsertNote(
+      withBodyTags({
+        filePath: "unread.md",
+        rawContent: `---\ncreated: ${created}\n---\nbody\n`,
+        fileStat: testStat(1000),
+      }),
+      logger,
+    )
+
+    const notes = index.recentNotes({}, logger)
+    expect(notes.map((note) => ({ path: note.path, created: note.created }))).toEqual([
+      { path: "unread.md", created: null },
+    ])
+  })
+
   it("stores created as null when the frontmatter value is not an ISO date", () => {
     index.upsertNote(
       withBodyTags({
@@ -3094,6 +3131,24 @@ describe("recentNotes", () => {
   it("sorts by created date", () => {
     const results = index.recentNotes({ sort_by: "created" }, logger)
     expect(results.map((result) => result.path)).toEqual(["new.md", "old.md", "no-created.md"])
+  })
+
+  it("sorts a created value with a space before the time among the other dates", () => {
+    index.upsertNote(
+      withBodyTags({
+        filePath: "spaced.md",
+        rawContent: "---\ncreated: 2025-06-01 10:00\n---\nspaced\n",
+        fileStat: testStat(500),
+      }),
+      logger,
+    )
+    const results = index.recentNotes({ sort_by: "created" }, logger)
+    expect(results.map((result) => result.path)).toEqual([
+      "new.md",
+      "spaced.md",
+      "old.md",
+      "no-created.md",
+    ])
   })
 
   it("puts nulls last for created sort", () => {
@@ -11245,6 +11300,31 @@ Shared datefilter content for boundary tests.
       logger,
     )
     expect(results.map((result) => result.path)).toEqual(["timed.md"])
+  })
+
+  it("created.on matches a created value with a space before the time", () => {
+    const dateIndex = createSearchIndex(":memory:")
+    dateIndex.upsertNote(
+      withBodyTags({
+        filePath: "spaced.md",
+        rawContent: noteCreatedOn("2026-03-10 23:45"),
+        fileStat: testStat(1000),
+      }),
+      logger,
+    )
+    dateIndex.upsertNote(
+      withBodyTags({
+        filePath: "next-day.md",
+        rawContent: noteCreatedOn("2026-03-11 00:15"),
+        fileStat: testStat(1000),
+      }),
+      logger,
+    )
+    const results = dateIndex.fullTextSearch(
+      { query: "datefilter", filters: { created: { on: "2026-03-10" } } },
+      logger,
+    )
+    expect(results.map((result) => result.path)).toEqual(["spaced.md"])
   })
 
   it("rejects a malformed created date with remediation text", () => {
