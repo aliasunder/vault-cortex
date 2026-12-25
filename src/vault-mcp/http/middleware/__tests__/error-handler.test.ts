@@ -3,6 +3,7 @@ import type { Request, Response, NextFunction } from "express"
 import { createClientIpResolver } from "../../client-ip.js"
 import { createErrorHandler } from "../error-handler.js"
 import { logger } from "../../../../logger.js"
+import { ISO_TIMESTAMP_PATTERN } from "../../../../__tests__/helpers/iso-timestamp-pattern.js"
 
 const IGNORE_FORWARDED_HEADER = 0
 
@@ -119,7 +120,7 @@ describe("createErrorHandler", () => {
     expect(resJson).toHaveBeenCalledWith({ error: message })
     expect(records).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "request_body_rejected",
@@ -156,7 +157,7 @@ describe("createErrorHandler", () => {
 
     expect(records).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "error",
         name: "vault-cortex",
         message: "unhandled_error",

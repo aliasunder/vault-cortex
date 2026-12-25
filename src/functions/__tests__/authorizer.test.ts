@@ -5,6 +5,7 @@ import type { APIGatewayRequestAuthorizerEventV2 } from "aws-lambda"
 import { signJwt } from "../../jwt.js"
 import { logger } from "../../logger.js"
 import { readSstConfigLines } from "../../../scripts/__tests__/helpers/sst-config-lines.js"
+import { ISO_TIMESTAMP_PATTERN } from "../../__tests__/helpers/iso-timestamp-pattern.js"
 
 const SECRET = "test-lambda-secret"
 const PUBLIC_URL = "https://mcp.example.com"
@@ -105,7 +106,7 @@ describe("authorizer handler", () => {
     expect(result).toEqual({ isAuthorized: true })
     expect(records).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "info",
         name: "vault-cortex",
         message: "auth_success",

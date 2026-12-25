@@ -43,6 +43,7 @@ import {
 import type { TestProtocolVersion } from "./test-harness.js"
 import { createSyncClientDb } from "../helpers/sync-client-db.js"
 import { MINIMAL_PDF_TEXT, ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
+import { ISO_TIMESTAMP_PATTERN } from "../helpers/iso-timestamp-pattern.js"
 import { buildMinimalPdf } from "../../vault-mcp/obsidian-markdown/__tests__/pdf-fixture.js"
 
 vi.setConfig({ testTimeout: 15_000 })
@@ -2013,7 +2014,7 @@ describe("HOST unset", () => {
     const startedLog: unknown = JSON.parse(startedLine ?? "{}")
 
     expect(startedLog).toEqual({
-      timestamp: expect.any(String),
+      timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
       level: "info",
       name: "vault-cortex",
       message: "server started",
@@ -2997,7 +2998,7 @@ describe("boot rejection", () => {
 
     expect(exitCode).toBe(1)
     expect(errorLog).toEqual({
-      timestamp: expect.any(String),
+      timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
       level: "error",
       name: "vault-cortex",
       message: "failed to start server",

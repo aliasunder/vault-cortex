@@ -16,6 +16,7 @@ import { tmpdir } from "node:os"
 import { DateTime, Settings } from "luxon"
 import { findSourceMap } from "node:module"
 import { createFileSinkExtension, pruneOldLogFiles, logger, resolveLogDir } from "../logger.js"
+import { ISO_TIMESTAMP_PATTERN } from "./helpers/iso-timestamp-pattern.js"
 
 vi.mock("node:module", { spy: true })
 vi.mock("node:fs", { spy: true })
@@ -43,7 +44,7 @@ const importFileLogger = async (logDir: string, level = "info") => {
 }
 
 const expectedConsoleRecord = (message: string, data: Record<string, unknown> = {}) => ({
-  timestamp: expect.any(String),
+  timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
   level: "info",
   name: "vault-cortex",
   message,
@@ -52,7 +53,7 @@ const expectedConsoleRecord = (message: string, data: Record<string, unknown> = 
 })
 
 const expectedStoppedRecord = (error: string) => ({
-  timestamp: expect.any(String),
+  timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
   level: "warn",
   name: "vault-cortex",
   message: "file_logging_stopped",
@@ -334,7 +335,9 @@ describe("createFileSinkExtension", () => {
       maxDailyBytes,
     }
     const notices = records()
-    expect(notices).toEqual([{ ...expectedNotice, timestamp: expect.any(String) }])
+    expect(notices).toEqual([
+      { ...expectedNotice, timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN) },
+    ])
     expect(readFileSync(join(logDir, `vault-mcp-${DateTime.now().toISODate()}.log`), "utf8")).toBe(
       line + JSON.stringify(notices[0]) + "\n",
     )
@@ -352,7 +355,7 @@ describe("createFileSinkExtension", () => {
 
     expect(records()).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "file_log_daily_limit_reached",
@@ -378,7 +381,7 @@ describe("createFileSinkExtension", () => {
 
     expect(records()).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "file_log_daily_limit_reached",
@@ -406,7 +409,7 @@ describe("createFileSinkExtension", () => {
 
     expect(records()).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "file_log_daily_limit_reached",
@@ -440,14 +443,14 @@ describe("createFileSinkExtension", () => {
 
     expect(records()).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "file_log_daily_limit_reached",
         maxDailyBytes: 10_000,
       },
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "file_log_daily_limit_reached",
@@ -477,7 +480,7 @@ describe("createFileSinkExtension", () => {
 
     expect(records()).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "file_log_daily_limit_reached",
@@ -502,7 +505,7 @@ describe("createFileSinkExtension", () => {
 
     expect(records()).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "invalid_file_log_daily_limit_notice",
@@ -543,7 +546,7 @@ describe("createFileSinkExtension", () => {
     expect(records()).toEqual([
       expectedConsoleRecord(message),
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "file_log_daily_limit_reached",
@@ -559,7 +562,7 @@ describe("createFileSinkExtension", () => {
     expect(records()).toEqual([
       expectedConsoleRecord(message),
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "file_log_daily_limit_reached",
@@ -641,7 +644,7 @@ describe("createFileSinkExtension", () => {
 
     expect(records()).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "file_log_daily_limit_reached",
@@ -784,14 +787,14 @@ describe("LOG_MAX_DAILY_MB", () => {
     fileLogger.info(message)
 
     const expectedWarning = {
-      timestamp: expect.any(String),
+      timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
       level: "warn",
       name: "vault-cortex",
       message: "invalid LOG_MAX_DAILY_MB; using default",
       maxDailyMb: 25,
     }
     const expectedNotice = {
-      timestamp: expect.any(String),
+      timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
       level: "warn",
       name: "vault-cortex",
       message: "file_log_daily_limit_reached",
@@ -854,7 +857,7 @@ describe("LOG_MAX_DAILY_MB", () => {
 
     expect(records()).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "invalid LOG_MAX_DAILY_MB; using default",
@@ -894,7 +897,7 @@ describe("LOG_MAX_DAILY_MB", () => {
     fileLogger.child({ component: "child" }).info("still on console")
 
     const notice = {
-      timestamp: expect.any(String),
+      timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
       level: "warn",
       name: "vault-cortex",
       message: "file_log_daily_limit_reached",
@@ -1157,7 +1160,7 @@ describe("source location resolution", () => {
 
     expect(emittedLines()).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "debug",
         name: "vault-cortex",
         message: "debug message",
