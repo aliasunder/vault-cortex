@@ -185,6 +185,7 @@ describe("createSearchRetrievalHost", () => {
     await indexNote(index, toQuietNote("Before the write"))
     const host = createTestHost(indexDbPath)
     const params = await toRetrievalParams(SLOW_SEARCH)
+    const quickFilters = { tags: [SLOW_SEARCH_LAST_TAG] }
     const writer = openIndexDatabase(indexDbPath)
     writer.pragma("busy_timeout = 0")
     const readQuietTitle = ({ candidates }: SearchRetrieval): string | undefined => {
@@ -200,6 +201,8 @@ describe("createSearchRetrievalHost", () => {
       return checkpoint?.busy === 1
     }
 
+    // Starts the worker first, because it also reads the index file while it prepares its statements
+    await host.retrieve({ ...params, filters: quickFilters }, logger)
     const slowSearch = host.retrieve(params, logger)
     await vi.waitFor(() => expect(isReadInProgress()).toBe(true), { timeout: 10_000, interval: 5 })
     index.upsertNote(
@@ -213,7 +216,6 @@ describe("createSearchRetrievalHost", () => {
     const duringWrite = await slowSearch
 
     expect(isReadInProgress()).toBe(false)
-    const quickFilters = { tags: [SLOW_SEARCH_LAST_TAG] }
     const afterWrite = await host.retrieve({ ...params, filters: quickFilters }, logger)
     expect([duringWrite, afterWrite].map(readQuietTitle)).toEqual([
       "Before the write",
