@@ -3426,6 +3426,25 @@ describe("moveNote — guards", () => {
     expect(await readNote("Hub.md")).toBe("Links [[foo]].\n")
   })
 
+  it("leaves / and ../ links that already write the new casing, and rewrites the ones that do not", async () => {
+    const { vault, writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Foo.md", "# Foo\n")
+    await writeFixture("A/Hub.md", "[[/foo]] [[../foo]] [[../../foo]], [[/Foo]] [[../FOO]]\n")
+    stubLetterCaseRename(vault)
+
+    const result = await moveNote({ oldPath: "Foo.md", newPath: "foo.md" })
+
+    expect(await readNote("A/Hub.md")).toBe(
+      "[[/foo]] [[../foo]] [[../../foo]], [[foo]] [[../foo]]\n",
+    )
+    expect(result).toEqual({
+      moved_to: "foo.md",
+      links_updated: 2,
+      updated_notes: ["A/Hub.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
   it("keeps an edit the renamed note gets during the wait of a letter-case rename", async () => {
     const { vault, writeFixture, moveNote, readNote } = setupVault()
     // The self-link makes the rename save the note's text again
@@ -6575,7 +6594,7 @@ describe("links that write where their path starts", () => {
   it.each([
     {
       label: "a path from the vault root",
-      source: "Hub.md",
+      source: "A/Hub.md",
       written: "[[/folder/Old]] and [x](/folder/Old.md)\n",
       expected: "[[folder/New]] and [x](folder/New.md)\n",
     },
@@ -6617,27 +6636,6 @@ describe("links that write where their path starts", () => {
       moved_to: "Archive/Old.md",
       links_updated: 2,
       updated_notes: ["A/Hub.md", "Hub.md"],
-      pruned_empty_folders: 0,
-    })
-  })
-
-  it("stay as written after a rename only when they already write the new name in its letter case", async () => {
-    const { writeFixture, moveNote, readNote } = setupVault()
-    await writeFixture("Notes/Foo.md", "# Foo\n")
-    await writeFixture(
-      "A/Hub.md",
-      "[[/Notes/bar]] [[../Notes/bar]] [[/Notes/Foo]] [[../Notes/FOO]]\n",
-    )
-
-    const result = await moveNote({ oldPath: "Notes/Foo.md", newPath: "Notes/bar.md" })
-
-    expect(await readNote("A/Hub.md")).toBe(
-      "[[/Notes/bar]] [[../Notes/bar]] [[Notes/bar]] [[../Notes/bar]]\n",
-    )
-    expect(result).toEqual({
-      moved_to: "Notes/bar.md",
-      links_updated: 2,
-      updated_notes: ["A/Hub.md"],
       pruned_empty_folders: 0,
     })
   })

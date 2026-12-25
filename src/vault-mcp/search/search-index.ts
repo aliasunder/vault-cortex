@@ -357,7 +357,7 @@ export type OutgoingLinkEntry = {
 //   4. Each link re-resolves from its text when the files it could name change:
 //      - adding a file new to the index re-resolves the links whose name
 //        matches it, covering Obsidian's "link first, create later" workflow
-//        and a shorter path that now wins the name;
+//        and a file that now ranks before the one a link reached;
 //      - removing a file re-resolves the links that pointed at it.
 //      A rename therefore ends where a rebuild would put each link, whichever
 //      of its two events arrives first.
@@ -1632,7 +1632,7 @@ export const createSearchIndex = (
   const reResolveLinks = (storedLinks: readonly StoredLink[]): void => {
     if (storedLinks.length === 0) return
 
-    // Only the relative tiers read a link's source, and only its folder, so one
+    // The resolver reads only the folder of a link's source, so one
     // answer serves every link with the same text from the same folder.
     const resolvedTargets = new Map<string, string>()
     for (const { source, target, linkText } of storedLinks) {
