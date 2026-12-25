@@ -4,7 +4,7 @@ import { promisify } from "node:util"
 import type { Worker } from "node:worker_threads"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { latestWorker } from "../../__tests__/helpers/latest-worker.js"
-import { createRestartableWorker } from "../restartable-worker.js"
+import { createRestartableWorker, requestFromWorker } from "../restartable-worker.js"
 
 // Real workers throughout. The spy lets a test reach a worker that has not reported ready yet
 vi.mock("node:worker_threads", { spy: true })
@@ -143,5 +143,25 @@ describe("createRestartableWorker", () => {
     )
 
     expect(stdout).toBe("worker is idle\n")
+  })
+})
+
+describe("requestFromWorker", () => {
+  it("leaves no listener on the worker after a request that cannot be cloned", async () => {
+    const { getReadyWorker } = createTestWorker({ entry: ECHO_ENTRY })
+    const readyWorker = await getReadyWorker()
+    const countListeners = (): number[] => {
+      return ["message", "error", "exit"].map((eventName) => readyWorker.listenerCount(eventName))
+    }
+    const listenersBefore = countListeners()
+
+    const refusedRequest = requestFromWorker({
+      readyWorker,
+      request: () => "a function",
+      isReply: (message): message is unknown => Boolean(message),
+    })
+
+    await expect(refusedRequest).rejects.toMatchObject({ name: "DataCloneError" })
+    expect(countListeners()).toEqual(listenersBefore)
   })
 })

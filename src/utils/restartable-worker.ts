@@ -56,13 +56,17 @@ export const requestFromWorker = async <Reply>(params: {
   readyWorker.on("message", handleMessage)
   readyWorker.once("error", handleError)
   readyWorker.once("exit", handleExit)
-  readyWorker.postMessage(request)
 
-  const requestEnd = await ended
-  readyWorker.off("message", handleMessage)
-  readyWorker.off("error", handleError)
-  readyWorker.off("exit", handleExit)
-  return requestEnd
+  // postMessage throws when it cannot clone the request. The worker keeps running after that, so a
+  // listener left on it would stay for the worker's whole life.
+  try {
+    readyWorker.postMessage(request)
+    return await ended
+  } finally {
+    readyWorker.off("message", handleMessage)
+    readyWorker.off("error", handleError)
+    readyWorker.off("exit", handleExit)
+  }
 }
 
 /**
