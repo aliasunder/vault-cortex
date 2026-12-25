@@ -579,7 +579,7 @@ describe("registerTools", () => {
       })
     })
     expect(pagingEntries).toEqual([
-      "- text output too large — a text file, canvas, or PDF renders past the text output cap; page it with start_line and limit, or reduce limit when a single window overflows",
+      "- text output too large — page it with start_line and limit, or reduce limit when a single window overflows",
       "- start line past the end — the error states the total, so retry with a smaller start_line",
       "- line range is not available (start_line or limit on an image, or on a PDF read with raw: true), or raw source is not available for images — drop that input",
     ])
@@ -763,7 +763,7 @@ describe("sentences shared across sibling tools", () => {
     {
       label: "the daily-notes config error entry",
       sentence:
-        "- cannot read daily notes config — .obsidian/daily-notes.json names the protected daily notes folder; ask the vault's owner to repair it, or the server's operator to set DAILY_NOTES_FOLDER or PROTECTED_PATHS, then retry",
+        "- cannot read daily notes config — ask the vault's owner to repair .obsidian/daily-notes.json, or the server's operator to set DAILY_NOTES_FOLDER or PROTECTED_PATHS, then retry",
       tools: [
         TOOL_NAMES.VAULT_DELETE_NOTE,
         TOOL_NAMES.VAULT_MOVE_NOTE,
@@ -1717,10 +1717,10 @@ describe("vault_delete_note description reflects OBSIDIAN_SYNC", () => {
   ]
   const DELETE_FAILURE_ENTRIES = [
     "- cannot delete (other than a protected path) — the note stays put; ask the vault's owner to fix the cause (e.g. permissions), then retry",
-    "- filesystem error code, such as ENAMETOOLONG or EEXIST — the message says what to do; the note stays put",
+    "- filesystem error code, such as ENAMETOOLONG — the message says what to do; the note stays put",
   ]
   const DAILY_NOTES_CONFIG_ERROR_ENTRY =
-    "- cannot read daily notes config — .obsidian/daily-notes.json names the protected daily notes folder; ask the vault's owner to repair it, or the server's operator to set DAILY_NOTES_FOLDER or PROTECTED_PATHS, then retry"
+    "- cannot read daily notes config — ask the vault's owner to repair .obsidian/daily-notes.json, or the server's operator to set DAILY_NOTES_FOLDER or PROTECTED_PATHS, then retry"
 
   it("lists the trash-move and trash-setting errors when the server does not sync", () => {
     expect(deleteNoteErrors({})).toBe(
@@ -1728,7 +1728,7 @@ describe("vault_delete_note description reflects OBSIDIAN_SYNC", () => {
         "Errors:",
         ...PATH_AND_LOOKUP_ERROR_ENTRIES,
         "- cannot move to trash, 100 collisions in .trash/ — it holds this name and 100 numbered copies; ask the vault's owner to clear old copies, then retry",
-        "- cannot move to trash for another reason — the note stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry",
+        "- cannot move to trash (other than 100 collisions) — the note stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry",
         ...DELETE_FAILURE_ENTRIES,
         "- cannot read trash config — ask the vault's owner to repair .obsidian/app.json, then retry",
         DAILY_NOTES_CONFIG_ERROR_ENTRY,
@@ -4147,10 +4147,10 @@ describe("vault_delete_file description reflects OBSIDIAN_SYNC", () => {
   })
   const DELETE_FAILURE_ENTRIES = [
     "- cannot delete (other than a protected path) — the file stays put; ask the vault's owner to fix the cause (e.g. permissions), then retry",
-    "- filesystem error code, such as ENAMETOOLONG or EEXIST — the message says what to do; the file stays put",
+    "- filesystem error code, such as ENAMETOOLONG — the message says what to do; the file stays put",
   ]
   const DAILY_NOTES_CONFIG_ERROR_ENTRY =
-    "- cannot read daily notes config — .obsidian/daily-notes.json names the protected daily notes folder; ask the vault's owner to repair it, or the server's operator to set DAILY_NOTES_FOLDER or PROTECTED_PATHS, then retry"
+    "- cannot read daily notes config — ask the vault's owner to repair .obsidian/daily-notes.json, or the server's operator to set DAILY_NOTES_FOLDER or PROTECTED_PATHS, then retry"
 
   it("describes the Deleted files outcomes and the trash errors when the server does not sync", () => {
     expect(deleteFileOpener({})).toBe(
@@ -4161,7 +4161,7 @@ describe("vault_delete_file description reflects OBSIDIAN_SYNC", () => {
         "Errors:",
         ...PATH_AND_LOOKUP_ERROR_ENTRIES,
         "- cannot move to trash, 100 collisions in .trash/ — it holds this name and 100 numbered copies; ask the vault's owner to clear old copies, then retry",
-        "- cannot move to trash for another reason — the file stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry",
+        "- cannot move to trash (other than 100 collisions) — the file stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry",
         ...DELETE_FAILURE_ENTRIES,
         "- cannot read trash config — ask the vault's owner to repair .obsidian/app.json, then retry",
         DAILY_NOTES_CONFIG_ERROR_ENTRY,
@@ -4733,6 +4733,9 @@ describe("DISABLED_TOOLS", () => {
   })
 
   const SHARED_FILESYSTEM_ENTRY =
+    "- filesystem error code, such as ENAMETOOLONG — the message says what to do"
+  // A tool that can create a note, file or folder also names EEXIST
+  const SHARED_CREATE_FILESYSTEM_ENTRY =
     "- filesystem error code, such as ENAMETOOLONG or EEXIST — the message says what to do"
 
   // The rename remedy, and its gated vault_move_note name, now live in the
@@ -4753,13 +4756,13 @@ describe("DISABLED_TOOLS", () => {
       return findDescriptionLine({
         registeredCalls,
         toolName,
-        linePrefix: "- filesystem error code, such as ENAMETOOLONG or EEXIST",
+        linePrefix: "- filesystem error code, such as ENAMETOOLONG",
       })
     })
     expect(filesystemEntries).toEqual([
       SHARED_FILESYSTEM_ENTRY,
       SHARED_FILESYSTEM_ENTRY,
-      SHARED_FILESYSTEM_ENTRY,
+      SHARED_CREATE_FILESYSTEM_ENTRY,
       SHARED_FILESYSTEM_ENTRY,
     ])
   })
@@ -4767,15 +4770,15 @@ describe("DISABLED_TOOLS", () => {
   // The memory folder is protected from moves, so the memory tools say where
   // a shorter name is given
   it.each([
-    { toolName: TOOL_NAMES.VAULT_UPDATE_MEMORY },
-    { toolName: TOOL_NAMES.VAULT_DELETE_MEMORY },
-  ])("$toolName carries the shared filesystem Errors entry", ({ toolName }) => {
+    { toolName: TOOL_NAMES.VAULT_UPDATE_MEMORY, expectedEntry: SHARED_CREATE_FILESYSTEM_ENTRY },
+    { toolName: TOOL_NAMES.VAULT_DELETE_MEMORY, expectedEntry: SHARED_FILESYSTEM_ENTRY },
+  ])("$toolName carries the shared filesystem Errors entry", ({ toolName, expectedEntry }) => {
     const filesystemEntry = findDescriptionLine({
       registeredCalls: registerWithConfig({}),
       toolName,
-      linePrefix: "- filesystem error code, such as ENAMETOOLONG or EEXIST",
+      linePrefix: "- filesystem error code, such as ENAMETOOLONG",
     })
-    expect(filesystemEntry).toBe(SHARED_FILESYSTEM_ENTRY)
+    expect(filesystemEntry).toBe(expectedEntry)
   })
 
   it("vault_update_memory lists the memory folder's own failure with the owner's remedy", () => {
@@ -4874,28 +4877,27 @@ describe("DISABLED_TOOLS", () => {
       startMarker: "- text not found",
       endMarker: "\n- absolute",
       expectedEntry:
-        "- text not found — old_text does not appear in the note body; check old_text's letter case, spacing, and line breaks",
+        "- text not found in the note body — check old_text's letter case, spacing, and line breaks",
     },
     {
       toolName: TOOL_NAMES.VAULT_DELETE_SPAN,
       startMarker: "- start or end anchor not found",
       endMarker: "\n- ambiguous",
       expectedEntry:
-        "- start or end anchor not found — no body line holds the fragment; check the fragment's letter case and spacing",
+        "- start or end anchor not found — check the fragment's letter case and spacing",
     },
     {
       toolName: TOOL_NAMES.VAULT_REPLACE_SPAN,
       startMarker: "- start or end anchor not found",
       endMarker: "\n- ambiguous",
       expectedEntry:
-        "- start or end anchor not found — no body line holds the fragment; check the fragment's letter case and spacing",
+        "- start or end anchor not found — check the fragment's letter case and spacing",
     },
     {
       toolName: TOOL_NAMES.VAULT_INSERT_AT_ANCHOR,
       startMarker: "- anchor not found",
       endMarker: "\n- ambiguous",
-      expectedEntry:
-        "- anchor not found — no body line holds the fragment; check the fragment's letter case and spacing",
+      expectedEntry: "- anchor not found — check the fragment's letter case and spacing",
     },
   ])(
     "$toolName's not-found entry keeps a remedy without vault_read_note",

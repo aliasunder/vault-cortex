@@ -25,6 +25,7 @@ import {
 import {
   CONCURRENT_WRITE_RETRY_ERROR_ENTRY,
   CONTENT_CONTROL_CHARACTER_ERROR_ENTRY,
+  CREATE_FILESYSTEM_ERROR_ENTRY,
   FILESYSTEM_ERROR_ENTRY,
   FOLDER_LETTER_CASE_ERROR_ENTRY,
   GLOB_TIMEOUT_ERROR_ENTRY,
@@ -65,7 +66,7 @@ const HEADING_NOT_FOUND_ERROR_ENTRY = `- heading not found — the message lists
 const EMPTY_HEADING_ERROR_ENTRY =
   "- heading cannot be empty — it is whitespace only; pass the heading's text"
 const AMBIGUOUS_SPAN_ANCHOR_ERROR_ENTRY =
-  "- ambiguous start or end anchor — it matches multiple lines; use a longer fragment or set first_match: true"
+  "- ambiguous start or end anchor — use a longer fragment or set first_match: true"
 
 /** The Errors entry of a tool whose write lock refused the call, when the caller
  *  re-reads the note before retrying because the other write may have changed it. */
@@ -146,7 +147,7 @@ export const registerVaultCrudTools = ({
 
   // Errors entries built from those remedies that two or more tools share word for word.
   const noteNotFoundErrorEntry = `- note not found — ${noteNotFoundRemedy}`
-  const spanAnchorNotFoundErrorEntry = `- start or end anchor not found — no body line holds the fragment; ${anchorNotFoundRemedy}`
+  const spanAnchorNotFoundErrorEntry = `- start or end anchor not found — ${anchorNotFoundRemedy}`
 
   const protectedPathsText = describeProtectedPaths({ config, whenToolEnabledText })
   const dailyNotesConfigErrorEntry = describeDailyNotesConfigErrorEntry(config)
@@ -493,7 +494,7 @@ Errors:
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 - body contains a control character — remove the character the message names
-${FILESYSTEM_ERROR_ENTRY}
+${CREATE_FILESYSTEM_ERROR_ENTRY}
 - properties block cannot be read or merged into — with overwrite: true and properties; the error says how to repair it
 ${OPENING_BLOCK_ERROR_ENTRY}
 
@@ -752,7 +753,7 @@ Behavior:
 Errors:
 ${noteNotFoundErrorEntry}
 ${NOTE_EXTENSION_ERROR_ENTRY}
-- text not found — old_text does not appear in the note body; ${textNotFoundRemedy}
+- text not found in the note body — ${textNotFoundRemedy}
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 - new_text contains a control character — remove the character the message names
@@ -1064,8 +1065,8 @@ Behavior: A failed save leaves the note unchanged.
 Errors:
 ${noteNotFoundErrorEntry}
 ${NOTE_EXTENSION_ERROR_ENTRY}
-- anchor not found — no body line holds the fragment; ${anchorNotFoundRemedy}
-- ambiguous anchor — it matches multiple lines; use a longer fragment or set first_match: true
+- anchor not found — ${anchorNotFoundRemedy}
+- ambiguous anchor — use a longer fragment or set first_match: true
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 ${CONTENT_CONTROL_CHARACTER_ERROR_ENTRY}
@@ -1150,7 +1151,7 @@ Returns: Confirmation message "Inserted <N> line(s) <before|after> anchor in <pa
   - "Permanently delete" removes the note for good.`,
         trashMoveErrorEntries: `
 - cannot move to trash, ${TRASH_NAME_SUFFIX_LIMIT} collisions in .trash/ — it holds this name and ${TRASH_NAME_SUFFIX_LIMIT} numbered copies; ask the vault's owner to clear old copies, then retry
-- cannot move to trash for another reason — the note stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry`,
+- cannot move to trash (other than ${TRASH_NAME_SUFFIX_LIMIT} collisions) — the note stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry`,
         trashConfigErrorEntry: `
 - cannot read trash config — ask the vault's owner to repair .obsidian/app.json, then retry`,
         returns: `Confirmation message naming the outcome — "Deleted <path>" for permanent removal, "Moved <path> to trash (<.trash/ path>)" when the note landed in .trash/.`,
@@ -1271,7 +1272,7 @@ Behavior:
 
 Errors:
 - destination exists — this tool never overwrites; pick a free new_path or delete the existing note first.
-- note not found — old_path does not exist; ${noteNotFoundRemedy}.
+- note not found at old_path — ${noteNotFoundRemedy}.
 - source and destination are the same path — pass a different new_path.
 - cannot move a protected path, or into one — pick a new_path outside the protected folder, or leave a protected note where it is.${dailyNotesConfigErrorEntry ? `${dailyNotesConfigErrorEntry}.` : ""}
 ${FOLDER_LETTER_CASE_ERROR_ENTRY}
@@ -1282,8 +1283,8 @@ ${NOTE_EXTENSION_ERROR_ENTRY}.
 - move aborted: could not read — the message names the note, or a note linking to it; nothing was written. Fix that note, then retry.
 - move aborted: could not rewrite — the message says why a note could not be saved with its links rewritten, and how to fix it; nothing was written.
 - move aborted: could not write or rename to new_path — new parent folders it needed may remain; retry once, then ask the vault's owner to fix the folder or disk.${describeLetterCaseSyncErrorEntry(config)}
-- move incomplete — it failed partway; no data is lost, and the message names what failed, the state it left, and the next step.
-${FILESYSTEM_ERROR_ENTRY}; nothing was written.
+- move incomplete — no data is lost; the message names what failed, the state it left, and the next step.
+${CREATE_FILESYSTEM_ERROR_ENTRY}; nothing was written.
 - SqliteError — the search index failed and nothing was written; the message says what to do.
 
 Obsidian syntax: Link rewrites preserve each link's existing form — embed marker (!), heading anchor (#…), and alias (|…) are kept; a markdown link keeps its original extension and link text.

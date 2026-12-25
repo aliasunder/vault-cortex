@@ -41,7 +41,7 @@ export const HEADING_LIST_CAP_CLAUSE = `past ${MAX_LISTED_HEADINGS}, only the fi
 /** The Errors entry of every tool whose write can leave `---` lines at the
  *  top of a note with no properties. The error carries the ways around it. */
 export const OPENING_BLOCK_ERROR_ENTRY =
-  "- note would open with a properties block the server cannot keep — it has no properties and starts with --- lines; the error says how to avoid it"
+  "- note would open with a properties block the server cannot keep — it has no properties, and the write would leave --- lines at its top; the error says how to avoid it"
 
 /** The Errors entry of every tool that reads or writes a vault file, for a
  *  filesystem error. The message carries its remedy, so the entry names none:
@@ -50,6 +50,13 @@ export const OPENING_BLOCK_ERROR_ENTRY =
  *  - A refusal the server words in the same form, such as a second spelling of a
  *    name, states its remedy itself. */
 export const FILESYSTEM_ERROR_ENTRY =
+  "- filesystem error code, such as ENAMETOOLONG — the message says what to do"
+
+/** The same entry for a tool that can create a note, a file or a folder. EEXIST
+ *  is named because a new name that differs from an existing one only in letter
+ *  case is refused under that code, and reads like the tool's own "already
+ *  exists" entry. */
+export const CREATE_FILESYSTEM_ERROR_ENTRY =
   "- filesystem error code, such as ENAMETOOLONG or EEXIST — the message says what to do"
 
 /** The Errors entry of a tool that resolves a single note or file path. */
@@ -71,7 +78,7 @@ export const CONCURRENT_WRITE_RETRY_ERROR_ENTRY = "- concurrent write in progres
 /** The listing tools' form of the entry: one unreadable folder fails the whole
  *  listing, and the caller can list around it. */
 export const LISTING_FILESYSTEM_ERROR_ENTRY =
-  "- filesystem error code, such as ENAMETOOLONG or EEXIST — the message names the folder it could not read, and what to do; until then, pass a folder outside it"
+  "- filesystem error code, such as ENAMETOOLONG — the message names the folder it could not read, and what to do; until then, pass a folder outside it"
 
 /** The Errors entry of a listing tool that filters by glob: a glob still
  *  matching at the deadline, or one waiting behind too many others, is refused. */
@@ -137,5 +144,5 @@ export const describeDailyNotesConfigErrorEntry = (config: VaultConfig): string 
     !config.protectedPathsOverride && config.dailyNotesFolder === undefined
 
   if (!readsDailyNotesConfig) return ""
-  return `\n- cannot read daily notes config — .obsidian/daily-notes.json names the protected daily notes folder; ask the vault's owner to repair it, or the server's operator to set DAILY_NOTES_FOLDER or PROTECTED_PATHS, then retry`
+  return `\n- cannot read daily notes config — ask the vault's owner to repair .obsidian/daily-notes.json, or the server's operator to set DAILY_NOTES_FOLDER or PROTECTED_PATHS, then retry`
 }

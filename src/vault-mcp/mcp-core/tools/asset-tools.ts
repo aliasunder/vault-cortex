@@ -28,6 +28,7 @@ import {
   describeDailyNotesConfigErrorEntry,
   describeLetterCaseSyncErrorEntry,
   describeProtectedPaths,
+  CREATE_FILESYSTEM_ERROR_ENTRY,
   FILESYSTEM_ERROR_ENTRY,
   FOLDER_LETTER_CASE_ERROR_ENTRY,
   GLOB_TIMEOUT_ERROR_ENTRY,
@@ -208,14 +209,14 @@ Errors:
 - file not found (a folder is not a file) — ${readFileNotFoundRemedy}
 ${PATH_SAFETY_ERROR_ENTRY}
 - file too large — over the file-size cap (MAX_FILE_BYTES, default 50 MiB), which the server's operator can raise
-- text output too large — a text file, canvas, or PDF renders past the text output cap; page it with start_line and limit, or reduce limit when a single window overflows
+- text output too large — page it with start_line and limit, or reduce limit when a single window overflows
 - start line past the end — the error states the total, so retry with a smaller start_line
 - line range is not available (start_line or limit on an image, or on a PDF read with raw: true), or raw source is not available for images — drop that input
 - not valid UTF-8 — ask for a UTF-8 copy
 - invalid .canvas JSON (an empty file included) — set raw: true to read its source as text
 - PDF has no extractable text (scanned or image-only) — the error states the page count. Set raw: true to render pages as images instead
 - PDF is password-protected — read an unprotected copy instead
-- PDF is damaged or not a PDF, or could not decode image — it does not parse, or the image is over about 268 million pixels; other PDF or image errors come back in the reading library's own words. Replace or re-export the file
+- PDF is damaged or not a PDF, or could not decode image (one over about 268 million pixels included) — replace or re-export the file, also when another PDF or image error comes back in the reading library's own words
 - PDF page rendering failed or stopped — retry later when the message says to; otherwise read without raw: true; if that finds no text, this tool can't read the PDF
 - image cannot be fitted into the output budget, even after shrinking — ask the server's operator to raise MAX_IMAGE_OUTPUT_BYTES
 ${FILESYSTEM_ERROR_ENTRY}
@@ -341,7 +342,7 @@ ${PATH_SAFETY_ERROR_ENTRY}
 ${CONTENT_CONTROL_CHARACTER_ERROR_ENTRY}
 - invalid .canvas JSON, JSON or .base YAML — fix what the message names
 - cannot overwrite, it holds binary data — a text write over a file that holds a NUL byte near its start; replace or remove it outside the server, or write to another path
-${FILESYSTEM_ERROR_ENTRY}
+${CREATE_FILESYSTEM_ERROR_ENTRY}
 
 Obsidian syntax: .canvas is JSON Canvas 1.0: nodes carry id, type (text, file, link or group), x, y, width and height, plus text, file, url or label; edges carry id, fromNode and toNode. .base is Obsidian Bases YAML (filters, formulas, properties, views).
 
@@ -397,7 +398,7 @@ Behavior: Prepare the file before asking: the link writes one file at path, once
 Errors:
 - path is a markdown note (.md) — ${writeMarkdownNoteRemedy}
 ${PATH_SAFETY_ERROR_ENTRY}
-- upload links are already waiting or being uploaded — use one, or wait for one to expire
+- too many upload links are already waiting or being uploaded — use one, or wait for one to expire
 ${FILESYSTEM_ERROR_ENTRY}
 
 Returns: JSON with url, method (PUT), headers (the Authorization header the upload needs), expires_at, max_bytes, and command: a curl command to run after replacing <local file> with the file's path. curl prints the upload's answer: "Wrote <path>", with bytes and SHA-256 for an image or PDF, or the reason it was refused; after "file already exists", ask for a new link with overwrite: true.`,
@@ -451,7 +452,7 @@ Returns: JSON with url, method (PUT), headers (the Authorization header the uplo
   - "Permanently delete" removes the file for good.`,
         trashMoveErrorEntries: `
 - cannot move to trash, ${TRASH_NAME_SUFFIX_LIMIT} collisions in .trash/ — it holds this name and ${TRASH_NAME_SUFFIX_LIMIT} numbered copies; ask the vault's owner to clear old copies, then retry
-- cannot move to trash for another reason — the file stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry`,
+- cannot move to trash (other than ${TRASH_NAME_SUFFIX_LIMIT} collisions) — the file stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry`,
         trashConfigErrorEntry: `
 - cannot read trash config — ask the vault's owner to repair .obsidian/app.json, then retry`,
         returns: `Confirmation message naming the outcome — "Deleted <path>" for permanent removal, "Moved <path> to trash (<.trash/ path>)" when the file landed in .trash/.`,
@@ -569,7 +570,7 @@ Behavior:
 
 Errors:
 - destination exists — this tool never overwrites; pick a free new_path.
-- file not found — old_path names no file (a folder is not a file); ${fileNotFoundRemedy}.
+- file not found at old_path (a folder is not a file) — ${fileNotFoundRemedy}.
 - source and destination are the same path — pass a different new_path.
 - cannot move a protected path, or into one — pick a new_path outside the protected folder, or leave the file where it is.${describeDailyNotesConfigErrorEntry(config)}
 - path is a markdown note (.md in any letter case) — ${moveMarkdownNoteRemedy}.
@@ -579,8 +580,8 @@ ${PATH_SAFETY_ERROR_ENTRY}
 - concurrent write in progress — retry the move.
 - move aborted: could not read or rewrite — the message names the linking note or canvas; nothing was written. A read failure (the file vanished, or a canvas's JSON does not parse): retry, then ask the vault's owner to fix that file. A rewrite failure says how to fix that note.
 - move aborted: could not write or rename to new_path — the file could not be read or new_path could not be created; retry once, then ask the vault's owner to check the file, the folder and the disk.${describeLetterCaseSyncErrorEntry(config)}
-- move incomplete — it failed partway; no data is lost, and the message names what failed and the next step.
-${FILESYSTEM_ERROR_ENTRY}; nothing was written.
+- move incomplete — no data is lost; the message names what failed and the next step.
+${CREATE_FILESYSTEM_ERROR_ENTRY}; nothing was written.
 - SqliteError — the index failed, nothing was written; the message says what to do.
 
 Obsidian syntax: Link rewrites keep each link's form — embed marker (!), heading anchor (#…), alias (|…) and link text; a link without the extension keeps that spelling while it still reaches the file.

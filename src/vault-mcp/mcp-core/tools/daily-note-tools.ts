@@ -28,7 +28,7 @@ Parameters:
 - date: always YYYY-MM-DD, whatever filename format the vault uses; past and future dates are both valid.
 
 Errors:
-- invalid date, or not a calendar date — pass a real date in YYYY-MM-DD form (2026-02-30 is refused)
+- invalid date, or not a calendar date — pass a real date in YYYY-MM-DD form
 - daily note format contains unsupported tokens — ask the vault's owner to change the format in Obsidian, or the server's operator to set DAILY_NOTES_FORMAT (the message names the tokens)
 - absolute, traversal or hidden path blocked — the configured daily notes folder or format leads outside the vault or into a hidden folder; ask the vault's owner to change it in Obsidian, or the server's operator to set DAILY_NOTES_FOLDER and DAILY_NOTES_FORMAT
 ${FILESYSTEM_ERROR_ENTRY}

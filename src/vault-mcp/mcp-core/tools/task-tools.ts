@@ -77,7 +77,7 @@ Parameters:
 - sort_by: a task with none of a date sort's dates comes last; "priority" ascending puts highest first, and tasks with no priority sort between medium and low.
 
 Errors:
-- invalid date, or not a calendar date (any date filter's bound) — pass a real day in YYYY-MM-DD form (2026-02-30 is refused)
+- invalid date, or not a calendar date (any date filter's bound) — pass a real day in YYYY-MM-DD form
 ${NOTE_EXTENSION_ERROR_ENTRY}
 - tag must not be empty — tag is "#" alone; pass the tag name
 ${INDEX_ERROR_ENTRY}
@@ -519,7 +519,7 @@ ${noteNotFoundErrorEntry}
 ${NOTE_EXTENSION_ERROR_ENTRY}
 ${PATH_SAFETY_ERROR_ENTRY}
 - exactly one of block_id or line is required — pass one, not both
-- block_id not found, or inside a fenced code block or comment — no task line outside a fenced code block or %% %% comment ends with that ^id; check the id${whenToolEnabledText("vault_list_tasks", " with vault_list_tasks")}, or target by line
+- block_id not found, or inside a fenced code block or %% %% comment — check the id${whenToolEnabledText("vault_list_tasks", " with vault_list_tasks")}, or target by line
 - block_id matches N task lines — the message lists the lines; target the intended task by line, then repair: on a regular note, give all but one line a new id with assign_block_id; on a Kanban board, where the plugin copies a sub-task's id onto its card, clear the sub-task's id (assign_block_id: null, by line) and give the card the id its links use, or a new one
 - no task at that line, or the line is inside a fenced code block or %% %% comment — re-read line numbers${whenToolEnabledText("vault_list_tasks", " with vault_list_tasks (after a write, wait a few seconds first)")}, or target by block_id
 - task has a different description than expected_description — by line, re-read the task's current line and description${whenToolEnabledText("vault_list_tasks", " (after a write, wait a few seconds first)")}, then retry, or target by block_id; by block_id, the task's text changed, so re-read it and decide whether the update still applies
@@ -527,7 +527,7 @@ ${PATH_SAFETY_ERROR_ENTRY}
 - at least one mutation is required — the message lists the fields that count
 - cannot move or reposition a sub-task — heading or position on a task nested under another task${whenToolEnabledText("vault_list_tasks", " (depth > 0 in vault_list_tasks)")}; sub-tasks move with their parent, so move or reposition the parent instead
 - cannot reorder a task that sits above the first heading — position without a heading; the message names the fix
-- heading appears N times — the task's own heading for a reorder in place, the one in heading for a move; for a cross-lane move use "top" or "bottom" (they place under the first match), or rename one section to make it unique
+- heading appears N times — it must be unique for a reorder in place (the task's own heading) and for a move to an integer position (the one in heading); for a cross-lane move use "top" or "bottom" (they place under the first match), or rename one section to make it unique
 ${describeHeadingNotFoundErrorEntry("the headings it can move to")}
 - multiple done lanes or no done lane detected — status "done" on a Kanban board with more than one lane whose first line is **Complete**, or with none and no "Done" heading; pass heading to pick the lane
 - assign_block_id or next_block_id already exists or contains invalid characters — pick another id

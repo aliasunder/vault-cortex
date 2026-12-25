@@ -6,6 +6,7 @@ import { TOOL_NAMES } from "../tool-registry.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import { createStrictInputObject, toolInputErrorResult } from "./tool-helpers.js"
 import {
+  CREATE_FILESYSTEM_ERROR_ENTRY,
   FILESYSTEM_ERROR_ENTRY,
   formatServedSentencesLine,
   INDEX_ENGINE_ERROR_ENTRY,
@@ -68,7 +69,7 @@ export const registerMemoryTools = ({
   // A heading without "(newest first)" is fixed in the note itself, so the
   // remedy names the note editor while it is served.
   const addMissingSuffixRemedy = `add the H2's "(newest first)"${whenToolEnabledText("vault_replace_in_note", " with vault_replace_in_note")}`
-  const sectionNotFoundErrorEntry = `- section not found — check the listed H2s; ${addMissingSuffixRemedy}.`
+  const sectionNotFoundErrorEntry = `- section not found — check the H2s the message lists; ${addMissingSuffixRemedy}.`
 
   // Tools a reader follows vault_list_memory_files with. Every one of them —
   // the read tool included — can be dropped individually via DISABLED_TOOLS,
@@ -126,7 +127,7 @@ Errors:
 ${MEMORY_FILE_NAME_ERROR_ENTRY}
 ${sectionNotFoundErrorEntry}
 - date must be a real ISO calendar date — on_or_after must be a valid YYYY-MM-DD date
-- cannot read memory file, or list the ${config.memoryDir}/ folder on a call without file — ${memoryFileNameCheckRemedy}; otherwise ask the vault's owner to check the folder
+- cannot read memory file, or cannot list memory folder (on a call without file) — ${memoryFileNameCheckRemedy}; otherwise ask the vault's owner to check the folder
 
 Returns: Without on_or_after, raw markdown with the properties block stripped. With on_or_after, JSON { entries, total, on_or_after } where each entry is { file, section, date, text } — text is the raw entry markdown (bullet + continuation lines, wikilinks intact).`,
       inputSchema: {
@@ -363,11 +364,11 @@ Errors:
 - date must be a real ISO calendar date — pass options.date as an existing calendar date in bare YYYY-MM-DD form, not a timestamp.
 - entry or section contains a control character — remove the character the message names.
 ${MEMORY_FILE_NAME_ERROR_ENTRY}
-- section names an existing section — ${addMissingSuffixRemedy}.
+- section names an existing section whose H2 lacks its ending — ${addMissingSuffixRemedy}.
 - section is nearly identical to an existing one — use the existing heading or a clearly different name.
 ${memoryFileReadErrorEntry}
 ${MEMORY_FILE_IS_FOLDER_ERROR_ENTRY}
-${FILESYSTEM_ERROR_ENTRY}
+${CREATE_FILESYSTEM_ERROR_ENTRY}
 ${MEMORY_FOLDER_ERROR_ENTRY}
 ${MEMORY_OPENING_BLOCK_ERROR_ENTRY}
 
