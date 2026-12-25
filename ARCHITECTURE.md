@@ -1493,10 +1493,10 @@ Docker hardening, and durability seatbelts above.
   would land inside an unclosed fenced code block, because no tool reads it
   there. A `vault_patch_note` append there can be the rest of a code sample,
   so it is saved, and the reply says that part of it is read as code.
-- **Section-end guard** (`vault-patcher.ts`): `vault_patch_note` refuses
-  content after which a heading below the edit, or the `%% %%` comment that
-  ends the note, would no longer be read as one, so the sections below the
-  edit stay readable and editable.
+- **Section-end guard** (`vault-patcher.ts`): `vault_patch_note` refuses an
+  edit that would stop a heading below it, or the `%% %%` comment that ends
+  the note, from being read as one, so the sections below the edit stay
+  readable and editable.
 - **Trash handling** (`moveToTrash` in `vault-filesystem.ts`,
   `trash-sweeper.ts`): what a delete does depends on whether the server
   runs Obsidian Sync:
