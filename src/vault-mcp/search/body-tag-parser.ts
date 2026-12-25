@@ -1,8 +1,9 @@
 import { setImmediate as setImmediateAsync } from "node:timers/promises"
-import { Worker } from "node:worker_threads"
+import type { Worker } from "node:worker_threads"
 import type { Logger } from "../../logger.js"
 import { hasTagCandidate } from "../obsidian-markdown/body-tags.js"
 import { describeError } from "../../utils/describe-error.js"
+import { createRestartableWorker } from "../../utils/restartable-worker.js"
 import { siblingModuleUrl } from "../../utils/sibling-module-url.js"
 
 /** How one note's body-tag parse ended.
@@ -55,8 +56,6 @@ type ParseReply =
   | { kind: "parsed"; requestId: number; tags: string[] }
   | { kind: "failed"; requestId: number; reason: string }
 
-type WorkerReply = { kind: "ready" } | ParseReply
-
 /** How a job posted to the worker ended: the worker's reply, or whichever of
  *  the others came before one. */
 type JobEnd =
@@ -65,9 +64,8 @@ type JobEnd =
   | { kind: "exited"; exitCode: number }
   | { kind: "over-limit" }
 
-const isWorkerReply = (message: unknown): message is WorkerReply => {
+const isParseReply = (message: unknown): message is ParseReply => {
   if (typeof message !== "object" || message === null || !("kind" in message)) return false
-  if (message.kind === "ready") return true
   if (!("requestId" in message) || typeof message.requestId !== "number") return false
   if (message.kind === "failed") return "reason" in message && typeof message.reason === "string"
   if (message.kind !== "parsed") return false
@@ -102,74 +100,21 @@ const WORKER_ENTRY = siblingModuleUrl({ name: "body-tag-worker", besideModule: i
 export const createBodyTagParser = (params: { timeoutMs: number }): BodyTagParser => {
   const { timeoutMs } = params
 
+  const { getReadyWorker, stop: stopWorker } = createRestartableWorker({ entry: WORKER_ENTRY })
   // Mutable because the queue drains one job at a time across async events:
-  // the worker is replaced after a timeout or exit, the active job changes as
-  // each job finishes, and close() turns the parser off for good.
+  // the active job changes as each job finishes, and close() turns the parser
+  // off for good.
   const queue: ParseJob[] = []
-  let worker: Worker | null = null
-  // Resolves once the worker reports ready. `worker` is set before that, so
-  // close() can stop one that is still starting
-  let workerReady: Promise<Worker> | null = null
   let draining = false
   let nextRequestId = 0
   let closed = false
 
-  /** Starts a worker and resolves once it reports ready, or rejects when it
-   *  fails to load. The worker is unref'd, so while starting or idle it never
-   *  keeps a process alive; a posted job still does, through its limit timer. */
-  const startWorker = (): Promise<Worker> => {
-    const startingWorker = new Worker(WORKER_ENTRY)
-    startingWorker.unref()
-    worker = startingWorker
-
-    // Attached for the worker's whole life, so that no note is posted to a
-    // worker that has stopped, and the note after a failed start gets a fresh
-    // worker. A worker that dies on an uncaught error, such as running out of
-    // memory, also needs a listener for "error": with none, Node rethrows it on
-    // the main thread and the server exits.
-    const forgetStoppedWorker = (): void => {
-      if (worker !== startingWorker) return
-
-      worker = null
-      workerReady = null
-    }
-    startingWorker.on("error", forgetStoppedWorker)
-    startingWorker.on("exit", forgetStoppedWorker)
-
-    return new Promise((resolveReady, rejectReady) => {
-      const handleReadyMessage = (message: unknown): void => {
-        if (!isWorkerReply(message) || message.kind !== "ready") return
-
-        startingWorker.off("message", handleReadyMessage)
-        startingWorker.off("error", rejectReady)
-        startingWorker.off("exit", handleEarlyExit)
-        resolveReady(startingWorker)
-      }
-      const handleEarlyExit = (exitCode: number): void => {
-        rejectReady(new Error(`worker exited with code ${exitCode} before it was ready`))
-      }
-
-      startingWorker.on("message", handleReadyMessage)
-      startingWorker.once("error", rejectReady)
-      startingWorker.once("exit", handleEarlyExit)
-    })
-  }
-
-  /** Stops the current worker. Its "exit" listener then forgets it, so the next
-   *  job starts a fresh one. */
-  const stopWorker = async (): Promise<void> => {
-    await worker?.terminate()
-  }
-
   /** The ready worker, starting one when there is none; null when it fails to
    *  start, which is a fault in the build or the host, not in the note. `job`
    *  names the note the failure is logged against. */
-  const getReadyWorker = async (job: ParseJob): Promise<Worker | null> => {
-    // Inside the try, because the Worker constructor itself throws when Node
-    // cannot create the thread
+  const getWorkerForJob = async (job: ParseJob): Promise<Worker | null> => {
     try {
-      workerReady ??= startWorker()
-      return await workerReady
+      return await getReadyWorker()
     } catch (error) {
       // close() terminates a starting worker, which is not a failure to log
       if (closed) return null
@@ -187,13 +132,13 @@ export const createBodyTagParser = (params: { timeoutMs: number }): BodyTagParse
     const { promise: ended, resolve: endJob } = Promise.withResolvers<JobEnd>()
 
     const handleReply = (message: unknown): void => {
-      if (!isWorkerReply(message) || message.kind === "ready") return
+      if (!isParseReply(message)) return
       if (message.requestId === requestId) endJob(message)
     }
     const handleError = (error: Error): void => endJob({ kind: "crashed", error })
     const handleExit = (exitCode: number): void => endJob({ kind: "exited", exitCode })
     const passLimit = async (): Promise<void> => {
-      // A synchronous search query or model run can block the main thread past
+      // A synchronous index query or model run can block the main thread past
       // the limit. This timer then fires before the worker's finished reply is
       // read, so one turn of the event loop lets that reply end the job first.
       await setImmediateAsync()
@@ -269,7 +214,7 @@ export const createBodyTagParser = (params: { timeoutMs: number }): BodyTagParse
         continue
       }
 
-      const readyWorker = await getReadyWorker(job)
+      const readyWorker = await getWorkerForJob(job)
 
       // close() during start-up already terminated the worker, ready or not
       if (closed) {

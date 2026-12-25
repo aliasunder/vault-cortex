@@ -1,0 +1,84 @@
+import { Worker } from "node:worker_threads"
+import { isRecord } from "./is-record.js"
+
+export type RestartableWorker = {
+  /** The ready worker, started first when none runs. Rejects when it fails to start, and the next
+   *  call then starts another. */
+  getReadyWorker: () => Promise<Worker>
+  /** Stops the current worker, ready or still starting, and resolves once it has exited. */
+  stop: () => Promise<void>
+}
+
+const isReadyMessage = (message: unknown): boolean => {
+  return isRecord(message) && message.kind === "ready"
+}
+
+/**
+ * One worker thread, started on first use and again after it stops, whatever stopped it.
+ * - The worker's entry module posts `{ kind: "ready" }` once it can take messages.
+ * - The worker is unref'd, so on its own it never keeps the process alive, starting, idle or busy.
+ */
+export const createRestartableWorker = (params: {
+  entry: URL
+  workerData?: unknown
+}): RestartableWorker => {
+  const { entry, workerData } = params
+
+  // Mutable because a worker that stops is replaced by the next call
+  let worker: Worker | null = null
+  // Resolves once the worker reports ready. `worker` is set before that, so
+  // stop() can stop one that is still starting
+  let workerReady: Promise<Worker> | null = null
+
+  const startWorker = (): Promise<Worker> => {
+    const startingWorker = new Worker(entry, { workerData })
+    startingWorker.unref()
+    worker = startingWorker
+
+    // Attached for the worker's whole life, so that no caller gets a worker
+    // that has stopped, and the call after a failed start gets a fresh worker.
+    // A worker that dies on an uncaught error, such as running out of memory,
+    // also needs a listener for "error": with none, Node rethrows it on the
+    // main thread and the process exits.
+    const forgetStoppedWorker = (): void => {
+      if (worker !== startingWorker) return
+
+      worker = null
+      workerReady = null
+    }
+    startingWorker.on("error", forgetStoppedWorker)
+    startingWorker.on("exit", forgetStoppedWorker)
+
+    return new Promise((resolveReady, rejectReady) => {
+      const handleReadyMessage = (message: unknown): void => {
+        if (!isReadyMessage(message)) return
+
+        startingWorker.off("message", handleReadyMessage)
+        startingWorker.off("error", rejectReady)
+        startingWorker.off("exit", handleEarlyExit)
+        resolveReady(startingWorker)
+      }
+      const handleEarlyExit = (exitCode: number): void => {
+        rejectReady(new Error(`worker exited with code ${exitCode} before it was ready`))
+      }
+
+      startingWorker.on("message", handleReadyMessage)
+      startingWorker.once("error", rejectReady)
+      startingWorker.once("exit", handleEarlyExit)
+    })
+  }
+
+  // Async, so the Worker constructor's own throw, when Node cannot create the
+  // thread, rejects like any other failed start
+  const getReadyWorker: RestartableWorker["getReadyWorker"] = async () => {
+    workerReady ??= startWorker()
+    return workerReady
+  }
+
+  const stop: RestartableWorker["stop"] = async () => {
+    // Its "exit" listener forgets the worker, so the next call starts a fresh one
+    await worker?.terminate()
+  }
+
+  return { getReadyWorker, stop }
+}
