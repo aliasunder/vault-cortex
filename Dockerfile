@@ -34,7 +34,10 @@ RUN npm ci --omit=dev --ignore-scripts
 # the affected arch — not at container startup on a user's machine.
 RUN node -e "const Database = require('better-sqlite3'); new Database(':memory:').exec('select 1'); require('onnxruntime-node'); console.log('native bindings verified')"
 
-FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS build
+# This stage runs on the build machine's own architecture, because the image
+# takes only compiled JavaScript from it. Under QEMU, the arm64 npm ci is slow
+# and can crash with an illegal instruction.
+FROM --platform=$BUILDPLATFORM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS build
 WORKDIR /app
 RUN apt-get update -qq && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json* ./
