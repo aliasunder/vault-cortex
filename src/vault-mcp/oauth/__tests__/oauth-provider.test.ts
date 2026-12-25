@@ -1540,7 +1540,6 @@ describe("OAuth pending consent request limit", () => {
       vi.setSystemTime(startedAt + TEN_MINUTES_MS + 1000)
       startAuthFlow(oauth, client)
 
-      // Read before any lookup, because a lookup also removes an expired request.
       const removalLogs = logs.filter((log) => log.message.startsWith("oauth_pending_request"))
       expect(removalLogs).toEqual([
         {
