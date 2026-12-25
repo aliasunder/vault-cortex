@@ -1,4 +1,5 @@
 import { unusedPdfExtractor } from "../../../__tests__/helpers/pdf-extractor.js"
+import { ISO_TIMESTAMP_PATTERN } from "../../../__tests__/helpers/iso-timestamp-pattern.js"
 import { describe, it, expect, beforeEach, afterEach, onTestFinished, vi } from "vitest"
 import express from "express"
 import { randomUUID } from "node:crypto"
@@ -396,7 +397,7 @@ it.each([
     expect(response.status).toBe(status)
     expect(records).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "info",
         name: "vault-cortex",
         message: "mcp_request",
@@ -407,7 +408,7 @@ it.each([
         ...bodyFields,
       },
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: method === "GET" ? "info" : "warn",
         name: "vault-cortex",
         message: "mcp_response",
@@ -867,7 +868,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
       const emittedLines = writtenChunks.map((chunk) => JSON.parse(chunk))
       expect(emittedLines).toEqual([
         {
-          timestamp: expect.any(String),
+          timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
           level: "info",
           name: "vault-cortex",
           message: "tool_call",
@@ -925,7 +926,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         expect(toolRegistration.approvedBy).toBe("alice")
         expect(emitToolCallLine()).toEqual([
           {
-            timestamp: expect.any(String),
+            timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
             level: "info",
             name: "vault-cortex",
             message: "tool_call",
@@ -1060,7 +1061,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         expect(toolRegistration.approvedBy).toBeUndefined()
         expect(emitToolCallLine()).toEqual([
           {
-            timestamp: expect.any(String),
+            timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
             level: "info",
             name: "vault-cortex",
             message: "tool_call",

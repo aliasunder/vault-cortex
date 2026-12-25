@@ -16,6 +16,7 @@ import { tmpdir } from "node:os"
 import { DateTime, Settings } from "luxon"
 import { findSourceMap } from "node:module"
 import { createFileSinkExtension, pruneOldLogFiles, logger, resolveLogDir } from "../logger.js"
+import { ISO_TIMESTAMP_PATTERN } from "./helpers/iso-timestamp-pattern.js"
 
 vi.mock("node:module", { spy: true })
 vi.mock("node:fs", { spy: true })
@@ -43,7 +44,7 @@ const importFileLogger = async (logDir: string, level = "info") => {
 }
 
 const expectedConsoleRecord = (message: string, data: Record<string, unknown> = {}) => ({
-  timestamp: expect.any(String),
+  timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
   level: "info",
   name: "vault-cortex",
   message,
@@ -52,7 +53,7 @@ const expectedConsoleRecord = (message: string, data: Record<string, unknown> = 
 })
 
 const expectedStoppedRecord = (error: string) => ({
-  timestamp: expect.any(String),
+  timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
   level: "warn",
   name: "vault-cortex",
   message: "file_logging_stopped",
@@ -103,6 +104,20 @@ const sampleEntry = (message: string) => ({
   data: {},
 })
 
+/** Noon UTC on two consecutive days, read in the machine's own time zone. They are
+ *  24 hours apart, so they fall on consecutive local dates in every zone; which
+ *  dates those are depends on the zone. */
+const DAY_ONE = DateTime.fromISO("2026-01-15T12:00:00Z")
+const DAY_TWO = DateTime.fromISO("2026-01-16T12:00:00Z")
+
+/** The log file for the local date of `localTime`. */
+const logFileNameFor = (localTime: DateTime): string => {
+  const localDate = localTime.toISODate()
+
+  if (localDate === null) throw new Error("expected a valid date for the log file name")
+  return `vault-mcp-${localDate}.log`
+}
+
 describe("resolveLogDir", () => {
   it("returns the directory for an ordinary path", () => {
     expect(resolveLogDir("/data/logs")).toBe("/data/logs")
@@ -135,12 +150,10 @@ describe("file logging fails open", () => {
     const logDir = createTempDir()
     const records = captureConsoleRecords()
     const originalNow = Settings.now
-    const dayOne = DateTime.fromISO("2026-01-15T12:00:00Z").toMillis()
-    const dayTwo = DateTime.fromISO("2026-01-16T12:00:00Z").toMillis()
     onTestFinished(() => {
       Settings.now = originalNow
     })
-    Settings.now = () => dayOne
+    Settings.now = () => DAY_ONE.toMillis()
     const fileLogger = await importFileLogger(logDir)
     fileLogger.info("day one")
     const pruneSpy = vi
@@ -149,14 +162,14 @@ describe("file logging fails open", () => {
       .mockImplementationOnce(() => {
         throw new Error("rollover prune denied")
       })
-    Settings.now = () => dayTwo
+    Settings.now = () => DAY_TWO.toMillis()
 
     fileLogger.info("day two")
     fileLogger.child({ component: "child" }).info("child continues")
 
     expect(pruneSpy).toHaveBeenCalledTimes(1)
     expect(pruneSpy).toHaveBeenCalledWith(logDir)
-    expect(readdirSync(logDir)).toEqual(["vault-mcp-2026-01-15.log"])
+    expect(readdirSync(logDir)).toEqual([logFileNameFor(DAY_ONE)])
     expect(records()).toEqual([
       expectedConsoleRecord("day one"),
       expectedConsoleRecord("day two"),
@@ -279,32 +292,30 @@ describe("file logging fails open", () => {
     const logDir = createTempDir()
     const records = captureConsoleRecords()
     const originalNow = Settings.now
-    const dayOne = DateTime.fromISO("2026-01-15T12:00:00Z").toMillis()
-    const dayTwo = DateTime.fromISO("2026-01-16T12:00:00Z").toMillis()
     onTestFinished(() => {
       Settings.now = originalNow
     })
-    Settings.now = () => dayOne
+    Settings.now = () => DAY_ONE.toMillis()
     const fileLogger = await importFileLogger(logDir)
     fileLogger.info("day one")
-    const originalContent = readFileSync(join(logDir, "vault-mcp-2026-01-15.log"), "utf8")
+    const originalContent = readFileSync(join(logDir, logFileNameFor(DAY_ONE)), "utf8")
     const lookupSpy = vi
       .mocked(statSync)
       .mockClear()
       .mockImplementationOnce(() => {
         throw new Error("stat denied")
       })
-    Settings.now = () => dayTwo
+    Settings.now = () => DAY_TWO.toMillis()
 
     expect(() => fileLogger.info("day two")).not.toThrow()
     fileLogger.child({ component: "child" }).info("child continues")
 
     expect(lookupSpy).toHaveBeenCalledTimes(1)
-    expect(lookupSpy).toHaveBeenCalledWith(join(logDir, "vault-mcp-2026-01-16.log"), {
+    expect(lookupSpy).toHaveBeenCalledWith(join(logDir, logFileNameFor(DAY_TWO)), {
       throwIfNoEntry: false,
     })
-    expect(readdirSync(logDir)).toEqual(["vault-mcp-2026-01-15.log"])
-    expect(readFileSync(join(logDir, "vault-mcp-2026-01-15.log"), "utf8")).toBe(originalContent)
+    expect(readdirSync(logDir)).toEqual([logFileNameFor(DAY_ONE)])
+    expect(readFileSync(join(logDir, logFileNameFor(DAY_ONE)), "utf8")).toBe(originalContent)
     expect(records()).toEqual([
       expectedConsoleRecord("day one"),
       expectedConsoleRecord("day two"),
@@ -334,7 +345,9 @@ describe("createFileSinkExtension", () => {
       maxDailyBytes,
     }
     const notices = records()
-    expect(notices).toEqual([{ ...expectedNotice, timestamp: expect.any(String) }])
+    expect(notices).toEqual([
+      { ...expectedNotice, timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN) },
+    ])
     expect(readFileSync(join(logDir, `vault-mcp-${DateTime.now().toISODate()}.log`), "utf8")).toBe(
       line + JSON.stringify(notices[0]) + "\n",
     )
@@ -352,7 +365,7 @@ describe("createFileSinkExtension", () => {
 
     expect(records()).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "file_log_daily_limit_reached",
@@ -378,7 +391,7 @@ describe("createFileSinkExtension", () => {
 
     expect(records()).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "file_log_daily_limit_reached",
@@ -406,7 +419,7 @@ describe("createFileSinkExtension", () => {
 
     expect(records()).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "file_log_daily_limit_reached",
@@ -440,14 +453,14 @@ describe("createFileSinkExtension", () => {
 
     expect(records()).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "file_log_daily_limit_reached",
         maxDailyBytes: 10_000,
       },
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "file_log_daily_limit_reached",
@@ -477,7 +490,7 @@ describe("createFileSinkExtension", () => {
 
     expect(records()).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "file_log_daily_limit_reached",
@@ -502,7 +515,7 @@ describe("createFileSinkExtension", () => {
 
     expect(records()).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "invalid_file_log_daily_limit_notice",
@@ -543,7 +556,7 @@ describe("createFileSinkExtension", () => {
     expect(records()).toEqual([
       expectedConsoleRecord(message),
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "file_log_daily_limit_reached",
@@ -559,7 +572,7 @@ describe("createFileSinkExtension", () => {
     expect(records()).toEqual([
       expectedConsoleRecord(message),
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "file_log_daily_limit_reached",
@@ -641,7 +654,7 @@ describe("createFileSinkExtension", () => {
 
     expect(records()).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "file_log_daily_limit_reached",
@@ -656,7 +669,7 @@ describe("createFileSinkExtension", () => {
     const records = captureConsoleRecords()
     const originalNow = Settings.now
     // Mutable because the test advances across the daily rollover.
-    const clock = { millis: DateTime.fromISO("2026-01-15T12:00:00Z").toMillis() }
+    const clock = { millis: DAY_ONE.toMillis() }
     onTestFinished(() => {
       Settings.now = originalNow
     })
@@ -664,28 +677,28 @@ describe("createFileSinkExtension", () => {
     const line = '{"message":"hello"}\n'
     const maxDailyBytes = Buffer.byteLength(line)
     const extension = createFileSinkExtension({ logDir, retentionDays: 7, maxDailyBytes })
-    writeFileSync(join(logDir, "vault-mcp-2026-01-08.log"), "expires tomorrow")
-    writeFileSync(join(logDir, "vault-mcp-2026-01-09.log"), "on tomorrow's cutoff")
+    const expiredFile = logFileNameFor(DAY_TWO.minus({ days: 8 }))
+    const cutoffFile = logFileNameFor(DAY_TWO.minus({ days: 7 }))
+    writeFileSync(join(logDir, expiredFile), "expires tomorrow")
+    writeFileSync(join(logDir, cutoffFile), "on tomorrow's cutoff")
     writeFileSync(join(logDir, "keep.txt"), "unrelated")
     extension(sampleEntry("first"), line)
     extension(sampleEntry("over cap"), line)
-    clock.millis = DateTime.fromISO("2026-01-16T12:00:00Z").toMillis()
+    clock.millis = DAY_TWO.toMillis()
 
     extension(sampleEntry("tomorrow"), line)
 
     expect(readdirSync(logDir).toSorted()).toEqual([
       "keep.txt",
-      "vault-mcp-2026-01-09.log",
-      "vault-mcp-2026-01-15.log",
-      "vault-mcp-2026-01-16.log",
+      cutoffFile,
+      logFileNameFor(DAY_ONE),
+      logFileNameFor(DAY_TWO),
     ])
-    expect(readFileSync(join(logDir, "vault-mcp-2026-01-09.log"), "utf8")).toBe(
-      "on tomorrow's cutoff",
-    )
-    expect(readFileSync(join(logDir, "vault-mcp-2026-01-16.log"), "utf8")).toBe(line)
+    expect(readFileSync(join(logDir, cutoffFile), "utf8")).toBe("on tomorrow's cutoff")
+    expect(readFileSync(join(logDir, logFileNameFor(DAY_TWO)), "utf8")).toBe(line)
     expect(records()).toEqual([
       {
-        timestamp: DateTime.fromISO("2026-01-15T12:00:00Z").toISO(),
+        timestamp: DAY_ONE.toISO(),
         level: "warn",
         name: "vault-cortex",
         message: "file_log_daily_limit_reached",
@@ -738,21 +751,21 @@ describe("createFileSinkExtension", () => {
     })
 
     // Day 1
-    Settings.now = () => Date.parse("2026-01-15T12:00:00Z")
+    Settings.now = () => DAY_ONE.toMillis()
     const extension = createFileSinkExtension({ logDir, retentionDays: 30 })
     extension(sampleEntry("day1"), '{"message":"day1"}\n')
 
     // Day 2
-    Settings.now = () => Date.parse("2026-01-16T12:00:00Z")
+    Settings.now = () => DAY_TWO.toMillis()
     extension(sampleEntry("day2"), '{"message":"day2"}\n')
 
     const files = readdirSync(logDir)
       .filter((filename) => filename.endsWith(".log"))
       .toSorted()
-    expect(files).toEqual(["vault-mcp-2026-01-15.log", "vault-mcp-2026-01-16.log"])
+    expect(files).toEqual([logFileNameFor(DAY_ONE), logFileNameFor(DAY_TWO)])
 
-    const day1Content = readFileSync(join(logDir, "vault-mcp-2026-01-15.log"), "utf8")
-    const day2Content = readFileSync(join(logDir, "vault-mcp-2026-01-16.log"), "utf8")
+    const day1Content = readFileSync(join(logDir, logFileNameFor(DAY_ONE)), "utf8")
+    const day2Content = readFileSync(join(logDir, logFileNameFor(DAY_TWO)), "utf8")
     expect(day1Content).toBe('{"message":"day1"}\n')
     expect(day2Content).toBe('{"message":"day2"}\n')
   })
@@ -784,14 +797,14 @@ describe("LOG_MAX_DAILY_MB", () => {
     fileLogger.info(message)
 
     const expectedWarning = {
-      timestamp: expect.any(String),
+      timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
       level: "warn",
       name: "vault-cortex",
       message: "invalid LOG_MAX_DAILY_MB; using default",
       maxDailyMb: 25,
     }
     const expectedNotice = {
-      timestamp: expect.any(String),
+      timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
       level: "warn",
       name: "vault-cortex",
       message: "file_log_daily_limit_reached",
@@ -854,7 +867,7 @@ describe("LOG_MAX_DAILY_MB", () => {
 
     expect(records()).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "invalid LOG_MAX_DAILY_MB; using default",
@@ -894,7 +907,7 @@ describe("LOG_MAX_DAILY_MB", () => {
     fileLogger.child({ component: "child" }).info("still on console")
 
     const notice = {
-      timestamp: expect.any(String),
+      timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
       level: "warn",
       name: "vault-cortex",
       message: "file_log_daily_limit_reached",
@@ -1157,7 +1170,7 @@ describe("source location resolution", () => {
 
     expect(emittedLines()).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "debug",
         name: "vault-cortex",
         message: "debug message",

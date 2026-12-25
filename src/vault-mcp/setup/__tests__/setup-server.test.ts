@@ -11,6 +11,7 @@ import {
   readSecurityHeaders,
   stopChild,
 } from "../../../__tests__/integration/test-harness.js"
+import { ISO_TIMESTAMP_PATTERN } from "../../../__tests__/helpers/iso-timestamp-pattern.js"
 import { startFakeObsidianApi } from "./fake-obsidian-api.js"
 
 // The entry point starts through tsx; the 15 s start timeout inside the tests
@@ -169,7 +170,7 @@ describe("setup-server entry point", () => {
 
     expect(rejectionRecords).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         source: expect.stringMatching(/^error-handler\.ts:\d+$/),
         level: "warn",
         name: "vault-cortex",
@@ -243,7 +244,7 @@ describe("setup-server entry point", () => {
     const startedLog: unknown = JSON.parse(startedLine ?? "{}")
 
     expect(startedLog).toEqual({
-      timestamp: expect.any(String),
+      timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
       level: "info",
       name: "vault-cortex",
       message: "setup server started",

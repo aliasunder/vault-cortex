@@ -21,6 +21,7 @@ import {
   textContent,
 } from "./test-harness.js"
 import type { TestProtocolVersion } from "./test-harness.js"
+import { ISO_TIMESTAMP_PATTERN } from "../helpers/iso-timestamp-pattern.js"
 import { UUID_PATTERN } from "../helpers/uuid-pattern.js"
 
 // Each test boots its own server, which can take longer than Vitest's
@@ -386,7 +387,7 @@ describe("JSON parser placement", () => {
 
     expect(rejectionRecords).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: "request_body_rejected",
@@ -715,7 +716,7 @@ describe("MCP endpoint failed sign-in limiter", () => {
     expect(await mcpStatusWithBearer(server.port, "wrong-31")).toBe(429)
     expect(limiterWarnings(server.stdout())).toEqual([
       {
-        timestamp: expect.any(String),
+        timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
         level: "warn",
         name: "vault-cortex",
         message: LIMITER_WARNING,
@@ -1530,7 +1531,7 @@ describe("member secrets", () => {
             name: "vault-cortex",
             message: "tool_call",
             ...requestFields,
-            requestId: expect.anything(),
+            requestId: expect.any(Number),
             clientIp: "127.0.0.1",
             approvedBy: "alice",
             tool: "vault_write_note",

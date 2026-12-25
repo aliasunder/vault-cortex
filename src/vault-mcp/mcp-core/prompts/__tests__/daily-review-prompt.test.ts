@@ -2,7 +2,6 @@ import { describe, it, expect, vi, onTestFinished, afterEach } from "vitest"
 import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
-import { DateTime } from "luxon"
 import { readDailyNotesConfig } from "../../../vault-operations/daily-notes.js"
 import {
   fakeRequestContext,
@@ -268,7 +267,7 @@ describe("daily-review handler", () => {
 
   it("defaults to today when no date is given", async () => {
     vi.useFakeTimers()
-    vi.setSystemTime(DateTime.fromISO("2026-06-16T12:00:00Z").toJSDate())
+    vi.setSystemTime(JUNE_16_MIDDAY_MS)
     onTestFinished(() => {
       vi.useRealTimers()
     })
