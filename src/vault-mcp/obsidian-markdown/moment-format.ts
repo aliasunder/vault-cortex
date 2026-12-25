@@ -1,5 +1,6 @@
-/** Moment.js → Luxon format-string conversion — Obsidian stores daily-note
- *  formats in Moment tokens; the server renders with Luxon. */
+/** Converts Obsidian's Moment.js date formats to Luxon, and tells whether a note
+ *  name is a date as a daily-note format writes it. Obsidian stores daily-note
+ *  formats in Moment tokens, and the server renders and parses dates with Luxon. */
 
 import { DateTime } from "luxon"
 
