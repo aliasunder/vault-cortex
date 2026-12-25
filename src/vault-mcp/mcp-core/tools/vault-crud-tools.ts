@@ -215,7 +215,7 @@ ${noteNotFoundErrorEntry}
 ${HEADING_NOT_FOUND_ERROR_ENTRY}
 - ambiguous heading — use heading_level to disambiguate, or read the full note (omit heading) when headings share the same level
 - outline, heading and properties_only are mutually exclusive — set at most one
-- heading_level requires a heading — pass heading with it, or heading_depth to limit an outline
+- heading_level requires a heading — pass heading with it, or send heading_depth instead to limit an outline
 - heading_depth and heading_prefix require outline — pass outline: true with them
 ${EMPTY_HEADING_ERROR_ENTRY}
 - line paging is not available in outline or properties_only mode — start_line and limit page only a full read or a heading section
