@@ -1656,11 +1656,34 @@ export const createSearchIndex = (
     }
   }
 
-  /** Re-resolves the "link" rows that name a file new to the index: those can
-   *  newly resolve to it, or move to it from a longer path with the same name. */
-  const reResolveLinksNaming = (linkNames: readonly string[]): void => {
+  /** The "link" rows whose text names a file, by its full name ([[photo.png]])
+   *  or without its extension ([[Trip Route]] for Trip Route.canvas). A note's
+   *  two keys differ only when its name ends in ".md" twice, such as `x.MD.md`,
+   *  which [[x.MD]] reaches. */
+  const selectLinksNaming = (path: string): StoredLink[] => {
+    const linkNames = [path, links.stripExtension(path)].map(links.pathToLinkName)
     // The statement reads the names as one JSON array, through json_each.
-    reResolveLinks(selectLinksByNameStmt.all(JSON.stringify(linkNames)))
+    return selectLinksByNameStmt.all(JSON.stringify(linkNames))
+  }
+
+  /** Re-resolves the links that name a file new to the index: those can newly
+   *  resolve to it, or move to it from another file with the same name. */
+  const reResolveLinksNaming = (newPath: string): void => {
+    reResolveLinks(selectLinksNaming(newPath))
+  }
+
+  /** The links typed in notes and canvases that write a path's file name,
+   *  whichever file they reach. A move asks for the ones that write the
+   *  destination's name, because it can take them from another file. */
+  const getLinksNaming = (
+    params: { path: string },
+    logger: Logger,
+  ): Pick<StoredLink, "source" | "linkText">[] => {
+    const linksNamingPath = selectLinksNaming(params.path).map(({ source, linkText }) => {
+      return { source, linkText }
+    })
+    logger.debug("read links by file name", { path: params.path, count: linksNamingPath.length })
+    return linksNamingPath
   }
 
   /** Re-resolves the "link" rows that pointed at a removed file. No other row
@@ -1702,11 +1725,7 @@ export const createSearchIndex = (
       if (!isNewFile) return
 
       cachedNonMarkdownPaths = undefined
-
-      // A link names the file by its full filename ([[photo.png]]) or by its
-      // stem ([[Trip Route]] for Trip Route.canvas).
-      const fileNames = [basename(filePath), baseFilename]
-      reResolveLinksNaming(fileNames.map(links.pathToLinkName))
+      reResolveLinksNaming(filePath)
     }).immediate
 
     runListChangingWrite(upsertNonMdFileRow)
@@ -2252,13 +2271,8 @@ export const createSearchIndex = (
       insertTypedLinks({ source: note.path, linkTexts: links.extractAll(noteBody, frontmatter) })
 
       // An edit leaves the set of paths, and so every other link's answer,
-      // unchanged; a new path can claim the links that name it, by its full
-      // name or without ".md". The two keys differ only for a name that ends
-      // in ".md" twice, such as `x.MD.md`, which [[x.MD]] reaches.
-      if (isNewNote) {
-        const noteNames = [note.path, links.stripExtension(note.path)]
-        reResolveLinksNaming(noteNames.map(links.pathToLinkName))
-      }
+      // unchanged; a new path can claim the links that name it.
+      if (isNewNote) reResolveLinksNaming(note.path)
     }).immediate
 
     runListChangingWrite(upsertNoteRows)
@@ -3921,6 +3935,7 @@ export const createSearchIndex = (
     listPropertyValues: bindQueryContext(queries.listPropertyValues),
     searchByProperty: bindQueryContext(queries.searchByProperty),
     getBacklinks: bindQueryContext(queries.getBacklinks),
+    getLinksNaming,
     getOutgoingLinks: bindQueryContext(queries.getOutgoingLinks),
     findOrphans: bindQueryContext(queries.findOrphans),
     brokenLinkCount: bindQueryContext(queries.brokenLinkCount),

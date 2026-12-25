@@ -709,6 +709,7 @@ const runRenameScenarios = async (params: {
         newPath: "Notes/spec.md",
         protectedPaths: [],
         backlinkSources: [],
+        linksNamingDestination: [],
         allNotePaths: ["Notes/Spec.md"],
         allAssetPaths: [],
         pruneEmptyFolders: false,

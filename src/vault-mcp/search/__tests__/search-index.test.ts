@@ -7,7 +7,7 @@ import { Worker } from "node:worker_threads"
 import { Stats } from "node:fs"
 import { mkdtemp, rm, writeFile, mkdir, symlink, readFile, stat } from "node:fs/promises"
 import { execFileSync } from "node:child_process"
-import { dirname, join, posix } from "node:path"
+import { dirname, join } from "node:path"
 import { tmpdir } from "node:os"
 import { setImmediate as setImmediateAsync } from "node:timers/promises"
 import Database from "better-sqlite3"
@@ -8065,55 +8065,6 @@ describe("relative links (path from current file)", () => {
 })
 
 describe("link-target limits", () => {
-  it("indexes a link that climbs above the vault root without joining it to the note's folder", () => {
-    const joinSpy = vi.spyOn(posix, "join")
-    onTestFinished(() => joinSpy.mockRestore())
-
-    index.upsertNote(
-      withBodyTags({
-        filePath: "a/note.md",
-        rawContent: "[[.././/../x]]",
-        fileStat: testStat(1000),
-      }),
-      logger,
-    )
-
-    expect(joinSpy).not.toHaveBeenCalled()
-    expect(
-      index
-        .getOutgoingLinks(
-          { path: "a/note.md", dailyNotesFormat: DEFAULT_DAILY_NOTES_FORMAT },
-          logger,
-        )
-        .map((outgoingLink) => outgoingLink.path),
-    ).toEqual([".././/../x"])
-  })
-
-  it("joins a link that climbs exactly to the vault root and resolves it", () => {
-    index.upsertNote(
-      withBodyTags({ filePath: "x.md", rawContent: "# X", fileStat: testStat(1000) }),
-      logger,
-    )
-    const joinSpy = vi.spyOn(posix, "join")
-    onTestFinished(() => joinSpy.mockRestore())
-
-    index.upsertNote(
-      withBodyTags({ filePath: "a/note.md", rawContent: "[[../x]]", fileStat: testStat(2000) }),
-      logger,
-    )
-
-    expect(joinSpy).toHaveBeenCalledTimes(1)
-    expect(joinSpy).toHaveBeenCalledWith("a", "../x.md")
-    expect(
-      index
-        .getOutgoingLinks(
-          { path: "a/note.md", dailyNotesFormat: DEFAULT_DAILY_NOTES_FORMAT },
-          logger,
-        )
-        .map((outgoingLink) => outgoingLink.path),
-    ).toEqual(["x.md"])
-  })
-
   it(
     "indexes a note holding a 1 MB link target with a '..' after a name within a child deadline, keeping only its real link",
     () => {
@@ -8906,7 +8857,7 @@ describe("links after a file is added or removed", () => {
     )
   })
 
-  it("leaves [[../B]] unresolved once the root B.md moves into a folder", async () => {
+  it("moves [[../B]] to folder/B.md once the root B.md moves there", async () => {
     const search = createSearchIndex(":memory:")
     const source = { path: "sub/source.md", content: "# Source\n\n[[../B]]\n" }
     saveLinkTestNote(search, "B.md")
@@ -8920,47 +8871,47 @@ describe("links after a file is added or removed", () => {
       source: "sub/source.md",
       backlinksOf: ["folder/B.md"],
       expected: {
-        outgoing: [{ path: "../B", exists: false }],
-        backlinks: { "folder/B.md": [] },
-        orphans: ["folder/B.md", "sub/source.md"],
+        outgoing: [{ path: "folder/B.md", exists: true }],
+        backlinks: { "folder/B.md": ["sub/source.md"] },
+        orphans: ["sub/source.md"],
       },
     })
   })
 
   it("re-resolves [[../B]] and [[B]] in one note separately through two renames", async () => {
     const search = createSearchIndex(":memory:")
-    const source = { path: "sub/source.md", content: "# Source\n\n[[../B]] and [[B]]\n" }
-    saveLinkTestNote(search, "B.md")
+    const source = { path: "top/sub/source.md", content: "# Source\n\n[[../B]] and [[B]]\n" }
+    saveLinkTestNote(search, "top/B.md")
     saveLinkTestNote(search, source.path, source.content)
 
-    search.removeNote("B.md")
+    search.removeNote("top/B.md")
     saveLinkTestNote(search, "folder/B.md")
     await expectViewAsRebuilt({
       search,
       files: [source, { path: "folder/B.md", content: NOTE }],
-      source: "sub/source.md",
+      source: "top/sub/source.md",
       backlinksOf: ["folder/B.md"],
       expected: {
         outgoing: [
           { path: "../B", exists: false },
           { path: "folder/B.md", exists: true },
         ],
-        backlinks: { "folder/B.md": ["sub/source.md"] },
-        orphans: ["sub/source.md"],
+        backlinks: { "folder/B.md": ["top/sub/source.md"] },
+        orphans: ["top/sub/source.md"],
       },
     })
 
     search.removeNote("folder/B.md")
-    saveLinkTestNote(search, "B.md")
+    saveLinkTestNote(search, "top/B.md")
     await expectViewAsRebuilt({
       search,
-      files: [source, { path: "B.md", content: NOTE }],
-      source: "sub/source.md",
-      backlinksOf: ["B.md"],
+      files: [source, { path: "top/B.md", content: NOTE }],
+      source: "top/sub/source.md",
+      backlinksOf: ["top/B.md"],
       expected: {
-        outgoing: [{ path: "B.md", exists: true }],
-        backlinks: { "B.md": ["sub/source.md"] },
-        orphans: ["sub/source.md"],
+        outgoing: [{ path: "top/B.md", exists: true }],
+        backlinks: { "top/B.md": ["top/sub/source.md"] },
+        orphans: ["top/sub/source.md"],
       },
     })
   })
@@ -9417,10 +9368,10 @@ describe("links that differ from their file only in letter case", () => {
       expected: "Photo.png",
     },
     {
-      label: "a path matching in its own case beside a shorter folded match",
+      label: "a full path beside a longer path in the link's own case",
       assetPaths: ["Photos/Sunset.png", "more/photos/sunset.png"],
       target: "photos/sunset.png",
-      expected: "more/photos/sunset.png",
+      expected: "Photos/Sunset.png",
     },
   ])(
     "resolves $label to the same file as the in-memory resolver",

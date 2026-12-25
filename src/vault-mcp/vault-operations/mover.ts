@@ -99,24 +99,31 @@ type MoveResult = {
   pruned_empty_folders: number
 }
 
+/** A link as its note or canvas writes it. */
+type LinkText = { source: string; linkText: string }
+
+/** Every note path and every file path in the vault, before the move and after
+ *  it. Only the moved kind's two lists differ. */
+type MovePathLists = {
+  allNotePaths: readonly string[]
+  allNotePathsAfter: readonly string[]
+  allAssetPaths: readonly string[]
+  allAssetPathsAfter: readonly string[]
+}
+
 /** Context for rewriting links in one note. Two paths are in play, named by
  *  link-graph direction: the "source" holds the link (its location is where
  *  relative links resolve from), the "target" is the note or file being
  *  moved. The source has an old/new path pair because when rewriting the moved
  *  note's own links, the source IS the moved note — its location changes,
  *  which shifts how its relative links resolve. For every other note,
- *  old === new. Each path list has a "before" and an "after" form; only the
- *  moved kind's list differs between the two. */
-type RewriteContext = {
+ *  old === new. */
+type RewriteContext = MovePathLists & {
   movedKind: MovedKind
   oldSourcePath: string
   newSourcePath: string
   oldTargetPath: string
   newTargetPath: string
-  allNotePaths: readonly string[]
-  allNotePathsAfter: readonly string[]
-  allAssetPaths: readonly string[]
-  allAssetPathsAfter: readonly string[]
 }
 
 /** Whether a link's resolved kind is the kind being moved. The resolver names
@@ -153,6 +160,8 @@ const classifyLinkForm = (params: {
   // capital Σ lowercases to ς before "/" and to σ before ".md".
   const foldedTarget = links.foldLinkText(rawTarget)
   const foldedResolvedTarget = links.foldLinkText(resolvedTarget)
+  // `/folder/note` names the path from the vault root too.
+  const foldedPath = foldedTarget.startsWith("/") ? foldedTarget.slice(1) : foldedTarget
 
   // The resolved path carries the file's real extension — ".md" for notes,
   // the asset's own otherwise — so one rule covers both kinds (a stem-form
@@ -160,9 +169,9 @@ const classifyLinkForm = (params: {
   // wikilink to a note). An extensionless file gives "", which every target
   // ends with, so nothing is appended.
   const extension = posix.extname(foldedResolvedTarget)
-  const targetWithExtension = foldedTarget.endsWith(extension)
-    ? foldedTarget
-    : `${foldedTarget}${extension}`
+  const targetWithExtension = foldedPath.endsWith(extension)
+    ? foldedPath
+    : `${foldedPath}${extension}`
 
   if (targetWithExtension === foldedResolvedTarget) return "absolute"
 
@@ -254,35 +263,49 @@ const buildReplacementTarget = (params: {
   return vaultAbsoluteSpellings.find(resolvesToDesired) ?? null
 }
 
-/** Whether a link to a renamed file already writes the file's new name in its
- *  own letter case, so the rename leaves it as it is. The link's written
- *  segments, with the new extension appended when the link omits one and with
- *  `./` and `../` resolved against the source's folder, must equal the tail
- *  of the new path once both have their accents composed: `photo.png` and
- *  `../Assets/photo.png` (from `Folder/Source.md`) match `Assets/photo.png`;
- *  `Photo.PNG` and `assets/photo.png` do not. This is the file counterpart of
- *  the exact-case note check in links.resolveInExactCase. The asset resolver
- *  cannot answer it, because its suffix tiers fold letter case even in the
- *  exact pass. */
-const linkWritesFileNameExactly = (params: {
+/** Whether a link's text carries the extension of the file it reaches, in any
+ *  letter case and accent form. Every text carries an empty extension. */
+const carriesExtension = (rawTarget: string, resolvedPath: string): boolean => {
+  const extension = posix.extname(resolvedPath)
+  return links.foldLinkText(rawTarget).endsWith(links.foldLinkText(extension))
+}
+
+/** Matches what a target writes before its first name: the `/` of a path from
+ *  the vault root, or `./` and `../` steps. */
+const TARGET_START = /^(?:\/|(?:\.\.?\/)+)/
+
+/** Whether a link that reaches a renamed note or file already writes its new
+ *  name, and the folders it writes, in their own letter case, so the rename
+ *  leaves it as it is. Accents count as written either way: for
+ *  `Assets/photo.png`, `photo.png`, `/Assets/photo.png` and
+ *  `../Assets/photo.png` pass; `Photo.PNG` and `assets/photo.png` do not. */
+const linkWritesNewNameExactly = (rawTarget: string, newTargetPath: string): boolean => {
+  const writtenPath = rawTarget.replace(TARGET_START, "")
+  const extension = carriesExtension(rawTarget, newTargetPath) ? "" : posix.extname(newTargetPath)
+  return toComposedUnicode(newTargetPath).endsWith(toComposedUnicode(`${writtenPath}${extension}`))
+}
+
+/** Whether a link that named its target by a `./` or `../` path still does
+ *  from the new places of its note and target. The resolver can reach a file
+ *  that such a path no longer names, by searching once the steps end at the
+ *  vault root, but another program would find nothing there. A link in any
+ *  other form passes. */
+const relativePathStillNamesTarget = (params: {
   rawTarget: string
-  newTargetPath: string
-  sourcePath: string
+  form: LinkForm
+  newSourcePath: string
+  desiredTarget: string
 }): boolean => {
-  const { rawTarget, newTargetPath, sourcePath } = params
-  const extension = posix.extname(newTargetPath)
-  // The extension is detected in any letter case and accent form, so a link
-  // that writes it in another case (`photo.PNG`) gains no second extension. The comparison
-  // below then refuses it for its letter case.
-  const carriesExtension = links.foldLinkText(rawTarget).endsWith(links.foldLinkText(extension))
-  const writtenPath = carriesExtension ? rawTarget : `${rawTarget}${extension}`
-  const isRelativeSyntax = writtenPath.startsWith("./") || writtenPath.startsWith("../")
-  const writtenSegments = isRelativeSyntax
-    ? posix.join(posix.dirname(sourcePath), writtenPath)
-    : writtenPath
-  const composedNewPath = toComposedUnicode(newTargetPath)
-  const composedSegments = toComposedUnicode(writtenSegments)
-  return composedNewPath === composedSegments || composedNewPath.endsWith(`/${composedSegments}`)
+  const { rawTarget, form, newSourcePath, desiredTarget } = params
+  const writesSteps = rawTarget.startsWith("./") || rawTarget.startsWith("../")
+
+  if (!writesSteps || form !== "relative") return true
+  const formAfterMove = classifyLinkForm({
+    rawTarget,
+    sourcePath: newSourcePath,
+    resolvedTarget: desiredTarget,
+  })
+  return formAfterMove === "relative"
 }
 
 /** Returns the replacement target for one link, or null to leave it unchanged.
@@ -328,24 +351,33 @@ const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): stri
     return resolvedAfterMove?.path ?? null
   }
 
-  // A link that already resolves correctly from the new location is left
-  // alone. When the move changes the file name, even only in letter case, a
-  // link to the moved path qualifies only when it matches in its own letter
-  // case. After a rename from Foo.md to foo.md, [[Foo]] still reaches foo.md
-  // with case folded, yet it is rewritten to [[foo]]. A move that keeps the
-  // file name leaves [[real]] alone while it still reaches the note, as
-  // Obsidian does on a folder move.
-  const fileNameChanges =
-    posix.basename(context.oldTargetPath) !== posix.basename(context.newTargetPath)
-  const resolvedAfter = resolveLinkAfterMove({
+  const form = classifyLinkForm({
     rawTarget,
-    targetKind,
-    context,
-    exactCaseRequired: linksToMovedTarget && fileNameChanges,
-    resolveFromNewSource,
+    sourcePath: context.oldSourcePath,
+    resolvedTarget: resolvedBefore,
   })
 
-  if (resolvedAfter === desiredTarget) return null
+  // A link that already resolves correctly from the new location is left
+  // alone. When the move changes the file name, even only in letter case, a
+  // link to the moved path must also write the new name in its own letter
+  // case. After a rename from Foo.md to foo.md, [[Foo]] still reaches foo.md,
+  // yet it is rewritten to [[foo]]. A move that keeps the file name leaves
+  // [[real]] alone while it still reaches the note, as Obsidian does on a
+  // folder move.
+  const fileNameChanges =
+    posix.basename(context.oldTargetPath) !== posix.basename(context.newTargetPath)
+  const mustWriteNewName = linksToMovedTarget && fileNameChanges
+  const staysAsWritten =
+    resolveFromNewSource(rawTarget) === desiredTarget &&
+    relativePathStillNamesTarget({
+      rawTarget,
+      form,
+      newSourcePath: context.newSourcePath,
+      desiredTarget,
+    }) &&
+    (!mustWriteNewName || linkWritesNewNameExactly(rawTarget, desiredTarget))
+
+  if (staysAsWritten) return null
 
   // The replacement keeps the original link's extension state. The extension
   // is kept only when the original carried the file's real extension before
@@ -369,11 +401,7 @@ const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): stri
 
   return buildReplacementTarget({
     grammar,
-    form: classifyLinkForm({
-      rawTarget,
-      sourcePath: context.oldSourcePath,
-      resolvedTarget: resolvedBefore,
-    }),
+    form,
     desiredTarget,
     newSourcePath: context.newSourcePath,
     keepExtension,
@@ -383,36 +411,30 @@ const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): stri
   })
 }
 
-/** Where a link reaches after the move, or null. With exactCaseRequired, a
- *  link to the renamed path counts only when it writes the new name in its own
- *  letter case: notes through links.resolveInExactCase, files through
- *  linkWritesFileNameExactly on top of the ordinary resolution. */
-const resolveLinkAfterMove = (params: {
-  rawTarget: string
-  targetKind: "note" | "asset"
-  context: RewriteContext
-  exactCaseRequired: boolean
-  resolveFromNewSource: (candidate: string) => string | null
-}): string | null => {
-  const { rawTarget, targetKind, context, exactCaseRequired, resolveFromNewSource } = params
+/** Whether the move would send a link in another note to a different file than
+ *  the one it reaches now, which Obsidian prevents by rewriting the link: with
+ *  `[[real]]` in `p/s.md` reaching `m/real.md`, a `real.md` moved into `p/x/`
+ *  would take it. A link that reaches a file only without its extension does
+ *  not count. Obsidian reads it as broken, so after the move it means the
+ *  moved note there. */
+const isRedirectedByMove = (link: LinkText, pathLists: MovePathLists): boolean => {
+  const { source: sourcePath, linkText: target } = link
+  const before = links.resolveNoteOrAsset({
+    target,
+    sourcePath,
+    allPaths: pathLists.allNotePaths,
+    allAssetPaths: pathLists.allAssetPaths,
+  })
 
-  if (!exactCaseRequired) return resolveFromNewSource(rawTarget)
-  if (targetKind === "note") {
-    return links.resolveInExactCase({
-      target: rawTarget,
-      allPaths: context.allNotePathsAfter,
-      sourcePath: context.newSourcePath,
-    })
-  }
-  const resolvedAfter = resolveFromNewSource(rawTarget)
-  const writesNewName =
-    resolvedAfter === context.newTargetPath &&
-    linkWritesFileNameExactly({
-      rawTarget,
-      newTargetPath: context.newTargetPath,
-      sourcePath: context.newSourcePath,
-    })
-  return writesNewName ? resolvedAfter : null
+  if (!before) return false
+  if (before.kind === "asset" && !carriesExtension(target, before.path)) return false
+  const after = links.resolveNoteOrAsset({
+    target,
+    sourcePath,
+    allPaths: pathLists.allNotePathsAfter,
+    allAssetPaths: pathLists.allAssetPathsAfter,
+  })
+  return after?.path !== before.path
 }
 
 // ── Body rewriting ──────────────────────────────────────────────
@@ -1273,6 +1295,9 @@ export type MoveParams = {
   newPath: string
   protectedPaths: readonly string[]
   backlinkSources: readonly string[]
+  /** The links in the vault that write newPath's file name, whichever file they
+   *  reach now. The move can take one from its file. */
+  linksNamingDestination: readonly LinkText[]
   /** Every .md path in the vault — links.resolve checks against this to determine where links point. */
   allNotePaths: readonly string[]
   /** Every non-.md path in the vault — links.resolveAsset checks against
@@ -1371,6 +1396,23 @@ const moveNoteOrFile = async (
   const oldFullPath = resolveStoredPath(vaultPath, listedOldPath)
   const newFullPath = resolveSafePath(vaultPath, newPath)
 
+  const movedKindPathsAfter = movedKindPaths.map((path) =>
+    path === listedOldPath ? newPath : path,
+  )
+  const pathLists: MovePathLists = {
+    allNotePaths,
+    allNotePathsAfter: movedKind === "note" ? movedKindPathsAfter : allNotePaths,
+    allAssetPaths,
+    allAssetPathsAfter: movedKind === "file" ? movedKindPathsAfter : allAssetPaths,
+  }
+
+  // The index can still list a note deleted moments ago, and a source that
+  // cannot be read aborts the move.
+  const listedPaths = new Set([...allNotePaths, ...allAssetPaths])
+  const redirectedSources = params.linksNamingDestination
+    .filter((link) => listedPaths.has(link.source) && isRedirectedByMove(link, pathLists))
+    .map((link) => link.source)
+
   // ── Backlink verification + retry loop ──────────────────────────
   // The index-derived backlink set (from the tool handler) may be stale — a
   // note written moments ago might not be indexed yet. Under the lock, the
@@ -1378,7 +1420,7 @@ const moveNoteOrFile = async (
   // the lock releases, the set expands, and the lock reacquires — capped at
   // MAX_BACKLINK_VERIFY_RETRIES.
 
-  const backlinkSourcePaths = [...params.backlinkSources]
+  const backlinkSourcePaths = [...params.backlinkSources, ...redirectedSources]
   // Counts the retries made so far, so it is 0 on the first pass and the scan
   // runs at most MAX_BACKLINK_VERIFY_RETRIES + 1 times. Mutable because the
   // loop below advances it.
@@ -1498,14 +1540,6 @@ const moveNoteOrFile = async (
           throw new Error(`destination exists: "${newPath}"`)
         }
 
-        // Only the moved kind's list changes; the other kind's "after" list is
-        // its "before" list.
-        const movedKindPathsAfter = movedKindPaths.map((path) =>
-          path === listedOldPath ? newPath : path,
-        )
-        const allNotePathsAfter = movedKind === "note" ? movedKindPathsAfter : allNotePaths
-        const allAssetPathsAfter = movedKind === "file" ? movedKindPathsAfter : allAssetPaths
-
         // Bind rewriteTarget to a context for one source note, producing a simple
         // callback. Backlink sources stay put (before === after); the moved note
         // shifts old → new.
@@ -1519,10 +1553,7 @@ const moveNoteOrFile = async (
             newSourcePath: sourceLocation.after,
             oldTargetPath: listedOldPath,
             newTargetPath: newPath,
-            allNotePaths,
-            allNotePathsAfter,
-            allAssetPaths,
-            allAssetPathsAfter,
+            ...pathLists,
           }
           return (rewriteParams) => rewriteTarget(rewriteParams, context)
         }

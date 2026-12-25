@@ -1307,11 +1307,9 @@ const countLeadingParentSegments = (segments: readonly string[]): number => {
  *    other segment, ignoring "." and empty ones, as in a link from the
  *    current file.
  *
- *  Two steps cost more than linear time on a longer crafted target:
- *  - normalizing it with posix.join in joinToSourceFolder;
- *  - deduplicating it in the extractors' Sets, because V8 hashes a string longer than 16,383
- *    characters by its length alone, so a Set of many such targets of one
- *    length compares each new target with all of them. */
+ *  The limits keep the extractors' Sets fast on crafted notes. V8 hashes a
+ *  string longer than 16,383 characters by its length alone, so a Set of many
+ *  such targets of one length compares each new target with all of them. */
 const isWithinLinkTargetLimit = (target: string): boolean => {
   const targetBytes = Buffer.byteLength(target, "utf8")
 
@@ -1325,20 +1323,6 @@ const isWithinLinkTargetLimit = (target: string): boolean => {
 
 const isExtractableTarget = (target: string): boolean => {
   return target.length > 0 && isWithinLinkTargetLimit(target)
-}
-
-/** Joins a link target to the linking note's folder ("path from current
- *  file"), or returns null when the target's leading ".." run climbs above the
- *  vault root, where no vault file is. Skipping that join keeps a long leading
- *  run of "../" from costing more than linear time. A caller bounds every other
- *  shape by checking isWithinLinkTargetLimit first. */
-const joinToSourceFolder = (sourcePath: string, target: string): string | null => {
-  const sourceFolder = posix.dirname(sourcePath)
-  const leadingParentCount = countLeadingParentSegments(meaningfulSegments(target))
-  const sourceFolderDepth = meaningfulSegments(sourceFolder).length
-
-  if (leadingParentCount > sourceFolderDepth) return null
-  return posix.join(sourceFolder, target)
 }
 
 // ── Extraction ──────────────────────────────────────────────────
@@ -1417,22 +1401,6 @@ const extractFromFrontmatter = (data: Record<string, unknown>): string[] => {
 
 // ── Resolution ──────────────────────────────────────────────────
 
-/** Code-point count of a path, not the UTF-16 code-unit count that
- *  String.length reports, so a non-BMP character, which takes two UTF-16
- *  units, counts as one. */
-const codePointLength = (path: string): number => [...path].length
-
-/** Orders same-tier resolution matches, winner first: the path with fewer
- *  code points, then the one earlier in UTF-8 byte order, so the winner never
- *  depends on the order of the path list. */
-const compareShortestPathFirst = (leftPath: string, rightPath: string): number => {
-  const lengthDifference = codePointLength(leftPath) - codePointLength(rightPath)
-
-  if (lengthDifference !== 0) return lengthDifference
-
-  return compareByUtf8Bytes(leftPath, rightPath)
-}
-
 /** Wraps `build` so it runs on the first call only; every call returns what it built. */
 const buildOnFirstCall = <Built>(build: () => Built): (() => Built) => {
   // Empty until the first call. The wrapper object tells a value that is
@@ -1445,172 +1413,296 @@ const buildOnFirstCall = <Built>(build: () => Built): (() => Built) => {
   }
 }
 
-/** How one resolution pass compares paths: in their own letter case, or with
- *  letter case folded. The folded pass runs only after the exact pass finds
- *  nothing, so a link that resolves with its own letter case keeps its target. */
-type LetterCase = "exact" | "folded"
+/** The form in which a vault path and a link target are compared. Letter case
+ *  and the way an accent is spelled never decide which file a link reaches.
+ *  Accents are composed after lowercasing, because "H" with a macron below has
+ *  no one-character form, while "h" with a macron below has "ẖ". */
+const pathForComparison = (path: string): string => toComposedUnicode(path.toLowerCase())
 
-/** A stored path beside the form of it that one lookup compares: the path
- *  itself, the path without its extension, or the file name without its
- *  extension, each through pathForComparison. */
-type FormedPath = { storedPath: string; form: string }
+/** A file a link could reach. */
+type LinkableFile = {
+  /** The vault path as it is on disk. */
+  storedPath: string
+  /** What a link target is compared with: the path, or the path without its
+   *  extension, through pathForComparison. */
+  form: string
+  /** The path's UTF-16 length with its accents composed, as Obsidian measures it. */
+  pathLength: number
+}
 
-/** The shortest stored path whose form equals `form`, or null. */
-type FormLookup = (form: string) => string | null
+/** Orders files that match a link equally well, winner first: the shorter path,
+ *  then the one earlier in UTF-8 byte order. Obsidian breaks a tie by the file
+ *  it indexed first, which can change when it restarts; byte order gives one
+ *  answer for one set of files. */
+const compareShortestPathFirst = (left: LinkableFile, right: LinkableFile): number => {
+  if (left.pathLength !== right.pathLength) return left.pathLength - right.pathLength
+  return compareByUtf8Bytes(left.storedPath, right.storedPath)
+}
 
-/** The shortest stored path whose form ends with "/" followed by
- *  `formSuffix`, or null. A path whose form equals `formSuffix` does not
- *  count, because the resolver's equality tiers match that case. */
-type SuffixLookup = (formSuffix: string) => string | null
+const compareText = (left: string, right: string): number => {
+  if (left === right) return 0
+  return left < right ? -1 : 1
+}
 
-/** Builds a map from each form of a list's paths to the shortest stored path
- *  with that form, on the first lookup. */
-const createFormLookup = (getFormedPaths: () => readonly FormedPath[]): FormLookup => {
-  const getShortestPathByForm = buildOnFirstCall(() => {
-    const shortestPathByForm = new Map<string, string>()
-    for (const { storedPath, form } of getFormedPaths()) {
-      const shortestPathSoFar = shortestPathByForm.get(form)
-      // Most forms belong to one path, so the comparison, which measures both
-      // paths, runs only when a second path shares the form.
-      const isShortestSoFar =
-        shortestPathSoFar === undefined ||
-        compareShortestPathFirst(storedPath, shortestPathSoFar) < 0
+/** A range of list indexes; `end` is the first index after it. */
+type IndexRange = { start: number; end: number }
 
-      if (isShortestSoFar) shortestPathByForm.set(form, storedPath)
-    }
-    return shortestPathByForm
+/** The first index below `count` that `isReached` accepts, or `count`. From
+ *  that index on, `isReached` must accept every index. */
+const findFirstIndex = (count: number, isReached: (index: number) => boolean): number => {
+  // The answer lies from `low` to `high`; each step halves the distance.
+  let low = 0
+  let high = count
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2)
+
+    if (isReached(middle)) high = middle
+    else low = middle + 1
+  }
+  return low
+}
+
+/** Where the texts starting with `prefix` are in a list in compareText order. */
+const findPrefixRange = (sortedTexts: readonly string[], prefix: string): IndexRange => {
+  const start = findFirstIndex(sortedTexts.length, (index) => (sortedTexts[index] ?? "") >= prefix)
+  const lengthFromStart = findFirstIndex(sortedTexts.length - start, (offset) => {
+    return !sortedTexts[start + offset]?.startsWith(prefix)
   })
-
-  return (form) => getShortestPathByForm().get(form) ?? null
+  return { start, end: start + lengthFromStart }
 }
 
-/** A stored path with the folder segments of its form, the segments before
- *  its last one. */
-type FolderedPath = { storedPath: string; folderSegments: readonly string[] }
+/** Returns a function that gives the smallest value in any range of `values`.
+ *  - minimums holds the values in its second half, and each entry before them
+ *    is the smaller of the two entries at twice its index, so entry 1 is the
+ *    smallest value of all.
+ *  - A range is then covered by a few entries, however long it is. */
+const createRangeMinimum = (values: Int32Array): ((range: IndexRange) => number) => {
+  const minimums = new Int32Array(values.length * 2)
+  minimums.set(values, values.length)
+  const minimumAt = (index: number): number => minimums[index] ?? Infinity
+  for (let index = values.length - 1; index > 0; index--) {
+    minimums[index] = Math.min(minimumAt(index * 2), minimumAt(index * 2 + 1))
+  }
 
-/** A node's paths stay in one list until a lookup first walks to one of the
- *  node's children. The lookup then splits the list into child nodes by each
- *  path's next folder segment toward the start of the path, and the node
- *  drops the list. */
-type SuffixBranches =
-  | { status: "unsplit"; longerPaths: readonly FolderedPath[] }
-  | { status: "split"; childrenBySegment: ReadonlyMap<string, SuffixNode> }
-
-/** A node of one last segment's suffix tree. Its paths all end with the last
- *  segment and the `depth` folder segments walked to reach the node, and each
- *  has at least one more folder segment before them. */
-type SuffixNode = {
-  depth: number
-  /** The node's shortest path, or null when the node holds none. */
-  shortestLongerPath: string | null
-  branches: SuffixBranches
+  return ({ start, end }) => {
+    // Climbs from the values toward entry 1. At each level, an end of the range
+    // that no entry above covers exactly is taken in and left behind.
+    let smallest = Infinity
+    let low = start + values.length
+    let high = end + values.length
+    while (low < high) {
+      if (low % 2 === 1) smallest = Math.min(smallest, minimumAt(low++))
+      if (high % 2 === 1) smallest = Math.min(smallest, minimumAt(--high))
+      low /= 2
+      high /= 2
+    }
+    return smallest
+  }
 }
 
-/** A node over `paths`, which must be ordered shortest first. */
-const createSuffixNode = (params: {
-  paths: readonly FolderedPath[]
-  depth: number
-}): SuffixNode => {
-  const { paths, depth } = params
-  // A path with exactly `depth` folder segments has a form equal to the
-  // suffix that walked here, which a suffix lookup excludes, so the node
-  // keeps only the paths longer than that suffix.
-  const longerPaths = paths.filter((path) => path.folderSegments.length > depth)
+/** Some of the files of one name, neighbours in the order of their paths read
+ *  backwards. createSharedNameLookup says what a file's place and rank are.
+ *  - A small block is scanned.
+ *  - A large block can answer for all its files at once, from their sorted
+ *    places, and for some of them through its two halves. */
+type FileBlock =
+  | { size: "small"; places: Int32Array }
+  | {
+      size: "large"
+      sortedPlaces: Int32Array
+      /** The smallest rank among the files in a range of sortedPlaces. */
+      findSmallestRank: (range: IndexRange) => number
+      firstHalf: FileBlock
+      secondHalf: FileBlock
+      halfLength: number
+    }
+
+/** Scanning this few files costs about as much as splitting them further. */
+const SMALL_BLOCK_LENGTH = 16
+
+const createFileBlock = (places: Int32Array, rankByPlace: Int32Array): FileBlock => {
+  if (places.length <= SMALL_BLOCK_LENGTH) return { size: "small", places }
+
+  const sortedPlaces = places.toSorted()
+  const halfLength = Math.floor(places.length / 2)
+  return {
+    size: "large",
+    sortedPlaces,
+    findSmallestRank: createRangeMinimum(sortedPlaces.map((place) => rankByPlace[place] ?? 0)),
+    firstHalf: createFileBlock(places.subarray(0, halfLength), rankByPlace),
+    secondHalf: createFileBlock(places.subarray(halfLength), rankByPlace),
+    halfLength,
+  }
+}
+
+/** The smallest rank among the files that are both in `withinBlock`, a range of
+ *  the block's own order, and in `withinPaths`, a range of path order. Returns
+ *  Infinity when no file is in both. */
+const findSmallestRankInBoth = (params: {
+  block: FileBlock
+  withinBlock: IndexRange
+  withinPaths: IndexRange
+  rankByPlace: Int32Array
+}): number => {
+  const { block, withinBlock, withinPaths, rankByPlace } = params
+
+  if (withinBlock.start >= withinBlock.end) return Infinity
+
+  if (block.size === "small") {
+    const ranks = [...block.places.subarray(withinBlock.start, withinBlock.end)]
+      .filter((place) => place >= withinPaths.start && place < withinPaths.end)
+      .map((place) => rankByPlace[place] ?? Infinity)
+    return Math.min(...ranks)
+  }
+
+  const { sortedPlaces, findSmallestRank, firstHalf, secondHalf, halfLength } = block
+  const coversBlock = withinBlock.start === 0 && withinBlock.end === sortedPlaces.length
+
+  if (coversBlock) {
+    const placeAt = (index: number): number => sortedPlaces[index] ?? Infinity
+    return findSmallestRank({
+      start: findFirstIndex(sortedPlaces.length, (index) => placeAt(index) >= withinPaths.start),
+      end: findFirstIndex(sortedPlaces.length, (index) => placeAt(index) >= withinPaths.end),
+    })
+  }
+
+  const { start, end } = withinBlock
+  return Math.min(
+    findSmallestRankInBoth({
+      block: firstHalf,
+      withinBlock: { start, end: Math.min(end, halfLength) },
+      withinPaths,
+      rankByPlace,
+    }),
+    findSmallestRankInBoth({
+      block: secondHalf,
+      withinBlock: { start: Math.max(start - halfLength, 0), end: end - halfLength },
+      withinPaths,
+      rankByPlace,
+    }),
+  )
+}
+
+const reverseText = (text: string): string => text.split("").reverse().join("")
+
+/** Finds the file a link reaches among the files that share its name. */
+type SharedNameLookup = (link: { pathEnding: string; sourceFolder: string }) => string | null
+
+/** Builds the lookup over every file of one name. A file is known by two
+ *  numbers: its place in the order of the paths, and its rank in
+ *  compareShortestPathFirst order, 0 for the shortest path.
+ *  1. In path order, the paths that start with a folder's text are neighbours.
+ *  2. In the order of the paths read backwards, the paths that end with a
+ *     link's text are neighbours.
+ *  3. A link reaches the file with the smallest rank among those in one range
+ *     of each order, so `[[deep/real]]` in `n/` asks for the shortest path that
+ *     starts with `n` and ends with `deep/real.md`.
+ *
+ *  The blocks answer step 3 without visiting every file. Their size depends on
+ *  the number of files alone, so no set of links can make them grow. */
+const createSharedNameLookup = (files: readonly LinkableFile[]): SharedNameLookup => {
+  const [firstFile] = files
+
+  // Most names belong to one file, which needs no sorting.
+  if (firstFile && files.length === 1) {
+    return ({ pathEnding }) => (firstFile.form.endsWith(pathEnding) ? firstFile.storedPath : null)
+  }
+
+  const filesInPathOrder = files.toSorted((left, right) => compareText(left.form, right.form))
+  const forms = filesInPathOrder.map(({ form }) => form)
+
+  const filesByRank = files.toSorted(compareShortestPathFirst)
+  const rankByFile = new Map(filesByRank.map((file, rank) => [file, rank]))
+  const rankByPlace = Int32Array.from(filesInPathOrder, (file) => rankByFile.get(file) ?? 0)
+
+  const filesByEnding = forms
+    .map((form, place) => ({ place, backwardsForm: reverseText(form) }))
+    .sort((left, right) => compareText(left.backwardsForm, right.backwardsForm))
+  const backwardsForms = filesByEnding.map(({ backwardsForm }) => backwardsForm)
+  const allFiles = createFileBlock(
+    Int32Array.from(filesByEnding, ({ place }) => place),
+    rankByPlace,
+  )
+
+  return ({ pathEnding, sourceFolder }) => {
+    const withinBlock = findPrefixRange(backwardsForms, reverseText(pathEnding))
+    const findSmallestRankIn = (withinPaths: IndexRange): number => {
+      return findSmallestRankInBoth({ block: allFiles, withinBlock, withinPaths, rankByPlace })
+    }
+
+    const ownFolderRank = findSmallestRankIn(findPrefixRange(forms, sourceFolder))
+    const ownFolderFile = filesByRank[ownFolderRank]
+
+    if (ownFolderFile) return ownFolderFile.storedPath
+    const smallestRank = findSmallestRankIn({ start: 0, end: forms.length })
+    return filesByRank[smallestRank]?.storedPath ?? null
+  }
+}
+
+/** The text after a path's last "/". posix.basename would drop a trailing "/"
+ *  and name the segment before it. */
+const getLastSegment = (path: string): string => path.slice(path.lastIndexOf("/") + 1)
+
+/** Finds the file a link reaches in one list of paths, or null. */
+type PathLookup = {
+  /** The file whose whole path is `form`. */
+  findByPath: (form: string) => string | null
+  /** The file a link that names no exact path reaches. */
+  findByEnding: SharedNameLookup
+}
+
+/** Both lookups are built on their first use, and a name's files are sorted
+ *  when the first link asks for that name.
+ *  `toComparedPart` runs before the fold, because a link that omits the
+ *  extension is folded without it: a "Σ" that ends the name lowercases to "ς",
+ *  and one before ".pdf" to "σ". */
+const createPathLookup = (params: {
+  paths: readonly string[]
+  toComparedPart: (path: string) => string
+}): PathLookup => {
+  const { paths, toComparedPart } = params
+  const getFiles = buildOnFirstCall((): readonly LinkableFile[] => {
+    return paths.map((storedPath) => ({
+      storedPath,
+      form: pathForComparison(toComparedPart(storedPath)),
+      pathLength: toComposedUnicode(storedPath).length,
+    }))
+  })
+  const getFileByForm = buildOnFirstCall(() => {
+    const fileByForm = new Map<string, LinkableFile>()
+    for (const file of getFiles()) {
+      const bestSoFar = fileByForm.get(file.form)
+      const isBestSoFar = !bestSoFar || compareShortestPathFirst(file, bestSoFar) < 0
+
+      if (isBestSoFar) fileByForm.set(file.form, file)
+    }
+    return fileByForm
+  })
+  const getFilesByName = buildOnFirstCall(() => {
+    return Map.groupBy(getFiles(), ({ form }) => getLastSegment(form))
+  })
+  const sharedNameLookups = new Map<string, SharedNameLookup>()
 
   return {
-    depth,
-    shortestLongerPath: longerPaths[0]?.storedPath ?? null,
-    branches: { status: "unsplit", longerPaths },
+    findByPath: (form) => getFileByForm().get(form)?.storedPath ?? null,
+    findByEnding: (link) => {
+      const name = getLastSegment(link.pathEnding)
+      const builtLookup = sharedNameLookups.get(name)
+
+      if (builtLookup) return builtLookup(link)
+      const files = getFilesByName().get(name)
+
+      if (!files) return null
+      const lookup = createSharedNameLookup(files)
+      sharedNameLookups.set(name, lookup)
+      return lookup(link)
+    },
   }
 }
 
-/** The child of `node` whose paths have `segment` as their next folder segment
- *  toward the start of the path, or undefined when no path does. The first
- *  call splits the node in place, so the tree holds each path once and has
- *  nodes only for the children of nodes a lookup walked through. */
-const findSuffixChild = (node: SuffixNode, segment: string): SuffixNode | undefined => {
-  if (node.branches.status === "unsplit") {
-    // Map.groupBy keeps each group in list order, so each child's paths stay
-    // shortest first. The key is the folder segment `depth` places before
-    // the path's last folder segment, counted from the end: at depth 1,
-    // `a/b/c/Note.md` is keyed by `b`.
-    const pathsBySegment = Map.groupBy(node.branches.longerPaths, (path) => {
-      const nextSegment = path.folderSegments.at(-1 - node.depth)
-
-      // createSuffixNode kept only paths with a folder segment at this depth.
-      if (nextSegment === undefined) throw new Error("suffix node holds a path too short for it")
-      return nextSegment
-    })
-    const childrenBySegment = new Map(
-      [...pathsBySegment].map(([nextSegment, nextPaths]) => {
-        return [nextSegment, createSuffixNode({ paths: nextPaths, depth: node.depth + 1 })]
-      }),
-    )
-    node.branches = { status: "split", childrenBySegment }
-  }
-  return node.branches.childrenBySegment.get(segment)
-}
-
-/** The text after a form's last "/", the last element of `form.split("/")`,
- *  so it always agrees with the folder segments a lookup walks.
- *  posix.basename would drop a trailing "/" and name the segment before it. */
-const getLastSegment = (form: string): string => form.slice(form.lastIndexOf("/") + 1)
-
-/** Answers suffix lookups over a list's paths, building its parts on demand:
- *  - the first lookup groups the list's paths by the last segment of their form;
- *  - the first lookup of each last segment sorts that group and builds its
- *    suffix tree's root;
- *  - every lookup then walks one node per folder segment of the suffix, so a
- *    lookup's walk does not grow with the list. */
-const createSuffixLookup = (getFormedPaths: () => readonly FormedPath[]): SuffixLookup => {
-  const getPathsByLastSegment = buildOnFirstCall(() => {
-    return Map.groupBy(getFormedPaths(), ({ form }) => getLastSegment(form))
-  })
-  const rootsByLastSegment = new Map<string, SuffixNode>()
-
-  const findRoot = (lastSegment: string): SuffixNode | undefined => {
-    const cachedRoot = rootsByLastSegment.get(lastSegment)
-
-    if (cachedRoot) return cachedRoot
-
-    const formedPaths = getPathsByLastSegment().get(lastSegment)
-
-    if (!formedPaths) return undefined
-
-    const folderedPaths = formedPaths
-      .toSorted((left, right) => compareShortestPathFirst(left.storedPath, right.storedPath))
-      .map(({ storedPath, form }) => {
-        return { storedPath, folderSegments: form.split("/").slice(0, -1) }
-      })
-    const root = createSuffixNode({ paths: folderedPaths, depth: 0 })
-    rootsByLastSegment.set(lastSegment, root)
-    return root
-  }
-
-  return (formSuffix) => {
-    const root = findRoot(getLastSegment(formSuffix))
-
-    if (!root) return null
-
-    // Walks from the last segment's root through the suffix's folder
-    // segments, nearest the last segment first; a segment no path has ends
-    // the lookup.
-    const suffixFolderSegments = formSuffix.split("/").slice(0, -1)
-    // The node the walk has reached so far.
-    let node = root
-    for (const segment of suffixFolderSegments.toReversed()) {
-      const child = findSuffixChild(node, segment)
-
-      if (!child) return null
-      node = child
-    }
-    return node.shortestLongerPath
-  }
-}
-
-/** Builds one set of lookups per path list, on the list's first resolve. The
- *  cache is keyed by the list itself, so a caller must not change a list after
- *  passing it in; passing a new array builds new lookups. */
+/** Builds a list's lookups on its first resolve. The cache is keyed by the
+ *  list itself, so a caller must not change a list after passing it in;
+ *  passing a new array builds new lookups. */
 const createLookupsCache = <Lookups>(
   createLookups: (paths: readonly string[]) => Lookups,
 ): ((paths: readonly string[]) => Lookups) => {
@@ -1627,137 +1719,59 @@ const createLookupsCache = <Lookups>(
   }
 }
 
-/** The form of a vault path or link target that one pass compares. Both forms
- *  have their accents composed, because Obsidian matches a name whichever way
- *  the link and the disk spell its accents. The folded form composes after
- *  lowercasing, because "H" with a macron below has no one-character form,
- *  while "h" with a macron below has "ẖ". */
-const pathForComparison = (path: string, letterCase: LetterCase): string => {
-  switch (letterCase) {
-    case "exact":
-      return toComposedUnicode(path)
-    case "folded":
-      return toComposedUnicode(path.toLowerCase())
-  }
+const getNoteLookup = createLookupsCache((paths) => {
+  return createPathLookup({ paths, toComparedPart: (path) => path })
+})
+
+const getAssetLookups = createLookupsCache((paths) => ({
+  byFullName: createPathLookup({ paths, toComparedPart: (path) => path }),
+  byStem: createPathLookup({ paths, toComparedPart: stripExtension }),
+}))
+
+/** Matches the `./` and `../` steps a target starts with. */
+const LEADING_STEPS = /^(?:\.\.?\/)+/
+
+/** Which file a target asks for:
+ *  - "path": the one file at this vault path, or none;
+ *  - "search": the file at this vault path, else the best of the files whose
+ *    path ends with it, those under `sourceFolder` first. */
+type LinkQuery =
+  { kind: "path"; path: string } | { kind: "search"; pathEnding: string; sourceFolder: string }
+
+/** Reads a target the way Obsidian does:
+ *  - `/folder/note` names a path from the vault root;
+ *  - `./note` and `../note` name a path from the linking note's folder, except
+ *    when their steps end at the vault root or would climb past it. What
+ *    follows the steps is then looked up as a root note's link;
+ *  - anything else is looked up from the linking note's folder.
+ *  A ".." after a name stays part of the text, and no vault path holds one. */
+const readLinkQuery = (target: string, sourcePath: string): LinkQuery => {
+  if (target.startsWith("/")) return { kind: "path", path: target.slice(1) }
+
+  const sourceDirectory = posix.dirname(sourcePath)
+  const sourceFolder = sourceDirectory === "." ? "" : sourceDirectory
+  const steps = LEADING_STEPS.exec(target)?.[0]
+
+  if (!steps) return { kind: "search", pathEnding: target, sourceFolder }
+
+  // Joined under "/", because ".." stops there.
+  const folder = posix.join("/", sourceFolder, steps).slice(1)
+  const pathAfterSteps = target.slice(steps.length)
+
+  if (!folder) return { kind: "search", pathEnding: pathAfterSteps, sourceFolder: "" }
+  return { kind: "path", path: `${folder}${pathAfterSteps}` }
 }
 
-const keepPath = (path: string): string => path
-
-const pathToBareStem = (path: string): string => stripExtension(posix.basename(path))
-
-/** Pairs each path of a list with its form in one pass, on the first call.
- *  `toComparedPart` runs before the fold, because a link that omits the
- *  extension is folded without it: a "Σ" that ends the name lowercases to "ς",
- *  and one before ".pdf" to "σ". */
-const createFormedPaths = (params: {
-  paths: readonly string[]
-  toComparedPart: (path: string) => string
-  letterCase: LetterCase
-}): (() => readonly FormedPath[]) => {
-  const { paths, toComparedPart, letterCase } = params
-
-  return buildOnFirstCall(() => {
-    return paths.map((storedPath) => {
-      return { storedPath, form: pathForComparison(toComparedPart(storedPath), letterCase) }
-    })
-  })
-}
-
-/** One letter case's note lookups. */
-type NoteLookups = { pathWithForm: FormLookup; pathEndingWith: SuffixLookup }
-
-const createNoteLookups = (paths: readonly string[]): Record<LetterCase, NoteLookups> => {
-  const createLookupsInLetterCase = (letterCase: LetterCase): NoteLookups => {
-    const getFormedPaths = createFormedPaths({ paths, toComparedPart: keepPath, letterCase })
-
-    return {
-      pathWithForm: createFormLookup(getFormedPaths),
-      pathEndingWith: createSuffixLookup(getFormedPaths),
+const findLinkedPath = (query: LinkQuery, lookup: PathLookup): string | null => {
+  switch (query.kind) {
+    case "path":
+      return lookup.findByPath(pathForComparison(query.path))
+    case "search": {
+      const pathEnding = pathForComparison(query.pathEnding)
+      const sourceFolder = pathForComparison(query.sourceFolder)
+      return lookup.findByPath(pathEnding) ?? lookup.findByEnding({ pathEnding, sourceFolder })
     }
   }
-
-  return { exact: createLookupsInLetterCase("exact"), folded: createLookupsInLetterCase("folded") }
-}
-
-const getNoteLookups = createLookupsCache(createNoteLookups)
-
-/** One letter case's asset lookups. */
-type AssetLookupsInLetterCase = {
-  pathWithForm: FormLookup
-  pathWithStem: FormLookup
-  pathWithBareStem: FormLookup
-}
-
-/** The asset lookups. The two suffix lookups compare folded forms and
- *  serve the exact pass only, as resolveAssetInLetterCase explains. */
-type AssetLookups = {
-  inLetterCase: Record<LetterCase, AssetLookupsInLetterCase>
-  foldedPathEndingWith: SuffixLookup
-  foldedStemEndingWith: SuffixLookup
-}
-
-const createAssetLookups = (paths: readonly string[]): AssetLookups => {
-  const createLookupsInLetterCase = (letterCase: LetterCase) => {
-    const getPaths = createFormedPaths({ paths, toComparedPart: keepPath, letterCase })
-    const getStems = createFormedPaths({ paths, toComparedPart: stripExtension, letterCase })
-    const getBareStems = createFormedPaths({ paths, toComparedPart: pathToBareStem, letterCase })
-
-    return {
-      pathWithForm: createFormLookup(getPaths),
-      pathWithStem: createFormLookup(getStems),
-      pathWithBareStem: createFormLookup(getBareStems),
-      pathEndingWith: createSuffixLookup(getPaths),
-      stemEndingWith: createSuffixLookup(getStems),
-    }
-  }
-
-  const exact = createLookupsInLetterCase("exact")
-  const folded = createLookupsInLetterCase("folded")
-
-  return {
-    inLetterCase: { exact, folded },
-    foldedPathEndingWith: folded.pathEndingWith,
-    foldedStemEndingWith: folded.stemEndingWith,
-  }
-}
-
-const getAssetLookups = createLookupsCache(createAssetLookups)
-
-/** One pass over the three note tiers, comparing paths in `letterCase`. A
- *  match returns the stored path, never the link's spelling. Two notes
- *  can share a form: in either pass when their paths differ only in accent
- *  form, and in the folded pass when they differ in letter case. Each lookup
- *  then returns the shorter. */
-const resolveNoteInLetterCase = (params: {
-  targetWithExtension: string
-  targetRelativeToSource: string | null
-  lookups: Record<LetterCase, NoteLookups>
-  letterCase: LetterCase
-}): string | null => {
-  const { targetWithExtension, targetRelativeToSource, lookups, letterCase } = params
-  const { pathWithForm, pathEndingWith } = lookups[letterCase]
-  const comparableTarget = pathForComparison(targetWithExtension, letterCase)
-
-  // Exact path match ("path from vault folder"): "folder/Note.md" or "Note.md"
-  const exactMatch = pathWithForm(comparableTarget)
-
-  if (exactMatch) return exactMatch
-
-  // Relative-to-source match ("path from current file"): the target joined
-  // to the linking note's folder, so "../C/target" and "sub/target" land on
-  // the right note.
-  if (targetRelativeToSource) {
-    const relativeMatch = pathWithForm(pathForComparison(targetRelativeToSource, letterCase))
-
-    if (relativeMatch) return relativeMatch
-  }
-
-  // A path-suffix match is any path that ends with the whole target, folders
-  // included, so [[sub/Note]] reaches A/sub/Note.md. With multiple matches,
-  // Obsidian's heuristic prefers the shortest path, and the byte-order
-  // tie-break keeps the winner independent of the list's order (callers feed
-  // it from unordered SQL scans that change across index rebuilds).
-  return pathEndingWith(comparableTarget)
 }
 
 /** Adds ".md" unless the target already ends with it in lowercase, so
@@ -1767,182 +1781,49 @@ const noteTargetWithExtension = (target: string): string => {
   return target.endsWith(".md") ? target : `${target}.md`
 }
 
-/** The target joined to the linking note's folder, or null without a source.
- *  The join collapses ".."/".". A target whose leading ".." run climbs above
- *  the vault root gets no join; one that escapes later, as "a/../../x" does
- *  from a note at the vault root, joins to a path that starts with ".." and
- *  matches no vault path. */
-const joinToOptionalSourceFolder = (
-  sourcePath: string | undefined,
-  target: string,
-): string | null => {
-  return sourcePath ? joinToSourceFolder(sourcePath, target) : null
-}
-
-/** Resolves a link target the way `resolve` does, but only in the link's own
- *  letter case, so `[[real]]` misses `Folder/Real.md`. A match means the link
- *  already spells the path in that path's letter case, with its accents
- *  composed or not. The move rewriter asks it whether a link still reaches a
- *  note whose file name the move changes. */
-const resolveInExactCase = (params: {
-  target: string
-  allPaths: readonly string[]
-  sourcePath?: string
-}): string | null => {
-  const { target, allPaths, sourcePath } = params
-
-  if (!isWithinLinkTargetLimit(target)) return null
-
-  const targetWithExtension = noteTargetWithExtension(target)
-
-  return resolveNoteInLetterCase({
-    targetWithExtension,
-    targetRelativeToSource: joinToOptionalSourceFolder(sourcePath, targetWithExtension),
-    lookups: getNoteLookups(allPaths),
-    letterCase: "exact",
-  })
-}
-
-/** Resolves a link target to a vault-relative path using all known paths,
- *  covering Obsidian's three "New link format" modes: path from vault folder
- *  (exact), shortest path / basename, and — when the linking note's `sourcePath`
- *  is supplied — path from current file, including upward "../" segments.
- *  All three tiers run with exact letter case first, then again with letter
- *  case folded, so `[[real]]` reaches `Folder/Real.md` only when no note
- *  matches it exactly. Returns null if unresolvable, including for a target
- *  over the link-target limit. The lookups built over `allPaths` are cached by
- *  the array, so the caller must not change it after the call. */
+/** Resolves a link target to a note's stored path, or null, in the order
+ *  Obsidian follows when several notes share a name:
+ *  1. a target that names one path (readLinkQuery) reaches that note or none;
+ *  2. the note whose whole path is the target;
+ *  3. of the notes whose path ends with the target, one whose path starts with
+ *     the linking note's folder. Both are tests on the text, so a note in
+ *     `Trips/` also prefers a note in `Trips 2024/`, but the target must hold
+ *     the note's whole file name;
+ *  4. the shortest path (compareShortestPathFirst).
+ *
+ *  - A target over the link-target limit resolves to null.
+ *  - Without a sourcePath, a link resolves as from a note at the vault root.
+ *  - The lookups built over `allPaths` are cached by the array, so the caller
+ *    must not change it after the call. */
 const resolve = (params: {
   target: string
   allPaths: readonly string[]
   sourcePath?: string
 }): string | null => {
-  const { target, allPaths, sourcePath } = params
+  const { target, allPaths, sourcePath = "" } = params
 
   if (!isWithinLinkTargetLimit(target)) return null
-
-  const targetWithExtension = noteTargetWithExtension(target)
-  const targetRelativeToSource = joinToOptionalSourceFolder(sourcePath, targetWithExtension)
-  const lookups = getNoteLookups(allPaths)
-
-  return (
-    resolveNoteInLetterCase({
-      targetWithExtension,
-      targetRelativeToSource,
-      lookups,
-      letterCase: "exact",
-    }) ??
-    resolveNoteInLetterCase({
-      targetWithExtension,
-      targetRelativeToSource,
-      lookups,
-      letterCase: "folded",
-    })
-  )
+  const query = readLinkQuery(noteTargetWithExtension(target), sourcePath)
+  return findLinkedPath(query, getNoteLookup(allPaths))
 }
 
-/** One pass over the asset tiers, with the exact, relative, stem exact, stem
- *  relative and bare-stem comparisons in `letterCase`. The two suffix tiers
- *  run in the exact pass only. As with notes, two files can share a form
- *  in either pass, and each lookup then returns the shorter. */
-const resolveAssetInLetterCase = (params: {
-  target: string
-  relativeTarget: string | null
-  lookups: AssetLookups
-  letterCase: LetterCase
-}): string | null => {
-  const { target, relativeTarget, lookups, letterCase } = params
-  const { pathWithForm, pathWithStem, pathWithBareStem } = lookups.inLetterCase[letterCase]
-  const comparableTarget = pathForComparison(target, letterCase)
-  const comparableRelativeTarget = relativeTarget
-    ? pathForComparison(relativeTarget, letterCase)
-    : null
-
-  // ── Full-filename family: exact → relative → path suffix ──
-
-  const exactMatch = pathWithForm(comparableTarget)
-
-  if (exactMatch) return exactMatch
-
-  if (comparableRelativeTarget) {
-    const relativeMatch = pathWithForm(comparableRelativeTarget)
-
-    if (relativeMatch) return relativeMatch
-  }
-
-  // The suffix tiers compare folded paths in the exact pass, so the
-  // shortest path wins whatever its letter case: ![[photo.png]] reaches
-  // A/Photo.PNG over B/sub/photo.png. The other tiers compare in the pass's
-  // letter case. Folded from the start, a suffix tier could only repeat its
-  // miss in the folded pass, so that pass skips it.
-  const runsSuffixTiers = letterCase === "exact"
-  const foldedTarget = pathForComparison(target, "folded")
-  const fullPathSuffixMatch = runsSuffixTiers ? lookups.foldedPathEndingWith(foldedTarget) : null
-
-  if (fullPathSuffixMatch) return fullPathSuffixMatch
-
-  // ── Stem family: exact → relative → suffix/basename ──
-
-  const exactStemMatch = pathWithStem(comparableTarget)
-
-  if (exactStemMatch) return exactStemMatch
-
-  if (comparableRelativeTarget) {
-    const relativeStemMatch = pathWithStem(comparableRelativeTarget)
-
-    if (relativeStemMatch) return relativeStemMatch
-  }
-
-  // The pass's last tier. A target with folder segments matches the stem
-  // that ends with it, letter case folded and in the exact pass only, like
-  // the full-path suffix tier.
-  if (target.includes("/")) {
-    return runsSuffixTiers ? lookups.foldedStemEndingWith(foldedTarget) : null
-  }
-  // A bare name matches a file name's stem in the pass's letter case.
-  return pathWithBareStem(comparableTarget)
-}
-
-/** Resolves a link target to a known non-markdown vault file, or null when no
- *  match exists. The index (search/search-index.ts) and the move rewriter both
- *  resolve file links with it, so they agree on where an asset link points.
- *  The tiers run in this order, and the first match wins:
- *  1. Full file name: the exact path, the path joined to the source note's
- *     folder, then the shortest path ending with the target ([[photo.png]],
- *     ![img](../assets/photo.png), [[LICENSE]]).
- *  2. Stem, the path without its extension: the exact stem, the stem joined
- *     to the source note's folder, then the shortest stem ending with a
- *     target that has folders, or the shortest path whose file name's stem
- *     equals a bare target ([[Trip Route]] → Trip Route.canvas).
- *  3. Tiers 1 and 2 again with letter case folded, without the two
- *     suffix tiers, so `![[Photo.PNG]]` reaches `photo.png` only when no file
- *     matches it exactly.
- *
- *  - Full file names run first because a multi-dot file name's stem keeps its
- *    inner dots: [[photo.png]] prefers photo.png over photo.png.canvas, whose
- *    stem is "photo.png", and still reaches photo.png.canvas when no
- *    photo.png exists, as Obsidian's stem matching does.
- *  - The two suffix tiers fold letter case already in tiers 1 and 2, so
- *    `![[photo.png]]` reaches the shorter of `A/Photo.PNG` and `B/sub/photo.png`.
- *  - A target over the link-target limit resolves to null.
- *  - The lookups built over `allAssetPaths` are cached by the array, so the
- *    caller must not change it after the call. */
+/** Resolves a link target to a non-markdown file's stored path, or null, in
+ *  the order `resolve` states for notes. The full file name is tried first,
+ *  then the path without its extension:
+ *  - `[[photo.png]]` prefers photo.png over photo.png.canvas, whose path
+ *    without its extension ends in photo.png too;
+ *  - `[[Trip Route]]` reaches Trip Route.canvas, a link Obsidian leaves broken. */
 const resolveAsset = (params: {
   target: string
   allAssetPaths: readonly string[]
   sourcePath?: string
 }): string | null => {
-  const { target, allAssetPaths, sourcePath } = params
+  const { target, allAssetPaths, sourcePath = "" } = params
 
   if (!isWithinLinkTargetLimit(target)) return null
-
-  const relativeTarget = joinToOptionalSourceFolder(sourcePath, target)
-  const lookups = getAssetLookups(allAssetPaths)
-
-  return (
-    resolveAssetInLetterCase({ target, relativeTarget, lookups, letterCase: "exact" }) ??
-    resolveAssetInLetterCase({ target, relativeTarget, lookups, letterCase: "folded" })
-  )
+  const query = readLinkQuery(target, sourcePath)
+  const { byFullName, byStem } = getAssetLookups(allAssetPaths)
+  return findLinkedPath(query, byFullName) ?? findLinkedPath(query, byStem)
 }
 
 type ResolvedLinkTarget = { kind: "note" | "asset"; path: string }
@@ -2005,7 +1886,6 @@ export const links = {
   extractAll,
   isWithinLinkTargetLimit,
   resolve,
-  resolveInExactCase,
   stripExtension,
   pathToLinkName,
   foldLinkText,

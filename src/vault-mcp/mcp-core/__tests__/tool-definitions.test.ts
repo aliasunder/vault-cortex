@@ -4061,7 +4061,7 @@ describe("file tool handlers", () => {
 describe("vault_move_note handler", () => {
   const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
-  it("hands the move the canonical paths, their backlinks, both path lists and the settings", async () => {
+  it("hands the move the canonical paths, the links from the index, both path lists and the settings", async () => {
     const tempVault = await mkdtemp(join(tmpdir(), "tool-definitions-move-note-"))
     onTestFinished(() => rm(tempVault, { recursive: true, force: true }))
     await mkdir(join(tempVault, "Projects"))
@@ -4078,8 +4078,10 @@ describe("vault_move_note handler", () => {
     const moveSpy = vi.spyOn(mover, "moveNote").mockResolvedValueOnce(moveResult)
     onTestFinished(() => moveSpy.mockRestore())
     const getBacklinks = vi.fn().mockReturnValue([{ path: "Hub.md", title: "Hub", bytes: 9 }])
+    const linksNamingDestination = [{ source: "Index.md", linkText: "Plan" }]
+    const getLinksNaming = vi.fn().mockReturnValue(linksNamingDestination)
     const deleteTrashEntry = vi.fn()
-    const search = stubSearchIndex({ getBacklinks, deleteTrashEntry })
+    const search = stubSearchIndex({ getBacklinks, getLinksNaming, deleteTrashEntry })
     // Windows mode and pruning are both off by default, so the test turns
     // them on to see the handler pass each setting through
     const moveCall = registerWithConfig(
@@ -4103,6 +4105,8 @@ describe("vault_move_note handler", () => {
     expect(getBacklinks).toHaveBeenCalledTimes(1)
     // The request logger is a child the handler builds, which the test cannot construct.
     expect(getBacklinks).toHaveBeenCalledWith({ path: "Projects/Plan.md" }, expect.anything())
+    expect(getLinksNaming).toHaveBeenCalledTimes(1)
+    expect(getLinksNaming).toHaveBeenCalledWith({ path: "Archive/Plan.md" }, expect.anything())
     expect(moveSpy).toHaveBeenCalledTimes(1)
     expect(moveSpy).toHaveBeenCalledWith(
       {
@@ -4111,6 +4115,7 @@ describe("vault_move_note handler", () => {
         newPath: "Archive/Plan.md",
         protectedPaths: ["About Me", "Daily Notes"],
         backlinkSources: ["Hub.md"],
+        linksNamingDestination,
         allNotePaths: ["Hub.md", "Projects/Plan.md"],
         allAssetPaths: ["photo.png"],
         pruneEmptyFolders: true,
@@ -4126,7 +4131,7 @@ describe("vault_move_note handler", () => {
 describe("vault_move_file handler", () => {
   const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
-  it("hands the move the paths as sent, the canonical path's backlinks and both path lists", async () => {
+  it("hands the move the paths as sent, the links from the index for the canonical paths and both path lists", async () => {
     const tempVault = await mkdtemp(join(tmpdir(), "tool-definitions-move-file-"))
     onTestFinished(() => rm(tempVault, { recursive: true, force: true }))
     await mkdir(join(tempVault, "assets"))
@@ -4142,8 +4147,10 @@ describe("vault_move_file handler", () => {
     const moveSpy = vi.spyOn(mover, "moveFile").mockResolvedValueOnce(moveResult)
     onTestFinished(() => moveSpy.mockRestore())
     const getBacklinks = vi.fn().mockReturnValue([{ path: "Hub.md", title: "Hub", bytes: 15 }])
+    const linksNamingDestination = [{ source: "Index.md", linkText: "kyoto.png" }]
+    const getLinksNaming = vi.fn().mockReturnValue(linksNamingDestination)
     const deleteTrashEntry = vi.fn()
-    const search = stubSearchIndex({ getBacklinks, deleteTrashEntry })
+    const search = stubSearchIndex({ getBacklinks, getLinksNaming, deleteTrashEntry })
     // Windows mode, the container's Sync client and pruning are all off by
     // default, so the test turns them on to see the handler pass each through
     const moveCall = registerWithConfig(
@@ -4167,6 +4174,8 @@ describe("vault_move_file handler", () => {
     expect(getBacklinks).toHaveBeenCalledTimes(1)
     // The request logger is a child the handler builds, which the test cannot construct.
     expect(getBacklinks).toHaveBeenCalledWith({ path: "assets/photo.png" }, expect.anything())
+    expect(getLinksNaming).toHaveBeenCalledTimes(1)
+    expect(getLinksNaming).toHaveBeenCalledWith({ path: "pictures/kyoto.png" }, expect.anything())
     expect(moveSpy).toHaveBeenCalledTimes(1)
     expect(moveSpy).toHaveBeenCalledWith(
       {
@@ -4175,6 +4184,7 @@ describe("vault_move_file handler", () => {
         newPath: "pictures/kyoto.png",
         protectedPaths: ["About Me", "Daily Notes"],
         backlinkSources: ["Hub.md"],
+        linksNamingDestination,
         allNotePaths: ["Hub.md"],
         allAssetPaths: ["assets/photo.png"],
         pruneEmptyFolders: true,
@@ -4202,7 +4212,10 @@ describe("vault_move_file handler", () => {
     // The move is stubbed, so the test sees the inputs the handler resolves
     const moveSpy = vi.spyOn(mover, "moveFile").mockResolvedValueOnce(moveResult)
     onTestFinished(() => moveSpy.mockRestore())
-    const search = stubSearchIndex({ getBacklinks: vi.fn().mockReturnValue([]) })
+    const search = stubSearchIndex({
+      getBacklinks: vi.fn().mockReturnValue([]),
+      getLinksNaming: vi.fn().mockReturnValue([]),
+    })
     const moveCall = registerWithConfig(
       { UPLOAD_LINKS_ENABLED: "false" },
       { vaultPath: tempVault, search },
@@ -4224,6 +4237,7 @@ describe("vault_move_file handler", () => {
         newPath: "scan.canvas",
         protectedPaths: ["About Me", "Daily Notes"],
         backlinkSources: [],
+        linksNamingDestination: [],
         allNotePaths: [],
         allAssetPaths: ["scan.pdf"],
         pruneEmptyFolders: false,

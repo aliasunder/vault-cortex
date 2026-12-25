@@ -626,7 +626,7 @@ Returns: JSON with moved_to (the file's new vault-relative path), links_updated 
             { vaultPath, oldPath: canonicalOldPath, newPath: canonicalNewPath },
             async () => {
               const moveInputs = await readMoveInputs(
-                { vaultPath, search, config, canonicalOldPath },
+                { vaultPath, search, config, canonicalOldPath, canonicalNewPath },
                 reqLogger,
               )
               return mover.moveFile(
