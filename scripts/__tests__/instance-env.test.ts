@@ -101,9 +101,9 @@ describe("resolvePublicUrl", () => {
         queryGatewayUrl,
       })
     }).toThrow(
-      // Anchored: toThrow(string) substring-matches; the message is a
-      // hardcoded literal and must match exactly.
-      /^could not resolve the public URL from PUBLIC_URL, CUSTOM_DOMAIN, or the API Gateway$/,
+      new Error(
+        "could not resolve the public URL from PUBLIC_URL, CUSTOM_DOMAIN, or the API Gateway",
+      ),
     )
   })
 
@@ -117,7 +117,9 @@ describe("resolvePublicUrl", () => {
         queryGatewayUrl,
       })
     }).toThrow(
-      /^could not resolve the public URL from PUBLIC_URL, CUSTOM_DOMAIN, or the API Gateway$/,
+      new Error(
+        "could not resolve the public URL from PUBLIC_URL, CUSTOM_DOMAIN, or the API Gateway",
+      ),
     )
   })
 })

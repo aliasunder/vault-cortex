@@ -22,6 +22,6 @@ describe("mtimeToIso", () => {
   })
 
   it("throws on invalid mtime", () => {
-    expect(() => mtimeToIso(NaN)).toThrow("invalid mtime: NaN")
+    expect(() => mtimeToIso(NaN)).toThrow(new Error("invalid mtime: NaN"))
   })
 })

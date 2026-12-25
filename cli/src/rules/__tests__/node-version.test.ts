@@ -28,7 +28,9 @@ describe("minimumNodeVersion", () => {
   })
 
   it("throws on a range with no version in it", () => {
-    expect(() => minimumNodeVersion("latest")).toThrow("Cannot parse engines range: latest")
+    expect(() => minimumNodeVersion("latest")).toThrow(
+      new Error("Cannot parse engines range: latest"),
+    )
   })
 })
 

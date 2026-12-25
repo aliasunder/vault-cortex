@@ -888,19 +888,19 @@ describe("pageTextByLines", () => {
 
   it("rejects a startLine below 1", () => {
     expect(() => pageTextByLines({ text: "a\nb", path: "note.md", startLine: 0 })).toThrow(
-      'invalid line range: "note.md" needs a start line and limit of at least 1',
+      new Error('invalid line range: "note.md" needs a start line and limit of at least 1'),
     )
   })
 
   it("rejects a limit below 1", () => {
     expect(() => pageTextByLines({ text: "a\nb", path: "note.md", limit: 0 })).toThrow(
-      'invalid line range: "note.md" needs a start line and limit of at least 1',
+      new Error('invalid line range: "note.md" needs a start line and limit of at least 1'),
     )
   })
 
   it("rejects a startLine past the end", () => {
     expect(() => pageTextByLines({ text: "a\nb\nc", path: "note.md", startLine: 6 })).toThrow(
-      'start line past the end: "note.md" renders to 3 lines',
+      new Error('start line past the end: "note.md" renders to 3 lines'),
     )
   })
 })

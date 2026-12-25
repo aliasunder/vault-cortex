@@ -80,7 +80,7 @@ describe("withFileLock", () => {
     const failedWrite = withFileLock(key, async () => {
       throw new Error("intentional failure")
     })
-    await expect(failedWrite).rejects.toThrow("intentional failure")
+    await expect(failedWrite).rejects.toThrow(new Error("intentional failure"))
 
     const result = await withFileLock(key, async () => "recovered")
     expect(result).toBe("recovered")
@@ -93,7 +93,7 @@ describe("withFileLock", () => {
       throw new Error("operation failed")
     })
 
-    await expect(promise).rejects.toThrow("operation failed")
+    await expect(promise).rejects.toThrow(new Error("operation failed"))
   })
 
   it("returns the operation result", async () => {
@@ -166,7 +166,7 @@ describe("withExclusiveFileLock", () => {
 
     // The second call should throw synchronously — no waiting.
     expect(() => withExclusiveFileLock(filePath, async () => "second")).toThrow(
-      "concurrent write in progress",
+      new Error("concurrent write in progress"),
     )
 
     // The first write should still complete successfully.
@@ -210,7 +210,7 @@ describe("withExclusiveFileLock", () => {
       withExclusiveFileLock(filePath, async () => {
         throw new Error("boom")
       }),
-    ).rejects.toThrow("boom")
+    ).rejects.toThrow(new Error("boom"))
 
     // Lock should be released — a new write should succeed.
     const result = await withExclusiveFileLock(filePath, async () => "recovered")
@@ -234,7 +234,7 @@ describe("withExclusiveFileLock", () => {
 
     // The redundant path resolves to the same file — should fail.
     expect(() => withExclusiveFileLock(redundantPath, async () => "second")).toThrow(
-      "concurrent write in progress",
+      new Error("concurrent write in progress"),
     )
 
     await firstWrite
@@ -254,10 +254,10 @@ describe("withExclusiveMultiFileLock", () => {
     })
 
     expect(() => withExclusiveFileLock(pathA, async () => "a")).toThrow(
-      "concurrent write in progress",
+      new Error("concurrent write in progress"),
     )
     expect(() => withExclusiveFileLock(pathB, async () => "b")).toThrow(
-      "concurrent write in progress",
+      new Error("concurrent write in progress"),
     )
 
     expect(await multiWrite).toBe("multi")
@@ -273,7 +273,7 @@ describe("withExclusiveMultiFileLock", () => {
     })
 
     expect(() => withExclusiveMultiFileLock([freePath, busyPath], async () => "multi")).toThrow(
-      "concurrent write in progress",
+      new Error("concurrent write in progress"),
     )
 
     // All-or-nothing: the failed acquisition must not have locked freePath.
@@ -291,7 +291,7 @@ describe("withExclusiveMultiFileLock", () => {
     // Prove the locks were actually acquired — otherwise "released after" would
     // pass vacuously if the lock never registered anything.
     expect(() => withExclusiveFileLock(pathA, async () => "held")).toThrow(
-      "concurrent write in progress",
+      new Error("concurrent write in progress"),
     )
     expect(await multiWrite).toBe("first")
 
@@ -310,9 +310,9 @@ describe("withExclusiveMultiFileLock", () => {
     // the operation is deferred to a microtask, so this synchronous check runs
     // while the locks are still held.
     expect(() => withExclusiveFileLock(pathA, async () => "held")).toThrow(
-      "concurrent write in progress",
+      new Error("concurrent write in progress"),
     )
-    await expect(multiWrite).rejects.toThrow("boom")
+    await expect(multiWrite).rejects.toThrow(new Error("boom"))
 
     expect(await withExclusiveFileLock(pathA, async () => "a")).toBe("a")
     expect(await withExclusiveFileLock(pathB, async () => "b")).toBe("b")
@@ -331,7 +331,7 @@ describe("withExclusiveMultiFileLock", () => {
 
     // [pathB, pathC] shares pathB with the in-flight lock — rejected.
     expect(() => withExclusiveMultiFileLock([pathB, pathC], async () => "overlap")).toThrow(
-      "concurrent write in progress",
+      new Error("concurrent write in progress"),
     )
 
     // [pathC, pathD] shares nothing — runs concurrently.
@@ -351,7 +351,7 @@ describe("withExclusiveMultiFileLock", () => {
     })
 
     expect(() => withExclusiveMultiFileLock([otherPath, memberPath], async () => "multi")).toThrow(
-      "concurrent write in progress",
+      new Error("concurrent write in progress"),
     )
 
     expect(await serializingWrite).toBe("serialized")
@@ -401,7 +401,7 @@ describe("withExclusiveMultiFileLock", () => {
 
     // …and while held, the canonical form is locked.
     expect(() => withExclusiveFileLock(canonicalPath, async () => "second")).toThrow(
-      "concurrent write in progress",
+      new Error("concurrent write in progress"),
     )
 
     expect(await multiWrite).toBe("ran")
@@ -429,7 +429,7 @@ describe("withExclusiveMultiFileLock", () => {
     // registered, its synchronous prefix could re-enter another lock helper
     // on the same paths and observe them as unlocked.
     expect(() => withExclusiveFileLock(filePath, async () => "x")).toThrow(
-      "concurrent write in progress",
+      new Error("concurrent write in progress"),
     )
     expect(operationEvents).toEqual([])
 
@@ -466,7 +466,7 @@ describe("case- and normalization-folded lock keys", () => {
     })
 
     expect(() => withExclusiveFileLock(join(testDir, "busy note.md"), async () => "x")).toThrow(
-      "concurrent write in progress",
+      new Error("concurrent write in progress"),
     )
 
     expect(await heldWrite).toBe("held")
@@ -487,7 +487,7 @@ describe("case- and normalization-folded lock keys", () => {
     })
 
     expect(() => withExclusiveFileLock(nfdPath, async () => "x")).toThrow(
-      "concurrent write in progress",
+      new Error("concurrent write in progress"),
     )
 
     expect(await heldWrite).toBe("held")
@@ -507,7 +507,7 @@ describe("case- and normalization-folded lock keys", () => {
     })
 
     expect(() => withExclusiveFileLock(finalSigmaPath, async () => "x")).toThrow(
-      "concurrent write in progress",
+      new Error("concurrent write in progress"),
     )
 
     expect(await heldWrite).toBe("held")
@@ -540,7 +540,7 @@ describe("case- and normalization-folded lock keys", () => {
     )
 
     expect(() => withExclusiveFileLock(join(testDir, "MOVED.MD"), async () => "x")).toThrow(
-      "concurrent write in progress",
+      new Error("concurrent write in progress"),
     )
 
     expect(await multiWrite).toBe("moved")
@@ -560,7 +560,7 @@ describe("cross-mode interaction", () => {
 
     // Exclusive call should see the serializing lock and reject.
     expect(() => withExclusiveFileLock(filePath, async () => "exclusive")).toThrow(
-      "concurrent write in progress",
+      new Error("concurrent write in progress"),
     )
 
     await serializingWrite

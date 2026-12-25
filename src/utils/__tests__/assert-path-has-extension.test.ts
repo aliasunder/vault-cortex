@@ -4,13 +4,13 @@ import { assertPathHasExtension } from "../assert-path-has-extension.js"
 describe("assertPathHasExtension", () => {
   it("rejects a path without the extension, naming the received value", () => {
     expect(() => assertPathHasExtension("Code Projects/CLAUDE", ".md")).toThrow(
-      'path must end in ".md" (received "Code Projects/CLAUDE")',
+      new Error('path must end in ".md" (received "Code Projects/CLAUDE")'),
     )
   })
 
   it("rejects a path with a different extension", () => {
     expect(() => assertPathHasExtension("Diagrams/Map.canvas", ".md")).toThrow(
-      'path must end in ".md" (received "Diagrams/Map.canvas")',
+      new Error('path must end in ".md" (received "Diagrams/Map.canvas")'),
     )
   })
 
@@ -34,7 +34,7 @@ describe("assertPathHasExtension", () => {
 
   it("rejects a path matching no extension in an array", () => {
     expect(() => assertPathHasExtension("Photos/pic.png", [".md", ".canvas"])).toThrow(
-      'path must end in ".md" or ".canvas" (received "Photos/pic.png")',
+      new Error('path must end in ".md" or ".canvas" (received "Photos/pic.png")'),
     )
   })
 })
