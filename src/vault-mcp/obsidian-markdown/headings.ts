@@ -113,15 +113,15 @@ export const findEndBeforeTrailingComment = (lines: readonly string[]): number =
   let trailingBlockStart: number | null = null
 
   for (const [lineIndex, line] of lines.entries()) {
-    const { state, lineKind, continuesComment } = advanceLineState(line, lineState)
-    lineState = state
+    const { state: stateAfterLine, lineKind, continuesComment } = advanceLineState(line, lineState)
+    lineState = stateAfterLine
 
     if (line.trim() === "") continue
 
     if (continuesComment) {
       // Text after a closing `%%` on the same line is content below the block,
       // so a block that closes mid-line cannot be the trailing one.
-      const closesMidLine = !state.openComment && TEXT_AFTER_DELIMITER.test(line)
+      const closesMidLine = !stateAfterLine.openComment && TEXT_AFTER_DELIMITER.test(line)
 
       if (closesMidLine) trailingBlockStart = null
       continue
@@ -130,7 +130,7 @@ export const findEndBeforeTrailingComment = (lines: readonly string[]): number =
     // A comment in a quote or list item is part of it, so it starts no block.
     // A task or heading added right below ends the quote or item, so the comment
     // does not hide it.
-    const isInQuoteOrList = line.trimStart().startsWith(">") || state.isListOpen
+    const isInQuoteOrList = line.trimStart().startsWith(">") || stateAfterLine.isListOpen
     const isCommentLine = lineKind === "comment" || (lineKind === "text" && holdsOnlyComments(line))
     // Outside a list, a line indented four or more columns is indented code or
     // part of the paragraph above, not a comment block of its own.
@@ -173,9 +173,10 @@ const findFormulaSignLines = (
   let openFormula: { delimiterLength: number; signLines: number[] } | null = null
 
   for (const [i, line] of lines.entries()) {
-    const showsNoFormula = lineKinds[i] !== "text" || line.trim() === "" || HEADING_REGEX.test(line)
+    const canBeInFormula =
+      lineKinds[i] === "text" && line.trim() !== "" && !HEADING_REGEX.test(line)
 
-    if (showsNoFormula) {
+    if (!canBeInFormula) {
       openFormula = null
       continue
     }
@@ -191,10 +192,14 @@ const findFormulaSignLines = (
       continue
     }
 
-    const closingRun = MATH_BLOCK_CLOSER.exec(line)?.[1] ?? ""
+    const closingRun = MATH_BLOCK_CLOSER.exec(line)?.[1]
+    const closesFormula = Boolean(closingRun && closingRun.length >= openFormula.delimiterLength)
 
-    if (closingRun.length < openFormula.delimiterLength) continue
-    for (const signLine of openFormula.signLines) formulaSignLines.add(signLine)
+    if (!closesFormula) continue
+
+    for (const signLine of openFormula.signLines) {
+      formulaSignLines.add(signLine)
+    }
     openFormula = null
   }
   return formulaSignLines

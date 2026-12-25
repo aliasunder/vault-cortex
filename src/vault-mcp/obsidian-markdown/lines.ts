@@ -483,6 +483,8 @@ const findOpenedComment = ({
   }
 
   if (!COMMENT_OPENER.test(innerContent)) return null
+  if (!listStaysOpen) return DEEP_INDENT.test(innerContent) ? null : { quoteDepth, minIndent: 0 }
+
   // A comment in the last item's text lasts until a line indented less than
   // that text, so a sub-item at that indent stays inside it. Any other comment
   // keeps its own indent as the limit:
@@ -490,13 +492,10 @@ const findOpenedComment = ({
   //   number of quotes, which Obsidian also measures by its own indent;
   // - one indented less than that text. Obsidian uses the text of the nearest
   //   item around it, which this walk does not track.
-  if (listStaysOpen) {
-    const textIndent = lastItemText?.quoteDepth === quoteDepth ? lastItemText.indent : null
-    const isInItemText =
-      textIndent !== null && indent >= textIndent && indent < textIndent + OWN_BLOCK_INDENT
-    return { quoteDepth, minIndent: isInItemText ? textIndent : indent }
-  }
-  return DEEP_INDENT.test(innerContent) ? null : { quoteDepth, minIndent: 0 }
+  const textIndent = lastItemText?.quoteDepth === quoteDepth ? lastItemText.indent : null
+  const isInItemText =
+    textIndent !== null && indent >= textIndent && indent < textIndent + OWN_BLOCK_INDENT
+  return { quoteDepth, minIndent: isInItemText ? textIndent : indent }
 }
 
 /** Where the text of a line's own list item starts, or of the last item above it
