@@ -312,28 +312,40 @@ describe("createSearchRetrievalHost", () => {
     30_000,
   )
 
-  it("fails a search whose worker cannot start, names no path, and starts one for the next search", async () => {
+  it("gives a search whose worker cannot open the index SQLite's own error, and starts one for the next search", async () => {
     const folder = await mkdtemp(join(tmpdir(), "vc-search-host-"))
     onTestFinished(() => rm(folder, { recursive: true, force: true }))
     const indexDbPath = join(folder, "search.db")
     const host = createTestHost(indexDbPath)
-    const requestLogger = createErrorLogger()
     const params = await toRetrievalParams({ query: "dough" })
 
     // The index has no database file yet
-    await expect(host.retrieve(params, requestLogger)).rejects.toThrow(
-      new Error("search worker failed to start"),
-    )
+    const startError: unknown = await host.retrieve(params, logger).catch((error: unknown) => error)
     const index = createSearchIndex(indexDbPath, WORD_EMBEDDER, undefined, {
       fileToolsEnabled: true,
     })
     await indexNote(index, BREAD_NOTE)
-    const nextRetrieval = await host.retrieve(params, requestLogger)
+    const nextRetrieval = await host.retrieve(params, logger)
 
-    expect(requestLogger.error).toHaveBeenCalledExactlyOnceWith("search worker failed to start", {
-      error: "[SqliteError]: unable to open database file",
+    expect(startError).toMatchObject({
+      name: "SqliteError",
+      message: "unable to open database file",
+      code: "SQLITE_CANTOPEN",
     })
     expect(nextRetrieval.candidates.map((candidate) => candidate.path)).toEqual(["bread.md"])
+  })
+
+  it("fails a search whose worker cannot start for another reason, and logs that reason", async () => {
+    // better-sqlite3 refuses a read-only in-memory database with an error of its own, not SQLite's
+    const host = createTestHost(":memory:")
+    const requestLogger = createErrorLogger()
+
+    await expect(
+      host.retrieve(await toRetrievalParams({ query: "dough" }), requestLogger),
+    ).rejects.toThrow(new Error("search worker failed to start"))
+    expect(requestLogger.error).toHaveBeenCalledExactlyOnceWith("search worker failed to start", {
+      error: "[TypeError]: In-memory/temporary databases cannot be readonly",
+    })
   })
 
   it("refuses the running search, the queued ones and later ones once it closes, without logging", async () => {

@@ -1,6 +1,7 @@
 import type { Worker } from "node:worker_threads"
 import type { Logger } from "../../logger.js"
 import { describeError } from "../../utils/describe-error.js"
+import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { isRecord } from "../../utils/is-record.js"
 import { createRestartableWorker } from "../../utils/restartable-worker.js"
 import { siblingModuleUrl } from "../../utils/sibling-module-url.js"
@@ -60,8 +61,9 @@ const WORKER_ENTRY = siblingModuleUrl({
  * reads a slow disk or a large index never blocks the main thread. The other searches wait their
  * turn, because each connection keeps a page cache of its own and one disk serves them all.
  * - The worker starts at the first search, by which time the index database must exist.
- * - An error the retrieval throws rejects that search with the same name, message and `code`.
- * - A worker that fails to start, crashes or exits rejects the search it was serving, with an error
+ * - An error the retrieval throws, and a SQLite error that keeps the worker from opening the index,
+ *   reject that search with the same name, message and `code`.
+ * - A worker that otherwise fails to start, crashes or exits rejects the search it was serving, with an error
  *   that names no internal path, and logs the cause. The next search gets a fresh worker. A search
  *   never reads on the main thread instead.
  * - `close()` stops the worker and rejects the running search, the queued ones and any later one.
@@ -102,6 +104,9 @@ export const createSearchRetrievalHost = (params: {
     } catch (error) {
       // close() terminates a starting worker, which is not a failure to log
       assertOpen()
+      // The caller picks its advice for a damaged or unreadable index by this code
+      if (isErrnoException(error) && error.code.startsWith("SQLITE_")) throw error
+
       throw reportWorkerFailure(
         { message: "search worker failed to start", cause: describeError(error) },
         logger,

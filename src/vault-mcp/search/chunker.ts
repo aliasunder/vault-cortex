@@ -609,8 +609,8 @@ export const chunkContent = (params: {
   })
   const tableOfContentsTexts = tableOfContentsText ? [tableOfContentsText.trim()] : []
 
-  // The TOC is emitted LAST: the reranker (hybrid-search.ts) scores FTS-only
-  // candidates on chunk index 0 as "title + intro" text, so whenever any body
+  // The TOC is emitted LAST: the reranker scores FTS-only candidates on chunk
+  // index 0 (search-retrieval.ts) as "title + intro" text, so whenever any body
   // fragment exists the first chunk is body content, not a heading list. A note
   // whose sections are all empty emits the TOC as its only fragment —
   // there the heading list IS the note's content, so index 0 holding it
