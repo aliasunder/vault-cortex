@@ -368,7 +368,6 @@ describe("createShutdownHandler", () => {
 
   it("closes extraction and the server, and exits 0 once both finish", async () => {
     const exitSpy = stubProcessExit()
-    onTestFinished(() => exitSpy.mockRestore())
     // close() that immediately invokes its callback = drain completes at once.
     const close = vi.fn((callback: () => void) => callback())
     const bodyTagParser = createClosingParser()
@@ -397,7 +396,6 @@ describe("createShutdownHandler", () => {
 
   it("forces exit 1 if the drain does not finish within the timeout", () => {
     const exitSpy = stubProcessExit()
-    onTestFinished(() => exitSpy.mockRestore())
     // close() that never invokes its callback = drain hangs.
     const close = vi.fn()
 
@@ -417,7 +415,6 @@ describe("createShutdownHandler", () => {
 
   it("forces exit 1 after 10 seconds when no timeout is given", () => {
     const exitSpy = stubProcessExit()
-    onTestFinished(() => exitSpy.mockRestore())
     const close = vi.fn()
 
     createShutdownHandler({
@@ -434,7 +431,6 @@ describe("createShutdownHandler", () => {
 
   it("waits for extraction and HTTP drain before exiting after a parser cleanup failure", async () => {
     const exitSpy = stubProcessExit()
-    onTestFinished(() => exitSpy.mockRestore())
     const extractionClosed = Promise.withResolvers<undefined>()
     const drained = Promise.withResolvers<undefined>()
     const close = vi.fn(async (callback: () => void) => {
@@ -472,7 +468,6 @@ describe("createShutdownHandler", () => {
 
   it("logs every failed cleanup when extraction and the parser both fail to close", async () => {
     const exitSpy = stubProcessExit()
-    onTestFinished(() => exitSpy.mockRestore())
 
     createShutdownHandler({
       httpServer: { close: vi.fn((callback: () => void) => callback()) },
