@@ -1434,6 +1434,10 @@ describe("link name fold memory", () => {
    *  release, so every line shares one bound. */
   const BYTES_PER_CHARACTER = 8
 
+  /** Room for what the worker allocates beside those copies, about 1 MB. One
+   *  more copy of the line would take 20 MB. */
+  const OTHER_ALLOCATIONS_BYTES = 2_000_000
+
   const foldCases = [
     { shape: "final-sigmas", text: "final sigmas" },
     { shape: "capital-greek-words", text: "capital Greek words" },
@@ -1441,12 +1445,12 @@ describe("link name fold memory", () => {
   ] as const
 
   it.each(foldCases)(
-    "grows the heap at most 8 bytes per character lowercasing a 10,000,000-character line of $text",
+    "grows the heap at most about 8 bytes per character lowercasing a 10,000,000-character line of $text",
     async ({ shape }) => {
       const { peakGrowth, resultLength } = await measureHeapGrowth(shape)
 
       expect(resultLength).toBe(LINE_LENGTH)
-      expect(peakGrowth).toBeLessThan(BYTES_PER_CHARACTER * LINE_LENGTH)
+      expect(peakGrowth).toBeLessThan(BYTES_PER_CHARACTER * LINE_LENGTH + OTHER_ALLOCATIONS_BYTES)
     },
     60_000,
   )
