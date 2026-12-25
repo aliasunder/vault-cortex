@@ -83,6 +83,10 @@ const holdsOnlyComments = (line: string): boolean => {
   return line.trim() !== "" && line.replace(INLINE_COMMENT, "").trim() === ""
 }
 
+/** Matches a line that holds a run of two or more `$` and nothing else, which
+ *  opens or closes a `$$` math block. */
+const BARE_MATH_DELIMITER = /^[ \t]*\$\$+[ \t]*$/
+
 /** Whether a line outside fenced code and comments can be a setext heading's text,
  *  which only paragraph text can be. A line that is only a comment cannot, unlike
  *  in Obsidian, so a private note right above a `---` rule does not become a
@@ -92,6 +96,7 @@ const canBeSetextHeadingText = (line: string): boolean => {
     line.trim() !== "" &&
     !BLOCK_LEVEL_LINE_REGEX.test(line.trimStart()) &&
     !isThematicBreak(line) &&
+    !BARE_MATH_DELIMITER.test(line) &&
     !holdsOnlyComments(line)
   )
 }
@@ -157,27 +162,25 @@ const MATH_BLOCK_OPENER = /^ {0,3}(\$\$+)[^$]*$/
 
 const isLoneSign = (line: string): boolean => line === "=" || line === "-"
 
-/** Finds the lines of each formula that make no heading: its opening and closing
- *  `$$` lines, which are no heading's text, and the lines between them that hold
- *  a lone `=` or `-`, which underline nothing.
+/** Finds the lines that hold a formula's own `=` or `-` and nothing else: the
+ *  ones between a `$$` line and the line that closes it. They underline nothing.
  *
  *  Obsidian reads no heading at all in a math block, and lets a stray `$$` hide
  *  the text below it. Here, each hidden heading would become body text of the
  *  section above, and a replace of that section would delete it. So this stops
  *  short of Obsidian:
- *  - between the two `$$` lines only a lone sign is skipped, never a `#` heading
- *    or a longer underline;
+ *  - only a lone sign is skipped, never a `#` heading or a longer underline;
  *  - a `$$` opened no formula when no line closes it, or when a blank line, a `#`
  *    heading, or a code or comment line comes first. */
-const findFormulaLinesToSkip = (
+const findFormulaSignLines = (
   lines: readonly string[],
   lineKinds: readonly LineKind[],
 ): ReadonlySet<number> => {
-  const formulaLinesToSkip = new Set<number>()
+  const formulaSignLines = new Set<number>()
 
   // The `$$` line above the current one and the lone signs since then, until a
   // line closes the formula or shows there is none.
-  let openFormula: { openerRunLength: number; linesToSkip: number[] } | null = null
+  let openFormula: { openerRunLength: number; signLines: number[] } | null = null
 
   for (const [i, line] of lines.entries()) {
     const canBeInFormula =
@@ -190,23 +193,23 @@ const findFormulaLinesToSkip = (
 
     if (!openFormula) {
       const openerRun = MATH_BLOCK_OPENER.exec(line)?.[1]
-      openFormula = openerRun ? { openerRunLength: openerRun.length, linesToSkip: [i] } : null
+      openFormula = openerRun ? { openerRunLength: openerRun.length, signLines: [] } : null
       continue
     }
 
     if (isLoneSign(line)) {
-      openFormula.linesToSkip.push(i)
+      openFormula.signLines.push(i)
       continue
     }
 
     if (!closesMathBlock(line, openFormula.openerRunLength)) continue
 
-    for (const lineToSkip of [...openFormula.linesToSkip, i]) {
-      formulaLinesToSkip.add(lineToSkip)
+    for (const signLine of openFormula.signLines) {
+      formulaSignLines.add(signLine)
     }
     openFormula = null
   }
-  return formulaLinesToSkip
+  return formulaSignLines
 }
 
 // ── Collecting headings ─────────────────────────────────────────
@@ -218,7 +221,7 @@ type CollectedHeading = Omit<HeadingInfo, "bodyEndLine">
 const collectHeadings = (lines: readonly string[]): CollectedHeading[] => {
   const collectedHeadings: CollectedHeading[] = []
   const lineKinds = findLineKinds(lines)
-  const formulaLinesToSkip = findFormulaLinesToSkip(lines, lineKinds)
+  const formulaSignLines = findFormulaSignLines(lines, lineKinds)
 
   // Carries the previous line when it is paragraph text, which an underline on
   // the current line turns into a heading.
@@ -230,7 +233,7 @@ const collectHeadings = (lines: readonly string[]): CollectedHeading[] => {
   let setextCandidate: { text: string; index: number } | null = null
 
   for (const [i, line] of lines.entries()) {
-    if (lineKinds[i] !== "text" || formulaLinesToSkip.has(i)) {
+    if (lineKinds[i] !== "text" || formulaSignLines.has(i)) {
       setextCandidate = null
       continue
     }

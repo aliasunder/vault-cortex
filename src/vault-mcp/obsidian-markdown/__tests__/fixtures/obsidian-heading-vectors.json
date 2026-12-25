@@ -125,6 +125,16 @@
     "headings": ["## Energy", "## Next"]
   },
   {
+    "label": "a rule right below a formula with a blank line in it",
+    "input": "## Energy\n\n$$\nE = mc^2\n\nF = ma\n$$\n---\nNotes.\n\n## Next\n",
+    "headings": ["## Energy", "## Next"]
+  },
+  {
+    "label": "a rule right below a formula in a numbered list",
+    "input": "1. Energy\n\n    $$\n    E = mc^2\n    $$\n---\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
     "label": "a lone equals sign right below a formula",
     "input": "$$\nE\n$$\n=\n\n## Next\n",
     "headings": ["## Next"]
