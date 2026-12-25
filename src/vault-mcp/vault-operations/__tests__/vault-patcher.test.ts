@@ -1128,13 +1128,19 @@ describe("patchNote — append below a code block that is not closed", () => {
       written: "## Log\n> ```\n> code\n> ```\n\n## Next\n",
     },
     {
-      label: "the content closes a properties block and goes on",
+      label: "the content closes properties, goes on",
       note: "---\na: 1\n",
       content: "---\ntext\n```sh\nnpm ci",
       written: "---\na: 1\n---\ntext\n```sh\nnpm ci\n",
     },
     {
-      label: "a fence in the content's properties block is no code block",
+      label: "the content closes properties with a fence",
+      note: "---\nnote: |\n  ```\n",
+      content: "---\ntext",
+      written: "---\nnote: |\n  ```\n---\ntext\n",
+    },
+    {
+      label: "the fence is in the content's properties",
       note: "",
       content: "---\nnote: |\n  ```\n---\n```\nnpm ci\n```",
       written: "---\nnote: |\n  ```\n---\n```\nnpm ci\n```\n",
@@ -2146,7 +2152,7 @@ describe("patchNote — what ends a section below the content", () => {
         "```sh\nnpm ci\n```\n\n# Note\n\n## Log\nold\n\n## Next\nkeep\n\n## Last\nkeep too\n",
     },
     {
-      label: "an append of a heading with a later one's name",
+      label: "an append that reuses a later heading",
       note: THREE_SECTIONS,
       request: { operation: "append", heading: "Log" } as const,
       content: "## Next\n```sh\nnpm ci\n",
@@ -2157,7 +2163,7 @@ describe("patchNote — what ends a section below the content", () => {
     },
     {
       // The `---` under Title closes the block, so Title is inside it and Next is not.
-      label: "a body prepend with an open properties block",
+      label: "a body prepend with open properties",
       note: "# Title\n---\n## Next\nkeep\n",
       request: { operation: "prepend" } as const,
       content: "---\ntags: [a]\n",
@@ -2167,7 +2173,7 @@ describe("patchNote — what ends a section below the content", () => {
     },
     {
       // The first fence is part of the property, so the fence below the block opens code.
-      label: "code left open below a property that holds a fence",
+      label: "code left open below a fenced property",
       note: "## Next\nkeep\n",
       request: { operation: "prepend" } as const,
       content: "---\nnote: |\n  ```\n---\n```\n",
@@ -2263,6 +2269,15 @@ describe("patchNote — what ends a section below the content", () => {
       corrected: "plain",
       written: "## Log\nplain\n  %%\n  private\n  %%\n",
     },
+    {
+      label: "the same bullet below properties",
+      note: "---\na: 1\n---\n## Log\nold\n  %%\n  private\n  %%\n",
+      request: { operation: "replace", heading: "Log" } as const,
+      content: "-\r\r",
+      lostEnd: "the comment that ends the note",
+      corrected: "plain",
+      written: "---\na: 1\n---\n## Log\nplain\n  %%\n  private\n  %%\n",
+    },
   ])(
     "refuses $label, and writes the corrected content",
     async ({ note, request, content, lostEnd, corrected, written }) => {
@@ -2331,7 +2346,7 @@ describe("patchNote — what ends a section below the content", () => {
       written: "---\nnote: |\n  ```\n---\n\n## Next\nkeep\n",
     },
     {
-      label: "a rule at the top of a body below properties",
+      label: "a top rule below a properties block",
       note: "---\na: 1\n---\n## Log\nold\n\n---\n## Next\nkeep\n",
       request: { operation: "prepend", content: "---" },
       written: "---\na: 1\n---\n---\n## Log\nold\n\n---\n## Next\nkeep\n",
