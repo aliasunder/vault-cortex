@@ -4365,9 +4365,10 @@ describe("DISABLED_TOOLS", () => {
       toolName: TOOL_NAMES.VAULT_WRITE_FILE,
       disabledTool: "vault_write_note",
       linePrefix: "- path is a markdown note",
-      servedEntry: "- path is a markdown note (.md) — write notes with vault_write_note",
+      servedEntry:
+        "- path is a markdown note (.md in any letter case) — write notes with vault_write_note",
       disabledEntry:
-        "- path is a markdown note (.md) — ask the vault's owner to write it in Obsidian",
+        "- path is a markdown note (.md in any letter case) — ask the vault's owner to write it in Obsidian",
     },
     {
       label:
@@ -5357,6 +5358,14 @@ describe("DISABLED_TOOLS", () => {
     {
       toolName: TOOL_NAMES.VAULT_MOVE_NOTE,
       expectedEntry: "- note not found at old_path — check the path's spelling and letter case.",
+    },
+    {
+      toolName: TOOL_NAMES.VAULT_CREATE_TASK,
+      expectedEntry: "- note not found — check the path's spelling and letter case",
+    },
+    {
+      toolName: TOOL_NAMES.VAULT_UPDATE_TASK,
+      expectedEntry: "- note not found — check the path's spelling and letter case",
     },
   ])(
     "$toolName's note-not-found entry keeps a remedy without vault_list_notes",

@@ -336,7 +336,7 @@ Behavior: For an image (${imageExtensions}) or a PDF, content is its bytes in st
 
 Errors:
 - file already exists — set overwrite: true to replace it
-- path is a markdown note (.md) — ${writeMarkdownNoteRemedy}
+- path is a markdown note (.md in any letter case) — ${writeMarkdownNoteRemedy}
 - content is not valid base64 — send standard base64 with = padding
 - content is not a <format> file — use the extension of the format the message names
 - content is not a valid <format> file — the bytes are damaged; send the original
@@ -401,7 +401,7 @@ When to use: The file is on a machine where you can run curl, and is more than a
 Behavior: Prepare the file before asking: the link writes one file at path, once, within ${uploadLinks.limits.ttlMinutes} minutes, up to ${uploadLinks.limits.maxImageOrPdfBytes} bytes for an image or a PDF and ${uploadLinks.limits.maxTextBytes} bytes for any other file. The upload gets the checks of a write: an image (${imageExtensions}) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text, and a .canvas, .json or .base file must parse. A refused upload can be sent again; ${uploadLinks.limits.maxAttempts} refusals end the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost${whenToolEnabledText("vault_list_files", ", so check with vault_list_files before asking for another")}.
 
 Errors:
-- path is a markdown note (.md) — ${writeMarkdownNoteRemedy}
+- path is a markdown note (.md in any letter case) — ${writeMarkdownNoteRemedy}
 ${PATH_SAFETY_ERROR_ENTRY}
 - too many upload links are already waiting or being uploaded — use one, or wait for one to expire
 ${FILESYSTEM_ERROR_ENTRY}
