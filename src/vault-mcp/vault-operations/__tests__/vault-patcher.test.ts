@@ -7,6 +7,7 @@ import { tmpdir } from "node:os"
 // makes (helpers/stub-entry-identity.ts) and see which files were read
 vi.mock("node:fs/promises", { spy: true })
 import { vaultPatcher } from "../vault-patcher.js"
+import { captureRejection } from "./helpers/capture-rejection.js"
 import { stubLstatAliases } from "./helpers/stub-entry-identity.js"
 import { UnkeepableOpeningBlockError } from "../../obsidian-markdown/frontmatter.js"
 import { logger } from "../../../logger.js"
@@ -2061,16 +2062,6 @@ describe("patchNote errors", () => {
 })
 
 describe("body edits keep the properties block as written", () => {
-  /** Awaits a call that must reject and returns what it rejected with. */
-  const captureRejection = async (pending: Promise<unknown>): Promise<unknown> => {
-    try {
-      await pending
-    } catch (error) {
-      return error
-    }
-    throw new Error("expected the call to reject, but it resolved")
-  }
-
   const BLOCKS = [
     { label: "a commented block", block: "---\n# keep me\ntitle: 'Quoted'   # inline\n---\n" },
     { label: "a flow-style block", block: "---\ntags: [a, b]\n---\n" },

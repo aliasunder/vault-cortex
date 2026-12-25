@@ -34,6 +34,8 @@ import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
 import { statOrNull } from "../../../utils/fs.js"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import { tempDiskIgnoresLetterCase } from "../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
+import { captureRejection } from "./helpers/capture-rejection.js"
+import { entryExists } from "./helpers/entry-exists.js"
 import { stubLstatAliases, stubZeroInodes } from "./helpers/stub-entry-identity.js"
 import { stubRenameWait } from "./helpers/stub-rename-wait.js"
 import type { MoveParams } from "../mover.js"
@@ -110,14 +112,7 @@ const setupVault = () => {
 
   const readBytes = (path: string): Promise<Buffer> => readFile(join(vault, path))
 
-  const noteExists = async (path: string): Promise<boolean> => {
-    try {
-      await stat(join(vault, path))
-      return true
-    } catch {
-      return false
-    }
-  }
+  const noteExists = (path: string): Promise<boolean> => entryExists(join(vault, path))
 
   /** True when a folder still exists in the vault — used to assert pruning. */
   const folderExists = (path: string): Promise<boolean> => noteExists(path)
@@ -3904,16 +3899,6 @@ describe("moveNote — failure safety", () => {
 })
 
 describe("moveNote — properties blocks", () => {
-  /** Awaits a call that must reject and returns what it rejected with. */
-  const captureRejection = async (pending: Promise<unknown>): Promise<unknown> => {
-    try {
-      await pending
-    } catch (error) {
-      return error
-    }
-    throw new Error("expected the call to reject, but it resolved")
-  }
-
   // Each linking note's body link changes, and its block goes back as written
   it.each([
     { label: "a list block", block: "---\n- a\n---\n" },

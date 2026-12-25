@@ -6,31 +6,13 @@ import { readTaskFormatConfig } from "../task-format-config.js"
 import type { StatusClassification } from "../task-format-config.js"
 import { logger } from "../../../logger.js"
 import { folderReadFailureMessage } from "./helpers/folder-read-failure-message.js"
+import { jsonParseFailureMessage } from "./helpers/json-parse-failure-message.js"
+import { writeTasksPluginConfig } from "./helpers/write-tasks-plugin-config.js"
 
 const createVault = async (): Promise<string> => {
   const vaultPath = await mkdtemp(join(tmpdir(), "task-format-config-test-"))
   onTestFinished(async () => rm(vaultPath, { recursive: true }))
   return vaultPath
-}
-
-const writePluginConfig = async (
-  vaultPath: string,
-  config: Record<string, unknown>,
-): Promise<void> => {
-  const pluginDir = join(vaultPath, ".obsidian", "plugins", "obsidian-tasks-plugin")
-  await mkdir(pluginDir, { recursive: true })
-  await writeFile(join(pluginDir, "data.json"), JSON.stringify(config), "utf8")
-}
-
-/** The message JSON.parse throws for `malformedJson`. Its wording varies by
- *  engine version, so tests read it from the engine. */
-const jsonParseFailureMessage = (malformedJson: string): string => {
-  try {
-    JSON.parse(malformedJson)
-  } catch (error) {
-    if (error instanceof SyntaxError) return error.message
-  }
-  throw new Error("expected JSON.parse to reject the malformed input")
 }
 
 const DEFAULT_STATUS_REGISTRY: ReadonlyMap<string, StatusClassification> = new Map([
@@ -60,7 +42,7 @@ const DEFAULT_CONFIG = {
 describe("readTaskFormatConfig", () => {
   it("reads emoji format from a valid config file", async () => {
     const vault = await createVault()
-    await writePluginConfig(vault, {
+    await writeTasksPluginConfig(vault, {
       taskFormat: "tasksPluginEmoji",
       setDoneDate: true,
       setCancelledDate: false,
@@ -78,7 +60,7 @@ describe("readTaskFormatConfig", () => {
 
   it("reads the recurrence-behavior settings from the config file", async () => {
     const vault = await createVault()
-    await writePluginConfig(vault, {
+    await writeTasksPluginConfig(vault, {
       taskFormat: "tasksPluginEmoji",
       setCreatedDate: true,
       recurrenceOnNextLine: true,
@@ -100,7 +82,7 @@ describe("readTaskFormatConfig", () => {
 
   it("builds the full status registry from core + custom statuses", async () => {
     const vault = await createVault()
-    await writePluginConfig(vault, {
+    await writeTasksPluginConfig(vault, {
       statusSettings: {
         coreStatuses: [
           { symbol: " ", name: "Todo", nextStatusSymbol: "x", type: "TODO" },
@@ -140,7 +122,7 @@ describe("readTaskFormatConfig", () => {
 
   it("resolves intra-config duplicate symbols with last-wins (custom over core)", async () => {
     const vault = await createVault()
-    await writePluginConfig(vault, {
+    await writeTasksPluginConfig(vault, {
       statusSettings: {
         coreStatuses: [{ symbol: "!", name: "Urgent", nextStatusSymbol: "x", type: "TODO" }],
         customStatuses: [
@@ -156,7 +138,7 @@ describe("readTaskFormatConfig", () => {
 
   it("ignores the legacy pre-type status format", async () => {
     const vault = await createVault()
-    await writePluginConfig(vault, {
+    await writeTasksPluginConfig(vault, {
       statusSettings: {
         customStatusTypes: [{ indicator: "P", name: "Pro", nextStatusIndicator: "C" }],
       },
@@ -169,7 +151,7 @@ describe("readTaskFormatConfig", () => {
 
   it("ignores malformed status-registry entries", async () => {
     const vault = await createVault()
-    await writePluginConfig(vault, {
+    await writeTasksPluginConfig(vault, {
       statusSettings: {
         coreStatuses: ["not-an-object", { type: "DONE" }, { symbol: 3 }],
         customStatuses: "not-an-array",
@@ -183,7 +165,7 @@ describe("readTaskFormatConfig", () => {
 
   it("ignores entries with unrecognized plugin type strings", async () => {
     const vault = await createVault()
-    await writePluginConfig(vault, {
+    await writeTasksPluginConfig(vault, {
       statusSettings: {
         coreStatuses: [
           { symbol: " ", name: "Todo", type: "TODO" },
@@ -214,7 +196,7 @@ describe("readTaskFormatConfig", () => {
 
   it("reads dataview format from a valid config file", async () => {
     const vault = await createVault()
-    await writePluginConfig(vault, {
+    await writeTasksPluginConfig(vault, {
       taskFormat: "dataview",
       setDoneDate: false,
       setCancelledDate: true,
@@ -309,7 +291,7 @@ describe("readTaskFormatConfig", () => {
     const beforeFileExists = await readTaskFormatConfig(vault, logger)
     expect(beforeFileExists).toEqual(DEFAULT_CONFIG)
 
-    await writePluginConfig(vault, {
+    await writeTasksPluginConfig(vault, {
       taskFormat: "dataview",
       setDoneDate: false,
       setCancelledDate: false,
@@ -325,7 +307,7 @@ describe("readTaskFormatConfig", () => {
 
   it("follows a change to the config file between two reads", async () => {
     const vault = await createVault()
-    await writePluginConfig(vault, {
+    await writeTasksPluginConfig(vault, {
       taskFormat: "dataview",
       setDoneDate: true,
       setCancelledDate: true,
@@ -339,7 +321,7 @@ describe("readTaskFormatConfig", () => {
       ...DEFAULT_PLUGIN_FIELDS,
     })
 
-    await writePluginConfig(vault, {
+    await writeTasksPluginConfig(vault, {
       taskFormat: "tasksPluginEmoji",
       setDoneDate: false,
       setCancelledDate: false,

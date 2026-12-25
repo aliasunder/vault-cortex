@@ -49,6 +49,8 @@ import {
   trashDomainLockKey,
 } from "../vault-filesystem.js"
 import { readStoredPath } from "../stored-path.js"
+import { captureRejection } from "./helpers/capture-rejection.js"
+import { entryExists } from "./helpers/entry-exists.js"
 import { stubLstatAliases, stubZeroInodes } from "./helpers/stub-entry-identity.js"
 import { withFileLock } from "../../../utils/file-write-lock.js"
 import { caseFoldPath } from "../../../utils/case-fold-path.js"
@@ -118,16 +120,6 @@ const UNMERGEABLE_BLOCK_CASES = [
 /** A block that dumping its parsed values would change on every line. */
 const HAND_WRITTEN_BLOCK =
   "---\n# review states\nstatus: draft  # draft | done\nid: 12345678901234567890\nlead: 007\nver: 1.0\ntags: [a, b]\nwhen: !!timestamp 2024-01-01\n---\n"
-
-/** Awaits a call that must reject and returns what it rejected with. */
-const captureRejection = async (pending: Promise<unknown>): Promise<unknown> => {
-  try {
-    await pending
-  } catch (error) {
-    return error
-  }
-  throw new Error("expected the call to reject, but it resolved")
-}
 
 /** The parts of a properties-block refusal callers rely on, or null when the throw is anything else. */
 const describeRefusal = (thrown: unknown): { kind: string; message: string } | null => {
@@ -2263,14 +2255,7 @@ describe("deleteNote", () => {
   })
 
   describe("empty-folder prune", () => {
-    const folderExists = async (path: string): Promise<boolean> => {
-      try {
-        await stat(join(vault, path))
-        return true
-      } catch {
-        return false
-      }
-    }
+    const folderExists = (path: string): Promise<boolean> => entryExists(join(vault, path))
 
     const deleteWithPrune = (path: string) => {
       return deleteNote(

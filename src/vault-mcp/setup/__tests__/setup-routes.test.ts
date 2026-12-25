@@ -7,7 +7,7 @@ import { join } from "node:path"
 import express from "express"
 import { DateTime } from "luxon"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
-import { logger, type Logger } from "../../../logger.js"
+import { recordingLogger, type LogCall } from "../../../__tests__/helpers/recording-logger.js"
 import { createClientIpResolver } from "../../http/client-ip.js"
 import { createSetupRoutes } from "../setup-routes.js"
 import type { HostingPlatform } from "../pages/setup-page.js"
@@ -23,30 +23,6 @@ const SIGNED_IN = {
   token: "sync-tok",
   name: "Sample User",
   email: "user@example.com",
-}
-
-type LogCall = { level: string; message: string; data: Record<string, unknown> }
-
-const recordingLogger = (sink: LogCall[]): Logger => {
-  const captureLine = (chunk: string | Uint8Array): boolean => {
-    const {
-      timestamp: _timestamp,
-      name: _name,
-      source: _source,
-      level,
-      message,
-      ...data
-    } = JSON.parse(String(chunk))
-    sink.push({ level, message, data })
-    return true
-  }
-  const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(captureLine)
-  const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(captureLine)
-  onTestFinished(() => {
-    stdoutSpy.mockRestore()
-    stderrSpy.mockRestore()
-  })
-  return logger
 }
 
 /** Script the fake API per path; unhandled paths answer 404. */

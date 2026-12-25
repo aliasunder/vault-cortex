@@ -11,6 +11,7 @@ import {
   getDailyNote,
 } from "../daily-notes.js"
 import { folderReadFailureMessage } from "./helpers/folder-read-failure-message.js"
+import { jsonParseFailureMessage } from "./helpers/json-parse-failure-message.js"
 
 const createVault = async (): Promise<string> => {
   const vaultDir = await mkdtemp(join(tmpdir(), "daily-notes-test-"))
@@ -21,17 +22,6 @@ const createVault = async (): Promise<string> => {
 
 const writeDailyNotesConfig = async (vaultDir: string, config: unknown): Promise<void> => {
   await writeFile(join(vaultDir, ".obsidian", "daily-notes.json"), JSON.stringify(config), "utf8")
-}
-
-/** The message JSON.parse throws for `malformedJson`. Its wording varies by
- *  engine version, so tests read it from the engine. */
-const jsonParseFailureMessage = (malformedJson: string): string => {
-  try {
-    JSON.parse(malformedJson)
-  } catch (error) {
-    if (error instanceof SyntaxError) return error.message
-  }
-  throw new Error("expected JSON.parse to reject the malformed input")
 }
 
 const FALLBACK_CONFIG = {
