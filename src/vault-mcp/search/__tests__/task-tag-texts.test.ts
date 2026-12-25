@@ -502,7 +502,7 @@ describe("startup rebuild", () => {
       createSearchIndex(dbPath, createCountingEmbedder()),
       { vaultPath, bodyTagParser: lateParser },
     )
-    // The tag is found only after the embedding pass has looked for texts with no vector
+    // The tag is found only after the embedding pass has ended
     await embedding
     expect(openStoredTexts(dbPath).texts()).toEqual([])
     embeddingPass.resolve(undefined)
@@ -534,6 +534,32 @@ describe("startup rebuild", () => {
       ])
     })
     expect(parse).toHaveBeenCalledTimes(1)
+  })
+
+  it("embeds the stored texts when the body-tag pass fails", async () => {
+    const folder = await createTempFolder()
+    const dbPath = join(folder, "index.db")
+    const vaultPath = join(folder, "vault")
+    await mkdir(vaultPath)
+    await writeFile(join(vaultPath, "a.md"), "- [ ] Water plants\n")
+    const throwingParser: BodyTagParser = {
+      parse: async () => {
+        throw new Error("parser defect")
+      },
+      close: async () => undefined,
+    }
+
+    const { bodyTags } = await startRebuild(createSearchIndex(dbPath, createCountingEmbedder()), {
+      vaultPath,
+      bodyTagParser: throwingParser,
+    })
+
+    await expect(bodyTags).rejects.toThrow(new Error("parser defect"))
+    await vi.waitFor(() => {
+      expect(openStoredTexts(dbPath).texts()).toEqual([
+        { id: 1, text: "Water plants", embedded: 1 },
+      ])
+    })
   })
 
   it("never gives a new text the vector of one deleted while embeddings were off", async () => {

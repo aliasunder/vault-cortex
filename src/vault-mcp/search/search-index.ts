@@ -374,9 +374,9 @@ type StoredLink = { source: string; target: string; linkText: string }
 /** Each background pass logs its own failure, so a caller may leave its promise unawaited. */
 export type RebuildResult = {
   count: number
-  /** Resolves once the notes, memory entries and files other than PDFs are embedded. The
-   *  embedding of tasks and tags starts only after this and `bodyTags` settle, and nothing awaits
-   *  it. */
+  /** Resolves once the notes, memory entries and files other than PDFs are embedded. Tasks and tags
+   *  are embedded apart from it: once this and `bodyTags` settle, or earlier when a note is saved.
+   *  Nothing awaits them. */
   embedding: Promise<void>
   bodyTags: Promise<void>
   /** Resolves once each PDF the rebuild listed has its text, later pages included, and its
