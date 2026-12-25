@@ -152,6 +152,7 @@
     "commander": "15.1.0",
     "eslint": "10.17.0",
     "eslint-config-prettier": "10.2.0",
+    "fast-check": "5.0.1",
     "husky": "9.1.7",
     "jiti": "2.7.0",
     "knip": "6.56.0",
