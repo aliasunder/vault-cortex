@@ -421,10 +421,7 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Newest first by the sort_
     },
   )
 
-  const folderLinkTools = formatEnabledToolList([
-    TOOL_NAMES.VAULT_GET_BACKLINKS,
-    TOOL_NAMES.VAULT_GET_OUTGOING_LINKS,
-  ])
+  const folderLinkTools = formatEnabledToolList(["vault_get_backlinks", "vault_get_outgoing_links"])
   const searchByFolderAlternativesLine = formatServedSentencesLine([
     whenToolEnabledText("vault_list_notes", "Prefer vault_list_notes when you only need paths."),
     whenToolEnabledText("vault_search", "Prefer vault_search when you have a text query."),
@@ -663,9 +660,9 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Sorted by most recently m
   // Every path-finding tool can be dropped via DISABLED_TOOLS, so the remedy
   // falls back to checking the path itself when none is served.
   const linkPathFinders = formatEnabledToolList([
-    TOOL_NAMES.VAULT_SEARCH,
-    TOOL_NAMES.VAULT_LIST_NOTES,
-    TOOL_NAMES.VAULT_LIST_FILES,
+    "vault_search",
+    "vault_list_notes",
+    "vault_list_files",
   ])
   const linkEmptyResultRemedy = linkPathFinders
     ? `find valid paths with ${linkPathFinders}`

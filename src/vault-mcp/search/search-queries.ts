@@ -1265,10 +1265,9 @@ export const findOrphans = (
   const escapedExcludeFolders = excludeFolders.map((folder) =>
     escapeLikeWildcards(stripTrailingSlashes(folder)),
   )
-  const folderExclusions = Array(escapedExcludeFolders.length)
-    .fill("path NOT LIKE ? || '/%' ESCAPE '\\'")
-    .join(" AND ")
-  const whereClause = escapedExcludeFolders.length > 0 ? `AND ${folderExclusions}` : ""
+  const folderExclusionsSql = escapedExcludeFolders
+    .map(() => "AND path NOT LIKE ? || '/%' ESCAPE '\\'")
+    .join(" ")
 
   // Self-links (source = target) are excluded from the backlink subquery
   // so a note that only links to itself is still considered an orphan.
@@ -1276,7 +1275,7 @@ export const findOrphans = (
     SELECT ${NOTE_METADATA_COLUMNS_SQL}
     FROM notes
     WHERE path NOT IN (SELECT DISTINCT target FROM links WHERE source != target)
-      ${whereClause}
+      ${folderExclusionsSql}
     ORDER BY mtime DESC, path
     LIMIT ?
   `
