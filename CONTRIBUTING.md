@@ -501,15 +501,17 @@ release:
         `links.ts`, then re-record the row's `written` text.
 6. Re-record the `%%` comment and heading vectors:
    1. Run `npm run oracle:body-tags -- <dir>/worker.js <vectors.json>` on
-      `obsidian-comment-vectors.json` and on `obsidian-heading-vectors.json`, both
-      in `src/vault-mcp/obsidian-markdown/__tests__/fixtures/`. Copy each
-      `headings` answer, and each comment row's `taskLines` answer, into its row.
+      `obsidian-comment-vectors.json` and on `obsidian-heading-vectors.json`,
+      both in `src/vault-mcp/obsidian-markdown/__tests__/fixtures/`. Copy each
+      `headings` answer, and each comment row's `taskLines` answer, into its
+      row.
    2. Run
-      `npx vitest run src/vault-mcp/obsidian-markdown/__tests__/headings.test.ts src/vault-mcp/obsidian-markdown/__tests__/tasks.test.ts`
-      until every row passes. Fix a comment row in `advanceLineState` in
-      `lines.ts`, and a heading row in `headings.ts` or in `closesMathBlock` in
-      `lines.ts`. Leave the tests titled "unlike Obsidian" as they are: they
-      differ on purpose.
+      `npx vitest run src/vault-mcp/obsidian-markdown/__tests__/headings.test.ts src/vault-mcp/obsidian-markdown/__tests__/tasks.test.ts`.
+   3. Fix the code until every row passes:
+      - a comment row: fix `advanceLineState` in `lines.ts`;
+      - a heading row: fix `headings.ts`, or `closesMathBlock` in `lines.ts`.
+   4. Leave the tests titled "unlike Obsidian" as they are: they differ on
+      purpose.
 
 For a one-off question, `npm run oracle:body-tags -- <dir>/worker.js <inputs.json>`
 prints Obsidian's raw tags, listed names, stored links, headings and task
