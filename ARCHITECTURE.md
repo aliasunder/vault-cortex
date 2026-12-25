@@ -285,7 +285,7 @@ Tag inputs share these rules:
 - **Nesting:** every tag input matches the tags nested under it (`project` matches `project/a/b` but not `projects`), unless `exact: true` is set on `vault_search_by_tag`.
 - **`#`:** a leading `#` on an input is dropped, and an input that is only `#` is rejected.
 
-`vault_list_tags` counts property tags and body tags together, as Obsidian's Tags view does, and merges spellings that differ only in letter case into one entry. The entry shows the spelling with the most occurrences across both, where a repeat within one note counts again, and its count is the number of notes carrying any of the spellings in either place. With `query`, it returns the 20 entries nearest a topic, by the topic search described under [Tasks](#tasks).
+`vault_list_tags` counts property tags and body tags together, as Obsidian's Tags view does, and merges spellings that differ only in letter case into one entry. The entry shows the spelling with the most occurrences across both, where a repeat within one note counts again, and its count is the number of notes carrying any of the spellings in either place. With `query`, it returns the 20 entries nearest a topic ([Topic search](#topic-search-over-tasks-and-tags)).
 
 ### Property discovery + daily notes
 
@@ -552,12 +552,7 @@ Each row carries its attribution — note path, full parent folder, 1-based file
 
 - **Filters** — status; six date fields (due, scheduled, start, created, done, cancelled), each with before/on/after bounds; priority; folder, tag, heading, and path scoping; `top_level_only`, which excludes sub-tasks from board reads.
 - **Sort keys** — `due`, `scheduled`, `start`, `created`, `done`, `priority`, `note_mtime`, `position`.
-- **Topic search** — `query` ranks the tasks the filters keep by how near their descriptions are to a topic, and `vault_list_tags` ranks tags the same way:
-  - **Storage** — each distinct description and tag is stored once, keyed by its text, with a keyword row and a vector. Saving a note replaces all its task rows, so rows keyed by task would index and embed a whole board again on every edit.
-  - **Ranking** — a match on any query word (bm25) and the distance to every candidate's vector, fused by RRF. The vectors are few enough to scan in full, so the filters apply before ranking and nothing is cut before `limit`.
-  - **No cross-encoder and no relevance cut** — scoring the default 20 results would hold the main thread for about half a second a call, and distances do not separate matches from the rest. So the result carries no `total`: with embeddings on, it is the nearest tasks, matching or not; with embeddings off, it is the tasks that share a word with the topic.
-  - **Defaults** — a query searches every status unless `status` is set, because a finished task left out would read as no such task.
-  - **Embedding** — runs in the background, one text at a time in turn with notes and files, so a changed note never waits for the backlog a first start or a new model leaves.
+- **Topic search** — `query` ranks the tasks the filters keep by how near their descriptions are to a topic ([Topic search](#topic-search-over-tasks-and-tags)).
 
 Four design choices shape that query surface:
 
@@ -700,15 +695,13 @@ flowchart LR
 
 The response includes `search_mode: "hybrid" | "fts"` and `reranked: boolean` so clients know which ranking produced the scores. The tool description is also conditional — hybrid-aware when embeddings are enabled, keyword-only when disabled.
 
-### Search worker
+### Topic search over tasks and tags
 
-better-sqlite3 queries are synchronous, so on the main thread a search over a large index or a slow disk would hold up every other request. The server therefore runs a search's database reads ([the four legs and their fusion](#query-fusion), and the reranker's texts) in one worker thread with a read-only connection of its own. Embedding the query and reranking stay on the main thread.
+`vault_list_tasks` and `vault_list_tags` take a `query`, and `search/task-tag-texts.ts` ranks their results:
 
-- **One snapshot per search:** a search's reads share one read transaction, so the search sees none of a write that commits during them.
-- **One search at a time:** a second worker would read the same disk into a page cache of its own, so the other searches wait for the running one.
-- **Timings:** the `hybrid search` log line gives the time each stage took, and how long the search waited for the worker (`queueMs`).
-- **Failure:** a worker that stops fails the search it was serving, and the next search starts a new worker. No search falls back to reading on the main thread.
-- **Not covered:** every other read of the index runs on the main thread, `vault_memory_recall`'s included.
+- **Storage:** each distinct task description and tag is stored once, keyed by its text, with a keyword row and a vector. Saving a note replaces all its task rows, so rows keyed by task would index and embed a whole board again on every edit.
+- **Ranking:** a match on any query word (bm25) and the vector distance to every candidate, fused by RRF. The filters apply first, and nothing is cut before `limit`, because the vectors are few enough to scan in full.
+- **No cross-encoder:** scoring the default 20 results would hold the main thread for about half a second a call. Distances alone do not separate matches from the rest, so with embeddings on a query returns the nearest tasks or tags, matching or not, and no `total`.
 
 ### Indexing
 
