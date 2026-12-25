@@ -1,0 +1,684 @@
+// The database half of a hybrid search: every index read one search makes, with no model call and
+// no log line, so it can run on another thread and connection than the rest of hybrid-search.ts.
+
+import { describeError } from "../../utils/describe-error.js"
+import { getFileKind } from "../obsidian-markdown/file-kinds.js"
+import { truncateModelInput } from "./chunker.js"
+import { sanitizeFtsNearQuery, sanitizeFtsQuery } from "./fts-query.js"
+import { computeRrfScores } from "./rrf.js"
+import {
+  noteRowToSearchResult,
+  fileContentRowToSearchResult,
+  buildSnippetFromChunkText,
+  folderLikePattern,
+  IndexIntegrityError,
+} from "./search-helpers.js"
+import type { FileContentFtsRow } from "./search-helpers.js"
+import type { VectorHit, SearchResult, HybridSearchResult, SearchFilters } from "./search-index.js"
+import { buildNoteFilterSql, fullTextSearch } from "./search-queries.js"
+import type { NoteFilterSql, SearchQueryContext, VectorHitRow } from "./search-queries.js"
+
+/** Weight on the file-content legs (FTS + KNN) in RRF fusion, relative to
+ *  the note legs' implicit 1. At 0.5, a thin file match cannot reach the
+ *  top three ranks, where blendScores (reranker.ts) counts the fused score
+ *  most, on leg rank alone — it needs corroboration —
+ *  while a strong file answer still surfaces through its leg presence.
+ *
+ *  Chosen via the search-eval harness (scripts/search-eval.ts), which
+ *  scores candidate values against a judgment set of queries:
+ *  - 0.5 is the largest sweep value (1.0/0.7/0.6/0.5/0.3) that removed
+ *    every unrelated file from the top 5 where files are off-topic;
+ *    results only degraded at 0.3.
+ *  - Every query expecting a specific file kept it in the top 3 or at
+ *    its pre-change rank.
+ *  - At exactly 0.5, a file at rank 1 in both file legs ties a note at
+ *    rank 1 in a single note leg; the path tie-break orders that pair.
+ *  The harness overrides this per run via the ranking option. */
+const DEFAULT_FILE_LEG_WEIGHT = 0.5
+
+/** How many words may separate a query's terms in a match past a file's search row, in its deep
+ *  parts (search-row-text.ts defines both). A deep
+ *  part holds up to 100 KiB, where a natural-language query's common words often all appear
+ *  far apart; a match within about a sentence or a CSV record is the evidence worth ranking,
+ *  and the reranker's snippet of the part, 64 words (FTS5's longest), then shows it whole. The
+ *  vault_search description quotes it. */
+export const DEEP_MATCH_MAX_TOKEN_GAP = 30
+
+/** The FTS5 query a deep part must satisfy, which the deep search and the reranker's snippet of
+ *  the matched part both run. */
+const toDeepMatchQuery = (query: string): string => {
+  return sanitizeFtsNearQuery(query, DEEP_MATCH_MAX_TOKEN_GAP)
+}
+
+/** Rows each search leg keeps at most. The vault_search description quotes
+ *  it (100 per kind keyword-only, twice that fused), so it stays one value. */
+export const SEARCH_LEG_ROW_CAP = 100
+
+/** Rows each search leg keeps for every result the search ranks, up to SEARCH_LEG_ROW_CAP. More
+ *  than one, because fusion scores a result higher when several legs hold it, and one leg can
+ *  rank it below the results another leg puts first. */
+export const LEG_ROWS_PER_RANKED_RESULT = 3
+
+/** Whether reranker document text for file results is prefixed with the
+ *  file's kind ("PDF file:") so the cross-encoder can penalize a document
+ *  kind that is off-topic for the query. Overridable like the leg weight. */
+const DEFAULT_RERANK_KIND_PREFIX = false
+
+/** Kind label for the reranker prefix. */
+const fileKindLabel = (filePath: string): string => {
+  switch (getFileKind(filePath)) {
+    case "pdf":
+      return "PDF file"
+    case "canvas":
+      return "Canvas file"
+    case "image":
+    case "text":
+    case "svg":
+    case "html":
+    case "script":
+    case "other":
+      return "File"
+  }
+}
+
+// ── Contract ──────────────────────────────────────────────────
+
+export type SearchRetrievalParams = Readonly<{
+  query: string
+  filters: SearchFilters | undefined
+  /** How many results to rank, which also sizes each leg. */
+  rankingLimit: number
+  snippetTokens: number
+  includeLeadingCallout: boolean
+  /** Null when the query has no vector, and the search then matches keywords alone. */
+  queryEmbedding: Buffer | null
+  /** Whether a reranker will score the candidates, so their document texts are read too. */
+  needsRerankTexts: boolean
+}>
+
+/** A failed read the search recovered from, for the caller to log. */
+type SearchRetrievalWarning = { message: string; error: string }
+
+export type SearchRetrieval = {
+  /** The best `rankingLimit` results, best first. */
+  candidates: SearchResult[]
+  /** "hybrid" when a vector scan matched, else "fts". */
+  searchMode: HybridSearchResult["search_mode"]
+  /** The reranker's document text for each candidate, in candidate order. Null when there is
+   *  nothing to rerank: no vector matched, fewer than two candidates, no reranker, or the texts
+   *  could not be read. */
+  rerankTexts: string[] | null
+  warnings: SearchRetrievalWarning[]
+  /** What each leg found, for the search's log line. */
+  counts: {
+    ftsResults: number
+    vectorChunks: number
+    vectorHits: number
+    fileContentResults: number
+    fileContentVectorChunks: number
+    fileContentVectorHits: number
+    mergedResults: number
+  }
+  /** How long each stage took, 0 for a stage the search skipped. */
+  timings: {
+    noteKeywordMs: number
+    fileKeywordMs: number
+    noteVectorMs: number
+    fileVectorMs: number
+    fusionMs: number
+    rerankTextMs: number
+  }
+}
+
+/** Runs one stage of the retrieval and measures it. */
+const timeStage = <Result>(runStage: () => Result): { result: Result; elapsedMs: number } => {
+  const startMs = performance.now()
+  const result = runStage()
+  return { result, elapsedMs: Math.round(performance.now() - startMs) }
+}
+
+// ── Vector scans ──────────────────────────────────────────────
+
+/** What one vector scan found. */
+type VectorScan = {
+  /** The closest chunk of each note or file, nearest first. */
+  hits: VectorHit[]
+  /** How many chunks the scan kept before `hits` took one per note or file. */
+  chunkCount: number
+  /** Why the scan failed, when it did. The search then goes on without its hits. */
+  warning?: SearchRetrievalWarning
+}
+
+const EMPTY_VECTOR_SCAN: VectorScan = { hits: [], chunkCount: 0 }
+
+/** Picks the nearest chunks from notes that pass the filters, then keeps each
+ *  note's closest chunk. */
+const vectorSearch = (
+  context: SearchQueryContext,
+  params: {
+    queryEmbedding: Buffer
+    chunkLimit: number
+    folderPathPattern: string | undefined
+    noteFilterSql: NoteFilterSql
+  },
+): VectorScan => {
+  const { knnSearchStmt, knnSearchInFolderStmt } = context.vector
+
+  if (!knnSearchStmt || !knnSearchInFolderStmt) return EMPTY_VECTOR_SCAN
+
+  // sqlite-vec picks its k rows before ORDER BY sorts them. With k at twice the limit, ties at
+  // `slice(0, params.chunkLimit)` below sort by path. A tie that runs past row k keeps scan order.
+  const overFetchedK = params.chunkLimit * 2
+
+  const readNoteVectorRows = (): VectorHitRow[] => {
+    // KNN sees only chunks of notes that pass every filter, so excluded notes can't take all k
+    // rows. noteFilterSql.conditions include the folder, so this branch ignores folderPathPattern.
+    if (params.noteFilterSql.hasNoteSpecificFilters) {
+      // The conditions vary with the filters, so this statement is prepared per call.
+      const scopedStatement = context.db.prepare<unknown[], VectorHitRow>(`
+        SELECT nc.note_path, nc.chunk_text, nv.distance
+        FROM note_vectors nv
+        JOIN note_chunks nc ON nc.id = nv.chunk_id
+        WHERE nv.embedding MATCH ?
+          AND nv.k = ?
+          AND nv.chunk_id IN (
+            SELECT matching_chunk.id
+            FROM note_chunks matching_chunk
+            JOIN notes n ON n.path = matching_chunk.note_path
+            WHERE ${params.noteFilterSql.conditions.join(" AND ")}
+          )
+        ORDER BY nv.distance, nc.note_path, nc.chunk_index
+      `)
+
+      return scopedStatement.all(
+        params.queryEmbedding,
+        overFetchedK,
+        ...params.noteFilterSql.parameters,
+      )
+    }
+
+    if (params.folderPathPattern) {
+      return knnSearchInFolderStmt.all(
+        params.queryEmbedding,
+        overFetchedK,
+        params.folderPathPattern,
+      )
+    }
+
+    return knnSearchStmt.all(params.queryEmbedding, overFetchedK)
+  }
+
+  try {
+    const overFetchedNoteRows = readNoteVectorRows()
+    const noteKnnRows = overFetchedNoteRows.slice(0, params.chunkLimit)
+
+    // Deduplicate to best chunk per note — rows are ordered by distance
+    // ascending, so the first occurrence of each path is the closest match.
+    const bestChunkPerNote = new Map<string, VectorHit>()
+    for (const knnRow of noteKnnRows) {
+      if (!bestChunkPerNote.has(knnRow.note_path)) {
+        bestChunkPerNote.set(knnRow.note_path, {
+          path: knnRow.note_path,
+          distance: knnRow.distance,
+          chunkText: knnRow.chunk_text,
+        })
+      }
+    }
+
+    return { hits: [...bestChunkPerNote.values()], chunkCount: noteKnnRows.length }
+  } catch (error) {
+    // A tag filter also folds the stored tags of notes the keyword query missed,
+    // so this leg may be the only one to read a tag stored as a number or null.
+    // The resulting IndexIntegrityError propagates, as it does from the keyword
+    // leg, because falling back to FTS-only would hide the damage.
+    if (error instanceof IndexIntegrityError) throw error
+    return {
+      ...EMPTY_VECTOR_SCAN,
+      warning: {
+        message: "vector search failed, falling back to FTS-only",
+        error: describeError(error),
+      },
+    }
+  }
+}
+
+/** KNN over file content vectors that keeps each file's closest chunk. A folder pattern
+ *  limits the search to that folder's chunks. Empty when file content vectors are disabled
+ *  or the query fails. */
+const fileContentVectorSearch = (
+  context: SearchQueryContext,
+  params: {
+    queryEmbedding: Buffer
+    chunkLimit: number
+    folderPathPattern: string | undefined
+  },
+): VectorScan => {
+  if (!context.fileContentVector) return EMPTY_VECTOR_SCAN
+  const { knnSearchStmt, knnSearchInFolderStmt } = context.fileContentVector
+
+  try {
+    // Fetch twice the limit so ties sort by path, as in vectorSearch.
+    const overFetchedK = params.chunkLimit * 2
+    const overFetchedFileRows = params.folderPathPattern
+      ? knnSearchInFolderStmt.all(params.queryEmbedding, overFetchedK, params.folderPathPattern)
+      : knnSearchStmt.all(params.queryEmbedding, overFetchedK)
+    const fileKnnRows = overFetchedFileRows.slice(0, params.chunkLimit)
+
+    const bestChunkPerFile = new Map<string, VectorHit>()
+    for (const knnRow of fileKnnRows) {
+      if (!bestChunkPerFile.has(knnRow.file_path)) {
+        bestChunkPerFile.set(knnRow.file_path, {
+          path: knnRow.file_path,
+          distance: knnRow.distance,
+          chunkText: knnRow.chunk_text,
+        })
+      }
+    }
+
+    return { hits: [...bestChunkPerFile.values()], chunkCount: fileKnnRows.length }
+  } catch (error) {
+    return {
+      ...EMPTY_VECTOR_SCAN,
+      warning: { message: "file content vector search failed", error: describeError(error) },
+    }
+  }
+}
+
+// ── File keyword leg ──────────────────────────────────────────
+
+/** A row of the file keyword leg: a file whose search row matched (deep_part_rowid null), or a
+ *  file found only in its deep parts, with the rowid of its best part. */
+type FileKeywordRow = FileContentFtsRow & { deep_part_rowid: number | null }
+
+/** Runs the file keyword leg with the folder filter applied in SQL before the limit, mirroring
+ *  fullTextSearch, and returns [] when file tools are off:
+ *  - the files whose search row matches;
+ *  - only when no file's search row matches, the files found in their deep parts, each by its
+ *    best part. A deep part matches only when it holds every query term within
+ *    DEEP_MATCH_MAX_TOKEN_GAP words of the others. */
+const runFileContentFts = (
+  context: SearchQueryContext,
+  params: {
+    query: string
+    snippetTokens: number
+    limit: number
+    folderPathPattern: string | undefined
+  },
+): FileKeywordRow[] => {
+  if (!context.fileContentFts) return []
+  const sanitizedQuery = sanitizeFtsQuery(params.query)
+
+  // With no folder filter, bind "%" so the LIKE predicate matches every path —
+  // one prepared statement covers both cases instead of needing a second,
+  // filter-free one.
+  const folderPattern = params.folderPathPattern ?? "%"
+  const searchRowMatches = context.fileContentFts.searchStmt
+    .all(params.snippetTokens, sanitizedQuery, folderPattern, params.limit)
+    .map((searchRowMatch) => ({ ...searchRowMatch, deep_part_rowid: null }))
+
+  // A query some file's search row answers returns only those files. Deep parts serve a lookup no
+  // search row answers, such as a ticket deep in an export; searching them for every query would
+  // scan every matching part of every large file and add weak matches to precise questions.
+  if (searchRowMatches.length > 0) return searchRowMatches
+
+  return context.fileContentFts.deepSearchStmt.all({
+    deepQuery: toDeepMatchQuery(params.query),
+    folderPattern,
+    snippetTokens: params.snippetTokens,
+    limit: params.limit,
+  })
+}
+
+// ── Fusion ────────────────────────────────────────────────────
+
+/** Maps one search leg's results to the identifier shape computeRrfScores
+ *  fuses on — path is the identity all four hybrid-search legs share. */
+const toRankedList = (items: readonly { path: string }[]): { identifier: string }[] => {
+  return items.map((item) => ({ identifier: item.path }))
+}
+
+/** Fuses the four legs' ranks with RRF and builds one search result per path, best first. Each
+ *  leg lists its hits in rank order, and an empty one adds no scores.
+ *  - A keyword hit keeps its metadata and snippet, with the fused score in place of its own
+ *  - A path only vectors found takes its metadata from the index and its snippet from its closest
+ *    chunk */
+const fuseLegResults = (
+  context: SearchQueryContext,
+  params: {
+    ftsResults: readonly SearchResult[]
+    vectorHits: readonly VectorHit[]
+    fileContentResults: readonly FileKeywordRow[]
+    fileContentVectorHits: readonly VectorHit[]
+    fileLegWeight: number
+    snippetTokens: number
+    includeLeadingCallout: boolean
+  },
+): SearchResult[] => {
+  const ftsResultsByPath = new Map(params.ftsResults.map((result) => [result.path, result]))
+  const vectorHitsByPath = new Map(params.vectorHits.map((hit) => [hit.path, hit]))
+  const fileKeywordRowsByPath = new Map(params.fileContentResults.map((row) => [row.path, row]))
+  const fileContentVectorHitsByPath = new Map(
+    params.fileContentVectorHits.map((hit) => [hit.path, hit]),
+  )
+
+  // The file-content legs are down-weighted so a large file matching scattered common words
+  // across its chunks cannot out-rank topical notes on leg rank alone.
+  const rrfScores = computeRrfScores({
+    rankedLists: [
+      { items: toRankedList(params.ftsResults) }, // note FTS
+      { items: toRankedList(params.vectorHits) }, // note KNN
+      { items: toRankedList(params.fileContentResults), weight: params.fileLegWeight },
+      { items: toRankedList(params.fileContentVectorHits), weight: params.fileLegWeight },
+    ],
+  })
+
+  const buildResult = (path: string, score: number): SearchResult | null => {
+    const ftsResult = ftsResultsByPath.get(path)
+
+    if (ftsResult) return { ...ftsResult, score }
+
+    const fileKeywordRow = fileKeywordRowsByPath.get(path)
+
+    if (fileKeywordRow) return fileContentRowToSearchResult(fileKeywordRow, score)
+
+    // vectorSearch applied every note filter in SQL, so a note only vectors found needs no
+    // filter check here
+    const vectorHit = vectorHitsByPath.get(path)
+
+    if (vectorHit) {
+      const noteRow = context.vector.selectNoteMetadataStmt.get(path)
+
+      // A hit can have vectors and no metadata: a note the last rebuild failed to index, or a
+      // deleted file until the embedding pass removes its vectors. It is dropped.
+      if (!noteRow) return null
+      return noteRowToSearchResult({
+        row: noteRow,
+        snippet: buildSnippetFromChunkText(vectorHit.chunkText, params.snippetTokens),
+        score,
+        includeLeadingCallout: params.includeLeadingCallout,
+      })
+    }
+
+    // The file legs filter by folder in SQL too
+    const fileVectorHit = fileContentVectorHitsByPath.get(path)
+    const fileMetadata = context.selectFileContentMetadataStmt?.get(path)
+
+    if (!fileVectorHit || !fileMetadata) return null
+    return fileContentRowToSearchResult(
+      {
+        ...fileMetadata,
+        snippet: buildSnippetFromChunkText(fileVectorHit.chunkText, params.snippetTokens),
+      },
+      score,
+    )
+  }
+
+  return rrfScores
+    .map(({ identifier, score }) => buildResult(identifier, score))
+    .filter((result) => result !== null)
+}
+
+// ── Reranker texts ────────────────────────────────────────────
+
+type RerankTextParams = {
+  query: string
+  candidates: readonly SearchResult[]
+  vectorHits: readonly VectorHit[]
+  fileContentResults: readonly FileKeywordRow[]
+  fileContentVectorHits: readonly VectorHit[]
+}
+
+/** The text the cross-encoder reads for each candidate, in candidate order. */
+const readRerankTexts = (context: SearchQueryContext, params: RerankTextParams): string[] => {
+  const rerankKindPrefix = context.ranking?.rerankKindPrefix ?? DEFAULT_RERANK_KIND_PREFIX
+  const selectFirstFileChunkStmt = context.fileContentVector?.selectFirstFileChunkStmt
+  const deepQuery = toDeepMatchQuery(params.query)
+  const vectorHitsByPath = new Map(params.vectorHits.map((hit) => [hit.path, hit]))
+  const fileKeywordRowsByPath = new Map(params.fileContentResults.map((row) => [row.path, row]))
+  const fileContentVectorHitsByPath = new Map(
+    params.fileContentVectorHits.map((hit) => [hit.path, hit]),
+  )
+
+  /** The text for a file found only in its deep parts: its title and a 64-word snippet of its best
+   *  part, whatever snippet length the caller asked for. Null for every other result. */
+  const readDeepMatchText = (path: string): string | null => {
+    const fileKeywordRow = fileKeywordRowsByPath.get(path)
+
+    // SQLite rowids start at 1 and a part's rowid lies in its file's range
+    // (getDeepPartRowidRange in search-index.ts), so it is never 0 and a falsy one means a
+    // search-row match
+    if (!fileKeywordRow?.deep_part_rowid) return null
+
+    const partSnippet = context.fileContentFts?.deepRerankSnippetStmt.get(
+      deepQuery,
+      fileKeywordRow.deep_part_rowid,
+    )
+
+    // The keyword leg found this part by the same query in the same read transaction
+    if (!partSnippet) throw new Error(`matched deep part has no snippet: ${path}`)
+    return `${fileKeywordRow.title}\n${partSnippet.snippet}`
+  }
+
+  // Cascade through sources to find the best document text for reranking
+  const collectDocumentText = (result: SearchResult): string => {
+    // A file found only in its deep parts: its vector chunks are cut from a search row that
+    // fails the query, so none of them holds the match
+    const deepMatchText = readDeepMatchText(result.path)
+
+    if (deepMatchText) return deepMatchText
+
+    // Prefer note vector chunk text (best semantic match for this note)
+    const vectorHit = vectorHitsByPath.get(result.path)
+
+    if (vectorHit) return vectorHit.chunkText
+
+    // File content vector chunk text
+    const fileVectorHit = fileContentVectorHitsByPath.get(result.path)
+
+    if (fileVectorHit) return fileVectorHit.chunkText
+
+    // An FTS-only note uses chunk index 0 (title + intro) from note_chunks
+    const chunkRow = context.selectFirstChunkStmt?.get(result.path)
+
+    if (chunkRow) return chunkRow.chunk_text
+
+    // An FTS-only file uses chunk index 0 from file_content_chunks
+    const fileChunkRow = selectFirstFileChunkStmt?.get(result.path)
+
+    if (fileChunkRow) return fileChunkRow.chunk_text
+
+    // Fall back to the snippet, which is truncated but better than nothing while
+    // background embedding has not reached the result. A row with no text, such as
+    // a file indexed by its name only, has an empty snippet and is scored on its title.
+    return result.snippet || result.title
+  }
+
+  return params.candidates.map((result) => {
+    // Each document is cut as every chunk is, because a snippet keeps whole
+    // words and one long word can run past the limit
+    const documentText = collectDocumentText(result)
+
+    // Kind marker only — the chunk text already opens with the file's
+    // title, so prefixing the filename again would just repeat it.
+    if (rerankKindPrefix && result.kind === "file") {
+      return truncateModelInput(`${fileKindLabel(result.path)}: ${documentText}`)
+    }
+    return truncateModelInput(documentText)
+  })
+}
+
+/** Reads the reranker's texts, or gives a warning when the read fails. The fused order stands
+ *  without the texts, so the failure costs the reranking and not the search. */
+const tryReadRerankTexts = (
+  context: SearchQueryContext,
+  params: RerankTextParams,
+): { texts: string[] | null; warning?: SearchRetrievalWarning } => {
+  try {
+    return { texts: readRerankTexts(context, params) }
+  } catch (error) {
+    return {
+      texts: null,
+      warning: {
+        message: "reading reranker texts failed, using RRF-only ordering",
+        error: describeError(error),
+      },
+    }
+  }
+}
+
+// ── Retrieval ─────────────────────────────────────────────────
+
+/** Runs the keyword and vector legs over notes and files, each timed. A leg this search skips
+ *  finds nothing. */
+const runSearchLegs = (
+  context: SearchQueryContext,
+  params: SearchRetrievalParams & { fileLegWeight: number },
+) => {
+  const { query, filters, queryEmbedding, snippetTokens } = params
+  const legRowLimit = Math.min(params.rankingLimit * LEG_ROWS_PER_RANKED_RESULT, SEARCH_LEG_ROW_CAP)
+  const noteFilterSql = buildNoteFilterSql(filters)
+  // The file-content legs and the folder-only note KNN bind this pattern. buildNoteFilterSql
+  // builds the same pattern for note FTS and for note KNN with metadata filters.
+  const folderPathPattern = filters?.folder ? folderLikePattern(filters.folder) : undefined
+
+  // The file-content legs can filter only by folder, so any note-specific filter skips both.
+  // Weight 0 must exclude the file legs, not just zero their contribution —
+  // RRF would still emit their identifiers at score 0, so file results
+  // would surface whenever the candidate window has room.
+  const skipFileContentLegs = noteFilterSql.hasNoteSpecificFilters || params.fileLegWeight === 0
+
+  const noteKeywords = timeStage(() => {
+    return fullTextSearch(context, {
+      query,
+      filters,
+      limit: legRowLimit,
+      snippet_tokens: snippetTokens,
+      include_leading_callout: params.includeLeadingCallout,
+    })
+  })
+  const fileKeywords = timeStage(() => {
+    if (skipFileContentLegs) return []
+    return runFileContentFts(context, {
+      query,
+      snippetTokens,
+      limit: legRowLimit,
+      folderPathPattern,
+    })
+  })
+  const noteVectors = timeStage(() => {
+    if (!queryEmbedding) return EMPTY_VECTOR_SCAN
+    return vectorSearch(context, {
+      queryEmbedding,
+      chunkLimit: legRowLimit,
+      folderPathPattern,
+      noteFilterSql,
+    })
+  })
+  const fileVectors = timeStage(() => {
+    if (skipFileContentLegs || !queryEmbedding) return EMPTY_VECTOR_SCAN
+    return fileContentVectorSearch(context, {
+      queryEmbedding,
+      chunkLimit: legRowLimit,
+      folderPathPattern,
+    })
+  })
+
+  return { noteKeywords, fileKeywords, noteVectors, fileVectors }
+}
+
+/** The work of retrieveSearchCandidates, which wraps it in one read transaction. */
+const readSearchCandidates = (
+  context: SearchQueryContext,
+  params: SearchRetrievalParams,
+): SearchRetrieval => {
+  const fileLegWeight = context.ranking?.fileLegWeight ?? DEFAULT_FILE_LEG_WEIGHT
+  const legs = runSearchLegs(context, { ...params, fileLegWeight })
+  const ftsResults = legs.noteKeywords.result
+  const fileContentResults = legs.fileKeywords.result
+  const vectorHits = legs.noteVectors.result.hits
+  const fileContentVectorHits = legs.fileVectors.result.hits
+
+  const hasAnyVectorHits = vectorHits.length > 0 || fileContentVectorHits.length > 0
+  const needsFusion = hasAnyVectorHits || fileContentResults.length > 0
+
+  const fusion = timeStage(() => {
+    // Note keyword results alone have nothing to fuse with, so they keep their own scores
+    if (!needsFusion) return ftsResults
+    return fuseLegResults(context, {
+      ftsResults,
+      vectorHits,
+      fileContentResults,
+      fileContentVectorHits,
+      fileLegWeight,
+      snippetTokens: params.snippetTokens,
+      includeLeadingCallout: params.includeLeadingCallout,
+    })
+  })
+
+  // The slice bounds the reranking cost, because the cross-encoder scores one pair at a time
+  const candidates = fusion.result.slice(0, params.rankingLimit)
+
+  // Keyword results are returned without reranking, so the file legs' weight in fusion is the
+  // only thing that demotes a thin file match
+  const canRerank = params.needsRerankTexts && hasAnyVectorHits && candidates.length > 1
+  const rerankTexts = timeStage(() => {
+    if (!canRerank) return { texts: null }
+    return tryReadRerankTexts(context, {
+      query: params.query,
+      candidates,
+      vectorHits,
+      fileContentResults,
+      fileContentVectorHits,
+    })
+  })
+
+  return {
+    candidates,
+    searchMode: hasAnyVectorHits ? "hybrid" : "fts",
+    rerankTexts: rerankTexts.result.texts,
+    warnings: [
+      legs.noteVectors.result.warning,
+      legs.fileVectors.result.warning,
+      rerankTexts.result.warning,
+    ].filter((warning) => warning !== undefined),
+    counts: {
+      ftsResults: ftsResults.length,
+      vectorChunks: legs.noteVectors.result.chunkCount,
+      vectorHits: vectorHits.length,
+      fileContentResults: fileContentResults.length,
+      fileContentVectorChunks: legs.fileVectors.result.chunkCount,
+      fileContentVectorHits: fileContentVectorHits.length,
+      mergedResults: fusion.result.length,
+    },
+    timings: {
+      noteKeywordMs: legs.noteKeywords.elapsedMs,
+      fileKeywordMs: legs.fileKeywords.elapsedMs,
+      noteVectorMs: legs.noteVectors.elapsedMs,
+      fileVectorMs: legs.fileVectors.elapsedMs,
+      fusionMs: fusion.elapsedMs,
+      rerankTextMs: rerankTexts.elapsedMs,
+    },
+  }
+}
+
+/** Finds a search's best candidates by keyword (FTS5) and, with a query embedding, by meaning
+ *  (sqlite-vec), fuses the legs with RRF and reads the texts a reranker needs.
+ *  - Every read runs in one read transaction, so the search sees the index at one moment. A write
+ *    committed meanwhile is wholly absent from it.
+ *  - A failed vector scan or a failed read of the reranker's texts costs that part only, and
+ *    `warnings` reports it. A failed keyword query or a damaged index row fails the search. */
+export const retrieveSearchCandidates = (
+  context: SearchQueryContext,
+  params: SearchRetrievalParams,
+): SearchRetrieval => {
+  // Not db.transaction(), because SQLite itself ends the transaction when a read fails on the disk
+  // (https://sqlite.org/lang_transaction.html#response_to_errors_within_a_transaction). A vector
+  // scan that failed so has its keyword fallback, which db.transaction() would then lose to its
+  // own failed COMMIT.
+  context.db.exec("BEGIN")
+  try {
+    return readSearchCandidates(context, params)
+  } finally {
+    if (context.db.inTransaction) context.db.exec("COMMIT")
+  }
+}

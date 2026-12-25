@@ -88,14 +88,14 @@ import {
 
 /** Silences the index's per-query info logs, records warn/error lines so
  *  embedding and scored queries can be failed on logged problems, and keeps each
- *  "vector search" line's knnHits and uniqueNotes for the diversity report. */
+ *  "hybrid search" line's note vector counts for the diversity report. */
 const createRecordingLogger = (): {
   logger: Logger
   loggedProblems: EvalSearchProblem[]
-  loggedVectorSearchStats: { knnHits: number; uniqueNotes: number }[]
+  loggedVectorSearchStats: { vectorChunks: number; vectorHits: number }[]
 } => {
   const loggedProblems: EvalSearchProblem[] = []
-  const loggedVectorSearchStats: { knnHits: number; uniqueNotes: number }[] = []
+  const loggedVectorSearchStats: { vectorChunks: number; vectorHits: number }[] = []
   const recordProblem = (
     level: "warn" | "error",
     message: string,
@@ -111,15 +111,15 @@ const createRecordingLogger = (): {
   const logger: Logger = {
     debug: () => {},
     info: (message, data) => {
-      // vectorSearch in hybrid-search.ts supplies this summary once per note-KNN query.
-      if (message !== "vector search") return
+      // hybridSearch in hybrid-search.ts logs this summary once per search.
+      if (message !== "hybrid search") return
 
-      const knnHits = data?.knnHits
-      const uniqueNotes = data?.uniqueNotes
-      const hasNumericCounts = typeof knnHits === "number" && typeof uniqueNotes === "number"
+      const vectorChunks = data?.vectorChunks
+      const vectorHits = data?.vectorHits
+      const hasNumericCounts = typeof vectorChunks === "number" && typeof vectorHits === "number"
 
       if (hasNumericCounts) {
-        loggedVectorSearchStats.push({ knnHits, uniqueNotes })
+        loggedVectorSearchStats.push({ vectorChunks, vectorHits })
       }
     },
     warn: (message, data) => {
@@ -389,9 +389,9 @@ const main = async (): Promise<void> => {
   // metadata prefix lets one note's chunks flood the window, hits rise
   // while unique notes fall, so a shrinking ratio is the warning sign.
   const scoringVectorSearchStats = loggedVectorSearchStats.slice(vectorSearchStatsBeforeScoring)
-  const totalKnnHits = scoringVectorSearchStats.reduce((sum, stats) => sum + stats.knnHits, 0)
+  const totalKnnHits = scoringVectorSearchStats.reduce((sum, stats) => sum + stats.vectorChunks, 0)
   const totalPerQueryUniqueNotes = scoringVectorSearchStats.reduce(
-    (sum, stats) => sum + stats.uniqueNotes,
+    (sum, stats) => sum + stats.vectorHits,
     0,
   )
 

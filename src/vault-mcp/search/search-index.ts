@@ -866,7 +866,7 @@ export const createSearchIndex = (
      *  did — a status-type change in the plugin needs a server restart. */
     statusRegistry?: ReadonlyMap<string, StatusClassification> | undefined
     /** Query-time overrides for hybridSearch (file-leg RRF weight, reranker
-     *  kind prefix — defaults in hybrid-search.ts) plus the index-time
+     *  kind prefix — defaults in search-retrieval.ts) plus the index-time
      *  enrichChunkMetadata, which changes stored chunk text and re-embeds
      *  every note when flipped. Omitted in production; the search-eval
      *  harness sets these to measure candidate values. */

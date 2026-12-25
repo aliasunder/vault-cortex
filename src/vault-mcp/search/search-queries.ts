@@ -113,7 +113,7 @@ export type SearchQueryContext = {
   }
   readonly reranker: Reranker | undefined
   /** Ranking tuning for hybridSearch — undefined means the shipped
-   *  defaults in hybrid-search.ts. Set by the search eval
+   *  defaults in search-retrieval.ts. Set by the search eval
    *  (scripts/search-eval.ts, `npm run eval:search`) to measure candidate
    *  values against the judgment set. */
   readonly ranking?: RankingTuning | undefined
@@ -350,7 +350,6 @@ export const fullTextSearch = (
     snippet_tokens?: number | undefined
     include_leading_callout?: boolean | undefined
   },
-  logger: Logger,
 ): SearchResult[] => {
   const sanitizedQuery = sanitizeFtsQuery(params.query)
   const noteFilterSql = buildNoteFilterSql(params.filters)
@@ -426,7 +425,7 @@ export const fullTextSearch = (
     -Infinity,
   )
 
-  const results: SearchResult[] = rows.map((row) => {
+  return rows.map((row) => {
     const score = row.is_exact_name ? row.rank_score + bestRankScore : row.rank_score
 
     return noteRowToSearchResult({
@@ -438,11 +437,6 @@ export const fullTextSearch = (
       includeLeadingCallout,
     })
   })
-  logger.info("full text search", {
-    query: params.query,
-    resultCount: results.length,
-  })
-  return results
 }
 
 // ── Discovery queries ──────────────────────────────────────────
