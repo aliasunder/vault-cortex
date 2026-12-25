@@ -38,6 +38,21 @@ describe("parseLeadingCallout", () => {
     })
   })
 
+  it("reads a callout below any number of blank lines, before and after the H1", () => {
+    const blankLines = new Array<string>(100_000).fill("")
+    const lines = [...blankLines, "# Me", ...blankLines, "> [!info] Scope", "> body"]
+    expect(parseLeadingCallout(lines)).toEqual({
+      type: "info",
+      title: "Scope",
+      body: "body",
+    })
+  })
+
+  it("skips only one leading H1", () => {
+    const lines = ["# Me", "# Another title", "> [!info] Not leading", "> body"]
+    expect(parseLeadingCallout(lines)).toBeNull()
+  })
+
   it("skips a leading H1 with leading spaces (CommonMark §4.2)", () => {
     const lines = [" # Me", "> [!info] Scope", "> body", "", "## Section"]
     expect(parseLeadingCallout(lines)).toEqual({

@@ -52,30 +52,38 @@ const H1_REGEX = /^ {0,3}#(?:[ \t].*)?$/
  *  function skips exactly one H1 title, and only H1 is relevant here. */
 const SETEXT_H1_UNDERLINE_REGEX = /^ {0,3}=+[ \t]*$/
 
+/** Returns the index of the first non-blank line at or after `startIndex`, or
+ *  lines.length when there is none. */
+const findNonBlankLineIndex = (lines: readonly string[], startIndex: number): number => {
+  const nonBlankIndex = lines.findIndex((line, index) => index >= startIndex && line.trim() !== "")
+  return nonBlankIndex === -1 ? lines.length : nonBlankIndex
+}
+
+/** Returns how many lines the H1 title at `index` takes: one for `# Title`, two
+ *  for a title above a `===` underline, and zero when no H1 starts there. */
+const countH1TitleLines = (lines: readonly string[], index: number): number => {
+  const line = lines[index]
+
+  if (line === undefined) return 0
+  if (H1_REGEX.test(line)) return 1
+
+  // parseHeadings applies the same test, so a callout opener or list item above
+  // a `===` line is body content to both.
+  if (!canBeSetextHeadingText(line)) return 0
+  const nextLine = lines[index + 1]
+  const hasSetextUnderline = nextLine !== undefined && SETEXT_H1_UNDERLINE_REGEX.test(nextLine)
+  return hasSetextUnderline ? 2 : 0
+}
+
 /**
  * Returns the index of the first body line — the first line that is neither
  * blank nor the note's single leading H1 title. Returns lines.length when no
  * such line exists (an empty, blank-only, or H1-only note).
- *
- * `index` and `skippedH1` are recursion accumulators; callers pass neither.
  */
-const firstBodyLineIndex = (lines: readonly string[], index = 0, skippedH1 = false): number => {
-  if (index >= lines.length) return index
-  const line = lines[index]
-
-  if (line === undefined) return index
-  if (line.trim() === "") return firstBodyLineIndex(lines, index + 1, skippedH1)
-  if (!skippedH1 && H1_REGEX.test(line)) return firstBodyLineIndex(lines, index + 1, true)
-  // Setext H1: current non-blank line is content, next line is a `===` underline.
-  // parseHeadings applies the same test, so a callout opener or list item above
-  // a `===` line is body content to both.
-  if (!skippedH1 && canBeSetextHeadingText(line)) {
-    const nextLine = index + 1 < lines.length ? lines[index + 1] : undefined
-
-    if (nextLine !== undefined && SETEXT_H1_UNDERLINE_REGEX.test(nextLine))
-      return firstBodyLineIndex(lines, index + 2, true)
-  }
-  return index
+const firstBodyLineIndex = (lines: readonly string[]): number => {
+  const firstContentIndex = findNonBlankLineIndex(lines, 0)
+  const titleLineCount = countH1TitleLines(lines, firstContentIndex)
+  return findNonBlankLineIndex(lines, firstContentIndex + titleLineCount)
 }
 
 // ── Exported parser ─────────────────────────────────────────────
