@@ -18,9 +18,9 @@ describe("minimumNodeVersion", () => {
   })
 
   it("parses the actual engines range in cli/package.json", () => {
-    const manifest = JSON.parse(
+    const manifest: { engines: { node: string } } = JSON.parse(
       readFileSync(fileURLToPath(new URL("../../../package.json", import.meta.url)), "utf8"),
-    ) as { engines: { node: string } }
+    )
 
     const minimum = minimumNodeVersion(manifest.engines.node)
 

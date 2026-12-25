@@ -8,45 +8,44 @@ import {
 } from "../../__tests__/command-stubs.js"
 
 /** Builds a mock fetch that returns an HTTP error status. */
-const fetchHttpError = (status: number): typeof fetch =>
-  (async () => new Response(null, { status })) as typeof fetch
+const fetchHttpError =
+  (status: number): typeof fetch =>
+  async () =>
+    new Response(null, { status })
 
 /** Builds a mock fetch that throws a network error. */
-const fetchNetworkError = (message: string): typeof fetch =>
-  (async () => {
+const fetchNetworkError =
+  (message: string): typeof fetch =>
+  async () => {
     throw new Error(message)
-  }) as typeof fetch
+  }
 
 /** Builds a mock fetch that throws a timeout error. */
-const fetchTimeout = (): typeof fetch =>
-  (async () => {
-    const error = new DOMException("The operation was aborted", "TimeoutError")
-    throw error
-  }) as typeof fetch
+const fetchTimeout = (): typeof fetch => async () => {
+  const error = new DOMException("The operation was aborted", "TimeoutError")
+  throw error
+}
 
 /** Builds a mock fetch that returns a non-JSON response. */
-const fetchNonJson = (): typeof fetch =>
-  (async () =>
-    new Response("<html>Server Error</html>", {
-      status: 200,
-      headers: { "Content-Type": "text/html" },
-    })) as typeof fetch
+const fetchNonJson = (): typeof fetch => async () =>
+  new Response("<html>Server Error</html>", {
+    status: 200,
+    headers: { "Content-Type": "text/html" },
+  })
 
 /** Builds a mock fetch that returns 200 but no token field. */
-const fetchMalformedSuccess = (): typeof fetch =>
-  (async () =>
-    new Response(JSON.stringify({ name: "User", email: "u@e.com" }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    })) as typeof fetch
+const fetchMalformedSuccess = (): typeof fetch => async () =>
+  new Response(JSON.stringify({ name: "User", email: "u@e.com" }), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  })
 
 /** Builds a mock fetch that returns valid JSON that is not an object (e.g. array). */
-const fetchJsonNonObject = (): typeof fetch =>
-  (async () =>
-    new Response(JSON.stringify([1, 2, 3]), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    })) as typeof fetch
+const fetchJsonNonObject = (): typeof fetch => async () =>
+  new Response(JSON.stringify([1, 2, 3]), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  })
 
 /**
  * Builds a mock fetch that requires MFA: first call returns the "2FA code"
@@ -54,7 +53,7 @@ const fetchJsonNonObject = (): typeof fetch =>
  */
 const fetchMfaRequired = (token = "mfa-sync-token"): typeof fetch => {
   let callCount = 0
-  return (async () => {
+  return async () => {
     callCount += 1
     if (callCount === 1) {
       return new Response(JSON.stringify({ error: "Your account requires a 2FA code" }), {
@@ -66,7 +65,7 @@ const fetchMfaRequired = (token = "mfa-sync-token"): typeof fetch => {
       status: 200,
       headers: { "Content-Type": "application/json" },
     })
-  }) as typeof fetch
+  }
 }
 
 /**
@@ -75,7 +74,7 @@ const fetchMfaRequired = (token = "mfa-sync-token"): typeof fetch => {
  */
 const fetchMfaRetryFail = (retryError: string): typeof fetch => {
   let callCount = 0
-  return (async () => {
+  return async () => {
     callCount += 1
     if (callCount === 1) {
       return new Response(JSON.stringify({ error: "Your account requires a 2FA code" }), {
@@ -87,7 +86,7 @@ const fetchMfaRetryFail = (retryError: string): typeof fetch => {
       status: 200,
       headers: { "Content-Type": "application/json" },
     })
-  }) as typeof fetch
+  }
 }
 
 describe("captureObsidianToken", () => {
@@ -191,7 +190,7 @@ describe("captureObsidianToken", () => {
 
   it("shows a timeout message when the MFA retry times out", async () => {
     let callCount = 0
-    const fetchMfaThenTimeout: typeof fetch = (async () => {
+    const fetchMfaThenTimeout: typeof fetch = async () => {
       callCount += 1
       if (callCount === 1) {
         return new Response(JSON.stringify({ error: "Your account requires a 2FA code" }), {
@@ -200,7 +199,7 @@ describe("captureObsidianToken", () => {
         })
       }
       throw new DOMException("The operation was aborted", "TimeoutError")
-    }) as typeof fetch
+    }
 
     const scripted = createScriptedPrompts(["user@example.com", "password", "123456"])
 
@@ -217,7 +216,7 @@ describe("captureObsidianToken", () => {
 
   it("omits 2FA hint when the MFA retry fails with a network error", async () => {
     let callCount = 0
-    const fetchMfaThenNetworkError: typeof fetch = (async () => {
+    const fetchMfaThenNetworkError: typeof fetch = async () => {
       callCount += 1
       if (callCount === 1) {
         return new Response(JSON.stringify({ error: "Your account requires a 2FA code" }), {
@@ -226,7 +225,7 @@ describe("captureObsidianToken", () => {
         })
       }
       throw new Error("fetch failed")
-    }) as typeof fetch
+    }
 
     const scripted = createScriptedPrompts(["user@example.com", "password", "123456"])
 
