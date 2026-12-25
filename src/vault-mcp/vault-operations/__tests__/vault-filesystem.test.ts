@@ -1938,6 +1938,26 @@ describe("writeNote", () => {
     expect(await readdir(vault)).toEqual([])
   })
 
+  it("creates no folder for a new note whose body is refused", async () => {
+    const refusal = await captureRejection(
+      writeNote(
+        {
+          vaultPath: vault,
+          path: "New/Folder/plan.md",
+          body: "---\n\nSome text\n\n---\n",
+          windowsBindMount: false,
+        },
+        logger,
+      ),
+    )
+
+    expect(describeOutputRefusal(refusal)).toEqual({
+      message: `the note would open with a properties block the server cannot keep: ${SINGLE_VALUE_MESSAGE}`,
+      causeIsBlockRefusal: true,
+    })
+    expect(await readdir(vault)).toEqual([])
+  })
+
   it("replaces an existing note whose name holds a colon and a pipe, with no advisory", async () => {
     await writeFile(join(vault, "Q: A | B.md"), "first\n", "utf8")
 

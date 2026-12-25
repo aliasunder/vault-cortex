@@ -956,8 +956,6 @@ const writeNote = async (
     // The hidden check runs first, so a refused path creates no folders
     const storedPath = await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
     const advisories = describeNewNameLimits({ newNames: listNewNames(storedPath) })
-    await assertNewNamesAllowedAndCreateParents({ vaultPath: params.vaultPath, fullPath })
-
     const existing = await readFileOrNull(fullPath)
 
     if (existing !== null && !params.overwrite) throw new Error(noteExistsMessage)
@@ -980,6 +978,10 @@ const writeNote = async (
       newNoteProperties: params.newNoteProperties,
     })
     const serialized = serializeNote(existing, params.body, properties)
+
+    // Creates the folders only once the body is accepted, so a refused body
+    // leaves no empty folder behind.
+    await assertNewNamesAllowedAndCreateParents({ vaultPath: params.vaultPath, fullPath })
 
     if (existing === null) {
       try {
