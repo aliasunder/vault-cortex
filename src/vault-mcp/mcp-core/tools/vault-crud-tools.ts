@@ -494,7 +494,7 @@ ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 - body contains a control character — remove the character the message names
 ${CREATE_FILESYSTEM_ERROR_ENTRY}
-- properties block is not valid YAML, holds a list or a single value, or uses a YAML tag — with overwrite: true and properties; the error says how to repair it
+- properties block is not valid YAML, holds a list or a single value, or uses a YAML tag on a property given a new value — with overwrite: true and properties; the error says how to repair it
 ${OPENING_BLOCK_ERROR_ENTRY}
 
 Obsidian syntax: Body is Obsidian Flavored Markdown (no escaping applied). Watch for: #word = tag (escape with \\#), [[ = wikilink, %% = comment block. In properties: quote wikilink values ("[[Note]]"), use YAML lists for tags, keep property types consistent (string/number/list mismatches cause silent query failures).

@@ -528,7 +528,7 @@ ${PATH_SAFETY_ERROR_ENTRY}
 - at least one mutation is required — the message lists the fields that count
 - cannot move or reposition a sub-task — heading or position on a task nested under another task${whenToolEnabledText("vault_list_tasks", " (depth > 0 in vault_list_tasks)")}; sub-tasks move with their parent, so move or reposition the parent instead
 - cannot reorder a task that sits above the first heading — position without a heading; the message names the fix
-- heading appears N times — it must be unique for a reorder in place (the task's own heading) and for a move to an integer position (the one in heading); for a cross-lane move use "top" or "bottom" (they place under the first match), or rename one section to make it unique
+- heading appears N times — it must be unique for a reorder in place (the task's own heading) and for a move to an integer position (the target heading); for a cross-lane move use "top" or "bottom" (they place under the first match), or rename one section to make it unique
 ${describeHeadingNotFoundErrorEntry("the headings it can move to")}
 - multiple done lanes or no done lane detected — status "done" on a Kanban board with more than one lane whose first line is **Complete**, or with none and no "Done" heading; pass heading to pick the lane
 - assign_block_id or next_block_id already exists or contains invalid characters — pick another id

@@ -42,7 +42,7 @@ export const HEADING_LIST_CAP_CLAUSE = `past ${MAX_LISTED_HEADINGS}, only the fi
 /** The Errors entry of every tool whose write can leave `---` lines at the
  *  top of a note with no properties. The error carries the ways around it. */
 export const OPENING_BLOCK_ERROR_ENTRY =
-  "- note would open with a properties block the server cannot keep — it has no properties, and the write would leave --- lines at its top; the error says how to avoid it"
+  "- note would open with a properties block the server cannot keep — the write would leave it with no properties and --- lines at its top; the error says how to avoid it"
 
 /** The Errors entry for a filesystem error, of a tool that reads or edits vault
  *  files and creates none at a new path. The message carries its remedy, so the entry names none:

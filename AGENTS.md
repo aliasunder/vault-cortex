@@ -808,14 +808,16 @@ the description and each parameter's Zod `.describe()` text.
   `server-error-contracts.test.ts` makes that call; a message the input
   schema rejects first is not listed.
 - **An `Errors:` bullet opens with a short label, never a quoted message.**
-  The label uses the message's own words, without the parts that vary and
-  with parameters under their wire names (`block_id`, not `blockId`). After
-  the dash, say only what the label does not.
+  The label uses the message's own words, with parameters under their wire
+  names (`block_id`, not `blockId`). Leave out a quoted value, and write `N`
+  or `<format>` only where the label needs it to read. After the dash, say
+  only what the label does not.
   - Wrong: `- "note not found" — path does not exist; verify path with vault_list_notes`
   - Right: `- note not found — verify path with vault_list_notes`
-- **Errors sharing a remedy share one bullet.** Its label joins the failures
-  that tool can raise (`absolute, traversal or hidden path blocked`), then
-  gives the remedy they share. Every bullet still keeps a remedy.
+- **Errors sharing a remedy share one bullet.** Its label joins only the
+  failures that tool can raise (`absolute, traversal or hidden path blocked`),
+  and the remedy they share follows the dash. Every bullet still keeps a
+  remedy.
 - **Split parameter facts between `.describe()` and the tool
   description.** The calling model receives `.describe()` inside the
   input schema, so the description earns its space (and its grader
