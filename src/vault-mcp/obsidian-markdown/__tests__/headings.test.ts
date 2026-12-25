@@ -293,42 +293,42 @@ describe("parseHeadings", () => {
   // there, and here a replace of the section above would then delete that text.
   it.each([
     {
-      label: "a # heading and the setext heading below it, between two $$ lines",
+      label: "# and setext headings between $$ lines",
       lines: ["$$", "# Real", "Title", "-", "$$"],
       expected: ["# Real", "## Title"],
     },
     {
-      label: "a heading with a longer underline between two $$ lines",
+      label: "a --- heading between $$ lines",
       lines: ["$$", "Title", "---", "text", "$$"],
       expected: ["## Title"],
     },
     {
-      label: "a heading with an underline of two hyphens between two $$ lines",
+      label: "a -- heading between $$ lines",
       lines: ["$$", "Title", "--", "text", "$$"],
       expected: ["## Title"],
     },
     {
-      label: "a heading above a single hyphen, between two lines with one $ each",
+      label: "a - heading between lines with one $",
       lines: ["$5 fee", "Title", "-", "or 6$"],
       expected: ["## Title"],
     },
     {
-      label: "a heading above a single hyphen, below a $$ that never closes",
+      label: "a - heading below an unclosed $$",
       lines: ["$$ cheap", "Title", "-", "text"],
       expected: ["## Title"],
     },
     {
-      label: "a heading above a single equals sign, with a blank line below the $$",
+      label: "a = heading below a $$ and a blank line",
       lines: ["$$", "", "Title", "=", "text", "$$"],
       expected: ["# Title"],
     },
     {
-      label: "a heading above a single equals sign, with a code block below the $$",
+      label: "a = heading below a $$ and a code block",
       lines: ["$$", "```", "code", "```", "Title", "=", "text", "$$"],
       expected: ["# Title"],
     },
     {
-      label: "a heading above a single equals sign, with a comment block below the $$",
+      label: "a = heading below a $$ and a comment",
       lines: ["$$", "%%", "note", "%%", "Title", "=", "text", "$$"],
       expected: ["# Title"],
     },
