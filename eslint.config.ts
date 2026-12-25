@@ -1,7 +1,8 @@
+import { fileURLToPath } from "node:url"
 import js from "@eslint/js"
 import stylistic from "@stylistic/eslint-plugin"
 import type { Linter } from "eslint"
-import { defineConfig } from "eslint/config"
+import { defineConfig, includeIgnoreFile } from "eslint/config"
 import tseslint from "typescript-eslint"
 import eslintConfigPrettier from "eslint-config-prettier"
 
@@ -675,9 +676,7 @@ export default defineConfig(
       UPLOADS_TYPES_ONLY_RESTRICTION,
     ],
   }),
-  {
-    // .claude/worktrees/ holds other checkouts of this repository. Each one is
-    // linted from its own root.
-    ignores: ["dist/", "cli/dist/", ".sst/", "sst-env.d.ts", ".claude/worktrees/"],
-  },
+  includeIgnoreFile(fileURLToPath(new URL(".gitignore", import.meta.url))),
+  // sst-env.d.ts is generated but committed, so .gitignore cannot list it.
+  { ignores: ["sst-env.d.ts"] },
 )
