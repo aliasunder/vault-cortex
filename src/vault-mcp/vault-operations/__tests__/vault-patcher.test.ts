@@ -1217,6 +1217,24 @@ describe("patchNote — text that only looks like a setext heading", () => {
     )
   })
 
+  it("appends below a formula that has a rule right under it", async () => {
+    const energyBody = "$$\nE = mc^2\n$$\n---\nNotes.\n"
+    await writeTestNote("energy.md", `## Energy\n${energyBody}## Next\nOther.\n`)
+    await patchNote(
+      {
+        vaultPath: vault,
+        path: "energy.md",
+        operation: "append",
+        content: "Added.",
+        heading: "Energy",
+      },
+      logger,
+    )
+    expect(await readTestNote("energy.md")).toBe(
+      `## Energy\n${energyBody}Added.\n## Next\nOther.\n`,
+    )
+  })
+
   it("replaces a whole formula that holds an equals sign on its own line", async () => {
     await writeTestNote("energy.md", "## Energy\nIntro.\n\n$$\nE\n=\nmc^2\n$$\n\n## Next\nOther.\n")
     await patchNote(

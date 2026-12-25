@@ -120,6 +120,21 @@
     "headings": ["## Next"]
   },
   {
+    "label": "a rule right below a formula",
+    "input": "## Energy\n\n$$\nE = mc^2\n$$\n---\nNotes.\n\n## Next\n",
+    "headings": ["## Energy", "## Next"]
+  },
+  {
+    "label": "a lone equals sign right below a formula",
+    "input": "$$\nE\n$$\n=\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a rule right below a formula's opening line",
+    "input": "$$\n---\nE\n$$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
     "label": "a heading above a single hyphen, right below a formula",
     "input": "$$\nE\n=\nmc^2\n$$\nTitle\n-\n\n## Next\n",
     "headings": ["## Title", "## Next"]
