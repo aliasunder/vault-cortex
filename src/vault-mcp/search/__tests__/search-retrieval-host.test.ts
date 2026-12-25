@@ -32,6 +32,10 @@ import { WORD_EMBEDDER } from "./helpers/word-embedder.js"
 // Real workers throughout. The spy lets a test reach the worker the host started
 vi.mock("node:worker_threads", { spy: true })
 
+// No test here is about how long a worker takes to start or answer, so a busy machine gets the time
+// it needs
+vi.setConfig({ testTimeout: 30_000 })
+
 const createTestHost = (
   indexDbPath: string,
   settings: SearchRetrievalSettings = FILE_BACKED_INDEX_SETTINGS,
@@ -154,6 +158,22 @@ describe("createSearchRetrievalHost", () => {
     ])
   })
 
+  it("reports how long a search waited for the one before it", async () => {
+    const { index, indexDbPath } = await createFileBackedIndex()
+    await indexNote(index, SLOW_NOTE)
+    const host = createTestHost(indexDbPath)
+    const slowParams = await toRetrievalParams(SLOW_SEARCH)
+    const quickParams = await toRetrievalParams({ query: "slowword" })
+
+    const slowSearch = host.retrieve(slowParams, logger)
+    const queuedSearch = host.retrieve(quickParams, logger)
+    const [slowRetrieval, queuedRetrieval] = await Promise.all([slowSearch, queuedSearch])
+
+    // The slow search also scans vectors, so the wait is longer than its keyword query alone
+    expect(slowRetrieval.timings.noteKeywordMs).toBeGreaterThan(0)
+    expect(queuedRetrieval.queueMs).toBeGreaterThan(slowRetrieval.timings.noteKeywordMs)
+  })
+
   it("ignores a reply for another request and waits for the search's own", async () => {
     const { index, indexDbPath } = await createFileBackedIndex()
     await indexNote(index, SLOW_NOTE)
@@ -172,7 +192,7 @@ describe("createSearchRetrievalHost", () => {
     const retrieval = await slowSearch
 
     expect(retrieval.candidates.map((candidate) => candidate.path)).toEqual(["slow.md"])
-  }, 30_000)
+  })
 
   it("finds a note that was indexed after the search before", async () => {
     const { index, indexDbPath } = await createFileBackedIndex()
@@ -235,7 +255,7 @@ describe("createSearchRetrievalHost", () => {
       "Before the write",
       "After the write",
     ])
-  }, 30_000)
+  })
 
   it.each([
     {
@@ -325,7 +345,6 @@ describe("createSearchRetrievalHost", () => {
         { error: loggedCause },
       )
     },
-    30_000,
   )
 
   it("gives a search whose worker cannot open the index SQLite's own error, and starts one for the next search", async () => {
@@ -388,7 +407,7 @@ describe("createSearchRetrievalHost", () => {
     ])
     expect(vi.mocked(Worker)).toHaveBeenCalledTimes(1)
     expect(requestLogger.error).not.toHaveBeenCalled()
-  }, 30_000)
+  })
 
   it("refuses a search without logging when it closes while the worker starts", async () => {
     const { indexDbPath } = await createFileBackedIndex()

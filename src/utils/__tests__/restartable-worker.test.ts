@@ -2,8 +2,12 @@ import { execFile } from "node:child_process"
 import { once } from "node:events"
 import { promisify } from "node:util"
 import type { Worker } from "node:worker_threads"
-import { describe, expect, it, onTestFinished } from "vitest"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { createRestartableWorker } from "../restartable-worker.js"
+
+// No test here is about how long a worker takes to start or answer, so a busy machine gets the time
+// it needs
+vi.setConfig({ testTimeout: 30_000 })
 
 /** A worker entry that runs the given module source. */
 const workerEntry = (source: string): URL => {
@@ -108,9 +112,9 @@ describe("createRestartableWorker", () => {
     const { stdout } = await promisify(execFile)(
       process.execPath,
       ["--import", "tsx", "--input-type=module", "--eval", script],
-      { timeout: 10_000 },
+      { timeout: 20_000 },
     )
 
     expect(stdout).toBe("worker is idle\n")
-  }, 15_000)
+  })
 })
