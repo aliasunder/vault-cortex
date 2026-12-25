@@ -6691,6 +6691,22 @@ describe("a move among files that share a name", () => {
 })
 
 describe("a rename that adds or removes a file's last extension", () => {
+  it("does not count a link whose text already is its replacement", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("m/x.md", "# X\n")
+    await writeFixture("s.md", "[[x.MD]]\n")
+
+    const result = await moveNote({ oldPath: "m/x.md", newPath: "n/x.MD.md" })
+
+    expect(await readNote("s.md")).toBe("[[x.MD]]\n")
+    expect(result).toEqual({
+      moved_to: "n/x.MD.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+  })
+
   it.each([
     {
       label: "photo.jpg to photo.jpg.webp",

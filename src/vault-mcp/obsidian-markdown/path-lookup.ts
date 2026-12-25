@@ -3,11 +3,12 @@
  *  - findByEnding: the best of the files whose path ends with a text, which is
  *    how a link reaches one of several files that share a name.
  *
- *  The first link prepares the list, and from then on no link visits all of it.
- *  The first link to a shared name also sorts that name's files twice: by path, where the paths that start with one folder's
- *  text are neighbours, and by path read backwards, where the paths that end
- *  with one link's text are neighbours. Each link then asks for the best file
- *  that is in one range of each order. */
+ *  Each part of the lookup is built by the first link that needs it, and no
+ *  later link visits the whole list. The first link to a shared name also
+ *  sorts that name's files twice: by path, where the paths that start with one
+ *  folder's text are neighbours, and by path read backwards, where the paths
+ *  that end with one link's text are neighbours. Each link then asks for the
+ *  best file that is in one range of each order. */
 
 import { compareByUtf8Bytes } from "../../utils/compare-utf8-bytes.js"
 import { toComposedUnicode } from "../../utils/to-composed-unicode.js"

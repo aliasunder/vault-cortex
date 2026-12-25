@@ -216,9 +216,9 @@ const wikilinkReadsBackAs = (target: string): boolean => {
  *     reaches a note `B.md` beside `B.png` instead of the file. A markdown
  *     link always keeps its extension state, so it gets no third spelling.
  *
- *  - A note named like the file with its extension (`B.png.md`) takes every
- *    spelling, so this returns null and the caller leaves the link as
- *    written.
+ *  - A note whose path ends with the file's whole path and ".md" (`B.png.md`
+ *    in any folder, for a `B.png` at the vault root) takes every spelling, so
+ *    this returns null and the caller leaves the link as written.
  *  - writesRelativeStart puts "./" before a relative replacement that does
  *    not climb with "../".
  *  - The replacement takes desiredTarget's letter case, not the link's. */
@@ -325,11 +325,11 @@ const relativePathStillNamesTarget = (params: {
 /** Returns the replacement target for one link, or null to leave it unchanged.
  *  Null when unresolved, still pointing at the right path, not affected, left
  *  to a note that takes its name, or when no spelling reaches the target from
- *  the new location. A target
- *  matching both a note and an asset resolves to the note. Only a link to the
- *  moved path follows the move. A link to any other file is rewritten only when
- *  its source note moves, or when the moved file would take it: a `real.md`
- *  moved under the linking note's folder takes `[[real]]` from `m/real.md`. */
+ *  the new location. A target matching both a note and an asset resolves to
+ *  the note. Only a link to the moved path follows the move. A link to any
+ *  other file is rewritten only when its source note moves, or when the moved
+ *  file would take it: a `real.md` moved under the linking note's folder takes
+ *  `[[real]]` from `m/real.md`. */
 const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): string | null => {
   const { rawTarget, grammar, readsBack } = params
 
@@ -430,7 +430,7 @@ const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): stri
   // heading, as a URL.
   const writesRelativeStart = grammar === "markdown" && startsWithStep(rawTarget)
 
-  return buildReplacementTarget({
+  const replacement = buildReplacementTarget({
     grammar,
     // Such a link has the basename form when the resolver found its target by
     // searching the vault, not at the path its steps name.
@@ -442,6 +442,7 @@ const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): stri
     resolveFromNewSource,
     readsBack,
   })
+  return replacement === rawTarget ? null : replacement
 }
 
 /** Whether the move would send a link in another note to a different file than
