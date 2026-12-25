@@ -21,6 +21,10 @@ const PENDING_REQUEST_TTL_S = 10 * 60
 // request keep up to 100 KB, the default body limit of the express.urlencoded
 // parsers on /authorize.
 const MAX_PENDING_REQUEST_BYTES = 8 * 1024
+// Bounds the memory all held requests take together. 20,000 requests of the
+// largest size were measured at up to 320 MB of heap, which fits the 2 GB tiers
+// the hosted deploy guides recommend, beside the sessions MAX_MCP_SESSIONS allows.
+const MAX_PENDING_REQUESTS = 20_000
 // An unknown code, an expired one and one issued to another client all get this
 // message, so a client learns nothing about a code that is not its own.
 const INVALID_AUTH_CODE_MESSAGE = "Authorization code expired or invalid"
@@ -145,6 +149,20 @@ export const createPendingSignIns = ({
     oauthLogger.info("oauth_pending_requests_purged", { purgedRequestCount })
   }
 
+  /** Makes room for one more request. The person whose request is dropped gets
+   *  the closed-request page and starts the sign-in again from their app. */
+  const dropOldestPendingRequestIfFull = (): void => {
+    if (pendingRequests.size < MAX_PENDING_REQUESTS) return
+
+    // The first key is the oldest request, because a Map iterates in insertion
+    // order and startAuthorization sets each request once.
+    const [oldestRequestId] = pendingRequests.keys()
+
+    if (!oldestRequestId) return
+    pendingRequests.delete(oldestRequestId)
+    oauthLogger.warn("oauth_pending_request_dropped", { requestId: oldestRequestId })
+  }
+
   /** Every request is granted VAULT_SCOPE, whatever scope it names. The grant
    *  is set here, before the request is stored, so the code exchange and every
    *  later refresh read the same value. */
@@ -169,6 +187,11 @@ export const createPendingSignIns = ({
       })
       throw new OAuthError("invalid_request", "Authorization request parameters are too large")
     }
+
+    // Dropping the oldest, never refusing the new one, means a full Map can't
+    // keep a person from starting a sign-in. It runs after the checks above, so
+    // a refused request drops nothing.
+    dropOldestPendingRequestIfFull()
     pendingRequests.set(requestId, {
       // A deep copy of `heldRequest`, whose `app` is the caller's object, so a
       // later change to that object cannot change the app the person is asked
