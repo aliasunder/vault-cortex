@@ -12,7 +12,7 @@ import {
   MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
 } from "../../search/search-row-text.js"
 import { DEEP_MATCH_MAX_TOKEN_GAP, SEARCH_LEG_ROW_CAP } from "../../search/search-retrieval.js"
-import { assertLinkQueryPath } from "../../search/search-queries.js"
+import { assertLinkQueryPath, MAX_ORPHAN_EXCLUDE_FOLDERS } from "../../search/search-queries.js"
 import type { NoteMetadata } from "../../search/search-index.js"
 import { isTagsKey } from "../../obsidian-markdown/tags.js"
 import { createStrictInputObject, dateFilterSchema } from "./tool-helpers.js"
@@ -903,11 +903,6 @@ ${INDEX_ENGINE_ERROR_ENTRY}`,
           : "",
       }
 
-  // SQLite's expression depth limit (1000) caps how many folders the orphan
-  // query can exclude. Each folder adds one level, and the rest of the query
-  // takes the other 6.
-  const maxOrphanExcludeFolders = 994
-
   const findOrphansAlternativesLine = formatServedSentencesLine([
     whenToolEnabledText(
       "vault_get_backlinks",
@@ -933,7 +928,7 @@ Parameters:
 Behavior: ${INDEX_LAG_LEAD}. An empty array means no orphans were found (after exclusions), not an error.
 
 Errors:
-- too many excluded folders — pass at most ${maxOrphanExcludeFolders} exclude_folders entries, then retry.
+- too many excluded folders — pass at most ${MAX_ORPHAN_EXCLUDE_FOLDERS} exclude_folders entries, then retry.
 ${INDEX_ERROR_ENTRY}
 
 Returns: ${describeNoteMetadataResult(tagsFieldsText)} Sorted by most recently modified.`,

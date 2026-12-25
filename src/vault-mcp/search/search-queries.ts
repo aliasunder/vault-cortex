@@ -891,6 +891,11 @@ export const getOutgoingLinks = (
   return results
 }
 
+/** SQLite's expression depth limit (1000) caps how many folders the orphan
+ *  query can exclude. Each folder adds one level, and the rest of the query
+ *  takes the other 6. */
+export const MAX_ORPHAN_EXCLUDE_FOLDERS = 994
+
 /** Finds notes with no incoming links (orphans). */
 export const findOrphans = (
   context: SearchQueryContext,
