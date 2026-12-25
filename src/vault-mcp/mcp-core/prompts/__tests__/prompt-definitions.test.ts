@@ -133,7 +133,12 @@ describe("DISABLED_TOOLS", () => {
   it("keeps memory-review when an unrelated tool is disabled", () => {
     const calls = captureRegistration(loadConfig({ DISABLED_TOOLS: "vault_write_note" }))
     const registeredNames = calls.map((call) => call[0])
-    expect(registeredNames).toContain(PROMPT_NAMES.MEMORY_REVIEW)
-    expect(registeredNames).toHaveLength(3)
+    expect(registeredNames.toSorted()).toEqual(
+      [
+        PROMPT_NAMES.VAULT_ORIENTATION,
+        PROMPT_NAMES.MEMORY_REVIEW,
+        PROMPT_NAMES.DAILY_REVIEW,
+      ].toSorted(),
+    )
   })
 })

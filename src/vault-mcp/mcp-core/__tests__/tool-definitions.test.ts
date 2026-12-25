@@ -2373,10 +2373,10 @@ describe("vault_memory_recall handler", () => {
 describe("vault_search handler", () => {
   const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
-  /** Registers tools against a real in-memory index seeded with three notes,
-   *  so handler tests can observe the effect of top-level presentation params
-   *  (limit, snippet_tokens, include_leading_callout) that were un-nested
-   *  from filters in the v1 rename sweep. */
+  /** Registers tools against a real in-memory index seeded with three notes.
+   *  limit, snippet_tokens and include_leading_callout are top-level inputs,
+   *  not fields of filters. The index is real, so the results show a test
+   *  whether the handler passed an input on. */
   const registerWithSearchIndex = (): RegisterToolCall => {
     const searchIndex = createSearchIndex(":memory:")
     for (const [filePath, rawContent] of [
