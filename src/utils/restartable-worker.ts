@@ -79,7 +79,13 @@ export const createRestartableWorker = (params: {
   // thread, rejects like any other failed start
   const getReadyWorker: RestartableWorker["getReadyWorker"] = async () => {
     workerReady ??= startWorker()
-    return workerReady
+    const readyWorker = await workerReady
+
+    // After the main thread was busy, Node can emit "ready" and "exit" in one turn, so the worker
+    // is gone before this line runs. A caller given that worker would wait for events that have
+    // already fired.
+    if (worker !== readyWorker) throw new Error("worker stopped as soon as it was ready")
+    return readyWorker
   }
 
   const stop: RestartableWorker["stop"] = async () => {

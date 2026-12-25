@@ -3,7 +3,11 @@ import { once } from "node:events"
 import { promisify } from "node:util"
 import type { Worker } from "node:worker_threads"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
+import { latestWorker } from "../../__tests__/helpers/latest-worker.js"
 import { createRestartableWorker } from "../restartable-worker.js"
+
+// Real workers throughout. The spy lets a test reach a worker that has not reported ready yet
+vi.mock("node:worker_threads", { spy: true })
 
 // No test here is about how long a worker takes to start or answer, so a busy machine gets the time
 // it needs
@@ -95,6 +99,29 @@ describe("createRestartableWorker", () => {
       expect(startCount[0]).toBe(2)
     },
   )
+
+  it("rejects when the worker stops in the same turn as it reports ready, and starts another for the next call", async () => {
+    const { getReadyWorker } = createTestWorker({ entry: ECHO_ENTRY })
+    const refusal = expect(getReadyWorker()).rejects.toThrow(
+      new Error("worker stopped as soon as it was ready"),
+    )
+    const stoppedWorker = latestWorker()
+    onTestFinished(async () => {
+      await stoppedWorker.terminate()
+    })
+
+    // Node emits both in one turn when they happened while the main thread was busy
+    stoppedWorker.emit("message", { kind: "ready" })
+    stoppedWorker.emit("exit", 1)
+    await refusal
+    const freshWorker = await getReadyWorker()
+
+    expect(freshWorker).not.toBe(stoppedWorker)
+    expect(await askWorker(freshWorker, "again")).toEqual({
+      message: "again",
+      workerData: undefined,
+    })
+  })
 
   it("lets the process exit while its worker is idle", async () => {
     const moduleUrl = new URL("../restartable-worker.ts", import.meta.url).href
