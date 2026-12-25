@@ -48,11 +48,11 @@ type SignInRequest = {
 
 /** What the server keeps of a request. `resource` is checked when the request
  *  arrives and is not needed again. */
-type HeldSignInRequest = Omit<SignInRequest, "resource"> & { scopes: string[] }
+type HeldSignInParams = Omit<SignInRequest, "resource"> & { scopes: string[] }
 
-type PendingAuthRequest = {
+type PendingRequest = {
   app: SignInApp
-  params: HeldSignInRequest
+  params: HeldSignInParams
   expiresAt: DateTime
 }
 
@@ -77,7 +77,7 @@ export type CodeExchangeRequest = {
 
 export type PendingSignIns = {
   startAuthorization: (params: { app: SignInApp; request: SignInRequest }) => string
-  getPendingRequest: (requestId: string, logger: Logger) => PendingAuthRequest | undefined
+  getPendingRequest: (requestId: string, logger: Logger) => PendingRequest | undefined
   approveRequest: (
     params: { requestId: string; submittedToken: string },
     logger: Logger,
@@ -120,7 +120,7 @@ export const createPendingSignIns = ({
   memberApprovals: MemberApprovals
   oauthLogger: Logger
 }): PendingSignIns => {
-  const pendingRequests = new Map<string, PendingAuthRequest>()
+  const pendingRequests = new Map<string, PendingRequest>()
 
   // Only a consent approved with MCP_AUTH_TOKEN or a member secret
   // adds a code, so this Map grows only with unredeemed sign-ins by people
@@ -128,7 +128,7 @@ export const createPendingSignIns = ({
   // expired entries.
   const authCodes = new Map<string, StoredAuthCode>()
 
-  const isPendingRequestExpired = (pending: PendingAuthRequest): boolean => {
+  const isPendingRequestExpired = (pending: PendingRequest): boolean => {
     return pending.expiresAt < DateTime.now()
   }
 
@@ -158,7 +158,8 @@ export const createPendingSignIns = ({
     // order and startAuthorization sets each request once.
     const [oldestRequestId] = pendingRequests.keys()
 
-    if (!oldestRequestId) return
+    if (!oldestRequestId) throw new Error("a full request Map has no first key")
+
     pendingRequests.delete(oldestRequestId)
     oauthLogger.warn("oauth_pending_request_dropped", { requestId: oldestRequestId })
   }
@@ -209,10 +210,7 @@ export const createPendingSignIns = ({
   }
 
   /** Deletes a request that has expired, and returns undefined for it. */
-  const getPendingRequest = (
-    requestId: string,
-    reqLogger: Logger,
-  ): PendingAuthRequest | undefined => {
+  const getPendingRequest = (requestId: string, reqLogger: Logger): PendingRequest | undefined => {
     const pending = pendingRequests.get(requestId)
 
     if (!pending) return undefined
