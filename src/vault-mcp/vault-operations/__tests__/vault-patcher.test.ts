@@ -716,6 +716,7 @@ describe("patchNote — leading-content advisory", () => {
         bytes: Buffer.byteLength("Intro prose.", "utf8"),
         firstHeading: { text: "Section", level: 2 },
       },
+      appendReadAsCode: false,
     })
     // The write is what was asked for — assert it happened, and that the intro
     // really did end up inside the new section.
@@ -737,9 +738,13 @@ describe("patchNote — leading-content advisory", () => {
       logger,
     )
 
-    expect(result.displacedLeadingContent?.firstHeading).toEqual({
-      text: "First",
-      level: 2,
+    expect(result).toEqual({
+      message: "Applied prepend to two.md → file body",
+      displacedLeadingContent: {
+        bytes: Buffer.byteLength("Intro.", "utf8"),
+        firstHeading: { text: "First", level: 2 },
+      },
+      appendReadAsCode: false,
     })
   })
 
@@ -762,6 +767,7 @@ describe("patchNote — leading-content advisory", () => {
         bytes: Buffer.byteLength("Just prose.", "utf8"),
         firstHeading: null,
       },
+      appendReadAsCode: false,
     })
     expect(await readTestNote("flat.md")).toBe("## New Section\nJust prose.\n")
   })
@@ -779,9 +785,13 @@ describe("patchNote — leading-content advisory", () => {
       logger,
     )
 
-    expect(result.displacedLeadingContent).toEqual({
-      bytes: Buffer.byteLength("Intro prose.", "utf8"),
-      firstHeading: { text: "Section", level: 2 },
+    expect(result).toEqual({
+      message: "Applied prepend to intro.md → file body",
+      displacedLeadingContent: {
+        bytes: Buffer.byteLength("Intro prose.", "utf8"),
+        firstHeading: { text: "Section", level: 2 },
+      },
+      appendReadAsCode: false,
     })
   })
 
@@ -803,6 +813,7 @@ describe("patchNote — leading-content advisory", () => {
     expect(result).toEqual({
       message: "Applied prepend to intro.md → file body",
       displacedLeadingContent: null,
+      appendReadAsCode: false,
     })
     expect(await readTestNote("intro.md")).toBe(
       "> [!note] Important\n> Read this first.\nIntro prose.\n\n## Section\n\nbody\n",
@@ -826,6 +837,7 @@ describe("patchNote — leading-content advisory", () => {
     expect(result).toEqual({
       message: "Applied prepend to titled.md → file body",
       displacedLeadingContent: null,
+      appendReadAsCode: false,
     })
     expect(await readTestNote("titled.md")).toBe(
       "## New Section\n# Title\n\nIntro.\n\n## Section\n",
@@ -848,6 +860,7 @@ describe("patchNote — leading-content advisory", () => {
     expect(result).toEqual({
       message: "Applied prepend to blank.md → file body",
       displacedLeadingContent: null,
+      appendReadAsCode: false,
     })
     expect(await readTestNote("blank.md")).toBe("## New Section\n\n\n## Section\n\nbody\n")
   })
@@ -868,6 +881,7 @@ describe("patchNote — leading-content advisory", () => {
     expect(result).toEqual({
       message: "Applied prepend to board.md → file body",
       displacedLeadingContent: null,
+      appendReadAsCode: false,
     })
     expect(await readTestNote("board.md")).toBe(
       "## Backlog\n\n%% kanban:settings\n```json\n{}\n```\n%%\n",
@@ -890,6 +904,7 @@ describe("patchNote — leading-content advisory", () => {
     expect(result).toEqual({
       message: "Applied append to intro.md → file body",
       displacedLeadingContent: null,
+      appendReadAsCode: false,
     })
     expect(await readTestNote("intro.md")).toBe(
       "Intro prose.\n\n## Section\n\nbody\n## New Section\n",
@@ -913,6 +928,7 @@ describe("patchNote — leading-content advisory", () => {
     expect(result).toEqual({
       message: "Applied prepend to intro.md → ## Section",
       displacedLeadingContent: null,
+      appendReadAsCode: false,
     })
     expect(await readTestNote("intro.md")).toBe("Intro prose.\n\n## Section\n## New Sub\n\nbody\n")
   })
@@ -932,9 +948,13 @@ describe("patchNote — leading-content advisory", () => {
       logger,
     )
 
-    expect(result.displacedLeadingContent).toEqual({
-      bytes: Buffer.byteLength("Intro prose.", "utf8"),
-      firstHeading: { text: "Section", level: 2 },
+    expect(result).toEqual({
+      message: "Applied prepend to intro.md → file body",
+      displacedLeadingContent: {
+        bytes: Buffer.byteLength("Intro prose.", "utf8"),
+        firstHeading: { text: "Section", level: 2 },
+      },
+      appendReadAsCode: false,
     })
   })
 
@@ -951,9 +971,13 @@ describe("patchNote — leading-content advisory", () => {
       logger,
     )
 
-    expect(result.displacedLeadingContent).toEqual({
-      bytes: Buffer.byteLength("Intro prose.", "utf8"),
-      firstHeading: { text: "Section", level: 2 },
+    expect(result).toEqual({
+      message: "Applied prepend to intro.md → file body",
+      displacedLeadingContent: {
+        bytes: Buffer.byteLength("Intro prose.", "utf8"),
+        firstHeading: { text: "Section", level: 2 },
+      },
+      appendReadAsCode: false,
     })
     expect(await readTestNote("intro.md")).toBe("#####\nIntro prose.\n\n## Section\n\nbody\n")
   })
@@ -973,8 +997,184 @@ describe("patchNote — leading-content advisory", () => {
       logger,
     )
 
-    expect(result.displacedLeadingContent).toBeNull()
+    expect(result).toEqual({
+      message: "Applied prepend to intro.md → file body",
+      displacedLeadingContent: null,
+      appendReadAsCode: false,
+    })
     expect(await readTestNote("intro.md")).toBe(`${content}\nIntro prose.\n\n## Section\n\nbody\n`)
+  })
+})
+
+describe("patchNote — append below a code block that is not closed", () => {
+  const OPEN_BLOCK = "```\ncode\n"
+
+  it.each([
+    {
+      label: "a new section",
+      note: `## Log\n${OPEN_BLOCK}`,
+      content: "## Next\ntext",
+      written: `## Log\n${OPEN_BLOCK}## Next\ntext\n`,
+    },
+    {
+      label: "a section that holds a code block of its own",
+      note: `## Log\n${OPEN_BLOCK}`,
+      content: "## Next\n```js\nconst a = 1\n```",
+      written: `## Log\n${OPEN_BLOCK}## Next\n\`\`\`js\nconst a = 1\n\`\`\`\n`,
+    },
+    {
+      label: "a code block whose first fence closes the note's block, then a section",
+      note: `## Log\n${OPEN_BLOCK}`,
+      content: "```\nnpm ci\n```\n## Next",
+      written: `## Log\n${OPEN_BLOCK}\`\`\`\nnpm ci\n\`\`\`\n## Next\n`,
+    },
+    {
+      label: "the rest of the code, its closing fence and a section",
+      note: `## Log\n${OPEN_BLOCK}`,
+      content: "more code\n```\n## Next",
+      written: `## Log\n${OPEN_BLOCK}more code\n\`\`\`\n## Next\n`,
+    },
+  ])("reports $label as partly read as code, and writes it", async ({ note, content, written }) => {
+    await writeTestNote("log.md", note)
+
+    const result = await patchNote(
+      { vaultPath: vault, path: "log.md", operation: "append", content },
+      logger,
+    )
+
+    expect(result).toEqual({
+      message: "Applied append to log.md → file body",
+      displacedLeadingContent: null,
+      appendReadAsCode: true,
+    })
+    expect(await readTestNote("log.md")).toBe(written)
+  })
+
+  it("reports an append to the section that holds the block", async () => {
+    await writeTestNote("log.md", `## Log\n${OPEN_BLOCK}`)
+
+    const result = await patchNote(
+      {
+        vaultPath: vault,
+        path: "log.md",
+        operation: "append",
+        heading: "Log",
+        content: "- [ ] Task",
+      },
+      logger,
+    )
+
+    expect(result).toEqual({
+      message: "Applied append to log.md → ## Log",
+      displacedLeadingContent: null,
+      appendReadAsCode: true,
+    })
+    expect(await readTestNote("log.md")).toBe(`## Log\n${OPEN_BLOCK}- [ ] Task\n`)
+  })
+
+  it.each([
+    {
+      label: "the note's block is closed",
+      note: `## Log\n${OPEN_BLOCK}\`\`\`\n`,
+      content: "## Next\n```js\nconst a = 1\n```",
+      written: `## Log\n${OPEN_BLOCK}\`\`\`\n## Next\n\`\`\`js\nconst a = 1\n\`\`\`\n`,
+    },
+    {
+      label: "the content only closes the block",
+      note: `## Log\n${OPEN_BLOCK}`,
+      content: "```",
+      written: `## Log\n${OPEN_BLOCK}\`\`\`\n`,
+    },
+    {
+      label: "the content closes the block and goes on",
+      note: `## Log\n${OPEN_BLOCK}`,
+      content: "```\n## Next\ntext",
+      written: `## Log\n${OPEN_BLOCK}\`\`\`\n## Next\ntext\n`,
+    },
+    {
+      label: "a blank line ends the quote that holds the block",
+      note: "## Log\n> ```\n> code\n",
+      content: "\n> - [ ] Task",
+      written: "## Log\n> ```\n> code\n\n> - [ ] Task\n",
+    },
+    {
+      label: "an empty line comes before the fence that closes the block",
+      note: `## Log\n${OPEN_BLOCK}`,
+      content: "\n```",
+      written: `## Log\n${OPEN_BLOCK}\n\`\`\`\n`,
+    },
+    {
+      label: "the content closes a quoted block and goes on below the quote",
+      note: "## Log\n> ```\n> code\n",
+      content: "> ```\n\n## Next",
+      written: "## Log\n> ```\n> code\n> ```\n\n## Next\n",
+    },
+  ])("reports nothing when $label", async ({ note, content, written }) => {
+    await writeTestNote("log.md", note)
+
+    const result = await patchNote(
+      { vaultPath: vault, path: "log.md", operation: "append", content },
+      logger,
+    )
+
+    expect(result).toEqual({
+      message: "Applied append to log.md → file body",
+      displacedLeadingContent: null,
+      appendReadAsCode: false,
+    })
+    expect(await readTestNote("log.md")).toBe(written)
+  })
+
+  it.each([
+    {
+      label: "an append to a section above the one that holds the block",
+      note: `## Tasks\n- [ ] Kept\n## Log\n${OPEN_BLOCK}`,
+      request: { operation: "append", heading: "Tasks" } as const,
+      target: "## Tasks",
+      written: `## Tasks\n- [ ] Kept\n- [ ] Task\n## Log\n${OPEN_BLOCK}`,
+    },
+    {
+      label: "a prepend to the note's body",
+      note: `## Log\n${OPEN_BLOCK}`,
+      request: { operation: "prepend" } as const,
+      target: "file body",
+      written: `- [ ] Task\n## Log\n${OPEN_BLOCK}`,
+    },
+    {
+      label: "a prepend to the section that holds the block",
+      note: `## Log\n${OPEN_BLOCK}`,
+      request: { operation: "prepend", heading: "Log" } as const,
+      target: "## Log",
+      written: `## Log\n- [ ] Task\n${OPEN_BLOCK}`,
+    },
+    {
+      label: "an insert before the section that holds the block",
+      note: `## Log\n${OPEN_BLOCK}`,
+      request: { operation: "insert_before", heading: "Log" } as const,
+      target: "## Log",
+      written: `- [ ] Task\n## Log\n${OPEN_BLOCK}`,
+    },
+    {
+      label: "a replace of the section that holds the block",
+      note: `## Log\n${OPEN_BLOCK}`,
+      request: { operation: "replace", heading: "Log" } as const,
+      target: "## Log",
+      written: "## Log\n- [ ] Task\n",
+    },
+  ])("reports nothing for $label", async ({ note, request, target, written }) => {
+    await writeTestNote("log.md", note)
+
+    const result = await patchNote(
+      { vaultPath: vault, path: "log.md", content: "- [ ] Task", ...request },
+      logger,
+    )
+
+    expect(result).toEqual({
+      message: `Applied ${request.operation} to log.md → ${target}`,
+      displacedLeadingContent: null,
+      appendReadAsCode: false,
+    })
+    expect(await readTestNote("log.md")).toBe(written)
   })
 })
 
@@ -1157,6 +1357,133 @@ describe("patchNote — section-level replace", () => {
         "## Active\n- [ ] Task A\n- [ ] Task B\n\n### Subtasks\n- [ ] Sub-task 1\n\n",
         "## Active\nReplaced all active content.\n\n",
       ),
+    )
+  })
+})
+
+describe("patchNote — text that only looks like a setext heading", () => {
+  // The line above an empty bullet belongs to the Meeting section.
+  const MEETING_BODY = "\n**Attendees**: \n- \n\nNotes here.\n\n"
+
+  it("appends below a bold line that stands above an empty bullet", async () => {
+    await writeTestNote("meeting.md", `## Meeting\n${MEETING_BODY}## Next\nOther.\n`)
+    await patchNote(
+      {
+        vaultPath: vault,
+        path: "meeting.md",
+        operation: "append",
+        content: "Added.",
+        heading: "Meeting",
+      },
+      logger,
+    )
+    expect(await readTestNote("meeting.md")).toBe(
+      `## Meeting\n${MEETING_BODY}Added.\n## Next\nOther.\n`,
+    )
+  })
+
+  it("replaces a bold line that stands above an empty bullet with the rest of its section", async () => {
+    await writeTestNote("meeting.md", `## Meeting\n${MEETING_BODY}## Next\nOther.\n`)
+    await patchNote(
+      {
+        vaultPath: vault,
+        path: "meeting.md",
+        operation: "replace",
+        content: "Moved to Friday.\n",
+        heading: "Meeting",
+      },
+      logger,
+    )
+    expect(await readTestNote("meeting.md")).toBe(
+      "## Meeting\nMoved to Friday.\n\n## Next\nOther.\n",
+    )
+  })
+
+  it("appends below a formula that holds an equals sign on its own line", async () => {
+    const energyBody = "Intro.\n\n$$\nE\n=\nmc^2\n$$\n\n"
+    await writeTestNote("energy.md", `## Energy\n${energyBody}## Next\nOther.\n`)
+    await patchNote(
+      {
+        vaultPath: vault,
+        path: "energy.md",
+        operation: "append",
+        content: "Added.",
+        heading: "Energy",
+      },
+      logger,
+    )
+    expect(await readTestNote("energy.md")).toBe(
+      `## Energy\n${energyBody}Added.\n## Next\nOther.\n`,
+    )
+  })
+
+  it("appends below a formula that has a rule right under it", async () => {
+    const energyBody = "$$\nE = mc^2\n$$\n---\nNotes.\n"
+    await writeTestNote("energy.md", `## Energy\n${energyBody}## Next\nOther.\n`)
+    await patchNote(
+      {
+        vaultPath: vault,
+        path: "energy.md",
+        operation: "append",
+        content: "Added.",
+        heading: "Energy",
+      },
+      logger,
+    )
+    expect(await readTestNote("energy.md")).toBe(
+      `## Energy\n${energyBody}Added.\n## Next\nOther.\n`,
+    )
+  })
+
+  it("replaces a whole formula that holds an equals sign on its own line", async () => {
+    await writeTestNote("energy.md", "## Energy\nIntro.\n\n$$\nE\n=\nmc^2\n$$\n\n## Next\nOther.\n")
+    await patchNote(
+      {
+        vaultPath: vault,
+        path: "energy.md",
+        operation: "replace",
+        content: "Rewritten.\n",
+        heading: "Energy",
+      },
+      logger,
+    )
+    expect(await readTestNote("energy.md")).toBe("## Energy\nRewritten.\n\n## Next\nOther.\n")
+  })
+
+  it("keeps the setext section below a stray $$ when the section that holds it is replaced", async () => {
+    await writeTestNote("stray.md", "## A\nold\n$$\n\nB\n---\nkeep me\n\n$$\nx\n$$\n")
+    await patchNote(
+      { vaultPath: vault, path: "stray.md", operation: "replace", content: "new\n", heading: "A" },
+      logger,
+    )
+    expect(await readTestNote("stray.md")).toBe("## A\nnew\n\nB\n---\nkeep me\n\n$$\nx\n$$\n")
+  })
+
+  it("keeps the setext section below whose title starts with a space and a tab", async () => {
+    await writeTestNote("plan.md", "## Meeting\nold\n\n \tBudget\n---\nkeep me\n")
+    await patchNote(
+      {
+        vaultPath: vault,
+        path: "plan.md",
+        operation: "replace",
+        content: "new\n",
+        heading: "Meeting",
+      },
+      logger,
+    )
+    expect(await readTestNote("plan.md")).toBe("## Meeting\nnew\n\n \tBudget\n---\nkeep me\n")
+  })
+
+  it("keeps the setext section below when the one above it is replaced twice", async () => {
+    await writeTestNote("plan.md", "Status\n------\nold\n\nBudget\n------\nkeep me\n")
+    for (const content of ["Done.", "Done again."]) {
+      await patchNote(
+        { vaultPath: vault, path: "plan.md", operation: "replace", content, heading: "Status" },
+        logger,
+      )
+    }
+    expect(await readTestNote("plan.md")).toBe(
+      "Status\n------\nDone again.\nBudget\n------\nkeep me\n",
     )
   })
 })

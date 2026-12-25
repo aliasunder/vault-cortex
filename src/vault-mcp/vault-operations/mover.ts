@@ -772,7 +772,7 @@ const readGuardedStoredPaths = async (params: {
 /** The refusal for a spelling that opens an entry stored under another name:
  *  a character the filesystem ignores in names, a trailing dot a mount drops,
  *  or, for a destination folder, letter case as well. The message takes a
- *  filesystem error's form, which the path tools' "another filesystem error"
+ *  filesystem error's form, which the path tools' "filesystem error code"
  *  entry covers. */
 const storedUnderAnotherNameMessage = (params: { path: string; storedPath: string }): string => {
   return `ENOENT: "${params.path}" is stored as "${params.storedPath}"; use the spelling a listing returns`

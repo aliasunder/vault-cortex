@@ -1,7 +1,7 @@
 /** Shared types and helpers for tool group modules: registration plumbing,
  *  the safe-handler wrappers, the vault-wide inputs both move tools read
  *  (`readMoveInputs`), and the text a handler returns per call (`format*`).
- *  Text that two or more tools render into their descriptions lives in
+ *  Text that two or more tool groups render into their descriptions lives in
  *  tool-description-text.ts. */
 
 import { z } from "zod"

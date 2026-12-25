@@ -44,7 +44,7 @@ import {
   type ParsedSection,
 } from "../obsidian-markdown/memory-sections.js"
 import { findEndBeforeTrailingComment } from "../obsidian-markdown/headings.js"
-import { splitIntoLines } from "../obsidian-markdown/lines.js"
+import { findLineKinds, splitIntoLines } from "../obsidian-markdown/lines.js"
 import { DateTime } from "luxon"
 import type { Logger } from "../../logger.js"
 
@@ -603,11 +603,6 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     bullet: string
   }): string => {
     const created = DateTime.now().toISO()
-
-    if (!created) {
-      throw new Error("DateTime.now().toISO() returned null")
-    }
-
     const frontmatter = {
       title: params.fileName,
       type: "profile",
@@ -633,6 +628,25 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
       "",
     ].join("\n")
     return stringifyNote(body, frontmatter)
+  }
+
+  /** Refuses an entry that would be inside a fenced code block, where no memory
+   *  tool reads one. A comment needs no check, because a new entry already goes
+   *  above one that never closes. */
+  const assertEntryOutsideCode = ({
+    editedLines,
+    entryLineIndex,
+    file,
+  }: {
+    editedLines: readonly string[]
+    entryLineIndex: number
+    file: string
+  }): void => {
+    if (findLineKinds(editedLines)[entryLineIndex] !== "code") return
+
+    throw new Error(
+      `entry not added: in "${memoryDir}/${file}.md" it would be inside a code block that is not closed above it`,
+    )
   }
 
   // ── Exported functions ──────────────────────────────────────────
@@ -845,9 +859,12 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     // - A body with no final line break gets the heading on the next line.
     const isAboveCommentBlock = insertIndex < contentLines.length
     const insertedLines = isAboveCommentBlock ? ["", ...sectionLines] : sectionLines
-    const newContent = contentLines.toSpliced(insertIndex, 0, ...insertedLines).join("\n")
+    const editedLines = contentLines.toSpliced(insertIndex, 0, ...insertedLines)
+    const entryLineIndex = insertIndex + insertedLines.indexOf(bullet)
+    assertEntryOutsideCode({ editedLines, entryLineIndex, file })
+
     const serialized = joinMemoryFile({
-      body: newContent,
+      body: editedLines.join("\n"),
       textBeforeBody,
       filename: `${file}.md`,
     })
@@ -907,9 +924,11 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     const bottomInsertIndex = match.bodyEndLine
     const insertIndex = position === "top" ? topInsertIndex : bottomInsertIndex
 
-    const newContent = contentLines.toSpliced(insertIndex, 0, bullet).join("\n")
+    const editedLines = contentLines.toSpliced(insertIndex, 0, bullet)
+    assertEntryOutsideCode({ editedLines, entryLineIndex: insertIndex, file })
+
     const serialized = joinMemoryFile({
-      body: newContent,
+      body: editedLines.join("\n"),
       textBeforeBody,
       filename: `${file}.md`,
     })
@@ -936,9 +955,9 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
    *  - "unchanged": the section already held the same dated entry. */
   const updateMemory: MemoryStore["updateMemory"] = async (params, logger) => {
     // updateMemory writes an entry as one dated bullet line. A multiline entry
-    // would write a block that neither the duplicate guard below nor deleteMemory's
-    // exact line match can ever see — reject loudly at the boundary instead
-    // of writing an entry the memory tools can't detect or delete.
+    // would write a block that neither appendMemoryEntry's duplicate check nor
+    // deleteMemory's exact line match can ever see — reject loudly at the boundary
+    // instead of writing an entry the memory tools can't detect or delete.
     if (MEMORY_ENTRY_LINE_BREAK_PATTERN.test(params.entry)) {
       throw new Error(
         "entry must be a single line: memory entries are single dated bullets — collapse newlines or append multiple entries",
@@ -1151,11 +1170,6 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     await mkdir(dirPath, { recursive: true })
 
     const created = DateTime.now().toISO()
-
-    if (!created) {
-      throw new Error("DateTime.now().toISO() returned null")
-    }
-
     const templates = MEMORY_TEMPLATE_SPECS.map((spec) => {
       return renderMemoryTemplate(spec, created)
     })

@@ -125,13 +125,10 @@ describe("parseLeadingCallout", () => {
     expect(parseLeadingCallout(lines)).toBeNull()
   })
 
-  it("skips a setext H1 with leading spaces on the underline", () => {
+  it("reads no title above an indented underline, so a callout below it is not leading", () => {
+    // Obsidian reads "Title" as plain text here, so the text comes first.
     const lines = ["Title", "  ===", "> [!info] Scope", "> body"]
-    expect(parseLeadingCallout(lines)).toEqual({
-      type: "info",
-      title: "Scope",
-      body: "body",
-    })
+    expect(parseLeadingCallout(lines)).toBeNull()
   })
 
   it("does not swallow a callout opener followed by === as setext H1", () => {

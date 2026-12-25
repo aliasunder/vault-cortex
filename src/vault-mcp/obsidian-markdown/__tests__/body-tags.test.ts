@@ -38,6 +38,10 @@ describe("parseBodyTags skipped contexts", () => {
     expect(parseBodyTags("$#a$ $$#b$$ #c")).toEqual(["c"])
   })
 
+  it("reads no tag in a math block past a line with a shorter run of dollar signs", () => {
+    expect(parseBodyTags("$$$\n#a\n$$\n#b\n$$$\n#c")).toEqual(["c"])
+  })
+
   it("reads no tag from a link destination or title", () => {
     expect(parseBodyTags('[t](#a "#b") #c')).toEqual(["c"])
   })

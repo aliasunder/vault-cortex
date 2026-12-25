@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, onTestFinished } from "vitest"
 import { createServer, type ServerResponse } from "node:http"
-import type { AddressInfo } from "node:net"
 import { json } from "node:stream/consumers"
 import { createSsmParameterStore } from "../ssm-parameter-store.js"
 
@@ -40,8 +39,12 @@ const startParameterStore = async (
     server.closeAllConnections()
     server.close()
   })
-  const { port } = server.address() as AddressInfo
-  vi.stubEnv("AWS_ENDPOINT_URL_SSM", `http://127.0.0.1:${port}`)
+  const address = server.address()
+
+  if (!address || typeof address === "string") {
+    throw new Error("expected a TCP address from a listening server")
+  }
+  vi.stubEnv("AWS_ENDPOINT_URL_SSM", `http://127.0.0.1:${address.port}`)
   vi.stubEnv("AWS_REGION", "us-east-1")
   vi.stubEnv("AWS_ACCESS_KEY_ID", "test-key-id")
   vi.stubEnv("AWS_SECRET_ACCESS_KEY", "test-key")

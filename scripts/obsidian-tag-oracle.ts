@@ -1,7 +1,8 @@
 /**
  * Asks Obsidian's own metadata worker which body tags, links, headings and tasks
- * a note holds, so the body-tag parser, the link scanner and the `%%` comment
- * rule can be checked against Obsidian rather than against themselves.
+ * a note holds, so the body-tag parser, the link scanner, the `%%` comment rule
+ * and the heading rules can be checked against Obsidian rather than against
+ * themselves.
  *
  * Obsidian computes each note's tags, links and headings in `worker.js`, a
  * bundle inside the app. This script loads a copy of that bundle as a black
@@ -144,7 +145,8 @@ export const storedLinksIn = (reply: WorkerReply): string[] => {
 
 /**
  * The headings a reply holds, each written as `## Plan`, to copy by hand into the
- * `headings` field of a row in obsidian-comment-vectors.json.
+ * `headings` field of a row in obsidian-comment-vectors.json or
+ * obsidian-heading-vectors.json.
  */
 export const headingsIn = (reply: WorkerReply): string[] => {
   return (reply?.headings ?? []).map(({ heading, level }) => `${"#".repeat(level)} ${heading}`)
@@ -200,7 +202,8 @@ export const isLabelledInput = (value: unknown): value is LabelledInput => {
   return isRecord(value) && typeof value.label === "string" && typeof value.input === "string"
 }
 
-/** Reads an inputs file holding an array of strings or of `{ label, input }` records. */
+/** Reads an inputs file holding an array of strings or of `{ label, input }` records.
+ *  A record may hold other fields, as the rows of a vectors file do. */
 export const readOracleInputs = (inputsPath: string): LabelledInput[] => {
   const parsed: unknown = JSON.parse(readFileSync(inputsPath, "utf8"))
 

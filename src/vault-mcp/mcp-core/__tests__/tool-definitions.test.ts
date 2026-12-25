@@ -12,9 +12,10 @@ import { z } from "zod"
 import { computeEnabledToolNames, registerTools } from "../tool-definitions.js"
 import { TOOL_NAMES, TOOL_REGISTRY } from "../tool-registry.js"
 import { loadConfig } from "../../config.js"
-import { McpServer } from "@modelcontextprotocol/server"
+import { McpServer, type ToolAnnotations } from "@modelcontextprotocol/server"
 import { createSearchIndex } from "../../search/search-index.js"
 import type { SearchIndex } from "../../search/search-index.js"
+import { isRegistrationCall, type RegistrationCall } from "./helpers/registration-call.js"
 import { stubSearchIndex } from "./helpers/stub-search-index.js"
 import { recordingLogger, type LogCall } from "../prompts/__tests__/prompt-test-harness.js"
 import { assetOperations } from "../../vault-operations/asset-operations.js"
@@ -70,10 +71,10 @@ type RegisterToolCall = [
   config: {
     title?: string
     description?: string
-    inputSchema?: z.ZodObject<Record<string, z.ZodType>>
-    annotations?: Record<string, boolean>
+    inputSchema: z.ZodObject<Record<string, z.ZodType>>
+    annotations?: ToolAnnotations
   },
-  handler: (...args: unknown[]) => Promise<unknown>,
+  handler: RegistrationCall[2],
 ]
 
 type ToolResult = {
@@ -81,15 +82,10 @@ type ToolResult = {
   isError?: boolean
 }
 
-const isRegisterToolCall = (call: ReadonlyArray<unknown>): call is RegisterToolCall => {
-  const [name, config, handler] = call
-
-  return (
-    typeof name === "string" &&
-    typeof config === "object" &&
-    config !== null &&
-    typeof handler === "function"
-  )
+const hasZodInputSchema = (config: {
+  inputSchema?: unknown
+}): config is Pick<RegisterToolCall[1], "inputSchema"> => {
+  return config.inputSchema instanceof z.ZodObject
 }
 
 const isToolResult = (value: unknown): value is ToolResult => {
@@ -138,9 +134,15 @@ const registerToolsCaptured = (
   registerTools({ ...params, uploadLinks, server })
 
   return registerToolSpy.mock.calls.map((call) => {
-    if (!isRegisterToolCall(call))
+    if (!isRegistrationCall(call)) {
       throw new Error("registerTool was called with an unexpected shape")
-    return call
+    }
+    const [name, config, handler] = call
+
+    if (!hasZodInputSchema(config)) {
+      throw new Error(`tool ${name}'s inputSchema is not a z.object()`)
+    }
+    return [name, config, handler]
   })
 }
 
@@ -325,7 +327,7 @@ describe("registerTools", () => {
   it("vault_read_note documents the outline response on the outline parameter", () => {
     // The only guard against this drifting from the actual response shape.
     const [, config] = requireCall(TOOL_NAMES.VAULT_READ_NOTE)
-    expect(config.inputSchema?.shape.outline?.description).toBe(
+    expect(config.inputSchema.shape.outline?.description).toBe(
       "If true, returns { bytes, modified, leading_callout?, leading_content?, headings } as JSON instead of body content. headings: [{ level, text, bytes }]; leading_callout: { type, title, body } when the note has a top-of-file callout; leading_content: the rest of the body text above the first heading (callout lines excluded) when the note has any.",
     )
   })
@@ -397,9 +399,14 @@ describe("registerTools", () => {
   // Deleting an entry is the only memory write that can shrink a file; an
   // append only adds lines, so vault_update_memory never reaches the guard
   it("vault_delete_memory description documents the shrink-guard error", () => {
-    const [, config] = requireCall(TOOL_NAMES.VAULT_DELETE_MEMORY)
-    expect(config.description).toContain("Errors:")
-    expect(config.description).toContain("refusing memory write")
+    const shrinkGuardEntry = findDescriptionLine({
+      registeredCalls: calls,
+      toolName: TOOL_NAMES.VAULT_DELETE_MEMORY,
+      linePrefix: "- refusing memory write",
+    })
+    expect(shrinkGuardEntry).toBe(
+      "- refusing memory write, would shrink content — the delete would remove more than half the file; re-read it with vault_get_memory, and remove an entry that really is that large with vault_delete_span or a manual edit.",
+    )
   })
 
   it("vault_update_memory opener states the append-only default and the living opt-in", () => {
@@ -440,10 +447,10 @@ describe("registerTools", () => {
     const ambiguousEntry = findDescriptionLine({
       registeredCalls: calls,
       toolName: TOOL_NAMES.VAULT_DELETE_MEMORY,
-      linePrefix: '- "ambiguous: N entries match …"',
+      linePrefix: "- ambiguous, N entries match",
     })
     expect(ambiguousEntry).toBe(
-      '- "ambiguous: N entries match …" — remove the extra copy with vault_delete_span (first_match: true) or a manual edit, then retry.',
+      "- ambiguous, N entries match — remove the extra copy with vault_delete_span (first_match: true) or a manual edit, then retry.",
     )
   })
 
@@ -458,13 +465,17 @@ describe("registerTools", () => {
   })
 
   it("vault_write_note description documents the already-exists error", () => {
-    const [, config] = requireCall(TOOL_NAMES.VAULT_WRITE_NOTE)
-    expect(config.description).toContain("note already exists")
+    const alreadyExistsEntry = findDescriptionLine({
+      registeredCalls: calls,
+      toolName: TOOL_NAMES.VAULT_WRITE_NOTE,
+      linePrefix: "- note already exists",
+    })
+    expect(alreadyExistsEntry).toBe("- note already exists — set overwrite: true to replace it")
   })
 
   it("vault_write_note exposes an optional overwrite boolean in its schema", () => {
     const [, config] = requireCall(TOOL_NAMES.VAULT_WRITE_NOTE)
-    const overwriteSchema = config.inputSchema?.shape.overwrite
+    const overwriteSchema = config.inputSchema.shape.overwrite
     expect(overwriteSchema?.safeParse(true).success).toBe(true)
     expect(overwriteSchema?.safeParse(false).success).toBe(true)
     expect(overwriteSchema?.safeParse("yes").success).toBe(false)
@@ -571,10 +582,18 @@ describe("registerTools", () => {
   })
 
   it("vault_read_file description documents the line-paging error contracts", () => {
-    const [, config] = requireCall(TOOL_NAMES.VAULT_READ_FILE)
-    expect(config.description).toContain('"start line past the end"')
-    expect(config.description).toContain('"line range is not available"')
-    expect(config.description).toContain("page it with start_line and limit")
+    const pagingEntries = ["- text output", "- start line", "- line range"].map((linePrefix) => {
+      return findDescriptionLine({
+        registeredCalls: calls,
+        toolName: TOOL_NAMES.VAULT_READ_FILE,
+        linePrefix,
+      })
+    })
+    expect(pagingEntries).toEqual([
+      "- text output too large — page it with start_line and limit, or reduce limit when a single window overflows",
+      "- start line past the end — the error states the total, so retry with a smaller start_line",
+      "- line range is not available (start_line or limit on an image, or on a PDF read with raw: true), or raw source is not available for images — drop that input",
+    ])
   })
 
   it("vault_list_files description cross-references vault_read_file", () => {
@@ -608,8 +627,8 @@ describe("registerTools", () => {
 
   it("hands the server an input object that rejects an unknown key", () => {
     const [, config] = requireCall(TOOL_NAMES.VAULT_LIST_NOTES)
-    const result = config.inputSchema?.safeParse({ folder: "Projects", globb: "*.md" })
-    const issues = result?.error?.issues.map((issue) => ({
+    const result = config.inputSchema.safeParse({ folder: "Projects", globb: "*.md" })
+    const issues = result.error?.issues.map((issue) => ({
       path: issue.path,
       message: issue.message,
     }))
@@ -620,7 +639,7 @@ describe("registerTools", () => {
 
   it("hands the server an input object that drops extra keys for a tool with no parameters", () => {
     const [, config] = requireCall(TOOL_NAMES.VAULT_LIST_TAGS)
-    const result = config.inputSchema?.safeParse({ random_string: "placeholder" })
+    const result = config.inputSchema.safeParse({ random_string: "placeholder" })
     expect(result).toEqual({ success: true, data: {} })
   })
 })
@@ -684,9 +703,9 @@ describe("sentences shared across sibling tools", () => {
       tools: BODY_EDIT_TOOLS,
     },
     {
-      label: "the retry clause every repeatable body edit ends with",
+      label: "the retry clause every repeatable note write ends with",
       sentence: "so after a timeout or lost response, re-read the note before retrying.",
-      tools: BODY_EDIT_TOOLS,
+      tools: [...BODY_EDIT_TOOLS, TOOL_NAMES.VAULT_CREATE_TASK],
     },
     {
       label: "the blank-line rule of the deleting edits",
@@ -750,16 +769,28 @@ describe("sentences shared across sibling tools", () => {
         TOOL_NAMES.VAULT_DELETE_NOTE,
         TOOL_NAMES.VAULT_MOVE_NOTE,
         TOOL_NAMES.VAULT_DELETE_FILE,
+        TOOL_NAMES.VAULT_MOVE_FILE,
       ],
     },
     {
       label: "the daily-notes config error entry",
       sentence:
-        "- \"cannot read daily notes config from .obsidian/daily-notes.json\" — the file that names the protected daily notes folder can't be parsed; ask the vault's owner to repair it, or the server's operator to set DAILY_NOTES_FOLDER or PROTECTED_PATHS, then retry",
+        "- cannot read daily notes config — ask the vault's owner to repair .obsidian/daily-notes.json, or the server's operator to set DAILY_NOTES_FOLDER or PROTECTED_PATHS, then retry",
       tools: [
         TOOL_NAMES.VAULT_DELETE_NOTE,
         TOOL_NAMES.VAULT_MOVE_NOTE,
         TOOL_NAMES.VAULT_DELETE_FILE,
+        TOOL_NAMES.VAULT_MOVE_FILE,
+      ],
+    },
+    {
+      label: "the code-block error entry",
+      sentence:
+        "- written line would be inside a code block — close that block where its code ends, its fence indented like the opening one, then retry",
+      tools: [
+        TOOL_NAMES.VAULT_UPDATE_MEMORY,
+        TOOL_NAMES.VAULT_CREATE_TASK,
+        TOOL_NAMES.VAULT_UPDATE_TASK,
       ],
     },
     {
@@ -804,13 +835,36 @@ describe("sentences shared across sibling tools", () => {
     expect(toolsWithEmptyResultErrors).toEqual([])
   })
 
+  // Regenerating the tool-surface baseline accepts any wording, so the entry
+  // form AGENTS.md sets is checked here. Whether a label uses the message's own
+  // words is left to review.
+  it.each([
+    { label: "by default", env: {} },
+    { label: "with Obsidian Sync on", env: { OBSIDIAN_SYNC: "true" } },
+  ])("every Errors entry is an unquoted label, a dash and a remedy $label", ({ env }) => {
+    /** A label with no quotation mark and no "…" for a part that varies, then
+     *  the dash and the start of what follows it. */
+    const ERRORS_ENTRY_PATTERN = /^- [^"…]+? — \S/
+    const malformedEntries = registerWithConfig(env).flatMap(([toolName, config]) => {
+      const [, errorsAndAfter] = requireDescription(config, toolName).split("\nErrors:")
+
+      // A tool with no Errors section has no entry to check
+      if (!errorsAndAfter) return []
+
+      const [errorsSection = ""] = errorsAndAfter.split("\n\n")
+      const [, ...entries] = errorsSection.split("\n")
+      return entries
+        .filter((entry) => !ERRORS_ENTRY_PATTERN.test(entry))
+        .map((entry) => `${toolName}: ${entry}`)
+    })
+    expect(malformedEntries).toEqual([])
+  })
+
   it("no tool restates Obsidian's properties as frontmatter", () => {
     // The schema's .describe() texts reach the client too, so they are scanned
     // as JSON Schema alongside the description.
     const toolsSayingFrontmatter = calls
       .filter(([toolName, config]) => {
-        if (!config.inputSchema) throw new Error(`tool ${toolName} registered without a schema`)
-
         const servedText = `${requireDescription(config, toolName)}\n${JSON.stringify(z.toJSONSchema(config.inputSchema))}`
         return servedText.toLowerCase().includes("frontmatter")
       })
@@ -820,8 +874,6 @@ describe("sentences shared across sibling tools", () => {
 
   it("every tool names the two roles it sends a caller to the same way", () => {
     const unexpectedRoleWordings = calls.flatMap(([toolName, config]) => {
-      if (!config.inputSchema) throw new Error(`tool ${toolName} registered without a schema`)
-
       const servedText = `${requireDescription(config, toolName)}\n${JSON.stringify(z.toJSONSchema(config.inputSchema))}`
       const wrongForms = [
         "vault owner",
@@ -959,7 +1011,7 @@ describe("config interpolation in descriptions", () => {
 
   it("vault_find_orphans schema references configured exclusion folders", () => {
     const [, config] = requireCustomCall(TOOL_NAMES.VAULT_FIND_ORPHANS)
-    const exclusionDescription = config.inputSchema?.shape.exclude_folders?.description
+    const exclusionDescription = config.inputSchema.shape.exclude_folders?.description
 
     expect(exclusionDescription).toBe(
       'Folder paths to exclude (e.g. Projects; default: the daily notes folder (none when Obsidian\'s Daily Notes folder setting is the vault root or blank), "Templates", "Profile")',
@@ -1163,10 +1215,17 @@ describe("vault_read_note line paging", () => {
   })
 
   it("description documents the paging error contracts", () => {
-    const [, config] = requireCall(TOOL_NAMES.VAULT_READ_NOTE)
-    expect(config.description).toContain("start line past the end")
-    expect(config.description).toContain("line paging is not available in outline mode")
-    expect(config.description).toContain("properties_only mode")
+    const pagingEntries = ["- line paging", "- start line"].map((linePrefix) => {
+      return findDescriptionLine({
+        registeredCalls: calls,
+        toolName: TOOL_NAMES.VAULT_READ_NOTE,
+        linePrefix,
+      })
+    })
+    expect(pagingEntries).toEqual([
+      "- line paging is not available in outline or properties_only mode — start_line and limit page only a full read or a heading section",
+      "- start line past the end — the message states the line count; resend a start_line within it",
+    ])
   })
 })
 
@@ -1179,9 +1238,6 @@ describe("vault_update_memory input schema", () => {
   const requireUpdateMemorySchema = (): Record<string, z.ZodType> => {
     const [, config] = requireCall(TOOL_NAMES.VAULT_UPDATE_MEMORY)
 
-    if (!config.inputSchema) {
-      throw new Error("vault_update_memory has no input schema")
-    }
     return config.inputSchema.shape
   }
 
@@ -1207,7 +1263,7 @@ describe("vault_delete_memory input schema", () => {
   // so an empty match key can only be a caller mistake.
   it("entry rejects an empty string and accepts a non-empty one", () => {
     const [, config] = requireCall(TOOL_NAMES.VAULT_DELETE_MEMORY)
-    const entrySchema = config.inputSchema?.shape.entry
+    const entrySchema = config.inputSchema.shape.entry
     expect(entrySchema?.safeParse("").success).toBe(false)
     expect(entrySchema?.safeParse("Prefer X over Y").success).toBe(true)
   })
@@ -1223,7 +1279,7 @@ describe("optional selector params reject an empty string", () => {
     { tool: TOOL_NAMES.VAULT_GET_DAILY_NOTE, field: "date", validValue: "2026-05-13" },
   ])("$tool $field rejects an empty string and accepts a value", ({ tool, field, validValue }) => {
     const [, config] = requireCall(tool)
-    const fieldSchema = config.inputSchema?.shape[field]
+    const fieldSchema = config.inputSchema.shape[field]
     expect(fieldSchema?.safeParse("").success).toBe(false)
     expect(fieldSchema?.safeParse(validValue).success).toBe(true)
     expect(fieldSchema?.safeParse(undefined).success).toBe(true)
@@ -1239,7 +1295,7 @@ describe("glob params cap the pattern length", () => {
     "$tool glob accepts 1024 characters and rejects 1025",
     ({ tool }) => {
       const [, config] = requireCall(tool)
-      const globSchema = config.inputSchema?.shape.glob
+      const globSchema = config.inputSchema.shape.glob
       expect(globSchema?.safeParse("*".repeat(maxGlobLength)).success).toBe(true)
       expect(globSchema?.safeParse("*".repeat(maxGlobLength + 1)).success).toBe(false)
     },
@@ -1259,7 +1315,7 @@ describe("optional filter lists reject an empty array", () => {
     { tool: TOOL_NAMES.VAULT_LIST_TASKS, field: "heading", validValue: ["Active"] },
   ])("$tool $field rejects [] and accepts a list or no value", ({ tool, field, validValue }) => {
     const [, config] = requireCall(tool)
-    const fieldSchema = config.inputSchema?.shape[field]
+    const fieldSchema = config.inputSchema.shape[field]
     expect(fieldSchema?.safeParse([]).success).toBe(false)
     expect(fieldSchema?.safeParse(validValue).success).toBe(true)
     expect(fieldSchema?.safeParse(undefined).success).toBe(true)
@@ -1274,7 +1330,7 @@ describe("vault_update_memory handler", () => {
    *  against a nonexistent path. */
   const setupUpdateMemoryHandler = async (
     configEnv: Record<string, string> = {},
-  ): Promise<(args: Record<string, unknown>) => Promise<unknown>> => {
+  ): Promise<(args: Record<string, unknown>) => unknown> => {
     const tempVault = await mkdtemp(join(tmpdir(), "tool-definitions-memory-"))
     onTestFinished(() => rm(tempVault, { recursive: true, force: true }))
     await mkdir(join(tempVault, "About Me"), { recursive: true })
@@ -1492,6 +1548,25 @@ describe("vault_patch_note handler", () => {
     })
     expect(await readNote()).toBe("## New Section\n# Title\n\nIntro.\n\n## Section\n")
   })
+
+  it("says that an append is partly read as code, and how to change that", async () => {
+    const { handler, readNote } = await setupPatchHandler("log.md", "## Log\n```\ncode\n")
+
+    const result = await handler(
+      { path: "log.md", operation: "append", content: "## Next" },
+      requestContext,
+    )
+
+    expect(result).toEqual({
+      content: [
+        {
+          type: "text",
+          text: "Applied append to log.md → file body. Part of the content is read as code, so no tool reads a heading or task there. If that is not intended, a code block above it is missing its closing fence: add the fence where that block's code ends, indented like the opening one.",
+        },
+      ],
+    })
+    expect(await readNote()).toBe("## Log\n```\ncode\n## Next\n")
+  })
 })
 
 describe("vault_read_note outline mode", () => {
@@ -1694,28 +1769,28 @@ describe("vault_delete_note description reflects OBSIDIAN_SYNC", () => {
     })
   }
   const PATH_AND_LOOKUP_ERROR_ENTRIES = [
-    '- "cannot delete protected path" — the path sits under a protected folder; use vault_delete_memory for a memory entry, or ask the vault\'s owner to delete the note in Obsidian',
-    '- "path must end in …" — add the .md extension',
-    '- "absolute path blocked" / "path traversal blocked" / "hidden path blocked" — pass a vault-relative path with no dot-prefixed part',
-    '- "concurrent write in progress" — another write to this note is in flight; retry',
-    '- "note not found: …" — verify path with vault_list_notes',
+    "- cannot delete protected path — use vault_delete_memory for a memory entry, or ask the vault's owner to delete the note in Obsidian",
+    "- path must end in .md — add the extension",
+    "- absolute, traversal or hidden path blocked — pass a vault-relative path with no dot-prefixed part",
+    "- concurrent write in progress — retry",
+    "- note not found — verify path with vault_list_notes",
   ]
   const DELETE_FAILURE_ENTRIES = [
-    '- "cannot delete …" (other than a protected path) — the note stays put; ask the vault\'s owner to fix the cause (e.g. permissions), then retry',
-    '- "ENAMETOOLONG: …" or another filesystem error — the message says what to do; the note stays put',
+    "- cannot delete (other than a protected path) — the note stays put; ask the vault's owner to fix the cause (e.g. permissions), then retry",
+    "- filesystem error code, such as ENAMETOOLONG — the message says what to do; the note stays put",
   ]
   const DAILY_NOTES_CONFIG_ERROR_ENTRY =
-    "- \"cannot read daily notes config from .obsidian/daily-notes.json\" — the file that names the protected daily notes folder can't be parsed; ask the vault's owner to repair it, or the server's operator to set DAILY_NOTES_FOLDER or PROTECTED_PATHS, then retry"
+    "- cannot read daily notes config — ask the vault's owner to repair .obsidian/daily-notes.json, or the server's operator to set DAILY_NOTES_FOLDER or PROTECTED_PATHS, then retry"
 
   it("lists the trash-move and trash-setting errors when the server does not sync", () => {
     expect(deleteNoteErrors({})).toBe(
       [
         "Errors:",
         ...PATH_AND_LOOKUP_ERROR_ENTRIES,
-        '- "cannot move to trash … — 100 collisions in .trash/" — .trash/ holds this name and 100 numbered copies; ask the vault\'s owner to clear old copies, then retry',
-        '- "cannot move to trash …" without "100 collisions" — the note stays put; ask the vault\'s owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry',
+        "- cannot move to trash, 100 collisions in .trash/ — it holds this name and 100 numbered copies; ask the vault's owner to clear old copies, then retry",
+        "- cannot move to trash (other than 100 collisions) — the note stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry",
         ...DELETE_FAILURE_ENTRIES,
-        '- "cannot read trash config from .obsidian/app.json" — ask the vault\'s owner to repair it, then retry',
+        "- cannot read trash config — ask the vault's owner to repair .obsidian/app.json, then retry",
         DAILY_NOTES_CONFIG_ERROR_ENTRY,
       ].join("\n"),
     )
@@ -1742,7 +1817,7 @@ describe("vault_delete_note description reflects OBSIDIAN_SYNC", () => {
     const moveNoteEntry = findDescriptionLine({
       registeredCalls: registerWithConfig(env),
       toolName: TOOL_NAMES.VAULT_MOVE_NOTE,
-      linePrefix: '- "cannot read daily notes config',
+      linePrefix: "- cannot read daily notes config",
     })
     expect(moveNoteEntry).toBeUndefined()
   })
@@ -1751,7 +1826,7 @@ describe("vault_delete_note description reflects OBSIDIAN_SYNC", () => {
     const moveNoteEntry = findDescriptionLine({
       registeredCalls: registerWithConfig({}),
       toolName: TOOL_NAMES.VAULT_MOVE_NOTE,
-      linePrefix: '- "cannot read daily notes config',
+      linePrefix: "- cannot read daily notes config",
     })
     expect(moveNoteEntry).toBe(`${DAILY_NOTES_CONFIG_ERROR_ENTRY}.`)
   })
@@ -2109,7 +2184,6 @@ describe("vault_get_upload_link", () => {
     })
     const [, config, handler] = uploadLinkCallWith({ uploadLinks })
 
-    if (!config.inputSchema) throw new Error("vault_get_upload_link registered without a schema")
     // The SDK applies the schema's defaults before the handler runs, so the test does too
     const args = config.inputSchema.parse({ path: "attachments/scan.pdf" })
     const result = toToolResult(
@@ -2494,7 +2568,7 @@ describe("vault_search_by_tag handler", () => {
       ([toolName]) => toolName === TOOL_NAMES.VAULT_SEARCH_BY_TAG,
     )
 
-    if (!searchByTagCall?.[1].inputSchema) throw new Error("vault_search_by_tag not registered")
+    if (!searchByTagCall) throw new Error("vault_search_by_tag not registered")
 
     const parsedArgs = searchByTagCall[1].inputSchema.parse(args)
     const result = z
@@ -2760,7 +2834,7 @@ describe("vault_find_orphans live folder defaults", () => {
       '- exclude_folders replaces the defaults — list a default yourself to keep it (when the vault has a daily notes folder, vault_get_daily_note\'s path starts with it). Pass [] for no exclusions. Each entry names a whole folder, subfolders included: "Projects" covers "Projects/Archive" but not "ProjectsOld/", ignoring ASCII letter case. Excluded notes are left out of the results; links from them still count as incoming links.',
     )
     expect(toolConfig.description).not.toContain("Journal")
-    expect(toolConfig.inputSchema?.shape.exclude_folders?.description).toBe(
+    expect(toolConfig.inputSchema.shape.exclude_folders?.description).toBe(
       'Folder paths to exclude (e.g. Projects; default: the daily notes folder (none when Obsidian\'s Daily Notes folder setting is the vault root or blank), "Templates", "About Me")',
     )
   })
@@ -2780,7 +2854,7 @@ describe("vault_find_orphans live folder defaults", () => {
         "- limit applies after exclusions and sorting; nothing in the response signals truncation; raise limit for more.",
       ].join("\n"),
     )
-    expect(toolConfig.inputSchema?.shape.exclude_folders?.description).toBe(
+    expect(toolConfig.inputSchema.shape.exclude_folders?.description).toBe(
       'Folder paths to exclude (e.g. Projects; default: ["Archive","Scratch"])',
     )
   })
@@ -4187,14 +4261,14 @@ describe("vault_delete_file description reflects OBSIDIAN_SYNC", () => {
     })
   }
   const MARKDOWN_NOTE_ENTRY_WITH_DELETE_NOTE =
-    '- "not a file: … is a markdown note" — the path ends in .md in any letter case; delete a note with vault_delete_note, and ask the vault\'s owner to delete a .MD file in Obsidian'
+    "- path is a markdown note (.md in any letter case) — delete a note with vault_delete_note, and ask the vault's owner to delete a .MD file in Obsidian"
   const FILE_NOT_FOUND_ENTRY_WITH_LIST_FILES =
-    '- "file not found: …" — no file exists at that path (a folder is not a file); verify the path with vault_list_files'
+    "- file not found (a folder is not a file) — verify the path with vault_list_files"
   const PATH_AND_LOOKUP_ERROR_ENTRIES = [
-    '- "cannot delete protected path" — the path sits under a protected folder; ask the vault\'s owner to delete the file in Obsidian',
+    "- cannot delete protected path — ask the vault's owner to delete the file in Obsidian",
     MARKDOWN_NOTE_ENTRY_WITH_DELETE_NOTE,
-    '- "absolute path blocked" / "path traversal blocked" / "hidden path blocked" — pass a vault-relative path with no dot-prefixed part',
-    '- "concurrent write in progress" — a write to this file is in flight; retry',
+    "- absolute, traversal or hidden path blocked — pass a vault-relative path with no dot-prefixed part",
+    "- concurrent write in progress — retry",
     FILE_NOT_FOUND_ENTRY_WITH_LIST_FILES,
   ]
 
@@ -4204,14 +4278,14 @@ describe("vault_delete_file description reflects OBSIDIAN_SYNC", () => {
       disabledTool: "vault_delete_note",
       servedEntry: MARKDOWN_NOTE_ENTRY_WITH_DELETE_NOTE,
       disabledEntry:
-        '- "not a file: … is a markdown note" — the path ends in .md in any letter case; ask the vault\'s owner to delete it in Obsidian',
+        "- path is a markdown note (.md in any letter case) — ask the vault's owner to delete it in Obsidian",
     },
     {
       label: "the not-found entry keeps a remedy when vault_list_files is disabled",
       disabledTool: "vault_list_files",
       servedEntry: FILE_NOT_FOUND_ENTRY_WITH_LIST_FILES,
       disabledEntry:
-        '- "file not found: …" — no file exists at that path (a folder is not a file); check the path\'s spelling and letter case',
+        "- file not found (a folder is not a file) — check the path's spelling and letter case",
     },
   ])("$label", ({ disabledTool, servedEntry, disabledEntry }) => {
     const errorsWhenDisabled = deleteFileErrors({ DISABLED_TOOLS: disabledTool })
@@ -4220,11 +4294,11 @@ describe("vault_delete_file description reflects OBSIDIAN_SYNC", () => {
     expect(errorsWhenDisabled).not.toContain(disabledTool)
   })
   const DELETE_FAILURE_ENTRIES = [
-    '- "cannot delete …" (other than a protected path) — the file stays put; ask the vault\'s owner to fix the cause (e.g. permissions), then retry',
-    '- "ENAMETOOLONG: …" or another filesystem error — the message says what to do; the file stays put',
+    "- cannot delete (other than a protected path) — the file stays put; ask the vault's owner to fix the cause (e.g. permissions), then retry",
+    "- filesystem error code, such as ENAMETOOLONG — the message says what to do; the file stays put",
   ]
   const DAILY_NOTES_CONFIG_ERROR_ENTRY =
-    "- \"cannot read daily notes config from .obsidian/daily-notes.json\" — the file that names the protected daily notes folder can't be parsed; ask the vault's owner to repair it, or the server's operator to set DAILY_NOTES_FOLDER or PROTECTED_PATHS, then retry"
+    "- cannot read daily notes config — ask the vault's owner to repair .obsidian/daily-notes.json, or the server's operator to set DAILY_NOTES_FOLDER or PROTECTED_PATHS, then retry"
 
   it("describes the Deleted files outcomes and the trash errors when the server does not sync", () => {
     expect(deleteFileOpener({})).toBe(
@@ -4234,10 +4308,10 @@ describe("vault_delete_file description reflects OBSIDIAN_SYNC", () => {
       [
         "Errors:",
         ...PATH_AND_LOOKUP_ERROR_ENTRIES,
-        '- "cannot move to trash … — 100 collisions in .trash/" — .trash/ holds this name and 100 numbered copies; ask the vault\'s owner to clear old copies, then retry',
-        '- "cannot move to trash …" without "100 collisions" — the file stays put; ask the vault\'s owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry',
+        "- cannot move to trash, 100 collisions in .trash/ — it holds this name and 100 numbered copies; ask the vault's owner to clear old copies, then retry",
+        "- cannot move to trash (other than 100 collisions) — the file stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry",
         ...DELETE_FAILURE_ENTRIES,
-        '- "cannot read trash config from .obsidian/app.json" — ask the vault\'s owner to repair it, then retry',
+        "- cannot read trash config — ask the vault's owner to repair .obsidian/app.json, then retry",
         DAILY_NOTES_CONFIG_ERROR_ENTRY,
       ].join("\n"),
     )
@@ -4369,13 +4443,13 @@ describe("DISABLED_TOOLS", () => {
       return findDescriptionLine({
         registeredCalls: registerWithConfig({ DISABLED_TOOLS: disabledTools }),
         toolName: TOOL_NAMES.VAULT_DELETE_NOTE,
-        linePrefix: '- "note not found',
+        linePrefix: "- note not found",
       })
     }
 
-    expect(notFoundEntry("")).toBe('- "note not found: …" — verify path with vault_list_notes')
+    expect(notFoundEntry("")).toBe("- note not found — verify path with vault_list_notes")
     expect(notFoundEntry("vault_list_notes")).toBe(
-      `- "note not found: …" — check the path's spelling and letter case`,
+      `- note not found — check the path's spelling and letter case`,
     )
   })
 
@@ -4385,43 +4459,52 @@ describe("DISABLED_TOOLS", () => {
         "vault_read_file's markdown-note entry keeps a remedy when vault_read_note is disabled",
       toolName: TOOL_NAMES.VAULT_READ_FILE,
       disabledTool: "vault_read_note",
-      linePrefix: '- "not a file',
-      servedEntry:
-        '- "not a file: … is a markdown note" — the path ends in .md; read notes with vault_read_note',
-      disabledEntry:
-        "- \"not a file: … is a markdown note\" — the path ends in .md; ask the vault's owner for the note's text",
+      linePrefix: "- path is a markdown note",
+      servedEntry: "- path is a markdown note (.md) — read notes with vault_read_note",
+      disabledEntry: "- path is a markdown note (.md) — ask the vault's owner for the note's text",
     },
     {
       label: "vault_read_file's not-found entry keeps a remedy when vault_list_files is disabled",
       toolName: TOOL_NAMES.VAULT_READ_FILE,
       disabledTool: "vault_list_files",
-      linePrefix: '- "file not found"',
+      linePrefix: "- file not found",
       servedEntry:
-        '- "file not found" — no file exists at that path (a folder is not a file); discover valid paths via vault_list_files',
+        "- file not found (a folder is not a file) — verify the path with vault_list_files",
       disabledEntry:
-        '- "file not found" — no file exists at that path (a folder is not a file); check the path\'s spelling and letter case',
+        "- file not found (a folder is not a file) — check the path's spelling and letter case",
     },
     {
       label:
         "vault_write_file's markdown-note entry keeps a remedy when vault_write_note is disabled",
       toolName: TOOL_NAMES.VAULT_WRITE_FILE,
       disabledTool: "vault_write_note",
-      linePrefix: '- "not a file',
+      linePrefix: "- path is a markdown note",
       servedEntry:
-        '- "not a file: … is a markdown note" — the path ends in .md; write notes with vault_write_note',
+        "- path is a markdown note (.md in any letter case) — write notes with vault_write_note",
       disabledEntry:
-        '- "not a file: … is a markdown note" — the path ends in .md; ask the vault\'s owner to write it in Obsidian',
+        "- path is a markdown note (.md in any letter case) — ask the vault's owner to write it in Obsidian",
+    },
+    {
+      label:
+        "vault_get_upload_link's markdown-note entry keeps a remedy when vault_write_note is disabled",
+      toolName: TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
+      disabledTool: "vault_write_note",
+      linePrefix: "- path is a markdown note",
+      servedEntry:
+        "- path is a markdown note (.md in any letter case) — write notes with vault_write_note",
+      disabledEntry:
+        "- path is a markdown note (.md in any letter case) — ask the vault's owner to write it in Obsidian",
     },
     {
       label:
         "vault_move_file's markdown-note entry keeps a remedy when vault_move_note is disabled",
       toolName: TOOL_NAMES.VAULT_MOVE_FILE,
       disabledTool: "vault_move_note",
-      linePrefix: '- "not a file',
+      linePrefix: "- path is a markdown note",
       servedEntry:
-        '- "not a file: … is a markdown note" — a path ends in .md in any letter case; move a note with vault_move_note, and ask the vault\'s owner to move a .MD file in Obsidian.',
+        "- path is a markdown note (.md in any letter case) — move a note with vault_move_note, and ask the vault's owner to move a .MD file in Obsidian.",
       disabledEntry:
-        '- "not a file: … is a markdown note" — a path ends in .md in any letter case; ask the vault\'s owner to move it in Obsidian.',
+        "- path is a markdown note (.md in any letter case) — ask the vault's owner to move it in Obsidian.",
     },
   ])("$label", ({ toolName, disabledTool, linePrefix, servedEntry, disabledEntry }) => {
     const errorEntry = (disabledTools: string): string | undefined => {
@@ -4591,8 +4674,6 @@ describe("DISABLED_TOOLS", () => {
     // The input schema as JSON Schema carries every .describe() text, nested
     // objects included, the way a client receives it.
     const collectServedText = ([toolName, toolConfig]: RegisterToolCall): string => {
-      if (!toolConfig.inputSchema) throw new Error(`tool ${toolName} registered without a schema`)
-
       const schemaText = JSON.stringify(z.toJSONSchema(toolConfig.inputSchema))
       return `${requireDescription(toolConfig, toolName)}\n${schemaText}`
     }
@@ -4810,7 +4891,7 @@ describe("DISABLED_TOOLS", () => {
   })
 
   const SHARED_FILESYSTEM_ENTRY =
-    '- "ENAMETOOLONG: …" or another filesystem error — the message says what to do'
+    "- filesystem error code, such as ENAMETOOLONG — the message says what to do"
 
   // The rename remedy, and its gated vault_move_note name, now live in the
   // message the boundary appends (coded-error-remedy.test.ts pins both forms),
@@ -4820,7 +4901,7 @@ describe("DISABLED_TOOLS", () => {
     { label: "when vault_move_note is disabled", disabledTools: "vault_move_note" },
   ])("the filesystem Errors entry reads the same $label", ({ disabledTools }) => {
     const registeredCalls = registerWithConfig({ DISABLED_TOOLS: disabledTools })
-    // One tool from each module that lists the shared entry
+    // Tools from several modules, since the entry is one shared constant
     const filesystemEntries = [
       TOOL_NAMES.VAULT_REPLACE_IN_NOTE,
       TOOL_NAMES.VAULT_UPDATE_TASK,
@@ -4830,7 +4911,7 @@ describe("DISABLED_TOOLS", () => {
       return findDescriptionLine({
         registeredCalls,
         toolName,
-        linePrefix: '- "ENAMETOOLONG: …" or another filesystem error',
+        linePrefix: "- filesystem error code, such as ENAMETOOLONG",
       })
     })
     expect(filesystemEntries).toEqual([
@@ -4841,28 +4922,49 @@ describe("DISABLED_TOOLS", () => {
     ])
   })
 
-  // The memory folder is protected from moves, so the memory tools say where
-  // a shorter name is given
   it.each([
-    { toolName: TOOL_NAMES.VAULT_UPDATE_MEMORY },
-    { toolName: TOOL_NAMES.VAULT_DELETE_MEMORY },
-  ])("$toolName carries the shared filesystem Errors entry", ({ toolName }) => {
+    { toolName: TOOL_NAMES.VAULT_UPDATE_MEMORY, expectedEntry: SHARED_FILESYSTEM_ENTRY },
+    { toolName: TOOL_NAMES.VAULT_DELETE_MEMORY, expectedEntry: SHARED_FILESYSTEM_ENTRY },
+    { toolName: TOOL_NAMES.VAULT_WRITE_FILE, expectedEntry: SHARED_FILESYSTEM_ENTRY },
+    {
+      toolName: TOOL_NAMES.VAULT_MOVE_NOTE,
+      expectedEntry: `${SHARED_FILESYSTEM_ENTRY}; nothing was written.`,
+    },
+    {
+      toolName: TOOL_NAMES.VAULT_MOVE_FILE,
+      expectedEntry: `${SHARED_FILESYSTEM_ENTRY}; nothing was written.`,
+    },
+  ])("$toolName carries the shared filesystem Errors entry", ({ toolName, expectedEntry }) => {
     const filesystemEntry = findDescriptionLine({
       registeredCalls: registerWithConfig({}),
       toolName,
-      linePrefix: '- "ENAMETOOLONG: …" or another filesystem error',
+      linePrefix: "- filesystem error code, such as ENAMETOOLONG",
     })
-    expect(filesystemEntry).toBe(SHARED_FILESYSTEM_ENTRY)
+    expect(filesystemEntry).toBe(expectedEntry)
   })
+
+  it.each([{ toolName: TOOL_NAMES.VAULT_MOVE_NOTE }, { toolName: TOOL_NAMES.VAULT_MOVE_FILE }])(
+    "$toolName's search-index Errors entry says nothing was written",
+    ({ toolName }) => {
+      const indexEntry = findDescriptionLine({
+        registeredCalls: registerWithConfig({}),
+        toolName,
+        linePrefix: "- SqliteError",
+      })
+      expect(indexEntry).toBe(
+        "- SqliteError — the search index failed and nothing was written; the message says what to do.",
+      )
+    },
+  )
 
   it("vault_update_memory lists the memory folder's own failure with the owner's remedy", () => {
     const folderEntry = findDescriptionLine({
       registeredCalls: registerWithConfig({}),
       toolName: TOOL_NAMES.VAULT_UPDATE_MEMORY,
-      linePrefix: '- "cannot create memory folder',
+      linePrefix: "- cannot create memory folder",
     })
     expect(folderEntry).toBe(
-      '- "cannot create memory folder …" — a file, or the folder in another letter case, is in its place; ask the vault\'s owner to rename it',
+      "- cannot create memory folder — a file, or the folder in another letter case, is in its place; ask the vault's owner to rename it",
     )
   })
 
@@ -4874,13 +4976,13 @@ describe("DISABLED_TOOLS", () => {
       return findDescriptionLine({
         registeredCalls: registerWithConfig(env),
         toolName,
-        linePrefix: '- "move aborted: Obsidian Sync has not noticed',
+        linePrefix: "- move aborted: Obsidian Sync has not noticed",
       })
     }
 
     it("lists the Sync client's errors when the server runs one", () => {
       expect(findSyncErrorEntry({ OBSIDIAN_SYNC: "true" })).toBe(
-        '- "move aborted: Obsidian Sync has not noticed …" / "move aborted: cannot read Obsidian Sync\'s record …" (a case-only rename) — nothing was renamed; the message says what to do.',
+        "- move aborted: Obsidian Sync has not noticed, or its record cannot be read (a case-only rename) — nothing was renamed; the message says what to do.",
       )
     })
 
@@ -4948,31 +5050,30 @@ describe("DISABLED_TOOLS", () => {
   it.each([
     {
       toolName: TOOL_NAMES.VAULT_REPLACE_IN_NOTE,
-      startMarker: '- "text not found"',
-      endMarker: '\n- "absolute path',
+      startMarker: "- text not found",
+      endMarker: "\n- absolute",
       expectedEntry:
-        '- "text not found" — old_text does not appear in the note body; check old_text\'s letter case, spacing, and line breaks',
+        "- text not found in the note body — check old_text's letter case, spacing, and line breaks",
     },
     {
       toolName: TOOL_NAMES.VAULT_DELETE_SPAN,
-      startMarker: '- "start anchor not found"',
-      endMarker: '\n- "ambiguous',
+      startMarker: "- start or end anchor not found",
+      endMarker: "\n- ambiguous",
       expectedEntry:
-        '- "start anchor not found" / "end anchor not found" — no body line holds the fragment; check the fragment\'s letter case and spacing',
+        "- start or end anchor not found — check the fragment's letter case and spacing",
     },
     {
       toolName: TOOL_NAMES.VAULT_REPLACE_SPAN,
-      startMarker: '- "start anchor not found"',
-      endMarker: '\n- "ambiguous',
+      startMarker: "- start or end anchor not found",
+      endMarker: "\n- ambiguous",
       expectedEntry:
-        '- "start anchor not found" / "end anchor not found" — no body line holds the fragment; check the fragment\'s letter case and spacing',
+        "- start or end anchor not found — check the fragment's letter case and spacing",
     },
     {
       toolName: TOOL_NAMES.VAULT_INSERT_AT_ANCHOR,
-      startMarker: '- "anchor not found"',
-      endMarker: '\n- "ambiguous',
-      expectedEntry:
-        '- "anchor not found" — no body line holds the fragment; check the fragment\'s letter case and spacing',
+      startMarker: "- anchor not found",
+      endMarker: "\n- ambiguous",
+      expectedEntry: "- anchor not found — check the fragment's letter case and spacing",
     },
   ])(
     "$toolName's not-found entry keeps a remedy without vault_read_note",
@@ -4992,20 +5093,20 @@ describe("DISABLED_TOOLS", () => {
       label: "offers vault_replace_in_note while it is served",
       disabledTools: "",
       expectedEntry:
-        '- "ambiguous heading" — multiple headings match; use heading_level to disambiguate; if they share a level, rename one or use vault_replace_in_note to target by text content',
+        "- ambiguous heading — use heading_level to disambiguate; if they share a level, rename one or use vault_replace_in_note to target by text content",
     },
     {
       label: "still names a same-level remedy when vault_replace_in_note is disabled",
       disabledTools: "vault_replace_in_note",
       expectedEntry:
-        '- "ambiguous heading" — multiple headings match; use heading_level to disambiguate; if they share a level, rename one',
+        "- ambiguous heading — use heading_level to disambiguate; if they share a level, rename one",
     },
   ])("vault_patch_note's ambiguous-heading entry $label", ({ disabledTools, expectedEntry }) => {
     const ambiguousHeadingEntry = extractDescriptionSection({
       registeredCalls: registerWithConfig({ DISABLED_TOOLS: disabledTools }),
       toolName: TOOL_NAMES.VAULT_PATCH_NOTE,
-      startMarker: '- "ambiguous heading"',
-      endMarker: '\n- "operation',
+      startMarker: "- ambiguous heading",
+      endMarker: "\n- operation",
     })
     expect(ambiguousHeadingEntry).toBe(expectedEntry)
   })
@@ -5378,36 +5479,77 @@ describe("DISABLED_TOOLS", () => {
   it.each([
     {
       toolName: TOOL_NAMES.VAULT_PATCH_NOTE,
-      expectedEntry: '- "note not found" — path does not exist; check its spelling and letter case',
+      expectedEntry: "- note not found — check the path's spelling and letter case",
     },
     {
       toolName: TOOL_NAMES.VAULT_REPLACE_IN_NOTE,
-      expectedEntry: '- "note not found" — path does not exist; check its spelling and letter case',
+      expectedEntry: "- note not found — check the path's spelling and letter case",
     },
     {
       toolName: TOOL_NAMES.VAULT_DELETE_SPAN,
-      expectedEntry: '- "note not found" — check the path\'s spelling and letter case',
+      expectedEntry: "- note not found — check the path's spelling and letter case",
     },
     {
       toolName: TOOL_NAMES.VAULT_REPLACE_SPAN,
-      expectedEntry: '- "note not found" — check the path\'s spelling and letter case',
+      expectedEntry: "- note not found — check the path's spelling and letter case",
     },
     {
       toolName: TOOL_NAMES.VAULT_INSERT_AT_ANCHOR,
-      expectedEntry: '- "note not found" — check the path\'s spelling and letter case',
+      expectedEntry: "- note not found — check the path's spelling and letter case",
+    },
+    {
+      toolName: TOOL_NAMES.VAULT_READ_NOTE,
+      expectedEntry: "- note not found — check the path's spelling and letter case",
+    },
+    {
+      toolName: TOOL_NAMES.VAULT_MOVE_NOTE,
+      expectedEntry: "- note not found at old_path — check the path's spelling and letter case.",
+    },
+    {
+      toolName: TOOL_NAMES.VAULT_CREATE_TASK,
+      expectedEntry: "- note not found — check the path's spelling and letter case",
+    },
+    {
+      toolName: TOOL_NAMES.VAULT_UPDATE_TASK,
+      expectedEntry: "- note not found — check the path's spelling and letter case",
     },
   ])(
     "$toolName's note-not-found entry keeps a remedy without vault_list_notes",
     ({ toolName, expectedEntry }) => {
-      const noteNotFoundEntry = extractDescriptionSection({
+      const noteNotFoundEntry = findDescriptionLine({
         registeredCalls: registerWithConfig({ DISABLED_TOOLS: "vault_list_notes" }),
         toolName,
-        startMarker: '- "note not found"',
-        endMarker: '\n- "path must end in',
+        linePrefix: "- note not found",
       })
       expect(noteNotFoundEntry).toBe(expectedEntry)
     },
   )
+
+  it.each([
+    {
+      label: "sends the caller to vault_write_note while it is served",
+      disabledTools: "",
+      expectedEntry:
+        "- note not found — check the path, or create the note first with vault_write_note",
+    },
+    {
+      label: "sends the caller to vault_list_notes when vault_write_note is disabled",
+      disabledTools: "vault_write_note",
+      expectedEntry: "- note not found — verify path with vault_list_notes",
+    },
+    {
+      label: "keeps a remedy when both tools are disabled",
+      disabledTools: "vault_write_note,vault_list_notes",
+      expectedEntry: "- note not found — check the path's spelling and letter case",
+    },
+  ])("vault_update_properties' note-not-found entry $label", ({ disabledTools, expectedEntry }) => {
+    const noteNotFoundEntry = findDescriptionLine({
+      registeredCalls: registerWithConfig({ DISABLED_TOOLS: disabledTools }),
+      toolName: TOOL_NAMES.VAULT_UPDATE_PROPERTIES,
+      linePrefix: "- note not found",
+    })
+    expect(noteNotFoundEntry).toBe(expectedEntry)
+  })
 
   const PATCH_NOTE_SECTION_BOUNDARIES =
     '- A section spans from its heading to the next heading with the same or a smaller level number (or EOF), so it includes its child headings. Empty headings ("##" with no text) act as boundaries but cannot be targeted'

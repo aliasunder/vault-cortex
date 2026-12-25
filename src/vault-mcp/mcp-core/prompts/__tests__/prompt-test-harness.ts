@@ -6,37 +6,33 @@ import { DateTime } from "luxon"
 import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises"
 import { join, dirname } from "node:path"
 import { tmpdir } from "node:os"
-import type { z } from "zod"
+import { z } from "zod"
 import { registerPrompts } from "../../prompt-definitions.js"
 import { loadConfig } from "../../../config.js"
 import { createSearchIndex, type SearchIndex } from "../../../search/search-index.js"
-import type { McpServer } from "@modelcontextprotocol/server"
+import { McpServer } from "@modelcontextprotocol/server"
 import { logger, type Logger } from "../../../../logger.js"
 import { withBodyTags } from "../../../search/__tests__/body-tag-test-helpers.js"
+import {
+  isRegistrationCall,
+  type RegistrationCall,
+} from "../../__tests__/helpers/registration-call.js"
 import { stubSearchIndex } from "../../__tests__/helpers/stub-search-index.js"
 
 // ── Types ───────────────────────────────────────────────────────
 
-// A captured registerPrompt(name, config, handler) call. The handler arity
-// varies: vault-orientation is (requestContext) =>, the others are
-// (args, requestContext) =>.
-// Both params are optional so a single capture type covers both shapes.
 type PromptConfig = {
   title?: string
   description?: string
   argsSchema?: z.ZodObject
 }
-export type PromptResult = {
-  messages: Array<{ role: string; content: { type: string; text: string } }>
-}
-export type PromptRequestContext = { mcpReq: { id: string } }
-type PromptHandler = (
-  argsOrRequestContext?: Record<string, unknown> | PromptRequestContext,
-  requestContext?: PromptRequestContext,
-) => Promise<PromptResult>
-export type RegisterPromptCall = [name: string, config: PromptConfig, handler: PromptHandler]
 
-export const fakeRequestContext: PromptRequestContext = { mcpReq: { id: "1" } }
+// A captured registerPrompt(name, config, handler) call. The handler arity
+// varies: vault-orientation is (requestContext) =>, the others are
+// (args, requestContext) =>.
+type RegisterPromptCall = [name: string, config: PromptConfig, handler: RegistrationCall[2]]
+
+export const fakeRequestContext = { mcpReq: { id: "1" } }
 
 // ── Recording logger ────────────────────────────────────────────
 
@@ -93,21 +89,43 @@ const OPINIONS_MD = `---\ntitle: Opinions\ntype: profile\ntags:\n  - memory\n  -
 
 // ── Harnesses ───────────────────────────────────────────────────
 
-/** Registers the prompts against a stub server, capturing the calls.
+const hasZodArgsSchema = (config: {
+  argsSchema?: unknown
+}): config is Pick<PromptConfig, "argsSchema"> => {
+  return config.argsSchema === undefined || config.argsSchema instanceof z.ZodObject
+}
+
+/** Registers every prompt on a real SDK server and returns the registerPrompt
+ *  calls it received, so a test reads each prompt's config and handler. */
+const registerPromptsCaptured = (
+  params: Omit<Parameters<typeof registerPrompts>[0], "server">,
+): RegisterPromptCall[] => {
+  const server = new McpServer({ name: "prompt-definitions-test", version: "0.0.0" })
+  const registerPromptSpy = vi.spyOn(server, "registerPrompt")
+  registerPrompts({ ...params, server })
+
+  return registerPromptSpy.mock.calls.map((call) => {
+    if (!isRegistrationCall(call)) {
+      throw new Error("registerPrompt was called with an unexpected shape")
+    }
+    const [name, config, handler] = call
+
+    if (!hasZodArgsSchema(config)) {
+      throw new Error(`prompt ${name}'s argsSchema is not a z.object()`)
+    }
+    return [name, config, handler]
+  })
+}
+
+/** Registers the prompts with dummy context, capturing the calls.
  *  No vault or index access happens at registration time, so dummies suffice. */
 export const captureRegistration = (config = loadConfig({})): RegisterPromptCall[] => {
-  const calls: RegisterPromptCall[] = []
-  const server = {
-    registerPrompt: vi.fn((...args: unknown[]) => calls.push(args as RegisterPromptCall)),
-  }
-  registerPrompts({
-    server: server as unknown as McpServer,
+  return registerPromptsCaptured({
     vaultPath: "/test-vault",
     search: stubSearchIndex(),
     logger,
     config,
   })
-  return calls
 }
 
 /** Builds a temp vault with fixture notes + memory files, a real in-memory
@@ -162,17 +180,7 @@ export const setupVault = async (
     await writeFile(join(memoryDirPath, "Opinions.md"), OPINIONS_MD, "utf8")
   }
 
-  const calls: RegisterPromptCall[] = []
-  const server = {
-    registerPrompt: vi.fn((...args: unknown[]) => calls.push(args as RegisterPromptCall)),
-  }
-  registerPrompts({
-    server: server as unknown as McpServer,
-    vaultPath: vault,
-    search,
-    logger: log,
-    config,
-  })
+  const calls = registerPromptsCaptured({ vaultPath: vault, search, logger: log, config })
 
   return { vault, search, calls }
 }
@@ -247,18 +255,7 @@ export const registerWithSearch = (
   log: Logger = logger,
   config: ReturnType<typeof loadConfig> = loadConfig({}),
 ): RegisterPromptCall[] => {
-  const calls: RegisterPromptCall[] = []
-  const server = {
-    registerPrompt: vi.fn((...args: unknown[]) => calls.push(args as RegisterPromptCall)),
-  }
-  registerPrompts({
-    server: server as unknown as McpServer,
-    vaultPath,
-    search,
-    logger: log,
-    config,
-  })
-  return calls
+  return registerPromptsCaptured({ vaultPath, search, logger: log, config })
 }
 
 export const findCall = (calls: RegisterPromptCall[], name: string): RegisterPromptCall =>
@@ -267,8 +264,13 @@ export const findCall = (calls: RegisterPromptCall[], name: string): RegisterPro
     throw new Error(`prompt not registered: ${name}`)
   })()
 
-export const textOf = (result: PromptResult): string => {
-  const first = result.messages[0]
+/** The part of a prompt result that textOf reads. */
+const promptTextSchema = z.object({
+  messages: z.array(z.object({ content: z.object({ text: z.string() }) })),
+})
+
+export const textOf = (result: unknown): string => {
+  const first = promptTextSchema.parse(result).messages[0]
 
   if (!first) throw new Error("prompt returned no messages")
   return first.content.text

@@ -1,0 +1,227 @@
+[
+  {
+    "label": "a bold line above an empty bullet with a space after its hyphen",
+    "input": "## Meeting\n\n**Attendees**: \n- \n\nNotes here.\n",
+    "headings": ["## Meeting"]
+  },
+  {
+    "label": "a rule with a trailing space below a line of text",
+    "input": "Title\n--- \n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "equals signs with a trailing tab",
+    "input": "Title\n===\t\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a rule indented by one space",
+    "input": "Title\n ---\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "equals signs indented by three spaces",
+    "input": "Title\n   ===\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a bare rule",
+    "input": "Title\n---\n\n## Next\n",
+    "headings": ["## Title", "## Next"]
+  },
+  {
+    "label": "bare equals signs",
+    "input": "Title\n===\n\n## Next\n",
+    "headings": ["# Title", "## Next"]
+  },
+  {
+    "label": "a single bare hyphen",
+    "input": "Title\n-\n\n## Next\n",
+    "headings": ["## Title", "## Next"]
+  },
+  {
+    "label": "a single bare equals sign",
+    "input": "Title\n=\n\n## Next\n",
+    "headings": ["# Title", "## Next"]
+  },
+  {
+    "label": "heading text with spaces around it above a bare rule",
+    "input": "  Title  \n---\n",
+    "headings": ["## Title"]
+  },
+  {
+    "label": "a lone equals sign in a formula",
+    "input": "## Energy\n$$\nE\n=\nmc^2\n$$\n\n## Next\n",
+    "headings": ["## Energy", "## Next"]
+  },
+  {
+    "label": "a lone hyphen in a formula",
+    "input": "$$\na\n-\nb\n$$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a formula that starts on its opening line",
+    "input": "$$ E\n=\nmc^2\n$$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a formula between longer runs of dollar signs, with a shorter run inside",
+    "input": "$$$\nE\n$$\nF\n=\nm\n$$$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a formula with an equals sign and a hyphen, each on its own line",
+    "input": "$$\na\n=\nb\n-\nc\n$$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a formula with an equals sign right above a longer row of hyphens",
+    "input": "$$\na\n=\n---\nb\n$$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a formula closed by a longer run of dollar signs",
+    "input": "$$\nE\n=\nmc^2\n$$$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a formula closed at the end of a line of text",
+    "input": "$$\nE\n=\nmc^2 $$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a formula whose closing line has trailing spaces",
+    "input": "$$\nE\n=\nmc^2\n$$  \n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a formula between $$ lines indented by three spaces",
+    "input": "   $$\nE\n=\nmc^2\n   $$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a heading above a single equals sign, below a $$ indented by four spaces",
+    "input": "    $$\nE\n=\nmc^2\n    $$\n\n## Next\n",
+    "headings": ["# E", "## Next"]
+  },
+  {
+    "label": "a formula right below a list item",
+    "input": "- item\n$$\nE\n=\nmc^2\n$$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "an indented formula in a list item",
+    "input": "- item\n\n  $$\n  E\n  =\n  mc^2\n  $$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a formula in a center tag",
+    "input": "<center>\n$$\nE\n=\nmc^2\n$$\n</center>\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a rule right below a formula",
+    "input": "## Energy\n\n$$\nE = mc^2\n$$\n---\nNotes.\n\n## Next\n",
+    "headings": ["## Energy", "## Next"]
+  },
+  {
+    "label": "a rule right below a formula with a blank line in it",
+    "input": "## Energy\n\n$$\nE = mc^2\n\nF = ma\n$$\n---\nNotes.\n\n## Next\n",
+    "headings": ["## Energy", "## Next"]
+  },
+  {
+    "label": "a rule right below a formula in a numbered list",
+    "input": "1. Energy\n\n    $$\n    E = mc^2\n    $$\n---\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a rule right below a formula whose closing line has trailing spaces",
+    "input": "$$\nE = mc^2\n$$  \n---\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a rule below a single dollar sign",
+    "input": "$\n---\n\n## Next\n",
+    "headings": ["## $", "## Next"]
+  },
+  {
+    "label": "a lone equals sign right below a formula",
+    "input": "$$\nE\n$$\n=\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a rule right below a formula's opening line",
+    "input": "$$\n---\nE\n$$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a rule right below a formula between longer runs of dollar signs",
+    "input": "$$$\nE = mc^2\n$$$\n---\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a rule right below a formula indented by a tab in a list",
+    "input": "- Energy\n\n\t$$\n\tE = mc^2\n\t$$\n---\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a rule right below a formula's opening line with a tab after it",
+    "input": "$$\t\n---\nE\n$$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a rule right below a formula indented by three spaces",
+    "input": "$$\nE = mc^2\n   $$\n---\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a rule right below an indented code line",
+    "input": "Intro\n\n    Draft notes\n---\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "equals signs right below a code line indented by a tab",
+    "input": "Intro\n\n\tDraft notes\n===\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a rule right below indented text in a list item",
+    "input": "- item\n\n    Title\n---\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a rule right below text indented by three spaces",
+    "input": "Intro\n\n   Title\n---\n\n## Next\n",
+    "headings": ["## Title", "## Next"]
+  },
+  {
+    "label": "a rule right below text indented by a space and a tab",
+    "input": "Intro\n\n \tTitle\n---\n\n## Next\n",
+    "headings": ["## Title", "## Next"]
+  },
+  {
+    "label": "a rule right below text indented by three spaces and a tab",
+    "input": "Intro\n\n   \tTitle\n---\n\n## Next\n",
+    "headings": ["## Title", "## Next"]
+  },
+  {
+    "label": "a rule right below dollar signs indented by a space and a tab",
+    "input": "Intro\n\n \t$$\n---\n\n## Next\n",
+    "headings": ["## $$", "## Next"]
+  },
+  {
+    "label": "a heading above a single hyphen, right below a formula",
+    "input": "$$\nE\n=\nmc^2\n$$\nTitle\n-\n\n## Next\n",
+    "headings": ["## Title", "## Next"]
+  },
+  {
+    "label": "a heading above a single hyphen between two formulas",
+    "input": "$$\na\n$$\nTitle\n-\n$$\nb\n$$\n\n## Next\n",
+    "headings": ["## Title", "## Next"]
+  },
+  {
+    "label": "a lone hyphen between inline math and a formula",
+    "input": "$$ x $$\n-\n$$\ny\n$$\n",
+    "headings": ["## $$ x $$"]
+  }
+]
