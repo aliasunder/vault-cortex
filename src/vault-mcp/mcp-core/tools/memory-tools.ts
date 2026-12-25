@@ -467,10 +467,7 @@ Example: vault_delete_memory({ file: "Routines", section: "Daily/weekly rhythm (
 When to use: Removing an entry that was wrong when it was written. Memory files are append-only by default, so do NOT delete to reflect a change: append the new state${whenToolEnabledText("vault_update_memory", " via vault_update_memory")} instead. The exception is a file whose properties declare \`entry-policy: living\`${whenToolEnabledText("vault_list_memory_files", " (check via vault_list_memory_files)")} — a current-state file where deleting an expired entry is the intended maintenance.${whenToolEnabledText("vault_get_memory", " Call vault_get_memory(file, section) first to see exact entry text for matching.")}
 ${whenToolEnabledText("vault_delete_note", `Prefer vault_delete_note for deleting whole notes${deleteNoteProtectedPathsClause}.\n`)}
 Parameters:
-- date + entry together pick the bullet line within the given section; identical copies make the match ambiguous. The entry text matches the bullet's first line only.
-- section scopes the match — an identical entry under a different heading is not found.
-
-Behavior: The delete also removes the lines that continue the matched entry.
+- date + entry match one bullet's first line in the section; the delete also removes its continuation lines.
 
 Errors:
 - memory file not found — ${memoryFileNotFoundRemedy}.
@@ -479,6 +476,7 @@ ${MEMORY_FILE_NAME_ERROR_ENTRY}
 ${sectionNotFoundErrorEntry}
 - no entry matching — ${entryNotFoundRemedy}.
 - ambiguous, N entries match — remove the extra copy with ${whenToolEnabledText("vault_delete_span", "vault_delete_span (first_match: true) or ")}a manual edit, then retry.
+- code or a comment in the entry holds another entry or section — close an open code block where its code ends, at its opening fence's indent, and retry; otherwise remove only the entry's lines with ${isToolEnabled("vault_replace_in_note") ? "vault_replace_in_note" : "a manual edit"}.
 - refusing memory write, would shrink content — the delete would remove more than half the file; ${whenToolEnabledText("vault_get_memory", "re-read it with vault_get_memory, and ")}remove an entry that really is that large with ${whenToolEnabledText("vault_delete_span", "vault_delete_span or ")}a manual edit.
 ${memoryFileReadErrorEntry}
 ${FILESYSTEM_ERROR_ENTRY}
