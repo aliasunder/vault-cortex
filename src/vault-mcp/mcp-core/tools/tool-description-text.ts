@@ -1,15 +1,17 @@
-/** Text that two or more tools render into their descriptions at
- *  registration: the sentences and Errors entries they state word for word,
- *  and the builders (`describe*`) for text that depends on the config or the
- *  enabled tool set. Nothing here runs per call; the text a handler returns is
- *  in tool-helpers.ts. tool-definitions.test.ts fails when a sibling's copy
- *  drifts. */
+/** Description text that two or more tool groups state in the same words: the
+ *  rules that hold server-wide (path safety, filesystem and index failures, the
+ *  note write lock, what a retried write does) and what sibling tools in
+ *  different groups share. Text only one group states stays in that group's
+ *  module. `formatServedSentencesLine` joins sentences that depend on the
+ *  enabled tool set. All of it is built at registration; the text a handler
+ *  returns per call is in tool-helpers.ts. tool-definitions.test.ts fails when
+ *  a sibling's copy drifts. */
 
 import type { VaultConfig } from "../../config.js"
 import type { ToolAvailability } from "../utils/tool-availability.js"
 import { DEFAULT_DAILY_NOTES_FOLDER } from "../../vault-operations/daily-notes.js"
 import { MAX_LISTED_HEADINGS } from "../../obsidian-markdown/headings.js"
-import { getExtensionsOfKind, type FileKind } from "../../obsidian-markdown/file-kinds.js"
+import { getExtensionsOfKind } from "../../obsidian-markdown/file-kinds.js"
 
 /** Sentences, any of them "" when gated off, as one line that starts with a
  *  line break. Empty sentences drop out before the join, so none leaves a
@@ -20,58 +22,21 @@ export const formatServedSentencesLine = (gatedSentences: readonly string[]): st
   return servedSentences ? `\n${servedSentences}` : ""
 }
 
-/** A file kind's extensions as the tool text writes them (".html/.htm"), read
- *  from the file-kind map so the text follows it when a type is added. */
-export const formatExtensionsOfKind = (kind: FileKind): string =>
-  getExtensionsOfKind(kind).join("/")
-
 /** The file kinds vault_search indexes by content; every other file is found by
  *  its name only. vault_search, vault_read_file and vault_list_files all name
  *  them through this one phrase, so their descriptions cannot list different
  *  kinds. The text kind is named by its extensions alone, because the file
  *  tools call any UTF-8 file a text file, and search reads the content of only
  *  these extensions. */
-export const SEARCHED_FILE_KINDS_TEXT = `canvases, PDFs, HTML pages (${formatExtensionsOfKind("html")}, visible text), SVG text, scripts (${formatExtensionsOfKind("script")}), and ${formatExtensionsOfKind("text")} files`
-
-/** The save rules every body-editing tool opens with. A properties-block
- *  CRLF that follows a raw CR is kept as it is, so the sentence covers the
- *  body only. */
-export const EDIT_SAVE_RULES_SENTENCE =
-  "Properties are kept as written, and body line breaks are saved as LF."
+export const SEARCHED_FILE_KINDS_TEXT = `canvases, PDFs, HTML pages (${getExtensionsOfKind("html").join("/")}, visible text), SVG text, scripts (${getExtensionsOfKind("script").join("/")}), and ${getExtensionsOfKind("text").join("/")} files`
 
 /** The clause every non-idempotent note write ends its repeat sentence with. */
 export const RETRY_REREAD_CLAUSE =
   "so after a timeout or lost response, re-read the note before retrying"
 
-/** How the patcher closes the gap a deleted line leaves. No full stop: a
- *  text edit that empties a line keeps that line, so vault_replace_in_note
- *  adds "and by at least one", while a whole-line delete does not. */
-export const BLANK_LINES_NEVER_DOUBLE_CLAUSE =
-  "blank lines never double: the text above and below ends up separated by the wider of the two runs of empty lines that stood there"
-
-/** The same rule at the note's end, where no text follows the gap. */
-export const NOTE_END_BLANK_LINES_SENTENCE =
-  'At the note\'s end, where no text follows, the run of empty lines above is kept one line shorter ("A\\n\\nB\\n" without "B" → "A\\n").'
-
-/** What counts as an empty line for the blank-line rules. */
-export const WHITESPACE_ONLY_LINE_CLAUSE =
-  "line holding only spaces or tabs counts as text, not as an empty line"
-
-/** The index-lag sentence the search tools' Behavior sections open with. */
-export const INDEX_LAG_LEAD = "Results can lag a file change by a few seconds"
-
-/** How an index-backed folder input scopes its matches. The filesystem
- *  listing tools match case-sensitively, so they state their own rule. */
-export const INDEX_FOLDER_SCOPE_CLAUSE =
-  'a whole folder, subfolders included: "Projects" covers "Projects/Archive" but not "ProjectsOld/", ignoring ASCII letter case'
-
 /** The end of a missing-heading Errors entry, after "the message lists
  *  <headings>;": how the message shortens a long note's list. */
 export const HEADING_LIST_CAP_CLAUSE = `past ${MAX_LISTED_HEADINGS}, only the first ${MAX_LISTED_HEADINGS}, marked "(first ${MAX_LISTED_HEADINGS} of N)"`
-
-/** What a limit on an index-backed listing never tells the caller. */
-export const LIMIT_TRUNCATION_CLAUSE =
-  "nothing in the response signals truncation; raise limit for more"
 
 /** The Errors entry of every tool whose write can leave `---` lines at the
  *  top of a note with no properties. The error carries the ways around it. */
@@ -124,12 +89,6 @@ export const INDEX_ERROR_ENTRY =
  *  those parsers, so only the engine itself can fail. */
 export const INDEX_ENGINE_ERROR_ENTRY =
   "- SqliteError — the index failed, not the call; the message says what to do"
-
-/** The result shape the five tools that return note metadata share. The
- *  tags clause names the tools that edit each tag field, so it is passed in. */
-export const describeNoteMetadataResult = (tagsFieldsText: string): string => {
-  return `JSON array of note metadata: path, title (the title property; file name without .md when missing or not text), ${tagsFieldsText}, related ([] when missing), folder (top-level, "" at the root), type (null when missing or not text), created (null when missing or not an ISO date), modified (ISO 8601 file time), bytes (on-disk size), and when present leading_callout (the opening callout, { type, title, body }) and additional_properties (every property but title, type, created, related and tags).`
-}
 
 // Text that depends on the server's config: built once at registration, so it
 // names defaults and the tools that show the values in use.

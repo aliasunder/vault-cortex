@@ -13,6 +13,7 @@ import {
 import { resolveDeleteOptions } from "../../vault-operations/delete-options.js"
 import { mover } from "../../vault-operations/mover.js"
 import type { FittedImage } from "../../../utils/fit-image-to-byte-budget.js"
+import { getExtensionsOfKind } from "../../obsidian-markdown/file-kinds.js"
 import { TOOL_NAMES } from "../tool-registry.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import type { UploadLink } from "../../uploads/upload-links.js"
@@ -29,7 +30,6 @@ import {
   describeProtectedPaths,
   FILESYSTEM_ERROR_ENTRY,
   FOLDER_LETTER_CASE_ERROR_ENTRY,
-  formatExtensionsOfKind,
   GLOB_TIMEOUT_ERROR_ENTRY,
   LISTING_FILESYSTEM_ERROR_ENTRY,
   PATH_SAFETY_ERROR_ENTRY,
@@ -168,7 +168,7 @@ export const registerAssetTools = ({
     TOOL_NAMES.VAULT_SEARCH_BY_FOLDER,
     TOOL_NAMES.VAULT_SEARCH,
   ].every(isToolEnabled)
-  const imageExtensions = formatExtensionsOfKind("image")
+  const imageExtensions = getExtensionsOfKind("image").join("/")
   const listFilesContrastSentence = noteDiscoveryToolsServed
     ? ` vault_list_notes and vault_search_by_folder cover only markdown notes; vault_search finds files by the words in their names and reads the content of ${SEARCHED_FILE_KINDS_TEXT}. List files here by folder, extension or glob.`
     : " This is the discovery surface for every file that is not a markdown note."

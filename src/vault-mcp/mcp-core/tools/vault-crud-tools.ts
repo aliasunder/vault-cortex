@@ -23,18 +23,14 @@ import {
   toolInputErrorResult,
 } from "./tool-helpers.js"
 import {
-  BLANK_LINES_NEVER_DOUBLE_CLAUSE,
   CONCURRENT_WRITE_RETRY_ERROR_ENTRY,
   CONTENT_CONTROL_CHARACTER_ERROR_ENTRY,
-  EDIT_SAVE_RULES_SENTENCE,
   FILESYSTEM_ERROR_ENTRY,
   FOLDER_LETTER_CASE_ERROR_ENTRY,
   GLOB_TIMEOUT_ERROR_ENTRY,
   HEADING_LIST_CAP_CLAUSE,
   LISTING_FILESYSTEM_ERROR_ENTRY,
-  NOTE_END_BLANK_LINES_SENTENCE,
   RETRY_REREAD_CLAUSE,
-  WHITESPACE_ONLY_LINE_CLAUSE,
   describeDailyNotesConfigErrorEntry,
   describeLetterCaseSyncErrorEntry,
   describeProtectedPaths,
@@ -43,6 +39,26 @@ import {
   OPENING_BLOCK_ERROR_ENTRY,
   PATH_SAFETY_ERROR_ENTRY,
 } from "./tool-description-text.js"
+
+/** The save rules every body-editing tool opens with. A properties-block
+ *  CRLF that follows a raw CR is kept as it is, so the sentence covers the
+ *  body only. */
+const EDIT_SAVE_RULES_SENTENCE =
+  "Properties are kept as written, and body line breaks are saved as LF."
+
+/** How the patcher closes the gap a deleted line leaves. No full stop: a
+ *  text edit that empties a line keeps that line, so vault_replace_in_note
+ *  adds "and by at least one", while a whole-line delete does not. */
+const BLANK_LINES_NEVER_DOUBLE_CLAUSE =
+  "blank lines never double: the text above and below ends up separated by the wider of the two runs of empty lines that stood there"
+
+/** The same rule at the note's end, where no text follows the gap. */
+const NOTE_END_BLANK_LINES_SENTENCE =
+  'At the note\'s end, where no text follows, the run of empty lines above is kept one line shorter ("A\\n\\nB\\n" without "B" → "A\\n").'
+
+/** What counts as an empty line for the blank-line rules. */
+const WHITESPACE_ONLY_LINE_CLAUSE =
+  "line holding only spaces or tabs counts as text, not as an empty line"
 
 // Errors entries that two or more of this module's tools share word for word.
 const HEADING_NOT_FOUND_ERROR_ENTRY = `- heading not found — the message lists the available headings; ${HEADING_LIST_CAP_CLAUSE}`

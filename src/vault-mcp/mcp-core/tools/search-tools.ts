@@ -15,15 +15,28 @@ import { DEEP_MATCH_MAX_TOKEN_GAP, SEARCH_LEG_ROW_CAP } from "../../search/hybri
 import { assertLinkQueryPath } from "../../search/search-queries.js"
 import { createStrictInputObject, dateFilterSchema, formatNoteMetadata } from "./tool-helpers.js"
 import {
-  describeNoteMetadataResult,
   formatServedSentencesLine,
   INDEX_ENGINE_ERROR_ENTRY,
   INDEX_ERROR_ENTRY,
-  INDEX_FOLDER_SCOPE_CLAUSE,
-  INDEX_LAG_LEAD,
-  LIMIT_TRUNCATION_CLAUSE,
   SEARCHED_FILE_KINDS_TEXT,
 } from "./tool-description-text.js"
+
+/** The index-lag sentence the search tools' Behavior sections open with. */
+const INDEX_LAG_LEAD = "Results can lag a file change by a few seconds"
+
+/** How an index-backed folder input scopes its matches. The filesystem
+ *  listing tools match case-sensitively, so they state their own rule. */
+const INDEX_FOLDER_SCOPE_CLAUSE =
+  'a whole folder, subfolders included: "Projects" covers "Projects/Archive" but not "ProjectsOld/", ignoring ASCII letter case'
+
+/** What a limit on an index-backed listing never tells the caller. */
+const LIMIT_TRUNCATION_CLAUSE = "nothing in the response signals truncation; raise limit for more"
+
+/** The result shape the five tools that return note metadata share. The
+ *  tags clause names the tools that edit each tag field, so it is passed in. */
+const describeNoteMetadataResult = (tagsFieldsText: string): string => {
+  return `JSON array of note metadata: path, title (the title property; file name without .md when missing or not text), ${tagsFieldsText}, related ([] when missing), folder (top-level, "" at the root), type (null when missing or not text), created (null when missing or not an ISO date), modified (ISO 8601 file time), bytes (on-disk size), and when present leading_callout (the opening callout, { type, title, body }) and additional_properties (every property but title, type, created, related and tags).`
+}
 
 /** The link-graph tools accept a canvas as well as a note. */
 const LINK_GRAPH_EXTENSION_ERROR_ENTRY = "- path must end in .md or .canvas — add the extension"
