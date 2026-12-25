@@ -1,14 +1,16 @@
 import { describe, it, expect, onTestFinished, vi } from "vitest"
-import { mkdtemp, rm, writeFile, readFile, mkdir } from "node:fs/promises"
+import { writeFile, readFile, mkdir } from "node:fs/promises"
 import { join } from "node:path"
-import { tmpdir } from "node:os"
 import { DateTime } from "luxon"
 
 // Pass-through spies, so a test can stub the identity reads the path walk
 // makes (helpers/stub-entry-identity.ts) and see which files were read
 vi.mock("node:fs/promises", { spy: true })
 import { taskMutations } from "../task-mutations.js"
+import { captureRejection } from "./helpers/capture-rejection.js"
+import { createTempVault } from "./helpers/create-temp-vault.js"
 import { stubLstatAliases } from "./helpers/stub-entry-identity.js"
+import { writeTasksPluginConfig } from "./helpers/write-tasks-plugin-config.js"
 import * as lineParsers from "../../obsidian-markdown/lines.js"
 import {
   DEFAULT_STATUS_REGISTRY,
@@ -19,11 +21,7 @@ import { logger } from "../../../logger.js"
 
 // ── Helpers ─────────────────────────────────────────────────────
 
-const createVault = async (): Promise<string> => {
-  const vaultPath = await mkdtemp(join(tmpdir(), "task-mutations-test-"))
-  onTestFinished(async () => rm(vaultPath, { recursive: true }))
-  return vaultPath
-}
+const createVault = (): Promise<string> => createTempVault("task-mutations-test-")
 
 const writeTestNote = async (
   vaultPath: string,
@@ -5475,18 +5473,6 @@ kanban-plugin: board
 
 // ── Recurring-task completion ───────────────────────────────────
 
-/** Writes the Tasks plugin's data.json, which every task write reads for the
- *  format and date toggles. Its status settings never reach a write — the
- *  registry is a call param. */
-const writeTasksPluginConfig = async (
-  vaultPath: string,
-  config: Record<string, unknown>,
-): Promise<void> => {
-  const pluginDir = join(vaultPath, ".obsidian", "plugins", "obsidian-tasks-plugin")
-  await mkdir(pluginDir, { recursive: true })
-  await writeFile(join(pluginDir, "data.json"), JSON.stringify(config), "utf8")
-}
-
 const RECURRING_NOTE = `---
 title: Tasks
 ---
@@ -10269,16 +10255,6 @@ title: Plan
     )
   })
 })
-
-/** Awaits a call that must reject and returns what it rejected with. */
-const captureRejection = async (pending: Promise<unknown>): Promise<unknown> => {
-  try {
-    await pending
-  } catch (error) {
-    return error
-  }
-  throw new Error("expected the call to reject, but it resolved")
-}
 
 /** Written as a code point so no invisible literal hides in the source. */
 const BOM = String.fromCharCode(0xfeff)

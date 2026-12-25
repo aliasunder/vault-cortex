@@ -39,6 +39,7 @@ import {
 } from "../../vault-mcp/obsidian-markdown/__tests__/pdf-fixture.js"
 import { tempDiskIgnoresLetterCase } from "../helpers/temp-disk-ignores-letter-case.js"
 import { createSyncClientDb } from "../helpers/sync-client-db.js"
+import { jsonParseFailureMessage } from "../helpers/json-parse-failure-message.js"
 import { runsAsRoot } from "../runs-as-root.js"
 import { MALFORMED_GIF_BYTES, ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
 
@@ -3849,6 +3850,8 @@ describe("vault_write_file refusals", () => {
       label: "a .json file that is not JSON",
       path: "Scratch/broken.json",
       content: "{",
+      // The server runs on the same Node as the test process, so both get the
+      // same wording from JSON.parse
       message: () => `invalid JSON: ${jsonParseFailureMessage("{")}`,
     },
     {
@@ -5564,18 +5567,6 @@ const parseLogEntries = (stdout: string): Record<string, unknown>[] => {
     .split("\n")
     .filter((line) => line.startsWith("{"))
     .map((line): Record<string, unknown> => JSON.parse(line))
-}
-
-/** The message JSON.parse throws for `malformedJson`. Its wording varies by
- *  engine version, so the test reads it from the engine. The server runs on
- *  the same Node as the test process, so both get the same wording. */
-const jsonParseFailureMessage = (malformedJson: string): string => {
-  try {
-    JSON.parse(malformedJson)
-  } catch (error) {
-    if (error instanceof SyntaxError) return error.message
-  }
-  throw new Error("expected JSON.parse to throw a SyntaxError")
 }
 
 describe("cannot read trash config", () => {

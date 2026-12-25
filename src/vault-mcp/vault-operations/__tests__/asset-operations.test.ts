@@ -1,17 +1,6 @@
 import { describe, it, expect, vi, beforeEach, onTestFinished } from "vitest"
-import {
-  link,
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  readlink,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises"
+import { link, mkdir, readFile, readdir, readlink, rm, symlink, writeFile } from "node:fs/promises"
 import { createHash } from "node:crypto"
-import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import sharp from "sharp"
 import {
@@ -33,6 +22,7 @@ vi.mock("../../../utils/fs.js", { spy: true })
 // Pass-through spies too, so a test can stub the identity reads the path walk
 // makes (helpers/stub-entry-identity.ts)
 vi.mock("node:fs/promises", { spy: true })
+import { createTempVault } from "./helpers/create-temp-vault.js"
 import { stubFolderListing, stubLstatAliases } from "./helpers/stub-entry-identity.js"
 
 import { atomicWriteFileExclusive, vaultFs } from "../vault-filesystem.js"
@@ -1221,13 +1211,7 @@ const actualFs =
 const mockedReadFileBytePrefixOrNull = vi.mocked(readFileBytePrefixOrNull)
 const mockedStatOrNull = vi.mocked(statOrNull)
 
-const makeTempVault = async (): Promise<string> => {
-  const vaultPath = await mkdtemp(join(tmpdir(), "asset-write-test-"))
-  onTestFinished(async () => {
-    await rm(vaultPath, { recursive: true, force: true })
-  })
-  return vaultPath
-}
+const makeTempVault = (): Promise<string> => createTempVault("asset-write-test-")
 
 /** Bytes that hold a NUL inside the read side's 8,000-byte binary window. */
 const BINARY_BYTES = Buffer.from([0x89, 0x50, 0x00, 0x01, 0x02])
