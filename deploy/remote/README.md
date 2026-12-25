@@ -1069,12 +1069,14 @@ the page again.
 the lines above it show an "HTTP Error 5xx" or a network error, Obsidian couldn't
 be reached, and the container retries on its own. Otherwise Obsidian rejected
 your `OBSIDIAN_AUTH_TOKEN`: get a new one as step 3 of **Manual setup** under
-[Setup](#setup) shows, set it in `.env`, and re-create the container.
+[Setup](#setup) shows, set it in `.env`, and re-create the container (see
+**Changed `.env`?** under [Restart](#restart)).
 
 **"ob sync-setup failed" in `docker logs`, and the container stops.** In `.env`,
 check that `VAULT_NAME` matches the vault's name in Obsidian exactly (it is
 case-sensitive) and, for a vault with end-to-end encryption, that
-`VAULT_PASSWORD` is its encryption password. Then re-create the container.
+`VAULT_PASSWORD` is its encryption password. Then re-create the container (see
+**Changed `.env`?** under [Restart](#restart)).
 
 **"VAULT_NAME is not set" in `docker logs`, and the container stops.** The
 container needs your vault name to know which vault to sync. This guide's
