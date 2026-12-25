@@ -31,8 +31,8 @@ const LINK_SYNTAX_CHARACTERS = ["#", "^", "[", "]", "|"] as const
  *  - A character the source path already holds is let through. A path that holds
  *    one is already limited, whichever of its names has it, so a move or a
  *    rename makes it no worse.
- *  - Control characters are judged first, so the colon's message never prints
- *    one from the name it quotes.
+ *  - Control characters are judged first, because the colon's message quotes the
+ *    name.
  *  - The messages take a filesystem error's form, which the path tools' "another
  *    filesystem error" entry covers. */
 export const assertNewNameCharactersAllowed = ({ newNames, sourcePath = "" }: NewNames): void => {
