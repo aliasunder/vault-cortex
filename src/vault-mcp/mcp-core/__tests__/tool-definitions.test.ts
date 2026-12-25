@@ -2611,6 +2611,37 @@ describe("vault_search_by_tag handler", () => {
   })
 })
 
+describe("vault_list_tags handler", () => {
+  it("returns the 20 best matches for a query that fits more tags", async () => {
+    const searchIndex = createSearchIndex(":memory:")
+    const tagNames = Array.from({ length: 25 }, (_, tagNumber) => {
+      return `tag-${String(tagNumber).padStart(2, "0")}`
+    })
+    searchIndex.upsertNote(
+      withBodyTags({
+        filePath: "a.md",
+        rawContent: `---\ntags: [${tagNames.join(", ")}]\n---\n`,
+        fileStat: { mtimeMs: 1000, size: 100 },
+      }),
+      logger,
+    )
+    const listTagsCall = registerWithConfig({}, { search: searchIndex }).find(
+      ([toolName]) => toolName === TOOL_NAMES.VAULT_LIST_TAGS,
+    )
+
+    if (!listTagsCall) throw new Error("vault_list_tags not registered")
+
+    const result = toToolResult(
+      await listTagsCall[2]({ query: "tag" }, { mcpReq: { id: "tags-request" } }),
+    )
+
+    expect(result.isError).toBeUndefined()
+    expect(JSON.parse(requireTextContent(result))).toEqual(
+      tagNames.slice(0, 20).map((tag) => ({ tag, count: 1 })),
+    )
+  })
+})
+
 describe("vault_find_orphans live folder defaults", () => {
   const setupOrphans = async (
     options: {
