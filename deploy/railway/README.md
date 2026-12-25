@@ -327,16 +327,19 @@ Volume size is changed from the volume's settings on the project canvas
 **The setup page shows an error after signing in.** The page tells you
 what went wrong:
 
-- _login was rejected_ — wrong email, password, or two-factor code. Try
-  again on the same page.
-- _Vault "X" was not found_ — the vault name doesn't match Obsidian Sync
-  exactly (it is case-sensitive). Fix `VAULT_NAME` under the service's
+- **Wrong email, password or two-factor code:** try again on the same page.
+- **"There is no vault named …":** `VAULT_NAME` doesn't match a vault in your
+  Obsidian account exactly (it is case-sensitive). The page lists the account's
+  vaults. Fix `VAULT_NAME` under the service's
   **Variables** tab and apply the staged change — Railway redeploys with it.
-- _Vault password required_ — the vault is end-to-end encrypted and
-  `VAULT_PASSWORD` is missing. Add it under **Variables** and apply the
-  staged change.
-- _Wrong vault key_ — the vault password is incorrect. Fix
-  `VAULT_PASSWORD` under **Variables** and apply the staged change.
+- **"… is end-to-end encrypted, and `VAULT_PASSWORD` is not set":** add the
+  vault's encryption password as `VAULT_PASSWORD` under **Variables** and apply
+  the staged change.
+- **"Obsidian did not accept `VAULT_PASSWORD`":** the encryption password is
+  wrong. Fix `VAULT_PASSWORD` under **Variables** and apply the staged change.
+
+After a change under **Variables**, wait for the redeploy, then sign in on the
+page again.
 
 **`VAULT_NAME is not set` in the logs.** Add it under **Variables** and
 apply the staged change — Railway redeploys with it.
@@ -356,9 +359,10 @@ filled it, first set `SYNC_FILE_TYPES` to `image,audio,video,pdf` under
 **Variables**, so they stay off the new volume. A volume created on the trial
 plan is 0.5 GB and stays that size after an upgrade. Upgrade to Hobby, delete
 the volume (**Settings → Volumes**), add a new one at `/persist`, then
-**Redeploy** — the container downloads the vault again, like a first deploy,
-and each MCP client must remove and re-add the server, because the new volume
-has no record of them.
+**Redeploy**. If you signed in on the setup page,
+[sign in there again](#sign-in-to-obsidian-sync). The container then downloads
+the vault again, like a first deploy. Remove and re-add the server in each MCP
+client, because the new volume has no record of them.
 
 **A redeploy took as long as the first deploy and downloaded the whole vault
 again.** The volume was replaced, or `/persist/config` was removed, so the
@@ -381,8 +385,10 @@ names both vaults. Then do one of these:
   server in your MCP client.
 - To switch this service to the new vault, delete the volume
   (**Settings → Volumes**), add a new one at `/persist`, then **Redeploy**.
-  The container downloads the new vault like a first deploy, and the old
-  vault stays in Obsidian Sync. The new volume has no record of your
+  If you signed in on the setup page,
+  [sign in there again](#sign-in-to-obsidian-sync). The container then downloads
+  the new vault like a first deploy, and the old vault stays in Obsidian Sync.
+  The new volume has no record of your
   signed-in MCP clients, so remove and re-add the server in each client.
   Removing only `/persist/config` would upload the old vault's notes into the
   new one.

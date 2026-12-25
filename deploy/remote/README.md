@@ -272,9 +272,9 @@ Once the tunnel is working, stop publishing port 8000 to the internet, as
 [Close port 8000](#hardening-recommended) describes. The tunnel runs on the
 same machine and reaches `localhost:8000`, so nothing else needs the port.
 Then set `TRUST_PROXY_HOPS=1`, which lets OAuth rate limiting tell clients
-apart (otherwise they all share one budget, and hit **"Too many requests"** under
-[Troubleshooting](#troubleshooting) sooner). Set it only once the
-port is closed, because while the port stays open, anyone reaching it
+apart. Without it, they all share one budget and reach the limit sooner (see
+**"Too many requests"** under [Troubleshooting](#troubleshooting)). Set it only
+once the port is closed, because while the port stays open, anyone reaching it
 directly can write their own `X-Forwarded-For` header and pick their own
 rate-limit budget.
 
@@ -326,9 +326,9 @@ The proxy runs on the same machine and reaches `localhost:8000`. Then:
    open, anyone reaching it directly can write their own `X-Forwarded-For`
    header and pick their own rate-limit budget.
 2. Set `TRUST_PROXY_HOPS=1`, which lets OAuth rate limiting tell clients
-   apart (otherwise they all share one budget, and hit **"Too many requests"**
-   under [Troubleshooting](#troubleshooting) sooner). It needs a proxy that
-   adds the address each request came from to `X-Forwarded-For`. Caddy's
+   apart. Without it, they all share one budget and reach the limit sooner (see
+   **"Too many requests"** under [Troubleshooting](#troubleshooting)). It needs a
+   proxy that adds the address each request came from to `X-Forwarded-For`. Caddy's
    `reverse_proxy` does; nginx does only with
    `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` in its
    `location` block, and otherwise passes a client's own header through.
@@ -647,10 +647,10 @@ one set up with the CLI or Compose.
 
 The container keeps an Obsidian Sync setup in its `obsidian_config` volume,
 or the `config` directory of a single volume. That setup is the record of
-which vault in your account it syncs. When that setup is for a different vault than `VAULT_NAME`,
-the container stops before it syncs or changes anything, because starting
-would merge the two vaults' notes through Obsidian Sync. `docker logs` then
-shows:
+which vault in your account it syncs. When that setup is for a different vault
+than `VAULT_NAME`, the container stops before it syncs or changes anything,
+because starting would merge the two vaults' notes through Obsidian Sync.
+`docker logs` then shows:
 
 ```text
 [obsidian-sync] ERROR: This install is set up to sync a different vault than VAULT_NAME.
@@ -679,10 +679,11 @@ Then fix it one of these ways:
   Railway, deploy it as a separate service.
 - **You want this install to sync the new vault instead:** delete all of its
   volumes together (the **Stop and delete all volumes** commands under
-  [Stop](#stop)), then start it again. The container downloads the new vault
-  like a first start, and the old vault stays in Obsidian Sync. Deleting the
-  volumes also deletes the server's record of signed-in clients, so remove
-  and re-add the server in each MCP client. Deleting only `obsidian_config`
+  [Stop](#stop)), then start it again. If you signed in on the `/setup` page,
+  [sign in there again](#sign-in-to-obsidian-sync). The container then downloads
+  the new vault like a first start, and the old vault stays in Obsidian Sync.
+  Deleting the volumes also deletes the server's record of signed-in clients, so
+  remove and re-add the server in each MCP client. Deleting only `obsidian_config`
   would upload the old vault's notes, which are still in the vault volume, into
   the new one. On Render or Railway, follow the **This install is set up to
   sync a different vault** entry under Troubleshooting in the
@@ -714,8 +715,8 @@ Sync client can't read the file the log names and would ignore it. That file
 may be another vault's setup, whose notes are in this install's vault. List the
 vault with the `ls` command above. If it shows `VAULT_NAME`'s notes, remove the
 folder that holds the file with the `rm` command above, using that folder's name
-in place of `<old vault ID>`. Otherwise delete all of the install's volumes, as in the fix
-for syncing the new vault instead.
+in place of `<old vault ID>`. Otherwise delete all of the install's volumes, as
+in the fix for syncing the new vault instead.
 
 An **ERROR** that "the Sync client could not read its own setup" means the
 Sync client's answer about which vault it syncs failed or named no vault, so
@@ -847,9 +848,10 @@ makes `vault_get_daily_note` return an error, so change the format in
 Obsidian or set `DAILY_NOTES_FORMAT` to one without them.
 
 The server knows month and weekday names (`MMMM`, `MMM`, `dddd`, `ddd`) in
-English only. If your Obsidian runs in another language, use a format made of
-numbers, such as `YYYY-MM-DD`, or the server won't find daily notes whose names
-Obsidian wrote in that language.
+English only, so it can't find daily notes whose names Obsidian wrote in another
+language. If your Obsidian runs in another language, change the format in
+Obsidian to one made of numbers, such as `YYYY-MM-DD`. If you set
+`DAILY_NOTES_FORMAT`, change it to match.
 
 ## Configuration
 

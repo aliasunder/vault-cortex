@@ -307,15 +307,18 @@ values you entered. Render lists the changes before you approve them.
 **The setup page shows an error after signing in.** The page tells you
 what went wrong:
 
-- _login was rejected_ — wrong email, password, or two-factor code. Try
-  again on the same page.
-- _Vault "X" was not found_ — the vault name doesn't match Obsidian Sync
-  exactly (it is case-sensitive). Fix `VAULT_NAME` under the service's
+- **Wrong email, password or two-factor code:** try again on the same page.
+- **"There is no vault named …":** `VAULT_NAME` doesn't match a vault in your
+  Obsidian account exactly (it is case-sensitive). The page lists the account's
+  vaults. Fix `VAULT_NAME` under the service's
   **Environment** tab and save — saving redeploys the service.
-- _Vault password required_ — the vault is end-to-end encrypted and
-  `VAULT_PASSWORD` is missing. Add it under **Environment** and save.
-- _Wrong vault key_ — the vault password is incorrect. Fix
-  `VAULT_PASSWORD` under **Environment** and save.
+- **"… is end-to-end encrypted, and `VAULT_PASSWORD` is not set":** add the
+  vault's encryption password as `VAULT_PASSWORD` under **Environment** and save.
+- **"Obsidian did not accept `VAULT_PASSWORD`":** the encryption password is
+  wrong. Fix `VAULT_PASSWORD` under **Environment** and save.
+
+After a change under **Environment**, wait for the redeploy, then sign in on the
+page again.
 
 **`VAULT_NAME is not set` in the logs.** Add it under **Environment** and
 save — saving redeploys the service.

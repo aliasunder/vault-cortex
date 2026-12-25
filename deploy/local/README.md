@@ -565,9 +565,10 @@ wins over `daily-notes.json`. Ordinals (`Do`, `Mo`, `DDDo`, `wo`), `dd`, `d`,
 set `DAILY_NOTES_FORMAT` to one without them.
 
 The server knows month and weekday names (`MMMM`, `MMM`, `dddd`, `ddd`) in
-English only. If your Obsidian runs in another language, use a format made of
-numbers, such as `YYYY-MM-DD`, or the server won't find daily notes whose names
-Obsidian wrote in that language.
+English only, so it can't find daily notes whose names Obsidian wrote in another
+language. If your Obsidian runs in another language, change the format in
+Obsidian to one made of numbers, such as `YYYY-MM-DD`. If you set
+`DAILY_NOTES_FORMAT`, change it to match.
 
 ## Configuration
 
@@ -706,10 +707,11 @@ connect only while this computer is on.
 
 **Set up with Docker Compose or `docker run`?**
 
-1. Make a secret with `openssl rand -hex 32` (on Windows, the command in step 3
-   of **Manual setup** under [Setup](#setup)), or, with Compose, run
-   `npx vault-cortex@latest member add alex --dir .` from the Compose folder,
-   which shows the entry to paste.
+1. Make a secret one of these ways:
+   - Run `openssl rand -hex 32`. On Windows, use the command in step 3 of
+     **Manual setup** under [Setup](#setup).
+   - With Compose, run `npx vault-cortex@latest member add alex --dir .` from
+     the Compose folder, which shows the entry to paste.
 2. List everyone on one line in your `.env`:
    `MEMBER_SECRETS=alex:<secret>,sam:<secret>`. A name can't hold a comma or a
    colon.
