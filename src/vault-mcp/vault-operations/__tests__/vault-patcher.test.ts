@@ -2174,6 +2174,15 @@ describe("patchNote — what ends a section below the content", () => {
       written: `## Done\n\n- [x] Task\n\`\`\`sh\nnpm ci\n\`\`\`\n\n${KANBAN_SETTINGS}`,
     },
     {
+      label: "code left open above an empty board",
+      note: KANBAN_SETTINGS,
+      request: { operation: "prepend" } as const,
+      content: "```sh\nnpm ci\n",
+      lostEnd: "the comment that ends the note",
+      corrected: "```sh\nnpm ci\n```\n",
+      written: `\`\`\`sh\nnpm ci\n\`\`\`\n\n${KANBAN_SETTINGS}`,
+    },
+    {
       // The bullet takes the indented comment into its list item.
       label: "a bullet above an indented last comment",
       note: "## Log\nold\n  %%\n  private\n  %%\n",
@@ -2278,6 +2287,25 @@ describe("patchNote — what ends a section below the content", () => {
     await patchNote({ vaultPath: vault, path: "log.md", ...request }, logger)
 
     expect(await readTestNote("log.md")).toBe(written)
+  })
+
+  it("throws the refusal as a SectionEndLostError", async () => {
+    await writeTestNote("log.md", THREE_SECTIONS)
+
+    // The tool layer picks the remedy by the class, and toThrow would accept a
+    // plain Error with the same message.
+    const refusal = await captureRejection(
+      patchNote(
+        { vaultPath: vault, path: "log.md", operation: "append", heading: "Log", content: "```" },
+        logger,
+      ),
+    )
+
+    expect(refusal).toBeInstanceOf(SectionEndLostError)
+    expect(refusal).toHaveProperty(
+      "message",
+      'nothing was written: with this content, the heading "## Next" would no longer be read as one',
+    )
   })
 
   it("refuses a code block that starts on a list marker's line, and writes one that starts below it", async () => {
