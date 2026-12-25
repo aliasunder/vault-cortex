@@ -1,5 +1,6 @@
 /** Defines the dated-bullet entry grammar of About Me/ memory files, and the
- * file-name rule that the memory store and the search index share.
+ * rule that keeps a file whose name ends in .md twice, such as
+ * "Opinions.md.md", out of the memory listings and recall.
  *
  * Memory files record facts as dated bullets (`- **YYYY-MM-DD**: text…`) under
  * H2 topic sections. This module parses a file's body into individual entries so
