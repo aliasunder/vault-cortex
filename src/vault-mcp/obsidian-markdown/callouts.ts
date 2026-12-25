@@ -10,7 +10,7 @@
  * stripped by the caller (parseNote), matching headings.ts.
  */
 
-import { canBeSetextHeadingText } from "./headings.js"
+import { parseHeadings } from "./headings.js"
 
 // ── Types ───────────────────────────────────────────────────────
 
@@ -33,47 +33,35 @@ export type LeadingCalloutSpan = Readonly<{
 // ── Internal regexes ────────────────────────────────────────────
 
 /** Matches a callout opener line `> [!type] Title`: captures the type, an
- *  optional fold marker (+/-), and the (possibly empty) title. */
-const CALLOUT_OPENER_REGEX = /^>\s*\[!([A-Za-z][\w-]*)\]([+-]?)\s*(.*)$/
+ *  optional fold marker (+/-), and the (possibly empty) title. A title that is
+ *  not empty starts at a non-space character, so any line is read in linear
+ *  time. */
+const CALLOUT_OPENER_REGEX = /^>\s*\[!([A-Za-z][\w-]*)\]([+-]?)\s*((?:\S.*)?)$/
 
 /** Matches any blockquote/callout body line `> text` (one optional space). A
  *  blank line has no `>` and so does not match — it ends the callout body. */
 const CALLOUT_BODY_REGEX = /^>\s?(.*)$/
 
-/** Matches an ATX H1 heading line per CommonMark §4.2: 0-3 leading spaces,
- *  one `#`, then optionally a space/tab separator and text. Empty H1
- *  (`#` alone on a line) is valid. Only one leading H1 is skipped. */
-const H1_REGEX = /^ {0,3}#(?:[ \t].*)?$/
-
-/** Matches a setext H1 underline: 0-3 leading spaces, one or more `=`,
- *  optional trailing whitespace. Only `=` (H1), not `-` (H2) — the
- *  function skips exactly one H1 title, and only H1 is relevant here. */
-const SETEXT_H1_UNDERLINE_REGEX = /^ {0,3}=+[ \t]*$/
+/** Returns the index of the first non-blank line at or after `startIndex`, or
+ *  lines.length when there is none. */
+const findNonBlankLineIndex = (lines: readonly string[], startIndex: number): number => {
+  const nonBlankIndex = lines.findIndex((line, index) => index >= startIndex && line.trim() !== "")
+  return nonBlankIndex === -1 ? lines.length : nonBlankIndex
+}
 
 /**
  * Returns the index of the first body line — the first line that is neither
  * blank nor the note's single leading H1 title. Returns lines.length when no
  * such line exists (an empty, blank-only, or H1-only note).
- *
- * `index` and `skippedH1` are recursion accumulators; callers pass neither.
  */
-const firstBodyLineIndex = (lines: readonly string[], index = 0, skippedH1 = false): number => {
-  if (index >= lines.length) return index
-  const line = lines[index]
+const firstBodyLineIndex = (lines: readonly string[]): number => {
+  const firstContentIndex = findNonBlankLineIndex(lines, 0)
+  // A title takes at most two lines, its text and a `===` underline.
+  const [firstHeading] = parseHeadings(lines.slice(firstContentIndex, firstContentIndex + 2))
+  const startsWithH1 = firstHeading?.level === 1 && firstHeading.startLine === 0
 
-  if (line === undefined) return index
-  if (line.trim() === "") return firstBodyLineIndex(lines, index + 1, skippedH1)
-  if (!skippedH1 && H1_REGEX.test(line)) return firstBodyLineIndex(lines, index + 1, true)
-  // Setext H1: current non-blank line is content, next line is a `===` underline.
-  // parseHeadings applies the same test, so a callout opener or list item above
-  // a `===` line is body content to both.
-  if (!skippedH1 && canBeSetextHeadingText(line)) {
-    const nextLine = index + 1 < lines.length ? lines[index + 1] : undefined
-
-    if (nextLine !== undefined && SETEXT_H1_UNDERLINE_REGEX.test(nextLine))
-      return firstBodyLineIndex(lines, index + 2, true)
-  }
-  return index
+  if (!startsWithH1) return firstContentIndex
+  return findNonBlankLineIndex(lines, firstContentIndex + firstHeading.bodyStartLine)
 }
 
 // ── Exported parser ─────────────────────────────────────────────

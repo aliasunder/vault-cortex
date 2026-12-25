@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest"
 import { parseLeadingCallout, parseLeadingCalloutSpan } from "../callouts.js"
+import { assertLinearGrowth, measureCpuMedians, TIMING_FLOOR_MS } from "./helpers/linear-timing.js"
+
+/** U+2028, which a regular expression's `.` never matches. */
+const LINE_SEPARATOR = String.fromCodePoint(0x2028)
 
 describe("parseLeadingCallout", () => {
   it("parses a callout that is the first body line (before any heading)", () => {
@@ -32,6 +36,21 @@ describe("parseLeadingCallout", () => {
       title: "Scope of this file",
       body: "line one\nline two",
     })
+  })
+
+  it("reads a callout below any number of blank lines, before and after the H1", () => {
+    const blankLines = new Array<string>(100_000).fill("")
+    const lines = [...blankLines, "# Me", ...blankLines, "> [!info] Scope", "> body"]
+    expect(parseLeadingCallout(lines)).toEqual({
+      type: "info",
+      title: "Scope",
+      body: "body",
+    })
+  })
+
+  it("skips only one leading H1", () => {
+    const lines = ["# Me", "# Another title", "> [!info] Not leading", "> body"]
+    expect(parseLeadingCallout(lines)).toBeNull()
   })
 
   it("skips a leading H1 with leading spaces (CommonMark §4.2)", () => {
@@ -140,6 +159,15 @@ describe("parseLeadingCallout", () => {
     expect(parseLeadingCallout(lines)).toBeNull()
   })
 
+  it.each([
+    { label: "a code fence", firstLine: "```" },
+    { label: "an open comment", firstLine: "%% private" },
+    { label: "an H2", firstLine: "## Section" },
+  ])("does not swallow $label followed by === as setext H1", ({ firstLine }) => {
+    const lines = [firstLine, "===", "> [!info] Not leading", "> body"]
+    expect(parseLeadingCallout(lines)).toBeNull()
+  })
+
   it("collects only the first of two stacked callouts", () => {
     const lines = ["> [!info] First", "> first body", "> [!warning] Second", "> second body"]
     expect(parseLeadingCallout(lines)).toEqual({
@@ -170,6 +198,30 @@ describe("parseLeadingCallout", () => {
       title: "",
       body: "heads up",
     })
+  })
+
+  it("reads an opener with only spaces after the type as an empty title", () => {
+    const lines = ["> [!warning]   ", "> heads up"]
+    expect(parseLeadingCallout(lines)).toEqual({
+      type: "warning",
+      title: "",
+      body: "heads up",
+    })
+  })
+
+  it("reads an opener line in linear time", () => {
+    const sizes = [10_000, 20_000, 40_000]
+    const medians = measureCpuMedians({
+      sizes,
+      prepareRun: (size) => {
+        const lines = [`> [!note]${" ".repeat(size)}x${LINE_SEPARATOR}y`]
+        return () => {
+          expect(parseLeadingCallout(lines)).toBeNull()
+        }
+      },
+    })
+
+    assertLinearGrowth({ label: "callout opener", sizes, medians, floorMs: TIMING_FLOOR_MS })
   })
 
   it("stops the body at the first non-blockquote line", () => {
