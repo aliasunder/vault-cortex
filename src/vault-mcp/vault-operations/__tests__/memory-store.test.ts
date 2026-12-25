@@ -2931,6 +2931,11 @@ describe("deleteMemory of an entry whose code or comment holds another entry or 
       remaining: `## S (newest first)\n${NEXT}`,
     },
     {
+      label: "a comment whose last line has a rule right below it",
+      notes: `## S (newest first)\n${TARGET}%%\nprivate %%\n---\n${NEXT}`,
+      remaining: `## S (newest first)\n${NEXT}`,
+    },
+    {
       label: "a comment with a section below it that ends the file",
       notes: `## S (newest first)\n${TARGET}\n%%\n## Hidden (newest first)\n%%\n`,
       remaining: "## S (newest first)\n\n%%\n## Hidden (newest first)\n%%\n",

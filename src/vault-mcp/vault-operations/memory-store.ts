@@ -680,6 +680,12 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
 
       if (!startsSection) return false
 
+      // A `---` line right below a comment is a rule, not an underline that
+      // makes the comment's last line a heading.
+      const headingEndLine = lineIndex + heading.bodyStartLine - 1
+
+      if (lineKinds[headingEndLine] === "text") return false
+
       // Closed code blocks hold shell comments and Markdown samples that look
       // like H2 headings, so there only the suffix every memory section has
       // makes the line a section.
