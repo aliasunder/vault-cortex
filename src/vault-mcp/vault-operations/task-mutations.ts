@@ -1733,6 +1733,30 @@ const writeEditedTaskNote = async (
 
 // ── createTask ──────────────────────────────────────────────────
 
+/** The field values a create call submitted, for the round-trip check against
+ *  what the written line parses back as. An empty value was not submitted. */
+const submittedCreateFields = ({
+  params,
+  today,
+}: {
+  params: CreateTaskParams
+  today: string
+}): SubmittedTaskFields => {
+  const { priority, recurrence, onCompletion, due, scheduled, start, taskId, dependsOn } = params
+  return {
+    description: params.description,
+    createdDate: today,
+    ...(priority && { priority }),
+    ...(recurrence && { recurrence }),
+    ...(onCompletion && { onCompletion }),
+    ...(due && { dueDate: due }),
+    ...(scheduled && { scheduledDate: scheduled }),
+    ...(start && { startDate: start }),
+    ...(taskId && { taskId }),
+    ...(dependsOn && { dependsOn }),
+  }
+}
+
 const createTask = async (params: CreateTaskParams, logger: Logger): Promise<CreateTaskResult> => {
   const {
     vaultPath,
@@ -1797,7 +1821,6 @@ const createTask = async (params: CreateTaskParams, logger: Logger): Promise<Cre
 
   const fullPath = resolveNotePath({ vaultPath, path })
 
-  // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
   return withExclusiveFileLock(fullPath, async () => {
     // A parent named by line is found on the note as read, and reported lines
     // are counted on the note as written.
@@ -1893,18 +1916,7 @@ const createTask = async (params: CreateTaskParams, logger: Logger): Promise<Cre
       ...roundTripAdvisories({
         taskLine,
         priorTaskLine: null,
-        submitted: {
-          description,
-          createdDate: today,
-          ...(priority && { priority }),
-          ...(recurrence && { recurrence }),
-          ...(onCompletion && { onCompletion }),
-          ...(due && { dueDate: due }),
-          ...(scheduled && { scheduledDate: scheduled }),
-          ...(start && { startDate: start }),
-          ...(taskId && { taskId }),
-          ...(dependsOn && { dependsOn }),
-        },
+        submitted: submittedCreateFields({ params, today }),
       }),
       ...subtaskRoundTripAdvisories(subtasks ?? []),
     ]
