@@ -31,7 +31,7 @@ import {
   EXACT_NAME_MATCH_SQL,
   toNameLookupText,
 } from "./search-helpers.js"
-import type { FileContentFtsRow } from "./search-helpers.js"
+import type { SearchStatements } from "./search-statements.js"
 import { stripTrailingSlashes } from "../../utils/strip-trailing-slashes.js"
 import type {
   SearchResult,
@@ -54,13 +54,6 @@ import type {
 import type { Embedder } from "./embedder.js"
 
 // ── Context ────────────────────────────────────────────────────
-
-export type VectorHitRow = { note_path: string; chunk_text: string; distance: number }
-type FileContentVectorHitRow = {
-  file_path: string
-  chunk_text: string
-  distance: number
-}
 
 /** One memory_entries row — hydrated whole so recall never needs a second
  *  lookup per entry. */
@@ -98,26 +91,16 @@ export type RankingTuning = {
  *  `null` when its feature is off, and each query degrades accordingly. */
 export type SearchQueryContext = {
   /** Carries the fold_tag and property_value_text SQL functions that
-   *  createSearchIndex registers. */
+   *  registerSearchExtensions (search-statements.ts) adds. */
   readonly db: Database.Database
-  readonly vector: {
-    readonly embedder: Embedder | undefined
-    readonly knnSearchStmt: Database.Statement<[Buffer, number], VectorHitRow> | null
-    /** Searches only chunks whose note path matches a folder LIKE pattern;
-     *  hybridSearch uses it when the folder is the only filter. */
-    readonly knnSearchInFolderStmt: Database.Statement<
-      [Buffer, number, string],
-      VectorHitRow
-    > | null
-    readonly selectNoteMetadataStmt: Database.Statement<[string], NoteRow>
-  }
+  readonly statements: SearchStatements
+  readonly embedder: Embedder | undefined
   readonly reranker: Reranker | undefined
   /** Ranking tuning for hybridSearch — undefined means the shipped
    *  defaults in search-retrieval.ts. Set by the search eval
    *  (scripts/search-eval.ts, `npm run eval:search`) to measure candidate
    *  values against the judgment set. */
   readonly ranking?: RankingTuning | undefined
-  readonly selectFirstChunkStmt: Database.Statement<[string], { chunk_text: string }> | null
   /** Null when no memory dir is configured. Both KNN statements are null
    *  without an embedder — recall degrades to its lexical leg. */
   readonly memory: {
@@ -128,55 +111,7 @@ export type SearchQueryContext = {
       MemoryEntryVectorHitRow
     > | null
   } | null
-  /** Null when FILE_TOOLS_ENABLED is off — hybridSearch skips the file
-   *  content FTS leg. */
-  readonly fileContentFts: {
-    readonly searchStmt: Database.Statement<[number, string, string, number], FileContentFtsRow>
-    /** Files one of whose deep parts satisfies the deep query, each by its best part. It
-     *  excludes no file whose search row matches, so hybridSearch runs it only when the search
-     *  row statement returns no file. */
-    readonly deepSearchStmt: Database.Statement<[DeepFileContentSearchParams], DeepFileContentRow>
-    /** A fixed-length snippet of one deep part, for the reranker. */
-    readonly deepRerankSnippetStmt: Database.Statement<[string, number], { snippet: string }>
-  } | null
-  /** Null when FILE_TOOLS_ENABLED or embedder is off — hybridSearch skips
-   *  the file content vector leg. */
-  readonly fileContentVector: {
-    readonly knnSearchStmt: Database.Statement<[Buffer, number], FileContentVectorHitRow>
-    /** Folder-scoped variant — see vector.knnSearchInFolderStmt. */
-    readonly knnSearchInFolderStmt: Database.Statement<
-      [Buffer, number, string],
-      FileContentVectorHitRow
-    >
-    readonly selectFirstFileChunkStmt: Database.Statement<[string], { chunk_text: string }> | null
-  } | null
-  /** Metadata lookup for files found only via vector search (no FTS hit). */
-  readonly selectFileContentMetadataStmt: Database.Statement<
-    [string],
-    FileContentMetadataRow
-  > | null
 }
-
-type FileContentMetadataRow = {
-  path: string
-  title: string
-  folder: string
-  mtime: number
-  bytes: number
-}
-
-/** The named parameters of SearchQueryContext's deepSearchStmt. */
-export type DeepFileContentSearchParams = {
-  /** The query a deep part must satisfy, as sanitizeFtsNearQuery writes it. */
-  deepQuery: string
-  folderPattern: string
-  snippetTokens: number
-  limit: number
-}
-
-/** A file found only in its deep parts: its search row's metadata, a snippet of its best part,
- *  and that part's rowid, which the reranker reads a longer snippet from. */
-export type DeepFileContentRow = FileContentFtsRow & { deep_part_rowid: number }
 
 // ── Date filter validation ─────────────────────────────────────
 
@@ -342,7 +277,7 @@ export const buildNoteFilterSql = (filters: Readonly<SearchFilters> | undefined)
 // ── Full-text search ───────────────────────────────────────────
 
 export const fullTextSearch = (
-  context: SearchQueryContext,
+  context: Pick<SearchQueryContext, "db">,
   params: {
     query: string
     filters?: SearchFilters | undefined

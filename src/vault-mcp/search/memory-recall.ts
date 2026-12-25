@@ -336,7 +336,7 @@ export const memoryRecall = async (
   // The embedding is the only await before the two legs read the index, so both legs read one
   // index state. A write landing between the reads would otherwise give the same entry two fusion
   // keys (its entry_index shifts), and it would be returned twice.
-  const queryEmbedding = await embedQueryForKnn(context.vector.embedder, params.query, logger)
+  const queryEmbedding = await embedQueryForKnn(context.embedder, params.query, logger)
 
   // The vector query already searches only the requested file, so only the lexical
   // rows below need matchesFileFilter.

@@ -1,6 +1,5 @@
 import Database from "better-sqlite3"
 import { DateTime } from "luxon"
-import * as sqliteVec from "sqlite-vec"
 import { readFile, stat } from "node:fs/promises"
 import type { Dirent } from "node:fs"
 import { join, basename, posix, relative, resolve } from "node:path"
@@ -41,9 +40,6 @@ import {
   buildChunkTitleLine,
   buildFtsMetadataText,
   buildFtsNameText,
-  foldTag,
-  IndexIntegrityError,
-  NOTE_METADATA_COLUMNS_SQL,
   parseStringArray,
 } from "./search-helpers.js"
 import {
@@ -56,7 +52,8 @@ import {
   type BodyTagParseResult,
 } from "./body-tag-parser.js"
 import * as queries from "./search-queries.js"
-import type { DeepFileContentRow, DeepFileContentSearchParams } from "./search-queries.js"
+import { prepareSearchStatements, registerSearchExtensions } from "./search-statements.js"
+import type { SearchRetrievalSettings } from "./search-statements.js"
 import { memoryRecall } from "./memory-recall.js"
 import { hybridSearch } from "./hybrid-search.js"
 import { createPdfLaterPagesReader, type PublishedPdf } from "./pdf-later-pages.js"
@@ -481,7 +478,7 @@ const getDeepPartRowidRange = (fileRowid: number): { first: number; last: number
   return { first: rangeStart, last: rangeStart + DEEP_PART_ROWIDS_PER_FILE - 1 }
 }
 
-/** The statements over the file_content tables, which exist only while file tools are on. Each
+/** The write statements over the file_content tables, which exist only while file tools are on. Each
  *  file_content_fts row has its file_content row's rowid, as the comment above upsertNotesStmt
  *  explains, and each file_content_deep_fts row a rowid in its file's range. */
 const prepareFileContentStatements = (db: Database.Database) => {
@@ -524,76 +521,6 @@ const prepareFileContentStatements = (db: Database.Database) => {
     insertDeepPart: db.prepare<[number, string, string]>(
       `INSERT INTO file_content_deep_fts (rowid, path, content) VALUES (?, ?, ?)`,
     ),
-    // The folder predicate runs before ORDER BY/LIMIT so a folder-scoped search
-    // sees every in-folder match, not just those that rank inside the candidate
-    // window vault-wide; callers bind "%" when no folder filter applies.
-    searchFts: db.prepare<
-      [number, string, string, number],
-      {
-        path: string
-        title: string
-        folder: string
-        mtime: number
-        bytes: number
-        snippet: string
-      }
-    >(
-      `SELECT fc.path, fc.title, fc.folder, fc.mtime, fc.bytes,
-              snippet(file_content_fts, 2, '', '', '...', ?) as snippet
-       FROM file_content_fts
-       JOIN file_content fc ON fc.path = file_content_fts.path
-       WHERE file_content_fts MATCH ?
-         AND fc.path LIKE ? ESCAPE '\\'
-       ORDER BY rank, fc.path LIMIT ?`,
-    ),
-    // Strategy, in three steps:
-    // 1. matched_parts: every deep part in the folder that satisfies the deep query (its terms
-    //    close together), numbered within its file from best rank to worst;
-    // 2. best_parts: each file's best part, ranked, the limit counting files, not parts;
-    // 3. the outer query joins the kept parts back to the FTS table under the same MATCH, so
-    //    snippet() runs on those parts only (it costs most on a large row).
-    searchDeepFts: db.prepare<[DeepFileContentSearchParams], DeepFileContentRow>(
-      `WITH matched_parts AS (
-         SELECT file_content_deep_fts.rowid AS part_rowid, file_content_deep_fts.path AS path,
-                rank AS part_rank,
-                ROW_NUMBER() OVER (
-                  PARTITION BY file_content_deep_fts.path
-                  ORDER BY rank, file_content_deep_fts.rowid
-                ) AS part_order
-         FROM file_content_deep_fts
-         WHERE file_content_deep_fts MATCH @deepQuery
-           AND file_content_deep_fts.path LIKE @folderPattern ESCAPE '\\'
-       ),
-       best_parts AS (
-         SELECT part_rowid, path, part_rank FROM matched_parts
-         WHERE part_order = 1
-         ORDER BY part_rank, path LIMIT @limit
-       )
-       SELECT fc.path, fc.title, fc.folder, fc.mtime, fc.bytes,
-              snippet(file_content_deep_fts, 1, '', '', '...', @snippetTokens) AS snippet,
-              best_parts.part_rowid AS deep_part_rowid
-       FROM best_parts
-       JOIN file_content_deep_fts ON file_content_deep_fts.rowid = best_parts.part_rowid
-       JOIN file_content fc ON fc.path = best_parts.path
-       WHERE file_content_deep_fts MATCH @deepQuery
-       ORDER BY best_parts.part_rank, best_parts.path`,
-    ),
-    // 64 words is the longest snippet FTS5 builds, and column 1 is the content column
-    selectDeepRerankSnippet: db.prepare<[string, number], { snippet: string }>(
-      `SELECT snippet(file_content_deep_fts, 1, '', '', '...', 64) AS snippet
-       FROM file_content_deep_fts
-       WHERE file_content_deep_fts MATCH ? AND file_content_deep_fts.rowid = ?`,
-    ),
-    selectMetadata: db.prepare<
-      [string],
-      {
-        path: string
-        title: string
-        folder: string
-        mtime: number
-        bytes: number
-      }
-    >("SELECT path, title, folder, mtime, bytes FROM file_content WHERE path = ?"),
   }
 }
 
@@ -879,23 +806,14 @@ export const createSearchIndex = (
   const memoryDir = options?.memoryDir
   const fileToolsEnabled = options?.fileToolsEnabled ?? false
   const statusRegistry = options?.statusRegistry ?? DEFAULT_STATUS_REGISTRY
+  const retrievalSettings: SearchRetrievalSettings = {
+    fileToolsEnabled,
+    embeddingEnabled: Boolean(embedder),
+    ranking: options?.ranking,
+  }
   const db = new Database(dbPath)
 
-  /** Group by JavaScript's client spelling: String(1e-7) is "1e-7",
-   * while SQLite's CAST to TEXT produces "1.0e-07". */
-  db.function("property_value_text", { deterministic: true }, (value: unknown): string => {
-    return String(value)
-  })
-
-  // SQL tag predicates and query inputs use the same Obsidian case-folding rule.
-  // A stored tag SQLite passes as a number or null is index damage, so it
-  // throws the row parsers' error instead of folding into a tag the note was never given.
-  db.function("fold_tag", { deterministic: true }, (value: unknown): string => {
-    if (!isString(value)) {
-      throw new IndexIntegrityError(`expected a string tag, got: ${JSON.stringify(value)}`)
-    }
-    return foldTag(value)
-  })
+  registerSearchExtensions(db)
 
   db.pragma("journal_mode = WAL")
   db.pragma("synchronous = NORMAL")
@@ -909,7 +827,6 @@ export const createSearchIndex = (
   // covered; a read-first wrap needs the .immediate() variant, which
   // upsertNote and upsertNonMdFile use.
   db.pragma("busy_timeout = 5000")
-  sqliteVec.load(db)
 
   // FTS5 doesn't support ALTER TABLE ADD COLUMN. When opening a warm database
   // that lacks the names column, which every older schema lacks, drop the table
@@ -1601,89 +1518,6 @@ export const createSearchIndex = (
            ORDER BY mev.distance, me.file, me.entry_index`,
         )
       : null
-
-  // ── Vector query statements ─────────────────────────────────────
-  /** KNN search — finds the k nearest chunks to a query embedding. */
-  const knnSearchStmt = embedder
-    ? db.prepare<[Buffer, number], { note_path: string; chunk_text: string; distance: number }>(
-        `SELECT nc.note_path, nc.chunk_text, nv.distance
-         FROM note_vectors nv
-         JOIN note_chunks nc ON nc.id = nv.chunk_id
-         WHERE nv.embedding MATCH ?
-           AND nv.k = ?
-         ORDER BY nv.distance, nc.note_path, nc.chunk_index`,
-      )
-    : null
-
-  // The chunk_id IN (...) constraint limits this KNN to the folder's chunks.
-  // - chunk_id is the vec0 rowid, so sqlite-vec applies the constraint inside the KNN query.
-  // - Without it, closer chunks outside the folder could take all k rows.
-  const knnSearchInFolderStmt = embedder
-    ? db.prepare<
-        [Buffer, number, string],
-        { note_path: string; chunk_text: string; distance: number }
-      >(
-        `SELECT nc.note_path, nc.chunk_text, nv.distance
-         FROM note_vectors nv
-         JOIN note_chunks nc ON nc.id = nv.chunk_id
-         WHERE nv.embedding MATCH ?
-           AND nv.k = ?
-           AND nv.chunk_id IN (
-             SELECT id FROM note_chunks WHERE note_path LIKE ? ESCAPE '\\'
-           )
-         ORDER BY nv.distance, nc.note_path, nc.chunk_index`,
-      )
-    : null
-
-  /** First chunk text for a note — used by the reranker to score FTS-only
-   *  results that have no vector hit. Chunk 0 contains the title + intro. */
-  const selectFirstChunkStmt = embedder
-    ? db.prepare<[string], { chunk_text: string }>(
-        `SELECT chunk_text FROM note_chunks WHERE note_path = ? AND chunk_index = 0`,
-      )
-    : null
-
-  /** KNN search over file content vectors — finds the k nearest file chunks. */
-  const fileContentKnnSearchStmt = fileContentVectorEnabled
-    ? db.prepare<[Buffer, number], { file_path: string; chunk_text: string; distance: number }>(
-        `SELECT fc.file_path, fc.chunk_text, fv.distance
-         FROM file_content_vectors fv
-         JOIN file_content_chunks fc ON fc.id = fv.chunk_id
-         WHERE fv.embedding MATCH ?
-           AND fv.k = ?
-         ORDER BY fv.distance, fc.file_path, fc.chunk_index`,
-      )
-    : null
-
-  // Folder-scoped variant, limited to the folder's chunks like knnSearchInFolderStmt.
-  const fileContentKnnSearchInFolderStmt = fileContentVectorEnabled
-    ? db.prepare<
-        [Buffer, number, string],
-        { file_path: string; chunk_text: string; distance: number }
-      >(
-        `SELECT fc.file_path, fc.chunk_text, fv.distance
-         FROM file_content_vectors fv
-         JOIN file_content_chunks fc ON fc.id = fv.chunk_id
-         WHERE fv.embedding MATCH ?
-           AND fv.k = ?
-           AND fv.chunk_id IN (
-             SELECT id FROM file_content_chunks WHERE file_path LIKE ? ESCAPE '\\'
-           )
-         ORDER BY fv.distance, fc.file_path, fc.chunk_index`,
-      )
-    : null
-
-  /** First chunk text for a file — reranker fallback for FTS-only file hits. */
-  const selectFirstFileChunkStmt = fileContentVectorEnabled
-    ? db.prepare<[string], { chunk_text: string }>(
-        `SELECT chunk_text FROM file_content_chunks WHERE file_path = ? AND chunk_index = 0`,
-      )
-    : null
-
-  /** Metadata lookup for notes found only via vector search. */
-  const selectNoteMetadataStmt = db.prepare<[string], NoteRow>(
-    `SELECT ${NOTE_METADATA_COLUMNS_SQL} FROM notes WHERE path = ?`,
-  )
 
   /** An unresolved link keeps its text as the target. */
   const resolveLinkTarget = (params: { linkText: string; sourcePath: string }): string => {
@@ -3926,15 +3760,10 @@ export const createSearchIndex = (
 
   const queryContext: queries.SearchQueryContext = {
     db,
-    vector: {
-      embedder,
-      knnSearchStmt,
-      knnSearchInFolderStmt,
-      selectNoteMetadataStmt,
-    },
+    statements: prepareSearchStatements(db, retrievalSettings),
+    embedder,
     reranker,
-    ranking: options?.ranking,
-    selectFirstChunkStmt,
+    ranking: retrievalSettings.ranking,
     // Null when no memory dir is configured — memoryRecall rejects with a
     // remediation message. KNN statements are additionally null without an embedder
     // (lexical-only recall).
@@ -3945,22 +3774,6 @@ export const createSearchIndex = (
           knnInFileStmt: memoryKnnInFileStmt,
         }
       : null,
-    fileContentFts: fileContentStatements
-      ? {
-          searchStmt: fileContentStatements.searchFts,
-          deepSearchStmt: fileContentStatements.searchDeepFts,
-          deepRerankSnippetStmt: fileContentStatements.selectDeepRerankSnippet,
-        }
-      : null,
-    fileContentVector:
-      fileContentKnnSearchStmt && fileContentKnnSearchInFolderStmt
-        ? {
-            knnSearchStmt: fileContentKnnSearchStmt,
-            knnSearchInFolderStmt: fileContentKnnSearchInFolderStmt,
-            selectFirstFileChunkStmt,
-          }
-        : null,
-    selectFileContentMetadataStmt: fileContentStatements?.selectMetadata ?? null,
   }
 
   /** Binds the query context as the first argument of a query function,

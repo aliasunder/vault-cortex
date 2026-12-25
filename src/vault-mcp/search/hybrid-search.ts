@@ -98,7 +98,7 @@ export const hybridSearch = async (
   const userLimit = Math.max(0, Math.floor(params.limit ?? 20))
 
   const embedStartMs = performance.now()
-  const queryEmbedding = await embedQueryForKnn(context.vector.embedder, query, logger)
+  const queryEmbedding = await embedQueryForKnn(context.embedder, query, logger)
   const embedMs = Math.round(performance.now() - embedStartMs)
 
   const { candidates, searchMode, rerankTexts, warnings, counts, timings } =
