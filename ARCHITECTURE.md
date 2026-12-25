@@ -222,9 +222,9 @@ Two more rules hold around the predicate chain:
 - The default returns the full note.
 - `properties_only` returns the parsed properties.
 - `heading` returns one section; `heading_level` picks among duplicate names.
-- `outline` returns `{ bytes, modified, leading_callout?, leading_content?, max_heading_level?, headings_omitted?, headings }`.
-  - Each heading's `bytes` is the UTF-8 length of exactly the text `heading` mode returns for that section, so the outline doubles as a budget for section reads.
-  - `heading_depth` (the deepest level listed) and `heading_prefix` (the text a heading starts with) shorten `headings` for a note with hundreds of them; a heading must pass both. `max_heading_level` still gives the whole note's deepest level, and `headings_omitted` counts the headings left out.
+- `outline` returns the note's headings as JSON; `heading_depth` and `heading_prefix` narrow the list.
+
+An outline is `{ bytes, modified, leading_callout?, leading_content?, max_heading_level?, headings_omitted?, headings }`. Each heading's `bytes` is the UTF-8 length of exactly the text `heading` mode returns for that section, so the outline doubles as a budget for section reads. `max_heading_level` and `headings_omitted` describe the whole note, so a narrowed outline still shows what it left out.
 
 `start_line` and `limit` page the full note or a heading section by line range; the JSON shapes do not page.
 
