@@ -657,9 +657,9 @@ The rest are the author's responsibility at write time.
 ### Types
 
 - No `as` or `!` (`as const` exempt); runtime guards or type-guard
-  functions instead. When a library's type allows null and the null case
-  is unreachable (`DateTime.fromJSDate(date).toISODate()` on a date you
-  know is valid), throw on null, never `?? ""` or another sentinel.
+  functions instead. When a library returns `T | null` and the null case
+  is unreachable (`DateTime.fromJSDate(date).toISODate()` on a `Date` known
+  to be valid), throw on null, never `?? ""` or another sentinel.
 - Truthy/falsy checks over explicit comparisons (`if (!taskLine)`),
   unless `0`, `""` or `false` are legitimate values. Optional chaining
   and nullish coalescing flatten guards (`heading?.text ?? "(none)"`).
