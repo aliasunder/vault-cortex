@@ -3088,9 +3088,9 @@ describe("vault_move_file error contracts", () => {
   })
 })
 
-// ── Names that differ only in letter case ────────────────────
+// ── The letter case and the characters of a new name ─────────
 
-describe("letter-case error contracts", () => {
+describe("new-name error contracts", () => {
   const toolErrorResult = (text: string): CallToolResult => ({
     content: [{ type: "text", text }],
     isError: true,

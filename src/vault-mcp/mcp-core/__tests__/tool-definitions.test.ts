@@ -3072,12 +3072,13 @@ describe("vault_list_tasks handler", () => {
 describe("file tool handlers", () => {
   const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
-  /** Registers against a real temp vault and returns the two file handlers —
+  /** Registers against a real temp vault and returns the file handlers —
    *  the global harness registers against a nonexistent path. */
   const setupAssetHarness = async (): Promise<{
     vault: string
     readAsset: (args: unknown) => Promise<ToolResult>
     listAssets: (args: unknown) => Promise<ToolResult>
+    writeAsset: (args: unknown) => Promise<ToolResult>
   }> => {
     const tempVault = await mkdtemp(join(tmpdir(), "tool-definitions-assets-"))
     onTestFinished(() => rm(tempVault, { recursive: true, force: true }))
@@ -3100,6 +3101,7 @@ describe("file tool handlers", () => {
       vault: tempVault,
       readAsset: handlerFor(TOOL_NAMES.VAULT_READ_FILE),
       listAssets: handlerFor(TOOL_NAMES.VAULT_LIST_FILES),
+      writeAsset: handlerFor(TOOL_NAMES.VAULT_WRITE_FILE),
     }
   }
 
@@ -3726,6 +3728,26 @@ describe("file tool handlers", () => {
       )
     },
   )
+
+  it("vault_write_file adds what a new name's character limits after the path", async () => {
+    const { vault, writeAsset } = await setupAssetHarness()
+
+    const result = await writeAsset({
+      path: "data/C# rows.csv",
+      content: "a,b\n",
+      overwrite: false,
+    })
+
+    expect(result).toEqual({
+      content: [
+        {
+          type: "text",
+          text: `Wrote data/C# rows.csv. ${linkAdvisory({ quotedCharacter: '"#"', addedPath: "data/C# rows.csv" })}`,
+        },
+      ],
+    })
+    expect(await readFile(join(vault, "data/C# rows.csv"), "utf8")).toBe("a,b\n")
+  })
 
   it("vault_write_file reports an image's size and SHA-256 after writing it", async () => {
     const sha256 = "a".repeat(64)

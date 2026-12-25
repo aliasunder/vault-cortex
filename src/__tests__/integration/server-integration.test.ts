@@ -1343,7 +1343,15 @@ describe.each([
         pruned_empty_folders: 0,
       })
       expect(movedText).toBe("the note\n")
-      expect(deleted.isError).toBeUndefined()
+      expect(deleted).toEqual({
+        content: [
+          {
+            type: "text",
+            text: "Moved Scratch/Stored/Old/Standup 10:30.md to trash (.trash/Scratch/Stored/Old/Standup 10:30.md)",
+          },
+        ],
+        ...resultMeta,
+      })
       expect(await readdir(join(folderPath, "Old"))).toEqual([])
     })
 

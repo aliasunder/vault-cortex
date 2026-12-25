@@ -1984,7 +1984,6 @@ describe("writeNote", () => {
       path: "C#/notes.md",
       advisories: [linkAdvisory({ quotedCharacter: '"#"', addedPath: "C#/notes.md" })],
     },
-    { label: "nothing for an ordinary name", path: "Notes/plan.md", advisories: [] },
   ])("creates the note and reports what limits $label", async ({ path, advisories }) => {
     const result = await writeNote(
       { vaultPath: vault, path, body: "text\n", windowsBindMount: false },
@@ -1993,6 +1992,16 @@ describe("writeNote", () => {
 
     expect(result).toEqual({ advisories })
     expect(await readFile(join(vault, path), "utf8")).toBe("text\n")
+  })
+
+  it("creates a note with an ordinary name and gives no advisory", async () => {
+    const result = await writeNote(
+      { vaultPath: vault, path: "Notes/plan.md", body: "text\n", windowsBindMount: false },
+      logger,
+    )
+
+    expect(result).toEqual({ advisories: [] })
+    expect(await readFile(join(vault, "Notes/plan.md"), "utf8")).toBe("text\n")
   })
 })
 

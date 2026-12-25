@@ -148,6 +148,12 @@ describe("describeNewNameLimits", () => {
     expect(describeNewNameLimits({ newNames: ["What next?.md"], sourcePath })).toEqual([])
   })
 
+  it("names only the device character the source path lacks", () => {
+    expect(
+      describeNewNameLimits({ newNames: ["What* next?.md"], sourcePath: "Inbox/What?.md" }),
+    ).toEqual([deviceAdvisory({ quotedCharacter: '"*"', addedPath: "What* next?.md" })])
+  })
+
   it("leaves out a link character the source's file name holds", () => {
     expect(describeNewNameLimits({ newNames: ["C# notes.md"], sourcePath: "Inbox/C#.md" })).toEqual(
       [],
