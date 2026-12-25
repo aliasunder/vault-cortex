@@ -716,6 +716,7 @@ describe("patchNote — leading-content advisory", () => {
         bytes: Buffer.byteLength("Intro prose.", "utf8"),
         firstHeading: { text: "Section", level: 2 },
       },
+      appendReadAsCode: false,
     })
     // The write is what was asked for — assert it happened, and that the intro
     // really did end up inside the new section.
@@ -762,6 +763,7 @@ describe("patchNote — leading-content advisory", () => {
         bytes: Buffer.byteLength("Just prose.", "utf8"),
         firstHeading: null,
       },
+      appendReadAsCode: false,
     })
     expect(await readTestNote("flat.md")).toBe("## New Section\nJust prose.\n")
   })
@@ -803,6 +805,7 @@ describe("patchNote — leading-content advisory", () => {
     expect(result).toEqual({
       message: "Applied prepend to intro.md → file body",
       displacedLeadingContent: null,
+      appendReadAsCode: false,
     })
     expect(await readTestNote("intro.md")).toBe(
       "> [!note] Important\n> Read this first.\nIntro prose.\n\n## Section\n\nbody\n",
@@ -826,6 +829,7 @@ describe("patchNote — leading-content advisory", () => {
     expect(result).toEqual({
       message: "Applied prepend to titled.md → file body",
       displacedLeadingContent: null,
+      appendReadAsCode: false,
     })
     expect(await readTestNote("titled.md")).toBe(
       "## New Section\n# Title\n\nIntro.\n\n## Section\n",
@@ -848,6 +852,7 @@ describe("patchNote — leading-content advisory", () => {
     expect(result).toEqual({
       message: "Applied prepend to blank.md → file body",
       displacedLeadingContent: null,
+      appendReadAsCode: false,
     })
     expect(await readTestNote("blank.md")).toBe("## New Section\n\n\n## Section\n\nbody\n")
   })
@@ -868,6 +873,7 @@ describe("patchNote — leading-content advisory", () => {
     expect(result).toEqual({
       message: "Applied prepend to board.md → file body",
       displacedLeadingContent: null,
+      appendReadAsCode: false,
     })
     expect(await readTestNote("board.md")).toBe(
       "## Backlog\n\n%% kanban:settings\n```json\n{}\n```\n%%\n",
@@ -890,6 +896,7 @@ describe("patchNote — leading-content advisory", () => {
     expect(result).toEqual({
       message: "Applied append to intro.md → file body",
       displacedLeadingContent: null,
+      appendReadAsCode: false,
     })
     expect(await readTestNote("intro.md")).toBe(
       "Intro prose.\n\n## Section\n\nbody\n## New Section\n",
@@ -913,6 +920,7 @@ describe("patchNote — leading-content advisory", () => {
     expect(result).toEqual({
       message: "Applied prepend to intro.md → ## Section",
       displacedLeadingContent: null,
+      appendReadAsCode: false,
     })
     expect(await readTestNote("intro.md")).toBe("Intro prose.\n\n## Section\n## New Sub\n\nbody\n")
   })
@@ -975,6 +983,114 @@ describe("patchNote — leading-content advisory", () => {
 
     expect(result.displacedLeadingContent).toBeNull()
     expect(await readTestNote("intro.md")).toBe(`${content}\nIntro prose.\n\n## Section\n\nbody\n`)
+  })
+})
+
+describe("patchNote — append below a code block that is not closed", () => {
+  const OPEN_BLOCK = "```\ncode\n"
+
+  it.each([
+    {
+      label: "a new section",
+      note: `## Log\n${OPEN_BLOCK}`,
+      content: "## Next\ntext",
+      written: `## Log\n${OPEN_BLOCK}## Next\ntext\n`,
+    },
+    {
+      label: "a section that holds a code block of its own",
+      note: `## Log\n${OPEN_BLOCK}`,
+      content: "## Next\n```js\nconst a = 1\n```",
+      written: `## Log\n${OPEN_BLOCK}## Next\n\`\`\`js\nconst a = 1\n\`\`\`\n`,
+    },
+    {
+      label: "a code block whose first fence closes the note's block, then a section",
+      note: `## Log\n${OPEN_BLOCK}`,
+      content: "```\nnpm ci\n```\n## Next",
+      written: `## Log\n${OPEN_BLOCK}\`\`\`\nnpm ci\n\`\`\`\n## Next\n`,
+    },
+    {
+      label: "the rest of the code, its closing fence and a section",
+      note: `## Log\n${OPEN_BLOCK}`,
+      content: "more code\n```\n## Next",
+      written: `## Log\n${OPEN_BLOCK}more code\n\`\`\`\n## Next\n`,
+    },
+  ])("reports $label as partly read as code, and writes it", async ({ note, content, written }) => {
+    await writeTestNote("log.md", note)
+
+    const result = await patchNote(
+      { vaultPath: vault, path: "log.md", operation: "append", content },
+      logger,
+    )
+
+    expect(result).toEqual({
+      message: "Applied append to log.md → file body",
+      displacedLeadingContent: null,
+      appendReadAsCode: true,
+    })
+    expect(await readTestNote("log.md")).toBe(written)
+  })
+
+  it("reports an append to the section that holds the block", async () => {
+    await writeTestNote("log.md", `## Log\n${OPEN_BLOCK}`)
+
+    const result = await patchNote(
+      {
+        vaultPath: vault,
+        path: "log.md",
+        operation: "append",
+        heading: "Log",
+        content: "- [ ] Task",
+      },
+      logger,
+    )
+
+    expect(result).toEqual({
+      message: "Applied append to log.md → ## Log",
+      displacedLeadingContent: null,
+      appendReadAsCode: true,
+    })
+    expect(await readTestNote("log.md")).toBe(`## Log\n${OPEN_BLOCK}- [ ] Task\n`)
+  })
+
+  it.each([
+    {
+      label: "the note's block is closed",
+      note: `## Log\n${OPEN_BLOCK}\`\`\`\n`,
+      content: "## Next\n```js\nconst a = 1\n```",
+      written: `## Log\n${OPEN_BLOCK}\`\`\`\n## Next\n\`\`\`js\nconst a = 1\n\`\`\`\n`,
+    },
+    {
+      label: "the content only closes the block",
+      note: `## Log\n${OPEN_BLOCK}`,
+      content: "```",
+      written: `## Log\n${OPEN_BLOCK}\`\`\`\n`,
+    },
+    {
+      label: "the content closes the block and goes on",
+      note: `## Log\n${OPEN_BLOCK}`,
+      content: "```\n## Next\ntext",
+      written: `## Log\n${OPEN_BLOCK}\`\`\`\n## Next\ntext\n`,
+    },
+    {
+      label: "a blank line ends the quote that holds the block",
+      note: "## Log\n> ```\n> code\n",
+      content: "\n> - [ ] Task",
+      written: "## Log\n> ```\n> code\n\n> - [ ] Task\n",
+    },
+  ])("reports nothing when $label", async ({ note, content, written }) => {
+    await writeTestNote("log.md", note)
+
+    const result = await patchNote(
+      { vaultPath: vault, path: "log.md", operation: "append", content },
+      logger,
+    )
+
+    expect(result).toEqual({
+      message: "Applied append to log.md → file body",
+      displacedLeadingContent: null,
+      appendReadAsCode: false,
+    })
+    expect(await readTestNote("log.md")).toBe(written)
   })
 })
 

@@ -22,6 +22,7 @@ import {
   splitIntoLines,
   trimBlankEdgeLines,
   collapseEmptyLineRunsAtEdits,
+  findLineKinds,
   type EmptyLineEdit,
 } from "../obsidian-markdown/lines.js"
 import type { Logger } from "../../logger.js"
@@ -47,12 +48,15 @@ export type DisplacedLeadingContent = Readonly<{
   firstHeading: PatchedNoteFirstHeading | null
 }>
 
-/** What a completed patch reports — the confirmation line, plus displacement
- *  facts when the write nested pre-existing content inside a newly inserted
- *  heading. */
+/** What a completed patch reports: the confirmation line, plus what the caller
+ *  may not expect of a write that did what it asked. */
 type PatchNoteResult = Readonly<{
   message: string
+  /** Set when a prepend nested pre-existing content inside a newly inserted heading. */
   displacedLeadingContent: DisplacedLeadingContent | null
+  /** Whether part of an append is read as code, because a code block above it was
+   *  not closed. */
+  appendReadAsCode: boolean
 }>
 
 // ── Internal helpers ────────────────────────────────────────────
@@ -89,23 +93,52 @@ const findDisplacedLeadingContent = (lines: readonly string[]): DisplacedLeading
   }
 }
 
-/** Appends `contentLines` to a body that ends just before line `bodyEndLine`.
+/** The line an append goes in at, for a body that ends just before line
+ *  `bodyEndLine`.
  *  - At the note's end, a final line break splits off an empty last element
  *    that only ends the line before it, so the content goes above that element
  *    (`"a\n"` → `["a", ""]` → content at index 1).
  *  - A body ending at a heading keeps its last empty line, and the content goes
  *    below it. One ending at a trailing `%% %%` comment block stops above the
  *    empty lines before the block, so the content goes above them. */
+const findAppendLine = (lines: readonly string[], bodyEndLine: number): number => {
+  const endsWithLineTerminator = bodyEndLine === lines.length && lines.at(-1) === ""
+  return endsWithLineTerminator ? bodyEndLine - 1 : bodyEndLine
+}
+
+/** Appends `contentLines` to a body that ends just before line `bodyEndLine`. */
 const appendToBody = (params: {
   lines: readonly string[]
   contentLines: readonly string[]
   bodyEndLine: number
 }): string[] => {
   const { lines, contentLines, bodyEndLine } = params
-  const endsWithLineTerminator = bodyEndLine === lines.length && lines.at(-1) === ""
-  const insertionLine = endsWithLineTerminator ? bodyEndLine - 1 : bodyEndLine
+  const appendLine = findAppendLine(lines, bodyEndLine)
 
-  return [...lines.slice(0, insertionLine), ...contentLines, ...lines.slice(insertionLine)]
+  return [...lines.slice(0, appendLine), ...contentLines, ...lines.slice(appendLine)]
+}
+
+/** Whether an append puts text of its content inside a code block the note left
+ *  open: a line that is text in the content alone and code in the note. The rest
+ *  of an unfinished code sample has such lines too, so the write goes ahead and
+ *  the caller is told. A line that only closes the block is code either way. */
+const isAppendReadAsCode = (params: {
+  lines: readonly string[]
+  contentLines: readonly string[]
+  bodyEndLine: number
+}): boolean => {
+  const { lines, contentLines, bodyEndLine } = params
+  const appendLine = findAppendLine(lines, bodyEndLine)
+  const kindsAlone = findLineKinds(contentLines)
+  const kindsInNote = findLineKinds([...lines.slice(0, appendLine), ...contentLines])
+
+  return contentLines.some((contentLine, offset) => {
+    return (
+      contentLine.trim() !== "" &&
+      kindsAlone[offset] === "text" &&
+      kindsInNote[appendLine + offset] === "code"
+    )
+  })
 }
 
 /** Splices new content into a line array at the position determined by operation and target. */
@@ -469,6 +502,9 @@ const patchNote = async (
       const displacedLeadingContent = insertsLeadingHeading
         ? findDisplacedLeadingContent(lines)
         : null
+      const appendReadAsCode =
+        operation === "append" &&
+        isAppendReadAsCode({ lines, contentLines, bodyEndLine: lines.length })
 
       const updatedLines =
         operation === "append"
@@ -485,10 +521,12 @@ const patchNote = async (
         beforeBytes,
         afterBytes,
         displacedBytes: displacedLeadingContent?.bytes,
+        appendReadAsCode,
       })
       return {
         message: `Applied ${operation} to ${path} → file body`,
         displacedLeadingContent,
+        appendReadAsCode,
       }
     }
 
@@ -540,6 +578,9 @@ const patchNote = async (
       }
     }
 
+    const appendReadAsCode =
+      operation === "append" &&
+      isAppendReadAsCode({ lines, contentLines, bodyEndLine: target.bodyEndLine })
     const updatedLines = applySectionOperation({ lines, contentLines, target, operation })
 
     const afterBytes = await writePatchedNote(
@@ -552,10 +593,12 @@ const patchNote = async (
       target: targetHeadingMarkdown,
       beforeBytes,
       afterBytes,
+      appendReadAsCode,
     })
     return {
       message: `Applied ${operation} to ${path} → ${targetHeadingMarkdown}`,
       displacedLeadingContent: null,
+      appendReadAsCode,
     }
   })
 }
