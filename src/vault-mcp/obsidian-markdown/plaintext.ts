@@ -9,6 +9,12 @@ const WHITESPACE = /\s/
 /** Multiline anchors also recognize these separators beside LF and CR. */
 const LINE_TERMINATOR = /[\n\r\u2028\u2029]/
 
+/** Matches text that underscores mark as bold or italic, and captures the text.
+ *  An underscore inside a word is text, as in CommonMark, or MAX_FILE_BYTES
+ *  would become MAXFILEBYTES:
+ *  https://spec.commonmark.org/0.31.2/#emphasis-and-strong-emphasis */
+const UNDERSCORE_EMPHASIS = /(?<![\p{L}\p{N}_])_{1,3}([^_]+)_{1,3}(?![\p{L}\p{N}_])/gu
+
 /** Replaces each aliased wikilink `[[target|alias]]` with its alias. A
  *  wikilink with no alias, an empty target or an empty alias stays as it is. */
 const stripWikilinkAliases = (text: string): string => {
@@ -149,10 +155,7 @@ export const stripMarkdownSyntax = (text: string): string => {
     .replace(/^ {0,3}(?:=+|-+)[ \t]*$/gm, "")
     // Bold/italic markers
     .replace(/\*{1,3}([^*]+)\*{1,3}/g, "$1")
-    // An underscore inside a word is text, as in CommonMark, or MAX_FILE_BYTES
-    // would become MAXFILEBYTES:
-    // https://spec.commonmark.org/0.31.2/#emphasis-and-strong-emphasis
-    .replace(/(?<![\p{L}\p{N}_])_{1,3}([^_]+)_{1,3}(?![\p{L}\p{N}_])/gu, "$1")
+    .replace(UNDERSCORE_EMPHASIS, "$1")
   const withoutCallouts = stripCalloutMarkers(withoutFormatting)
   // Block quotes: > text → text
   return withoutCallouts.replace(/^>\s?/gm, "")
