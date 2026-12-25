@@ -2702,10 +2702,10 @@ describe("concurrent write in progress", () => {
   })
 
   it("the tools tested above are exactly those whose description lists the concurrent-write error", async () => {
-    const errorAsQuotedInDescriptions = '"concurrent write in progress"'
+    const errorLabelInDescriptions = "\n- concurrent write in progress — "
     const { tools } = await lockedClient.listTools()
     const toolsListingTheError = tools.filter((tool) => {
-      return tool.description?.includes(errorAsQuotedInDescriptions)
+      return tool.description?.includes(errorLabelInDescriptions)
     })
     expect(toolsListingTheError.map((tool) => tool.name).toSorted()).toEqual(
       refusedWrites.map(({ toolName }) => toolName).toSorted(),

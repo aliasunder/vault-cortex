@@ -807,12 +807,21 @@ the description and each parameter's Zod `.describe()` text.
   to end.** A message appears only when a schema-valid call over the
   real transport returns it and a test in
   `server-error-contracts.test.ts` makes that call; a message the input
-  schema rejects first is not listed, and a quoted message is the exact
-  text the server sends.
-- **Errors sharing a remedy share one bullet.** The bullet lists only the
-  messages that tool can raise (`"absolute path blocked"`,
-  `"path traversal blocked"`, `"hidden path blocked"`), then the remedy they
-  share. Every bullet still keeps a remedy.
+  schema rejects first is not listed.
+- **An `Errors:` bullet opens with a short label, never a quoted message.**
+  The label is the message's own words, so a caller can match the text it
+  received and a reviewer can search the source for it.
+  - Leave out quotation marks and the parts that vary (a path, a line
+    number), and write a parameter by its wire name (`block_id`, where the
+    message says `blockId`).
+  - Keep the words that separate it from another failure of the same tool.
+  - After the dash, say only what the label does not: the condition, the
+    state left behind, the remedy.
+  - Wrong: `- "note not found" — path does not exist; verify path with vault_list_notes`
+  - Right: `- note not found — verify path with vault_list_notes`
+- **Errors sharing a remedy share one bullet.** Its label joins the failures
+  that tool can raise (`absolute, traversal or hidden path blocked`), then
+  gives the remedy they share. Every bullet still keeps a remedy.
 - **Split parameter facts between `.describe()` and the tool
   description.** The calling model receives `.describe()` inside the
   input schema, so the description earns its space (and its grader

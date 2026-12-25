@@ -76,7 +76,7 @@ export const LIMIT_TRUNCATION_CLAUSE =
 /** The Errors entry of every tool whose write can leave `---` lines at the
  *  top of a note with no properties. The error carries the ways around it. */
 export const OPENING_BLOCK_ERROR_ENTRY =
-  '- "the note would open with a properties block …" — a note without properties would start with --- lines around text that can\'t be properties; the error says how to avoid it'
+  "- note would open with a properties block the server cannot keep — it has no properties and starts with --- lines; the error says how to avoid it"
 
 /** The Errors entry of every tool that reads or writes a vault file, for a
  *  filesystem error. The message carries its remedy, so the entry names none:
@@ -85,46 +85,45 @@ export const OPENING_BLOCK_ERROR_ENTRY =
  *  - A refusal the server words in the same form, such as a second spelling of a
  *    name, states its remedy itself. */
 export const FILESYSTEM_ERROR_ENTRY =
-  '- "ENAMETOOLONG: …" or another filesystem error — the message says what to do'
+  "- filesystem error code, such as ENAMETOOLONG or EEXIST — the message says what to do"
 
 /** The Errors entry of a tool that resolves a single note or file path. */
 export const PATH_SAFETY_ERROR_ENTRY =
-  '- "absolute path blocked" / "path traversal blocked" / "hidden path blocked" — pass a vault-relative path with no dot-prefixed part'
+  "- absolute, traversal or hidden path blocked — pass a vault-relative path with no dot-prefixed part"
 
 /** The Errors entry of a tool whose `content` parameter refuses control characters. */
 export const CONTENT_CONTROL_CHARACTER_ERROR_ENTRY =
-  '- "content contains a control character" — remove the character the message names'
+  "- content contains a control character — remove the character the message names"
 
 /** The Errors entry of a tool whose path must name a markdown note. */
-export const NOTE_EXTENSION_ERROR_ENTRY = '- "path must end in …" — add the .md extension'
+export const NOTE_EXTENSION_ERROR_ENTRY = "- path must end in .md — add the extension"
 
 /** The Errors entry of a tool whose write lock refused the call, when a plain
  *  retry is the remedy. The lock refuses a second write to a note instead of
  *  queueing it. */
-export const CONCURRENT_WRITE_RETRY_ERROR_ENTRY =
-  '- "concurrent write in progress" — another write to this note is in flight; retry'
+export const CONCURRENT_WRITE_RETRY_ERROR_ENTRY = "- concurrent write in progress — retry"
 
 /** The listing tools' form of the entry: one unreadable folder fails the whole
  *  listing, and the caller can list around it. */
 export const LISTING_FILESYSTEM_ERROR_ENTRY =
-  '- "ENAMETOOLONG: …" or another filesystem error — the message names the folder it could not read, and what to do; until then, pass a folder outside it'
+  "- filesystem error code, such as ENAMETOOLONG or EEXIST — the message names the folder it could not read, and what to do; until then, pass a folder outside it"
 
 /** The Errors entry of a listing tool that filters by glob: a glob still
  *  matching at the deadline, or one waiting behind too many others, is refused. */
 export const GLOB_TIMEOUT_ERROR_ENTRY =
-  '- "glob matching timed out" — use fewer wildcards within one folder level, or narrow the glob with folder; when the glob is already simple, retry.'
+  "- glob matching timed out — use fewer wildcards within one folder level, or narrow the glob with folder; when the glob is already simple, retry."
 
 /** The Errors entry of a tool that reads stored index rows back through the
  *  parsers in search-helpers.ts: a SQLite engine failure or a row the server
  *  cannot read, both with the remedy appended at the boundary. The entry
- *  quotes the error names because SQLite's messages open with no code. */
+ *  names the error classes because SQLite's messages open with no code. */
 export const INDEX_ERROR_ENTRY =
-  '- "[SqliteError]: …" / "[IndexIntegrityError]: …" — the index failed, not the call; the message says what to do'
+  "- SqliteError or IndexIntegrityError — the index failed, not the call; the message says what to do"
 
 /** The entry for a tool whose index query reads no stored row back through
  *  those parsers, so only the engine itself can fail. */
 export const INDEX_ENGINE_ERROR_ENTRY =
-  '- "[SqliteError]: …" — the index failed, not the call; the message says what to do'
+  "- SqliteError — the index failed, not the call; the message says what to do"
 
 /** The result shape the five tools that return note metadata share. The
  *  tags clause names the tools that edit each tag field, so it is passed in. */
@@ -159,14 +158,14 @@ export const describeProtectedPaths = (params: {
 
 /** The Errors entry of both move tools for a new_path that respells a folder. */
 export const FOLDER_LETTER_CASE_ERROR_ENTRY =
-  '- "cannot change only the letter case of the folder …" — the message says what to do.'
+  "- cannot change only the letter case of the folder — the message says what to do."
 
 /** The move tools' Errors entry for a case-only rename that Obsidian Sync's own
  *  state stops, starting with a line break because it joins a list mid-way. It is
  *  "" on a server that runs no Sync client, which never raises these. */
 export const describeLetterCaseSyncErrorEntry = (config: VaultConfig): string => {
   if (!config.obsidianSyncEnabled) return ""
-  return `\n- "move aborted: Obsidian Sync has not noticed …" / "move aborted: cannot read Obsidian Sync's record …" (a case-only rename) — nothing was renamed; the message says what to do.`
+  return `\n- move aborted: Obsidian Sync has not noticed, or its record cannot be read (a case-only rename) — nothing was renamed; the message says what to do.`
 }
 
 /** The Errors entry for an unreadable daily-notes.json, starting with a line
@@ -179,5 +178,5 @@ export const describeDailyNotesConfigErrorEntry = (config: VaultConfig): string 
     !config.protectedPathsOverride && config.dailyNotesFolder === undefined
 
   if (!readsDailyNotesConfig) return ""
-  return `\n- "cannot read daily notes config from .obsidian/daily-notes.json" — the file that names the protected daily notes folder can't be parsed; ask the vault's owner to repair it, or the server's operator to set DAILY_NOTES_FOLDER or PROTECTED_PATHS, then retry`
+  return `\n- cannot read daily notes config — .obsidian/daily-notes.json names the protected daily notes folder; ask the vault's owner to repair it, or the server's operator to set DAILY_NOTES_FOLDER or PROTECTED_PATHS, then retry`
 }

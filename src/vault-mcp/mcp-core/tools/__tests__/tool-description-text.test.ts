@@ -5,7 +5,7 @@ import { describeDailyNotesConfigErrorEntry } from "../tool-description-text.js"
 describe("describeDailyNotesConfigErrorEntry", () => {
   it("lists the entry when the server reads daily-notes.json for the protected folder", () => {
     expect(describeDailyNotesConfigErrorEntry(loadConfig({}))).toBe(
-      "\n- \"cannot read daily notes config from .obsidian/daily-notes.json\" — the file that names the protected daily notes folder can't be parsed; ask the vault's owner to repair it, or the server's operator to set DAILY_NOTES_FOLDER or PROTECTED_PATHS, then retry",
+      "\n- cannot read daily notes config — .obsidian/daily-notes.json names the protected daily notes folder; ask the vault's owner to repair it, or the server's operator to set DAILY_NOTES_FOLDER or PROTECTED_PATHS, then retry",
     )
   })
 

@@ -761,7 +761,7 @@ type NewTaskPlacement = {
 }
 
 /** The error both task write tools raise for a heading they cannot place a
- *  task under; their tool descriptions quote its text. */
+ *  task under. Their tool descriptions list it by its opening words. */
 const headingNotFoundError = ({
   heading,
   availableHeadings,
@@ -1583,8 +1583,8 @@ const assertRecurrenceRuleGrammar = (recurrenceText: string | null | undefined):
 const TASK_TEXT_LINE_BREAK_PATTERN = /[\r\n\u2028\u2029]/u
 
 /** Rejects a task date param that isn't in YYYY-MM-DD form or names a day the
- *  calendar lacks. Both messages open with "invalid date", which the
- *  vault_create_task and vault_update_task Errors sections quote. */
+ *  calendar lacks. Both messages open with "invalid date", the label the
+ *  vault_create_task and vault_update_task Errors sections use. */
 const assertTaskDate = (date: string, fieldName: string): void => {
   const dateClass = classifyIsoDate(date)
 

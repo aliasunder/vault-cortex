@@ -26,7 +26,7 @@ import {
 } from "./tool-description-text.js"
 
 /** The link-graph tools accept a canvas as well as a note. */
-const LINK_GRAPH_EXTENSION_ERROR_ENTRY = '- "path must end in …" — add the .md or .canvas extension'
+const LINK_GRAPH_EXTENSION_ERROR_ENTRY = "- path must end in .md or .canvas — add the extension"
 
 export const registerSearchTools = ({
   registerTool,
@@ -143,8 +143,8 @@ Example: vault_search({ query: "decision", filters: { modified: { after: "2026-0
   const searchBehaviorLine = `Behavior: ${INDEX_LAG_LEAD}. No matches returns an empty results array with total 0, not an error. ${resultCapSentence}${fileContentLimitsText}
 ${malformedQueryLine}`
   const searchErrorsSection = `Errors:
-- "invalid created.on date: …" or "… is not a calendar date" (any created/modified bound) — pass a real calendar date in YYYY-MM-DD form
-- "tag must not be empty …" — a tags entry is only "#"; pass the tag name
+- invalid date, or not a calendar date (any created/modified bound) — pass a real calendar date in YYYY-MM-DD form
+- tag must not be empty — a tags entry is only "#"; pass the tag name
 ${INDEX_ERROR_ENTRY}`
 
   registerTool(
@@ -276,7 +276,7 @@ Parameters:
 Behavior: ${INDEX_LAG_LEAD}. An unknown tag or no matches returns an empty array, not an error.
 
 Errors:
-- "tag must not be empty …" — tag is "#" alone; pass the tag name.
+- tag must not be empty — tag is "#" alone; pass the tag name.
 ${INDEX_ERROR_ENTRY}
 
 Returns: ${describeNoteMetadataResult(tagsFieldsText)} Tags keep the note's letter case. Sorted by most recently modified, then by path.`,
@@ -831,7 +831,7 @@ Parameters:
 Behavior: ${INDEX_LAG_LEAD}. An empty array means no orphans were found (after exclusions), not an error.
 
 Errors:
-- "too many excluded folders" — pass at most ${maxOrphanExcludeFolders} exclude_folders entries, then retry.
+- too many excluded folders — pass at most ${maxOrphanExcludeFolders} exclude_folders entries, then retry.
 ${INDEX_ERROR_ENTRY}
 
 Returns: ${describeNoteMetadataResult(tagsFieldsText)} Sorted by most recently modified.`,

@@ -204,24 +204,24 @@ Parameters:
 Behavior: A paged window comes back with \\n line endings and no trailing newline, preceded by a metadata line stating the window, the total line count, and where to continue ("data.csv — lines 51–100 of 400 (continue with start_line: 101)"); an unpaged read of a text file returns the file byte-exact.
 
 Errors:
-- "not a file: … is a markdown note" — the path ends in .md; ${readMarkdownNoteRemedy}
-- "file not found" — no file exists at that path (a folder is not a file); ${readFileNotFoundRemedy}
+- path is a markdown note (.md) — ${readMarkdownNoteRemedy}
+- file not found (a folder is not a file) — ${readFileNotFoundRemedy}
 ${PATH_SAFETY_ERROR_ENTRY}
-- "file too large" — the file exceeds the file-size cap (MAX_FILE_BYTES, default 50 MiB), which the server's operator can raise
-- "text output too large" — a text file, canvas, or PDF renders past the text output cap; page it with start_line and limit, or reduce limit when a single window overflows
-- "start line past the end" — start_line exceeds the file's line count; the error states the total, so retry with a smaller start_line
-- "line range is not available" (start_line or limit on an image, or on a PDF read with raw: true) / "raw source is not available for images" (raw on an image) — drop that input
-- "not valid UTF-8" — the file's bytes aren't UTF-8 text; ask for a UTF-8 copy
-- "invalid .canvas JSON" — the canvas file is empty or not valid JSON; set raw: true to read its source as text
-- "PDF has no extractable text" — the PDF contains no text (scanned or image-only); the error states the page count. Set raw: true to render pages as images instead
-- "PDF is password-protected" — read an unprotected copy instead
-- "PDF is damaged or not a PDF" / "could not decode image" — the PDF or image does not parse, or the image is over about 268 million pixels; other PDF or image errors come back in the reading library's own words. Replace or re-export the file
-- "PDF page rendering failed" / "PDF page rendering stopped" — retry later when the message says to; otherwise read without raw: true; if that finds no text, this tool can't read the PDF
-- "image cannot be fitted into …" — the image is over the image output budget even after shrinking; ask the server's operator to raise MAX_IMAGE_OUTPUT_BYTES
+- file too large — over the file-size cap (MAX_FILE_BYTES, default 50 MiB), which the server's operator can raise
+- text output too large — a text file, canvas, or PDF renders past the text output cap; page it with start_line and limit, or reduce limit when a single window overflows
+- start line past the end — the error states the total, so retry with a smaller start_line
+- line range is not available (start_line or limit on an image, or on a PDF read with raw: true), or raw source is not available for images — drop that input
+- not valid UTF-8 — ask for a UTF-8 copy
+- invalid .canvas JSON (an empty file included) — set raw: true to read its source as text
+- PDF has no extractable text (scanned or image-only) — the error states the page count. Set raw: true to render pages as images instead
+- PDF is password-protected — read an unprotected copy instead
+- PDF is damaged or not a PDF, or could not decode image — it does not parse, or the image is over about 268 million pixels; other PDF or image errors come back in the reading library's own words. Replace or re-export the file
+- PDF page rendering failed or stopped — retry later when the message says to; otherwise read without raw: true; if that finds no text, this tool can't read the PDF
+- image cannot be fitted into the output budget, even after shrinking — ask the server's operator to raise MAX_IMAGE_OUTPUT_BYTES
 ${FILESYSTEM_ERROR_ENTRY}
-- "file changed while reading" — retry the read
-- "PDF reader could not start" / "image reader could not start" / "PDF text extraction stopped" / "image decoding stopped" — split or re-export the PDF, or provide a text copy or a smaller image, when the message says to; otherwise retry later, and when "could not start" repeats, ask the server's operator to check the server log
-- "unsupported file type …" — the file holds binary data (audio, archives, UTF-16 text, …); ask for a UTF-8 copy of UTF-16 text
+- file changed while reading — retry the read
+- PDF or image reader could not start, PDF text extraction stopped, or image decoding stopped — split or re-export the PDF, or provide a text copy or a smaller image, when the message says to; otherwise retry later, and when "could not start" repeats, ask the server's operator to check the server log
+- unsupported file type — the file holds binary data (audio, archives, UTF-16 text, …); ask for a UTF-8 copy of UTF-16 text
 
 Returns: by file type:
 - Images (${imageExtensions}): an image content block plus a one-line metadata text block. The image is downscaled and recompressed when it exceeds the image output budget (${config.maxImageOutputBytes} bytes) or has a longer side over 1568 pixels; an animated GIF is reduced to its first frame when recompressed.
@@ -329,18 +329,18 @@ When to use: Editing a canvas, a Base or a data file (.json, .csv, .svg, .txt, a
 Behavior: For an image (${imageExtensions}) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first.${whenToolEnabledText("vault_get_upload_link", " For a larger file, use vault_get_upload_link.")} An overwrite keeps no copy of the replaced file.
 
 Errors:
-- "file already exists" — set overwrite: true to replace it
-- "not a file: … is a markdown note" — the path ends in .md; ${writeMarkdownNoteRemedy}
-- "… is not valid base64" — send standard base64 with = padding
-- "… is not a <format> file" — use the extension of the format it names
-- "… is not a valid <format> file" — the bytes are damaged; send the original
-- "… ends early" — send the whole file
-- "cannot write file …: that path is not a file" — a folder or a broken symlink already has this name; choose another path
+- file already exists — set overwrite: true to replace it
+- path is a markdown note (.md) — ${writeMarkdownNoteRemedy}
+- content is not valid base64 — send standard base64 with = padding
+- content is not a <format> file — use the extension of the format the message names
+- content is not a valid <format> file — the bytes are damaged; send the original
+- file ends early — send the whole file
+- path is not a file — a folder or a broken symlink already has this name; choose another path
 ${PATH_SAFETY_ERROR_ENTRY}
-- "concurrent write in progress" — a write to this file is in flight; re-read it and retry
+- concurrent write in progress — re-read the file and retry
 ${CONTENT_CONTROL_CHARACTER_ERROR_ENTRY}
-- "invalid .canvas JSON" / "invalid JSON" / "invalid .base YAML" — fix what the message names
-- "cannot overwrite …: it holds binary data" — a text write over a file that holds a NUL byte near its start; replace or remove it outside the server, or write to another path
+- invalid .canvas JSON, JSON or .base YAML — fix what the message names
+- cannot overwrite, it holds binary data — a text write over a file that holds a NUL byte near its start; replace or remove it outside the server, or write to another path
 ${FILESYSTEM_ERROR_ENTRY}
 
 Obsidian syntax: .canvas is JSON Canvas 1.0: nodes carry id, type (text, file, link or group), x, y, width and height, plus text, file, url or label; edges carry id, fromNode and toNode. .base is Obsidian Bases YAML (filters, formulas, properties, views).
@@ -395,9 +395,9 @@ When to use: The file is on a machine where you can run curl, and is more than a
 Behavior: Prepare the file before asking: the link writes one file at path, once, within ${uploadLinks.limits.ttlMinutes} minutes, up to ${uploadLinks.limits.maxImageOrPdfBytes} bytes for an image or a PDF and ${uploadLinks.limits.maxTextBytes} bytes for any other file. The upload gets the checks of a write: an image (${imageExtensions}) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text, and a .canvas, .json or .base file must parse. A refused upload can be sent again; ${uploadLinks.limits.maxAttempts} refusals end the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost${whenToolEnabledText("vault_list_files", ", so check with vault_list_files before asking for another")}.
 
 Errors:
-- "not a file: … is a markdown note" — the path ends in .md; ${writeMarkdownNoteRemedy}
+- path is a markdown note (.md) — ${writeMarkdownNoteRemedy}
 ${PATH_SAFETY_ERROR_ENTRY}
-- "… upload links are already waiting or being uploaded" — use one, or wait for one to expire
+- upload links are already waiting or being uploaded — use one, or wait for one to expire
 ${FILESYSTEM_ERROR_ENTRY}
 
 Returns: JSON with url, method (PUT), headers (the Authorization header the upload needs), expires_at, max_bytes, and command: a curl command to run after replacing <local file> with the file's path. curl prints the upload's answer: "Wrote <path>", with bytes and SHA-256 for an image or PDF, or the reason it was refused; after "file already exists", ask for a new link with overwrite: true.`,
@@ -450,10 +450,10 @@ Returns: JSON with url, method (PUT), headers (the Authorization header the uplo
   - "Move to Obsidian trash" moves the file to \`.trash/\` and keeps it forever.
   - "Permanently delete" removes the file for good.`,
         trashMoveErrorEntries: `
-- "cannot move to trash … — ${TRASH_NAME_SUFFIX_LIMIT} collisions in .trash/" — .trash/ holds this name and ${TRASH_NAME_SUFFIX_LIMIT} numbered copies; ask the vault's owner to clear old copies, then retry
-- "cannot move to trash …" without "${TRASH_NAME_SUFFIX_LIMIT} collisions" — the file stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry`,
+- cannot move to trash, ${TRASH_NAME_SUFFIX_LIMIT} collisions in .trash/ — it holds this name and ${TRASH_NAME_SUFFIX_LIMIT} numbered copies; ask the vault's owner to clear old copies, then retry
+- cannot move to trash for another reason — the file stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry`,
         trashConfigErrorEntry: `
-- "cannot read trash config from .obsidian/app.json" — ask the vault's owner to repair it, then retry`,
+- cannot read trash config — ask the vault's owner to repair .obsidian/app.json, then retry`,
         returns: `Confirmation message naming the outcome — "Deleted <path>" for permanent removal, "Moved <path> to trash (<.trash/ path>)" when the file landed in .trash/.`,
       }
   const protectedPathsText = describeProtectedPaths({ config, whenToolEnabledText })
@@ -482,12 +482,12 @@ Parameters:
 - prune_empty_folders keeps a folder that holds any file, even a hidden .DS_Store. Pruning is best-effort: a folder that can't be removed never fails the call.
 
 Errors:
-- "cannot delete protected path" — the path sits under a protected folder; ask the vault's owner to delete the file in Obsidian
-- "not a file: … is a markdown note" — the path ends in .md in any letter case; ${deleteMarkdownNoteRemedy}
+- cannot delete protected path — ask the vault's owner to delete the file in Obsidian
+- path is a markdown note (.md in any letter case) — ${deleteMarkdownNoteRemedy}
 ${PATH_SAFETY_ERROR_ENTRY}
-- "concurrent write in progress" — a write to this file is in flight; retry
-- "file not found: …" — no file exists at that path (a folder is not a file); ${fileNotFoundRemedy}${deleteFileText.trashMoveErrorEntries}
-- "cannot delete …" (other than a protected path) — the file stays put; ask the vault's owner to fix the cause (e.g. permissions), then retry
+- concurrent write in progress — retry
+- file not found (a folder is not a file) — ${fileNotFoundRemedy}${deleteFileText.trashMoveErrorEntries}
+- cannot delete (other than a protected path) — the file stays put; ask the vault's owner to fix the cause (e.g. permissions), then retry
 ${FILESYSTEM_ERROR_ENTRY}; the file stays put${deleteFileText.trashConfigErrorEntry}${describeDailyNotesConfigErrorEntry(config)}
 
 Returns: ${deleteFileText.returns} Notes how many empty folders were pruned when any were.`,
@@ -540,7 +540,7 @@ Returns: ${deleteFileText.returns} Notes how many empty folders were pruned when
   // are served.
   const uploadLinksServed = isToolEnabled(TOOL_NAMES.VAULT_GET_UPLOAD_LINK)
   const imageOrPdfKindErrorEntry = uploadLinksServed
-    ? `\n- "cannot move … keeps an image or PDF extension" — old_path is an image or PDF over ${uploadLinks.limits.maxTextBytes} bytes and new_path does not end in an image or PDF extension; keep an image or PDF extension, or ask the vault's owner to rename it in Obsidian.`
+    ? `\n- an image or PDF over ${uploadLinks.limits.maxTextBytes} bytes keeps an image or PDF extension — end new_path in one, or ask the vault's owner to rename it in Obsidian.`
     : ""
   const moveMarkdownNoteRemedy = isToolEnabled("vault_move_note")
     ? "move a note with vault_move_note, and ask the vault's owner to move a .MD file in Obsidian"
@@ -568,20 +568,20 @@ Behavior:
 - Another writer (Obsidian Sync, Obsidian, a shell) can change a file while the move runs; the last action wins.
 
 Errors:
-- "destination exists: …" — this tool never overwrites; pick a free new_path.
-- "file not found: …" — old_path names no file (a folder is not a file); ${fileNotFoundRemedy}.
-- "source and destination are the same path" — pass a different new_path.
-- "cannot move protected path …" / "cannot move into protected path …" — pick a new_path outside the protected folder, or leave the file where it is.${describeDailyNotesConfigErrorEntry(config)}
-- "not a file: … is a markdown note" — a path ends in .md in any letter case; ${moveMarkdownNoteRemedy}.
-- "cannot move symlinked file …" — the file is a symlink whose target is relative to its folder; rename it in place, or ask the vault's owner to move it.${imageOrPdfKindErrorEntry}
+- destination exists — this tool never overwrites; pick a free new_path.
+- file not found — old_path names no file (a folder is not a file); ${fileNotFoundRemedy}.
+- source and destination are the same path — pass a different new_path.
+- cannot move a protected path, or into one — pick a new_path outside the protected folder, or leave the file where it is.${describeDailyNotesConfigErrorEntry(config)}
+- path is a markdown note (.md in any letter case) — ${moveMarkdownNoteRemedy}.
+- cannot move symlinked file — its target is relative to its folder; rename it in place, or ask the vault's owner to move it.${imageOrPdfKindErrorEntry}
 ${FOLDER_LETTER_CASE_ERROR_ENTRY}
 ${PATH_SAFETY_ERROR_ENTRY}
-- "concurrent write in progress" — a write is in flight; retry the move.
-- "move aborted: could not read …" / "move aborted: could not rewrite …" — names the linking note or canvas; nothing was written. A read failure (the file vanished, or a canvas's JSON does not parse): retry, then ask the vault's owner to fix that file. A rewrite failure says how to fix that note.
-- "move aborted: could not write to …" / "move aborted: could not rename to …" — the file could not be read or new_path could not be created; retry once, then ask the vault's owner to check the file, the folder and the disk.${describeLetterCaseSyncErrorEntry(config)}
-- "move incomplete: …" — the move failed partway; no data is lost, and the message names what failed and the next step.
+- concurrent write in progress — retry the move.
+- move aborted: could not read or rewrite — the message names the linking note or canvas; nothing was written. A read failure (the file vanished, or a canvas's JSON does not parse): retry, then ask the vault's owner to fix that file. A rewrite failure says how to fix that note.
+- move aborted: could not write or rename to new_path — the file could not be read or new_path could not be created; retry once, then ask the vault's owner to check the file, the folder and the disk.${describeLetterCaseSyncErrorEntry(config)}
+- move incomplete — it failed partway; no data is lost, and the message names what failed and the next step.
 ${FILESYSTEM_ERROR_ENTRY}; nothing was written.
-- "[SqliteError]: …" — the index failed, nothing was written; the message says what to do.
+- SqliteError — the index failed, nothing was written; the message says what to do.
 
 Obsidian syntax: Link rewrites keep each link's form — embed marker (!), heading anchor (#…), alias (|…) and link text; a link without the extension keeps that spelling while it still reaches the file.
 
@@ -674,7 +674,7 @@ Parameters:
 Behavior: A visible folder containing no files — or one that doesn't exist, or a path that names a file — returns an empty listing, not an error. Use the folder's exact letter case; a different case can find nothing. Hidden (dot-prefixed) files and folders, .obsidian/ among them, never appear.
 
 Errors:
-- "absolute path blocked" / "path traversal blocked" / "hidden path blocked" — the folder is absolute, escapes the vault, names the vault root itself (e.g. "."), or is hidden like ".obsidian"; use a vault-relative folder outside hidden folders, and omit folder to list the whole vault.
+- absolute, traversal or hidden path blocked — the vault root itself (e.g. ".") is refused too; use a vault-relative folder outside hidden ones such as .obsidian, and omit folder to list the whole vault.
 ${GLOB_TIMEOUT_ERROR_ENTRY}
 ${LISTING_FILESYSTEM_ERROR_ENTRY}.
 

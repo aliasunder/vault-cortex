@@ -19,10 +19,10 @@ import { taskMutations } from "../../vault-operations/task-mutations.js"
 
 // Errors entries vault_create_task and vault_update_task share word for word.
 const TASK_ID_CHARACTERS_ERROR_ENTRY =
-  '- "taskId ... contains invalid characters" / "dependsOn entry ... contains invalid characters" — the message names the allowed characters'
+  "- task_id or a depends_on entry contains invalid characters — the message names the allowed characters"
 const RECURRENCE_RULE_ERROR_ENTRY =
-  '- "unrecognized recurrence rule ..." — the message gives example rules'
-const TASK_DATE_ERROR_ENTRY = '- "invalid date: …" — the message names the expected format'
+  "- unrecognized recurrence rule — the message gives example rules"
+const TASK_DATE_ERROR_ENTRY = "- invalid date — the message names the expected format"
 
 export const registerTaskTools = ({
   registerTool,
@@ -33,13 +33,13 @@ export const registerTaskTools = ({
   search,
 }: ToolRegistrationContext): void => {
   // The note-not-found Errors entry of both task write tools.
-  const noteNotFoundErrorEntry = `- "note not found" — path does not exist; check the path${whenToolEnabledText("vault_list_notes", " with vault_list_notes")}`
+  const noteNotFoundErrorEntry = `- note not found — check the path${whenToolEnabledText("vault_list_notes", " with vault_list_notes")}`
 
   // The heading-not-found Errors entry of both task write tools, given what
   // each one lists: vault_update_task leaves out headings inside the moving
   // task's own lines, since it cannot move a task under itself.
   const describeHeadingNotFoundErrorEntry = (listedHeadingsPhrase: string): string => {
-    return `- "heading "X" not found; available …" — the message lists ${listedHeadingsPhrase}; ${HEADING_LIST_CAP_CLAUSE}${whenToolEnabledText("vault_read_note", "; vault_read_note with outline: true lists every heading")}`
+    return `- heading not found — the message lists ${listedHeadingsPhrase}; ${HEADING_LIST_CAP_CLAUSE}${whenToolEnabledText("vault_read_note", "; vault_read_note with outline: true lists every heading")}`
   }
 
   // ── vault_list_tasks ────────────────────────────────────────────
@@ -77,10 +77,9 @@ Parameters:
 - sort_by: a task with none of a date sort's dates comes last; "priority" ascending puts highest first, and tasks with no priority sort between medium and low.
 
 Errors:
-- "invalid due.before date: …" (any date filter's bound) — the bound isn't in YYYY-MM-DD form; use that form
-- "… is not a calendar date" — a date filter's bound has the YYYY-MM-DD form but names a day that doesn't exist, such as 2026-02-30; pass a real date
+- invalid date, or not a calendar date (any date filter's bound) — pass a real day in YYYY-MM-DD form (2026-02-30 is refused)
 ${NOTE_EXTENSION_ERROR_ENTRY}
-- "tag must not be empty …" — tag is "#" alone; pass the tag name
+- tag must not be empty — tag is "#" alone; pass the tag name
 ${INDEX_ERROR_ENTRY}
 
 Returns: JSON { total, tasks }. Every task carries path, line, status, status_char (the checkbox character, such as "x" or "/"), description, folder (the task note's parent folder), depth (0 for top-level, 1+ for sub-tasks), is_kanban_task (true when the task's note has kanban-plugin in its properties), depends_on, and tags (the arrays are [] when empty). Every other field appears only when the task has it: heading (nearest heading above the task), created/scheduled/start/due/done/cancelled dates, priority, recurrence, on_completion, task_id, block_id, parent_block_id (sub-tasks whose parent carries a ^block-id), done_lanes (Kanban boards only: the headings of the lanes whose first line is **Complete**), and subtask_progress ({ done, total } over the task's DIRECT checklist children; done counts status "done" only, a cancelled child counts toward total, and the counts ignore the query's filters).`,
@@ -268,17 +267,17 @@ Errors: (messages use camelCase names, e.g. blockId for block_id)
 ${noteNotFoundErrorEntry}
 ${NOTE_EXTENSION_ERROR_ENTRY}
 ${PATH_SAFETY_ERROR_ENTRY}
-- "heading required for Kanban boards" — pass heading with the target lane
+- heading required for Kanban boards — pass heading with the target lane
 ${describeHeadingNotFoundErrorEntry("the note's headings")}
-- "cannot place at position P under "X" — the heading appears N times" — integer position on a note with duplicate heading names; use "top" or "bottom" (they place under the first match), or rename one section to make it unique
-- "parent task not found" — parent_block_id or parent_line doesn't resolve to a task outside a fenced code block or %% %% comment; re-read the parent's block_id or line${whenToolEnabledText("vault_list_tasks", " with vault_list_tasks")}
-- "parent task ambiguous" — more than one task line ends in that ^id (the message lists their line numbers); pass parent_line instead
-- "checkbox "[c]" is a NON_TASK status" / "no checkbox symbol for status ..." — in the Tasks plugin's status settings, the parent's checkbox character (c) is typed NON_TASK, or todo has no symbol and the default [ ] character has another type; the user changes that character's type or adds a todo symbol there, then restarts the server
-- "parentBlockId and parentLine are mutually exclusive" / "parent and heading are mutually exclusive" — drop one
-- "blockId ... already exists in this note" / "blockId ... contains invalid characters" — pick a block_id no other line in the note ends in; the invalid-characters message names the allowed characters
-- "blockId is required" — pass block_id
-- "blockId is not allowed on a sub-task on a Kanban board" / "subtask ... ends in a block ID" — the message names what to drop
-- "description is empty" / "subtasks cannot contain an empty item" / "description must be a single line" / "subtasks items must be a single line" — pass visible text on a single line
+- heading appears N times — an integer position needs a unique heading; use "top" or "bottom" (they place under the first match), or rename one section to make it unique
+- parent task not found — parent_block_id or parent_line doesn't resolve to a task outside a fenced code block or %% %% comment; re-read the parent's block_id or line${whenToolEnabledText("vault_list_tasks", " with vault_list_tasks")}
+- parent task ambiguous — more than one task line ends in that ^id (the message lists their line numbers); pass parent_line instead
+- NON_TASK status, or no checkbox symbol for status — in the Tasks plugin's status settings, the parent's checkbox character is typed NON_TASK, or todo has no symbol and the default [ ] character has another type; the user changes that character's type or adds a todo symbol there, then restarts the server
+- parent_block_id and parent_line, or parent and heading, are mutually exclusive — drop one
+- block_id already exists or contains invalid characters — pick one no other line in the note ends in; the invalid-characters message names the allowed characters
+- block_id is required — pass one
+- block_id is not allowed on a sub-task on a Kanban board, or a subtask ends in a block ID — the message names what to drop
+- description or a subtasks item is empty or must be a single line — pass visible text on a single line
 ${TASK_ID_CHARACTERS_ERROR_ENTRY}
 ${RECURRENCE_RULE_ERROR_ENTRY}
 ${TASK_DATE_ERROR_ENTRY}
@@ -519,23 +518,23 @@ Errors: (messages use camelCase names, e.g. assignBlockId for assign_block_id)
 ${noteNotFoundErrorEntry}
 ${NOTE_EXTENSION_ERROR_ENTRY}
 ${PATH_SAFETY_ERROR_ENTRY}
-- "exactly one of blockId or line is required" / "blockId and line are mutually exclusive" — the message states the rule
-- "blockId ... not found" / "blockId ... is inside a fenced code block or comment" — no task line outside a fenced code block or %% %% comment ends with that ^id; check the id${whenToolEnabledText("vault_list_tasks", " with vault_list_tasks")}, or target by line
-- "blockId ... matches N task lines" — the message lists the lines; target the intended task by line, then repair: on a regular note, give all but one line a new id with assign_block_id; on a Kanban board, where the plugin copies a sub-task's id onto its card, clear the sub-task's id (assign_block_id: null, by line) and give the card the id its links use, or a new one
-- "no task at line N" / "line N is inside a fenced code block or comment" — the line holds no task checkbox, or sits inside a fenced code block or %% %% comment; re-read line numbers${whenToolEnabledText("vault_list_tasks", " with vault_list_tasks (after a write, wait a few seconds first)")}, or target by block_id
-- "the task at line N in "X" has a different description" — the located task's description differs from expected_description; by line, re-read the task's current line and description${whenToolEnabledText("vault_list_tasks", " (after a write, wait a few seconds first)")}, then retry, or target by block_id; by block_id, the task's text changed, so re-read it and decide whether the update still applies
-- "checkbox "[c]" is a NON_TASK status" / "no checkbox symbol for status ..." — in the Tasks plugin's status settings, the task's checkbox character (c) is typed NON_TASK, or the named status has no symbol and its default character has another type; the user changes that character's type or adds the symbol there, then restarts the server
-- "at least one mutation" — the message lists the fields that count
-- "cannot move a sub-task to a heading" / "cannot reposition a sub-task" — a heading or position on a task nested under another task${whenToolEnabledText("vault_list_tasks", " (depth > 0 in vault_list_tasks)")}; sub-tasks move with their parent, so move or reposition the parent instead
-- "cannot reorder a task that sits above the first heading" — position without a heading on a task before the first section heading; the message names the fix
-- "cannot reorder within "X" — the heading appears N times" / "cannot place at position P under "X" — the heading appears N times" — the heading name is duplicated in the note: the task's own heading for a reorder in place, the one in heading for a move; for a cross-lane move use "top" or "bottom" (they place under the first match), or rename one section to make it unique
+- exactly one of block_id or line is required — pass one, not both
+- block_id not found, or inside a fenced code block or comment — no task line outside a fenced code block or %% %% comment ends with that ^id; check the id${whenToolEnabledText("vault_list_tasks", " with vault_list_tasks")}, or target by line
+- block_id matches N task lines — the message lists the lines; target the intended task by line, then repair: on a regular note, give all but one line a new id with assign_block_id; on a Kanban board, where the plugin copies a sub-task's id onto its card, clear the sub-task's id (assign_block_id: null, by line) and give the card the id its links use, or a new one
+- no task at that line, or the line is inside a fenced code block or %% %% comment — re-read line numbers${whenToolEnabledText("vault_list_tasks", " with vault_list_tasks (after a write, wait a few seconds first)")}, or target by block_id
+- task has a different description than expected_description — by line, re-read the task's current line and description${whenToolEnabledText("vault_list_tasks", " (after a write, wait a few seconds first)")}, then retry, or target by block_id; by block_id, the task's text changed, so re-read it and decide whether the update still applies
+- NON_TASK status, or no checkbox symbol for status — in the Tasks plugin's status settings, the task's checkbox character is typed NON_TASK, or the named status has no symbol and its default character has another type; the user changes that character's type or adds the symbol there, then restarts the server
+- at least one mutation is required — the message lists the fields that count
+- cannot move or reposition a sub-task — heading or position on a task nested under another task${whenToolEnabledText("vault_list_tasks", " (depth > 0 in vault_list_tasks)")}; sub-tasks move with their parent, so move or reposition the parent instead
+- cannot reorder a task that sits above the first heading — position without a heading; the message names the fix
+- heading appears N times — the task's own heading for a reorder in place, the one in heading for a move; for a cross-lane move use "top" or "bottom" (they place under the first match), or rename one section to make it unique
 ${describeHeadingNotFoundErrorEntry("the headings it can move to")}
-- "multiple done lanes detected" / "no done lane detected" — status "done" on a Kanban board with more than one lane whose first line is **Complete**, or with none and no "Done" heading; pass heading to pick the lane
-- "blockId ... already exists" / "blockId ... contains invalid characters" — pick another id
-- "nextBlockId was given, but" — next_block_id needs a completion that creates a next occurrence; drop it otherwise
-- "assignBlockId is not allowed" / "nextBlockId is not allowed" / "description ends in a block ID" / "subtask ... ends in a block ID" — a new ^id on an indented line of a Kanban board; leave the line without an id and target it by line, and drop any trailing ^id from the text
+- multiple done lanes or no done lane detected — status "done" on a Kanban board with more than one lane whose first line is **Complete**, or with none and no "Done" heading; pass heading to pick the lane
+- assign_block_id or next_block_id already exists or contains invalid characters — pick another id
+- next_block_id was given, but nothing creates a next occurrence — it needs a completion that does; drop it otherwise
+- assign_block_id or next_block_id is not allowed, or text ends in a block ID — a new ^id on an indented line of a Kanban board; leave the line without an id and target it by line, and drop any trailing ^id from the text
 ${TASK_DATE_ERROR_ENTRY}
-- "description cannot be empty" / "addSubtasks cannot contain an empty item" / "description must be a single line" / "addSubtasks items must be a single line" — pass visible text on a single line
+- description or an add_subtasks item is empty or must be a single line — pass visible text on a single line
 ${TASK_ID_CHARACTERS_ERROR_ENTRY}
 ${RECURRENCE_RULE_ERROR_ENTRY}
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
