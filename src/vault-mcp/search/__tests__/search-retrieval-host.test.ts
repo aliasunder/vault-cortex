@@ -6,6 +6,7 @@ import { Worker } from "node:worker_threads"
 import Database from "better-sqlite3"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { z } from "zod"
+import { latestWorker } from "../../../__tests__/helpers/latest-worker.js"
 import { logger } from "../../../logger.js"
 import { describeError } from "../../../utils/describe-error.js"
 import { isErrnoException } from "../../../utils/is-errno-exception.js"
@@ -30,14 +31,6 @@ import { WORD_EMBEDDER } from "./helpers/word-embedder.js"
 
 // Real workers throughout. The spy lets a test reach the worker the host started
 vi.mock("node:worker_threads", { spy: true })
-
-/** The worker the host started most recently. */
-const latestWorker = (): Worker => {
-  const startedWorker = vi.mocked(Worker).mock.instances.at(-1)
-
-  if (!startedWorker) throw new Error("the host started no worker")
-  return startedWorker
-}
 
 const createTestHost = (
   indexDbPath: string,
