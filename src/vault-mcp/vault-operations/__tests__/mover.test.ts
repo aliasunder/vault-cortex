@@ -1621,6 +1621,24 @@ describe("moveNote — selectivity (must-not-rewrite cases)", () => {
       pruned_empty_folders: 0,
     })
   })
+
+  it("leaves a link to a README.MD file alone when a README.md note in another folder is renamed", async () => {
+    const { writeFixture, moveNote, noteExists, readNote } = setupVault()
+    await writeFixture("one/README.MD", "# One\n")
+    await writeFixture("two/README.md", "# Two\n")
+    await writeFixture("one/index.md", "[[README.MD]] and [x](README.MD)\n")
+
+    const result = await moveNote({ oldPath: "two/README.md", newPath: "two/Overview.md" })
+
+    expect(await noteExists("two/Overview.md")).toBe(true)
+    expect(await readNote("one/index.md")).toBe("[[README.MD]] and [x](README.MD)\n")
+    expect(result).toEqual({
+      moved_to: "two/Overview.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+  })
 })
 
 describe("moveNote — accent forms and a .MD ending", () => {
@@ -1720,26 +1738,6 @@ describe("moveNote — accent forms and a .MD ending", () => {
       moved_to: "Plan.md",
       links_updated: 2,
       updated_notes: ["Linker.md"],
-      pruned_empty_folders: 0,
-    })
-  })
-})
-
-describe("moveNote — links another file's name must not take", () => {
-  it("leaves a link to a README.MD file alone when a README.md note in another folder is renamed", async () => {
-    const { writeFixture, moveNote, noteExists, readNote } = setupVault()
-    await writeFixture("one/README.MD", "# One\n")
-    await writeFixture("two/README.md", "# Two\n")
-    await writeFixture("one/index.md", "[[README.MD]] and [x](README.MD)\n")
-
-    const result = await moveNote({ oldPath: "two/README.md", newPath: "two/Overview.md" })
-
-    expect(await noteExists("two/Overview.md")).toBe(true)
-    expect(await readNote("one/index.md")).toBe("[[README.MD]] and [x](README.MD)\n")
-    expect(result).toEqual({
-      moved_to: "two/Overview.md",
-      links_updated: 0,
-      updated_notes: [],
       pruned_empty_folders: 0,
     })
   })
@@ -6383,6 +6381,26 @@ describe("moveFile — letter case", () => {
 })
 
 describe("moveFile — accented names", () => {
+  it("leaves a link that writes the new name with its extension in the other accent form", async () => {
+    const { writeFixture, moveFile, readNote } = setupVault()
+    await writeFixture("Data/X.\u00e9", "data\n")
+    await writeFixture("Hub.md", "Old [[X.\u00e9]], new [[x.e\u0301]].\n")
+
+    const result = await moveFile({
+      oldPath: "Data/X.\u00e9",
+      newPath: "Files/x.\u00e9",
+      backlinkSources: ["Hub.md"],
+    })
+
+    expect(await readNote("Hub.md")).toBe("Old [[x.\u00e9]], new [[x.e\u0301]].\n")
+    expect(result).toEqual({
+      moved_to: "Files/x.\u00e9",
+      links_updated: 1,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
   it("keeps an extension the link writes in the other accent form", async () => {
     const { writeFixture, moveFile, readNote } = setupVault()
     await writeFixture("x.e\u0301", "data\n")

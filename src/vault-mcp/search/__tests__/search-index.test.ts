@@ -6989,9 +6989,9 @@ describe("rebuildFromVault", () => {
     ).toBe(0)
   })
 
-  it("resolves a case-differing asset target through the suffix tier's ASCII fold", async () => {
+  it("resolves a case-differing asset target through the suffix tier's letter-case fold", async () => {
     // The stored path differs from the link target only in case, so only the
-    // path-suffix tier, which folds ASCII case in its first pass, matches it.
+    // path-suffix tier, which folds letter case in its first pass, matches it.
     await mkdir(join(vaultDir, "photos"), { recursive: true })
     await writeFile(join(vaultDir, "source.md"), "# Source\n\n![[sunset.png]]\n", "utf8")
     await writeFile(join(vaultDir, "photos", "Sunset.png"), "binary", "utf8")
@@ -8727,7 +8727,7 @@ describe("links after a file is added or removed", () => {
   )
 
   describe("a link Obsidian matches in another accent form or letter case", () => {
-    const CASES = [
+    const LINK_SPELLING_CASES = [
       {
         label: "a decomposed link to a composed note name",
         link: "[[Cafe\u0301]]",
@@ -8739,23 +8739,23 @@ describe("links after a file is added or removed", () => {
         target: "Food/Cafe\u0301.md",
       },
       {
-        label: "a composed embed of a decomposed file name",
+        label: "a composed embed of a decomposed file",
         link: "![[Caf\u00e9.png]]",
         target: "Food/Cafe\u0301.png",
       },
       {
-        label: "a file link whose accented letter differs in case",
+        label: "a file link in another letter case",
         link: "![[\u00e9clair.png]]",
         target: "Food/\u00c9clair.png",
       },
       {
-        label: "a stem link whose accented letter differs in case",
+        label: "a stem link in another letter case",
         link: "[[\u00e9clair]]",
         target: "Food/\u00c9clair.canvas",
       },
       { label: "a link written with .MD", link: "[[Note.MD]]", target: "Food/Note.md" },
       {
-        label: "a link written with .MD to a name ending in .MD.md",
+        label: "a .MD link to a name ending in .MD.md",
         link: "[[Note.MD]]",
         target: "Food/Note.MD.md",
       },
@@ -8786,23 +8786,29 @@ describe("links after a file is added or removed", () => {
       })
     }
 
-    it.each(CASES)("resolves $label when the link is saved last", async ({ link, target }) => {
-      const search = createSearchIndex(":memory:")
-      const source = { path: "source.md", content: `# Source\n\n${link}\n` }
-      saveTarget(search, target)
-      saveLinkTestNote(search, source.path, source.content)
+    it.each(LINK_SPELLING_CASES)(
+      "resolves $label when the link is saved last",
+      async ({ link, target }) => {
+        const search = createSearchIndex(":memory:")
+        const source = { path: "source.md", content: `# Source\n\n${link}\n` }
+        saveTarget(search, target)
+        saveLinkTestNote(search, source.path, source.content)
 
-      await expectLinkResolves({ search, source, target })
-    })
+        await expectLinkResolves({ search, source, target })
+      },
+    )
 
-    it.each(CASES)("resolves $label when its file is added last", async ({ link, target }) => {
-      const search = createSearchIndex(":memory:")
-      const source = { path: "source.md", content: `# Source\n\n${link}\n` }
-      saveLinkTestNote(search, source.path, source.content)
-      saveTarget(search, target)
+    it.each(LINK_SPELLING_CASES)(
+      "resolves $label when its file is added last",
+      async ({ link, target }) => {
+        const search = createSearchIndex(":memory:")
+        const source = { path: "source.md", content: `# Source\n\n${link}\n` }
+        saveLinkTestNote(search, source.path, source.content)
+        saveTarget(search, target)
 
-      await expectLinkResolves({ search, source, target })
-    })
+        await expectLinkResolves({ search, source, target })
+      },
+    )
   })
 
   it("leaves [[../B]] unresolved once the root B.md moves into a folder", async () => {

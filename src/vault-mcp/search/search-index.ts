@@ -344,10 +344,7 @@ export type OutgoingLinkEntry = {
 //      blocks and inline code spans); links.extractFromFrontmatter() adds
 //      [[wikilinks]] from frontmatter property values (e.g. related:).
 //   2. links.resolveNoteOrAsset(), which the mover uses too, maps each raw
-//      target to a note path by trying
-//      exact match → relative-to-source match → shortest path ending with the target,
-//      first in the link's own letter case, then with letter case folded. A
-//      target no note matches is looked up among the non_md_files paths.
+//      target to a note path, or to a non_md_files path when no note matches.
 //   3. upsertNote stores each link's resolved target beside its text. Unresolved
 //      targets are stored as-is (raw text) for broken-link detection.
 //   4. Each link re-resolves from its text when the files it could name change:
@@ -3704,6 +3701,7 @@ export const createSearchIndex = (
             }
 
             if (filesForEmbedding.length > 0) {
+              // Running totals accumulated across the sequential file embedding loop
               let fileChunksEmbedded = 0
               let fileEmbedErrors = 0
               for (const file of filesForEmbedding) {

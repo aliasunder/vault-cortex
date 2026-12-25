@@ -1301,7 +1301,8 @@ const measureHeapGrowth = async (
     | "code-spans"
     | "templater"
     | "final-sigmas"
-    | "capital-greek-words",
+    | "capital-greek-words"
+    | "combining-marks",
 ): Promise<{ peakGrowth: number; parenthesisCount: number; resultLength: number }> => {
   const { peakGrowth, ready, done } = await measureWorkerHeapGrowth({
     workerUrl: new URL("./helpers/link-memory-worker.ts", import.meta.url),
@@ -1428,14 +1429,16 @@ describe("link name fold memory", () => {
   const LINE_LENGTH = 10_000_000
 
   /** The fold holds at most a lowercased copy, a buffer and the folded copy,
-   *  two bytes per character each, because Greek letters take two. Whether
+   *  two bytes per character each, because Greek letters take two. Composing
+   *  the marks holds two copies: the joined pieces and the result. Whether
    *  toLowerCase copies a line that is already lowercase depends on the Node
-   *  release, so both lines share one bound. */
+   *  release, so every line shares one bound. */
   const BYTES_PER_CHARACTER = 8
 
   const foldCases = [
     { shape: "final-sigmas", text: "final sigmas" },
     { shape: "capital-greek-words", text: "capital Greek words" },
+    { shape: "combining-marks", text: "letters with 31 combining marks each" },
   ] as const
 
   it.each(foldCases)(
@@ -1777,12 +1780,12 @@ describe("resolve", () => {
       noteName: "Cafe\u0301",
     },
     {
-      label: "a link that differs in letter case and in accent form",
+      label: "another letter case and accent form",
       target: "CAFE\u0301",
       noteName: "Caf\u00e9",
     },
     {
-      label: "a letter whose capital has no composed form",
+      label: "a letter with no composed capital",
       target: "\u1e96",
       noteName: "H\u0331",
     },
@@ -1887,27 +1890,27 @@ describe("stripExtension", () => {
   })
 })
 
-// ── lowercaseLinkName ────────────────────────────────────────────
+// ── foldLinkText ────────────────────────────────────────────
 
-describe("lowercaseLinkName", () => {
+describe("foldLinkText", () => {
   it("folds every final sigma in a text, whatever follows the capital sigma", () => {
-    expect(links.lowercaseLinkName("See [[ΟΣ]] and [x](ΟΣ.md)")).toBe("see [[οσ]] and [x](οσ.md)")
+    expect(links.foldLinkText("See [[ΟΣ]] and [x](ΟΣ.md)")).toBe("see [[οσ]] and [x](οσ.md)")
   })
 
   it("composes the accents of the lowercased text", () => {
-    expect(links.lowercaseLinkName("See [[CAFE\u0301]] and [[H\u0331]]")).toBe(
+    expect(links.foldLinkText("See [[CAFE\u0301]] and [[H\u0331]]")).toBe(
       "see [[caf\u00e9]] and [[\u1e96]]",
     )
   })
 
   it("lowercases a text with no sigma", () => {
-    expect(links.lowercaseLinkName("Café [[A]]")).toBe("café [[a]]")
+    expect(links.foldLinkText("Café [[A]]")).toBe("café [[a]]")
   })
 
   it("keeps a lone surrogate beside a folded sigma", () => {
     const loneSurrogate = String.fromCharCode(0xd800)
 
-    expect(links.lowercaseLinkName(`${loneSurrogate}ΟΣ`)).toBe(`${loneSurrogate}οσ`)
+    expect(links.foldLinkText(`${loneSurrogate}ΟΣ`)).toBe(`${loneSurrogate}οσ`)
   })
 })
 
@@ -1962,7 +1965,7 @@ describe("resolveAsset", () => {
     "app/views/Inventory.base",
   ]
 
-  it("folds ASCII case in the path-suffix tier's first pass", () => {
+  it("folds letter case in the path-suffix tier's first pass", () => {
     expect(
       links.resolveAsset({
         target: "sunset.png",
@@ -1971,7 +1974,7 @@ describe("resolveAsset", () => {
     ).toBe("photos/Sunset.png")
   })
 
-  it("folds ASCII case in the folder-qualified stem tier's first pass", () => {
+  it("folds letter case in the folder-qualified stem tier's first pass", () => {
     expect(
       links.resolveAsset({
         target: "views/Inventory",
@@ -2064,21 +2067,22 @@ describe("resolveAsset", () => {
     { label: "a decomposed file name", written: "\u00c9clair", stored: "E\u0301clair" },
     { label: "both differences", written: "e\u0301clair", stored: "\u00c9clair" },
   ])("resolves $label in a non-ASCII name through every tier", ({ written, stored }) => {
-    const allAssetPaths = [`Sweets/${stored}.png`, "Sweets/Eclair.png"]
+    const allAssetPaths = [`Menu/Sweets/${stored}.png`, "Menu/Sweets/Eclair.png"]
     const targets = [
-      `Sweets/${written}.png`,
+      `Menu/Sweets/${written}.png`,
       `../Sweets/${written}.png`,
-      `${written}.png`,
-      `Sweets/${written}`,
+      `Sweets/${written}.png`,
+      `Menu/Sweets/${written}`,
       `../Sweets/${written}`,
+      `Sweets/${written}`,
       written,
     ]
 
     expect(
       targets.map((target) => {
-        return links.resolveAsset({ target, allAssetPaths, sourcePath: "Notes/source.md" })
+        return links.resolveAsset({ target, allAssetPaths, sourcePath: "Menu/Notes/source.md" })
       }),
-    ).toEqual(targets.map(() => `Sweets/${stored}.png`))
+    ).toEqual(targets.map(() => `Menu/Sweets/${stored}.png`))
   })
 
   it("prefers the shorter path over one in the link's own case, for a non-ASCII letter too", () => {
