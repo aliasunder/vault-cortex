@@ -1184,27 +1184,46 @@ describe("upsertNote", () => {
     expect(results.map((result) => result.folder)).toEqual(["About Me"])
   })
 
-  it("reads a created value with a space before the time as that date and time", () => {
-    index.upsertNote(
-      withBodyTags({
-        filePath: "spaced.md",
-        rawContent: "---\ncreated: 2026-01-15 10:30\n---\nbody\n",
-        fileStat: testStat(1000),
-      }),
-      logger,
-    )
+  it.each([
+    {
+      label: "hours and minutes",
+      created: "2026-01-15 10:30",
+      isoCreated: "2026-01-15T10:30",
+    },
+    {
+      label: "seconds",
+      created: "2026-01-15 10:30:45",
+      isoCreated: "2026-01-15T10:30:45",
+    },
+    {
+      label: "a UTC offset",
+      created: "2026-01-15 10:30+05:00",
+      isoCreated: "2026-01-15T10:30+05:00",
+    },
+  ])(
+    "reads a created value with a space before a time with $label as that date and time",
+    ({ created, isoCreated }) => {
+      index.upsertNote(
+        withBodyTags({
+          filePath: "spaced.md",
+          rawContent: `---\ncreated: ${created}\n---\nbody\n`,
+          fileStat: testStat(1000),
+        }),
+        logger,
+      )
 
-    const notes = index.recentNotes({}, logger)
-    expect(notes.map((note) => note.created)).toEqual([
-      DateTime.fromISO("2026-01-15T10:30").toISO(),
-    ])
-  })
+      const notes = index.recentNotes({}, logger)
+      expect(notes.map((note) => note.created)).toEqual([DateTime.fromISO(isoCreated).toISO()])
+    },
+  )
 
   it.each([
     { label: "a range of years", created: "1950-60" },
     { label: "a day the calendar lacks", created: "2026-02-30 10:00" },
     { label: "a space before the offset", created: "2026-01-15 10:30:00 -0500" },
     { label: "a comma before the time", created: "2026-01-15, 10:30" },
+    { label: "a space before an hour with no minutes", created: "2026-01-15 10" },
+    { label: "a month with no day before the time", created: "2026-01 10:30" },
     { label: "a time with no date", created: "10:30" },
     { label: "an hour and a zone with no date", created: "10Z" },
   ])("stores created as null for $label", ({ created }) => {

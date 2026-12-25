@@ -95,6 +95,13 @@ describe("formatNoteMetadata", () => {
     expect(formatted).toEqual({ ...FORMATTED_FIELDS, additional_properties: { topic: null } })
   })
 
+  it("keeps a leading callout the note has", () => {
+    const leadingCallout = { type: "info", title: "Scope", body: "Work notes only." }
+    const formatted = formatNoteMetadata(noteMetadata({ leading_callout: leadingCallout }))
+
+    expect(formatted).toEqual({ ...FORMATTED_FIELDS, leading_callout: leadingCallout })
+  })
+
   it("repeats no value the index used, and shows the one it could not", () => {
     const index = createSearchIndex(":memory:")
     // The spaces around the title show that the index stores it as written: a
