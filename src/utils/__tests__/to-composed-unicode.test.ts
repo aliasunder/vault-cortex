@@ -43,6 +43,19 @@ describe("toComposedUnicode", () => {
     )
   })
 
+  it("finds a block of 31 marks at every offset in a text", () => {
+    const markBlock = `${UNSORTED_MARK_PAIR.repeat(15)}\u0301`
+    const offsets = Array.from({ length: 62 }, (_, offset) => offset)
+
+    // normalize alone would sort the block's marks at the offsets it missed.
+    const changedOffsets = offsets.filter((offset) => {
+      const text = `${"a".repeat(offset)}${markBlock}b`
+      return toComposedUnicode(text) !== text
+    })
+
+    expect(changedOffsets).toEqual([])
+  })
+
   it("takes linear time on one long run of marks that need sorting", () => {
     // normalize("NFC") on its own takes about 500 ms at the larger size, past
     // the 160 ms bound, and still ends within the test's time limit.
