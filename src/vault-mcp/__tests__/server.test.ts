@@ -11,13 +11,16 @@ import {
 import { createBodyTagParser } from "../search/body-tag-parser.js"
 import { createPdfExtractor } from "../vault-operations/pdf-extractor.js"
 import { watchVaultAndBuildIndex } from "../search/file-watcher.js"
+import { preloadIndexFile } from "../search/index-preload.js"
 import { createSearchModels } from "../search/search-models.js"
 import { loadConfig } from "../config.js"
 import { logger } from "../../logger.js"
+import { freePort } from "../../__tests__/integration/test-harness.js"
 
 vi.mock("../search/body-tag-parser.js", { spy: true })
 vi.mock("../vault-operations/pdf-extractor.js", { spy: true })
 vi.mock("../search/file-watcher.js", { spy: true })
+vi.mock("../search/index-preload.js", { spy: true })
 vi.mock("../search/search-models.js", { spy: true })
 
 describe("startServer", () => {
@@ -115,6 +118,63 @@ describe("startServer", () => {
       error: "[Error]: parser close failed",
       cause: "[Error]: worker termination failed",
     })
+  })
+
+  it("reads the index file only once it listens, and answers requests while the read is unfinished", async () => {
+    const dataFolder = await stubStartupEnvironment()
+    const port = await freePort()
+    vi.stubEnv("PORT", String(port))
+    // A read-only server starts none of the trash bookkeeping, which this test does not stop.
+    vi.stubEnv("READONLY_MODE", "true")
+    vi.mocked(createPdfExtractor).mockReturnValue({
+      close: vi.fn(async () => undefined),
+      extractForIndex: vi.fn(),
+      readText: vi.fn(),
+      renderPages: vi.fn(),
+      fitImage: vi.fn(),
+      startIndexing: vi.fn(),
+    })
+    vi.mocked(createBodyTagParser).mockReturnValue({
+      close: vi.fn(async () => undefined),
+      parse: vi.fn(),
+    })
+    vi.mocked(watchVaultAndBuildIndex).mockResolvedValue({
+      count: 0,
+      embedding: Promise.resolve(),
+      bodyTags: Promise.resolve(),
+      pdfPass: Promise.resolve(),
+      deepPartPass: Promise.resolve(),
+    })
+    // The read never finishes, so startup and the request below pass only if neither waits for it.
+    vi.mocked(preloadIndexFile).mockReturnValue(new Promise(() => undefined))
+    const sigtermHandler = Promise.withResolvers<() => void>()
+    vi.spyOn(process, "once").mockImplementation((event, handler) => {
+      if (event === "SIGTERM") sigtermHandler.resolve(() => handler())
+      return process
+    })
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation(vi.fn<typeof process.exit>())
+    const messagesLoggedBeforeRead: string[] = []
+    vi.spyOn(logger, "info").mockImplementation((message) => {
+      if (vi.mocked(preloadIndexFile).mock.calls.length === 0) {
+        messagesLoggedBeforeRead.push(message)
+      }
+    })
+
+    await startServer()
+    await vi.waitFor(() => expect(preloadIndexFile).toHaveBeenCalledTimes(1))
+    const response = await fetch(`http://127.0.0.1:${port}/healthz`)
+
+    expect(await response.json()).toEqual({ ok: true })
+    expect(messagesLoggedBeforeRead.at(-1)).toBe("server started")
+    expect(preloadIndexFile).toHaveBeenCalledExactlyOnceWith(
+      { indexDbPath: join(dataFolder, "search.db") },
+      logger,
+    )
+
+    // Stops the listening server before the test's folder is removed.
+    const stopServer = await sigtermHandler.promise
+    stopServer()
+    await vi.waitFor(() => expect(exitSpy).toHaveBeenCalledExactlyOnceWith(0))
   })
 
   describe("search model settings", () => {

@@ -5,6 +5,7 @@ import type { Server } from "node:http"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { createSearchIndex } from "./search/search-index.js"
+import { preloadIndexFile } from "./search/index-preload.js"
 import {
   BODY_TAG_PARSE_TIMEOUT_MS,
   createBodyTagParser,
@@ -423,6 +424,9 @@ export const startServer = async (): Promise<void> => {
       // PDF text extraction for the rebuild and for held and live watcher changes waits for
       // this call, so it never delays listening.
       pdfExtractor.startIndexing()
+      // Not awaited, so requests are answered while it reads, and started here so it takes no disk
+      // time from the rebuild that listening waits for.
+      void preloadIndexFile({ indexDbPath: searchDbPath }, logger)
     })
     listeningServer.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS
 

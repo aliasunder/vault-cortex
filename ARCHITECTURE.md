@@ -716,6 +716,11 @@ The server accepts requests once the batch has written its non-PDF files, or aft
 
 A file that is created after the watcher starts and deleted within chokidar's 2 s write-stability window emits no event, so if the rebuild read it, it stays searchable until the next restart.
 
+**Index preload:** once the server listens, it reads the whole index file in the background (`search/index-preload.ts`), so the operating system holds the file in memory before the first search.
+
+- **Why:** a search reads the index synchronously on the server's one JavaScript thread, so while the index is only on disk, as after a host restart, one search makes every client wait for the disk.
+- **Limits:** a search that arrives before the preload finishes still reads the rest from disk, and so does a later one when the system has dropped the file from memory.
+
 **Vector persistence:** vector tables survive restarts and rebuilds; only the source tables are reset. Pass 3 removes the chunks and vectors of deleted notes and files, then embeds only chunks whose content hash (SHA-256 of the chunk text) has no stored vector in the same note or file, so an edit near the top of a long note re-embeds only the chunks whose text changed. An embedding failure deletes no vectors: chunks embedded before it keep their new vectors and the rest keep their old ones until the next successful indexing.
 
 - **Changed embedding settings:** vectors made with different settings can't be compared, so the index records the model, width and passage prefix its vectors were made with. A start with different ones empties every vector and chunk table, and the background passes embed the whole vault again.
@@ -824,6 +829,7 @@ flowchart TD
 | `search-index.ts`                               | `createSearchIndex` factory: schema, migrations, index writes (`upsertNote`, `removeNote`, `rebuildFromVault`, `upsertFileContent`, `upsertFileNameOnly`, `removeFileContent`), embedder and reranker wiring; binds the queries through a `SearchQueryContext` closure |
 | `search-row-text.ts`                            | A file's text for search: which reader supplies it, how much the search row keeps and the parts of the rest, for the startup rebuild and the file watcher alike                                                                                                        |
 | `pdf-later-pages.ts`                            | The pages a long PDF's first read left out: reads them and stores their text as deep parts, for the startup rebuild and the file watcher alike                                                                                                                         |
+| `index-preload.ts`                              | The background read of the index file after the server listens                                                                                                                                                                                                         |
 | `search-queries.ts`                             | The read queries other than hybrid search and memory recall (keyword search, tags, properties, tasks, links, orphans, vault stats), the `SearchQueryContext` type, and the shared note-filter SQL (`buildNoteFilterSql`)                                               |
 | `hybrid-search.ts`                              | `hybridSearch`: the four retrieval legs, RRF fusion and reranking, with the FTS-only fallback                                                                                                                                                                          |
 | `memory-recall.ts`                              | `memoryRecall`: the lexical and vector legs over memory entries, RRF fusion, the cross-encoder window and relevance floor, and the fallbacks                                                                                                                           |
