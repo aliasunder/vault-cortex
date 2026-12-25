@@ -701,9 +701,9 @@ describe("sentences shared across sibling tools", () => {
       tools: BODY_EDIT_TOOLS,
     },
     {
-      label: "the retry clause every repeatable body edit ends with",
+      label: "the retry clause every repeatable note write ends with",
       sentence: "so after a timeout or lost response, re-read the note before retrying.",
-      tools: BODY_EDIT_TOOLS,
+      tools: [...BODY_EDIT_TOOLS, TOOL_NAMES.VAULT_CREATE_TASK],
     },
     {
       label: "the blank-line rule of the deleting edits",
