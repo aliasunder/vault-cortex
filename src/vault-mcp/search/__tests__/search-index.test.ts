@@ -13021,8 +13021,8 @@ describe("canvas file content and links", () => {
     })
 
     it("getBacklinks returns the sources of a file that is neither a note nor a canvas", () => {
-      // The file move reads an image's backlinks through this query; the
-      // link tools refuse such a path in their handlers instead.
+      // The file move and vault_get_backlinks both read an image's backlinks
+      // through this query.
       const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
         fileToolsEnabled: true,
       })

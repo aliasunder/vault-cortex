@@ -5504,18 +5504,28 @@ describe("path extension errors", () => {
     const result = await callTool({
       client,
       name: "vault_get_backlinks",
-      args: { path: "Boards/roadmap.canvas" },
+      args: { path: "Boards/test.canvas" },
     })
     expect(result.isError).not.toBe(true)
+    expect(JSON.parse(textContent(result))).toEqual({
+      path: "Boards/test.canvas",
+      backlinks: [],
+      count: 0,
+    })
   })
 
   it("vault_get_outgoing_links accepts .canvas paths", async () => {
     const result = await callTool({
       client,
       name: "vault_get_outgoing_links",
-      args: { path: "Boards/roadmap.canvas" },
+      args: { path: "Boards/test.canvas" },
     })
     expect(result.isError).not.toBe(true)
+    expect(JSON.parse(textContent(result))).toEqual({
+      path: "Boards/test.canvas",
+      outgoing_links: [],
+      count: 0,
+    })
   })
 })
 
