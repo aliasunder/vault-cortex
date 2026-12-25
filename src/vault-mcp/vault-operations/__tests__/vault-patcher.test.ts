@@ -1397,6 +1397,133 @@ describe("patchNote — section-level replace", () => {
   })
 })
 
+describe("patchNote — text that only looks like a setext heading", () => {
+  // The line above an empty bullet belongs to the Meeting section.
+  const MEETING_BODY = "\n**Attendees**: \n- \n\nNotes here.\n\n"
+
+  it("appends below a bold line that stands above an empty bullet", async () => {
+    await writeTestNote("meeting.md", `## Meeting\n${MEETING_BODY}## Next\nOther.\n`)
+    await patchNote(
+      {
+        vaultPath: vault,
+        path: "meeting.md",
+        operation: "append",
+        content: "Added.",
+        heading: "Meeting",
+      },
+      logger,
+    )
+    expect(await readTestNote("meeting.md")).toBe(
+      `## Meeting\n${MEETING_BODY}Added.\n## Next\nOther.\n`,
+    )
+  })
+
+  it("replaces a bold line that stands above an empty bullet with the rest of its section", async () => {
+    await writeTestNote("meeting.md", `## Meeting\n${MEETING_BODY}## Next\nOther.\n`)
+    await patchNote(
+      {
+        vaultPath: vault,
+        path: "meeting.md",
+        operation: "replace",
+        content: "Moved to Friday.\n",
+        heading: "Meeting",
+      },
+      logger,
+    )
+    expect(await readTestNote("meeting.md")).toBe(
+      "## Meeting\nMoved to Friday.\n\n## Next\nOther.\n",
+    )
+  })
+
+  it("appends below a formula that holds an equals sign on its own line", async () => {
+    const energyBody = "Intro.\n\n$$\nE\n=\nmc^2\n$$\n\n"
+    await writeTestNote("energy.md", `## Energy\n${energyBody}## Next\nOther.\n`)
+    await patchNote(
+      {
+        vaultPath: vault,
+        path: "energy.md",
+        operation: "append",
+        content: "Added.",
+        heading: "Energy",
+      },
+      logger,
+    )
+    expect(await readTestNote("energy.md")).toBe(
+      `## Energy\n${energyBody}Added.\n## Next\nOther.\n`,
+    )
+  })
+
+  it("appends below a formula that has a rule right under it", async () => {
+    const energyBody = "$$\nE = mc^2\n$$\n---\nNotes.\n"
+    await writeTestNote("energy.md", `## Energy\n${energyBody}## Next\nOther.\n`)
+    await patchNote(
+      {
+        vaultPath: vault,
+        path: "energy.md",
+        operation: "append",
+        content: "Added.",
+        heading: "Energy",
+      },
+      logger,
+    )
+    expect(await readTestNote("energy.md")).toBe(
+      `## Energy\n${energyBody}Added.\n## Next\nOther.\n`,
+    )
+  })
+
+  it("replaces a whole formula that holds an equals sign on its own line", async () => {
+    await writeTestNote("energy.md", "## Energy\nIntro.\n\n$$\nE\n=\nmc^2\n$$\n\n## Next\nOther.\n")
+    await patchNote(
+      {
+        vaultPath: vault,
+        path: "energy.md",
+        operation: "replace",
+        content: "Rewritten.\n",
+        heading: "Energy",
+      },
+      logger,
+    )
+    expect(await readTestNote("energy.md")).toBe("## Energy\nRewritten.\n\n## Next\nOther.\n")
+  })
+
+  it("keeps the setext section below a stray $$ when the section that holds it is replaced", async () => {
+    await writeTestNote("stray.md", "## A\nold\n$$\n\nB\n---\nkeep me\n\n$$\nx\n$$\n")
+    await patchNote(
+      { vaultPath: vault, path: "stray.md", operation: "replace", content: "new\n", heading: "A" },
+      logger,
+    )
+    expect(await readTestNote("stray.md")).toBe("## A\nnew\n\nB\n---\nkeep me\n\n$$\nx\n$$\n")
+  })
+
+  it("keeps the setext section below whose title starts with a space and a tab", async () => {
+    await writeTestNote("plan.md", "## Meeting\nold\n\n \tBudget\n---\nkeep me\n")
+    await patchNote(
+      {
+        vaultPath: vault,
+        path: "plan.md",
+        operation: "replace",
+        content: "new\n",
+        heading: "Meeting",
+      },
+      logger,
+    )
+    expect(await readTestNote("plan.md")).toBe("## Meeting\nnew\n\n \tBudget\n---\nkeep me\n")
+  })
+
+  it("keeps the setext section below when the one above it is replaced twice", async () => {
+    await writeTestNote("plan.md", "Status\n------\nold\n\nBudget\n------\nkeep me\n")
+    for (const content of ["Done.", "Done again."]) {
+      await patchNote(
+        { vaultPath: vault, path: "plan.md", operation: "replace", content, heading: "Status" },
+        logger,
+      )
+    }
+    expect(await readTestNote("plan.md")).toBe(
+      "Status\n------\nDone again.\nBudget\n------\nkeep me\n",
+    )
+  })
+})
+
 describe("patchNote — child-section guard", () => {
   it("blocks replace when the target has a child heading", async () => {
     await writeTestNote("note.md", NOTE_WITH_SECTIONS)

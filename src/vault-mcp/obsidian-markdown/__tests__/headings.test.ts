@@ -7,6 +7,7 @@ import {
 } from "../headings.js"
 import { splitIntoLines } from "../lines.js"
 import commentVectors from "./fixtures/obsidian-comment-vectors.json" with { type: "json" }
+import headingVectors from "./fixtures/obsidian-heading-vectors.json" with { type: "json" }
 
 describe("parseHeadings", () => {
   it("parses H1–H6 with each section spanning to the next same-or-higher heading", () => {
@@ -252,7 +253,7 @@ describe("parseHeadings", () => {
     expect(parseHeadings(lines).map((heading) => heading.text)).toEqual(["Real"])
   })
 
-  // ── setext heading support (CommonMark §4.3) ─────────────────
+  // ── setext headings, as Obsidian reads them ──────────────────
 
   it("parses a setext H1 heading (=== underline)", () => {
     const headings = parseHeadings(["Title", "==="])
@@ -280,24 +281,62 @@ describe("parseHeadings", () => {
     ])
   })
 
-  it("parses setext underlines with 0-3 leading spaces", () => {
-    const headings = parseHeadings(["H1", " ===", "H2", "  ---"])
-    expect(headings.map((heading) => ({ text: heading.text, level: heading.level }))).toEqual([
-      { text: "H1", level: 1 },
-      { text: "H2", level: 2 },
-    ])
+  it.each(headingVectors)("reads the setext headings Obsidian reads: $label", (vector) => {
+    const parsedHeadings = parseHeadings(splitIntoLines(vector.input))
+
+    expect(parsedHeadings.map((heading) => `${"#".repeat(heading.level)} ${heading.text}`)).toEqual(
+      vector.headings,
+    )
   })
 
-  it("parses setext underlines with trailing whitespace", () => {
-    const headings = parseHeadings(["Title", "=== \t "])
-    expect(headings).toEqual([
-      {
-        text: "Title",
-        level: 1,
-        startLine: 0,
-        bodyStartLine: 2,
-        bodyEndLine: 2,
-      },
+  // Obsidian reads no heading in these. A stray `$$` hides the text below it
+  // there, and here a replace of the section above would then delete that text.
+  it.each([
+    {
+      label: "# and setext headings between $$ lines",
+      lines: ["$$", "# Real", "Title", "-", "$$"],
+      expected: ["# Real", "## Title"],
+    },
+    {
+      label: "a --- heading between $$ lines",
+      lines: ["$$", "Title", "---", "text", "$$"],
+      expected: ["## Title"],
+    },
+    {
+      label: "a -- heading between $$ lines",
+      lines: ["$$", "Title", "--", "text", "$$"],
+      expected: ["## Title"],
+    },
+    {
+      label: "a - heading below an unclosed $$",
+      lines: ["$$ cheap", "Title", "-", "text"],
+      expected: ["## Title"],
+    },
+    {
+      label: "a = heading below a $$ and a blank line",
+      lines: ["$$", "", "Title", "=", "text", "$$"],
+      expected: ["# Title"],
+    },
+    {
+      label: "a = heading below a $$ and a code block",
+      lines: ["$$", "```", "code", "```", "Title", "=", "text", "$$"],
+      expected: ["# Title"],
+    },
+    {
+      label: "a = heading below a $$ and a comment",
+      lines: ["$$", "%%", "note", "%%", "Title", "=", "text", "$$"],
+      expected: ["# Title"],
+    },
+  ])("keeps $label, unlike Obsidian", ({ lines, expected }) => {
+    const headings = parseHeadings(lines)
+    expect(headings.map((heading) => `${"#".repeat(heading.level)} ${heading.text}`)).toEqual(
+      expected,
+    )
+  })
+
+  it("keeps a - heading between lines with one $ each, unlike Obsidian", () => {
+    expect(parseHeadings(["$5 fee", "Title", "-", "or 6$"])).toEqual([
+      { text: "Title", level: 2, startLine: 1, bodyStartLine: 3, bodyEndLine: 4 },
     ])
   })
 
@@ -366,7 +405,7 @@ describe("parseHeadings", () => {
     ])
   })
 
-  it("does not parse a setext underline with 4+ leading spaces", () => {
+  it("does not parse a setext underline indented by four spaces", () => {
     expect(parseHeadings(["Title", "    ==="])).toEqual([])
   })
 

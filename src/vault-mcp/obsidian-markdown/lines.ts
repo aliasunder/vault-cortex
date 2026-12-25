@@ -9,6 +9,10 @@
  *  - advanceFence (CommonMark §4.5 fenced code) alone for links, because Obsidian
  *    stores the links inside comments.
  *
+ *  Single-line rules that more than one module needs are here too:
+ *  isThematicBreak, findListItemTextStart, findMathBlockOpenerRunLength and
+ *  closesMathBlock.
+ *
  *  pageTextByLines is the shared line-paging primitive used by both vault_read_note
  *  and vault_read_file to deliver text in 1-based line windows, and
  *  collapseEmptyLineRunsAtEdits shrinks the run of empty lines a note edit leaves. */
@@ -334,6 +338,31 @@ export const advanceFence = (line: string, openFence: OpenFence): FenceResult =>
   }
 }
 
+// ── Math blocks ─────────────────────────────────────────────────
+
+/** Matches a line that opens a `$$` math block, and captures its run of `$`: two
+ *  or more after at most three spaces, with no other `$` on the line. A line that
+ *  also holds a closer is inline math. */
+const MATH_BLOCK_OPENER = /^ {0,3}(\$\$+)[^$]*$/
+
+/** The length of the `$` run that opens a `$$` math block on this line, or null
+ *  when the line opens none. */
+export const findMathBlockOpenerRunLength = (line: string): number | null => {
+  return MATH_BLOCK_OPENER.exec(line)?.[1]?.length ?? null
+}
+
+/** Matches a line that ends in a run of `$`, and captures the run: no `$` stands
+ *  before it and only spaces after it. */
+const MATH_BLOCK_CLOSER = /^[^$]*(\$+) *$/
+
+/** Whether a line closes a `$$` math block that a run of `openerRunLength` `$`
+ *  opened. The closing run is at least as long. `a $$` closes a block, and `$ $$`
+ *  or a run with a tab after it does not. */
+export const closesMathBlock = (line: string, openerRunLength: number): boolean => {
+  const closerRun = MATH_BLOCK_CLOSER.exec(line)?.[1]
+  return Boolean(closerRun && closerRun.length >= openerRunLength)
+}
+
 // ── Fence and comment state ─────────────────────────────────────
 
 /** Marks the start and end of an Obsidian comment. */
@@ -475,6 +504,8 @@ const findOpenedComment = ({
   }
 
   if (!COMMENT_OPENER.test(innerContent)) return null
+  if (!listStaysOpen) return DEEP_INDENT.test(innerContent) ? null : { quoteDepth, minIndent: 0 }
+
   // A comment in the last item's text lasts until a line indented less than
   // that text, so a sub-item at that indent stays inside it. Any other comment
   // keeps its own indent as the limit:
@@ -482,13 +513,10 @@ const findOpenedComment = ({
   //   number of quotes, which Obsidian also measures by its own indent;
   // - one indented less than that text. Obsidian uses the text of the nearest
   //   item around it, which this walk does not track.
-  if (listStaysOpen) {
-    const textIndent = lastItemText?.quoteDepth === quoteDepth ? lastItemText.indent : null
-    const isInItemText =
-      textIndent !== null && indent >= textIndent && indent < textIndent + OWN_BLOCK_INDENT
-    return { quoteDepth, minIndent: isInItemText ? textIndent : indent }
-  }
-  return DEEP_INDENT.test(innerContent) ? null : { quoteDepth, minIndent: 0 }
+  const textIndent = lastItemText?.quoteDepth === quoteDepth ? lastItemText.indent : null
+  const isInItemText =
+    textIndent !== null && indent >= textIndent && indent < textIndent + OWN_BLOCK_INDENT
+  return { quoteDepth, minIndent: isInItemText ? textIndent : indent }
 }
 
 /** Where the text of a line's own list item starts, or of the last item above it

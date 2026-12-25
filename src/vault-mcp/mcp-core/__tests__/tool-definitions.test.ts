@@ -12,9 +12,10 @@ import { z } from "zod"
 import { computeEnabledToolNames, registerTools } from "../tool-definitions.js"
 import { TOOL_NAMES, TOOL_REGISTRY } from "../tool-registry.js"
 import { loadConfig } from "../../config.js"
-import { McpServer } from "@modelcontextprotocol/server"
+import { McpServer, type ToolAnnotations } from "@modelcontextprotocol/server"
 import { createSearchIndex } from "../../search/search-index.js"
 import type { SearchIndex } from "../../search/search-index.js"
+import { isRegistrationCall, type RegistrationCall } from "./helpers/registration-call.js"
 import { stubSearchIndex } from "./helpers/stub-search-index.js"
 import { recordingLogger, type LogCall } from "../prompts/__tests__/prompt-test-harness.js"
 import { assetOperations } from "../../vault-operations/asset-operations.js"
@@ -70,10 +71,10 @@ type RegisterToolCall = [
   config: {
     title?: string
     description?: string
-    inputSchema?: z.ZodObject<Record<string, z.ZodType>>
-    annotations?: Record<string, boolean>
+    inputSchema: z.ZodObject<Record<string, z.ZodType>>
+    annotations?: ToolAnnotations
   },
-  handler: (...args: unknown[]) => Promise<unknown>,
+  handler: RegistrationCall[2],
 ]
 
 type ToolResult = {
@@ -81,15 +82,10 @@ type ToolResult = {
   isError?: boolean
 }
 
-const isRegisterToolCall = (call: ReadonlyArray<unknown>): call is RegisterToolCall => {
-  const [name, config, handler] = call
-
-  return (
-    typeof name === "string" &&
-    typeof config === "object" &&
-    config !== null &&
-    typeof handler === "function"
-  )
+const hasZodInputSchema = (config: {
+  inputSchema?: unknown
+}): config is Pick<RegisterToolCall[1], "inputSchema"> => {
+  return config.inputSchema instanceof z.ZodObject
 }
 
 const isToolResult = (value: unknown): value is ToolResult => {
@@ -138,9 +134,15 @@ const registerToolsCaptured = (
   registerTools({ ...params, uploadLinks, server })
 
   return registerToolSpy.mock.calls.map((call) => {
-    if (!isRegisterToolCall(call))
+    if (!isRegistrationCall(call)) {
       throw new Error("registerTool was called with an unexpected shape")
-    return call
+    }
+    const [name, config, handler] = call
+
+    if (!hasZodInputSchema(config)) {
+      throw new Error(`tool ${name}'s inputSchema is not a z.object()`)
+    }
+    return [name, config, handler]
   })
 }
 
@@ -325,7 +327,7 @@ describe("registerTools", () => {
   it("vault_read_note documents the outline response on the outline parameter", () => {
     // The only guard against this drifting from the actual response shape.
     const [, config] = requireCall(TOOL_NAMES.VAULT_READ_NOTE)
-    expect(config.inputSchema?.shape.outline?.description).toBe(
+    expect(config.inputSchema.shape.outline?.description).toBe(
       "If true, returns { bytes, modified, leading_callout?, leading_content?, headings } as JSON instead of body content. headings: [{ level, text, bytes }]; leading_callout: { type, title, body } when the note has a top-of-file callout; leading_content: the rest of the body text above the first heading (callout lines excluded) when the note has any.",
     )
   })
@@ -473,7 +475,7 @@ describe("registerTools", () => {
 
   it("vault_write_note exposes an optional overwrite boolean in its schema", () => {
     const [, config] = requireCall(TOOL_NAMES.VAULT_WRITE_NOTE)
-    const overwriteSchema = config.inputSchema?.shape.overwrite
+    const overwriteSchema = config.inputSchema.shape.overwrite
     expect(overwriteSchema?.safeParse(true).success).toBe(true)
     expect(overwriteSchema?.safeParse(false).success).toBe(true)
     expect(overwriteSchema?.safeParse("yes").success).toBe(false)
@@ -625,8 +627,8 @@ describe("registerTools", () => {
 
   it("hands the server an input object that rejects an unknown key", () => {
     const [, config] = requireCall(TOOL_NAMES.VAULT_LIST_NOTES)
-    const result = config.inputSchema?.safeParse({ folder: "Projects", globb: "*.md" })
-    const issues = result?.error?.issues.map((issue) => ({
+    const result = config.inputSchema.safeParse({ folder: "Projects", globb: "*.md" })
+    const issues = result.error?.issues.map((issue) => ({
       path: issue.path,
       message: issue.message,
     }))
@@ -637,7 +639,7 @@ describe("registerTools", () => {
 
   it("hands the server an input object that drops extra keys for a tool with no parameters", () => {
     const [, config] = requireCall(TOOL_NAMES.VAULT_LIST_TAGS)
-    const result = config.inputSchema?.safeParse({ random_string: "placeholder" })
+    const result = config.inputSchema.safeParse({ random_string: "placeholder" })
     expect(result).toEqual({ success: true, data: {} })
   })
 })
@@ -863,8 +865,6 @@ describe("sentences shared across sibling tools", () => {
     // as JSON Schema alongside the description.
     const toolsSayingFrontmatter = calls
       .filter(([toolName, config]) => {
-        if (!config.inputSchema) throw new Error(`tool ${toolName} registered without a schema`)
-
         const servedText = `${requireDescription(config, toolName)}\n${JSON.stringify(z.toJSONSchema(config.inputSchema))}`
         return servedText.toLowerCase().includes("frontmatter")
       })
@@ -874,8 +874,6 @@ describe("sentences shared across sibling tools", () => {
 
   it("every tool names the two roles it sends a caller to the same way", () => {
     const unexpectedRoleWordings = calls.flatMap(([toolName, config]) => {
-      if (!config.inputSchema) throw new Error(`tool ${toolName} registered without a schema`)
-
       const servedText = `${requireDescription(config, toolName)}\n${JSON.stringify(z.toJSONSchema(config.inputSchema))}`
       const wrongForms = [
         "vault owner",
@@ -1013,7 +1011,7 @@ describe("config interpolation in descriptions", () => {
 
   it("vault_find_orphans schema references configured exclusion folders", () => {
     const [, config] = requireCustomCall(TOOL_NAMES.VAULT_FIND_ORPHANS)
-    const exclusionDescription = config.inputSchema?.shape.exclude_folders?.description
+    const exclusionDescription = config.inputSchema.shape.exclude_folders?.description
 
     expect(exclusionDescription).toBe(
       'Folder paths to exclude (e.g. Projects; default: the daily notes folder (none when Obsidian\'s Daily Notes folder setting is the vault root or blank), "Templates", "Profile")',
@@ -1240,9 +1238,6 @@ describe("vault_update_memory input schema", () => {
   const requireUpdateMemorySchema = (): Record<string, z.ZodType> => {
     const [, config] = requireCall(TOOL_NAMES.VAULT_UPDATE_MEMORY)
 
-    if (!config.inputSchema) {
-      throw new Error("vault_update_memory has no input schema")
-    }
     return config.inputSchema.shape
   }
 
@@ -1268,7 +1263,7 @@ describe("vault_delete_memory input schema", () => {
   // so an empty match key can only be a caller mistake.
   it("entry rejects an empty string and accepts a non-empty one", () => {
     const [, config] = requireCall(TOOL_NAMES.VAULT_DELETE_MEMORY)
-    const entrySchema = config.inputSchema?.shape.entry
+    const entrySchema = config.inputSchema.shape.entry
     expect(entrySchema?.safeParse("").success).toBe(false)
     expect(entrySchema?.safeParse("Prefer X over Y").success).toBe(true)
   })
@@ -1284,7 +1279,7 @@ describe("optional selector params reject an empty string", () => {
     { tool: TOOL_NAMES.VAULT_GET_DAILY_NOTE, field: "date", validValue: "2026-05-13" },
   ])("$tool $field rejects an empty string and accepts a value", ({ tool, field, validValue }) => {
     const [, config] = requireCall(tool)
-    const fieldSchema = config.inputSchema?.shape[field]
+    const fieldSchema = config.inputSchema.shape[field]
     expect(fieldSchema?.safeParse("").success).toBe(false)
     expect(fieldSchema?.safeParse(validValue).success).toBe(true)
     expect(fieldSchema?.safeParse(undefined).success).toBe(true)
@@ -1300,7 +1295,7 @@ describe("glob params cap the pattern length", () => {
     "$tool glob accepts 1024 characters and rejects 1025",
     ({ tool }) => {
       const [, config] = requireCall(tool)
-      const globSchema = config.inputSchema?.shape.glob
+      const globSchema = config.inputSchema.shape.glob
       expect(globSchema?.safeParse("*".repeat(maxGlobLength)).success).toBe(true)
       expect(globSchema?.safeParse("*".repeat(maxGlobLength + 1)).success).toBe(false)
     },
@@ -1320,7 +1315,7 @@ describe("optional filter lists reject an empty array", () => {
     { tool: TOOL_NAMES.VAULT_LIST_TASKS, field: "heading", validValue: ["Active"] },
   ])("$tool $field rejects [] and accepts a list or no value", ({ tool, field, validValue }) => {
     const [, config] = requireCall(tool)
-    const fieldSchema = config.inputSchema?.shape[field]
+    const fieldSchema = config.inputSchema.shape[field]
     expect(fieldSchema?.safeParse([]).success).toBe(false)
     expect(fieldSchema?.safeParse(validValue).success).toBe(true)
     expect(fieldSchema?.safeParse(undefined).success).toBe(true)
@@ -1335,7 +1330,7 @@ describe("vault_update_memory handler", () => {
    *  against a nonexistent path. */
   const setupUpdateMemoryHandler = async (
     configEnv: Record<string, string> = {},
-  ): Promise<(args: Record<string, unknown>) => Promise<unknown>> => {
+  ): Promise<(args: Record<string, unknown>) => unknown> => {
     const tempVault = await mkdtemp(join(tmpdir(), "tool-definitions-memory-"))
     onTestFinished(() => rm(tempVault, { recursive: true, force: true }))
     await mkdir(join(tempVault, "About Me"), { recursive: true })
@@ -2189,7 +2184,6 @@ describe("vault_get_upload_link", () => {
     })
     const [, config, handler] = uploadLinkCallWith({ uploadLinks })
 
-    if (!config.inputSchema) throw new Error("vault_get_upload_link registered without a schema")
     // The SDK applies the schema's defaults before the handler runs, so the test does too
     const args = config.inputSchema.parse({ path: "attachments/scan.pdf" })
     const result = toToolResult(
@@ -2574,7 +2568,7 @@ describe("vault_search_by_tag handler", () => {
       ([toolName]) => toolName === TOOL_NAMES.VAULT_SEARCH_BY_TAG,
     )
 
-    if (!searchByTagCall?.[1].inputSchema) throw new Error("vault_search_by_tag not registered")
+    if (!searchByTagCall) throw new Error("vault_search_by_tag not registered")
 
     const parsedArgs = searchByTagCall[1].inputSchema.parse(args)
     const result = z
@@ -2840,7 +2834,7 @@ describe("vault_find_orphans live folder defaults", () => {
       '- exclude_folders replaces the defaults — list a default yourself to keep it (when the vault has a daily notes folder, vault_get_daily_note\'s path starts with it). Pass [] for no exclusions. Each entry names a whole folder, subfolders included: "Projects" covers "Projects/Archive" but not "ProjectsOld/", ignoring ASCII letter case. Excluded notes are left out of the results; links from them still count as incoming links.',
     )
     expect(toolConfig.description).not.toContain("Journal")
-    expect(toolConfig.inputSchema?.shape.exclude_folders?.description).toBe(
+    expect(toolConfig.inputSchema.shape.exclude_folders?.description).toBe(
       'Folder paths to exclude (e.g. Projects; default: the daily notes folder (none when Obsidian\'s Daily Notes folder setting is the vault root or blank), "Templates", "About Me")',
     )
   })
@@ -2860,7 +2854,7 @@ describe("vault_find_orphans live folder defaults", () => {
         "- limit applies after exclusions and sorting; nothing in the response signals truncation; raise limit for more.",
       ].join("\n"),
     )
-    expect(toolConfig.inputSchema?.shape.exclude_folders?.description).toBe(
+    expect(toolConfig.inputSchema.shape.exclude_folders?.description).toBe(
       'Folder paths to exclude (e.g. Projects; default: ["Archive","Scratch"])',
     )
   })
@@ -4591,8 +4585,6 @@ describe("DISABLED_TOOLS", () => {
     // The input schema as JSON Schema carries every .describe() text, nested
     // objects included, the way a client receives it.
     const collectServedText = ([toolName, toolConfig]: RegisterToolCall): string => {
-      if (!toolConfig.inputSchema) throw new Error(`tool ${toolName} registered without a schema`)
-
       const schemaText = JSON.stringify(z.toJSONSchema(toolConfig.inputSchema))
       return `${requireDescription(toolConfig, toolName)}\n${schemaText}`
     }

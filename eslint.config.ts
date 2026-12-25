@@ -362,12 +362,6 @@ export default defineConfig(
     },
   },
   {
-    files: ["**/__tests__/**/*.ts", "**/*.test.ts"],
-    rules: {
-      "@typescript-eslint/consistent-type-assertions": ["warn", { assertionStyle: "never" }],
-    },
-  },
-  {
     files: ["sst.config.ts"],
     rules: {
       "@typescript-eslint/triple-slash-reference": "off",
