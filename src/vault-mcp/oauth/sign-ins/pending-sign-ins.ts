@@ -1,5 +1,6 @@
-/** Holds the sign-in requests that wait for a person's approval, and the codes an
- *  approval turns them into. Both are kept in memory only, so a restart ends them. */
+/** Holds consent requests (the sign-in requests that wait for a person's approval)
+ *  and the codes an approval turns them into. Both are kept in memory only, so a
+ *  restart ends them. */
 
 import { createHash, randomBytes, randomUUID } from "node:crypto"
 import { DateTime } from "luxon"
@@ -19,11 +20,12 @@ const PENDING_REQUEST_TTL_S = 10 * 60
 // app's ID, name and publisher. Real clients send under 2 KB, and a JWT used as
 // `state` can reach about 4 KB. Without the cap, anyone could make a held
 // request keep up to 100 KB, the default body limit of the express.urlencoded
-// parsers on /authorize.
+// parser that oauth-routes.ts puts on /authorize.
 const MAX_PENDING_REQUEST_BYTES = 8 * 1024
-// Bounds the memory all held requests take together. 20,000 requests of the
-// largest size were measured at up to 320 MB of heap, which fits the 2 GB tiers
-// the hosted deploy guides recommend, beside the sessions MAX_MCP_SESSIONS allows.
+// Bounds the memory all held requests take together.
+// - 20,000 requests of the largest size were measured at up to 320 MB of heap.
+// - That fits the 2 GB tiers the hosted deploy guides recommend, beside the
+//   sessions MAX_MCP_SESSIONS in mcp-core/session-handler.ts allows.
 const MAX_PENDING_REQUESTS = 20_000
 // An unknown code, an expired one and one issued to another client all get this
 // message, so a client learns nothing about a code that is not its own.
@@ -120,6 +122,8 @@ export const createPendingSignIns = ({
   memberApprovals: MemberApprovals
   oauthLogger: Logger
 }): PendingSignIns => {
+  // Iterates oldest first, because a Map keeps insertion order and
+  // startAuthorization sets each request once, under a fresh ID.
   const pendingRequests = new Map<string, PendingRequest>()
 
   // Only a consent approved with MCP_AUTH_TOKEN or a member secret
@@ -135,10 +139,9 @@ export const createPendingSignIns = ({
   const purgeExpiredPendingRequests = (): void => {
     const pendingCountBefore = pendingRequests.size
 
-    // A Map iterates in insertion order. startAuthorization sets each request once,
-    // under a fresh ID, with the same TTL, so the expired requests come first
-    // and the walk stops at the first live one. Without the early stop, each
-    // new request would walk the whole Map.
+    // Every request gets the same TTL, so the expired requests come first and
+    // the walk stops at the first live one. Without the early stop, each new
+    // request would walk the whole Map.
     for (const [requestId, pending] of pendingRequests) {
       if (!isPendingRequestExpired(pending)) break
       pendingRequests.delete(requestId)
@@ -149,13 +152,12 @@ export const createPendingSignIns = ({
     oauthLogger.info("oauth_pending_requests_purged", { purgedRequestCount })
   }
 
-  /** Makes room for one more request. The person whose request is dropped gets
-   *  the closed-request page and starts the sign-in again from their app. */
+  /** Makes room for one more request. A person who answers a dropped request gets
+   *  the page in pages/closed-request-page.ts and starts the sign-in again from
+   *  their app. */
   const dropOldestPendingRequestIfFull = (): void => {
     if (pendingRequests.size < MAX_PENDING_REQUESTS) return
 
-    // The first key is the oldest request, because a Map iterates in insertion
-    // order and startAuthorization sets each request once.
     const [oldestRequestId] = pendingRequests.keys()
 
     if (!oldestRequestId) throw new Error("a full request Map has no first key")
@@ -169,8 +171,8 @@ export const createPendingSignIns = ({
    *  later refresh read the same value. */
   const startAuthorization: PendingSignIns["startAuthorization"] = ({ app, request }) => {
     // /authorize needs no sign-in. Its rate limit bounds how fast requests
-    // arrive; purging on each one, refused or not, keeps expired requests
-    // from piling up.
+    // arrive. This purge keeps expired requests from piling up, and it runs
+    // before the checks below, so a request they refuse purges too.
     purgeExpiredPendingRequests()
 
     const { resource, ...requestedParams } = request
@@ -189,9 +191,9 @@ export const createPendingSignIns = ({
       throw new OAuthError("invalid_request", "Authorization request parameters are too large")
     }
 
-    // Dropping the oldest, never refusing the new one, means a full Map can't
-    // keep a person from starting a sign-in. It runs after the checks above, so
-    // a refused request drops nothing.
+    // - A full Map drops its oldest request and never refuses the new one, so it
+    //   can't keep a person from starting a sign-in.
+    // - The drop runs after the checks above, so a refused request drops nothing.
     dropOldestPendingRequestIfFull()
     pendingRequests.set(requestId, {
       // A deep copy of `heldRequest`, whose `app` is the caller's object, so a
@@ -224,8 +226,8 @@ export const createPendingSignIns = ({
 
   /** Issues the code when the submitted token may approve. A wrong token
    *  leaves the request pending, so the person can try again. The code carries
-   *  who approved it, and only the app can redeem it (it holds the redirect
-   *  target and the PKCE verifier), so no one else can start a sign-in under
+   *  who approved it, and only the app can redeem it (the app holds the
+   *  redirect target and the PKCE verifier), so no one else can start a sign-in under
    *  that name. */
   const approveRequest: PendingSignIns["approveRequest"] = (
     { requestId, submittedToken },

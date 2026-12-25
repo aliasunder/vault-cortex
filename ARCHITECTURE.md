@@ -1038,8 +1038,8 @@ token and every refresh carry the same authority as the static token.
 - **Consent requests** — held in memory for up to 10 minutes while the page waits
   for the owner. Starting one needs no sign-in, so the server limits them, as
   [SECURITY.md → OAuth consent requests](./SECURITY.md#oauth-consent-requests)
-  lists. At the limit on their number the oldest is dropped, because refusing the
-  new one would keep the owner from signing in.
+  lists. When the number held is at its limit, a new request drops the oldest,
+  because refusing the new one would keep a person from signing in.
 
 **Ending a sign-in** happens when its client signs out, a used refresh token is
 replayed, or the member who approved it is removed:
