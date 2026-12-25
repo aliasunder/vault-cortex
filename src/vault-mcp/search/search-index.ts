@@ -473,6 +473,11 @@ const resolveNoteTitle = (params: {
   return isString(frontmatter.title) ? frontmatter.title : basename(notePath, ".md")
 }
 
+/** The note's `type` property when it is text, else null. */
+const resolveNoteType = (frontmatter: Record<string, unknown>): string | null => {
+  return isString(frontmatter.type) ? frontmatter.type : null
+}
+
 /** Matches the space between a full date and HH:MM. Templater writes created dates as
  *  `2024-03-02 10:00` by default, and Obsidian reads that form as a date. */
 const DATE_TIME_SPACE_PATTERN = /(?<=^\d{4}-\d{2}-\d{2}) (?=\d{2}:\d{2})/
@@ -484,10 +489,14 @@ const TIME_ONLY_PATTERN = /^\d{2}(?!\d)/
 /** The note's `created` property in ISO form, or null when it is missing or not a date.
  *  A note with a null created date never matches a created filter. */
 const resolveCreatedDate = (frontmatter: Record<string, unknown>): string | null => {
-  if (!isString(frontmatter.created) || TIME_ONLY_PATTERN.test(frontmatter.created)) return null
+  const { created } = frontmatter
+
+  if (!isString(created) || TIME_ONLY_PATTERN.test(created)) return null
+
+  const isoText = created.replace(DATE_TIME_SPACE_PATTERN, "T")
 
   // toISO() returns null for text Luxon cannot parse
-  return DateTime.fromISO(frontmatter.created.replace(DATE_TIME_SPACE_PATTERN, "T")).toISO()
+  return DateTime.fromISO(isoText).toISO()
 }
 
 // ── File content statements ─────────────────────────────────────
@@ -2117,7 +2126,7 @@ export const createSearchIndex = (
       related: JSON.stringify(related),
       // Metadata reports the top-level folder; folder filters use the full note path.
       folder: filePath.includes("/") ? filePath.split("/")[0] : "",
-      type: isString(frontmatter.type) ? frontmatter.type : null,
+      type: resolveNoteType(frontmatter),
       created: resolveCreatedDate(frontmatter),
       mtime: fileStat.mtimeMs,
       properties: JSON.stringify(frontmatter),
@@ -2395,7 +2404,7 @@ export const createSearchIndex = (
     // search-eval measurements justify it.
     const metadataPrefix = options?.ranking?.enrichChunkMetadata
       ? buildChunkMetadataPrefix({
-          type: isString(frontmatter.type) ? frontmatter.type : null,
+          type: resolveNoteType(frontmatter),
           tags: parseFrontmatterTags(frontmatter),
         })
       : null
