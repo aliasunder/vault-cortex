@@ -51,6 +51,27 @@ describe("createActivityTracker", () => {
     expect(isIdle()).toBe(true)
   })
 
+  it("releases every pending waiter when the tracked work settles", async () => {
+    const tracker = createActivityTracker()
+    const work = Promise.withResolvers<undefined>()
+
+    const trackedResult = tracker.track(() => work.promise)
+    const firstWaiter = tracker.waitUntilIdle({ maxWaitMs: NEVER_EXPIRES_MS })
+    const secondWaiter = tracker.waitUntilIdle({ maxWaitMs: NEVER_EXPIRES_MS })
+    const isFirstWaiterIdle = watchSettlement(firstWaiter)
+    const isSecondWaiterIdle = watchSettlement(secondWaiter)
+    await flushPendingCallbacks()
+
+    expect([isFirstWaiterIdle(), isSecondWaiterIdle()]).toEqual([false, false])
+
+    work.resolve(undefined)
+    await trackedResult
+    await flushPendingCallbacks()
+
+    expect([isFirstWaiterIdle(), isSecondWaiterIdle()]).toEqual([true, true])
+    expect(await Promise.all([firstWaiter, secondWaiter])).toEqual([undefined, undefined])
+  })
+
   it("keeps a waiter pending until every overlapping call settles", async () => {
     const tracker = createActivityTracker()
     const firstWork = Promise.withResolvers<undefined>()
