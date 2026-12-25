@@ -1,7 +1,8 @@
 /** The rules by which a link reaches one of several files that share a name,
  *  written as a plain scan of the whole path list. links.ts answers from
  *  lookups, so the oracle tests compare the two. links.test.ts pins the rules
- *  themselves with Obsidian's own answers. */
+ *  themselves with Obsidian's own answers, and has its own tests of the target
+ *  limit, which this file takes from links.ts. */
 
 import { posix } from "node:path"
 import { links } from "../../links.js"
@@ -86,6 +87,7 @@ const scanCandidates = (params: {
   const matches = candidates.filter(({ form }) => {
     return form.endsWith(ending) && lastSegment(form) === lastSegment(ending)
   })
+  // The folder has no "/" after it, so `Trips 2024/` also passes for `Trips/`.
   const ownFolderMatch = matches.find(({ form }) => form.startsWith(comparedForm(folder)))
   return (ownFolderMatch ?? matches[0])?.path ?? null
 }

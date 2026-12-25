@@ -1,3 +1,7 @@
+/** Times how long 2,000 links take to resolve against 1,000 and 8,000 paths,
+ *  for the variant named in the first argument, and prints the times as JSON.
+ *  links.test.ts runs it in a process of its own and limits the growth. */
+
 import { links } from "../../links.js"
 
 const variant = process.argv[2]
@@ -8,6 +12,7 @@ const PATH_COUNTS = [1_000, 8_000]
 
 const LINK_COUNT = 2_000
 
+/** The least of the runs counts, since other work can slow any one of them. */
 const RUNS = 3
 
 type Link = { target: string; sourcePath: string }
@@ -53,12 +58,13 @@ const createFixture = (pathCount: number): Fixture => {
         },
       }
     }
-    // Every linking folder's text starts every path, so each link has the whole
-    // list under its own folder.
+    // Every linking folder's text starts half of the paths and none of the
+    // others, so both halves grow with the list.
     case "same-name-own-folder": {
       const longestFolder = "a".repeat(LINK_COUNT)
       const paths = Array.from({ length: pathCount }, (_, index) => {
-        return `${longestFolder}/${index}/same.md`
+        const isUnderLinkingFolders = index % 2 === 0
+        return `${isUnderLinkingFolders ? longestFolder : "b"}/${index}/same.md`
       })
       return {
         links: nestedTexts(LINK_COUNT).map((folder) => {
@@ -70,7 +76,9 @@ const createFixture = (pathCount: number): Fixture => {
         },
       }
     }
-    // Every target ends most paths, and each one a different number of them.
+    // The first 500 paths end in runs of a letter of 500 different lengths, and
+    // the others in the longest run, so every target ends at least half of the
+    // paths and the set it ends keeps changing.
     case "same-name-ending": {
       const paths = Array.from({ length: pathCount }, (_, index) => {
         const isShorter = index < LINK_COUNT / 4

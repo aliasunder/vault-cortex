@@ -2656,12 +2656,12 @@ describe("resolution cost against the path list", () => {
     { label: "unresolved note targets", variant: "notes", expectedResolvedCount: 0 },
     { label: "unresolved file targets", variant: "files", expectedResolvedCount: 0 },
     {
-      label: "links to one shared name, each from a folder whose text starts every path",
+      label: "links to one shared name, each from a folder whose text starts half of the paths",
       variant: "same-name-own-folder",
       expectedResolvedCount: 1_999,
     },
     {
-      label: "targets that each end a different number of paths of one shared name",
+      label: "targets that end 500 different sets of the paths of one shared name",
       variant: "same-name-ending",
       expectedResolvedCount: 1_999,
     },
