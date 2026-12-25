@@ -21,12 +21,10 @@ import { links } from "./links.js"
  * joined by opaque node ids — a reader consuming the raw JSON spends most of
  * its attention on `x`/`y`/`width`/`height` noise and mental id-joins. The
  * rendition keeps exactly what carries meaning and re-expresses it as
- * document structure: spatial grouping becomes heading nesting (up to a size
- * limit, see CANVAS_GROUP_PAIR_LIMIT), canvas position becomes reading order
- * (top-to-bottom, left-to-right), and edges become an `A → B (label)` list
- * with ids resolved to display names. Geometry is dropped entirely — it is
- * presentation, and the rendition is a reading surface, not a round-trippable
- * format (callers wanting fidelity request the raw source instead).
+ * document structure (see linearizeCanvas). Geometry is dropped entirely — it
+ * is presentation, and the rendition is a reading surface, not a
+ * round-trippable format (callers wanting fidelity request the raw source
+ * instead).
  *
  * The canvas-to-document idea has community precedent — e.g. the
  * Canvas2Document plugin (https://github.com/slnsys/obsidian-canvas2document)
@@ -380,11 +378,12 @@ export const assertCanvasTopLevel = (canvasJson: string): void => {
  * node content first, each group's content under a `Group:` heading (nested
  * groups one level deeper), then a `Connections` edge list in `A → B (label)`
  * form with ids resolved to display names, each cut at
- * EDGE_NAME_CODE_POINT_LIMIT code points. A canvas too large for nesting
- * (see canNestCanvasGroups) keeps node content and group headings flat, in
- * reading order. Throws on unparseable JSON. Every valid node is rendered
- * once, even when IDs repeat; an edge to a repeated ID names the last such
- * node in reading order.
+ * EDGE_NAME_CODE_POINT_LIMIT code points. A node belongs to the smallest group
+ * whose rectangle contains it, and nodes and groups come in reading order (see
+ * byReadingOrder). A canvas too large for nesting (see canNestCanvasGroups)
+ * keeps node content and group headings flat, in reading order. Throws on
+ * unparseable JSON. Every valid node is rendered once, even when IDs repeat; an
+ * edge to a repeated ID names the last such node in reading order.
  */
 export const linearizeCanvas = (canvasJson: string): string => {
   const parsed = parseCanvasJson(canvasJson)
