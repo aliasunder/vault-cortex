@@ -145,23 +145,14 @@ export const findEndBeforeTrailingComment = (lines: readonly string[]): number =
   return lines.slice(0, trailingBlockStart).findLastIndex((line) => line.trim() !== "") + 1
 }
 
-// ── Exported parser ─────────────────────────────────────────────
+// ── Collecting headings ─────────────────────────────────────────
 
-/**
- * Heading parser for H1–H6 with code-block and comment awareness. Recognizes
- * both ATX (`## Title`) and setext (`Title` over `===`/`---`) headings.
- * Skips content inside fenced code blocks and `%% %%` comment blocks.
- * Section body = heading line(s)+1 through next same-or-higher heading (or EOF).
- */
-export const parseHeadings = (lines: readonly string[]): HeadingInfo[] => {
-  // Phase 1: collect headings. A setext heading is a text line and the
-  // underline below it, so the loop carries the previous line.
-  const collectedHeadings: Array<{
-    text: string
-    level: number
-    startLine: number
-    bodyStartLine: number
-  }> = []
+/** A heading before its section's end is known. */
+type CollectedHeading = Omit<HeadingInfo, "bodyEndLine">
+
+/** The note's headings in document order, without their section ends. */
+const collectHeadings = (lines: readonly string[]): CollectedHeading[] => {
+  const collectedHeadings: CollectedHeading[] = []
   const lineKinds = findLineKinds(lines)
 
   // The previous line when it is paragraph text — a candidate for setext
@@ -209,15 +200,19 @@ export const parseHeadings = (lines: readonly string[]): HeadingInfo[] => {
 
     setextCandidate = canBeSetextHeadingText(line) ? { text: line, index: i } : null
   }
+  return collectedHeadings
+}
 
-  // Phase 2: compute body ranges — each section's body ends where the next
-  // heading of the same or higher level starts. Sections with no such heading
-  // run to EOF, but must stop before a trailing `%% %%` comment block (e.g. a
-  // Kanban board's `%% kanban:settings %%`) so replace/append don't clobber it.
-  const lastSectionEnd = findEndBeforeTrailingComment(lines)
+// ── Section ends ────────────────────────────────────────────────
 
-  // Every body starts out ending at EOF or at the trailing block; the loop
-  // below moves the end up for each heading that a later heading closes.
+/** Adds each heading's section end: the next heading of the same or a higher
+ *  level, or `lastSectionEnd` when no such heading follows. */
+const addSectionEnds = (
+  collectedHeadings: readonly CollectedHeading[],
+  lastSectionEnd: number,
+): HeadingInfo[] => {
+  // Every body starts out ending at `lastSectionEnd`; the loop below moves the
+  // end up for each heading that a later heading closes.
   const completedHeadings = collectedHeadings.map((heading) => ({
     ...heading,
     bodyEndLine: lastSectionEnd,
@@ -238,6 +233,20 @@ export const parseHeadings = (lines: readonly string[]): HeadingInfo[] => {
     openHeadings.push(heading)
   }
   return completedHeadings
+}
+
+// ── Exported parser ─────────────────────────────────────────────
+
+/**
+ * Heading parser for H1–H6 with code-block and comment awareness. Recognizes
+ * both ATX (`## Title`) and setext (`Title` over `===`/`---`) headings.
+ * Skips content inside fenced code blocks and `%% %%` comment blocks.
+ * Section body = heading line(s)+1 through next same-or-higher heading (or EOF).
+ */
+export const parseHeadings = (lines: readonly string[]): HeadingInfo[] => {
+  // The last sections stop before a trailing `%% %%` comment block (e.g. a
+  // Kanban board's `%% kanban:settings %%`) so replace/append don't clobber it.
+  return addSectionEnds(collectHeadings(lines), findEndBeforeTrailingComment(lines))
 }
 
 /**
