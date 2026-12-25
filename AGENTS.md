@@ -489,7 +489,7 @@ satisfy it.
 
 - No `function` declarations, and `type` over `interface`.
 - No `any` or `!` non-null assertions, and no `as` casts other than
-  `as const`. In tests, a cast is only a warning.
+  `as const`.
 - No nested ternaries, and no `else` after `return`.
 - No single-character identifiers (lint allows `i`, `a`/`b`, `k`, `_`).
 - No empty `catch {}` blocks (lint does not flag `.catch(() => {})`).

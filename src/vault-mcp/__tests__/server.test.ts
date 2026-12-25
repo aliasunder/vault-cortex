@@ -20,6 +20,11 @@ vi.mock("../vault-operations/pdf-extractor.js", { spy: true })
 vi.mock("../search/file-watcher.js", { spy: true })
 vi.mock("../search/search-models.js", { spy: true })
 
+/** Replaces process.exit with a mock that returns, so the test process outlives the call. */
+const stubProcessExit = () => {
+  return vi.spyOn(process, "exit").mockImplementation(vi.fn<typeof process.exit>())
+}
+
 describe("startServer", () => {
   const stubStartupEnvironment = async (): Promise<string> => {
     const vaultPath = await mkdtemp(join(tmpdir(), "server-startup-"))
@@ -57,7 +62,7 @@ describe("startServer", () => {
       if (event === "SIGTERM") sigtermHandler.resolve(() => handler())
       return process
     })
-    const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never)
+    const exitSpy = stubProcessExit()
     vi.spyOn(logger, "info").mockImplementation(() => {})
 
     void startServer()
@@ -362,8 +367,7 @@ describe("createShutdownHandler", () => {
   const createClosingParser = () => ({ close: vi.fn(async () => undefined) })
 
   it("closes extraction and the server, and exits 0 once both finish", async () => {
-    const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never)
-    onTestFinished(() => exitSpy.mockRestore())
+    const exitSpy = stubProcessExit()
     // close() that immediately invokes its callback = drain completes at once.
     const close = vi.fn((callback: () => void) => callback())
     const bodyTagParser = createClosingParser()
@@ -391,8 +395,7 @@ describe("createShutdownHandler", () => {
   })
 
   it("forces exit 1 if the drain does not finish within the timeout", () => {
-    const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never)
-    onTestFinished(() => exitSpy.mockRestore())
+    const exitSpy = stubProcessExit()
     // close() that never invokes its callback = drain hangs.
     const close = vi.fn()
 
@@ -411,8 +414,7 @@ describe("createShutdownHandler", () => {
   })
 
   it("forces exit 1 after 10 seconds when no timeout is given", () => {
-    const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never)
-    onTestFinished(() => exitSpy.mockRestore())
+    const exitSpy = stubProcessExit()
     const close = vi.fn()
 
     createShutdownHandler({
@@ -428,8 +430,7 @@ describe("createShutdownHandler", () => {
   })
 
   it("waits for extraction and HTTP drain before exiting after a parser cleanup failure", async () => {
-    const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never)
-    onTestFinished(() => exitSpy.mockRestore())
+    const exitSpy = stubProcessExit()
     const extractionClosed = Promise.withResolvers<undefined>()
     const drained = Promise.withResolvers<undefined>()
     const close = vi.fn(async (callback: () => void) => {
@@ -466,8 +467,7 @@ describe("createShutdownHandler", () => {
   })
 
   it("logs every failed cleanup when extraction and the parser both fail to close", async () => {
-    const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never)
-    onTestFinished(() => exitSpy.mockRestore())
+    const exitSpy = stubProcessExit()
 
     createShutdownHandler({
       httpServer: { close: vi.fn((callback: () => void) => callback()) },

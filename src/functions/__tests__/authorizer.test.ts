@@ -50,15 +50,37 @@ vi.mock("../../logger.js", () => {
 
 const { handler } = await import("../authorizer.js")
 
+/** The payload format 2.0 event API Gateway sends the authorizer. */
 const requestTo = (path: string, authorization: string): APIGatewayRequestAuthorizerEventV2 => {
   return {
+    version: "2.0",
+    type: "REQUEST",
+    routeArn: "arn:aws:execute-api:us-east-1:123456789012:api-1/$default/ANY/{proxy+}",
+    identitySource: [authorization],
+    routeKey: "ANY /{proxy+}",
     rawPath: path,
+    rawQueryString: "",
+    cookies: [],
     headers: { authorization },
     requestContext: {
+      accountId: "123456789012",
+      apiId: "api-1",
+      domainName: "api-1.execute-api.us-east-1.amazonaws.com",
+      domainPrefix: "api-1",
+      http: {
+        method: "POST",
+        path,
+        protocol: "HTTP/1.1",
+        sourceIp: "203.0.113.7",
+        userAgent: "test-client",
+      },
       requestId: "req-1",
-      http: { sourceIp: "203.0.113.7" },
+      routeKey: "ANY /{proxy+}",
+      stage: "$default",
+      time: "01/Jan/2026:00:00:00 +0000",
+      timeEpoch: 1_767_225_600_000,
     },
-  } as unknown as APIGatewayRequestAuthorizerEventV2
+  }
 }
 
 const protectedRequest = (authorization: string): APIGatewayRequestAuthorizerEventV2 => {

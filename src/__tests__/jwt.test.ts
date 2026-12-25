@@ -22,6 +22,19 @@ const encodeJsonSegment = (value: object): string => {
   return Buffer.from(JSON.stringify(value)).toString("base64url")
 }
 
+const decodeJsonSegment = (segment: string): unknown => {
+  return JSON.parse(Buffer.from(segment, "base64url").toString())
+}
+
+const splitToken = (token: string): { header: string; body: string; signature: string } => {
+  const [header, body, signature] = token.split(".")
+
+  if (!header || !body || !signature) {
+    throw new Error("expected a token with three non-empty segments")
+  }
+  return { header, body, signature }
+}
+
 /** Signs claims with HS256 under any header segment, so a test can vary
  *  what the header says. */
 const signUnderHeader = ({
@@ -88,20 +101,15 @@ describe("signJwt", () => {
 
   it("uses the HS256 + JWT header", () => {
     const token = signJwt(buildPayload(), SECRET)
-    const [header] = token.split(".") as [string]
-    const decoded = JSON.parse(Buffer.from(header, "base64url").toString()) as {
-      alg: string
-      typ: string
-    }
-    expect(decoded).toEqual({ alg: "HS256", typ: "JWT" })
+    const { header } = splitToken(token)
+    expect(decodeJsonSegment(header)).toEqual({ alg: "HS256", typ: "JWT" })
   })
 
   it("encodes the payload as base64url JSON", () => {
     const payload = buildPayload({ sub: "alice", scope: "vault read" })
     const token = signJwt(payload, SECRET)
-    const [, body] = token.split(".") as [string, string]
-    const decoded = JSON.parse(Buffer.from(body, "base64url").toString()) as JwtPayload
-    expect(decoded).toEqual(payload)
+    const { body } = splitToken(token)
+    expect(decodeJsonSegment(body)).toEqual(payload)
   })
 })
 
@@ -201,11 +209,11 @@ describe("verifyJwt", () => {
 
   it("returns null when the payload has been tampered with", () => {
     const token = signJwt(buildPayload(), SECRET)
-    const [header, , sig] = token.split(".") as [string, string, string]
+    const { header, signature } = splitToken(token)
     const tamperedBody = Buffer.from(JSON.stringify(buildPayload({ scope: "admin" }))).toString(
       "base64url",
     )
-    expect(verify(`${header}.${tamperedBody}.${sig}`, SECRET)).toBeNull()
+    expect(verify(`${header}.${tamperedBody}.${signature}`, SECRET)).toBeNull()
   })
 
   it("returns null for an expired token (exp in the past)", () => {
@@ -234,7 +242,7 @@ describe("verifyJwt", () => {
 
   it("returns null for a token whose signature differs in length", () => {
     const token = signJwt(buildPayload(), SECRET)
-    const [header, body] = token.split(".") as [string, string]
+    const { header, body } = splitToken(token)
     expect(verify(`${header}.${body}.short`, SECRET)).toBeNull()
   })
 
@@ -354,8 +362,8 @@ describe("verifyJwt", () => {
 
   it("returns null for a signature of correct length but wrong bytes", () => {
     const token = signJwt(buildPayload(), SECRET)
-    const [header, body, sig] = token.split(".") as [string, string, string]
-    const flipped = Buffer.from(sig, "base64url")
+    const { header, body, signature } = splitToken(token)
+    const flipped = Buffer.from(signature, "base64url")
     const firstByte = flipped.at(0)
 
     if (firstByte === undefined) {

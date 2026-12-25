@@ -12,6 +12,7 @@ import {
   readFile,
   readdir,
 } from "node:fs/promises"
+import { once } from "node:events"
 import { join, resolve } from "node:path"
 import { tmpdir } from "node:os"
 import { watch, FSWatcher } from "chokidar"
@@ -150,7 +151,7 @@ const REAL_WATCHER_OPTIONS = {
 }
 
 // watchVaultAndBuildIndex returns no handle to close its watcher, so each test
-// closes the real watchers it started, found through the spied chokidar.watch.
+// closes the watchers it started, found through the spied chokidar.watch.
 // Left open, they keep watching temp vaults the tests have already deleted.
 afterEach(async () => {
   const startedWatchers = vi
@@ -160,6 +161,19 @@ afterEach(async () => {
   vi.mocked(watch).mockClear()
   await Promise.all(startedWatchers.map((watcher) => watcher.close()))
 })
+
+/** Makes chokidar.watch return a watcher that watches no path. It reports ready
+ *  in a microtask, because the code under test attaches its handlers only after
+ *  watch returns. */
+const installIdleChokidar = (): FSWatcher => {
+  const watcher = new FSWatcher()
+  const watchMock = vi.mocked(watch).mockImplementation(() => {
+    queueMicrotask(() => watcher.emit("ready"))
+    return watcher
+  })
+  onTestFinished(() => watchMock.mockRestore())
+  return watcher
+}
 
 const registerSharedVaultHooks = (): void => {
   beforeEach(async () => {
@@ -734,15 +748,8 @@ describe("file watcher — obsolete events and embedding queues", () => {
     onTestFinished(() => {
       database.close()
     })
-    const watcher = new FSWatcher()
-    const watchMock = vi.mocked(watch).mockReturnValue(watcher)
-    onTestFinished(async () => {
-      watchMock.mockRestore()
-      await watcher.close()
-    })
-    const starting = startWatcherWithoutRebuild({ vaultPath: testVault, search, ...watchOptions })
-    watcher.emit("ready")
-    await starting
+    const watcher = installIdleChokidar()
+    await startWatcherWithoutRebuild({ vaultPath: testVault, search, ...watchOptions })
 
     const fire = async (event: "add" | "change" | "unlink", fileName: string): Promise<void> => {
       const handler = watcher.listeners(event)[0]
@@ -2983,12 +2990,7 @@ describe("watchVaultAndBuildIndex — changes during startup", HELD_BATCH_TIMEOU
       })
     }
     await setup?.beforeStart?.(testVault)
-    const watcher = new FSWatcher()
-    const watchMock = vi.mocked(watch).mockReturnValue(watcher)
-    onTestFinished(async () => {
-      watchMock.mockRestore()
-      await watcher.close()
-    })
+    const watcher = installIdleChokidar()
     const heldChangesDeadline = setup?.heldChangesDeadline
     const newDirectoryRescanDelay = setup?.newDirectoryRescanDelay
     const watcherOptions = {
@@ -3009,7 +3011,8 @@ describe("watchVaultAndBuildIndex — changes during startup", HELD_BATCH_TIMEOU
       },
       logger,
     )
-    watcher.emit("ready")
+    // The rebuild starts on ready, so a test's first event must land while it runs.
+    await once(watcher, "ready")
 
     const fire = async (
       event: "add" | "change" | "unlink" | "addDir",
@@ -4454,31 +4457,12 @@ describe("watchVaultAndBuildIndex — startup through real chokidar", () => {
 describe("file watcher — chokidar watch options", () => {
   registerSharedVaultHooks()
 
-  type FakeWatcher = {
-    on: (event: string, handler: (...args: unknown[]) => void) => FakeWatcher
-  }
-
-  /** Chainable watcher stub that fires "ready" so the watcher becomes ready. */
-  const createFakeWatcher = (): FakeWatcher => {
-    const watcher: FakeWatcher = {
-      on(event, handler) {
-        if (event === "ready") queueMicrotask(() => handler())
-        return watcher
-      },
-    }
-    return watcher
-  }
-
   /** Starts the watcher with the given FileWatcherOptions, with chokidar.watch
-   *  stubbed for this one test. mockRestore (via onTestFinished) hands the
-   *  real, spied watch back to the integration tests. */
+   *  stubbed for this one test (see installIdleChokidar). */
   const startWatcherWithStubbedChokidar = async (
     watcherOptions?: WatcherOptions,
   ): Promise<void> => {
-    const watchMock = vi.mocked(watch)
-    watchMock.mockReset()
-    watchMock.mockImplementation(() => createFakeWatcher() as unknown as ReturnType<typeof watch>)
-    onTestFinished(() => watchMock.mockRestore())
+    installIdleChokidar()
     await startWatcherWithoutRebuild({ vaultPath: "/vault", search: index }, watcherOptions)
   }
 
@@ -4535,8 +4519,8 @@ describe("file watcher — chokidar watch options", () => {
 
 // The chokidar race the rescan closes (a file landing between the
 // new-directory scan and its watch registration) can't be forced from the
-// outside, so these tests drive the reconciliation directly: a fake watcher
-// captures the addDir handler, reports test-controlled tracking via
+// outside, so these tests drive the reconciliation directly: an idle watcher
+// emits addDir when a test asks, reports test-controlled tracking through
 // getWatched(), and records add() calls — against a real temp vault and index.
 describe("file watcher — new-directory rescan", () => {
   registerSharedVaultHooks()
@@ -4552,35 +4536,21 @@ describe("file watcher — new-directory rescan", () => {
     addedPaths: string[]
   }
 
-  /** Stubs chokidar.watch with a fake exposing what the rescan consumes.
-   *  mockRestore (via onTestFinished) hands the real, spied watch back to the
-   *  integration tests. */
+  /** Stubs chokidar.watch with an idle watcher (see installIdleChokidar) whose
+   *  getWatched() reports `watchedChildren` and whose add() only records. */
   const installFakeChokidar = (watchedChildren: Record<string, string[]>): RescanFakeWatcher => {
-    const handlers = new Map<string, (path: string) => void>()
     const addedPaths: string[] = []
-    const fakeWatcher = {
-      on(event: string, handler: (path: string) => void) {
-        if (event === "ready") queueMicrotask(() => handler(""))
-        handlers.set(event, handler)
-        return fakeWatcher
-      },
-      getWatched: () => watchedChildren,
-      add: (path: string) => {
-        addedPaths.push(path)
-      },
-    }
-    const watchMock = vi.mocked(watch)
-    watchMock.mockReset()
-    watchMock.mockImplementation(() => fakeWatcher as unknown as ReturnType<typeof watch>)
-    onTestFinished(() => watchMock.mockRestore())
+    const watcher = installIdleChokidar()
+    vi.spyOn(watcher, "getWatched").mockReturnValue(watchedChildren)
+    vi.spyOn(watcher, "add").mockImplementation((paths) => {
+      addedPaths.push(...[paths].flat())
+      return watcher
+    })
 
     const fireAddDir = (dirPath: string): void => {
-      const addDirHandler = handlers.get("addDir")
+      const addDirHandled = watcher.emit("addDir", dirPath)
 
-      if (addDirHandler === undefined) {
-        throw new Error("addDir handler was not registered")
-      }
-      addDirHandler(dirPath)
+      if (!addDirHandled) throw new Error("addDir handler was not registered")
     }
     return { fireAddDir, addedPaths }
   }

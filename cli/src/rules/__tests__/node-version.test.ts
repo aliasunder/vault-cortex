@@ -1,7 +1,6 @@
-import { readFileSync } from "node:fs"
-import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 
+import cliManifest from "../../../package.json" with { type: "json" }
 import { minimumNodeVersion, nodeVersionRefusalMessage, satisfiesMinimum } from "../node-version.js"
 
 describe("minimumNodeVersion", () => {
@@ -18,11 +17,7 @@ describe("minimumNodeVersion", () => {
   })
 
   it("parses the actual engines range in cli/package.json", () => {
-    const manifest = JSON.parse(
-      readFileSync(fileURLToPath(new URL("../../../package.json", import.meta.url)), "utf8"),
-    ) as { engines: { node: string } }
-
-    const minimum = minimumNodeVersion(manifest.engines.node)
+    const minimum = minimumNodeVersion(cliManifest.engines.node)
 
     expect(minimum).toBe("22.12.0")
   })
