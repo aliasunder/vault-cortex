@@ -6118,6 +6118,32 @@ describe("a damaged index row carries the index remedy", () => {
 
 // ── Upload links ─────────────────────────────────────────────
 
+// It runs on its own server: a refused upload leaves its link open, and the
+// tests below count the open links.
+it("answers an upload to a new name holding a colon with the refusal", async () => {
+  const server = await startServer(await freePort(), { UPLOAD_LINKS_ENABLED: "true" })
+  onTestFinished(() => server.cleanup())
+  const client = await createTestClient(server.port)
+  onTestFinished(() => client.close())
+  const namesBefore = await readdir(server.vaultPath)
+  const linkResult = await callTool({
+    client,
+    name: "vault_get_upload_link",
+    args: { path: "Uploads/scan 10:30.csv" },
+  })
+  const link = z
+    .object({ url: z.string(), headers: z.object({ Authorization: z.string() }) })
+    .parse(JSON.parse(textContent(linkResult)))
+
+  const answer = await fetch(link.url, { method: "PUT", headers: link.headers, body: "a,b\n" })
+
+  expect({ status: answer.status, text: await answer.text() }).toEqual({
+    status: 400,
+    text: `[Error]: ${colonNameMessage("Uploads/scan 10:30.csv")}\n`,
+  })
+  await expect(readdir(server.vaultPath)).resolves.toEqual(namesBefore)
+}, 30_000)
+
 describe("refusals on a server that serves upload links", () => {
   let linkClient: Client
   let linkCleanup: (() => Promise<void>) | undefined
@@ -6169,22 +6195,6 @@ describe("refusals on a server that serves upload links", () => {
     const result = await requestLink(path())
 
     expect(result).toEqual({ content: [{ type: "text", text: text() }], isError: true })
-  })
-
-  it("answers an upload to a new name holding a colon with the refusal", async () => {
-    const namesBefore = await readdir(linkVaultPath)
-    const linkResult = await requestLink("Uploads/scan 10:30.csv")
-    const link = z
-      .object({ url: z.string(), headers: z.object({ Authorization: z.string() }) })
-      .parse(JSON.parse(textContent(linkResult)))
-
-    const answer = await fetch(link.url, { method: "PUT", headers: link.headers, body: "a,b\n" })
-
-    expect({ status: answer.status, text: await answer.text() }).toEqual({
-      status: 400,
-      text: `[Error]: ${colonNameMessage("Uploads/scan 10:30.csv")}\n`,
-    })
-    await expect(readdir(linkVaultPath)).resolves.toEqual(namesBefore)
   })
 
   it("refuses a path longer than any filesystem accepts", async () => {
