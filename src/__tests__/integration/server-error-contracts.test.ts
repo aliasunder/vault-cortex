@@ -1951,9 +1951,19 @@ describe("writes that would be inside a code block", () => {
 
 // ── Headings below a section edit ────────────────────────────
 
-describe("a section edit after which a heading below is not read as one", () => {
-  it("vault_patch_note with content that leaves a code block open", async () => {
-    const original = "## Log\nold\n\n## Next\nkeep\n"
+describe("a section edit that leaves a code block open", () => {
+  it.each([
+    {
+      label: "a heading below",
+      original: "## Log\nold\n\n## Next\nkeep\n",
+      lostEnd: 'the heading "## Next"',
+    },
+    {
+      label: "the comment that ends the note",
+      original: "## Log\nold\n\n%% private %%\n",
+      lostEnd: "the comment that ends the note",
+    },
+  ])("vault_patch_note above $label", async ({ original, lostEnd }) => {
     const fullPath = await plantNote("Open Block Section.md", original)
 
     const result = await callTool({
@@ -1969,7 +1979,7 @@ describe("a section edit after which a heading below is not read as one", () => 
 
     expect(result).toEqual(
       toolErrorResult(
-        `[Error]: nothing was written: with this content, the heading "## Next" would no longer be read as one. In the content, close every code block, %% comment and $$ formula, start no code fence on a list marker's line, and put a longer fence around a block that holds one. If the content already does that, or the change is intended, edit the lines with vault_insert_at_anchor or vault_replace_in_note.`,
+        `[Error]: nothing was written: with this content, ${lostEnd} would no longer be read as one. In the content, close every code block, %% comment and $$ formula, start no code fence on a list marker's line, and put a longer fence around a block that holds one. If the content already does that, or the change is intended, edit the lines with vault_insert_at_anchor or vault_replace_in_note.`,
       ),
     )
     expect(await readFile(fullPath, "utf8")).toBe(original)
