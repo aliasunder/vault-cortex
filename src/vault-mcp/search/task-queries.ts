@@ -25,7 +25,8 @@ import { rankByText } from "./task-tag-texts.js"
 
 // ── Filters ────────────────────────────────────────────────────
 
-/** The filters a task query takes. They AND-combine. */
+/** The filters a task query takes. They AND-combine, and an absent filter or an empty array keeps
+ *  every task. */
 type TaskFilters = {
   status?: TaskStatusFilter | TaskStatusFilter[] | undefined
   due?: DateFilter | undefined
@@ -138,8 +139,8 @@ const buildTaskFilterSql = (
     ...(folder === undefined
       ? []
       : [{ sql: "t.note_path LIKE ? ESCAPE '\\'", boundValues: [folderLikePattern(folder)] }]),
-    // The nested-tag rule searchByTag follows without `exact`: "project" matches the stored task
-    // tags project and project/vault-cortex (kept without "#"), in any letter case
+    // A tag also matches the tags nested under it, in any letter case: "project" matches the stored
+    // task tags project and project/vault-cortex (kept without "#")
     ...(tag === undefined
       ? []
       : [
@@ -244,7 +245,7 @@ const TASK_ORDER_BY: Record<
  *  "datatype mismatch" error, so a fractional limit is floored instead. */
 const toSqlLimit = (requestedLimit: number): number => Math.max(0, Math.floor(requestedLimit))
 
-/** Reads the tasks a WHERE clause from buildTaskFilterSql keeps, in `orderBy` order. */
+/** Reads the tasks `whereClause` keeps, in `orderBy` order. The clause is over `tasks t`, or empty. */
 const readTaskEntries = (
   context: SearchQueryContext,
   params: {
@@ -254,14 +255,13 @@ const readTaskEntries = (
     limit: number
   },
 ): TaskEntry[] => {
-  // Kanban detection: a note is a Kanban board when its kanban-plugin property is
-  // truthy, the plugin's own test, so false, 0, "" and an empty property are not
-  // boards. A board's tasks need lane moves (not checkbox toggles) to complete.
-  // The children join aggregates each task's DIRECT children over the whole
-  // tasks table — deliberately outside the WHERE, so a card's checklist
-  // progress is unaffected by the query's filters. The group key
-  // (note_path, parent_line) is unique per parent, so the join never
-  // multiplies rows.
+  // - A note is a Kanban board when its kanban-plugin property is truthy, the plugin's own test, so
+  //   false, 0, "" and an empty property are not boards. A board's tasks need lane moves (not
+  //   checkbox toggles) to complete.
+  // - The children join aggregates each task's DIRECT children over the whole tasks table, outside
+  //   the WHERE, so a card's checklist progress is unaffected by the query's filters.
+  // - The join's group key (note_path, parent_line) is unique per parent, so it never multiplies
+  //   rows.
   const sql = `
     SELECT t.note_path, t.line, t.status_char, t.status, t.description,
            t.created, t.scheduled, t.start, t.due, t.done, t.cancelled,
@@ -332,19 +332,21 @@ export const listTasks = (
 /** How many tasks a query returns by default, as vault_search does. */
 const DEFAULT_TASK_SEARCH_LIMIT = 20
 
-/** Names a task for ranking, by its note's path and its line. The line is padded, so tasks that
- *  match equally well rank in board order. NUL cannot appear in a path. Must build what
- *  TASK_IDENTIFIER_SQL builds. */
+// The next two build one identifier for a task, from its note's path and its line. SQL builds it
+// for every candidate and TypeScript for each task read back, so a change to one goes in both.
+// - The line is padded, so tasks that match equally well rank in board order.
+// - NUL separates the two parts, because it cannot appear in a path.
+const TASK_IDENTIFIER_SQL = "t.note_path || char(0) || printf('%09d', t.line)"
+
 const toTaskIdentifier = (task: { path: string; line: number }): string => {
   return `${task.path}\u0000${String(task.line).padStart(9, "0")}`
 }
 
-const TASK_IDENTIFIER_SQL = "t.note_path || char(0) || printf('%09d', t.line)"
-
 /** Finds the tasks nearest a query, best first, among those the filters keep.
  *  - Every status is searched by default, because a finished task left out without a sign reads as
  *    "no such task".
- *  - `sortBy` orders the tasks `limit` kept. It never chooses them. */
+ *  - `sortBy` orders the tasks `limit` kept. It never chooses them, and `sortDirection` does
+ *    nothing without it. */
 export const searchTasks = async (
   context: SearchQueryContext,
   params: TaskFilters & {
@@ -379,6 +381,7 @@ export const searchTasks = async (
   const nearestTasks = readTaskEntries(context, {
     whereClause: `WHERE ${TASK_IDENTIFIER_SQL} IN (SELECT value FROM json_each(?))`,
     boundValues: [JSON.stringify(nearestIdentifiers)],
+    // Without sortBy any order does, because the tasks are put in ranked order below
     orderBy: TASK_ORDER_BY[sortBy ?? "position"](toSqlDirection(sortDirection)),
     limit,
   })

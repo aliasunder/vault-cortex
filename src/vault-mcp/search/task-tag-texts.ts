@@ -24,9 +24,9 @@ const taskAndTagTextsSql = (params: { tasksWhere: string; notesWhere: string }):
   SELECT value FROM notes, json_each(notes.body_tags) WHERE ${params.notesWhere}
 `
 
-/** Creates the stored texts' tables and returns the operations that keep them current. The vector
- *  table is not among them: createVectorTables in search-index.ts makes it, because it empties
- *  every vector table when the embedding settings change. */
+/** Creates the stored texts' tables and returns the operations that keep them current. Call it after
+ *  createVectorTables in search-index.ts, which drops the vector table when the embedding settings
+ *  change. */
 export const createTaskTagTexts = (params: {
   db: Database.Database
   embedder: Embedder | undefined
@@ -37,8 +37,9 @@ export const createTaskTagTexts = (params: {
 }) => {
   const { db, embedder, runEmbeddingJob, waitForForegroundWork } = params
 
-  // AUTOINCREMENT never gives a new text the id of a deleted one, which may still have a vector:
-  // texts deleted while embeddings are off leave theirs behind
+  // AUTOINCREMENT never gives a new text the id of a deleted one. With embeddings off nothing
+  // deletes vectors, so a deleted text can leave its vector behind, and a new text with the same id
+  // would take it
   db.exec(`
     CREATE TABLE IF NOT EXISTS task_tag_texts (
       id   INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -48,6 +49,16 @@ export const createTaskTagTexts = (params: {
       text, tokenize='porter unicode61'
     );
   `)
+  if (embedder) {
+    // An ordinary table, because a query measures the distance to every task or tag its filters
+    // keep, which needs no KNN index
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS task_tag_vectors (
+        text_id   INTEGER PRIMARY KEY,
+        embedding BLOB NOT NULL
+      );
+    `)
+  }
 
   const noteTextsSql = taskAndTagTextsSql({
     tasksWhere: "tasks.note_path = @notePath",
@@ -98,9 +109,8 @@ export const createTaskTagTexts = (params: {
   }
 
   /** Deletes the texts no task or tag has any more. It scans every note's tags, so only the startup
-   *  rebuild runs it, once its first pass has refilled the tasks and notes tables. A text that
-   *  falls out of use in between is never returned, because a query starts from the current tasks
-   *  or tags. */
+   *  rebuild runs it, once it has written every note's rows again. A text that falls out of use in
+   *  between is never returned, because a query starts from the current tasks or tags. */
   const deleteUnusedTexts = (): void => {
     db.transaction(() => {
       for (const { id } of deleteUnusedTextsStmt.all()) deleteFtsStmt.run(id)
@@ -126,6 +136,8 @@ export const createTaskTagTexts = (params: {
     const embedText = async (params: { textId: number; text: string }): Promise<void> => {
       const { textId, text } = params
 
+      // Waits once its turn has come, so when the wait times out one model call runs, not one per
+      // queued job
       await waitForForegroundWork()
       const vector = await textEmbedder.embedPassage(truncateModelInput(stripMarkdownSyntax(text)))
       const embedding = Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength)
@@ -160,7 +172,8 @@ export const createTaskTagTexts = (params: {
 
 // ── Ranking ────────────────────────────────────────────────────
 
-/** Whether vectors helped rank a result, or only keyword matching did. */
+/** `hybrid` when at least one candidate had a vector to compare with the query's, `fts` when only
+ *  words were matched. */
 type TextSearchMode = "hybrid" | "fts"
 
 /** Ranks candidates by how well their stored text matches a query, best first.
@@ -168,8 +181,8 @@ type TextSearchMode = "hybrid" | "fts"
  *    candidate, not its text, so two tasks with one description both rank. Candidates that match
  *    equally well rank in the identifiers' byte order.
  *  - A candidate is ranked when its text holds any of the query's words, or has a vector and the
- *    query was embedded. With vectors that is every candidate, however far its meaning is from the
- *    query, so the caller cuts the list.
+ *    query was embedded. Once every text has its vector, that is every candidate with a non-empty
+ *    text, however far its meaning is from the query, so the caller cuts the list.
  *  - The caller embeds the query first. This function awaits nothing, so what it ranks is still
  *    current when the caller reads the ranked rows right after. */
 export const rankByText = (

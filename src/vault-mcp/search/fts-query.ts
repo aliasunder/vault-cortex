@@ -144,13 +144,12 @@ const ANY_TERM_STOPWORDS = new Set([
   ...["what", "when", "where", "which", "who", "whom", "why", "how"],
 ])
 
-/** Any-term (OR) variant of sanitizeFtsQuery — an entry matches when it
- *  contains ANY sanitized content word instead of all tokens. Used by
- *  memoryRecall's zero-result rescue and by task and tag search. Stopwords
- *  are dropped so only content
- *  words can anchor a match — an OR hit on "on" is every entry, not a signal
- *  — and bm25's idf weighting orders the survivors by their rarest stems.
- *  Quoted phrases and punctuated compounds are deliberate and always kept. */
+/** Any-term (OR) variant of sanitizeFtsQuery — a text matches when it contains ANY sanitized content
+ *  word instead of all tokens.
+ *  - Task and tag search always use it. memoryRecall uses it when its own search keeps no entry.
+ *  - Stopwords are dropped so only content words can anchor a match — an OR hit on "on" is every
+ *    text, not a signal — and bm25's idf weighting orders the matches by their rarest stems.
+ *  - Quoted phrases and punctuated compounds are deliberate and always kept. */
 export const sanitizeFtsQueryAnyTerm = (raw: string): string => {
   const parts = sanitizedFtsParts(raw)
   const contentParts = parts.filter(

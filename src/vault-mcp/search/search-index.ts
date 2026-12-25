@@ -374,6 +374,8 @@ type StoredLink = { source: string; target: string; linkText: string }
 /** Each background pass logs its own failure, so a caller may leave its promise unawaited. */
 export type RebuildResult = {
   count: number
+  /** Resolves once the notes, memory entries and files other than PDFs are embedded. Tasks and tags
+   *  may still be embedding, because nothing awaits their loop. */
   embedding: Promise<void>
   bodyTags: Promise<void>
   /** Resolves once each PDF the rebuild listed has its text, later pages included, and its
@@ -407,8 +409,8 @@ const readStoredBodyTags = (
 
 // ── Background embedding ────────────────────────────────────────
 
-/** How long a background model call (a chunk's text, or a batch of memory
- *  entries) waits for running tool calls and prompts to finish.
+/** How long a background model call (a chunk, a task or tag, or a batch of
+ *  memory entries) waits for running tool calls and prompts to finish.
  *  - A model call holds the JavaScript thread until it returns (see
  *    `computeVectors` in embedder.ts), so one made during a tool call delays
  *    that call by one inference.
@@ -552,8 +554,8 @@ const serializeVectorSettings = (vectorSettings: VectorSettings): string => {
   return JSON.stringify({ model, dimensions, passagePrefix })
 }
 
-/** Creates the tables that hold embedded text and its vectors, for notes, tasks and tags always
- *  and for memory entries and files while their feature is on.
+/** Creates the tables that hold embedded text and its vectors, for notes always and for memory
+ *  entries and files while their feature is on.
  *  - When the stored vectors were made with other settings, it drops the tables first, and the
  *    embedding pass then embeds the whole vault again. Deleting the rows would not do, because a
  *    vector column's width is fixed when its table is created.
@@ -581,7 +583,8 @@ const createVectorTables = (
       settingsRow?.value ?? serializeVectorSettings(UNRECORDED_VECTOR_SETTINGS)
 
     // - The chunk tables go with the vectors, because embedding skips a chunk whose stored hash
-    //   matches its text.
+    //   matches its text. task_tag_texts stays, because a task or tag with no vector is always
+    //   embedded.
     // - The tables of a feature that is off are dropped too. Otherwise its old vectors would be
     //   searched again when the feature comes back on.
     if (recordedSettings !== currentSettings) {
@@ -609,13 +612,6 @@ const createVectorTables = (
       CREATE VIRTUAL TABLE IF NOT EXISTS note_vectors USING vec0(
         chunk_id  INTEGER PRIMARY KEY,
         ${vectorColumn}
-      );
-
-      -- The vectors of task_tag_texts rows (task-tag-texts.ts). An ordinary table, because a query
-      -- measures the distance to every task or tag its filters keep, which needs no KNN index.
-      CREATE TABLE IF NOT EXISTS task_tag_vectors (
-        text_id   INTEGER PRIMARY KEY,
-        embedding BLOB NOT NULL
       );
     `)
 
@@ -809,8 +805,8 @@ const createOwnConnectionRetrieve = (
  *  - Opening the database creates the schema, or migrates an older one.
  *  - The returned write methods keep the rows for notes, files, deep parts and vectors
  *    current, and rebuildFromVault fills them at startup.
- *  - The returned read methods bind the queries in search-queries.ts, hybrid-search.ts and
- *    memory-recall.ts to this database. */
+ *  - The returned read methods bind the queries in search-queries.ts, task-queries.ts,
+ *    tag-queries.ts, hybrid-search.ts and memory-recall.ts to this database. */
 export const createSearchIndex = (
   dbPath: string,
   embedder?: Embedder,
@@ -2254,7 +2250,8 @@ export const createSearchIndex = (
     return sourceVersion
   }
 
-  /** Replaces a note's stored body tags without indexing the note again. */
+  /** Replaces a note's stored body tags without indexing the note again, and stores the new tags'
+   *  texts for tag search. The caller starts their embedding. */
   const updateBodyTags = db.transaction((params: { notePath: string; bodyTagsJson: string }) => {
     updateBodyTagsStmt.run(params.bodyTagsJson, params.notePath)
     taskTagTexts.saveNoteTexts(params.notePath)
@@ -2483,7 +2480,7 @@ export const createSearchIndex = (
     return embeddedCount
   }
 
-  /** embedAndStoreChunksNow in its turn among the note and file embedding jobs. */
+  /** embedAndStoreChunksNow in its turn among the embedding jobs. */
   const embedAndStoreChunks = (
     params: { notePath: string; rawContent: string; sourceVersion: symbol },
     logger: Logger,
@@ -2570,6 +2567,8 @@ export const createSearchIndex = (
 
   /** Embed a note's content into vector storage — section-level chunks for
    *  every note, plus entry-level vectors when the note is a memory file.
+   *  It then starts the background embedding of every task and tag in the
+   *  vault that still has no vector.
    *  No-op when the embedding pipeline is disabled (no embedder provided).
    *  Safe to call unconditionally. */
   const embedNote = async (
@@ -2725,7 +2724,7 @@ export const createSearchIndex = (
     return embeddedCount
   }
 
-  /** embedAndStoreFileChunksNow in its turn among the note and file embedding jobs. */
+  /** embedAndStoreFileChunksNow in its turn among the embedding jobs. */
   const embedAndStoreFileChunks = (
     params: { filePath: string; sourceVersion: symbol },
     logger: Logger,
@@ -3466,6 +3465,8 @@ export const createSearchIndex = (
       throw error
     }
 
+    // Runs after the write transaction, unlike the cleanups at the start, because it compares with
+    // the tasks and notes rows written there
     taskTagTexts.deleteUnusedTexts()
 
     /** The rebuild count excludes notes whose Pass 1 index write failed; embedding uses the same set. */
@@ -3635,6 +3636,7 @@ export const createSearchIndex = (
               })
             }
 
+            // The body-tag pass can stop before it makes its own call
             void taskTagTexts.embedMissingTexts(logger)
 
             logger.info("embedding pass complete", {
@@ -3716,6 +3718,7 @@ export const createSearchIndex = (
         await setImmediateAsync()
       }
 
+      // This pass may have stored new tags after the embedding pass made its call
       void taskTagTexts.embedMissingTexts(logger)
 
       const countNoteResults = (result: (typeof noteResults)[number]): number => {
