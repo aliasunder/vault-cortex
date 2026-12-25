@@ -333,14 +333,14 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Tags keep the note's lett
   ])
 
   const tagQueryBullet = config.embeddingEnabled
-    ? `With query, the ${TAG_SEARCH_LIMIT} tags nearest the topic by word or meaning come back, best first, even when none fits it.`
+    ? `With query, up to ${TAG_SEARCH_LIMIT} tags nearest the topic by word or meaning come back, best first, even when none fits it.`
     : `With query, at most ${TAG_SEARCH_LIMIT} tags that share a word with the topic come back, best match first.`
 
   registerTool(
     TOOL_NAMES.VAULT_LIST_TAGS,
     {
       title: "List Tags",
-      description: `List all tags in the vault with note counts, ordered by count descending, then by tag name.
+      description: `List all tags in the vault with note counts, ordered by count descending, then by tag name, or find tags by topic with query.
 
 Example: vault_list_tags() returns [{ tag: "session-log", count: 42 }, { tag: "project/vault-cortex", count: 8 }, ...]
 Example: vault_list_tags({ query: "job hunting" }) — finds a tag such as job-search
