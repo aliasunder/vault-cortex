@@ -36,7 +36,7 @@ describe("searchTags", () => {
     )
 
     await vi.waitFor(async () => {
-      expect(await index.searchTags({ query: "vulnerabilities" }, logger)).toEqual([
+      expect(await index.searchTags({ query: "vulnerabilities", limit: 20 }, logger)).toEqual([
         { tag: "security", count: 1 },
         { tag: "bugfix", count: 1 },
         { tag: "garden", count: 1 },
@@ -50,10 +50,10 @@ describe("searchTags", () => {
       { notePath: "b.md", rawContent: "---\ntags: [job-search]\n---\n" },
     ])
 
-    expect(await index.searchTags({ query: "hunting for jobs" }, logger)).toEqual([
+    expect(await index.searchTags({ query: "hunting for jobs", limit: 20 }, logger)).toEqual([
       { tag: "job-search", count: 2 },
     ])
-    expect(await index.searchTags({ query: "blogs" }, logger)).toEqual([
+    expect(await index.searchTags({ query: "blogs", limit: 20 }, logger)).toEqual([
       { tag: "project/blog", count: 1 },
     ])
   })
@@ -65,7 +65,7 @@ describe("searchTags", () => {
       { notePath: "c.md", rawContent: "#garden\n" },
     ])
 
-    const foundTags = await index.searchTags({ query: "garden" }, logger)
+    const foundTags = await index.searchTags({ query: "garden", limit: 20 }, logger)
 
     expect(foundTags).toEqual([{ tag: "garden", count: 3 }])
     expect(foundTags).toEqual(index.listAllTags({}, logger))
@@ -76,10 +76,10 @@ describe("searchTags", () => {
       { notePath: "a.md", rawContent: "---\ntags: [garden]\n---\n" },
     ])
 
-    expect(await index.searchTags({ query: "vulnerabilities" }, logger)).toEqual([])
+    expect(await index.searchTags({ query: "vulnerabilities", limit: 20 }, logger)).toEqual([])
   })
 
-  it("returns at most 20 tags, keeping the most used of equal matches", async () => {
+  it("returns at most limit tags, keeping the most used of equal matches", async () => {
     // tag-00 is on one note and tag-24 on 25, so the unfiltered list starts at tag-24
     const notes = Array.from({ length: 25 }, (_, noteNumber) => {
       const tags = Array.from({ length: noteNumber + 1 }, (_tag, offset) => {
@@ -89,10 +89,12 @@ describe("searchTags", () => {
     })
     const index = await createTagIndex(notes)
 
-    const foundTags = await index.searchTags({ query: "tag" }, logger)
+    const foundTags = await index.searchTags({ query: "tag", limit: 3 }, logger)
 
-    expect(foundTags).toEqual(index.listAllTags({}, logger).slice(0, 20))
-    expect(foundTags.at(0)).toEqual({ tag: "tag-24", count: 25 })
-    expect(foundTags.at(-1)).toEqual({ tag: "tag-05", count: 6 })
+    expect(foundTags).toEqual([
+      { tag: "tag-24", count: 25 },
+      { tag: "tag-23", count: 24 },
+      { tag: "tag-22", count: 23 },
+    ])
   })
 })

@@ -2267,6 +2267,9 @@ export const createSearchIndex = (
    *  and each prompt (`trackedPromptHandler` in prompt-helpers.ts) through
    *  trackForegroundWork. */
   const foregroundWork = createActivityTracker()
+  const waitForForegroundWork = (): Promise<void> => {
+    return foregroundWork.waitUntilIdle({ maxWaitMs: BACKGROUND_EMBED_MAX_WAIT_MS })
+  }
 
   /** Makes one background model call (`callModel`: a chunk's text, or a batch of
    *  memory entries).
@@ -2281,7 +2284,7 @@ export const createSearchIndex = (
   ): Promise<ModelOutput | null> => {
     const { sourcePath, sourceVersion, callModel } = params
 
-    await foregroundWork.waitUntilIdle({ maxWaitMs: BACKGROUND_EMBED_MAX_WAIT_MS })
+    await waitForForegroundWork()
 
     if (!isCurrentSourceVersion({ sourcePath, sourceVersion }, logger)) return null
     return callModel()
@@ -2332,9 +2335,7 @@ export const createSearchIndex = (
     db,
     embedder,
     runEmbeddingJob,
-    waitForForegroundWork: () => {
-      return foregroundWork.waitUntilIdle({ maxWaitMs: BACKGROUND_EMBED_MAX_WAIT_MS })
-    },
+    waitForForegroundWork,
   })
 
   /** Embeds a note's chunks.
@@ -2965,7 +2966,7 @@ export const createSearchIndex = (
 
       if (fileText === null) continue
 
-      await foregroundWork.waitUntilIdle({ maxWaitMs: BACKGROUND_EMBED_MAX_WAIT_MS })
+      await waitForForegroundWork()
 
       // No await separates this check from the write, so a newer watcher write keeps its parts
       if (!isScheduledVersionCurrent(scheduledSearchRow)) continue
@@ -3639,9 +3640,6 @@ export const createSearchIndex = (
               })
             }
 
-            // The body-tag pass can stop before it makes its own call
-            void taskTagTexts.embedMissingTexts(logger)
-
             logger.info("embedding pass complete", {
               notes: indexedNoteSources.length,
               chunksEmbedded,
@@ -3721,9 +3719,6 @@ export const createSearchIndex = (
         await setImmediateAsync()
       }
 
-      // This pass may have stored new tags after the embedding pass made its call
-      void taskTagTexts.embedMissingTexts(logger)
-
       const countNoteResults = (result: (typeof noteResults)[number]): number => {
         return noteResults.filter((noteResult) => noteResult === result).length
       }
@@ -3741,6 +3736,12 @@ export const createSearchIndex = (
 
     bodyTagPromise.catch((error) => {
       logger.error("body-tag pass failed", { error: describeError(error) })
+    })
+
+    // After both passes, so notes are embedded first and the body-tag pass has stored its new tags.
+    // allSettled, because either pass can fail.
+    void Promise.allSettled([embeddingPromise, bodyTagPromise]).then(() => {
+      return taskTagTexts.embedMissingTexts(logger)
     })
 
     const pdfPass = runPdfPass(

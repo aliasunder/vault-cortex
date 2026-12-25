@@ -324,6 +324,36 @@ describe("background embedding", () => {
     expect(embedder.embedPassage).toHaveBeenCalledWith("New wording")
   })
 
+  it("embeds tasks after every note of a startup rebuild", async () => {
+    const folder = await createTempFolder()
+    const vaultPath = join(folder, "vault")
+    await mkdir(vaultPath)
+    for (const name of ["a", "b", "c"]) {
+      await writeFile(join(vaultPath, `${name}.md`), `Note ${name}.\n\n- [ ] Task ${name}\n`)
+    }
+    const embedder = createCountingEmbedder()
+    const bodyTagPassEnd = Promise.withResolvers<undefined>()
+    embedder.embedPassage.mockImplementation(async () => {
+      await bodyTagPassEnd.promise
+      return new Float32Array(DIMENSIONS).fill(0.1)
+    })
+    const index = createSearchIndex(join(folder, "index.db"), embedder)
+
+    // The body-tag pass ends while the first note is still being embedded
+    const { embedding, bodyTags } = await startRebuild(index, { vaultPath })
+    await bodyTags
+    bodyTagPassEnd.resolve(undefined)
+    await embedding
+
+    await vi.waitFor(() => {
+      expect(embedder.embedPassage).toHaveBeenCalledTimes(6)
+    })
+    const embeddedKinds = embedder.embedPassage.mock.calls.map(([text]) => {
+      return /^Task [abc]$/.test(text) ? "task" : "note"
+    })
+    expect(embeddedKinds).toEqual(["note", "note", "note", "task", "task", "task"])
+  })
+
   it("embeds the texts of a new index whose model is not the default one", async () => {
     const dbPath = join(await createTempFolder(), "index.db")
     const embedder = createCountingEmbedder({

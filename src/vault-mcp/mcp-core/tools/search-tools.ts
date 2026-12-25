@@ -11,7 +11,6 @@ import {
   MAX_INDEXED_HTML_OR_SCRIPT_BYTES,
   MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
 } from "../../search/search-row-text.js"
-import { TAG_SEARCH_LIMIT } from "../../search/tag-queries.js"
 import { DEEP_MATCH_MAX_TOKEN_GAP, SEARCH_LEG_ROW_CAP } from "../../search/hybrid-search.js"
 import { assertLinkQueryPath } from "../../search/search-queries.js"
 import { createStrictInputObject, dateFilterSchema, formatNoteMetadata } from "./tool-helpers.js"
@@ -33,6 +32,10 @@ const INDEX_FOLDER_SCOPE_CLAUSE =
 
 /** What a limit on an index-backed listing never tells the caller. */
 const LIMIT_TRUNCATION_CLAUSE = "nothing in the response signals truncation; raise limit for more"
+
+/** The most tags vault_list_tags returns for a query. The right tag is nearly always among the first
+ *  few, and a tag costs a caller about 40 characters. */
+const TAG_SEARCH_LIMIT = 20
 
 /** The result shape the five tools that return note metadata share. The
  *  tags clause names the tools that edit each tag field, so it is passed in. */
@@ -367,7 +370,7 @@ Returns: JSON array of { tag, count }; tag omits the "#" prefix.`,
         reqLogger,
         async () => {
           if (query === undefined) return search.listAllTags({}, reqLogger)
-          return search.searchTags({ query }, reqLogger)
+          return search.searchTags({ query, limit: TAG_SEARCH_LIMIT }, reqLogger)
         },
         (tags) => {
           reqLogger.info("tool_result", { resultCount: tags.length })
