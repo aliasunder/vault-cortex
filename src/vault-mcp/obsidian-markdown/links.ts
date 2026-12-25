@@ -12,10 +12,10 @@ import { posix } from "node:path"
 import parseEntities from "parse-entities"
 import { MAX_PATH_BYTES } from "../../utils/assert-path-within-max-length.js"
 import { createTextJoiner, replaceAllInBatches } from "../../utils/batched-text.js"
-import { compareByUtf8Bytes } from "../../utils/compare-utf8-bytes.js"
 import { isRecord } from "../../utils/is-record.js"
 import { toComposedUnicode } from "../../utils/to-composed-unicode.js"
 import { classifyLines } from "./lines.js"
+import { createPathLookup, type PathLookup } from "./path-lookup.js"
 
 // ── Grammar (private) ───────────────────────────────────────────
 
@@ -1401,305 +1401,6 @@ const extractFromFrontmatter = (data: Record<string, unknown>): string[] => {
 
 // ── Resolution ──────────────────────────────────────────────────
 
-/** Wraps `build` so it runs on the first call only; every call returns what it built. */
-const buildOnFirstCall = <Built>(build: () => Built): (() => Built) => {
-  // Empty until the first call. The wrapper object tells a value that is
-  // built but undefined apart from one not built yet.
-  let builtValue: { value: Built } | undefined
-
-  return () => {
-    builtValue ??= { value: build() }
-    return builtValue.value
-  }
-}
-
-/** The form in which a vault path and a link target are compared. Letter case
- *  and the way an accent is spelled never decide which file a link reaches.
- *  Accents are composed after lowercasing, because "H" with a macron below has
- *  no one-character form, while "h" with a macron below has "ẖ". */
-const pathForComparison = (path: string): string => toComposedUnicode(path.toLowerCase())
-
-/** A file a link could reach. */
-type LinkableFile = {
-  /** The vault path as it is on disk. */
-  storedPath: string
-  /** What a link target is compared with: the path, or the path without its
-   *  extension, through pathForComparison. */
-  form: string
-  /** The path's UTF-16 length with its accents composed, as Obsidian measures it. */
-  pathLength: number
-}
-
-/** Orders files that match a link equally well, winner first: the shorter path,
- *  then the one earlier in UTF-8 byte order. Obsidian breaks a tie by the file
- *  it indexed first, which can change when it restarts; byte order gives one
- *  answer for one set of files. */
-const compareShortestPathFirst = (left: LinkableFile, right: LinkableFile): number => {
-  if (left.pathLength !== right.pathLength) return left.pathLength - right.pathLength
-  return compareByUtf8Bytes(left.storedPath, right.storedPath)
-}
-
-const compareText = (left: string, right: string): number => {
-  if (left === right) return 0
-  return left < right ? -1 : 1
-}
-
-/** A range of list indexes; `end` is the first index after it. */
-type IndexRange = { start: number; end: number }
-
-/** The first index below `count` that `isReached` accepts, or `count`. From
- *  that index on, `isReached` must accept every index. */
-const findFirstIndex = (count: number, isReached: (index: number) => boolean): number => {
-  // The answer lies from `low` to `high`; each step halves the distance.
-  let low = 0
-  let high = count
-  while (low < high) {
-    const middle = Math.floor((low + high) / 2)
-
-    if (isReached(middle)) high = middle
-    else low = middle + 1
-  }
-  return low
-}
-
-/** Where the texts starting with `prefix` are in a list in compareText order. */
-const findPrefixRange = (sortedTexts: readonly string[], prefix: string): IndexRange => {
-  const start = findFirstIndex(sortedTexts.length, (index) => (sortedTexts[index] ?? "") >= prefix)
-  const lengthFromStart = findFirstIndex(sortedTexts.length - start, (offset) => {
-    return !sortedTexts[start + offset]?.startsWith(prefix)
-  })
-  return { start, end: start + lengthFromStart }
-}
-
-/** Returns a function that gives the smallest value in any range of `values`.
- *  - minimums holds the values in its second half, and each entry before them
- *    is the smaller of the two entries at twice its index, so entry 1 is the
- *    smallest value of all.
- *  - A range is then covered by a few entries, however long it is. */
-const createRangeMinimum = (values: Int32Array): ((range: IndexRange) => number) => {
-  const minimums = new Int32Array(values.length * 2)
-  minimums.set(values, values.length)
-  const minimumAt = (index: number): number => minimums[index] ?? Infinity
-  for (let index = values.length - 1; index > 0; index--) {
-    minimums[index] = Math.min(minimumAt(index * 2), minimumAt(index * 2 + 1))
-  }
-
-  return ({ start, end }) => {
-    // Climbs from the values toward entry 1. At each level, an end of the range
-    // that no entry above covers exactly is taken in and left behind.
-    let smallest = Infinity
-    let low = start + values.length
-    let high = end + values.length
-    while (low < high) {
-      if (low % 2 === 1) smallest = Math.min(smallest, minimumAt(low++))
-      if (high % 2 === 1) smallest = Math.min(smallest, minimumAt(--high))
-      low /= 2
-      high /= 2
-    }
-    return smallest
-  }
-}
-
-/** Some of the files of one name, neighbours in the order of their paths read
- *  backwards. createSharedNameLookup says what a file's place and rank are.
- *  - A small block is scanned.
- *  - A large block can answer for all its files at once, from their sorted
- *    places, and for some of them through its two halves. */
-type FileBlock =
-  | { size: "small"; places: Int32Array }
-  | {
-      size: "large"
-      sortedPlaces: Int32Array
-      /** The smallest rank among the files in a range of sortedPlaces. */
-      findSmallestRank: (range: IndexRange) => number
-      firstHalf: FileBlock
-      secondHalf: FileBlock
-      halfLength: number
-    }
-
-/** Scanning this few files costs about as much as splitting them further. */
-const SMALL_BLOCK_LENGTH = 16
-
-const createFileBlock = (places: Int32Array, rankByPlace: Int32Array): FileBlock => {
-  if (places.length <= SMALL_BLOCK_LENGTH) return { size: "small", places }
-
-  const sortedPlaces = places.toSorted()
-  const halfLength = Math.floor(places.length / 2)
-  return {
-    size: "large",
-    sortedPlaces,
-    findSmallestRank: createRangeMinimum(sortedPlaces.map((place) => rankByPlace[place] ?? 0)),
-    firstHalf: createFileBlock(places.subarray(0, halfLength), rankByPlace),
-    secondHalf: createFileBlock(places.subarray(halfLength), rankByPlace),
-    halfLength,
-  }
-}
-
-/** The smallest rank among the files that are both in `withinBlock`, a range of
- *  the block's own order, and in `withinPaths`, a range of path order. Returns
- *  Infinity when no file is in both. */
-const findSmallestRankInBoth = (params: {
-  block: FileBlock
-  withinBlock: IndexRange
-  withinPaths: IndexRange
-  rankByPlace: Int32Array
-}): number => {
-  const { block, withinBlock, withinPaths, rankByPlace } = params
-
-  if (withinBlock.start >= withinBlock.end) return Infinity
-
-  if (block.size === "small") {
-    const ranks = [...block.places.subarray(withinBlock.start, withinBlock.end)]
-      .filter((place) => place >= withinPaths.start && place < withinPaths.end)
-      .map((place) => rankByPlace[place] ?? Infinity)
-    return Math.min(...ranks)
-  }
-
-  const { sortedPlaces, findSmallestRank, firstHalf, secondHalf, halfLength } = block
-  const coversBlock = withinBlock.start === 0 && withinBlock.end === sortedPlaces.length
-
-  if (coversBlock) {
-    const placeAt = (index: number): number => sortedPlaces[index] ?? Infinity
-    return findSmallestRank({
-      start: findFirstIndex(sortedPlaces.length, (index) => placeAt(index) >= withinPaths.start),
-      end: findFirstIndex(sortedPlaces.length, (index) => placeAt(index) >= withinPaths.end),
-    })
-  }
-
-  const { start, end } = withinBlock
-  return Math.min(
-    findSmallestRankInBoth({
-      block: firstHalf,
-      withinBlock: { start, end: Math.min(end, halfLength) },
-      withinPaths,
-      rankByPlace,
-    }),
-    findSmallestRankInBoth({
-      block: secondHalf,
-      withinBlock: { start: Math.max(start - halfLength, 0), end: end - halfLength },
-      withinPaths,
-      rankByPlace,
-    }),
-  )
-}
-
-const reverseText = (text: string): string => text.split("").reverse().join("")
-
-/** Finds the file a link reaches among the files that share its name. */
-type SharedNameLookup = (link: { pathEnding: string; sourceFolder: string }) => string | null
-
-/** Builds the lookup over every file of one name. A file is known by two
- *  numbers: its place in the order of the paths, and its rank in
- *  compareShortestPathFirst order, 0 for the shortest path.
- *  1. In path order, the paths that start with a folder's text are neighbours.
- *  2. In the order of the paths read backwards, the paths that end with a
- *     link's text are neighbours.
- *  3. A link reaches the file with the smallest rank among those in one range
- *     of each order, so `[[deep/real]]` in `n/` asks for the shortest path that
- *     starts with `n` and ends with `deep/real.md`.
- *
- *  The blocks answer step 3 without visiting every file. Their size depends on
- *  the number of files alone, so no set of links can make them grow. */
-const createSharedNameLookup = (files: readonly LinkableFile[]): SharedNameLookup => {
-  const [firstFile] = files
-
-  // Most names belong to one file, which needs no sorting.
-  if (firstFile && files.length === 1) {
-    return ({ pathEnding }) => (firstFile.form.endsWith(pathEnding) ? firstFile.storedPath : null)
-  }
-
-  const filesInPathOrder = files.toSorted((left, right) => compareText(left.form, right.form))
-  const forms = filesInPathOrder.map(({ form }) => form)
-
-  const filesByRank = files.toSorted(compareShortestPathFirst)
-  const rankByFile = new Map(filesByRank.map((file, rank) => [file, rank]))
-  const rankByPlace = Int32Array.from(filesInPathOrder, (file) => rankByFile.get(file) ?? 0)
-
-  const filesByEnding = forms
-    .map((form, place) => ({ place, backwardsForm: reverseText(form) }))
-    .sort((left, right) => compareText(left.backwardsForm, right.backwardsForm))
-  const backwardsForms = filesByEnding.map(({ backwardsForm }) => backwardsForm)
-  const allFiles = createFileBlock(
-    Int32Array.from(filesByEnding, ({ place }) => place),
-    rankByPlace,
-  )
-
-  return ({ pathEnding, sourceFolder }) => {
-    const withinBlock = findPrefixRange(backwardsForms, reverseText(pathEnding))
-    const findSmallestRankIn = (withinPaths: IndexRange): number => {
-      return findSmallestRankInBoth({ block: allFiles, withinBlock, withinPaths, rankByPlace })
-    }
-
-    const ownFolderRank = findSmallestRankIn(findPrefixRange(forms, sourceFolder))
-    const ownFolderFile = filesByRank[ownFolderRank]
-
-    if (ownFolderFile) return ownFolderFile.storedPath
-    const smallestRank = findSmallestRankIn({ start: 0, end: forms.length })
-    return filesByRank[smallestRank]?.storedPath ?? null
-  }
-}
-
-/** The text after a path's last "/". posix.basename would drop a trailing "/"
- *  and name the segment before it. */
-const getLastSegment = (path: string): string => path.slice(path.lastIndexOf("/") + 1)
-
-/** Finds the file a link reaches in one list of paths, or null. */
-type PathLookup = {
-  /** The file whose whole path is `form`. */
-  findByPath: (form: string) => string | null
-  /** The file a link that names no exact path reaches. */
-  findByEnding: SharedNameLookup
-}
-
-/** Both lookups are built on their first use, and a name's files are sorted
- *  when the first link asks for that name.
- *  `toComparedPart` runs before the fold, because a link that omits the
- *  extension is folded without it: a "Σ" that ends the name lowercases to "ς",
- *  and one before ".pdf" to "σ". */
-const createPathLookup = (params: {
-  paths: readonly string[]
-  toComparedPart: (path: string) => string
-}): PathLookup => {
-  const { paths, toComparedPart } = params
-  const getFiles = buildOnFirstCall((): readonly LinkableFile[] => {
-    return paths.map((storedPath) => ({
-      storedPath,
-      form: pathForComparison(toComparedPart(storedPath)),
-      pathLength: toComposedUnicode(storedPath).length,
-    }))
-  })
-  const getFileByForm = buildOnFirstCall(() => {
-    const fileByForm = new Map<string, LinkableFile>()
-    for (const file of getFiles()) {
-      const bestSoFar = fileByForm.get(file.form)
-      const isBestSoFar = !bestSoFar || compareShortestPathFirst(file, bestSoFar) < 0
-
-      if (isBestSoFar) fileByForm.set(file.form, file)
-    }
-    return fileByForm
-  })
-  const getFilesByName = buildOnFirstCall(() => {
-    return Map.groupBy(getFiles(), ({ form }) => getLastSegment(form))
-  })
-  const sharedNameLookups = new Map<string, SharedNameLookup>()
-
-  return {
-    findByPath: (form) => getFileByForm().get(form)?.storedPath ?? null,
-    findByEnding: (link) => {
-      const name = getLastSegment(link.pathEnding)
-      const builtLookup = sharedNameLookups.get(name)
-
-      if (builtLookup) return builtLookup(link)
-      const files = getFilesByName().get(name)
-
-      if (!files) return null
-      const lookup = createSharedNameLookup(files)
-      sharedNameLookups.set(name, lookup)
-      return lookup(link)
-    },
-  }
-}
-
 /** Builds a list's lookups on its first resolve. The cache is keyed by the
  *  list itself, so a caller must not change a list after passing it in;
  *  passing a new array builds new lookups. */
@@ -1734,7 +1435,7 @@ const LEADING_STEPS = /^(?:\.\.?\/)+/
 /** Which file a target asks for:
  *  - "path": the one file at this vault path, or none;
  *  - "search": the file at this vault path, else the best of the files whose
- *    path ends with it, those under `sourceFolder` first. */
+ *    path ends with it (PathLookup). */
 type LinkQuery =
   { kind: "path"; path: string } | { kind: "search"; pathEnding: string; sourceFolder: string }
 
@@ -1745,7 +1446,9 @@ type LinkQuery =
  *    follows the steps is then looked up as a root note's link;
  *  - anything else is looked up from the linking note's folder.
  *  A ".." after a name stays part of the text, and no vault path holds one. */
-const readLinkQuery = (target: string, sourcePath: string): LinkQuery => {
+const readLinkQuery = (params: { target: string; sourcePath: string }): LinkQuery => {
+  const { target, sourcePath } = params
+
   if (target.startsWith("/")) return { kind: "path", path: target.slice(1) }
 
   const sourceDirectory = posix.dirname(sourcePath)
@@ -1754,7 +1457,8 @@ const readLinkQuery = (target: string, sourcePath: string): LinkQuery => {
 
   if (!steps) return { kind: "search", pathEnding: target, sourceFolder }
 
-  // Joined under "/", because ".." stops there.
+  // Joined under "/", because ".." stops there. The steps end with "/", and so
+  // does the folder they reach.
   const folder = posix.join("/", sourceFolder, steps).slice(1)
   const pathAfterSteps = target.slice(steps.length)
 
@@ -1765,12 +1469,9 @@ const readLinkQuery = (target: string, sourcePath: string): LinkQuery => {
 const findLinkedPath = (query: LinkQuery, lookup: PathLookup): string | null => {
   switch (query.kind) {
     case "path":
-      return lookup.findByPath(pathForComparison(query.path))
-    case "search": {
-      const pathEnding = pathForComparison(query.pathEnding)
-      const sourceFolder = pathForComparison(query.sourceFolder)
-      return lookup.findByPath(pathEnding) ?? lookup.findByEnding({ pathEnding, sourceFolder })
-    }
+      return lookup.findByPath(query.path)
+    case "search":
+      return lookup.findByPath(query.pathEnding) ?? lookup.findByEnding(query)
   }
 }
 
@@ -1786,10 +1487,10 @@ const noteTargetWithExtension = (target: string): string => {
  *  1. a target that names one path (readLinkQuery) reaches that note or none;
  *  2. the note whose whole path is the target;
  *  3. of the notes whose path ends with the target, one whose path starts with
- *     the linking note's folder. Both are tests on the text, so a note in
- *     `Trips/` also prefers a note in `Trips 2024/`, but the target must hold
- *     the note's whole file name;
- *  4. the shortest path (compareShortestPathFirst).
+ *     the linking note's folder. Both are tests on the text: a note in `Trips/`
+ *     also prefers a note in `Trips 2024/`, and `[[ip/Plan]]` reaches
+ *     `Trip/Plan.md`. Only the note's file name must match whole;
+ *  4. the shortest path, then byte order.
  *
  *  - A target over the link-target limit resolves to null.
  *  - Without a sourcePath, a link resolves as from a note at the vault root.
@@ -1803,7 +1504,7 @@ const resolve = (params: {
   const { target, allPaths, sourcePath = "" } = params
 
   if (!isWithinLinkTargetLimit(target)) return null
-  const query = readLinkQuery(noteTargetWithExtension(target), sourcePath)
+  const query = readLinkQuery({ target: noteTargetWithExtension(target), sourcePath })
   return findLinkedPath(query, getNoteLookup(allPaths))
 }
 
@@ -1821,7 +1522,7 @@ const resolveAsset = (params: {
   const { target, allAssetPaths, sourcePath = "" } = params
 
   if (!isWithinLinkTargetLimit(target)) return null
-  const query = readLinkQuery(target, sourcePath)
+  const query = readLinkQuery({ target, sourcePath })
   const { byFullName, byStem } = getAssetLookups(allAssetPaths)
   return findLinkedPath(query, byFullName) ?? findLinkedPath(query, byStem)
 }
