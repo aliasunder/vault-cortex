@@ -5,11 +5,7 @@ import type { CallToolResult } from "@modelcontextprotocol/server"
 import { MAX_TEXT_OUTPUT_BYTES } from "../../vault-operations/asset-text.js"
 import { assetOperations } from "../../vault-operations/asset-operations.js"
 import type { AssetReadResult, AssetWriteResult } from "../../vault-operations/asset-operations.js"
-import {
-  resolveVaultRelativePath,
-  vaultFs,
-  TRASH_NAME_SUFFIX_LIMIT,
-} from "../../vault-operations/vault-filesystem.js"
+import { resolveVaultRelativePath, vaultFs } from "../../vault-operations/vault-filesystem.js"
 import { resolveDeleteOptions } from "../../vault-operations/delete-options.js"
 import { mover } from "../../vault-operations/mover.js"
 import type { FittedImage } from "../../../utils/fit-image-to-byte-budget.js"
@@ -28,6 +24,10 @@ import {
   describeDailyNotesConfigErrorEntry,
   describeLetterCaseSyncErrorEntry,
   describeProtectedPaths,
+  describeTrashMoveErrorEntries,
+  SAME_PATH_MOVE_ERROR_ENTRY,
+  TRASH_CONFIG_ERROR_ENTRY,
+  CONCURRENT_WRITE_RETRY_ERROR_ENTRY,
   CREATE_FILESYSTEM_ERROR_ENTRY,
   FILESYSTEM_ERROR_ENTRY,
   FOLDER_LETTER_CASE_ERROR_ENTRY,
@@ -449,11 +449,8 @@ Returns: JSON with url, method (PUT), headers (the Authorization header the uplo
   - "Move to system trash" moves the file to \`.trash/\`. Files this server moved there are deleted after its retention period (TRASH_RETENTION_DAYS: 30 days by default, never when set to none).
   - "Move to Obsidian trash" moves the file to \`.trash/\` and keeps it forever.
   - "Permanently delete" removes the file for good.`,
-        trashMoveErrorEntries: `
-- cannot move to trash, ${TRASH_NAME_SUFFIX_LIMIT} collisions in .trash/ — it holds this name and ${TRASH_NAME_SUFFIX_LIMIT} numbered copies; ask the vault's owner to clear old copies, then retry
-- cannot move to trash (other than ${TRASH_NAME_SUFFIX_LIMIT} collisions) — the file stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry`,
-        trashConfigErrorEntry: `
-- cannot read trash config — ask the vault's owner to repair .obsidian/app.json, then retry`,
+        trashMoveErrorEntries: describeTrashMoveErrorEntries("file"),
+        trashConfigErrorEntry: `\n${TRASH_CONFIG_ERROR_ENTRY}`,
         returns: `Confirmation message naming the outcome — "Deleted <path>" for permanent removal, "Moved <path> to trash (<.trash/ path>)" when the file landed in .trash/.`,
       }
   const protectedPathsText = describeProtectedPaths({ config, whenToolEnabledText })
@@ -482,7 +479,7 @@ Errors:
 - cannot delete protected path — ask the vault's owner to delete the file in Obsidian
 - path is a markdown note (.md in any letter case) — ${deleteMarkdownNoteRemedy}
 ${PATH_SAFETY_ERROR_ENTRY}
-- concurrent write in progress — retry
+${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
 - file not found (a folder is not a file) — ${fileNotFoundRemedy}${deleteFileText.trashMoveErrorEntries}
 - cannot delete (other than a protected path) — the file stays put; ask the vault's owner to fix the cause (e.g. permissions), then retry
 ${FILESYSTEM_ERROR_ENTRY}; the file stays put${deleteFileText.trashConfigErrorEntry}${describeDailyNotesConfigErrorEntry(config)}
@@ -567,13 +564,13 @@ Behavior:
 Errors:
 - destination exists — this tool never overwrites; pick a free new_path.
 - file not found at old_path (a folder is not a file) — ${fileNotFoundRemedy}.
-- source and destination are the same path — pass a different new_path.
+${SAME_PATH_MOVE_ERROR_ENTRY}.
 - cannot move a protected path, or into one — pick a new_path outside the protected folder, or leave the file where it is.${describeDailyNotesConfigErrorEntry(config)}
 - path is a markdown note (.md in any letter case) — ${moveMarkdownNoteRemedy}.
 - cannot move symlinked file — its target is relative to its folder; rename it in place, or ask the vault's owner to move it.${imageOrPdfKindErrorEntry}
 ${FOLDER_LETTER_CASE_ERROR_ENTRY}
 ${PATH_SAFETY_ERROR_ENTRY}
-- concurrent write in progress — retry the move.
+${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}.
 - move aborted: could not read or rewrite — the message names the linking note or canvas; nothing was written. A read failure (the file vanished, or a canvas's JSON does not parse): retry, then ask the vault's owner to fix that file. A rewrite failure says how to fix that note.
 - move aborted: could not write or rename to new_path — the file could not be read or new_path could not be created; retry once, then ask the vault's owner to check the file, the folder and the disk.${describeLetterCaseSyncErrorEntry(config)}
 - move incomplete — no data is lost; the message names what failed and the next step.

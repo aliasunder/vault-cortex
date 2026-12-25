@@ -2,11 +2,7 @@
 
 import { z } from "zod"
 import type { CallToolResult } from "@modelcontextprotocol/server"
-import {
-  vaultFs,
-  resolveVaultRelativePath,
-  TRASH_NAME_SUFFIX_LIMIT,
-} from "../../vault-operations/vault-filesystem.js"
+import { vaultFs, resolveVaultRelativePath } from "../../vault-operations/vault-filesystem.js"
 import { mover } from "../../vault-operations/mover.js"
 import { resolveDeleteOptions } from "../../vault-operations/delete-options.js"
 import { vaultPatcher } from "../../vault-operations/vault-patcher.js"
@@ -35,6 +31,9 @@ import {
   describeDailyNotesConfigErrorEntry,
   describeLetterCaseSyncErrorEntry,
   describeProtectedPaths,
+  describeTrashMoveErrorEntries,
+  SAME_PATH_MOVE_ERROR_ENTRY,
+  TRASH_CONFIG_ERROR_ENTRY,
   formatServedSentencesLine,
   NOTE_EXTENSION_ERROR_ENTRY,
   OPENING_BLOCK_ERROR_ENTRY,
@@ -495,7 +494,7 @@ ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 - body contains a control character — remove the character the message names
 ${CREATE_FILESYSTEM_ERROR_ENTRY}
-- properties block cannot be read or merged into — with overwrite: true and properties; the error says how to repair it
+- properties block is not valid YAML, holds a list or a single value, or uses a YAML tag — with overwrite: true and properties; the error says how to repair it
 ${OPENING_BLOCK_ERROR_ENTRY}
 
 Obsidian syntax: Body is Obsidian Flavored Markdown (no escaping applied). Watch for: #word = tag (escape with \\#), [[ = wikilink, %% = comment block. In properties: quote wikilink values ("[[Note]]"), use YAML lists for tags, keep property types consistent (string/number/list mismatches cause silent query failures).
@@ -1149,11 +1148,8 @@ Returns: Confirmation message "Inserted <N> line(s) <before|after> anchor in <pa
   - "Move to system trash" moves the note to \`.trash/\`. Notes this server moved there are deleted after its retention period (TRASH_RETENTION_DAYS: 30 days by default, never when set to none).
   - "Move to Obsidian trash" moves the note to \`.trash/\` and keeps it forever.
   - "Permanently delete" removes the note for good.`,
-        trashMoveErrorEntries: `
-- cannot move to trash, ${TRASH_NAME_SUFFIX_LIMIT} collisions in .trash/ — it holds this name and ${TRASH_NAME_SUFFIX_LIMIT} numbered copies; ask the vault's owner to clear old copies, then retry
-- cannot move to trash (other than ${TRASH_NAME_SUFFIX_LIMIT} collisions) — the note stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry`,
-        trashConfigErrorEntry: `
-- cannot read trash config — ask the vault's owner to repair .obsidian/app.json, then retry`,
+        trashMoveErrorEntries: describeTrashMoveErrorEntries("note"),
+        trashConfigErrorEntry: `\n${TRASH_CONFIG_ERROR_ENTRY}`,
         returns: `Confirmation message naming the outcome — "Deleted <path>" for permanent removal, "Moved <path> to trash (<.trash/ path>)" when the note landed in .trash/.`,
       }
 
@@ -1273,12 +1269,12 @@ Behavior:
 Errors:
 - destination exists — this tool never overwrites; pick a free new_path or delete the existing note first.
 - note not found at old_path — ${noteNotFoundRemedy}.
-- source and destination are the same path — pass a different new_path.
+${SAME_PATH_MOVE_ERROR_ENTRY}.
 - cannot move a protected path, or into one — pick a new_path outside the protected folder, or leave a protected note where it is.${dailyNotesConfigErrorEntry ? `${dailyNotesConfigErrorEntry}.` : ""}
 ${FOLDER_LETTER_CASE_ERROR_ENTRY}
 ${NOTE_EXTENSION_ERROR_ENTRY}.
 - absolute, traversal or hidden path blocked — use vault-relative paths with no hidden (dot-prefixed) file or folder in them.
-- concurrent write in progress — retry the move.
+${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}.
 - backlink set did not stabilize — the notes linking to the note kept changing while the move prepared; nothing was written; retry the move.
 - move aborted: could not read — the message names the note, or a note linking to it; nothing was written. Fix that note, then retry.
 - move aborted: could not rewrite — the message says why a note could not be saved with its links rewritten, and how to fix it; nothing was written.
@@ -1388,7 +1384,7 @@ ${NOTE_EXTENSION_ERROR_ENTRY}
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}
-- properties block the merge refuses — without replace: true, a block that is invalid YAML, a list or a single value, and a new value for a property with a YAML type tag such as !!timestamp; the error says how to repair it
+- properties block is not valid YAML, holds a list or a single value, or uses a YAML tag (such as !!timestamp) on a property given a new value — without replace: true; the error says how to repair it
 ${OPENING_BLOCK_ERROR_ENTRY}
 
 Obsidian syntax: Use arrays for multi-value fields (tags: [a, b]), quote wikilinks ("[[Note]]"), keep types consistent (mismatches cause silent query failures).

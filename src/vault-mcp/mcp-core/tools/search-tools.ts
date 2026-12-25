@@ -15,6 +15,7 @@ import { DEEP_MATCH_MAX_TOKEN_GAP, SEARCH_LEG_ROW_CAP } from "../../search/hybri
 import { assertLinkQueryPath } from "../../search/search-queries.js"
 import { createStrictInputObject, dateFilterSchema, formatNoteMetadata } from "./tool-helpers.js"
 import {
+  EMPTY_TAG_ERROR_ENTRY,
   formatServedSentencesLine,
   INDEX_ENGINE_ERROR_ENTRY,
   INDEX_ERROR_ENTRY,
@@ -289,7 +290,7 @@ Parameters:
 Behavior: ${INDEX_LAG_LEAD}. An unknown tag or no matches returns an empty array, not an error.
 
 Errors:
-- tag must not be empty — tag is "#" alone; pass the tag name.
+${EMPTY_TAG_ERROR_ENTRY}.
 ${INDEX_ERROR_ENTRY}
 
 Returns: ${describeNoteMetadataResult(tagsFieldsText)} Tags keep the note's letter case. Sorted by most recently modified, then by path.`,

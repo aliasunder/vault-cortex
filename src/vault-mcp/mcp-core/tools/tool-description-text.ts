@@ -10,6 +10,7 @@
 import type { VaultConfig } from "../../config.js"
 import type { ToolAvailability } from "../utils/tool-availability.js"
 import { DEFAULT_DAILY_NOTES_FOLDER } from "../../vault-operations/daily-notes.js"
+import { TRASH_NAME_SUFFIX_LIMIT } from "../../vault-operations/vault-filesystem.js"
 import { MAX_LISTED_HEADINGS } from "../../obsidian-markdown/headings.js"
 import { getExtensionsOfKind } from "../../obsidian-markdown/file-kinds.js"
 
@@ -75,7 +76,27 @@ export const NOTE_EXTENSION_ERROR_ENTRY = "- path must end in .md — add the ex
  *  queueing it. */
 export const CONCURRENT_WRITE_RETRY_ERROR_ENTRY = "- concurrent write in progress — retry"
 
-/** The listing tools' form of the entry: one unreadable folder fails the whole
+/** The Errors entry of both move tools for a move that changes nothing. */
+export const SAME_PATH_MOVE_ERROR_ENTRY =
+  "- source and destination are the same path — pass a different new_path"
+
+/** The Errors entry of both delete tools for an app.json that cannot be read,
+ *  since it holds the "Deleted files" setting. */
+export const TRASH_CONFIG_ERROR_ENTRY =
+  "- cannot read trash config — ask the vault's owner to repair .obsidian/app.json, then retry"
+
+/** The two Errors entries of both delete tools for a failed move to .trash/,
+ *  starting with a line break because they join a list mid-way. */
+export const describeTrashMoveErrorEntries = (deletedKind: "note" | "file"): string => {
+  return `
+- cannot move to trash, ${TRASH_NAME_SUFFIX_LIMIT} collisions in .trash/ — it holds this name and ${TRASH_NAME_SUFFIX_LIMIT} numbered copies; ask the vault's owner to clear old copies, then retry
+- cannot move to trash (other than ${TRASH_NAME_SUFFIX_LIMIT} collisions) — the ${deletedKind} stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry`
+}
+
+/** The Errors entry of a tool that filters by one tag. */
+export const EMPTY_TAG_ERROR_ENTRY = '- tag must not be empty — tag is "#" alone; pass the tag name'
+
+/** The listing tools' form of the filesystem entry: one unreadable folder fails the whole
  *  listing, and the caller can list around it. */
 export const LISTING_FILESYSTEM_ERROR_ENTRY =
   "- filesystem error code, such as ENAMETOOLONG — the message names the folder it could not read, and what to do; until then, pass a folder outside it"

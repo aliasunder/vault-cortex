@@ -6,6 +6,7 @@ import type { ToolRegistrationContext } from "./tool-helpers.js"
 import { dateFilterSchema } from "./tool-helpers.js"
 import {
   CONCURRENT_WRITE_RETRY_ERROR_ENTRY,
+  EMPTY_TAG_ERROR_ENTRY,
   FILESYSTEM_ERROR_ENTRY,
   HEADING_LIST_CAP_CLAUSE,
   INDEX_ERROR_ENTRY,
@@ -79,7 +80,7 @@ Parameters:
 Errors:
 - invalid date, or not a calendar date (any date filter's bound) — pass a real day in YYYY-MM-DD form
 ${NOTE_EXTENSION_ERROR_ENTRY}
-- tag must not be empty — tag is "#" alone; pass the tag name
+${EMPTY_TAG_ERROR_ENTRY}
 ${INDEX_ERROR_ENTRY}
 
 Returns: JSON { total, tasks }. Every task carries path, line, status, status_char (the checkbox character, such as "x" or "/"), description, folder (the task note's parent folder), depth (0 for top-level, 1+ for sub-tasks), is_kanban_task (true when the task's note has kanban-plugin in its properties), depends_on, and tags (the arrays are [] when empty). Every other field appears only when the task has it: heading (nearest heading above the task), created/scheduled/start/due/done/cancelled dates, priority, recurrence, on_completion, task_id, block_id, parent_block_id (sub-tasks whose parent carries a ^block-id), done_lanes (Kanban boards only: the headings of the lanes whose first line is **Complete**), and subtask_progress ({ done, total } over the task's DIRECT checklist children; done counts status "done" only, a cancelled child counts toward total, and the counts ignore the query's filters).`,
