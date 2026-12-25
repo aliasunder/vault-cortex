@@ -665,6 +665,10 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     const canTrustClosedCode = !hasUnclosedCodeBlock(lines)
 
     const isHiddenSectionStart = (lineIndex: number): boolean => {
+      // A line outside code and comments is read in its place by the heading
+      // parser, and a heading there would have ended the entry above it.
+      if (lineKinds[lineIndex] === "text") return false
+
       // The line is parsed without the lines above it, so the code or comment
       // around it hides nothing. The line below it comes along, because it can
       // be the underline that makes this one a heading.

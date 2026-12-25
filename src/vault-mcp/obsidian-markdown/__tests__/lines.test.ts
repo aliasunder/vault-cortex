@@ -6,9 +6,9 @@ import {
   advanceFence,
   classifyLines,
   findLineKinds,
-  hasUnclosedCodeBlock,
   isThematicBreak,
   pageTextByLines,
+  hasUnclosedCodeBlock,
   type OpenFence,
 } from "../lines.js"
 
