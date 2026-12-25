@@ -135,6 +135,16 @@
     "headings": ["## Next"]
   },
   {
+    "label": "a rule right below a formula whose closing line has trailing spaces",
+    "input": "$$\nE = mc^2\n$$  \n---\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a rule below a single dollar sign",
+    "input": "$\n---\n\n## Next\n",
+    "headings": ["## $", "## Next"]
+  },
+  {
     "label": "a lone equals sign right below a formula",
     "input": "$$\nE\n$$\n=\n\n## Next\n",
     "headings": ["## Next"]
