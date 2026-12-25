@@ -738,9 +738,13 @@ describe("patchNote — leading-content advisory", () => {
       logger,
     )
 
-    expect(result.displacedLeadingContent?.firstHeading).toEqual({
-      text: "First",
-      level: 2,
+    expect(result).toEqual({
+      message: "Applied prepend to two.md → file body",
+      displacedLeadingContent: {
+        bytes: Buffer.byteLength("Intro.", "utf8"),
+        firstHeading: { text: "First", level: 2 },
+      },
+      appendReadAsCode: false,
     })
   })
 
@@ -781,9 +785,13 @@ describe("patchNote — leading-content advisory", () => {
       logger,
     )
 
-    expect(result.displacedLeadingContent).toEqual({
-      bytes: Buffer.byteLength("Intro prose.", "utf8"),
-      firstHeading: { text: "Section", level: 2 },
+    expect(result).toEqual({
+      message: "Applied prepend to intro.md → file body",
+      displacedLeadingContent: {
+        bytes: Buffer.byteLength("Intro prose.", "utf8"),
+        firstHeading: { text: "Section", level: 2 },
+      },
+      appendReadAsCode: false,
     })
   })
 
@@ -940,9 +948,13 @@ describe("patchNote — leading-content advisory", () => {
       logger,
     )
 
-    expect(result.displacedLeadingContent).toEqual({
-      bytes: Buffer.byteLength("Intro prose.", "utf8"),
-      firstHeading: { text: "Section", level: 2 },
+    expect(result).toEqual({
+      message: "Applied prepend to intro.md → file body",
+      displacedLeadingContent: {
+        bytes: Buffer.byteLength("Intro prose.", "utf8"),
+        firstHeading: { text: "Section", level: 2 },
+      },
+      appendReadAsCode: false,
     })
   })
 
@@ -959,9 +971,13 @@ describe("patchNote — leading-content advisory", () => {
       logger,
     )
 
-    expect(result.displacedLeadingContent).toEqual({
-      bytes: Buffer.byteLength("Intro prose.", "utf8"),
-      firstHeading: { text: "Section", level: 2 },
+    expect(result).toEqual({
+      message: "Applied prepend to intro.md → file body",
+      displacedLeadingContent: {
+        bytes: Buffer.byteLength("Intro prose.", "utf8"),
+        firstHeading: { text: "Section", level: 2 },
+      },
+      appendReadAsCode: false,
     })
     expect(await readTestNote("intro.md")).toBe("#####\nIntro prose.\n\n## Section\n\nbody\n")
   })
@@ -981,7 +997,11 @@ describe("patchNote — leading-content advisory", () => {
       logger,
     )
 
-    expect(result.displacedLeadingContent).toBeNull()
+    expect(result).toEqual({
+      message: "Applied prepend to intro.md → file body",
+      displacedLeadingContent: null,
+      appendReadAsCode: false,
+    })
     expect(await readTestNote("intro.md")).toBe(`${content}\nIntro prose.\n\n## Section\n\nbody\n`)
   })
 })
@@ -1077,6 +1097,18 @@ describe("patchNote — append below a code block that is not closed", () => {
       content: "\n> - [ ] Task",
       written: "## Log\n> ```\n> code\n\n> - [ ] Task\n",
     },
+    {
+      label: "an empty line comes before the fence that closes the block",
+      note: `## Log\n${OPEN_BLOCK}`,
+      content: "\n```",
+      written: `## Log\n${OPEN_BLOCK}\n\`\`\`\n`,
+    },
+    {
+      label: "the content closes a quoted block and goes on below the quote",
+      note: "## Log\n> ```\n> code\n",
+      content: "> ```\n\n## Next",
+      written: "## Log\n> ```\n> code\n> ```\n\n## Next\n",
+    },
   ])("reports nothing when $label", async ({ note, content, written }) => {
     await writeTestNote("log.md", note)
 
@@ -1087,6 +1119,58 @@ describe("patchNote — append below a code block that is not closed", () => {
 
     expect(result).toEqual({
       message: "Applied append to log.md → file body",
+      displacedLeadingContent: null,
+      appendReadAsCode: false,
+    })
+    expect(await readTestNote("log.md")).toBe(written)
+  })
+
+  it.each([
+    {
+      label: "an append to a section above the one that holds the block",
+      note: `## Tasks\n- [ ] Kept\n## Log\n${OPEN_BLOCK}`,
+      request: { operation: "append", heading: "Tasks" } as const,
+      target: "## Tasks",
+      written: `## Tasks\n- [ ] Kept\n- [ ] Task\n## Log\n${OPEN_BLOCK}`,
+    },
+    {
+      label: "a prepend to the note's body",
+      note: `## Log\n${OPEN_BLOCK}`,
+      request: { operation: "prepend" } as const,
+      target: "file body",
+      written: `- [ ] Task\n## Log\n${OPEN_BLOCK}`,
+    },
+    {
+      label: "a prepend to the section that holds the block",
+      note: `## Log\n${OPEN_BLOCK}`,
+      request: { operation: "prepend", heading: "Log" } as const,
+      target: "## Log",
+      written: `## Log\n- [ ] Task\n${OPEN_BLOCK}`,
+    },
+    {
+      label: "an insert before the section that holds the block",
+      note: `## Log\n${OPEN_BLOCK}`,
+      request: { operation: "insert_before", heading: "Log" } as const,
+      target: "## Log",
+      written: `- [ ] Task\n## Log\n${OPEN_BLOCK}`,
+    },
+    {
+      label: "a replace of the section that holds the block",
+      note: `## Log\n${OPEN_BLOCK}`,
+      request: { operation: "replace", heading: "Log" } as const,
+      target: "## Log",
+      written: "## Log\n- [ ] Task\n",
+    },
+  ])("reports nothing for $label", async ({ note, request, target, written }) => {
+    await writeTestNote("log.md", note)
+
+    const result = await patchNote(
+      { vaultPath: vault, path: "log.md", content: "- [ ] Task", ...request },
+      logger,
+    )
+
+    expect(result).toEqual({
+      message: `Applied ${request.operation} to log.md → ${target}`,
       displacedLeadingContent: null,
       appendReadAsCode: false,
     })
