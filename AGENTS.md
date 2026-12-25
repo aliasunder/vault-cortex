@@ -158,8 +158,9 @@ A module's folder is decided by **what it depends on**, not just its topic:
     and its data-layer imports, with tool names from the registry and
     `safeHandler` / `safeHandlerContent` from the registration context.
     `tool-helpers.ts` holds the registration plumbing and the `format*`
-    helpers for result text built per call, except a write's confirmation,
-    which `utils/write-result-text.ts` holds because `PUT /upload` shares it.
+    helpers for result text built per call. The text after a write (its
+    confirmation, then any advisories) is built with
+    `utils/write-result-text.ts`, because `PUT /upload` returns it too.
     `tool-description-text.ts` holds text that two or more descriptions state
     word for word, and the `describe*` builders for description text that
     depends on the config or the enabled set.
@@ -880,10 +881,10 @@ the description and each parameter's Zod `.describe()` text.
    - a delete or move: also `isInsideProtectedFolderEntry` (the
      `PROTECTED_PATHS` folders);
    - a write that can create a note, file or folder: last,
-     `checkNewNamesAndCreateParents` (`vault-filesystem.ts`), which
-     refuses a name that differs from an existing one only in letter case or
-     holds a colon or a control character, creates the parent folders in place
-     of `mkdir` and returns the advisories the tool's result adds.
+     `checkNewNamesAndCreateParents` (`vault-filesystem.ts`) in place of
+     `mkdir`. It refuses a new name that differs from an existing one only in
+     letter case, or that holds a colon or a control character, and creates
+     the parent folders. Add the advisories it returns to the tool's result.
 4. **Tests** — unit tests for the data-layer function beside its module,
    handler tests in `mcp-core/__tests__/tool-definitions.test.ts`, and a
    happy-path case in `server-integration.test.ts` (see "Integration tests —
@@ -895,11 +896,11 @@ the description and each parameter's Zod `.describe()` text.
      the refusal and that the operation never ran.
    - For `checkNewNamesAndCreateParents`, in the same test file, two tests
      that call the data-layer function and assert the refusal:
-     - Create one name, then ask for it in another letter case. Mark this test
-       `it.skipIf(tempDiskIgnoresLetterCase)`
+     - Create one name, then call the function with that name in another
+       letter case. Mark this test `it.skipIf(tempDiskIgnoresLetterCase)`
        (`src/__tests__/helpers/temp-disk-ignores-letter-case.ts`), because a
        Mac's disk opens both names as one.
-     - Ask for a new name holding a colon.
+     - Call the function with a new name holding a colon.
 5. **Availability keying** — if the tool's description names other
    tools, use `whenToolEnabledText` so references disappear when their
    target is disabled.
