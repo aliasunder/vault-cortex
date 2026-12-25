@@ -646,14 +646,6 @@ Filters apply inside SQL on every leg, before that leg's candidate limit, so eac
 - **Other filters:** note FTS and note KNN build their clauses with one function, `buildNoteFilterSql` (folder, tags, type, related, properties, created and modified). The note KNN query keeps only chunks of notes that pass every filter (a `chunk_id IN (…)` subquery) before sqlite-vec picks the k nearest.
 - **File-content legs** can filter only by folder, so a search skips both whenever any other filter is set.
 
-**Search worker:** better-sqlite3 reads on the thread that calls it, so a search over a large index or a slow disk would hold up every other request. The server therefore runs a search's database reads (steps 1 to 6 above, and the texts the reranker reads) in one worker thread with a read-only connection of its own (`search/search-retrieval-host.ts`), and keeps answering other requests meanwhile.
-
-- **One state of the index:** a search's reads share one read transaction, so a write that commits during them is wholly absent from its results.
-- **One search at a time:** the other searches wait for the running one. Embedding the query and reranking stay on the main thread.
-- **Failure:** a worker that stops fails the search it was serving, and the next search starts another. A search never reads on the main thread instead.
-- **Timings:** the `hybrid search` log line gives the time each stage took, and how long the search waited for the worker (`queueMs`).
-- **Limit:** the index queries of every other tool, `vault_memory_recall` included, run on the main thread.
-
 ### Cross-encoder reranking
 
 After RRF fusion, the cross-encoder model from the component table above rescores the top candidates by evaluating each (query, document) pair jointly — unlike the bi-encoder, it captures query-document interaction and distinguishes intent ("how I feel about") from topic ("uses of"). Results are reordered via position-aware score blending (inspired by [qmd](https://github.com/tobi/qmd)):
@@ -701,6 +693,15 @@ flowchart LR
 - both vector searches return empty
 
 The response includes `search_mode: "hybrid" | "fts"` and `reranked: boolean` so clients know which ranking produced the scores. The tool description is also conditional — hybrid-aware when embeddings are enabled, keyword-only when disabled.
+
+### Search worker
+
+better-sqlite3 reads on the thread that calls it, so a search over a large index or a slow disk would hold up every other request. The server therefore runs a search's database reads ([the four legs and their fusion](#query-fusion), and the texts the reranker reads) in one worker thread with a read-only connection of its own. Embedding the query and reranking stay on the main thread.
+
+- **One state of the index:** a search's reads share one read transaction, so a write that commits during them is wholly absent from its results.
+- **One search at a time:** the others wait for the running one. The `hybrid search` log line gives that wait (`queueMs`) and the time each stage took.
+- **Failure:** a worker that stops fails the search it was serving, and the next search starts another. A search never reads on the main thread instead.
+- **Limit:** the index queries of every other tool, `vault_memory_recall` included, run on the main thread.
 
 ### Indexing
 
@@ -1479,7 +1480,7 @@ Docker hardening, and durability seatbelts above.
   only a newly created file can be seen empty, for an instant.
 - **Graceful shutdown** (`server.ts`): the SIGTERM handler drains in-flight
   requests with a 10-second force-exit fallback, so a write is never
-  interrupted mid-rename. The [search worker](#query-fusion) closes only
+  interrupted mid-rename. The [search worker](#search-worker) closes only
   after the drain, so a running search is still answered.
 - **Per-file mutex** (`utils/file-write-lock.ts`): three modes sharing one
   lock map. `withFileLock` (serializing) queues writes behind the
