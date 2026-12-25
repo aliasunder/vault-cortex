@@ -9,6 +9,7 @@ import {
   FILESYSTEM_ERROR_ENTRY,
   formatServedSentencesLine,
   INDEX_ENGINE_ERROR_ENTRY,
+  INSIDE_CODE_BLOCK_ERROR_ENTRY,
 } from "./tool-description-text.js"
 
 /** One entry for the bare-name checks every tool taking a memory file name
@@ -365,6 +366,7 @@ Errors:
 ${MEMORY_FILE_NAME_ERROR_ENTRY}
 - section names an existing section whose H2 lacks its ending — ${addMissingSuffixRemedy}.
 - section is nearly identical to an existing one — use the existing heading or a clearly different name.
+${INSIDE_CODE_BLOCK_ERROR_ENTRY}
 ${memoryFileReadErrorEntry}
 ${MEMORY_FILE_IS_FOLDER_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}

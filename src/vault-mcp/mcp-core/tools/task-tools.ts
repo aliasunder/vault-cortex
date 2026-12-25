@@ -10,6 +10,7 @@ import {
   FILESYSTEM_ERROR_ENTRY,
   HEADING_LIST_CAP_CLAUSE,
   INDEX_ERROR_ENTRY,
+  INSIDE_CODE_BLOCK_ERROR_ENTRY,
   RETRY_REREAD_CLAUSE,
   formatServedSentencesLine,
   NOTE_EXTENSION_ERROR_ENTRY,
@@ -277,6 +278,7 @@ ${describeHeadingNotFoundErrorEntry("the note's headings")}
 - parent task not found — parent_block_id or parent_line doesn't resolve to a task outside a fenced code block or %% %% comment; re-read the parent's block_id or line${whenToolEnabledText("vault_list_tasks", " with vault_list_tasks")}
 - parent task ambiguous — more than one task line ends in that ^id (the message lists their line numbers); pass parent_line instead
 - NON_TASK status, or no checkbox symbol for status — in the Tasks plugin's status settings, the parent's checkbox character is typed NON_TASK, or todo has no symbol and the default [ ] character has another type; the user changes that character's type or adds a todo symbol there, then restarts the server
+${INSIDE_CODE_BLOCK_ERROR_ENTRY}
 - parent_block_id and parent_line, or parent and heading, are mutually exclusive — drop one
 - block_id already exists or contains invalid characters — pick one no other line in the note ends in; the invalid-characters message names the allowed characters
 - block_id is required — pass one
@@ -533,6 +535,7 @@ ${PATH_SAFETY_ERROR_ENTRY}
 - cannot reorder a task that sits above the first heading — position without a heading; the message names the fix
 - heading appears N times — it must be unique for a reorder in place (the task's own heading) and for a move to an integer position (the target heading); for a cross-lane move use "top" or "bottom" (they place under the first match), or rename one section to make it unique
 ${describeHeadingNotFoundErrorEntry("the headings it can move to")}
+${INSIDE_CODE_BLOCK_ERROR_ENTRY}
 - multiple done lanes or no done lane detected — status "done" on a Kanban board with more than one lane whose first line is **Complete**, or with none and no "Done" heading; pass heading to pick the lane
 - assign_block_id or next_block_id already exists or contains invalid characters — pick another id
 - next_block_id was given, but nothing creates a next occurrence — it needs a completion that does; drop it otherwise
