@@ -199,6 +199,21 @@ describe("background embedding", () => {
     })
   })
 
+  it("gives the model the words of a snake_case tag or name, not one joined word", async () => {
+    const embedder = createCountingEmbedder()
+    const index = createSearchIndex(":memory:", embedder)
+
+    await saveNote(index, {
+      notePath: "board.md",
+      rawContent: "---\ntags: [to_read_later]\n---\n\n- [ ] _Soon_ rename user_id to account_id\n",
+    })
+
+    await vi.waitFor(() => {
+      expect(embedder.embedPassage).toHaveBeenCalledWith("to read later")
+      expect(embedder.embedPassage).toHaveBeenCalledWith("Soon rename user id to account id")
+    })
+  })
+
   it("embeds a note saved during a backlog before the backlog ends", async () => {
     const dbPath = join(await createTempFolder(), "index.db")
     const embedder = createCountingEmbedder()
