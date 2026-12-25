@@ -690,19 +690,18 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     // it can see, so a start found below the first line is in code or a comment.
     const continuationStartLine = entry.startLine + 1
     const continuationLines = lines.slice(continuationStartLine, entry.endLine)
-    const hiddenLineText = continuationLines.find((lineText, offset) => {
+    const hiddenStartOffset = continuationLines.findIndex((lineText, offset) => {
       const startsEntry = Boolean(memoryEntryLineDate(lineText))
       return startsEntry || isHiddenSectionStart(continuationStartLine + offset)
     })
 
-    if (!hiddenLineText) return
+    if (hiddenStartOffset === -1) return
 
-    // The refusal is logged and the caller did not send this line, so a hidden
-    // entry is named by its date only.
-    const hiddenEntryDate = memoryEntryLineDate(hiddenLineText)
-    const hiddenStart = hiddenEntryDate ? `- **${hiddenEntryDate}**` : hiddenLineText
+    // The refusal is logged and the caller did not send the hidden text, so the
+    // message gives its place and not its words. The bullet is the entry's line 1.
+    const hiddenStartLineInEntry = hiddenStartOffset + 2
     throw new Error(
-      `nothing was deleted: code or a comment in the entry holds another entry or section, "${hiddenStart}"`,
+      `nothing was deleted: code or a comment in the entry holds another entry or section, at line ${hiddenStartLineInEntry} of the entry`,
     )
   }
 

@@ -2824,79 +2824,79 @@ describe("deleteMemory of an entry whose code or comment holds another entry or 
     {
       label: "a section below a block that is not closed",
       notes: `## S (newest first)\n${TARGET}\`\`\`\ncode\n\n## Later (newest first)\n${NEXT}`,
-      hiddenStart: "## Later (newest first)",
+      hiddenLine: 5,
     },
     {
       label: "a section below a block that a later block's fence closes",
       notes: `## S (newest first)\n${TARGET}\`\`\`\ncode\n\n## Later (newest first)\n${NEXT}\`\`\`js\nx\n\`\`\`\n`,
-      hiddenStart: "## Later (newest first)",
+      hiddenLine: 5,
     },
     {
       label: "a section below a block that is indented under the entry and not closed",
       notes: `## S (newest first)\n${TARGET}  \`\`\`\n  code\n\n## Later (newest first)\n${NEXT}`,
-      hiddenStart: "## Later (newest first)",
+      hiddenLine: 5,
     },
     {
       label: "a heading without the suffix below a block that is not closed",
       notes: `## S (newest first)\n${TARGET}\`\`\`\ncode\n\n## Tax\nkept\n`,
-      hiddenStart: "## Tax",
+      hiddenLine: 5,
     },
     {
       label: "an underlined heading below a block that is not closed",
       notes: `## S (newest first)\n${TARGET}\`\`\`\ncode\n\nTax\n---\nkept\n`,
-      hiddenStart: "Tax",
+      hiddenLine: 5,
     },
     {
       label: "the section's next entry below a block that is not closed",
       notes: `## S (newest first)\n${TARGET}\`\`\`\ncode\n${NEXT}`,
-      hiddenStart: "- **2025-01-01**",
+      hiddenLine: 4,
     },
     {
       label: "a section inside a comment",
       notes: `## S (newest first)\n${TARGET}%%\n## Hidden (newest first)\n%%\n${NEXT}`,
-      hiddenStart: "## Hidden (newest first)",
+      hiddenLine: 3,
     },
     {
       label: "a heading without the suffix inside a comment",
       notes: `## S (newest first)\n${TARGET}%%\n## Hidden\n%%\n${NEXT}`,
-      hiddenStart: "## Hidden",
+      hiddenLine: 3,
     },
     {
       // The comment ends with the list item, so the underline is outside it.
       label: "an underlined heading that is the last line of a comment",
       notes: `## S (newest first)\n${TARGET}  %%\nLater (newest first)\n---\n${NEXT}`,
-      hiddenStart: "Later (newest first)",
+      hiddenLine: 3,
     },
     {
       label: "an entry of the same section inside a comment",
       notes: `## S (newest first)\n${TARGET}%%\n- **2025-06-01**: Hidden\n%%\n${NEXT}`,
-      hiddenStart: "- **2025-06-01**",
+      hiddenLine: 3,
     },
     {
       label: "a dated bullet inside a closed block",
       notes: `## S (newest first)\n${TARGET}\`\`\`md\n- **2025-06-01**: Sample\n\`\`\`\n${NEXT}`,
-      hiddenStart: "- **2025-06-01**",
+      hiddenLine: 3,
     },
     {
       label: "a heading with the suffix and closing hashes inside a closed block",
       notes: `## S (newest first)\n${TARGET}\`\`\`md\n## Sample (newest first) ##\n\`\`\`\n${NEXT}`,
-      hiddenStart: "## Sample (newest first) ##",
+      hiddenLine: 3,
     },
     {
       label: "a heading with the suffix in another letter case inside a closed block",
       notes: `## S (newest first)\n${TARGET}\`\`\`md\n## Sample (Newest First)\n\`\`\`\n${NEXT}`,
-      hiddenStart: "## Sample (Newest First)",
+      hiddenLine: 3,
     },
     {
       // With one fence missing, a block that looks closed can hold a section.
       label: "a heading inside a closed block while a later block is not closed",
       notes: `## S (newest first)\n${TARGET}\`\`\`md\n## Sample\n\`\`\`\n\n## Later (newest first)\n${NEXT}\`\`\`\ncode\n`,
-      hiddenStart: "## Sample",
+      hiddenLine: 3,
     },
-  ])("refuses when it holds $label, on a repeat too", async ({ notes, hiddenStart }) => {
+  ])("refuses when it holds $label, on a repeat too", async ({ notes, hiddenLine }) => {
     const { vaultPath, readNotes } = await createNotesVault(notes)
     const refusal = new Error(
-      `nothing was deleted: code or a comment in the entry holds another entry or section, "${hiddenStart}"`,
+      `nothing was deleted: code or a comment in the entry holds another entry or section, at line ${hiddenLine} of the entry`,
     )
 
     await expect(deleteTarget(vaultPath)).rejects.toThrow(refusal)
@@ -2904,14 +2904,14 @@ describe("deleteMemory of an entry whose code or comment holds another entry or 
     expect(await readNotes()).toBe(notes)
   })
 
-  it("names the section it holds, not the file's shrink, when the entry is most of the file", async () => {
+  it("gives the hidden section's line, not the file's shrink, when the entry is most of the file", async () => {
     const longSection = `## Later (newest first)\n- **2025-01-01**: ${"x".repeat(1400)}\n`
     const notes = `## S (newest first)\n${TARGET}\`\`\`\ncode\n\n${longSection}`
     const { vaultPath, readNotes } = await createNotesVault(notes)
 
     await expect(deleteTarget(vaultPath)).rejects.toThrow(
       new Error(
-        'nothing was deleted: code or a comment in the entry holds another entry or section, "## Later (newest first)"',
+        "nothing was deleted: code or a comment in the entry holds another entry or section, at line 5 of the entry",
       ),
     )
     expect(await readNotes()).toBe(notes)
