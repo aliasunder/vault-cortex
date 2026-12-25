@@ -36,9 +36,12 @@ const LINK_SYNTAX_CHARACTERS = ["#", "^", "[", "]", "|"] as const
  *  - The messages take a filesystem error's form, which the path tools' "another
  *    filesystem error" entry covers. */
 export const assertNewNameCharactersAllowed = ({ newNames, sourcePath = "" }: NewNames): void => {
-  const addedPath = newNames.join("/")
-  const controlCharacter = [...addedPath].find((character) => {
-    return CONTROL_CHARACTER_RE.test(character) && !sourcePath.includes(character)
+  const joinedNewNames = newNames.join("/")
+  const charactersNotInSource = [...joinedNewNames].filter((character) => {
+    return !sourcePath.includes(character)
+  })
+  const controlCharacter = charactersNotInSource.find((character) => {
+    return CONTROL_CHARACTER_RE.test(character)
   })
 
   if (controlCharacter) {
@@ -48,9 +51,9 @@ export const assertNewNameCharactersAllowed = ({ newNames, sourcePath = "" }: Ne
     )
   }
 
-  if (addedPath.includes(":") && !sourcePath.includes(":")) {
+  if (charactersNotInSource.includes(":")) {
     throw new Error(
-      `EINVAL: Obsidian does not allow ":" in a name, and Obsidian Sync skips "${addedPath}" on every other device; use a name without ":"`,
+      `EINVAL: Obsidian does not allow ":" in a name, and Obsidian Sync skips "${joinedNewNames}" on every other device; use a name without ":"`,
     )
   }
 }
@@ -73,26 +76,26 @@ const quoteCharacters = (characters: readonly string[]): string => {
  *    it: a link that writes just the file name reaches a note in the folder
  *    "C#", and stops when the note itself becomes "C# notes.md". */
 export const describeNewNameLimits = ({ newNames, sourcePath = "" }: NewNames): string[] => {
-  const addedPath = newNames.join("/")
+  const joinedNewNames = newNames.join("/")
   const sourceFileName = posix.basename(sourcePath)
   const deviceLimitedCharacters = DEVICE_LIMITED_CHARACTERS.filter((character) => {
-    return addedPath.includes(character) && !sourcePath.includes(character)
+    return joinedNewNames.includes(character) && !sourcePath.includes(character)
   })
   const linkSyntaxCharacters = LINK_SYNTAX_CHARACTERS.filter((character) => {
-    return addedPath.includes(character) && !sourceFileName.includes(character)
+    return joinedNewNames.includes(character) && !sourceFileName.includes(character)
   })
   const advisories: string[] = []
 
   if (deviceLimitedCharacters.length > 0) {
     const pronoun = deviceLimitedCharacters.length === 1 ? "it" : "them"
     advisories.push(
-      `Windows and Android can't store ${quoteCharacters(deviceLimitedCharacters)} in a name, so "${addedPath}" can't be kept on a device that runs either; a name without ${pronoun} can.`,
+      `Windows and Android can't store ${quoteCharacters(deviceLimitedCharacters)} in a name, so "${joinedNewNames}" can't be kept on a device that runs either; a name without ${pronoun} can.`,
     )
   }
   if (linkSyntaxCharacters.length > 0) {
     const pronoun = linkSyntaxCharacters.length === 1 ? "it" : "them"
     advisories.push(
-      `Links to "${addedPath}" may not work, because Obsidian uses ${quoteCharacters(linkSyntaxCharacters)} in link syntax; a name without ${pronoun} avoids that.`,
+      `Links to "${joinedNewNames}" may not work, because Obsidian uses ${quoteCharacters(linkSyntaxCharacters)} in link syntax; a name without ${pronoun} avoids that.`,
     )
   }
   return advisories

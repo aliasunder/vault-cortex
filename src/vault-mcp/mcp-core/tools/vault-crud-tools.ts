@@ -14,7 +14,7 @@ import type { DisplacedLeadingContent } from "../../vault-operations/vault-patch
 import { pageTextByLines } from "../../obsidian-markdown/lines.js"
 import type { VaultConfig } from "../../config.js"
 import { TOOL_NAMES } from "../tool-registry.js"
-import { appendAdvisories } from "../utils/write-result-text.js"
+import { appendSentences } from "../utils/write-result-text.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import {
   formatDeleteResult,
@@ -542,7 +542,7 @@ Returns: "Wrote <path>".`,
         },
         ({ advisories }) => {
           reqLogger.info("tool_result", { outcome: "written" })
-          return appendAdvisories(`Wrote ${path}`, advisories)
+          return appendSentences(`Wrote ${path}`, advisories)
         },
       )
     },

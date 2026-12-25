@@ -83,8 +83,8 @@ type UploadResult = Readonly<{ outcome: UploadOutcome; answer: UploadAnswer | un
 
 /** How a save ended: the file was written, or the error's text to answer with. */
 type SaveResult =
-  | Readonly<{ status: "written"; writeResult: AssetWriteResult }>
-  | Readonly<{ status: "refused" | "failed"; message: string }>
+  | Readonly<{ outcome: "written"; writeResult: AssetWriteResult }>
+  | Readonly<{ outcome: "refused" | "failed"; message: string }>
 
 const SERVER_FAULT_RESULT: UploadResult = {
   outcome: "failed",
@@ -144,17 +144,17 @@ export const createUploadRoutes = ({
 
     try {
       const writeResult = await assetOperations.writeAssetBytes(writeParams, uploadLogger)
-      return { status: "written", writeResult }
+      return { outcome: "written", writeResult }
     } catch (error) {
-      const status = isServerFailure(error) ? "failed" : "refused"
+      const outcome = isServerFailure(error) ? "failed" : "refused"
       const message = describeErrorRelativeTo({ error, directory: vaultPath })
 
       uploadLogger.warn("upload_received", {
-        outcome: status,
+        outcome,
         bytes: bytes.length,
         ...describeErrorForLog(error),
       })
-      return { status, message: appendRemedy({ message, remedy: remedyForCodedError(error) }) }
+      return { outcome, message: appendRemedy({ message, remedy: remedyForCodedError(error) }) }
     }
   }
 
@@ -190,10 +190,10 @@ export const createUploadRoutes = ({
 
     const saved = await saveUploadBytes(upload, body.bytes, uploadLogger)
 
-    if (saved.status !== "written") {
-      const status = saved.status === "failed" ? 500 : 400
+    if (saved.outcome !== "written") {
+      const status = saved.outcome === "failed" ? 500 : 400
       return {
-        outcome: saved.status,
+        outcome: saved.outcome,
         answer: { status, text: saved.message, closeConnection: false },
       }
     }

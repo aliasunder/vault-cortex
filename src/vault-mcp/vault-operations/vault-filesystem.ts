@@ -953,6 +953,7 @@ const writeNote = async (
   return withExclusiveFileLock(fullPath, async () => {
     // The hidden check runs first, so a refused path creates no folders
     const storedPath = await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
+    const advisories = describeNewNameLimits({ newNames: listNewNames(storedPath) })
     await assertNewNamesAllowedAndCreateParents({ vaultPath: params.vaultPath, fullPath })
 
     const existing = await readFileOrNull(fullPath)
@@ -1005,7 +1006,7 @@ const writeNote = async (
       beforeBytes: existing ? Buffer.byteLength(existing, "utf8") : 0,
       afterBytes: Buffer.byteLength(serialized, "utf8"),
     })
-    return { advisories: describeNewNameLimits({ newNames: listNewNames(storedPath) }) }
+    return { advisories }
   })
 }
 

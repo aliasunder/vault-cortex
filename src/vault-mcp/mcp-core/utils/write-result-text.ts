@@ -3,10 +3,10 @@
 
 import type { AssetWriteResult } from "../../vault-operations/asset-operations.js"
 
-/** A confirmation with its advisories, each a full sentence, after it. */
-export const appendAdvisories = (confirmation: string, advisories: readonly string[]): string => {
-  if (advisories.length === 0) return confirmation
-  return `${confirmation}. ${advisories.join(" ")}`
+/** A confirmation with any full sentences the result adds after it. */
+export const appendSentences = (confirmation: string, sentences: readonly string[]): string => {
+  if (sentences.length === 0) return confirmation
+  return `${confirmation}. ${sentences.join(" ")}`
 }
 
 const describeWrittenAsset = (path: string, writeResult: AssetWriteResult): string => {
@@ -21,5 +21,5 @@ const describeWrittenAsset = (path: string, writeResult: AssetWriteResult): stri
 /** The confirmation of a written file. For an image or PDF it adds the size
  *  and SHA-256, which the caller compares with the file it sent. */
 export const formatAssetWriteResult = (path: string, writeResult: AssetWriteResult): string => {
-  return appendAdvisories(describeWrittenAsset(path, writeResult), writeResult.advisories)
+  return appendSentences(describeWrittenAsset(path, writeResult), writeResult.advisories)
 }

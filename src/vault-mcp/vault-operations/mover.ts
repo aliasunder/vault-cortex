@@ -1034,7 +1034,9 @@ const commitLetterCaseRename = async (
     logger,
   )
 
-  if (moved.kind === "file" || moved.linksRewritten === 0) return 0
+  const needsOwnLinksRewritten = moved.kind === "note" && moved.linksRewritten > 0
+
+  if (!needsOwnLinksRewritten) return 0
 
   // The note is read again, because the planned text can be old by now. Another
   // program can save the note before it is parked, and on a Docker Desktop mount
@@ -1632,6 +1634,11 @@ const moveNoteOrFile = async (
           })
         ).filter((planned) => planned !== null)
 
+        const advisories = describeNewNameLimits({
+          newNames: listNewNames(storedPaths.newStoredPath),
+          sourcePath: listedOldPath,
+        })
+
         // ── Commit: all reads succeeded, so the vault changes from here on. ──
 
         const commitParams: CommitParams = {
@@ -1748,11 +1755,6 @@ const moveNoteOrFile = async (
           linksUpdated,
           sourcesUpdated: writtenRewrites.length,
           prunedFolderCount,
-        })
-
-        const advisories = describeNewNameLimits({
-          newNames: listNewNames(storedPaths.newStoredPath),
-          sourcePath: listedOldPath,
         })
 
         return {
