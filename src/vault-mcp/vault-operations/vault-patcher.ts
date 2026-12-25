@@ -105,18 +105,6 @@ const findAppendLine = (lines: readonly string[], bodyEndLine: number): number =
   return endsWithLineTerminator ? bodyEndLine - 1 : bodyEndLine
 }
 
-/** Appends `contentLines` to a body that ends just before line `bodyEndLine`. */
-const appendToBody = (params: {
-  lines: readonly string[]
-  contentLines: readonly string[]
-  bodyEndLine: number
-}): string[] => {
-  const { lines, contentLines, bodyEndLine } = params
-  const appendLine = findAppendLine(lines, bodyEndLine)
-
-  return [...lines.slice(0, appendLine), ...contentLines, ...lines.slice(appendLine)]
-}
-
 /** Whether an append puts text of its content inside a code block. Such a line is
  *  text in the content alone and code in the note, as `## Next` is below a fence
  *  that never closes.
@@ -128,9 +116,9 @@ const appendToBody = (params: {
 const isAppendReadAsCode = (params: {
   updatedLines: readonly string[]
   contentLines: readonly string[]
-  appendLine: number
+  contentStartLine: number
 }): boolean => {
-  const { updatedLines, contentLines, appendLine } = params
+  const { updatedLines, contentLines, contentStartLine } = params
   const kindsAlone = findLineKinds(contentLines)
   const kindsInNote = findLineKinds(updatedLines)
 
@@ -138,41 +126,38 @@ const isAppendReadAsCode = (params: {
     return (
       contentLine.trim() !== "" &&
       kindsAlone[offset] === "text" &&
-      kindsInNote[appendLine + offset] === "code"
+      kindsInNote[contentStartLine + offset] === "code"
     )
   })
 }
 
-/** Splices new content into a line array at the position determined by operation and target. */
-const applySectionOperation = (params: {
+/** Where a patch puts its content: the line it starts on, and how many of the
+ *  note's lines it takes the place of. */
+type Placement = Readonly<{ contentStartLine: number; replacedLineCount: number }>
+
+/** Where each of the four operations puts content in the section of `target`. */
+const findSectionPlacement = (params: {
   lines: readonly string[]
-  contentLines: readonly string[]
   target: HeadingInfo
   operation: Operation
-}): string[] => {
-  const { lines, contentLines, target, operation } = params
+}): Placement => {
+  const { lines, target, operation } = params
 
   switch (operation) {
     case "append":
-      return appendToBody({ lines, contentLines, bodyEndLine: target.bodyEndLine })
+      return {
+        contentStartLine: findAppendLine(lines, target.bodyEndLine),
+        replacedLineCount: 0,
+      }
     case "prepend":
-      return [
-        ...lines.slice(0, target.bodyStartLine),
-        ...contentLines,
-        ...lines.slice(target.bodyStartLine),
-      ]
+      return { contentStartLine: target.bodyStartLine, replacedLineCount: 0 }
     case "replace":
-      return [
-        ...lines.slice(0, target.bodyStartLine),
-        ...contentLines,
-        ...lines.slice(target.bodyEndLine),
-      ]
+      return {
+        contentStartLine: target.bodyStartLine,
+        replacedLineCount: target.bodyEndLine - target.bodyStartLine,
+      }
     case "insert_before":
-      return [
-        ...lines.slice(0, target.startLine),
-        ...contentLines,
-        ...lines.slice(target.startLine),
-      ]
+      return { contentStartLine: target.startLine, replacedLineCount: 0 }
   }
 }
 
@@ -460,11 +445,9 @@ const resolveSpanLines = (params: {
 
 /** A patch worked out but not saved yet. */
 type PreparedPatch = Readonly<{
-  updatedLines: readonly string[]
+  placement: Placement
   /** What the confirmation line and the log name as edited. */
   target: string
-  /** The line the content went in at, for an append. */
-  appendLine: number | undefined
   displacedLeadingContent: DisplacedLeadingContent | null
 }>
 
@@ -483,9 +466,8 @@ const prepareBodyPatch = (params: {
   }
   if (operation === "append") {
     return {
-      updatedLines: appendToBody({ lines, contentLines, bodyEndLine: lines.length }),
+      placement: { contentStartLine: findAppendLine(lines, lines.length), replacedLineCount: 0 },
       target,
-      appendLine: findAppendLine(lines, lines.length),
       displacedLeadingContent: null,
     }
   }
@@ -498,9 +480,8 @@ const prepareBodyPatch = (params: {
   // is the inserted one.
   const insertsLeadingHeading = leadingHeadingOfContent(contentLines) !== null
   return {
-    updatedLines: [...contentLines, ...lines],
+    placement: { contentStartLine: 0, replacedLineCount: 0 },
     target,
-    appendLine: undefined,
     displacedLeadingContent: insertsLeadingHeading ? findDisplacedLeadingContent(lines) : null,
   }
 }
@@ -563,9 +544,8 @@ const prepareSectionPatch = (params: {
   }
 
   return {
-    updatedLines: applySectionOperation({ lines, contentLines, target, operation }),
+    placement: findSectionPlacement({ lines, target, operation }),
     target: targetHeadingMarkdown,
-    appendLine: operation === "append" ? findAppendLine(lines, target.bodyEndLine) : undefined,
     displacedLeadingContent: null,
   }
 }
@@ -601,7 +581,7 @@ const patchNote = async (
     // breaks; splitIntoLines turns them into the LF lines the body uses.
     const contentLines = splitIntoLines(content)
 
-    const { updatedLines, target, appendLine, displacedLeadingContent } = heading
+    const { placement, target, displacedLeadingContent } = heading
       ? prepareSectionPatch({
           note,
           operation,
@@ -611,8 +591,14 @@ const patchNote = async (
           includeChildren,
         })
       : prepareBodyPatch({ note, operation, contentLines })
+    const { contentStartLine, replacedLineCount } = placement
+    const updatedLines = [
+      ...note.lines.slice(0, contentStartLine),
+      ...contentLines,
+      ...note.lines.slice(contentStartLine + replacedLineCount),
+    ]
     const appendReadAsCode =
-      appendLine !== undefined && isAppendReadAsCode({ updatedLines, contentLines, appendLine })
+      operation === "append" && isAppendReadAsCode({ updatedLines, contentLines, contentStartLine })
 
     const afterBytes = await writePatchedNote(
       { fullPath: note.fullPath, textBeforeBody: note.textBeforeBody, lines: updatedLines },
