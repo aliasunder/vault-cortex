@@ -347,13 +347,13 @@ describe("safeHandler", () => {
       label: "both line tools",
       servedTools: ["vault_insert_at_anchor", "vault_replace_in_note"],
       lineEditStep:
-        " If the content already does that, or the change is intended, edit the lines with vault_insert_at_anchor or vault_replace_in_note.",
+        " If the content already does this, or the result named above is intended, make the same edit with vault_insert_at_anchor or vault_replace_in_note.",
     },
     {
       label: "one line tool",
       servedTools: ["vault_replace_in_note"],
       lineEditStep:
-        " If the content already does that, or the change is intended, edit the lines with vault_replace_in_note.",
+        " If the content already does this, or the result named above is intended, make the same edit with vault_replace_in_note.",
     },
     { label: "neither line tool", servedTools: [], lineEditStep: "" },
   ])(
@@ -373,7 +373,7 @@ describe("safeHandler", () => {
         content: [
           {
             type: "text",
-            text: `[Error]: ${refusal}. In the content, close every properties block (a --- line at the top of the note opens one), code block, %% comment and $$ formula, start no code fence on a list marker's line, and put a longer fence around a block that holds one.${lineEditStep}`,
+            text: `[Error]: ${refusal}. In the content, close every code block, %% comment and properties block (a --- line at the top of the note opens one), move a code fence that shares a line with a list marker onto the line below it, and put a longer fence around a code block that contains a fence line.${lineEditStep}`,
           },
         ],
         isError: true,

@@ -1701,9 +1701,9 @@ Docker hardening, and durability seatbelts above.
   return a structured `isError` response with the error's name and message,
   plus one remedy sentence for a raw filesystem or search-index error
   (`coded-error-remedy.ts`, keyed on the error's code and syscall) or
-  how to fix a refused properties block or section edit — no stack traces. A
-  buggy tool never crashes the server. The prompts' fallback messages carry the
-  same remedy sentence.
+  how to fix a refusal from the properties-block or section-end guard — no
+  stack traces. A buggy tool never crashes the server. The prompts' fallback
+  messages carry the same remedy sentence.
 - **Library errors**: an image sharp cannot decode, a password-protected
   PDF, a damaged PDF, and a PDF reader that fails to start (pdf.js or the
   canvas library failing to load, whose error quotes install paths) each

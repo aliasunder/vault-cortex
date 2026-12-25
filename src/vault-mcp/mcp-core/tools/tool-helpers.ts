@@ -318,11 +318,11 @@ const LINE_EDIT_TOOLS = [
  *  reads that line as text and the closing fence as an opening one. */
 const describeSectionEndRemedy = (isToolEnabled: (name: ToolName) => boolean): string => {
   const contentStep =
-    "In the content, close every properties block (a --- line at the top of the note opens one), code block, %% comment and $$ formula, start no code fence on a list marker's line, and put a longer fence around a block that holds one."
+    "In the content, close every code block, %% comment and properties block (a --- line at the top of the note opens one), move a code fence that shares a line with a list marker onto the line below it, and put a longer fence around a code block that contains a fence line."
   const lineEditTools = LINE_EDIT_TOOLS.filter(isToolEnabled)
 
   if (lineEditTools.length === 0) return contentStep
-  return `${contentStep} If the content already does that, or the change is intended, edit the lines with ${lineEditTools.join(" or ")}.`
+  return `${contentStep} If the content already does this, or the result named above is intended, make the same edit with ${lineEditTools.join(" or ")}.`
 }
 
 /** A handler's refusal of its own arguments, before any data-layer call. The
