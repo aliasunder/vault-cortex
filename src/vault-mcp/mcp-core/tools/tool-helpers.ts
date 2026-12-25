@@ -19,6 +19,7 @@ import { appendRemedy, remedyForCodedError } from "../utils/coded-error-remedy.j
 import { isTagsKey } from "../../obsidian-markdown/tags.js"
 import { vaultFs } from "../../vault-operations/vault-filesystem.js"
 import type { MoveParams } from "../../vault-operations/mover.js"
+import { SectionEndLostError } from "../../vault-operations/vault-patcher.js"
 import { resolveEffectiveProtectedPaths } from "../../vault-operations/vault-folder-config.js"
 import {
   OverwriteBlockedError,
@@ -303,6 +304,25 @@ const describeOverwriteRepair = (isToolEnabled: (name: ToolName) => boolean): st
 const OPENING_BLOCK_REMEDY =
   "To write it, give the note at least one property, put a line of text above the --- lines, or remove those lines."
 
+/** The tools that edit lines without the check behind SectionEndLostError. */
+const LINE_EDIT_TOOLS = [
+  "vault_insert_at_anchor",
+  "vault_replace_in_note",
+] as const satisfies readonly ToolName[]
+
+/** How to get past a refused section patch: complete the content, or edit the
+ *  lines when the content is complete or the change is meant. A fence that
+ *  starts on a list marker's line is complete Markdown that the server's line
+ *  reader does not see as a fence. */
+const describeSectionEndRemedy = (isToolEnabled: (name: ToolName) => boolean): string => {
+  const contentStep =
+    "In the content, close every code block, %% comment and $$ formula, start no code fence on a list marker's line, and put a longer fence around a block that holds one."
+  const lineEditTools = LINE_EDIT_TOOLS.filter(isToolEnabled)
+
+  if (lineEditTools.length === 0) return contentStep
+  return `${contentStep} If the content already does that, or the change is intended, edit the lines with ${lineEditTools.join(" or ")}.`
+}
+
 /** A handler's refusal of its own arguments, before any data-layer call. The
  *  message names the fix, so it goes out with no remedy appended. */
 export const toolInputErrorResult = (params: {
@@ -325,8 +345,9 @@ export const createSafeHandlers = (params: {
   /** How to fix an error, or undefined when its own text stands:
    *  - a way around `---` lines a write would leave at the top of the note;
    *  - the repair steps for a properties block already in the vault;
-   *  - the remedy for a raw filesystem or index error. The properties-block
-   *    errors carry no code, so at most one of these applies. */
+   *  - how to write content that keeps the headings below it;
+   *  - the remedy for a raw filesystem or index error. The errors above carry no
+   *    code, so at most one of these applies. */
   const describeToolErrorRemedy = (error: unknown): string | undefined => {
     if (error instanceof UnkeepableOpeningBlockError) return OPENING_BLOCK_REMEDY
     // OverwriteBlockedError extends UnsupportedPropertiesBlockError, so it is
@@ -340,6 +361,7 @@ export const createSafeHandlers = (params: {
     if (error instanceof UnsupportedPropertiesBlockError) {
       return describePropertiesBlockRepair({ kind: error.kind, isToolEnabled })
     }
+    if (error instanceof SectionEndLostError) return describeSectionEndRemedy(isToolEnabled)
     return remedyForCodedError(error)
   }
 

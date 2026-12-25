@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { logger } from "../../../../logger.js"
 import { vaultFs } from "../../../vault-operations/vault-filesystem.js"
+import { SectionEndLostError } from "../../../vault-operations/vault-patcher.js"
 import {
   OverwriteBlockedError,
   UnkeepableOpeningBlockError,
@@ -340,6 +341,45 @@ describe("safeHandler", () => {
       isError: true,
     })
   })
+
+  it.each<{ label: string; servedTools: readonly ToolName[]; lineEditStep: string }>([
+    {
+      label: "both line tools",
+      servedTools: ["vault_insert_at_anchor", "vault_replace_in_note"],
+      lineEditStep:
+        " If the content already does that, or the change is intended, edit the lines with vault_insert_at_anchor or vault_replace_in_note.",
+    },
+    {
+      label: "one line tool",
+      servedTools: ["vault_replace_in_note"],
+      lineEditStep:
+        " If the content already does that, or the change is intended, edit the lines with vault_replace_in_note.",
+    },
+    { label: "neither line tool", servedTools: [], lineEditStep: "" },
+  ])(
+    "appends how to write the content to a refused section patch, naming $label",
+    async ({ servedTools, lineEditStep }) => {
+      const refusal =
+        'nothing was written: with this content, the heading "## Next" would no longer be read as one'
+
+      const result = await runFailingCall({
+        isToolEnabled: (name) => servedTools.includes(name),
+        fail: async () => {
+          throw new SectionEndLostError(refusal)
+        },
+      })
+
+      expect(result).toEqual({
+        content: [
+          {
+            type: "text",
+            text: `[Error]: ${refusal}. In the content, close every code block, %% comment and $$ formula, start no code fence on a list marker's line, and put a longer fence around a block that holds one.${lineEditStep}`,
+          },
+        ],
+        isError: true,
+      })
+    },
+  )
 
   it.each<{ label: string; disabledTool: ToolName }>([
     { label: "vault_read_note", disabledTool: "vault_read_note" },

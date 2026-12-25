@@ -630,6 +630,7 @@ ${HEADING_NOT_FOUND_ERROR_ENTRY}${whenToolEnabledText("vault_read_note", "; vaul
 ${EMPTY_HEADING_ERROR_ENTRY}
 - content begins with the heading, which would duplicate it — omit it
 - section has child headings — replace would destroy them; pass include_children: true to confirm, or target the child heading directly
+- heading below would no longer be read as one — close the content's code blocks and %% comments; the error says more
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 ${CONTENT_CONTROL_CHARACTER_ERROR_ENTRY}
