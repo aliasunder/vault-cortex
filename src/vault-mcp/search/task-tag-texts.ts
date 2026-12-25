@@ -28,9 +28,23 @@ const taskAndTagTextsSql = (params: { tasksWhere: string; notesWhere: string }):
  *  stripMarkdownSyntax would take two of them for italic markers and join the words. */
 const UNDERSCORES_INSIDE_WORD = /(?<=[\p{L}\p{N}])_+(?=[\p{L}\p{N}])/gu
 
-/** Creates the stored texts' tables and returns the operations that keep them current. Call it after
- *  createVectorTables in search-index.ts, which drops the vector table when the embedding settings
- *  change. */
+/** Creates the tables that hold the stored texts. `embedding` is null until the background loop
+ *  reaches the text, and again once createVectorTables in search-index.ts sees changed embedding
+ *  settings, so this runs before that function. */
+export const createTaskTagTextTables = (db: Database.Database): void => {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS task_tag_texts (
+      id        INTEGER PRIMARY KEY,
+      text      TEXT NOT NULL UNIQUE,
+      embedding BLOB
+    );
+    CREATE VIRTUAL TABLE IF NOT EXISTS task_tag_texts_fts USING fts5(
+      text, tokenize='porter unicode61'
+    );
+  `)
+}
+
+/** Returns the operations that keep the stored texts current. */
 export const createTaskTagTexts = (params: {
   db: Database.Database
   embedder: Embedder | undefined
@@ -40,29 +54,6 @@ export const createTaskTagTexts = (params: {
   waitForForegroundWork: () => Promise<void>
 }) => {
   const { db, embedder, runEmbeddingJob, waitForForegroundWork } = params
-
-  // AUTOINCREMENT never gives a new text the id of a deleted one. With embeddings off nothing
-  // deletes vectors, so a deleted text can leave its vector behind, and a new text with the same id
-  // would take it
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS task_tag_texts (
-      id   INTEGER PRIMARY KEY AUTOINCREMENT,
-      text TEXT NOT NULL UNIQUE
-    );
-    CREATE VIRTUAL TABLE IF NOT EXISTS task_tag_texts_fts USING fts5(
-      text, tokenize='porter unicode61'
-    );
-  `)
-  if (embedder) {
-    // An ordinary table, because a query measures the distance to every task or tag its filters
-    // keep, which needs no KNN index
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS task_tag_vectors (
-        text_id   INTEGER PRIMARY KEY,
-        embedding BLOB NOT NULL
-      );
-    `)
-  }
 
   const noteTextsSql = taskAndTagTextsSql({
     tasksWhere: "tasks.note_path = @notePath",
@@ -83,25 +74,14 @@ export const createTaskTagTexts = (params: {
     RETURNING id
   `)
   const deleteFtsStmt = db.prepare<[number]>("DELETE FROM task_tag_texts_fts WHERE rowid = ?")
-  const vectorStatements = embedder
-    ? {
-        embedder,
-        deleteOrphans: db.prepare(
-          "DELETE FROM task_tag_vectors WHERE text_id NOT IN (SELECT id FROM task_tag_texts)",
-        ),
-        // Newest first, so a task just written is found by meaning before an older backlog is done
-        selectNextUnembedded: db.prepare<[], { id: number; text: string }>(`
-          SELECT id, text FROM task_tag_texts
-          WHERE id NOT IN (SELECT text_id FROM task_tag_vectors)
-          ORDER BY id DESC LIMIT 1
-        `),
-        // Selects from the texts, so a text deleted while the model ran gets no vector
-        insertVector: db.prepare<{ textId: number; embedding: Buffer }>(`
-          INSERT OR IGNORE INTO task_tag_vectors (text_id, embedding)
-          SELECT id, @embedding FROM task_tag_texts WHERE id = @textId
-        `),
-      }
-    : null
+  // Newest first, so a task just written is found by meaning before an older backlog is done
+  const selectNextUnembeddedStmt = db.prepare<[], { text: string }>(
+    "SELECT text FROM task_tag_texts WHERE embedding IS NULL ORDER BY id DESC LIMIT 1",
+  )
+  // By text, not id: SQLite can give a deleted text's id to a new one while the model runs
+  const updateEmbeddingStmt = db.prepare<{ text: string; embedding: Buffer }>(
+    "UPDATE task_tag_texts SET embedding = @embedding WHERE text = @text",
+  )
 
   /** Stores the texts of a note's tasks and tags that are not stored yet. It reads them from the
    *  note's index rows, so it runs after those are written, in the same transaction. */
@@ -118,7 +98,6 @@ export const createTaskTagTexts = (params: {
   const deleteUnusedTexts = (): void => {
     db.transaction(() => {
       for (const { id } of deleteUnusedTextsStmt.all()) deleteFtsStmt.run(id)
-      vectorStatements?.deleteOrphans.run()
     })()
   }
 
@@ -133,20 +112,16 @@ export const createTaskTagTexts = (params: {
    *  - The first failure ends the loop until the next call. Going on would repeat a failure that
    *    concerns the model, not the text, for every text in the vault. */
   const embedMissingTexts = async (logger: Logger): Promise<void> => {
-    if (!vectorStatements || isEmbedding) return
+    if (!embedder || isEmbedding) return
 
-    const { embedder: textEmbedder, selectNextUnembedded, insertVector } = vectorStatements
-
-    const embedText = async (params: { textId: number; text: string }): Promise<void> => {
-      const { textId, text } = params
-
+    const embedText = async (text: string): Promise<void> => {
       // Waits once its turn has come, so when the wait times out one model call runs, not one per
       // queued job
       await waitForForegroundWork()
       const plainText = stripMarkdownSyntax(text.replace(UNDERSCORES_INSIDE_WORD, " "))
-      const vector = await textEmbedder.embedPassage(truncateModelInput(plainText))
+      const vector = await embedder.embedPassage(truncateModelInput(plainText))
       const embedding = Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength)
-      insertVector.run({ textId, embedding })
+      updateEmbeddingStmt.run({ text, embedding })
     }
 
     // Counted across the loop for the log line, so `let`
@@ -156,12 +131,12 @@ export const createTaskTagTexts = (params: {
     // No await separates the last read, which finds no text, from the reset in `finally`, so a text
     // stored after that read finds the flag cleared
     try {
-      let nextText = selectNextUnembedded.get()
-      while (nextText) {
-        const { id: textId, text } = nextText
-        await runEmbeddingJob(() => embedText({ textId, text }))
+      let nextRow = selectNextUnembeddedStmt.get()
+      while (nextRow) {
+        const { text } = nextRow
+        await runEmbeddingJob(() => embedText(text))
         embeddedCount++
-        nextText = selectNextUnembedded.get()
+        nextRow = selectNextUnembeddedStmt.get()
       }
     } catch (error) {
       logger.warn("failed to embed a task or tag", { error: describeError(error) })
@@ -201,17 +176,8 @@ export const rankByText = (
 ): { identifiers: string[]; searchMode: TextSearchMode } => {
   const { query, queryEmbedding, candidatesSql, candidatesBoundValues } = params
 
-  // The vector table does not exist on an install that never had an embedder
-  const { distanceSql, vectorJoinSql } = queryEmbedding
-    ? {
-        distanceSql:
-          "CASE WHEN vector.embedding IS NULL THEN NULL ELSE vec_distance_cosine(vector.embedding, @queryEmbedding) END",
-        vectorJoinSql: "LEFT JOIN task_tag_vectors vector ON vector.text_id = stored.id",
-      }
-    : { distanceSql: "NULL", vectorJoinSql: "" }
-
   // One row per candidate, with its text's bm25 score (lower is better) when a query word is in it,
-  // and its distance when it has a vector. MATERIALIZED, because FTS5 computes bm25 only in the
+  // and its distance when both it and the query have a vector. MATERIALIZED, because FTS5 computes bm25 only in the
   // query that runs the MATCH.
   const scoredCandidates = db
     .prepare<
@@ -224,11 +190,12 @@ export const rankByText = (
         SELECT rowid AS text_id, bm25(task_tag_texts_fts) AS score
         FROM task_tag_texts_fts WHERE task_tag_texts_fts MATCH @keywordQuery
       )
-      SELECT candidate.identifier, keyword_hit.score AS keyword_score, ${distanceSql} AS distance
+      SELECT candidate.identifier, keyword_hit.score AS keyword_score,
+             CASE WHEN stored.embedding IS NULL OR @queryEmbedding IS NULL THEN NULL
+                  ELSE vec_distance_cosine(stored.embedding, @queryEmbedding) END AS distance
       FROM candidate
       JOIN task_tag_texts stored ON stored.text = candidate.text
       LEFT JOIN keyword_hit ON keyword_hit.text_id = stored.id
-      ${vectorJoinSql}
     `,
     )
     .all(...candidatesBoundValues, {

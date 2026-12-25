@@ -47,7 +47,7 @@ const openStoredTexts = (dbPath: string) => {
     texts: () => {
       return db
         .prepare(
-          `SELECT id, text, id IN (SELECT text_id FROM task_tag_vectors) AS embedded
+          `SELECT id, text, embedding IS NOT NULL AS embedded
            FROM task_tag_texts ORDER BY id`,
         )
         .all()
@@ -59,7 +59,10 @@ const openStoredTexts = (dbPath: string) => {
       return db.prepare("SELECT text FROM task_tag_texts_fts ORDER BY text").pluck().all()
     },
     vectorTextIds: () => {
-      return db.prepare("SELECT text_id FROM task_tag_vectors ORDER BY text_id").pluck().all()
+      return db
+        .prepare("SELECT id FROM task_tag_texts WHERE embedding IS NOT NULL ORDER BY id")
+        .pluck()
+        .all()
     },
   }
 }
@@ -289,12 +292,12 @@ describe("background embedding", () => {
     })
   })
 
-  it("stores no vector for a text deleted while the model read it", async () => {
+  it("never gives a new text the vector of one deleted while the model read it", async () => {
     const folder = await createTempFolder()
     const dbPath = join(folder, "index.db")
     const vaultPath = join(folder, "vault")
     await mkdir(vaultPath)
-    await writeFile(join(vaultPath, "a.md"), "- [ ] New wording\n")
+    await writeFile(join(vaultPath, "a.md"), "No tasks now.\n")
     const embedder = createCountingEmbedder()
     const oldTextVector = Promise.withResolvers<Float32Array>()
     embedder.embedPassage.mockImplementation(async (text) => {
@@ -307,15 +310,18 @@ describe("background embedding", () => {
       expect(embedder.embedPassage).toHaveBeenCalledWith("Old wording")
     })
 
+    // The rebuild deletes the old text, and the new one takes its id
     const { embedding, bodyTags } = await startRebuild(index, { vaultPath })
-    expect(openStoredTexts(dbPath).textNames()).toEqual(["New wording"])
-    oldTextVector.resolve(new Float32Array(DIMENSIONS).fill(0.1))
+    storeNote(index, { notePath: "b.md", rawContent: "- [ ] New wording\n" })
+    const newTextUnembedded = [{ id: 1, text: "New wording", embedded: 0 }]
+    expect(openStoredTexts(dbPath).texts()).toEqual(newTextUnembedded)
+    oldTextVector.resolve(new Float32Array(DIMENSIONS).fill(0.9))
     await Promise.all([embedding, bodyTags])
 
     await vi.waitFor(() => {
-      expect(openStoredTexts(dbPath).texts()).toEqual([{ id: 2, text: "New wording", embedded: 1 }])
+      expect(openStoredTexts(dbPath).texts()).toEqual([{ id: 1, text: "New wording", embedded: 1 }])
     })
-    expect(openStoredTexts(dbPath).vectorTextIds()).toEqual([2])
+    expect(embedder.embedPassage).toHaveBeenCalledWith("New wording")
   })
 
   it("tries a failing model once for each saved note, with one warning", async () => {
@@ -482,10 +488,9 @@ describe("startup rebuild", () => {
     await rebuild(createSearchIndex(dbPath, embedder), vaultPath)
 
     await vi.waitFor(() => {
-      expect(openStoredTexts(dbPath).texts()).toEqual([{ id: 2, text: "New wording", embedded: 1 }])
+      expect(openStoredTexts(dbPath).texts()).toEqual([{ id: 1, text: "New wording", embedded: 1 }])
     })
     expect(embedder.embedPassage).toHaveBeenCalledWith("New wording")
-    expect(openStoredTexts(dbPath).vectorTextIds()).toEqual([2])
   })
 
   it("embeds every text again after the embedding model changes", async () => {

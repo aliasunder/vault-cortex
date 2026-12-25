@@ -60,7 +60,7 @@ import { memoryRecall } from "./memory-recall.js"
 import { hybridSearch } from "./hybrid-search.js"
 import { searchTags } from "./tag-queries.js"
 import { listTasks, searchTasks } from "./task-queries.js"
-import { createTaskTagTexts } from "./task-tag-texts.js"
+import { createTaskTagTexts, createTaskTagTextTables } from "./task-tag-texts.js"
 import { createPdfLaterPagesReader, type PublishedPdf } from "./pdf-later-pages.js"
 import {
   fileTextToIndexedText,
@@ -583,18 +583,18 @@ const createVectorTables = (
       settingsRow?.value ?? serializeVectorSettings(UNRECORDED_VECTOR_SETTINGS)
 
     // - The chunk tables go with the vectors, because embedding skips a chunk whose stored hash
-    //   matches its text. task_tag_texts stays, because a task or tag with no vector is always
-    //   embedded.
+    //   matches its text. A task's or tag's text stays and loses only its vector, because a text
+    //   with no vector is always embedded.
     // - The tables of a feature that is off are dropped too. Otherwise its old vectors would be
     //   searched again when the feature comes back on.
     if (recordedSettings !== currentSettings) {
       db.exec(`
         DROP TABLE IF EXISTS note_vectors;
         DROP TABLE IF EXISTS note_chunks;
-        DROP TABLE IF EXISTS task_tag_vectors;
         DROP TABLE IF EXISTS memory_entry_vectors;
         DROP TABLE IF EXISTS file_content_vectors;
         DROP TABLE IF EXISTS file_content_chunks;
+        UPDATE task_tag_texts SET embedding = NULL;
       `)
     }
 
@@ -1001,6 +1001,9 @@ export const createSearchIndex = (
       file_identity  TEXT
     );
   `)
+
+  // Before createVectorTables, which clears the texts' vectors when the settings changed
+  createTaskTagTextTables(db)
 
   // Without an embedder, the search index operates in FTS5-only mode with no
   // model download or vector storage.

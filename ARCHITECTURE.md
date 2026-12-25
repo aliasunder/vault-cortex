@@ -760,8 +760,7 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 - `note_vectors` (vec0): Float32 embeddings keyed by chunk ID, `EMBEDDING_DIMENSIONS` wide (384 by default)
 - `file_content_chunks`: chunk text, position index and content hash per non-markdown file (canvas, PDF, text, SVG, HTML; scripts are never embedded)
 - `file_content_vectors` (vec0): Float32 embeddings keyed by chunk ID, as wide as `note_vectors`
-- `task_tag_texts` + `task_tag_texts_fts`: each distinct task description and tag, once, and its FTS5 index
-- `task_tag_vectors`: their Float32 embeddings, in an ordinary table that a query scans in full
+- `task_tag_texts` + `task_tag_texts_fts`: each distinct task description and tag, once, with its Float32 embedding in an ordinary column that a query scans in full, and its FTS5 index
 - `search_settings`: the embedding settings the stored vectors were made with
 
 **New-directory rescan:** chokidar can lose a file created in a directory it has just discovered ([chokidar#1471](https://github.com/paulmillr/chokidar/issues/1471)), and the server's atomic write into a freshly created folder hits that window, leaving the note invisible to search until an unrelated event touches it. The watcher therefore rescans every new directory once, 4 s later (twice the 2 s write-stability threshold, so in-flight writes settle first), indexes what chokidar missed and registers it so later events fire (`rescanNewDirectory` in `file-watcher.ts`).
