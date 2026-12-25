@@ -2585,6 +2585,7 @@ export const createSearchIndex = (
     if (memoryFile && isCurrentSourceVersion({ sourcePath: notePath, sourceVersion }, logger)) {
       await embedMemoryEntriesForFile({ memoryFile, notePath, sourceVersion }, logger)
     }
+
     // Not awaited: after an upgrade it embeds every task and tag in the vault, and the file watcher
     // embeds a path's next write only once this call returns
     void taskTagTexts.embedMissingTexts(logger)
@@ -3715,11 +3716,11 @@ export const createSearchIndex = (
         await setImmediateAsync()
       }
 
+      void taskTagTexts.embedMissingTexts(logger)
+
       const countNoteResults = (result: (typeof noteResults)[number]): number => {
         return noteResults.filter((noteResult) => noteResult === result).length
       }
-      void taskTagTexts.embedMissingTexts(logger)
-
       logger.info("body-tag pass complete", {
         notes: indexedNoteSources.length,
         parsed: countNoteResults("parsed"),

@@ -60,13 +60,15 @@ const buildStatusConditions = (
   status: TaskStatusFilter | readonly TaskStatusFilter[],
 ): TaskCondition[] => {
   const statusValues = typeof status === "string" ? [status] : status
+
   // Deduplicated so ["not_done", "todo"] doesn't bind "todo" twice
   const concreteStatuses = [...new Set(statusValues.flatMap(expandStatusFilter))]
   const coversAllStatuses = CONCRETE_STATUSES.every((concreteStatus) => {
     return concreteStatuses.includes(concreteStatus)
   })
+  const needsStatusFilter = concreteStatuses.length > 0 && !coversAllStatuses
 
-  if (concreteStatuses.length === 0 || coversAllStatuses) return []
+  if (!needsStatusFilter) return []
   return [
     {
       sql: `t.status IN (${concreteStatuses.map(() => "?").join(", ")})`,
@@ -178,12 +180,7 @@ const DATE_CASCADE: Record<string, readonly string[]> = {
  *  view for "what did I start/create/finish lately?". The remaining keys
  *  ("due", "scheduled") default ascending — soonest deadline first (overdue
  *  triage). "priority" also defaults ascending (highest priority first). */
-const DESCENDING_BY_DEFAULT: ReadonlySet<string> = new Set([
-  "start",
-  "created",
-  "done",
-  "note_mtime",
-])
+const DESCENDING_BY_DEFAULT: ReadonlySet<string> = new Set(["start", "created", "done"])
 
 const toSqlDirection = (direction: "asc" | "desc" | undefined): "ASC" | "DESC" | undefined => {
   if (direction === undefined) return undefined
@@ -242,6 +239,10 @@ const TASK_ORDER_BY: Record<
 }
 
 // ── Queries ────────────────────────────────────────────────────
+
+/** The LIMIT value for a requested limit. SQLite rejects a non-integer LIMIT binding with a cryptic
+ *  "datatype mismatch" error, so a fractional limit is floored instead. */
+const toSqlLimit = (requestedLimit: number): number => Math.max(0, Math.floor(requestedLimit))
 
 /** Reads the tasks a WHERE clause from buildTaskFilterSql keeps, in `orderBy` order. */
 const readTaskEntries = (
@@ -306,15 +307,10 @@ export const listTasks = (
   const { limit: requestedLimit, sortBy = "due", sortDirection, ...filters } = params
   const status = filters.status ?? "not_done"
   const { whereClause, boundValues } = buildTaskFilterSql({ ...filters, status })
-
-  // Math.floor: SQLite rejects a non-integer LIMIT binding with a cryptic
-  // "datatype mismatch" error, so a fractional limit is floored instead.
-  const limit = Math.max(0, Math.floor(requestedLimit ?? 50))
+  const limit = toSqlLimit(requestedLimit ?? 50)
 
   const countRow = context.db
-    .prepare<unknown[], { total: number }>(
-      `SELECT COUNT(*) as total FROM tasks t JOIN notes n ON n.path = t.note_path ${whereClause}`,
-    )
+    .prepare<unknown[], { total: number }>(`SELECT COUNT(*) as total FROM tasks t ${whereClause}`)
     .get(...boundValues)
 
   // An aggregate query with no GROUP BY returns exactly one row, even over an
@@ -360,9 +356,10 @@ export const searchTasks = async (
   logger: Logger,
 ): Promise<SearchTasksResult> => {
   const { query, limit: requestedLimit, sortBy, sortDirection, ...filters } = params
+
   // Built before the model runs, so a filter that is refused costs no inference
   const { whereClause, boundValues } = buildTaskFilterSql(filters)
-  const limit = Math.max(0, Math.floor(requestedLimit ?? DEFAULT_TASK_SEARCH_LIMIT))
+  const limit = toSqlLimit(requestedLimit ?? DEFAULT_TASK_SEARCH_LIMIT)
 
   // The only await. Ranking and reading the rows then see one state of the index, so a task's line
   // still names it when its row is read.
@@ -373,7 +370,7 @@ export const searchTasks = async (
     queryEmbedding,
     candidatesSql: `
       SELECT ${TASK_IDENTIFIER_SQL} AS identifier, t.description AS text
-      FROM tasks t JOIN notes n ON n.path = t.note_path ${whereClause}
+      FROM tasks t ${whereClause}
     `,
     candidatesBoundValues: boundValues,
   })
@@ -385,13 +382,10 @@ export const searchTasks = async (
     orderBy: TASK_ORDER_BY[sortBy ?? "position"](toSqlDirection(sortDirection)),
     limit,
   })
-  const rankByIdentifier = new Map(nearestIdentifiers.map((identifier, rank) => [identifier, rank]))
-  const getRank = (task: TaskEntry): number => {
-    return rankByIdentifier.get(toTaskIdentifier(task)) ?? nearestIdentifiers.length
-  }
+  const taskByIdentifier = new Map(nearestTasks.map((task) => [toTaskIdentifier(task), task]))
   const taskEntries = sortBy
     ? nearestTasks
-    : nearestTasks.toSorted((a, b) => getRank(a) - getRank(b))
+    : nearestIdentifiers.flatMap((identifier) => taskByIdentifier.get(identifier) ?? [])
 
   logger.info("search tasks", { query, searchMode, sortBy, resultCount: taskEntries.length })
   return { tasks: taskEntries, search_mode: searchMode }

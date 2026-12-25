@@ -223,7 +223,7 @@ Returns: JSON { total, tasks }, or with query { tasks, search_mode } ("hybrid" w
       return safeHandler(
         reqLogger,
         async () => {
-          const listParams = {
+          const taskQueryParams = {
             status,
             due,
             scheduled,
@@ -242,8 +242,8 @@ Returns: JSON { total, tasks }, or with query { tasks, search_mode } ("hybrid" w
             sortDirection: sort_direction,
           }
 
-          if (query === undefined) return search.listTasks(listParams, reqLogger)
-          return search.searchTasks({ query, ...listParams }, reqLogger)
+          if (query === undefined) return search.listTasks(taskQueryParams, reqLogger)
+          return search.searchTasks({ query, ...taskQueryParams }, reqLogger)
         },
         (result) => {
           reqLogger.info("tool_result", {

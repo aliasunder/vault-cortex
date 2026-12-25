@@ -14,14 +14,14 @@ import { computeRrfScores } from "./rrf.js"
 
 // ── Storage ────────────────────────────────────────────────────
 
-/** Every tag in the tags property or the body of the notes `noteCondition` keeps, and every task
- *  description in them. */
-const taskAndTagTextsSql = (noteCondition: { tasks: string; notes: string }): string => `
-  SELECT description AS text FROM tasks WHERE ${noteCondition.tasks}
+/** The description of every task `tasksWhere` keeps, and every tag in the tags property or the body
+ *  of the notes `notesWhere` keeps. */
+const taskAndTagTextsSql = (params: { tasksWhere: string; notesWhere: string }): string => `
+  SELECT description AS text FROM tasks WHERE ${params.tasksWhere}
   UNION
-  SELECT value FROM notes, json_each(notes.tags) WHERE ${noteCondition.notes}
+  SELECT value FROM notes, json_each(notes.tags) WHERE ${params.notesWhere}
   UNION
-  SELECT value FROM notes, json_each(notes.body_tags) WHERE ${noteCondition.notes}
+  SELECT value FROM notes, json_each(notes.body_tags) WHERE ${params.notesWhere}
 `
 
 /** Creates the stored texts' tables and returns the operations that keep them current. The vector
@@ -49,9 +49,13 @@ export const createTaskTagTexts = (params: {
     );
   `)
 
+  const noteTextsSql = taskAndTagTextsSql({
+    tasksWhere: "tasks.note_path = @notePath",
+    notesWhere: "notes.path = @notePath",
+  })
   const insertNoteTextsStmt = db.prepare<{ notePath: string }, { id: number; text: string }>(`
     INSERT OR IGNORE INTO task_tag_texts (text)
-    SELECT text FROM (${taskAndTagTextsSql({ tasks: "note_path = @notePath", notes: "notes.path = @notePath" })})
+    SELECT text FROM (${noteTextsSql})
     WHERE text <> ''
     RETURNING id, text
   `)
@@ -60,7 +64,7 @@ export const createTaskTagTexts = (params: {
   )
   const deleteUnusedTextsStmt = db.prepare<[], { id: number }>(`
     DELETE FROM task_tag_texts
-    WHERE text NOT IN (${taskAndTagTextsSql({ tasks: "TRUE", notes: "TRUE" })})
+    WHERE text NOT IN (${taskAndTagTextsSql({ tasksWhere: "TRUE", notesWhere: "TRUE" })})
     RETURNING id
   `)
   const deleteFtsStmt = db.prepare<[number]>("DELETE FROM task_tag_texts_fts WHERE rowid = ?")
@@ -118,6 +122,16 @@ export const createTaskTagTexts = (params: {
     if (!vectorStatements || isEmbedding) return
 
     const { embedder: textEmbedder, selectNextUnembedded, insertVector } = vectorStatements
+
+    const embedText = async (params: { textId: number; text: string }): Promise<void> => {
+      const { textId, text } = params
+
+      await waitForForegroundWork()
+      const vector = await textEmbedder.embedPassage(truncateModelInput(stripMarkdownSyntax(text)))
+      const embedding = Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength)
+      insertVector.run({ textId, embedding })
+    }
+
     // Counted across the loop for the log line, so `let`
     let embeddedCount = 0
     isEmbedding = true
@@ -128,14 +142,7 @@ export const createTaskTagTexts = (params: {
       let nextText = selectNextUnembedded.get()
       while (nextText) {
         const { id: textId, text } = nextText
-        await runEmbeddingJob(async () => {
-          await waitForForegroundWork()
-          const vector = await textEmbedder.embedPassage(
-            truncateModelInput(stripMarkdownSyntax(text)),
-          )
-          const embedding = Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength)
-          insertVector.run({ textId, embedding })
-        })
+        await runEmbeddingJob(() => embedText({ textId, text }))
         embeddedCount++
         nextText = selectNextUnembedded.get()
       }
@@ -154,7 +161,7 @@ export const createTaskTagTexts = (params: {
 // ── Ranking ────────────────────────────────────────────────────
 
 /** Whether vectors helped rank a result, or only keyword matching did. */
-export type TextSearchMode = "hybrid" | "fts"
+type TextSearchMode = "hybrid" | "fts"
 
 /** Ranks candidates by how well their stored text matches a query, best first.
  *  - `candidatesSql` selects the candidates as (identifier, text) rows. The identifier names a
@@ -175,20 +182,20 @@ export const rankByText = (
   },
 ): { identifiers: string[]; searchMode: TextSearchMode } => {
   const { query, queryEmbedding, candidatesSql, candidatesBoundValues } = params
+
   // The vector table does not exist on an install that never had an embedder
-  const { distanceSql, vectorJoinSql, distanceBoundValues } = queryEmbedding
+  const { distanceSql, vectorJoinSql } = queryEmbedding
     ? {
         distanceSql:
-          "CASE WHEN vector.embedding IS NULL THEN NULL ELSE vec_distance_cosine(vector.embedding, ?) END",
+          "CASE WHEN vector.embedding IS NULL THEN NULL ELSE vec_distance_cosine(vector.embedding, @queryEmbedding) END",
         vectorJoinSql: "LEFT JOIN task_tag_vectors vector ON vector.text_id = stored.id",
-        distanceBoundValues: [queryEmbedding],
       }
-    : { distanceSql: "NULL", vectorJoinSql: "", distanceBoundValues: [] }
+    : { distanceSql: "NULL", vectorJoinSql: "" }
 
   // One row per candidate, with its text's bm25 score (lower is better) when a query word is in it,
   // and its distance when it has a vector. MATERIALIZED, because FTS5 computes bm25 only in the
   // query that runs the MATCH.
-  const rows = db
+  const scoredCandidates = db
     .prepare<
       unknown[],
       { identifier: string; keyword_score: number | null; distance: number | null }
@@ -197,7 +204,7 @@ export const rankByText = (
       WITH candidate AS (${candidatesSql}),
       keyword_hit AS MATERIALIZED (
         SELECT rowid AS text_id, bm25(task_tag_texts_fts) AS score
-        FROM task_tag_texts_fts WHERE task_tag_texts_fts MATCH ?
+        FROM task_tag_texts_fts WHERE task_tag_texts_fts MATCH @keywordQuery
       )
       SELECT candidate.identifier, keyword_hit.score AS keyword_score, ${distanceSql} AS distance
       FROM candidate
@@ -206,20 +213,24 @@ export const rankByText = (
       ${vectorJoinSql}
     `,
     )
-    .all(...candidatesBoundValues, sanitizeFtsQueryAnyTerm(query), ...distanceBoundValues)
+    .all(...candidatesBoundValues, {
+      keywordQuery: sanitizeFtsQueryAnyTerm(query),
+      queryEmbedding,
+    })
 
   const orderByScore = (
-    scoredRows: ReadonlyArray<{ identifier: string; score: number | null }>,
+    candidates: ReadonlyArray<{ identifier: string; score: number | null }>,
   ): { identifier: string }[] => {
-    return scoredRows
+    return candidates
       .flatMap(({ identifier, score }) => (score === null ? [] : [{ identifier, score }]))
       .toSorted((a, b) => a.score - b.score || compareByUtf8Bytes(a.identifier, b.identifier))
   }
+
   const keywordRanking = orderByScore(
-    rows.map((row) => ({ identifier: row.identifier, score: row.keyword_score })),
+    scoredCandidates.map(({ identifier, keyword_score }) => ({ identifier, score: keyword_score })),
   )
   const meaningRanking = orderByScore(
-    rows.map((row) => ({ identifier: row.identifier, score: row.distance })),
+    scoredCandidates.map(({ identifier, distance }) => ({ identifier, score: distance })),
   )
   const fusedScores = computeRrfScores({
     rankedLists: [{ items: keywordRanking }, { items: meaningRanking }],
