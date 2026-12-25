@@ -2172,6 +2172,25 @@ describe("patchNote — what ends a section below the content", () => {
       written: "---\ntags: [a]\n---\n\n# Title\n---\n## Next\nkeep\n",
     },
     {
+      // The note's own `---` opens the block that the content's `---` closes.
+      label: "a rule that closes properties above it",
+      note: "---\n# Title\nstatus: draft\n\n## Log\n\n## Next\nkeep\n",
+      request: { operation: "append", heading: "Log" } as const,
+      content: "---",
+      lostEnd: 'the heading "# Title"',
+      corrected: "***",
+      written: "---\n# Title\nstatus: draft\n\n## Log\n\n***\n## Next\nkeep\n",
+    },
+    {
+      label: "a replace that closes properties above it",
+      note: "---\n\n## Log\nold\n",
+      request: { operation: "replace", heading: "Log" } as const,
+      content: "---\nnew\n",
+      lostEnd: 'the heading "## Log"',
+      corrected: "new\n",
+      written: "---\n\n## Log\nnew\n",
+    },
+    {
       // The first fence is part of the property, so the fence below the block opens code.
       label: "code left open below a fenced property",
       note: "## Next\nkeep\n",

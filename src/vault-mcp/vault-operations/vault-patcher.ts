@@ -60,8 +60,8 @@ type PatchNoteResult = Readonly<{
   appendReadAsCode: boolean
 }>
 
-/** A patch refused because a heading below it would no longer be read as a
- *  heading, or the comment that ends the note as that comment. */
+/** A patch refused because one of the note's headings would no longer be read as
+ *  a heading, or the comment that ends the note as that comment. */
 export class SectionEndLostError extends Error {}
 
 // ── Internal helpers ────────────────────────────────────────────
@@ -165,15 +165,17 @@ const findSectionEnds = (lines: readonly string[]): SectionEnd[] => {
  *  example, when the content leaves a properties block, a code block or a comment
  *  open.
  *  - `firstLineBelow` is the first line the patch keeps below its content. The
- *    headings a `replace` drops are above that line, so they are not checked.
- *  - A heading above the content is not checked either, nor is a trailing
- *    comment that an append to the body goes below. */
-const assertSectionEndsBelowKept = (params: {
+ *    headings a `replace` drops are between `contentStartLine` and that line, so
+ *    they are not checked.
+ *  - Above the content, only a new properties block is checked for. Its lines
+ *    are empty in `linesOnNextRead`. */
+const assertSectionEndsKept = (params: {
   lines: readonly string[]
   linesOnNextRead: readonly string[]
+  contentStartLine: number
   firstLineBelow: number
 }): void => {
-  const { lines, linesOnNextRead, firstLineBelow } = params
+  const { lines, linesOnNextRead, contentStartLine, firstLineBelow } = params
   const lineShift = linesOnNextRead.length - lines.length
   const updatedSectionEndLines = new Set(
     findSectionEnds(linesOnNextRead).map((sectionEnd) => sectionEnd.line),
@@ -182,6 +184,8 @@ const assertSectionEndsBelowKept = (params: {
   // The patch moves the lines below the content and keeps their text, so a line
   // that still ends a section is the same heading or comment as before.
   const lostEnd = findSectionEnds(lines).find((sectionEnd) => {
+    if (sectionEnd.line < contentStartLine) return linesOnNextRead[sectionEnd.line] === ""
+
     const isBelowContent = sectionEnd.line >= firstLineBelow
     const stillEndsSection = updatedSectionEndLines.has(sectionEnd.line + lineShift)
 
@@ -685,7 +689,7 @@ const patchNote = async (
       updatedLines,
     })
 
-    assertSectionEndsBelowKept({ lines: note.lines, linesOnNextRead, firstLineBelow })
+    assertSectionEndsKept({ lines: note.lines, linesOnNextRead, contentStartLine, firstLineBelow })
 
     const appendReadAsCode =
       operation === "append" &&
