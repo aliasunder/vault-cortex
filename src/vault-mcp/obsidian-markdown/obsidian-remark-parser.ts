@@ -444,7 +444,7 @@ const findInlineMathClose = (value: string): number => {
 const mathBlockTokenizer: Tokenizer = function (eat, value, silent): TokenizerResult {
   const openerEnd = value.indexOf("\n")
 
-  // A `$$` line that ends the note is read as text.
+  // A `$$` line that ends the note, a quote or a list item is read as text.
   if (openerEnd === -1) return undefined
 
   const openerRunLength = findMathBlockOpenerRunLength(value.slice(0, openerEnd))

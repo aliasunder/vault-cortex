@@ -170,6 +170,31 @@
     "headings": ["## Next"]
   },
   {
+    "label": "a rule right below a formula indented by three spaces",
+    "input": "$$\nE = mc^2\n   $$\n---\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a rule right below an indented code line",
+    "input": "Intro\n\n    Draft notes\n---\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "equals signs right below a code line indented by a tab",
+    "input": "Intro\n\n\tDraft notes\n===\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a rule right below indented text in a list item",
+    "input": "- item\n\n    Title\n---\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a rule right below text indented by three spaces",
+    "input": "Intro\n\n   Title\n---\n\n## Next\n",
+    "headings": ["## Title", "## Next"]
+  },
+  {
     "label": "a heading above a single hyphen, right below a formula",
     "input": "$$\nE\n=\nmc^2\n$$\nTitle\n-\n\n## Next\n",
     "headings": ["## Title", "## Next"]

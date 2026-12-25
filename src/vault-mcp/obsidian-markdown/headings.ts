@@ -85,17 +85,18 @@ const holdsOnlyComments = (line: string): boolean => {
 }
 
 /** Matches a line that holds a run of two or more `$` and nothing else, which
- *  opens or closes a `$$` math block. A formula in a list item can put any
- *  indent before the run. */
-const BARE_MATH_DELIMITER = /^[ \t]*\$\$+[ \t]*$/
+ *  opens or closes a `$$` math block. */
+const BARE_MATH_DELIMITER = /^ {0,3}\$+[ \t]*$/
 
 /** Whether a line outside fenced code and comments can be a setext heading's text,
- *  which only paragraph text can be. A line that is only a comment cannot, unlike
- *  in Obsidian, so a private note right above a `---` rule does not become a
- *  heading. */
+ *  which only paragraph text can be. A line indented by four or more columns is
+ *  code, or part of the paragraph or list item above it. A line that is only a
+ *  comment cannot be one either, unlike in Obsidian, so a private note right above
+ *  a `---` rule does not become a heading. */
 const canBeSetextHeadingText = (line: string): boolean => {
   return (
     line.trim() !== "" &&
+    !DEEP_INDENT.test(line) &&
     !BLOCK_LEVEL_LINE_REGEX.test(line.trimStart()) &&
     !isThematicBreak(line) &&
     !BARE_MATH_DELIMITER.test(line) &&

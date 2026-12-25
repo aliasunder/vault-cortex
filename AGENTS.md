@@ -114,9 +114,9 @@ A module's folder is decided by **what it depends on**, not just its topic:
       or `advanceLineState`.
     - Code that reads links calls `classifyLines`, which tracks fences only,
       because Obsidian also stores links inside comments.
-    - The shared walk does not track `$$` math blocks, because a stray `$$`
-      would then hide the lines below it. `headings.ts` finds formulas itself
-      (`findFormulaSignLines`).
+    - `advanceLineState` does not track `$$` math blocks, because a stray `$$`
+      would then hide every heading and task below it. `headings.ts` finds
+      formulas itself (`findFormulaSignLines`).
     - Body tags (`obsidian-remark-parser.ts`) and embedding text
       (`plaintext.ts`) are not line walks and find comments on their own.
   - **PDF engine exception:** `pdf-engine.ts` is the one module in this folder
@@ -1342,15 +1342,18 @@ or merging such a PR, read
 [CONTRIBUTING.md → Upgrading pinned dependencies](./CONTRIBUTING.md#upgrading-pinned-dependencies)
 and run that package's re-verification first.
 
-On any edit of `src/vault-mcp/obsidian-markdown/obsidian-remark-parser.ts`,
-`body-tags.ts`, `remark-ports/`, the markdown link grammar and destination
-encoder in `links.ts`, the `%%` comment and `$$` rules in `lines.ts`, or
-the setext and formula rules in `headings.ts`, not only an upgrade: NEVER open,
-read or copy Obsidian's app code (`worker.js`, `app.js`). Obsidian is
-proprietary and this repo is MIT, so that code is written from Obsidian's
-observed behaviour only. The only permitted contact is running `worker.js` as a
-black box and reading its answers, as the scripts in CONTRIBUTING.md's
-"Upgrading remark-parse" do.
+On any edit of this code in `src/vault-mcp/obsidian-markdown/`, not only an
+upgrade, NEVER open, read or copy Obsidian's app code (`worker.js`, `app.js`):
+
+- `obsidian-remark-parser.ts`, `body-tags.ts` and `remark-ports/`
+- the markdown link grammar and destination encoder in `links.ts`
+- the `%%` comment and `$$` rules in `lines.ts`
+- the setext and formula rules in `headings.ts`
+
+Obsidian is proprietary and this repo is MIT, so the code above is written from
+Obsidian's observed behaviour only. The only permitted contact is running
+`worker.js` as a black box and reading its answers, as the scripts in
+CONTRIBUTING.md's "Upgrading remark-parse" do.
 
 ## Operational docs
 

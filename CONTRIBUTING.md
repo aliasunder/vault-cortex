@@ -460,9 +460,9 @@ anywhere in its dependency tree is answered with an `overrides` entry, as
 parse-entities pin only together with remark-parse.
 
 Never open, read or copy Obsidian's app code (`worker.js`, `app.js`) when
-editing the code this section re-checks
-([AGENTS.md](./AGENTS.md#upgrading-pinned-dependencies) lists the files):
-Obsidian is proprietary and this repo is MIT, so that code is written from
+editing the code this section re-checks.
+[AGENTS.md](./AGENTS.md#upgrading-pinned-dependencies) lists the files.
+Obsidian is proprietary and this repo is MIT, so those files are written from
 Obsidian's observed behaviour only. The only permitted contact is running
 `worker.js` as a black box and reading its answers, as the scripts below do.
 
@@ -507,10 +507,11 @@ release:
       row.
    2. Run
       `npx vitest run src/vault-mcp/obsidian-markdown/__tests__/headings.test.ts src/vault-mcp/obsidian-markdown/__tests__/tasks.test.ts`.
-   3. Leave the tests titled "unlike Obsidian" as they are, because they differ
-      on purpose. Fix the code until every row passes:
+   3. Fix each failing row, leaving the tests titled "unlike Obsidian" alone,
+      because they differ on purpose:
       - a comment row: fix `advanceLineState` in `lines.ts`;
-      - a heading row: fix `headings.ts`, or the `$$` rules in `lines.ts`.
+      - a heading row: fix `headings.ts`, or the `$$` rules in `lines.ts`. Body
+        tags use those `$$` rules too, so run step 3 again after changing one.
 
 For a one-off question, `npm run oracle:body-tags -- <dir>/worker.js <inputs.json>`
 prints Obsidian's raw tags, listed names, stored links, headings and task
