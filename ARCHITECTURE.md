@@ -224,7 +224,7 @@ Two more rules hold around the predicate chain:
 - `heading` returns one section; `heading_level` picks among duplicate names.
 - `outline` returns the note's headings and the text above the first one as JSON; `heading_depth` and `heading_prefix` narrow the headings.
 
-Each heading carries the `bytes` a `heading` read of its section would return, so the outline doubles as a budget for section reads. A narrowed outline still gives the note's deepest heading level and how many headings it left out.
+In an outline, each heading's `bytes` is the size of the text a `heading` read of that section returns, so the outline doubles as a budget for section reads.
 
 `start_line` and `limit` page the full note or a heading section by line range; the JSON shapes do not page.
 
