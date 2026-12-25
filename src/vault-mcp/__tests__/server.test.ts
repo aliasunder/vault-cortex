@@ -359,20 +359,25 @@ describe("createShutdownHandler", () => {
     vi.restoreAllMocks()
   })
 
-  const createClosingParser = () => ({ close: vi.fn(async () => undefined) })
+  const createClosingResource = () => ({ close: vi.fn(async () => undefined) })
 
   it("closes extraction and the server, and exits 0 once both finish", async () => {
     const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never)
     onTestFinished(() => exitSpy.mockRestore())
     // close() that immediately invokes its callback = drain completes at once.
     const close = vi.fn((callback: () => void) => callback())
-    const bodyTagParser = createClosingParser()
+    const bodyTagParser = createClosingResource()
     const extractionClosed = Promise.withResolvers<undefined>()
     onTestFinished(() => extractionClosed.resolve(undefined))
     const pdfExtractor = { close: vi.fn(() => extractionClosed.promise) }
 
     try {
-      createShutdownHandler({ httpServer: { close }, bodyTagParser, pdfExtractor })()
+      createShutdownHandler({
+        httpServer: { close },
+        bodyTagParser,
+        pdfExtractor,
+        searchRetrievalHost: createClosingResource(),
+      })()
       expect(pdfExtractor.close).toHaveBeenCalledExactlyOnceWith()
       expect(pdfExtractor.close).toHaveBeenCalledBefore(close)
       expect(bodyTagParser.close).toHaveBeenCalledOnce()
@@ -390,6 +395,42 @@ describe("createShutdownHandler", () => {
     }
   })
 
+  it("closes the search worker only after the drain, and exits 0 once it has closed", async () => {
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never)
+    onTestFinished(() => exitSpy.mockRestore())
+    const drained = Promise.withResolvers<undefined>()
+    const searchClosed = Promise.withResolvers<undefined>()
+    const searchRetrievalHost = { close: vi.fn(() => searchClosed.promise) }
+
+    try {
+      createShutdownHandler({
+        httpServer: {
+          close: async (callback) => {
+            await drained.promise
+            callback()
+          },
+        },
+        bodyTagParser: createClosingResource(),
+        pdfExtractor: createClosingResource(),
+        searchRetrievalHost,
+      })()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(searchRetrievalHost.close).not.toHaveBeenCalled()
+      drained.resolve(undefined)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(searchRetrievalHost.close).toHaveBeenCalledExactlyOnceWith()
+      expect(exitSpy).not.toHaveBeenCalled()
+      searchClosed.resolve(undefined)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(exitSpy).toHaveBeenCalledExactlyOnceWith(0)
+    } finally {
+      // Settle the mocked shutdown before the shared mock teardown can restore process.exit.
+      drained.resolve(undefined)
+      searchClosed.resolve(undefined)
+      await vi.advanceTimersByTimeAsync(0)
+    }
+  })
+
   it("forces exit 1 if the drain does not finish within the timeout", () => {
     const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never)
     onTestFinished(() => exitSpy.mockRestore())
@@ -399,8 +440,9 @@ describe("createShutdownHandler", () => {
     // Not the 10-second default, so the test fails if forceExitMs is ignored
     createShutdownHandler({
       httpServer: { close },
-      bodyTagParser: createClosingParser(),
-      pdfExtractor: createClosingParser(),
+      bodyTagParser: createClosingResource(),
+      pdfExtractor: createClosingResource(),
+      searchRetrievalHost: createClosingResource(),
       forceExitMs: 5_000,
     })()
 
@@ -417,8 +459,9 @@ describe("createShutdownHandler", () => {
 
     createShutdownHandler({
       httpServer: { close },
-      bodyTagParser: createClosingParser(),
-      pdfExtractor: createClosingParser(),
+      bodyTagParser: createClosingResource(),
+      pdfExtractor: createClosingResource(),
+      searchRetrievalHost: createClosingResource(),
     })()
 
     vi.advanceTimersByTime(9_999)
@@ -445,6 +488,7 @@ describe("createShutdownHandler", () => {
         httpServer: { close },
         bodyTagParser,
         pdfExtractor: { close: vi.fn(() => extractionClosed.promise) },
+        searchRetrievalHost: createClosingResource(),
       })()
       await vi.advanceTimersByTimeAsync(0)
       expect(exitSpy).not.toHaveBeenCalled()
@@ -473,6 +517,7 @@ describe("createShutdownHandler", () => {
       httpServer: { close: vi.fn((callback: () => void) => callback()) },
       bodyTagParser: { close: vi.fn(async () => Promise.reject(new Error("terminate failed"))) },
       pdfExtractor: { close: vi.fn(async () => Promise.reject(new Error("kill failed"))) },
+      searchRetrievalHost: createClosingResource(),
     })()
     await vi.advanceTimersByTimeAsync(0)
 

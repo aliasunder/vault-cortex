@@ -52,6 +52,8 @@ import {
   type BodyTagParseResult,
 } from "./body-tag-parser.js"
 import * as queries from "./search-queries.js"
+import { retrieveSearchCandidates } from "./search-retrieval.js"
+import type { RetrieveSearchCandidates } from "./search-retrieval.js"
 import { prepareSearchStatements, registerSearchExtensions } from "./search-statements.js"
 import type { SearchRetrievalSettings } from "./search-statements.js"
 import { memoryRecall } from "./memory-recall.js"
@@ -768,6 +770,25 @@ const readDeepPartFileText = async (
   }
 }
 
+// ── Search reads ────────────────────────────────────────────────
+
+/** Runs a search's reads on the index's own connection, so they hold the calling thread until they
+ *  are done. */
+const createOwnConnectionRetrieve = (
+  db: Database.Database,
+  settings: SearchRetrievalSettings,
+): RetrieveSearchCandidates => {
+  const retrievalContext = {
+    db,
+    statements: prepareSearchStatements(db, settings),
+    ranking: settings.ranking,
+  }
+
+  return async (params) => {
+    return { ...retrieveSearchCandidates(retrievalContext, params), queueMs: 0 }
+  }
+}
+
 // ── Factory ─────────────────────────────────────────────────────
 
 /** All of the search index's tables live in one SQLite database file.
@@ -798,6 +819,11 @@ export const createSearchIndex = (
      *  every note when flipped. Omitted in production; the search-eval
      *  harness sets these to measure candidate values. */
     ranking?: queries.RankingTuning | undefined
+    /** How hybridSearch reads the index, for a server that reads it in a worker
+     *  (search-retrieval-host.ts). It must read the same database with this
+     *  index's settings. When omitted, a search reads on this index's own
+     *  connection, on the calling thread. */
+    retrieve?: RetrieveSearchCandidates | undefined
   },
   // Most of the factory's complexity comes from its feature-gated
   // `condition ? db.prepare(…) : null` statements, not from branching logic.
@@ -806,11 +832,6 @@ export const createSearchIndex = (
   const memoryDir = options?.memoryDir
   const fileToolsEnabled = options?.fileToolsEnabled ?? false
   const statusRegistry = options?.statusRegistry ?? DEFAULT_STATUS_REGISTRY
-  const retrievalSettings: SearchRetrievalSettings = {
-    fileToolsEnabled,
-    embeddingEnabled: Boolean(embedder),
-    ranking: options?.ranking,
-  }
   const db = new Database(dbPath)
 
   registerSearchExtensions(db)
@@ -3760,10 +3781,15 @@ export const createSearchIndex = (
 
   const queryContext: queries.SearchQueryContext = {
     db,
-    statements: prepareSearchStatements(db, retrievalSettings),
+    retrieve:
+      options?.retrieve ??
+      createOwnConnectionRetrieve(db, {
+        fileToolsEnabled,
+        embeddingEnabled: Boolean(embedder),
+        ranking: options?.ranking,
+      }),
     embedder,
     reranker,
-    ranking: retrievalSettings.ranking,
     // Null when no memory dir is configured — memoryRecall rejects with a
     // remediation message. KNN statements are additionally null without an embedder
     // (lexical-only recall).

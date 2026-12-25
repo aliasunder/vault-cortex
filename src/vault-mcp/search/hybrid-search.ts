@@ -8,7 +8,6 @@ import type { Reranker } from "./reranker.js"
 import { embedQueryForKnn } from "./embedder.js"
 import type { SearchResult, HybridSearchResult, SearchFilters } from "./search-index.js"
 import type { SearchQueryContext } from "./search-queries.js"
-import { retrieveSearchCandidates } from "./search-retrieval.js"
 
 /** The fewest results a search ranks for. At a smaller `limit` the search still ranks this many,
  *  then returns the first `limit` of them.
@@ -101,16 +100,19 @@ export const hybridSearch = async (
   const queryEmbedding = await embedQueryForKnn(context.embedder, query, logger)
   const embedMs = Math.round(performance.now() - embedStartMs)
 
-  const { candidates, searchMode, rerankTexts, warnings, counts, timings } =
-    retrieveSearchCandidates(context, {
-      query,
-      filters: params.filters,
-      rankingLimit: Math.max(userLimit, MIN_RANKING_LIMIT),
-      snippetTokens: params.snippet_tokens ?? 30,
-      includeLeadingCallout: params.include_leading_callout ?? false,
-      queryEmbedding,
-      needsRerankTexts: Boolean(context.reranker),
-    })
+  const { candidates, searchMode, rerankTexts, warnings, counts, timings, queueMs } =
+    await context.retrieve(
+      {
+        query,
+        filters: params.filters,
+        rankingLimit: Math.max(userLimit, MIN_RANKING_LIMIT),
+        snippetTokens: params.snippet_tokens ?? 30,
+        includeLeadingCallout: params.include_leading_callout ?? false,
+        queryEmbedding,
+        needsRerankTexts: Boolean(context.reranker),
+      },
+      logger,
+    )
 
   for (const { message, error } of warnings) logger.warn(message, { error })
 
@@ -134,6 +136,7 @@ export const hybridSearch = async (
     ...counts,
     returnedResults: results.length,
     embedMs,
+    queueMs,
     ...timings,
     rerankMs,
   })

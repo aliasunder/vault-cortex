@@ -3306,6 +3306,7 @@ describe("hybridSearch — files found only in their deep parts", () => {
       mergedResults: 3,
       returnedResults: 2,
       embedMs: anyDuration,
+      queueMs: 0,
       noteKeywordMs: anyDuration,
       fileKeywordMs: anyDuration,
       noteVectorMs: anyDuration,

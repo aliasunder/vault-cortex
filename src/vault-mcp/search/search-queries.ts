@@ -31,7 +31,7 @@ import {
   EXACT_NAME_MATCH_SQL,
   toNameLookupText,
 } from "./search-helpers.js"
-import type { SearchStatements } from "./search-statements.js"
+import type { RetrieveSearchCandidates } from "./search-retrieval.js"
 import { stripTrailingSlashes } from "../../utils/strip-trailing-slashes.js"
 import type {
   SearchResult,
@@ -71,7 +71,9 @@ export type MemoryEntryVectorHitRow = MemoryEntryRow & { distance: number }
 
 /** Overrides for hybridSearch's ranking constants (file-leg RRF weight,
  *  reranker kind prefix) and the index-time chunk metadata enrichment.
- *  A missing field keeps that shipped default. */
+ *  A missing field keeps that shipped default. The search eval
+ *  (scripts/search-eval.ts, `npm run eval:search`) sets them to measure
+ *  candidate values against the judgment set. */
 export type RankingTuning = {
   readonly fileLegWeight?: number | undefined
   readonly rerankKindPrefix?: boolean | undefined
@@ -83,24 +85,20 @@ export type RankingTuning = {
 }
 
 /** Everything a read-side query needs from the search index, handed to it
- *  as its first argument: the open database, the prepared statements the
- *  index compiled once at startup, and the optional ML models (embedder,
- *  reranker). `createSearchIndex` builds one of these in its closure and
- *  binds it into every exported query function, so the query modules stay
- *  plain functions with no state of their own. Each optional group is
- *  `null` when its feature is off, and each query degrades accordingly. */
+ *  as its first argument: the open database, how a hybrid search reads it,
+ *  the memory statements the index compiled once at startup, and the
+ *  optional ML models (embedder, reranker). `createSearchIndex` builds one of
+ *  these in its closure and binds it into every exported query function, so
+ *  the query modules stay plain functions with no state of their own. */
 export type SearchQueryContext = {
   /** Carries the fold_tag and property_value_text SQL functions that
    *  registerSearchExtensions (search-statements.ts) adds. */
   readonly db: Database.Database
-  readonly statements: SearchStatements
+  /** Runs hybridSearch's database reads: in the server's search worker, or on
+   *  `db` for an index created without one. */
+  readonly retrieve: RetrieveSearchCandidates
   readonly embedder: Embedder | undefined
   readonly reranker: Reranker | undefined
-  /** Ranking tuning for hybridSearch — undefined means the shipped
-   *  defaults in search-retrieval.ts. Set by the search eval
-   *  (scripts/search-eval.ts, `npm run eval:search`) to measure candidate
-   *  values against the judgment set. */
-  readonly ranking?: RankingTuning | undefined
   /** Null when no memory dir is configured. Both KNN statements are null
    *  without an embedder — recall degrades to its lexical leg. */
   readonly memory: {

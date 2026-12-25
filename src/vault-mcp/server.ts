@@ -11,6 +11,10 @@ import {
   type BodyTagParser,
 } from "./search/body-tag-parser.js"
 import { createSearchModels } from "./search/search-models.js"
+import {
+  createSearchRetrievalHost,
+  type SearchRetrievalHost,
+} from "./search/search-retrieval-host.js"
 import { createMemoryStore } from "./vault-operations/memory-store.js"
 import { createPdfExtractor, type PdfExtractor } from "./vault-operations/pdf-extractor.js"
 import { readTaskFormatConfig } from "./vault-operations/task-format-config.js"
@@ -45,6 +49,7 @@ type ShutdownResources = {
   httpServer: { close: (callback: () => void) => void }
   bodyTagParser: Pick<BodyTagParser, "close">
   pdfExtractor: Pick<PdfExtractor, "close">
+  searchRetrievalHost: Pick<SearchRetrievalHost, "close">
   forceExitMs?: number
 }
 
@@ -54,8 +59,10 @@ type ShutdownResources = {
  * - The PDF extractor and the body-tag parser close as the drain starts.
  * - `httpServer.close()` stops accepting new connections and waits for every
  *   open one to end.
- * - The process exits once all three finish: with 0 when each succeeded, and
- *   with 1 after any failure.
+ * - The search worker closes only after that drain, so a search that is
+ *   running or queued when the signal arrives is still answered.
+ * - The process exits once all of these finish: with 0 when each succeeded,
+ *   and with 1 after any failure.
  * - The fallback forces exit if a connection hangs the drain longer than
  *   `forceExitMs`.
  */
@@ -63,6 +70,7 @@ export const createShutdownHandler = ({
   httpServer,
   bodyTagParser,
   pdfExtractor,
+  searchRetrievalHost,
   forceExitMs = 10_000,
 }: ShutdownResources): (() => void) => {
   return (): void => {
@@ -72,8 +80,17 @@ export const createShutdownHandler = ({
     const extractionClosed = pdfExtractor.close()
     const parserClosed = bodyTagParser.close()
     const drained = new Promise<void>((resolveDrain) => httpServer.close(resolveDrain))
+    const closeSearchAfterDrain = async (): Promise<void> => {
+      await drained
+      await searchRetrievalHost.close()
+    }
+    const searchClosed = closeSearchAfterDrain()
     const finishShutdown = async (): Promise<void> => {
-      const cleanupResults = await Promise.allSettled([extractionClosed, parserClosed, drained])
+      const cleanupResults = await Promise.allSettled([
+        extractionClosed,
+        parserClosed,
+        searchClosed,
+      ])
       const failedCleanups = cleanupResults.filter((result) => result.status === "rejected")
 
       for (const failedCleanup of failedCleanups) {
@@ -226,10 +243,20 @@ export const startServer = async (): Promise<void> => {
   // The status registry is captured at boot so listings and writes classify
   // with one map; format and date toggles are read live per task write.
   const { statusRegistry } = await readTaskFormatConfig(vaultPath, logger)
+  // Its worker starts at the first search, which the server takes only after the rebuild, so the
+  // database and its tables exist by then. It lives until the shutdown handler closes it.
+  const searchRetrievalHost = createSearchRetrievalHost({
+    indexDbPath: searchDbPath,
+    settings: {
+      fileToolsEnabled: config.fileToolsEnabled,
+      embeddingEnabled: Boolean(embedder),
+    },
+  })
   const search = createSearchIndex(searchDbPath, embedder, reranker, {
     memoryDir: config.memoryEnabled ? config.memoryDir : undefined,
     fileToolsEnabled: config.fileToolsEnabled,
     statusRegistry,
+    retrieve: searchRetrievalHost.retrieve,
   })
 
   // Before the watcher starts, so its template writes are not held and re-read.
@@ -239,10 +266,14 @@ export const startServer = async (): Promise<void> => {
   const bodyTagParser = createBodyTagParser({ timeoutMs: BODY_TAG_PARSE_TIMEOUT_MS })
   const pdfExtractor = createPdfExtractor({ vaultPath, maxFileBytes: config.maxFileBytes })
 
-  // Startup failure and a bind failure both leave the PDF child process and the body-tag worker
-  // thread to close.
+  // Startup failure and a bind failure both leave the PDF child process and the worker threads to
+  // close.
   const closeStartupResources = async (): Promise<void> => {
-    const cleanupResults = await Promise.allSettled([pdfExtractor.close(), bodyTagParser.close()])
+    const cleanupResults = await Promise.allSettled([
+      pdfExtractor.close(),
+      bodyTagParser.close(),
+      searchRetrievalHost.close(),
+    ])
 
     for (const cleanupResult of cleanupResults) {
       if (cleanupResult.status === "rejected") {
@@ -280,6 +311,7 @@ export const startServer = async (): Promise<void> => {
       },
       bodyTagParser,
       pdfExtractor,
+      searchRetrievalHost,
     }),
   )
 
