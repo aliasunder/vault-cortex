@@ -1133,6 +1133,12 @@ describe("patchNote — append below a code block that is not closed", () => {
       content: "---\ntext\n```sh\nnpm ci",
       written: "---\na: 1\n---\ntext\n```sh\nnpm ci\n",
     },
+    {
+      label: "a fence in the content's properties block is no code block",
+      note: "",
+      content: "---\nnote: |\n  ```\n---\n```\nnpm ci\n```",
+      written: "---\nnote: |\n  ```\n---\n```\nnpm ci\n```\n",
+    },
   ])("reports nothing when $label", async ({ note, content, written }) => {
     await writeTestNote("log.md", note)
 
@@ -2150,6 +2156,7 @@ describe("patchNote — what ends a section below the content", () => {
         "# Note\n\n## Log\nold\n\n## Next\n```sh\nnpm ci\n```\n\n## Next\nkeep\n\n## Last\nkeep too\n",
     },
     {
+      // The `---` under Title closes the block, so Title is inside it and Next is not.
       label: "a body prepend with an open properties block",
       note: "# Title\n---\n## Next\nkeep\n",
       request: { operation: "prepend" } as const,
@@ -2159,6 +2166,7 @@ describe("patchNote — what ends a section below the content", () => {
       written: "---\ntags: [a]\n---\n\n# Title\n---\n## Next\nkeep\n",
     },
     {
+      // The first fence is part of the property, so the fence below the block opens code.
       label: "code left open below a property that holds a fence",
       note: "## Next\nkeep\n",
       request: { operation: "prepend" } as const,

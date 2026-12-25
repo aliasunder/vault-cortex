@@ -318,7 +318,7 @@ const LINE_EDIT_TOOLS = [
  *  reads that line as text and the closing fence as an opening one. */
 const describeSectionEndRemedy = (isToolEnabled: (name: ToolName) => boolean): string => {
   const contentStep =
-    "In the content, close every properties block, code block, %% comment and $$ formula, start no code fence on a list marker's line, and put a longer fence around a block that holds one."
+    "In the content, close every properties block (a --- line at the top of the note opens one), code block, %% comment and $$ formula, start no code fence on a list marker's line, and put a longer fence around a block that holds one."
   const lineEditTools = LINE_EDIT_TOOLS.filter(isToolEnabled)
 
   if (lineEditTools.length === 0) return contentStep

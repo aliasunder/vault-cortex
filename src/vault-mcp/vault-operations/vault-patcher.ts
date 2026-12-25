@@ -119,13 +119,14 @@ const findAppendLine = (lines: readonly string[], bodyEndLine: number): number =
  *  - No other operation is checked. The others write at a heading or at the top
  *    of the body, where only a quoted block can still be open. */
 const isAppendReadAsCode = (params: {
-  updatedLines: readonly string[]
-  contentLines: readonly string[]
+  linesOnNextRead: readonly string[]
   contentStartLine: number
+  contentLineCount: number
 }): boolean => {
-  const { updatedLines, contentLines, contentStartLine } = params
+  const { linesOnNextRead, contentStartLine, contentLineCount } = params
+  const contentLines = linesOnNextRead.slice(contentStartLine, contentStartLine + contentLineCount)
   const kindsAlone = findLineKinds(contentLines)
-  const kindsInNote = findLineKinds(updatedLines)
+  const kindsInNote = findLineKinds(linesOnNextRead)
 
   return contentLines.some((contentLine, offset) => {
     return (
@@ -160,21 +161,22 @@ const findSectionEnds = (lines: readonly string[]): SectionEnd[] => {
 }
 
 /** Refuses a patch after which a heading below it would no longer be read as a
- *  heading, or the comment that ends the note as that comment. That happens when
- *  the content leaves a code block or a comment open.
+ *  heading, or the comment that ends the note as that comment. That happens, for
+ *  example, when the content leaves a properties block, a code block or a comment
+ *  open.
  *  - `firstLineBelow` is the first line the patch keeps below its content. The
  *    headings a `replace` drops are above that line, so they are not checked.
  *  - A heading above the content is not checked either, nor is a trailing
  *    comment that an append to the body goes below. */
 const assertSectionEndsBelowKept = (params: {
   lines: readonly string[]
-  updatedLines: readonly string[]
+  linesOnNextRead: readonly string[]
   firstLineBelow: number
 }): void => {
-  const { lines, updatedLines, firstLineBelow } = params
-  const lineShift = updatedLines.length - lines.length
+  const { lines, linesOnNextRead, firstLineBelow } = params
+  const lineShift = linesOnNextRead.length - lines.length
   const updatedSectionEndLines = new Set(
-    findSectionEnds(updatedLines).map((sectionEnd) => sectionEnd.line),
+    findSectionEnds(linesOnNextRead).map((sectionEnd) => sectionEnd.line),
   )
 
   // The patch moves the lines below the content and keeps their text, so a line
@@ -202,12 +204,11 @@ const findLinesOnNextRead = (params: {
   updatedLines: readonly string[]
 }): string[] => {
   const { textBeforeBody, updatedLines } = params
-  const savedText = updatedLines.join("\n")
-  const bodyOnNextRead = textBeforeBody ? savedText : splitNoteKeepingBlock(savedText).body
-  const linesOnNextRead = splitIntoLines(bodyOnNextRead)
-  const blockLineCount = updatedLines.length - linesOnNextRead.length
+  const savedText = `${textBeforeBody}${updatedLines.join("\n")}`
+  const bodyLines = splitIntoLines(splitNoteKeepingBlock(savedText).body)
+  const newBlockLineCount = updatedLines.length - bodyLines.length
 
-  return [...updatedLines.slice(0, blockLineCount).map(() => ""), ...linesOnNextRead]
+  return [...Array.from({ length: newBlockLineCount }, () => ""), ...bodyLines]
 }
 
 /** Where a patch puts its content: the line it starts on, and how many of the
@@ -684,15 +685,15 @@ const patchNote = async (
       updatedLines,
     })
 
-    assertSectionEndsBelowKept({
-      lines: note.lines,
-      updatedLines: linesOnNextRead,
-      firstLineBelow,
-    })
+    assertSectionEndsBelowKept({ lines: note.lines, linesOnNextRead, firstLineBelow })
 
     const appendReadAsCode =
       operation === "append" &&
-      isAppendReadAsCode({ updatedLines: linesOnNextRead, contentLines, contentStartLine })
+      isAppendReadAsCode({
+        linesOnNextRead,
+        contentStartLine,
+        contentLineCount: contentLines.length,
+      })
 
     const afterBytes = await writePatchedNote(
       { fullPath: note.fullPath, textBeforeBody: note.textBeforeBody, lines: updatedLines },

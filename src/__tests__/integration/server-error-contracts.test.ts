@@ -1979,7 +1979,7 @@ describe("a section edit that leaves a code block open", () => {
 
     expect(result).toEqual(
       toolErrorResult(
-        `[Error]: nothing was written: with this content, ${lostEnd} would no longer be read as one. In the content, close every properties block, code block, %% comment and $$ formula, start no code fence on a list marker's line, and put a longer fence around a block that holds one. If the content already does that, or the change is intended, edit the lines with vault_insert_at_anchor or vault_replace_in_note.`,
+        `[Error]: nothing was written: with this content, ${lostEnd} would no longer be read as one. In the content, close every properties block (a --- line at the top of the note opens one), code block, %% comment and $$ formula, start no code fence on a list marker's line, and put a longer fence around a block that holds one. If the content already does that, or the change is intended, edit the lines with vault_insert_at_anchor or vault_replace_in_note.`,
       ),
     )
     expect(await readFile(fullPath, "utf8")).toBe(original)
