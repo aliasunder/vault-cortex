@@ -1072,6 +1072,24 @@ describe("patchNote — append below a code block that is not closed", () => {
     expect(await readTestNote("log.md")).toBe(`## Log\n${OPEN_BLOCK}- [ ] Task\n`)
   })
 
+  it("reads a line that ends in two returns as the next read of the note does", async () => {
+    // The next read finds a bullet in the first line, so the comment's line and
+    // the first fence are in its list item and the second fence opens a block.
+    await writeTestNote("log.md", "-\r\r\n  %%\n")
+
+    const result = await patchNote(
+      { vaultPath: vault, path: "log.md", operation: "append", content: "  ```\n```\ntext" },
+      logger,
+    )
+
+    expect(result).toEqual({
+      message: "Applied append to log.md → file body",
+      displacedLeadingContent: null,
+      appendReadAsCode: true,
+    })
+    expect(await readTestNote("log.md")).toBe("-\r\n  %%\n  ```\n```\ntext\n")
+  })
+
   it.each([
     {
       label: "the note's block is closed",
@@ -2263,6 +2281,12 @@ describe("patchNote — what ends a section below the content", () => {
       note: THREE_SECTIONS,
       request: { operation: "append", heading: "Log", content: "> ```sh\n> npm ci\n" },
       written: "# Note\n\n## Log\nold\n\n> ```sh\n> npm ci\n\n## Next\nkeep\n\n## Last\nkeep too\n",
+    },
+    {
+      label: "a formula left open above a heading",
+      note: THREE_SECTIONS,
+      request: { operation: "append", heading: "Log", content: "$$\nx = 1\n" },
+      written: "# Note\n\n## Log\nold\n\n$$\nx = 1\n\n## Next\nkeep\n\n## Last\nkeep too\n",
     },
     {
       label: "text right above an underlined heading",

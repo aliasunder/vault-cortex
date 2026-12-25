@@ -304,8 +304,9 @@ const describeOverwriteRepair = (isToolEnabled: (name: ToolName) => boolean): st
 const OPENING_BLOCK_REMEDY =
   "To write it, give the note at least one property, put a line of text above the --- lines, or remove those lines."
 
-/** The tools a refused section patch points to. One adds lines and the other
- *  changes text, and neither checks the headings below the edit. */
+/** The tools a refused section patch points to. `vault_insert_at_anchor` adds
+ *  lines and `vault_replace_in_note` changes text. Neither tool checks the
+ *  headings below the edit. */
 const LINE_EDIT_TOOLS = [
   "vault_insert_at_anchor",
   "vault_replace_in_note",

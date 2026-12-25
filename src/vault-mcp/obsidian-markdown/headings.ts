@@ -136,6 +136,7 @@ export const findTrailingCommentStart = (lines: readonly string[]): number | nul
     const startsBlock = !isInQuoteOrList && isCommentLine && !DEEP_INDENT.test(line)
     trailingBlockStart = startsBlock ? lineIndex : null
   }
+
   return trailingBlockStart
 }
 

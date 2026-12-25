@@ -1949,12 +1949,12 @@ describe("writes that would be inside a code block", () => {
   })
 })
 
-// ── Headings below a section edit ────────────────────────────
+// ── What ends a section below an edit ────────────────────────
 
 describe("a section edit that leaves a code block open", () => {
   it.each([
     {
-      label: "a heading below",
+      label: "a later heading",
       original: "## Log\nold\n\n## Next\nkeep\n",
       lostEnd: 'the heading "## Next"',
     },

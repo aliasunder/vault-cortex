@@ -160,8 +160,8 @@ const findSectionEnds = (lines: readonly string[]): SectionEnd[] => {
 }
 
 /** Refuses a patch after which a heading below it would no longer be read as a
- *  heading, or the comment that ends the note as that comment. Content that
- *  leaves a code block or a comment open does that.
+ *  heading, or the comment that ends the note as that comment. That happens when
+ *  the content leaves a code block or a comment open.
  *  - `firstLineBelow` is the first line the patch keeps below its content. The
  *    headings a `replace` drops are above that line, so they are not checked.
  *  - A heading above the content is not checked either, nor is a trailing
@@ -173,7 +173,7 @@ const assertSectionEndsBelowKept = (params: {
 }): void => {
   const { lines, updatedLines, firstLineBelow } = params
   const lineShift = updatedLines.length - lines.length
-  const updatedEndLines = new Set(
+  const updatedSectionEndLines = new Set(
     findSectionEnds(updatedLines).map((sectionEnd) => sectionEnd.line),
   )
 
@@ -181,7 +181,7 @@ const assertSectionEndsBelowKept = (params: {
   // that still ends a section is the same heading or comment as before.
   const lostEnd = findSectionEnds(lines).find((sectionEnd) => {
     const isBelowContent = sectionEnd.line >= firstLineBelow
-    const stillEndsSection = updatedEndLines.has(sectionEnd.line + lineShift)
+    const stillEndsSection = updatedSectionEndLines.has(sectionEnd.line + lineShift)
 
     return isBelowContent && !stillEndsSection
   })
@@ -661,16 +661,19 @@ const patchNote = async (
       ...note.lines.slice(firstLineBelow),
     ]
 
+    // A `\r\r\n` break leaves a `\r` at the end of its line, which the next read of
+    // the note drops. Splitting again gives both checks below the lines as read.
+    const linesOnNextRead = splitIntoLines(updatedLines.join("\n"))
+
     assertSectionEndsBelowKept({
       lines: note.lines,
-      // A `\r\r\n` in the content leaves a `\r` at the end of its line, which the
-      // next read of the note drops. Splitting again checks the lines as read.
-      updatedLines: splitIntoLines(updatedLines.join("\n")),
+      updatedLines: linesOnNextRead,
       firstLineBelow,
     })
 
     const appendReadAsCode =
-      operation === "append" && isAppendReadAsCode({ updatedLines, contentLines, contentStartLine })
+      operation === "append" &&
+      isAppendReadAsCode({ updatedLines: linesOnNextRead, contentLines, contentStartLine })
 
     const afterBytes = await writePatchedNote(
       { fullPath: note.fullPath, textBeforeBody: note.textBeforeBody, lines: updatedLines },
