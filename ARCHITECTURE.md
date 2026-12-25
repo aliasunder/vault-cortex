@@ -701,6 +701,7 @@ better-sqlite3 reads on the thread that calls it, so a search over a large index
 - **One state of the index:** a search's reads share one read transaction, so a write that commits during them is wholly absent from its results.
 - **One search at a time:** the others wait for the running one. The `hybrid search` log line gives that wait (`queueMs`) and the time each stage took.
 - **Failure:** a worker that stops fails the search it was serving, and the next search starts another. A search never reads on the main thread instead.
+- **Shutdown:** the worker closes only after in-flight requests have drained, so a running search is still answered.
 - **Limit:** the index queries of every other tool, `vault_memory_recall` included, run on the main thread.
 
 ### Indexing
@@ -834,7 +835,7 @@ flowchart TD
 | `search-row-text.ts`                                     | A file's text for search: which reader supplies it, how much the search row keeps and the parts of the rest, for the startup rebuild and the file watcher alike                                                                                                        |
 | `pdf-later-pages.ts`                                     | The pages a long PDF's first read left out: reads them and stores their text as deep parts, for the startup rebuild and the file watcher alike                                                                                                                         |
 | `search-queries.ts`                                      | The read queries other than hybrid search and memory recall (keyword search, tags, properties, tasks, links, orphans, vault stats), the `SearchQueryContext` type, and the shared note-filter SQL (`buildNoteFilterSql`)                                               |
-| `hybrid-search.ts`                                       | `hybridSearch`: embeds the query, has the index read, reranks the candidates and logs the search                                                                                                                                                                       |
+| `hybrid-search.ts`                                       | `hybridSearch`: embeds the query, gets the candidates from `retrieveSearchCandidates`, reranks them and logs the search                                                                                                                                                |
 | `search-retrieval.ts`                                    | `retrieveSearchCandidates`: every database read of one hybrid search (the four retrieval legs, RRF fusion, the reranker's texts), with the FTS-only fallback                                                                                                           |
 | `search-statements.ts`                                   | The statements and SQL functions a hybrid search reads with, for any connection to the index                                                                                                                                                                           |
 | `search-retrieval-host.ts`, `search-retrieval-worker.ts` | The search worker thread, which runs `retrieveSearchCandidates` on a read-only connection, one search at a time                                                                                                                                                        |
@@ -1480,8 +1481,7 @@ Docker hardening, and durability seatbelts above.
   only a newly created file can be seen empty, for an instant.
 - **Graceful shutdown** (`server.ts`): the SIGTERM handler drains in-flight
   requests with a 10-second force-exit fallback, so a write is never
-  interrupted mid-rename. The [search worker](#search-worker) closes only
-  after the drain, so a running search is still answered.
+  interrupted mid-rename.
 - **Per-file mutex** (`utils/file-write-lock.ts`): three modes sharing one
   lock map. `withFileLock` (serializing) queues writes behind the
   previous write on the same path — used by memory-store where
