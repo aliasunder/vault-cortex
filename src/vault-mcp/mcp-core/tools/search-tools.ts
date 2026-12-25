@@ -53,7 +53,7 @@ const describeNoteMetadataResult = (tagsFieldsText: string): string => {
     "related ([] when missing)",
     'folder (top-level, "" at the root)',
     "type (null when missing or not text)",
-    "created (null when missing or not an ISO date; a space may replace the T)",
+    "created (null when missing or not an ISO date)",
     "modified (ISO 8601 file time)",
     "bytes (on-disk size)",
   ].join(", ")
