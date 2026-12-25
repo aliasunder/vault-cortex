@@ -1342,8 +1342,8 @@ or merging such a PR, read
 [CONTRIBUTING.md → Upgrading pinned dependencies](./CONTRIBUTING.md#upgrading-pinned-dependencies)
 and run that package's re-verification first.
 
-On any edit of this code in `src/vault-mcp/obsidian-markdown/`, not only an
-upgrade, NEVER open, read or copy Obsidian's app code (`worker.js`, `app.js`):
+NEVER open, read or copy Obsidian's app code (`worker.js`, `app.js`) on any
+edit, not only an upgrade, of this code in `src/vault-mcp/obsidian-markdown/`:
 
 - `obsidian-remark-parser.ts`, `body-tags.ts` and `remark-ports/`
 - the markdown link grammar and destination encoder in `links.ts`

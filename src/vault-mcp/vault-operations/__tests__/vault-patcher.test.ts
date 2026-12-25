@@ -1259,6 +1259,21 @@ describe("patchNote — text that only looks like a setext heading", () => {
     expect(await readTestNote("stray.md")).toBe("## A\nnew\n\nB\n---\nkeep me\n\n$$\nx\n$$\n")
   })
 
+  it("keeps the setext section below whose title starts with a space and a tab", async () => {
+    await writeTestNote("plan.md", "## Meeting\nold\n\n \tBudget\n---\nkeep me\n")
+    await patchNote(
+      {
+        vaultPath: vault,
+        path: "plan.md",
+        operation: "replace",
+        content: "new\n",
+        heading: "Meeting",
+      },
+      logger,
+    )
+    expect(await readTestNote("plan.md")).toBe("## Meeting\nnew\n\n \tBudget\n---\nkeep me\n")
+  })
+
   it("keeps the setext section below when the one above it is replaced twice", async () => {
     await writeTestNote("plan.md", "Status\n------\nold\n\nBudget\n------\nkeep me\n")
     for (const content of ["Done.", "Done again."]) {

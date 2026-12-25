@@ -511,7 +511,8 @@ release:
       because they differ on purpose:
       - a comment row: fix `advanceLineState` in `lines.ts`;
       - a heading row: fix `headings.ts`, or the `$$` rules in `lines.ts`. Body
-        tags use those `$$` rules too, so run step 3 again after changing one.
+        tags use those `$$` rules too, so after changing one, run the body-tag
+        checks in the main list's step 3 again.
 
 For a one-off question, `npm run oracle:body-tags -- <dir>/worker.js <inputs.json>`
 prints Obsidian's raw tags, listed names, stored links, headings and task

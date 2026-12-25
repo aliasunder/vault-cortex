@@ -84,19 +84,24 @@ const holdsOnlyComments = (line: string): boolean => {
   return line.trim() !== "" && line.replace(INLINE_COMMENT, "").trim() === ""
 }
 
-/** Matches a line that holds a run of two or more `$` and nothing else, which
- *  opens or closes a `$$` math block. */
+/** Matches a line that holds nothing but a run of two or more `$`, after at most
+ *  three spaces. Such a line opens or closes a `$$` math block. */
 const BARE_MATH_DELIMITER = /^ {0,3}\$\$+[ \t]*$/
 
+/** Matches the start of a line that Obsidian never reads as a setext heading's
+ *  text: four spaces or a tab. DEEP_INDENT also matches one to three spaces and
+ *  then a tab, and there Obsidian does read the heading. */
+const CODE_INDENT = /^(?: {4}|\t)/
+
 /** Whether a line outside fenced code and comments can be a setext heading's text,
- *  which only paragraph text can be. A line indented by four or more columns is
- *  code, or part of the paragraph or list item above it. A line that is only a
+ *  which only paragraph text can be. A line that starts with four spaces or a tab
+ *  is code, or part of the paragraph or list item above it. A line that is only a
  *  comment cannot be one either, unlike in Obsidian, so a private note right above
  *  a `---` rule does not become a heading. */
 const canBeSetextHeadingText = (line: string): boolean => {
   return (
     line.trim() !== "" &&
-    !DEEP_INDENT.test(line) &&
+    !CODE_INDENT.test(line) &&
     !BLOCK_LEVEL_LINE_REGEX.test(line.trimStart()) &&
     !isThematicBreak(line) &&
     !BARE_MATH_DELIMITER.test(line) &&

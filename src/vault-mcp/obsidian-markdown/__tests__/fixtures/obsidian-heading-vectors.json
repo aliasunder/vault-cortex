@@ -195,6 +195,21 @@
     "headings": ["## Title", "## Next"]
   },
   {
+    "label": "a rule right below text indented by a space and a tab",
+    "input": "Intro\n\n \tTitle\n---\n\n## Next\n",
+    "headings": ["## Title", "## Next"]
+  },
+  {
+    "label": "a rule right below text indented by three spaces and a tab",
+    "input": "Intro\n\n   \tTitle\n---\n\n## Next\n",
+    "headings": ["## Title", "## Next"]
+  },
+  {
+    "label": "a rule right below dollar signs indented by a space and a tab",
+    "input": "Intro\n\n \t$$\n---\n\n## Next\n",
+    "headings": ["## $$", "## Next"]
+  },
+  {
     "label": "a heading above a single hyphen, right below a formula",
     "input": "$$\nE\n=\nmc^2\n$$\nTitle\n-\n\n## Next\n",
     "headings": ["## Title", "## Next"]
