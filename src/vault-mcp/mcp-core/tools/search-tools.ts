@@ -28,8 +28,9 @@ import {
 } from "./tool-description-text.js"
 
 /** Backlinks cover every kind of vault file, as Obsidian's Backlinks pane does.
- *  The index stores full file names, so a note's name without ".md" would match
- *  nothing and read as a note with no backlinks. The extension check refuses it. */
+ *  The index stores full file names, so a note's name without ".md" matches
+ *  nothing and reads as a note with no backlinks. This check refuses such a name
+ *  unless it contains a dot ("Dr. Smith"). */
 const assertBacklinksPath = (path: string): void => {
   if (posix.extname(path)) return
   throw new Error(`path must end in a file extension, such as ".md" (received "${path}")`)
