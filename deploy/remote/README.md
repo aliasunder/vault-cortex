@@ -272,7 +272,8 @@ Once the tunnel is working, stop publishing port 8000 to the internet, as
 [Close port 8000](#hardening-recommended) describes. The tunnel runs on the
 same machine and reaches `localhost:8000`, so nothing else needs the port.
 Then set `TRUST_PROXY_HOPS=1`, which lets OAuth rate limiting tell clients
-apart (otherwise they all share the tunnel's budget). Set it only once the
+apart (otherwise they all share one budget, and hit **"Too many requests"** under
+[Troubleshooting](#troubleshooting) sooner). Set it only once the
 port is closed, because while the port stays open, anyone reaching it
 directly can write their own `X-Forwarded-For` header and pick their own
 rate-limit budget.
@@ -325,7 +326,8 @@ The proxy runs on the same machine and reaches `localhost:8000`. Then:
    open, anyone reaching it directly can write their own `X-Forwarded-For`
    header and pick their own rate-limit budget.
 2. Set `TRUST_PROXY_HOPS=1`, which lets OAuth rate limiting tell clients
-   apart (otherwise they all share the proxy's budget). It needs a proxy that
+   apart (otherwise they all share one budget, and hit **"Too many requests"**
+   under [Troubleshooting](#troubleshooting) sooner). It needs a proxy that
    adds the address each request came from to `X-Forwarded-For`. Caddy's
    `reverse_proxy` does; nginx does only with
    `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` in its
@@ -389,6 +391,9 @@ your password would cross the network unencrypted. Get a token as step 3 of
    and build the search index. The page follows the progress automatically.
    A vault of a few thousand notes takes two to three minutes; a large
    vault can take longer.
+
+If the page shows an error instead, see **The `/setup` page shows an error**
+under [Troubleshooting](#troubleshooting).
 
 Once the page shows your MCP URL, the server is live and ready to connect.
 
@@ -653,7 +658,18 @@ shows:
 ```
 
 It usually means `VAULT_NAME` was changed, or a second install is using the
-first one's volumes. Fix it one of these ways:
+first one's volumes. To see which vault's notes this install holds, list the
+files and folders at the top of its vault:
+
+```bash
+docker run --rm -v vault-cortex_vault_data:/vault \
+  --entrypoint ls ghcr.io/aliasunder/vault-cortex:remote /vault
+```
+
+With a single volume (`STORAGE_ROOT`), mount `vault-cortex_storage:/persist`
+instead and list `/persist/vault`.
+
+Then fix it one of these ways:
 
 - **`VAULT_NAME` is a mistake:** set it back and re-create the container. The
   **Changed `.env`?** note under [Restart](#restart) gives the command for
@@ -673,8 +689,8 @@ first one's volumes. Fix it one of these ways:
   [Render](../render/#troubleshooting) or
   [Railway](../railway/#troubleshooting) guide.
 - **You re-created the same vault in Obsidian**, the second log line ends
-  with "which is no longer in your account", and the notes on the server are
-  that vault's notes: remove only the old setup folder the log names, then
+  with "which is no longer in your account", and the command above lists that
+  vault's notes: remove only the old setup folder the log names, then
   start the container:
 
   ```bash
@@ -695,10 +711,10 @@ warning.
 
 An **ERROR** that "a Sync setup file here is not a valid setup" means the
 Sync client can't read the file the log names and would ignore it. That file
-may be another vault's setup, whose notes are in this install's vault. If the
-notes on the server are `VAULT_NAME`'s notes, remove the folder that holds
-the file with the command above, using that folder's name in place of
-`<old vault ID>`. Otherwise delete all of the install's volumes, as in the fix
+may be another vault's setup, whose notes are in this install's vault. List the
+vault with the `ls` command above. If it shows `VAULT_NAME`'s notes, remove the
+folder that holds the file with the `rm` command above, using that folder's name
+in place of `<old vault ID>`. Otherwise delete all of the install's volumes, as in the fix
 for syncing the new vault instead.
 
 An **ERROR** that "the Sync client could not read its own setup" means the
@@ -830,6 +846,11 @@ formats (`L`–`LLLL`, `LT`, `LTS`) are unsupported; a format that uses one
 makes `vault_get_daily_note` return an error, so change the format in
 Obsidian or set `DAILY_NOTES_FORMAT` to one without them.
 
+The server knows month and weekday names (`MMMM`, `MMM`, `dddd`, `ddd`) in
+English only. If your Obsidian runs in another language, use a format made of
+numbers, such as `YYYY-MM-DD`, or the server won't find daily notes whose names
+Obsidian wrote in that language.
+
 ## Configuration
 
 Only `MCP_AUTH_TOKEN`, `PUBLIC_URL`, and `VAULT_NAME` are required, and Render
@@ -870,7 +891,7 @@ documents each one except `STORAGE_ROOT`. Apply `.env` edits as the
 | `DAILY_NOTES_FORMAT`        | from `daily-notes.json`                                     | Sets the daily note filename format, with the same tokens as Obsidian's date format setting (see [Daily notes](#daily-notes)); `YYYY-MM-DD` when `daily-notes.json` hasn't reached the server                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `SYNC_CONFIGS`              | `core-plugin-data,community-plugin-data,app`                | Obsidian settings categories synced to the server, comma-separated (see [Daily notes](#daily-notes)). **Valid values:** `app`, `appearance`, `appearance-data`, `hotkey`, `core-plugin`, `core-plugin-data`, `community-plugin`, `community-plugin-data`; `none` syncs none                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `SYNC_MODE`                 | `bidirectional`                                             | Sync direction: `bidirectional`, `pull-only` (the server receives changes and never uploads any), or `mirror-remote` (the same, and Obsidian Sync also undoes any change made to the server's copy by hand). In both one-way modes, every tool that changes the vault is hidden, whatever `READONLY_MODE` says. An invalid value stops the container at boot                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `CONFLICT_STRATEGY`         | `merge`                                                     | Obsidian Sync conflict resolution: `merge` integrates changes automatically; `conflict` writes a separate conflict file                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `CONFLICT_STRATEGY`         | `merge`                                                     | Obsidian Sync conflict resolution: `merge` integrates changes automatically; `conflict` writes a separate conflict file. In two-way sync, a device holding an older copy of a note can still replace what the server just wrote. To get the server's version back, open the note's menu in Obsidian and choose **Open version history**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `SYNC_EXCLUDED_FOLDERS`     | _(empty)_                                                   | Folders to leave out of sync, comma-separated — the same list as Obsidian's Sync → Excluded folders. Empty excludes nothing                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `SYNC_FILE_TYPES`           | _(empty)_                                                   | Attachment types to sync, comma-separated — the same toggles as Obsidian's Sync → Selective sync. **Valid values:** `image`, `audio`, `video`, `pdf`, `unsupported`. **Empty (default):** `image,audio,video,pdf,unsupported`; a set value replaces the whole list. `unsupported` is Obsidian Sync's **Sync all other types**: the CSV, JSON, TXT, HTML, script and other UTF-8 files Vault Cortex reads and writes, plus archives and office files it stores but can't read; SVG syncs as `image`, and notes, canvases, and bases always sync. While this list includes `unsupported`, the server uploads these files in two-way sync, the ones an agent writes included. Other devices send and receive them only with **Sync all other types** turned on in their own Sync settings, so turn it on for every device that holds or should receive them. To stop syncing them, set `image,audio,video,pdf`; the copies already on the server stay. A value with an invalid entry is skipped whole, with a warning in the logs, and only `image,audio,video,pdf` sync |
 | `DEVICE_NAME`               | `vault-cortex`                                              | The device name that labels this container's changes in Obsidian's sync log                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -1036,6 +1057,41 @@ What the names do and don't do:
 
 ## Troubleshooting
 
+**The `/setup` page shows an error after signing in.** The page says what went
+wrong:
+
+- **Wrong email, password or two-factor code:** try again on the same page.
+- **"There is no vault named …":** `VAULT_NAME` doesn't match a vault in your
+  Obsidian account exactly (it is case-sensitive). The page lists the account's
+  vaults. Fix `VAULT_NAME` in `.env`.
+- **"… is end-to-end encrypted, and `VAULT_PASSWORD` is not set":** add the
+  vault's encryption password to `.env` as `VAULT_PASSWORD`.
+- **"Obsidian did not accept `VAULT_PASSWORD`":** the encryption password is
+  wrong. Fix `VAULT_PASSWORD` in `.env`.
+
+After an `.env` edit, re-create the container (see **Changed `.env`?** under
+[Restart](#restart)), then sign in on the page again.
+
+**"could not log in to Obsidian" in `docker logs`, and the container stops.**
+The server couldn't sign in with the `OBSIDIAN_AUTH_TOKEN` in your `.env`. Look
+at the lines just above:
+
+- **"HTTP Error 5xx" or a network error:** Obsidian's login service couldn't be
+  reached. The container retries on its own.
+- **A message from Obsidian, such as "Not logged in":** Obsidian rejected the
+  token. Get a new one as step 3 of **Manual setup** under [Setup](#setup)
+  shows, set it in `.env`, and re-create the container (see **Changed `.env`?**
+  under [Restart](#restart)).
+
+**"ob sync-setup failed" in `docker logs`, and the container stops.** The server
+signed in to Obsidian but couldn't open the vault. Fix these in `.env`, then
+re-create the container (see **Changed `.env`?** under [Restart](#restart)):
+
+- `VAULT_NAME` must match the vault's name in Obsidian exactly, upper and lower
+  case included.
+- `VAULT_PASSWORD` must be the vault's encryption password if it uses end-to-end
+  encryption.
+
 **"VAULT_NAME is not set" in `docker logs`, and the container stops.** The
 container needs your vault name to know which vault to sync. This guide's
 `docker-compose.yml` refuses to start without it, but `docker run` and
@@ -1167,6 +1223,19 @@ missing or extra character is the usual cause:
 - your own sign-in: `MCP_AUTH_TOKEN` from your `.env`;
 - a person who shares the vault: their secret, the part after the colon in their
   `MEMBER_SECRETS` entry.
+
+**"Too many requests, please try again later", or `too_many_requests`, while
+signing in.** The server accepts five sign-in requests a minute from one address.
+Wait a minute, then try again.
+
+If one person's sign-ins keep blocking another's, the server is counting everyone
+behind your tunnel, proxy or gateway as one address. To count each person
+separately, follow the end of your option's section, which closes port 8000 and
+then sets `TRUST_PROXY_HOPS=1`:
+[Cloudflare Tunnel](#cloudflare-tunnel-no-open-ports--free) or
+[Reverse proxy](#reverse-proxy-requires-a-domain). With API Gateway, everyone
+shares one address until the gateway is the only way to reach the server, as
+[its section](#api-gateway-aws--no-domain-needed) says.
 
 **Vault re-syncs from scratch (or the search index is empty) after switching
 between the CLI, Compose, and `docker run`.** Nothing is lost — your data is

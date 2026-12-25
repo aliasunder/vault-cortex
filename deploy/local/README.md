@@ -63,6 +63,12 @@ cp .env.example .env
 | `MCP_AUTH_TOKEN` | Generate with `openssl rand -hex 32`                                                                  |
 | `VAULT_PATH`     | Absolute path to your vault (e.g. `/Users/you/Documents/MyVault`). Must not contain `*`, `?`, or `[`. |
 
+Windows has no `openssl` by default. This command prints a token there instead:
+
+```bash
+docker run --rm --entrypoint node ghcr.io/aliasunder/vault-cortex:latest -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
 **4. Start the server:**
 
 ```bash
@@ -152,9 +158,29 @@ Claude Desktop talk to a local HTTP server:
 }
 ```
 
-On Windows, spaces inside `args` can be mangled — move the header value into
-an env var instead: `"--header", "Authorization:${AUTH_HEADER}"` with
-`"env": { "AUTH_HEADER": "Bearer <your MCP_AUTH_TOKEN>" }`.
+On Windows, spaces inside `args` can be mangled, so use this config instead. It
+keeps the header's value under `env`, and `Authorization:${AUTH_HEADER}` has no
+space:
+
+```json
+{
+  "mcpServers": {
+    "vault-cortex": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "http://localhost:8000/mcp",
+        "--header",
+        "Authorization:${AUTH_HEADER}"
+      ],
+      "env": {
+        "AUTH_HEADER": "Bearer <your MCP_AUTH_TOKEN>"
+      }
+    }
+  }
+}
+```
 
 ### Other OAuth clients (Cursor and most MCP clients)
 
@@ -322,6 +348,10 @@ docker rm -f vault-cortex && docker volume rm vault-cortex_mcp_data      # docke
 # Stop without removing (any setup method):
 docker stop vault-cortex
 ```
+
+**Deleted the volumes?** Each MCP client that signed in through the consent page
+has to sign in again. The first **"This sign-in can't continue"** entry under
+[Troubleshooting](#troubleshooting) has the steps for each client.
 
 **Set up with the CLI?** Start again any time with
 `npx vault-cortex@latest start` — your saved settings are reused
@@ -534,6 +564,11 @@ wins over `daily-notes.json`. Ordinals (`Do`, `Mo`, `DDDo`, `wo`), `dd`, `d`,
 `vault_get_daily_note` return an error, so change the format in Obsidian or
 set `DAILY_NOTES_FORMAT` to one without them.
 
+The server knows month and weekday names (`MMMM`, `MMM`, `dddd`, `ddd`) in
+English only. If your Obsidian runs in another language, use a format made of
+numbers, such as `YYYY-MM-DD`, or the server won't find daily notes whose names
+Obsidian wrote in that language.
+
 ## Configuration
 
 Only `MCP_AUTH_TOKEN` and `VAULT_PATH` are required. The table lists every optional setting, and
@@ -671,7 +706,8 @@ connect only while this computer is on.
 
 **Set up with Docker Compose or `docker run`?**
 
-1. Make a secret with `openssl rand -hex 32`, or, with Compose, run
+1. Make a secret with `openssl rand -hex 32` (on Windows, the command in step 3
+   of **Manual setup** under [Setup](#setup)), or, with Compose, run
    `npx vault-cortex@latest member add alex --dir .` from the Compose folder,
    which shows the entry to paste.
 2. List everyone on one line in your `.env`:
