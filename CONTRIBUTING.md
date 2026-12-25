@@ -507,11 +507,10 @@ release:
       row.
    2. Run
       `npx vitest run src/vault-mcp/obsidian-markdown/__tests__/headings.test.ts src/vault-mcp/obsidian-markdown/__tests__/tasks.test.ts`.
-   3. Fix the code until every row passes:
+   3. Leave the tests titled "unlike Obsidian" as they are, because they differ
+      on purpose. Fix the code until every row passes:
       - a comment row: fix `advanceLineState` in `lines.ts`;
       - a heading row: fix `headings.ts`, or `closesMathBlock` in `lines.ts`.
-   4. Leave the tests titled "unlike Obsidian" as they are: they differ on
-      purpose.
 
 For a one-off question, `npm run oracle:body-tags -- <dir>/worker.js <inputs.json>`
 prints Obsidian's raw tags, listed names, stored links, headings and task

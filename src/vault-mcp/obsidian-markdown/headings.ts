@@ -84,7 +84,8 @@ const holdsOnlyComments = (line: string): boolean => {
 }
 
 /** Matches a line that holds a run of two or more `$` and nothing else, which
- *  opens or closes a `$$` math block. */
+ *  opens or closes a `$$` math block. A formula in a list item can put any
+ *  indent before the run. */
 const BARE_MATH_DELIMITER = /^[ \t]*\$\$+[ \t]*$/
 
 /** Whether a line outside fenced code and comments can be a setext heading's text,
@@ -102,7 +103,7 @@ const canBeSetextHeadingText = (line: string): boolean => {
 }
 
 /** Matches a line with text after its first `%%`. */
-const TEXT_AFTER_DELIMITER = /%%\s*\S/
+const TEXT_AFTER_COMMENT_DELIMITER = /%%\s*\S/
 
 /**
  * Finds the exclusive end of the content above a trailing Obsidian comment
@@ -128,7 +129,7 @@ export const findEndBeforeTrailingComment = (lines: readonly string[]): number =
     if (continuesComment) {
       // Text after a closing `%%` on the same line is content below the block,
       // so a block that closes mid-line cannot be the trailing one.
-      const closesMidLine = !stateAfterLine.openComment && TEXT_AFTER_DELIMITER.test(line)
+      const closesMidLine = !stateAfterLine.openComment && TEXT_AFTER_COMMENT_DELIMITER.test(line)
 
       if (closesMidLine) trailingBlockStart = null
       continue

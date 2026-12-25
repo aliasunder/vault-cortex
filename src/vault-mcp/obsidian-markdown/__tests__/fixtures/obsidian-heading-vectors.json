@@ -155,6 +155,21 @@
     "headings": ["## Next"]
   },
   {
+    "label": "a rule right below a formula between longer runs of dollar signs",
+    "input": "$$$\nE = mc^2\n$$$\n---\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a rule right below a formula indented by a tab in a list",
+    "input": "- Energy\n\n\t$$\n\tE = mc^2\n\t$$\n---\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
+    "label": "a rule right below a formula's opening line with a tab after it",
+    "input": "$$\t\n---\nE\n$$\n\n## Next\n",
+    "headings": ["## Next"]
+  },
+  {
     "label": "a heading above a single hyphen, right below a formula",
     "input": "$$\nE\n=\nmc^2\n$$\nTitle\n-\n\n## Next\n",
     "headings": ["## Title", "## Next"]
