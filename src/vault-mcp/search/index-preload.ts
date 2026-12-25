@@ -4,17 +4,25 @@
  *  thread. While the index is only on disk, as after a host restart or after a Docker image pull
  *  pushes it out of memory, that read makes every client wait for the disk. */
 
-import { open, read } from "node:fs"
+import { open, readv } from "node:fs"
 import { promisify } from "node:util"
 import type { Logger } from "../../logger.js"
 import { describeError } from "../../utils/describe-error.js"
 
 const openFile = promisify(open)
-const readFromFile = promisify(read)
+const readIntoBuffers = promisify(readv)
 
-/** Large enough that a disk limited by reads per second serves the file quickly, and small enough
- *  for a host with little memory, because every read reuses the one buffer. */
+/** The memory the preload uses, since every read reuses the one buffer. Small enough for a host with
+ *  little memory. */
 const READ_BUFFER_BYTES = 1024 * 1024
+
+/** How many times each read call fills the buffer, which makes one call 64 MiB.
+ *  - Each call has to be started by the server's one thread, and the passes that index the vault
+ *    after startup keep that thread busy. With 1 MiB calls, the preload spends most of its time
+ *    waiting to start the next one.
+ *  - Ending the process waits for a call that is still running, so a call stays far shorter than the
+ *    whole file. */
+const BUFFER_FILLS_PER_READ = 64
 
 /** Reads the index file from start to end with asynchronous reads and drops the bytes. Never
  *  rejects: a failure is logged, and the first search then reads the index from disk itself. */
@@ -33,12 +41,14 @@ export const preloadIndexFile = async (
     //   one and throws an uncaught error when it is garbage-collected.
     const indexFileDescriptor = await openFile(indexDbPath, "r")
     const readBuffer = Buffer.allocUnsafe(READ_BUFFER_BYTES)
+    // The same buffer in every place, because the bytes are not used
+    const readTargets = Array.from({ length: BUFFER_FILLS_PER_READ }, () => readBuffer)
     // Both change with each read: the loop ends at the first read that returns nothing.
     let totalBytesRead = 0
     let lastBytesRead: number
 
     do {
-      const { bytesRead } = await readFromFile(indexFileDescriptor, { buffer: readBuffer })
+      const { bytesRead } = await readIntoBuffers(indexFileDescriptor, readTargets)
       lastBytesRead = bytesRead
       totalBytesRead += bytesRead
     } while (lastBytesRead > 0)

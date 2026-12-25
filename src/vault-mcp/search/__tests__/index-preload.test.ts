@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, rm, stat, truncate, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import Database from "better-sqlite3"
@@ -10,6 +10,17 @@ const createTempFolder = async (): Promise<string> => {
   const folder = await mkdtemp(join(tmpdir(), "index-preload-"))
   onTestFinished(() => rm(folder, { recursive: true, force: true }))
   return folder
+}
+
+/** Longer than two 64 MiB read calls, and not a multiple of one. */
+const LARGE_FILE_BYTES = 150_000_001
+
+/** A file of zeros that takes no disk space, because truncate only sets its length. */
+const createLargeFile = async (): Promise<string> => {
+  const path = join(await createTempFolder(), "search.db")
+  await writeFile(path, "")
+  await truncate(path, LARGE_FILE_BYTES)
+  return path
 }
 
 /** The locks this process holds on a file. Linux lists one lock per line in /proc/locks: a line
@@ -29,9 +40,8 @@ const readOwnFileLocks = async (path: string): Promise<string[]> => {
 }
 
 describe("preloadIndexFile", () => {
-  it("reads the whole file and logs its size, for a file longer than two read buffers", async () => {
-    const indexDbPath = join(await createTempFolder(), "search.db")
-    await writeFile(indexDbPath, Buffer.alloc(2_500_000))
+  it("reads the whole file and logs its size, for a file longer than two read calls", async () => {
+    const indexDbPath = await createLargeFile()
     const logCalls: LogCall[] = []
 
     await preloadIndexFile({ indexDbPath }, recordingLogger(logCalls))
@@ -40,9 +50,35 @@ describe("preloadIndexFile", () => {
       {
         level: "info",
         message: "search index preload complete",
-        data: { bytes: 2_500_000, durationMs: expect.any(Number) },
+        data: { bytes: LARGE_FILE_BYTES, durationMs: expect.any(Number) },
       },
     ])
+  })
+
+  it("needs few turns of a busy thread, as while the startup passes index the vault", async () => {
+    const indexDbPath = await createLargeFile()
+    const logCalls: LogCall[] = []
+    // Changed by the busy work below: how often it held the thread, and when it stops
+    let threadHolds = 0
+    let preloadEnded = false
+    const holdThreadAgain = (): void => {
+      if (preloadEnded) return
+      threadHolds += 1
+      const holdEnd = performance.now() + 20
+      while (performance.now() < holdEnd);
+      setImmediate(holdThreadAgain)
+    }
+    onTestFinished(() => {
+      preloadEnded = true
+    })
+    holdThreadAgain()
+
+    await preloadIndexFile({ indexDbPath }, recordingLogger(logCalls))
+    preloadEnded = true
+
+    expect(logCalls.map((logCall) => logCall.message)).toEqual(["search index preload complete"])
+    // Reads of 1 MiB would need at least one turn each, 143 in all
+    expect(threadHolds).toBeLessThan(70)
   })
 
   it("logs a warning and resolves when the file can't be opened", async () => {
