@@ -1929,7 +1929,7 @@ describe("FILE_TOOLS_ENABLED=false", () => {
   it("does not register file tools", () => {
     const disabledCalls = registerWithDisabledFileTools()
     const registeredNames = disabledCalls.map(([toolName]) => toolName)
-    expect(registeredNames.toSorted()).toEqual(EXPECTED_NON_FILE_TOOLS.toSorted())
+    expect(FILE_TOOLS.filter((toolName) => registeredNames.includes(toolName))).toEqual([])
   })
 
   it("registers exactly the non-file tools", () => {
@@ -2260,7 +2260,7 @@ describe("READONLY_MODE=true", () => {
   it("does not register mutating tools", () => {
     const readOnlyCalls = registerReadOnly()
     const registeredNames = readOnlyCalls.map(([toolName]) => toolName)
-    expect(registeredNames.toSorted()).toEqual(READ_ONLY_TOOLS.toSorted())
+    expect(MUTATING_TOOLS.filter((toolName) => registeredNames.includes(toolName))).toEqual([])
   })
 
   it(`registers exactly the ${READ_ONLY_TOOLS.length} read-only tools`, () => {
@@ -5441,8 +5441,7 @@ describe("flag-combination matrix", () => {
         approvedBy: undefined,
       })
       const registeredNames = registeredCalls.map(([toolName]) => toolName)
-      expect(new Set(registeredNames)).toEqual(computeEnabledToolNames(config))
-      expect(registeredNames).toHaveLength(computeEnabledToolNames(config).size)
+      expect(registeredNames.toSorted()).toEqual([...computeEnabledToolNames(config)].toSorted())
     },
   )
 })

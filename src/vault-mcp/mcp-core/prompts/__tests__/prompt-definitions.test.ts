@@ -87,9 +87,12 @@ describe("registerPrompts — genericness", () => {
 describe("MEMORY_ENABLED=false", () => {
   const disabledConfig = loadConfig({ MEMORY_ENABLED: "false" })
 
-  it("registers 2 prompts instead of 3", () => {
+  it("registers vault-orientation and daily-review but not memory-review", () => {
     const calls = captureRegistration(disabledConfig)
-    expect(calls).toHaveLength(2)
+    const registeredNames = calls.map((call) => call[0])
+    expect(registeredNames.toSorted()).toEqual(
+      [PROMPT_NAMES.VAULT_ORIENTATION, PROMPT_NAMES.DAILY_REVIEW].toSorted(),
+    )
   })
 })
 
