@@ -100,6 +100,11 @@ const describeDisplacedLeadingContent = ({
   return `${nestedSentence} To add a section above the first heading without pulling existing content into it, use operation "insert_before" with heading "${firstHeading.text}" (H${firstHeading.level}).`
 }
 
+/** Added to the reply of an append whose content is partly read as code. It names
+ *  the fence's indent for the reason INSIDE_CODE_BLOCK_ERROR_ENTRY gives. */
+const APPEND_READ_AS_CODE_ADVISORY =
+  "Part of the content is read as code, so no tool reads a heading or task there. If that is not intended, a code block above it is missing its closing fence: add the fence where that block's code ends, indented like the opening one."
+
 /** The properties vault_write_note gives a note it creates: the name of the
  *  member behind the call under AUTHOR_PROPERTY, when both are set. */
 const authorPropertyDefault = (params: {
@@ -701,7 +706,11 @@ Returns: Confirmation message — "Applied <operation> to <path> → <target>", 
           reqLogger.info("tool_result", {
             outcome: "patched",
             displaced: Boolean(result.displacedLeadingContent),
+            appendReadAsCode: result.appendReadAsCode,
           })
+          // Only an append sets appendReadAsCode, and only a prepend sets
+          // displacedLeadingContent, so at most one advisory applies.
+          if (result.appendReadAsCode) return `${result.message}. ${APPEND_READ_AS_CODE_ADVISORY}`
           if (!result.displacedLeadingContent) return result.message
           return `${result.message}. ${describeDisplacedLeadingContent(result.displacedLeadingContent)}`
         },

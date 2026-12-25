@@ -62,6 +62,13 @@ export const PATH_SAFETY_ERROR_ENTRY =
 export const CONTENT_CONTROL_CHARACTER_ERROR_ENTRY =
   "- content contains a control character — remove the character the message names"
 
+/** The Errors entry of a tool that adds an entry or a task, which no tool reads
+ *  inside a code block. The remedy names the fence's indent because the server
+ *  and Obsidian can read a fence indented unlike the opening one differently:
+ *  the server ends the block there, and Obsidian opens a new one. */
+export const INSIDE_CODE_BLOCK_ERROR_ENTRY =
+  "- written line would be inside a code block — close that block where its code ends, its fence indented like the opening one, then retry"
+
 /** The Errors entry of a tool whose path must name a markdown note. */
 export const NOTE_EXTENSION_ERROR_ENTRY = "- path must end in .md — add the extension"
 

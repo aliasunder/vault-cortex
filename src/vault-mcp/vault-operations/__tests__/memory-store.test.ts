@@ -1676,6 +1676,126 @@ describe("updateMemory auto-creation", () => {
   )
 })
 
+describe("updateMemory below a code block that is not closed", () => {
+  const OPEN_BLOCK = "```js\ncode\n"
+  const CLOSED_BLOCK = `${OPEN_BLOCK}\`\`\`\n`
+  const NEW_BULLET = "- **2026-05-15**: New entry"
+
+  /** A vault whose Notes memory file holds `content`. */
+  const createNotesVault = async (
+    content: string,
+  ): Promise<{ vaultPath: string; readNotes: () => Promise<string> }> => {
+    const vaultPath = await mkdtemp(join(tmpdir(), "open-code-block-"))
+    onTestFinished(() => rm(vaultPath, { recursive: true }))
+    const filePath = join(vaultPath, "About Me", "Notes.md")
+    await mkdir(join(vaultPath, "About Me"))
+    await writeFile(filePath, content, "utf8")
+    return { vaultPath, readNotes: () => readFile(filePath, "utf8") }
+  }
+
+  const placementsBelowBlock: ReadonlyArray<{
+    label: string
+    buildNotes: (block: string) => string
+    section: string
+    position?: "bottom"
+    outcomeWhenClosed: "appended" | "created-section"
+    notesWhenClosed: string
+  }> = [
+    {
+      label: "at the bottom of the section that holds the block",
+      buildNotes: (block) => `## Kept (newest first)\n- **2026-01-01**: Kept entry\n${block}`,
+      section: "Kept",
+      position: "bottom",
+      outcomeWhenClosed: "appended",
+      notesWhenClosed: `## Kept (newest first)\n- **2026-01-01**: Kept entry\n${CLOSED_BLOCK}\n${NEW_BULLET}\n`,
+    },
+    {
+      label: "in a section that holds the block and no entry",
+      buildNotes: (block) => `## Kept (newest first)\n${block}`,
+      section: "Kept",
+      outcomeWhenClosed: "appended",
+      notesWhenClosed: `## Kept (newest first)\n${CLOSED_BLOCK}\n${NEW_BULLET}\n`,
+    },
+    {
+      label: "in a new section",
+      buildNotes: (block) => `## Kept (newest first)\n- **2026-01-01**: Kept entry\n${block}`,
+      section: "Added",
+      outcomeWhenClosed: "created-section",
+      notesWhenClosed: `## Kept (newest first)\n- **2026-01-01**: Kept entry\n${CLOSED_BLOCK}\n## Added (newest first)\n${NEW_BULLET}\n`,
+    },
+    {
+      label: "in an existing section below the block",
+      buildNotes: (block) => {
+        return `## Kept (newest first)\n${block}\n## Later (newest first)\n- **2026-01-02**: Later entry\n`
+      },
+      section: "Later",
+      outcomeWhenClosed: "appended",
+      notesWhenClosed: `## Kept (newest first)\n${CLOSED_BLOCK}\n## Later (newest first)\n${NEW_BULLET}\n- **2026-01-02**: Later entry\n`,
+    },
+  ]
+
+  it.each(placementsBelowBlock)(
+    "refuses an entry $label, on a repeat too",
+    async ({ buildNotes, section, position }) => {
+      const notes = buildNotes(OPEN_BLOCK)
+      const { vaultPath, readNotes } = await createNotesVault(notes)
+      const params = {
+        vaultPath,
+        file: "Notes",
+        section,
+        entry: "New entry",
+        date: "2026-05-15",
+        ...(position && { position }),
+      }
+      const refusal = new Error(
+        'entry not added: in "About Me/Notes.md" it would be inside a code block that is not closed above it',
+      )
+
+      await expect(updateMemory(params, logger)).rejects.toThrow(refusal)
+      await expect(updateMemory(params, logger)).rejects.toThrow(refusal)
+      expect(await readNotes()).toBe(notes)
+    },
+  )
+
+  it.each(placementsBelowBlock)(
+    "adds an entry $label once the block is closed, and a repeat writes nothing",
+    async ({ buildNotes, section, position, outcomeWhenClosed, notesWhenClosed }) => {
+      const { vaultPath, readNotes } = await createNotesVault(buildNotes(CLOSED_BLOCK))
+      const params = {
+        vaultPath,
+        file: "Notes",
+        section,
+        entry: "New entry",
+        date: "2026-05-15",
+        ...(position && { position }),
+      }
+
+      expect(await updateMemory(params, logger)).toBe(outcomeWhenClosed)
+      expect(await updateMemory(params, logger)).toBe("unchanged")
+      expect(await readNotes()).toBe(notesWhenClosed)
+    },
+  )
+
+  it("adds an entry above the section's first entry when the block stands below that entry", async () => {
+    const { vaultPath, readNotes } = await createNotesVault(
+      `## Kept (newest first)\n- **2026-01-01**: Kept entry\n${OPEN_BLOCK}`,
+    )
+    const params = {
+      vaultPath,
+      file: "Notes",
+      section: "Kept",
+      entry: "New entry",
+      date: "2026-05-15",
+    }
+
+    expect(await updateMemory(params, logger)).toBe("appended")
+    expect(await updateMemory(params, logger)).toBe("unchanged")
+    expect(await readNotes()).toBe(
+      `## Kept (newest first)\n${NEW_BULLET}\n- **2026-01-01**: Kept entry\n${OPEN_BLOCK}`,
+    )
+  })
+})
+
 describe("updateMemory near-duplicate section guard", () => {
   it("rejects an HTML-entity variant of an existing section instead of creating a duplicate", async () => {
     const contentBefore = await readFile(join(vault, "About Me/Opinions.md"), "utf8")

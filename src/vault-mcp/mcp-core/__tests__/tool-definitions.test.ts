@@ -782,6 +782,16 @@ describe("sentences shared across sibling tools", () => {
       ],
     },
     {
+      label: "the code-block error entry",
+      sentence:
+        "- written line would be inside a code block — close that block where its code ends, its fence indented like the opening one, then retry",
+      tools: [
+        TOOL_NAMES.VAULT_UPDATE_MEMORY,
+        TOOL_NAMES.VAULT_CREATE_TASK,
+        TOOL_NAMES.VAULT_UPDATE_TASK,
+      ],
+    },
+    {
       label: "the file kinds search indexes by content",
       sentence:
         "canvases, PDFs, HTML pages (.html/.htm, visible text), SVG text, scripts (.py/.sh/.ps1), and .txt/.csv/.json/.xml/.log/.yaml/.yml/.base files",
@@ -1542,6 +1552,25 @@ describe("vault_patch_note handler", () => {
       content: [{ type: "text", text: "Applied prepend to titled.md → file body" }],
     })
     expect(await readNote()).toBe("## New Section\n# Title\n\nIntro.\n\n## Section\n")
+  })
+
+  it("says that an append is partly read as code, and how to change that", async () => {
+    const { handler, readNote } = await setupPatchHandler("log.md", "## Log\n```\ncode\n")
+
+    const result = await handler(
+      { path: "log.md", operation: "append", content: "## Next" },
+      requestContext,
+    )
+
+    expect(result).toEqual({
+      content: [
+        {
+          type: "text",
+          text: "Applied append to log.md → file body. Part of the content is read as code, so no tool reads a heading or task there. If that is not intended, a code block above it is missing its closing fence: add the fence where that block's code ends, indented like the opening one.",
+        },
+      ],
+    })
+    expect(await readNote()).toBe("## Log\n```\ncode\n## Next\n")
   })
 })
 
