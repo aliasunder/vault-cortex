@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, onTestFinished } from "vitest"
-import type { Request, Response, NextFunction } from "express"
+import { IncomingMessage, ServerResponse } from "node:http"
+import { Socket } from "node:net"
+import express from "express"
+import type { RequestHandler } from "express"
 import { createClientIpResolver } from "../../client-ip.js"
 import { createErrorHandler } from "../error-handler.js"
 import { logger } from "../../../../logger.js"
@@ -13,10 +16,20 @@ const resolveToReqIp = createClientIpResolver({
   trustCdnClientIpHeader: false,
 })
 
-type MockRes = {
-  headersSent: boolean
-  status: ReturnType<typeof vi.fn>
-  json: ReturnType<typeof vi.fn>
+/** The request and response Express hands a middleware, with no server listening. */
+const createExpressReqRes = () => {
+  const message = new IncomingMessage(new Socket())
+  // Express matches no route, and so calls no middleware, without a URL.
+  message.url = "/"
+  const middleware = vi.fn<RequestHandler>()
+  const app = express()
+  app.use(middleware)
+  app(message, new ServerResponse(message))
+  const middlewareCall = middleware.mock.calls[0]
+
+  if (!middlewareCall) throw new Error("Express did not call the middleware")
+  const [req, res] = middlewareCall
+  return { req, res }
 }
 
 const createMockReqRes = (
@@ -28,22 +41,17 @@ const createMockReqRes = (
   }> = {},
   headersSent = false,
 ) => {
-  const req = {
-    headers: reqOverrides.headers ?? {},
-    ip: reqOverrides.ip ?? "10.0.0.1",
-    method: reqOverrides.method ?? "POST",
-    path: reqOverrides.path ?? "/mcp",
-  } as unknown as Request
+  const { req, res } = createExpressReqRes()
+  req.headers = reqOverrides.headers ?? {}
+  req.method = reqOverrides.method ?? "POST"
+  vi.spyOn(req, "ip", "get").mockReturnValue(reqOverrides.ip ?? "10.0.0.1")
+  vi.spyOn(req, "path", "get").mockReturnValue(reqOverrides.path ?? "/mcp")
 
-  const resJson = vi.fn()
-  const resStatus = vi.fn().mockReturnValue({ json: resJson })
-  const res = {
-    headersSent,
-    status: resStatus,
-    json: resJson,
-  } as unknown as Response & MockRes
+  const resJson = vi.spyOn(res, "json").mockReturnValue(res)
+  const resStatus = vi.spyOn(res, "status").mockReturnValue(res)
+  vi.spyOn(res, "headersSent", "get").mockReturnValue(headersSent)
 
-  const next = vi.fn() as unknown as NextFunction
+  const next = vi.fn<(error?: unknown) => void>()
 
   return { req, res, resStatus, resJson, next }
 }
@@ -326,7 +334,7 @@ describe("createErrorHandler", () => {
       path: "/api",
     })
     const err = new Error("no stack")
-    delete (err as { stack?: string }).stack
+    Reflect.deleteProperty(err, "stack")
 
     middleware(err, req, res, next)
 
