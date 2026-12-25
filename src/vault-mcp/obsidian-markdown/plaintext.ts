@@ -12,7 +12,9 @@ const LINE_TERMINATOR = /[\n\r\u2028\u2029]/
 /** Matches text that underscores mark as bold or italic, and captures the text.
  *  An underscore inside a word is text, as in CommonMark, or MAX_FILE_BYTES
  *  would become MAXFILEBYTES:
- *  https://spec.commonmark.org/0.31.2/#emphasis-and-strong-emphasis */
+ *  https://spec.commonmark.org/0.31.2/#emphasis-and-strong-emphasis
+ *  Both guards hold `_` too, so a match never starts or ends partway through a
+ *  run of underscores, as in snake__double__case. */
 const UNDERSCORE_EMPHASIS = /(?<![\p{L}\p{N}_])_{1,3}([^_]+)_{1,3}(?![\p{L}\p{N}_])/gu
 
 /** Replaces each aliased wikilink `[[target|alias]]` with its alias. A
@@ -153,7 +155,8 @@ export const stripMarkdownSyntax = (text: string): string => {
     .replace(/^ {0,3}#{1,6}(?:[ \t]+|$)/gm, "")
     // Setext heading underlines: === or --- lines (0-3 leading spaces per §4.3)
     .replace(/^ {0,3}(?:=+|-+)[ \t]*$/gm, "")
-    // Bold/italic markers
+    // Bold/italic markers. An asterisk inside a word does mark emphasis in
+    // CommonMark (foo*bar*), so its pattern has no word check.
     .replace(/\*{1,3}([^*]+)\*{1,3}/g, "$1")
     .replace(UNDERSCORE_EMPHASIS, "$1")
   const withoutCallouts = stripCalloutMarkers(withoutFormatting)
