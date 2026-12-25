@@ -167,8 +167,8 @@ These effects are by design:
   alike. Under Obsidian Sync it is permanent on the server, and Sync's
   version history is the recovery path.
 - A move also rewrites links in other notes and canvases, those in protected
-  folders included: links to the moved note or file, and links the move would
-  otherwise send to another file.
+  folders included: links to the moved note or file, and links to other files
+  that would otherwise start reaching the moved one.
 - A client approved with a member secret has the same access as
   one approved with `MCP_AUTH_TOKEN`: member secrets tell sign-ins apart but
   do not narrow them. A member secret approves the consent page only and is
