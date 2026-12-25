@@ -35,17 +35,17 @@ import { parseLeadingCallout } from "../obsidian-markdown/callouts.js"
 import type { LeadingCallout } from "../obsidian-markdown/callouts.js"
 import {
   describeHeadingMissingSuffix,
+  findHiddenStartLine,
   findNearMissSection,
   findSection,
-  hasNewestFirstSuffix,
   headingWithNewestFirstSuffix,
   listSectionHeadings,
   parseMemoryHeadings,
   parseSections,
   type ParsedSection,
 } from "../obsidian-markdown/memory-sections.js"
-import { findEndBeforeTrailingComment, parseHeadings } from "../obsidian-markdown/headings.js"
-import { findLineKinds, hasUnclosedCodeBlock, splitIntoLines } from "../obsidian-markdown/lines.js"
+import { findEndBeforeTrailingComment } from "../obsidian-markdown/headings.js"
+import { findLineKinds, splitIntoLines } from "../obsidian-markdown/lines.js"
 import { DateTime } from "luxon"
 import type { Logger } from "../../logger.js"
 
@@ -659,49 +659,15 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     lines: readonly string[]
     entry: MemoryEntry
   }): void => {
-    const lineKinds = findLineKinds(lines)
-    // With a closing fence missing anywhere in the file, a block that looks
-    // closed can hold a real section.
-    const canTrustClosedCode = !hasUnclosedCodeBlock(lines)
+    const hiddenStartLine = findHiddenStartLine({ lines, entry })
 
-    const isHiddenSectionStart = (lineIndex: number): boolean => {
-      // A line outside code and comments is read in its place by the heading
-      // parser, and a heading there would have ended the entry above it.
-      if (lineKinds[lineIndex] === "text") return false
-
-      // The line is parsed without the lines above it, so the code or comment
-      // around it hides nothing. The line below it comes along, because it can
-      // be the underline that makes this one a heading.
-      const [heading] = parseHeadings(lines.slice(lineIndex, lineIndex + 2))
-      const startsSection = heading?.startLine === 0 && heading.level === 2
-
-      if (!startsSection) return false
-
-      // In closed code, "## " can be a shell comment or part of a Markdown
-      // sample, so only the suffix every memory section has makes it a section.
-      // A dated bullet needs no such test, because only memory files use its form.
-      const isInClosedCode = lineKinds[lineIndex] === "code" && canTrustClosedCode
-
-      if (isInClosedCode) return hasNewestFirstSuffix(heading.text)
-      return true
-    }
-
-    // parseMemoryEntries ends an entry above the next one and above any heading
-    // it can see, so a start found below the first line is in code or a comment.
-    const continuationStartLine = entry.startLine + 1
-    const continuationLines = lines.slice(continuationStartLine, entry.endLine)
-    const hiddenStartOffset = continuationLines.findIndex((lineText, offset) => {
-      const startsEntry = Boolean(memoryEntryLineDate(lineText))
-      return startsEntry || isHiddenSectionStart(continuationStartLine + offset)
-    })
-
-    if (hiddenStartOffset === -1) return
+    if (hiddenStartLine === undefined) return
 
     // The refusal is logged and the caller did not send the hidden text, so the
     // message gives its place and not its words. The bullet is the entry's line 1.
-    const hiddenStartLineInEntry = hiddenStartOffset + 2
+    const lineInEntry = hiddenStartLine - entry.startLine + 1
     throw new Error(
-      `nothing was deleted: code or a comment in the entry holds another entry or section, at line ${hiddenStartLineInEntry} of the entry`,
+      `nothing was deleted: code or a comment in the entry holds another entry or section, at line ${lineInEntry} of the entry`,
     )
   }
 

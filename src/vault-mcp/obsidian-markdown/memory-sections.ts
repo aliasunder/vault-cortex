@@ -2,14 +2,15 @@
  *  - parses them with their dated entries, alone or with the file's H1;
  *  - finds one by a caller's name, with or without the suffix;
  *  - says why a hand-written heading without the suffix matches no name;
- *  - finds an existing section that a new name nearly matches. */
+ *  - finds an existing section that a new name nearly matches;
+ *  - finds an entry or section that starts inside another entry's code or comment. */
 
 import { parseHeadings } from "./headings.js"
-import { parseMemoryEntries, type MemoryEntry } from "./memory-entries.js"
+import { findLineKinds, hasSignOfMissingFence } from "./lines.js"
+import { memoryEntryLineDate, parseMemoryEntries, type MemoryEntry } from "./memory-entries.js"
 import { isWithinEditDistance } from "../../utils/levenshtein-distance.js"
 
-/** Whether a heading's text ends in "(newest first)", in any letter case. */
-export const hasNewestFirstSuffix = (sectionName: string): boolean => {
+const hasNewestFirstSuffix = (sectionName: string): boolean => {
   return sectionName.trimEnd().toLowerCase().endsWith("(newest first)")
 }
 
@@ -229,6 +230,57 @@ export const findNearMissSection = (
     })
   }
   return sections.find(isNearMissOfRequested)
+}
+
+/** The line of the first dated bullet or H2 heading inside an entry's code or
+ *  %% comment, as an index into `lines`, or undefined when the entry holds none.
+ *  An H2 in a code block that is surely closed counts only with the
+ *  "(newest first)" suffix. */
+export const findHiddenStartLine = ({
+  lines,
+  entry,
+}: {
+  lines: readonly string[]
+  entry: MemoryEntry
+}): number | undefined => {
+  const lineKinds = findLineKinds(lines)
+  // With a closing fence missing anywhere in the file, a block that looks closed
+  // can hold a real section.
+  const canTrustClosedCode = !hasSignOfMissingFence(lines)
+
+  const isHiddenSectionStart = (lineIndex: number): boolean => {
+    // A line outside code and comments is read in its place by the heading
+    // parser, and a heading there would have ended the entry above it.
+    if (lineKinds[lineIndex] === "text") return false
+
+    // The line is parsed without the lines above it, so the code or comment
+    // around it hides nothing. The line below it comes along, because it can be
+    // the underline that makes this one a heading.
+    const [heading] = parseHeadings(lines.slice(lineIndex, lineIndex + 2))
+    const startsSection = heading?.startLine === 0 && heading.level === 2
+
+    if (!startsSection) return false
+
+    // In closed code, "## " can be a shell comment or part of a Markdown sample,
+    // so only the suffix every memory section has makes it a section. A dated
+    // bullet needs no such test, because only memory files use its form.
+    const isInTrustedCode = lineKinds[lineIndex] === "code" && canTrustClosedCode
+
+    if (isInTrustedCode) return hasNewestFirstSuffix(heading.text)
+    return true
+  }
+
+  // parseMemoryEntries ends an entry above the next one and above any heading it
+  // can see, so a start found below the first line is in code or a comment.
+  const continuationStartLine = entry.startLine + 1
+  const continuationLines = lines.slice(continuationStartLine, entry.endLine)
+  const hiddenStartOffset = continuationLines.findIndex((lineText, offset) => {
+    const startsEntry = Boolean(memoryEntryLineDate(lineText))
+    return startsEntry || isHiddenSectionStart(continuationStartLine + offset)
+  })
+
+  if (hiddenStartOffset === -1) return undefined
+  return continuationStartLine + hiddenStartOffset
 }
 
 /** Comma-joined H2 headings for error messages, so a caller can self-correct

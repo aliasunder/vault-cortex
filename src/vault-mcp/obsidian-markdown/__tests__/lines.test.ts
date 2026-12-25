@@ -8,7 +8,7 @@ import {
   findLineKinds,
   isThematicBreak,
   pageTextByLines,
-  hasUnclosedCodeBlock,
+  hasSignOfMissingFence,
   type OpenFence,
 } from "../lines.js"
 
@@ -418,9 +418,9 @@ describe("findLineKinds", () => {
   })
 })
 
-// ── isThematicBreak ──────────────────────────────────────────────
+// ── hasSignOfMissingFence ───────────────────────────────────────
 
-describe("hasUnclosedCodeBlock", () => {
+describe("hasSignOfMissingFence", () => {
   it.each([
     { label: "a block still open at the end", content: "```\ncode\n" },
     { label: "a tilde block still open at the end", content: "~~~\ncode\n```\n" },
@@ -435,7 +435,7 @@ describe("hasUnclosedCodeBlock", () => {
       content: "> ```\n> code\n> ```js\n> x\n> ```\n",
     },
   ])("finds $label", ({ content }) => {
-    expect(hasUnclosedCodeBlock(splitIntoLines(content))).toBe(true)
+    expect(hasSignOfMissingFence(splitIntoLines(content))).toBe(true)
   })
 
   it.each([
@@ -455,9 +455,11 @@ describe("hasUnclosedCodeBlock", () => {
     { label: "a quote that ends the note with its block open", content: "> ```\n> code" },
     { label: "a fence inside a comment", content: "%%\n```js\n%%\n" },
   ])("finds nothing in $label", ({ content }) => {
-    expect(hasUnclosedCodeBlock(splitIntoLines(content))).toBe(false)
+    expect(hasSignOfMissingFence(splitIntoLines(content))).toBe(false)
   })
 })
+
+// ── isThematicBreak ──────────────────────────────────────────────
 
 describe("isThematicBreak", () => {
   it.each([

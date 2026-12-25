@@ -1752,9 +1752,9 @@ Docker hardening, and durability seatbelts above.
   more than one line matches — forces the caller to disambiguate rather
   than silently deleting the wrong entry.
 - **One-entry guard on delete** (`assertHoldsNoOtherEntryOrSection` in
-  `memory-store.ts`): `deleteMemory` refuses an entry whose code block or
-  `%%` comment holds what reads as another entry or section, because one
-  call deletes one entry.
+  `memory-store.ts`): `deleteMemory` refuses to delete an entry whose code
+  block or `%%` comment holds a line that reads as another entry or section,
+  because one call deletes one entry.
 
 ## Cost
 
