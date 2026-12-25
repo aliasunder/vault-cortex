@@ -109,10 +109,9 @@ const baseHeaders = {
 }
 
 /** The constructor options the router passes the SDK transport. */
-type TransportOptions = {
-  sessionIdGenerator?: () => string
-  onsessioninitialized?: (sessionId: string) => void | Promise<void>
-}
+type TransportOptions = NonNullable<
+  ConstructorParameters<typeof NodeStreamableHTTPServerTransport>[0]
+>
 
 type TransportMock = {
   sessionId: string | undefined
@@ -184,18 +183,18 @@ const setupHarness = async (
   const serverInstances: ServerMock[] = []
 
   vi.mocked(NodeStreamableHTTPServerTransport).mockImplementation(
-    function MockNodeStreamableHTTPServerTransport(options: TransportOptions) {
+    function MockNodeStreamableHTTPServerTransport(options: TransportOptions = {}) {
       const transport = createTransportMock(options)
       transportInstances.push(transport)
       return transport
-    } as unknown as typeof NodeStreamableHTTPServerTransport,
+    },
   )
 
   vi.mocked(McpServer).mockImplementation(function MockMcpServer() {
     const server: ServerMock = { connect: vi.fn(async () => {}) }
     serverInstances.push(server)
     return server
-  } as unknown as typeof McpServer)
+  })
 
   const { verifyAccessToken } = opts
 
@@ -205,9 +204,7 @@ const setupHarness = async (
     )
     vi.mocked(requireBearerAuth).mockImplementation(realSdk.requireBearerAuth)
   } else {
-    vi.mocked(requireBearerAuth).mockReturnValue(
-      (opts.authMiddleware ?? allowAuth) as unknown as ReturnType<typeof requireBearerAuth>,
-    )
+    vi.mocked(requireBearerAuth).mockReturnValue(opts.authMiddleware ?? allowAuth)
   }
 
   const search = stubSearchIndex()
@@ -218,7 +215,15 @@ const setupHarness = async (
     proxyMaxBodyBytes: undefined,
     mcpJsonBodyLimitBytes: 5_242_880,
   })
-  const tokenVerifier = { verifyAccessToken } as OAuthTokenVerifier
+  const tokenVerifier: OAuthTokenVerifier = {
+    // The SDK's bearer check is the only caller, and authMiddleware stands in
+    // for it when a test passes no token check.
+    verifyAccessToken:
+      verifyAccessToken ??
+      (async () => {
+        throw new Error("unexpected token check")
+      }),
+  }
   const config = opts.config ?? DEFAULT_CONFIG
 
   const app = express()
@@ -283,13 +288,13 @@ const useCustomTransportOnce = (
   configure: (transport: TransportMock) => void,
 ): void => {
   vi.mocked(NodeStreamableHTTPServerTransport).mockImplementationOnce(function MockCustomTransport(
-    options: TransportOptions,
+    options: TransportOptions = {},
   ) {
     const transport = createTransportMock(options)
     configure(transport)
     harness.transportInstances.push(transport)
     return transport
-  } as unknown as typeof NodeStreamableHTTPServerTransport)
+  })
 }
 
 /** The next transport mimics the SDK rejecting the initialize request (e.g.
