@@ -85,7 +85,7 @@ const holdsOnlyComments = (line: string): boolean => {
  *  which only paragraph text can be. A line that is only a comment cannot, unlike
  *  in Obsidian, so a private note right above a `---` rule does not become a
  *  heading. */
-export const canBeSetextHeadingText = (line: string): boolean => {
+const canBeSetextHeadingText = (line: string): boolean => {
   return (
     line.trim() !== "" &&
     !BLOCK_LEVEL_LINE_REGEX.test(line.trimStart()) &&

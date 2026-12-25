@@ -10,7 +10,7 @@
  * stripped by the caller (parseNote), matching headings.ts.
  */
 
-import { canBeSetextHeadingText } from "./headings.js"
+import { parseHeadings } from "./headings.js"
 
 // ── Types ───────────────────────────────────────────────────────
 
@@ -42,37 +42,11 @@ const CALLOUT_OPENER_REGEX = /^>\s*\[!([A-Za-z][\w-]*)\]([+-]?)\s*((?:\S.*)?)$/
  *  blank line has no `>` and so does not match — it ends the callout body. */
 const CALLOUT_BODY_REGEX = /^>\s?(.*)$/
 
-/** Matches an ATX H1 heading line per CommonMark §4.2: 0-3 leading spaces,
- *  one `#`, then optionally a space/tab separator and text. Empty H1
- *  (`#` alone on a line) is valid. Only one leading H1 is skipped. */
-const H1_REGEX = /^ {0,3}#(?:[ \t].*)?$/
-
-/** Matches a setext H1 underline: 0-3 leading spaces, one or more `=`,
- *  optional trailing whitespace. Only `=` (H1), not `-` (H2) — the
- *  function skips exactly one H1 title, and only H1 is relevant here. */
-const SETEXT_H1_UNDERLINE_REGEX = /^ {0,3}=+[ \t]*$/
-
 /** Returns the index of the first non-blank line at or after `startIndex`, or
  *  lines.length when there is none. */
 const findNonBlankLineIndex = (lines: readonly string[], startIndex: number): number => {
   const nonBlankIndex = lines.findIndex((line, index) => index >= startIndex && line.trim() !== "")
   return nonBlankIndex === -1 ? lines.length : nonBlankIndex
-}
-
-/** Returns how many lines the H1 title at `index` takes: one for `# Title`, two
- *  for a title above a `===` underline, and zero when no H1 starts there. */
-const countH1TitleLines = (lines: readonly string[], index: number): number => {
-  const line = lines[index]
-
-  if (line === undefined) return 0
-  if (H1_REGEX.test(line)) return 1
-
-  // parseHeadings applies the same test, so a callout opener or list item above
-  // a `===` line is body content to both.
-  if (!canBeSetextHeadingText(line)) return 0
-  const nextLine = lines[index + 1]
-  const hasSetextUnderline = nextLine !== undefined && SETEXT_H1_UNDERLINE_REGEX.test(nextLine)
-  return hasSetextUnderline ? 2 : 0
 }
 
 /**
@@ -82,8 +56,12 @@ const countH1TitleLines = (lines: readonly string[], index: number): number => {
  */
 const firstBodyLineIndex = (lines: readonly string[]): number => {
   const firstContentIndex = findNonBlankLineIndex(lines, 0)
-  const titleLineCount = countH1TitleLines(lines, firstContentIndex)
-  return findNonBlankLineIndex(lines, firstContentIndex + titleLineCount)
+  // A title takes at most two lines, its text and a `===` underline.
+  const [firstHeading] = parseHeadings(lines.slice(firstContentIndex, firstContentIndex + 2))
+  const startsWithH1 = firstHeading?.level === 1 && firstHeading.startLine === 0
+
+  if (!startsWithH1) return firstContentIndex
+  return findNonBlankLineIndex(lines, firstContentIndex + firstHeading.bodyStartLine)
 }
 
 // ── Exported parser ─────────────────────────────────────────────

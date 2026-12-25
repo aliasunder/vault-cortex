@@ -159,6 +159,15 @@ describe("parseLeadingCallout", () => {
     expect(parseLeadingCallout(lines)).toBeNull()
   })
 
+  it.each([
+    { label: "a code fence", firstLine: "```" },
+    { label: "an open comment", firstLine: "%% private" },
+    { label: "an H2", firstLine: "## Section" },
+  ])("does not swallow $label followed by === as setext H1", ({ firstLine }) => {
+    const lines = [firstLine, "===", "> [!info] Not leading", "> body"]
+    expect(parseLeadingCallout(lines)).toBeNull()
+  })
+
   it("collects only the first of two stacked callouts", () => {
     const lines = ["> [!info] First", "> first body", "> [!warning] Second", "> second body"]
     expect(parseLeadingCallout(lines)).toEqual({
