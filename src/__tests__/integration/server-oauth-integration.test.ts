@@ -1531,7 +1531,7 @@ describe("member secrets", () => {
             name: "vault-cortex",
             message: "tool_call",
             ...requestFields,
-            requestId: expect.anything(),
+            requestId: expect.any(Number),
             clientIp: "127.0.0.1",
             approvedBy: "alice",
             tool: "vault_write_note",
