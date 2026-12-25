@@ -1127,6 +1127,12 @@ describe("patchNote — append below a code block that is not closed", () => {
       content: "> ```\n\n## Next",
       written: "## Log\n> ```\n> code\n> ```\n\n## Next\n",
     },
+    {
+      label: "the content closes a properties block and goes on",
+      note: "---\na: 1\n",
+      content: "---\ntext\n```sh\nnpm ci",
+      written: "---\na: 1\n---\ntext\n```sh\nnpm ci\n",
+    },
   ])("reports nothing when $label", async ({ note, content, written }) => {
     await writeTestNote("log.md", note)
 
@@ -2134,6 +2140,34 @@ describe("patchNote — what ends a section below the content", () => {
         "```sh\nnpm ci\n```\n\n# Note\n\n## Log\nold\n\n## Next\nkeep\n\n## Last\nkeep too\n",
     },
     {
+      label: "an append of a heading with a later one's name",
+      note: THREE_SECTIONS,
+      request: { operation: "append", heading: "Log" } as const,
+      content: "## Next\n```sh\nnpm ci\n",
+      lostEnd: 'the heading "## Next"',
+      corrected: "## Next\n```sh\nnpm ci\n```\n",
+      written:
+        "# Note\n\n## Log\nold\n\n## Next\n```sh\nnpm ci\n```\n\n## Next\nkeep\n\n## Last\nkeep too\n",
+    },
+    {
+      label: "a body prepend with an open properties block",
+      note: "# Title\n---\n## Next\nkeep\n",
+      request: { operation: "prepend" } as const,
+      content: "---\ntags: [a]\n",
+      lostEnd: 'the heading "# Title"',
+      corrected: "---\ntags: [a]\n---\n",
+      written: "---\ntags: [a]\n---\n\n# Title\n---\n## Next\nkeep\n",
+    },
+    {
+      label: "code left open below a property that holds a fence",
+      note: "## Next\nkeep\n",
+      request: { operation: "prepend" } as const,
+      content: "---\nnote: |\n  ```\n---\n```\n",
+      lostEnd: 'the heading "## Next"',
+      corrected: "---\nnote: |\n  ```\n---\n```\n```\n",
+      written: "---\nnote: |\n  ```\n---\n```\n```\n\n## Next\nkeep\n",
+    },
+    {
       // The child's own closing fence ends the open block, so Next stays readable.
       label: "a prepend that hides only a child",
       note: "## Log\ntext\n\n### Child\n```\nx\n```\n\n## Next\nkeep\n",
@@ -2281,6 +2315,18 @@ describe("patchNote — what ends a section below the content", () => {
       note: THREE_SECTIONS,
       request: { operation: "append", heading: "Log", content: "> ```sh\n> npm ci\n" },
       written: "# Note\n\n## Log\nold\n\n> ```sh\n> npm ci\n\n## Next\nkeep\n\n## Last\nkeep too\n",
+    },
+    {
+      label: "a properties block that holds a fence",
+      note: "## Next\nkeep\n",
+      request: { operation: "prepend", content: "---\nnote: |\n  ```\n---\n" },
+      written: "---\nnote: |\n  ```\n---\n\n## Next\nkeep\n",
+    },
+    {
+      label: "a rule at the top of a body below properties",
+      note: "---\na: 1\n---\n## Log\nold\n\n---\n## Next\nkeep\n",
+      request: { operation: "prepend", content: "---" },
+      written: "---\na: 1\n---\n---\n## Log\nold\n\n---\n## Next\nkeep\n",
     },
     {
       label: "a formula left open above a heading",

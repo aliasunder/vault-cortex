@@ -192,6 +192,24 @@ const assertSectionEndsBelowKept = (params: {
   )
 }
 
+/** A patched body as the next read of the saved note has it, with each line at
+ *  the index it has in `updatedLines`.
+ *  - In a note with no properties block, `---` lines at the top of the body
+ *    become that block. Its lines are in no section, so they are empty here.
+ *  - A `\r\r\n` break leaves a `\r` at the end of its line, which the read drops. */
+const findLinesOnNextRead = (params: {
+  textBeforeBody: string
+  updatedLines: readonly string[]
+}): string[] => {
+  const { textBeforeBody, updatedLines } = params
+  const savedText = updatedLines.join("\n")
+  const bodyOnNextRead = textBeforeBody ? savedText : splitNoteKeepingBlock(savedText).body
+  const linesOnNextRead = splitIntoLines(bodyOnNextRead)
+  const blockLineCount = updatedLines.length - linesOnNextRead.length
+
+  return [...updatedLines.slice(0, blockLineCount).map(() => ""), ...linesOnNextRead]
+}
+
 /** Where a patch puts its content: the line it starts on, and how many of the
  *  note's lines it takes the place of. */
 type Placement = Readonly<{ contentStartLine: number; replacedLineCount: number }>
@@ -661,9 +679,10 @@ const patchNote = async (
       ...note.lines.slice(firstLineBelow),
     ]
 
-    // A `\r\r\n` break leaves a `\r` at the end of its line, which the next read of
-    // the note drops. Splitting again gives both checks below the lines as read.
-    const linesOnNextRead = splitIntoLines(updatedLines.join("\n"))
+    const linesOnNextRead = findLinesOnNextRead({
+      textBeforeBody: note.textBeforeBody,
+      updatedLines,
+    })
 
     assertSectionEndsBelowKept({
       lines: note.lines,
