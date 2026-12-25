@@ -617,7 +617,7 @@ const findLaneCards = ({
   /** The line of the task this update edits. It counts as a card wherever a move
    *  put it, because the update already found it as a card. A quoted card can
    *  land inside an open comment in the same quote. When the card lands in a
-   *  code block, writeEditedTaskNote refuses the save. */
+   *  code block, assertReportedTasksOutsideCode refuses the update. */
   updatedTaskLineIndex?: number
   statusRegistry: ReadonlyMap<string, StatusClassification>
 }): { cardStartIndices: readonly number[]; firstChildStart: number | undefined } => {
@@ -1718,16 +1718,7 @@ const readNoteForTaskEdit = async (params: {
   }
 }
 
-/** The tasks a reply says the note holds after the edit. Their lines are file
- *  lines counted on the note as written. */
-type ReportedTasks = Readonly<{
-  /** The created or updated task. Absent when the edit removed it. */
-  taskLineNumber?: number
-  subtasks?: readonly SubtaskPosition[] | undefined
-  nextOccurrence?: NextOccurrencePosition | undefined
-}>
-
-/** Refuses an edit that would leave a reported task inside a fenced code block.
+/** Refuses an edit that would leave a task it reports inside a fenced code block.
  *  No tool lists a task there, so the caller could not find it again. The check
  *  reads the lines about to be saved, because a move can put a task below an
  *  open block, or take an open block above the task's next occurrence. Only code
@@ -1736,20 +1727,24 @@ type ReportedTasks = Readonly<{
 const assertReportedTasksOutsideCode = ({
   note,
   editedBodyLines,
-  reportedTasks,
+  taskLineNumber,
+  subtasks = [],
+  nextOccurrence,
 }: {
   note: TaskNote
   editedBodyLines: readonly string[]
-  reportedTasks: ReportedTasks
+  /** A file line counted on the note as written, as in the two fields below. */
+  taskLineNumber: number
+  subtasks?: readonly SubtaskPosition[] | undefined
+  nextOccurrence?: NextOccurrencePosition | undefined
 }): void => {
-  const { taskLineNumber, subtasks = [], nextOccurrence } = reportedTasks
   const lineKinds = findLineKinds(editedBodyLines)
   const isCodeLine = (fileLine: number): boolean => {
     const bodyLineIndex = fileLine - note.writtenBodyStartLine - 1
     return lineKinds[bodyLineIndex] === "code"
   }
 
-  if (taskLineNumber && isCodeLine(taskLineNumber)) {
+  if (isCodeLine(taskLineNumber)) {
     throw new Error(
       "nothing was written: the task would be inside a code block that is not closed above it",
     )
@@ -1769,14 +1764,12 @@ const assertReportedTasksOutsideCode = ({
   }
 }
 
-/** Writes the edited body back under the note's original properties block,
- *  atomically, unless a task the reply reports would be inside code. */
+/** Writes the edited body back under the note's original properties block, atomically. */
 const writeEditedTaskNote = async (
-  params: { note: TaskNote; editedBodyLines: readonly string[]; reportedTasks: ReportedTasks },
+  params: { note: TaskNote; editedBodyLines: readonly string[] },
   logger: Logger,
 ): Promise<void> => {
-  const { note, editedBodyLines, reportedTasks } = params
-  assertReportedTasksOutsideCode({ note, editedBodyLines, reportedTasks })
+  const { note, editedBodyLines } = params
   const serialized = joinNoteKeepingBlock({
     textBeforeBody: note.textBeforeBody,
     body: editedBodyLines.join("\n"),
@@ -1871,7 +1864,7 @@ const assertCreateTaskParams = (params: CreateTaskParams): void => {
  *  1. Refuse bad parameters, then read the note under its write lock.
  *  2. Refuse a block id the note or its Kanban board cannot take.
  *  3. Find the line the task goes at (resolveNewTaskPlacement).
- *  4. Build the lines and save the note, which refuses a task inside code. */
+ *  4. Build the lines, refuse a task inside code, and save the note. */
 const createTask = async (params: CreateTaskParams, logger: Logger): Promise<CreateTaskResult> => {
   const {
     vaultPath,
@@ -2031,14 +2024,12 @@ const createTask = async (params: CreateTaskParams, logger: Logger): Promise<Cre
 
     const finalLine = writtenBodyStartLine + insertAt + 1
 
-    await writeEditedTaskNote(
-      {
-        note,
-        editedBodyLines: resultLines,
-        reportedTasks: { taskLineNumber: finalLine, subtasks: subtaskPositions },
-      },
-      logger,
-    )
+    assertReportedTasksOutsideCode({
+      note,
+      editedBodyLines: resultLines,
+      taskLineNumber: finalLine,
+    })
+    await writeEditedTaskNote({ note, editedBodyLines: resultLines }, logger)
 
     logger.info("task created", {
       path,
@@ -2541,10 +2532,7 @@ const deleteTaskOnCompletion = async (
 
   const resultLines = lines.toSpliced(taskLineIndex, deleteCount)
 
-  await writeEditedTaskNote(
-    { note, editedBodyLines: resultLines, reportedTasks: { nextOccurrence } },
-    logger,
-  )
+  await writeEditedTaskNote({ note, editedBodyLines: resultLines }, logger)
 
   const headingBefore = headings.findLast((heading) => heading.startLine < taskLineIndex)
 
@@ -2996,14 +2984,14 @@ const updateTask = async (params: UpdateTaskParams, logger: Logger): Promise<Upd
 
     const finalLine = note.writtenBodyStartLine + finalTaskIndex + 1
 
-    await writeEditedTaskNote(
-      {
-        note,
-        editedBodyLines: resultLines,
-        reportedTasks: { taskLineNumber: finalLine, subtasks: subtaskPositions, nextOccurrence },
-      },
-      logger,
-    )
+    assertReportedTasksOutsideCode({
+      note,
+      editedBodyLines: resultLines,
+      taskLineNumber: finalLine,
+      subtasks: subtaskPositions,
+      nextOccurrence,
+    })
+    await writeEditedTaskNote({ note, editedBodyLines: resultLines }, logger)
 
     const finalBlockId = trailingBlockIdOf(finalTaskLine)
     const finalHeading = parseHeadings(resultLines).findLast(
