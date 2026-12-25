@@ -5479,13 +5479,16 @@ describe("path extension errors", () => {
     expectToolError(result, 'path must end in ".md" (received "Projects/alpha")')
   })
 
-  it("vault_get_backlinks rejects paths without .md or .canvas extension", async () => {
+  it("vault_get_backlinks rejects a path without an extension", async () => {
     const result = await callTool({
       client,
       name: "vault_get_backlinks",
       args: { path: "Projects/alpha" },
     })
-    expectToolError(result, 'path must end in ".md" or ".canvas" (received "Projects/alpha")')
+    expectToolError(
+      result,
+      'path must end in a file extension, such as ".md" (received "Projects/alpha")',
+    )
   })
 
   it("vault_get_outgoing_links rejects paths without .md or .canvas extension", async () => {

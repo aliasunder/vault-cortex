@@ -1188,7 +1188,7 @@ export const getBacklinks = (
  *  Each entry carries a `kind` discriminator: "note" for .md targets,
  *  "file" for resolved non-markdown files (.canvas, .base, images, etc.),
  *  defaulting to "note" for unresolved (broken) links. Its tool handler
- *  limits the path to a note or a canvas (assertLinkQueryPath). A canvas's
+ *  limits the path to a note or a canvas (assertOutgoingLinksPath). A canvas's
  *  outgoing links are the links typed in its text cards and the exact paths
  *  its file cards name.
  *  A broken link to a daily note not yet created, as

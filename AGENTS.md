@@ -983,9 +983,10 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   `assertPathHasExtension(path, ".md")` util
   (`src/utils/assert-path-has-extension.ts`) enforces it in the data-layer
   function each tool routes through. Folder, glob and memory-file (`file`)
-  inputs are exempt. **Backlinks/outgoing_links accept `.md` or `.canvas`**
-  (`assertLinkQueryPath` in their handlers); the index queries underneath
-  take any target, which is how `vault_move_file` reads a file's backlinks.
+  inputs are exempt. Two link tools take more than notes, each checked in its
+  handler: **`vault_get_backlinks` accepts any path with an extension**, and
+  **`vault_get_outgoing_links` accepts `.md` or `.canvas`**, the only files
+  whose links the index stores.
 - **`vault_read_file` is the deliberate inverse.** Its `path` names any
   non-markdown file and **must not** end in `.md` (matched exactly, so a
   `.MD` file reads as text; `vault_write_file`, `vault_delete_file` and

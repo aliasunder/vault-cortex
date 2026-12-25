@@ -1,5 +1,6 @@
 /** Search tool registrations — hybrid (FTS + vector), tag, property, folder, and graph queries. */
 
+import { posix } from "node:path"
 import { z } from "zod"
 import { TOOL_NAMES } from "../tool-registry.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
@@ -26,15 +27,18 @@ import {
   SEARCHED_FILE_KINDS_TEXT,
 } from "./tool-description-text.js"
 
-/** The link-graph tools accept a canvas as well as a note. */
-const LINK_GRAPH_EXTENSION_ERROR_ENTRY = '- "path must end in …" — add the .md or .canvas extension'
+/** Backlinks cover every kind of vault file, as Obsidian's Backlinks pane does.
+ *  The index stores full file names, so a note's name without ".md" would match
+ *  nothing and read as a note with no backlinks. The extension check refuses it. */
+const assertBacklinksPath = (path: string): void => {
+  if (posix.extname(path)) return
+  throw new Error(`path must end in a file extension, such as ".md" (received "${path}")`)
+}
 
-/** The link tools take a note, whose ".md" must be lowercase, or a canvas in
- *  any letter case. A canvas returns before the check, so ".canvas" is in
- *  the list only so that the refusal names both accepted extensions. The
- *  index queries take any target, and a move of a non-markdown file reads its
- *  backlinks without this check. */
-const assertLinkQueryPath = (path: string): void => {
+/** Only a note, whose ".md" must be lowercase, or a canvas, in any letter case,
+ *  has outgoing links. A canvas returns before the check, so ".canvas" is in
+ *  the list only so that the refusal names both accepted extensions. */
+const assertOutgoingLinksPath = (path: string): void => {
   if (isCanvasPath(path)) return
   assertPathHasExtension(path, [".md", ".canvas"])
 }
@@ -681,29 +685,29 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Sorted by most recently m
     TOOL_NAMES.VAULT_GET_BACKLINKS,
     {
       title: "Get Backlinks",
-      description: `Find all notes and canvases that link to a given note or canvas — captures [[wikilinks]], [markdown](links), ![[embeds]], wikilinks inside properties (e.g. related:), and canvas cards: a link typed in a text card, or a file card showing the file. Heading anchors ([[note#heading]]) and aliases ([[note|alias]]) resolve as backlinks to the base note. Links inside code blocks are ignored; a note linking to itself appears in its own backlinks.
+      description: `Find all notes and canvases that link to a given note or file — captures [[wikilinks]], [markdown](links), ![[embeds]], wikilinks inside properties (e.g. related:), and canvas cards: a link typed in a text card, or a file card showing the file. Heading anchors ([[note#heading]]) and aliases ([[note|alias]]) resolve as backlinks to the base note. Links inside code blocks are ignored; a note linking to itself appears in its own backlinks.
 
 Example: vault_get_backlinks({ path: "Projects/vault-cortex.md" })
-Example: vault_get_backlinks({ path: "Diagrams/architecture.canvas" })
+Example: vault_get_backlinks({ path: "attachments/diagram.png" })
 
-When to use: Understanding what references a note or canvas, assessing its connectivity before editing or deleting, or finding related notes via the graph.${backlinksAlternativesLine}
+When to use: Understanding what references a note or file, assessing its connectivity before editing or deleting, or finding related notes via the graph.${backlinksAlternativesLine}
 
 Parameters:
-- path: pass the target's own path, never a link's text: a link written as [[Note]], as a relative ../Note.md, or as a full path counts toward the note it resolves to.
+- path: pass the target's own path, never a link's text: a link written as [[Note]], as a relative ../Note.md, or as a full path counts toward the note or file it resolves to.
 
 Behavior: ${INDEX_LAG_LEAD}. A path nothing links to returns an empty result (count 0), not an error; if you expected links, ${linkEmptyResultRemedy}.
 
-Returns: JSON with path (the queried note or canvas), backlinks (array of { path, title, bytes } sorted by title; bytes is the source's on-disk size), and count.
+Returns: JSON with path (as queried), backlinks (array of { path, title, bytes } sorted by title; bytes is the source's on-disk size), and count.
 
 Errors:
-${LINK_GRAPH_EXTENSION_ERROR_ENTRY}
+- "path must end in …" — add the file's extension
 ${INDEX_ENGINE_ERROR_ENTRY}`,
       inputSchema: {
         path: z
           .string()
           .min(1)
           .describe(
-            'Exact vault-relative path including .md or .canvas extension (e.g. "Projects/vault-cortex.md"). Case-sensitive.',
+            'Exact vault-relative path including the extension (e.g. "Projects/vault-cortex.md"). Case-sensitive.',
           ),
       },
     },
@@ -712,7 +716,7 @@ ${INDEX_ENGINE_ERROR_ENTRY}`,
       return safeHandler(
         reqLogger,
         async () => {
-          assertLinkQueryPath(path)
+          assertBacklinksPath(path)
           return search.getBacklinks({ path }, reqLogger)
         },
         (backlinks) => {
@@ -751,7 +755,7 @@ Behavior: ${INDEX_LAG_LEAD}. A path that does not exist, or one in a dot-prefixe
 Returns: JSON with path, outgoing_links (array of { path, title, exists, kind, bytes, daily_note_forward_ref } sorted by target path), and count. A target's path is the vault-relative path the link resolved to; a broken link's path is its target text without any #heading or |alias, with a markdown link's escape backslashes dropped, its character references decoded and its %-escapes decoded as decodeURI does. When exists is true, kind "note" is a markdown note${whenToolEnabledText("vault_read_note", " readable via vault_read_note")} and kind "file" a non-markdown file (.canvas, image, PDF)${fileReadableClause}; when exists is false the link is broken and kind is "note" even for a path like "diagram.png". title is null for files and broken links. daily_note_forward_ref is true on a broken link to a daily note not yet created: one into a dedicated daily notes folder, or a bare date written in the daily note format; false otherwise. bytes is the on-disk size (null for broken links)${fileBytesClause}.
 
 Errors:
-${LINK_GRAPH_EXTENSION_ERROR_ENTRY}
+- "path must end in …" — add the .md or .canvas extension
 ${INDEX_ENGINE_ERROR_ENTRY}`,
       inputSchema: {
         path: z
@@ -767,7 +771,7 @@ ${INDEX_ENGINE_ERROR_ENTRY}`,
       return safeHandler(
         reqLogger,
         async () => {
-          assertLinkQueryPath(path)
+          assertOutgoingLinksPath(path)
           // Read on every call, so a Daily Notes folder changed in Obsidian
           // applies without a restart
           const dailyNotesConfig = await readDailyNotesConfig(

@@ -4053,13 +4053,39 @@ describe("the move tools while another move runs", () => {
   )
 })
 
-describe("the link tools refuse a path that is neither a note nor a canvas", () => {
+describe("the link tools check the path before the index is read", () => {
   const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
   it.each([
-    { tool: TOOL_NAMES.VAULT_GET_BACKLINKS, method: "getBacklinks" as const },
-    { tool: TOOL_NAMES.VAULT_GET_OUTGOING_LINKS, method: "getOutgoingLinks" as const },
-  ])("$tool refuses it before the index is read", async ({ tool, method }) => {
+    {
+      label: "vault_get_backlinks refuses a path with no extension",
+      tool: TOOL_NAMES.VAULT_GET_BACKLINKS,
+      method: "getBacklinks" as const,
+      path: "Projects/Plan",
+      refusal: 'path must end in a file extension, such as ".md" (received "Projects/Plan")',
+    },
+    {
+      label: "vault_get_backlinks refuses a path whose only dot is in a folder name",
+      tool: TOOL_NAMES.VAULT_GET_BACKLINKS,
+      method: "getBacklinks" as const,
+      path: "v1.2 release/Plan",
+      refusal: 'path must end in a file extension, such as ".md" (received "v1.2 release/Plan")',
+    },
+    {
+      label: "vault_get_outgoing_links refuses a path with no extension",
+      tool: TOOL_NAMES.VAULT_GET_OUTGOING_LINKS,
+      method: "getOutgoingLinks" as const,
+      path: "Projects/Plan",
+      refusal: 'path must end in ".md" or ".canvas" (received "Projects/Plan")',
+    },
+    {
+      label: "vault_get_outgoing_links refuses an image",
+      tool: TOOL_NAMES.VAULT_GET_OUTGOING_LINKS,
+      method: "getOutgoingLinks" as const,
+      path: "attachments/photo.png",
+      refusal: 'path must end in ".md" or ".canvas" (received "attachments/photo.png")',
+    },
+  ])("$label", async ({ tool, method, path, refusal }) => {
     const query = vi.fn()
     const search = stubSearchIndex({ [method]: query })
     const linkCall = registerWithConfig({}, { search }).find(([toolName]) => toolName === tool)
@@ -4067,18 +4093,41 @@ describe("the link tools refuse a path that is neither a note nor a canvas", () 
     if (!linkCall) throw new Error(`${tool} was not registered`)
     const [, , linkHandler] = linkCall
 
-    const result = await linkHandler({ path: "Projects/Plan" }, requestContext)
+    const result = await linkHandler({ path }, requestContext)
 
     expect(result).toEqual({
-      content: [
-        {
-          type: "text",
-          text: '[Error]: path must end in ".md" or ".canvas" (received "Projects/Plan")',
-        },
-      ],
+      content: [{ type: "text", text: `[Error]: ${refusal}` }],
       isError: true,
     })
     expect(query).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    "Projects/Plan.md",
+    "Boards/roadmap.canvas",
+    "attachments/photo.png",
+    "papers/research.PDF",
+    "exports/data.csv",
+  ])("vault_get_backlinks passes %s to the index", async (path) => {
+    const getBacklinks = vi.fn().mockReturnValue([{ path: "Hub.md", title: "Hub", bytes: 9 }])
+    const search = stubSearchIndex({ getBacklinks })
+    const backlinksCall = registerWithConfig({}, { search }).find(
+      ([toolName]) => toolName === TOOL_NAMES.VAULT_GET_BACKLINKS,
+    )
+
+    if (!backlinksCall) throw new Error("vault_get_backlinks was not registered")
+    const [, , backlinksHandler] = backlinksCall
+
+    const result = await backlinksHandler({ path }, requestContext)
+
+    const expectedResult = {
+      path,
+      backlinks: [{ path: "Hub.md", title: "Hub", bytes: 9 }],
+      count: 1,
+    }
+    expect(result).toEqual({ content: [{ type: "text", text: JSON.stringify(expectedResult) }] })
+    expect(getBacklinks).toHaveBeenCalledTimes(1)
+    expect(getBacklinks).toHaveBeenCalledWith({ path }, expect.anything())
   })
 })
 
