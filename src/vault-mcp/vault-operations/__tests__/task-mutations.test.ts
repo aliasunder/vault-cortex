@@ -37,12 +37,7 @@ const writeTestNote = async (
 const readTestNote = async (vaultPath: string, notePath: string): Promise<string> =>
   readFile(join(vaultPath, notePath), "utf8")
 
-const today = (): string => {
-  const date = DateTime.now().toISODate()
-
-  if (date === null) throw new Error("failed to get today's date")
-  return date
-}
+const today = (): string => DateTime.now().toISODate()
 
 // Registries passed as `statusRegistry`, the way the tool layer passes the
 // index's boot-time map. A write never takes its registry from the plugin
@@ -4121,12 +4116,12 @@ kanban-plugin: board
 
       // The updated task's own line counts as a card wherever it lands, because
       // it was a card when the call found it.
-      it("reorders a task to the bottom of a lane whose code block never closes", async () => {
+      it("reorders a quoted task to the bottom of a lane that ends in an open comment in the same quote", async () => {
         const vault = await createVault()
         await writeTestNote(
           vault,
           "board.md",
-          "## Active\n- [ ] First ^first\n- [ ] Second ^second\n```\ncode\n",
+          "## Active\n> - [ ] First ^first\n> - [ ] Second ^second\n>\n> %% ask Sam\n",
         )
 
         const moved = await taskMutations.updateTask(
@@ -4149,7 +4144,7 @@ kanban-plugin: board
           changes: ["position: 1 → 2"],
         })
         expect(await readTestNote(vault, "board.md")).toBe(
-          "## Active\n- [ ] Second ^second\n```\ncode\n- [ ] First ^first\n",
+          "## Active\n> - [ ] Second ^second\n>\n> %% ask Sam\n> - [ ] First ^first\n",
         )
       })
 
@@ -9591,6 +9586,261 @@ title: Tasks
         `${note}\n- [ ] New task ➕ ${today()} ^free\n`,
       )
     })
+  })
+})
+
+describe("a task that would be inside a code block", () => {
+  const TASK_REFUSAL =
+    "nothing was written: the task would be inside a code block that is not closed above it"
+  const SUBTASK_REFUSAL =
+    "nothing was written: a subtask would be inside a code block that is not closed above it"
+  const SETTINGS_BLOCK = '\n%% kanban:settings\n```\n{"kanban-plugin":"board"}\n```\n%%\n'
+
+  const createPlacements: ReadonlyArray<{
+    label: string
+    /** The note up to the open block's last code line. */
+    noteAbove: string
+    closingFence: string
+    noteBelow: string
+    placement: { heading?: string; parentBlockId?: string; position?: number }
+    /** What stands between the closed block and the new task's marker: the
+     *  sub-task's indent, or the empty line kept at the end of a plain note. */
+    textBeforeTask: string
+    lineWhenClosed: number
+  }> = [
+    {
+      label: "under the last heading",
+      noteAbove: "## Active\n- [ ] First ^first\n```\ncode\n",
+      closingFence: "```\n",
+      noteBelow: "",
+      placement: { heading: "Active" },
+      textBeforeTask: "",
+      lineWhenClosed: 6,
+    },
+    {
+      label: "at the end of a note with no headings",
+      noteAbove: "- [ ] First ^first\n```\ncode\n",
+      closingFence: "```\n",
+      noteBelow: "",
+      placement: {},
+      textBeforeTask: "\n",
+      lineWhenClosed: 6,
+    },
+    {
+      label: "under a parent that holds the block",
+      noteAbove: "- [ ] First ^first\n  ```\n  code\n",
+      closingFence: "  ```\n",
+      noteBelow: "- [ ] Second ^second\n",
+      placement: { parentBlockId: "first" },
+      textBeforeTask: "  ",
+      lineWhenClosed: 5,
+    },
+    {
+      label: "at a position past the last card, which holds the block",
+      noteAbove: "## Active\n- [ ] First ^first\n  ```\n  code\n",
+      closingFence: "  ```\n",
+      noteBelow: "",
+      placement: { heading: "Active", position: 5 },
+      textBeforeTask: "",
+      lineWhenClosed: 6,
+    },
+    {
+      label: "on a Kanban board, above its settings block",
+      noteAbove: "---\nkanban-plugin: board\n---\n## Active\n- [ ] First ^first\n```\ncode\n",
+      closingFence: "```\n",
+      noteBelow: SETTINGS_BLOCK,
+      placement: { heading: "Active" },
+      textBeforeTask: "",
+      lineWhenClosed: 9,
+    },
+  ]
+
+  it.each(createPlacements)(
+    "createTask refuses a task $label, on a repeat too",
+    async ({ noteAbove, noteBelow, placement }) => {
+      const vault = await createVault()
+      const note = `${noteAbove}${noteBelow}`
+      await writeTestNote(vault, "notes.md", note)
+      const params = {
+        statusRegistry: DEFAULT_STATUS_REGISTRY,
+        vaultPath: vault,
+        path: "notes.md",
+        description: "New task",
+        blockId: "new-task",
+        ...placement,
+      }
+
+      await expect(taskMutations.createTask(params, logger)).rejects.toThrow(
+        new Error(TASK_REFUSAL),
+      )
+      await expect(taskMutations.createTask(params, logger)).rejects.toThrow(
+        new Error(TASK_REFUSAL),
+      )
+      expect(await readTestNote(vault, "notes.md")).toBe(note)
+    },
+  )
+
+  it.each(createPlacements)(
+    "createTask writes a task $label once the block is closed, and a repeat finds its block id",
+    async ({ noteAbove, closingFence, noteBelow, placement, textBeforeTask, lineWhenClosed }) => {
+      const vault = await createVault()
+      const note = `${noteAbove}${closingFence}${noteBelow}`
+      await writeTestNote(vault, "notes.md", note)
+      const params = {
+        statusRegistry: DEFAULT_STATUS_REGISTRY,
+        vaultPath: vault,
+        path: "notes.md",
+        description: "New task",
+        blockId: "new-task",
+        ...placement,
+      }
+
+      const created = await taskMutations.createTask(params, logger)
+
+      expect(created.line).toBe(lineWhenClosed)
+      const written = `${noteAbove}${closingFence}${textBeforeTask}- [ ] New task ➕ ${today()} ^new-task\n${noteBelow}`
+      expect(await readTestNote(vault, "notes.md")).toBe(written)
+      await expect(taskMutations.createTask(params, logger)).rejects.toThrow(
+        new Error('blockId "new-task" already exists in this note'),
+      )
+      expect(await readTestNote(vault, "notes.md")).toBe(written)
+    },
+  )
+
+  it.each([
+    {
+      label: "add_subtasks under a task that holds an open block",
+      note: "- [ ] First ^first\n  ```\n  code\n- [ ] Second ^second\n",
+      update: { addSubtasks: ["Stage 1"] },
+      refusal: SUBTASK_REFUSAL,
+    },
+    {
+      label: "a move to the bottom of a lane that ends in an open block",
+      note: "## Next\n- [ ] First ^first\n\n## Active\n- [ ] Second ^second\n```\ncode\n",
+      update: { heading: "Active", position: "bottom" as const },
+      refusal: TASK_REFUSAL,
+    },
+    {
+      label: "a reorder to the bottom of a lane that ends in an open block",
+      note: "## Active\n- [ ] First ^first\n- [ ] Second ^second\n```\ncode\n",
+      update: { position: "bottom" as const },
+      refusal: TASK_REFUSAL,
+    },
+    {
+      label: "that reorder with a status change",
+      note: "## Active\n- [ ] First ^first\n- [ ] Second ^second\n```\ncode\n",
+      update: { position: "bottom" as const, status: "in_progress" as const },
+      refusal: TASK_REFUSAL,
+    },
+    {
+      // Its block goes with it, above the next occurrence written in its place.
+      label: "completing a recurring task into a lane above when the task holds an open block",
+      note: "## Done\n\n## Active\n- [ ] First 🔁 every day 📅 2026-05-15 ^first\n  ```\n  code\n",
+      update: { status: "done" as const, heading: "Done" },
+      refusal:
+        "nothing was written: the next occurrence would be inside the code block under the task",
+    },
+    {
+      // The unindented closing fence is not part of the task, so it stays behind.
+      label: "completing it when its block's closing fence is not indented",
+      note: "## Done\n\n## Active\n- [ ] First 🔁 every day 📅 2026-05-15 ^first\n  ```\n  code\n```\n",
+      update: { status: "done" as const, heading: "Done" },
+      refusal:
+        "nothing was written: the next occurrence would be inside the code block under the task",
+    },
+  ])("updateTask refuses $label, on a repeat too", async ({ note, update, refusal }) => {
+    const vault = await createVault()
+    await writeTestNote(vault, "notes.md", note)
+    const params = {
+      statusRegistry: DEFAULT_STATUS_REGISTRY,
+      vaultPath: vault,
+      path: "notes.md",
+      blockId: "first",
+      ...update,
+    }
+
+    await expect(taskMutations.updateTask(params, logger)).rejects.toThrow(new Error(refusal))
+    await expect(taskMutations.updateTask(params, logger)).rejects.toThrow(new Error(refusal))
+    expect(await readTestNote(vault, "notes.md")).toBe(note)
+  })
+
+  it.each([
+    {
+      label: "adds subtasks under a task whose block is closed",
+      note: "- [ ] First ^first\n  ```\n  code\n  ```\n- [ ] Second ^second\n",
+      update: { addSubtasks: ["Stage 1"] },
+      written: "- [ ] First ^first\n  ```\n  code\n  ```\n  - [ ] Stage 1\n- [ ] Second ^second\n",
+    },
+    {
+      label: "moves a task to the bottom of a lane that ends in a closed block",
+      note: "## Next\n- [ ] First ^first\n\n## Active\n- [ ] Second ^second\n```\ncode\n```\n",
+      update: { heading: "Active", position: "bottom" as const },
+      written: "## Next\n\n## Active\n- [ ] Second ^second\n```\ncode\n```\n- [ ] First ^first\n",
+    },
+    {
+      label: "keeps the last card where it is and changes its status, above an open block",
+      note: "## Active\n- [ ] Second ^second\n- [ ] First ^first\n\n```\ncode\n",
+      update: { position: "bottom" as const, status: "in_progress" as const },
+      written: "## Active\n- [ ] Second ^second\n- [/] First ^first\n\n```\ncode\n",
+    },
+    {
+      label: "keeps the only card where it is and changes its status, above its unindented code",
+      note: "## Active\n- [ ] First ^first\n  ```\ncode\n```\n",
+      update: { position: "bottom" as const, status: "in_progress" as const },
+      written: "## Active\n- [/] First ^first\n  ```\ncode\n```\n",
+    },
+    {
+      label: "deletes a completed task that has a code block right below it",
+      note: "- [ ] First 🏁 delete ^first\n```\ncode\n```\n- [ ] Second ^second\n",
+      update: { status: "done" as const },
+      written: "```\ncode\n```\n- [ ] Second ^second\n",
+    },
+  ])("updateTask $label", async ({ note, update, written }) => {
+    const vault = await createVault()
+    await writeTestNote(vault, "notes.md", note)
+
+    await taskMutations.updateTask(
+      {
+        statusRegistry: DEFAULT_STATUS_REGISTRY,
+        vaultPath: vault,
+        path: "notes.md",
+        blockId: "first",
+        ...update,
+      },
+      logger,
+    )
+
+    expect(await readTestNote(vault, "notes.md")).toBe(written)
+  })
+
+  it("updateTask completes a recurring task into a lane above once its block is closed with the task", async () => {
+    const vault = await createVault()
+    await writeTestNote(
+      vault,
+      "notes.md",
+      "## Done\n\n## Active\n- [ ] First 🔁 every day 📅 2026-05-15 ^first\n  ```\n  code\n  ```\n",
+    )
+
+    const completed = await taskMutations.updateTask(
+      {
+        statusRegistry: DEFAULT_STATUS_REGISTRY,
+        vaultPath: vault,
+        path: "notes.md",
+        blockId: "first",
+        status: "done",
+        heading: "Done",
+      },
+      logger,
+    )
+
+    expect(completed.next_occurrence).toEqual({
+      line: 8,
+      description: "First",
+      due: "2026-05-16",
+    })
+    expect(await readTestNote(vault, "notes.md")).toBe(
+      `## Done\n- [x] First 🔁 every day 📅 2026-05-15 ✅ ${today()} ^first\n  \`\`\`\n  code\n  \`\`\`\n\n## Active\n- [ ] First 🔁 every day 📅 2026-05-16\n`,
+    )
   })
 })
 
