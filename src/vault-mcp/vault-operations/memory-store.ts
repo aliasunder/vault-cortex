@@ -44,7 +44,7 @@ import {
   type ParsedSection,
 } from "../obsidian-markdown/memory-sections.js"
 import { findEndBeforeTrailingComment } from "../obsidian-markdown/headings.js"
-import { splitIntoLines } from "../obsidian-markdown/lines.js"
+import { findLineKinds, splitIntoLines } from "../obsidian-markdown/lines.js"
 import { DateTime } from "luxon"
 import type { Logger } from "../../logger.js"
 
@@ -630,6 +630,25 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     return stringifyNote(body, frontmatter)
   }
 
+  /** Refuses an entry that would be inside a fenced code block. No memory read
+   *  returns an entry there, so a retry would not find it and would add another
+   *  copy. */
+  const assertEntryOutsideCode = ({
+    editedLines,
+    entryLineIndex,
+    file,
+  }: {
+    editedLines: readonly string[]
+    entryLineIndex: number
+    file: string
+  }): void => {
+    if (findLineKinds(editedLines)[entryLineIndex] !== "code") return
+
+    throw new Error(
+      `entry not added: in "${memoryDir}/${file}.md" it would be inside a code block that is not closed above it`,
+    )
+  }
+
   // ── Exported functions ──────────────────────────────────────────
 
   const getMemory: MemoryStore["getMemory"] = async (params, logger) => {
@@ -840,9 +859,12 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     // - A body with no final line break gets the heading on the next line.
     const isAboveCommentBlock = insertIndex < contentLines.length
     const insertedLines = isAboveCommentBlock ? ["", ...sectionLines] : sectionLines
-    const newContent = contentLines.toSpliced(insertIndex, 0, ...insertedLines).join("\n")
+    const editedLines = contentLines.toSpliced(insertIndex, 0, ...insertedLines)
+    const entryLineIndex = insertIndex + insertedLines.length - 1
+    assertEntryOutsideCode({ editedLines, entryLineIndex, file })
+
     const serialized = joinMemoryFile({
-      body: newContent,
+      body: editedLines.join("\n"),
       textBeforeBody,
       filename: `${file}.md`,
     })
@@ -902,9 +924,11 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     const bottomInsertIndex = match.bodyEndLine
     const insertIndex = position === "top" ? topInsertIndex : bottomInsertIndex
 
-    const newContent = contentLines.toSpliced(insertIndex, 0, bullet).join("\n")
+    const editedLines = contentLines.toSpliced(insertIndex, 0, bullet)
+    assertEntryOutsideCode({ editedLines, entryLineIndex: insertIndex, file })
+
     const serialized = joinMemoryFile({
-      body: newContent,
+      body: editedLines.join("\n"),
       textBeforeBody,
       filename: `${file}.md`,
     })
