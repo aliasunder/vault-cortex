@@ -8,7 +8,6 @@ import type { Logger } from "../../logger.js"
 import { classifyIsoDate } from "../../utils/classify-iso-date.js"
 import { describeError } from "../../utils/describe-error.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
-import { isCanvasPath } from "../obsidian-markdown/file-kinds.js"
 import {
   dailyNoteFormatToNameFormat,
   matchesDailyNoteName,
@@ -1115,16 +1114,6 @@ export const searchByProperty = (
 }
 
 // ── Link queries ───────────────────────────────────────────────
-
-/** The link tools take a note, whose ".md" must be lowercase, or a canvas in
- *  any letter case. A canvas returns before the check, so ".canvas" is in
- *  the list only so that the refusal names both accepted extensions. The
- *  queries below take any target the index stores, so the tool handlers run
- *  this check, and a move of a non-markdown file reads its backlinks without it. */
-export const assertLinkQueryPath = (path: string): void => {
-  if (isCanvasPath(path)) return
-  assertPathHasExtension(path, [".md", ".canvas"])
-}
 
 /** Builds the check for a broken link target that names a daily note not
  *  yet created. A target counts when either holds:

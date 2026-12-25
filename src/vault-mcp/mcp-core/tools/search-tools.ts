@@ -5,14 +5,15 @@ import { TOOL_NAMES } from "../tool-registry.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import { readEffectiveOrphanExcludeFolders } from "../../vault-operations/vault-folder-config.js"
 import { readDailyNotesConfig } from "../../vault-operations/daily-notes.js"
+import { isCanvasPath } from "../../obsidian-markdown/file-kinds.js"
 import { MAX_INDEXED_PDF_PAGES } from "../../obsidian-markdown/pdf.js"
+import { assertPathHasExtension } from "../../../utils/assert-path-has-extension.js"
 import {
   MAX_SEARCH_ROW_TEXT_BYTES,
   MAX_INDEXED_HTML_OR_SCRIPT_BYTES,
   MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
 } from "../../search/search-row-text.js"
 import { DEEP_MATCH_MAX_TOKEN_GAP, SEARCH_LEG_ROW_CAP } from "../../search/hybrid-search.js"
-import { assertLinkQueryPath } from "../../search/search-queries.js"
 import { createStrictInputObject, dateFilterSchema, formatNoteMetadata } from "./tool-helpers.js"
 import {
   describeNoteMetadataResult,
@@ -27,6 +28,16 @@ import {
 
 /** The link-graph tools accept a canvas as well as a note. */
 const LINK_GRAPH_EXTENSION_ERROR_ENTRY = '- "path must end in …" — add the .md or .canvas extension'
+
+/** The link tools take a note, whose ".md" must be lowercase, or a canvas in
+ *  any letter case. A canvas returns before the check, so ".canvas" is in
+ *  the list only so that the refusal names both accepted extensions. The
+ *  index queries take any target, and a move of a non-markdown file reads its
+ *  backlinks without this check. */
+const assertLinkQueryPath = (path: string): void => {
+  if (isCanvasPath(path)) return
+  assertPathHasExtension(path, [".md", ".canvas"])
+}
 
 export const registerSearchTools = ({
   registerTool,
