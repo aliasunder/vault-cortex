@@ -447,6 +447,9 @@ Returns: "Added entry to ${config.memoryDir}/<file>.md → ## <section>", plus a
   const entryNotFoundRemedy = isToolEnabled("vault_get_memory")
     ? "verify the exact text with vault_get_memory(file, section)"
     : "check entry's letter case and spacing"
+  const entryLinesRemovalMethod = isToolEnabled("vault_replace_in_note")
+    ? "vault_replace_in_note"
+    : "a manual edit"
 
   // A PROTECTED_PATHS override replaces the default list and may leave out the
   // memory folder; vault_delete_note's own text lists the override folders, so
@@ -454,6 +457,12 @@ Returns: "Added entry to ${config.memoryDir}/<file>.md → ## <section>", plus a
   const deleteNoteProtectedPathsClause = config.protectedPathsOverride
     ? ""
     : `; it refuses protected paths, ${config.memoryDir}/ among them`
+  const deleteMemoryAlternativesLine = formatServedSentencesLine([
+    whenToolEnabledText(
+      "vault_delete_note",
+      `Prefer vault_delete_note for deleting whole notes${deleteNoteProtectedPathsClause}.`,
+    ),
+  ])
 
   registerTool(
     TOOL_NAMES.VAULT_DELETE_MEMORY,
@@ -464,8 +473,8 @@ Returns: "Added entry to ${config.memoryDir}/<file>.md → ## <section>", plus a
 Example: vault_delete_memory({ file: "Opinions", section: "Tools and workflows (newest first)", date: "2026-05-01", entry: "Prefer X over Y" })
 Example: vault_delete_memory({ file: "Routines", section: "Daily/weekly rhythm (newest first)", date: "2026-03-10", entry: "Gym Tue/Thu at 7am" }) — prune an expired entry from an entry-policy: living file
 
-When to use: Removing an entry that was wrong when it was written. Memory files are append-only by default, so do NOT delete to reflect a change: append the new state${whenToolEnabledText("vault_update_memory", " via vault_update_memory")} instead. The exception is a file whose properties declare \`entry-policy: living\`${whenToolEnabledText("vault_list_memory_files", " (check via vault_list_memory_files)")} — a current-state file where deleting an expired entry is the intended maintenance.${whenToolEnabledText("vault_get_memory", " Call vault_get_memory(file, section) first to see exact entry text for matching.")}
-${whenToolEnabledText("vault_delete_note", `Prefer vault_delete_note for deleting whole notes${deleteNoteProtectedPathsClause}.\n`)}
+When to use: Removing an entry that was wrong when it was written. Memory files are append-only by default, so do NOT delete to reflect a change: append the new state${whenToolEnabledText("vault_update_memory", " via vault_update_memory")} instead. The exception is a file whose properties declare \`entry-policy: living\`${whenToolEnabledText("vault_list_memory_files", " (check via vault_list_memory_files)")} — a current-state file where deleting an expired entry is the intended maintenance.${whenToolEnabledText("vault_get_memory", " Call vault_get_memory(file, section) first to see exact entry text for matching.")}${deleteMemoryAlternativesLine}
+
 Parameters:
 - date + entry match one bullet's first line in the section; the delete also removes its continuation lines.
 
@@ -476,7 +485,7 @@ ${MEMORY_FILE_NAME_ERROR_ENTRY}
 ${sectionNotFoundErrorEntry}
 - no entry matching — ${entryNotFoundRemedy}.
 - ambiguous, N entries match — remove the extra copy with ${whenToolEnabledText("vault_delete_span", "vault_delete_span (first_match: true) or ")}a manual edit, then retry.
-- code or a comment in the entry holds another entry or section — close an open code block where its code ends, at its opening fence's indent, and retry; otherwise remove only the entry's lines with ${isToolEnabled("vault_replace_in_note") ? "vault_replace_in_note" : "a manual edit"}.
+- code or a comment in the entry holds another entry or section — close an open code block where its code ends, at its opening fence's indent, and retry; otherwise remove only the entry's lines with ${entryLinesRemovalMethod}.
 - refusing memory write, would shrink content — the delete would remove more than half the file; ${whenToolEnabledText("vault_get_memory", "re-read it with vault_get_memory, and ")}remove an entry that really is that large with ${whenToolEnabledText("vault_delete_span", "vault_delete_span or ")}a manual edit.
 ${memoryFileReadErrorEntry}
 ${FILESYSTEM_ERROR_ENTRY}

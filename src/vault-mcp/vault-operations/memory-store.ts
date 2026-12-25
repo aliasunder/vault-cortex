@@ -671,8 +671,9 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
       // around it hides nothing. The line below it comes along, because it can
       // be the underline that makes this one a heading.
       const [heading] = parseHeadings(lines.slice(lineIndex, lineIndex + 2))
+      const startsSection = heading?.startLine === 0 && heading.level === 2
 
-      if (heading?.startLine !== 0 || heading.level !== 2) return false
+      if (!startsSection) return false
 
       // In closed code, "## " can be a shell comment or part of a Markdown
       // sample, so only the suffix every memory section has makes it a section.
@@ -684,21 +685,19 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
 
     // parseMemoryEntries ends an entry above the next one and above any heading
     // it can see, so a start found below the first line is in code or a comment.
-    const firstContinuationLine = entry.startLine + 1
-    const hiddenStartLine = lines
-      .slice(firstContinuationLine, entry.endLine)
-      .find((line, offset) => {
-        return (
-          Boolean(memoryEntryLineDate(line)) || isHiddenSectionStart(firstContinuationLine + offset)
-        )
-      })
+    const continuationStartLine = entry.startLine + 1
+    const continuationLines = lines.slice(continuationStartLine, entry.endLine)
+    const hiddenLineText = continuationLines.find((lineText, offset) => {
+      const startsEntry = Boolean(memoryEntryLineDate(lineText))
+      return startsEntry || isHiddenSectionStart(continuationStartLine + offset)
+    })
 
-    if (hiddenStartLine === undefined) return
+    if (!hiddenLineText) return
 
     // Refusals are logged, so this one names an entry by its date and leaves
     // out what the entry says.
-    const hiddenEntryDate = memoryEntryLineDate(hiddenStartLine)
-    const hiddenStart = hiddenEntryDate ? `- **${hiddenEntryDate}**` : hiddenStartLine
+    const hiddenEntryDate = memoryEntryLineDate(hiddenLineText)
+    const hiddenStart = hiddenEntryDate ? `- **${hiddenEntryDate}**` : hiddenLineText
     throw new Error(
       `nothing was deleted: code or a comment in the entry holds another entry or section, "${hiddenStart}"`,
     )
