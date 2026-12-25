@@ -253,7 +253,7 @@ describe("parseHeadings", () => {
     expect(parseHeadings(lines).map((heading) => heading.text)).toEqual(["Real"])
   })
 
-  // ── setext heading support (CommonMark §4.3) ─────────────────
+  // ── setext headings, as Obsidian reads them ──────────────────
 
   it("parses a setext H1 heading (=== underline)", () => {
     const headings = parseHeadings(["Title", "==="])
