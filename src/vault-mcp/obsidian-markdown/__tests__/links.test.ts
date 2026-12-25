@@ -1647,8 +1647,8 @@ describe("resolve", () => {
   })
 
   it("breaks equal-length ties in UTF-8 byte order, not UTF-16 order", () => {
-    // Both paths hold the same two characters in opposite order, so both
-    // length metrics tie. UTF-16 code units put the emoji (surrogates,
+    // Both paths hold the same two characters in opposite order, so their
+    // lengths tie. UTF-16 code units put the emoji (surrogates,
     // 0xD83D…) before U+FFFD, but UTF-8 bytes put U+FFFD (0xEF…) before
     // the emoji (0xF0…).
     const paths = ["😀�/a.md", "�😀/a.md"]
@@ -1671,8 +1671,8 @@ describe("resolve", () => {
   })
 
   it("resolves a descending relative path to the source's own subfolder over a shorter same-named path elsewhere", () => {
-    // "X/sub/target.md" is the shorter basename/suffix match, but the link is
-    // relative to Areas/note.md, so it must resolve into Areas/sub/.
+    // "X/sub/target.md" is the shorter path, but the linking note is in Areas/,
+    // so the match under Areas/ comes first.
     const paths = ["Areas/sub/target.md", "X/sub/target.md", "Areas/note.md"]
     expect(
       links.resolve({
@@ -1731,10 +1731,13 @@ describe("resolve", () => {
     const allPaths = ["real.md", "Real.md"]
     const targets = ["Real", "real", "REAL"]
 
-    expect(targets.map((target) => links.resolve({ target, allPaths }))).toEqual([
-      "Real.md",
-      "Real.md",
-      "Real.md",
+    const reachedInBothOrders = [allPaths, allPaths.toReversed()].map((orderedPaths) => {
+      return targets.map((target) => links.resolve({ target, allPaths: orderedPaths }))
+    })
+
+    expect(reachedInBothOrders).toEqual([
+      ["Real.md", "Real.md", "Real.md"],
+      ["Real.md", "Real.md", "Real.md"],
     ])
   })
 
@@ -1780,9 +1783,15 @@ describe("resolve", () => {
 
   it("sends every accent form to one of two notes whose names compose alike, by byte order", () => {
     const allPaths = ["Caf\u00e9.md", "Cafe\u0301.md"]
+    const targets = ["Cafe\u0301", "Caf\u00e9"]
+    const reachedInBothOrders = [allPaths, allPaths.toReversed()].map((orderedPaths) => {
+      return targets.map((target) => links.resolve({ target, allPaths: orderedPaths }))
+    })
 
-    expect(links.resolve({ target: "Cafe\u0301", allPaths })).toBe("Cafe\u0301.md")
-    expect(links.resolve({ target: "Caf\u00e9", allPaths })).toBe("Cafe\u0301.md")
+    expect(reachedInBothOrders).toEqual([
+      ["Cafe\u0301.md", "Cafe\u0301.md"],
+      ["Cafe\u0301.md", "Cafe\u0301.md"],
+    ])
   })
 
   it("keeps a final sigma apart from σ in a note link, as Obsidian does", () => {
@@ -2283,12 +2292,12 @@ describe("resolveAsset", () => {
   })
 
   it("breaks a tie between two files that differ only in case in byte order", () => {
-    expect(
-      links.resolveAsset({
-        target: "PHOTO.png",
-        allAssetPaths: ["photo.png", "Photo.png"],
-      }),
-    ).toBe("Photo.png")
+    const allAssetPaths = ["photo.png", "Photo.png"]
+    const reachedInBothOrders = [allAssetPaths, allAssetPaths.toReversed()].map((orderedPaths) => {
+      return links.resolveAsset({ target: "PHOTO.png", allAssetPaths: orderedPaths })
+    })
+
+    expect(reachedInBothOrders).toEqual(["Photo.png", "Photo.png"])
   })
 
   it.each([
@@ -2358,9 +2367,14 @@ describe("resolveAsset", () => {
     expect(links.resolveAsset({ target: "photo.png", allAssetPaths })).toBe("assets/photo.png")
   })
 
-  it("prefers the full-filename match over a stem match (family ordering)", () => {
-    // "photo.png" stem-matches "b/photo.png.canvas", but the full-filename
-    // family runs first and wins with "a/photo.png".
+  it("measures an extensionless link's files with their extensions when picking the shortest path", () => {
+    const paths = ["a/photo.canvas", "bb/photo.png"]
+    expect(links.resolveAsset({ target: "photo", allAssetPaths: paths })).toBe("bb/photo.png")
+  })
+
+  it("prefers a full file name over a longer name that matches without its extension", () => {
+    // "b/photo.png.canvas" also matches without its extension, but full file
+    // names are tried first.
     const paths = ["b/photo.png.canvas", "a/photo.png"]
     expect(links.resolveAsset({ target: "photo.png", allAssetPaths: paths })).toBe("a/photo.png")
   })

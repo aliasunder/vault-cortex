@@ -2076,11 +2076,10 @@ describe("moveNote — asset link rewriting", () => {
     })
   })
 
-  it("resolves a multi-dot asset target to its full-filename file via the stem family", async () => {
+  it("resolves a file link by the file's name without its last extension when no file has the full name", async () => {
     const { writeFixture, moveNote, readNote } = setupVault()
-    // Only photo.png.canvas exists — ![[../assets/photo.png]] has no
-    // full-filename match, so the stem family resolves it, as it does in the
-    // index.
+    // Only photo.png.canvas exists, so ![[../assets/photo.png]] reaches it by
+    // its name without the extension, as in the index.
     await writeFixture("assets/photo.png.canvas", "{}")
     await writeFixture("Notes/Note.md", "Image: ![[../assets/photo.png]]\n")
 
@@ -6527,6 +6526,64 @@ describe("a move among files that share a name", () => {
     })
   })
 
+  it("rewrites an embed that writes its file's extension in another letter case so it keeps its file", async () => {
+    const { writeFixture, writeBytes, moveFile, readNote } = setupVault()
+    await writeBytes("m/pic.png", BINARY_BYTES)
+    await writeBytes("z/q/pic.png", BINARY_BYTES)
+    await writeFixture("p/s.md", "![[Pic.PNG]]\n")
+
+    const result = await moveFile({
+      oldPath: "z/q/pic.png",
+      newPath: "p/x/q/pic.png",
+      linksNamingDestination: [{ source: "p/s.md", rawTarget: "Pic.PNG" }],
+    })
+
+    expect(await readNote("p/s.md")).toBe("![[m/pic.png]]\n")
+    expect(result).toEqual({
+      moved_to: "p/x/q/pic.png",
+      links_updated: 1,
+      updated_notes: ["p/s.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("rewrites a link to a file that has no extension when a note takes its name", async () => {
+    const { writeFixture, writeBytes, moveNote, readNote } = setupVault()
+    await writeBytes("m/LICENSE", BINARY_BYTES)
+    await writeFixture("Draft.md", "# Draft\n")
+    await writeFixture("p/s.md", "See [[LICENSE]].\n")
+
+    const result = await moveNote({
+      oldPath: "Draft.md",
+      newPath: "LICENSE.md",
+      linksNamingDestination: [{ source: "p/s.md", rawTarget: "LICENSE" }],
+    })
+
+    expect(await readNote("p/s.md")).toBe("See [[m/LICENSE]].\n")
+    expect(result).toEqual({
+      moved_to: "LICENSE.md",
+      links_updated: 1,
+      updated_notes: ["p/s.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("leaves a renamed note's own link to another note as written when only its letter case differs", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Folder/Real.md", "# Real\n")
+    await writeFixture("Old.md", "See [[real]].\n")
+
+    const result = await moveNote({ oldPath: "Old.md", newPath: "New.md" })
+
+    expect(await readNote("New.md")).toBe("See [[real]].\n")
+    expect(result).toEqual({
+      moved_to: "New.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+  })
+
   it("rewrites a canvas text card's link so it keeps its note", async () => {
     const { writeFixture, moveNote, readNote } = setupVault()
     const canvasWithCard = (text: string): string => {
@@ -6617,13 +6674,19 @@ describe("a move among files that share a name", () => {
     await writeFixture("m/real.md", "# Linked\n")
     await writeFixture("z/q/real.md", "# Moved\n")
 
-    await moveNote({
+    const result = await moveNote({
       oldPath: "z/q/real.md",
       newPath: "p/x/q/real.md",
       linksNamingDestination: [{ source: "p/deleted.md", rawTarget: "real" }],
     })
 
     expect(await readNote("p/x/q/real.md")).toBe("# Moved\n")
+    expect(result).toEqual({
+      moved_to: "p/x/q/real.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
   })
 })
 
@@ -6657,27 +6720,69 @@ describe("links that write where their path starts", () => {
       source: "A/Hub.md",
       written: "[[/folder/Old]] and [x](/folder/Old.md)\n",
       expected: "[[folder/New]] and [x](folder/New.md)\n",
+      linksUpdated: 2,
     },
     {
       label: "a ../ path into another folder",
       source: "A/Hub.md",
       written: "[[../folder/Old]]\n",
       expected: "[[../folder/New]]\n",
+      linksUpdated: 1,
     },
     {
       label: "a ../ path past the vault root",
       source: "A/Hub.md",
       written: "[[../../folder/Old]]\n",
       expected: "[[New]]\n",
+      linksUpdated: 1,
     },
-  ])("follow a rename: $label", async ({ source, written, expected }) => {
+  ])("follow a rename: $label", async ({ source, written, expected, linksUpdated }) => {
     const { writeFixture, moveNote, readNote } = setupVault()
     await writeFixture("folder/Old.md", "# Old\n")
     await writeFixture(source, written)
 
-    await moveNote({ oldPath: "folder/Old.md", newPath: "folder/New.md" })
+    const result = await moveNote({ oldPath: "folder/Old.md", newPath: "folder/New.md" })
 
     expect(await readNote(source)).toBe(expected)
+    expect(result).toEqual({
+      moved_to: "folder/New.md",
+      links_updated: linksUpdated,
+      updated_notes: [source],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("stay as written on a folder move when only the name after their steps reached the note", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("m/real.md", "# Real\n")
+    await writeFixture("A/Hub.md", "[[../real]] and [[../../real]]\n")
+
+    const result = await moveNote({ oldPath: "m/real.md", newPath: "k/real.md" })
+
+    expect(await readNote("A/Hub.md")).toBe("[[../real]] and [[../../real]]\n")
+    expect(result).toEqual({
+      moved_to: "k/real.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("are rewritten in the moved note when their steps now climb past the vault root", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("B.md", "# B\n")
+    await writeFixture("A/note.md", "[x](../B.md)\n")
+
+    const result = await moveNote({ oldPath: "A/note.md", newPath: "note.md" })
+
+    // The resolver still reaches B.md from ../B.md, by its name.
+    expect(await readNote("note.md")).toBe("[x](./B.md)\n")
+    expect(result).toEqual({
+      moved_to: "note.md",
+      links_updated: 1,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
   })
 
   it("follow a note into another folder when their steps end at the vault root", async () => {

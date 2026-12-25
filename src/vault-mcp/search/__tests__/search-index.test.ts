@@ -9178,6 +9178,48 @@ describe("links after a file is added or removed", () => {
   })
 })
 
+describe("getLinksNaming", () => {
+  const readLinksNaming = (
+    search: SearchIndex,
+    path: string,
+  ): Array<{ source: string; rawTarget: string }> => {
+    // The query sets no order.
+    return search.getLinksNaming({ path }, logger).toSorted((left, right) => {
+      return `${left.source}\n${left.rawTarget}` < `${right.source}\n${right.rawTarget}` ? -1 : 1
+    })
+  }
+
+  it("returns the note and text-card links that write a note's name, whichever file they reach", () => {
+    const search = createSearchIndex(":memory:")
+    saveLinkTestNote(search, "m/agenda.md")
+    saveLinkTestNote(
+      search,
+      "note.md",
+      "[[agenda]] [[gone/Agenda.md|shown]] [[plan]] [[agenda 2]]\n",
+    )
+    saveLinkTestCanvas(search, "board.canvas", [
+      { type: "text", text: "[[m/agenda#Part]]" },
+      { type: "file", file: "m/agenda.md" },
+    ])
+
+    expect(readLinksNaming(search, "trip/agenda.md")).toEqual([
+      { source: "board.canvas", rawTarget: "m/agenda" },
+      { source: "note.md", rawTarget: "agenda" },
+      { source: "note.md", rawTarget: "gone/Agenda.md" },
+    ])
+  })
+
+  it("returns the links that write a file's name with or without its extension", () => {
+    const search = createSearchIndex(":memory:")
+    saveLinkTestNote(search, "note.md", "![[pic.png]] [[pic]] [[pic.jpg]]\n")
+
+    expect(readLinksNaming(search, "trip/pic.png")).toEqual([
+      { source: "note.md", rawTarget: "pic" },
+      { source: "note.md", rawTarget: "pic.png" },
+    ])
+  })
+})
+
 describe("links that differ from their file only in letter case", () => {
   const indexNote = (filePath: string, rawContent: string): void => {
     index.upsertNote(withBodyTags({ filePath, rawContent, fileStat: testStat(1000) }), logger)
