@@ -115,9 +115,22 @@ type LinkMatch = {
   kind: "wikilink" | "markdown"
 }
 
-/** A link a scanner found: [start, end) covers the whole link, and
- *  [targetStart, targetEnd) its target alone, without any `#heading` or `|alias`. */
-type LinkSpan = { start: number; end: number; targetStart: number; targetEnd: number }
+/** A link a scanner found:
+ *  - [start, end) covers the whole link, from an embed's `!`;
+ *  - [targetStart, targetEnd) covers its target alone, without any `#heading`
+ *    or `|alias`;
+ *  - storedTarget is the target as Obsidian stores it. */
+type LinkSpan = {
+  start: number
+  end: number
+  targetStart: number
+  targetEnd: number
+  storedTarget: string
+}
+
+/** A wikilink read from its `[[`. storedTarget is empty for one that names no
+ *  file (`[[#heading]]`, `[[ ]]`). */
+type ReadWikilink = Omit<LinkSpan, "start">
 
 /** How a markdown link writes its destination: in angle brackets
  *  (`[x](<My Note.md>)`) or bare (`[x](My%20Note.md)`). */
@@ -126,15 +139,11 @@ type DestinationForm = "angle" | "bare"
 /** Whether a markdown link is an embed (`![alt](photo.png)`) or a plain link. */
 type MarkdownLinkKind = "embed" | "link"
 
-/** A markdown link a scanner found:
- *  - [start, end) starts at an embed's `!`, as a wikilink embed's span does;
- *  - [targetEnd, headingEnd) holds the raw `#heading`, empty without one;
- *  - storedTarget is the target as Obsidian stores it, decoded and without
- *    the heading. */
+/** A markdown link a scanner found, its storedTarget decoded.
+ *  [targetEnd, headingEnd) holds the raw `#heading`, empty without one. */
 type MarkdownLinkSpan = LinkSpan & {
   destinationForm: DestinationForm
   headingEnd: number
-  storedTarget: string
 }
 
 /** The structural parts of a wikilink ![[target#heading|alias]]. heading/alias
@@ -168,48 +177,6 @@ type MarkdownLinkParts = {
 }
 
 // ── Line scanning ───────────────────────────────────────────────
-
-/** Calls `visit` for each wikilink in `text`, left to right and never
- *  overlapping: `[[target#heading|alias]]`, with an optional `!` embed prefix.
- *  The target must be nonempty and the heading may be empty, but an alias
- *  must not be. */
-const scanWikilinks = (text: string, visit: (span: LinkSpan) => void): void => {
-  // Each delimiter cursor outlives a failed opener and only moves forward: a
-  // later opener finds no delimiter before the one already found. This keeps
-  // the scan linear on a line where many `[[` never close.
-  let targetEnd = 0
-  let headingEnd = 0
-  let closeBracket = 0
-
-  for (let start = 0; start < text.length; start++) {
-    const open = text[start] === "!" ? start + 1 : start
-
-    if (text[open] !== "[" || text[open + 1] !== "[") continue
-    const targetStart = open + 2
-    targetEnd = Math.max(targetEnd, targetStart)
-
-    while (targetEnd < text.length && !"]#|".includes(text.charAt(targetEnd))) targetEnd++
-    if (targetEnd === targetStart) continue
-    let end = targetEnd
-
-    if (text[end] === "#") {
-      headingEnd = Math.max(headingEnd, end + 1)
-      while (headingEnd < text.length && !"]|".includes(text.charAt(headingEnd))) headingEnd++
-      end = headingEnd
-    }
-    if (text[end] === "|") {
-      const aliasStart = end + 1
-      closeBracket = Math.max(closeBracket, aliasStart)
-      while (closeBracket < text.length && text[closeBracket] !== "]") closeBracket++
-      if (closeBracket === aliasStart) continue
-      end = closeBracket
-    }
-    if (text[end] !== "]" || text[end + 1] !== "]") continue
-    visit({ start, end: end + 2, targetStart, targetEnd })
-    // end + 1 is the second "]", and the loop's start++ moves past it.
-    start = end + 1
-  }
-}
 
 // ── Markdown link destinations ──────────────────────────────────
 
@@ -684,6 +651,12 @@ const buildParenRecords = (text: string): ParenRecords => {
   return { positions, matches }
 }
 
+/** The first position of `searchText` at or after `from`, or text.length. */
+const indexOfOrEnd = (params: { text: string; searchText: string; from: number }): number => {
+  const position = params.text.indexOf(params.searchText, params.from)
+  return position === -1 ? params.text.length : position
+}
+
 const findNonWhitespace = (text: string, from: number): number => {
   // A caller that can revisit a run wraps this walk in a forward cursor.
   let position = from
@@ -941,82 +914,6 @@ const toMarkdownLinkSpan = (params: {
   }
 }
 
-/** Calls `visit` for each markdown link `[text](destination "title")` that
- *  names another note or file, left to right and never overlapping. The
- *  grammar follows Obsidian's, except that the link text ends at its first
- *  unescaped `]`, so `[a [b] c](d.md)` holds no link:
- *  - openers and link-text brackets are found in `maskedText`, where a caller
- *    may blank inline code and other spans it skips, keeping every offset;
- *  - destinations and titles are read from `destinationText`, the same text
- *    as written, because Obsidian reads backticks there as part of the
- *    destination (``[x](<a`b`.md>)`` stores ``a`b`.md``);
- *  - a `[` or `]` after an odd run of backslashes is text, so `[a\](b.md)`
- *    holds no link;
- *  - an unescaped `!` directly before the `[` makes the link an embed;
- *  - the destination is `<…>` or bare, after optional whitespace;
- *  - a title in `"…"`, `'…'` or `(…)` may follow after whitespace;
- *  - a complete link is used up even when it names nothing (a URL, a heading
- *    in the same note), so the scan resumes after its `)`;
- *  - `visitDestinationAndTitle` receives each complete link's destination and
- *    title, from the character after its `(` to its end. */
-const scanMarkdownLinks = (params: {
-  maskedText: string
-  destinationText: string
-  visit: (span: MarkdownLinkSpan) => void
-  visitDestinationAndTitle?: (region: { start: number; end: number }) => void
-}): void => {
-  const { maskedText, destinationText, visit, visitDestinationAndTitle } = params
-  // The link text cursor outlives a failed opener and only moves forward: a
-  // later opener reaches the same `]` or a later one.
-  let textEnd = 0
-  // Built at the line's first `](`, so a line without one allocates nothing.
-  let readLink: ((openParen: number) => ScannedLink | null) | undefined
-
-  // The position the cursor last stopped at, an unescaped `]` or the line's
-  // end. Openers that reach it again return it without walking the backslash
-  // run before it, so each `]` is checked once and the scan stays linear on
-  // `[[[…\\\\…]`.
-  let checkedTextEnd = -1
-
-  const isUnescapedAt = (position: number, character: string): boolean => {
-    return maskedText[position] === character && !isEscapedAt(maskedText, position)
-  }
-
-  const findLinkTextEnd = (start: number): number => {
-    textEnd = Math.max(textEnd, start + 1)
-
-    if (textEnd === checkedTextEnd) return textEnd
-    while (textEnd < maskedText.length && !isUnescapedAt(textEnd, "]")) textEnd++
-    checkedTextEnd = textEnd
-    return textEnd
-  }
-
-  for (let start = 0; start < maskedText.length; start++) {
-    if (!isUnescapedAt(start, "[")) continue
-
-    const openParen = findLinkTextEnd(start) + 1
-
-    if (maskedText[openParen] !== "(") continue
-
-    readLink ??= createDestinationReader(destinationText)
-    const link = readLink(openParen)
-
-    if (!link) continue
-
-    // An unescaped `!` directly before the `[` makes the link an embed.
-    const markerStart = start - 1
-    const opensEmbed = isUnescapedAt(markerStart, "!")
-    const span = opensEmbed
-      ? toMarkdownLinkSpan({ text: destinationText, start: markerStart, link, linkKind: "embed" })
-      : toMarkdownLinkSpan({ text: destinationText, start, link, linkKind: "link" })
-
-    if (span) visit(span)
-    visitDestinationAndTitle?.({ start: openParen + 1, end: link.end })
-    // end - 1 is the link's `)`, and the loop's start++ moves past it.
-    start = link.end - 1
-  }
-}
-
 /** Replaces each Templater expression in `text` with as many spaces, so links
  *  inside one are not extracted and every offset after it stays the same.
  *  - Templater is an Obsidian plugin whose `<% … %>` (and `<%+ … %>`)
@@ -1054,23 +951,50 @@ const maskTemplaterExpressions = (text: string): string => {
   return joiner.join()
 }
 
-/** Matches what ends a wikilink's target as Obsidian reads it: `#`, `|` or
- *  `]]`, but not a lone `]`. */
-const WIKILINK_TARGET_DELIMITER = /[#|]|\]\]/
+/** Matches what ends a wikilink's target before its closing `]]`. A lone `]`
+ *  is part of the target (`[[papers/[A] Title.pdf]]`), as Obsidian reads it. */
+const WIKILINK_TARGET_DELIMITER = /[#|]/
 
-/** Calls the visitors for each link in a body line, markdown links as the scan
- *  finds them and then wikilinks, so the line's links are never all held at
- *  once:
- *  - `maskedLine` is `line` with the spans a caller skips blanked to spaces;
- *    markdown links are found in it and their destinations and titles read
- *    from `line`, as scanMarkdownLinks describes;
- *  - a wikilink inside a markdown link's destination or title is part of that
- *    link, as Obsidian reads `[x](a.md "[[b]]")` and
- *    `[x](https://example.com "[[b]]")`, so wikilinks are found with every
- *    complete destination and title blanked too;
- *  - a wikilink's target ends at its first `#`, `|` or `]]` in `line`, and the
- *    link at its first `]]` after the target, inside a code span or a
- *    Templater expression too, as Obsidian stores ``[[a `|` b]]`` as ``a ` ``. */
+/** Builds the reader that finds the wikilink a `[[` opens, for the `[[` of a
+ *  text in left-to-right order, or null when it opens none:
+ *  - the link ends at the first `]]` after at least one character, so
+ *    `[[]a]]` names `]a`. That `]]` counts inside a code span or a Templater
+ *    expression too, as Obsidian stores ``[[a `]]` b]]`` as ``a ` ``;
+ *  - a second `[[` before that `]]` means the first one opened nothing.
+ *  Both searches are forward cursors, so a line of `[[` that never close costs
+ *  linear time. */
+const createWikilinkReader = (text: string): ((openBracket: number) => ReadWikilink | null) => {
+  const findCloser = createForwardCursor((from) => indexOfOrEnd({ text, searchText: "]]", from }))
+  const findOpener = createForwardCursor((from) => indexOfOrEnd({ text, searchText: "[[", from }))
+
+  return (openBracket) => {
+    const targetStart = openBracket + "[[".length
+    const closer = findCloser(targetStart + 1)
+
+    if (closer === text.length || findOpener(targetStart) < closer) return null
+    const delimiterOffset = text.slice(targetStart, closer).search(WIKILINK_TARGET_DELIMITER)
+    const targetEnd = delimiterOffset === -1 ? closer : targetStart + delimiterOffset
+    const storedTarget = readStoredWikilinkTarget(text.slice(targetStart, targetEnd))
+    return { targetStart, targetEnd, storedTarget, end: closer + "]]".length }
+  }
+}
+
+/** Calls the visitors for each link in a body line, in text order, a link's
+ *  own text before the link around it (`[![a](b.png)](c.md)` gives `b.png`,
+ *  then `c.md`):
+ *  - `maskedLine` is `line` with the spans a caller skips blanked to spaces.
+ *    Openers and link-text brackets are found in it. A wikilink's text and a
+ *    markdown link's destination and title are read from `line`, because
+ *    Obsidian reads backticks there as written (``[x](<a`b`.md>)`` stores
+ *    ``a`b`.md``);
+ *  - a `[` or `]` after an odd run of backslashes is text;
+ *  - link text ends at its first `]` outside a complete image or wikilink.
+ *    Obsidian balances every other bracket pair too, so it reads a link in
+ *    `[a [b] c](d.md)` and this scan reads none;
+ *  - an unescaped `!` directly before the `[` makes the link an embed;
+ *  - a complete markdown link is used up even when it names nothing (a URL, a
+ *    heading in the same note), and a link inside its destination or title is
+ *    part of it (`[x](a.md "[[b]]")`). */
 const scanBodyLineLinks = (params: {
   maskedLine: string
   line: string
@@ -1078,53 +1002,103 @@ const scanBodyLineLinks = (params: {
   visitMarkdownLink: (span: MarkdownLinkSpan) => void
 }): void => {
   const { maskedLine, line, visitWikilink, visitMarkdownLink } = params
-  // The masked line with each destination and title blanked, built as the
-  // first scan reports them in text order. A wikilink cannot cross a link's
-  // `](`, so the blanking removes only wikilinks that start inside a
-  // destination or title.
-  const wikilinkLineJoiner = createTextJoiner()
-  // How much of the masked line the joiner already holds; it stays 0 on a
-  // line with no complete markdown link, which is scanned as it is.
-  let copiedThrough = 0
+  const readWikilink = createWikilinkReader(line)
+  // Built at the line's first `](`, so a line without one allocates nothing.
+  let readLink: ((openParen: number) => ScannedLink | null) | undefined
 
-  scanMarkdownLinks({
-    maskedText: maskedLine,
-    destinationText: line,
-    visit: visitMarkdownLink,
-    visitDestinationAndTitle: ({ start, end }) => {
-      wikilinkLineJoiner.push(maskedLine.slice(copiedThrough, start))
-      wikilinkLineJoiner.push(" ".repeat(end - start))
-      copiedThrough = end
-    },
+  const isUnescapedAt = (position: number, character: string): boolean => {
+    return maskedLine[position] === character && !isEscapedAt(maskedLine, position)
+  }
+  const findClosingBracket = createForwardCursor((from) => {
+    // A plain walk: the cursor keeps each stretch from being walked twice.
+    let position = from
+
+    while (position < maskedLine.length && !isUnescapedAt(position, "]")) position++
+    return position
   })
 
-  const blankedAnySpan = copiedThrough > 0
+  /** The link whose text ends at the `]` at textEnd, or null. */
+  const readLinkAfterText = (textEnd: number): ScannedLink | null => {
+    const openParen = textEnd + 1
 
-  if (blankedAnySpan) wikilinkLineJoiner.push(maskedLine.slice(copiedThrough))
-  const wikilinkLine = blankedAnySpan ? wikilinkLineJoiner.join() : maskedLine
-
-  // Masking only blanks characters, so each delimiter found in `line` is never
-  // after the one the masked scan stopped at, and both searches stay inside
-  // the span.
-  const visitWikilinkAsWritten = (span: LinkSpan): void => {
-    const delimiterOffset = line
-      .slice(span.targetStart, span.targetEnd)
-      .search(WIKILINK_TARGET_DELIMITER)
-    const targetEnd = delimiterOffset === -1 ? span.targetEnd : span.targetStart + delimiterOffset
-    // The first `]]` after the target closes the link, in a heading or an alias
-    // too, as Obsidian reads ``[[a#h `]]` c]]`` as ``[[a#h `]]``, so a rewrite
-    // keeps the text after it.
-    const end = line.indexOf("]]", targetEnd) + "]]".length
-    visitWikilink({ ...span, targetEnd, end })
+    if (maskedLine[openParen] !== "(") return null
+    readLink ??= createDestinationReader(line)
+    return readLink(openParen)
   }
 
-  scanWikilinks(wikilinkLine, visitWikilinkAsWritten)
+  /** Visits the wikilink or image that starts at `start` and returns its end,
+   *  or null when neither starts there. An image's alt text ends at its first
+   *  unescaped `]`, whatever it holds. */
+  const visitWikilinkOrImage = (start: number): number | null => {
+    const opensEmbed = isUnescapedAt(start, "!")
+    const openBracket = opensEmbed ? start + 1 : start
+
+    if (!isUnescapedAt(openBracket, "[")) return null
+    const wikilink = maskedLine[openBracket + 1] === "[" ? readWikilink(openBracket) : null
+
+    if (wikilink) {
+      if (wikilink.storedTarget) visitWikilink({ start, ...wikilink })
+      return wikilink.end
+    }
+    if (!opensEmbed) return null
+    const image = readLinkAfterText(findClosingBracket(openBracket + 1))
+
+    if (!image) return null
+    const span = toMarkdownLinkSpan({ text: line, start, link: image, linkKind: "embed" })
+
+    if (span) visitMarkdownLink(span)
+    return image.end
+  }
+
+  /** Where the link text that starts at `from` ends: its first unescaped `]`
+   *  outside the wikilinks and images in it, which are visited on the way. */
+  const visitLinkText = (from: number): number => {
+    let position = from
+
+    while (position < maskedLine.length && !isUnescapedAt(position, "]")) {
+      position = visitWikilinkOrImage(position) ?? position + 1
+    }
+    return position
+  }
+
+  let position = 0
+
+  while (position < maskedLine.length) {
+    const end = visitWikilinkOrImage(position)
+
+    if (end !== null) {
+      position = end
+      continue
+    }
+    if (!isUnescapedAt(position, "[")) {
+      position++
+      continue
+    }
+    const textEnd = visitLinkText(position + 1)
+    const link = readLinkAfterText(textEnd)
+
+    // Every other `[` before textEnd has the same text end, so none of them
+    // opens a link either.
+    if (!link) {
+      position = textEnd
+      continue
+    }
+    // An image reaches this point when its alt text holds a wikilink.
+    const opensEmbed = isUnescapedAt(position - 1, "!")
+    const span = opensEmbed
+      ? toMarkdownLinkSpan({ text: line, start: position - 1, link, linkKind: "embed" })
+      : toMarkdownLinkSpan({ text: line, start: position, link, linkKind: "link" })
+
+    if (span) visitMarkdownLink(span)
+    position = link.end
+  }
 }
 
-/** Finds a body line's markdown links, then its wikilinks (not in text order),
- *  outside inline code, as links.extractFromBody reads them. Unlike
- *  extractFromBody, it also finds links inside Templater expressions.
- *  Offsets and each match's `text` come from `line` as written. */
+/** Finds a body line's links outside inline code, in the order
+ *  scanBodyLineLinks visits them, so a match can lie inside the next one's
+ *  text. It finds the links extractRewritableFromBody reads, the ones inside
+ *  Templater expressions included. Offsets and each match's `text` come from
+ *  `line` as written. */
 const matchLinksInLine = (line: string): LinkMatch[] => {
   const matches: LinkMatch[] = []
   scanBodyLineLinks({
@@ -1140,11 +1114,31 @@ const matchLinksInLine = (line: string): LinkMatch[] => {
   return matches
 }
 
+/** Calls `visit` for each wikilink in a property value, left to right and
+ *  never overlapping. A property has no code spans or backslash escapes. */
+const scanPropertyWikilinks = (text: string, visit: (span: LinkSpan) => void): void => {
+  const readWikilink = createWikilinkReader(text)
+  let openBracket = text.indexOf("[[")
+
+  while (openBracket !== -1) {
+    const wikilink = readWikilink(openBracket)
+
+    if (!wikilink) {
+      openBracket = text.indexOf("[[", openBracket + 1)
+      continue
+    }
+    const start = text[openBracket - 1] === "!" ? openBracket - 1 : openBracket
+
+    if (wikilink.storedTarget) visit({ start, ...wikilink })
+    openBracket = text.indexOf("[[", wikilink.end)
+  }
+}
+
 /** Finds every wikilink in `text`, such as a frontmatter value, where
  *  markdown links are not read. */
 const matchWikilinks = (text: string): LinkMatch[] => {
   const matches: LinkMatch[] = []
-  scanWikilinks(text, ({ start, end }) => {
+  scanPropertyWikilinks(text, ({ start, end }) => {
     matches.push({ text: text.slice(start, end), start, end, kind: "wikilink" })
   })
   return matches
@@ -1204,35 +1198,25 @@ const pathToLinkName = (path: string): string => {
 }
 
 /** Splits a matched wikilink into its embed `!`, target, `#heading` and
- *  `|alias`, or returns null for text that does not open with `[[` or `![[`
- *  and close at its first `]]`, or whose target is empty.
+ *  `|alias`, or returns null for text that is not one whole wikilink, as
+ *  createWikilinkReader reads it, or that names no file (`[[#h]]`, `[[ ]]`).
  *  - The target ends at its first `#` or `|`, the heading at the next `|`, and
- *    the alias holds the rest. scanBodyLineLinks reports links whose parts
- *    hold a lone `]` from a code span it hid (``[[a `]` b]]``), and links
- *    whose alias is empty because a `]]` in a code span closed them
- *    (``[[a#h `|]]`` from ``[[a#h `|]]` c]]``).
+ *    the alias holds the rest. Each part can hold a lone `]`, and the alias
+ *    can be empty.
  *  - A trailing backslash, with any whitespace after it, moves from the target
  *    into the heading, or into the alias when there is no heading, so the
  *    rebuilt link keeps it and the target reads as the index stores it
- *    (`[[a\ |b]]` stores `a`).
- *  - The parts are found with string searches, because a pattern that tests
- *    each `]` with a lookahead runs out of regex stack on a part of millions
- *    of characters. */
+ *    (`[[a\ |b]]` stores `a`). */
 const splitWikilink = (linkText: string): WikilinkParts | null => {
   const embed = linkText.startsWith("!") ? "!" : ""
-  const opener = `${embed}[[`
 
-  if (!linkText.startsWith(opener) || !linkText.endsWith("]]")) return null
-  const bracketContent = linkText.slice(opener.length, -"]]".length)
+  if (!linkText.startsWith("[[", embed.length)) return null
+  const wikilink = createWikilinkReader(linkText)(embed.length)
 
-  // A `]]` inside, or a `]` just before the closing pair, means the text runs
-  // past the link's first `]]`.
-  if (bracketContent.includes("]]") || bracketContent.endsWith("]")) return null
-  const delimiterIndex = bracketContent.search(WIKILINK_TARGET_DELIMITER)
-  const rawTarget = delimiterIndex === -1 ? bracketContent : bracketContent.slice(0, delimiterIndex)
-
-  if (!rawTarget) return null
-  const afterTarget = bracketContent.slice(rawTarget.length)
+  if (wikilink?.end !== linkText.length || !wikilink.storedTarget) return null
+  const { targetStart, targetEnd } = wikilink
+  const rawTarget = linkText.slice(targetStart, targetEnd)
+  const afterTarget = linkText.slice(targetEnd, -"]]".length)
   const aliasIndex = afterTarget.indexOf("|")
   const heading = aliasIndex === -1 ? afterTarget : afterTarget.slice(0, aliasIndex)
   const alias = afterTarget.slice(heading.length)
@@ -1240,9 +1224,6 @@ const splitWikilink = (linkText: string): WikilinkParts | null => {
 
   if (!trimmedTarget.endsWith("\\")) return { embed, target: rawTarget, heading, alias }
   const target = trimmedTarget.slice(0, -1)
-
-  // An escape alone (`[[\|x]]`) leaves no target, which the index skips too.
-  if (!target) return null
   const escape = rawTarget.slice(target.length)
 
   if (heading) return { embed, target, heading: `${escape}${heading}`, alias }
@@ -1261,10 +1242,11 @@ const splitWikilink = (linkText: string): WikilinkParts | null => {
  *    written, so cutting it off changes nothing. */
 const splitMarkdownLink = (linkText: string): MarkdownLinkParts | null => {
   const spans: MarkdownLinkSpan[] = []
-  scanMarkdownLinks({
-    maskedText: maskInlineCode(linkText),
-    destinationText: linkText,
-    visit: (span) => spans.push(span),
+  scanBodyLineLinks({
+    maskedLine: maskInlineCode(linkText),
+    line: linkText,
+    visitWikilink: () => {},
+    visitMarkdownLink: (span) => spans.push(span),
   })
   const wholeSpan = spans.find(({ start, end }) => start === 0 && end === linkText.length)
 
@@ -1329,34 +1311,46 @@ const isExtractableTarget = (target: string): boolean => {
 
 // ── Extraction ──────────────────────────────────────────────────
 
-/** Extracts link targets from a note body, skipping links inside fenced code
- *  blocks, inline code spans and Templater expressions. Returns deduplicated
- *  raw targets (pre-resolution) within the link-target limit. */
-const extractFromBody = (content: string): string[] => {
+/** The targets of a note body's links outside fenced code blocks, each line
+ *  read with the spans `maskLine` blanks left out. Returns deduplicated raw
+ *  targets (pre-resolution) within the link-target limit. */
+const collectBodyTargets = (params: {
+  content: string
+  maskLine: (line: string) => string
+}): string[] => {
+  const { content, maskLine } = params
   const targets = new Set<string>()
+  const addTarget = ({ storedTarget }: LinkSpan): void => {
+    if (isExtractableTarget(storedTarget)) targets.add(storedTarget)
+  }
 
   for (const { text, inCode } of classifyLines(content)) {
     if (inCode) continue
 
-    const linkExtractableLine = maskTemplaterExpressions(maskInlineCode(text))
-
     scanBodyLineLinks({
-      maskedLine: linkExtractableLine,
+      maskedLine: maskLine(text),
       line: text,
-      visitWikilink: ({ targetStart, targetEnd }) => {
-        // Obsidian reads a wikilink's target as written, backticks and
-        // Templater expressions included (``[[a `b` c]]`` stores ``a `b` c``).
-        const rawTarget = text.slice(targetStart, targetEnd)
-        const target = readStoredWikilinkTarget(rawTarget)
-
-        if (isExtractableTarget(target)) targets.add(target)
-      },
-      visitMarkdownLink: ({ storedTarget }) => {
-        if (isExtractableTarget(storedTarget)) targets.add(storedTarget)
-      },
+      visitWikilink: addTarget,
+      visitMarkdownLink: addTarget,
     })
   }
   return [...targets]
+}
+
+/** Extracts the link targets the index stores for a note body, skipping links
+ *  inside fenced code blocks, inline code spans and Templater expressions. */
+const extractFromBody = (content: string): string[] => {
+  return collectBodyTargets({
+    content,
+    maskLine: (line) => maskTemplaterExpressions(maskInlineCode(line)),
+  })
+}
+
+/** Extracts the targets of the links matchLinksInLine finds in a note body,
+ *  which are the ones a move can rewrite. Unlike extractFromBody, it reads the
+ *  links inside Templater expressions. */
+const extractRewritableFromBody = (content: string): string[] => {
+  return collectBodyTargets({ content, maskLine: maskInlineCode })
 }
 
 /** Extracts [[wikilink]] targets from frontmatter property values. Obsidian
@@ -1376,11 +1370,8 @@ const extractFromFrontmatter = (data: Record<string, unknown>): string[] => {
   // values, and anything else (a number, a boolean, null) holds no link.
   const collectWikilinksFrom = (frontmatterValue: unknown): void => {
     if (typeof frontmatterValue === "string") {
-      scanWikilinks(frontmatterValue, ({ targetStart, targetEnd }) => {
-        const rawTarget = frontmatterValue.slice(targetStart, targetEnd)
-        const target = readStoredWikilinkTarget(rawTarget)
-
-        if (isExtractableTarget(target)) targets.add(target)
+      scanPropertyWikilinks(frontmatterValue, ({ storedTarget }) => {
+        if (isExtractableTarget(storedTarget)) targets.add(storedTarget)
       })
       return
     }
@@ -1585,6 +1576,7 @@ export const links = {
   decodeLinkSpellings,
   encodeMarkdownDestination,
   extractFromBody,
+  extractRewritableFromBody,
   extractFromFrontmatter,
   extractAll,
   isWithinLinkTargetLimit,

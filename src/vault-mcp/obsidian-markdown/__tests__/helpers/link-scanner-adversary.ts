@@ -82,6 +82,18 @@ const markdownFamilies: Record<string, (size: number) => { text: string; expecte
     const text = `${KEEP}${"[".repeat(size / 2)}${"\\".repeat(size / 2)}]`
     return { text, expected: [KEEP_MATCH] }
   },
+  "image openers without a closer": (size) => {
+    return { text: keepThenRepeat("![", size), expected: [KEEP_MATCH] }
+  },
+  "links around images that never close": (size) => {
+    return { text: keepThenRepeat("[![a](b(", size), expected: [KEEP_MATCH] }
+  },
+  "wikilink openers before a lone bracket": (size) => {
+    return { text: keepThenRepeat("[[a]b", size), expected: [KEEP_MATCH] }
+  },
+  "wikilink openers with one closing bracket": (size) => {
+    return { text: keepThenRepeat("[[a]", size), expected: [KEEP_MATCH] }
+  },
   "outer angle links failing after an inner link's title": (size) => {
     const block = '[a](< [b](x.md "t") > "x'
     const text = block.repeat(Math.floor(size / block.length))
