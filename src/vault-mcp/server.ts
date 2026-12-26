@@ -26,6 +26,7 @@ import { createUploadLinks } from "./uploads/upload-links.js"
 import { createUploadRoutes, UPLOAD_ROUTE_PATH } from "./uploads/upload-routes.js"
 import { renderSetupPage } from "./setup/pages/setup-page.js"
 import {
+  isGuessableToken,
   loadConfig,
   MIN_UNGUESSABLE_TOKEN_LENGTH,
   parseMemberSecrets,
@@ -362,7 +363,7 @@ export const startServer = async (): Promise<void> => {
     // randomness, since the server cannot measure randomness. Member secrets
     // never reach this check, because /mcp accepts none of them as a
     // bearer and parseMemberSecrets refuses one shorter than this.
-    const failedAuthLimiterEnabled = authToken.length < MIN_UNGUESSABLE_TOKEN_LENGTH
+    const failedAuthLimiterEnabled = isGuessableToken(authToken)
 
     if (failedAuthLimiterEnabled) {
       logger.warn(

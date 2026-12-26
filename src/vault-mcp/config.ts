@@ -226,6 +226,11 @@ const isOneWaySync = (syncMode: SyncMode | undefined): boolean => {
 // stands in for randomness, which the server cannot measure.
 export const MIN_UNGUESSABLE_TOKEN_LENGTH = 32
 
+/** Whether MCP_AUTH_TOKEN is short enough to guess. */
+export const isGuessableToken = (authToken: string): boolean => {
+  return authToken.length < MIN_UNGUESSABLE_TOKEN_LENGTH
+}
+
 /** One member's entry in MEMBER_SECRETS: the label the server records for
  *  their sign-ins, and the secret that approves their consent. */
 export type MemberSecret = Readonly<{ name: string; secret: string }>
@@ -304,8 +309,7 @@ export const parseMemberSecrets = ({
     return parseMemberSecretEntry(entry, index + 1)
   })
 
-  const authTokenTooShortForMembers =
-    memberSecrets.length > 0 && authToken.length < MIN_UNGUESSABLE_TOKEN_LENGTH
+  const authTokenTooShortForMembers = memberSecrets.length > 0 && isGuessableToken(authToken)
 
   if (authTokenTooShortForMembers) {
     throw new Error(

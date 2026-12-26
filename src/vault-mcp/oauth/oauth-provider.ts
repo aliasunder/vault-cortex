@@ -64,6 +64,8 @@ export type OAuthProvider = {
   resolveApprovedBy: (signInId: string) => string | undefined
   exchangeRefreshToken: ActiveSignIns["exchangeRefreshToken"]
   revokeToken: ActiveSignIns["revokeToken"]
+  listSignIns: ActiveSignIns["listSignIns"]
+  signOut: ActiveSignIns["signOut"]
 }
 
 export const createOAuthProvider = ({
@@ -121,5 +123,7 @@ export const createOAuthProvider = ({
     resolveApprovedBy: signIns.getApprovedBy,
     exchangeRefreshToken: activeSignIns.exchangeRefreshToken,
     revokeToken: activeSignIns.revokeToken,
+    listSignIns: activeSignIns.listSignIns,
+    signOut: activeSignIns.signOut,
   }
 }

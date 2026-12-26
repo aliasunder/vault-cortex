@@ -43,9 +43,70 @@ type TokenOwner = {
   mayHoldSeveralSignIns: boolean
 }
 
+/** The one date known of a sign-in: when it was made or, when an earlier version
+ *  made it, when its app registered. An app can sign in again under one
+ *  registration, so the second is not the day of the sign-in. */
+export type SignInDate = { event: "signed_in" | "app_registered"; unixSeconds: number }
+
+/** An owner with at least one refresh token its app can still use. */
+type RenewableSignIn = {
+  ownerId: string
+  appId: string
+  appName: string | undefined
+  date: SignInDate | undefined
+  approvedBy: string | undefined
+  /** More than one only for a registration (mayHoldSeveralSignIns). */
+  refreshTokenCount: number
+  newestExpiresAt: number
+}
+
+type RowFields = Record<string, unknown>
+
+/** The fields of a row's `data`. Throws when it can't be parsed. SQLite's JSON
+ *  functions never read it, because they refuse some registrations that
+ *  JavaScript reads. */
+const parseRowFields = (data: string): RowFields => JSON.parse(data)
+
+/** The owner a row stands for, or undefined when its fields fit neither kind of
+ *  row (clients-table.ts), so a damaged row never counts as another app's. */
+const rowFieldsToTokenOwner = (
+  ownerId: string,
+  { app_id: appId, client_secret: clientSecret }: RowFields,
+): TokenOwner | undefined => {
+  const isRegistration = Boolean(clientSecret) && appId === undefined
+  const isSignIn = !clientSecret && typeof appId === "string"
+
+  if (isRegistration) return { appId: ownerId, mayHoldSeveralSignIns: true }
+  if (!isSignIn) return undefined
+  return { appId, mayHoldSeveralSignIns: false }
+}
+
+const textOrUndefined = (value: unknown): string | undefined => {
+  return typeof value === "string" ? value : undefined
+}
+
+const rowFieldsToDate = (
+  { started_at: startedAt }: RowFields,
+  { client_id_issued_at: registeredAt }: RowFields,
+): SignInDate | undefined => {
+  if (typeof startedAt === "number") return { event: "signed_in", unixSeconds: startedAt }
+  if (typeof registeredAt === "number") {
+    return { event: "app_registered", unixSeconds: registeredAt }
+  }
+  return undefined
+}
+
 export type SignInsStore = {
-  addSignIn: (signIn: { appId: string; approval: SignInApproval }) => string
+  addSignIn: (signIn: {
+    appId: string
+    appName: string | undefined
+    approval: SignInApproval
+  }) => string
   findTokenOwner: (ownerId: string) => TokenOwner | undefined
+  listRenewableSignIns: (params: {
+    nowSeconds: number
+    serverTokenFingerprint: string | undefined
+  }) => ReadonlyArray<RenewableSignIn>
   stampSignedInIfStored: (ownerId: string) => boolean
   getApprovedBy: (ownerId: string) => string | undefined
   listMemberApprovals: () => ReadonlyArray<{ ownerId: string } & MemberApproval>
@@ -70,6 +131,38 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
   const selectRowStmt = db.prepare<[string], { data: string }>(
     "SELECT data FROM clients WHERE client_id = ?",
   )
+  // One row per owner of a refresh token that can still renew.
+  // - A token saved under another MCP_AUTH_TOKEN never can, although its row
+  //   stays until it expires, so its fingerprint leaves it out.
+  // - A token with no fingerprint counts, because it may work: an earlier version
+  //   saved it, or MCP_AUTH_TOKEN was too short for one.
+  // - With no fingerprint to compare (NULL), only tokens without one match.
+  const selectRenewableStmt = db.prepare<
+    [{ nowSeconds: number; serverTokenFingerprint: string | null }],
+    {
+      ownerId: string
+      data: string
+      approvedBy: string | null
+      refreshTokenCount: number
+      newestExpiresAt: number
+    }
+  >(`
+    SELECT
+      clients.client_id AS ownerId,
+      clients.data AS data,
+      clients.approved_by AS approvedBy,
+      COUNT(*) AS refreshTokenCount,
+      MAX(refresh_tokens.expires_at) AS newestExpiresAt
+    FROM refresh_tokens
+    JOIN clients ON clients.client_id = refresh_tokens.client_id
+    WHERE refresh_tokens.expires_at >= @nowSeconds
+      AND (
+        refresh_tokens.server_token_fingerprint IS NULL
+        OR refresh_tokens.server_token_fingerprint = @serverTokenFingerprint
+      )
+    GROUP BY clients.client_id
+    ORDER BY newestExpiresAt DESC, ownerId
+  `)
   const stampSignedInStmt = db.prepare<[number, string]>(
     "UPDATE clients SET signed_in_at = ? WHERE client_id = ?",
   )
@@ -88,16 +181,24 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
     "UPDATE clients SET approved_by = NULL, approved_key = NULL WHERE client_id = ?",
   )
 
+  /** The fields of the app's registration, or none for an app known by its
+   *  metadata document's address, which has no registration. */
+  const readRegistrationFields = (appId: string): RowFields => {
+    const row = selectRowStmt.get(appId)
+    return row ? parseRowFields(row.data) : {}
+  }
+
   return {
     /** Adds a sign-in and returns its ID. Call it in the transaction that saves
      *  the sign-in's refresh token. Nothing deletes sign-in rows, so one left
      *  without a token would stay forever. */
-    addSignIn: ({ appId, approval }) => {
+    addSignIn: ({ appId, appName, approval }) => {
       const signInId = randomUUID()
       const signedInAt = DateTime.now().toUnixInteger()
       insertSignInStmt.run({
         signInId,
-        data: JSON.stringify({ app_id: appId }),
+        // started_at stays, while each renewal overwrites the signed_in_at column.
+        data: JSON.stringify({ app_id: appId, app_name: appName, started_at: signedInAt }),
         signedInAt,
         ...approvalToColumns(approval),
       })
@@ -109,22 +210,39 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
       return signInId
     },
 
-    /** The owner a token names, or undefined when its row is gone or its fields
-     *  fit neither kind of row (clients-table.ts), so a damaged row never counts
-     *  as another app's. Throws when the row's JSON can't be parsed. */
+    /** The owner a token names, or undefined when its row is gone or damaged.
+     *  Throws when the row's JSON can't be parsed. */
     findTokenOwner: (ownerId) => {
       const row = selectRowStmt.get(ownerId)
+      return row ? rowFieldsToTokenOwner(ownerId, parseRowFields(row.data)) : undefined
+    },
 
-      if (!row) return undefined
-      const { app_id: appId, client_secret: clientSecret }: Record<string, unknown> = JSON.parse(
-        row.data,
-      )
-      const isRegistration = Boolean(clientSecret) && appId === undefined
-      const isSignIn = !clientSecret && typeof appId === "string"
+    /** The sign-ins whose app can still renew, the last renewed first. A damaged
+     *  row is left out, because its app can't renew either. */
+    listRenewableSignIns: ({ nowSeconds, serverTokenFingerprint }) => {
+      const rows = selectRenewableStmt.all({
+        nowSeconds,
+        serverTokenFingerprint: serverTokenFingerprint ?? null,
+      })
+      return rows.flatMap(({ data, approvedBy, ...row }) => {
+        const fields = parseRowFields(data)
+        const owner = rowFieldsToTokenOwner(row.ownerId, fields)
 
-      if (isRegistration) return { appId: ownerId, mayHoldSeveralSignIns: true }
-      if (!isSignIn) return undefined
-      return { appId, mayHoldSeveralSignIns: false }
+        if (!owner) return []
+        // A registration that owns tokens has its name and date in its own row.
+        const registrationFields = readRegistrationFields(owner.appId)
+        return [
+          {
+            ...row,
+            appId: owner.appId,
+            appName:
+              textOrUndefined(fields["app_name"]) ??
+              textOrUndefined(registrationFields["client_name"]),
+            date: rowFieldsToDate(fields, registrationFields),
+            approvedBy: approvedBy ?? undefined,
+          },
+        ]
+      })
     },
 
     /** Stamps the row as signed in and says whether it is still stored. Only a
