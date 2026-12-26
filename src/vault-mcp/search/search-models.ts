@@ -51,24 +51,21 @@ export const createSearchModels = async (
   // ONNX runtime.
   if (!embeddingEnabled) return { embedder: undefined, reranker: undefined }
 
-  // Set the cache folder and the pinned commits process-wide, because transformers.js ignores a
-  // per-call cache_dir and revision when AutoTokenizer checks for tokenizer_config.json.
+  // Set the cache folder and the fetch process-wide, because transformers.js ignores a per-call
+  // cache_dir and revision when AutoTokenizer checks for tokenizer_config.json.
   try {
     const { env } = await import("@huggingface/transformers")
     env.cacheDir = modelCacheDir
 
-    // A pinned model's files download from the pinned commit, but transformers.js still asks for the
-    // `main` branch, so transformers.js caches the files under a path that names no commit.
-    // - transformers.js looks for a cached tokenizer_config.json only at the path that names no
-    //   commit, so a cached model loads offline.
-    // - Passing the commit as a per-call `revision` would cache the files under a path that names
-    //   the commit. transformers.js would then ask Hugging Face for tokenizer_config.json on every
-    //   load.
-    //
-    // A model whose setting names a commit is loaded with `revision`, which gives each commit its own
-    // files. So that such a model loads offline too, answer the check for its tokenizer_config.json
-    // here. transformers.js then reads the file itself from the commit, so a missing file still fails.
-    // Answer before the redirect to the pinned commits, because a default model's check matches both.
+    // Two kinds of model download from a commit:
+    // - A default model downloads from its pinned commit. The loader asks for `main`, and `pinHubUrl`
+    //   changes the URL, because installs already keep the default models' files under a path that
+    //   names no commit.
+    // - A model whose setting names a commit is loaded with that commit as its `revision`, so
+    //   transformers.js keeps each commit's files in a folder of their own. The check for its
+    //   tokenizer_config.json is answered here, or the model could not load offline. transformers.js
+    //   then reads the file from the commit, so a missing file still fails.
+    // The answer comes before the change of URL, because a default model's check matches both.
     const modelsWithCommit = [embedderSettings, rerankerSettings]
       .filter(({ commit }) => commit)
       .map(({ model }) => model)
