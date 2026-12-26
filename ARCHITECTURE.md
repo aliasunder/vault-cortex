@@ -259,7 +259,8 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 - **Placeholders:** `{{title}}`, `{{date}}` and `{{time}}` are filled in by the rules observed in Obsidian 1.16.2, in the formats `.obsidian/templates.json` sets.
 - **Daily notes:** in the daily notes folder, the daily template follows Obsidian's Daily notes plugin instead: default formats, and a title that keeps a date format's folders.
 - **Properties:** the call's win over the `AUTHOR_PROPERTY` default, which wins over the template's.
-- **Limits:** Templater commands stay as text, because the server never runs vault content. An existing note is refused even with `overwrite`, and so is a template whose filled-in properties block is not valid YAML, because the server could not edit it later.
+- **Templater commands** stay as text, because the server never runs vault content, and the result says so.
+- **Refused:** an existing note, even with `overwrite`, and a template whose filled-in properties block is not valid YAML, because the server could not edit it later.
 
 `vault_delete_note`, `vault_delete_file`, `vault_move_note` and `vault_move_file` refuse paths under the protected folders (**Protected paths** under [Data Integrity](#data-integrity) states the set and its defaults). A `daily-notes.json` that exists but cannot be read or parsed refuses the delete or move, because the folder to protect is unknown. With `DAILY_NOTES_FOLDER` set, the guard does not read the file.
 

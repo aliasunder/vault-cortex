@@ -61,6 +61,18 @@
 
 See the [full Quick Start guide](https://github.com/aliasunder/vault-cortex#quick-start) for local setup (2 minutes with Docker), one-click hosting on Render or Railway, remote deployment with Obsidian Sync, and MCP client configuration.
 
+## Templates
+
+Ask for a note "from my meeting template" and `vault_write_note` fills the template in as Obsidian's Templates plugin does:
+
+- **Title, date and time** — `{{title}}`, `{{date}}` and `{{time}}`, in the formats your Templates options or the template itself set.
+- **Properties** — the template's are kept, and the agent can add or change some.
+- **Templater commands stay as text** — the server never runs `<% %>` scripts. It tells the agent they are there, so the agent can replace them.
+
+A template only ever starts a new note; it never replaces one.
+
+---
+
 ## Tools
 
 Reads and edits can work on part of a note, so a long note doesn't fill the agent's context window. `vault_read_note` can return just a note's properties, its heading outline, one section, or a window of lines. `vault_replace_span` and `vault_delete_span` find a block by a short fragment of its first and last lines, and `vault_insert_at_anchor` places new lines beside a line found the same way, so the agent edits a block without reproducing it.
