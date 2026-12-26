@@ -646,9 +646,12 @@ describe("getDailyNotePath", () => {
   })
 
   it("defaults to today when no date provided", () => {
-    vi.useFakeTimers({ now: new Date(2026, 4, 13, 23, 30) })
+    // 11:30 PM in New York, when the UTC date is already May 14
+    vi.stubEnv("TZ", "America/New_York")
+    vi.useFakeTimers({ now: new Date("2026-05-14T03:30:00Z") })
     onTestFinished(() => {
       vi.useRealTimers()
+      vi.unstubAllEnvs()
     })
 
     expect(getDailyNotePath({ config: JOURNAL_CONFIG })).toBe("Journal/2026-05-13.md")
@@ -789,8 +792,10 @@ describe("getDailyNote", () => {
 
   it("takes the path and the template from a resolved config, reading no config file", async () => {
     const vaultDir = await createVault()
-    // Different settings on disk, so a file read would change the result
-    await writeDailyNotesConfig(vaultDir, { folder: "Journal", template: "Templates/Other" })
+    // Reading this file would log a warning
+    await writeFile(join(vaultDir, ".obsidian", "daily-notes.json"), "{ broken", "utf8")
+    const warnSpy = vi.spyOn(logger, "warn")
+    onTestFinished(() => warnSpy.mockRestore())
 
     const result = await getDailyNote(
       {
@@ -815,6 +820,7 @@ describe("getDailyNote", () => {
       exists: false,
       template: "Templates/Daily.md",
     })
+    expect(warnSpy).not.toHaveBeenCalled()
   })
 
   it("leaves the template out for a note that exists", async () => {

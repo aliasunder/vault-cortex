@@ -160,9 +160,10 @@ const readNewNoteFolder = async (vaultPath: string, logger: Logger): Promise<str
     return ""
   } catch (error) {
     // The vault root is a safe default: this folder only locates daily notes,
-    // and the delete and move guard never protects a blank folder setting, so
-    // a wrong folder can only make a daily note read as missing, or put the
-    // folder in the title of a new one.
+    // and the delete and move guard never protects a blank folder setting. A
+    // wrong folder can make a daily note read as missing, so that a client
+    // creates a second one in the vault root, or put the folder in the title of
+    // a new one.
     logger.warn("cannot read new note location, using the vault root", {
       error: describeError(error),
     })
@@ -222,8 +223,9 @@ export const readProtectedDailyNotesFolder = async (
  *  cannot be read or parsed. Reads, prompts and notes made from a template use
  *  these settings. For them, a wrong setting never changes an existing note. It
  *  can make a daily note read as missing or be listed as an orphan, make a link
- *  to a day not yet written count as broken, or give a new daily note the title
- *  and date formats of an ordinary note. The delete and move guard throws
+ *  to a day not yet written count as broken, send a new daily note to the wrong
+ *  folder or file name, or give it the title and date formats of an ordinary
+ *  note. The delete and move guard throws
  *  instead (readProtectedDailyNotesFolder). */
 const readDailyNotesFileOrFallback = async (
   vaultPath: string,

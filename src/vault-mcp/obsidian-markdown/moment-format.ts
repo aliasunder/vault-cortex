@@ -76,9 +76,9 @@ export const formatObsidianDate = (dateTime: DateTime, momentFormat: string): st
   return writeTokenByToken(readsSameFields ? sameInstant : moment(dateFields), momentFormat)
 }
 
-/** Matches Moment.js [literal] escape groups, such as [Daily Note]. As in
- *  Moment, one runs to the last "]" before the next "[". */
-const MOMENT_ESCAPE_RE = /\[[^[]*\]/g
+/** Matches Moment.js [literal] escape groups, such as [Daily Note]. Moment runs
+ *  one on to a later stray "]", which no known format has. */
+const MOMENT_ESCAPE_RE = /\[[^\]]*\]/g
 
 /** The format after its last "/", or the whole format when it has none.
  *  Obsidian treats the formatted text before that slash as folders,

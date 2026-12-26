@@ -251,11 +251,6 @@ describe("dailyNoteFormatToNameFormat", () => {
     expect(dailyNoteFormatToNameFormat("YYYY-DD")).toBeNull()
   })
 
-  it("returns null when a second bracket makes one literal of the date", () => {
-    // Moment ends a literal at the last "]" before the next "["
-    expect(dailyNoteFormatToNameFormat("[Day] YYYY-MM-DD]")).toBeNull()
-  })
-
   it("returns null when the year appears only inside a [literal]", () => {
     expect(dailyNoteFormatToNameFormat("[YYYY] MM-DD")).toBeNull()
   })

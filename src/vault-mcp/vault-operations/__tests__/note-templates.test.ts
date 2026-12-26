@@ -424,9 +424,11 @@ describe("noteTemplates.createNote", () => {
     })
 
     it("refuses a template over 5 MB before it looks at the text", async () => {
-      // Too many placeholders as well, so the error shows which check came first
+      // Too many placeholders and a control character as well, so the error shows
+      // which check came first. "é" is two bytes, and the text has fewer than
+      // 5 * 1024 * 1024 characters, so only a count of bytes refuses it.
       const vaultPath = await createVaultWithFiles({
-        "Templates/Huge.md": "{{date}}".repeat((5 * 1024 * 1024) / 8 + 1),
+        "Templates/Huge.md": `${"{{date}}é".repeat(524_289)}\f`,
       })
 
       await expect(
@@ -437,21 +439,29 @@ describe("noteTemplates.createNote", () => {
       expect(await readdir(vaultPath)).toEqual(["Templates"])
     })
 
-    it("writes a note of 5 MB and refuses a larger one", async () => {
-      const largestText = "a".repeat(5 * 1024 * 1024 - 1)
-      const vaultPath = await createVaultWithFiles({ "Templates/Large.md": `${largestText}\n` })
+    // The largest text allowed, 5 * 1024 * 1024 bytes. "é" is two bytes, so a count
+    // of characters would allow a larger note.
+    const LARGEST_TEXT = `a${"é".repeat((5 * 1024 * 1024 - 2) / 2)}\n`
 
-      await createNote({ vaultPath, path: "Largest.md", template: "Templates/Large.md" })
+    it("writes a note of exactly 5 MB", async () => {
+      const vaultPath = await createVaultWithFiles({ "Templates/Large.md": LARGEST_TEXT })
+
+      await createNote({ vaultPath, path: "New.md", template: "Templates/Large.md" })
+
+      expect(await readVaultFile(vaultPath, "New.md")).toBe(LARGEST_TEXT)
+    })
+
+    it("refuses a note that the body takes over 5 MB", async () => {
+      const vaultPath = await createVaultWithFiles({ "Templates/Large.md": LARGEST_TEXT })
+
       await expect(
-        createNote({ vaultPath, path: "Larger.md", template: "Templates/Large.md", body: "b" }),
+        createNote({ vaultPath, path: "New.md", template: "Templates/Large.md", body: "b" }),
       ).rejects.toThrow(
         new Error(
           'template "Templates/Large.md" cannot start a note: the new note would be over 5 MB',
         ),
       )
-
-      expect(await readVaultFile(vaultPath, "Largest.md")).toBe(`${largestText}\n`)
-      expect((await readdir(vaultPath)).toSorted()).toEqual(["Largest.md", "Templates"])
+      expect(await readdir(vaultPath)).toEqual(["Templates"])
     })
 
     it("refuses a template path that leads outside the vault", async () => {
