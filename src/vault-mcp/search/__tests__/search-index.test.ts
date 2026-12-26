@@ -12999,6 +12999,34 @@ describe("canvas file content and links", () => {
       expect(search.findOrphans({}, logger).map((orphan) => orphan.path)).toEqual(["Lonely.md"])
     })
 
+    it("counts a note named only by a canvas group's background as linked, not as an orphan", () => {
+      const search = createSearchIndex(":memory:")
+      saveNote(search, "Note.md")
+      saveNote(search, "Lonely.md")
+      const group = { id: "g1", type: "group", x: 0, y: 0, width: 400, height: 300 }
+      const nodes = [{ ...group, background: "Note.md" }]
+      saveCanvas(search, "board.canvas", JSON.stringify({ nodes, edges: [] }))
+
+      expect(search.findOrphans({}, logger).map((orphan) => orphan.path)).toEqual(["Lonely.md"])
+      expect(search.getBacklinks({ path: "Note.md" }, logger)).toEqual([
+        { path: "board.canvas", title: "board", bytes: 200 },
+      ])
+    })
+
+    it("counts a group background with no file, or with a web address, as a broken link", () => {
+      const search = createSearchIndex(":memory:")
+      search.upsertNonMdFile("pics/bg.png", 42)
+      const group = { type: "group", x: 0, y: 0, width: 400, height: 300 }
+      const nodes = ["pics/bg.png", "pics/gone.png", "https://example.com/map.png"].map(
+        (background, index) => ({ ...group, id: `g${index}`, background }),
+      )
+      saveCanvas(search, "board.canvas", JSON.stringify({ nodes, edges: [] }))
+
+      expect(
+        search.brokenLinkCount({ dailyNotesFormat: DEFAULT_DAILY_NOTES_FORMAT }, logger),
+      ).toEqual({ count: 2, excludedCount: 0 })
+    })
+
     it("lists a note once when a file card and a text-card link in one canvas both name it", () => {
       const search = createSearchIndex(":memory:")
       saveNote(search, "Note.md")
