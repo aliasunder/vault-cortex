@@ -64,8 +64,19 @@ const STYLE = `
   details ul{margin-top:.5rem}
 `
 
+/** Browser code that makes the tab forget the form that opened this page. A reload
+ *  would otherwise send that form again: it would open the page with the token typed
+ *  earlier, however long ago, or make another secret. Safari still sends it on a
+ *  reload, but no longer when the person comes back to the page. */
+const FORGET_FORM_SCRIPT = `history.replaceState(null, '', location.pathname);`
+
 const renderShell = (bodyHtml: string): string => {
-  return renderPageShell({ title: TITLE, style: STYLE, bodyHtml })
+  return renderPageShell({
+    title: TITLE,
+    style: STYLE,
+    bodyHtml: `${bodyHtml}
+<script>${FORGET_FORM_SCRIPT}</script>`,
+  })
 }
 
 /** What the server tells the owner about their last action. */

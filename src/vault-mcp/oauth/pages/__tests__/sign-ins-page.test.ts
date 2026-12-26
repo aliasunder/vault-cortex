@@ -68,12 +68,19 @@ const readForms = (html: string): Array<{ action: string | undefined; fields: st
   }))
 }
 
-/** Runs the page's scripts in page order. */
+/** Runs the page's scripts in page order. `browserGlobals` replaces the parts of the
+ *  stand-in browser that a test reads. */
 const runScripts = (html: string, browserGlobals: object): void => {
+  const browser = {
+    document: Object.assign(new EventTarget(), { querySelectorAll: () => [] }),
+    history: { replaceState: () => undefined },
+    location: { pathname: "/oauth/sign-ins" },
+    ...browserGlobals,
+  }
   const [, ...fromEachScript] = html.split("<script>")
   for (const htmlFromScript of fromEachScript) {
     const [script = ""] = htmlFromScript.split("</script>")
-    runInNewContext(script, browserGlobals)
+    runInNewContext(script, browser)
   }
 }
 
@@ -314,6 +321,29 @@ describe("a pressed button", () => {
   })
 })
 
+describe("a reload", () => {
+  it.each([
+    { label: "the list", html: renderSignInsPage({ ...LIST, signIns: [] }) },
+    {
+      label: "the page with a new secret",
+      html: renderNewSecretPage({
+        pageId: "page-1",
+        name: "maya",
+        secret: "s3cret",
+        mcpUrl: new URL("https://vault.example/mcp"),
+        memberNames: [],
+      }),
+    },
+  ])("does not send the form that opened $label again", ({ html }) => {
+    const replaceState = vi.fn()
+
+    runScripts(html, { history: { replaceState } })
+
+    // A browser forgets the form of an entry that is replaced, address unchanged.
+    expect(replaceState.mock.calls).toEqual([[null, "", "/oauth/sign-ins"]])
+  })
+})
+
 describe("the message after signing apps out", () => {
   it.each([
     {
@@ -417,6 +447,18 @@ describe("the page with a new secret", () => {
         ["maya:s3cret"],
         ["https://vault.example/mcp"],
         ["s3cret"],
+      ])
+    })
+
+    it("names each button by what it copies, for a screen reader", () => {
+      const buttonNames = [
+        ...renderFor().matchAll(/<code>([^<]*)<\/code><button[^>]* aria-label="([^"]+)"/g),
+      ].map(([, value, name]) => ({ value, name }))
+
+      expect(buttonNames).toEqual([
+        { value: "maya:s3cret", name: "Copy the entry" },
+        { value: "https://vault.example/mcp", name: "Copy the address" },
+        { value: "s3cret", name: "Copy the secret" },
       ])
     })
 

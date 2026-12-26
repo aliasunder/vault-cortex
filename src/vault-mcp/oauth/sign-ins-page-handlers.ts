@@ -204,7 +204,8 @@ export const createSignInsPageHandlers = ({
     const { page_id: pageId, token } = formFields
 
     if (typeof pageId === "string") return openPages.isOpen(pageId)
-    // Compared first, so an answer takes as long whatever the token's length.
+    // Compared first, so the time an answer takes doesn't show whether the server's
+    // token is short.
     return isRightToken(token) && !oauthProvider.serverTokenIsGuessable
   }
 
