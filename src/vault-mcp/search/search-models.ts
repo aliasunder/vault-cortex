@@ -44,8 +44,7 @@ export const createSearchModels = async (
   // ONNX runtime.
   if (!embeddingEnabled) return { embedder: undefined, reranker: undefined }
 
-  // Set the cache folder for the whole process, because transformers.js ignores a per-call cache_dir
-  // when AutoTokenizer checks for tokenizer_config.json.
+  // Set the cache folder for the whole process, so the load calls in model-loader.ts name no folder.
   try {
     const { env } = await import("@huggingface/transformers")
     env.cacheDir = modelCacheDir

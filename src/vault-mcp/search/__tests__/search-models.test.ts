@@ -265,7 +265,7 @@ describe("createSearchModels", () => {
 
   // Loads the real library, so an update that builds its URLs differently fails here. One test
   // covers every model, because the library remembers what it read for the life of the process.
-  it("requests each model's files at its built-in commit, at main, or at the operator's commit with the real library", async () => {
+  it("requests each model's files at its pinned commit, at main, or at the operator's commit with the real library", async () => {
     vi.doUnmock("@huggingface/transformers")
     const modelCacheDir = await mkdtemp(join(tmpdir(), "search-models-"))
     onTestFinished(() => rm(modelCacheDir, { recursive: true, force: true }))
