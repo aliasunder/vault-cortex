@@ -3,6 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { createHmac } from "node:crypto"
+import { setFlagsFromString } from "node:v8"
+import { runInNewContext } from "node:vm"
 import Database from "better-sqlite3"
 import { DateTime } from "luxon"
 import { OAuthError as SdkOAuthError, OAuthErrorCode } from "@modelcontextprotocol/server"
@@ -1333,6 +1335,36 @@ describe("OAuth pending consent request storage", () => {
     expect(oauth.getPendingRequest(requestId, testLogger)?.app).toEqual(DOCUMENT_APP)
   })
 
+  it("keeps none of the request body a parameter was read from", async () => {
+    const { testLogger, oauth, client } = await setupAuditTest()
+    const REQUEST_COUNT = 200
+    const BODY_BYTES = 100_000
+    setFlagsFromString("--expose-gc")
+    const collectGarbage: unknown = runInNewContext("gc")
+
+    if (typeof collectGarbage !== "function") throw new Error("V8 exposed no garbage collector")
+    collectGarbage()
+    const heapBytesBefore = process.memoryUsage().heapUsed
+
+    const requestIds = Array.from({ length: REQUEST_COUNT }, () => {
+      // V8 stores this `state` as a slice that points into the whole body.
+      const state = Buffer.alloc(BODY_BYTES, "s").toString("latin1").slice(0, 40)
+      return oauth.startAuthorization({
+        app: toApp(client),
+        request: { ...SIGN_IN_REQUEST, state },
+      })
+    })
+
+    collectGarbage()
+    const heapGrowthBytes = process.memoryUsage().heapUsed - heapBytesBefore
+    // The bodies add up to 20 MB. What the server keeps of them is under 1 MB.
+    expect(heapGrowthBytes).toBeLessThan((REQUEST_COUNT * BODY_BYTES) / 4)
+    const heldStates = requestIds.map((requestId) => {
+      return oauth.getPendingRequest(requestId, testLogger)?.params.state
+    })
+    expect(heldStates).toEqual(requestIds.map(() => "s".repeat(40)))
+  })
+
   it("counts every field of the app toward the cap", async () => {
     const { logs, oauth } = await setupAuditTest()
     // Over the cap only together: each part alone is well under 8 KB.
@@ -1455,6 +1487,102 @@ describe("OAuth pending consent request expiry", () => {
     expect(purgeLogs).toEqual([])
     expect(oauth.getPendingRequest(firstRequestId, testLogger)?.app).toEqual(toApp(client))
   })
+})
+
+describe("OAuth pending consent request limit", () => {
+  const MAX_HELD_REQUESTS = 20_000
+  // Starting 20,000 sign-ins takes about a second, and longer on a busy machine.
+  const FULL_STORE_TEST = { timeout: 30_000 }
+
+  /** Starts `count` sign-ins and returns their request IDs, oldest first. */
+  const startAuthFlows = (
+    oauth: OAuthProvider,
+    client: RegisteredClient,
+    count: number,
+  ): string[] => {
+    return Array.from({ length: count }, () => startAuthFlow(oauth, client))
+  }
+
+  const findDropLogs = (logs: ReadonlyArray<LogCall>): LogCall[] => {
+    return logs.filter((log) => log.message === "oauth_pending_request_dropped")
+  }
+
+  it("holds 20,000 consent requests without dropping one", FULL_STORE_TEST, async () => {
+    const { logs, testLogger, oauth, client } = await setupAuditTest()
+
+    const [oldestRequestId = ""] = startAuthFlows(oauth, client, MAX_HELD_REQUESTS)
+
+    expect(findDropLogs(logs)).toEqual([])
+    expect(oauth.getPendingRequest(oldestRequestId, testLogger)?.app).toEqual(toApp(client))
+  })
+
+  it("drops the oldest consent request for each one past 20,000", FULL_STORE_TEST, async () => {
+    const { logs, testLogger, oauth, client } = await setupAuditTest()
+
+    const requestIds = startAuthFlows(oauth, client, MAX_HELD_REQUESTS + 3)
+
+    const droppedRequestIds = requestIds.slice(0, 3)
+    expect(findDropLogs(logs)).toEqual(
+      droppedRequestIds.map((requestId) => {
+        return {
+          level: "warn",
+          message: "oauth_pending_request_dropped",
+          data: { component: "oauth", requestId },
+        }
+      }),
+    )
+    const heldRequestIds = requestIds.filter((requestId) => {
+      return oauth.getPendingRequest(requestId, testLogger) !== undefined
+    })
+    expect(heldRequestIds).toEqual(requestIds.slice(3))
+  })
+
+  it("signs in with a consent request that started at the limit", FULL_STORE_TEST, async () => {
+    const { oauth, client } = await setupAuditTest()
+    startAuthFlows(oauth, client, MAX_HELD_REQUESTS)
+
+    const code = approveConsent(oauth, startAuthFlow(oauth, client))
+
+    expect(exchangeAuthorizationCode(oauth, client, code).scope).toBe("vault")
+  })
+
+  it("drops nothing for a consent request refused at the limit", FULL_STORE_TEST, async () => {
+    const { logs, testLogger, oauth, client } = await setupAuditTest()
+    const [oldestRequestId = ""] = startAuthFlows(oauth, client, MAX_HELD_REQUESTS)
+    const request = { ...SIGN_IN_REQUEST, state: "s".repeat(8192) }
+
+    expect(() => oauth.startAuthorization({ app: toApp(client), request })).toThrow(
+      new OAuthError("invalid_request", "Authorization request parameters are too large"),
+    )
+
+    expect(findDropLogs(logs)).toEqual([])
+    expect(oauth.getPendingRequest(oldestRequestId, testLogger)?.app).toEqual(toApp(client))
+  })
+
+  it(
+    "makes room by purging an expired consent request before dropping a live one",
+    FULL_STORE_TEST,
+    async () => {
+      const { logs, testLogger, oauth, client } = await setupAuditTest()
+      const startedAt = freezeClock()
+      startAuthFlow(oauth, client)
+      vi.setSystemTime(startedAt + FIVE_MINUTES_MS)
+      const [oldestLiveRequestId = ""] = startAuthFlows(oauth, client, MAX_HELD_REQUESTS - 1)
+
+      vi.setSystemTime(startedAt + TEN_MINUTES_MS + 1000)
+      startAuthFlow(oauth, client)
+
+      const removalLogs = logs.filter((log) => log.message.startsWith("oauth_pending_request"))
+      expect(removalLogs).toEqual([
+        {
+          level: "info",
+          message: "oauth_pending_requests_purged",
+          data: { component: "oauth", purgedRequestCount: 1 },
+        },
+      ])
+      expect(oauth.getPendingRequest(oldestLiveRequestId, testLogger)?.app).toEqual(toApp(client))
+    },
+  )
 })
 
 describe("OAuth authorization code expiry", () => {

@@ -1035,8 +1035,8 @@ token and every refresh carry the same authority as the static token.
 - **Auth codes** — held in memory for 10 minutes and redeemable only by the
   client they were issued to. Only an approved consent creates one, so they
   cannot pile up from unauthenticated requests, and no sweep runs.
-- **Consent requests** — held in memory for 10 minutes while the page waits for
-  the owner. Starting one needs no sign-in, so the server limits them, as
+- **Consent requests** — held in memory for up to 10 minutes while the page waits
+  for the owner. Starting one needs no sign-in, so the server limits them, as
   [SECURITY.md → OAuth consent requests](./SECURITY.md#oauth-consent-requests)
   lists.
 
