@@ -1,14 +1,13 @@
 /** Moves/renames a note or a non-markdown file and rewrites every vault-wide
  *  link that resolves to it, mirroring Obsidian's built-in rename. Reuses the
  *  link grammar, parsing, destination encoding and resolution from
- *  ../obsidian-markdown/links.ts so the rewriter and indexer read links alike
- *  except around Templater expressions, which only the indexer blanks. The
- *  move's own scan of the vault reads the links inside them, so it finds a note
- *  whose only link to the moved path is in one. Outside the moved note, two
- *  such links are rewritten only when the move rewrites their file for another
- *  link too:
- *  - one the move would redirect to another file, because those are found in
- *    the index;
+ *  ../obsidian-markdown/links.ts, so the rewriter and indexer read links alike,
+ *  except inside the expressions of the Templater plugin (`<% … %>`). The
+ *  indexer skips a link in one. A move reads it, so it also finds a note whose
+ *  only link to the moved path is in one. Outside the moved note, a move leaves
+ *  two such links as they are, unless it rewrites their file for another link:
+ *  - one that would reach another file after the move, because the index
+ *    supplies those links (linksNamingDestination);
  *  - one in a Canvas text card, where Templater does not run.
  *
  *  How it comes together — building blocks first, orchestrator last:
@@ -522,7 +521,7 @@ const rewriteWikilinkText = (linkText: string, rewriteLink: RewriteLink): string
 type DestinationCandidate = { destination: string; suffix: string }
 
 /** Whether `linkText` is one whole markdown link with this target, heading
- *  and suffix, read as links.extractFromBody reads it. */
+ *  and suffix. */
 const markdownLinkReadsBackAs = (
   linkText: string,
   expected: { target: string; heading: string; suffix: string },
@@ -630,8 +629,11 @@ const rewriteBodyLine = (
   line: string,
   rewriteLink: RewriteLink,
 ): { line: string; linksRewritten: number } => {
-  // Links are found outside inline code, as links.extractFromBody finds them,
-  // so a link opener inside a code span cannot swallow a link after it.
+  // Links are found outside inline code, so a link opener inside a code span
+  // cannot swallow a link after it. Matches can nest (`[![a](b.png)](c.md)`),
+  // but their edits never overlap, as applyTextEdits requires: the inner link
+  // sits in the outer link's text, and the outer link's edit covers only its
+  // destination.
   const edits = links
     .matchLinksInLine(line)
     .flatMap((linkMatch) => rewriteLinkMatch({ linkMatch, rewriteLink }))
@@ -1453,8 +1455,9 @@ const moveNoteOrFile = async (
   }
 
   // ── Backlink verification + retry loop ──────────────────────────
-  // The backlink set from the index may be stale — a note written moments ago
-  // might not be indexed yet. From here on, a note whose link the move would
+  // The backlink set from the index can miss a note: one written moments ago,
+  // or one whose only link is inside a Templater expression, which the index
+  // skips. From here on, a note whose link the move would
   // redirect counts as a backlink source. Under the lock, the
   // filesystem is scanned to verify completeness. If new sources are found,
   // the lock releases, the set expands, and the lock reacquires — capped at
