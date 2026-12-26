@@ -35,6 +35,7 @@ import { parseLeadingCallout } from "../obsidian-markdown/callouts.js"
 import type { LeadingCallout } from "../obsidian-markdown/callouts.js"
 import {
   describeHeadingMissingSuffix,
+  findHiddenStartLine,
   findNearMissSection,
   findSection,
   headingWithNewestFirstSuffix,
@@ -649,6 +650,27 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     )
   }
 
+  /** Refuses an entry whose code or %% comment holds what reads as another
+   *  dated entry or H2 section, because one call deletes one entry. */
+  const assertHoldsNoOtherEntryOrSection = ({
+    lines,
+    entry,
+  }: {
+    lines: readonly string[]
+    entry: MemoryEntry
+  }): void => {
+    const hiddenStartLine = findHiddenStartLine({ lines, entry })
+
+    if (hiddenStartLine === undefined) return
+
+    // The refusal is logged and the caller did not send the hidden text, so the
+    // message gives its place and not its words. The bullet is the entry's line 1.
+    const lineInEntry = hiddenStartLine - entry.startLine + 1
+    throw new Error(
+      `nothing was deleted: code or a comment in the entry holds another entry or section, at line ${lineInEntry} of the entry`,
+    )
+  }
+
   // ── Exported functions ──────────────────────────────────────────
 
   const getMemory: MemoryStore["getMemory"] = async (params, logger) => {
@@ -1112,6 +1134,8 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
           `no entry matching (${params.date}, "${params.entry}") under ## ${match.heading} in ${memoryDir}/${params.file}.md`,
         )
       }
+
+      assertHoldsNoOtherEntryOrSection({ lines, entry: matchedEntry })
 
       // Remove the matched entry's full span (bullet + continuation lines),
       // not just the bullet — leaving continuations would fold them into the

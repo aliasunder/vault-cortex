@@ -5022,6 +5022,28 @@ describe("DISABLED_TOOLS", () => {
     expect(ambiguousHeadingEntry).toBe(expectedEntry)
   })
 
+  it.each([
+    {
+      label: "offers vault_replace_in_note while it is served",
+      disabledTools: "",
+      expectedEntry:
+        "- code or a comment in the entry holds another entry or section — close an open code block where its code ends, at its opening fence's indent, and retry; otherwise remove only the entry's lines with vault_replace_in_note.",
+    },
+    {
+      label: "offers a manual edit when vault_replace_in_note is disabled",
+      disabledTools: "vault_replace_in_note",
+      expectedEntry:
+        "- code or a comment in the entry holds another entry or section — close an open code block where its code ends, at its opening fence's indent, and retry; otherwise remove only the entry's lines with a manual edit.",
+    },
+  ])("vault_delete_memory's held-entry error $label", ({ disabledTools, expectedEntry }) => {
+    const heldEntryError = findDescriptionLine({
+      registeredCalls: registerWithConfig({ DISABLED_TOOLS: disabledTools }),
+      toolName: TOOL_NAMES.VAULT_DELETE_MEMORY,
+      linePrefix: "- code or a comment in the entry",
+    })
+    expect(heldEntryError).toBe(expectedEntry)
+  })
+
   const WRITE_NOTE_WHEN_TO_USE =
     "When to use: Creating a new note, or replacing a whole note's body."
   const WRITE_NOTE_PROPERTIES_LINE =

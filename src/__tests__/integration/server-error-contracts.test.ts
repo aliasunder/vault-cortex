@@ -2481,6 +2481,27 @@ describe("memory errors", () => {
     )
   })
 
+  it("vault_delete_memory of an entry whose comment holds another entry", async () => {
+    const plantedContent = await plantMemoryFile(
+      "Hidden",
+      "- **2026-01-02**: newer\n%%\n- **2026-01-01**: hidden\n%%\n- **2025-12-31**: older\n",
+    )
+
+    const result = await callTool({
+      client,
+      name: "vault_delete_memory",
+      args: { file: "Hidden", section: "Notes", date: "2026-01-02", entry: "newer" },
+    })
+    expect(result).toEqual(
+      toolErrorResult(
+        "[Error]: nothing was deleted: code or a comment in the entry holds another entry or section, at line 3 of the entry",
+      ),
+    )
+    await expect(readFile(join(serverVaultPath, "About Me", "Hidden.md"), "utf8")).resolves.toBe(
+      plantedContent,
+    )
+  })
+
   const plantHeadingWithoutSuffix = async (fileName: string): Promise<void> => {
     const memoryFile = join(serverVaultPath, "About Me", `${fileName}.md`)
     await writeFile(memoryFile, `# ${fileName}\n\n## Tax\n- **2026-01-01**: Hand-written\n`)
