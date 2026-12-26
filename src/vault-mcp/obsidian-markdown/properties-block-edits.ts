@@ -33,7 +33,8 @@ const FENCE = "---"
 
 /**
  * Splits the text `splitNoteKeepingBlock` returns before a body, which always
- * holds a closer unless it is empty:
+ * holds a closer unless it is empty. `---\na: 1\n---\n` gives `\na: 1\n` and
+ * `---\n`:
  * - `blockLines`: the line break that ends the opener, then the block's lines,
  *   each with its own line break, so line N of it is line N of the note. A read
  *   of the note leaves out the last of those line breaks;
@@ -149,16 +150,19 @@ const findOwnComment = (pair: Pair, ownLines: OwnLines): string => {
 
 type Properties = Readonly<Record<string, unknown>>
 
-/** One function for each property that is read in any letter case. It returns the
- *  first key so spelled, the only one that counts. */
+/** One function for each property the server reads in any letter case. It returns
+ *  the first key so spelled, the only one the server reads. */
 const ANY_CASE_KEY_FINDERS = [findTagsKey, findAliasesKey]
 
 /**
- * Gives the update of one such property the name the note has for it (`tags`
- * becomes `Tags`), because a second key would have no effect. The updates stay
- * as given when:
- * - the note has a property of exactly the update's name;
- * - they spell the property in two ways, as a caller does to rename `Tags`.
+ * Gives an update the name the note has for that property (`tags` becomes
+ * `Tags`). Under its own name, a new value would go to a second key that the
+ * server does not read, and a null would remove nothing. The updates stay as
+ * given when:
+ * - the note has a property of exactly the update's name, even below another
+ *   spelling (`Tags`, then `tags`), so a merge changes only the key it names;
+ * - they spell the property in two ways, as `{ Tags: null, tags: ["a"] }` does
+ *   to rename `Tags`.
  */
 const renameUpdateToNoteKey = (params: {
   currentData: Properties
@@ -208,6 +212,8 @@ const findPropertyName = (pair: Pair): string | undefined => {
   const key: unknown = isScalar(pair.key) ? pair.key.value : pair.key
 
   if (typeof key === "object" && key !== null) return undefined
+
+  // An empty key (`: 1`) reads as a property named `""`
   return String(key ?? "")
 }
 
@@ -277,6 +283,7 @@ const buildReplacementEdit = (params: {
   const { start, end, colonOffset } = ownLines
   const keyText = blockLines.slice(start, colonOffset)
   const comment = findOwnComment(pair, ownLines)
+  // Dumped text always ends in a line break, so this finds one
   const firstLineEnd = newColonAndValue.indexOf("\n")
   const firstLine = newColonAndValue.slice(0, firstLineEnd)
   const laterLines = newColonAndValue.slice(firstLineEnd)
@@ -387,6 +394,8 @@ const findEditThatReadsBack = (params: {
       valueStyle,
     })
 
+    // The cause is the changed property's key or lines, so the next style would
+    // fail too
     if (editedLines === undefined) return undefined
     const editedReading = readPropertiesBlock(editedLines)
     const readsBack =
@@ -528,8 +537,9 @@ export const mergePropertiesIntoBlock = (params: {
 // ── Rewriting text values ───────────────────────────────────────
 
 /**
- * Whether a block text the library wrote reads as `expectedText` above the
- * block's next lines. It reads as another text when:
+ * Whether a block text that the `yaml` library wrote still reads as
+ * `expectedText` with the block's next lines (`textBelow`) below it. It reads as
+ * another text when:
  * - the note had indented the text deeper than the library does, and a blank or
  *   comment line below now reaches the text's indentation;
  * - the library wrote `|+`, which takes the blank lines below into the text;
