@@ -24,9 +24,6 @@ const DIGITS_ONLY_RE = /^\d+$/
 /** Matches the `tags` property key in any letter case, as Obsidian looks it up. */
 const TAGS_KEY_RE = /^tags$/i
 
-/** True for a property key Obsidian reads tags from: `tags` in any letter case. */
-export const isTagsKey = (key: string): boolean => TAGS_KEY_RE.test(key)
-
 /** True for a name made of ASCII digits only, which is never a tag. */
 export const isDigitsOnlyName = (name: string): boolean => DIGITS_ONLY_RE.test(name)
 
@@ -34,29 +31,27 @@ export const isDigitsOnlyName = (name: string): boolean => DIGITS_ONLY_RE.test(n
 export const isObsidianTagName = (name: string): boolean =>
   TAG_NAME_RE.test(name) && !isDigitsOnlyName(name)
 
-/** The raw value under the first key spelled `tags` in any letter case, the
- *  only key Obsidian reads: a later `Tags` key is ignored even if the first
- *  one is empty. */
+/** The first key spelled `tags` in any letter case, the only one Obsidian
+ *  reads: a later `Tags` key is ignored even if the first one is empty. */
+export const findTagsKey = (frontmatter: Record<string, unknown>): string | undefined =>
+  Object.keys(frontmatter).find((key) => TAGS_KEY_RE.test(key))
+
+/** The raw value under the key Obsidian reads tags from. */
 const findTagsValue = (frontmatter: Record<string, unknown>): unknown => {
-  const tagsKey = Object.keys(frontmatter).find(isTagsKey)
+  const tagsKey = findTagsKey(frontmatter)
   return tagsKey ? frontmatter[tagsKey] : undefined
 }
 
-/** The text entries of a `tags` value, each trimmed: a text value is one
- *  entry, a list keeps its text elements, and any other value has none. An
- *  entry that trims to "" stays here and fails `isObsidianTagName` later. */
-const textEntriesOf = (value: unknown): string[] => {
-  if (typeof value === "string") return [value.trim()]
-  if (Array.isArray(value)) {
-    return value.filter((element) => typeof element === "string").map((element) => element.trim())
-  }
-  return []
-}
+/** The entries of a `tags` value: a list's elements, or any other value as one
+ *  entry. */
+const listTagEntries = (value: unknown): ReadonlyArray<unknown> =>
+  Array.isArray(value) ? value : [value]
 
-/** The tag name an entry carries: one leading `#` and one trailing `/`
- *  removed, as Obsidian removes them before testing the name. */
-const tagNameOf = (entry: string): string => {
-  const withoutHash = entry.startsWith("#") ? entry.slice(1) : entry
+/** The tag name an entry carries: trimmed, then one leading `#` and one trailing
+ *  `/` removed, as Obsidian removes them before testing the name. */
+const extractTagName = (entry: string): string => {
+  const trimmedEntry = entry.trim()
+  const withoutHash = trimmedEntry.startsWith("#") ? trimmedEntry.slice(1) : trimmedEntry
   return withoutHash.endsWith("/") ? withoutHash.slice(0, -1) : withoutHash
 }
 
@@ -72,4 +67,24 @@ const tagNameOf = (entry: string): string => {
  * - a name is kept only if `isObsidianTagName` accepts it.
  */
 export const parseFrontmatterTags = (frontmatter: Record<string, unknown>): string[] =>
-  textEntriesOf(findTagsValue(frontmatter)).map(tagNameOf).filter(isObsidianTagName)
+  listTagEntries(findTagsValue(frontmatter))
+    .filter((entry) => typeof entry === "string")
+    .map(extractTagName)
+    .filter(isObsidianTagName)
+
+/** Whether an entry of a `tags` value holds something Obsidian refuses as a
+ *  tag: a value that is not text, or a name `isObsidianTagName` rejects. Null,
+ *  empty text and a lone `#` or `/` count as empty, not refused. */
+const isRefusedTagEntry = (entry: unknown): boolean => {
+  if (entry === null) return false
+  if (typeof entry !== "string") return true
+
+  const tagName = extractTagName(entry)
+  return tagName !== "" && !isObsidianTagName(tagName)
+}
+
+/** Whether Obsidian refuses an entry of this `tags` value as a tag, so
+ *  `parseFrontmatterTags` leaves it out. An empty entry, or one that only loses
+ *  its spaces, `#` or trailing `/`, is not refused. */
+export const hasRefusedTagEntry = (value: unknown): boolean =>
+  listTagEntries(value).some(isRefusedTagEntry)

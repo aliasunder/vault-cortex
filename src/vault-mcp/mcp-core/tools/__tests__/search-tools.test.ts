@@ -96,6 +96,50 @@ describe("formatNoteMetadata", () => {
     expect(formatted).toEqual({ ...FORMATTED_FIELDS, additional_properties: { topic: null } })
   })
 
+  it.each([
+    {
+      label: "a text value Obsidian reads no tag from",
+      tagsProperty: 'tags: "alpha, beta"',
+      expected: { tags: [], additional_properties: { tags: "alpha, beta" } },
+    },
+    {
+      label: "a list with a refused entry, whole",
+      tagsProperty: 'tags: ["#rules", "g&g"]',
+      expected: { tags: ["rules"], additional_properties: { tags: ["#rules", "g&g"] } },
+    },
+    {
+      label: "a refused entry under a key spelled Tags",
+      tagsProperty: 'Tags: ["g&g"]',
+      expected: { tags: [], additional_properties: { Tags: ["g&g"] } },
+    },
+    {
+      label: "nothing extra when only a # or / is lost",
+      tagsProperty: 'tags: ["#rules", "nested/"]',
+      expected: { tags: ["rules", "nested"] },
+    },
+  ])("shows $label", ({ tagsProperty, expected }) => {
+    const index = createSearchIndex(":memory:")
+    index.upsertNote(
+      {
+        filePath: "a.md",
+        rawContent: `---\n${tagsProperty}\n---\nbody\n`,
+        fileStat: { mtimeMs: 1000, size: 100 },
+        bodyTags: [],
+      },
+      logger,
+    )
+
+    const [note] = index.recentNotes({}, logger)
+
+    if (!note) throw new Error("the index returned no note")
+
+    expect(formatNoteMetadata(note)).toEqual({
+      ...FORMATTED_FIELDS,
+      modified: DateTime.fromMillis(1000).toISO(),
+      ...expected,
+    })
+  })
+
   it("keeps a leading callout the note has", () => {
     const leadingCallout = { type: "info", title: "Scope", body: "Work notes only." }
     const formatted = formatNoteMetadata(noteMetadata({ leading_callout: leadingCallout }))
