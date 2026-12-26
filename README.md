@@ -264,7 +264,7 @@ See [ARCHITECTURE.md → Tasks](./ARCHITECTURE.md#tasks) for the indexing model,
 Your notes embed screenshots, reference architecture diagrams, and link out to canvases and data files — but to an agent reading markdown, `![[diagram.png]]` is just text. Vault Cortex treats files as part of the vault rather than clutter around it — linked, sized, readable, deletable, movable, and writable for text formats, images and PDFs, each in the form an agent can use:
 
 - **Images** — the image itself, not the filename, shrunk when needed to fit the response size every mainstream MCP client accepts, so even a phone session can look at a 5MB architecture diagram
-- **Canvases** — a [Canvas](https://help.obsidian.md/canvas) board as a readable outline, full-text searchable; the links and files on its cards join the link graph like a note's links
+- **Canvases** — a [Canvas](https://help.obsidian.md/canvas) board as a readable outline, full-text searchable; the links and files on its cards and the backgrounds of its groups join the link graph like a note's links
 - **PDFs** — text with headings, code blocks and hyperlinks kept, full-text searchable, or pages rendered as images when layout matters or the PDF is a scan
 - **Text and data files** — TXT, JSON, XML, CSV, YAML, logs and [Bases](https://help.obsidian.md/bases) files as written, full-text searchable, big ones a line range at a time
 - **SVG diagrams** — read as written, big ones a line range at a time, and searchable by the labels, titles and descriptions they store as text
@@ -278,7 +278,7 @@ Your notes embed screenshots, reference architecture diagrams, and link out to c
 - **Delete** — remove a canvas, an image, a PDF, or any other file from any client. Links and embeds to it in your notes break, as they do when you delete a file in Obsidian, and files in the protected folders (`PROTECTED_PATHS`) are refused. A deleted file goes where a deleted note goes:
   - without Obsidian Sync, Obsidian's default "Deleted files" setting, "Move to system trash", puts the file in the vault's `.trash/` folder, because the container has no system trash. Moving the file back restores it until the server clears it after `TRASH_RETENTION_DAYS`, and the [local guide](./deploy/local/README.md#deleting-notes-and-files) covers the other two settings
   - with Obsidian Sync the delete is permanent, and Sync's version history keeps a deleted attachment for two weeks
-- **Move** — rename a canvas, an image, a PDF, or any other file, or move it to another folder, from any client. Links, embeds and Canvas cards that point at it keep working, as they do when you rename a file in Obsidian. A move never overwrites an existing file, and files can't be moved out of or into the protected folders (`PROTECTED_PATHS`)
+- **Move** — rename a canvas, an image, a PDF, or any other file, or move it to another folder, from any client. Links, embeds, Canvas cards and Canvas group backgrounds that point at it keep working, as they do when you rename a file in Obsidian. A move never overwrites an existing file, and files can't be moved out of or into the protected folders (`PROTECTED_PATHS`)
 
 Search does not cover all of a big file, so a phrase far into a long CSV, log or PDF can be missed even though the agent can open the file and read it all. Each kind of search covers this much of a file's text:
 

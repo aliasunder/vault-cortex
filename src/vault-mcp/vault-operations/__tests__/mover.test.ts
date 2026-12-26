@@ -2292,6 +2292,35 @@ describe("moveNote — Canvas sources", () => {
     })
   })
 
+  it("points a group background that names the note at its new path, as Obsidian does", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Plan.md", "# Plan\n")
+    await writeFixture(
+      "Board.canvas",
+      obsidianCanvas([
+        '{"id":"g1","type":"group","x":0,"y":0,"width":400,"height":300,"background":"Plan.md"}',
+      ]),
+    )
+
+    const result = await moveNote({
+      oldPath: "Plan.md",
+      newPath: "Roadmap.md",
+      backlinkSources: ["Board.canvas"],
+    })
+
+    expect(await readNote("Board.canvas")).toBe(
+      obsidianCanvas([
+        '{"id":"g1","type":"group","x":0,"y":0,"width":400,"height":300,"background":"Roadmap.md"}',
+      ]),
+    )
+    expect(result).toEqual({
+      moved_to: "Roadmap.md",
+      links_updated: 1,
+      updated_notes: ["Board.canvas"],
+      pruned_empty_folders: 0,
+    })
+  })
+
   it("leaves a link inside a text card's code block unchanged", async () => {
     const { writeFixture, moveNote, readNote } = setupVault()
     await writeFixture("Foo.md", "# Foo\n")
@@ -6197,6 +6226,93 @@ describe("moveFile — link rewriting", () => {
     })
   })
 
+  it("points a Canvas group's background at the new path on a move to another folder", async () => {
+    const { writeBytes, writeFixture, moveFile, readNote } = setupVault()
+    await writeBytes("pics/bg.png", BINARY_BYTES)
+    await writeFixture(
+      "Board.canvas",
+      obsidianCanvas([
+        '{"id":"g1","type":"group","x":0,"y":0,"width":400,"height":300,"label":"Trip","background":"pics/bg.png","backgroundStyle":"cover"}',
+      ]),
+    )
+
+    const result = await moveFile({
+      oldPath: "pics/bg.png",
+      newPath: "art/kyoto.png",
+      backlinkSources: ["Board.canvas"],
+    })
+
+    expect(await readNote("Board.canvas")).toBe(
+      obsidianCanvas([
+        '{"id":"g1","type":"group","x":0,"y":0,"width":400,"height":300,"label":"Trip","background":"art/kyoto.png","backgroundStyle":"cover"}',
+      ]),
+    )
+    expect(result).toEqual({
+      moved_to: "art/kyoto.png",
+      links_updated: 1,
+      updated_notes: ["Board.canvas"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("finds a Canvas the index missed whose only link to the file is a group background", async () => {
+    const { writeBytes, writeFixture, moveFile, readNote } = setupVault()
+    await writeBytes("pics/bg.png", BINARY_BYTES)
+    await writeFixture(
+      "Unindexed.canvas",
+      obsidianCanvas([
+        '{"id":"g1","type":"group","x":0,"y":0,"width":400,"height":300,"background":"pics/bg.png"}',
+      ]),
+    )
+
+    const result = await moveFile({ oldPath: "pics/bg.png", newPath: "pics/kyoto.png" })
+
+    expect(await readNote("Unindexed.canvas")).toBe(
+      obsidianCanvas([
+        '{"id":"g1","type":"group","x":0,"y":0,"width":400,"height":300,"background":"pics/kyoto.png"}',
+      ]),
+    )
+    expect(result).toEqual({
+      moved_to: "pics/kyoto.png",
+      links_updated: 1,
+      updated_notes: ["Unindexed.canvas"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("keeps the exact bytes of a Canvas whose group backgrounds do not hold the file's exact path", async () => {
+    const { writeBytes, writeFixture, moveFile, readNote } = setupVault()
+    await writeBytes("pics/bg.png", BINARY_BYTES)
+    // On one line, unlike the layout a rewrite saves, so any rewrite would show
+    const canvas = JSON.stringify({
+      nodes: [
+        "pics/other.png",
+        "bg.png",
+        "../pics/bg.png",
+        "Pics/BG.png",
+        "https://example.com/pics/bg.png",
+      ].map((background, index) => {
+        return { id: `g${index}`, type: "group", x: 0, y: 0, width: 400, height: 300, background }
+      }),
+      edges: [],
+    })
+    await writeFixture("boards/Board.canvas", canvas)
+
+    const result = await moveFile({
+      oldPath: "pics/bg.png",
+      newPath: "pics/kyoto.png",
+      backlinkSources: ["boards/Board.canvas"],
+    })
+
+    expect(await readNote("boards/Board.canvas")).toBe(canvas)
+    expect(result).toEqual({
+      moved_to: "pics/kyoto.png",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+  })
+
   it("finds a backlink source the index missed through the filesystem scan", async () => {
     const { writeBytes, writeFixture, moveFile, readNote } = setupVault()
     await writeBytes("assets/photo.png", BINARY_BYTES)
@@ -6251,6 +6367,34 @@ describe("moveFile — link rewriting", () => {
     expect(await noteExists("Assets/Photo.png")).toBe(false)
     expect(await readBytes("pictures/kyoto.png")).toEqual(BINARY_BYTES)
     expect(await readNote("Hub.md")).toBe("![[kyoto.png]]\n")
+  })
+
+  it("rewrites the listed spelling in a Canvas's file card and group background when old_path is a case alias", async () => {
+    const { vault, writeBytes, writeFixture, moveFile, readNote } = setupVault()
+    await writeBytes("Assets/Photo.png", BINARY_BYTES)
+    await writeFixture(
+      "Board.canvas",
+      obsidianCanvas([
+        '{"id":"f1","type":"file","file":"Assets/Photo.png","x":0,"y":0,"width":400,"height":400}',
+        '{"id":"g1","type":"group","x":500,"y":0,"width":400,"height":300,"background":"Assets/Photo.png"}',
+      ]),
+    )
+    stubLstatAliases(new Map([[join(vault, "assets/photo.png"), join(vault, "Assets/Photo.png")]]))
+
+    const result = await moveFile({ oldPath: "assets/photo.png", newPath: "pictures/kyoto.png" })
+
+    expect(await readNote("Board.canvas")).toBe(
+      obsidianCanvas([
+        '{"id":"f1","type":"file","file":"pictures/kyoto.png","x":0,"y":0,"width":400,"height":400}',
+        '{"id":"g1","type":"group","x":500,"y":0,"width":400,"height":300,"background":"pictures/kyoto.png"}',
+      ]),
+    )
+    expect(result).toEqual({
+      moved_to: "pictures/kyoto.png",
+      links_updated: 2,
+      updated_notes: ["Board.canvas"],
+      pruned_empty_folders: 0,
+    })
   })
 
   it("leaves a bare embed alone on a folder move and rewrites a path-form link in the same note", async () => {

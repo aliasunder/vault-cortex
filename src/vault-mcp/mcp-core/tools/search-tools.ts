@@ -799,7 +799,7 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Sorted by most recently m
     TOOL_NAMES.VAULT_GET_BACKLINKS,
     {
       title: "Get Backlinks",
-      description: `Find all notes and canvases that link to a given note or file — captures [[wikilinks]], [markdown](links), ![[embeds]], wikilinks inside properties (e.g. related:), and canvas cards: a link typed in a text card, or a file card showing the file. Heading anchors ([[note#heading]]) and aliases ([[note|alias]]) resolve as backlinks to the base note. Links inside code blocks are ignored; a note linking to itself appears in its own backlinks.
+      description: `Find all notes and canvases that link to a given note or file — captures [[wikilinks]], [markdown](links), ![[embeds]], wikilinks inside properties (e.g. related:), and canvas text-card links, file cards and group backgrounds. Heading anchors ([[note#heading]]) and aliases ([[note|alias]]) resolve as backlinks to the base note. Links inside code blocks are ignored; a note linking to itself appears in its own backlinks.
 
 Example: vault_get_backlinks({ path: "Projects/vault-cortex.md" })
 Example: vault_get_backlinks({ path: "attachments/diagram.png" })
@@ -811,7 +811,7 @@ Parameters:
 
 Behavior: ${INDEX_LAG_LEAD}. A path nothing links to returns an empty result (count 0), not an error; if you expected links, ${linkEmptyResultRemedy}.
 
-Returns: JSON with path (as queried), backlinks (array of { path, title, bytes } sorted by title; bytes is the source's on-disk size), and count.
+Returns: JSON with path (as queried), backlinks (array of { path, title, bytes }, each source once, sorted by title; bytes is the source's on-disk size), and count.
 
 Errors:
 - path must end in a file extension — add it; a file without one is refused
@@ -857,7 +857,7 @@ ${INDEX_ENGINE_ERROR_ENTRY}`,
     TOOL_NAMES.VAULT_GET_OUTGOING_LINKS,
     {
       title: "Get Outgoing Links",
-      description: `Find all notes and files a given note or canvas links to. For notes: [[wikilinks]], [markdown](links), ![[embeds]], and wikilinks inside properties (e.g. related:). For canvas files: links typed in text cards, and file cards by their exact path. Links inside code blocks are ignored; self-links are included. Each target is listed once, however often the note links to it.
+      description: `Find all notes and files a given note or canvas links to. For notes: [[wikilinks]], [markdown](links), ![[embeds]], and wikilinks inside properties (e.g. related:). For canvas files: links typed in text cards, and file cards and group backgrounds by exact path. Links inside code blocks are ignored; self-links are included. Each target is listed once, however often it is linked.
 
 Example: vault_get_outgoing_links({ path: "Projects/vault-cortex.md" })
 Example: vault_get_outgoing_links({ path: "Diagrams/architecture.canvas" })
