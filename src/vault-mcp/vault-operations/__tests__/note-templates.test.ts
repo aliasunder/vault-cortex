@@ -298,6 +298,29 @@ describe("noteTemplates.createNote", () => {
       },
     )
 
+    it.each([
+      {
+        label: "the template",
+        template: "# {{title}}\f\n",
+        body: "",
+        source: 'template "Templates/Plain.md"',
+        position: 11,
+      },
+      { label: "the body", template: "# {{title}}\n", body: "a\f\n", source: "body", position: 1 },
+    ])("names $label as the source of a control character", async (controlCase) => {
+      const { template, body, source, position } = controlCase
+      const vaultPath = await createVaultWithFiles({ "Templates/Plain.md": template })
+
+      await expect(
+        createNote({ vaultPath, path: "New.md", template: "Templates/Plain.md", body }),
+      ).rejects.toThrow(
+        new Error(
+          `${source} contains a control character (U+000C at position ${position}) — control characters other than tab, LF, and CR are not allowed`,
+        ),
+      )
+      expect(await readdir(vaultPath)).toEqual(["Templates"])
+    })
+
     it("refuses a template path that leads outside the vault", async () => {
       const vaultPath = await createVaultWithFiles({})
 

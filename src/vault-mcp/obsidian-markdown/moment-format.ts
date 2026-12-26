@@ -76,12 +76,15 @@ export const matchesDailyNoteName = (params: {
 }): boolean => {
   const { momentFormat } = params.format
   const lowercaseName = params.name.toLowerCase()
-  // Moment reads month and weekday names in any letter case, but compares a
-  // [literal] exactly, so the literals are lowercased like the name.
+  // Moment reads month and weekday names in any letter case, but skips a
+  // [literal] only when it matches exactly, so the literals are lowercased like
+  // the name. Otherwise the "1" of "[Week 1]" would be read as part of the date.
   const formatWithLowercaseLiterals = momentFormat.replace(MOMENT_ESCAPE_RE, (literal) => {
     return literal.toLowerCase()
   })
-  const parsedDate = moment(lowercaseName, formatWithLowercaseLiterals, true)
+  // Not strict: a strict parse refuses the lowercased "t" of "YYYY-MM-DDTHHmm",
+  // and the comparison below decides anyway.
+  const parsedDate = moment(lowercaseName, formatWithLowercaseLiterals)
 
   if (!parsedDate.isValid()) return false
 

@@ -15,6 +15,7 @@ import {
   hasTemplaterCommands,
 } from "../obsidian-markdown/template-placeholders.js"
 import type { TemplateValues } from "../obsidian-markdown/template-placeholders.js"
+import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { findDailyNoteTitle } from "./daily-notes.js"
 import type { DailyNotesEnvSettings } from "./daily-notes.js"
@@ -115,12 +116,16 @@ const createNote = async (
 ): Promise<{ advisories: string[] }> => {
   const { vaultPath, path, body, dailyNotesEnvSettings, windowsBindMount } = params
   assertPathHasExtension(path, ".md")
+  assertNoControlCharacters(body, "body")
   const templatePath = resolveVaultRelativePath({ vaultPath, notePath: params.template })
   const templateConfig = await readTemplateConfig(vaultPath, logger)
   const templateText = await readTemplate(
     { vaultPath, templatePath, templateFolder: templateConfig.folder },
     logger,
   )
+  // writeNote checks the joined text and would name the body for a character
+  // that the template holds
+  assertNoControlCharacters(templateText, `template "${templatePath}"`)
   const templateValues = await resolveTemplateValues(
     {
       vaultPath,

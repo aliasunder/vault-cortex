@@ -235,6 +235,16 @@ describe("matchesDailyNoteName", () => {
       momentFormat: "[Daily] YYYY-MM-DD",
     },
     {
+      label: "a literal with a number in other letter case",
+      name: "week 1 2026-10-07",
+      momentFormat: "[Week 1] YYYY-MM-DD",
+    },
+    {
+      label: "a capital letter outside brackets that is no token",
+      name: "2026-10-07T0000",
+      momentFormat: "YYYY-MM-DDTHHmm",
+    },
+    {
       label: "an apostrophe in a literal",
       name: "it's 2026-10-07",
       momentFormat: "[it's] YYYY-MM-DD",
