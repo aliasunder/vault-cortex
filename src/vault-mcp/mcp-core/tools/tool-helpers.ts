@@ -16,7 +16,6 @@ import type { ToolName } from "../tool-registry.js"
 import type { ToolAvailability } from "../utils/tool-availability.js"
 import { describeErrorForLog, describeErrorRelativeTo } from "../../../utils/describe-error.js"
 import { appendRemedy, remedyForCodedError } from "../utils/coded-error-remedy.js"
-import { isTagsKey } from "../../obsidian-markdown/tags.js"
 import { vaultFs } from "../../vault-operations/vault-filesystem.js"
 import type { MoveParams } from "../../vault-operations/mover.js"
 import { SectionEndLostError } from "../../vault-operations/vault-patcher.js"
@@ -114,46 +113,6 @@ export const readMoveInputs = async (
     syncClient: config.obsidianSyncEnabled
       ? { kind: "in-container", stateDbPath: config.syncStateDbPath }
       : { kind: "unknown" },
-  }
-}
-
-// Five frontmatter keys are promoted to top-level fields on NoteMetadata and
-// so are stripped from additional_properties, which would otherwise repeat
-// them. Four have one fixed spelling. The fifth, `tags`, is spelled per note:
-// the index reads the first key spelled `tags` in any letter case (`tags`,
-// `Tags`, `TAGS`), as Obsidian does, so that key is the one stripped, and a
-// later tags-spelled key, which the index ignores, stays in
-// additional_properties.
-const FIXED_PROMOTED_KEYS = new Set(["title", "type", "created", "related"])
-
-/** The promoted keys of one note: the fixed four plus the tags key its
- *  frontmatter spells, when it has one. */
-const resolvePromotedKeys = (properties: Record<string, unknown>): ReadonlySet<string> => {
-  const noteTagsKey = Object.keys(properties).find(isTagsKey)
-  return noteTagsKey ? new Set([...FIXED_PROMOTED_KEYS, noteTagsKey]) : FIXED_PROMOTED_KEYS
-}
-
-/** Reshapes NoteMetadata for client responses: keeps the top-level fields,
- *  leaving out a null leading_callout, and replaces `properties` (full
- *  frontmatter, mostly duplicated) with `additional_properties` (only
- *  unpromoted keys like topic, agent, date), left out when there are none. */
-export const formatNoteMetadata = (meta: {
-  properties: Record<string, unknown>
-  [key: string]: unknown
-}): Record<string, unknown> => {
-  const { properties, leading_callout: leadingCallout, ...fields } = meta
-
-  const promotedKeys = resolvePromotedKeys(properties)
-  const additionalProperties = Object.fromEntries(
-    Object.entries(properties).filter(([key]) => !promotedKeys.has(key)),
-  )
-
-  return {
-    ...fields,
-    ...(leadingCallout ? { leading_callout: leadingCallout } : {}),
-    ...(Object.keys(additionalProperties).length > 0
-      ? { additional_properties: additionalProperties }
-      : {}),
   }
 }
 

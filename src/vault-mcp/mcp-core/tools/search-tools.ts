@@ -12,8 +12,10 @@ import {
   MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
 } from "../../search/search-row-text.js"
 import { DEEP_MATCH_MAX_TOKEN_GAP, SEARCH_LEG_ROW_CAP } from "../../search/search-retrieval.js"
-import { assertLinkQueryPath } from "../../search/search-queries.js"
-import { createStrictInputObject, dateFilterSchema, formatNoteMetadata } from "./tool-helpers.js"
+import { assertLinkQueryPath, MAX_ORPHAN_EXCLUDE_FOLDERS } from "../../search/search-queries.js"
+import type { NoteMetadata } from "../../search/search-index.js"
+import { isTagsKey } from "../../obsidian-markdown/tags.js"
+import { createStrictInputObject, dateFilterSchema } from "./tool-helpers.js"
 import {
   EMPTY_TAG_ERROR_ENTRY,
   formatServedSentencesLine,
@@ -33,6 +35,10 @@ const INDEX_FOLDER_SCOPE_CLAUSE =
 /** What a limit on an index-backed listing never tells the caller. */
 const LIMIT_TRUNCATION_CLAUSE = "nothing in the response signals truncation; raise limit for more"
 
+/** When a note has no created date, so a created filter never matches it and a created sort puts
+ *  it last. */
+const NO_CREATED_DATE_CLAUSE = "missing or not an ISO date (a space may replace the T)"
+
 /** The most tags vault_list_tags returns for a query. The right tag is nearly always among the first
  *  few, and a tag costs a caller about 40 characters. */
 const TAG_SEARCH_LIMIT = 20
@@ -40,7 +46,76 @@ const TAG_SEARCH_LIMIT = 20
 /** The result shape the five tools that return note metadata share. The
  *  tags clause names the tools that edit each tag field, so it is passed in. */
 const describeNoteMetadataResult = (tagsFieldsText: string): string => {
-  return `JSON array of note metadata: path, title (the title property; file name without .md when missing or not text), ${tagsFieldsText}, related ([] when missing), folder (top-level, "" at the root), type (null when missing or not text), created (null when missing or not an ISO date), modified (ISO 8601 file time), bytes (on-disk size), and when present leading_callout (the opening callout, { type, title, body }) and additional_properties (every property but title, type, created, related and tags).`
+  const fieldsText = [
+    "path",
+    "title (the title property; file name without .md when missing or not text)",
+    tagsFieldsText,
+    "related ([] when missing)",
+    'folder (top-level, "" at the root)',
+    "type (null when missing or not text)",
+    "created (null when missing or not an ISO date)",
+    "modified (ISO 8601 file time)",
+    "bytes (on-disk size)",
+  ].join(", ")
+  const whenPresentFieldsText = [
+    "leading_callout (the opening callout, { type, title, body })",
+    "additional_properties (every property but related and tags; title, type and created only when their own field could not use the value)",
+  ].join(" and ")
+
+  return `JSON array of note metadata: ${fieldsText}, and when present ${whenPresentFieldsText}.`
+}
+
+/** Whether `additional_properties` leaves out a property because the note's
+ *  own field covers it. The index falls back to the file name or null for a
+ *  title, type or created value it cannot use, so those three are covered only
+ *  when the field took the value, or when the property is null. */
+const isCoveredByOwnField = (params: {
+  note: NoteMetadata
+  key: string
+  value: unknown
+}): boolean => {
+  const { note, key, value } = params
+
+  switch (key) {
+    case "title":
+    case "type":
+      // The index keeps a text title or type as written and refuses any other
+      // kind of value, so equality means the field took this one
+      return value === null || value === note[key]
+    case "created":
+      // The field holds the date in full ISO form, so it rarely equals the property
+      return value === null || Boolean(note.created)
+    case "related":
+      return true
+    default:
+      return false
+  }
+}
+
+/** Reshapes NoteMetadata for client responses: keeps the top-level fields,
+ *  leaving out a null leading_callout, and replaces `properties` (full
+ *  frontmatter, mostly duplicated) with `additional_properties` (only the
+ *  properties no top-level field covers), left out when there are none. */
+export const formatNoteMetadata = (note: NoteMetadata): Record<string, unknown> => {
+  const { properties, leading_callout: leadingCallout, ...fields } = note
+
+  // The index reads the first key spelled `tags` in any letter case (`tags`,
+  // `Tags`, `TAGS`), as Obsidian does. It ignores a later one, so that one stays
+  // in additional_properties.
+  const noteTagsKey = Object.keys(properties).find(isTagsKey)
+  const additionalProperties = Object.fromEntries(
+    Object.entries(properties).filter(([key, value]) => {
+      return key !== noteTagsKey && !isCoveredByOwnField({ note, key, value })
+    }),
+  )
+
+  return {
+    ...fields,
+    ...(leadingCallout ? { leading_callout: leadingCallout } : {}),
+    ...(Object.keys(additionalProperties).length > 0
+      ? { additional_properties: additionalProperties }
+      : {}),
+  }
 }
 
 /** The link-graph tools accept a canvas as well as a note. */
@@ -83,7 +158,7 @@ export const registerSearchTools = ({
 - type: the type property, matched exactly, letter case included
 - related: every listed link must appear in the related property, written as it is there, brackets and alias included
 - properties: keys and text values match exactly, letter case included; values compare by exact type — pass a number as a number, not "4". Exception: true and false compare as 1 and 0, so true or 1 matches a checked checkbox and the number 1. A list property matches when any element equals the value.
-- created / modified: bounds compare whole calendar days in the server's time zone (returned created and modified values show its UTC offset). A note whose created property is missing or not an ISO date never matches a created filter`
+- created / modified: bounds compare whole calendar days in the server's time zone (returned created and modified values show its UTC offset). A note whose created property is ${NO_CREATED_DATE_CLAUSE} never matches a created filter`
 
   const searchSharedExamples = `Example: vault_search({ query: "kubernetes networking", filters: { tags: ["reference"] } })
 Example: vault_search({ query: "meeting notes", filters: { type: "meeting", folder: "Work" } })
@@ -134,7 +209,7 @@ Example: vault_search({ query: "decision", filters: { modified: { after: "2026-0
   const searchResultKindText = config.fileToolsEnabled
     ? `kind is "note" or, for non-markdown content, "file", which also carries extension (e.g. ".pdf"); snippet is empty for a file found by its name only.`
     : `kind is always "note".`
-  const searchResultDetailsText = `${searchResultKindText} created is omitted, not null, when a result has none; type is null when the result has no type property; bytes is the on-disk size. With include_leading_callout, each result also carries leading_callout (the opening callout, { type, title, body }) when present.`
+  const searchResultDetailsText = `${searchResultKindText} created is omitted, not null, when the result's created property is missing or not an ISO date; type is null when the result's type property is missing or not text; bytes is the on-disk size. With include_leading_callout, each result also carries leading_callout (the opening callout, { type, title, body }) when present.`
 
   const droppedQuerySyntaxText =
     "the uppercase words AND, OR and NOT (searched as terms in other spellings or inside double quotes), and punctuation such as *, ^, parentheses and colons, are dropped"
@@ -404,7 +479,7 @@ When to use: Catching up on vault changes, finding recent work, or orienting aft
 
 Parameters:
 - sort_by "modified" uses filesystem mtime. Any file write counts (content edits, property changes, sync touches), so recently-synced notes appear recent even without user edits.
-- sort_by "created" uses the created property; notes where it is missing or not an ISO date sort after every dated note, so a small limit can leave them out — use "modified" to see them.
+- sort_by "created" uses the created property; notes where it is ${NO_CREATED_DATE_CLAUSE} sort after every dated note, so a small limit can leave them out — use "modified" to see them.
 
 Behavior: ${INDEX_LAG_LEAD}. An empty vault returns an empty array, not an error.
 
@@ -830,11 +905,6 @@ ${INDEX_ENGINE_ERROR_ENTRY}`,
           : "",
       }
 
-  // SQLite's expression depth limit (1000) caps how many folders the orphan
-  // query can exclude. Each folder adds one level, and the rest of the query
-  // takes the other 6.
-  const maxOrphanExcludeFolders = 994
-
   const findOrphansAlternativesLine = formatServedSentencesLine([
     whenToolEnabledText(
       "vault_get_backlinks",
@@ -860,7 +930,7 @@ Parameters:
 Behavior: ${INDEX_LAG_LEAD}. An empty array means no orphans were found (after exclusions), not an error.
 
 Errors:
-- too many excluded folders — pass at most ${maxOrphanExcludeFolders} exclude_folders entries, then retry.
+- too many excluded folders — pass at most ${MAX_ORPHAN_EXCLUDE_FOLDERS} exclude_folders entries, then retry.
 ${INDEX_ERROR_ENTRY}
 
 Returns: ${describeNoteMetadataResult(tagsFieldsText)} Sorted by most recently modified.`,

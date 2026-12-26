@@ -17,7 +17,6 @@ import {
   createStrictInputObject,
   formatDeleteResult,
   formatTextWindow,
-  formatNoteMetadata,
   toolInputErrorResult,
 } from "../tool-helpers.js"
 
@@ -660,47 +659,6 @@ describe("formatTextWindow", () => {
         totalLines: 1,
       }),
     ).toBe("full.md — lines 1–1 of 1 (end of file)")
-  })
-})
-
-describe("formatNoteMetadata", () => {
-  it("keeps only unpromoted keys under additional_properties", () => {
-    const formatted = formatNoteMetadata({
-      path: "a.md",
-      title: "A",
-      tags: ["x"],
-      leading_callout: null,
-      properties: {
-        title: "A",
-        tags: ["x"],
-        type: "note",
-        created: "2026-01-01",
-        related: [],
-        topic: "tags",
-      },
-    })
-
-    expect(formatted).toEqual({
-      path: "a.md",
-      title: "A",
-      tags: ["x"],
-      additional_properties: { topic: "tags" },
-    })
-  })
-
-  it("drops the tags key the index read, in any letter case, and keeps a later one", () => {
-    const formatted = formatNoteMetadata({
-      path: "a.md",
-      tags: ["x"],
-      leading_callout: null,
-      properties: { Tags: ["x"], tags: ["y"] },
-    })
-
-    expect(formatted).toEqual({
-      path: "a.md",
-      tags: ["x"],
-      additional_properties: { tags: ["y"] },
-    })
   })
 })
 

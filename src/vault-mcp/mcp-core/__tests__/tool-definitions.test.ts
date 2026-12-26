@@ -492,7 +492,7 @@ describe("registerTools", () => {
     expect(sortLines).toBe(
       [
         '- sort_by "modified" uses filesystem mtime. Any file write counts (content edits, property changes, sync touches), so recently-synced notes appear recent even without user edits.',
-        '- sort_by "created" uses the created property; notes where it is missing or not an ISO date sort after every dated note, so a small limit can leave them out — use "modified" to see them.',
+        '- sort_by "created" uses the created property; notes where it is missing or not an ISO date (a space may replace the T) sort after every dated note, so a small limit can leave them out — use "modified" to see them.',
       ].join("\n"),
     )
   })
@@ -742,8 +742,13 @@ describe("sentences shared across sibling tools", () => {
     {
       label: "the note-metadata result shape",
       sentence:
-        'Returns: JSON array of note metadata: path, title (the title property; file name without .md when missing or not text), tags (the tags property; vault_update_properties edits it), body_tags (#tags in the note\'s text, one per spelling; vault_replace_in_note edits them; absent when none), related ([] when missing), folder (top-level, "" at the root), type (null when missing or not text), created (null when missing or not an ISO date), modified (ISO 8601 file time), bytes (on-disk size), and when present leading_callout (the opening callout, { type, title, body }) and additional_properties (every property but title, type, created, related and tags).',
+        'Returns: JSON array of note metadata: path, title (the title property; file name without .md when missing or not text), tags (the tags property; vault_update_properties edits it), body_tags (#tags in the note\'s text, one per spelling; vault_replace_in_note edits them; absent when none), related ([] when missing), folder (top-level, "" at the root), type (null when missing or not text), created (null when missing or not an ISO date), modified (ISO 8601 file time), bytes (on-disk size), and when present leading_callout (the opening callout, { type, title, body }) and additional_properties (every property but related and tags; title, type and created only when their own field could not use the value).',
       tools: NOTE_METADATA_TOOLS,
+    },
+    {
+      label: "when a note has no created date",
+      sentence: "missing or not an ISO date (a space may replace the T)",
+      tools: [TOOL_NAMES.VAULT_SEARCH, TOOL_NAMES.VAULT_RECENT_NOTES],
     },
     {
       label: "the folder scope of an index-backed folder input",
@@ -2609,6 +2614,55 @@ describe("vault_search_by_tag handler", () => {
       "Projects/note-15.md",
     ])
   })
+})
+
+describe("note metadata results", () => {
+  it.each([
+    { toolName: TOOL_NAMES.VAULT_SEARCH_BY_TAG, args: { tag: "project" } },
+    { toolName: TOOL_NAMES.VAULT_RECENT_NOTES, args: {} },
+    { toolName: TOOL_NAMES.VAULT_SEARCH_BY_FOLDER, args: { folder: "Projects" } },
+    { toolName: TOOL_NAMES.VAULT_SEARCH_BY_PROPERTY, args: { key: "status", value: "active" } },
+    { toolName: TOOL_NAMES.VAULT_FIND_ORPHANS, args: {} },
+  ])(
+    "$toolName returns a type value it cannot use under additional_properties",
+    async ({ toolName, args }) => {
+      const searchIndex = createSearchIndex(":memory:")
+      searchIndex.upsertNote(
+        withBodyTags({
+          filePath: "Projects/plan.md",
+          rawContent:
+            "---\ntags: [project]\ntype: [meeting, 1:1]\ncreated: 2024-03-02 10:00\nstatus: active\n---\nBody.",
+          fileStat: { mtimeMs: 1000, size: 100 },
+        }),
+        logger,
+      )
+      const metadataCall = registerWithConfig({}, { search: searchIndex }).find(
+        ([registeredName]) => registeredName === toolName,
+      )
+
+      if (!metadataCall) throw new Error(`tool not registered: ${toolName}`)
+
+      const result = toToolResult(
+        await metadataCall[2](args, { mcpReq: { id: "metadata-request" } }),
+      )
+
+      expect(result.isError).toBeUndefined()
+      expect(JSON.parse(requireTextContent(result))).toEqual([
+        {
+          path: "Projects/plan.md",
+          title: "plan",
+          tags: ["project"],
+          related: [],
+          folder: "Projects",
+          type: null,
+          created: DateTime.fromISO("2024-03-02T10:00").toISO(),
+          modified: DateTime.fromMillis(1000).toISO(),
+          bytes: 100,
+          additional_properties: { type: ["meeting", "1:1"], status: "active" },
+        },
+      ])
+    },
+  )
 })
 
 describe("vault_list_tags handler", () => {

@@ -139,6 +139,7 @@ export type NoteMetadata = {
   created: string | null
   modified: string
   bytes: number
+  /** Every property of the note, the ones with a field of their own included. */
   properties: Record<string, unknown>
   leading_callout: LeadingCallout | null
 }
@@ -471,6 +472,35 @@ const resolveNoteTitle = (params: {
 }): string => {
   const { frontmatter, notePath } = params
   return isString(frontmatter.title) ? frontmatter.title : basename(notePath, ".md")
+}
+
+/** The note's `type` property when it is text, else null. */
+const resolveNoteType = (frontmatter: Record<string, unknown>): string | null => {
+  return isString(frontmatter.type) ? frontmatter.type : null
+}
+
+/** Matches the space between a full date and HH:MM. Templater writes created dates as
+ *  `2024-03-02 10:00` by default, and Obsidian reads that form as a date. */
+const DATE_TIME_SPACE_PATTERN = /(?<=^\d{4}-\d{2}-\d{2}) (?=\d{2}:\d{2})/
+
+/** Matches text that is a date up to its `T` (Luxon also takes `t`) or its end. Luxon reads a
+ *  time with no date (`10:00`, `1030Z`) as that time on the current day. */
+const DATE_START_PATTERN = /^[+-]?\d{4}[\dW-]*(?:[Tt]|$)/
+
+/** The note's `created` property as a full ISO timestamp with the server's UTC offset, or null
+ *  when it is missing or not a date.
+ *  A note with a null created date never matches a created filter. */
+const resolveCreatedDate = (frontmatter: Record<string, unknown>): string | null => {
+  const { created } = frontmatter
+
+  if (!isString(created)) return null
+
+  const isoText = created.replace(DATE_TIME_SPACE_PATTERN, "T")
+
+  if (!DATE_START_PATTERN.test(isoText)) return null
+
+  // toISO() returns null for text Luxon cannot parse
+  return DateTime.fromISO(isoText).toISO()
 }
 
 // ── File content statements ─────────────────────────────────────
@@ -2100,10 +2130,8 @@ export const createSearchIndex = (
       related: JSON.stringify(related),
       // Metadata reports the top-level folder; folder filters use the full note path.
       folder: filePath.includes("/") ? filePath.split("/")[0] : "",
-      type: isString(frontmatter.type) ? frontmatter.type : null,
-      // toISO() returns null for a value Luxon cannot parse, so such a note
-      // has no created date and never matches a created filter
-      created: isString(frontmatter.created) ? DateTime.fromISO(frontmatter.created).toISO() : null,
+      type: resolveNoteType(frontmatter),
+      created: resolveCreatedDate(frontmatter),
       mtime: fileStat.mtimeMs,
       properties: JSON.stringify(frontmatter),
       leading_callout: leadingCallout ? JSON.stringify(leadingCallout) : null,
@@ -2380,7 +2408,7 @@ export const createSearchIndex = (
     // search-eval measurements justify it.
     const metadataPrefix = options?.ranking?.enrichChunkMetadata
       ? buildChunkMetadataPrefix({
-          type: isString(frontmatter.type) ? frontmatter.type : null,
+          type: resolveNoteType(frontmatter),
           tags: parseFrontmatterTags(frontmatter),
         })
       : null
