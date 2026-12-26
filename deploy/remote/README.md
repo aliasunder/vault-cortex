@@ -842,10 +842,11 @@ settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`,
 `Planner/Daily`, or `/` for the vault root), `DAILY_NOTES_FORMAT` (Obsidian's
 date format tokens, such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in
 `.env`; a set value wins over `daily-notes.json`. Ordinals (`Do`, `Mo`,
-`DDDo`, `wo`), `dd`, `d`, `e`, `k`/`kk`, `w`, `Q`, `Z`/`ZZ` and the localized
-formats (`L`–`LLLL`, `LT`, `LTS`) are unsupported; a format that uses one
-makes `vault_get_daily_note` return an error, so change the format in
-Obsidian or set `DAILY_NOTES_FORMAT` to one without them.
+`DDDo`, `wo`), `dd`, `d`, `e`, `k`/`kk`, `w`/`ww`, `gg`/`gggg`, `GG`/`GGGG`,
+`Q`, `Z`/`ZZ` and the localized formats (`L`–`LLLL`, `LT`, `LTS`) are
+unsupported; a format that uses one makes `vault_get_daily_note` return an
+error, so change the format in Obsidian or set `DAILY_NOTES_FORMAT` to one
+without them.
 
 The server knows month and weekday names (`MMMM`, `MMM`, `dddd`, `ddd`) in
 English only, so it can't find daily notes whose names Obsidian wrote in another
