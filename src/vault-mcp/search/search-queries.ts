@@ -7,8 +7,6 @@ import type Database from "better-sqlite3"
 import type { Logger } from "../../logger.js"
 import { classifyIsoDate } from "../../utils/classify-iso-date.js"
 import { describeError } from "../../utils/describe-error.js"
-import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
-import { isCanvasPath } from "../obsidian-markdown/file-kinds.js"
 import {
   dailyNoteFormatToNameFormat,
   matchesDailyNoteName,
@@ -744,16 +742,6 @@ export const searchByProperty = (
 
 // ── Link queries ───────────────────────────────────────────────
 
-/** The link tools take a note, whose ".md" must be lowercase, or a canvas in
- *  any letter case. A canvas returns before the check, so ".canvas" is in
- *  the list only so that the refusal names both accepted extensions. The
- *  queries below take any target the index stores, so the tool handlers run
- *  this check, and a move of a non-markdown file reads its backlinks without it. */
-export const assertLinkQueryPath = (path: string): void => {
-  if (isCanvasPath(path)) return
-  assertPathHasExtension(path, [".md", ".canvas"])
-}
-
 /** Builds the check for a broken link target that names a daily note not
  *  yet created. A target counts when either holds:
  *  - it starts with the dedicated daily notes folder, in any letter case,
@@ -787,10 +775,10 @@ const createDailyNoteForwardRefCheck = (params: {
 }
 
 /** Returns notes and files that link TO the given path (incoming links /
- *  backlinks), for any path the index stores as a target: a note, a canvas, an
- *  image or any other file. A canvas appears as a backlink source when a link
- *  typed in one of its text cards resolves to the path, or a file card names
- *  it. */
+ *  backlinks). The path can be a note, a canvas, an image or any other file, or
+ *  a broken link's target text. A canvas appears as a backlink source when a
+ *  link typed in one of its text cards resolves to the path, or a file card
+ *  names it. */
 export const getBacklinks = (
   context: SearchQueryContext,
   params: { path: string },
@@ -826,8 +814,8 @@ export const getBacklinks = (
 /** Returns notes and files that the given path links TO (outgoing links).
  *  Each entry carries a `kind` discriminator: "note" for .md targets,
  *  "file" for resolved non-markdown files (.canvas, .base, images, etc.),
- *  defaulting to "note" for unresolved (broken) links. Its tool handler
- *  limits the path to a note or a canvas (assertLinkQueryPath). A canvas's
+ *  defaulting to "note" for unresolved (broken) links. Only notes and canvases
+ *  have links in the index, so any other path returns an empty list. A canvas's
  *  outgoing links are the links typed in its text cards and the exact paths
  *  its file cards name.
  *  A broken link to a daily note not yet created, as

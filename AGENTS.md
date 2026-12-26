@@ -75,7 +75,7 @@ src/
   __tests__/embedding/ # Embedding tests; see "Embedding tests — when to add"
   vault-mcp/
     server.ts, config.ts # Entry point and env-var loader
-    obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, properties-block-edits, callouts, headings, links, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, memory-sections, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, vault-paths, name-characters, text-file-syntax
+    obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, properties-block-edits, callouts, headings, links + path-lookup, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, memory-sections, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, vault-paths, name-characters, text-file-syntax
     vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), vault-patcher, mover, letter-case-renamer, sync-client-record (the Sync client's list of files), memory-store, daily-notes, delete-options, vault-folder-config, task-mutations, task-format-config, trash-config, trash-sweeper, asset-operations, asset-text
       pdf-extractor.ts, pdf-extraction-child.ts, pdf-extraction-requests.ts, pdf-extraction-protocol.ts, pdf-page-images.ts # One shared child parses PDFs and images: PDF text reads, raw page images, image fits and deferred indexing
     http/ # HTTP code any route or entry point can use: client-ip, keep-alive; middleware/ error-handler, security-headers, allow-methods, forbid-caching; utils/ header-as-string, is-other-site-request
@@ -997,9 +997,7 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   `assertPathHasExtension(path, ".md")` util
   (`src/utils/assert-path-has-extension.ts`) enforces it in the data-layer
   function each tool routes through. Folder, glob and memory-file (`file`)
-  inputs are exempt. **Backlinks/outgoing_links accept `.md` or `.canvas`**
-  (`assertLinkQueryPath` in their handlers); the index queries underneath
-  take any target, which is how `vault_move_file` reads a file's backlinks.
+  inputs are exempt.
 - **`vault_read_file` is the deliberate inverse.** Its `path` names any
   non-markdown file and **must not** end in `.md` (matched exactly, so a
   `.MD` file reads as text; `vault_write_file`, `vault_delete_file` and
@@ -1009,6 +1007,13 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   and the same split for the write, delete and move tools). Error
   messages never name tools; routing guidance lives in each tool's
   description.
+- **The two link tools take more than notes,** and each checks its path in its
+  handler, not in the data layer:
+  - `vault_get_backlinks` accepts any path with an extension. The check stays
+    out of `getBacklinks`, because `vault_move_file` reads the backlinks of a
+    file with no extension through it.
+  - `vault_get_outgoing_links` accepts `.md` or `.canvas`, the only files whose
+    links the index stores.
 - **A `\` in an input that opens a file is a folder separator,** as
   Obsidian reads it: `resolveSafePath` turns it into `/` before its checks,
   so `Projects\Plan.md` opens `Projects/Plan.md` in every tool.

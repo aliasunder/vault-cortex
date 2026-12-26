@@ -7,7 +7,7 @@ import { Worker } from "node:worker_threads"
 import { Stats } from "node:fs"
 import { mkdtemp, rm, writeFile, mkdir, symlink, readFile, stat } from "node:fs/promises"
 import { execFileSync } from "node:child_process"
-import { dirname, join, posix } from "node:path"
+import { dirname, join } from "node:path"
 import { tmpdir } from "node:os"
 import { setImmediate as setImmediateAsync } from "node:timers/promises"
 import Database from "better-sqlite3"
@@ -7084,9 +7084,7 @@ describe("rebuildFromVault", () => {
     ).toBe(0)
   })
 
-  it("resolves a case-differing asset target through the suffix tier's letter-case fold", async () => {
-    // The stored path differs from the link target only in case, so only the
-    // path-suffix tier, which folds letter case in its first pass, matches it.
+  it("resolves a file link whose name differs from the file only in letter case", async () => {
     await mkdir(join(vaultDir, "photos"), { recursive: true })
     await writeFile(join(vaultDir, "source.md"), "# Source\n\n![[sunset.png]]\n", "utf8")
     await writeFile(join(vaultDir, "photos", "Sunset.png"), "binary", "utf8")
@@ -7871,10 +7869,9 @@ describe("forward reference resolution", () => {
   })
 
   it("keeps a ../ forward reference unresolved past a same-basename note in another folder", () => {
-    // A ../ target resolves only through the relative tier (exact membership of
-    // the path computed from the link's source), so a same-basename note
-    // elsewhere must neither capture the link nor evict it from the unresolved
-    // set before the intended target exists.
+    // A ../ target whose steps end in a folder names one path from there, so a
+    // same-basename note elsewhere must neither capture the link nor evict it
+    // from the unresolved set before the intended target exists.
     index.upsertNote(
       withBodyTags({
         filePath: "Areas/Work/early.md",
@@ -8065,55 +8062,6 @@ describe("relative links (path from current file)", () => {
 })
 
 describe("link-target limits", () => {
-  it("indexes a link that climbs above the vault root without joining it to the note's folder", () => {
-    const joinSpy = vi.spyOn(posix, "join")
-    onTestFinished(() => joinSpy.mockRestore())
-
-    index.upsertNote(
-      withBodyTags({
-        filePath: "a/note.md",
-        rawContent: "[[.././/../x]]",
-        fileStat: testStat(1000),
-      }),
-      logger,
-    )
-
-    expect(joinSpy).not.toHaveBeenCalled()
-    expect(
-      index
-        .getOutgoingLinks(
-          { path: "a/note.md", dailyNotesFormat: DEFAULT_DAILY_NOTES_FORMAT },
-          logger,
-        )
-        .map((outgoingLink) => outgoingLink.path),
-    ).toEqual([".././/../x"])
-  })
-
-  it("joins a link that climbs exactly to the vault root and resolves it", () => {
-    index.upsertNote(
-      withBodyTags({ filePath: "x.md", rawContent: "# X", fileStat: testStat(1000) }),
-      logger,
-    )
-    const joinSpy = vi.spyOn(posix, "join")
-    onTestFinished(() => joinSpy.mockRestore())
-
-    index.upsertNote(
-      withBodyTags({ filePath: "a/note.md", rawContent: "[[../x]]", fileStat: testStat(2000) }),
-      logger,
-    )
-
-    expect(joinSpy).toHaveBeenCalledTimes(1)
-    expect(joinSpy).toHaveBeenCalledWith("a", "../x.md")
-    expect(
-      index
-        .getOutgoingLinks(
-          { path: "a/note.md", dailyNotesFormat: DEFAULT_DAILY_NOTES_FORMAT },
-          logger,
-        )
-        .map((outgoingLink) => outgoingLink.path),
-    ).toEqual(["x.md"])
-  })
-
   it(
     "indexes a note holding a 1 MB link target with a '..' after a name within a child deadline, keeping only its real link",
     () => {
@@ -8906,7 +8854,7 @@ describe("links after a file is added or removed", () => {
     )
   })
 
-  it("leaves [[../B]] unresolved once the root B.md moves into a folder", async () => {
+  it("moves [[../B]] to folder/B.md once the root B.md moves there", async () => {
     const search = createSearchIndex(":memory:")
     const source = { path: "sub/source.md", content: "# Source\n\n[[../B]]\n" }
     saveLinkTestNote(search, "B.md")
@@ -8920,47 +8868,47 @@ describe("links after a file is added or removed", () => {
       source: "sub/source.md",
       backlinksOf: ["folder/B.md"],
       expected: {
-        outgoing: [{ path: "../B", exists: false }],
-        backlinks: { "folder/B.md": [] },
-        orphans: ["folder/B.md", "sub/source.md"],
+        outgoing: [{ path: "folder/B.md", exists: true }],
+        backlinks: { "folder/B.md": ["sub/source.md"] },
+        orphans: ["sub/source.md"],
       },
     })
   })
 
   it("re-resolves [[../B]] and [[B]] in one note separately through two renames", async () => {
     const search = createSearchIndex(":memory:")
-    const source = { path: "sub/source.md", content: "# Source\n\n[[../B]] and [[B]]\n" }
-    saveLinkTestNote(search, "B.md")
+    const source = { path: "top/sub/source.md", content: "# Source\n\n[[../B]] and [[B]]\n" }
+    saveLinkTestNote(search, "top/B.md")
     saveLinkTestNote(search, source.path, source.content)
 
-    search.removeNote("B.md")
+    search.removeNote("top/B.md")
     saveLinkTestNote(search, "folder/B.md")
     await expectViewAsRebuilt({
       search,
       files: [source, { path: "folder/B.md", content: NOTE }],
-      source: "sub/source.md",
+      source: "top/sub/source.md",
       backlinksOf: ["folder/B.md"],
       expected: {
         outgoing: [
           { path: "../B", exists: false },
           { path: "folder/B.md", exists: true },
         ],
-        backlinks: { "folder/B.md": ["sub/source.md"] },
-        orphans: ["sub/source.md"],
+        backlinks: { "folder/B.md": ["top/sub/source.md"] },
+        orphans: ["top/sub/source.md"],
       },
     })
 
     search.removeNote("folder/B.md")
-    saveLinkTestNote(search, "B.md")
+    saveLinkTestNote(search, "top/B.md")
     await expectViewAsRebuilt({
       search,
-      files: [source, { path: "B.md", content: NOTE }],
-      source: "sub/source.md",
-      backlinksOf: ["B.md"],
+      files: [source, { path: "top/B.md", content: NOTE }],
+      source: "top/sub/source.md",
+      backlinksOf: ["top/B.md"],
       expected: {
-        outgoing: [{ path: "B.md", exists: true }],
-        backlinks: { "B.md": ["sub/source.md"] },
-        orphans: ["sub/source.md"],
+        outgoing: [{ path: "top/B.md", exists: true }],
+        backlinks: { "top/B.md": ["top/sub/source.md"] },
+        orphans: ["top/sub/source.md"],
       },
     })
   })
@@ -9230,6 +9178,48 @@ describe("links after a file is added or removed", () => {
   })
 })
 
+describe("getLinksNaming", () => {
+  const readLinksNaming = (
+    search: SearchIndex,
+    path: string,
+  ): Array<{ source: string; rawTarget: string }> => {
+    // The query sets no order.
+    return search.getLinksNaming({ path }, logger).toSorted((left, right) => {
+      return `${left.source}\n${left.rawTarget}` < `${right.source}\n${right.rawTarget}` ? -1 : 1
+    })
+  }
+
+  it("returns the note and text-card links that write a note's name, whichever file they reach", () => {
+    const search = createSearchIndex(":memory:")
+    saveLinkTestNote(search, "m/agenda.md")
+    saveLinkTestNote(
+      search,
+      "note.md",
+      "[[agenda]] [[gone/Agenda.md|shown]] [[plan]] [[agenda 2]]\n",
+    )
+    saveLinkTestCanvas(search, "board.canvas", [
+      { type: "text", text: "[[m/agenda#Part]]" },
+      { type: "file", file: "m/agenda.md" },
+    ])
+
+    expect(readLinksNaming(search, "trip/agenda.md")).toEqual([
+      { source: "board.canvas", rawTarget: "m/agenda" },
+      { source: "note.md", rawTarget: "agenda" },
+      { source: "note.md", rawTarget: "gone/Agenda.md" },
+    ])
+  })
+
+  it("returns the links that write a file's name with or without its extension", () => {
+    const search = createSearchIndex(":memory:")
+    saveLinkTestNote(search, "note.md", "![[pic.png]] [[pic]] [[pic.jpg]]\n")
+
+    expect(readLinksNaming(search, "trip/pic.png")).toEqual([
+      { source: "note.md", rawTarget: "pic" },
+      { source: "note.md", rawTarget: "pic.png" },
+    ])
+  })
+})
+
 describe("links that differ from their file only in letter case", () => {
   const indexNote = (filePath: string, rawContent: string): void => {
     index.upsertNote(withBodyTags({ filePath, rawContent, fileStat: testStat(1000) }), logger)
@@ -9417,10 +9407,10 @@ describe("links that differ from their file only in letter case", () => {
       expected: "Photo.png",
     },
     {
-      label: "a path matching in its own case beside a shorter folded match",
+      label: "a full path beside a longer path in the link's own case",
       assetPaths: ["Photos/Sunset.png", "more/photos/sunset.png"],
       target: "photos/sunset.png",
-      expected: "more/photos/sunset.png",
+      expected: "Photos/Sunset.png",
     },
   ])(
     "resolves $label to the same file as the in-memory resolver",
@@ -10291,8 +10281,8 @@ describe("file targets written with extensions", () => {
 
   it("prefers a full-filename match over a multi-dot stem match", () => {
     // "photo.png.canvas" strips to base_path "photo.png" — the same text as
-    // the target — so the stem tiers would hit it. The full-filename family
-    // must win: the target names an actual .png that exists elsewhere.
+    // the target — so the lookup without extensions would hit it. The full
+    // file name must win: the target names an actual .png that exists elsewhere.
     index.upsertNonMdFile("photo.png.canvas", 100)
     index.upsertNonMdFile("a/photo.png", 100)
     index.upsertNote(
@@ -10323,7 +10313,7 @@ describe("file targets written with extensions", () => {
   it("falls back to a multi-dot stem match when no full-filename match exists", () => {
     // With only photo.png.canvas in the vault, [[photo.png]] still resolves
     // via its stem — the same matching that gives [[Trip Route]] →
-    // Trip Route.canvas. The stem tiers are a fallback, not dead code.
+    // Trip Route.canvas.
     index.upsertNonMdFile("photo.png.canvas", 100)
     index.upsertNote(
       withBodyTags({
@@ -13204,8 +13194,8 @@ describe("canvas file content and links", () => {
     })
 
     it("getBacklinks returns the sources of a file that is neither a note nor a canvas", () => {
-      // The file move reads an image's backlinks through this query; the
-      // link tools refuse such a path in their handlers instead.
+      // The file move and vault_get_backlinks both read an image's backlinks
+      // through this query.
       const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
         fileToolsEnabled: true,
       })
@@ -13231,6 +13221,34 @@ describe("canvas file content and links", () => {
       const backlinks = fileIndex.getBacklinks({ path: "assets/photo.png" }, logger)
 
       expect(backlinks.map((backlink) => backlink.path)).toEqual(["Notes/trip.md"])
+    })
+
+    it("getBacklinks returns the sources of a file with no extension", () => {
+      const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
+        fileToolsEnabled: true,
+      })
+      fileIndex.upsertNote(
+        withBodyTags({
+          filePath: "Notes/terms.md",
+          rawContent: "# Terms\n\nSee [[LICENSE]].\n",
+          fileStat: testStat(1000, 30),
+        }),
+        logger,
+      )
+      fileIndex.upsertNote(
+        withBodyTags({
+          filePath: "Notes/other.md",
+          rawContent: "# Other\n\nSee [[NOTICE]].\n",
+          fileStat: testStat(1000, 40),
+        }),
+        logger,
+      )
+      fileIndex.upsertNonMdFile("legal/LICENSE", 500)
+      fileIndex.upsertNonMdFile("legal/NOTICE", 500)
+
+      const backlinks = fileIndex.getBacklinks({ path: "legal/LICENSE" }, logger)
+
+      expect(backlinks).toEqual([{ path: "Notes/terms.md", title: "terms", bytes: 30 }])
     })
   })
 

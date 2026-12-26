@@ -468,7 +468,7 @@ Example: vault_delete_file({ path: "attachments/old-screenshot.png", prune_empty
 When to use: Removing a canvas, a Base, an image, a PDF or any other non-markdown file you no longer need.${whenToolEnabledText("vault_delete_note", "\nFor .md notes use vault_delete_note.")}${whenToolEnabledText("vault_write_file", "\nTo replace a text file's content, use vault_write_file with overwrite: true instead.")}
 
 Behavior:${deleteFileText.trashOutcomeEntries}
-- Links and embeds to the file from notes and canvases become broken${whenToolEnabledText("vault_get_backlinks", "; for a canvas, list them first with vault_get_backlinks")}. Protected paths are refused: ${protectedPathsText}.
+- Links and embeds to the file from notes and canvases become broken${whenToolEnabledText("vault_get_backlinks", "; list them first with vault_get_backlinks")}. Protected paths are refused: ${protectedPathsText}.
 
 Parameters:
 - ${PRUNE_KEEPS_FOLDER_SENTENCE} ${PRUNE_BEST_EFFORT_SENTENCE}
@@ -554,7 +554,7 @@ Parameters:
 - ${PRUNE_KEEPS_FOLDER_SENTENCE}
 
 Behavior:
-- A link is rewritten only when leaving it would break it or keep the old letter case after a rename, so a bare ![[photo.png]] that stays unambiguous after a folder move is left alone.
+- A link is rewritten only when leaving it would break it, send it to another file or keep an old file name, so a bare ![[photo.png]] that stays unambiguous after a folder move is left alone.
 - The moved file's own content is never edited: a moved canvas's own text-card links and self file card stay as they were.
 - Protected paths can be neither moved nor moved into: ${protectedPathsText}.
 - Another writer (Obsidian Sync, Obsidian, a shell) can change a file while the move runs; the last action wins.
@@ -618,7 +618,7 @@ Returns: JSON with moved_to (the file's new vault-relative path), links_updated 
             { vaultPath, oldPath: canonicalOldPath, newPath: canonicalNewPath },
             async () => {
               const moveInputs = await readMoveInputs(
-                { vaultPath, search, config, canonicalOldPath },
+                { vaultPath, search, config, canonicalOldPath, canonicalNewPath },
                 reqLogger,
               )
               return mover.moveFile(

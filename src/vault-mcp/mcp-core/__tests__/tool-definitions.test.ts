@@ -537,7 +537,7 @@ describe("registerTools", () => {
     expect(behaviorSection).toBe(
       [
         "Behavior:",
-        "- A link is only rewritten when leaving it unchanged would break it, or would keep the old letter case after the note's file name changes, so a short [[Note]] that stays unambiguous after a folder move is left alone.",
+        "- A link is rewritten only when leaving it would break it, send it to another file or keep an old file name, so a short [[Note]] that stays unambiguous after a folder move is left alone.",
         "- Protected paths can be neither moved nor moved into: About Me/ and the daily notes folder (Daily Notes/ by default; vault_get_daily_note's path shows the folder in use; not protected when Obsidian's Daily Notes folder setting is the vault root or blank).",
       ].join("\n"),
     )
@@ -4099,7 +4099,7 @@ describe("file tool handlers", () => {
 describe("vault_move_note handler", () => {
   const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
-  it("hands the move the canonical paths, their backlinks, both path lists and the settings", async () => {
+  it("hands the move the canonical paths, the links from the index, both path lists and the settings", async () => {
     const tempVault = await mkdtemp(join(tmpdir(), "tool-definitions-move-note-"))
     onTestFinished(() => rm(tempVault, { recursive: true, force: true }))
     await mkdir(join(tempVault, "Projects"))
@@ -4116,8 +4116,10 @@ describe("vault_move_note handler", () => {
     const moveSpy = vi.spyOn(mover, "moveNote").mockResolvedValueOnce(moveResult)
     onTestFinished(() => moveSpy.mockRestore())
     const getBacklinks = vi.fn().mockReturnValue([{ path: "Hub.md", title: "Hub", bytes: 9 }])
+    const linksNamingDestination = [{ source: "Index.md", rawTarget: "Plan" }]
+    const getLinksNaming = vi.fn().mockReturnValue(linksNamingDestination)
     const deleteTrashEntry = vi.fn()
-    const search = stubSearchIndex({ getBacklinks, deleteTrashEntry })
+    const search = stubSearchIndex({ getBacklinks, getLinksNaming, deleteTrashEntry })
     // Windows mode and pruning are both off by default, so the test turns
     // them on to see the handler pass each setting through
     const moveCall = registerWithConfig(
@@ -4141,6 +4143,8 @@ describe("vault_move_note handler", () => {
     expect(getBacklinks).toHaveBeenCalledTimes(1)
     // The request logger is a child the handler builds, which the test cannot construct.
     expect(getBacklinks).toHaveBeenCalledWith({ path: "Projects/Plan.md" }, expect.anything())
+    expect(getLinksNaming).toHaveBeenCalledTimes(1)
+    expect(getLinksNaming).toHaveBeenCalledWith({ path: "Archive/Plan.md" }, expect.anything())
     expect(moveSpy).toHaveBeenCalledTimes(1)
     expect(moveSpy).toHaveBeenCalledWith(
       {
@@ -4149,6 +4153,7 @@ describe("vault_move_note handler", () => {
         newPath: "Archive/Plan.md",
         protectedPaths: ["About Me", "Daily Notes"],
         backlinkSources: ["Hub.md"],
+        linksNamingDestination,
         allNotePaths: ["Hub.md", "Projects/Plan.md"],
         allAssetPaths: ["photo.png"],
         pruneEmptyFolders: true,
@@ -4164,7 +4169,7 @@ describe("vault_move_note handler", () => {
 describe("vault_move_file handler", () => {
   const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
-  it("hands the move the paths as sent, the canonical path's backlinks and both path lists", async () => {
+  it("hands the move the paths as sent, the links from the index for the canonical paths and both path lists", async () => {
     const tempVault = await mkdtemp(join(tmpdir(), "tool-definitions-move-file-"))
     onTestFinished(() => rm(tempVault, { recursive: true, force: true }))
     await mkdir(join(tempVault, "assets"))
@@ -4180,8 +4185,10 @@ describe("vault_move_file handler", () => {
     const moveSpy = vi.spyOn(mover, "moveFile").mockResolvedValueOnce(moveResult)
     onTestFinished(() => moveSpy.mockRestore())
     const getBacklinks = vi.fn().mockReturnValue([{ path: "Hub.md", title: "Hub", bytes: 15 }])
+    const linksNamingDestination = [{ source: "Index.md", rawTarget: "kyoto.png" }]
+    const getLinksNaming = vi.fn().mockReturnValue(linksNamingDestination)
     const deleteTrashEntry = vi.fn()
-    const search = stubSearchIndex({ getBacklinks, deleteTrashEntry })
+    const search = stubSearchIndex({ getBacklinks, getLinksNaming, deleteTrashEntry })
     // Windows mode, the container's Sync client and pruning are all off by
     // default, so the test turns them on to see the handler pass each through
     const moveCall = registerWithConfig(
@@ -4205,6 +4212,8 @@ describe("vault_move_file handler", () => {
     expect(getBacklinks).toHaveBeenCalledTimes(1)
     // The request logger is a child the handler builds, which the test cannot construct.
     expect(getBacklinks).toHaveBeenCalledWith({ path: "assets/photo.png" }, expect.anything())
+    expect(getLinksNaming).toHaveBeenCalledTimes(1)
+    expect(getLinksNaming).toHaveBeenCalledWith({ path: "pictures/kyoto.png" }, expect.anything())
     expect(moveSpy).toHaveBeenCalledTimes(1)
     expect(moveSpy).toHaveBeenCalledWith(
       {
@@ -4213,6 +4222,7 @@ describe("vault_move_file handler", () => {
         newPath: "pictures/kyoto.png",
         protectedPaths: ["About Me", "Daily Notes"],
         backlinkSources: ["Hub.md"],
+        linksNamingDestination,
         allNotePaths: ["Hub.md"],
         allAssetPaths: ["assets/photo.png"],
         pruneEmptyFolders: true,
@@ -4240,7 +4250,10 @@ describe("vault_move_file handler", () => {
     // The move is stubbed, so the test sees the inputs the handler resolves
     const moveSpy = vi.spyOn(mover, "moveFile").mockResolvedValueOnce(moveResult)
     onTestFinished(() => moveSpy.mockRestore())
-    const search = stubSearchIndex({ getBacklinks: vi.fn().mockReturnValue([]) })
+    const search = stubSearchIndex({
+      getBacklinks: vi.fn().mockReturnValue([]),
+      getLinksNaming: vi.fn().mockReturnValue([]),
+    })
     const moveCall = registerWithConfig(
       { UPLOAD_LINKS_ENABLED: "false" },
       { vaultPath: tempVault, search },
@@ -4262,6 +4275,7 @@ describe("vault_move_file handler", () => {
         newPath: "scan.canvas",
         protectedPaths: ["About Me", "Daily Notes"],
         backlinkSources: [],
+        linksNamingDestination: [],
         allNotePaths: [],
         allAssetPaths: ["scan.pdf"],
         pruneEmptyFolders: false,
@@ -4315,13 +4329,46 @@ describe("the move tools while another move runs", () => {
   )
 })
 
-describe("the link tools refuse a path that is neither a note nor a canvas", () => {
+describe("the link tools check the path before the index is read", () => {
   const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
   it.each([
-    { tool: TOOL_NAMES.VAULT_GET_BACKLINKS, method: "getBacklinks" as const },
-    { tool: TOOL_NAMES.VAULT_GET_OUTGOING_LINKS, method: "getOutgoingLinks" as const },
-  ])("$tool refuses it before the index is read", async ({ tool, method }) => {
+    {
+      label: "a path with no extension",
+      tool: TOOL_NAMES.VAULT_GET_BACKLINKS,
+      method: "getBacklinks" as const,
+      path: "Projects/Plan",
+      refusal: 'path must end in a file extension, such as ".md" (received "Projects/Plan")',
+    },
+    {
+      label: "a path dotted only in a folder name",
+      tool: TOOL_NAMES.VAULT_GET_BACKLINKS,
+      method: "getBacklinks" as const,
+      path: "v1.2 release/Plan",
+      refusal: 'path must end in a file extension, such as ".md" (received "v1.2 release/Plan")',
+    },
+    {
+      label: "a path with no extension",
+      tool: TOOL_NAMES.VAULT_GET_OUTGOING_LINKS,
+      method: "getOutgoingLinks" as const,
+      path: "Projects/Plan",
+      refusal: 'path must end in ".md" or ".canvas" (received "Projects/Plan")',
+    },
+    {
+      label: "an image",
+      tool: TOOL_NAMES.VAULT_GET_OUTGOING_LINKS,
+      method: "getOutgoingLinks" as const,
+      path: "attachments/photo.png",
+      refusal: 'path must end in ".md" or ".canvas" (received "attachments/photo.png")',
+    },
+    {
+      label: "a note whose .MD is uppercase",
+      tool: TOOL_NAMES.VAULT_GET_OUTGOING_LINKS,
+      method: "getOutgoingLinks" as const,
+      path: "Projects/Plan.MD",
+      refusal: 'path must end in ".md" or ".canvas" (received "Projects/Plan.MD")',
+    },
+  ])("$tool refuses $label", async ({ tool, method, path, refusal }) => {
     const query = vi.fn()
     const search = stubSearchIndex({ [method]: query })
     const linkCall = registerWithConfig({}, { search }).find(([toolName]) => toolName === tool)
@@ -4329,18 +4376,74 @@ describe("the link tools refuse a path that is neither a note nor a canvas", () 
     if (!linkCall) throw new Error(`${tool} was not registered`)
     const [, , linkHandler] = linkCall
 
-    const result = await linkHandler({ path: "Projects/Plan" }, requestContext)
+    const result = await linkHandler({ path }, requestContext)
 
     expect(result).toEqual({
-      content: [
-        {
-          type: "text",
-          text: '[Error]: path must end in ".md" or ".canvas" (received "Projects/Plan")',
-        },
-      ],
+      content: [{ type: "text", text: `[Error]: ${refusal}` }],
       isError: true,
     })
     expect(query).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { label: "a note", path: "Projects/Plan.md" },
+    { label: "a canvas", path: "Boards/roadmap.canvas" },
+    { label: "an image", path: "attachments/photo.png" },
+    { label: "a PDF with an uppercase extension", path: "papers/research.PDF" },
+    { label: "a data file", path: "exports/data.csv" },
+    { label: "a dotted note name without .md", path: "People/Dr. Smith" },
+  ])("vault_get_backlinks passes the path of $label to the index", async ({ path }) => {
+    const getBacklinks = vi.fn().mockReturnValue([{ path: "Hub.md", title: "Hub", bytes: 9 }])
+    const search = stubSearchIndex({ getBacklinks })
+    const backlinksCall = registerWithConfig({}, { search }).find(
+      ([toolName]) => toolName === TOOL_NAMES.VAULT_GET_BACKLINKS,
+    )
+
+    if (!backlinksCall) throw new Error("vault_get_backlinks was not registered")
+    const [, , backlinksHandler] = backlinksCall
+
+    const result = await backlinksHandler({ path }, requestContext)
+
+    const expectedResult = {
+      path,
+      backlinks: [{ path: "Hub.md", title: "Hub", bytes: 9 }],
+      count: 1,
+    }
+    expect(result).toEqual({ content: [{ type: "text", text: JSON.stringify(expectedResult) }] })
+    expect(getBacklinks).toHaveBeenCalledTimes(1)
+    expect(getBacklinks).toHaveBeenCalledWith({ path }, expect.anything())
+  })
+
+  it.each([
+    { label: "a canvas", path: "Boards/roadmap.canvas" },
+    { label: "a canvas with an uppercase extension", path: "Boards/roadmap.CANVAS" },
+  ])("vault_get_outgoing_links passes the path of $label to the index", async ({ path }) => {
+    const planLink = {
+      path: "Projects/Plan.md",
+      title: "Plan",
+      exists: true,
+      kind: "note",
+      bytes: 9,
+      daily_note_forward_ref: false,
+    }
+    const getOutgoingLinks = vi.fn().mockReturnValue([planLink])
+    const outgoingLinksCall = registerWithConfig(
+      { DAILY_NOTES_FOLDER: "Journal", DAILY_NOTES_FORMAT: "DD.MM.YYYY" },
+      { search: stubSearchIndex({ getOutgoingLinks }) },
+    ).find(([toolName]) => toolName === TOOL_NAMES.VAULT_GET_OUTGOING_LINKS)
+
+    if (!outgoingLinksCall) throw new Error("vault_get_outgoing_links was not registered")
+    const [, , outgoingLinksHandler] = outgoingLinksCall
+
+    const result = await outgoingLinksHandler({ path }, requestContext)
+
+    const expectedResult = { path, outgoing_links: [planLink], count: 1 }
+    expect(result).toEqual({ content: [{ type: "text", text: JSON.stringify(expectedResult) }] })
+    expect(getOutgoingLinks).toHaveBeenCalledTimes(1)
+    expect(getOutgoingLinks).toHaveBeenCalledWith(
+      { path, dailyNotesFolder: "Journal", dailyNotesFormat: "DD.MM.YYYY" },
+      expect.anything(),
+    )
   })
 })
 

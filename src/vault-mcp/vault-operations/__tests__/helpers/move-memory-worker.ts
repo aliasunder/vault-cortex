@@ -64,6 +64,7 @@ port.on("message", async () => {
       protectedPaths: [],
       // An empty list makes the move find the file through its own scan.
       backlinkSources: [],
+      linksNamingDestination: [],
       allNotePaths: isCanvas ? ["Target.md"] : ["Target.md", backlinkingFile.path],
       allAssetPaths: isCanvas ? [backlinkingFile.path] : [],
       pruneEmptyFolders: false,

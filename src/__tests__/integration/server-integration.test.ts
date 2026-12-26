@@ -554,6 +554,27 @@ describe.each([
       expect(textContent(result)).toContain("Projects/alpha.md")
     })
 
+    it("vault_get_backlinks lists the note that embeds an image", async () => {
+      const embeddingNotePath = "Orphan Note.md"
+      const embeddingNote = await stat(join(vaultPath, embeddingNotePath))
+
+      const result = await callTool({
+        client,
+        name: "vault_get_backlinks",
+        args: { path: "Attachments/site photo.png" },
+      })
+
+      const expectedBacklinks = {
+        path: "Attachments/site photo.png",
+        backlinks: [{ path: embeddingNotePath, title: "Orphan Note", bytes: embeddingNote.size }],
+        count: 1,
+      }
+      expect(result).toEqual({
+        content: [{ type: "text", text: JSON.stringify(expectedBacklinks) }],
+        ...resultMeta,
+      })
+    })
+
     it("vault_get_outgoing_links", async () => {
       const result = await callTool({
         client,
@@ -1964,6 +1985,56 @@ describe.each([
         isError: true,
         ...resultMeta,
       })
+    })
+
+    it("vault_move_note — rewrites a link that the moved note would take from another note", async () => {
+      const folder = "Shared Names"
+      onTestFinished(() => rm(join(vaultPath, folder), { recursive: true, force: true }))
+      const notes = [
+        { path: `${folder}/m/agenda.md`, body: "# Linked" },
+        { path: `${folder}/drafts/2026/agenda.md`, body: "# Moved" },
+        { path: `${folder}/trip/plan.md`, body: "See [[agenda]]." },
+      ]
+      for (const { path, body } of notes) {
+        await callTool({ client, name: "vault_write_note", args: { path, body } })
+      }
+      // The move learns about the link from the index, which reads a saved note
+      // a moment later.
+      await expect
+        .poll(
+          async () => {
+            const backlinks = await callTool({
+              client,
+              name: "vault_get_backlinks",
+              args: { path: `${folder}/m/agenda.md` },
+            })
+            return JSON.parse(textContent(backlinks)).count
+          },
+          { timeout: 15_000 },
+        )
+        .toBe(1)
+
+      const moved = await callTool({
+        client,
+        name: "vault_move_note",
+        args: {
+          old_path: `${folder}/drafts/2026/agenda.md`,
+          new_path: `${folder}/trip/2026/agenda.md`,
+        },
+      })
+      const planAfter = await callTool({
+        client,
+        name: "vault_read_note",
+        args: { path: `${folder}/trip/plan.md` },
+      })
+
+      expect(JSON.parse(textContent(moved))).toEqual({
+        moved_to: `${folder}/trip/2026/agenda.md`,
+        links_updated: 1,
+        updated_notes: [`${folder}/trip/plan.md`],
+        pruned_empty_folders: 0,
+      })
+      expect(textContent(planAfter)).toBe(`See [[${folder}/m/agenda]].\n`)
     })
 
     it("vault_read_file — text with line paging", async () => {

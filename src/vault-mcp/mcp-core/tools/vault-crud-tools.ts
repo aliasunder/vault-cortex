@@ -1322,7 +1322,7 @@ Parameters:
 - ${PRUNE_KEEPS_FOLDER_SENTENCE} An in-place rename or a move into a subfolder of the source prunes nothing. ${PRUNE_BEST_EFFORT_SENTENCE}
 
 Behavior:
-- A link is only rewritten when leaving it unchanged would break it, or would keep the old letter case after the note's file name changes, so a short [[Note]] that stays unambiguous after a folder move is left alone.
+- A link is rewritten only when leaving it would break it, send it to another file or keep an old file name, so a short [[Note]] that stays unambiguous after a folder move is left alone.
 - Protected paths can be neither moved nor moved into: ${protectedPathsText}.
 
 Errors:
@@ -1390,7 +1390,13 @@ Returns: JSON with moved_to (the new path), links_updated (count of link occurre
           const paths = { vaultPath, oldPath: normalizedOldPath, newPath: normalizedNewPath }
           return mover.runUnlessLetterCaseRenameOverlaps(paths, async () => {
             const moveInputs = await readMoveInputs(
-              { vaultPath, search, config, canonicalOldPath: normalizedOldPath },
+              {
+                vaultPath,
+                search,
+                config,
+                canonicalOldPath: normalizedOldPath,
+                canonicalNewPath: normalizedNewPath,
+              },
               reqLogger,
             )
             return mover.moveNote({ ...paths, ...moveInputs, pruneEmptyFolders }, reqLogger)
