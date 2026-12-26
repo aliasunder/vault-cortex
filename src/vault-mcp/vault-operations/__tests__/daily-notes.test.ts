@@ -27,6 +27,7 @@ const FALLBACK_CONFIG = {
   folder: "Daily Notes",
   format: "YYYY-MM-DD",
   dedicatedFolder: "Daily Notes",
+  templatePath: null,
 }
 
 // ── readDailyNotesConfig ─────────────────────────────────────────
@@ -42,6 +43,7 @@ describe("readDailyNotesConfig", () => {
       folder: "Journal",
       format: "YYYY-MM-DD-dddd",
       dedicatedFolder: "Journal",
+      templatePath: null,
     })
   })
 
@@ -96,7 +98,12 @@ describe("readDailyNotesConfig", () => {
 
     const config = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
 
-    expect(config).toEqual({ folder: "", format: "YYYY-MM-DD", dedicatedFolder: null })
+    expect(config).toEqual({
+      folder: "",
+      format: "YYYY-MM-DD",
+      dedicatedFolder: null,
+      templatePath: null,
+    })
   })
 
   it.each([
@@ -112,7 +119,12 @@ describe("readDailyNotesConfig", () => {
 
     const config = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
 
-    expect(config).toEqual({ folder: expected, format: "YYYY-MM-DD", dedicatedFolder: expected })
+    expect(config).toEqual({
+      folder: expected,
+      format: "YYYY-MM-DD",
+      dedicatedFolder: expected,
+      templatePath: null,
+    })
   })
 
   it.each([
@@ -125,7 +137,12 @@ describe("readDailyNotesConfig", () => {
 
     const config = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
 
-    expect(config).toEqual({ folder: expected, format: "YYYY-MM-DD", dedicatedFolder: expected })
+    expect(config).toEqual({
+      folder: expected,
+      format: "YYYY-MM-DD",
+      dedicatedFolder: expected,
+      templatePath: null,
+    })
   })
 
   describe("blank folder in daily-notes.json", () => {
@@ -141,7 +158,12 @@ describe("readDailyNotesConfig", () => {
 
       const config = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
 
-      expect(config).toEqual({ folder: "", format: "YYYY-MM-DD", dedicatedFolder: null })
+      expect(config).toEqual({
+        folder: "",
+        format: "YYYY-MM-DD",
+        dedicatedFolder: null,
+        templatePath: null,
+      })
       // The unreadable-app.json fallback also gives the root, but with a warn
       expect(warnSpy).not.toHaveBeenCalled()
     })
@@ -153,7 +175,12 @@ describe("readDailyNotesConfig", () => {
 
       const config = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
 
-      expect(config).toEqual({ folder: "Inbox", format: "DD-MM-YYYY", dedicatedFolder: null })
+      expect(config).toEqual({
+        folder: "Inbox",
+        format: "DD-MM-YYYY",
+        dedicatedFolder: null,
+        templatePath: null,
+      })
     })
 
     it("uses the vault root when new notes go next to the current file", async () => {
@@ -165,7 +192,12 @@ describe("readDailyNotesConfig", () => {
 
       const config = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
 
-      expect(config).toEqual({ folder: "", format: "YYYY-MM-DD", dedicatedFolder: null })
+      expect(config).toEqual({
+        folder: "",
+        format: "YYYY-MM-DD",
+        dedicatedFolder: null,
+        templatePath: null,
+      })
       expect(warnSpy).not.toHaveBeenCalled()
     })
 
@@ -187,7 +219,12 @@ describe("readDailyNotesConfig", () => {
 
         const config = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
 
-        expect(config).toEqual({ folder: "", format: "YYYY-MM-DD", dedicatedFolder: null })
+        expect(config).toEqual({
+          folder: "",
+          format: "YYYY-MM-DD",
+          dedicatedFolder: null,
+          templatePath: null,
+        })
         expect(warnSpy).not.toHaveBeenCalled()
       },
     )
@@ -201,7 +238,12 @@ describe("readDailyNotesConfig", () => {
 
       const config = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
 
-      expect(config).toEqual({ folder: "", format: "YYYY-MM-DD", dedicatedFolder: null })
+      expect(config).toEqual({
+        folder: "",
+        format: "YYYY-MM-DD",
+        dedicatedFolder: null,
+        templatePath: null,
+      })
       expect(warnSpy).not.toHaveBeenCalled()
     })
 
@@ -214,7 +256,12 @@ describe("readDailyNotesConfig", () => {
 
       const config = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
 
-      expect(config).toEqual({ folder: "Inbox", format: "YYYY-MM-DD", dedicatedFolder: null })
+      expect(config).toEqual({
+        folder: "Inbox",
+        format: "YYYY-MM-DD",
+        dedicatedFolder: null,
+        templatePath: null,
+      })
       expect(warnSpy).not.toHaveBeenCalled()
     })
 
@@ -228,7 +275,12 @@ describe("readDailyNotesConfig", () => {
 
       const config = await readDailyNotesConfig({ vaultPath: vaultDir }, requestLogger)
 
-      expect(config).toEqual({ folder: "", format: "YYYY-MM-DD", dedicatedFolder: null })
+      expect(config).toEqual({
+        folder: "",
+        format: "YYYY-MM-DD",
+        dedicatedFolder: null,
+        templatePath: null,
+      })
       expect(requestWarnSpy).toHaveBeenCalledTimes(1)
       expect(requestWarnSpy).toHaveBeenCalledWith(
         "cannot read new note location, using the vault root",
@@ -252,6 +304,7 @@ describe("readDailyNotesConfig", () => {
         folder: "Override Folder",
         format: "DD-MM-YYYY",
         dedicatedFolder: "Override Folder",
+        templatePath: null,
       })
       expect(warnSpy).not.toHaveBeenCalled()
     })
@@ -263,7 +316,12 @@ describe("readDailyNotesConfig", () => {
 
     const config = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
 
-    expect(config).toEqual({ folder: "Journal", format: "YYYY-MM-DD", dedicatedFolder: "Journal" })
+    expect(config).toEqual({
+      folder: "Journal",
+      format: "YYYY-MM-DD",
+      dedicatedFolder: "Journal",
+      templatePath: null,
+    })
   })
 
   it("follows a folder and format change between two reads", async () => {
@@ -271,11 +329,21 @@ describe("readDailyNotesConfig", () => {
     await writeDailyNotesConfig(vaultDir, { folder: "Journal", format: "YYYY-MM-DD" })
 
     const first = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
-    expect(first).toEqual({ folder: "Journal", format: "YYYY-MM-DD", dedicatedFolder: "Journal" })
+    expect(first).toEqual({
+      folder: "Journal",
+      format: "YYYY-MM-DD",
+      dedicatedFolder: "Journal",
+      templatePath: null,
+    })
 
     await writeDailyNotesConfig(vaultDir, { folder: "Changed", format: "DD-MM-YYYY" })
     const second = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
-    expect(second).toEqual({ folder: "Changed", format: "DD-MM-YYYY", dedicatedFolder: "Changed" })
+    expect(second).toEqual({
+      folder: "Changed",
+      format: "DD-MM-YYYY",
+      dedicatedFolder: "Changed",
+      templatePath: null,
+    })
   })
 
   it("picks up a config file that appears after an earlier read", async () => {
@@ -290,6 +358,7 @@ describe("readDailyNotesConfig", () => {
       folder: "Journal",
       format: "DD-MM-YYYY",
       dedicatedFolder: "Journal",
+      templatePath: null,
     })
   })
 
@@ -309,6 +378,7 @@ describe("readDailyNotesConfig", () => {
       folder: "Journal",
       format: "DD-MM-YYYY",
       dedicatedFolder: "Journal",
+      templatePath: null,
     })
     expect(warnSpy).toHaveBeenCalledTimes(1)
   })
@@ -327,6 +397,7 @@ describe("readDailyNotesConfig", () => {
         folder: "Override Folder",
         format: "DD-MM-YYYY",
         dedicatedFolder: "Override Folder",
+        templatePath: null,
       })
     })
 
@@ -343,6 +414,7 @@ describe("readDailyNotesConfig", () => {
         folder: "Journal",
         format: "YYYY_MM_DD",
         dedicatedFolder: "Journal",
+        templatePath: null,
       })
     })
 
@@ -359,10 +431,11 @@ describe("readDailyNotesConfig", () => {
         folder: "Override Folder",
         format: "YYYY_MM_DD",
         dedicatedFolder: "Override Folder",
+        templatePath: null,
       })
     })
 
-    it("both overrides skip the file, so a malformed one is never read", async () => {
+    it("both overrides win over a file that cannot be read, which is logged once", async () => {
       const vaultDir = await createVault()
       await writeFile(join(vaultDir, ".obsidian", "daily-notes.json"), "not valid json{{{", "utf8")
       const warnSpy = vi.spyOn(logger, "warn")
@@ -377,8 +450,12 @@ describe("readDailyNotesConfig", () => {
         folder: "Override Folder",
         format: "YYYY_MM_DD",
         dedicatedFolder: "Override Folder",
+        templatePath: null,
       })
-      expect(warnSpy).not.toHaveBeenCalled()
+      expect(warnSpy).toHaveBeenCalledTimes(1)
+      expect(warnSpy).toHaveBeenCalledWith("cannot read daily notes config, using defaults", {
+        error: `[SyntaxError]: ${jsonParseFailureMessage("not valid json{{{")}`,
+      })
     })
 
     it("both overrides apply without a config file", async () => {
@@ -393,6 +470,7 @@ describe("readDailyNotesConfig", () => {
         folder: "Override Folder",
         format: "YYYY_MM_DD",
         dedicatedFolder: "Override Folder",
+        templatePath: null,
       })
     })
 
@@ -408,7 +486,12 @@ describe("readDailyNotesConfig", () => {
 
         const config = await readDailyNotesConfig({ vaultPath: vaultDir, envSettings }, logger)
 
-        expect(config).toEqual({ folder: "", format: "DD-MM-YYYY", dedicatedFolder: null })
+        expect(config).toEqual({
+          folder: "",
+          format: "DD-MM-YYYY",
+          dedicatedFolder: null,
+          templatePath: null,
+        })
       },
     )
 
@@ -424,6 +507,7 @@ describe("readDailyNotesConfig", () => {
         folder: "Override Folder",
         format: "YYYY-MM-DD",
         dedicatedFolder: "Override Folder",
+        templatePath: null,
       })
     })
   })
@@ -583,7 +667,7 @@ describe("getDailyNotePath", () => {
         date: "2026-05-13",
         settings: {
           source: "resolved",
-          config: { folder: "", format: "DD-MM-YYYY", dedicatedFolder: null },
+          config: { folder: "", format: "DD-MM-YYYY", dedicatedFolder: null, templatePath: null },
         },
       },
       logger,

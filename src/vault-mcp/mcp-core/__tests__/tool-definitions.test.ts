@@ -4087,7 +4087,7 @@ describe("file tool handlers", () => {
         newNoteProperties: { author: "alice" },
         windowsBindMount: false,
         template: "Templates/Meeting.md",
-        dailyNotesEnvSettings: { folder: "Journal", format: "DD-MM-YYYY" },
+        dailyNotesFolder: "Journal",
       },
       // The handler builds its request logger inside the call, so the test
       // cannot hold that object to compare

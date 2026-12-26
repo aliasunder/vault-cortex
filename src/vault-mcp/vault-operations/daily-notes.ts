@@ -33,6 +33,8 @@ type DailyNotesConfig = {
    *  new-note folder), since treating those as daily-only would cover every
    *  other note there. */
   dedicatedFolder: string | null
+  /** The vault-relative path of the daily template, or null when none is set. */
+  templatePath: string | null
 }
 
 /** The folder setting in daily-notes.json:
@@ -235,10 +237,10 @@ const readDailyNotesFileOrFallback = async (
 
 /** Resolves the vault's daily note folder and filename format with
  *  per-field precedence: env setting → .obsidian/daily-notes.json →
- *  the fallbacks ("Daily Notes", "YYYY-MM-DD").
+ *  the fallbacks ("Daily Notes", "YYYY-MM-DD"). The daily template comes from
+ *  the file alone, because no env setting names one.
  *  - A blank folder in daily-notes.json means Obsidian's location for new
  *    notes, read from .obsidian/app.json.
- *  - When both fields are set via env, no config file is read.
  *  - A daily-notes.json that exists but cannot be read or parsed logs a
  *    `warn` and counts as absent. */
 export const readDailyNotesConfig = async (
@@ -250,31 +252,22 @@ export const readDailyNotesConfig = async (
 ): Promise<DailyNotesConfig> => {
   const { vaultPath, envSettings } = params
   const envFolder = envSettings?.folder
-  const envFormat = envSettings?.format
+  const {
+    folderSetting,
+    format: fileFormat,
+    templatePath,
+  } = await readDailyNotesFileOrFallback(vaultPath, logger)
+  const format = envSettings?.format ?? fileFormat
 
   // DAILY_NOTES_FOLDER="/" arrives as "" (the vault root). That is still a set
   // folder, so test for undefined; its dedicatedFolder is null, as for a
   // vault-root setting in daily-notes.json.
-  const hasEnvFolder = envFolder !== undefined
-  const envDedicatedFolder = envFolder || null
-
-  // Both fields set — the files can't contribute anything, skip I/O.
-  if (hasEnvFolder && envFormat) {
-    return { folder: envFolder, format: envFormat, dedicatedFolder: envDedicatedFolder }
-  }
-
-  const { folderSetting, format: fileFormat } = await readDailyNotesFileOrFallback(
-    vaultPath,
-    logger,
-  )
-  const format = envFormat ?? fileFormat
-
-  if (hasEnvFolder) {
-    return { folder: envFolder, format, dedicatedFolder: envDedicatedFolder }
+  if (envFolder !== undefined) {
+    return { folder: envFolder, format, dedicatedFolder: envFolder || null, templatePath }
   }
 
   const folder = await resolveDailyNotesFolder({ folderSetting, vaultPath }, logger)
-  return { folder, format, dedicatedFolder: resolveDedicatedFolder(folderSetting) }
+  return { folder, format, dedicatedFolder: resolveDedicatedFolder(folderSetting), templatePath }
 }
 
 // ── Path resolution + read ──────────────────────────────────────
@@ -289,6 +282,16 @@ export const describeNonCalendarDate = (date: string): string => {
   return `"${date}" is not a calendar date. Pass a real date in YYYY-MM-DD format.`
 }
 
+const resolveDailyNotesConfig = async (
+  params: { vaultPath: string; settings: DailyNotesSettings | undefined },
+  logger: Logger,
+): Promise<DailyNotesConfig> => {
+  const { vaultPath, settings } = params
+
+  if (settings?.source === "resolved") return settings.config
+  return readDailyNotesConfig({ vaultPath, envSettings: settings?.envSettings }, logger)
+}
+
 /** Resolves a date to a vault-relative daily note path. Without settings,
  *  the folder and format come from the vault's config and the fallbacks. */
 export const getDailyNotePath = async (
@@ -300,10 +303,7 @@ export const getDailyNotePath = async (
   logger: Logger,
 ): Promise<string> => {
   const { vaultPath, date, settings } = params
-  const config =
-    settings?.source === "resolved"
-      ? settings.config
-      : await readDailyNotesConfig({ vaultPath, envSettings: settings?.envSettings }, logger)
+  const config = await resolveDailyNotesConfig({ vaultPath, settings }, logger)
 
   if (date && !STRICT_ISO_DATE_RE.test(date)) {
     throw new Error(`invalid date "${date}" — use YYYY-MM-DD format (e.g. "2026-05-13")`)
@@ -338,20 +338,19 @@ export const findDailyNoteTitle = async (
     vaultPath: string
     canonicalNotePath: string
     canonicalTemplatePath: string
-    envSettings: DailyNotesEnvSettings
+    /** The DAILY_NOTES_FOLDER setting, when it is set. */
+    dailyNotesFolder: string | undefined
   },
   logger: Logger,
 ): Promise<string | null> => {
-  const { vaultPath, canonicalNotePath, canonicalTemplatePath, envSettings } = params
-  const { folderSetting, templatePath: dailyTemplatePath } = await readDailyNotesFileOrFallback(
-    vaultPath,
+  const { vaultPath, canonicalNotePath, canonicalTemplatePath, dailyNotesFolder } = params
+  const { folder, templatePath } = await readDailyNotesConfig(
+    { vaultPath, envSettings: { folder: dailyNotesFolder } },
     logger,
   )
 
-  if (canonicalTemplatePath !== dailyTemplatePath) return null
+  if (canonicalTemplatePath !== templatePath) return null
 
-  const folder =
-    envSettings.folder ?? (await resolveDailyNotesFolder({ folderSetting, vaultPath }, logger))
   const folderPrefix = folder ? `${folder}/` : ""
 
   if (!canonicalNotePath.startsWith(folderPrefix)) return null
@@ -373,30 +372,25 @@ export const getDailyNote = async (
   },
   logger: Logger,
 ): Promise<DailyNoteResult> => {
+  const { vaultPath, date, settings } = params
+  const config = await resolveDailyNotesConfig({ vaultPath, settings }, logger)
   const path = await getDailyNotePath(
-    {
-      vaultPath: params.vaultPath,
-      date: params.date,
-      settings: params.settings,
-    },
+    { vaultPath, date, settings: { source: "resolved", config } },
     logger,
   )
 
   try {
-    const content = await vaultFs.readNote({ vaultPath: params.vaultPath, path }, logger)
+    const content = await vaultFs.readNote({ vaultPath, path }, logger)
     return { path, content, exists: true }
   } catch (error) {
     if (!(error instanceof NoteNotFoundError)) throw error
 
     logger.info("daily note not found", { path })
-    // No DAILY_NOTES_* setting names a template, so the file is read for it even
-    // when DAILY_NOTES_FOLDER and DAILY_NOTES_FORMAT are both set.
-    const { templatePath } = await readDailyNotesFileOrFallback(params.vaultPath, logger)
     return {
       path,
       content: null,
       exists: false,
-      ...(templatePath && { template: templatePath }),
+      ...(config.templatePath && { template: config.templatePath }),
     }
   }
 }

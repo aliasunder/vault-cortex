@@ -524,11 +524,6 @@ Returns: JSON array of every matching vault-relative path (e.g. ["Notes/idea.md"
     approvedBy,
   })
 
-  const dailyNotesEnvSettings = {
-    folder: config.dailyNotesFolder,
-    format: config.dailyNotesFormat,
-  }
-
   registerTool(
     TOOL_NAMES.VAULT_WRITE_NOTE,
     {
@@ -615,7 +610,7 @@ Returns: "Wrote <path>".`,
           // createNote refuses an existing one
           if (template) {
             return noteTemplates.createNote(
-              { ...writeParams, template, dailyNotesEnvSettings },
+              { ...writeParams, template, dailyNotesFolder: config.dailyNotesFolder },
               reqLogger,
             )
           }

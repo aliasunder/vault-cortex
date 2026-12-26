@@ -19,7 +19,6 @@ import type { TemplateValues } from "../obsidian-markdown/template-placeholders.
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { findDailyNoteTitle } from "./daily-notes.js"
-import type { DailyNotesEnvSettings } from "./daily-notes.js"
 import { DEFAULT_TEMPLATE_FORMATS, readTemplateConfig } from "./template-config.js"
 import { NoteNotFoundError, resolveVaultRelativePath, vaultFs } from "./vault-filesystem.js"
 
@@ -56,25 +55,20 @@ const resolveTemplateValues = async (
     vaultPath: string
     canonicalNotePath: string
     canonicalTemplatePath: string
-    dailyNotesEnvSettings: DailyNotesEnvSettings
+    dailyNotesFolder: string | undefined
     templateFormats: Pick<TemplateValues, "dateFormat" | "timeFormat">
   },
   logger: Logger,
 ): Promise<TemplateValues> => {
-  const {
-    vaultPath,
-    canonicalNotePath,
-    canonicalTemplatePath,
-    dailyNotesEnvSettings,
-    templateFormats,
-  } = params
+  const { vaultPath, canonicalNotePath, canonicalTemplatePath, dailyNotesFolder, templateFormats } =
+    params
   const now = DateTime.now()
   const dailyNoteTitle = await findDailyNoteTitle(
     {
       vaultPath,
       canonicalNotePath,
       canonicalTemplatePath,
-      envSettings: dailyNotesEnvSettings,
+      dailyNotesFolder,
     },
     logger,
   )
@@ -167,7 +161,8 @@ const createNote = async (
     body: string
     properties?: Record<string, unknown> | undefined
     newNoteProperties?: Record<string, unknown> | undefined
-    dailyNotesEnvSettings: DailyNotesEnvSettings
+    /** The DAILY_NOTES_FOLDER setting, when it is set. */
+    dailyNotesFolder: string | undefined
     windowsBindMount: boolean
   },
   logger: Logger,
@@ -179,7 +174,7 @@ const createNote = async (
     body,
     properties,
     newNoteProperties,
-    dailyNotesEnvSettings,
+    dailyNotesFolder,
     windowsBindMount,
   } = params
   assertPathHasExtension(path, ".md")
@@ -201,7 +196,7 @@ const createNote = async (
       vaultPath,
       canonicalNotePath: resolveVaultRelativePath({ vaultPath, notePath: path }),
       canonicalTemplatePath: templatePath,
-      dailyNotesEnvSettings,
+      dailyNotesFolder,
       templateFormats: templateConfig,
     },
     logger,
@@ -217,7 +212,6 @@ const createNote = async (
     { vaultPath, path, body: noteText, overwrite: false, windowsBindMount },
     logger,
   )
-  logger.info("created note from template", { path, template: templatePath })
 
   return {
     advisories: hasTemplaterCommands(templateText)

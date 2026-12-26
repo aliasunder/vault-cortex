@@ -30,7 +30,7 @@ const createNote = (
   params: Pick<CreateNoteParams, "vaultPath" | "path" | "template"> & Partial<CreateNoteParams>,
 ): ReturnType<typeof noteTemplates.createNote> => {
   return noteTemplates.createNote(
-    { body: "", dailyNotesEnvSettings: {}, windowsBindMount: false, ...params },
+    { body: "", dailyNotesFolder: undefined, windowsBindMount: false, ...params },
     logger,
   )
 }
@@ -245,7 +245,7 @@ describe("noteTemplates.createNote", () => {
         vaultPath,
         path: "Journal/2026-03-05.md",
         template: "Templates/Daily.md",
-        dailyNotesEnvSettings: { folder: "Journal", format: "YYYY-MM-DD" },
+        dailyNotesFolder: "Journal",
       })
 
       expect(await readVaultFile(vaultPath, "Journal/2026-03-05.md")).toBe(
