@@ -1,13 +1,22 @@
 import { describe, it, expect } from "vitest"
-import { hasRefusedTagEntry, isObsidianTagName, isTagsKey, parseFrontmatterTags } from "../tags.js"
+import {
+  findTagsKey,
+  hasRefusedTagEntry,
+  isObsidianTagName,
+  parseFrontmatterTags,
+} from "../tags.js"
 
-describe("isTagsKey", () => {
-  it.each(["tags", "Tags", "TAGS"])("accepts %s", (key) => {
-    expect(isTagsKey(key)).toBe(true)
+describe("findTagsKey", () => {
+  it.each(["tags", "Tags", "TAGS"])("finds %s", (key) => {
+    expect(findTagsKey({ title: "A", [key]: ["x"] })).toBe(key)
   })
 
-  it.each(["tag", "tags ", "#tags", "related"])("rejects %j", (key) => {
-    expect(isTagsKey(key)).toBe(false)
+  it.each(["tag", "tags ", "#tags", "related"])("does not find %j", (key) => {
+    expect(findTagsKey({ [key]: ["x"] })).toBeUndefined()
+  })
+
+  it("finds the first of two spellings, even when its value is empty", () => {
+    expect(findTagsKey({ Tags: null, tags: ["x"] })).toBe("Tags")
   })
 })
 

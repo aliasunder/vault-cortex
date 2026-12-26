@@ -24,9 +24,6 @@ const DIGITS_ONLY_RE = /^\d+$/
 /** Matches the `tags` property key in any letter case, as Obsidian looks it up. */
 const TAGS_KEY_RE = /^tags$/i
 
-/** True for a property key Obsidian reads tags from: `tags` in any letter case. */
-export const isTagsKey = (key: string): boolean => TAGS_KEY_RE.test(key)
-
 /** True for a name made of ASCII digits only, which is never a tag. */
 export const isDigitsOnlyName = (name: string): boolean => DIGITS_ONLY_RE.test(name)
 
@@ -34,11 +31,14 @@ export const isDigitsOnlyName = (name: string): boolean => DIGITS_ONLY_RE.test(n
 export const isObsidianTagName = (name: string): boolean =>
   TAG_NAME_RE.test(name) && !isDigitsOnlyName(name)
 
-/** The raw value under the first key spelled `tags` in any letter case, the
- *  only key Obsidian reads: a later `Tags` key is ignored even if the first
- *  one is empty. */
+/** The first key spelled `tags` in any letter case, the only one Obsidian
+ *  reads: a later `Tags` key is ignored even if the first one is empty. */
+export const findTagsKey = (frontmatter: Record<string, unknown>): string | undefined =>
+  Object.keys(frontmatter).find((key) => TAGS_KEY_RE.test(key))
+
+/** The raw value under the key Obsidian reads tags from. */
 const findTagsValue = (frontmatter: Record<string, unknown>): unknown => {
-  const tagsKey = Object.keys(frontmatter).find(isTagsKey)
+  const tagsKey = findTagsKey(frontmatter)
   return tagsKey ? frontmatter[tagsKey] : undefined
 }
 
@@ -73,9 +73,9 @@ const extractTagName = (entry: string): string => {
 export const parseFrontmatterTags = (frontmatter: Record<string, unknown>): string[] =>
   extractTextEntries(findTagsValue(frontmatter)).map(extractTagName).filter(isObsidianTagName)
 
-/** Whether one entry of a `tags` value is something `parseFrontmatterTags`
- *  drops and a caller could lose. Null, empty text and a lone `#` or `/` name
- *  nothing, so they do not count. */
+/** Whether an entry of a `tags` value holds something Obsidian refuses as a
+ *  tag: a value that is not text, or a name `isObsidianTagName` rejects. Null,
+ *  empty text and a lone `#` or `/` count as empty, not refused. */
 const isRefusedTagEntry = (entry: unknown): boolean => {
   if (entry === null) return false
   if (typeof entry !== "string") return true
@@ -84,8 +84,8 @@ const isRefusedTagEntry = (entry: unknown): boolean => {
   return tagName !== "" && !isObsidianTagName(tagName)
 }
 
-/** Whether `parseFrontmatterTags` leaves out an entry of this `tags` value that
- *  names something. An entry that only loses its spaces, `#` or trailing `/` is
- *  not left out. */
+/** Whether Obsidian refuses an entry of this `tags` value as a tag, so
+ *  `parseFrontmatterTags` leaves it out. An empty entry, or one that only loses
+ *  its spaces, `#` or trailing `/`, is not refused. */
 export const hasRefusedTagEntry = (value: unknown): boolean =>
   Array.isArray(value) ? value.some(isRefusedTagEntry) : isRefusedTagEntry(value)
