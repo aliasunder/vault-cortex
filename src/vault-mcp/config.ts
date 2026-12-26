@@ -135,7 +135,8 @@ const readBlankAsUnset = (env: Record<string, string | undefined>, name: string)
  *    which can move, would not fix the model's version. */
 const HUGGING_FACE_MODEL_RE = /^(?<model>\w[\w.-]*\/\w[\w.-]*)(?:@(?<commit>[0-9a-f]{40}))?$/
 
-/** Reads a setting that names a Hugging Face model. A blank setting means `defaultModel`. */
+/** Reads a setting that names a Hugging Face model. A blank setting means `defaultModel` with no
+ *  `commit`, and `getModelRevision` (model-files.ts) then supplies that model's built-in commit. */
 const parseModelSource = (
   env: Record<string, string | undefined>,
   { name, defaultModel }: { name: string; defaultModel: string },

@@ -14,8 +14,8 @@ import { createModelLoader, MAX_INPUT_TOKENS, type LoadedModel } from "./model-l
  *  - search-models.ts applies the commit, so every install that keeps the default model runs the
  *    same weights. Any other model downloads from the commit its setting names, or from the `main`
  *    branch of that model's repository.
- *  - Changing the commit needs a migration that deletes the model files and the vectors that
- *    installs already have, because the server checks existing files and vectors only against a
+ *  - A change to the commit must come with startup code that deletes the model files and the vectors
+ *    that installs already have, because the server checks existing files and vectors only against a
  *    commit the operator set. */
 export const EMBEDDER_PIN = {
   model: "Xenova/bge-small-en-v1.5",

@@ -12,7 +12,7 @@ import { readFileOrNull } from "../../utils/fs.js"
 export type ModelSource = Readonly<{
   /** A Hugging Face id, `owner/name`. */
   model: string
-  /** The commit the operator pinned the model to. Absent when the setting names no commit. */
+  /** The commit the operator's setting names. Absent when the setting names no commit. */
   commit?: string | undefined
 }>
 
@@ -33,7 +33,8 @@ export const removeFilesOfOtherCommit = async (
   logger: Logger,
 ): Promise<void> => {
   // Holds the commit the operator had set when the files were downloaded. The file is missing when
-  // no commit was set. A model id can't start with a dot, so no model's folder is `.commits`.
+  // no commit was set, so a default model's own commit (`EMBEDDER_PIN`, `RERANKER_PIN`) is never
+  // recorded. A model id can't start with a dot, so no model's folder is `.commits`.
   const commitRecordPath = join(modelCacheDir, ".commits", model)
   const recordedCommit = (await readFileOrNull(commitRecordPath)) ?? undefined
 
@@ -50,9 +51,12 @@ export const removeFilesOfOtherCommit = async (
     await rm(commitRecordPath)
   }
 
-  logger.info("search model commit changed, so the model downloads again", {
-    model,
-    previousCommit: recordedCommit ?? "none",
-    commit: configuredCommit ?? "none",
-  })
+  logger.info(
+    "search model commit differs from the recorded one, so its files download at the next load",
+    {
+      model,
+      previousCommit: recordedCommit ?? "none",
+      commit: configuredCommit ?? "none",
+    },
+  )
 }

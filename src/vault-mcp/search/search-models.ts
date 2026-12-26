@@ -20,10 +20,11 @@ const applyModelRevision = (
 }
 
 /** Builds the search models the config turns on, after setting transformers.js to download models
- *  into `modelCacheDir`, the pinned ones from their commits. A built model downloads and loads on its
- *  first call, so a wrong model id shows in the log then, not here. Builds neither model when
- *  transformers.js fails to import, and leaves out a model whose files from another commit can't be
- *  removed. */
+ *  into `modelCacheDir`, each from the commit or branch that `getModelRevision` gives.
+ *  - A built model downloads and loads on its first call, so a wrong model id shows in the log then,
+ *    not here.
+ *  - Neither model is built when transformers.js fails to import. A model whose files from another
+ *    commit can't be removed is left out. */
 export const createSearchModels = async (
   params: Pick<
     VaultConfig,
@@ -51,19 +52,18 @@ export const createSearchModels = async (
     },
   ]
 
-  // Set the cache folder and the pinned commits process-wide, because transformers.js ignores a
-  // per-call cache_dir and revision when AutoTokenizer checks for tokenizer_config.json.
+  // Set the cache folder for the whole process, because transformers.js ignores a per-call cache_dir
+  // when AutoTokenizer checks for tokenizer_config.json.
   try {
     const { env } = await import("@huggingface/transformers")
     env.cacheDir = modelCacheDir
 
-    // A pinned model's files download from the pinned commit, but transformers.js still asks for the
-    // `main` branch, so transformers.js caches the files under a path that names no commit.
-    // - transformers.js looks for a cached tokenizer_config.json only at the path that names no
-    //   commit, so a cached model loads offline.
-    // - Passing the commit as a per-call `revision` would cache the files under a path that names
-    //   the commit. transformers.js would then ask Hugging Face for tokenizer_config.json on every
-    //   load.
+    // Each model must download from its own revision and still load offline once it is cached. So
+    // transformers.js keeps asking for the `main` branch, and this fetch changes only the URL.
+    // - With a per-call `revision`, transformers.js would cache the files under a path that names the
+    //   commit.
+    // - AutoTokenizer ignores that `revision` and looks for a cached tokenizer_config.json only at the
+    //   path that names no commit, so it would ask Hugging Face for the file on every load.
     const libraryFetch = env.fetch
     env.fetch = (input, init) =>
       libraryFetch(applyModelRevision(String(input), modelRevisions), init)

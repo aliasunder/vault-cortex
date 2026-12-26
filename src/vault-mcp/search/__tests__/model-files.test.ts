@@ -127,7 +127,7 @@ describe("removeFilesOfOtherCommit", () => {
     await removeFilesOfOtherCommit({ modelCacheDir, model: MODEL, commit: FIRST_COMMIT }, logger)
 
     expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
-      "search model commit changed, so the model downloads again",
+      "search model commit differs from the recorded one, so its files download at the next load",
       { model: MODEL, previousCommit: "none", commit: FIRST_COMMIT },
     )
   })
