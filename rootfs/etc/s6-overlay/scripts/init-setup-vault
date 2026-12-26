@@ -178,10 +178,10 @@ if [ -n "$SYNC_MODE" ] && ! s6-setuidgid obsidian ob sync-config --mode "$SYNC_M
 fi
 
 # Obsidian settings categories to sync into .obsidian/:
-# - Default: the three the server reads — core-plugin-data (daily notes
-#   settings), community-plugin-data (community plugin settings, such as
-#   the Tasks plugin's format) and app (the new-note location). Applied here
-#   as well as in the compose files, so plain `docker run` matches.
+# - Default: the three the server reads — core-plugin-data (daily notes and
+#   templates settings), community-plugin-data (community plugin settings,
+#   such as the Tasks plugin's format) and app (the new-note location). Applied
+#   here as well as in the compose files, so plain `docker run` matches.
 # - SYNC_CONFIGS=none: sends an empty value, which clears the categories.
 if [ "$SYNC_CONFIGS" = "none" ]; then
   apply_sync_config_or_clear --configs ""

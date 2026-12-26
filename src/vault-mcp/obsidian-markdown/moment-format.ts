@@ -10,7 +10,11 @@ import moment from "moment"
  *  weekday names in English. An empty format gives an ISO timestamp, as Moment
  *  defines it, so callers pass their default format instead. */
 export const formatObsidianDate = (dateTime: DateTime, momentFormat: string): string => {
-  return moment(dateTime.toMillis()).format(momentFormat)
+  const { year, month, day, hour, minute, second, millisecond } = dateTime
+  // Built from its fields, not its timestamp: Luxon rounds an old time zone
+  // offset such as New York's in 1850 to the minute, so the timestamp of that
+  // day's midnight falls on the day before for Moment.
+  return moment([year, month - 1, day, hour, minute, second, millisecond]).format(momentFormat)
 }
 
 /** Matches Moment.js [literal] escape groups — e.g. [Daily Note]. */

@@ -321,6 +321,21 @@ describe("noteTemplates.createNote", () => {
       expect(await readdir(vaultPath)).toEqual(["Templates"])
     })
 
+    it("refuses a template with more placeholders than any real one", async () => {
+      const vaultPath = await createVaultWithFiles({
+        "Templates/Huge.md": "{{date}}".repeat(1_001),
+      })
+
+      await expect(
+        createNote({ vaultPath, path: "New.md", template: "Templates/Huge.md" }),
+      ).rejects.toThrow(
+        new Error(
+          'template "Templates/Huge.md" cannot start a note: it holds more than 1000 placeholders. Write the note with body and properties instead, and leave the template as it is.',
+        ),
+      )
+      expect(await readdir(vaultPath)).toEqual(["Templates"])
+    })
+
     it("refuses a template path that leads outside the vault", async () => {
       const vaultPath = await createVaultWithFiles({})
 

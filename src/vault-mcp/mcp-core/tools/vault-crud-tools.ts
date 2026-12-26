@@ -554,7 +554,7 @@ Errors:
 - cannot write note, that path is not a file — a folder or a broken symlink has this name; choose another path
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
-- body contains a control character — remove the character the message names
+- body or template contains a control character — remove the character the message names
 ${FILESYSTEM_ERROR_ENTRY}
 - properties block is not valid YAML, holds a list or a single value, or uses a YAML tag the write would drop — with overwrite: true and properties; the error says how to repair it
 ${OPENING_BLOCK_ERROR_ENTRY}

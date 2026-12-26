@@ -1710,7 +1710,7 @@ Docker hardening, and durability seatbelts above.
     cannot fire.
   - The canonical vault-relative path is compared against folder settings
     that are canonical as well (`vaultFolderName` for the environment
-    settings, `normalizeFolderSetting` in `vault-paths.ts` for
+    settings, `normalizePathSetting` in `vault-paths.ts` for
     `daily-notes.json`), so a folder configured as `./About Me` protects
     `About Me`. Both sides are folded the same way first:
     - letter case, so a case-variant path on a case-insensitive filesystem

@@ -896,6 +896,24 @@ describe("template refusals", () => {
     expect(result).toEqual(toolErrorResult('[Error]: template not found: "Templates/None.md"'))
   })
 
+  it("vault_write_note names the template that holds a control character", async () => {
+    const templatePath = join(serverVaultPath, "control-template.md")
+    onTestFinished(() => rm(templatePath, { force: true }))
+    await writeFile(templatePath, "a\u0007b\n", "utf8")
+
+    const result = await callTool({
+      client,
+      name: "vault_write_note",
+      args: { path: "Scratch/from-template.md", template: "control-template.md", body: "" },
+    })
+
+    expect(result).toEqual(
+      toolErrorResult(
+        '[Error]: template "control-template.md" contains a control character (U+0007 at position 1) — control characters other than tab, LF, and CR are not allowed',
+      ),
+    )
+  })
+
   it("vault_write_note refuses a template whose properties block is not valid YAML", async () => {
     const templatePath = join(serverVaultPath, "broken-template.md")
     onTestFinished(() => rm(templatePath, { force: true }))

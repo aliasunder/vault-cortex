@@ -116,6 +116,12 @@ describe("formatObsidianDate", () => {
     })
     expect(written).toEqual(expected)
   })
+
+  it("keeps the day of a date whose time zone offset then held seconds", () => {
+    // New York was 4 h 56 min 2 s behind UTC until 1883
+    const day = DateTime.fromISO("1850-01-01", { zone: "America/New_York" })
+    expect(formatObsidianDate(day, "YYYY-MM-DD HH:mm")).toBe("1850-01-01 00:00")
+  })
 })
 
 describe("dailyNoteFormatToNameFormat", () => {

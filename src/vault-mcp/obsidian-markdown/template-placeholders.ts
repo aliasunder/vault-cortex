@@ -15,26 +15,43 @@ export type TemplateValues = Readonly<{
   timeFormat: string
 }>
 
-/** Matches a line up to its last `}}`. */
-const LINE_TO_LAST_CLOSING_BRACES_RE = /^.*\}\}/gm
-
 /** Matches `{{title}}`, `{{date}}`, `{{time}}`, and a date or time with its own
- *  format (`{{date:YYYY}}`), in any letter case. Obsidian leaves a placeholder
- *  with spaces around the name as text, so this does too. */
-const PLACEHOLDER_RE = /\{\{(?:title|(date|time)(?::(.*?))?)\}\}/gi
+ *  format (`{{date:YYYY}}`), in any letter case.
+ *  - Obsidian leaves a placeholder with spaces around the name as text, so this
+ *    does too.
+ *  - A format over 100 characters stays as text. Moment keeps every format it has
+ *    written for the life of the process, and the longest one in 248 public
+ *    templates has 21. The limit also keeps the search linear on a line of
+ *    placeholders that never close. */
+const PLACEHOLDER_RE = /\{\{(?:title|(date|time)(?::(.{0,100}?))?)\}\}/gi
+
+/** Bounds how far a small template can grow, and how many new formats it can
+ *  leave in Moment's memory. The most placeholders in 248 public templates is 8. */
+const MAX_PLACEHOLDERS = 1_000
+
+/** Thrown for a template with more than MAX_PLACEHOLDERS placeholders. */
+export class TooManyPlaceholdersError extends Error {}
 
 /** Replaces every placeholder in one pass, so a title that itself reads
  *  `{{date}}` stays as it is. A date placeholder anywhere counts, the
- *  properties block and code included, as in Obsidian. */
+ *  properties block and code included, as in Obsidian. Throws
+ *  TooManyPlaceholdersError past the limit. */
 export const expandTemplatePlaceholders = (
   templateText: string,
   values: TemplateValues,
 ): string => {
+  // replace() calls the function once per placeholder, in order
+  let placeholderCount = 0
   const expandPlaceholder = (
     _placeholder: string,
     dateOrTime: string | undefined,
     ownFormat: string | undefined,
   ): string => {
+    placeholderCount += 1
+
+    if (placeholderCount > MAX_PLACEHOLDERS) {
+      throw new TooManyPlaceholdersError(`it holds more than ${MAX_PLACEHOLDERS} placeholders`)
+    }
     if (!dateOrTime) return values.title
 
     const defaultFormat =
@@ -43,11 +60,7 @@ export const expandTemplatePlaceholders = (
     return formatObsidianDate(values.now, ownFormat || defaultFormat)
   }
 
-  // Past a line's last "}}" no placeholder can close. Searching there would
-  // scan to the line's end from every "{{date:", which is quadratic.
-  return templateText.replace(LINE_TO_LAST_CLOSING_BRACES_RE, (lineStart) => {
-    return lineStart.replace(PLACEHOLDER_RE, expandPlaceholder)
-  })
+  return templateText.replace(PLACEHOLDER_RE, expandPlaceholder)
 }
 
 /** Whether the text holds a command of the Templater plugin (`<% … %>`). */

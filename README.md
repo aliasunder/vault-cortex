@@ -407,8 +407,6 @@ The server finds your daily notes the way Obsidian does, by the folder and filen
 
 In remote mode, turn on Obsidian Settings → Sync → **Vault configuration sync** on each device so the Daily notes and Templates settings reach the server. The [local](./deploy/local/README.md#daily-notes) and [remote](./deploy/remote/README.md#daily-notes) guides' Daily notes sections cover the Periodic Notes plugin, the `DAILY_NOTES_FOLDER` and `DAILY_NOTES_FORMAT` overrides, and daily notes named in another language.
 
----
-
 ### Templates
 
 Ask for "a new note from my meeting template" and `vault_write_note` creates it from that template note, filled in as Obsidian's Templates plugin does it:
@@ -417,6 +415,8 @@ Ask for "a new note from my meeting template" and `vault_write_note` creates it 
 - **Your properties, plus the agent's** — the template's properties are kept, and the agent can add or change some in the same call.
 - **Templater commands stay as text** — the server never runs `<% %>` scripts. The agent is told when a template holds them, so it can replace them itself.
 - **Only for new notes** — a template never replaces a note that already exists.
+
+---
 
 ## Data Integrity
 

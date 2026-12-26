@@ -13,6 +13,7 @@ import { mergePropertiesIntoBlock } from "../obsidian-markdown/properties-block-
 import {
   expandTemplatePlaceholders,
   hasTemplaterCommands,
+  TooManyPlaceholdersError,
 } from "../obsidian-markdown/template-placeholders.js"
 import type { TemplateValues } from "../obsidian-markdown/template-placeholders.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
@@ -145,13 +146,15 @@ const createNote = async (
         body,
       })
     } catch (error) {
-      // The remedies for these two errors repair the note that holds the block,
-      // which here is the user's template, so the error is replaced.
-      const isBlockError =
+      // The tool layer's remedies for the two block errors repair the note that
+      // holds the block, which here is the user's template, so the error is
+      // replaced.
+      const isTemplateError =
         error instanceof UnsupportedPropertiesBlockError ||
-        error instanceof UnkeepableOpeningBlockError
+        error instanceof UnkeepableOpeningBlockError ||
+        error instanceof TooManyPlaceholdersError
 
-      if (!isBlockError) throw error
+      if (!isTemplateError) throw error
       throw new Error(
         `template "${templatePath}" cannot start a note: ${error.message}. Write the note with body and properties instead, and leave the template as it is.`,
         { cause: error },

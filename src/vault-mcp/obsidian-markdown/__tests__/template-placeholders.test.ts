@@ -1,6 +1,10 @@
 import { DateTime } from "luxon"
 import { describe, expect, it } from "vitest"
-import { expandTemplatePlaceholders, hasTemplaterCommands } from "../template-placeholders.js"
+import {
+  expandTemplatePlaceholders,
+  hasTemplaterCommands,
+  TooManyPlaceholdersError,
+} from "../template-placeholders.js"
 import { assertLinearGrowth, measureCpuMedians, TIMING_FLOOR_MS } from "./helpers/linear-timing.js"
 
 const VALUES = {
@@ -95,8 +99,27 @@ describe("expandTemplatePlaceholders", () => {
     )
   })
 
+  it("fills in a format of 100 characters and leaves a longer one as written", () => {
+    const longestFormat = `[${"x".repeat(94)}]YYYY`
+    const tooLong = `{{date:[${"x".repeat(95)}]YYYY}}`
+
+    expect(expandTemplatePlaceholders(`{{date:${longestFormat}}}`, VALUES)).toBe(
+      `${"x".repeat(94)}2026`,
+    )
+    expect(expandTemplatePlaceholders(tooLong, VALUES)).toBe(tooLong)
+  })
+
+  it("fills in 1,000 placeholders and refuses one more", () => {
+    expect(expandTemplatePlaceholders("{{title}}".repeat(1_000), VALUES)).toBe(
+      "New note".repeat(1_000),
+    )
+    expect(() => expandTemplatePlaceholders("{{title}}".repeat(1_001), VALUES)).toThrow(
+      new TooManyPlaceholdersError("it holds more than 1000 placeholders"),
+    )
+  })
+
   it("reads a line of unclosed placeholders in linear time", () => {
-    const sizes = [3_000, 6_000, 12_000]
+    const sizes = [10_000, 20_000, 40_000]
     const medians = measureCpuMedians({
       sizes,
       prepareRun: (size) => {
