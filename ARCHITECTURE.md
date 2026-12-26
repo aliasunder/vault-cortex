@@ -256,11 +256,10 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 
 `vault_write_note` with `template` starts a new note from a template note (`vault-operations/note-templates.ts`):
 
-- **Placeholders:** `{{title}}`, `{{date}}` and `{{time}}` are filled in by the rules observed in Obsidian 1.16.2 (`obsidian-markdown/template-placeholders.ts`). A placeholder without its own format uses the one in `.obsidian/templates.json`, read on every call.
-- **Daily notes:** a note made from the daily template inside the daily notes folder follows Obsidian's Daily notes plugin, which ignores the Templates plugin's formats and keeps a date format's folders in the title.
-- **Properties:** the call's values win over the `AUTHOR_PROPERTY` default, which wins over the template's.
-- **Templater commands** are written as they are, because the server never runs vault content, and the result says so.
-- **Refusals** come before anything is written: a note that exists, even with `overwrite`, and a template whose properties block is not valid YAML once filled in, because the server could not edit that block afterwards.
+- **Placeholders:** `{{title}}`, `{{date}}` and `{{time}}` are filled in by the rules observed in Obsidian 1.16.2, in the formats `.obsidian/templates.json` sets.
+- **Daily notes:** in the daily notes folder, the daily template follows Obsidian's Daily notes plugin instead: default formats, and a title that keeps a date format's folders.
+- **Properties:** the call's win over the `AUTHOR_PROPERTY` default, which wins over the template's.
+- **Limits:** Templater commands stay as text, because the server never runs vault content. An existing note is refused even with `overwrite`, and so is a template whose filled-in properties block is not valid YAML, because the server could not edit it later.
 
 `vault_delete_note`, `vault_delete_file`, `vault_move_note` and `vault_move_file` refuse paths under the protected folders (**Protected paths** under [Data Integrity](#data-integrity) states the set and its defaults). A `daily-notes.json` that exists but cannot be read or parsed refuses the delete or move, because the folder to protect is unknown. With `DAILY_NOTES_FOLDER` set, the guard does not read the file.
 

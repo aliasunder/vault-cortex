@@ -409,12 +409,13 @@ In remote mode, turn on Obsidian Settings → Sync → **Vault configuration syn
 
 ### Templates
 
-Ask for "a new note from my meeting template" and `vault_write_note` creates it from that template note, filled in as Obsidian's Templates plugin does it:
+Ask for a note "from my meeting template" and `vault_write_note` fills the template in as Obsidian's Templates plugin does:
 
-- **Title, date and time** — `{{title}}`, `{{date}}` and `{{time}}` are replaced, in the formats set in Obsidian's Templates options or in one written in the template, such as `{{date:dddd, MMMM Do}}`.
-- **Your properties, plus the agent's** — the template's properties are kept, and the agent can add or change some in the same call.
-- **Templater commands stay as text** — the server never runs `<% %>` scripts. The agent is told when a template holds them, so it can replace them itself.
-- **Only for new notes** — a template never replaces a note that already exists.
+- **Title, date and time** — `{{title}}`, `{{date}}` and `{{time}}`, in the formats your Templates options or the template itself set.
+- **Properties** — the template's are kept, and the agent can add or change some.
+- **Templater commands stay as text** — the server never runs `<% %>` scripts. It tells the agent they are there, so the agent can replace them.
+
+A template only ever starts a new note; it never replaces one.
 
 ---
 
