@@ -1,5 +1,5 @@
 import { DateTime } from "luxon"
-import { describe, it, expect } from "vitest"
+import { describe, it, expect, onTestFinished, vi } from "vitest"
 import {
   dailyNoteFormatToNameFormat,
   formatObsidianDate,
@@ -122,6 +122,18 @@ describe("formatObsidianDate", () => {
     const day = DateTime.fromISO("1850-01-01", { zone: "America/New_York" })
     expect(formatObsidianDate(day, "YYYY-MM-DD HH:mm")).toBe("1850-01-01 00:00")
   })
+
+  it("keeps the offset of a time in the hour that clocks repeat in autumn", () => {
+    vi.stubEnv("TZ", "America/New_York")
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    // New York reads 1:30 AM twice that night, first at -04:00, then at -05:00
+    const secondHalfPastOne = DateTime.fromISO("2026-11-01T01:30:00-05:00")
+    expect(formatObsidianDate(secondHalfPastOne, "YYYY-MM-DDTHH:mmZ")).toBe(
+      "2026-11-01T01:30-05:00",
+    )
+  })
 })
 
 describe("dailyNoteFormatToNameFormat", () => {
@@ -232,6 +244,7 @@ describe("matchesDailyNoteName", () => {
     },
     { label: "a format with a trailing space", name: "2026-10-07", momentFormat: "YYYY-MM-DD " },
     { label: "unpadded numbers under unpadded tokens", name: "2026-1-7", momentFormat: "YYYY-M-D" },
+    { label: "a year in lowercase tokens", name: "2026-10-07", momentFormat: "yyyy-MM-DD" },
     { label: "a day of the year", name: "2026-280", momentFormat: "YYYY-DDDD" },
     { label: "an ordinal day", name: "October 7th, 2026", momentFormat: "MMMM Do, YYYY" },
     {

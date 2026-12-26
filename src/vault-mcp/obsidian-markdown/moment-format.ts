@@ -3,6 +3,7 @@
  *  so Moment itself writes and reads the dates here. Every other date in the
  *  server is a Luxon DateTime. */
 
+import { isDeepStrictEqual } from "node:util"
 import type { DateTime } from "luxon"
 import moment from "moment"
 
@@ -11,10 +12,18 @@ import moment from "moment"
  *  defines it, so callers pass their default format instead. */
 export const formatObsidianDate = (dateTime: DateTime, momentFormat: string): string => {
   const { year, month, day, hour, minute, second, millisecond } = dateTime
-  // Built from its fields, not its timestamp: Luxon rounds an old time zone
-  // offset such as New York's in 1850 to the minute, so the timestamp of that
-  // day's midnight falls on the day before for Moment.
-  return moment([year, month - 1, day, hour, minute, second, millisecond]).format(momentFormat)
+  const dateFields = [year, month - 1, day, hour, minute, second, millisecond]
+  const sameInstant = moment(dateTime.toMillis())
+
+  // Neither the timestamp nor the fields alone give Moment every date:
+  // - Luxon rounds an old time zone offset such as New York's in 1850 to the
+  //   minute, so the timestamp of that day's midnight falls on the day before
+  //   for Moment. The fields keep the day.
+  // - The hour that clocks repeat in autumn has the same fields twice, and
+  //   Moment takes the first, so `Z` would be an hour off in the second. The
+  //   timestamp keeps the offset.
+  const readsSameFields = isDeepStrictEqual(sameInstant.toArray(), dateFields)
+  return (readsSameFields ? sameInstant : moment(dateFields)).format(momentFormat)
 }
 
 /** Matches Moment.js [literal] escape groups — e.g. [Daily Note]. */
@@ -53,7 +62,8 @@ const findFileNameFormat = (momentFormat: string): string => {
 const namesCompleteDate = (momentFormat: string): boolean => {
   // "|" is no Moment token, so tokens on either side of a literal stay apart
   const formatOutsideLiterals = momentFormat.replace(MOMENT_ESCAPE_RE, "|")
-  const hasYear = /Y/.test(formatOutsideLiterals)
+  // Moment writes the same year for "yyyy" as for "YYYY"
+  const hasYear = /y/i.test(formatOutsideLiterals)
   const hasMonth = /M/.test(formatOutsideLiterals)
   // D and DD are the day of the month; DDD and DDDD are the day of the year
   const hasDayOfMonth = /(?<!D)D{1,2}(?!D)/.test(formatOutsideLiterals)
