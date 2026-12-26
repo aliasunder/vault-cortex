@@ -119,11 +119,11 @@ describe("rewriteCanvasLinks on random canvases", () => {
         const rewritten = rewriteCanvasLinks({ canvasJson, rewriteCardText, rewriteFilePath })
         const after = extractCanvasLinks(rewritten?.content ?? canvasJson)
 
-        if (after.fileCardPaths.includes(NEW_PATH)) newLinksRead.add("file card")
+        if (after.exactPaths.includes(NEW_PATH)) newLinksRead.add("file card")
         if (after.textCardLinks.includes("Moved")) newLinksRead.add("text card")
 
-        expect(after.fileCardPaths).toEqual(
-          before.fileCardPaths.map((path) => (path === OLD_PATH ? NEW_PATH : path)),
+        expect(after.exactPaths).toEqual(
+          before.exactPaths.map((path) => (path === OLD_PATH ? NEW_PATH : path)),
         )
         expect(after.textCardLinks).toEqual(
           before.textCardLinks.map((target) => (target === OLD_PATH ? "Moved" : target)),

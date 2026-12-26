@@ -424,7 +424,7 @@ export const linearizeCanvas = (canvasJson: string): string => {
 type CanvasLinks = {
   /** The `file` path of every file card within the link-target limit, an
    *  exact vault path. */
-  fileCardPaths: string[]
+  exactPaths: string[]
   /** The targets of the links typed in text cards, without any heading or
    *  alias, before resolution. */
   textCardLinks: string[]
@@ -441,7 +441,7 @@ export const extractCanvasLinks = (canvasJson: string): CanvasLinks => {
   // A file card holds an exact vault path, which always fits the link-target
   // limit, so a card over it names no file. Skipping such cards keeps the Set
   // below from slowing as links.isWithinLinkTargetLimit describes.
-  const fileCardPaths = nodes
+  const exactPaths = nodes
     .flatMap((node) => (node.type === "file" && node.file ? [node.file] : []))
     .filter(links.isWithinLinkTargetLimit)
   const cardTexts = nodes.flatMap((node) => (node.type === "text" && node.text ? [node.text] : []))
@@ -450,7 +450,7 @@ export const extractCanvasLinks = (canvasJson: string): CanvasLinks => {
   const textCardLinks = cardTexts.flatMap((cardText) => links.extractAll(cardText, noFrontmatter))
 
   return {
-    fileCardPaths: [...new Set(fileCardPaths)],
+    exactPaths: [...new Set(exactPaths)],
     textCardLinks: [...new Set(textCardLinks)],
   }
 }

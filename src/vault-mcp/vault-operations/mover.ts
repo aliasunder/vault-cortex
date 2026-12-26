@@ -1106,21 +1106,21 @@ const MAX_BACKLINK_VERIFY_RETRIES = 3
 /** The links a file holds:
  *  - linkTargets: a note's body and frontmatter links, or the links typed in
  *    a Canvas's text cards, each resolved like a link;
- *  - fileCardPaths: a Canvas's file cards, each an exact vault path. */
+ *  - exactPaths: a Canvas's file cards, each an exact vault path. */
 const extractLinks = (params: {
   path: string
   content: string
-}): { linkTargets: string[]; fileCardPaths: string[] } => {
+}): { linkTargets: string[]; exactPaths: string[] } => {
   if (isCanvasPath(params.path)) {
-    const { fileCardPaths, textCardLinks } = extractCanvasLinks(params.content)
-    return { linkTargets: textCardLinks, fileCardPaths }
+    const { exactPaths, textCardLinks } = extractCanvasLinks(params.content)
+    return { linkTargets: textCardLinks, exactPaths }
   }
 
   // A note whose block is not valid YAML still links from its body, as the
   // index and Obsidian's metadata cache read it
   const parsed = parseNoteSkippingUnreadableBlock(params.content)
   const frontmatter: Record<string, unknown> = parsed.data
-  return { linkTargets: links.extractAll(parsed.content, frontmatter), fileCardPaths: [] }
+  return { linkTargets: links.extractAll(parsed.content, frontmatter), exactPaths: [] }
 }
 
 /** Every folded spelling that a link writing `linkableName` (one of
@@ -1262,7 +1262,7 @@ const discoverBacklinksFromFilesystem = async (
 
         // Parse and resolve in full to confirm the candidate actually links
         // to the target.
-        const { linkTargets, fileCardPaths } = extractLinks({ path: candidatePath, content })
+        const { linkTargets, exactPaths } = extractLinks({ path: candidatePath, content })
         const resolvesToMovedTarget = (linkTarget: string): boolean => {
           const resolved = links.resolveNoteOrAsset({
             target: linkTarget,
@@ -1278,8 +1278,8 @@ const discoverBacklinksFromFilesystem = async (
         }
         // Obsidian opens a file card by its exact path, so a card that names
         // the moved path any other way does not open it.
-        const hasFileCardForTarget = fileCardPaths.includes(params.targetPath)
-        const linksToTarget = hasFileCardForTarget || linkTargets.some(resolvesToMovedTarget)
+        const holdsTargetPath = exactPaths.includes(params.targetPath)
+        const linksToTarget = holdsTargetPath || linkTargets.some(resolvesToMovedTarget)
         return linksToTarget ? candidatePath : null
       } catch (error) {
         // Skipped rather than aborting the whole scan

@@ -8417,7 +8417,7 @@ describe("link rows", () => {
     ])
   })
 
-  it("stores a canvas file card as a file-card row and a text-card link as a link row", async () => {
+  it("stores a canvas file card as an exact-path row and a text-card link as a link row", async () => {
     const { searchIndex, readLinkRows } = await createLinkRowsIndex()
     saveLinkTestNote(searchIndex, "Note.md")
     saveLinkTestCanvas(searchIndex, "board.canvas", [
@@ -8437,7 +8437,7 @@ describe("link rows", () => {
         source: "board.canvas",
         target: "Plan.pdf",
         link_text: "Plan.pdf",
-        link_kind: "file-card",
+        link_kind: "exact-path",
         link_name: "plan.pdf",
       },
     ])
@@ -8454,7 +8454,7 @@ describe("link rows", () => {
         source: "board.canvas",
         target: "Plan.pdf",
         link_text: "Plan.pdf",
-        link_kind: "file-card",
+        link_kind: "exact-path",
         link_name: "plan.pdf",
       },
     ])

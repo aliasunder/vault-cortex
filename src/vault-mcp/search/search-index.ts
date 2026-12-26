@@ -366,8 +366,8 @@ export type OutgoingLinkEntry = {
 //      complete path list so all targets can resolve.
 
 /** "link" is typed in a note or a Canvas text card and resolves like one;
- *  "file-card" is a Canvas file card, stored as the exact path it names. */
-type LinkKind = "link" | "file-card"
+ *  "exact-path" is a Canvas file card, stored as the exact path it names. */
+type LinkKind = "link" | "exact-path"
 
 /** A "link" row's key without its link_kind, which re-resolution reads and updates. */
 type StoredLink = { source: string; target: string; linkText: string }
@@ -949,7 +949,7 @@ export const createSearchIndex = (
     --   a wikilink's as written, a markdown link's decoded as Obsidian stores it
     --   ([x](My%20Note.md) gives 'My Note.md'), and a file card's exact path.
     -- - link_kind is 'link' for a link typed in a note or a Canvas text card,
-    --   and 'file-card' for a Canvas file card.
+    --   and 'exact-path' for a Canvas file card.
     -- - link_name is links.pathToLinkName(link_text) ('Folder/Real' gives
     --   'real'), the key an added file's names are looked up by.
     -- The defaults let an earlier release's (source, target) inserts succeed
@@ -1822,7 +1822,7 @@ export const createSearchIndex = (
       isCanvas && Boolean(params.rawContent) && !isCanvasTooLargeToIndex(params.fileStat.size)
     const canvasLinks = needsCanvasLinkExtraction
       ? extractCanvasLinks(params.rawContent)
-      : { fileCardPaths: [], textCardLinks: [] }
+      : { exactPaths: [], textCardLinks: [] }
 
     db.transaction(() => {
       // The FTS statements exist only when fileToolsEnabled is on.
@@ -1885,12 +1885,12 @@ export const createSearchIndex = (
         // A file card opens the exact vault path it names, so it is stored
         // as written. Resolving it like a link would send a Plan.pdf card
         // to a Plan.pdf.md note.
-        for (const fileCardPath of canvasLinks.fileCardPaths) {
+        for (const exactPath of canvasLinks.exactPaths) {
           insertLink({
             source: params.filePath,
-            target: fileCardPath,
-            linkText: fileCardPath,
-            linkKind: "file-card",
+            target: exactPath,
+            linkText: exactPath,
+            linkKind: "exact-path",
           })
         }
 
@@ -1904,7 +1904,7 @@ export const createSearchIndex = (
 
     logger.debug("indexed file content", {
       path: params.filePath,
-      links: canvasLinks.fileCardPaths.length + canvasLinks.textCardLinks.length,
+      links: canvasLinks.exactPaths.length + canvasLinks.textCardLinks.length,
       fts: Boolean(fileContentStatements),
     })
     return sourceVersion

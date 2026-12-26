@@ -37,7 +37,7 @@ const buildInput = (targets: readonly string[]): string => {
 
 const extractTargets = (input: string): string[] => {
   if (variant === "extract") return links.extractAll(input, {})
-  return extractCanvasLinks(input).fileCardPaths
+  return extractCanvasLinks(input).exactPaths
 }
 
 const measurements = LINK_COUNTS.map((count) => {

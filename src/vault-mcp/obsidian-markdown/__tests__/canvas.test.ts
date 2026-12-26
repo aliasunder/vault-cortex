@@ -413,7 +413,7 @@ describe("extractCanvasLinks", () => {
     ])
 
     expect(extractCanvasLinks(json)).toEqual({
-      fileCardPaths: ["Notes/Plan.md", "Diagrams/arch.png", "Plan.pdf"],
+      exactPaths: ["Notes/Plan.md", "Diagrams/arch.png", "Plan.pdf"],
       textCardLinks: [],
     })
   })
@@ -423,7 +423,7 @@ describe("extractCanvasLinks", () => {
     const json = canvasJson([fileNode("f1", keptPath), fileNode("f2", "y".repeat(10_237))])
 
     expect(Buffer.byteLength(keptPath)).toBe(4095)
-    expect(extractCanvasLinks(json)).toEqual({ fileCardPaths: [keptPath], textCardLinks: [] })
+    expect(extractCanvasLinks(json)).toEqual({ exactPaths: [keptPath], textCardLinks: [] })
   })
 
   it(
@@ -460,7 +460,7 @@ describe("extractCanvasLinks", () => {
     ])
 
     expect(extractCanvasLinks(json)).toEqual({
-      fileCardPaths: [],
+      exactPaths: [],
       textCardLinks: ["F.md", "A", "B", "C", "D", "E.png"],
     })
   })
@@ -468,19 +468,19 @@ describe("extractCanvasLinks", () => {
   it("keeps a relative link's target as written", () => {
     const json = canvasJson([textNode({ id: "t1", text: "Up one folder: [[../Note]]" })])
 
-    expect(extractCanvasLinks(json)).toEqual({ fileCardPaths: [], textCardLinks: ["../Note"] })
+    expect(extractCanvasLinks(json)).toEqual({ exactPaths: [], textCardLinks: ["../Note"] })
   })
 
   it("leaves out a link inside inline code", () => {
     const json = canvasJson([textNode({ id: "t1", text: "Typed `[[Code]]` beside [[Kept]]" })])
 
-    expect(extractCanvasLinks(json)).toEqual({ fileCardPaths: [], textCardLinks: ["Kept"] })
+    expect(extractCanvasLinks(json)).toEqual({ exactPaths: [], textCardLinks: ["Kept"] })
   })
 
   it("leaves out a link inside a fenced block", () => {
     const json = canvasJson([textNode({ id: "t1", text: "[[Kept]]\n\n```\n[[Fenced]]\n```" })])
 
-    expect(extractCanvasLinks(json)).toEqual({ fileCardPaths: [], textCardLinks: ["Kept"] })
+    expect(extractCanvasLinks(json)).toEqual({ exactPaths: [], textCardLinks: ["Kept"] })
   })
 
   it("reads a file card and a text card from the same canvas", () => {
@@ -490,7 +490,7 @@ describe("extractCanvasLinks", () => {
     ])
 
     expect(extractCanvasLinks(json)).toEqual({
-      fileCardPaths: ["Notes/Plan.md"],
+      exactPaths: ["Notes/Plan.md"],
       textCardLinks: ["Backlog"],
     })
   })
@@ -502,7 +502,7 @@ describe("extractCanvasLinks", () => {
     ])
 
     expect(extractCanvasLinks(json)).toEqual({
-      fileCardPaths: [],
+      exactPaths: [],
       textCardLinks: ["Plan", "Backlog"],
     })
   })
@@ -511,7 +511,7 @@ describe("extractCanvasLinks", () => {
     const json = canvasJson([fileNode("f1", "Notes/Plan.md"), fileNode("f2", "Notes/Plan.md")])
 
     expect(extractCanvasLinks(json)).toEqual({
-      fileCardPaths: ["Notes/Plan.md"],
+      exactPaths: ["Notes/Plan.md"],
       textCardLinks: [],
     })
   })
@@ -522,7 +522,7 @@ describe("extractCanvasLinks", () => {
       textNode({ id: "t2", text: "[[Kept]]" }),
     ])
 
-    expect(extractCanvasLinks(json)).toEqual({ fileCardPaths: [], textCardLinks: ["Kept"] })
+    expect(extractCanvasLinks(json)).toEqual({ exactPaths: [], textCardLinks: ["Kept"] })
   })
 
   it("finds no link in text cards without one", () => {
@@ -531,7 +531,7 @@ describe("extractCanvasLinks", () => {
       textNode({ id: "t2", text: "more text" }),
     ])
 
-    expect(extractCanvasLinks(json)).toEqual({ fileCardPaths: [], textCardLinks: [] })
+    expect(extractCanvasLinks(json)).toEqual({ exactPaths: [], textCardLinks: [] })
   })
 
   it("skips a file card with no file field", () => {
@@ -541,7 +541,7 @@ describe("extractCanvasLinks", () => {
     ])
 
     expect(extractCanvasLinks(json)).toEqual({
-      fileCardPaths: ["Diagrams/arch.png"],
+      exactPaths: ["Diagrams/arch.png"],
       textCardLinks: [],
     })
   })
@@ -554,7 +554,7 @@ describe("extractCanvasLinks", () => {
     ])
 
     expect(extractCanvasLinks(json)).toEqual({
-      fileCardPaths: ["Notes/has-geom.md"],
+      exactPaths: ["Notes/has-geom.md"],
       textCardLinks: [],
     })
   })
@@ -583,7 +583,7 @@ describe("extractCanvasLinks", () => {
     ])
 
     expect(extractCanvasLinks(json)).toEqual({
-      fileCardPaths: ["Notes/real.md"],
+      exactPaths: ["Notes/real.md"],
       textCardLinks: [],
     })
   })
@@ -594,7 +594,7 @@ describe("extractCanvasLinks", () => {
     { label: "a top-level array", canvas: '[{"type":"text","text":"[[Plan]]"}]' },
     { label: "a top-level null", canvas: "null" },
   ])("finds no links in $label", ({ canvas }) => {
-    expect(extractCanvasLinks(canvas)).toEqual({ fileCardPaths: [], textCardLinks: [] })
+    expect(extractCanvasLinks(canvas)).toEqual({ exactPaths: [], textCardLinks: [] })
   })
 
   it("throws on unparseable JSON", () => {
@@ -608,7 +608,7 @@ describe("extractCanvasLinks", () => {
     ])}`
 
     expect(extractCanvasLinks(json)).toEqual({
-      fileCardPaths: ["Notes/Plan.md"],
+      exactPaths: ["Notes/Plan.md"],
       textCardLinks: ["Backlog"],
     })
   })
