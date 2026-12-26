@@ -1053,14 +1053,16 @@ token and every refresh carry the same authority as the static token.
 - **A registration** holds a client's ID, secret and redirect addresses.
 - **A sign-in** is one approval of one client. Its random ID is the access
   token's `sub`. Several people or computers can use the same `client_id`, so
-  this row is what lets one sign-in end while the others stay connected.
+  this row is what lets one sign-in end while the others stay connected. It also
+  keeps the client's name and the time of the approval, for the owner's list.
 
 **Tokens and codes:**
 
 - **Refresh tokens** — in the same database, stored under an HMAC of the token
   keyed by `MCP_AUTH_TOKEN`, so a copied `oauth.db` holds no token a client
   could present. Each works once, and only for the client that made its
-  sign-in. A refresh may narrow the scope but never widen it.
+  sign-in. A refresh may narrow the scope but never widen it: asking for more
+  ends the sign-in.
 - **Access tokens** — JWTs, checked against the revoked tokens and the ended
   sign-ins.
 - **Auth codes** — held in memory for 10 minutes and redeemable only by the
@@ -1071,8 +1073,22 @@ token and every refresh carry the same authority as the static token.
   [SECURITY.md → OAuth consent requests](./SECURITY.md#oauth-consent-requests)
   lists.
 
-**Ending a sign-in** happens when its client signs out, a used refresh token is
-replayed, or the member who approved it is removed:
+**The owner's page** (`/oauth/sign-ins`, `oauth/sign-ins-page-handlers.ts`) lists
+the sign-ins, ends the ones the owner picks, and makes a member secret:
+
+- **It is under `/oauth/`** because the API Gateway in front of the reference
+  deployment lets a browser reach only the OAuth paths without a bearer token.
+- **The list is read from the refresh tokens,** because a sign-in's row stays after
+  it ends. A changed `MCP_AUTH_TOKEN` leaves refresh tokens behind that can
+  never be used again, so each stores a fingerprint of the token it was saved
+  under, and the list leaves out the ones that differ.
+- **The last check-in is the last renewal,** worked out from the refresh token's
+  expiry.
+- **A registration from before v1.7.0** can hold several sign-ins. It is one entry
+  on the list, and ending it ends them all.
+
+**Ending a sign-in** happens when its client signs out, the owner ends it, a used
+refresh token is replayed, or the member who approved it is removed:
 
 - Its refresh tokens are deleted, and a cutoff stored under its ID rejects every
   access token issued for it.
@@ -1095,7 +1111,8 @@ Expired rows are removed two ways:
 **Rate limiting:** OAuth endpoints (`/token`, `/register`, `/authorize`,
 `/revoke`, `/oauth/decide`) each allow 5 requests a minute per client IP, an
 IPv6 client keyed by its /56; the setup page's own 5-per-minute limiter keys the
-same way.
+same way. `/oauth/sign-ins` counts only wrong tokens, 5 a minute, and never
+refuses the owner ([SECURITY.md → Sign-ins page](./SECURITY.md#sign-ins-page)).
 
 A page on another site sends its requests from the address of the person who
 has it open, so it gets only a share of that person's limit:
@@ -1103,7 +1120,8 @@ has it open, so it gets only a share of that person's limit:
 - `/token`, `/register`, `/authorize` and `/revoke` let such requests take 2 of
   the 5. A limiter of their own counts them, so the ones it refuses use up none
   of the person's limit.
-- `/oauth/decide` refuses them, because only the server's own page posts there.
+- `/oauth/decide` and `/oauth/sign-ins` refuse their posts, because only the
+  server's own pages post there.
 - `http/utils/is-other-site-request.ts` tells them from the person's own by the
   headers browsers add. [SECURITY.md → OAuth rate
   limits](./SECURITY.md#oauth-rate-limits) says when such a page can still block

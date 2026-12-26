@@ -255,8 +255,8 @@ export const renderNewSecretPage = ({
 }): string => {
   const otherEntries =
     memberNames.length > 0
-      ? `Put a comma between it and the entries already there: ${escapeHtml(formatNames(memberNames))}. An entry you leave out signs that person out.`
-      : `If the setting already has entries, put a comma between them.`
+      ? `Keep the entries already there (${escapeHtml(formatNames(memberNames))}, and any you added since the server last started), with a comma between entries. Leaving one out signs that person out.`
+      : `If the setting already has entries, keep them, with a comma between entries.`
   const localAddressNote = isLoopbackHostname(mcpUrl.hostname)
     ? `<p class="hint">This address works only on the server's own computer. For another device, give the server an <code>https</code> address first.</p>`
     : ""
@@ -278,8 +278,8 @@ export const renderNewSecretPage = ({
   </li>
   <li>Connect the new app: add this address, and paste the secret when the app asks for approval. For another person, send them both.
     ${renderCopyField(mcpUrl.href, "the address")}
-    ${renderCopyField(secret, "the secret")}
     ${localAddressNote}
+    ${renderCopyField(secret, "the secret")}
   </li>
 </ol>
 <form method="POST" action="${escapeHtml(formAction)}">

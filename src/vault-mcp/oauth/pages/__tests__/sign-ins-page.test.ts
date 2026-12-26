@@ -229,7 +229,7 @@ describe("the page with a new secret", () => {
 
   it("names the entries the setting has to keep", () => {
     expect(renderFor({ memberNames: ["alex", "sam"] })).toContain(
-      "Put a comma between it and the entries already there: alex and sam. An entry you leave out signs that person out.",
+      "Keep the entries already there (alex and sam, and any you added since the server last started), with a comma between entries. Leaving one out signs that person out.",
     )
   })
 

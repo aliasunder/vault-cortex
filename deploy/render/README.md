@@ -19,7 +19,7 @@ Prefer your own VPS? Use the [remote quickstart](../remote/) instead.
 Curious how the container is put together?
 [ARCHITECTURE.md →](../../ARCHITECTURE.md#container-startup).
 
-**Contents** — [Prerequisites](#prerequisites) · [Deploy](#deploy) · [Your URL and token](#your-url-and-token) · [Sign in to Obsidian Sync](#sign-in-to-obsidian-sync) · [Security](#security) · [First start](#first-start) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Updating](#updating) · [Restart, stop, delete](#restart-stop-delete) · [Config](#configuration) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Deploy](#deploy) · [Your URL and token](#your-url-and-token) · [Sign in to Obsidian Sync](#sign-in-to-obsidian-sync) · [Security](#security) · [First start](#first-start) · [Connect](#connect-your-mcp-client) · [Signed-in apps](#signed-in-apps) · [Verify](#verify) · [Updating](#updating) · [Restart, stop, delete](#restart-stop-delete) · [Config](#configuration) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -212,6 +212,36 @@ The same three steps in every app:
 
 Client-by-client details are in the remote quickstart's
 [Connect your MCP client](../remote/#connect-your-mcp-client).
+
+## Signed-in apps
+
+To see which apps are signed in to your server, open
+`https://<host>/oauth/sign-ins` in a browser and enter your `MCP_AUTH_TOKEN`. The
+page shows who approved each app, when it signed in and when it last checked in.
+Tick an app and press **Sign out selected**: it loses access at once, and the
+others stay connected.
+
+**Lost a device?**
+
+1. Sign out its apps on that page. If you can't tell which they are, sign out
+   every app with that name, then sign in again on the devices you keep.
+2. If the device holds your `MCP_AUTH_TOKEN`, in a saved password or a config
+   file, change the token under **Environment** too. That signs everyone out.
+
+**Adding a person or another device:**
+
+1. On the same page, type a name under **Add a person or device**. It shows an
+   entry to paste, `alex:<secret>`, once.
+2. Under **Environment**, paste the entry into a variable named
+   `MEMBER_SECRETS`. If the variable has entries already, keep them and put a
+   comma between entries. Saving redeploys the service.
+3. Connect the new app with the address and the secret the page shows. For
+   another person, send them both.
+
+To remove a person, delete their entry. Signing their apps out isn't enough,
+because their secret still works. The remote guide's
+[Sharing a vault with several people](../remote/#sharing-a-vault-with-several-people)
+says what each person can do.
 
 ## Verify
 

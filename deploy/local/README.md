@@ -3,7 +3,7 @@
 Run Vault Cortex on your machine against a local Obsidian vault. No cloud, no
 Obsidian Sync — just Docker and a folder of `.md` files.
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -714,6 +714,33 @@ With another reranker, `vault_memory_recall` can return more or fewer entries,
 because its cutoff is fixed for the default one's scores. It scores up to 200
 entries, so with a slow model it can take longer than your MCP client waits.
 
+## Signed-in apps
+
+To see which apps are signed in to your server, open
+`<PUBLIC_URL>/oauth/sign-ins` in a browser and enter your `MCP_AUTH_TOKEN`. The
+page shows who approved each app, when it signed in and when it last checked in.
+Tick an app and press **Sign out selected**: it loses access at once, and the
+others stay connected.
+
+**Lost a device?**
+
+1. Sign out its apps on that page. If you can't tell which they are, sign out
+   every app with that name, then sign in again on the devices you keep.
+2. If the device holds your `MCP_AUTH_TOKEN`, in a saved password or a config
+   file, change the token in your `.env` too and apply the edit: see **Changed
+   `.env`?** under [Restart](#restart). That signs everyone out.
+3. If it holds someone's own secret, replace that person's entry too (see
+   [Sharing a vault with several people](#sharing-a-vault-with-several-people)).
+
+What to know about the list:
+
+- To tell your own devices apart, give each an entry in `MEMBER_SECRETS`, such as
+  `alex-laptop`, and sign in there with its secret. The list then shows that name.
+- The connectors in claude.ai, Claude Desktop and Claude Mobile share one
+  sign-in, so they sign out together.
+- An app that sends `MCP_AUTH_TOKEN` as a bearer token isn't listed. Only
+  changing the token stops it.
+
 ## Sharing a vault with several people
 
 Give each person their own secret for the consent page, so removing one person
@@ -731,27 +758,20 @@ connect only while this computer is on.
 
 **Set up with Docker Compose or `docker run`?**
 
-1. Make a secret one of these ways:
-   - Run `openssl rand -hex 32`. On Windows, use the command in step 3 of
-     **Manual setup** under [Setup](#setup).
-   - With Compose, run `npx vault-cortex@latest member add alex --dir .` from
-     the Compose folder, which shows the entry to paste.
-2. List everyone on one line in your `.env`:
-   `MEMBER_SECRETS=alex:<secret>,sam:<secret>`. A name can't hold a comma or a
-   colon.
+1. On the [Signed-in apps](#signed-in-apps) page, type a name under **Add a
+   person or device**. It shows an entry to paste, `alex:<secret>`, once.
+2. List everyone's entry on one line in your `.env`:
+   `MEMBER_SECRETS=alex:<secret>,sam:<secret>`.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).
 
-To remove a person, delete their entry and apply the edit the same way.
+To remove a person, delete their entry and apply the edit the same way. Signing
+their apps out on the [Signed-in apps](#signed-in-apps) page isn't enough,
+because their secret still works.
 
 Send each person their secret and `<PUBLIC_URL>/mcp` by copy and paste. They
 connect as the remote guide's
 [Connect your MCP client](../remote/#connect-your-mcp-client) says and paste
 the secret on the consent page.
-
-**Want to be able to sign out one lost device?** Give each of your own devices
-an entry too, such as `alex-laptop`, and sign in there with its secret. Removing
-the entry signs out only that device. The connectors in claude.ai, Claude Desktop
-and Claude Mobile share one sign-in, so they sign out together.
 
 What the names do and don't do:
 

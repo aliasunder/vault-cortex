@@ -40,8 +40,9 @@ notes below describe what the maintainer uses.
   tokens (HS256), static bearer token fallback, all checked by Express
   middleware on every protected request. Only the maintainer's reference
   deployment adds a second check in front of it (see [Reference deployment](#reference-deployment-maintainers-iac--not-required-by-adopters))
-- **Express server** — handles MCP protocol messages, OAuth flows, and the
-  consent page. On the `:remote` image it also serves the `/setup` sign-in
+- **Express server** — handles MCP protocol messages, OAuth flows, the
+  consent page, and the page where the owner signs apps out (see
+  [Sign-ins page](#sign-ins-page)). On the `:remote` image it also serves the `/setup` sign-in
   page in setup mode (see [Setup mode](#setup-mode-remote-image))
 - **Upload links** — off by default. With `UPLOAD_LINKS_ENABLED=true`,
   `PUT /upload` writes one file for whoever holds a one-time code the
@@ -152,7 +153,10 @@ mechanism-level detail.
   database stores refresh tokens keyed by an HMAC under `MCP_AUTH_TOKEN`,
   so a copy of it holds no usable credential. It also holds the name
   of the member who approved each client, beside an HMAC of that member's
-  secret, never the secret itself.
+  secret, never the secret itself. With an `MCP_AUTH_TOKEN` of 32 characters
+  or more, each refresh token has a fingerprint of that token beside it. A
+  shorter token gets none, because a copy of the database could then be used
+  to test guesses.
   Hidden-path blocking does not cover a database relocated into a
   _visible_ vault folder. There the file tools list, delete and move it like
   any other vault file, and `vault_read_file` refuses it only because a
@@ -249,10 +253,10 @@ These effects are by design:
   vault content from breaking out of the `<vault-content>` data boundary
   in assembled prompts — relevant in shared/synced vaults where
   untrusted content could reach an LLM context
-- **XSS:** `escapeHtml()` on the OAuth consent page and the setup pages
-  escapes `&`, `<`, `>`, `"` in every interpolated value (client name,
-  client ID, the redirect address, error messages, request IDs, the
-  Obsidian account name, vault names, API error text)
+- **XSS:** `escapeHtml()` on the OAuth consent page, the sign-ins page and the
+  setup pages escapes `&`, `<`, `>`, `"` in every interpolated value (client
+  name, client ID, the redirect address, member names, error messages, request
+  IDs, the Obsidian account name, vault names, API error text)
 
 ### Response headers
 
@@ -260,15 +264,15 @@ The server, and the `:remote` image's setup mode, set these headers:
 
 - **Framing** — every response carries `X-Frame-Options: DENY` and
   `Content-Security-Policy: frame-ancestors 'none'`, so no other site can
-  frame the consent or setup pages. The server's 404 for a request no route
+  frame the consent, sign-ins or setup pages. The server's 404 for a request no route
   answers is Express's built-in page, which replaces that content policy
   with its own; `X-Frame-Options` still applies there
 - **Content type and referrer** — every response carries
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`, and
   none carries `X-Powered-By`
 - **Caching** — every answer from `/authorize`, `/token`, `/register`,
-  `/revoke` and the consent form's `/oauth/decide`, the server's `/setup`
-  page and every setup-mode response send `Cache-Control: no-store`
+  `/revoke`, the consent form's `/oauth/decide` and the sign-ins page, the
+  server's `/setup` page and every setup-mode response send `Cache-Control: no-store`
 
 ### Data corruption prevention
 
@@ -519,6 +523,42 @@ client by its /56):
   - when the browser does not report the owner's click to sign in (Safari never
     does)
   - over plain http, except `localhost`
+
+### Sign-ins page
+
+`/oauth/sign-ins` lists the apps that are signed in, ends the sign-ins the owner
+picks, and makes a `name:secret` entry for `MEMBER_SECRETS`:
+
+- **Opened by `MCP_AUTH_TOKEN` only** — compared in constant time. A member
+  secret does not open it, and until it opens, the page shows a token field and
+  nothing about the server
+- **Open for 10 minutes** — the open page carries a random ID that its forms
+  send back, held in memory. There is no cookie, so another site's page has
+  nothing to send along, and its forms are refused as on the consent form
+- **Wrong tokens are limited** — to 5 per minute per client IP, with the same
+  answers whatever the token's length. An open page and a right token of 32
+  characters or more are never refused, so nobody who shares the owner's IP can
+  keep the owner from signing out a stolen device. A shorter token can be
+  guessed, so there the limit comes first
+- **Nothing is stored** — a new secret is shown once and is neither saved nor
+  logged. Adding or removing a person still means editing `MEMBER_SECRETS`
+
+Signing an app out refuses its access and refresh tokens at once. By design it
+does not reach:
+
+- a tool call that is already running
+- an upload link handed out in the 3 minutes before (see
+  [Upload links](#upload-links))
+- an approval given in the 10 minutes before that the app has not used yet,
+  which starts a new sign-in
+
+The list holds every sign-in that can renew. It does not show:
+
+- an access token whose sign-in can no longer renew, which stops within 6 hours.
+  One case is an app that first signed in on a server older than 1.7.0 and has
+  signed itself out
+- an app that sends `MCP_AUTH_TOKEN` as its bearer token. It has no sign-in, and
+  only changing the token stops it
 
 ### MCP endpoint
 

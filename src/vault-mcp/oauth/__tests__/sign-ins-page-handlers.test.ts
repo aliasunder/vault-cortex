@@ -306,7 +306,7 @@ describe("making a secret on the page", () => {
     if (!secret) throw new Error("the page shows no entry")
     expect(html).toContain(`<code>${secret}</code>`)
     expect(html).toContain("<code>http://localhost:8000/mcp</code>")
-    expect(html).toContain("the entries already there: alex.")
+    expect(html).toContain("Keep the entries already there (alex, and any you added")
     const secretLogs = logs.filter((log) => log.message === "member_secret_created")
     expect(secretLogs.map((log) => log.data)).toEqual([
       { component: "oauth-routes", clientIp: expect.any(String), memberName: "maya" },
