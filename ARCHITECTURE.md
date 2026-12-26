@@ -1550,8 +1550,9 @@ Docker hardening, and durability seatbelts above.
   - **The backlink set is settled first.** Under the lock, a move scans
     notes and Canvas files for backlinks the search index missed, because
     the index can lag a recent write and leaves out links inside Templater
-    expressions. New linking files join the lock set and the scan repeats; a set still growing after 3 retries
-    (`MAX_BACKLINK_VERIFY_RETRIES`) aborts the move with nothing written.
+    expressions. New linking files join the lock set and the scan repeats;
+    a set still growing after 3 retries (`MAX_BACKLINK_VERIFY_RETRIES`)
+    aborts the move with nothing written.
     The scan reads what it can: a file it cannot read, or a Canvas whose
     JSON does not parse, is skipped with a warning and aborts the move only
     when the index lists it as a backlink or as holding a link the move would
