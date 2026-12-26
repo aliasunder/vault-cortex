@@ -6,7 +6,12 @@ import { join } from "node:path"
 // Pass-through spies, so a test can stub the identity and listing reads the
 // walk makes (helpers/stub-entry-identity.ts)
 vi.mock("node:fs/promises", { spy: true })
-import { findNewNameCollision, readStoredPath, readVisibleStoredPath } from "../stored-path.js"
+import {
+  findNewNameCollision,
+  listNewNames,
+  readStoredPath,
+  readVisibleStoredPath,
+} from "../stored-path.js"
 import type { EntryIdentity } from "../stored-path.js"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import {
@@ -44,6 +49,24 @@ const permissionDenied = (params: { syscall: string; path: string }): Error => {
     path,
   })
 }
+
+describe("listNewNames", () => {
+  it.each([
+    { label: "the file name in an existing folder", path: "Projects/New.md", newNames: ["New.md"] },
+    {
+      label: "each missing folder and the file name",
+      path: "Projects/Q4/Sub/New.md",
+      newNames: ["Q4", "Sub", "New.md"],
+    },
+    { label: "nothing for a path that exists", path: "Projects/Plan.md", newNames: [] },
+  ])("lists $label", async ({ path, newNames }) => {
+    const vault = await createVault({ "Projects/Plan.md": "plan" })
+
+    const storedPath = await readStoredPath({ rootPath: vault, fullPath: join(vault, path) })
+
+    expect(listNewNames(storedPath)).toEqual(newNames)
+  })
+})
 
 describe("readStoredPath", () => {
   it("returns an exactly listed path's names and every segment's identity", async () => {

@@ -51,6 +51,10 @@ import {
 import { parseLeadingCalloutSpan } from "../obsidian-markdown/callouts.js"
 import type { LeadingCallout } from "../obsidian-markdown/callouts.js"
 import { splitIntoLines, trimBlankEdgeLines } from "../obsidian-markdown/lines.js"
+import {
+  assertNewNameCharactersAllowed,
+  describeNewNameLimits,
+} from "../obsidian-markdown/name-characters.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { assertPathWithinMaxLength } from "../../utils/assert-path-within-max-length.js"
@@ -67,6 +71,7 @@ import {
   findNewNameCollision,
   hiddenPathBlockedMessage,
   isSameEntry,
+  listNewNames,
   readIdentityOrNull,
   readStoredPath,
   readVisibleStoredPath,
@@ -399,34 +404,46 @@ export const pruneEmptyParents = async (
   return pruneFrom(start, 0)
 }
 
-/** The serializing-lock key that every assertNoSecondSpellingAndCreateParents
+/** The serializing-lock key that every checkNewNamesAndCreateParents
  *  call for a vault shares. It is an in-memory key for file-write-lock's map,
  *  and it spells a hidden path no tool can open, so no entry's own lock uses
  *  it. */
 const newEntryLockKey = (vaultPath: string): string => join(vaultPath, ".new-entry")
 
-/** Refuses a path that would give an existing name a second spelling, before it
- *  creates any folder. Obsidian Sync loses one of two names that differ only in
- *  letter case: a device that ignores letter case saves both into one file and
- *  uploads it over the first.
- *  - The check and the folder creation share one lock per vault. "Notes/a.md"
+/** Checks the names a path would add to the vault, then creates the path's
+ *  missing folders. Returns the advisories for the allowed names, which the
+ *  tool's result adds (describeNewNameLimits). Two kinds of new name are refused:
+ *  - A second spelling of an existing name. Obsidian Sync loses one of two names
+ *    that differ only in letter case: a device that ignores letter case saves
+ *    both into one file and uploads it over the first.
+ *  - A name holding a character name-characters.ts refuses. The second spelling
+ *    is judged first, because its message names the spelling to use.
+ *
+ *  How it works:
+ *  - The checks and the folder creation share one lock per vault. "Notes/a.md"
  *    and "notes/b.md" have separate file locks, so two calls could otherwise
- *    both pass the check and create both folders.
- *  - Two spellings of one whole path already share the caller's file lock, whose
- *    key is case-folded, so this lock can end before the file is created.
+ *    both pass the checks and create both folders.
+ *  - The caller must hold the file lock on `fullPath`. That lock's key is
+ *    case-folded, so two spellings of one whole path are never checked at once,
+ *    and this lock can end before the file is created.
  *  - `ignoredSiblingName` is the name a rename takes away.
- *  - The message takes a filesystem error's form, which the path tools'
- *    "filesystem error code" entry covers. */
-export const assertNoSecondSpellingAndCreateParents = async (params: {
+ *  - `sourcePath` is the vault path a move takes its note or file from, whose
+ *    characters its new names may keep.
+ *  - The messages start with an error code, as a Node filesystem error's do, so
+ *    the tools' FILESYSTEM_ERROR_ENTRY covers them. The errors carry no `code`,
+ *    so a caller that catches EEXIST from the folder creation lets them through. */
+export const checkNewNamesAndCreateParents = async (params: {
   vaultPath: string
   fullPath: string
   ignoredSiblingName?: string | undefined
-}): Promise<void> => {
-  const { vaultPath, fullPath } = params
-  await withFileLock(newEntryLockKey(vaultPath), async () => {
+  sourcePath?: string | undefined
+}): Promise<string[]> => {
+  const { vaultPath, fullPath, sourcePath } = params
+  return withFileLock(newEntryLockKey(vaultPath), async () => {
+    const storedPath = await readStoredPath({ rootPath: vaultPath, fullPath })
     const collision = await findNewNameCollision({
       rootPath: vaultPath,
-      storedPath: await readStoredPath({ rootPath: vaultPath, fullPath }),
+      storedPath,
       ignoredName: params.ignoredSiblingName,
     })
 
@@ -435,7 +452,11 @@ export const assertNoSecondSpellingAndCreateParents = async (params: {
         `EEXIST: a device that ignores letter case can't keep "${collision.newPath}" apart from the existing "${collision.existingPath}"; use that spelling, or a name that differs in more than letter case`,
       )
     }
+
+    const addedPath = listNewNames(storedPath).join("/")
+    assertNewNameCharactersAllowed({ addedPath, sourcePath })
     await mkdir(dirname(fullPath), { recursive: true })
+    return describeNewNameLimits({ addedPath, sourcePath })
   })
 }
 
@@ -950,7 +971,9 @@ const propertiesToWrite = (params: {
  *  - A new note is saved without replacing a file at its path, so a note
  *    Obsidian Sync delivers after the existence check below is refused as
  *    existing, even with overwrite.
- *  - `newNoteProperties` apply only to a new note. */
+ *  - `newNoteProperties` apply only to a new note.
+ *  - `advisories` says what some devices or links can't do with a name the
+ *    write added. */
 const writeNote = async (
   params: {
     vaultPath: string
@@ -962,7 +985,7 @@ const writeNote = async (
     windowsBindMount: boolean
   },
   logger: Logger,
-): Promise<void> => {
+): Promise<{ advisories: string[] }> => {
   assertPathHasExtension(params.path, ".md")
   assertNoControlCharacters(params.body, "body")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
@@ -970,7 +993,13 @@ const writeNote = async (
   return withExclusiveFileLock(fullPath, async () => {
     // The hidden check runs first, so a refused path creates no folders
     await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
-    await assertNoSecondSpellingAndCreateParents({ vaultPath: params.vaultPath, fullPath })
+
+    // Runs before the read below, because an edit that Obsidian Sync delivers
+    // between the read and the save is lost
+    const advisories = await checkNewNamesAndCreateParents({
+      vaultPath: params.vaultPath,
+      fullPath,
+    })
 
     const existing = await readFileOrNull(fullPath)
 
@@ -1022,6 +1051,7 @@ const writeNote = async (
       beforeBytes: existing ? Buffer.byteLength(existing, "utf8") : 0,
       afterBytes: Buffer.byteLength(serialized, "utf8"),
     })
+    return { advisories }
   })
 }
 

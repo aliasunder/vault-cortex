@@ -4,7 +4,7 @@ import { z } from "zod"
 import type { CallToolResult } from "@modelcontextprotocol/server"
 import { MAX_TEXT_OUTPUT_BYTES } from "../../vault-operations/asset-text.js"
 import { assetOperations } from "../../vault-operations/asset-operations.js"
-import type { AssetReadResult, AssetWriteResult } from "../../vault-operations/asset-operations.js"
+import type { AssetReadResult } from "../../vault-operations/asset-operations.js"
 import {
   resolveVaultRelativePath,
   vaultFs,
@@ -15,6 +15,7 @@ import { mover } from "../../vault-operations/mover.js"
 import type { FittedImage } from "../../../utils/fit-image-to-byte-budget.js"
 import { getExtensionsOfKind } from "../../obsidian-markdown/file-kinds.js"
 import { TOOL_NAMES } from "../tool-registry.js"
+import { formatAssetWriteResult } from "../utils/write-result-text.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import type { UploadLink } from "../../uploads/upload-links.js"
 import {
@@ -117,15 +118,6 @@ const formatAssetReadResult = (result: AssetReadResult): CallToolResult["content
       const contentBlock = { type: "text" as const, text: result.text }
       return [metadataBlock, contentBlock]
     }
-  }
-}
-
-const formatAssetWriteResult = (path: string, writeResult: AssetWriteResult): string => {
-  switch (writeResult.kind) {
-    case "text":
-      return `Wrote ${path}`
-    case "binary":
-      return `Wrote ${path} (${writeResult.bytes} bytes, SHA-256 ${writeResult.sha256})`
   }
 }
 

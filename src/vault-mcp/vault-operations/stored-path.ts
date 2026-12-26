@@ -29,6 +29,12 @@ export type StoredPath = Readonly<{
   identities: readonly EntryIdentity[]
 }>
 
+/** The names a path would add to the vault: every name past its last existing
+ *  entry, and none when the whole path exists. */
+export const listNewNames = (storedPath: StoredPath): readonly string[] => {
+  return storedPath.names.slice(storedPath.identities.length)
+}
+
 /** The errors that mean no entry can be at a path: nothing is there (ENOENT),
  *  a folder in the path is a file (ENOTDIR), or a name is longer than the
  *  filesystem stores (ENAMETOOLONG). The operation readStoredPath guards then

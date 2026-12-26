@@ -1,8 +1,10 @@
 /** Memory tool registrations — read, update, list, and delete About Me/ entries. */
 
 import { z } from "zod"
+import { describeNewNameLimits } from "../../obsidian-markdown/name-characters.js"
 import { createMemoryStore } from "../../vault-operations/memory-store.js"
 import { TOOL_NAMES } from "../tool-registry.js"
+import { appendSentences } from "../utils/write-result-text.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import { createStrictInputObject, toolInputErrorResult } from "./tool-helpers.js"
 import {
@@ -431,10 +433,15 @@ Returns: "Added entry to ${config.memoryDir}/<file>.md → ## <section>", plus a
           switch (outcome) {
             case "unchanged":
               return `Entry already exists in ${config.memoryDir}/${file}.md → ## ${section} — nothing was written.`
-            // Nudge the caller to author the scope callout the new file was
-            // seeded with, so the file self-documents what belongs in it.
-            case "created-file":
-              return `${confirmation}. Created a new memory file with a placeholder scope callout — ${createdFileReplyReplaceStep} its "(describe what belongs in this file — and what doesn't)" placeholder with what the file contains, so other agents know what it is for.`
+            case "created-file": {
+              // Nudge the caller to author the scope callout the new file was
+              // seeded with, so the file self-documents what belongs in it.
+              const scopeCalloutNudge = `Created a new memory file with a placeholder scope callout — ${createdFileReplyReplaceStep} its "(describe what belongs in this file — and what doesn't)" placeholder with what the file contains, so other agents know what it is for.`
+              // The folder's name is left out, because it is a server setting
+              // (MEMORY_DIR) the caller can't change.
+              const advisories = describeNewNameLimits({ addedPath: `${file}.md` })
+              return appendSentences(confirmation, [scopeCalloutNudge, ...advisories])
+            }
             case "created-section":
             case "appended":
               return confirmation

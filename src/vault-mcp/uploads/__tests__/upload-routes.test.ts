@@ -16,6 +16,7 @@ import {
   type LogCall,
 } from "../../mcp-core/prompts/__tests__/prompt-test-harness.js"
 import { logger } from "../../../logger.js"
+import { deviceAdvisory } from "../../../__tests__/helpers/new-name-messages.js"
 
 // Small enough that a test body can pass it without a large fixture.
 const TEST_MAX_FILE_BYTES = 4096
@@ -163,6 +164,18 @@ describe("PUT /upload", () => {
       text: `Wrote attachments/dot.png (${pngBytes.length} bytes, SHA-256 ${sha256Of(pngBytes)})\n`,
     })
     expect(await readFile(join(server.vaultPath, "attachments/dot.png"))).toEqual(pngBytes)
+  })
+
+  it("adds what a new name's character limits to the answer", async () => {
+    const server = await startUploadServer()
+    const code = server.createLink("data/What is it?.csv")
+
+    const answer = await upload({ port: server.port, code, body: Buffer.from("a,b\n1,2\n") })
+
+    expect({ status: answer.status, text: answer.text }).toEqual({
+      status: 200,
+      text: `Wrote data/What is it?.csv. ${deviceAdvisory({ quotedCharacter: '"?"', addedPath: "data/What is it?.csv" })}\n`,
+    })
   })
 
   it("writes a file sent with no Content-Type", async () => {

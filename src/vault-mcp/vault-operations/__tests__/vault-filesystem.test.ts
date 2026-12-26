@@ -38,7 +38,7 @@ import {
   atomicWriteFileExclusive,
   atomicCopyFileExclusive,
   carriedMode,
-  assertNoSecondSpellingAndCreateParents,
+  checkNewNamesAndCreateParents,
   isInsideProtectedFolderEntry,
   isProtectedPath,
   pruneEmptyParents,
@@ -64,6 +64,12 @@ import {
 import { mergePropertiesIntoBlock } from "../../obsidian-markdown/properties-block-edits.js"
 import { logger } from "../../../logger.js"
 import { tempDiskIgnoresLetterCase } from "../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
+import {
+  colonNameMessage,
+  controlCharacterNameMessage,
+  deviceAdvisory,
+  linkAdvisory,
+} from "../../../__tests__/helpers/new-name-messages.js"
 
 const {
   readNote,
@@ -1908,25 +1914,135 @@ describe("writeNote", () => {
       expect(await readdir(vault)).toEqual(["Projects"])
     },
   )
+
+  it.each([
+    {
+      label: "a colon",
+      path: "Standup 10:30.md",
+      message: colonNameMessage("Standup 10:30.md"),
+    },
+    {
+      label: "a line break",
+      path: "Notes/one\ntwo.md",
+      message: controlCharacterNameMessage("U+000A"),
+    },
+    {
+      label: "a colon in a new folder's name",
+      path: "Meeting 10:30/notes.md",
+      message: colonNameMessage("Meeting 10:30/notes.md"),
+    },
+  ])("refuses a new name holding $label and creates nothing", async ({ path, message }) => {
+    await expect(
+      writeNote({ vaultPath: vault, path, body: "text\n", windowsBindMount: false }, logger),
+    ).rejects.toThrow(new Error(message))
+    expect(await readdir(vault)).toEqual([])
+  })
+
+  it("replaces an existing note whose name holds a colon and a pipe, with no advisory", async () => {
+    await writeFile(join(vault, "Q: A | B.md"), "first\n", "utf8")
+
+    const result = await writeNote(
+      {
+        vaultPath: vault,
+        path: "Q: A | B.md",
+        body: "second\n",
+        overwrite: true,
+        windowsBindMount: false,
+      },
+      logger,
+    )
+
+    expect(result).toEqual({ advisories: [] })
+    expect(await readFile(join(vault, "Q: A | B.md"), "utf8")).toBe("second\n")
+  })
+
+  it("checks the names before it reads the note it overwrites", async () => {
+    await writeFile(join(vault, "plan.md"), "first\n", "utf8")
+    vi.mocked(mkdir).mockClear()
+    vi.mocked(readFile).mockClear()
+
+    await writeNote(
+      {
+        vaultPath: vault,
+        path: "plan.md",
+        body: "second\n",
+        overwrite: true,
+        windowsBindMount: false,
+      },
+      logger,
+    )
+
+    // The shared name check ends by creating the note's missing folders
+    expect(mkdir).toHaveBeenCalledBefore(vi.mocked(readFile))
+    expect(await readFile(join(vault, "plan.md"), "utf8")).toBe("second\n")
+  })
+
+  it("creates a note in an existing folder whose name holds a colon and a hash", async () => {
+    await mkdir(join(vault, "Meeting 10:30 #1"))
+
+    const result = await writeNote(
+      {
+        vaultPath: vault,
+        path: "Meeting 10:30 #1/notes.md",
+        body: "text\n",
+        windowsBindMount: false,
+      },
+      logger,
+    )
+
+    expect(result).toEqual({ advisories: [] })
+    expect(await readFile(join(vault, "Meeting 10:30 #1/notes.md"), "utf8")).toBe("text\n")
+  })
+
+  it.each([
+    {
+      label: "a new note's name",
+      path: "What is it?.md",
+      advisories: [deviceAdvisory({ quotedCharacter: '"?"', addedPath: "What is it?.md" })],
+    },
+    {
+      label: "a new folder's name",
+      path: "C#/notes.md",
+      advisories: [linkAdvisory({ quotedCharacter: '"#"', addedPath: "C#/notes.md" })],
+    },
+  ])("creates the note and reports what limits $label", async ({ path, advisories }) => {
+    const result = await writeNote(
+      { vaultPath: vault, path, body: "text\n", windowsBindMount: false },
+      logger,
+    )
+
+    expect(result).toEqual({ advisories })
+    expect(await readFile(join(vault, path), "utf8")).toBe("text\n")
+  })
+
+  it("creates a note with an ordinary name and gives no advisory", async () => {
+    const result = await writeNote(
+      { vaultPath: vault, path: "Notes/plan.md", body: "text\n", windowsBindMount: false },
+      logger,
+    )
+
+    expect(result).toEqual({ advisories: [] })
+    expect(await readFile(join(vault, "Notes/plan.md"), "utf8")).toBe("text\n")
+  })
 })
 
-describe("assertNoSecondSpellingAndCreateParents", () => {
+describe("checkNewNamesAndCreateParents", () => {
   it.skipIf(tempDiskIgnoresLetterCase)(
     "creates one folder when two calls ask for two spellings at once",
     async () => {
       const outcomes = await Promise.allSettled([
-        assertNoSecondSpellingAndCreateParents({
+        checkNewNamesAndCreateParents({
           vaultPath: vault,
           fullPath: join(vault, "Notes/a.md"),
         }),
-        assertNoSecondSpellingAndCreateParents({
+        checkNewNamesAndCreateParents({
           vaultPath: vault,
           fullPath: join(vault, "notes/b.md"),
         }),
       ])
 
       expect(outcomes).toEqual([
-        { status: "fulfilled", value: undefined },
+        { status: "fulfilled", value: [] },
         {
           status: "rejected",
           reason: secondSpellingError({ newPath: "notes", existingPath: "Notes" }),
@@ -1942,20 +2058,58 @@ describe("assertNoSecondSpellingAndCreateParents", () => {
       await writeFile(join(vault, "Plan.md"), "plan\n", "utf8")
 
       await expect(
-        assertNoSecondSpellingAndCreateParents({
+        checkNewNamesAndCreateParents({
           vaultPath: vault,
           fullPath: join(vault, "plan.md"),
           ignoredSiblingName: "Plan.md",
         }),
-      ).resolves.toBeUndefined()
+      ).resolves.toEqual([])
     },
   )
+
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "names the existing spelling first when the new one holds a colon too",
+    async () => {
+      await mkdir(join(vault, "Meeting 10:30"))
+
+      await expect(
+        checkNewNamesAndCreateParents({
+          vaultPath: vault,
+          fullPath: join(vault, "meeting 10:30/a.md"),
+        }),
+      ).rejects.toThrow(
+        secondSpellingError({ newPath: "meeting 10:30", existingPath: "Meeting 10:30" }),
+      )
+      expect(await readdir(vault)).toEqual(["Meeting 10:30"])
+    },
+  )
+
+  it("creates a folder whose colon the source path holds", async () => {
+    const advisories = await checkNewNamesAndCreateParents({
+      vaultPath: vault,
+      fullPath: join(vault, "Archive 10:30/a.md"),
+      sourcePath: "Meeting 10:30/a.md",
+    })
+
+    expect(advisories).toEqual([])
+    expect(await readdir(vault)).toEqual(["Archive 10:30"])
+  })
+
+  it("returns what limits a new folder's name and creates the folder", async () => {
+    const advisories = await checkNewNamesAndCreateParents({
+      vaultPath: vault,
+      fullPath: join(vault, "C#/a.md"),
+    })
+
+    expect(advisories).toEqual([linkAdvisory({ quotedCharacter: '"#"', addedPath: "C#/a.md" })])
+    expect(await readdir(vault)).toEqual(["C#"])
+  })
 
   it("leaves a path whose names all exist alone", async () => {
     await mkdir(join(vault, "Notes"))
     await writeFile(join(vault, "Notes/plan.md"), "plan\n", "utf8")
 
-    await assertNoSecondSpellingAndCreateParents({
+    await checkNewNamesAndCreateParents({
       vaultPath: vault,
       fullPath: join(vault, "Notes/plan.md"),
     })
@@ -5965,6 +6119,23 @@ describe("guards on the entry a path opens", () => {
 
     await expect(
       readNoteProperties({ vaultPath: vault, path: "alias-of-trash/secret.md" }, logger),
+    ).rejects.toThrow(hiddenAliasError("alias-of-trash/secret.md"))
+    expect(readFile).not.toHaveBeenCalledWith(join(vault, "alias-of-trash/secret.md"), "utf8")
+  })
+
+  it("writeNote refuses an alias of a hidden folder before reading", async () => {
+    await createAliasedFixtures()
+
+    await expect(
+      writeNote(
+        {
+          vaultPath: vault,
+          path: "alias-of-trash/secret.md",
+          body: "# New\n",
+          windowsBindMount: false,
+        },
+        logger,
+      ),
     ).rejects.toThrow(hiddenAliasError("alias-of-trash/secret.md"))
     expect(readFile).not.toHaveBeenCalledWith(join(vault, "alias-of-trash/secret.md"), "utf8")
   })

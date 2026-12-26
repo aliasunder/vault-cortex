@@ -75,14 +75,14 @@ src/
   __tests__/embedding/ # Embedding tests; see "Embedding tests — when to add"
   vault-mcp/
     server.ts, config.ts # Entry point and env-var loader
-    obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, properties-block-edits, callouts, headings, links + path-lookup, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, memory-sections, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, vault-paths, text-file-syntax
+    obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, properties-block-edits, callouts, headings, links + path-lookup, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, memory-sections, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, vault-paths, name-characters, text-file-syntax
     vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), vault-patcher, mover, letter-case-renamer, sync-client-record (the Sync client's list of files), memory-store, daily-notes, delete-options, vault-folder-config, task-mutations, task-format-config, trash-config, trash-sweeper, asset-operations, asset-text
       pdf-extractor.ts, pdf-extraction-child.ts, pdf-extraction-requests.ts, pdf-extraction-protocol.ts, pdf-page-images.ts # One shared child parses PDFs and images: PDF text reads, raw page images, image fits and deferred indexing
     http/ # HTTP code any route or entry point can use: client-ip, keep-alive; middleware/ error-handler, security-headers, allow-methods, forbid-caching; utils/ header-as-string, is-other-site-request
     mcp-core/ # MCP protocol surface: mcp-routes (the guards and the choice of handler), session-handler (the 2025 protocol's sessions), sessionless-handler (protocol 2026-07-28), mcp-server-factory (each client's server), server-metadata (the instructions and description every client gets), tool-registry, tool-definitions, prompt-definitions
       tools/ # One <domain>-tools module per data-layer domain (vault-crud, search, task, memory, daily-note, asset), plus tool-helpers (registration plumbing and per-call result text) and tool-description-text (text two or more tool groups share)
       prompts/ # One <name>-prompt module per prompt (vault-orientation, memory-review, daily-review), plus prompt-helpers
-      utils/ # Supporting files for the modules above: describe-mcp-request (a request's log fields, for both handlers), tool-availability, coded-error-remedy
+      utils/ # Supporting files for the modules above: describe-mcp-request (a request's log fields, for both handlers), tool-availability, coded-error-remedy, write-result-text
     search/ # SQLite FTS5, hybrid search, file watching, embedding: search-index, search-row-text (a file's search row and deep parts), pdf-later-pages, search-queries, task-queries, tag-queries, task-tag-texts (the stored text of tasks and tags, and their ranking), fts-query, hybrid-search, search-retrieval (a hybrid search's database reads) + search-statements, search-retrieval-host + search-retrieval-worker, memory-recall, search-helpers, rrf, embedder, reranker, model-loader, search-models, chunker, file-watcher, body-tag-parser + body-tag-worker
     oauth/ # OAuth 2.1: oauth-provider, the route modules and the endpoint handlers; apps/ holds who is asking, sign-ins/ a sign-in from request to tokens, db/ the SQL stores, pages/ the pages a person sees, middleware/ the error handler, utils/ the guarded download, the public-address check and the errors
     setup/ # Setup mode (browser sign-in to Obsidian Sync while the :remote image has no working token): setup-server (entry), setup-routes, sync-token-store; clients/obsidian-api, pages/setup-page, utils/vault-key
@@ -161,9 +161,12 @@ A module's folder is decided by **what it depends on**, not just its topic:
     and its data-layer imports, with tool names from the registry and
     `safeHandler` / `safeHandlerContent` from the registration context.
     `tool-helpers.ts` holds the registration plumbing and the `format*`
-    helpers for result text built per call. `tool-description-text.ts` holds
-    description text that two or more tool groups state in the same words;
-    text only one group states stays in that group's module.
+    helpers for result text built per call. The text after a write (its
+    confirmation, then any advisories) is built with
+    `utils/write-result-text.ts`, because `PUT /upload` returns it too.
+    `tool-description-text.ts` holds description text that two or more tool
+    groups state in the same words; text only one group states stays in that
+    group's module.
   - **Tool handlers stay thin**: schema, wire mapping (snake_case ↔ camelCase),
     one data-layer call, and content-block/JSON formatting. Multi-step
     composition — filtering, counting, pagination, dispatching across parsers
@@ -887,9 +890,10 @@ the description and each parameter's Zod `.describe()` text.
    - a delete or move: also `isInsideProtectedFolderEntry` (the
      `PROTECTED_PATHS` folders);
    - a write that can create a note, file or folder: last,
-     `assertNoSecondSpellingAndCreateParents` (`vault-filesystem.ts`), which
-     refuses a name that differs from an existing one only in letter case and
-     creates the parent folders in place of `mkdir`.
+     `checkNewNamesAndCreateParents` (`vault-filesystem.ts`) in place of
+     `mkdir`. It refuses a new name that differs from an existing one only in
+     letter case, or that holds a colon or a control character, and creates
+     the parent folders. Add the advisories it returns to the tool's result.
 4. **Tests** — unit tests for the data-layer function beside its module,
    handler tests in `mcp-core/__tests__/tool-definitions.test.ts`, and a
    happy-path case in `server-integration.test.ts` (see "Integration tests —
@@ -899,11 +903,13 @@ the description and each parameter's Zod `.describe()` text.
      (`stubLstatAliases` in
      `vault-operations/__tests__/helpers/stub-entry-identity.ts`) and asserts
      the refusal and that the operation never ran.
-   - For `assertNoSecondSpellingAndCreateParents`, in the same test file:
-     create one name, call the function with it in another letter case and
-     assert the refusal. Mark the test `it.skipIf(tempDiskIgnoresLetterCase)`
-     (`src/__tests__/helpers/temp-disk-ignores-letter-case.ts`), because a
-     Mac's disk opens both names as one.
+   - For `checkNewNamesAndCreateParents`, in the same test file, two tests
+     that call the data-layer function and assert the refusal:
+     - Create one name, then call the function with that name in another
+       letter case. Mark this test `it.skipIf(tempDiskIgnoresLetterCase)`
+       (`src/__tests__/helpers/temp-disk-ignores-letter-case.ts`), because a
+       Mac's disk opens both names as one.
+     - Call the function with a new name holding a colon.
 5. **Availability keying** — if the tool's description names other
    tools, use `whenToolEnabledText` so references disappear when their
    target is disabled.
