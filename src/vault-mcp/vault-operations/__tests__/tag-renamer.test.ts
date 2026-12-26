@@ -144,6 +144,30 @@ describe("renameTag", () => {
     })
   })
 
+  it("lists the spelling that changes when another note has the new one already", async () => {
+    const vaultPath = await createVault({ "a.md": "#project\n", "b.md": "#Project\n" })
+
+    expect(await renameTag({ vaultPath, from: "Project", to: "project" })).toEqual({
+      notes_changed: 1,
+      occurrences: 1,
+      renamed_tags: [{ from: "Project", to: "project" }],
+      notes: ["b.md"],
+    })
+  })
+
+  it("changes nothing when every note spells the tag the new way already", async () => {
+    const files = { "a.md": "#project\n" }
+    const vaultPath = await createVault(files)
+
+    expect(await renameTag({ vaultPath, from: "Project", to: "project" })).toEqual({
+      notes_changed: 0,
+      occurrences: 0,
+      renamed_tags: [],
+      notes: [],
+    })
+    expect(await readVault(vaultPath)).toEqual(files)
+  })
+
   it("changes the first of two spellings of the tags key and keeps the second", async () => {
     const vaultPath = await createVault({
       "a.md": "---\nTags: [project]\ntags: [project]\n---\n",

@@ -195,11 +195,14 @@ const listTagsInUse = (allTags: ReadonlyArray<string>, { from, to }: TagRename):
   return listDistinctTags(tagsInUse)
 }
 
+/** The tags whose name changes. A spelling that is the new name already is left
+ *  out before the distinct tags are listed, or it could stand for the others. */
 const listRenamedTags = (
   allTags: ReadonlyArray<string>,
   rename: TagRename,
 ): TagRenameResult["renamed_tags"] => {
-  return listDistinctTags(allTags).flatMap((tag) => {
+  const changingTags = allTags.filter((tag) => (renameTagName(tag, rename) ?? tag) !== tag)
+  return listDistinctTags(changingTags).flatMap((tag) => {
     const newName = renameTagName(tag, rename)
     return newName ? [{ from: tag, to: newName }] : []
   })
@@ -255,12 +258,12 @@ const planRename = async (context: RenameContext, logger: Logger): Promise<Renam
 
   const readNotes = readings.filter((reading) => reading?.status === "read")
   const allTags = readNotes.flatMap(({ tags }) => tags)
-  const renamedTags = listRenamedTags(allTags, rename)
+  const hasOldTag = allTags.some((tag) => isSameOrNestedTag({ tag, parentTag: rename.from }))
 
-  if (renamedTags.length === 0) throw new Error(`no note has the tag "${rename.from}"`)
+  if (!hasOldTag) throw new Error(`no note has the tag "${rename.from}"`)
   return {
     changes: readNotes.flatMap(({ change }) => change ?? []),
-    renamedTags,
+    renamedTags: listRenamedTags(allTags, rename),
     tagsInUse: listTagsInUse(allTags, rename),
   }
 }
