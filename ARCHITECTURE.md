@@ -1079,9 +1079,8 @@ the sign-ins, ends the ones the owner picks, and makes a member secret:
 - **It is under `/oauth/`** because the API Gateway in front of the reference
   deployment lets a browser reach only the OAuth paths without a bearer token.
 - **The list is read from the refresh tokens,** because a sign-in's row stays after
-  it ends. A changed `MCP_AUTH_TOKEN` leaves refresh tokens behind that can
-  never be used again, so each stores a fingerprint of the token it was saved
-  under, and the list leaves out the ones that differ.
+  it ends. Each token stores a fingerprint of the `MCP_AUTH_TOKEN` it was saved
+  under, and the list leaves out those of an earlier one, which can never renew.
 - **The last check-in is the last renewal,** worked out from the refresh token's
   expiry.
 - **A registration from before v1.7.0** can hold several sign-ins. It is one entry

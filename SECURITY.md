@@ -526,23 +526,17 @@ client by its /56):
 
 ### Sign-ins page
 
-`/oauth/sign-ins` lists the apps that are signed in, ends the sign-ins the owner
-picks, and makes a `name:secret` entry for `MEMBER_SECRETS`:
+`/oauth/sign-ins` lists the signed-in apps, ends the sign-ins the owner picks, and
+makes a `name:secret` entry for `MEMBER_SECRETS`:
 
 - **Opened by `MCP_AUTH_TOKEN` only** — compared in constant time. A member
-  secret does not open it. Until the token is entered, the page shows a token
-  field and nothing about the server
-- **Open for 10 minutes** — counted from when the token was entered. The page's
-  forms send back a random ID the server holds in memory. There is no cookie, so
-  another site's page has nothing to send along, and the server refuses that
-  site's forms (see [OAuth rate limits](#oauth-rate-limits))
-- **Wrong tokens are limited** — to 5 per minute per client IP, with the same
-  answers whatever the token's length. The limit never refuses an open page or a
-  right token of 32 characters or more, so nobody who shares the owner's IP can
-  keep the owner from signing out a stolen device. It does refuse a shorter right
-  token, because that one can be guessed
-- **Nothing is stored** — a new secret is shown once and is neither saved nor
-  logged. Adding or removing a person still means editing `MEMBER_SECRETS`
+  secret does not open it, and before the token it shows nothing about the server
+- **Open for 10 minutes** — through a random ID its forms carry, held in memory.
+  There is no cookie, and another site's forms are refused
+- **Wrong tokens are limited** — to 5 per minute per client IP. An open page and
+  a right token of 32 characters or more are never refused, so nobody who shares
+  the owner's IP can keep the owner from signing out a stolen device
+- **Nothing is stored** — a new secret is shown once, never saved or logged
 
 Signing an app out refuses its access and refresh tokens at once. By design it
 does not reach:

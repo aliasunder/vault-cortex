@@ -956,8 +956,7 @@ sign-in pages are public. These optional measures add defense-in-depth:
   port 22 in your firewall.
 
 - **Give each device its own secret** — when you lose one,
-  [Signed-in apps](#signed-in-apps) then shows which apps to sign out, and its
-  steps say when to change the token or an entry too.
+  [Signed-in apps](#signed-in-apps) then shows which apps to sign out.
 
 - **Add a second auth layer** — the reference [AWS deployment](../../DEPLOY.md)
   validates tokens once at the network edge (API Gateway + Lambda authorizer)
@@ -1052,37 +1051,24 @@ entries, so with a slow model it can take longer than your MCP client waits.
 ## Signed-in apps
 
 To see which apps are signed in to your server, open
-`<PUBLIC_URL>/oauth/sign-ins` in a browser and enter your `MCP_AUTH_TOKEN`. The
-page shows who approved each app, when it signed in and when it last checked in
-(an app in use does so about every 6 hours). Tick an app and press **Sign out
-selected**: it loses access at once, and the others stay connected.
+`<PUBLIC_URL>/oauth/sign-ins` in a browser and enter your `MCP_AUTH_TOKEN`.
+The page shows who approved each app, when it signed in and when it last checked
+in (an app in use does so about every 6 hours).
 
-**Lost a device?**
-
-1. Sign out its apps on that page. If you can't tell which they are, sign out
-   every app that could be on it.
-2. If the device may hold your `MCP_AUTH_TOKEN`, in a saved password or a config
-   file, change the token too. `openssl rand -hex 32` makes a new one. Put it in
-   your `.env` and apply the edit: see **Changed `.env`?** under
-   [Restart](#restart). That signs everyone out, and an app that sends the token
-   itself needs the new one.
-3. If it may hold a secret from `MEMBER_SECRETS`, its own or another person's,
-   replace that entry too: remove it and add a new one, as
-   [Sharing a vault with several people](#sharing-a-vault-with-several-people)
-   shows. Until then, an app can sign in with that secret again.
-4. Sign in again on the devices you keep. Each app takes you back to the consent
-   page when you use it or reconnect it.
-
-What to know about the list:
-
-- To tell your own devices apart, give each an entry in `MEMBER_SECRETS`, such as
-  `alex-laptop`, and sign in there with its secret. The list then shows that name.
-  [Sharing a vault with several people](#sharing-a-vault-with-several-people) has
-  the steps.
-- The connectors in claude.ai, Claude Desktop and Claude Mobile share one
-  sign-in, so they sign out together.
-- An app that sends `MCP_AUTH_TOKEN` as a bearer token isn't listed. Only
-  changing the token stops it.
+- **To sign an app out,** tick it and press **Sign out selected**. It loses
+  access at once, and the others stay connected. The connectors in claude.ai,
+  Claude Desktop and Claude Mobile share one sign-in, so they sign out together.
+- **Lost a device?** Sign its apps out, then follow the **Lost a device?** help
+  on the page. A token or secret saved on the device still lets an app in until
+  you change it in your `.env` and apply the edit: see **Changed `.env`?** under
+  [Restart](#restart).
+- **To tell your own devices apart,** give each an entry in `MEMBER_SECRETS`,
+  such as `alex-laptop`, and sign in there with its secret. The list then shows
+  that name.
+  [Sharing a vault with several people](#sharing-a-vault-with-several-people)
+  has the steps.
+- **Not on the list:** an app that sends `MCP_AUTH_TOKEN` as a bearer token.
+  Only changing the token stops it.
 
 ## Sharing a vault with several people
 
