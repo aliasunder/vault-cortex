@@ -513,7 +513,7 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content and gives every ot
 - **Name-only rows** hold a file's title (its name without the extension), size and modified time, with no text, chunks or vectors:
   - A query matches the row only when every term is in the title, and the reranker scores it on that title.
   - A file other than a PDF whose read fails, and a canvas whose JSON does not parse, get no row. A zero-byte canvas gets a row with no text.
-- **Scripts are searched by keyword only.** The markdown chunker reads a script's `# comment` lines as headings and turns `snake_case` names into one word, so embedding skips scripts before their text loads.
+- **Scripts are searched by keyword only.** The markdown chunker reads a script's `# comment` lines as headings, so embedding skips scripts before their text loads.
 
 **PDF extraction:** pdfjs and libvips parse untrusted input, so every PDF text extraction, raw page render and image fit runs in one child process the server can limit, replace and outlive. The child reads the file itself, so the server holds only the result. `vault-operations/pdf-extractor.ts` owns the child; `pdf-extraction-child.ts` is its entry, `pdf-extraction-requests.ts` its request handling and `pdf-extraction-protocol.ts` its messages.
 

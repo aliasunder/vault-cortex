@@ -81,7 +81,7 @@ export const INDEXING_FILE_READ_CONCURRENCY = 16
 
 /** File kinds whose indexed text is also embedded for semantic search. A
  *  script is found by keyword only, because the markdown chunker reads its
- *  "# comment" lines as headings and turns snake_case names into one word. */
+ *  "# comment" lines as headings. */
 const EMBEDDED_FILE_KINDS: ReadonlySet<FileKind> = new Set(["canvas", "pdf", "text", "svg", "html"])
 
 /** The full parent folder of a vault-relative path, or "" at the vault root,

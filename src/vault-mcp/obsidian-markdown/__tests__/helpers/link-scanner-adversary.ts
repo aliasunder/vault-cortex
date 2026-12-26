@@ -125,6 +125,11 @@ const fixture = (size: number): { text: string; expected: unknown } => {
   if (variant === "plaintext-wiki") {
     return { text: `[[Keep]] ${"[".repeat(size)}`, expected: `Keep ${"[".repeat(size)}` }
   }
+  if (variant === "plaintext-underscore") {
+    // Each underscore could open italic text, and none could close it
+    const tail = " _ab".repeat(size / 4)
+    return { text: `[[Keep]] ${tail}`, expected: `Keep ${tail}` }
+  }
   // A misspelled variant would otherwise time another family's fixture and pass.
   throw new Error(`unknown adversary variant: ${String(variant)}`)
 }
