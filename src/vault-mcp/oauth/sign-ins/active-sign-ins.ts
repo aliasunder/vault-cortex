@@ -16,6 +16,8 @@ import { ACCESS_TOKEN_TTL_S, type AccessTokens } from "./access-tokens.js"
 // AND resets the countdown, so a daily user never sees it and a
 // dormant client re-auths after 60 days. Bounds the blast radius of
 // a leaked refresh token without inconveniencing active sessions.
+// listSignIns works out the last renewal from this value, so changing it
+// misdates sign-ins until their next renewal.
 const REFRESH_TOKEN_TTL_S = 60 * 24 * 60 * 60
 // Prepended to the token before hashing. Access-token JWTs are signed with
 // HMAC-SHA256 under the same key, MCP_AUTH_TOKEN (see jwt.ts), and the label
@@ -197,9 +199,9 @@ export const createActiveSignIns = ({
    *  revokes every access token issued for it.
    *  - One transaction, because a partial write would leave the refresh tokens
    *    deleted and the access tokens still valid.
-   *  - The row stays, so its approval is cleared. Otherwise every later boot
-   *    would find the removed member's approval on the row and end the sign-in
-   *    again.
+   *  - The row stays, so its approval is cleared. Otherwise
+   *    endSignInsOfUnlistedMemberSecrets would find the removed member's approval
+   *    at every later boot and end the sign-in again.
    *  - Given the ID of a registration from an earlier version, it ends every
    *    sign-in kept under that registration. */
   const endSignIn = db.transaction((signInId: string): void => {
@@ -209,20 +211,29 @@ export const createActiveSignIns = ({
     signIns.clearApproval(signInId)
   })
 
+  /** Ends sign-ins after removing the expired revocations. Each ending adds one,
+   *  and without this the old ones would stay until the next boot. */
+  const purgeAndEndSignIns = (signInIds: ReadonlyArray<string>): void => {
+    accessTokens.purgeExpiredRevocations()
+
+    for (const signInId of signInIds) {
+      endSignIn(signInId)
+    }
+  }
+
   /** Ends a sign-in whose app asked to renew with a wider scope. Its refresh token
    *  is used up already, so the app has to sign in again, and its access token
    *  would otherwise work on for hours with nothing left to list or renew.
    *
    *  A registration from an earlier version may hold other sign-ins, which have to
-   *  stay connected. There only the record of the used token goes, so a retry is a
-   *  plain miss, not a reuse signal. */
+   *  stay connected. There only the record of the used token goes. With that
+   *  record, a retry would count as a replay and end them all. */
   const endRefusedSignIn = (signInId: string, storageKey: string): void => {
     if (signIns.findTokenOwner(signInId)?.mayHoldSeveralSignIns) {
       refreshTokens.deleteConsumedToken(storageKey)
       return
     }
-    accessTokens.purgeExpiredRevocations()
-    endSignIn(signInId)
+    purgeAndEndSignIns([signInId])
   }
 
   /** Deletes a live refresh row and records its key as consumed in one
@@ -314,8 +325,7 @@ export const createActiveSignIns = ({
       // OAuth 2.1 rotation replay: the server cannot tell which presenter
       // is the attacker, so the whole sign-in ends — its person approves the
       // app once more.
-      accessTokens.purgeExpiredRevocations()
-      endSignIn(consumed.signInId)
+      purgeAndEndSignIns([consumed.signInId])
 
       // Only the log needs the owner. It is looked up last, because reading a
       // damaged row can throw, and the sign-in has to end either way.
@@ -421,8 +431,7 @@ export const createActiveSignIns = ({
 
     // Only an app's registration from an earlier version may hold several sign-ins.
     if (!owner.mayHoldSeveralSignIns) {
-      accessTokens.purgeExpiredRevocations()
-      endSignIn(presented.signInId)
+      purgeAndEndSignIns([presented.signInId])
       return presented
     }
 
@@ -456,11 +465,13 @@ export const createActiveSignIns = ({
       appName: signIn.appName,
       date: signIn.date,
       approvedBy: signIn.approvedBy,
-      // A registration's signed_in_at also moves when its app signs in anew, so
-      // the date comes from the token itself.
+      // The signed_in_at column of a registration also moves when its app signs in
+      // anew, so the date comes from the token itself.
       lastRenewedAt: DateTime.fromSeconds(signIn.newestExpiresAt).minus({
         seconds: REFRESH_TOKEN_TTL_S,
       }),
+      // Each renewal replaces a sign-in's refresh token, so every unused token is
+      // one sign-in.
       signInCount: signIn.refreshTokenCount,
     }))
   }
@@ -472,12 +483,9 @@ export const createActiveSignIns = ({
     const chosenSignIns = listSignIns().filter(({ id }) => signInIds.includes(id))
 
     if (chosenSignIns.length === 0) return []
-    accessTokens.purgeExpiredRevocations()
-
-    for (const { id } of chosenSignIns) {
-      endSignIn(id)
-    }
-    logger.info("oauth_signed_out_by_owner", { signInIds: chosenSignIns.map(({ id }) => id) })
+    const chosenSignInIds = chosenSignIns.map(({ id }) => id)
+    purgeAndEndSignIns(chosenSignInIds)
+    logger.info("oauth_signed_out_by_owner", { signInIds: chosenSignInIds })
     return chosenSignIns
   }
 

@@ -16,6 +16,7 @@ export const pressedButtonScript = ({
   formSelector,
   pressedLabels,
 }: {
+  /** Selects a form that comes before the script on the page. */
   formSelector: string
   pressedLabels: Readonly<Record<string, string>>
 }): string => `

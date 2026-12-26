@@ -44,8 +44,9 @@ type OAuthRoutesOptions = {
 const REGISTRATION_BODY_LIMIT_BYTES = 8 * 1024
 
 // The largest form of the sign-ins page sends the ID of every ticked sign-in, and
-// 200 of them take under 10 KB. Nothing is refused for more before this many bytes
-// are read, because the limit on wrong tokens needs the parsed form.
+// 200 of them take under 10 KB. The limit on wrong tokens needs the parsed form, so
+// the server reads up to this many bytes even from a request it then refuses. A
+// larger form gets a 413.
 const SIGN_INS_FORM_LIMIT_BYTES = 16 * 1024
 
 // How many requests a minute one client IP may send to each sign-in endpoint.
@@ -273,8 +274,11 @@ export const createOAuthRoutes = ({
     logger: routeLogger,
   })
 
-  // Counts only wrong tokens. A visitor gets the same answers whether the
-  // server's token is long or short, so they never tell which it is.
+  // - Each post that is not exempt is counted, and the count is taken back unless the
+  //   answer is PAGE_NOT_OPENED_STATUS: a wrong token, or the ID of a page that is
+  //   not open.
+  // - Someone without the right token gets the same answers whether the server's
+  //   token is long or short, so the answers never tell which it is.
   const wrongTokenLimiter = rateLimit({
     ...oauthRateLimitOptions,
     skip: signInsPage.isExemptFromWrongTokenLimit,

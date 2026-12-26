@@ -84,8 +84,9 @@ const renderMessage = (message: PageMessage | undefined): string => {
   return `<div class="${className}" role="status">${escapeHtml(message.text)}</div>`
 }
 
-/** The page before MCP_AUTH_TOKEN opens it. It is the same for every visitor and
- *  says nothing about this deployment. */
+/** The page before MCP_AUTH_TOKEN opens it. It says nothing about this deployment.
+ *  The button's `open` value only picks its pressed text, because the server knows
+ *  this form by its missing page ID. */
 export const renderSignInsTokenPage = ({
   formAction,
   error,
@@ -118,8 +119,8 @@ export const renderWrongAddressPage = (pageAddress: string): string => {
   })
 }
 
-/** The name to show for an app that gave none, or none with a visible character:
- *  the host of its metadata document's address, or its ID. */
+/** The name to show for an app whose own name is missing or has no visible
+ *  character: the host of its metadata document's address, or its ID. */
 const appIdToDisplayName = (appId: string): string => URL.parse(appId)?.host || appId
 
 /** The app's name as the page shows it. */
@@ -213,9 +214,10 @@ const APPLY_CHANGE_STEPS = `<ul class="plain">
 const LOST_DEVICE_HELP = `<details>
   <summary>Lost a device? Unknown app?</summary>
   <ul class="plain">
-    <li>Sign out its apps here. If you can't tell which they are, sign out every app that could be on it, then sign in again on the devices you keep.</li>
-    <li>If the device may have your MCP token, in a saved password or a config file, change <code>MCP_AUTH_TOKEN</code> too. That signs everyone out.</li>
-    <li>If it has someone's own secret, replace that person's entry in <code>MEMBER_SECRETS</code> too.</li>
+    <li>Sign out its apps here. If you can't tell which they are, sign out every app that could be on it.</li>
+    <li>If the device may have your MCP token, in a saved password or a config file, change <code>MCP_AUTH_TOKEN</code> to a new random value of at least ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters. That signs everyone out.</li>
+    <li>If it may have a secret from <code>MEMBER_SECRETS</code>, its own or another person's, replace that entry. Until then, an app can sign in with that secret again.</li>
+    <li>Then sign in again on the devices you keep.</li>
     <li>Apps that send <code>MCP_AUTH_TOKEN</code> themselves, such as scripts, aren't listed here. Only changing the token stops them.</li>
     <li>If you don't know an app, sign it out, and change the token or secret it was approved with.</li>
   </ul>
@@ -232,8 +234,8 @@ const formatNames = (names: ReadonlyArray<string>): string => {
 export const signedOutMessage = (signedOut: ReadonlyArray<ListedSignIn>): PageMessage => {
   // Another copy of the page, or the app itself, may have signed it out before.
   if (signedOut.length === 0) return { tone: "done", text: "Already signed out." }
-  const signInsByName = Object.groupBy(signedOut, signInToAppName)
-  const namesWithCounts = Object.entries(signInsByName).map(([appName, signInsOfName = []]) => {
+  const signInsByName = Map.groupBy(signedOut, signInToAppName)
+  const namesWithCounts = [...signInsByName].map(([appName, signInsOfName]) => {
     return signInsOfName.length > 1 ? `${appName} (${signInsOfName.length})` : appName
   })
   return {
@@ -261,8 +263,8 @@ const renderCopyField = (value: string, label: string): string => {
   return `<div class="copy"><code>${escapeHtml(value)}</code><button type="button" class="secondary" data-copy hidden aria-label="Copy ${escapeHtml(label)}">Copy</button></div>`
 }
 
-/** The page that shows a secret once, right after it was made. It has nothing else
- *  to press but the way back, because leaving the page loses the secret. */
+/** The page that shows a secret once, right after it was made. Beside the Copy
+ *  buttons it has only the way back, because leaving the page loses the secret. */
 export const renderNewSecretPage = ({
   formAction,
   pageId,

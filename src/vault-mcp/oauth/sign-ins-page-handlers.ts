@@ -1,7 +1,7 @@
 /** /oauth/sign-ins: the page where the owner sees which apps are signed in, signs
  *  them out and makes a secret for a new person or device. MCP_AUTH_TOKEN opens
- *  it. Every form on it posts to the same address, so a browser that loads that
- *  address again always gets a page. */
+ *  it. Every form on it posts to that same address, which also answers a GET, so a
+ *  tab the browser restores never lands on a 404. */
 
 import type { Request, RequestHandler, Response } from "express"
 import { removeTypedTokenWhitespace } from "../../auth.js"
@@ -73,7 +73,8 @@ export const createSignInsPageHandlers = ({
       pageId,
       signIns: oauthProvider.listSignIns(),
       memberNames: oauthProvider.memberNames,
-      // The server refuses to start with entries beside a token this short.
+      // The server refuses to start when MEMBER_SECRETS has entries and
+      // MCP_AUTH_TOKEN is this short (parseMemberSecrets in config.ts).
       canAddMembers: !oauthProvider.serverTokenIsGuessable,
       showLocalAddressNote: isLoopbackHostname(serverUrl.hostname),
       message,
@@ -95,7 +96,8 @@ export const createSignInsPageHandlers = ({
     { pageId, typedName }: { pageId: string; typedName: string },
     requestLogger: Logger,
   ): string => {
-    // The page then has no form for a name, and says why.
+    // Only a hand-made post gets here, because with a token this short the page
+    // explains why it has no form for a name.
     if (oauthProvider.serverTokenIsGuessable) return renderList(pageId)
     const { memberNames } = oauthProvider
     const created = createMemberSecret({ typedName, memberNames })
@@ -155,9 +157,9 @@ export const createSignInsPageHandlers = ({
   }
 
   const showTokenForm: RequestHandler = (req, res) => {
-    // The form's post would be refused there, after the token had crossed the
-    // network. Other kinds of other-site request still get the form, because a
-    // click on a link in Safari looks like one.
+    // refuseOtherSitePages would refuse the form's post under that name, after the
+    // token had crossed the network. Other requests that isOtherSiteRequest flags
+    // still get the form, because it also flags a click on a link in Safari.
     if (reachedLocalServerByAnotherName(req.headers.host, serverUrl)) {
       const pageAddress = new URL(SIGN_INS_PAGE_PATH, serverUrl).href
       res.status(403).type("html").send(renderWrongAddressPage(pageAddress))
@@ -202,10 +204,12 @@ export const createSignInsPageHandlers = ({
     res.type("html").send(page)
   }
 
-  /** An open page's request and a right token that can't be guessed. A limit that
-   *  refused them would let anyone at the owner's address keep the owner from
-   *  signing a stolen device out. A right token short enough to guess is not let
-   *  through, because the limit is what keeps it from being guessed. */
+  /** Decides only what the limit applies to. answerForm checks every request itself.
+   *  - An open page's request and a right token too long to guess are exempt. A
+   *    limit that refused them would let anyone at the owner's address keep the
+   *    owner from signing a stolen device out.
+   *  - A right token short enough to guess is not exempt, because the limit is what
+   *    keeps it from being guessed. */
   const isExemptFromWrongTokenLimit = (req: Request): boolean => {
     const formFields: Record<string, unknown> = req.body ?? {}
     const { page_id: pageId, token } = formFields

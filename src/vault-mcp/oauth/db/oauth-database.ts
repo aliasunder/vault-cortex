@@ -40,9 +40,10 @@ export const createOAuthDatabase = (dbPath: string, logger: Logger): Database.Da
   // In these tables `client_id` is a sign-in's ID, or the app's registration in a
   // row an earlier version wrote. `token` is a key made from a refresh token
   // (refreshTokenStorageKey in sign-ins/active-sign-ins.ts), except in
-  // revoked_tokens, which holds an access token itself. `server_token_fingerprint`
-  // tells which MCP_AUTH_TOKEN a refresh token was saved under
-  // (serverTokenFingerprint in sign-ins/active-sign-ins.ts).
+  // revoked_tokens, which holds an access token itself. `revoked_clients` holds a
+  // cutoff for each ended sign-in, and its older access tokens are refused.
+  // `server_token_fingerprint` tells which MCP_AUTH_TOKEN a refresh token was saved
+  // under (serverTokenFingerprint in sign-ins/active-sign-ins.ts).
   db.exec(`
     CREATE TABLE IF NOT EXISTS refresh_tokens (
       token TEXT PRIMARY KEY,

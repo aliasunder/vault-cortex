@@ -236,7 +236,8 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
         const owner = rowFieldsToTokenOwner(row.ownerId, ownerFields)
 
         if (!owner) return []
-        // A registration that owns tokens has its name and date in its own row.
+        // For a registration that owns tokens this reads the same row again, which
+        // has its name and date.
         const registrationFields = readRegistrationFields(owner.appId)
         return [
           {
