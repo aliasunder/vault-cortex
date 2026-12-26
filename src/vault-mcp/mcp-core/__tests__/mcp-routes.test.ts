@@ -26,6 +26,7 @@ import { registerPrompts } from "../prompt-definitions.js"
 import { TOOL_REGISTRY } from "../tool-registry.js"
 import { logger } from "../../../logger.js"
 import { createUploadLinks, type UploadLinks } from "../../uploads/upload-links.js"
+import { inProcessBodyTagParser } from "../../search/__tests__/body-tag-test-helpers.js"
 
 // `logger` is a real exported object; its methods become spies inside
 // beforeEach (vi.spyOn). vi.mocked is a type-only cast that gives us
@@ -235,6 +236,7 @@ const setupHarness = async (
     createMcpRoutes({
       vaultPath: VAULT_PATH,
       pdfExtractor: unusedPdfExtractor,
+      bodyTagParser: inProcessBodyTagParser,
       search,
       uploadLinks,
       tokenVerifier,
@@ -812,6 +814,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         vaultPath: VAULT_PATH,
         search: harness.search,
         pdfExtractor: unusedPdfExtractor,
+        bodyTagParser: inProcessBodyTagParser,
         uploadLinks: harness.uploadLinks,
         logger: sessionLoggerResult.value,
         config: DEFAULT_CONFIG,

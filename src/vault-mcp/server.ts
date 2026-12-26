@@ -398,6 +398,7 @@ export const startServer = async (): Promise<void> => {
         vaultPath,
         search,
         pdfExtractor,
+        bodyTagParser,
         uploadLinks,
         serverUrl,
         tokenVerifier: oauthProvider,

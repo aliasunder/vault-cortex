@@ -175,6 +175,7 @@ const DEFAULT_TOOL_NAMES = [
   "vault_read_file",
   "vault_read_note",
   "vault_recent_notes",
+  "vault_rename_tag",
   "vault_replace_in_note",
   "vault_replace_span",
   "vault_search",
@@ -1382,6 +1383,42 @@ describe.each([
         ...resultMeta,
       })
       expect(await readFile(join(vaultPath, path), "utf8")).toBe(body)
+    })
+
+    it("renames a tag in properties and text, as a dry run of the same call says", async () => {
+      const folderPath = join(vaultPath, "Scratch/Tags")
+      onTestFinished(() => rm(folderPath, { recursive: true, force: true }))
+      await mkdir(folderPath, { recursive: true })
+      const plan = "---\nid: 007\ntags: [renametest/a, kept]\n---\n#RenameTest and `#renametest`\n"
+      await writeFile(join(folderPath, "Plan.md"), plan, "utf8")
+      await writeFile(join(folderPath, "Log.md"), "- done #renametest/b\n", "utf8")
+      const args = { from: "#renametest", to: "area/renamed" }
+
+      const dryRun = await callTool({
+        client,
+        name: "vault_rename_tag",
+        args: { ...args, dry_run: true },
+      })
+      const planAfterDryRun = await readFile(join(folderPath, "Plan.md"), "utf8")
+      const renamed = await callTool({ client, name: "vault_rename_tag", args })
+
+      const expectedResult = {
+        notes_changed: 2,
+        occurrences: 3,
+        renamed_tags: [
+          { from: "RenameTest", to: "area/renamed" },
+          { from: "renametest/a", to: "area/renamed/a" },
+          { from: "renametest/b", to: "area/renamed/b" },
+        ],
+        notes: ["Scratch/Tags/Log.md", "Scratch/Tags/Plan.md"],
+      }
+      expect(JSON.parse(textContent(dryRun))).toEqual({ dry_run: true, ...expectedResult })
+      expect(planAfterDryRun).toBe(plan)
+      expect(JSON.parse(textContent(renamed))).toEqual(expectedResult)
+      expect(await readFile(join(folderPath, "Plan.md"), "utf8")).toBe(
+        "---\nid: 007\ntags:\n  - area/renamed/a\n  - kept\n---\n#area/renamed and `#renametest`\n",
+      )
+      expect(await readFile(join(folderPath, "Log.md"), "utf8")).toBe("- done #area/renamed/b\n")
     })
 
     it("tells the caller what the characters in a new name limit, on a write and on a move", async () => {

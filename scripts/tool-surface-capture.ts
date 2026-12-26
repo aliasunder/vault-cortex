@@ -134,6 +134,11 @@ export const captureToolSurface = async (combo: SurfaceCombo): Promise<SurfaceCa
   const config = loadConfig(combo.env)
   const createMcpServer = createMcpServerFactory({
     vaultPath: "/vault",
+    bodyTagParser: {
+      parse: async () => {
+        throw new Error("registration must not parse notes")
+      },
+    },
     pdfExtractor: {
       extractForIndex: async () => {
         throw new Error("registration must not extract PDFs")

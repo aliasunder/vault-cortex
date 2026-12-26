@@ -20,12 +20,14 @@ import { stubSearchIndex } from "./helpers/stub-search-index.js"
 import { recordingLogger, type LogCall } from "../prompts/__tests__/prompt-test-harness.js"
 import { assetOperations } from "../../vault-operations/asset-operations.js"
 import { mover } from "../../vault-operations/mover.js"
+import { tagRenamer } from "../../vault-operations/tag-renamer.js"
 import { vaultFs } from "../../vault-operations/vault-filesystem.js"
 import { logger, type Logger } from "../../../logger.js"
 import { linkAdvisory } from "../../../__tests__/helpers/new-name-messages.js"
 import { withBodyTags } from "../../search/__tests__/body-tag-test-helpers.js"
 import { createUploadLinks, type UploadLinks } from "../../uploads/upload-links.js"
 import { uploadCodeHash, uploadLinkId } from "../../uploads/__tests__/helpers/upload-code-hash.js"
+import { inProcessBodyTagParser } from "../../search/__tests__/body-tag-test-helpers.js"
 
 const TEST_UPLOAD_URL = "http://localhost:8000/upload"
 
@@ -63,6 +65,7 @@ const WRITE_TOOLS = [
   TOOL_NAMES.VAULT_MOVE_FILE,
   TOOL_NAMES.VAULT_UPDATE_MEMORY,
   TOOL_NAMES.VAULT_UPDATE_PROPERTIES,
+  TOOL_NAMES.VAULT_RENAME_TAG,
   TOOL_NAMES.VAULT_CREATE_TASK,
   TOOL_NAMES.VAULT_UPDATE_TASK,
 ] as const
@@ -159,6 +162,7 @@ const EVERY_TOOL_ENV = { UPLOAD_LINKS_ENABLED: "true" }
 const calls = registerToolsCaptured({
   vaultPath: "/test-vault",
   pdfExtractor: unusedPdfExtractor,
+  bodyTagParser: inProcessBodyTagParser,
   search: stubSearchIndex(),
   logger,
   config: loadConfig(EVERY_TOOL_ENV),
@@ -178,6 +182,7 @@ const registerWithConfig = (
   registerToolsCaptured({
     vaultPath: context.vaultPath ?? "/test-vault",
     pdfExtractor: unusedPdfExtractor,
+    bodyTagParser: inProcessBodyTagParser,
     search: context.search ?? stubSearchIndex(),
     logger: context.logger ?? logger,
     config: loadConfig({ ...EVERY_TOOL_ENV, ...env }),
@@ -1133,6 +1138,7 @@ describe("vault_read_note line paging", () => {
     const registeredCalls = registerToolsCaptured({
       vaultPath: tempVault,
       pdfExtractor: createTestPdfExtractor(tempVault),
+      bodyTagParser: inProcessBodyTagParser,
       search: stubSearchIndex(),
       logger,
       config: loadConfig({}),
@@ -1376,6 +1382,7 @@ describe("vault_update_memory handler", () => {
     const registeredCalls = registerToolsCaptured({
       vaultPath: tempVault,
       pdfExtractor: createTestPdfExtractor(tempVault),
+      bodyTagParser: inProcessBodyTagParser,
       search: stubSearchIndex(),
       logger,
       config: loadConfig(configEnv),
@@ -1495,6 +1502,7 @@ describe("vault_patch_note handler", () => {
     const registeredCalls = registerToolsCaptured({
       vaultPath: tempVault,
       pdfExtractor: createTestPdfExtractor(tempVault),
+      bodyTagParser: inProcessBodyTagParser,
       search: stubSearchIndex(),
       logger,
       config: loadConfig({}),
@@ -1634,6 +1642,7 @@ describe("vault_read_note outline mode", () => {
     const registeredCalls = registerToolsCaptured({
       vaultPath: tempVault,
       pdfExtractor: createTestPdfExtractor(tempVault),
+      bodyTagParser: inProcessBodyTagParser,
       search: stubSearchIndex(),
       logger,
       config: loadConfig({}),
@@ -2084,6 +2093,7 @@ describe("UPLOAD_LINKS_ENABLED", () => {
     return registerToolsCaptured({
       vaultPath: "/test-vault",
       pdfExtractor: unusedPdfExtractor,
+      bodyTagParser: inProcessBodyTagParser,
       search: stubSearchIndex(),
       logger,
       config: loadConfig(env),
@@ -2131,6 +2141,7 @@ describe("UPLOAD_LINKS_ENABLED", () => {
         registeredCalls: registerToolsCaptured({
           vaultPath: "/test-vault",
           pdfExtractor: unusedPdfExtractor,
+          bodyTagParser: inProcessBodyTagParser,
           search: stubSearchIndex(),
           logger,
           config: loadConfig(env),
@@ -2159,6 +2170,7 @@ describe("vault_get_upload_link", () => {
     const registeredCalls = registerToolsCaptured({
       vaultPath: "/test-vault",
       pdfExtractor: unusedPdfExtractor,
+      bodyTagParser: inProcessBodyTagParser,
       search: stubSearchIndex(),
       logger: params.logs ? recordingLogger(params.logs) : logger,
       config: loadConfig(EVERY_TOOL_ENV),
@@ -2458,6 +2470,7 @@ describe("vault_memory_recall handler", () => {
     const memoryCalls = registerToolsCaptured({
       vaultPath: "/test-vault",
       pdfExtractor: createTestPdfExtractor("/test-vault"),
+      bodyTagParser: inProcessBodyTagParser,
       search: searchIndex,
       logger,
       config: loadConfig({}),
@@ -2530,6 +2543,7 @@ describe("vault_search handler", () => {
     const searchCalls = registerToolsCaptured({
       vaultPath: "/test-vault",
       pdfExtractor: createTestPdfExtractor("/test-vault"),
+      bodyTagParser: inProcessBodyTagParser,
       search: searchIndex,
       logger,
       config: loadConfig({}),
@@ -3154,6 +3168,7 @@ describe("vault_list_tasks handler", () => {
     const taskCalls = registerToolsCaptured({
       vaultPath: "/test-vault",
       pdfExtractor: createTestPdfExtractor("/test-vault"),
+      bodyTagParser: inProcessBodyTagParser,
       search: searchIndex,
       logger,
       config: loadConfig({}),
@@ -3313,6 +3328,7 @@ describe("file tool handlers", () => {
     const registeredCalls = registerToolsCaptured({
       vaultPath: tempVault,
       pdfExtractor: createTestPdfExtractor(tempVault),
+      bodyTagParser: inProcessBodyTagParser,
       search: stubSearchIndex(),
       logger,
       config: loadConfig({}),
@@ -4167,6 +4183,73 @@ describe("vault_move_note handler", () => {
       // The request logger is a child the handler builds, which the test cannot construct.
       expect.anything(),
     )
+  })
+})
+
+describe("vault_rename_tag handler", () => {
+  const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
+
+  it("hands the rename its inputs under the data layer's names, and returns the result as JSON", async () => {
+    const renameResult = {
+      dry_run: true as const,
+      notes_changed: 1,
+      occurrences: 2,
+      renamed_tags: [{ from: "project", to: "work" }],
+      notes: ["Plan.md"],
+    }
+    // The rename is stubbed, so the test sees the inputs the handler passes
+    const renameSpy = vi.spyOn(tagRenamer, "renameTag").mockResolvedValueOnce(renameResult)
+    onTestFinished(() => renameSpy.mockRestore())
+    const [, , renameHandler] = requireCall(TOOL_NAMES.VAULT_RENAME_TAG)
+
+    const result = await renameHandler(
+      { from: "project", to: "work", merge: true, dry_run: true },
+      requestContext,
+    )
+
+    expect(result).toEqual({ content: [{ type: "text", text: JSON.stringify(renameResult) }] })
+    expect(renameSpy).toHaveBeenCalledTimes(1)
+    expect(renameSpy).toHaveBeenCalledWith(
+      {
+        vaultPath: "/test-vault",
+        from: "project",
+        to: "work",
+        merge: true,
+        dryRun: true,
+        bodyTagParser: inProcessBodyTagParser,
+      },
+      // The request logger is a child the handler builds, which the test cannot construct.
+      expect.anything(),
+    )
+  })
+
+  it.each([
+    {
+      label: "names both edit tools while they are served",
+      disabledTools: "",
+      expectedLine:
+        "Make a dry run first to see which notes change. To change a tag in one note, use vault_update_properties (in its properties) or vault_replace_in_note (in its text).",
+    },
+    {
+      label: "names one when the other is disabled",
+      disabledTools: "vault_replace_in_note",
+      expectedLine:
+        "Make a dry run first to see which notes change. To change a tag in one note, use vault_update_properties (in its properties).",
+    },
+    {
+      label: "drops the sentence when both are disabled",
+      disabledTools: "vault_replace_in_note,vault_update_properties",
+      expectedLine: "Make a dry run first to see which notes change.",
+    },
+  ])("$label", ({ disabledTools, expectedLine }) => {
+    const renameCall = registerWithConfig({ DISABLED_TOOLS: disabledTools }).find(
+      ([toolName]) => toolName === TOOL_NAMES.VAULT_RENAME_TAG,
+    )
+    const descriptionLines = renameCall?.[1].description?.split("\n") ?? []
+
+    expect(descriptionLines.filter((line) => line.startsWith("Make a dry run"))).toEqual([
+      expectedLine,
+    ])
   })
 })
 
@@ -5894,6 +5977,7 @@ describe("flag-combination matrix", () => {
       const registeredCalls = registerToolsCaptured({
         vaultPath: "/test-vault",
         pdfExtractor: createTestPdfExtractor("/test-vault"),
+        bodyTagParser: inProcessBodyTagParser,
         search: stubSearchIndex(),
         logger,
         config,

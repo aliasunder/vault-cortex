@@ -1,4 +1,5 @@
-/** Vault CRUD tool registrations — read, write, patch, replace, delete, move. */
+/** Vault CRUD tool registrations — read, write, patch, replace, delete, move, and
+ *  the edits of properties and tags. */
 
 import { z } from "zod"
 import type { CallToolResult } from "@modelcontextprotocol/server"
@@ -8,6 +9,7 @@ import {
   TRASH_NAME_SUFFIX_LIMIT,
 } from "../../vault-operations/vault-filesystem.js"
 import { mover } from "../../vault-operations/mover.js"
+import { tagRenamer } from "../../vault-operations/tag-renamer.js"
 import { resolveDeleteOptions } from "../../vault-operations/delete-options.js"
 import { vaultPatcher } from "../../vault-operations/vault-patcher.js"
 import type { DisplacedLeadingContent } from "../../vault-operations/vault-patcher.js"
@@ -138,6 +140,7 @@ export const registerVaultCrudTools = ({
   formatEnabledToolList,
   vaultPath,
   search,
+  bodyTagParser,
   config,
   approvedBy,
 }: ToolRegistrationContext): void => {
@@ -1483,6 +1486,97 @@ Returns: "Updated properties on <path>", or "Replaced properties on <path>" with
         () => {
           reqLogger.info("tool_result", { outcome: propertiesWrite.outcome })
           return `${propertiesWrite.verb} properties on ${path}`
+        },
+      )
+    },
+  )
+
+  const oneNoteTagRoutes = [
+    { tool: TOOL_NAMES.VAULT_UPDATE_PROPERTIES, place: "its properties" },
+    { tool: TOOL_NAMES.VAULT_REPLACE_IN_NOTE, place: "its text" },
+  ].filter((route) => isToolEnabled(route.tool))
+  const oneNoteTagRoutesText = oneNoteTagRoutes
+    .map(({ tool, place }) => `${tool} (in ${place})`)
+    .join(" or ")
+  const oneNoteTagSentence = oneNoteTagRoutesText
+    ? `To change a tag in one note, use ${oneNoteTagRoutesText}.`
+    : ""
+  const renameTagRoutingLine = formatServedSentencesLine([
+    "Make a dry run first to see which notes change.",
+    oneNoteTagSentence,
+  ])
+
+  registerTool(
+    TOOL_NAMES.VAULT_RENAME_TAG,
+    {
+      title: "Rename Tag",
+      description: `Rename a tag and every tag nested under it across the vault, in the tags property and as #tag in note text, like Rename in Obsidian's Tags view. Code, links, other properties and Canvas cards stay as they are.
+
+Example: vault_rename_tag({ from: "project", to: "work", dry_run: true }) — lists the notes where #project would become #work, and #project/alpha #work/alpha
+Example: vault_rename_tag({ from: "inbox", to: "area/inbox" }) — nests a tag under another
+Example: vault_rename_tag({ from: "todo", to: "task", merge: true }) — joins two tags
+
+When to use: Changing a tag in every note that has it, or giving its spellings one letter case (from: "Project", to: "project").${renameTagRoutingLine}
+
+Parameters:
+- merge: afterwards nothing tells the notes of the two tags apart, so a merge cannot be undone.
+
+Behavior:
+- Notes in every folder change, protected folders included.
+- A tags list that would hold the new tag twice keeps it once.
+- A large rename goes on after a client stops waiting for it.${whenToolEnabledText("vault_search_by_tag", " After a timeout or lost response, look up both tags with vault_search_by_tag before you call again.")}
+
+Errors:
+- no note has the tag — ${whenToolEnabledText("vault_list_tags", "check the name with vault_list_tags; ")}an earlier call that timed out may have renamed it
+- new tag name is already in use — nothing was written; to join the tags, or to finish a rename that stopped halfway, pass merge: true
+- invalid tag name, or invalid new tag name — the message states the rule
+- cannot move a tag inside itself — pass a new name that is not nested under the old one
+- tag rename aborted — nothing was written; the message says why for each note. Change the tag in those notes yourself, then call again with merge: true, or ask the vault's owner to fix a note that could not be read
+- tag rename incomplete — the message names the notes left and how to finish
+${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
+${FILESYSTEM_ERROR_ENTRY}
+
+Obsidian syntax: A tag name holds letters, digits, emoji, _, - and /, and at least one character that is not a digit.
+
+Returns: JSON with notes_changed, occurrences (tags changed in all notes), renamed_tags (each { from, to }) and notes (their paths). A dry run adds dry_run: true and, when to is in use, already_in_use (the tags it would merge with).`,
+      inputSchema: {
+        from: z
+          .string()
+          .min(1)
+          .describe('Tag to rename, "#" optional (e.g. "project"). Letter case is ignored.'),
+        to: z
+          .string()
+          .min(1)
+          .describe('New name, "#" optional (e.g. "area/work"), written as given.'),
+        merge: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe("Allow a new name that notes already use. Default false."),
+        dry_run: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe("Return the result without changing a note. Default false."),
+      },
+    },
+    async ({ from, to, merge, dry_run: dryRun }, reqLogger) => {
+      reqLogger.info("tool_call", { from, to, merge, dryRun })
+      return safeHandler(
+        reqLogger,
+        () => {
+          return tagRenamer.renameTag(
+            { vaultPath, from, to, merge, dryRun, bodyTagParser },
+            reqLogger,
+          )
+        },
+        (result) => {
+          reqLogger.info("tool_result", {
+            outcome: dryRun ? "tag_rename_previewed" : "tag_renamed",
+            notesChanged: result.notes_changed,
+            occurrences: result.occurrences,
+          })
+          return JSON.stringify(result)
         },
       )
     },

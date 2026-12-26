@@ -8,6 +8,7 @@ import { recordingLogger } from "../prompts/__tests__/prompt-test-harness.js"
 import type { LogCall } from "../prompts/__tests__/prompt-test-harness.js"
 import { stubSearchIndex } from "./helpers/stub-search-index.js"
 import { createUploadLinks } from "../../uploads/upload-links.js"
+import { inProcessBodyTagParser } from "../../search/__tests__/body-tag-test-helpers.js"
 
 const TEST_UPLOAD_URL = "http://localhost:8000/upload"
 
@@ -19,6 +20,7 @@ describe("createMcpServerFactory", () => {
       vaultPath: "/test-vault",
       search: stubSearchIndex(),
       pdfExtractor: unusedPdfExtractor,
+      bodyTagParser: inProcessBodyTagParser,
       uploadLinks: createUploadLinks({
         vaultPath: "/test-vault",
         uploadUrl: TEST_UPLOAD_URL,
@@ -33,7 +35,7 @@ describe("createMcpServerFactory", () => {
     createMcpServer({ logger: recordingLogger(logCalls), approvedBy: undefined })
 
     expect(logCalls).toEqual([
-      { level: "debug", message: "registered tools", data: { count: 36 } },
+      { level: "debug", message: "registered tools", data: { count: 37 } },
       { level: "debug", message: "registered prompts", data: { count: 3 } },
     ])
   })
@@ -46,6 +48,7 @@ describe("createMcpServerFactory", () => {
       vaultPath: "/test-vault",
       search: stubSearchIndex(),
       pdfExtractor: unusedPdfExtractor,
+      bodyTagParser: inProcessBodyTagParser,
       uploadLinks: createUploadLinks({
         vaultPath: "/test-vault",
         uploadUrl: TEST_UPLOAD_URL,
