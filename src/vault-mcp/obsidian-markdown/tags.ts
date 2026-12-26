@@ -42,14 +42,10 @@ const findTagsValue = (frontmatter: Record<string, unknown>): unknown => {
   return tagsKey ? frontmatter[tagsKey] : undefined
 }
 
-/** The text entries of a `tags` value: a text value is one entry, a list keeps
- *  its text elements, and any other value has none. An entry that trims to ""
- *  stays here and fails `isObsidianTagName` later. */
-const extractTextEntries = (value: unknown): string[] => {
-  if (typeof value === "string") return [value]
-  if (Array.isArray(value)) return value.filter((element) => typeof element === "string")
-  return []
-}
+/** The entries of a `tags` value: a list's elements, or any other value as one
+ *  entry. */
+const listTagEntries = (value: unknown): ReadonlyArray<unknown> =>
+  Array.isArray(value) ? value : [value]
 
 /** The tag name an entry carries: trimmed, then one leading `#` and one trailing
  *  `/` removed, as Obsidian removes them before testing the name. */
@@ -71,7 +67,10 @@ const extractTagName = (entry: string): string => {
  * - a name is kept only if `isObsidianTagName` accepts it.
  */
 export const parseFrontmatterTags = (frontmatter: Record<string, unknown>): string[] =>
-  extractTextEntries(findTagsValue(frontmatter)).map(extractTagName).filter(isObsidianTagName)
+  listTagEntries(findTagsValue(frontmatter))
+    .filter((entry) => typeof entry === "string")
+    .map(extractTagName)
+    .filter(isObsidianTagName)
 
 /** Whether an entry of a `tags` value holds something Obsidian refuses as a
  *  tag: a value that is not text, or a name `isObsidianTagName` rejects. Null,
@@ -88,4 +87,4 @@ const isRefusedTagEntry = (entry: unknown): boolean => {
  *  `parseFrontmatterTags` leaves it out. An empty entry, or one that only loses
  *  its spaces, `#` or trailing `/`, is not refused. */
 export const hasRefusedTagEntry = (value: unknown): boolean =>
-  Array.isArray(value) ? value.some(isRefusedTagEntry) : isRefusedTagEntry(value)
+  listTagEntries(value).some(isRefusedTagEntry)
