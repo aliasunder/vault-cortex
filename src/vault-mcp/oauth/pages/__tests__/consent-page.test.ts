@@ -36,6 +36,15 @@ const expectedRows = (destination: string): Array<{ label: string; value: string
   { label: "Access", value: GRANT_TEXT },
 ]
 
+/** Matches the title in the browser tab. */
+const TITLE_PATTERN = /<title>([^<]*)<\/title>/
+
+it("titles the consent page's browser tab", () => {
+  const html = renderConsentPage(baseParams)
+
+  expect(TITLE_PATTERN.exec(html)?.[1]).toBe("Authorize — Vault Cortex")
+})
+
 describe("consent page rows", () => {
   it.each([
     {
@@ -323,15 +332,15 @@ const loadPageScript = () => {
     return PRESSED_TEXT_PATTERN.exec(buttonPattern.exec(html)?.[0] ?? "")?.[1]
   }
   const formClasses = new Set<string>()
-  // Stands in for the document too, which the form's `submit` event reaches.
-  const form = Object.assign(new EventTarget(), {
+  const form = {
     classList: {
       add: (className: string) => formClasses.add(className),
       remove: (className: string) => formClasses.delete(className),
       contains: (className: string) => formClasses.has(className),
     },
-  })
-  runInNewContext(SCRIPT_PATTERN.exec(html)?.[1] ?? "", { document: form, setTimeout })
+  }
+  const pageDocument = new EventTarget()
+  runInNewContext(SCRIPT_PATTERN.exec(html)?.[1] ?? "", { document: pageDocument, setTimeout })
   const approve = {
     value: "approve",
     textContent: "Approve",
@@ -348,8 +357,12 @@ const loadPageScript = () => {
   /** Submits the form as a press of `button` does. Returns whether the browser
    *  would send it. */
   const press = (button: typeof approve): boolean => {
-    const submitEvent = new Event("submit", { cancelable: true })
-    return form.dispatchEvent(Object.assign(submitEvent, { submitter: button }))
+    // The event reaches the document, and its target stays the form.
+    const submitEvent = Object.defineProperties(new Event("submit", { cancelable: true }), {
+      target: { value: form },
+      submitter: { value: button },
+    })
+    return pageDocument.dispatchEvent(submitEvent)
   }
 
   const readPage = () => ({
@@ -433,7 +446,6 @@ describe("consent page after a press", () => {
 })
 
 describe("access-denied page", () => {
-  const TITLE_PATTERN = /<title>([^<]*)<\/title>/
   const HEADING_PATTERN = /<h1>([^<]*)<\/h1>/
   const PARAGRAPH_PATTERN = /<p>([^<]*)<\/p>/g
 

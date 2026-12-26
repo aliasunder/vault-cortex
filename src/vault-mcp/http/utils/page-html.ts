@@ -1,5 +1,4 @@
-/** The HTML that the pages a person sees have in common. Each page brings its own
- *  style. */
+/** The HTML shared by the pages a person sees. Each page brings its own style. */
 
 /** The document around a page. `title`, `style` and `bodyHtml` go in as they are, so
  *  the caller escapes whatever came from a request. */
@@ -11,7 +10,8 @@ export const renderPageShell = ({
   title: string
   style: string
   bodyHtml: string
-}): string => `<!DOCTYPE html>
+}): string => {
+  return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -25,9 +25,11 @@ ${bodyHtml}
 </main>
 </body>
 </html>`
+}
 
-/** A masked field for a token, with a button that shows what was typed. The page
- *  styles `token-input` and `reveal`. */
+/** A masked field for a token, with a button that shows what was typed.
+ *  - Its ID and its form name are `token`, so a page can hold only one.
+ *  - Each page styles its classes, `token-input` and `reveal`. */
 export const renderTokenInput = (placeholder: string): string => {
   return `<div class="token-input">
     <input type="password" id="token" name="token" placeholder="${placeholder}" required autocomplete="off">

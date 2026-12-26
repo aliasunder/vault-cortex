@@ -100,11 +100,13 @@ const shell = (title: string, bodyHtml: string): string => {
 const errorBox = (error: string | undefined): string =>
   error ? `<div class="error">${escapeHtml(error)}</div>` : ""
 
-const tokenField = (settingsLocationPhrase: string): string => `<div class="field">
+const tokenField = (settingsLocationPhrase: string): string => {
+  return `<div class="field">
     <label class="label" for="token">MCP token</label>
     ${renderTokenInput("MCP_AUTH_TOKEN")}
     <div class="hint">The <code>MCP_AUTH_TOKEN</code> value from ${settingsLocationPhrase} — it proves this is your server.</div>
   </div>`
+}
 
 const renderSignIn = ({
   error,

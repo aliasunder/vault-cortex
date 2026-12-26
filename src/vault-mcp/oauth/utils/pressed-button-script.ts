@@ -11,7 +11,8 @@ const PRESSED_STATE_MS = 10_000
  *  - The buttons are dimmed by the page's `sent` style, not disabled, because a
  *    browser leaves a disabled button's `action` value out of the form.
  *  - The browser raises `submit` only once the form's required fields are filled
- *    in, so pressing a button before that changes nothing.
+ *    in, so pressing a button before that changes nothing. A button with
+ *    `formnovalidate`, such as Deny, skips that check.
  *  - Without this script the forms still work. */
 export const PRESSED_BUTTON_SCRIPT = `
   document.addEventListener('submit', (event) => {

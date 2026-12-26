@@ -278,20 +278,23 @@ describe("the times on the list", () => {
 })
 
 describe("a pressed button", () => {
-  /** Matches a submit button with its pressed text, capturing that text and its own. */
-  const SUBMIT_BUTTON_PATTERN = /<button type="submit"[^>]* data-pressed="([^"]+)">([^<]*)</g
+  /** Matches a submit button, capturing its pressed text, if it has one, and its own. */
+  const SUBMIT_BUTTON_PATTERN = /<button type="submit"[^>]*?(?: data-pressed="([^"]+)")?>([^<]*)</g
 
-  /** Loads the page, presses each submit button and returns the text it then shows. */
+  /** Loads the page once, presses each submit button in a form of its own and returns
+   *  the text each then shows. */
   const pressEveryButton = (html: string): string[] => {
+    const pageDocument = Object.assign(new EventTarget(), { querySelectorAll: () => [] })
+    runScripts(html, { document: pageDocument, setTimeout: vi.fn() })
     return [...html.matchAll(SUBMIT_BUTTON_PATTERN)].map(([, pressed, textContent = ""]) => {
-      // Stands in for the document and for the form whose `submit` event reaches it.
-      const page = Object.assign(new EventTarget(), {
-        classList: { add: vi.fn(), remove: vi.fn(), contains: () => false },
-        querySelectorAll: () => [],
-      })
-      runScripts(html, { document: page, setTimeout: vi.fn() })
+      const form = { classList: { add: vi.fn(), remove: vi.fn(), contains: () => false } }
       const button = { dataset: { pressed }, textContent }
-      page.dispatchEvent(Object.assign(new Event("submit"), { submitter: button }))
+      // The event reaches the document, and its target stays the form.
+      const submitEvent = Object.defineProperties(new Event("submit"), {
+        target: { value: form },
+        submitter: { value: button },
+      })
+      pageDocument.dispatchEvent(submitEvent)
       return button.textContent
     })
   }
@@ -431,6 +434,12 @@ describe("the page with a new secret", () => {
 })
 
 describe("the page before it is opened", () => {
+  it("titles the browser tab", () => {
+    const title = /<title>([^<]*)<\/title>/.exec(renderSignInsTokenPage())?.[1]
+
+    expect(title).toBe("Signed-in apps — Vault Cortex")
+  })
+
   it("masks the token", () => {
     expect(renderSignInsTokenPage()).toContain('<input type="password" id="token" name="token"')
   })

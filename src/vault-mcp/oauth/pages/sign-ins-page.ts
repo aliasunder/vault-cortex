@@ -22,7 +22,7 @@ const STYLE = `
   *{box-sizing:border-box;margin:0;padding:0}
   :root{color-scheme:dark}
   body{font-family:system-ui,-apple-system,sans-serif;background:#0f1117;color:#e4e4e7;display:flex;justify-content:center;align-items:flex-start;min-height:100vh;padding:1rem}
-  .card{background:#1c1c22;border:1px solid #2e2e38;border-radius:12px;padding:1.5rem 1.25rem;max-width:520px;width:100%}
+  .card{background:#1c1c22;border:1px solid #2e2e38;border-radius:12px;padding:1.5rem 1.25rem;max-width:520px;width:100%;overflow-wrap:anywhere}
   h1{font-size:1.25rem;margin-bottom:1rem;color:#fafafa}
   h2{font-size:1.05rem;margin:2rem 0 .75rem;color:#fafafa}
   p,li{font-size:.95rem;line-height:1.5;color:#d4d4d8}
@@ -232,7 +232,7 @@ const COPY_SCRIPT = `
 
 /** A value to copy. Tapping it selects all of it, and COPY_SCRIPT shows the button
  *  where the browser lets a page copy. */
-const renderCopyField = (value: string, label: string): string => {
+const renderCopyField = ({ value, label }: { value: string; label: string }): string => {
   return `<div class="copy"><code>${escapeHtml(value)}</code><button type="button" class="secondary" data-copy hidden aria-label="Copy ${escapeHtml(label)}">Copy</button></div>`
 }
 
@@ -261,7 +261,7 @@ export const renderNewSecretPage = ({
 <p>You see it only now, because the server doesn't save it. If you lose it, make another.</p>
 <ol>
   <li>Add this to <code>MEMBER_SECRETS</code>, in the place where you keep <code>MCP_AUTH_TOKEN</code>.
-    ${renderCopyField(`${name}:${secret}`, "the entry")}
+    ${renderCopyField({ value: `${name}:${secret}`, label: "the entry" })}
     <p class="hint">${otherEntries}</p>
   </li>
   <li>Apply the change:
@@ -269,9 +269,9 @@ export const renderNewSecretPage = ({
   </li>
   <li>Connect the new app: add this address, and paste this secret when the app asks for approval. For another person, send them the address and the secret.
     <span class="label field-label">Address</span>
-    ${renderCopyField(mcpUrl.href, "the address")}
+    ${renderCopyField({ value: mcpUrl.href, label: "the address" })}
     <span class="label field-label">Secret</span>
-    ${renderCopyField(secret, "the secret")}
+    ${renderCopyField({ value: secret, label: "the secret" })}
   </li>
 </ol>
 <form method="POST" action="${SIGN_INS_PAGE_PATH}">
@@ -342,13 +342,14 @@ type SignInsPageParams = AddMemberParams & {
 export const renderSignInsPage = ({
   signIns,
   message,
+  pageId,
   ...addMemberParams
 }: SignInsPageParams): string => {
   return renderShell(`<h1>${TITLE}</h1>
 ${renderMessage(message)}
 <p><a href="#add">Add a person or device</a></p>
 ${LOST_DEVICE_HELP}
-${renderSignIns(signIns, addMemberParams.pageId)}
-${renderAddMember(addMemberParams)}
+${renderSignIns(signIns, pageId)}
+${renderAddMember({ pageId, ...addMemberParams })}
 <script>${LOCAL_TIMES_SCRIPT}${PRESSED_BUTTON_SCRIPT}</script>`)
 }
