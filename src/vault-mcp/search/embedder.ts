@@ -15,9 +15,10 @@ import {
 } from "./model-loader.js"
 
 /** The default embedding model, and the Hugging Face commit the model's files download from.
- *  - search-models.ts applies the commit, so every install that keeps the default model runs the
- *    same weights. Any other model downloads from the commit its setting names, or from the `main`
- *    branch of that model's repository.
+ *  - search-models.ts applies the commit unless EMBEDDING_MODEL names another one, so every install
+ *    that keeps the default model and names no commit runs the same weights. Any other model
+ *    downloads from the commit its setting names, or from the `main` branch of that model's
+ *    repository.
  *  - Changing the commit needs a migration that deletes the model files and the vectors that
  *    installs already have, because the server reuses existing files and vectors without checking
  *    the commit. */

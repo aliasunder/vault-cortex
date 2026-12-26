@@ -63,8 +63,8 @@ export const createModelLoader = (
 
   // createSearchModels redirects a default model's download from the `main` branch to the pinned
   // commit, but the error text from transformers.js can still name `main`.
-  const mainRevision = model === defaultModelPin.model ? defaultModelPin.commit : "main"
-  const downloadedRevision = commit ?? mainRevision
+  const revisionServedForMain = model === defaultModelPin.model ? defaultModelPin.commit : "main"
+  const downloadedRevision = commit ?? revisionServedForMain
 
   // The tokenizer is kept apart from the weights, so a retry after the weights failed to load
   // doesn't parse the tokenizer again.

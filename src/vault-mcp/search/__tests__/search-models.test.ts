@@ -232,42 +232,35 @@ describe("createSearchModels", () => {
     )
   })
 
-  it("answers the check for the tokenizer config of a model with a commit, and nothing else", async () => {
+  it("answers the check for a tokenizer config itself, and passes every other request on", async () => {
     const createSearchModels = await loadCreateSearchModels()
     const libraryFetch = vi.fn()
     transformersState.fetch = libraryFetch
     const check = { headers: new Headers({ Range: "bytes=0-0" }) }
-    const committedUrl = "https://huggingface.co/example/unpinned-model/resolve/main"
-    const uncommittedUrl = "https://huggingface.co/example/unpinned-reranker/resolve/main"
+    const modelUrl = "https://huggingface.co/example/unpinned-model/resolve/main"
 
     await createSearchModels(
       {
         embeddingEnabled: true,
-        embedderSettings: { ...CONFIGURED_EMBEDDER_SETTINGS, commit: COMMIT },
-        rerankMode: "blended",
+        embedderSettings: CONFIGURED_EMBEDDER_SETTINGS,
+        rerankMode: "none",
         rerankerSettings: CONFIGURED_RERANKER_SETTINGS,
         modelCacheDir: "/test-data/models",
       },
       logger,
     )
-    const answer = await transformersState.fetch(`${committedUrl}/tokenizer_config.json`, check)
+    const answer = await transformersState.fetch(`${modelUrl}/tokenizer_config.json`, check)
 
-    expect(answer).toEqual(new Response())
+    expect(answer).toHaveProperty("status", 200)
     expect(libraryFetch).not.toHaveBeenCalled()
 
-    // A download of the same file, another file, and the check of a model without a commit.
-    await transformersState.fetch(`${committedUrl}/tokenizer_config.json`, {})
-    await transformersState.fetch(`${committedUrl}/tokenizer.json`, check)
-    await transformersState.fetch(`${uncommittedUrl}/tokenizer_config.json`, check)
+    // The download of the same file, then the same kind of check for another file.
+    await transformersState.fetch(`${modelUrl}/tokenizer_config.json`, {})
+    await transformersState.fetch(`${modelUrl}/tokenizer.json`, check)
 
-    expect(libraryFetch).toHaveBeenCalledTimes(3)
-    expect(libraryFetch).toHaveBeenNthCalledWith(1, `${committedUrl}/tokenizer_config.json`, {})
-    expect(libraryFetch).toHaveBeenNthCalledWith(2, `${committedUrl}/tokenizer.json`, check)
-    expect(libraryFetch).toHaveBeenNthCalledWith(
-      3,
-      `${uncommittedUrl}/tokenizer_config.json`,
-      check,
-    )
+    expect(libraryFetch).toHaveBeenCalledTimes(2)
+    expect(libraryFetch).toHaveBeenNthCalledWith(1, `${modelUrl}/tokenizer_config.json`, {})
+    expect(libraryFetch).toHaveBeenNthCalledWith(2, `${modelUrl}/tokenizer.json`, check)
   })
 
   // Loads the real library, so an update that builds its URLs differently fails here. One test

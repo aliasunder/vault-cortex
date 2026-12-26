@@ -136,7 +136,7 @@ const readBlankAsUnset = (env: Record<string, string | undefined>, name: string)
 const HUGGING_FACE_MODEL_RE = /^(?<model>\w[\w.-]*\/\w[\w.-]*)(?:@(?<commit>[0-9a-f]{40}))?$/
 
 /** Reads a setting that names a Hugging Face model. A blank setting means `defaultModel` with no
- *  `commit`, and that model then downloads from its built-in commit (search-models.ts). */
+ *  `commit`, and that model then downloads from its pinned commit (search-models.ts). */
 const parseModelSource = (
   env: Record<string, string | undefined>,
   { name, defaultModel }: { name: string; defaultModel: string },
@@ -516,8 +516,8 @@ export type VaultConfig = Readonly<{
   rerankMode: "none" | "blended"
   /** The cross-encoder model and the precision of the model's weights, set via RERANKER_MODEL and
    *  RERANKER_DTYPE.
-   *  - Changing either setting re-embeds nothing. The next search downloads the weights file, unless
-   *    the model folder already holds that file.
+   *  - Changing either setting re-embeds nothing. The next search downloads the files the new value
+   *    needs that are not on disk yet. Each commit has its own files.
    *  - The settings only take effect when rerankMode is "blended" and embeddingEnabled is true, but
    *    both settings are always parsed. */
   rerankerSettings: RerankerSettings

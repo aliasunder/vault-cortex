@@ -645,6 +645,11 @@ another language, you can set one trained on that language or on many:
    that fits your language instead, see
    [Rerank in another language](#rerank-in-another-language).
 
+   The server downloads the model's newest version once and keeps it. To choose
+   the version yourself, set `EMBEDDING_MODEL=owner/name@<commit>`. For the
+   commit, open **Files and versions** on the model's page, then **History**, and
+   copy the full commit hash.
+
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
    says. The server embeds the vault again in the background, and search finds
    a note by keyword only until its turn comes.
@@ -653,17 +658,9 @@ another language, you can set one trained on that language or on many:
    `embedding model failed to load` or `embedding width mismatch` says what to
    fix.
 
-The server downloads the model's newest version once and keeps it. To choose
-the version yourself, add a commit:
-
-```bash
-EMBEDDING_MODEL=owner/name@0123456789abcdef0123456789abcdef01234567
-```
-
-On the model's page, open **Files and versions**, then **History**, and copy the
-full commit hash. Each time you add, change or remove the commit, the server
-embeds the whole vault again. Every version you have used stays in
-`models/owner/name/` on the data volume, so going back to one needs no download.
+Each time you add, change or remove the commit, the server embeds the whole
+vault again. Every version you have used stays in the container's
+`/data/models/owner/name` folder, so going back to one needs no download.
 
 In languages written without spaces between words, such as Japanese, Chinese
 and Thai, keyword search finds only whole phrases and semantic search reads
@@ -690,6 +687,9 @@ per search as the default, and 300 to 700 MB of memory. To use one:
    ```
 
    If the model has no `onnx/model_quantized.onnx`, add `RERANKER_DTYPE=fp32`.
+   To choose the model's version, add a commit, as step 2 of
+   [Search in another language](#search-in-another-language) says for
+   `EMBEDDING_MODEL`. A change to it does not embed the vault again.
 
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
    says.
@@ -697,10 +697,6 @@ per search as the default, and 300 to 700 MB of memory. To use one:
    search, which loads the reranker. Results come without reranking until the
    logs show `reranker model loaded`. A `reranker` warning other than
    `is still loading` says what to fix.
-
-`RERANKER_MODEL` takes a commit as `EMBEDDING_MODEL` does (see
-[Search in another language](#search-in-another-language)). A change to it does
-not embed the vault again.
 
 With another reranker, `vault_memory_recall` can return more or fewer entries,
 because its cutoff is fixed for the default one's scores. It scores up to 200

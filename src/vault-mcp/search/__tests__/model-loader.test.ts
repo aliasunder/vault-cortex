@@ -89,26 +89,31 @@ describe("createModelLoader", () => {
     expect(library.loadEncoder).not.toHaveBeenCalled()
   })
 
-  it("logs the model, its revision, its precision and its load time on the first call only", async () => {
-    const infoSpy = vi.spyOn(logger, "info")
-    onTestFinished(() => infoSpy.mockRestore())
-    const loader = createLoader({ modelRole: "reranker model", dtype: "fp32" })
+  it.each([
+    {
+      label: "the default model at its pinned commit",
+      commit: undefined,
+      revision: "0123456789abcdef",
+    },
+    { label: "a model at the commit its setting names", commit: COMMIT, revision: COMMIT },
+  ])(
+    "logs $label, its precision and its load time on the first call only",
+    async ({ commit, revision }) => {
+      const infoSpy = vi.spyOn(logger, "info")
+      onTestFinished(() => infoSpy.mockRestore())
+      const loader = createLoader({ modelRole: "reranker model", dtype: "fp32", commit })
 
-    await loader.getModel()
-    await loader.getModelForQuery()
+      await loader.getModel()
+      await loader.getModelForQuery()
 
-    expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
-      "reranker model loaded",
-      // The load time varies between runs, so the assertion checks only that elapsedMs
-      // is a number.
-      {
-        model: "example/default-model",
-        revision: "0123456789abcdef",
-        dtype: "fp32",
-        elapsedMs: expect.any(Number),
-      },
-    )
-  })
+      expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
+        "reranker model loaded",
+        // The load time varies between runs, so the assertion checks only that elapsedMs
+        // is a number.
+        { model: "example/default-model", revision, dtype: "fp32", elapsedMs: expect.any(Number) },
+      )
+    },
+  )
 
   it.each([
     {

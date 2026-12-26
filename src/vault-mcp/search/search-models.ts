@@ -17,18 +17,11 @@ const pinHubUrl = (url: string): string => {
   return url.replace("/resolve/main/", `/resolve/${pin.commit}/`)
 }
 
-/** True for the request that asks whether one of `models` has a tokenizer_config.json.
- *  - transformers.js sends it before it loads a tokenizer, and asks about the `main` branch even when
- *    the load names a commit.
- *  - Only this request has a `Range` header. The download of the same file has none. */
-const isTokenizerConfigCheck = (
-  request: { url: string; init: RequestInit | undefined },
-  models: readonly string[],
-): boolean => {
-  const namesModelFile = models.some((model) => {
-    return request.url.endsWith(`/${model}/resolve/main/tokenizer_config.json`)
-  })
-  return namesModelFile && new Headers(request.init?.headers).has("range")
+/** True for the request transformers.js sends before it loads a tokenizer, to ask whether the model
+ *  has a tokenizer_config.json. Only this request has a `Range` header. The download of the same file
+ *  has none. */
+const isTokenizerConfigCheck = (url: string, init: RequestInit | undefined): boolean => {
+  return url.endsWith("/tokenizer_config.json") && new Headers(init?.headers).has("range")
 }
 
 /** Builds the search models the config turns on, after setting transformers.js to download models
@@ -51,29 +44,26 @@ export const createSearchModels = async (
   // ONNX runtime.
   if (!embeddingEnabled) return { embedder: undefined, reranker: undefined }
 
-  // Set the cache folder and the fetch process-wide, because transformers.js ignores a per-call
-  // cache_dir and revision when AutoTokenizer checks for tokenizer_config.json.
+  // Set the cache folder for the whole process, because transformers.js ignores a per-call cache_dir
+  // when AutoTokenizer checks for tokenizer_config.json.
   try {
     const { env } = await import("@huggingface/transformers")
     env.cacheDir = modelCacheDir
 
     // Two kinds of model download from a commit:
-    // - A default model downloads from its pinned commit. The loader asks for `main`, and `pinHubUrl`
-    //   changes the URL, because installs already keep the default models' files under a path that
-    //   names no commit.
+    // - A default model whose setting names no commit downloads from its pinned commit. The loader
+    //   asks for `main`, and `pinHubUrl` changes the URL, because installs already keep the default
+    //   models' files under a path that names no commit.
     // - A model whose setting names a commit is loaded with that commit as its `revision`, so
-    //   transformers.js keeps each commit's files in a folder of their own. The check for its
-    //   tokenizer_config.json is answered here, or the model could not load offline. transformers.js
-    //   then reads the file from the commit, so a missing file still fails.
-    // The answer comes before the change of URL, because a default model's check matches both.
-    const modelsWithCommit = [embedderSettings, rerankerSettings]
-      .filter(({ commit }) => commit)
-      .map(({ model }) => model)
+    //   transformers.js keeps each commit's files in a folder of their own.
     const libraryFetch = env.fetch
     env.fetch = async (input, init) => {
       const url = String(input)
 
-      if (isTokenizerConfigCheck({ url, init }, modelsWithCommit)) return new Response()
+      // This check asks about the `main` branch even when the load names a commit, so a model at a
+      // commit could not load offline. The empty 200 response says that the file exists.
+      // transformers.js then reads the file itself, so a missing file still fails.
+      if (isTokenizerConfigCheck(url, init)) return new Response()
       return libraryFetch(pinHubUrl(url), init)
     }
   } catch (error) {
