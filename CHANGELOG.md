@@ -1,5 +1,50 @@
 # Changelog
 
+## [1.10.0] — 2026-12-26
+
+### Features
+
+- **tools:** Backlinks for images, PDFs and every other vault file (#979)
+- **tools:** Outline reads limited by heading level and heading prefix (#988)
+- **tools:** Topic search over tasks and tags (#981)
+
+### Bug Fixes
+
+- **search:** Created dates with a space before the time, and unusable title, type and created values shown in results (#987)
+- **tools:** Refusal of section edits that would hide a heading below them (#996)
+- **memory:** Refusal of a delete when the entry's code or comment holds another entry (#997)
+- **search:** Names with underscores whole in embedded text and snippets (#994)
+- **search:** A slow vault_search no longer holds up other requests (#983)
+- **oauth:** Total bound on held consent requests (#978)
+- **links:** Broken links to files with accented or other-case names (#977)
+- **tools:** Refusal of memory and task writes that would land inside a code block, and shorter error lists (#980)
+- **parser:** No false headings above an empty bullet or inside a formula (#986)
+- **parser:** Callout parser reads any note in linear time (#973)
+
+### Refactoring
+
+- Module headers that name each parser module's whole job (#967)
+
+### Documentation
+
+- Deploy guide fixes for steps a self-hoster could not act on (#976)
+
+### CI / Infrastructure
+
+- **release:** Fixed formatter version, verified registry publisher and no stored token (#985)
+
+### Build
+
+- **docker:** Native compile stage for multi-architecture images (#964)
+
+### Maintenance
+
+- **lint:** Type casts are errors in tests, and the 60 existing ones are removed or justified (#974)
+- **deps:** Bump the production group across 1 directory with 4 updates (#991)
+- **deps:** Bump node from `d1bc497` to `a74d637` (#990)
+- **deps:** Bump the github-actions group with 3 updates (#992)
+- **lint:** Ignores read from .gitignore and non-null assertions as errors in tests (#965)
+
 ## [1.9.1] — 2026-12-25
 
 ### Features
