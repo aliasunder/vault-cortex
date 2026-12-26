@@ -111,9 +111,10 @@ curl -sf http://localhost:8000/healthz
 ```
 
 Reconcile SST state so the next deploy uses the new instance — see
-"Reconciling SST state after a restore" below. Then check your clients'
-sign-ins, as [Auth implications after any restore](#auth-implications-after-any-restore)
-says.
+"Reconciling SST state after a restore" below. Apps you signed out since the
+snapshot are signed in again, and apps that signed in or renewed since then
+must sign in again; see
+[Auth implications after any restore](#auth-implications-after-any-restore).
 
 ### Scenario C — VM gone AND the auto-snapshot has aged out
 
@@ -238,12 +239,13 @@ downtime.
 
 ## Auth implications after any restore
 
-- **Existing JWTs (6h)** keep working until they expire, unless you sign the
-  app out. Clients hold these silently. An app that signed in after the
-  snapshot is not on the Signed-in apps page, so only a new `MCP_AUTH_TOKEN`
-  stops its JWT sooner.
+- **Existing JWTs (6h)** keep working until they expire. Clients hold these
+  silently. Signing an app out on the
+  [Signed-in apps page](./deploy/remote/README.md#signed-in-apps) stops its JWT
+  sooner. An app that signed in after the snapshot is not listed there, so only
+  a new `MCP_AUTH_TOKEN` stops its JWT.
 - **Sign-ins you ended since the snapshot** come back. Sign them out again on
-  the [Signed-in apps page](./deploy/remote/README.md#signed-in-apps).
+  that page.
 - **Refresh tokens** are in `oauth.db`. What happens next depends on the
   snapshot:
   - Recent snapshot (Scenario B), `MCP_AUTH_TOKEN` unchanged: an app that has

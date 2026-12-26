@@ -154,9 +154,10 @@ mechanism-level detail.
   database stores refresh tokens keyed by an HMAC under `MCP_AUTH_TOKEN`,
   so a copy of it holds no usable credential. It also holds the name
   of the member who approved each client, beside an HMAC of that member's
-  secret, never the secret itself. With an `MCP_AUTH_TOKEN` of 32 characters
-  or more, the database also holds a fingerprint of that token. A shorter one
-  is left out, because a copied database could be used to test guesses of it.
+  secret, never the secret itself. When `MCP_AUTH_TOKEN` has 32 characters or
+  more, it also holds an HMAC of a fixed label under that token. It holds none
+  for a shorter token, because a copied database could be used to test guesses
+  of it.
   Hidden-path blocking does not cover a database relocated into a
   _visible_ vault folder. There the file tools list, delete and move it like
   any other vault file, and `vault_read_file` refuses it only because a
@@ -528,14 +529,14 @@ client by its /56):
 ### Sign-ins page
 
 `/oauth/sign-ins` lists the signed-in apps, signs them out, and makes
-`MEMBER_SECRETS` entries:
+`MEMBER_SECRETS` entries. Its protections:
 
 - **Opened by `MCP_AUTH_TOKEN`, not a member secret** — compared in constant time
 - **Open for 10 minutes** — through a random ID held in memory, with no cookie. A
-  reload in Safari reopens it, by sending the token again
+  reload asks for the token again, except in Safari
 - **Wrong tokens are limited** — 5 per minute per client IP. A right token of 32
-  characters or more is never refused, so nobody at the owner's IP can keep the
-  owner out
+  characters or more is never refused, so nobody at the owner's IP can lock them
+  out
 - **A new secret is shown once** — neither saved nor logged
 
 Signing an app out refuses its access and refresh tokens at once. By design it

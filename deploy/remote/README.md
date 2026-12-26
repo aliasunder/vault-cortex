@@ -955,9 +955,9 @@ sign-in pages are public. These optional measures add defense-in-depth:
   your laptop, verify SSH works through the Tailscale hostname, then close
   port 22 in your firewall.
 
-- **Give each device its own secret** — when you lose a device,
-  [Signed-in apps](#signed-in-apps) shows which apps to sign out, and removing
-  its secret signs out only that device.
+- **Give each device its own secret** — removing a lost device's secret then
+  signs out only that device, and [Signed-in apps](#signed-in-apps) shows which
+  device approved each app.
 
 - **Add a second auth layer** — the reference [AWS deployment](../../DEPLOY.md)
   validates tokens once at the network edge (API Gateway + Lambda authorizer)

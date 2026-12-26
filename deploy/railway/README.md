@@ -185,7 +185,9 @@ remote guide's [Configuration](../remote/README.md#configuration) table).
 
 Changing `MCP_AUTH_TOKEN` ends every session: access tokens issued under
 the old value stop working, stored refresh tokens become unusable, and each
-client goes back through the consent page on its next request.
+client goes back through the consent page on its next request. To sign out
+one app and keep the others connected, use the
+[Signed-in apps](#signed-in-apps) page instead.
 [SECURITY.md](../../SECURITY.md) describes what the server exposes and how
 each part is hardened.
 
@@ -335,11 +337,11 @@ in (an app in use does so about every 6 hours).
 - **Lost a device?** Sign its apps out, then follow the **Lost a device?** help
   on the page. A token or secret saved on the device still lets an app in until
   you change it under **Variables** and apply the staged change.
-- **To tell your own devices apart,** add an entry for each, such as
-  `alex-laptop`, the way
+- **To tell your own devices apart,** give each an entry in `MEMBER_SECRETS`,
+  such as `alex-laptop`, and sign in there with its secret. The list then shows
+  that name, and removing the entry signs out only that device.
   [Sharing a vault with several people](#sharing-a-vault-with-several-people)
-  adds a person, and sign in there with its secret. The list then shows that
-  name, and removing the entry signs out only that device.
+  has the steps.
 - **Not on the list:** an app that sends `MCP_AUTH_TOKEN` as a bearer token.
   Only changing the token stops it.
 
@@ -350,8 +352,11 @@ signs out only them. Every person has full access to the vault.
 
 - **To add a person,** type a name under **Add a person or device** on the
   [Signed-in apps](#signed-in-apps) page and press **Create secret**. The page
-  shows the person's entry only this once. Paste it into a variable named
-  `MEMBER_SECRETS` under **Variables**, then follow the page's other steps.
+  shows the person's entry only this once. Put it in a variable named
+  `MEMBER_SECRETS` under **Variables**, after a comma when the variable already
+  holds entries, and apply the staged change. A sealed variable takes the whole
+  list again. Then send the person the address and the secret from the same
+  page.
 - **To remove a person,** delete their entry and apply the staged change.
   Signing their apps out isn't enough, because their secret still works.
 
