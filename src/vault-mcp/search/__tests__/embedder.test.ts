@@ -89,19 +89,32 @@ describe("createEmbedder", () => {
       })
     })
 
-    it("names the default model's pinned commit when the load fails", async () => {
+    it.each([
+      {
+        label: "the default model's pinned commit",
+        settings: DEFAULT_EMBEDDER_SETTINGS,
+        model: "Xenova/bge-small-en-v1.5",
+        revision: "ea104dacec62c0de699686887e3f920caeb4f3e3",
+      },
+      {
+        label: "the operator's commit",
+        settings: { ...E5_SETTINGS, commit: "1111111111111111111111111111111111111111" },
+        model: "example/e5-model",
+        revision: "1111111111111111111111111111111111111111",
+      },
+    ])("names $label when the load fails", async ({ settings, model, revision }) => {
       library.loadWeights.mockRejectedValueOnce(new Error("model download failed"))
       const warnSpy = vi.spyOn(logger, "warn")
       onTestFinished(() => warnSpy.mockRestore())
-      const embedder = createEmbedder(DEFAULT_EMBEDDER_SETTINGS, logger)
+      const embedder = createEmbedder(settings, logger)
 
       await expect(embedder.embedPassage("test")).rejects.toThrow(
         new Error("model download failed"),
       )
       expect(warnSpy).toHaveBeenCalledExactlyOnceWith("embedding model failed to load", {
-        model: "Xenova/bge-small-en-v1.5",
+        model,
         dtype: "q8",
-        revision: "ea104dacec62c0de699686887e3f920caeb4f3e3",
+        revision,
         error: "[Error]: model download failed",
       })
     })

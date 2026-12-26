@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, it, expect, vi, beforeEach, onTestFinished } from "vitest"
@@ -205,7 +205,7 @@ describe("createSearchModels", () => {
     expect(models).toEqual({ embedder: undefined, reranker: undefined })
   })
 
-  it("leaves a request for a model with no pin on the URL the library built", async () => {
+  it("leaves a request for a model that neither setting names on the URL the library built", async () => {
     const createSearchModels = await loadCreateSearchModels()
     const libraryFetch = vi.fn()
     transformersState.fetch = libraryFetch
@@ -232,7 +232,50 @@ describe("createSearchModels", () => {
     )
   })
 
-  it("leaves out a model whose files from another commit can't be removed, and builds the other", async () => {
+  it("keeps the reranker's files when the rerank mode is none, whatever its commit", async () => {
+    const createSearchModels = await loadCreateSearchModels()
+    const modelCacheDir = await mkdtemp(join(tmpdir(), "search-models-"))
+    onTestFinished(() => rm(modelCacheDir, { recursive: true, force: true }))
+    for (const model of ["example/unpinned-model", "example/unpinned-reranker"]) {
+      await mkdir(join(modelCacheDir, model), { recursive: true })
+      await writeFile(join(modelCacheDir, model, "config.json"), "{}")
+    }
+
+    await createSearchModels(
+      {
+        embeddingEnabled: true,
+        embedderSettings: { ...CONFIGURED_EMBEDDER_SETTINGS, commit: COMMIT },
+        rerankMode: "none",
+        rerankerSettings: { ...CONFIGURED_RERANKER_SETTINGS, commit: COMMIT },
+        modelCacheDir,
+      },
+      logger,
+    )
+
+    // The embedder's folder is gone, which shows that the new commit was compared.
+    expect(await readdir(join(modelCacheDir, "example"), { recursive: true })).toEqual([
+      "unpinned-reranker",
+      join("unpinned-reranker", "config.json"),
+    ])
+  })
+
+  it.each([
+    {
+      label: "the embedder",
+      failedModel: "example/unpinned-model",
+      embedderSettings: { ...CONFIGURED_EMBEDDER_SETTINGS, commit: COMMIT },
+      rerankerSettings: DEFAULT_RERANKER_SETTINGS,
+      builtModels: { embedder: undefined, reranker: RERANKER_API },
+    },
+    {
+      label: "the reranker",
+      failedModel: "example/unpinned-reranker",
+      embedderSettings: DEFAULT_EMBEDDER_SETTINGS,
+      rerankerSettings: { ...CONFIGURED_RERANKER_SETTINGS, commit: COMMIT },
+      builtModels: { embedder: EMBEDDER_API, reranker: undefined },
+    },
+  ])("leaves out only $label when its files can't be matched to its commit", async (testCase) => {
+    const { failedModel, embedderSettings, rerankerSettings, builtModels } = testCase
     const createSearchModels = await loadCreateSearchModels()
     const modelCacheDir = await mkdtemp(join(tmpdir(), "search-models-"))
     onTestFinished(() => rm(modelCacheDir, { recursive: true, force: true }))
@@ -245,19 +288,19 @@ describe("createSearchModels", () => {
     const models = await createSearchModels(
       {
         embeddingEnabled: true,
-        embedderSettings: DEFAULT_EMBEDDER_SETTINGS,
+        embedderSettings,
         rerankMode: "blended",
-        rerankerSettings: { ...CONFIGURED_RERANKER_SETTINGS, commit: COMMIT },
+        rerankerSettings,
         modelCacheDir,
       },
       logger,
     )
 
-    expect(models).toEqual({ embedder: EMBEDDER_API, reranker: undefined })
+    expect(models).toEqual(builtModels)
     expect(errorSpy).toHaveBeenCalledExactlyOnceWith(
       "search model is off, because its files could not be matched to the configured commit",
       {
-        model: "example/unpinned-reranker",
+        model: failedModel,
         commit: COMMIT,
         // Node words the error, and the message holds the temporary folder's path.
         error: expect.stringMatching(/^\[Error\]: EEXIST: file already exists, mkdir /),

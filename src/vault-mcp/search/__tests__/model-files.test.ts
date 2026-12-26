@@ -119,18 +119,44 @@ describe("removeFilesOfOtherCommit", () => {
     expect(await listCacheFiles(modelCacheDir)).toEqual([OTHER_WEIGHTS])
   })
 
-  it("logs the model with both commits, so an operator can see why its files are gone", async () => {
-    const modelCacheDir = await createModelCache()
-    const infoSpy = vi.spyOn(logger, "info")
-    onTestFinished(() => infoSpy.mockRestore())
+  it.each([
+    {
+      label: "first set",
+      previousCommit: undefined,
+      commit: FIRST_COMMIT,
+      loggedCommits: { previousCommit: "none", commit: FIRST_COMMIT },
+    },
+    {
+      label: "changed",
+      previousCommit: FIRST_COMMIT,
+      commit: SECOND_COMMIT,
+      loggedCommits: { previousCommit: FIRST_COMMIT, commit: SECOND_COMMIT },
+    },
+    {
+      label: "removed",
+      previousCommit: FIRST_COMMIT,
+      commit: undefined,
+      loggedCommits: { previousCommit: FIRST_COMMIT, commit: "none" },
+    },
+  ])(
+    "logs the model with its old and new commit when a commit is $label",
+    async ({ previousCommit, commit, loggedCommits }) => {
+      const modelCacheDir = await createModelCache()
+      await removeFilesOfOtherCommit(
+        { modelCacheDir, model: MODEL, commit: previousCommit },
+        logger,
+      )
+      const infoSpy = vi.spyOn(logger, "info")
+      onTestFinished(() => infoSpy.mockRestore())
 
-    await removeFilesOfOtherCommit({ modelCacheDir, model: MODEL, commit: FIRST_COMMIT }, logger)
+      await removeFilesOfOtherCommit({ modelCacheDir, model: MODEL, commit }, logger)
 
-    expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
-      "search model commit differs from the recorded one, so its files download at the next load",
-      { model: MODEL, previousCommit: "none", commit: FIRST_COMMIT },
-    )
-  })
+      expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
+        "search model commit differs from the recorded one, so its files download at the next load",
+        { model: MODEL, ...loggedCommits },
+      )
+    },
+  )
 
   // Old files under a record of the new commit would load at every later start.
   it.skipIf(runsAsRoot)(
