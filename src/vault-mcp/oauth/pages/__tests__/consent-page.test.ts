@@ -302,25 +302,28 @@ describe("consent page actions", () => {
       approveButton: APPROVE_BUTTON_PATTERN.exec(html)?.[0],
     }).toEqual({
       tokenRequired: true,
-      denyButton: '<button type="submit" name="action" value="deny" class="deny" formnovalidate>',
-      approveButton: '<button type="submit" name="action" value="approve" class="approve">',
+      denyButton:
+        '<button type="submit" name="action" value="deny" class="deny" data-pressed="Denying…" formnovalidate>',
+      approveButton:
+        '<button type="submit" name="action" value="approve" class="approve" data-pressed="Approving…">',
     })
   })
 })
 
-/** The code of the script element after the form. The script looks the form up as
- *  soon as it runs, so one placed before it would find nothing. */
-const readScript = (html: string): string => {
-  const afterForm = html.split("</form>")[1]
-  const script = afterForm?.split("<script>")[1]?.split("</script>")[0]
+/** Matches the page's script, capturing its code. */
+const SCRIPT_PATTERN = /<script>(.*?)<\/script>/s
 
-  if (!script) throw new Error("the page has no script after its form")
-  return script
-}
+/** Matches a button's pressed text. */
+const PRESSED_TEXT_PATTERN = /data-pressed="([^"]+)"/
 
 /** Runs the page's script against a stand-in for its form and buttons. */
 const loadPageScript = () => {
+  const html = renderConsentPage(baseParams)
+  const readPressedText = (buttonPattern: RegExp): string | undefined => {
+    return PRESSED_TEXT_PATTERN.exec(buttonPattern.exec(html)?.[0] ?? "")?.[1]
+  }
   const formClasses = new Set<string>()
+  // Stands in for the document too, which the form's `submit` event reaches.
   const form = Object.assign(new EventTarget(), {
     classList: {
       add: (className: string) => formClasses.add(className),
@@ -328,12 +331,19 @@ const loadPageScript = () => {
       contains: (className: string) => formClasses.has(className),
     },
   })
-  runInNewContext(readScript(renderConsentPage(baseParams)), {
-    document: { querySelector: (selector: string) => (selector === "form" ? form : null) },
-    setTimeout,
-  })
-  const approve = { value: "approve", textContent: "Approve", disabled: false }
-  const deny = { value: "deny", textContent: "Deny", disabled: false }
+  runInNewContext(SCRIPT_PATTERN.exec(html)?.[1] ?? "", { document: form, setTimeout })
+  const approve = {
+    value: "approve",
+    textContent: "Approve",
+    disabled: false,
+    dataset: { pressed: readPressedText(APPROVE_BUTTON_PATTERN) },
+  }
+  const deny = {
+    value: "deny",
+    textContent: "Deny",
+    disabled: false,
+    dataset: { pressed: readPressedText(DENY_BUTTON_PATTERN) },
+  }
 
   /** Submits the form as a press of `button` does. Returns whether the browser
    *  would send it. */
@@ -382,6 +392,7 @@ describe("consent page after a press", () => {
       value: "approve",
       textContent: "Approving…",
       disabled: false,
+      dataset: { pressed: "Approving…" },
     })
   })
 

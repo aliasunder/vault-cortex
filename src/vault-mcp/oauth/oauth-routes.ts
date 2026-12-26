@@ -13,13 +13,9 @@ import { createConsentDecisionHandler } from "./consent-decision-handler.js"
 import { createOAuthErrorHandler } from "./middleware/oauth-error-handler.js"
 import { createDiscoveryDocuments, createDiscoveryRoute } from "./discovery-routes.js"
 import type { OAuthProvider } from "./oauth-provider.js"
-import { renderSignInsTokenPage } from "./pages/sign-ins-page.js"
+import { renderSignInsTokenPage, SIGN_INS_PAGE_PATH } from "./pages/sign-ins-page.js"
 import { createRegisterHandler } from "./register-handler.js"
-import {
-  createSignInsPageHandlers,
-  PAGE_NOT_OPENED_STATUS,
-  SIGN_INS_PAGE_PATH,
-} from "./sign-ins-page-handlers.js"
+import { createSignInsPageHandlers } from "./sign-ins-page-handlers.js"
 import { createRevokeHandler, createTokenHandler } from "./token-handlers.js"
 import type { Logger } from "../../logger.js"
 
@@ -274,20 +270,16 @@ export const createOAuthRoutes = ({
     logger: routeLogger,
   })
 
-  // - Each post that is not exempt is counted, and the count is taken back unless the
-  //   answer is PAGE_NOT_OPENED_STATUS: a wrong token, or the ID of a page that is
-  //   not open.
+  // - Each post that is not exempt is counted, and the count is taken back when the
+  //   answer is a success. What stays counted is a wrong token, or the ID of a page
+  //   that is not open.
   // - Someone without the right token gets the same answers whether the server's
   //   token is long or short, so the answers never tell which it is.
   const wrongTokenLimiter = rateLimit({
     ...oauthRateLimitOptions,
     skip: signInsPage.isExemptFromWrongTokenLimit,
     skipSuccessfulRequests: true,
-    requestWasSuccessful: (_req, res) => res.statusCode !== PAGE_NOT_OPENED_STATUS,
-    message: renderSignInsTokenPage({
-      formAction: SIGN_INS_PAGE_PATH,
-      error: "Too many wrong tokens. Wait a minute, then try again.",
-    }),
+    message: renderSignInsTokenPage("Too many wrong tokens. Wait a minute, then try again."),
   })
 
   router.use(SIGN_INS_PAGE_PATH, forbidCaching)

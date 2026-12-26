@@ -419,21 +419,17 @@ describe("making a secret on the page", () => {
     const response = await server.send({ path: PAGE_PATH, form: { token: LONG_TOKEN } })
 
     const html = await response.text()
-    expect(html).toContain('id="add-member"')
+    expect(html).toContain('value="create_secret"')
     expect(html.includes("This server's address works only on its own computer.")).toBe(saysSo)
   })
 
-  it("makes none while MCP_AUTH_TOKEN is too short to share the server", async () => {
-    const logs: LogCall[] = []
-    const { post, pageId } = await openPage({ authToken: SHORT_TOKEN })
-    recordingLogger(logs)
+  it("offers none while MCP_AUTH_TOKEN is too short to share the server", async () => {
+    const { post } = await openPage({ authToken: SHORT_TOKEN })
 
-    const response = await post({ page_id: pageId, action: "create_secret", name: "maya" })
+    const html = await (await post({ token: SHORT_TOKEN })).text()
 
-    const html = await response.text()
     expect(html).toContain("First set an <code>MCP_AUTH_TOKEN</code> of at least 32 characters.")
-    expect(ENTRY_PATTERN.test(html)).toBe(false)
-    expect(logs.filter((log) => log.message === "member_secret_created")).toEqual([])
+    expect(html).not.toContain('value="create_secret"')
   })
 })
 

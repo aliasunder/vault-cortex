@@ -5,12 +5,16 @@
 import { DateTime, Duration } from "luxon"
 import { escapeHtml } from "../../../utils/escape-html.js"
 import { MIN_UNGUESSABLE_TOKEN_LENGTH } from "../../config.js"
+import { renderPageShell, renderTokenInput } from "../../http/utils/page-html.js"
 import type { SignInDate } from "../db/sign-ins-store.js"
 import { ACCESS_TOKEN_TTL_S } from "../sign-ins/access-tokens.js"
 import type { ListedSignIn } from "../sign-ins/active-sign-ins.js"
 import { appNameToDisplayName } from "../utils/app-display-name.js"
-import { pressedButtonScript } from "../utils/pressed-button-script.js"
+import { PRESSED_BUTTON_SCRIPT } from "../utils/pressed-button-script.js"
 import { renderSignInProblemPage } from "./sign-in-problem-page.js"
+
+/** Where the page is, and where every form on it posts to. */
+export const SIGN_INS_PAGE_PATH = "/oauth/sign-ins"
 
 const TITLE = "Signed-in apps"
 
@@ -39,8 +43,8 @@ const STYLE = `
   button{font:inherit;cursor:pointer;border-radius:6px}
   .primary{width:100%;min-height:44px;padding:.6rem 1rem;border:none;font-weight:500;background:#6366f1;color:#fff;margin-top:.75rem}
   .primary:hover{background:#4f46e5}
-  .secondary{flex:0 0 auto;min-height:44px;padding:0 .9rem;background:#27272a;border:1px solid #3f3f4a;color:#e4e4e7;font-size:.875rem}
-  .secondary:hover{background:#2e2e38}
+  .secondary,.reveal{flex:0 0 auto;min-height:44px;padding:0 .9rem;background:#27272a;border:1px solid #3f3f4a;color:#e4e4e7;font-size:.875rem}
+  .secondary:hover,.reveal:hover{background:#2e2e38}
   .sent button{opacity:.6;cursor:default}
   .apps{list-style:none}
   .app{display:flex;gap:.85rem;padding:.8rem 0;border-top:1px solid #2e2e38;cursor:pointer}
@@ -60,20 +64,9 @@ const STYLE = `
   details ul{margin-top:.5rem}
 `
 
-const renderShell = (body: string): string => `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${TITLE} — Vault Cortex</title>
-<style>${STYLE}</style>
-</head>
-<body>
-<main class="card">
-${body}
-</main>
-</body>
-</html>`
+const renderShell = (bodyHtml: string): string => {
+  return renderPageShell({ title: TITLE, style: STYLE, bodyHtml })
+}
 
 /** What the server tells the owner about their last action. */
 export type PageMessage = { tone: "done" | "problem"; text: string }
@@ -85,28 +78,18 @@ const renderMessage = (message: PageMessage | undefined): string => {
 }
 
 /** The page before MCP_AUTH_TOKEN opens it. It says nothing about this deployment.
- *  The button's `open` value only picks its pressed text, because the server knows
- *  this form by its missing page ID. */
-export const renderSignInsTokenPage = ({
-  formAction,
-  error,
-}: {
-  formAction: string
-  error?: string
-}): string => {
+ *  The server knows its form by the missing page ID. */
+export const renderSignInsTokenPage = (error?: string): string => {
   return renderShell(`<h1>${TITLE}</h1>
 ${renderMessage(error ? { tone: "problem", text: error } : undefined)}
 <p>See which apps are signed in to this server, sign them out, and add a person or device.</p>
-<form method="POST" action="${escapeHtml(formAction)}">
+<form method="POST" action="${SIGN_INS_PAGE_PATH}">
   <label class="label" for="token">MCP token</label>
-  <div class="token-input">
-    <input type="password" id="token" name="token" placeholder="MCP_AUTH_TOKEN" required autocomplete="off">
-    <button type="button" class="secondary" aria-label="Show or hide token" onclick="var tokenInput=document.getElementById('token');var hidden=tokenInput.type==='password';tokenInput.type=hidden?'text':'password';this.textContent=hidden?'Hide':'Show'">Show</button>
-  </div>
+  ${renderTokenInput("MCP_AUTH_TOKEN")}
   <div class="hint">The <code>MCP_AUTH_TOKEN</code> value from your <code>.env</code> file or your host's settings.</div>
-  <button type="submit" name="action" value="open" class="primary">Open</button>
+  <button type="submit" class="primary" data-pressed="Opening…">Open</button>
 </form>
-<script>${pressedButtonScript({ formSelector: "form", pressedLabels: { open: "Opening…" } })}</script>`)
+<script>${PRESSED_BUTTON_SCRIPT}</script>`)
 }
 
 /** Shown in place of the token field when a local server is opened under another
@@ -172,31 +155,21 @@ const renderSignInRow = (signIn: ListedSignIn): string => {
 }
 
 /** What every form on the open page sends back beside its own fields. */
-type FormContext = { formAction: string; pageId: string }
-
 const renderPageIdField = (pageId: string): string => {
   return `<input type="hidden" name="page_id" value="${escapeHtml(pageId)}">`
 }
 
-const renderSignIns = (
-  signIns: ReadonlyArray<ListedSignIn>,
-  { formAction, pageId }: FormContext,
-): string => {
+const renderSignIns = (signIns: ReadonlyArray<ListedSignIn>, pageId: string): string => {
   if (signIns.length === 0) return `<p>No app is signed in.</p>`
   const checkInHours = Duration.fromObject({ seconds: ACCESS_TOKEN_TTL_S }).as("hours")
-  const signOutButtonScript = pressedButtonScript({
-    formSelector: "#sign-out",
-    pressedLabels: { sign_out: "Signing out…" },
-  })
   return `<p class="muted">An app in use checks in about every ${checkInHours} hours. The server doesn't know which device an app is on.</p>
-<form method="POST" action="${escapeHtml(formAction)}" id="sign-out">
+<form method="POST" action="${SIGN_INS_PAGE_PATH}">
   ${renderPageIdField(pageId)}
   <ul class="apps">
     ${signIns.map(renderSignInRow).join("\n    ")}
   </ul>
-  <div class="bar"><button type="submit" name="action" value="sign_out" class="primary">Sign out selected</button></div>
+  <div class="bar"><button type="submit" name="action" value="sign_out" class="primary" data-pressed="Signing out…">Sign out selected</button></div>
 </form>
-<script>${signOutButtonScript}</script>
 <p class="muted">A signed-out app loses access at once, and comes back only when someone approves it again.</p>`
 }
 
@@ -266,13 +239,13 @@ const renderCopyField = (value: string, label: string): string => {
 /** The page that shows a secret once, right after it was made. Beside the Copy
  *  buttons it has only the way back, because leaving the page loses the secret. */
 export const renderNewSecretPage = ({
-  formAction,
   pageId,
   name,
   secret,
   mcpUrl,
   memberNames,
-}: FormContext & {
+}: {
+  pageId: string
   name: string
   secret: string
   /** The address the new person's app connects to. */
@@ -301,7 +274,7 @@ export const renderNewSecretPage = ({
     ${renderCopyField(secret, "the secret")}
   </li>
 </ol>
-<form method="POST" action="${escapeHtml(formAction)}">
+<form method="POST" action="${SIGN_INS_PAGE_PATH}">
   ${renderPageIdField(pageId)}
   <button type="submit" name="action" value="show_list" class="primary">Done, back to the apps</button>
 </form>
@@ -309,6 +282,7 @@ export const renderNewSecretPage = ({
 }
 
 type AddMemberParams = {
+  pageId: string
   /** The names MEMBER_SECRETS had when the server started. */
   memberNames: ReadonlyArray<string>
   canAddMembers: boolean
@@ -316,10 +290,12 @@ type AddMemberParams = {
   showLocalAddressNote: boolean
 }
 
-const renderAddMember = (
-  { memberNames, canAddMembers, showLocalAddressNote }: AddMemberParams,
-  { formAction, pageId }: FormContext,
-): string => {
+const renderAddMember = ({
+  pageId,
+  memberNames,
+  canAddMembers,
+  showLocalAddressNote,
+}: AddMemberParams): string => {
   const heading = `<h2 id="add">Add a person or device</h2>`
 
   if (!canAddMembers) {
@@ -333,21 +309,16 @@ const renderAddMember = (
   const localAddressNote = showLocalAddressNote
     ? `<p>This server's address works only on its own computer. To connect another device, give the server an <code>https</code> address first.</p>`
     : ""
-  const createSecretButtonScript = pressedButtonScript({
-    formSelector: "#add-member",
-    pressedLabels: { create_secret: "Creating…" },
-  })
   return `${heading}
 <p>Each gets a secret to approve their own apps with, in place of your MCP token. They get full access to the vault.</p>
 ${localAddressNote}
 ${listedNames}
-<form method="POST" action="${escapeHtml(formAction)}" id="add-member">
+<form method="POST" action="${SIGN_INS_PAGE_PATH}">
   ${renderPageIdField(pageId)}
   <label class="label" for="name">Name</label>
-  <input type="text" id="name" name="name" placeholder="alex-laptop" required maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false">
-  <button type="submit" name="action" value="create_secret" class="primary">Create secret</button>
-</form>
-<script>${createSecretButtonScript}</script>`
+  <input type="text" id="name" name="name" placeholder="alex-laptop" required autocomplete="off" autocapitalize="off" spellcheck="false">
+  <button type="submit" name="action" value="create_secret" class="primary" data-pressed="Creating…">Create secret</button>
+</form>`
 }
 
 const LOCAL_TIMES_SCRIPT = `
@@ -363,25 +334,21 @@ const LOCAL_TIMES_SCRIPT = `
   });
 `
 
-type SignInsPageParams = FormContext &
-  AddMemberParams & {
-    signIns: ReadonlyArray<ListedSignIn>
-    message?: PageMessage | undefined
-  }
+type SignInsPageParams = AddMemberParams & {
+  signIns: ReadonlyArray<ListedSignIn>
+  message?: PageMessage | undefined
+}
 
 export const renderSignInsPage = ({
   signIns,
-  memberNames,
-  canAddMembers,
-  showLocalAddressNote,
   message,
-  ...formContext
+  ...addMemberParams
 }: SignInsPageParams): string => {
   return renderShell(`<h1>${TITLE}</h1>
 ${renderMessage(message)}
 <p><a href="#add">Add a person or device</a></p>
 ${LOST_DEVICE_HELP}
-${renderSignIns(signIns, formContext)}
-${renderAddMember({ memberNames, canAddMembers, showLocalAddressNote }, formContext)}
-<script>${LOCAL_TIMES_SCRIPT}</script>`)
+${renderSignIns(signIns, addMemberParams.pageId)}
+${renderAddMember(addMemberParams)}
+<script>${LOCAL_TIMES_SCRIPT}${PRESSED_BUTTON_SCRIPT}</script>`)
 }

@@ -17,15 +17,10 @@ import {
   renderSignInsPage,
   renderSignInsTokenPage,
   renderWrongAddressPage,
+  SIGN_INS_PAGE_PATH,
   signedOutMessage,
   type PageMessage,
 } from "./pages/sign-ins-page.js"
-
-export const SIGN_INS_PAGE_PATH = "/oauth/sign-ins"
-
-/** The status of every answer to a wrong token or an unknown page ID. The limit on
- *  wrong tokens counts the answers that have it. */
-export const PAGE_NOT_OPENED_STATUS = 403
 
 const MCP_PATH = "/mcp"
 
@@ -59,17 +54,15 @@ export const createSignInsPageHandlers = ({
     return oauthProvider.isServerToken(removeTypedTokenWhitespace(typedToken))
   }
 
+  /** Answers a wrong token or the ID of a page that is not open. The limit on wrong
+   *  tokens counts the answers with an error status. */
   const refuseToOpen = (res: Response, error: string): void => {
-    res
-      .status(PAGE_NOT_OPENED_STATUS)
-      .type("html")
-      .send(renderSignInsTokenPage({ formAction: SIGN_INS_PAGE_PATH, error }))
+    res.status(403).type("html").send(renderSignInsTokenPage(error))
   }
 
   /** The open page with the sign-ins as they are now. */
   const renderList = (pageId: string, message?: PageMessage): string => {
     return renderSignInsPage({
-      formAction: SIGN_INS_PAGE_PATH,
       pageId,
       signIns: oauthProvider.listSignIns(),
       memberNames: oauthProvider.memberNames,
@@ -96,9 +89,6 @@ export const createSignInsPageHandlers = ({
     { pageId, typedName }: { pageId: string; typedName: string },
     requestLogger: Logger,
   ): string => {
-    // Only a hand-made post gets here, because with a token this short the page
-    // explains why it has no form for a name.
-    if (oauthProvider.serverTokenIsGuessable) return renderList(pageId)
     const { memberNames } = oauthProvider
     const created = createMemberSecret({ typedName, memberNames })
 
@@ -107,7 +97,6 @@ export const createSignInsPageHandlers = ({
         const { name, secret } = created
         requestLogger.info("member_secret_created", { memberName: name })
         return renderNewSecretPage({
-          formAction: SIGN_INS_PAGE_PATH,
           pageId,
           name,
           secret,
@@ -165,7 +154,7 @@ export const createSignInsPageHandlers = ({
       res.status(403).type("html").send(renderWrongAddressPage(pageAddress))
       return
     }
-    res.type("html").send(renderSignInsTokenPage({ formAction: SIGN_INS_PAGE_PATH }))
+    res.type("html").send(renderSignInsTokenPage())
   }
 
   const answerForm: RequestHandler = (req, res) => {

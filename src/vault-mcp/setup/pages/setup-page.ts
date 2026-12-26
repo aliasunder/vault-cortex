@@ -4,6 +4,7 @@
  *  OAuth consent page. */
 
 import { escapeHtml } from "../../../utils/escape-html.js"
+import { renderPageShell, renderTokenInput } from "../../http/utils/page-html.js"
 import { NEWEST_SUPPORTED_ENCRYPTION_VERSION } from "../utils/vault-key.js"
 
 /** Why sign-in cannot finish: the deployment's own settings would make the
@@ -92,30 +93,16 @@ const STYLE = `
   @keyframes spin{to{transform:rotate(360deg)}}
 `
 
-const shell = (title: string, body: string): string => `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escapeHtml(title)} — Vault Cortex</title>
-<style>${STYLE}</style>
-</head>
-<body>
-<div class="card">
-${body}
-</div>
-</body>
-</html>`
+const shell = (title: string, bodyHtml: string): string => {
+  return renderPageShell({ title, style: STYLE, bodyHtml })
+}
 
 const errorBox = (error: string | undefined): string =>
   error ? `<div class="error">${escapeHtml(error)}</div>` : ""
 
 const tokenField = (settingsLocationPhrase: string): string => `<div class="field">
     <label class="label" for="token">MCP token</label>
-    <div class="token-input">
-      <input type="password" id="token" name="token" placeholder="MCP_AUTH_TOKEN" required autocomplete="off">
-      <button type="button" class="reveal" aria-label="Show or hide token" onclick="var tokenInput=document.getElementById('token');var hidden=tokenInput.type==='password';tokenInput.type=hidden?'text':'password';this.textContent=hidden?'Hide':'Show'">Show</button>
-    </div>
+    ${renderTokenInput("MCP_AUTH_TOKEN")}
     <div class="hint">The <code>MCP_AUTH_TOKEN</code> value from ${settingsLocationPhrase} — it proves this is your server.</div>
   </div>`
 

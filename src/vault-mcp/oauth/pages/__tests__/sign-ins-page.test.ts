@@ -10,8 +10,12 @@ import {
 
 type ListedSignIn = Parameters<typeof signedOutMessage>[0][number]
 
-const FORM = { formAction: "/oauth/sign-ins", pageId: "page-1" }
-const LIST = { ...FORM, memberNames: [], canAddMembers: true, showLocalAddressNote: false }
+const LIST = {
+  pageId: "page-1",
+  memberNames: [],
+  canAddMembers: true,
+  showLocalAddressNote: false,
+}
 
 /** 9:00 AM on March 1, 2026, in UTC. */
 const MARCH_FIRST = DateTime.fromISO("2026-03-01T09:00:00Z", { zone: "utc" })
@@ -67,11 +71,10 @@ const readForms = (html: string): Array<{ action: string | undefined; fields: st
 /** Matches a script on the page, capturing its code. */
 const SCRIPT_PATTERN = /<script>(.*?)<\/script>/gs
 
-/** Runs the page's scripts in page order, each with the globals made for its place on
- *  the page. */
-const runScripts = (html: string, createGlobals: (scriptIndex: number) => object): void => {
-  for (const { index, 1: code = "" } of html.matchAll(SCRIPT_PATTERN)) {
-    runInNewContext(code, createGlobals(index))
+/** Runs the page's scripts in page order. */
+const runScripts = (html: string, browserGlobals: object): void => {
+  for (const [, code = ""] of html.matchAll(SCRIPT_PATTERN)) {
+    runInNewContext(code, browserGlobals)
   }
 }
 
@@ -260,13 +263,12 @@ describe("the times on the list", () => {
       textContent: text,
     }))
 
-    runScripts(html, () => ({
+    runScripts(html, {
       Date: TokyoDate,
-      document: {
-        querySelector: () => new EventTarget(),
+      document: Object.assign(new EventTarget(), {
         querySelectorAll: (selector: string) => (selector === "time" ? times : []),
-      },
-    }))
+      }),
+    })
 
     expect(times.map(({ textContent }) => toPlainSpaces(textContent))).toEqual([
       "Mar 1, 6:00 PM",
@@ -276,42 +278,20 @@ describe("the times on the list", () => {
 })
 
 describe("a pressed button", () => {
-  /** Matches a form's ID. */
-  const FORM_ID_PATTERN = /^<form[^>]* id="([^"]+)"/
+  /** Matches a submit button with its pressed text, capturing that text and its own. */
+  const SUBMIT_BUTTON_PATTERN = /<button type="submit"[^>]* data-pressed="([^"]+)">([^<]*)</g
 
-  /** Matches a form's submit button, capturing its value and text. */
-  const SUBMIT_BUTTON_PATTERN = /<button type="submit"[^>]* value="([^"]+)"[^>]*>([^<]*)</
-
-  /** Loads the page, presses the button of each form and returns the buttons' texts. */
+  /** Loads the page, presses each submit button and returns the text it then shows. */
   const pressEveryButton = (html: string): string[] => {
-    const forms = [...html.matchAll(FORM_PATTERN)].map((formMatch) => {
-      const [formHtml] = formMatch
-      const [, value, textContent = ""] = SUBMIT_BUTTON_PATTERN.exec(formHtml) ?? []
-      return {
-        selectors: ["form", `#${FORM_ID_PATTERN.exec(formHtml)?.[1]}`],
-        endIndex: formMatch.index + formHtml.length,
-        button: { value, textContent },
-        element: Object.assign(new EventTarget(), {
-          classList: { add: vi.fn(), remove: vi.fn(), contains: () => false },
-        }),
-      }
-    })
-    // A script finds only the forms above it, as in a browser.
-    runScripts(html, (scriptIndex) => ({
-      document: {
-        querySelector: (selector: string) => {
-          const found = forms.find(({ selectors, endIndex }) => {
-            return endIndex <= scriptIndex && selectors.includes(selector)
-          })
-          return found?.element ?? null
-        },
+    return [...html.matchAll(SUBMIT_BUTTON_PATTERN)].map(([, pressed, textContent = ""]) => {
+      // Stands in for the document and for the form whose `submit` event reaches it.
+      const page = Object.assign(new EventTarget(), {
+        classList: { add: vi.fn(), remove: vi.fn(), contains: () => false },
         querySelectorAll: () => [],
-      },
-      setTimeout: vi.fn(),
-    }))
-
-    return forms.map(({ element, button }) => {
-      element.dispatchEvent(Object.assign(new Event("submit"), { submitter: button }))
+      })
+      runScripts(html, { document: page, setTimeout: vi.fn() })
+      const button = { dataset: { pressed }, textContent }
+      page.dispatchEvent(Object.assign(new Event("submit"), { submitter: button }))
       return button.textContent
     })
   }
@@ -319,7 +299,7 @@ describe("a pressed button", () => {
   it.each([
     {
       label: "the page before it is opened",
-      html: renderSignInsTokenPage({ formAction: "/oauth/sign-ins" }),
+      html: renderSignInsTokenPage(),
       pressedTexts: ["Opening…"],
     },
     {
@@ -358,7 +338,7 @@ describe("the page with a new secret", () => {
 
   const renderFor = (memberNames: ReadonlyArray<string> = []): string => {
     return renderNewSecretPage({
-      ...FORM,
+      pageId: "page-1",
       name: "maya",
       secret: "s3cret",
       mcpUrl: new URL("https://vault.example/mcp"),
@@ -406,13 +386,13 @@ describe("the page with a new secret", () => {
           previousElementSibling: { textContent: value },
         })
       })
-      runScripts(html, () => ({
+      runScripts(html, {
         document: {
           querySelectorAll: (selector: string) => (selector === "[data-copy]" ? buttons : []),
         },
         navigator: { clipboard },
         setTimeout: vi.fn(),
-      }))
+      })
       return buttons
     }
 
@@ -451,16 +431,12 @@ describe("the page with a new secret", () => {
 })
 
 describe("the page before it is opened", () => {
-  const TOKEN_PAGE = { formAction: "/oauth/sign-ins" }
-
   it("masks the token", () => {
-    expect(renderSignInsTokenPage(TOKEN_PAGE)).toContain(
-      '<input type="password" id="token" name="token"',
-    )
+    expect(renderSignInsTokenPage()).toContain('<input type="password" id="token" name="token"')
   })
 
   it("shows and hides the typed token at each press of the button beside it", () => {
-    const onclick = /onclick="([^"]+)"/.exec(renderSignInsTokenPage(TOKEN_PAGE))?.[1]
+    const onclick = /onclick="([^"]+)"/.exec(renderSignInsTokenPage())?.[1]
 
     if (!onclick) throw new Error("the page has no button to show the token")
     const tokenInput = { type: "password" }
@@ -480,13 +456,13 @@ describe("the page before it is opened", () => {
   })
 
   it("sends the typed token without scripts", () => {
-    expect(readForms(renderSignInsTokenPage(TOKEN_PAGE))).toEqual([
-      { action: "/oauth/sign-ins", fields: ["token", "action=open"] },
+    expect(readForms(renderSignInsTokenPage())).toEqual([
+      { action: "/oauth/sign-ins", fields: ["token"] },
     ])
   })
 
   it("shows markup in an error as text", () => {
-    const html = renderSignInsTokenPage({ ...TOKEN_PAGE, error: "<b>no</b>" })
+    const html = renderSignInsTokenPage("<b>no</b>")
 
     expect(html).toContain('role="status">&lt;b&gt;no&lt;/b&gt;</div>')
   })

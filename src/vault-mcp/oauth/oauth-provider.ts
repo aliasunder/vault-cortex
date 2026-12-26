@@ -32,6 +32,7 @@ import {
   type CodeExchangeRequest,
   type PendingSignIns,
 } from "./sign-ins/pending-sign-ins.js"
+import { safeEqual } from "../../auth.js"
 import type { Logger } from "../../logger.js"
 import { isGuessableToken, type MemberSecret } from "../config.js"
 
@@ -128,10 +129,7 @@ export const createOAuthProvider = ({
     resolveApprovedBy: signIns.getApprovedBy,
     exchangeRefreshToken: activeSignIns.exchangeRefreshToken,
     revokeToken: activeSignIns.revokeToken,
-    isServerToken: (submittedToken) => {
-      const match = memberApprovals.matchSubmittedToken(submittedToken)
-      return match.status === "matched" && match.approval.approver === "server_token"
-    },
+    isServerToken: (submittedToken) => safeEqual(submittedToken, authToken),
     serverTokenIsGuessable: isGuessableToken(authToken),
     memberNames: memberSecrets.map(({ name }) => name),
     listSignIns: activeSignIns.listSignIns,
