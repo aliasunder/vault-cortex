@@ -1451,7 +1451,9 @@ describe("extractFromBody against Obsidian 1.16.2", () => {
     },
   )
 
-  // The scan balances no brackets inside link text, so these answers differ.
+  // The first three answers differ because the scan balances no brackets inside
+  // link text. In the others, it steps over a `]` at which Obsidian stops
+  // reading the link.
   it.each([
     {
       construct: "an image inside an image's alt text",
@@ -1860,7 +1862,8 @@ describe("extractFromFrontmatter", () => {
     ).toEqual(["Note A"])
   })
 
-  // Obsidian 1.16.2 stores `a]b`, `a#b]c`, `a` and `x/[a] b.pdf` for these.
+  // In a property, Obsidian 1.16.2 stores `a]b`, `a#b]c`, `a` and `x/[a] b.pdf`
+  // for `[[a]b]]`, `[[a#b]c]]`, `[[a|b]c]]` and `[[x/[a] b.pdf]]`.
   it("extracts wikilinks whose parts hold a lone `]`", () => {
     const data = {
       target: "[[a]b]]",

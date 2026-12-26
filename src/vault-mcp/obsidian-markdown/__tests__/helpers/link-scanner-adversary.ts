@@ -28,7 +28,7 @@ const innerTitleMatches = (text: string, block: string): unknown[] => {
   })
 }
 
-/** Markdown destination families. Each one builds a line where a scan that
+/** Line-scan families. Each one builds a line where a scan that
  *  rereads text per attempt would cost quadratic time, with its exact
  *  matchLinksInLine output. */
 const markdownFamilies: Record<string, (size: number) => { text: string; expected: unknown }> = {
