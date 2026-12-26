@@ -516,6 +516,12 @@ Set `READONLY_MODE=true` in your `.env` to hide every tool that edits,
 creates, moves, or deletes notes or files. The memory folder is not auto-created.
 Connected clients can read and search but never edit.
 
+**Want one agent to only read while others write?** Set up a second install of
+the same vault, as [Run more than one vault](#run-more-than-one-vault)
+describes, with the same `VAULT_PATH` and `READONLY_MODE=true` in its `.env`.
+Connect that agent to the second install only. Each install has its own
+`MCP_AUTH_TOKEN`, so the second one's token doesn't open the first.
+
 Need finer control? `DISABLED_TOOLS` hides exactly the tools you name,
 comma-separated — e.g. `DISABLED_TOOLS=vault_delete_note,vault_move_note`
 keeps writes on but removes deleting and moving notes. Names match the Tool
@@ -723,6 +729,12 @@ Send each person their secret and `<PUBLIC_URL>/mcp` by copy and paste. They
 connect as the remote guide's
 [Connect your MCP client](../remote/#connect-your-mcp-client) says and paste
 the secret on the consent page.
+
+**Want to be able to sign out one lost device?** Give each of your own devices
+an entry too, such as `alex-laptop`, and sign in on it with that secret instead
+of your `MCP_AUTH_TOKEN`. Removing the entry then signs out only that device.
+This works for clients that sign in on the device itself, such as Claude Code.
+A claude.ai connector is one sign-in for every device on your Claude account.
 
 What the names do and don't do:
 

@@ -791,6 +791,13 @@ and `mirror-remote` (see [Configuration](#configuration)), even with
 `READONLY_MODE=false`. Nothing uploads in those modes, so Obsidian Sync could
 overwrite an agent's edits and keep no copy of them.
 
+**Want one agent to only read while others write?** Set up a second install of
+the same vault, as [Run more than one vault](#run-more-than-one-vault)
+describes, with its own volumes, the same `VAULT_NAME`, and
+`READONLY_MODE=true` in its `.env`. Connect that agent to the second install
+only. Each install has its own `MCP_AUTH_TOKEN`, so the second one's token
+doesn't open the first.
+
 Need finer control? `DISABLED_TOOLS` hides exactly the tools you name,
 comma-separated — e.g. `DISABLED_TOOLS=vault_delete_note,vault_move_note`
 keeps writes on but removes deleting and moving notes. Names match the Tool
@@ -1046,6 +1053,12 @@ Send each person their secret and `<PUBLIC_URL>/mcp` by copy and paste. The
 address must be an [`https` address](#https-access) for them to sign in. They
 connect as [Connect your MCP client](#connect-your-mcp-client) says and paste
 the secret on the consent page.
+
+**Want to be able to sign out one lost device?** Give each of your own devices
+an entry too, such as `alex-laptop`, and sign in on it with that secret instead
+of your `MCP_AUTH_TOKEN`. Removing the entry then signs out only that device.
+This works for clients that sign in on the device itself, such as Claude Code.
+A claude.ai connector is one sign-in for every device on your Claude account.
 
 What the names do and don't do:
 
