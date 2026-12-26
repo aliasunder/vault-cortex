@@ -39,11 +39,13 @@ import { atomicWriteFile, resolveStoredPath, vaultFs } from "./vault-filesystem.
  *  uses. */
 const NOTE_CONCURRENCY = 10
 
-/** The most notes or tags an error lists. */
+/** The most notes or tags an error lists, because a problem can be in every
+ *  note of a vault. */
 const MAX_LISTED_IN_ERROR = 10
 
-/** The JSON a rename returns. A dry run's counts and paths are of the notes it
- *  would write. */
+/** The JSON a rename returns. The counts and paths are of the notes written, or
+ *  on a dry run of the notes it would write. `renamed_tags` is worked out before
+ *  the first write. */
 type TagRenameResult = {
   dry_run?: true
   notes_changed: number
@@ -75,8 +77,9 @@ type TagMentionTests = {
 }
 
 const createTagMentionTests = (searchedTags: ReadonlyArray<string>): TagMentionTests => {
-  // foldTag gives `Σ` two forms, depending on the letter after it, so a name cut
-  // from its text can fold differently there. foldLinkText gives it one.
+  // foldTag gives `Σ` two forms, depending on the letter after it. A name cut
+  // from its text could then fold differently, and its note would be skipped with
+  // the old tag in it. foldLinkText gives `Σ` one form.
   const foldedTags = searchedTags.map(links.foldLinkText)
   return {
     // YAML can write a letter of a name as an escape (`"\u0061"`)
@@ -225,14 +228,17 @@ const changesTagName = (tag: string, rename: TagRename): boolean => {
   return (renameTagName(tag, rename) ?? tag) !== tag
 }
 
-/** The tags whose name changes. A spelling that is the new name already is left
- *  out before the distinct tags are listed, or it could stand for the others. */
+/** The tags whose name changes. A tag that already has the new spelling is left
+ *  out first: listDistinctTags keeps the first spelling it sees, so when only the
+ *  letter case changes, a `project` seen first would hide the `Project` that
+ *  changes. */
 const listRenamedTags = (
   allTags: ReadonlyArray<string>,
   rename: TagRename,
 ): TagRenameResult["renamed_tags"] => {
   const changingTags = allTags.filter((tag) => changesTagName(tag, rename))
   return listDistinctTags(changingTags).flatMap((tag) => {
+    // A changing tag always has a new name, so the check only narrows the type
     const newName = renameTagName(tag, rename)
     return newName ? [{ from: tag, to: newName }] : []
   })
@@ -258,7 +264,8 @@ const formatFailures = (failures: ReadonlyArray<NoteFailure>): string => {
 type RenamePlan = {
   changes: ReadonlyArray<NoteChange>
   renamedTags: TagRenameResult["renamed_tags"]
-  tagsInUse: ReadonlyArray<string>
+  /** The tags of every note that may hold a searched tag. */
+  tags: ReadonlyArray<string>
 }
 
 /** Reads every note and works out all changes, writing nothing. Throws when a
@@ -294,7 +301,7 @@ const planRename = async (context: RenameContext, logger: Logger): Promise<Renam
   return {
     changes: readNotes.flatMap(({ change }) => change ?? []),
     renamedTags: listRenamedTags(allTags, rename),
-    tagsInUse: listTagsInUse(allTags, rename),
+    tags: allTags,
   }
 }
 
@@ -338,9 +345,12 @@ const writeNoteChange = async (
   }
 }
 
-/** How to finish a rename that left some notes unwritten. The same call again is
- *  wrong when it would also change a tag this run already renamed: renaming
- *  `a/b` to `a` turns `a/b/b` into `a/b`, and a second run turns that into `a`. */
+/** How to finish a rename that left some notes unwritten.
+ *  - The same call again needs `merge`, because the notes already written now use
+ *    the new name.
+ *  - It is wrong when it would also change a tag this run already renamed:
+ *    renaming `a/b` to `a` turns `a/b/b` into `a/b`, and a second run turns that
+ *    into `a`. */
 const describeFinish = (plan: RenamePlan, rename: TagRename): string => {
   const wouldRenameTwice = plan.renamedTags.some(({ to }) => changesTagName(to, rename))
 
@@ -400,7 +410,7 @@ const renameTag = async (
   const mentionTests = createTagMentionTests(merge ? [from] : [from, to])
   const context: RenameContext = { vaultPath, rename, mentionTests, bodyTagParser }
   const plan = await planRename(context, logger)
-  const tagsInUse = merge ? [] : plan.tagsInUse
+  const tagsInUse = merge ? [] : listTagsInUse(plan.tags, rename)
 
   if (tagsInUse.length > 0 && !dryRun) {
     const hashedTags = tagsInUse.map((tag) => `#${tag}`)

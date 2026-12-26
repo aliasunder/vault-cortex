@@ -32,8 +32,8 @@ const collectTags = (root: ParsedNode): BodyTag[] => {
 
   // Both walks fill the arrays above in visiting order, so they mutate them
   const walk = (node: ParsedNode, insideFootnote: boolean): void => {
-    // The tag tokenizer always sets a non-empty value, and every eaten node has
-    // a position; the check narrows the optional fields
+    // The tag tokenizer always sets a non-empty value, and the parser gives every
+    // node a position, so the check only narrows the optional fields
     if (node.type === "tag" && node.value && node.position) {
       const name = stripOneTrailingSlash(node.value)
       const start = node.position.start.offset + 1

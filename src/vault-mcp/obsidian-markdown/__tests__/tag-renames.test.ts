@@ -214,6 +214,14 @@ describe("renameTagInNote in the tags property", () => {
     })
   })
 
+  it("leaves an entry with spaces around it as it is when it has the new letter case", () => {
+    const content = '---\ntags: [" project "]\n---\nText\n'
+
+    expect(
+      renameTagInNote({ content, bodyTags: [], rename: { from: "Project", to: "project" } }),
+    ).toEqual({ status: "renamed", content, occurrences: 0 })
+  })
+
   it("refuses a value with an explicit YAML tag", () => {
     expect(renameProjectToWork("---\ntags: !!seq [project]\n---\nbody\n")).toEqual({
       status: "refused",

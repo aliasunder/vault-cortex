@@ -1532,7 +1532,7 @@ Behavior:
 
 Errors:
 - no note has the tag — ${whenToolEnabledText("vault_list_tags", "check the name with vault_list_tags; ")}an earlier call that timed out may have renamed it
-- new tag name is already in use — nothing was written; to join the tags, or to finish a rename that stopped halfway, pass merge: true
+- new tag name is already in use — nothing was written; to join the tags, pass merge: true
 - invalid tag name, or invalid new tag name — the message states the rule
 - cannot move a tag inside itself — pass a new name that is not nested under the old one
 - tag rename aborted — nothing was written; the message says why for each note. Change the tag in those notes yourself, then call again with merge: true, or ask the vault's owner to fix a note that could not be read

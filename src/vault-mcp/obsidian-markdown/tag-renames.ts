@@ -1,5 +1,6 @@
 /** What renaming a tag changes in one note, by the rules Obsidian 1.16.2's Tags
- *  view follows. They were recorded from the running app, not read from it. */
+ *  view follows. They were recorded by running the app, never by reading its
+ *  code. */
 
 import { applyTextEdits } from "../../utils/apply-text-edits.js"
 import type { BodyTag } from "./body-tags.js"
@@ -21,7 +22,8 @@ const removeLeadingHash = (text: string): string => {
   return text.startsWith("#") ? text.slice(1) : text
 }
 
-/** Whether a tag is `parentTag` or nested under it, in any letter case. */
+/** Whether a tag is `parentTag` or nested under it, in any letter case.
+ *  NESTED_TAG_PREDICATE_SQL in search-helpers.ts is the same rule in SQL. */
 export const isSameOrNestedTag = (params: { tag: string; parentTag: string }): boolean => {
   const foldedTag = foldTag(params.tag)
   const foldedParentTag = foldTag(params.parentTag)
@@ -72,7 +74,7 @@ export const renameTagName = (tag: string, rename: TagRename): string | undefine
 
 /** An entry of a `tags` value with its tag renamed, or undefined when it is not
  *  text, not a tag, or another tag. A `#` before the name and a `/` after it
- *  stay. */
+ *  stay. Spaces around the entry are dropped. */
 const renameTagEntry = (entry: unknown, rename: TagRename): string | undefined => {
   if (typeof entry !== "string") return undefined
   const name = extractTagName(entry)
@@ -88,11 +90,13 @@ const renameTagEntry = (entry: unknown, rename: TagRename): string | undefined =
 }
 
 /** The text two entries of a list share when Obsidian keeps only one of them
- *  after a rename. A `/` at the end sets them apart. */
+ *  after a rename. It keeps both `work` and `work/`, though it reads them as one
+ *  tag, so a `/` at the end stays in this text. */
 const toDuplicateKey = (entry: string): string => foldTag(removeLeadingHash(entry.trim()))
 
-/** A `tags` list with its tags renamed. A renamed entry is left out when the list
- *  has that tag already. Duplicates the rename does not make stay. */
+/** A `tags` list with its tags renamed. A renamed entry is left out when the new
+ *  list already has that tag, from another entry or from an earlier renamed one.
+ *  Entries of other tags all stay, duplicates too. */
 const renameTagsInList = (entries: ReadonlyArray<unknown>, rename: TagRename): unknown[] => {
   const otherTextEntries = entries
     .filter((entry) => typeof entry === "string")
@@ -117,14 +121,17 @@ const renameTagsInList = (entries: ReadonlyArray<unknown>, rename: TagRename): u
   return newEntries
 }
 
-/** A `tags` value with its tags renamed, and how many of its entries changed. A
- *  value with no changed entry is returned as it is, duplicates too. */
+/** A `tags` value with its tags renamed, and how many of its entries changed,
+ *  with those left out as duplicates. A value with no changed entry is returned
+ *  as it is. */
 const renameTagsValue = (
   value: unknown,
   rename: TagRename,
 ): { value: unknown; occurrences: number } => {
+  // Spaces around an entry are no reason to write a note that has the new name
   const isChanged = (entry: unknown): boolean => {
-    return (renameTagEntry(entry, rename) ?? entry) !== entry
+    const renamedEntry = renameTagEntry(entry, rename)
+    return typeof entry === "string" && (renamedEntry ?? entry.trim()) !== entry.trim()
   }
 
   if (Array.isArray(value)) {
@@ -191,7 +198,7 @@ export const renameTagInNote = (params: {
   rename: TagRename
 }): NoteTagRename => {
   const { content, bodyTags, rename } = params
-  // The body is always the end of the note's text
+  // splitPropertiesBlock keeps the body's bytes, so the body ends `content`
   const { body } = splitPropertiesBlock(content)
   const rawTextBeforeBody = content.slice(0, content.length - body.length)
   const propertiesRename = renamePropertyTags({ content, rawTextBeforeBody, rename })
@@ -202,7 +209,8 @@ export const renameTagInNote = (params: {
     const newName = renameTagName(name, rename)
     return newName && newName !== name ? [{ name, start, newName }] : []
   })
-  // An edit at a wrong place would change other text and leave the tag
+  // A guard against a parser defect, which no known note has: an edit at a wrong
+  // place would change other text and leave the tag
   const everyTagIsAtItsPlace = changedTags.every(({ name, start }) => {
     return body.startsWith(`#${name}`, start - 1)
   })

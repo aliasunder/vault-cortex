@@ -507,9 +507,9 @@ const planMerge = ({ textBeforeBody, updates }: MergeParams): PlannedMerge => {
 
   if (changes.size === 0) return { kind: "in-place", textBeforeBody }
 
-  // With that line break, a text that keeps its trailing blank lines (`|+`)
-  // reads the same whether or not another property follows it, so the edited
-  // block can be compared with this reading
+  // Read again with the line break before the closer. A text that keeps its
+  // trailing blank lines (`|+`) then reads the same whether or not another
+  // property follows it, so the edited block can be compared with this reading.
   const fullBlockReading = readPropertiesBlock(blockLines)
 
   if (fullBlockReading.status !== "properties") throw fullBlockReading.error
@@ -591,9 +591,10 @@ export const mergePropertiesIntoBlock = (params: MergeParams): string => {
 
 /**
  * Merges like `mergePropertiesIntoBlock` into a note that has a properties
- * block, or returns undefined for a block it would write again whole. For an
- * edit of many notes at once, where nobody looks at each note for a lost comment
- * or a changed number.
+ * block, so `textBeforeBody` is never empty. Returns undefined for a block it
+ * would write again whole, and `""` when the merge removes the last property.
+ * For an edit of many notes at once, where nobody looks at each note for a lost
+ * comment or a changed number.
  */
 export const mergePropertiesInPlace = (params: MergeParams): string | undefined => {
   const plan = planMerge(params)

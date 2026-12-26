@@ -9,12 +9,14 @@ import type { WorkerStop } from "../../utils/restartable-worker.js"
 import { siblingModuleUrl } from "../../utils/sibling-module-url.js"
 
 /** How one note's body-tag parse ended.
- *  - "parsed" carries the tags and where each one is; "no-candidate",
- *    "over-limit" and "failed" index the note with none.
+ *  - "parsed" carries the tags and where each one is.
+ *  - "no-candidate": the body cannot hold a tag.
+ *  - "over-limit" and "failed": the body could not be parsed. The index stores
+ *    the note with no body tags.
  *  - "unavailable" (the worker could not start) and "closed" (the server is
  *    shutting down) say nothing about the note, so the index keeps its stored tags.
- *  - "dropped" comes only with a newer event for the note, whose own read or
- *    removal replaces it. */
+ *  - "dropped": the caller's `signal` was aborted. Only the index passes one, for
+ *    a newer event for the note, whose own read or removal replaces this one. */
 export type BodyTagParseResult =
   | { outcome: "parsed"; tags: BodyTag[] }
   | { outcome: "no-candidate" }
@@ -32,8 +34,8 @@ export type BodyTagParser = {
   close: () => Promise<void>
 }
 
-/** The server's limit on one note's body-tag parse, before the note is indexed
- *  without body tags. Normal notes parse in about a millisecond, so only a
+/** The server's limit on one note's body-tag parse, which then ends as
+ *  "over-limit". Normal notes parse in about a millisecond, so only a
  *  pathological note reaches it, and each such note delays the notes queued
  *  behind it by at most this. */
 export const BODY_TAG_PARSE_TIMEOUT_MS = 2_000
@@ -157,7 +159,7 @@ export const createBodyTagParser = (params: { timeoutMs: number }): BodyTagParse
   }
 
   /** The result a finished job gives its note. Logs each end that leaves the
-   *  note without body tags. */
+   *  note's body tags unread. */
   const toParseResult = (job: ParseJob, jobEnd: JobEnd): BodyTagParseResult => {
     const { notePath: path, logger } = job
 

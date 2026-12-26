@@ -1,8 +1,8 @@
 /**
  * Worker-thread entry that runs `locateBodyTags` off the main thread.
- * `body-tag-parser.ts` starts it and owns its protocol: the worker posts
- * `{ kind: "ready" }` once loaded, then answers each `{ requestId, body }`
- * with the tags or the parser's error message.
+ * `body-tag-parser.ts` starts it through `restartable-worker.ts`, which waits
+ * for the `{ kind: "ready" }` the worker posts once loaded. The worker then
+ * answers each `{ requestId, body }` with the tags or the parser's error message.
  */
 import { parentPort } from "node:worker_threads"
 import { locateBodyTags } from "../obsidian-markdown/body-tags.js"
