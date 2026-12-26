@@ -73,3 +73,19 @@ const tagNameOf = (entry: string): string => {
  */
 export const parseFrontmatterTags = (frontmatter: Record<string, unknown>): string[] =>
   textEntriesOf(findTagsValue(frontmatter)).map(tagNameOf).filter(isObsidianTagName)
+
+/** Whether one entry of a `tags` value is something `parseFrontmatterTags`
+ *  drops and a caller could lose. Null, empty text and a lone `#` or `/` name
+ *  nothing, so they do not count. */
+const isRefusedTagEntry = (entry: unknown): boolean => {
+  if (entry === null) return false
+  if (typeof entry !== "string") return true
+
+  const tagName = tagNameOf(entry.trim())
+  return tagName !== "" && !isObsidianTagName(tagName)
+}
+
+/** Whether `parseFrontmatterTags` leaves out an entry of this `tags` value. An
+ *  entry that only loses its spaces, `#` or trailing `/` is not left out. */
+export const hasRefusedTagEntry = (value: unknown): boolean =>
+  Array.isArray(value) ? value.some(isRefusedTagEntry) : isRefusedTagEntry(value)

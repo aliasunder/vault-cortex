@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { isObsidianTagName, isTagsKey, parseFrontmatterTags } from "../tags.js"
+import { hasRefusedTagEntry, isObsidianTagName, isTagsKey, parseFrontmatterTags } from "../tags.js"
 
 describe("isTagsKey", () => {
   it.each(["tags", "Tags", "TAGS"])("accepts %s", (key) => {
@@ -113,5 +113,41 @@ describe("parseFrontmatterTags", () => {
 
   it("reads no tag when the note has no tags key", () => {
     expect(parseFrontmatterTags({ title: "No tags" })).toEqual([])
+  })
+})
+
+describe("hasRefusedTagEntry", () => {
+  it.each([
+    { label: "a text value with a refused character", value: "g&g" },
+    { label: "a comma-joined text value", value: "alpha, beta" },
+    { label: "a digits-only text value", value: "2024" },
+    { label: "a number", value: 2024 },
+    { label: "a mapping", value: { project: true } },
+    { label: "a refused name after accepted ones", value: ["rules", "#combat", "g&g"] },
+    { label: "digits before a trailing slash", value: ["2024/"] },
+    { label: "a zero in a list", value: [0] },
+    { label: "true in a list", value: [true] },
+    { label: "false in a list", value: [false] },
+    // How YAML reads an unquoted `tags: [[wiki]]`
+    { label: "a nested list", value: [["wiki"]] },
+  ])("is true for $label", ({ value }) => {
+    expect(hasRefusedTagEntry(value)).toBe(true)
+  })
+
+  it.each([
+    { label: "an accepted text value", value: "rules" },
+    {
+      label: "entries that only lose spaces, a # or a /",
+      value: ["#rules", "nested/", " padded "],
+    },
+    { label: "null", value: null },
+    { label: "an empty list", value: [] },
+    { label: "an empty bullet", value: ["rules", null] },
+    { label: "empty text", value: "" },
+    { label: "only spaces", value: [" "] },
+    { label: "a lone #", value: ["#"] },
+    { label: "a lone /", value: ["/"] },
+  ])("is false for $label", ({ value }) => {
+    expect(hasRefusedTagEntry(value)).toBe(false)
   })
 })
