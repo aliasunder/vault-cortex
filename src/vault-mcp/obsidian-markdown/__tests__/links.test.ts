@@ -1435,16 +1435,13 @@ describe("link extraction memory", () => {
 describe("link name fold memory", () => {
   const LINE_LENGTH = 10_000_000
 
-  /** The fold holds at most a lowercased copy, a buffer and the folded copy,
-   *  two bytes per character each, because Greek letters take two. Composing
-   *  the marks holds two copies: the joined pieces and the result. Whether
-   *  toLowerCase copies a line that is already lowercase depends on the Node
-   *  release, so every line shares one bound. */
-  const BYTES_PER_CHARACTER = 8
-
-  /** Room for what the worker allocates beside those copies: twice the 0.9 MB
-   *  measured on a CI runner. One more copy of the line would take 20 MB. */
-  const OTHER_ALLOCATIONS_BYTES = 2_000_000
+  /** The limit lies between two measured peaks, because how many dead copies
+   *  of the line V8 still holds at the peak varies from run to run:
+   *  - the fold's own copies, two bytes per character each, reach 9 bytes per
+   *    character on a loaded CI runner;
+   *  - a fold that keeps a string per "ς", or every run of marks at once,
+   *    takes at least 13. */
+  const BYTES_PER_CHARACTER = 11
 
   const foldCases = [
     { shape: "final-sigmas", text: "final sigmas" },
@@ -1453,12 +1450,12 @@ describe("link name fold memory", () => {
   ] as const
 
   it.each(foldCases)(
-    "grows the heap at most about 8 bytes per character lowercasing a 10,000,000-character line of $text",
+    "grows the heap less than 11 bytes per character lowercasing a 10,000,000-character line of $text",
     async ({ shape }) => {
       const { peakGrowth, resultLength } = await measureHeapGrowth(shape)
 
       expect(resultLength).toBe(LINE_LENGTH)
-      expect(peakGrowth).toBeLessThan(BYTES_PER_CHARACTER * LINE_LENGTH + OTHER_ALLOCATIONS_BYTES)
+      expect(peakGrowth).toBeLessThan(BYTES_PER_CHARACTER * LINE_LENGTH)
     },
     60_000,
   )
