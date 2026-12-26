@@ -120,7 +120,7 @@ type LinkMatch = {
  *  - [targetStart, targetEnd) covers its target as written, without any
  *    `#heading` or `|alias`. In a wikilink it keeps the spaces around the
  *    target and the backslash of an escaped `\|`;
- *  - storedTarget is the target as Obsidian stores it. */
+ *  - storedTarget is the target as Obsidian stores it, never empty. */
 type LinkSpan = {
   start: number
   end: number
@@ -1331,10 +1331,6 @@ const isWithinLinkTargetLimit = (target: string): boolean => {
   return !segments.slice(leadingParentCount).includes("..")
 }
 
-const isExtractableTarget = (target: string): boolean => {
-  return target.length > 0 && isWithinLinkTargetLimit(target)
-}
-
 // ── Extraction ──────────────────────────────────────────────────
 
 /** Extracts the link targets the index stores for a note body, skipping links
@@ -1344,7 +1340,7 @@ const isExtractableTarget = (target: string): boolean => {
 const extractFromBody = (content: string): string[] => {
   const targets = new Set<string>()
   const addTarget = ({ storedTarget }: LinkSpan): void => {
-    if (isExtractableTarget(storedTarget)) targets.add(storedTarget)
+    if (isWithinLinkTargetLimit(storedTarget)) targets.add(storedTarget)
   }
 
   for (const { text, inCode } of classifyLines(content)) {
@@ -1378,7 +1374,7 @@ const extractFromFrontmatter = (data: Record<string, unknown>): string[] => {
   const collectWikilinksFrom = (frontmatterValue: unknown): void => {
     if (typeof frontmatterValue === "string") {
       scanPropertyWikilinks(frontmatterValue, ({ storedTarget }) => {
-        if (isExtractableTarget(storedTarget)) targets.add(storedTarget)
+        if (isWithinLinkTargetLimit(storedTarget)) targets.add(storedTarget)
       })
       return
     }

@@ -1638,7 +1638,7 @@ describe("link extraction memory", () => {
   const LINE_LENGTH = 10_000_000
 
   /** The masked copies of the line cost a few bytes per character; holding each
-   *  link found on the line until its end would cost about 60. */
+   *  link found on the line until its end would cost about 24. */
   const BYTES_PER_CHARACTER = 8
 
   // Each case's line yields `targets` distinct targets.

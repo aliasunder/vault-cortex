@@ -490,7 +490,8 @@ type LinkMatch = ReturnType<typeof links.matchLinksInLine>[number]
 /** Takes a raw link target (with its grammar) and
  *  returns its replacement, or null to leave the link unchanged. readsBack
  *  says whether a spelling, written into the link's own text, reads back as
- *  that spelling. Created by binding rewriteTarget to a context. */
+ *  that spelling. A move binds rewriteTarget to a context; its scan for notes
+ *  passes one that records each target and changes nothing (extractLinks). */
 type RewriteLink = (params: RewriteLinkParams) => string | null
 
 type RewriteLinkParams = {
