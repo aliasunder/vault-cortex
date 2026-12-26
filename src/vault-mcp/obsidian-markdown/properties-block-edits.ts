@@ -473,36 +473,20 @@ const readDataWithAllDigits = (blockLines: string): Record<string, unknown> => {
   return Object.fromEntries(Object.entries(document.toJS() ?? {}))
 }
 
-/**
- * Merges `updates` into the block in the text before a note's body, as
- * `splitNoteKeepingBlock` returns it, and returns that text for
- * `joinNoteKeepingBlock`. A null removes the property. The lines of every
- * property the merge does not change stay as written. An update of `tags` or
- * `aliases` changes the note's own key for it in any letter case
- * (renameUpdateToNoteKey). Every other name is matched exactly.
- *
- * Throws `UnsupportedPropertiesBlockError` for a block that is not valid YAML
- * or not key-value properties, when the merge would replace a value that has an
- * explicit YAML tag, and for an unclear update of a property the note spells in
- * two ways (assertSpellingIsClear).
- *
- * A few blocks cannot be edited in their text. Those are written again from
- * their merged values, which loses their comments and number forms (`007`
- * becomes `7`), and a tag on any property they keep is refused. Examples are a
- * block where:
- * - the properties are in braces and are not JSON (`{id: 007}`);
- * - another property uses the anchor of a removed one;
- * - a changed property's name is an alias, a list or a mapping (`*a : 1`);
- * - a changed property has no colon (`? key`).
- */
-export const mergePropertiesIntoBlock = (params: {
+/** A merge that is worked out: the edited text, or what a rewrite of the whole
+ *  block needs when no edit of the changed properties' own lines would do. */
+type PlannedMerge =
+  | { kind: "in-place"; textBeforeBody: string }
+  | { kind: "whole-block"; blockLines: string; document: Document; changes: PropertyChanges }
+
+type MergeParams = {
   textBeforeBody: string
   updates: Properties
-}): string => {
-  const { textBeforeBody, updates } = params
+}
 
-  if (!textBeforeBody) return serializePropertiesBlock(mergeFrontmatter({}, updates))
-
+/** Works out a merge into a note that has a properties block. It throws as
+ *  mergePropertiesIntoBlock says. */
+const planMerge = ({ textBeforeBody, updates }: MergeParams): PlannedMerge => {
   const { blockLines, closer } = splitTextBeforeBody(textBeforeBody)
 
   // Read without the line break before the closer, as every read splits it, so
@@ -521,7 +505,7 @@ export const mergePropertiesIntoBlock = (params: {
   }, updates)
   const changes = findPropertyChanges({ currentData, updates: renamedUpdates })
 
-  if (changes.size === 0) return textBeforeBody
+  if (changes.size === 0) return { kind: "in-place", textBeforeBody }
 
   // With that line break, a text that keeps its trailing blank lines (`|+`)
   // reads the same whether or not another property follows it, so the edited
@@ -532,10 +516,6 @@ export const mergePropertiesIntoBlock = (params: {
   const { document } = fullBlockReading
   const map = isMap(document.contents) ? document.contents : undefined
 
-  const isRemoved = (pair: Pair): boolean => {
-    const name = findPropertyName(pair)
-    return name !== undefined && changes.get(name) === null
-  }
   const isReplaced = (pair: Pair): boolean => {
     const name = findPropertyName(pair)
     return name !== undefined && changes.has(name) && changes.get(name) !== null
@@ -552,20 +532,70 @@ export const mergePropertiesIntoBlock = (params: {
       ? undefined
       : findEditThatReadsBack({ blockLines: linesToEdit, changes, mergedData })
 
-  if (editedLines === undefined) {
-    // A removed property is not written again, so its own tag is no reason to
-    // refuse. Removing it is also the repair that a refused tag asks for.
-    if (map) map.items = map.items.filter((pair) => !isRemoved(pair))
-    assertNoExplicitTag(document)
-
-    return serializePropertiesBlock(
-      mergeFrontmatter(readDataWithAllDigits(blockLines), Object.fromEntries(changes)),
-    )
-  }
+  if (editedLines === undefined) return { kind: "whole-block", blockLines, document, changes }
 
   // Removing the last property leaves no block, unless a comment is left in it
-  if (!editedLines.trim()) return ""
-  return `${FENCE}${editedLines}${closer}`
+  const editedText = editedLines.trim() ? `${FENCE}${editedLines}${closer}` : ""
+  return { kind: "in-place", textBeforeBody: editedText }
+}
+
+/** Writes a block again from its merged values. */
+const rewriteWholeBlock = (plan: Extract<PlannedMerge, { kind: "whole-block" }>): string => {
+  const { blockLines, document, changes } = plan
+  const map = isMap(document.contents) ? document.contents : undefined
+  const isRemoved = (pair: Pair): boolean => {
+    const name = findPropertyName(pair)
+    return name !== undefined && changes.get(name) === null
+  }
+
+  // A removed property is not written again, so its own tag is no reason to
+  // refuse. Removing it is also the repair that a refused tag asks for.
+  if (map) map.items = map.items.filter((pair) => !isRemoved(pair))
+  assertNoExplicitTag(document)
+
+  return serializePropertiesBlock(
+    mergeFrontmatter(readDataWithAllDigits(blockLines), Object.fromEntries(changes)),
+  )
+}
+
+/**
+ * Merges `updates` into the block in the text before a note's body, as
+ * `splitNoteKeepingBlock` returns it, and returns that text for
+ * `joinNoteKeepingBlock`. A null removes the property. The lines of every
+ * property the merge does not change stay as written. An update of `tags` or
+ * `aliases` changes the note's own key for it in any letter case
+ * (renameUpdateToNoteKey). Every other name is matched exactly.
+ *
+ * Throws `UnsupportedPropertiesBlockError` for a block that is not valid YAML
+ * or not key-value properties, when the merge would replace a value that has an
+ * explicit YAML tag, and for an unclear update of a property the note spells in
+ * two ways (assertSpellingIsClear).
+ *
+ * A few blocks cannot be edited in their text. Those are written again from
+ * their merged values, which loses their comments and number forms (`007`
+ * becomes `7`), and a tag on any property they keep is refused. Examples are a
+ * block where:
+ * - the properties are in braces and are not JSON (`{id: 007}`);
+ * - another property uses the anchor of a removed or replaced one;
+ * - a changed property's name is an alias, a list or a mapping (`*a : 1`);
+ * - a changed property has no colon (`? key`).
+ */
+export const mergePropertiesIntoBlock = (params: MergeParams): string => {
+  if (!params.textBeforeBody) return serializePropertiesBlock(mergeFrontmatter({}, params.updates))
+
+  const plan = planMerge(params)
+  return plan.kind === "in-place" ? plan.textBeforeBody : rewriteWholeBlock(plan)
+}
+
+/**
+ * Merges like `mergePropertiesIntoBlock` into a note that has a properties
+ * block, or returns undefined for a block it would write again whole. For an
+ * edit of many notes at once, where nobody looks at each note for a lost comment
+ * or a changed number.
+ */
+export const mergePropertiesInPlace = (params: MergeParams): string | undefined => {
+  const plan = planMerge(params)
+  return plan.kind === "in-place" ? plan.textBeforeBody : undefined
 }
 
 // ── Rewriting text values ───────────────────────────────────────

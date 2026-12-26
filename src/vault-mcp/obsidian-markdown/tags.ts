@@ -54,7 +54,7 @@ const listTagEntries = (value: unknown): ReadonlyArray<unknown> =>
 
 /** The tag name an entry carries: trimmed, then one leading `#` and one trailing
  *  `/` removed, as Obsidian removes them before testing the name. */
-const extractTagName = (entry: string): string => {
+export const extractTagName = (entry: string): string => {
   const trimmedEntry = entry.trim()
   const withoutHash = trimmedEntry.startsWith("#") ? trimmedEntry.slice(1) : trimmedEntry
   return withoutHash.endsWith("/") ? withoutHash.slice(0, -1) : withoutHash
