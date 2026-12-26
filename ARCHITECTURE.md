@@ -1085,8 +1085,8 @@ the sign-ins, ends the ones the owner picks, and makes a member secret:
   more stores a fingerprint of that value. The list leaves out a refresh token
   with an earlier value's fingerprint, because it can never renew.
 - **A registration from before v1.7.0** can hold several sign-ins. It is one entry
-  on the list, and ending it there ends them all. A client that signs out ends
-  only its own.
+  on the list, and ending it there ends them all. A client that signs out removes
+  only its own refresh token, unless it was the last one.
 
 **Ending a sign-in** happens when its client signs out or asks for a wider scope,
 the owner ends it, a used refresh token is replayed, or the member who approved it
@@ -1116,8 +1116,9 @@ Expired rows are removed two ways:
 - **The OAuth endpoints** (`/token`, `/register`, `/authorize`, `/revoke`,
   `/oauth/decide`) each allow 5 requests a minute.
 - **The setup page** has a limiter of its own, also 5 a minute.
-- **The sign-ins page** counts only wrong tokens, 5 a minute, and lets the owner
-  past the limit unless `MCP_AUTH_TOKEN` is under 32 characters.
+- **The sign-ins page** counts wrong tokens and posts from a page that has
+  closed, 5 a minute, and lets the owner past the limit unless `MCP_AUTH_TOKEN`
+  is under 32 characters.
 
 A page on another site sends its requests from the address of the person who
 has it open, so it gets only a share of that person's limit:

@@ -335,7 +335,13 @@ describe("signing apps out from the page", () => {
 
     const page = await readPage(await post(signOutLaptop))
 
-    expect(page).toMatchObject({ status: 200, message: "Already signed out." })
+    expect(page).toEqual({
+      status: 200,
+      asksForToken: false,
+      message: "Already signed out.",
+      apps: [{ id: findSignInId("Phone App"), name: "Phone App" }],
+      pageId,
+    })
   })
 
   it("signs nothing out for an ID that opened no page", async () => {
@@ -474,7 +480,13 @@ describe("requests the page refuses by where they come from", () => {
       headers: { "sec-fetch-site": "cross-site", "sec-fetch-dest": "document" },
     })
 
-    expect(await readPage(response)).toMatchObject({ status: 200, asksForToken: true })
+    expect(await readPage(response)).toEqual({
+      status: 200,
+      asksForToken: true,
+      message: undefined,
+      apps: [],
+      pageId: undefined,
+    })
   })
 })
 
