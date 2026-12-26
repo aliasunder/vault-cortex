@@ -47,6 +47,8 @@ type DailyNotesFolderSetting =
 type DailyNotesFileSettings = {
   folderSetting: DailyNotesFolderSetting
   format: string
+  /** The vault-relative path of the daily template, or null when none is set. */
+  templatePath: string | null
 }
 
 /** Per-field settings from the DAILY_NOTES_FOLDER / DAILY_NOTES_FORMAT env
@@ -77,6 +79,18 @@ const DEFAULT_DAILY_NOTES_FORMAT = "YYYY-MM-DD"
 const FALLBACK_FILE_SETTINGS: DailyNotesFileSettings = {
   folderSetting: { kind: "no-file" },
   format: DEFAULT_DAILY_NOTES_FORMAT,
+  templatePath: null,
+}
+
+/** Obsidian saves the daily template's path with or without ".md", and reads
+ *  both. Null when no template is set. */
+const parseTemplateSetting = (templateSetting: unknown): string | null => {
+  if (typeof templateSetting !== "string") return null
+
+  const templatePath = normalizePathSetting(templateSetting)
+
+  if (!templatePath) return null
+  return templatePath.endsWith(".md") ? templatePath : `${templatePath}.md`
 }
 
 /** Reads and parses .obsidian/daily-notes.json. A missing file gives the
@@ -107,6 +121,7 @@ const readDailyNotesFile = async (vaultPath: string): Promise<DailyNotesFileSett
         typeof settings.format === "string" && settings.format.length > 0
           ? settings.format
           : DEFAULT_DAILY_NOTES_FORMAT,
+      templatePath: parseTemplateSetting(settings.template),
     }
   } catch (error) {
     // No file, or no .obsidian/ folder at all: on a fresh remote deploy the
@@ -309,14 +324,38 @@ export const getDailyNotePath = async (
   return config.folder ? `${config.folder}/${filename}.md` : `${filename}.md`
 }
 
-type DailyNoteResult = {
-  path: string
-  content: string | null
-  exists: boolean
+/** The title Obsidian gives a daily note made from the daily template: the
+ *  note's path below the daily notes folder, so a format with folders keeps
+ *  them ("2026/05/2026-05-13"). Null for any other note or template. Both
+ *  paths are canonical, as resolveVaultRelativePath returns them. */
+export const findDailyNoteTitle = async (
+  params: {
+    vaultPath: string
+    notePath: string
+    templatePath: string
+    envSettings: DailyNotesEnvSettings
+  },
+  logger: Logger,
+): Promise<string | null> => {
+  const { vaultPath, notePath, templatePath, envSettings } = params
+  const dailySettings = await readDailyNotesFileOrFallback(vaultPath, logger)
+
+  if (templatePath !== dailySettings.templatePath) return null
+
+  const { folder } = await readDailyNotesConfig({ vaultPath, envSettings }, logger)
+  const folderPrefix = folder ? `${folder}/` : ""
+
+  if (!notePath.startsWith(folderPrefix)) return null
+  return notePath.slice(folderPrefix.length, -".md".length)
 }
 
-/** Reads a daily note by date. Returns the resolved path, content
- *  (if the note exists), and an exists flag. */
+export type DailyNoteResult =
+  | { path: string; content: string; exists: true }
+  /** `template` is the vault's daily template, when one is set. */
+  | { path: string; content: null; exists: false; template?: string }
+
+/** Reads a daily note by date. When the note does not exist, the result names
+ *  the template Obsidian would create it from. */
 export const getDailyNote = async (
   params: {
     vaultPath: string
@@ -341,6 +380,14 @@ export const getDailyNote = async (
     if (!(error instanceof NoteNotFoundError)) throw error
 
     logger.info("daily note not found", { path })
-    return { path, content: null, exists: false }
+    // The DAILY_NOTES_* settings have none for the template, so the file is
+    // read for it even when both are set.
+    const { templatePath } = await readDailyNotesFileOrFallback(params.vaultPath, logger)
+    return {
+      path,
+      content: null,
+      exists: false,
+      ...(templatePath && { template: templatePath }),
+    }
   }
 }

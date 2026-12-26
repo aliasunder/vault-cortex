@@ -8,6 +8,7 @@ import {
   TRASH_NAME_SUFFIX_LIMIT,
 } from "../../vault-operations/vault-filesystem.js"
 import { mover } from "../../vault-operations/mover.js"
+import { noteTemplates } from "../../vault-operations/note-templates.js"
 import { resolveDeleteOptions } from "../../vault-operations/delete-options.js"
 import { vaultPatcher } from "../../vault-operations/vault-patcher.js"
 import type { DisplacedLeadingContent } from "../../vault-operations/vault-patcher.js"
@@ -523,6 +524,11 @@ Returns: JSON array of every matching vault-relative path (e.g. ["Notes/idea.md"
     approvedBy,
   })
 
+  const dailyNotesEnvSettings = {
+    folder: config.dailyNotesFolder,
+    format: config.dailyNotesFormat,
+  }
+
   registerTool(
     TOOL_NAMES.VAULT_WRITE_NOTE,
     {
@@ -531,15 +537,19 @@ Returns: JSON array of every matching vault-relative path (e.g. ["Notes/idea.md"
 
 Example: vault_write_note({ path: "Projects/notes.md", body: "# Notes\\n\\nProject notes here.", properties: { tags: ["project"], type: "project" } })
 Example: vault_write_note({ path: "Projects/notes.md", body: "Updated content.", overwrite: true })
+Example: vault_write_note({ path: "Meetings/Kickoff.md", template: "Templates/Meeting.md", body: "" })
 
 When to use: Creating a new note, or replacing a whole note's body.${writeNoteAlternativeLines}
 
 Behavior:
 - Properties merge with any existing properties when overwriting (new keys added, matching keys overwritten, keys set to null removed, unmentioned keys preserved); overwriting without properties keeps the properties block.
-- A new note leaves out keys set to null.${describeAuthorPropertyBehavior(config)}
+- A new note leaves out keys set to null.
+- With template, the new note is that note's text with Obsidian's {{title}}, {{date}} and {{time}} filled in (now, in the server's timezone), properties merged in and body below. Templater commands (<% %>) stay as written.${describeAuthorPropertyBehavior(config)}
 
 Errors:
-- note already exists — set overwrite: true to replace it
+- note already exists — set overwrite: true to replace it; with template, add to the existing note instead
+- template not found — the message names the vault's template folder, if one is set
+- template cannot start a note — write the note with body and properties instead
 - path must end in .md — add the extension to a note's path${whenToolEnabledText("vault_write_file", "; write other files (.canvas, .base, .json) with vault_write_file")}
 - cannot write note, that path is not a file — a folder or a broken symlink has this name; choose another path
 ${PATH_SAFETY_ERROR_ENTRY}
@@ -562,7 +572,7 @@ Returns: "Wrote <path>".`,
         body: z
           .string()
           .describe(
-            "Markdown body content — do not include a properties block (the --- lines); use the properties parameter instead.",
+            'Markdown body content, "" for none — do not include a properties block (the --- lines); use the properties parameter instead.',
           ),
         properties: z
           .record(z.string().min(1), z.unknown())
@@ -573,30 +583,33 @@ Returns: "Wrote <path>".`,
           .optional()
           .default(false)
           .describe("Allow overwriting an existing note (default: false)."),
+        template: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            'Vault-relative path of the note to start a new note from (e.g. "Templates/Meeting.md").',
+          ),
       },
     },
-    async ({ path, body, properties, overwrite }, reqLogger) => {
+    async ({ path, body, properties, overwrite, template }, reqLogger) => {
       reqLogger.info("tool_call", {
         path,
         hasProperties: Boolean(properties),
         overwrite,
+        template,
       })
       return safeHandler(
         reqLogger,
         () => {
           const { windowsBindMount } = config
-          return vaultFs.writeNote(
-            {
-              vaultPath,
-              path,
-              body,
-              properties,
-              newNoteProperties,
-              overwrite,
-              windowsBindMount,
-            },
-            reqLogger,
-          )
+          const note = { vaultPath, path, body, properties, newNoteProperties, windowsBindMount }
+
+          // overwrite stays out: a template only starts a new note
+          if (template) {
+            return noteTemplates.createNote({ ...note, template, dailyNotesEnvSettings }, reqLogger)
+          }
+          return vaultFs.writeNote({ ...note, overwrite }, reqLogger)
         },
         ({ advisories }) => {
           reqLogger.info("tool_result", { outcome: "written" })

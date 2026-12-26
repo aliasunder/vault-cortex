@@ -14,6 +14,7 @@ import {
   getDailyNote,
   readDailyNotesConfig,
 } from "../../vault-operations/daily-notes.js"
+import type { DailyNoteResult } from "../../vault-operations/daily-notes.js"
 import { describeErrorForLog } from "../../../utils/describe-error.js"
 import type { OutgoingLinkEntry, TaskEntry } from "../../search/search-index.js"
 import {
@@ -53,7 +54,7 @@ const formatOutgoingLink = (link: OutgoingLinkEntry): string => {
 /** The review's first line: the note under review, or how to create the
  *  missing one. */
 const describeDailyNoteLead = (params: {
-  dailyNote: { path: string; exists: boolean }
+  dailyNote: DailyNoteResult
   canWriteNotes: boolean
 }): string => {
   const { dailyNote, canWriteNotes } = params
@@ -63,7 +64,9 @@ const describeDailyNoteLead = (params: {
   const missingNoteSentence = `No daily note found at \`${dailyNote.path}\`.`
 
   if (!canWriteNotes) return missingNoteSentence
-  return `${missingNoteSentence} If you'd like one, create it at that path with vault_write_note.`
+
+  const templateClause = dailyNote.template ? `, from the template \`${dailyNote.template}\`` : ""
+  return `${missingNoteSentence} If you'd like one, create it at that path with vault_write_note${templateClause}.`
 }
 
 /** Assembles the outgoing links section with a broken-link summary. */

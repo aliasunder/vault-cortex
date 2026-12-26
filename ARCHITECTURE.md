@@ -206,7 +206,7 @@ Two more rules hold around the predicate chain:
 | Tool                      | Input                                                                                                              | Annotation       |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------- |
 | `vault_read_note`         | `path, properties_only?, outline?, heading_depth?, heading_prefix?, heading?, heading_level?, start_line?, limit?` | readOnlyHint     |
-| `vault_write_note`        | `path, body, properties?, overwrite?`                                                                              | destructiveHint  |
+| `vault_write_note`        | `path, body, properties?, overwrite?, template?`                                                                   | destructiveHint  |
 | `vault_patch_note`        | `path, operation, content, heading?, heading_level?, include_children?`                                            | destructiveHint  |
 | `vault_replace_in_note`   | `path, old_text, new_text, replace_all_occurrences?`                                                               | destructiveHint  |
 | `vault_delete_span`       | `path, start_anchor, end_anchor?, first_match?`                                                                    | destructiveHint  |
@@ -253,6 +253,14 @@ Every tool handles a note's properties block by the same rules, so a write never
 - **Refusals** carry the server's own message, with the YAML parser's line and column when it reports a position, plus the repair steps for that kind of refusal (`describeToolErrorRemedy` in `mcp-core/tools/tool-helpers.ts`). When those steps need a tool the server does not serve, the refusal points at Obsidian instead. `vault_update_properties` with `replace: true` writes the whole block without parsing the old one, so it repairs any block a merge refuses. The old block's comments are lost.
 
 Unlike a read that parses the block, such as `vault_read_note` with `properties_only`, the search index accepts a block that is not valid YAML: it reads the note as its body with no properties, as Obsidian's metadata cache does. The note stays in search, tasks and the link graph, titled by its file name; the tags and links in its properties are not indexed, and a warning in the server log names the note as needing repair.
+
+`vault_write_note` with `template` starts a new note from a template note (`vault-operations/note-templates.ts`):
+
+- **Placeholders:** `{{title}}`, `{{date}}` and `{{time}}` are filled in by the rules observed in Obsidian 1.16.2 (`obsidian-markdown/template-placeholders.ts`). A placeholder without its own format uses the one in `.obsidian/templates.json`, read on every call.
+- **Daily notes:** a note made from the daily template inside the daily notes folder follows Obsidian's Daily notes plugin, which ignores the Templates plugin's formats and keeps a date format's folders in the title.
+- **Properties:** the call's values win over the `AUTHOR_PROPERTY` default, which wins over the template's.
+- **Templater commands** are written as they are, because the server never runs vault content, and the result says so.
+- **Refusals** come before anything is written: a note that exists, even with `overwrite`, and a template whose properties block is not valid YAML once filled in, because the server could not edit that block afterwards.
 
 `vault_delete_note`, `vault_delete_file`, `vault_move_note` and `vault_move_file` refuse paths under the protected folders (**Protected paths** under [Data Integrity](#data-integrity) states the set and its defaults). A `daily-notes.json` that exists but cannot be read or parsed refuses the delete or move, because the folder to protect is unknown. With `DAILY_NOTES_FOLDER` set, the guard does not read the file.
 
@@ -325,6 +333,7 @@ Property queries count and match values by these rules:
 - **Blank folder in the file:** Obsidian's new-note location (`newFileLocation: "folder"` plus `newFileFolderPath` in `.obsidian/app.json`), otherwise the vault root
 - **Missing file:** takes the fallbacks
 - **Unparseable file:** takes the fallbacks and logs a `warn`
+- **Template:** for a day with no note, the result names the template the file sets, and `vault_write_note` creates the note from it. Two calls keep this tool read-only
 
 Three further rules follow from the resolved folder and format:
 
@@ -1623,7 +1632,7 @@ Docker hardening, and durability seatbelts above.
     file watcher, and index rebuild, so one definition of "hidden" holds in
     every layer, as `assertPathHasExtension` does for extensions.
   - The internal `.obsidian/` config readers (`daily-notes.ts`,
-    `task-format-config.ts`, `trash-config.ts`) read fixed paths the server
+    `task-format-config.ts`, `template-config.ts`, `trash-config.ts`) read fixed paths the server
     composes itself, never a caller's path, so they call `readFile` directly
     without this guard.
 - **`resolveStoredPath()`** (`vault-filesystem.ts`): the same checks with

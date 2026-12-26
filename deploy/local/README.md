@@ -554,6 +554,11 @@ there is nothing to set up; a change in Obsidian applies on the next call. When
 for new notes**. Daily notes kept there or in the vault root are not protected
 by default ([Data Integrity](../../README.md#data-integrity) says why).
 
+For a day with no note yet, the tool also names the note set under **Template
+file location**, so your agent can create the day from it. The server reads the
+Templates options the same way, from `.obsidian/templates.json`. `{{date}}` and
+`{{time}}` are the server's, so set `TZ` in `.env` to your timezone.
+
 If you use the Periodic Notes plugin, whose settings `daily-notes.json`
 doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`, `Planner/Daily`, or `/`
 for the vault root), `DAILY_NOTES_FORMAT` (Obsidian's date format tokens,

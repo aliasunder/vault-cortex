@@ -735,6 +735,69 @@ describe("getDailyNote", () => {
     expect(result).toEqual({ path: "Daily Notes/2026-01-01.md", content: null, exists: false })
   })
 
+  it.each([
+    { label: "without .md", template: "Templates/Daily" },
+    { label: "with .md", template: "Templates/Daily.md" },
+    { label: "with a leading slash", template: "/Templates/Daily" },
+  ])("names the daily template for a missing note, saved $label", async ({ template }) => {
+    const vaultDir = await createVault()
+    await writeDailyNotesConfig(vaultDir, { folder: "Journal", template })
+
+    const result = await getDailyNote({ vaultPath: vaultDir, date: "2026-01-01" }, logger)
+
+    expect(result).toEqual({
+      path: "Journal/2026-01-01.md",
+      content: null,
+      exists: false,
+      template: "Templates/Daily.md",
+    })
+  })
+
+  it("names the daily template when both the folder and the format come from the settings", async () => {
+    const vaultDir = await createVault()
+    await writeDailyNotesConfig(vaultDir, { folder: "Journal", template: "Templates/Daily" })
+
+    const result = await getDailyNote(
+      {
+        vaultPath: vaultDir,
+        date: "2026-01-01",
+        settings: { source: "env", envSettings: { folder: "Diary", format: "DD-MM-YYYY" } },
+      },
+      logger,
+    )
+
+    expect(result).toEqual({
+      path: "Diary/01-01-2026.md",
+      content: null,
+      exists: false,
+      template: "Templates/Daily.md",
+    })
+  })
+
+  it.each([
+    { label: "empty", template: "" },
+    { label: "a lone slash", template: "/" },
+    { label: "not text", template: 7 },
+  ])("names no template when the setting is $label", async ({ template }) => {
+    const vaultDir = await createVault()
+    await writeDailyNotesConfig(vaultDir, { folder: "Journal", template })
+
+    const result = await getDailyNote({ vaultPath: vaultDir, date: "2026-01-01" }, logger)
+
+    expect(result).toEqual({ path: "Journal/2026-01-01.md", content: null, exists: false })
+  })
+
+  it("leaves the template out for a note that exists", async () => {
+    const vaultDir = await createVault()
+    await writeDailyNotesConfig(vaultDir, { folder: "Journal", template: "Templates/Daily" })
+    await mkdir(join(vaultDir, "Journal"))
+    await writeFile(join(vaultDir, "Journal", "2026-01-01.md"), "written\n", "utf8")
+
+    const result = await getDailyNote({ vaultPath: vaultDir, date: "2026-01-01" }, logger)
+
+    expect(result).toEqual({ path: "Journal/2026-01-01.md", content: "written\n", exists: true })
+  })
+
   it("rethrows non-ENOENT errors (e.g. path traversal)", async () => {
     const vaultDir = await createVault()
     await writeDailyNotesConfig(vaultDir, { folder: "../escape", format: "YYYY-MM-DD" })

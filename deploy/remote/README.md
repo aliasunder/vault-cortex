@@ -812,23 +812,28 @@ through your AI agent unless the server is [read-only](#read-only-mode).
 
 ## Daily notes
 
-`vault_get_daily_note` uses the folder and date format set in Obsidian's
-Daily notes options. Obsidian keeps them in `.obsidian/daily-notes.json`,
+`vault_get_daily_note` uses the folder, date format and template set in
+Obsidian's Daily notes options. Obsidian keeps them in `.obsidian/daily-notes.json`,
 which reaches the server only when settings sync is on at both ends:
 
 - **Server side** — `SYNC_CONFIGS` defaults to
-  `core-plugin-data,community-plugin-data,app`: the Daily notes options
-  (Obsidian's **Core plugin settings**), community plugin settings such as
-  the Tasks plugin's format (**Installed community plugins**), and the
+  `core-plugin-data,community-plugin-data,app`: the Daily notes and
+  Templates options (Obsidian's **Core plugin settings**), community plugin
+  settings such as the Tasks plugin's format (**Installed community plugins**), and the
   new-note location (**Main settings**); the
   [Configuration](#configuration) row lists the other categories.
 - **Desktop side** — Obsidian Settings → Sync → **Vault configuration sync**,
   per device; Obsidian pushes only the categories you turn on there.
 
-The server itself opens only three of the synced files (`daily-notes.json`,
-the Tasks plugin's settings and `app.json`), and no tool can read
+The server itself opens only four of the synced files (`daily-notes.json`,
+`templates.json`, the Tasks plugin's settings and `app.json`), and no tool can read
 `.obsidian/`, so a community plugin's API keys sit unread on the server. A
 change in Obsidian applies on the next call once it syncs, with no restart.
+
+For a day with no note yet, the tool also names the note set under **Template
+file location**, so your agent can create the day from it. `{{date}}` and
+`{{time}}` in a template are the server's, so set `TZ` in `.env` to your
+timezone.
 
 Until `daily-notes.json` reaches the server, it uses `Daily Notes` and
 `YYYY-MM-DD`. When **New file location** is empty, the server uses Obsidian's

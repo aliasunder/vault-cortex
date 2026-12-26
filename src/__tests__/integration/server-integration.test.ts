@@ -3657,6 +3657,93 @@ const SWEEP_LOG_MARKER = '"message":"trash retention sweep complete"'
 // while it runs. The fixture vault has no daily-notes.json, and its Tasks
 // plugin config sets only the status registry.
 
+describe("notes from the vault's templates", () => {
+  it("creates today's daily note from the template the daily-note tool names", async () => {
+    const server = await startServer(await freePort())
+    onTestFinished(() => server.cleanup())
+    const client = await createTestClient(server.port)
+    onTestFinished(() => client.close())
+    // The Templates plugin's own format must not reach a daily note
+    const obsidianFiles = {
+      "daily-notes.json": { folder: "Journal", format: "YYYY/MMMM Do", template: "Meta/Daily" },
+      "templates.json": { folder: "Meta", dateFormat: "DD.MM.YYYY" },
+    }
+    for (const [fileName, settings] of Object.entries(obsidianFiles)) {
+      await writeFile(
+        join(server.vaultPath, ".obsidian", fileName),
+        JSON.stringify(settings),
+        "utf8",
+      )
+    }
+    await mkdir(join(server.vaultPath, "Meta"))
+    await writeFile(
+      join(server.vaultPath, "Meta", "Daily.md"),
+      "---\ntags: [daily]\n---\n# {{title}}\nWritten {{date}}",
+      "utf8",
+    )
+    // The server's own clock decides the date in the note, so the test reads
+    // the day before and after the write
+    const dayBefore = DateTime.now().toISODate()
+    const found = await callTool({
+      client,
+      name: "vault_get_daily_note",
+      args: { date: "2026-03-05" },
+    })
+    const missingDay = JSON.parse(textContent(found))
+    expect(missingDay).toEqual({
+      path: "Journal/2026/March 5th.md",
+      content: null,
+      exists: false,
+      template: "Meta/Daily.md",
+    })
+
+    const written = await callTool({
+      client,
+      name: "vault_write_note",
+      args: {
+        path: missingDay.path,
+        template: missingDay.template,
+        body: "- first entry\n",
+        properties: { mood: "calm" },
+      },
+    })
+    const dayAfter = DateTime.now().toISODate()
+
+    expect(textContent(written)).toBe("Wrote Journal/2026/March 5th.md")
+    const expectedNotes = [dayBefore, dayAfter].map((day) => {
+      return `---\ntags: [daily]\nmood: calm\n---\n# 2026/March 5th\nWritten ${day}\n- first entry\n`
+    })
+    expect(expectedNotes).toContain(
+      await readFile(join(server.vaultPath, "Journal/2026/March 5th.md"), "utf8"),
+    )
+  }, 30_000)
+
+  it("says that Templater commands were written as they are", async () => {
+    const server = await startServer(await freePort())
+    onTestFinished(() => server.cleanup())
+    const client = await createTestClient(server.port)
+    onTestFinished(() => client.close())
+    await callTool({
+      client,
+      name: "vault_write_note",
+      args: { path: "Templates/Meeting.md", body: "# {{title}}\n<% tp.date.now() %>\n" },
+    })
+
+    const written = await callTool({
+      client,
+      name: "vault_write_note",
+      args: { path: "Work/Kickoff.md", template: "Templates/Meeting.md", body: "" },
+    })
+
+    expect(textContent(written)).toBe(
+      "Wrote Work/Kickoff.md. The template's Templater commands (<% %>) were written as they are, because the server does not run them. Replace them in the new note.",
+    )
+    expect(await readFile(join(server.vaultPath, "Work/Kickoff.md"), "utf8")).toBe(
+      "# Kickoff\n<% tp.date.now() %>\n",
+    )
+  }, 30_000)
+})
+
 describe("daily notes folder read on every call", () => {
   it("delete, move and the daily-note tool follow a daily-notes.json folder change", async () => {
     const server = await startServer(await freePort())

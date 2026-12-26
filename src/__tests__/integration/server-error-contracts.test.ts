@@ -862,6 +862,57 @@ describe("note already exists", () => {
     })
     expectToolError(result, 'note already exists: "Projects/alpha.md"')
   })
+
+  it("vault_write_note with a template never replaces a note, even with overwrite", async () => {
+    const notePath = join(serverVaultPath, "Projects/alpha.md")
+    const contentBefore = await readFile(notePath, "utf8")
+
+    const result = await callTool({
+      client,
+      name: "vault_write_note",
+      args: {
+        path: "Projects/alpha.md",
+        template: "Projects/beta.md",
+        body: "",
+        overwrite: true,
+      },
+    })
+
+    expect(result).toEqual(toolErrorResult('[Error]: note already exists: "Projects/alpha.md"'))
+    expect(await readFile(notePath, "utf8")).toBe(contentBefore)
+  })
+})
+
+// ── Template refusals ────────────────────────────────────────
+
+describe("template refusals", () => {
+  it("vault_write_note names the template that does not exist", async () => {
+    const result = await callTool({
+      client,
+      name: "vault_write_note",
+      args: { path: "Scratch/from-template.md", template: "Templates/None.md", body: "" },
+    })
+
+    expect(result).toEqual(toolErrorResult('[Error]: template not found: "Templates/None.md"'))
+  })
+
+  it("vault_write_note refuses a template whose properties block is not valid YAML", async () => {
+    const templatePath = join(serverVaultPath, "broken-template.md")
+    onTestFinished(() => rm(templatePath, { force: true }))
+    await writeFile(templatePath, "---\ntitle: <% a %>: <% b %>\n---\n", "utf8")
+
+    const result = await callTool({
+      client,
+      name: "vault_write_note",
+      args: { path: "Scratch/from-template.md", template: "broken-template.md", body: "" },
+    })
+
+    expect(result).toEqual(
+      toolErrorResult(
+        '[Error]: template "broken-template.md" cannot start a note: the note would open with a properties block the server cannot keep: properties block is not valid YAML at line 2, column 8: Nested mappings are not allowed in compact mappings. Write the note with body and properties instead, and leave the template as it is.',
+      ),
+    )
+  })
 })
 
 // ── Path is not a file ───────────────────────────────────────

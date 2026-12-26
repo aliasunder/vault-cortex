@@ -1,0 +1,331 @@
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
+import { dirname, join } from "node:path"
+import { DateTime } from "luxon"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
+import { logger } from "../../../logger.js"
+import { noteTemplates } from "../note-templates.js"
+import { createTempVault } from "./helpers/create-temp-vault.js"
+
+/** A vault that holds the given files, keyed by vault-relative path. */
+const createVaultWithFiles = async (files: Record<string, string>): Promise<string> => {
+  const vaultPath = await createTempVault("note-templates-test-")
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(dirname(join(vaultPath, path)), { recursive: true })
+    await writeFile(join(vaultPath, path), content, "utf8")
+  }
+  return vaultPath
+}
+
+/** Sets the clock to December 26, 2026, 2:08 PM local time. */
+const stopClock = (): void => {
+  vi.useFakeTimers({ toFake: ["Date"], now: DateTime.local(2026, 12, 26, 14, 8).toJSDate() })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+}
+
+type CreateNoteParams = Parameters<typeof noteTemplates.createNote>[0]
+
+const createNote = (
+  params: Pick<CreateNoteParams, "vaultPath" | "path" | "template"> & Partial<CreateNoteParams>,
+): ReturnType<typeof noteTemplates.createNote> => {
+  return noteTemplates.createNote(
+    { body: "", dailyNotesEnvSettings: {}, windowsBindMount: false, ...params },
+    logger,
+  )
+}
+
+const readVaultFile = (vaultPath: string, path: string): Promise<string> => {
+  return readFile(join(vaultPath, path), "utf8")
+}
+
+describe("noteTemplates.createNote", () => {
+  it("fills in the title, date and time, with the formats of the Templates plugin", async () => {
+    stopClock()
+    const vaultPath = await createVaultWithFiles({
+      ".obsidian/templates.json": '{"dateFormat":"DD.MM.YYYY","timeFormat":"h:mm A"}',
+      "Templates/Meeting.md": "# {{title}}\n{{date}} {{time}}\n",
+    })
+
+    const result = await createNote({
+      vaultPath,
+      path: "Work/Meetings/Kickoff.md",
+      template: "Templates/Meeting.md",
+    })
+
+    expect(result).toEqual({ advisories: [] })
+    expect(await readVaultFile(vaultPath, "Work/Meetings/Kickoff.md")).toBe(
+      "# Kickoff\n26.12.2026 2:08 PM\n",
+    )
+  })
+
+  it("keeps the template's text byte for byte when there is nothing to add", async () => {
+    const template = "---\r\ntags:  [a]  # keep\r\n---\r\n# Notes\r\n"
+    const vaultPath = await createVaultWithFiles({ "Templates/Plain.md": template })
+
+    await createNote({ vaultPath, path: "New.md", template: "Templates/Plain.md" })
+
+    expect(await readVaultFile(vaultPath, "New.md")).toBe(template)
+  })
+
+  it("merges properties into the template's block: the caller's, then the defaults, then the template's", async () => {
+    const vaultPath = await createVaultWithFiles({
+      "Templates/Meeting.md":
+        "---\nstatus: new # keep\nauthor: Template\ntype: meeting\nroom: A\n---\n# {{title}}\n",
+    })
+
+    await createNote({
+      vaultPath,
+      path: "Kickoff.md",
+      template: "Templates/Meeting.md",
+      properties: { type: "call", room: null, project: "Alpha" },
+      newNoteProperties: { author: "Sam", type: "default" },
+    })
+
+    expect(await readVaultFile(vaultPath, "Kickoff.md")).toBe(
+      "---\nstatus: new # keep\nauthor: Sam\ntype: call\nproject: Alpha\n---\n# Kickoff\n",
+    )
+  })
+
+  it("gives a template without a properties block one, and leaves out a default set to null", async () => {
+    const vaultPath = await createVaultWithFiles({ "Templates/Plain.md": "# {{title}}\n" })
+
+    await createNote({
+      vaultPath,
+      path: "Kickoff.md",
+      template: "Templates/Plain.md",
+      properties: { status: "new", author: null },
+      newNoteProperties: { author: "Sam" },
+    })
+
+    expect(await readVaultFile(vaultPath, "Kickoff.md")).toBe("---\nstatus: new\n---\n# Kickoff\n")
+  })
+
+  it.each([
+    {
+      label: "on a line of its own when the template has no final line break",
+      template: "## Notes",
+      expected: "## Notes\nFirst entry\n",
+    },
+    {
+      label: "directly below the template's final line break",
+      template: "## Notes\n",
+      expected: "## Notes\nFirst entry\n",
+    },
+    { label: "alone when the template is empty", template: "", expected: "First entry\n" },
+  ])("puts the body $label", async ({ template, expected }) => {
+    const vaultPath = await createVaultWithFiles({ "Templates/Log.md": template })
+
+    await createNote({
+      vaultPath,
+      path: "Log.md",
+      template: "Templates/Log.md",
+      body: "First entry\n",
+    })
+
+    expect(await readVaultFile(vaultPath, "Log.md")).toBe(expected)
+  })
+
+  it("writes Templater commands as they are and says so", async () => {
+    const vaultPath = await createVaultWithFiles({
+      "Templates/Daily.md": "# <% tp.file.title %> {{title}}\n",
+    })
+
+    const result = await createNote({
+      vaultPath,
+      path: "Today.md",
+      template: "Templates/Daily.md",
+    })
+
+    expect(result).toEqual({
+      advisories: [
+        "The template's Templater commands (<% %>) were written as they are, because the server does not run them. Replace them in the new note.",
+      ],
+    })
+    expect(await readVaultFile(vaultPath, "Today.md")).toBe("# <% tp.file.title %> Today\n")
+  })
+
+  it("passes on what a write says about the new note's name", async () => {
+    const vaultPath = await createVaultWithFiles({ "Templates/Plain.md": "text\n" })
+
+    const result = await createNote({
+      vaultPath,
+      path: "C# notes.md",
+      template: "Templates/Plain.md",
+    })
+
+    expect(result).toEqual({
+      advisories: [
+        'Links to "C# notes.md" may not work, because Obsidian uses "#" in link syntax; a name without it avoids that.',
+      ],
+    })
+  })
+
+  describe("daily notes", () => {
+    const DAILY_VAULT = {
+      ".obsidian/daily-notes.json":
+        '{"folder":"Daily","format":"YYYY/MM/YYYY-MM-DD","template":"Templates/Daily"}',
+      ".obsidian/templates.json": '{"dateFormat":"DD.MM.YYYY","timeFormat":"h:mm A"}',
+      "Templates/Daily.md": "{{title}} | {{date}} | {{time}}\n",
+    }
+
+    it.each([
+      { label: "the path the daily-note tool returns", template: "Templates/Daily.md" },
+      { label: "a path with ./", template: "./Templates/Daily.md" },
+      { label: "a path with a backslash", template: "Templates\\Daily.md" },
+    ])(
+      "keeps the format's folders in the title and Obsidian's default formats, for $label",
+      async ({ template }) => {
+        stopClock()
+        const vaultPath = await createVaultWithFiles(DAILY_VAULT)
+
+        await createNote({ vaultPath, path: "Daily/2026/03/2026-03-05.md", template })
+
+        expect(await readVaultFile(vaultPath, "Daily/2026/03/2026-03-05.md")).toBe(
+          "2026/03/2026-03-05 | 2026-12-26 | 14:08\n",
+        )
+      },
+    )
+
+    it("takes the daily folder from DAILY_NOTES_FOLDER when it is set", async () => {
+      stopClock()
+      const vaultPath = await createVaultWithFiles(DAILY_VAULT)
+
+      await createNote({
+        vaultPath,
+        path: "Journal/2026-03-05.md",
+        template: "Templates/Daily.md",
+        dailyNotesEnvSettings: { folder: "Journal", format: "YYYY-MM-DD" },
+      })
+
+      expect(await readVaultFile(vaultPath, "Journal/2026-03-05.md")).toBe(
+        "2026-03-05 | 2026-12-26 | 14:08\n",
+      )
+    })
+
+    it("treats a note outside the daily folder as an ordinary one", async () => {
+      stopClock()
+      const vaultPath = await createVaultWithFiles(DAILY_VAULT)
+
+      await createNote({ vaultPath, path: "Work/Log.md", template: "Templates/Daily.md" })
+
+      expect(await readVaultFile(vaultPath, "Work/Log.md")).toBe("Log | 26.12.2026 | 2:08 PM\n")
+    })
+
+    it("treats a note in the daily folder from another template as an ordinary one", async () => {
+      stopClock()
+      const vaultPath = await createVaultWithFiles({
+        ...DAILY_VAULT,
+        "Templates/Other.md": "{{title}} | {{date}}\n",
+      })
+
+      await createNote({
+        vaultPath,
+        path: "Daily/2026/03/2026-03-05.md",
+        template: "Templates/Other.md",
+      })
+
+      expect(await readVaultFile(vaultPath, "Daily/2026/03/2026-03-05.md")).toBe(
+        "2026-03-05 | 26.12.2026\n",
+      )
+    })
+  })
+
+  describe("refusals", () => {
+    it("refuses an existing note and leaves it as it was", async () => {
+      const vaultPath = await createVaultWithFiles({
+        "Templates/Plain.md": "new\n",
+        "Kept.md": "kept\n",
+      })
+
+      await expect(
+        createNote({ vaultPath, path: "Kept.md", template: "Templates/Plain.md" }),
+      ).rejects.toThrow(new Error('note already exists: "Kept.md"'))
+      expect(await readVaultFile(vaultPath, "Kept.md")).toBe("kept\n")
+    })
+
+    it("names the vault's template folder when the template does not exist", async () => {
+      const vaultPath = await createVaultWithFiles({
+        ".obsidian/templates.json": '{"folder":"Meta/Templates"}',
+      })
+
+      await expect(
+        createNote({ vaultPath, path: "New.md", template: "Templates/Meeting.md" }),
+      ).rejects.toThrow(
+        new Error(
+          'template not found: "Templates/Meeting.md" (the vault\'s template folder is "Meta/Templates")',
+        ),
+      )
+    })
+
+    it("names only the template when the vault has no template folder", async () => {
+      const vaultPath = await createVaultWithFiles({})
+
+      await expect(
+        createNote({ vaultPath, path: "New.md", template: "Templates/Meeting.md" }),
+      ).rejects.toThrow(new Error('template not found: "Templates/Meeting.md"'))
+    })
+
+    const TEMPLATER_YAML = "---\ntitle: <% tp.file.title %>: <% tp.date.now() %>\n---\n"
+    const YAML_ERROR =
+      "properties block is not valid YAML at line 2, column 8: Nested mappings are not allowed in compact mappings"
+
+    it.each([
+      {
+        label: "with nothing to merge",
+        properties: undefined,
+        reason: `the note would open with a properties block the server cannot keep: ${YAML_ERROR}`,
+      },
+      { label: "with properties to merge", properties: { status: "new" }, reason: YAML_ERROR },
+    ])(
+      "refuses a template whose block is not valid YAML $label, and creates no folder",
+      async ({ properties, reason }) => {
+        const vaultPath = await createVaultWithFiles({ "Templates/Daily.md": TEMPLATER_YAML })
+
+        await expect(
+          createNote({
+            vaultPath,
+            path: "New folder/Today.md",
+            template: "Templates/Daily.md",
+            properties,
+          }),
+        ).rejects.toThrow(
+          new Error(
+            `template "Templates/Daily.md" cannot start a note: ${reason}. Write the note with body and properties instead, and leave the template as it is.`,
+          ),
+        )
+        expect(await readdir(vaultPath)).toEqual(["Templates"])
+      },
+    )
+
+    it("refuses a template path that leads outside the vault", async () => {
+      const vaultPath = await createVaultWithFiles({})
+
+      await expect(
+        createNote({ vaultPath, path: "New.md", template: "../secret.md" }),
+      ).rejects.toThrow(new Error('path traversal blocked: "../secret.md" escapes vault root'))
+    })
+
+    it("refuses a hidden template path", async () => {
+      const vaultPath = await createVaultWithFiles({ ".obsidian/secret.md": "secret\n" })
+
+      await expect(
+        createNote({ vaultPath, path: "New.md", template: ".obsidian/secret.md" }),
+      ).rejects.toThrow(
+        new Error('hidden path blocked: ".obsidian/secret.md" targets a hidden file or folder'),
+      )
+      expect(await readdir(vaultPath)).toEqual([".obsidian"])
+    })
+
+    it.each([
+      { path: "New", template: "Templates/Plain.md", received: "New" },
+      { path: "New.md", template: "Templates/Plain", received: "Templates/Plain" },
+    ])('refuses "$received" without .md', async ({ path, template, received }) => {
+      const vaultPath = await createVaultWithFiles({ "Templates/Plain.md": "text\n" })
+
+      await expect(createNote({ vaultPath, path, template })).rejects.toThrow(
+        new Error(`path must end in ".md" (received "${received}")`),
+      )
+    })
+  })
+})

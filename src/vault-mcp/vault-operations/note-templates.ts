@@ -1,0 +1,169 @@
+/** Note templates: creates a note from one of the vault's template notes. */
+
+import { posix } from "node:path"
+import { DateTime } from "luxon"
+import type { Logger } from "../../logger.js"
+import {
+  joinNoteKeepingBlock,
+  splitNoteKeepingBlock,
+  UnkeepableOpeningBlockError,
+  UnsupportedPropertiesBlockError,
+} from "../obsidian-markdown/frontmatter.js"
+import { mergePropertiesIntoBlock } from "../obsidian-markdown/properties-block-edits.js"
+import {
+  expandTemplatePlaceholders,
+  hasTemplaterCommands,
+} from "../obsidian-markdown/template-placeholders.js"
+import type { TemplateValues } from "../obsidian-markdown/template-placeholders.js"
+import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
+import { findDailyNoteTitle } from "./daily-notes.js"
+import type { DailyNotesEnvSettings } from "./daily-notes.js"
+import { DEFAULT_TEMPLATE_FORMATS, readTemplateConfig } from "./template-config.js"
+import { NoteNotFoundError, resolveVaultRelativePath, vaultFs } from "./vault-filesystem.js"
+
+const TEMPLATER_ADVISORY =
+  "The template's Templater commands (<% %>) were written as they are, because the server does not run them. Replace them in the new note."
+
+/** Reads the template note. When it does not exist, the error names the
+ *  vault's template folder, which no tool can look up. */
+const readTemplate = async (
+  params: { vaultPath: string; templatePath: string; templateFolder: string },
+  logger: Logger,
+): Promise<string> => {
+  const { vaultPath, templatePath, templateFolder } = params
+
+  try {
+    return await vaultFs.readNote({ vaultPath, path: templatePath }, logger)
+  } catch (error) {
+    if (!(error instanceof NoteNotFoundError)) throw error
+
+    const folderHint = templateFolder ? ` (the vault's template folder is "${templateFolder}")` : ""
+    throw new Error(`template not found: "${templatePath}"${folderHint}`, { cause: error })
+  }
+}
+
+/** The placeholder values for the new note. A daily note made from the daily
+ *  template takes its title and formats from Obsidian's Daily notes plugin,
+ *  which ignores the Templates plugin's formats. */
+const resolveTemplateValues = async (
+  params: {
+    vaultPath: string
+    notePath: string
+    templatePath: string
+    dailyNotesEnvSettings: DailyNotesEnvSettings
+    templateFormats: Pick<TemplateValues, "dateFormat" | "timeFormat">
+  },
+  logger: Logger,
+): Promise<TemplateValues> => {
+  const { vaultPath, notePath, templatePath, dailyNotesEnvSettings, templateFormats } = params
+  const now = DateTime.now()
+  const dailyNoteTitle = await findDailyNoteTitle(
+    { vaultPath, notePath, templatePath, envSettings: dailyNotesEnvSettings },
+    logger,
+  )
+
+  if (dailyNoteTitle !== null) {
+    return { title: dailyNoteTitle, now, ...DEFAULT_TEMPLATE_FORMATS }
+  }
+  const { dateFormat, timeFormat } = templateFormats
+  return { title: posix.basename(notePath, ".md"), now, dateFormat, timeFormat }
+}
+
+/** Puts the properties into the filled-in template's own block, and the body
+ *  below its text. With no properties to add, the template's text keeps its
+ *  bytes. Throws when the note would open with a block the server cannot keep. */
+const composeNoteText = (params: {
+  templateText: string
+  properties: Record<string, unknown>
+  body: string
+}): string => {
+  const { templateText, properties, body } = params
+  const needsLineBreak = Boolean(body) && Boolean(templateText) && !templateText.endsWith("\n")
+  const textWithBody = `${templateText}${needsLineBreak ? "\n" : ""}${body}`
+
+  if (Object.keys(properties).length === 0) {
+    return joinNoteKeepingBlock({ textBeforeBody: "", body: textWithBody })
+  }
+  const note = splitNoteKeepingBlock(textWithBody)
+  return joinNoteKeepingBlock({
+    textBeforeBody: mergePropertiesIntoBlock({
+      textBeforeBody: note.textBeforeBody,
+      updates: properties,
+    }),
+    body: note.body,
+  })
+}
+
+/** Creates a note from a template note, its placeholders filled in.
+ *  - An existing note is always refused.
+ *  - A caller's property wins over a new-note default, which wins over the
+ *    template's. Null leaves a property out.
+ *  - `advisories` adds a sentence about Templater commands to the ones a
+ *    write gives. */
+const createNote = async (
+  params: {
+    vaultPath: string
+    path: string
+    template: string
+    body: string
+    properties?: Record<string, unknown> | undefined
+    newNoteProperties?: Record<string, unknown> | undefined
+    dailyNotesEnvSettings: DailyNotesEnvSettings
+    windowsBindMount: boolean
+  },
+  logger: Logger,
+): Promise<{ advisories: string[] }> => {
+  const { vaultPath, path, body, dailyNotesEnvSettings, windowsBindMount } = params
+  assertPathHasExtension(path, ".md")
+  const templatePath = resolveVaultRelativePath({ vaultPath, notePath: params.template })
+  const templateConfig = await readTemplateConfig(vaultPath, logger)
+  const templateText = await readTemplate(
+    { vaultPath, templatePath, templateFolder: templateConfig.folder },
+    logger,
+  )
+  const templateValues = await resolveTemplateValues(
+    {
+      vaultPath,
+      notePath: resolveVaultRelativePath({ vaultPath, notePath: path }),
+      templatePath,
+      dailyNotesEnvSettings,
+      templateFormats: templateConfig,
+    },
+    logger,
+  )
+
+  const composeText = (): string => {
+    try {
+      return composeNoteText({
+        templateText: expandTemplatePlaceholders(templateText, templateValues),
+        properties: { ...params.newNoteProperties, ...params.properties },
+        body,
+      })
+    } catch (error) {
+      // The remedies for these two errors repair the note that holds the block,
+      // which here is the user's template, so the error is replaced.
+      const isBlockError =
+        error instanceof UnsupportedPropertiesBlockError ||
+        error instanceof UnkeepableOpeningBlockError
+
+      if (!isBlockError) throw error
+      throw new Error(
+        `template "${templatePath}" cannot start a note: ${error.message}. Write the note with body and properties instead, and leave the template as it is.`,
+        { cause: error },
+      )
+    }
+  }
+  const { advisories } = await vaultFs.writeNote(
+    { vaultPath, path, body: composeText(), windowsBindMount },
+    logger,
+  )
+  logger.info("created note from template", { path, template: templatePath })
+
+  return {
+    advisories: hasTemplaterCommands(templateText)
+      ? [...advisories, TEMPLATER_ADVISORY]
+      : advisories,
+  }
+}
+
+export const noteTemplates = { createNote }
