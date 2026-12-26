@@ -527,13 +527,12 @@ client by its /56):
 
 ### Sign-ins page
 
-`/oauth/sign-ins` lists the signed-in apps, signs out the ones the owner picks,
-and makes `MEMBER_SECRETS` entries:
+`/oauth/sign-ins` lists the signed-in apps, signs them out, and makes
+`MEMBER_SECRETS` entries:
 
-- **Opened by `MCP_AUTH_TOKEN` only** — compared in constant time. A member secret
-  does not open it
-- **Open for 10 minutes** — through a random ID held in memory, with no cookie.
-  Safari reopens it on a reload, by sending the typed token again
+- **Opened by `MCP_AUTH_TOKEN`, not a member secret** — compared in constant time
+- **Open for 10 minutes** — through a random ID held in memory, with no cookie. A
+  reload in Safari reopens it, by sending the token again
 - **Wrong tokens are limited** — 5 per minute per client IP. A right token of 32
   characters or more is never refused, so nobody at the owner's IP can keep the
   owner out
