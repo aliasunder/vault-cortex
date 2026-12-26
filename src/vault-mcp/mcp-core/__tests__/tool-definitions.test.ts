@@ -4714,6 +4714,23 @@ describe("DISABLED_TOOLS", () => {
     )
   })
 
+  it("vault_write_note's missing-template entry keeps a remedy when vault_list_notes is disabled", () => {
+    const templateNotFoundEntry = (disabledTools: string): string | undefined => {
+      return findDescriptionLine({
+        registeredCalls: registerWithConfig({ DISABLED_TOOLS: disabledTools }),
+        toolName: TOOL_NAMES.VAULT_WRITE_NOTE,
+        linePrefix: "- template not found",
+      })
+    }
+
+    expect(templateNotFoundEntry("")).toBe(
+      "- template not found — find its path with vault_list_notes, in the folder the message names, if any",
+    )
+    expect(templateNotFoundEntry("vault_list_notes")).toBe(
+      "- template not found — check the path against the folder the message names, if any",
+    )
+  })
+
   it.each([
     {
       label:

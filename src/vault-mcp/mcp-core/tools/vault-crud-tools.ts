@@ -149,6 +149,9 @@ export const registerVaultCrudTools = ({
   const noteNotFoundRemedy = listNotesEnabled
     ? "verify path with vault_list_notes"
     : "check the path's spelling and letter case"
+  const templateNotFoundRemedy = listNotesEnabled
+    ? "find its path with vault_list_notes, in the folder the message names, if any"
+    : "check the path against the folder the message names, if any"
   const readNoteEnabled = isToolEnabled("vault_read_note")
   const textNotFoundRemedy = readNoteEnabled
     ? "verify exact text with vault_read_note"
@@ -543,7 +546,7 @@ Behavior:
 
 Errors:
 - note already exists — set overwrite: true to replace it; with template, add to the existing note instead
-- template not found — the message names the vault's template folder, if one is set
+- template not found — ${templateNotFoundRemedy}
 - template cannot start a note — write the note with body and properties instead
 - path must end in .md — add the extension to a note's path${whenToolEnabledText("vault_write_file", "; write other files (.canvas, .base, .json) with vault_write_file")}
 - cannot write note, that path is not a file — a folder or a broken symlink has this name; choose another path
