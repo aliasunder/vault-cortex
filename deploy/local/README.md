@@ -645,14 +645,9 @@ another language, you can set one trained on that language or on many:
    that fits your language instead, see
    [Rerank in another language](#rerank-in-another-language).
 
-   The server downloads the model's newest version once and keeps it. To choose
-   the version yourself, set `EMBEDDING_MODEL=owner/name@commit`. For the
-   commit, open **Files and versions** on the model's page, then **History**, and
-   copy the full commit hash.
-
-   Add the commit now if you want one: adding, changing or removing it later
-   embeds the whole vault again. Every version you have used stays on disk, so
-   going back to one needs no download.
+   To choose the model's version, set `EMBEDDING_MODEL=owner/name@commit`, with
+   the full commit hash from **Files and versions**, then **History**, on the
+   model's page.
 
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
    says. The server embeds the vault again in the background, and search finds
