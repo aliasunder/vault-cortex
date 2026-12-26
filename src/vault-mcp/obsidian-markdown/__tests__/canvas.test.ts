@@ -835,7 +835,7 @@ describe("rewriteCanvasLinks", () => {
     })
   })
 
-  it("leaves a background on a text card or a file card unchanged", () => {
+  it("leaves a background on a text, file or link card unchanged", () => {
     const result = rewriteCanvasLinks({
       canvasJson: canvasJson([
         { ...textNode({ id: "t1", text: "No link" }), background: "Inbox/Note.md" },
@@ -847,6 +847,16 @@ describe("rewriteCanvasLinks", () => {
           width: 400,
           height: 300,
           file: "Other.md",
+          background: "Inbox/Note.md",
+        },
+        {
+          id: "l1",
+          type: "link",
+          x: 0,
+          y: 0,
+          width: 400,
+          height: 300,
+          url: "https://example.com",
           background: "Inbox/Note.md",
         },
       ]),
