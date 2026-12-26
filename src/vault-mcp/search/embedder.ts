@@ -46,11 +46,13 @@ export const DEFAULT_EMBEDDER_SETTINGS: EmbedderSettings = {
 }
 
 /** The settings that decide a stored vector's values. Vectors made with different ones can't be
- *  compared.
- *  - `model` includes the operator's commit (`owner/name@commit`), because two commits of one model
- *    can give different vectors.
- *  - The query prefix is absent because no query's vector is stored. */
-export type VectorSettings = Pick<EmbedderSettings, "model" | "dimensions" | "passagePrefix">
+ *  compared. The query prefix is absent because no query's vector is stored. */
+export type VectorSettings = Pick<EmbedderSettings, "dimensions" | "passagePrefix"> &
+  Readonly<{
+    /** `owner/name`, or `owner/name@commit` when the operator set a commit, because two commits of
+     *  one model can give different vectors. */
+    model: string
+  }>
 
 /** SHA-256 content hash — used to skip re-embedding unchanged chunks. */
 export const contentHash = (text: string): string => createHash("sha256").update(text).digest("hex")

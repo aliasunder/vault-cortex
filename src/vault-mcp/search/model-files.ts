@@ -18,10 +18,10 @@ export type ModelSource = Readonly<{
 
 /** The commit a model downloads from, or `main` for a model with no commit of its own. */
 export const getModelRevision = (
-  { model, commit }: ModelSource,
+  { model, commit: configuredCommit }: ModelSource,
   defaultModelPin: Readonly<{ model: string; commit: string }>,
 ): string => {
-  if (commit) return commit
+  if (configuredCommit) return configuredCommit
   return model === defaultModelPin.model ? defaultModelPin.commit : "main"
 }
 
@@ -29,30 +29,30 @@ export const getModelRevision = (
  *  the download, so the model's next load downloads them again. Throws when the files can't be
  *  checked or deleted; the model must not load then. */
 export const removeFilesOfOtherCommit = async (
-  { modelCacheDir, model, commit }: ModelSource & { modelCacheDir: string },
+  { modelCacheDir, model, commit: configuredCommit }: ModelSource & { modelCacheDir: string },
   logger: Logger,
 ): Promise<void> => {
   // Holds the commit the operator had set when the files were downloaded. The file is missing when
   // no commit was set. A model id can't start with a dot, so no model's folder is `.commits`.
   const commitRecordPath = join(modelCacheDir, ".commits", model)
-  const downloadedCommit = (await readFileOrNull(commitRecordPath)) ?? undefined
+  const recordedCommit = (await readFileOrNull(commitRecordPath)) ?? undefined
 
-  if (downloadedCommit === commit) return
+  if (recordedCommit === configuredCommit) return
 
   // Delete the files before the record changes. If the server stops in between, the next start finds
   // the old record and deletes again. In the other order, the old files would stay under the new
   // commit.
   await rm(join(modelCacheDir, model), { recursive: true, force: true })
-  if (commit) {
+  if (configuredCommit) {
     await mkdir(dirname(commitRecordPath), { recursive: true })
-    await writeFile(commitRecordPath, commit)
+    await writeFile(commitRecordPath, configuredCommit)
   } else {
     await rm(commitRecordPath)
   }
 
   logger.info("search model commit changed, so the model downloads again", {
     model,
-    previousCommit: downloadedCommit ?? "none",
-    commit: commit ?? "none",
+    previousCommit: recordedCommit ?? "none",
+    commit: configuredCommit ?? "none",
   })
 }

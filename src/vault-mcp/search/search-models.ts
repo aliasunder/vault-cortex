@@ -9,14 +9,14 @@ type SearchModels = { embedder: Embedder | undefined; reranker: Reranker | undef
 
 /** Points a model's file URL, `https://huggingface.co/<model>/resolve/main/<file>`, at the revision
  *  that `modelRevisions` gives for the model. */
-const pinHubUrl = (
+const applyModelRevision = (
   url: string,
   modelRevisions: ReadonlyArray<{ model: string; revision: string }>,
 ): string => {
-  const pinned = modelRevisions.find(({ model }) => url.includes(`/${model}/resolve/main/`))
+  const requestedModel = modelRevisions.find(({ model }) => url.includes(`/${model}/resolve/main/`))
 
-  if (!pinned) return url
-  return url.replace("/resolve/main/", `/resolve/${pinned.revision}/`)
+  if (!requestedModel) return url
+  return url.replace("/resolve/main/", `/resolve/${requestedModel.revision}/`)
 }
 
 /** Builds the search models the config turns on, after setting transformers.js to download models
@@ -40,22 +40,22 @@ export const createSearchModels = async (
   // ONNX runtime.
   if (!embeddingEnabled) return { embedder: undefined, reranker: undefined }
 
+  const modelRevisions = [
+    {
+      model: embedderSettings.model,
+      revision: getModelRevision(embedderSettings, EMBEDDER_PIN),
+    },
+    {
+      model: rerankerSettings.model,
+      revision: getModelRevision(rerankerSettings, RERANKER_PIN),
+    },
+  ]
+
   // Set the cache folder and the pinned commits process-wide, because transformers.js ignores a
   // per-call cache_dir and revision when AutoTokenizer checks for tokenizer_config.json.
   try {
     const { env } = await import("@huggingface/transformers")
     env.cacheDir = modelCacheDir
-
-    const modelRevisions = [
-      {
-        model: embedderSettings.model,
-        revision: getModelRevision(embedderSettings, EMBEDDER_PIN),
-      },
-      {
-        model: rerankerSettings.model,
-        revision: getModelRevision(rerankerSettings, RERANKER_PIN),
-      },
-    ]
 
     // A pinned model's files download from the pinned commit, but transformers.js still asks for the
     // `main` branch, so transformers.js caches the files under a path that names no commit.
@@ -65,7 +65,8 @@ export const createSearchModels = async (
     //   the commit. transformers.js would then ask Hugging Face for tokenizer_config.json on every
     //   load.
     const libraryFetch = env.fetch
-    env.fetch = (input, init) => libraryFetch(pinHubUrl(String(input), modelRevisions), init)
+    env.fetch = (input, init) =>
+      libraryFetch(applyModelRevision(String(input), modelRevisions), init)
   } catch (error) {
     // Node caches the failed import, so models built now could never load. Return none, so
     // search stays keyword-only and the server keeps running.
@@ -76,7 +77,7 @@ export const createSearchModels = async (
   }
 
   /** Returns false when files from another commit can still be in the model's folder. */
-  const clearFilesOfOtherCommit = async ({ model, commit }: ModelSource): Promise<boolean> => {
+  const tryRemoveFilesOfOtherCommit = async ({ model, commit }: ModelSource): Promise<boolean> => {
     try {
       await removeFilesOfOtherCommit({ modelCacheDir, model, commit }, logger)
       return true
@@ -93,9 +94,9 @@ export const createSearchModels = async (
     }
   }
 
-  const canRunEmbedder = await clearFilesOfOtherCommit(embedderSettings)
+  const canRunEmbedder = await tryRemoveFilesOfOtherCommit(embedderSettings)
   const canRunReranker =
-    rerankMode === "blended" && (await clearFilesOfOtherCommit(rerankerSettings))
+    rerankMode === "blended" && (await tryRemoveFilesOfOtherCommit(rerankerSettings))
 
   return {
     embedder: canRunEmbedder ? createEmbedder(embedderSettings, logger) : undefined,
