@@ -301,9 +301,9 @@ Ask for a note "from my meeting template" and `vault_write_note` fills the templ
 - **Properties** — the template's are kept, and the agent can add or change some.
 - **Templater commands stay as text** — the server never runs `<% %>` scripts. It tells the agent they are there, so the agent can replace them.
 
-A template only ever starts a new note; it never replaces one. With Obsidian Sync, turn on **Vault configuration sync** so the server gets your formats ([Daily notes](#daily-notes) has the step).
+A template only ever starts a new note; it never replaces one. In remote mode, your formats reach the server once **Vault configuration sync** is on ([Daily notes](#daily-notes) has the step).
 
-See [ARCHITECTURE.md → Vault read/write](./ARCHITECTURE.md#vault-readwrite) for the placeholder rules and the templates it refuses.
+See [ARCHITECTURE.md → Vault read/write](./ARCHITECTURE.md#vault-readwrite) for the placeholder rules and the templates the server refuses.
 
 ---
 
@@ -314,7 +314,7 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 | Category        | Tool                         | Description                                                                                                                    |
 | --------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | **Vault CRUD**  | `vault_read_note`            | Read a note — full body, properties, outline, or a section                                                                     |
-|                 | `vault_write_note`           | Create a note, blank or from a template (fails if the note already exists; set `overwrite` to replace it)                      |
+|                 | `vault_write_note`           | Create a note, from scratch or from a template (fails if the note already exists; set `overwrite` to replace it)               |
 |                 | `vault_patch_note`           | Heading-targeted edit (append, prepend, insert, or replace, which refuses a section with child headings unless told otherwise) |
 |                 | `vault_replace_in_note`      | Find-and-replace text in a note (first match or `replace_all_occurrences`)                                                     |
 |                 | `vault_delete_span`          | Delete a block of lines by short anchors, no full re-quote                                                                     |

@@ -68,7 +68,7 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 | Category | Tool | Description |
 | --------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | **Vault CRUD** | `vault_read_note` | Read a note — full body, properties, outline, or a section |
-|  | `vault_write_note` | Create a note, blank or from a template (fails if the note already exists; set `overwrite` to replace it) |
+|  | `vault_write_note` | Create a note, from scratch or from a template (fails if the note already exists; set `overwrite` to replace it) |
 |  | `vault_patch_note` | Heading-targeted edit (append, prepend, insert, or replace, which refuses a section with child headings unless told otherwise) |
 |  | `vault_replace_in_note` | Find-and-replace text in a note (first match or `replace_all_occurrences`) |
 |  | `vault_delete_span` | Delete a block of lines by short anchors, no full re-quote |
