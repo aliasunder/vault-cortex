@@ -1184,6 +1184,83 @@ describe("upsertNote", () => {
     expect(results.map((result) => result.folder)).toEqual(["About Me"])
   })
 
+  it.each([
+    {
+      label: "hours and minutes",
+      created: "2026-01-15 10:30",
+      isoCreated: "2026-01-15T10:30",
+    },
+    {
+      label: "seconds",
+      created: "2026-01-15 10:30:45",
+      isoCreated: "2026-01-15T10:30:45",
+    },
+    {
+      label: "a UTC offset",
+      created: "2026-01-15 10:30+05:00",
+      isoCreated: "2026-01-15T10:30+05:00",
+    },
+  ])(
+    "reads a created value with a space before a time with $label as that date and time",
+    ({ created, isoCreated }) => {
+      index.upsertNote(
+        withBodyTags({
+          filePath: "spaced.md",
+          rawContent: `---\ncreated: ${created}\n---\nbody\n`,
+          fileStat: testStat(1000),
+        }),
+        logger,
+      )
+
+      const notes = index.recentNotes({}, logger)
+      expect(notes.map((note) => note.created)).toEqual([DateTime.fromISO(isoCreated).toISO()])
+    },
+  )
+
+  it("reads a created value with a lowercase t before the time", () => {
+    index.upsertNote(
+      withBodyTags({
+        filePath: "lowercase.md",
+        rawContent: "---\ncreated: 2026-01-15t10:30:45\n---\nbody\n",
+        fileStat: testStat(1000),
+      }),
+      logger,
+    )
+
+    const notes = index.recentNotes({}, logger)
+    expect(notes.map((note) => note.created)).toEqual([
+      DateTime.fromISO("2026-01-15T10:30:45").toISO(),
+    ])
+  })
+
+  it.each([
+    { label: "a range of years", created: "1950-60" },
+    { label: "a day the calendar lacks", created: "2026-02-30 10:00" },
+    { label: "a space before the offset", created: "2026-01-15 10:30:00 -0500" },
+    { label: "a comma before the time", created: "2026-01-15, 10:30" },
+    { label: "a space before an hour with no minutes", created: "2026-01-15 10" },
+    { label: "a month with no day before the time", created: "2026-01 10:30" },
+    { label: "an epoch number", created: "1710000000000" },
+    { label: "a time with no date", created: "10:30" },
+    { label: "an hour and a zone with no date", created: "10Z" },
+    { label: "a time written as four digits and a zone", created: "1030Z" },
+    { label: "a year followed by a zone", created: "2024-05:00" },
+  ])("stores created as null for $label", ({ created }) => {
+    index.upsertNote(
+      withBodyTags({
+        filePath: "unread.md",
+        rawContent: `---\ncreated: ${created}\n---\nbody\n`,
+        fileStat: testStat(1000),
+      }),
+      logger,
+    )
+
+    const notes = index.recentNotes({}, logger)
+    expect(notes.map((note) => ({ path: note.path, created: note.created }))).toEqual([
+      { path: "unread.md", created: null },
+    ])
+  })
+
   it("stores created as null when the frontmatter value is not an ISO date", () => {
     index.upsertNote(
       withBodyTags({
@@ -3094,6 +3171,24 @@ describe("recentNotes", () => {
   it("sorts by created date", () => {
     const results = index.recentNotes({ sort_by: "created" }, logger)
     expect(results.map((result) => result.path)).toEqual(["new.md", "old.md", "no-created.md"])
+  })
+
+  it("sorts a created value with a space before the time among the other dates", () => {
+    index.upsertNote(
+      withBodyTags({
+        filePath: "spaced.md",
+        rawContent: "---\ncreated: 2025-06-01 10:00\n---\nspaced\n",
+        fileStat: testStat(500),
+      }),
+      logger,
+    )
+    const results = index.recentNotes({ sort_by: "created" }, logger)
+    expect(results.map((result) => result.path)).toEqual([
+      "new.md",
+      "spaced.md",
+      "old.md",
+      "no-created.md",
+    ])
   })
 
   it("puts nulls last for created sort", () => {
@@ -6989,9 +7084,9 @@ describe("rebuildFromVault", () => {
     ).toBe(0)
   })
 
-  it("resolves a case-differing asset target through the suffix tier's ASCII fold", async () => {
+  it("resolves a case-differing asset target through the suffix tier's letter-case fold", async () => {
     // The stored path differs from the link target only in case, so only the
-    // path-suffix tier, which folds ASCII case in its first pass, matches it.
+    // path-suffix tier, which folds letter case in its first pass, matches it.
     await mkdir(join(vaultDir, "photos"), { recursive: true })
     await writeFile(join(vaultDir, "source.md"), "# Source\n\n![[sunset.png]]\n", "utf8")
     await writeFile(join(vaultDir, "photos", "Sunset.png"), "binary", "utf8")
@@ -8726,6 +8821,91 @@ describe("links after a file is added or removed", () => {
     },
   )
 
+  describe("a link Obsidian matches in another accent form or letter case", () => {
+    const LINK_SPELLING_CASES = [
+      {
+        label: "a decomposed link to a composed note name",
+        link: "[[Cafe\u0301]]",
+        target: "Food/Caf\u00e9.md",
+      },
+      {
+        label: "a composed link to a decomposed note name",
+        link: "[[Caf\u00e9]]",
+        target: "Food/Cafe\u0301.md",
+      },
+      {
+        label: "a composed embed of a decomposed file",
+        link: "![[Caf\u00e9.png]]",
+        target: "Food/Cafe\u0301.png",
+      },
+      {
+        label: "a file link in another letter case",
+        link: "![[\u00e9clair.png]]",
+        target: "Food/\u00c9clair.png",
+      },
+      {
+        label: "a stem link in another letter case",
+        link: "[[\u00e9clair]]",
+        target: "Food/\u00c9clair.canvas",
+      },
+      { label: "a link written with .MD", link: "[[Note.MD]]", target: "Food/Note.md" },
+      {
+        label: "a .MD link to a name ending in .MD.md",
+        link: "[[Note.MD]]",
+        target: "Food/Note.MD.md",
+      },
+    ]
+
+    const saveTarget = (search: SearchIndex, target: string): void => {
+      if (target.endsWith(".md")) saveLinkTestNote(search, target)
+      else saveAttachment(search, target)
+    }
+
+    const expectLinkResolves = async (params: {
+      search: SearchIndex
+      source: VaultFile
+      target: string
+    }): Promise<void> => {
+      const { search, source, target } = params
+      const targetContent = target.endsWith(".canvas") ? linkTestCanvasJson([]) : "# Note\n"
+      await expectViewAsRebuilt({
+        search,
+        files: [source, { path: target, content: targetContent }],
+        source: source.path,
+        backlinksOf: [target],
+        expected: {
+          outgoing: [{ path: target, exists: true }],
+          backlinks: { [target]: [source.path] },
+          orphans: [source.path],
+        },
+      })
+    }
+
+    it.each(LINK_SPELLING_CASES)(
+      "resolves $label when the link is saved last",
+      async ({ link, target }) => {
+        const search = createSearchIndex(":memory:")
+        const source = { path: "source.md", content: `# Source\n\n${link}\n` }
+        saveTarget(search, target)
+        saveLinkTestNote(search, source.path, source.content)
+
+        await expectLinkResolves({ search, source, target })
+      },
+    )
+
+    it.each(LINK_SPELLING_CASES)(
+      "resolves $label when its file is added last",
+      async ({ link, target }) => {
+        const search = createSearchIndex(":memory:")
+        const source = { path: "source.md", content: `# Source\n\n${link}\n` }
+        saveLinkTestNote(search, source.path, source.content)
+        saveTarget(search, target)
+
+        await expectLinkResolves({ search, source, target })
+      },
+    )
+  })
+
   it("leaves [[../B]] unresolved once the root B.md moves into a folder", async () => {
     const search = createSearchIndex(":memory:")
     const source = { path: "sub/source.md", content: "# Source\n\n[[../B]]\n" }
@@ -9225,6 +9405,12 @@ describe("links that differ from their file only in letter case", () => {
       expected: "boards/Trip Route.canvas",
     },
     {
+      label: "a non-ASCII name in another case and accent form",
+      assetPaths: ["\u00c9clair.png", "Eclair.png"],
+      target: "e\u0301clair.png",
+      expected: "\u00c9clair.png",
+    },
+    {
       label: "a third spelling of two files that differ only in case",
       assetPaths: ["photo.png", "Photo.png"],
       target: "PHOTO.png",
@@ -9276,34 +9462,6 @@ describe("links that differ from their file only in letter case", () => {
       links.resolveAsset({
         target: "x\u0000garbage",
         allAssetPaths: ["dir/x"],
-        sourcePath: "source.md",
-      }),
-    ).toBeNull()
-  })
-
-  it("leaves a link to a non-ASCII file name in another case unresolved in both resolvers", () => {
-    index.upsertNonMdFile("Éclair.png", 100)
-    indexNote("source.md", "![[éclair.png]]\n")
-
-    expect(
-      index.getOutgoingLinks(
-        { path: "source.md", dailyNotesFormat: DEFAULT_DAILY_NOTES_FORMAT },
-        logger,
-      ),
-    ).toEqual([
-      {
-        path: "éclair.png",
-        title: null,
-        exists: false,
-        kind: "note",
-        bytes: null,
-        daily_note_forward_ref: false,
-      },
-    ])
-    expect(
-      links.resolveAsset({
-        target: "éclair.png",
-        allAssetPaths: ["Éclair.png"],
         sourcePath: "source.md",
       }),
     ).toBeNull()
@@ -10509,9 +10667,9 @@ describe("embedding pipeline", () => {
     }),
   })
 
+  // No tags or tasks, whose texts are embedded too, so each test counts chunk embeddings only
   const NOTE_FOR_EMBEDDING = `---
 title: Test Note
-tags: [test]
 ---
 
 This is a test note with enough content to be indexed.
@@ -11182,6 +11340,31 @@ Shared datefilter content for boundary tests.
       logger,
     )
     expect(results.map((result) => result.path)).toEqual(["timed.md"])
+  })
+
+  it("created.on matches a created value with a space before the time", () => {
+    const dateIndex = createSearchIndex(":memory:")
+    dateIndex.upsertNote(
+      withBodyTags({
+        filePath: "spaced.md",
+        rawContent: noteCreatedOn("2026-03-10 23:45"),
+        fileStat: testStat(1000),
+      }),
+      logger,
+    )
+    dateIndex.upsertNote(
+      withBodyTags({
+        filePath: "next-day.md",
+        rawContent: noteCreatedOn("2026-03-11 00:15"),
+        fileStat: testStat(1000),
+      }),
+      logger,
+    )
+    const results = dateIndex.fullTextSearch(
+      { query: "datefilter", filters: { created: { on: "2026-03-10" } } },
+      logger,
+    )
+    expect(results.map((result) => result.path)).toEqual(["spaced.md"])
   })
 
   it("rejects a malformed created date with remediation text", () => {

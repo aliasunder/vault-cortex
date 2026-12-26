@@ -462,6 +462,20 @@ describe("chunkContent", () => {
       ])
     })
 
+    it("keeps names with underscores whole in section text, Section lines and the TOC", () => {
+      const limitsContent = `Raise MAX_FILE_BYTES first. ${generateLabeledTokens(300, "limits")}`
+      const usersContent = `Compare user_id with account_id. ${generateLabeledTokens(300, "users")}`
+      const body = `## MAX_FILE_BYTES\n${limitsContent}\n\n## The user_id column\n${usersContent}`
+
+      const chunks = chunkContent({ noteTitle: "Note", bodyContent: body })
+
+      expect(chunks).toEqual([
+        { index: 0, text: `Note\nSection: MAX_FILE_BYTES\n\n${limitsContent}` },
+        { index: 1, text: `Note\nSection: The user_id column\n\n${usersContent}` },
+        { index: 2, text: "Note\n\nMAX_FILE_BYTES\nThe user_id column" },
+      ])
+    })
+
     it("skips an oversized heading name so later short names still land in the TOC", () => {
       const overviewContent = generateLabeledTokens(300, "overview")
       const risksContent = generateLabeledTokens(300, "risks")

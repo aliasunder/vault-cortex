@@ -289,7 +289,7 @@ const cutIntoParts = (params: { textBytes: Buffer; start: number; end: number })
  *  - parts do not overlap, so a query whose words fall on both sides of a cut matches neither
  *    part. Cuts land at line breaks, which keeps a CSV record or log line whole, and an overlap
  *    could narrow the gap but not close it, because the words a deep match may span
- *    (DEEP_MATCH_MAX_TOKEN_GAP in hybrid-search.ts) have no fixed length in bytes.
+ *    (DEEP_MATCH_MAX_TOKEN_GAP in search-retrieval.ts) have no fixed length in bytes.
  *  Text that fits in the search row has no parts. */
 export const splitDeepTextParts = (text: string): string[] => {
   const textBytes = Buffer.from(text, "utf8")

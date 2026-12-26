@@ -3,7 +3,7 @@
  *  the parent can sample the worker's heap while the operation runs:
  *  - the shapes in DECODED_SHAPES are decoded with decodeLinkSpellings;
  *  - the shapes in EXTRACTED_SHAPES are extracted with extractFromBody;
- *  - the shapes in FOLDED_SHAPES are lowercased with lowercaseLinkName;
+ *  - the shapes in FOLDED_SHAPES are lowercased with foldLinkText;
  *  - every other shape is scanned with matchLinksInLine, after settleScanHeap
  *    has prepared the heap for the scan tests' tighter limits. */
 import { setFlagsFromString } from "node:v8"
@@ -42,9 +42,14 @@ const DECODED_SHAPES: ReadonlySet<unknown> = new Set([
 /** The shapes whose targets are extracted with extractFromBody. */
 const EXTRACTED_SHAPES: ReadonlySet<unknown> = new Set(["dense-links", "code-spans", "templater"])
 
-/** The shapes lowercased with lowercaseLinkName. Their Greek letters need two
- *  bytes each, so the line is flattened through UTF-16 instead of Latin-1. */
-const FOLDED_SHAPES: ReadonlySet<unknown> = new Set(["final-sigmas", "capital-greek-words"])
+/** The shapes lowercased with foldLinkText. Their Greek letters and
+ *  combining marks need two bytes each, so the line is flattened through
+ *  UTF-16 instead of Latin-1. */
+const FOLDED_SHAPES: ReadonlySet<unknown> = new Set([
+  "final-sigmas",
+  "capital-greek-words",
+  "combining-marks",
+])
 
 const NO_BREAK_SPACE = String.fromCharCode(0xa0)
 
@@ -62,7 +67,9 @@ const NO_BREAK_SPACE = String.fromCharCode(0xa0)
  *  - code-spans: `` `a` `` repeated;
  *  - templater: `<%a%>` repeated;
  *  - final-sigmas: only `ς`;
- *  - capital-greek-words: `ΟΔΟΣ ` repeated, each word lowercasing to end in `ς`. */
+ *  - capital-greek-words: `ΟΔΟΣ ` repeated, each word lowercasing to end in `ς`;
+ *  - combining-marks: `x` with 31 combining marks, repeated, so toComposedUnicode
+ *    copies the line in as many pieces as it can. */
 const buildLine = (shape: unknown, lineLength: number): string => {
   if (shape === "sparse") {
     const filler = `ab c"d'e<f `
@@ -83,6 +90,7 @@ const buildLine = (shape: unknown, lineLength: number): string => {
   if (shape === "templater") return "<%a%>".repeat(lineLength / 5)
   if (shape === "final-sigmas") return "ς".repeat(lineLength)
   if (shape === "capital-greek-words") return "ΟΔΟΣ ".repeat(lineLength / 5)
+  if (shape === "combining-marks") return `x${"\u0301".repeat(31)}`.repeat(lineLength / 32)
   throw new Error(`unknown line shape: ${String(shape)}`)
 }
 
@@ -91,7 +99,7 @@ const buildLine = (shape: unknown, lineLength: number): string => {
 const runOperation = (line: string): number => {
   if (DECODED_SHAPES.has(workerData)) return links.decodeLinkSpellings(line).length
   if (EXTRACTED_SHAPES.has(workerData)) return links.extractFromBody(line).length
-  if (FOLDED_SHAPES.has(workerData)) return links.lowercaseLinkName(line).length
+  if (FOLDED_SHAPES.has(workerData)) return links.foldLinkText(line).length
   return links.matchLinksInLine(line).length
 }
 

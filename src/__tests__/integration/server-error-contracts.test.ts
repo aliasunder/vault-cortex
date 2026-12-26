@@ -1949,6 +1949,43 @@ describe("writes that would be inside a code block", () => {
   })
 })
 
+// ── What ends a section below an edit ────────────────────────
+
+describe("a section edit that leaves a code block open", () => {
+  it.each([
+    {
+      label: "a later heading",
+      original: "## Log\nold\n\n## Next\nkeep\n",
+      lostEnd: 'the heading "## Next"',
+    },
+    {
+      label: "the comment that ends the note",
+      original: "## Log\nold\n\n%% private %%\n",
+      lostEnd: "the comment that ends the note",
+    },
+  ])("vault_patch_note above $label", async ({ original, lostEnd }) => {
+    const fullPath = await plantNote("Open Block Section.md", original)
+
+    const result = await callTool({
+      client,
+      name: "vault_patch_note",
+      args: {
+        path: "Open Block Section.md",
+        operation: "replace",
+        heading: "Log",
+        content: "```sh\nnpm ci\n",
+      },
+    })
+
+    expect(result).toEqual(
+      toolErrorResult(
+        `[Error]: nothing was written: with this content, ${lostEnd} would no longer be read as one. In the content, close every code block, %% comment and properties block (a --- line at the top of the note opens one, and the next --- line closes it), move a code fence that shares a line with a list marker onto the line below it, and put a longer fence around a code block that contains a fence line. If the content already does this, or the result named above is intended, make the same edit with vault_insert_at_anchor or vault_replace_in_note.`,
+      ),
+    )
+    expect(await readFile(fullPath, "utf8")).toBe(original)
+  })
+})
+
 // ── Heading not found ────────────────────────────────────────
 
 describe("heading not found", () => {
@@ -2481,6 +2518,27 @@ describe("memory errors", () => {
     )
   })
 
+  it("vault_delete_memory of an entry whose comment holds another entry", async () => {
+    const plantedContent = await plantMemoryFile(
+      "Hidden",
+      "- **2026-01-02**: newer\n%%\n- **2026-01-01**: hidden\n%%\n- **2025-12-31**: older\n",
+    )
+
+    const result = await callTool({
+      client,
+      name: "vault_delete_memory",
+      args: { file: "Hidden", section: "Notes", date: "2026-01-02", entry: "newer" },
+    })
+    expect(result).toEqual(
+      toolErrorResult(
+        "[Error]: nothing was deleted: code or a comment in the entry holds another entry or section, at line 3 of the entry",
+      ),
+    )
+    await expect(readFile(join(serverVaultPath, "About Me", "Hidden.md"), "utf8")).resolves.toBe(
+      plantedContent,
+    )
+  })
+
   const plantHeadingWithoutSuffix = async (fileName: string): Promise<void> => {
     const memoryFile = join(serverVaultPath, "About Me", `${fileName}.md`)
     await writeFile(memoryFile, `# ${fileName}\n\n## Tax\n- **2026-01-01**: Hand-written\n`)
@@ -2575,6 +2633,15 @@ describe("parameter combinations", () => {
       args: { path: "Projects/alpha.md", heading_level: 2 },
     })
     expectToolError(result, "heading_level requires a heading")
+  })
+
+  it("vault_read_note with heading_depth but no outline", async () => {
+    const result = await callTool({
+      client,
+      name: "vault_read_note",
+      args: { path: "Projects/alpha.md", heading_depth: 2 },
+    })
+    expectToolError(result, "heading_depth and heading_prefix require outline")
   })
 
   it("vault_read_note with a whitespace-only heading", async () => {
@@ -3617,10 +3684,10 @@ describe("unknown parameters", () => {
   })
 
   it("serves a tool with no parameters when the call carries a placeholder argument", async () => {
-    const resultWithoutArgs = await callTool({ client, name: "vault_list_tags", args: {} })
+    const resultWithoutArgs = await callTool({ client, name: "vault_list_memory_files", args: {} })
     const result = await callTool({
       client,
-      name: "vault_list_tags",
+      name: "vault_list_memory_files",
       args: { random_string: "placeholder" },
     })
     expect(resultWithoutArgs.isError).toBeUndefined()

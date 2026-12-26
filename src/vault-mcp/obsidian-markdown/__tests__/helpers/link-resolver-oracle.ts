@@ -1,9 +1,11 @@
-/** A frozen copy of the scanning resolvers links.ts shipped before its
- *  per-list lookups: every tier scans the whole path list. The oracle tests
- *  compare the current resolvers with it, so their answers stay unchanged.
- *  Only the helpers both versions share come from links.ts. The comments are
- *  copied too, so they describe the index as it was then, with an SQL twin of
- *  the asset resolver. */
+/** A copy of the scanning resolvers links.ts shipped before its per-list
+ *  lookups: every tier scans the whole path list. The oracle tests compare
+ *  the current resolvers with it, so a change to the lookups cannot change an
+ *  answer. Only the helpers both versions share come from links.ts.
+ *  A change to the forms a pass compares is made in both, and links.test.ts
+ *  pins it with its own expected answers.
+ *  Some comments describe the index as it was then, with an SQL twin of the
+ *  asset resolver. */
 
 import { posix } from "node:path"
 import { links } from "../../links.js"
@@ -40,11 +42,9 @@ const joinToSourceFolder = (sourcePath: string, target: string): string | null =
  *  emoji or other non-BMP characters). */
 const codePointLength = (path: string): number => [...path].length
 
-/** Lowercases ASCII letters only, the fold SQLite applies in LIKE and in
- *  COLLATE NOCASE. */
-const foldAsciiCase = (path: string): string => {
-  return path.replace(/[A-Z]/g, (letter) => letter.toLowerCase())
-}
+const composeAccents = (path: string): string => path.normalize("NFC")
+
+const foldCase = (path: string): string => path.toLowerCase().normalize("NFC")
 
 /** Picks the winner among same-tier resolution matches: the shortest path,
  *  with a byte-order tiebreak for determinism — the same total order as the
@@ -96,16 +96,38 @@ const createComparablePathsCache = (
   }
 }
 
-/** The folded note form lowercases every letter, because note resolution runs
- *  only in memory, so nothing narrows it to ASCII. */
-const lowercaseNotePath = (path: string): string => path.toLowerCase()
+const getComposedPaths = createComparablePathsCache(composeAccents)
 
-const getLowercaseNotePaths = createComparablePathsCache(lowercaseNotePath)
+const getFoldedPaths = createComparablePathsCache(foldCase)
 
-/** The folded asset form lowercases ASCII letters only, because every asset
- *  comparison has an SQL twin in the index (search/search-index.ts), and a
- *  wider fold would let the two resolvers pick different files for one link. */
-const getAsciiFoldedAssetPaths = createComparablePathsCache(foldAsciiCase)
+// A stem folds without its extension, as the target it is compared with does.
+const getComposedStems = createComparablePathsCache((path) => composeAccents(stripExtension(path)))
+
+const getFoldedStems = createComparablePathsCache((path) => foldCase(stripExtension(path)))
+
+const getComparableStems = (
+  paths: readonly string[],
+  letterCase: LetterCase,
+): readonly ComparablePath[] => {
+  switch (letterCase) {
+    case "exact":
+      return getComposedStems(paths)
+    case "folded":
+      return getFoldedStems(paths)
+  }
+}
+
+const getComparablePaths = (
+  paths: readonly string[],
+  letterCase: LetterCase,
+): readonly ComparablePath[] => {
+  switch (letterCase) {
+    case "exact":
+      return getComposedPaths(paths)
+    case "folded":
+      return getFoldedPaths(paths)
+  }
+}
 
 const findStoredPathsWhere = (
   comparablePaths: readonly ComparablePath[],
@@ -116,23 +138,13 @@ const findStoredPathsWhere = (
     .map(({ storedPath }) => storedPath)
 }
 
-/** The form of a note path or link target that one pass compares. */
-const notePathForComparison = (path: string, letterCase: LetterCase): string => {
+/** The form of a vault path or link target that one pass compares. */
+const pathForComparison = (path: string, letterCase: LetterCase): string => {
   switch (letterCase) {
     case "exact":
-      return path
+      return composeAccents(path)
     case "folded":
-      return lowercaseNotePath(path)
-  }
-}
-
-/** The form of an asset path or link target that one pass compares. */
-const assetPathForComparison = (path: string, letterCase: LetterCase): string => {
-  switch (letterCase) {
-    case "exact":
-      return path
-    case "folded":
-      return foldAsciiCase(path)
+      return foldCase(path)
   }
 }
 
@@ -145,20 +157,13 @@ const resolveNoteInLetterCase = (params: {
   letterCase: LetterCase
 }): string | null => {
   const { targetWithExtension, allPaths, sourcePath, letterCase } = params
-  const comparableTarget = notePathForComparison(targetWithExtension, letterCase)
+  const comparableTarget = pathForComparison(targetWithExtension, letterCase)
 
-  // In the folded pass, two notes that differ only in letter case both match
-  // one link, so every tier picks with shortestOf rather than taking the
-  // first hit.
+  // Two notes can share one compared form, so every tier picks with
+  // shortestOf rather than taking the first hit.
+  const comparablePaths = getComparablePaths(allPaths, letterCase)
   const findPathsEqualTo = (comparablePath: string): string[] => {
-    // Vault paths are unique, so the exact pass has at most one match, and
-    // the native includes finds it without a call per path.
-    if (letterCase === "exact") return allPaths.includes(comparablePath) ? [comparablePath] : []
-
-    return findStoredPathsWhere(
-      getLowercaseNotePaths(allPaths),
-      (lowercasePath) => lowercasePath === comparablePath,
-    )
+    return findStoredPathsWhere(comparablePaths, (candidate) => candidate === comparablePath)
   }
 
   // Exact path match ("path from vault folder"): "folder/Note.md" or "Note.md"
@@ -178,7 +183,7 @@ const resolveNoteInLetterCase = (params: {
 
   if (targetRelativeToSource) {
     const relativeMatch = shortestOf(
-      findPathsEqualTo(notePathForComparison(targetRelativeToSource, letterCase)),
+      findPathsEqualTo(pathForComparison(targetRelativeToSource, letterCase)),
     )
 
     if (relativeMatch) return relativeMatch
@@ -188,12 +193,9 @@ const resolveNoteInLetterCase = (params: {
   // included, so [[sub/Note]] reaches A/sub/Note.md. A path equal to the
   // target already returned at the exact tier.
   const comparableSuffix = `/${comparableTarget}`
-  const pathSuffixMatches =
-    letterCase === "exact"
-      ? allPaths.filter((candidatePath) => candidatePath.endsWith(comparableSuffix))
-      : findStoredPathsWhere(getLowercaseNotePaths(allPaths), (lowercasePath) => {
-          return lowercasePath.endsWith(comparableSuffix)
-        })
+  const pathSuffixMatches = findStoredPathsWhere(comparablePaths, (candidate) => {
+    return candidate.endsWith(comparableSuffix)
+  })
 
   // With multiple matches, Obsidian's heuristic prefers the shortest path;
   // shortestOf also breaks equal-length ties lexicographically, so the
@@ -263,22 +265,22 @@ const resolveAssetInLetterCase = (params: {
 }): string | null => {
   const { target, allAssetPaths, sourcePath, letterCase } = params
   const relativeTarget = sourcePath ? joinToSourceFolder(sourcePath, target) : null
-  const comparableTarget = assetPathForComparison(target, letterCase)
+  const comparableTarget = pathForComparison(target, letterCase)
   const comparableRelativeTarget = relativeTarget
-    ? assetPathForComparison(relativeTarget, letterCase)
+    ? pathForComparison(relativeTarget, letterCase)
     : null
 
-  const asciiFoldedAssetPaths = getAsciiFoldedAssetPaths(allAssetPaths)
+  const foldedAssetPaths = getFoldedPaths(allAssetPaths)
 
-  // In the folded pass, two files that differ only in letter case both match
-  // one link, so the exact tiers pick with shortestOf as the stem tiers do.
+  // Two files can share one compared form, so the exact tiers pick with
+  // shortestOf as the stem tiers do.
+  const comparablePaths = getComparablePaths(allAssetPaths, letterCase)
   const findPathsWhere = (comparablePathMatches: (comparablePath: string) => boolean): string[] => {
-    switch (letterCase) {
-      case "exact":
-        return allAssetPaths.filter(comparablePathMatches)
-      case "folded":
-        return findStoredPathsWhere(asciiFoldedAssetPaths, comparablePathMatches)
-    }
+    return findStoredPathsWhere(comparablePaths, comparablePathMatches)
+  }
+  const comparableStems = getComparableStems(allAssetPaths, letterCase)
+  const findStemsWhere = (comparableStemMatches: (comparableStem: string) => boolean): string[] => {
+    return findStoredPathsWhere(comparableStems, comparableStemMatches)
   }
 
   // ── Full-filename family: exact → relative → path suffix ──
@@ -297,16 +299,13 @@ const resolveAssetInLetterCase = (params: {
     if (relativeMatch) return relativeMatch
   }
 
-  // The suffix tiers fold ASCII case because their SQL twins compare with
-  // LIKE, which is ASCII-case-insensitive; the other tiers compare in the
-  // pass's letter case because their twins compare with =, plain in the
-  // exact pass and COLLATE NOCASE in the folded one. Folding already in the
-  // exact pass, a suffix tier could only repeat its miss in the folded pass.
+  // The suffix tiers fold case already in the exact pass, so in the folded
+  // pass they could only repeat their miss.
   const runsSuffixTiers = letterCase === "exact"
-  const foldedTargetSuffix = foldAsciiCase(`/${target}`)
+  const foldedTargetSuffix = foldCase(`/${target}`)
   const fullPathSuffixMatch = runsSuffixTiers
     ? shortestOf(
-        findStoredPathsWhere(asciiFoldedAssetPaths, (foldedPath) => {
+        findStoredPathsWhere(foldedAssetPaths, (foldedPath) => {
           return foldedPath.endsWith(foldedTargetSuffix)
         }),
       )
@@ -317,18 +316,14 @@ const resolveAssetInLetterCase = (params: {
   // ── Stem family: exact → relative → suffix/basename ──
 
   const exactStemMatch = shortestOf(
-    findPathsWhere(
-      (comparableAssetPath) => stripExtension(comparableAssetPath) === comparableTarget,
-    ),
+    findStemsWhere((comparableStem) => comparableStem === comparableTarget),
   )
 
   if (exactStemMatch) return exactStemMatch
 
   if (comparableRelativeTarget) {
     const relativeStemMatch = shortestOf(
-      findPathsWhere(
-        (comparableAssetPath) => stripExtension(comparableAssetPath) === comparableRelativeTarget,
-      ),
+      findStemsWhere((comparableStem) => comparableStem === comparableRelativeTarget),
     )
 
     if (relativeStemMatch) return relativeStemMatch
@@ -342,19 +337,14 @@ const resolveAssetInLetterCase = (params: {
   if (target.includes("/")) {
     if (!runsSuffixTiers) return null
 
-    // ASCII folding keeps every "." and "/", so stripping the extension from
-    // the folded path gives the folded stem.
     return shortestOf(
-      findStoredPathsWhere(asciiFoldedAssetPaths, (foldedPath) => {
-        return stripExtension(foldedPath).endsWith(foldedTargetSuffix)
+      findStoredPathsWhere(getFoldedStems(allAssetPaths), (foldedStem) => {
+        return foldedStem.endsWith(foldedTargetSuffix)
       }),
     )
   }
   return shortestOf(
-    findPathsWhere(
-      (comparableAssetPath) =>
-        stripExtension(posix.basename(comparableAssetPath)) === comparableTarget,
-    ),
+    findStemsWhere((comparableStem) => posix.basename(comparableStem) === comparableTarget),
   )
 }
 

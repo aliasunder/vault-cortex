@@ -16,9 +16,9 @@ import type { ToolName } from "../tool-registry.js"
 import type { ToolAvailability } from "../utils/tool-availability.js"
 import { describeErrorForLog, describeErrorRelativeTo } from "../../../utils/describe-error.js"
 import { appendRemedy, remedyForCodedError } from "../utils/coded-error-remedy.js"
-import { isTagsKey } from "../../obsidian-markdown/tags.js"
 import { vaultFs } from "../../vault-operations/vault-filesystem.js"
 import type { MoveParams } from "../../vault-operations/mover.js"
+import { SectionEndLostError } from "../../vault-operations/vault-patcher.js"
 import { resolveEffectiveProtectedPaths } from "../../vault-operations/vault-folder-config.js"
 import {
   OverwriteBlockedError,
@@ -116,46 +116,6 @@ export const readMoveInputs = async (
   }
 }
 
-// Five frontmatter keys are promoted to top-level fields on NoteMetadata and
-// so are stripped from additional_properties, which would otherwise repeat
-// them. Four have one fixed spelling. The fifth, `tags`, is spelled per note:
-// the index reads the first key spelled `tags` in any letter case (`tags`,
-// `Tags`, `TAGS`), as Obsidian does, so that key is the one stripped, and a
-// later tags-spelled key, which the index ignores, stays in
-// additional_properties.
-const FIXED_PROMOTED_KEYS = new Set(["title", "type", "created", "related"])
-
-/** The promoted keys of one note: the fixed four plus the tags key its
- *  frontmatter spells, when it has one. */
-const resolvePromotedKeys = (properties: Record<string, unknown>): ReadonlySet<string> => {
-  const noteTagsKey = Object.keys(properties).find(isTagsKey)
-  return noteTagsKey ? new Set([...FIXED_PROMOTED_KEYS, noteTagsKey]) : FIXED_PROMOTED_KEYS
-}
-
-/** Reshapes NoteMetadata for client responses: keeps the top-level fields,
- *  leaving out a null leading_callout, and replaces `properties` (full
- *  frontmatter, mostly duplicated) with `additional_properties` (only
- *  unpromoted keys like topic, agent, date), left out when there are none. */
-export const formatNoteMetadata = (meta: {
-  properties: Record<string, unknown>
-  [key: string]: unknown
-}): Record<string, unknown> => {
-  const { properties, leading_callout: leadingCallout, ...fields } = meta
-
-  const promotedKeys = resolvePromotedKeys(properties)
-  const additionalProperties = Object.fromEntries(
-    Object.entries(properties).filter(([key]) => !promotedKeys.has(key)),
-  )
-
-  return {
-    ...fields,
-    ...(leadingCallout ? { leading_callout: leadingCallout } : {}),
-    ...(Object.keys(additionalProperties).length > 0
-      ? { additional_properties: additionalProperties }
-      : {}),
-  }
-}
-
 // picomatch throws its own SyntaxError on a pattern over 65,536 characters, so
 // the glob schema stops a long pattern before the matcher runs. Real patterns
 // are a few dozen characters.
@@ -221,8 +181,8 @@ type SafeHandlers = {
    *  returned as an isError result that holds only text, so the error's
    *  cause and stack never reach the client. The text is:
    *  - `[ErrorName]: message`, with a Node error's paths made vault-relative;
-   *  - then how to fix it, for a raw filesystem or index error or a
-   *    properties-block refusal.
+   *  - then how to fix it, for a raw filesystem or index error, a
+   *    properties-block refusal or a refused section patch.
    *
    *  The format callback produces the full content-block array — text, image,
    *  or mixed (the SDK union) — for tools whose results aren't a single text
@@ -303,6 +263,27 @@ const describeOverwriteRepair = (isToolEnabled: (name: ToolName) => boolean): st
 const OPENING_BLOCK_REMEDY =
   "To write it, give the note at least one property, put a line of text above the --- lines, or remove those lines."
 
+/** The tools a refused section patch points to. `vault_insert_at_anchor` adds
+ *  lines and `vault_replace_in_note` changes text. Neither tool checks the
+ *  headings below the edit. */
+const LINE_EDIT_TOOLS = [
+  "vault_insert_at_anchor",
+  "vault_replace_in_note",
+] as const satisfies readonly ToolName[]
+
+/** How to get past a refused section patch: complete the content, or edit the
+ *  lines when the content is complete or the change is meant. A fence that
+ *  starts on a list marker's line is complete Markdown, but `findLineKinds`
+ *  reads that line as text and the closing fence as an opening one. */
+const describeSectionEndRemedy = (isToolEnabled: (name: ToolName) => boolean): string => {
+  const contentStep =
+    "In the content, close every code block, %% comment and properties block (a --- line at the top of the note opens one, and the next --- line closes it), move a code fence that shares a line with a list marker onto the line below it, and put a longer fence around a code block that contains a fence line."
+  const lineEditTools = LINE_EDIT_TOOLS.filter(isToolEnabled)
+
+  if (lineEditTools.length === 0) return contentStep
+  return `${contentStep} If the content already does this, or the result named above is intended, make the same edit with ${lineEditTools.join(" or ")}.`
+}
+
 /** A handler's refusal of its own arguments, before any data-layer call. The
  *  message names the fix, so it goes out with no remedy appended. */
 export const toolInputErrorResult = (params: {
@@ -325,8 +306,9 @@ export const createSafeHandlers = (params: {
   /** How to fix an error, or undefined when its own text stands:
    *  - a way around `---` lines a write would leave at the top of the note;
    *  - the repair steps for a properties block already in the vault;
-   *  - the remedy for a raw filesystem or index error. The properties-block
-   *    errors carry no code, so at most one of these applies. */
+   *  - how to write content that keeps the note's headings;
+   *  - the remedy for a raw filesystem or index error. The errors above carry no
+   *    code, so at most one of these applies. */
   const describeToolErrorRemedy = (error: unknown): string | undefined => {
     if (error instanceof UnkeepableOpeningBlockError) return OPENING_BLOCK_REMEDY
     // OverwriteBlockedError extends UnsupportedPropertiesBlockError, so it is
@@ -340,6 +322,7 @@ export const createSafeHandlers = (params: {
     if (error instanceof UnsupportedPropertiesBlockError) {
       return describePropertiesBlockRepair({ kind: error.kind, isToolEnabled })
     }
+    if (error instanceof SectionEndLostError) return describeSectionEndRemedy(isToolEnabled)
     return remedyForCodedError(error)
   }
 

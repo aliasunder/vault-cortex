@@ -1,6 +1,5 @@
 import Database from "better-sqlite3"
 import { DateTime } from "luxon"
-import * as sqliteVec from "sqlite-vec"
 import { readFile, stat } from "node:fs/promises"
 import type { Dirent } from "node:fs"
 import { join, basename, posix, relative, resolve } from "node:path"
@@ -41,9 +40,6 @@ import {
   buildChunkTitleLine,
   buildFtsMetadataText,
   buildFtsNameText,
-  foldTag,
-  IndexIntegrityError,
-  NOTE_METADATA_COLUMNS_SQL,
   parseStringArray,
 } from "./search-helpers.js"
 import {
@@ -56,9 +52,15 @@ import {
   type BodyTagParseResult,
 } from "./body-tag-parser.js"
 import * as queries from "./search-queries.js"
-import type { DeepFileContentRow, DeepFileContentSearchParams } from "./search-queries.js"
+import { retrieveSearchCandidates } from "./search-retrieval.js"
+import type { RetrieveSearchCandidates } from "./search-retrieval.js"
+import { prepareSearchStatements, registerSearchExtensions } from "./search-statements.js"
+import type { SearchRetrievalSettings } from "./search-statements.js"
 import { memoryRecall } from "./memory-recall.js"
 import { hybridSearch } from "./hybrid-search.js"
+import { searchTags } from "./tag-queries.js"
+import { listTasks, searchTasks } from "./task-queries.js"
+import { createTaskTagTexts, createTaskTagTextTables } from "./task-tag-texts.js"
 import { createPdfLaterPagesReader, type PublishedPdf } from "./pdf-later-pages.js"
 import {
   fileTextToIndexedText,
@@ -82,7 +84,7 @@ export const INDEXING_FILE_READ_CONCURRENCY = 16
 
 /** File kinds whose indexed text is also embedded for semantic search. A
  *  script is found by keyword only, because the markdown chunker reads its
- *  "# comment" lines as headings and turns snake_case names into one word. */
+ *  "# comment" lines as headings. */
 const EMBEDDED_FILE_KINDS: ReadonlySet<FileKind> = new Set(["canvas", "pdf", "text", "svg", "html"])
 
 /** The full parent folder of a vault-relative path, or "" at the vault root,
@@ -137,6 +139,7 @@ export type NoteMetadata = {
   created: string | null
   modified: string
   bytes: number
+  /** Every property of the note, the ones with a field of their own included. */
   properties: Record<string, unknown>
   leading_callout: LeadingCallout | null
 }
@@ -291,6 +294,10 @@ export type TaskSortKey =
  *  count — so callers can tell "50 of 338" from "all 50". */
 export type ListTasksResult = { total: number; tasks: TaskEntry[] }
 
+/** searchTasks response: the tasks nearest the query. It has no total, because with vectors every
+ *  task the filters keep is ranked, so a count would say nothing about matches. */
+export type SearchTasksResult = { tasks: TaskEntry[]; search_mode: "hybrid" | "fts" }
+
 /** One recalled memory entry on the wire. file + section feed directly back
  *  into vault_get_memory / vault_delete_memory; text is the raw entry
  *  markdown (wikilinks intact, continuation lines included). */
@@ -343,11 +350,8 @@ export type OutgoingLinkEntry = {
 //      links ([text](target) / ![alt](target)) from the note body (skipping fenced code
 //      blocks and inline code spans); links.extractFromFrontmatter() adds
 //      [[wikilinks]] from frontmatter property values (e.g. related:).
-//   2. links.resolve() maps each raw target to a note path by trying
-//      exact match → relative-to-source match → shortest path ending with the target,
-//      first in the link's own letter case, then with letter case folded. A
-//      target no note matches goes to links.resolveAsset() over the
-//      non_md_files paths, the resolver the mover uses for file links.
+//   2. links.resolveNoteOrAsset(), which the mover uses too, maps each raw
+//      target to a note path, or to a non_md_files path when no note matches.
 //   3. upsertNote stores each link's resolved target beside its text. Unresolved
 //      targets are stored as-is (raw text) for broken-link detection.
 //   4. Each link re-resolves from its text when the files it could name change:
@@ -371,6 +375,9 @@ type StoredLink = { source: string; target: string; linkText: string }
 /** Each background pass logs its own failure, so a caller may leave its promise unawaited. */
 export type RebuildResult = {
   count: number
+  /** Resolves once the notes, memory entries and files other than PDFs are embedded. Tasks and tags
+   *  are embedded apart from it: once this and `bodyTags` settle, or earlier when a note is saved.
+   *  Nothing awaits them. */
   embedding: Promise<void>
   bodyTags: Promise<void>
   /** Resolves once each PDF the rebuild listed has its text, later pages included, and its
@@ -404,8 +411,8 @@ const readStoredBodyTags = (
 
 // ── Background embedding ────────────────────────────────────────
 
-/** How long a background model call (a chunk's text, or a batch of memory
- *  entries) waits for running tool calls and prompts to finish.
+/** How long a background model call (a chunk, a task or tag, or a batch of
+ *  memory entries) waits for running tool calls and prompts to finish.
  *  - A model call holds the JavaScript thread until it returns (see
  *    `computeVectors` in embedder.ts), so one made during a tool call delays
  *    that call by one inference.
@@ -444,7 +451,9 @@ const createStoredVectorLookup = (
   let vectorsByHash: Map<string, Buffer> | null = null
 
   const loadVectorsByHash = (): Map<string, Buffer> => {
-    vectorsByHash ??= new Map(readStoredVectors().map((row) => [row.content_hash, row.embedding]))
+    vectorsByHash ??= new Map(
+      readStoredVectors().map((vector) => [vector.content_hash, vector.embedding]),
+    )
     return vectorsByHash
   }
 
@@ -465,6 +474,35 @@ const resolveNoteTitle = (params: {
   return isString(frontmatter.title) ? frontmatter.title : basename(notePath, ".md")
 }
 
+/** The note's `type` property when it is text, else null. */
+const resolveNoteType = (frontmatter: Record<string, unknown>): string | null => {
+  return isString(frontmatter.type) ? frontmatter.type : null
+}
+
+/** Matches the space between a full date and HH:MM. Templater writes created dates as
+ *  `2024-03-02 10:00` by default, and Obsidian reads that form as a date. */
+const DATE_TIME_SPACE_PATTERN = /(?<=^\d{4}-\d{2}-\d{2}) (?=\d{2}:\d{2})/
+
+/** Matches text that is a date up to its `T` (Luxon also takes `t`) or its end. Luxon reads a
+ *  time with no date (`10:00`, `1030Z`) as that time on the current day. */
+const DATE_START_PATTERN = /^[+-]?\d{4}[\dW-]*(?:[Tt]|$)/
+
+/** The note's `created` property as a full ISO timestamp with the server's UTC offset, or null
+ *  when it is missing or not a date.
+ *  A note with a null created date never matches a created filter. */
+const resolveCreatedDate = (frontmatter: Record<string, unknown>): string | null => {
+  const { created } = frontmatter
+
+  if (!isString(created)) return null
+
+  const isoText = created.replace(DATE_TIME_SPACE_PATTERN, "T")
+
+  if (!DATE_START_PATTERN.test(isoText)) return null
+
+  // toISO() returns null for text Luxon cannot parse
+  return DateTime.fromISO(isoText).toISO()
+}
+
 // ── File content statements ─────────────────────────────────────
 
 /** Rowids file_content_deep_fts sets aside for one file: part n of the file whose search row has
@@ -481,7 +519,7 @@ const getDeepPartRowidRange = (fileRowid: number): { first: number; last: number
   return { first: rangeStart, last: rangeStart + DEEP_PART_ROWIDS_PER_FILE - 1 }
 }
 
-/** The statements over the file_content tables, which exist only while file tools are on. Each
+/** The write statements over the file_content tables, which exist only while file tools are on. Each
  *  file_content_fts row has its file_content row's rowid, as the comment above upsertNotesStmt
  *  explains, and each file_content_deep_fts row a rowid in its file's range. */
 const prepareFileContentStatements = (db: Database.Database) => {
@@ -524,76 +562,6 @@ const prepareFileContentStatements = (db: Database.Database) => {
     insertDeepPart: db.prepare<[number, string, string]>(
       `INSERT INTO file_content_deep_fts (rowid, path, content) VALUES (?, ?, ?)`,
     ),
-    // The folder predicate runs before ORDER BY/LIMIT so a folder-scoped search
-    // sees every in-folder match, not just those that rank inside the candidate
-    // window vault-wide; callers bind "%" when no folder filter applies.
-    searchFts: db.prepare<
-      [number, string, string, number],
-      {
-        path: string
-        title: string
-        folder: string
-        mtime: number
-        bytes: number
-        snippet: string
-      }
-    >(
-      `SELECT fc.path, fc.title, fc.folder, fc.mtime, fc.bytes,
-              snippet(file_content_fts, 2, '', '', '...', ?) as snippet
-       FROM file_content_fts
-       JOIN file_content fc ON fc.path = file_content_fts.path
-       WHERE file_content_fts MATCH ?
-         AND fc.path LIKE ? ESCAPE '\\'
-       ORDER BY rank, fc.path LIMIT ?`,
-    ),
-    // Strategy, in three steps:
-    // 1. matched_parts: every deep part in the folder that satisfies the deep query (its terms
-    //    close together), numbered within its file from best rank to worst;
-    // 2. best_parts: each file's best part, ranked, the limit counting files, not parts;
-    // 3. the outer query joins the kept parts back to the FTS table under the same MATCH, so
-    //    snippet() runs on those parts only (it costs most on a large row).
-    searchDeepFts: db.prepare<[DeepFileContentSearchParams], DeepFileContentRow>(
-      `WITH matched_parts AS (
-         SELECT file_content_deep_fts.rowid AS part_rowid, file_content_deep_fts.path AS path,
-                rank AS part_rank,
-                ROW_NUMBER() OVER (
-                  PARTITION BY file_content_deep_fts.path
-                  ORDER BY rank, file_content_deep_fts.rowid
-                ) AS part_order
-         FROM file_content_deep_fts
-         WHERE file_content_deep_fts MATCH @deepQuery
-           AND file_content_deep_fts.path LIKE @folderPattern ESCAPE '\\'
-       ),
-       best_parts AS (
-         SELECT part_rowid, path, part_rank FROM matched_parts
-         WHERE part_order = 1
-         ORDER BY part_rank, path LIMIT @limit
-       )
-       SELECT fc.path, fc.title, fc.folder, fc.mtime, fc.bytes,
-              snippet(file_content_deep_fts, 1, '', '', '...', @snippetTokens) AS snippet,
-              best_parts.part_rowid AS deep_part_rowid
-       FROM best_parts
-       JOIN file_content_deep_fts ON file_content_deep_fts.rowid = best_parts.part_rowid
-       JOIN file_content fc ON fc.path = best_parts.path
-       WHERE file_content_deep_fts MATCH @deepQuery
-       ORDER BY best_parts.part_rank, best_parts.path`,
-    ),
-    // 64 words is the longest snippet FTS5 builds, and column 1 is the content column
-    selectDeepRerankSnippet: db.prepare<[string, number], { snippet: string }>(
-      `SELECT snippet(file_content_deep_fts, 1, '', '', '...', 64) AS snippet
-       FROM file_content_deep_fts
-       WHERE file_content_deep_fts MATCH ? AND file_content_deep_fts.rowid = ?`,
-    ),
-    selectMetadata: db.prepare<
-      [string],
-      {
-        path: string
-        title: string
-        folder: string
-        mtime: number
-        bytes: number
-      }
-    >("SELECT path, title, folder, mtime, bytes FROM file_content WHERE path = ?"),
   }
 }
 
@@ -646,7 +614,8 @@ const createVectorTables = (
       settingsRow?.value ?? serializeVectorSettings(UNRECORDED_VECTOR_SETTINGS)
 
     // - The chunk tables go with the vectors, because embedding skips a chunk whose stored hash
-    //   matches its text.
+    //   matches its text. A task's or tag's text stays and loses only its vector, because a text
+    //   with no vector is always embedded.
     // - The tables of a feature that is off are dropped too. Otherwise its old vectors would be
     //   searched again when the feature comes back on.
     if (recordedSettings !== currentSettings) {
@@ -656,6 +625,7 @@ const createVectorTables = (
         DROP TABLE IF EXISTS memory_entry_vectors;
         DROP TABLE IF EXISTS file_content_vectors;
         DROP TABLE IF EXISTS file_content_chunks;
+        UPDATE task_tag_texts SET embedding = NULL;
       `)
     }
 
@@ -841,14 +811,33 @@ const readDeepPartFileText = async (
   }
 }
 
+// ── Search reads ────────────────────────────────────────────────
+
+/** Runs a search's reads on the index's own connection, so they hold the calling thread until they
+ *  are done. */
+const createOwnConnectionRetrieve = (
+  db: Database.Database,
+  settings: SearchRetrievalSettings,
+): RetrieveSearchCandidates => {
+  const retrievalContext = {
+    db,
+    statements: prepareSearchStatements(db, settings),
+    ranking: settings.ranking,
+  }
+
+  return async (params) => {
+    return { ...retrieveSearchCandidates(retrievalContext, params), queueMs: 0 }
+  }
+}
+
 // ── Factory ─────────────────────────────────────────────────────
 
 /** All of the search index's tables live in one SQLite database file.
  *  - Opening the database creates the schema, or migrates an older one.
  *  - The returned write methods keep the rows for notes, files, deep parts and vectors
  *    current, and rebuildFromVault fills them at startup.
- *  - The returned read methods bind the queries in search-queries.ts, hybrid-search.ts and
- *    memory-recall.ts to this database. */
+ *  - The returned read methods bind the queries in search-queries.ts, task-queries.ts,
+ *    tag-queries.ts, hybrid-search.ts and memory-recall.ts to this database. */
 export const createSearchIndex = (
   dbPath: string,
   embedder?: Embedder,
@@ -866,11 +855,16 @@ export const createSearchIndex = (
      *  did — a status-type change in the plugin needs a server restart. */
     statusRegistry?: ReadonlyMap<string, StatusClassification> | undefined
     /** Query-time overrides for hybridSearch (file-leg RRF weight, reranker
-     *  kind prefix — defaults in hybrid-search.ts) plus the index-time
+     *  kind prefix — defaults in search-retrieval.ts) plus the index-time
      *  enrichChunkMetadata, which changes stored chunk text and re-embeds
      *  every note when flipped. Omitted in production; the search-eval
      *  harness sets these to measure candidate values. */
     ranking?: queries.RankingTuning | undefined
+    /** Gives hybridSearch another way to read this same database, with this
+     *  index's settings: a server passes one that reads in a worker
+     *  (search-retrieval-host.ts). When omitted, a search reads on this
+     *  index's own connection, on the calling thread. */
+    createRetrieve?: ((settings: SearchRetrievalSettings) => RetrieveSearchCandidates) | undefined
   },
   // Most of the factory's complexity comes from its feature-gated
   // `condition ? db.prepare(…) : null` statements, not from branching logic.
@@ -881,20 +875,12 @@ export const createSearchIndex = (
   const statusRegistry = options?.statusRegistry ?? DEFAULT_STATUS_REGISTRY
   const db = new Database(dbPath)
 
-  /** Group by JavaScript's client spelling: String(1e-7) is "1e-7",
-   * while SQLite's CAST to TEXT produces "1.0e-07". */
+  registerSearchExtensions(db)
+
+  // Lets the property-value counts in search-queries.ts group by JavaScript's client spelling:
+  // String(1e-7) is "1e-7", while SQLite's CAST to TEXT produces "1.0e-07"
   db.function("property_value_text", { deterministic: true }, (value: unknown): string => {
     return String(value)
-  })
-
-  // SQL tag predicates and query inputs use the same Obsidian case-folding rule.
-  // A stored tag SQLite passes as a number or null is index damage, so it
-  // throws the row parsers' error instead of folding into a tag the note was never given.
-  db.function("fold_tag", { deterministic: true }, (value: unknown): string => {
-    if (!isString(value)) {
-      throw new IndexIntegrityError(`expected a string tag, got: ${JSON.stringify(value)}`)
-    }
-    return foldTag(value)
   })
 
   db.pragma("journal_mode = WAL")
@@ -909,7 +895,6 @@ export const createSearchIndex = (
   // covered; a read-first wrap needs the .immediate() variant, which
   // upsertNote and upsertNonMdFile use.
   db.pragma("busy_timeout = 5000")
-  sqliteVec.load(db)
 
   // FTS5 doesn't support ALTER TABLE ADD COLUMN. When opening a warm database
   // that lacks the names column, which every older schema lacks, drop the table
@@ -1047,6 +1032,9 @@ export const createSearchIndex = (
       file_identity  TEXT
     );
   `)
+
+  // Before createVectorTables, which clears the texts' vectors when the settings changed
+  createTaskTagTextTables(db)
 
   // Without an embedder, the search index operates in FTS5-only mode with no
   // model download or vector storage.
@@ -1602,89 +1590,6 @@ export const createSearchIndex = (
         )
       : null
 
-  // ── Vector query statements ─────────────────────────────────────
-  /** KNN search — finds the k nearest chunks to a query embedding. */
-  const knnSearchStmt = embedder
-    ? db.prepare<[Buffer, number], { note_path: string; chunk_text: string; distance: number }>(
-        `SELECT nc.note_path, nc.chunk_text, nv.distance
-         FROM note_vectors nv
-         JOIN note_chunks nc ON nc.id = nv.chunk_id
-         WHERE nv.embedding MATCH ?
-           AND nv.k = ?
-         ORDER BY nv.distance, nc.note_path, nc.chunk_index`,
-      )
-    : null
-
-  // The chunk_id IN (...) constraint limits this KNN to the folder's chunks.
-  // - chunk_id is the vec0 rowid, so sqlite-vec applies the constraint inside the KNN query.
-  // - Without it, closer chunks outside the folder could take all k rows.
-  const knnSearchInFolderStmt = embedder
-    ? db.prepare<
-        [Buffer, number, string],
-        { note_path: string; chunk_text: string; distance: number }
-      >(
-        `SELECT nc.note_path, nc.chunk_text, nv.distance
-         FROM note_vectors nv
-         JOIN note_chunks nc ON nc.id = nv.chunk_id
-         WHERE nv.embedding MATCH ?
-           AND nv.k = ?
-           AND nv.chunk_id IN (
-             SELECT id FROM note_chunks WHERE note_path LIKE ? ESCAPE '\\'
-           )
-         ORDER BY nv.distance, nc.note_path, nc.chunk_index`,
-      )
-    : null
-
-  /** First chunk text for a note — used by the reranker to score FTS-only
-   *  results that have no vector hit. Chunk 0 contains the title + intro. */
-  const selectFirstChunkStmt = embedder
-    ? db.prepare<[string], { chunk_text: string }>(
-        `SELECT chunk_text FROM note_chunks WHERE note_path = ? AND chunk_index = 0`,
-      )
-    : null
-
-  /** KNN search over file content vectors — finds the k nearest file chunks. */
-  const fileContentKnnSearchStmt = fileContentVectorEnabled
-    ? db.prepare<[Buffer, number], { file_path: string; chunk_text: string; distance: number }>(
-        `SELECT fc.file_path, fc.chunk_text, fv.distance
-         FROM file_content_vectors fv
-         JOIN file_content_chunks fc ON fc.id = fv.chunk_id
-         WHERE fv.embedding MATCH ?
-           AND fv.k = ?
-         ORDER BY fv.distance, fc.file_path, fc.chunk_index`,
-      )
-    : null
-
-  // Folder-scoped variant, limited to the folder's chunks like knnSearchInFolderStmt.
-  const fileContentKnnSearchInFolderStmt = fileContentVectorEnabled
-    ? db.prepare<
-        [Buffer, number, string],
-        { file_path: string; chunk_text: string; distance: number }
-      >(
-        `SELECT fc.file_path, fc.chunk_text, fv.distance
-         FROM file_content_vectors fv
-         JOIN file_content_chunks fc ON fc.id = fv.chunk_id
-         WHERE fv.embedding MATCH ?
-           AND fv.k = ?
-           AND fv.chunk_id IN (
-             SELECT id FROM file_content_chunks WHERE file_path LIKE ? ESCAPE '\\'
-           )
-         ORDER BY fv.distance, fc.file_path, fc.chunk_index`,
-      )
-    : null
-
-  /** First chunk text for a file — reranker fallback for FTS-only file hits. */
-  const selectFirstFileChunkStmt = fileContentVectorEnabled
-    ? db.prepare<[string], { chunk_text: string }>(
-        `SELECT chunk_text FROM file_content_chunks WHERE file_path = ? AND chunk_index = 0`,
-      )
-    : null
-
-  /** Metadata lookup for notes found only via vector search. */
-  const selectNoteMetadataStmt = db.prepare<[string], NoteRow>(
-    `SELECT ${NOTE_METADATA_COLUMNS_SQL} FROM notes WHERE path = ?`,
-  )
-
   /** An unresolved link keeps its text as the target. */
   const resolveLinkTarget = (params: { linkText: string; sourcePath: string }): string => {
     const { linkText, sourcePath } = params
@@ -1799,19 +1704,9 @@ export const createSearchIndex = (
       cachedNonMarkdownPaths = undefined
 
       // A link names the file by its full filename ([[photo.png]]) or by its
-      // stem ([[Trip Route]] for Trip Route.canvas). A link's key drops a
-      // trailing ".md" only when the link spells it in lowercase, yet the
-      // folded pass can match either spelling, so each name gives two keys.
-      // For the stem `x.MD` of `x.MD.png`:
-      // - lowercased first, it keys as `x`, like the link [[x.md]], which the
-      //   folded pass matches to this file;
-      // - with ".md" added, it keys as `x.md`, like the link [[x.MD]].
+      // stem ([[Trip Route]] for Trip Route.canvas).
       const fileNames = [basename(filePath), baseFilename]
-      const linkNames = fileNames.flatMap((fileName) => [
-        links.pathToLinkName(fileName.toLowerCase()),
-        links.pathToLinkName(`${fileName}.md`),
-      ])
-      reResolveLinksNaming(linkNames)
+      reResolveLinksNaming(fileNames.map(links.pathToLinkName))
     }).immediate
 
     runListChangingWrite(upsertNonMdFileRow)
@@ -2235,10 +2130,8 @@ export const createSearchIndex = (
       related: JSON.stringify(related),
       // Metadata reports the top-level folder; folder filters use the full note path.
       folder: filePath.includes("/") ? filePath.split("/")[0] : "",
-      type: isString(frontmatter.type) ? frontmatter.type : null,
-      // toISO() returns null for a value Luxon cannot parse, so such a note
-      // has no created date and never matches a created filter
-      created: isString(frontmatter.created) ? DateTime.fromISO(frontmatter.created).toISO() : null,
+      type: resolveNoteType(frontmatter),
+      created: resolveCreatedDate(frontmatter),
       mtime: fileStat.mtimeMs,
       properties: JSON.stringify(frontmatter),
       leading_callout: leadingCallout ? JSON.stringify(leadingCallout) : null,
@@ -2343,6 +2236,10 @@ export const createSearchIndex = (
         })
       }
 
+      // Reads the note and task rows written above. Before the skipLinks return, so rebuild
+      // Pass 1 covers it.
+      taskTagTexts.saveNoteTexts(note.path)
+
       // Memory files additionally maintain their entry-granular index. Placed
       // before the skipLinks return so rebuild Pass 1 covers it.
       if (memoryFile) {
@@ -2355,10 +2252,13 @@ export const createSearchIndex = (
       insertTypedLinks({ source: note.path, linkTexts: links.extractAll(noteBody, frontmatter) })
 
       // An edit leaves the set of paths, and so every other link's answer,
-      // unchanged; a new path can claim the links that name it. A note path
-      // ends in a lowercase ".md", so every link that can reach the note
-      // shares this one key.
-      if (isNewNote) reResolveLinksNaming([links.pathToLinkName(note.path)])
+      // unchanged; a new path can claim the links that name it, by its full
+      // name or without ".md". The two keys differ only for a name that ends
+      // in ".md" twice, such as `x.MD.md`, which [[x.MD]] reaches.
+      if (isNewNote) {
+        const noteNames = [note.path, links.stripExtension(note.path)]
+        reResolveLinksNaming(noteNames.map(links.pathToLinkName))
+      }
     }).immediate
 
     runListChangingWrite(upsertNoteRows)
@@ -2382,6 +2282,13 @@ export const createSearchIndex = (
     return sourceVersion
   }
 
+  /** Replaces a note's stored body tags without indexing the note again, and stores the new tags'
+   *  texts for tag search. The caller starts their embedding. */
+  const updateBodyTags = db.transaction((params: { notePath: string; bodyTagsJson: string }) => {
+    updateBodyTagsStmt.run(params.bodyTagsJson, params.notePath)
+    taskTagTexts.saveNoteTexts(params.notePath)
+  })
+
   // ── Embedding pipeline ─────────────────────────────────────────
 
   /** Tool calls and prompts in flight. Background model calls wait on it. The MCP
@@ -2389,6 +2296,9 @@ export const createSearchIndex = (
    *  and each prompt (`trackedPromptHandler` in prompt-helpers.ts) through
    *  trackForegroundWork. */
   const foregroundWork = createActivityTracker()
+  const waitForForegroundWork = (): Promise<void> => {
+    return foregroundWork.waitUntilIdle({ maxWaitMs: BACKGROUND_EMBED_MAX_WAIT_MS })
+  }
 
   /** Makes one background model call (`callModel`: a chunk's text, or a batch of
    *  memory entries).
@@ -2403,7 +2313,7 @@ export const createSearchIndex = (
   ): Promise<ModelOutput | null> => {
     const { sourcePath, sourceVersion, callModel } = params
 
-    await foregroundWork.waitUntilIdle({ maxWaitMs: BACKGROUND_EMBED_MAX_WAIT_MS })
+    await waitForForegroundWork()
 
     if (!isCurrentSourceVersion({ sourcePath, sourceVersion }, logger)) return null
     return callModel()
@@ -2429,11 +2339,11 @@ export const createSearchIndex = (
     return Buffer.from(embedding.buffer, embedding.byteOffset, embedding.byteLength)
   }
 
-  // The note or file embedding job queued last. Reassigned as each job joins,
+  // The embedding job queued last. Reassigned as each job joins,
   // so `let`.
   let lastEmbeddingJob: Promise<unknown> = Promise.resolve()
 
-  /** Runs a note or file embedding job after the previous one settles, whatever
+  /** Runs a note, file, task or tag embedding job after the previous one settles, whatever
    *  its outcome, and returns the job's own result or rejection.
    *  - Jobs for different paths take turns, so the server holds one note's or
    *    file's chunks at a time.
@@ -2449,6 +2359,13 @@ export const createSearchIndex = (
     lastEmbeddingJob = currentJob
     return currentJob
   }
+
+  const taskTagTexts = createTaskTagTexts({
+    db,
+    embedder,
+    runEmbeddingJob,
+    waitForForegroundWork,
+  })
 
   /** Embeds a note's chunks.
    *  - `rawContent` is the content upsertNote indexed under `sourceVersion`, so upsertNote
@@ -2491,7 +2408,7 @@ export const createSearchIndex = (
     // search-eval measurements justify it.
     const metadataPrefix = options?.ranking?.enrichChunkMetadata
       ? buildChunkMetadataPrefix({
-          type: isString(frontmatter.type) ? frontmatter.type : null,
+          type: resolveNoteType(frontmatter),
           tags: parseFrontmatterTags(frontmatter),
         })
       : null
@@ -2504,7 +2421,7 @@ export const createSearchIndex = (
 
     // Load existing hashes for content-hash gating
     const existingHashes = new Map(
-      selectChunkHashesStmt.all(notePath).map((row) => [row.chunk_index, row.content_hash]),
+      selectChunkHashesStmt.all(notePath).map((chunk) => [chunk.chunk_index, chunk.content_hash]),
     )
 
     const storedVectors = createStoredVectorLookup(() => selectNoteVectorsStmt.all(notePath))
@@ -2596,7 +2513,7 @@ export const createSearchIndex = (
     return embeddedCount
   }
 
-  /** embedAndStoreChunksNow in its turn among the note and file embedding jobs. */
+  /** embedAndStoreChunksNow in its turn among the embedding jobs. */
   const embedAndStoreChunks = (
     params: { notePath: string; rawContent: string; sourceVersion: symbol },
     logger: Logger,
@@ -2683,6 +2600,8 @@ export const createSearchIndex = (
 
   /** Embed a note's content into vector storage — section-level chunks for
    *  every note, plus entry-level vectors when the note is a memory file.
+   *  It then starts the background embedding of every task and tag in the
+   *  vault that still has no vector.
    *  No-op when the embedding pipeline is disabled (no embedder provided).
    *  Safe to call unconditionally. */
   const embedNote = async (
@@ -2698,6 +2617,10 @@ export const createSearchIndex = (
     if (memoryFile && isCurrentSourceVersion({ sourcePath: notePath, sourceVersion }, logger)) {
       await embedMemoryEntriesForFile({ memoryFile, notePath, sourceVersion }, logger)
     }
+
+    // Not awaited: after an upgrade it embeds every task and tag in the vault, and the file watcher
+    // embeds a path's next write only once this call returns
+    void taskTagTexts.embedMissingTexts(logger)
   }
 
   /** Embeds a file's indexed text from file_content. The return counts changed
@@ -2834,7 +2757,7 @@ export const createSearchIndex = (
     return embeddedCount
   }
 
-  /** embedAndStoreFileChunksNow in its turn among the note and file embedding jobs. */
+  /** embedAndStoreFileChunksNow in its turn among the embedding jobs. */
   const embedAndStoreFileChunks = (
     params: { filePath: string; sourceVersion: symbol },
     logger: Logger,
@@ -3072,7 +2995,7 @@ export const createSearchIndex = (
 
       if (fileText === null) continue
 
-      await foregroundWork.waitUntilIdle({ maxWaitMs: BACKGROUND_EMBED_MAX_WAIT_MS })
+      await waitForForegroundWork()
 
       // No await separates this check from the write, so a newer watcher write keeps its parts
       if (!isScheduledVersionCurrent(scheduledSearchRow)) continue
@@ -3296,9 +3219,9 @@ export const createSearchIndex = (
     const storedBodyTags = new Map(
       selectAllBodyTagsStmt
         .all()
-        .map((row) => [
-          row.path,
-          readStoredBodyTags({ bodyTagsJson: row.body_tags, path: row.path }, logger),
+        .map((note) => [
+          note.path,
+          readStoredBodyTags({ bodyTagsJson: note.body_tags, path: note.path }, logger),
         ]),
     )
 
@@ -3483,7 +3406,7 @@ export const createSearchIndex = (
           )
           const deletedMemoryFiles = selectDistinctMemoryFilesStmt
             .all()
-            .map((row) => row.file)
+            .map((memoryFile) => memoryFile.file)
             .filter((fileName) => !memoryFilesOnDisk.has(fileName))
           for (const deletedFile of deletedMemoryFiles) {
             removeMemoryEntriesForFile(deletedFile)
@@ -3574,6 +3497,10 @@ export const createSearchIndex = (
       clearPathListCaches()
       throw error
     }
+
+    // Runs after the write transaction, unlike the cleanups at the start, because it compares with
+    // the tasks and notes rows written there
+    taskTagTexts.deleteUnusedTexts()
 
     /** The rebuild count excludes notes whose Pass 1 index write failed; embedding uses the same set. */
     const indexedNotes = noteContents.filter((note) => !skippedNotePaths.has(note.relativePath))
@@ -3709,6 +3636,7 @@ export const createSearchIndex = (
             }
 
             if (filesForEmbedding.length > 0) {
+              // Running totals accumulated across the sequential file embedding loop
               let fileChunksEmbedded = 0
               let fileEmbedErrors = 0
               for (const file of filesForEmbedding) {
@@ -3814,7 +3742,7 @@ export const createSearchIndex = (
         // Pass 1 wrote the stored tags into this note's row, so only a change
         // needs a write
         if (bodyTagsJson !== storedBodyTagsJson) {
-          updateBodyTagsStmt.run(bodyTagsJson, note.relativePath)
+          updateBodyTags({ notePath: note.relativePath, bodyTagsJson })
           updatedPaths.push(note.relativePath)
         }
         await setImmediateAsync()
@@ -3837,6 +3765,12 @@ export const createSearchIndex = (
 
     bodyTagPromise.catch((error) => {
       logger.error("body-tag pass failed", { error: describeError(error) })
+    })
+
+    // After both passes, so notes are embedded first and the body-tag pass has stored its new tags.
+    // allSettled, because either pass can fail.
+    void Promise.allSettled([embeddingPromise, bodyTagPromise]).then(() => {
+      return taskTagTexts.embedMissingTexts(logger)
     })
 
     const pdfPass = runPdfPass(
@@ -3924,17 +3858,18 @@ export const createSearchIndex = (
 
   // ── Query context + delegation ───────────────────────────────
 
+  const retrievalSettings: SearchRetrievalSettings = {
+    fileToolsEnabled,
+    embeddingEnabled: Boolean(embedder),
+    ranking: options?.ranking,
+  }
   const queryContext: queries.SearchQueryContext = {
     db,
-    vector: {
-      embedder,
-      knnSearchStmt,
-      knnSearchInFolderStmt,
-      selectNoteMetadataStmt,
-    },
+    retrieveSearchCandidates:
+      options?.createRetrieve?.(retrievalSettings) ??
+      createOwnConnectionRetrieve(db, retrievalSettings),
+    embedder,
     reranker,
-    ranking: options?.ranking,
-    selectFirstChunkStmt,
     // Null when no memory dir is configured — memoryRecall rejects with a
     // remediation message. KNN statements are additionally null without an embedder
     // (lexical-only recall).
@@ -3945,22 +3880,6 @@ export const createSearchIndex = (
           knnInFileStmt: memoryKnnInFileStmt,
         }
       : null,
-    fileContentFts: fileContentStatements
-      ? {
-          searchStmt: fileContentStatements.searchFts,
-          deepSearchStmt: fileContentStatements.searchDeepFts,
-          deepRerankSnippetStmt: fileContentStatements.selectDeepRerankSnippet,
-        }
-      : null,
-    fileContentVector:
-      fileContentKnnSearchStmt && fileContentKnnSearchInFolderStmt
-        ? {
-            knnSearchStmt: fileContentKnnSearchStmt,
-            knnSearchInFolderStmt: fileContentKnnSearchInFolderStmt,
-            selectFirstFileChunkStmt,
-          }
-        : null,
-    selectFileContentMetadataStmt: fileContentStatements?.selectMetadata ?? null,
   }
 
   /** Binds the query context as the first argument of a query function,
@@ -3993,8 +3912,10 @@ export const createSearchIndex = (
     memoryRecall: bindQueryContext(memoryRecall),
     searchByTag: bindQueryContext(queries.searchByTag),
     searchByFolder: bindQueryContext(queries.searchByFolder),
-    listTasks: bindQueryContext(queries.listTasks),
+    listTasks: bindQueryContext(listTasks),
+    searchTasks: bindQueryContext(searchTasks),
     listAllTags: bindQueryContext(queries.listAllTags),
+    searchTags: bindQueryContext(searchTags),
     recentNotes: bindQueryContext(queries.recentNotes),
     listPropertyKeys: bindQueryContext(queries.listPropertyKeys),
     listPropertyValues: bindQueryContext(queries.listPropertyValues),

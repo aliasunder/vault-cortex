@@ -113,15 +113,14 @@ const canBeSetextHeadingText = (line: string): boolean => {
 const TEXT_AFTER_COMMENT_DELIMITER = /%%\s*\S/
 
 /**
- * Finds the exclusive end of the content above a trailing Obsidian comment
- * block. The blank lines right above the block are left out too. With no such
- * block, the end is `lines.length`, trailing blank lines included.
+ * Finds the first line of a trailing Obsidian comment block, or null when the
+ * note ends in anything else.
  *
  * A trailing block is a comment that starts a line outside any blockquote or
  * list item, and that either never closes or has only blank lines after its
  * closing `%%`. A line that holds only inline comments counts as one too.
  */
-export const findEndBeforeTrailingComment = (lines: readonly string[]): number => {
+export const findTrailingCommentStart = (lines: readonly string[]): number | null => {
   // The walk carries the fence and comment state, and the start of the last
   // comment block for as long as only blank lines follow it.
   let lineState = INITIAL_LINE_STATE
@@ -152,6 +151,17 @@ export const findEndBeforeTrailingComment = (lines: readonly string[]): number =
     const startsBlock = !isInQuoteOrList && isCommentLine && !DEEP_INDENT.test(line)
     trailingBlockStart = startsBlock ? lineIndex : null
   }
+
+  return trailingBlockStart
+}
+
+/**
+ * Finds the exclusive end of the content above a trailing Obsidian comment
+ * block. The blank lines right above the block are left out too. With no such
+ * block, the end is `lines.length`, trailing blank lines included.
+ */
+export const findEndBeforeTrailingComment = (lines: readonly string[]): number => {
+  const trailingBlockStart = findTrailingCommentStart(lines)
 
   if (trailingBlockStart === null) return lines.length
 

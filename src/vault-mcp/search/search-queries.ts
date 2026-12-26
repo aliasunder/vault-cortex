@@ -1,4 +1,4 @@
-// The search index's read queries (full-text, discovery, tasks, tags, properties, links and
+// The search index's read queries (full-text, discovery, tags, properties, links and
 // vault aggregates), with the query context every query takes and the note-filter SQL that
 // hybrid search shares.
 
@@ -7,7 +7,6 @@ import type Database from "better-sqlite3"
 import type { Logger } from "../../logger.js"
 import { classifyIsoDate } from "../../utils/classify-iso-date.js"
 import { describeError } from "../../utils/describe-error.js"
-import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import {
   dailyNoteFormatToNameFormat,
   matchesDailyNoteName,
@@ -16,7 +15,6 @@ import { sanitizeFtsQuery } from "./fts-query.js"
 import type { Reranker } from "./reranker.js"
 import {
   rowToMetadata,
-  rowToTaskEntry,
   noteRowToSearchResult,
   parseStringArray,
   escapeLikeWildcards,
@@ -30,7 +28,7 @@ import {
   EXACT_NAME_MATCH_SQL,
   toNameLookupText,
 } from "./search-helpers.js"
-import type { FileContentFtsRow } from "./search-helpers.js"
+import type { RetrieveSearchCandidates } from "./search-retrieval.js"
 import { stripTrailingSlashes } from "../../utils/strip-trailing-slashes.js"
 import type {
   SearchResult,
@@ -43,23 +41,10 @@ import type {
   SearchFilters,
   BacklinkEntry,
   OutgoingLinkEntry,
-  TaskRow,
-  TaskStatusFilter,
-  DateFilter,
-  TaskPriorityFilter,
-  TaskSortKey,
-  ListTasksResult,
 } from "./search-index.js"
 import type { Embedder } from "./embedder.js"
 
 // ── Context ────────────────────────────────────────────────────
-
-export type VectorHitRow = { note_path: string; chunk_text: string; distance: number }
-type FileContentVectorHitRow = {
-  file_path: string
-  chunk_text: string
-  distance: number
-}
 
 /** One memory_entries row — hydrated whole so recall never needs a second
  *  lookup per entry. */
@@ -77,7 +62,9 @@ export type MemoryEntryVectorHitRow = MemoryEntryRow & { distance: number }
 
 /** Overrides for hybridSearch's ranking constants (file-leg RRF weight,
  *  reranker kind prefix) and the index-time chunk metadata enrichment.
- *  A missing field keeps that shipped default. */
+ *  A missing field keeps that shipped default. The search eval
+ *  (scripts/search-eval.ts, `npm run eval:search`) sets them to measure
+ *  candidate values against the judgment set. */
 export type RankingTuning = {
   readonly fileLegWeight?: number | undefined
   readonly rerankKindPrefix?: boolean | undefined
@@ -89,34 +76,20 @@ export type RankingTuning = {
 }
 
 /** Everything a read-side query needs from the search index, handed to it
- *  as its first argument: the open database, the prepared statements the
- *  index compiled once at startup, and the optional ML models (embedder,
- *  reranker). `createSearchIndex` builds one of these in its closure and
- *  binds it into every exported query function, so the query modules stay
- *  plain functions with no state of their own. Each optional group is
- *  `null` when its feature is off, and each query degrades accordingly. */
+ *  as its first argument: the open database, how a hybrid search reads it,
+ *  the memory statements the index compiled once at startup, and the
+ *  optional ML models (embedder, reranker). `createSearchIndex` builds one of
+ *  these in its closure and binds it into every exported query function, so
+ *  the query modules stay plain functions with no state of their own. */
 export type SearchQueryContext = {
-  /** Carries the fold_tag and property_value_text SQL functions that
-   *  createSearchIndex registers. */
+  /** Carries the SQL functions fold_tag (registerSearchExtensions in
+   *  search-statements.ts) and property_value_text (createSearchIndex). */
   readonly db: Database.Database
-  readonly vector: {
-    readonly embedder: Embedder | undefined
-    readonly knnSearchStmt: Database.Statement<[Buffer, number], VectorHitRow> | null
-    /** Searches only chunks whose note path matches a folder LIKE pattern;
-     *  hybridSearch uses it when the folder is the only filter. */
-    readonly knnSearchInFolderStmt: Database.Statement<
-      [Buffer, number, string],
-      VectorHitRow
-    > | null
-    readonly selectNoteMetadataStmt: Database.Statement<[string], NoteRow>
-  }
+  /** Runs hybridSearch's database reads: in the server's search worker, or on
+   *  `db` for an index created without one. */
+  readonly retrieveSearchCandidates: RetrieveSearchCandidates
+  readonly embedder: Embedder | undefined
   readonly reranker: Reranker | undefined
-  /** Ranking tuning for hybridSearch — undefined means the shipped
-   *  defaults in hybrid-search.ts. Set by the search eval
-   *  (scripts/search-eval.ts, `npm run eval:search`) to measure candidate
-   *  values against the judgment set. */
-  readonly ranking?: RankingTuning | undefined
-  readonly selectFirstChunkStmt: Database.Statement<[string], { chunk_text: string }> | null
   /** Null when no memory dir is configured. Both KNN statements are null
    *  without an embedder — recall degrades to its lexical leg. */
   readonly memory: {
@@ -127,63 +100,13 @@ export type SearchQueryContext = {
       MemoryEntryVectorHitRow
     > | null
   } | null
-  /** Null when FILE_TOOLS_ENABLED is off — hybridSearch skips the file
-   *  content FTS leg. */
-  readonly fileContentFts: {
-    readonly searchStmt: Database.Statement<[number, string, string, number], FileContentFtsRow>
-    /** Files one of whose deep parts satisfies the deep query, each by its best part. It
-     *  excludes no file whose search row matches, so hybridSearch runs it only when the search
-     *  row statement returns no file. */
-    readonly deepSearchStmt: Database.Statement<[DeepFileContentSearchParams], DeepFileContentRow>
-    /** A fixed-length snippet of one deep part, for the reranker. */
-    readonly deepRerankSnippetStmt: Database.Statement<[string, number], { snippet: string }>
-  } | null
-  /** Null when FILE_TOOLS_ENABLED or embedder is off — hybridSearch skips
-   *  the file content vector leg. */
-  readonly fileContentVector: {
-    readonly knnSearchStmt: Database.Statement<[Buffer, number], FileContentVectorHitRow>
-    /** Folder-scoped variant — see vector.knnSearchInFolderStmt. */
-    readonly knnSearchInFolderStmt: Database.Statement<
-      [Buffer, number, string],
-      FileContentVectorHitRow
-    >
-    readonly selectFirstFileChunkStmt: Database.Statement<[string], { chunk_text: string }> | null
-  } | null
-  /** Metadata lookup for files found only via vector search (no FTS hit). */
-  readonly selectFileContentMetadataStmt: Database.Statement<
-    [string],
-    FileContentMetadataRow
-  > | null
 }
-
-type FileContentMetadataRow = {
-  path: string
-  title: string
-  folder: string
-  mtime: number
-  bytes: number
-}
-
-/** The named parameters of SearchQueryContext's deepSearchStmt. */
-export type DeepFileContentSearchParams = {
-  /** The query a deep part must satisfy, as sanitizeFtsNearQuery writes it. */
-  deepQuery: string
-  folderPattern: string
-  snippetTokens: number
-  limit: number
-}
-
-/** A file found only in its deep parts: its search row's metadata, a snippet of its best part,
- *  and that part's rowid, which the reranker reads a longer snippet from. */
-export type DeepFileContentRow = FileContentFtsRow & { deep_part_rowid: number }
 
 // ── Date filter validation ─────────────────────────────────────
 
 /** Rejects a date filter bound that isn't in YYYY-MM-DD form or names a day
- *  the calendar lacks.
- *  - Used by the note created/modified filters and the task date filters
- *  - vault_search and vault_list_tasks quote both messages in their Errors sections */
-const assertFilterDate = (value: string, filterName: string): void => {
+ *  the calendar lacks. The note created/modified filters and the task date filters use it. */
+export const assertFilterDate = (value: string, filterName: string): void => {
   const dateClass = classifyIsoDate(value)
 
   if (dateClass === "calendar-date") return
@@ -341,7 +264,7 @@ export const buildNoteFilterSql = (filters: Readonly<SearchFilters> | undefined)
 // ── Full-text search ───────────────────────────────────────────
 
 export const fullTextSearch = (
-  context: SearchQueryContext,
+  context: Pick<SearchQueryContext, "db">,
   params: {
     query: string
     filters?: SearchFilters | undefined
@@ -349,7 +272,6 @@ export const fullTextSearch = (
     snippet_tokens?: number | undefined
     include_leading_callout?: boolean | undefined
   },
-  logger: Logger,
 ): SearchResult[] => {
   const sanitizedQuery = sanitizeFtsQuery(params.query)
   const noteFilterSql = buildNoteFilterSql(params.filters)
@@ -421,27 +343,22 @@ export const fullTextSearch = (
   const bestRankScore = rows.reduce(
     // Spreading the rows into Math.max overflows the call stack past about
     // 100,000 rows.
-    (bestScore, row) => Math.max(bestScore, row.rank_score),
+    (bestScore, noteRow) => Math.max(bestScore, noteRow.rank_score),
     -Infinity,
   )
 
-  const results: SearchResult[] = rows.map((row) => {
-    const score = row.is_exact_name ? row.rank_score + bestRankScore : row.rank_score
+  return rows.map((noteRow) => {
+    const score = noteRow.is_exact_name ? noteRow.rank_score + bestRankScore : noteRow.rank_score
 
     return noteRowToSearchResult({
-      row,
-      snippet: row.snippet,
+      row: noteRow,
+      snippet: noteRow.snippet,
       // The result contract caps scores at four significant digits; SQL ranks
       // at full precision, so returned scores can tie without reordering hits
       score: Number(score.toPrecision(4)),
       includeLeadingCallout,
     })
   })
-  logger.info("full text search", {
-    query: params.query,
-    resultCount: results.length,
-  })
-  return results
 }
 
 // ── Discovery queries ──────────────────────────────────────────
@@ -522,296 +439,6 @@ export const searchByFolder = (
     resultCount: results.length,
   })
   return results
-}
-
-// ── Task listing ───────────────────────────────────────────────
-
-/** Date cascade priority — when the primary sort date is NULL, fall through
- *  to the next most-actionable date so dateless tasks still sort meaningfully
- *  instead of landing in arbitrary file-path order. Each date key cascades
- *  through the remaining columns in urgency order (due → scheduled → start →
- *  created), then note mtime as a final recency tiebreaker before file
- *  position. `done` is a terminal-state date that doesn't cascade — it
- *  stands alone with an mtime tiebreaker. */
-const DATE_CASCADE: Record<string, readonly string[]> = {
-  due: ["scheduled", "start", "created"],
-  scheduled: ["due", "start", "created"],
-  start: ["due", "scheduled", "created"],
-  created: ["due", "scheduled", "start"],
-}
-
-/** Sort keys that default to descending — "most recent first" is the natural
- *  view for "what did I start/create/finish lately?". The remaining keys
- *  ("due", "scheduled") default ascending — soonest deadline first (overdue
- *  triage). "priority" also defaults ascending (highest priority first). */
-const DESCENDING_BY_DEFAULT: ReadonlySet<string> = new Set([
-  "start",
-  "created",
-  "done",
-  "note_mtime",
-])
-
-const toSqlDirection = (direction: "asc" | "desc" | undefined): "ASC" | "DESC" | undefined => {
-  if (direction === undefined) return undefined
-  return direction === "desc" ? "DESC" : "ASC"
-}
-
-/** Date sorts put NULLs last and cascade through related task dates.
- *  - An explicit direction applies to every task-date column.
- *  - Without one, each task-date column uses its natural default.
- *  - Note mtime stays descending as the final recency tiebreaker. */
-const buildDateOrderBy = (
-  column: string,
-  explicitDirection: "ASC" | "DESC" | undefined,
-): string => {
-  const directionFor = (dateColumn: string): "ASC" | "DESC" => {
-    return explicitDirection ?? (DESCENDING_BY_DEFAULT.has(dateColumn) ? "DESC" : "ASC")
-  }
-
-  const cascade = DATE_CASCADE[column]
-  const primary = `t.${column} IS NULL, t.${column} ${directionFor(column)}`
-
-  if (cascade === undefined) {
-    return `${primary}, n.mtime DESC`
-  }
-  const fallbacks = cascade
-    .map((dateColumn) => `t.${dateColumn} IS NULL, t.${dateColumn} ${directionFor(dateColumn)}`)
-    .join(", ")
-  return `${primary}, ${fallbacks}, n.mtime DESC`
-}
-
-/** ORDER BY fragment per sort key. Values are trusted SQL assembled from the
- *  whitelisted TaskSortKey union — never raw user input. Date keys cascade
- *  through related date columns so dateless tasks sort by the next available
- *  date rather than falling to arbitrary file-path order; when direction is
- *  omitted each cascade column uses its own default so the primary field's
- *  direction doesn't bleed into unrelated fallbacks. Priority maps levels
- *  to the plugin's numeric order (highest=0 … lowest=5, none=3 between medium
- *  and low, the ELSE arm since none is stored as NULL). Position sorts by file
- *  path then line number — the natural order for Kanban boards. */
-const TASK_ORDER_BY: Record<
-  TaskSortKey,
-  (explicitDirection: "ASC" | "DESC" | undefined) => string
-> = {
-  due: (direction) => buildDateOrderBy("due", direction),
-  scheduled: (direction) => buildDateOrderBy("scheduled", direction),
-  start: (direction) => buildDateOrderBy("start", direction),
-  created: (direction) => buildDateOrderBy("created", direction),
-  done: (direction) => buildDateOrderBy("done", direction),
-  priority: (direction) =>
-    `CASE t.priority WHEN 'highest' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 4 WHEN 'lowest' THEN 5 ELSE 3 END ${direction ?? "ASC"}`,
-  note_mtime: (direction) => `n.mtime ${direction ?? "DESC"}`,
-  position: (direction) => {
-    const sortDirection = direction ?? "ASC"
-    return `n.path ${sortDirection}, t.line ${sortDirection}`
-  },
-}
-
-/** Lists indexed tasks with structured filters and sorting. All filters
- *  AND-combine; the default view is actionable work (not_done = todo +
- *  in_progress), sorted overdue-first (due ascending, dateless last).
- *  Returns the total match count alongside the limited page so callers can
- *  tell "50 of 338" from "all 50". */
-export const listTasks = (
-  context: SearchQueryContext,
-  params: {
-    status?: TaskStatusFilter | TaskStatusFilter[] | undefined
-    due?: DateFilter | undefined
-    scheduled?: DateFilter | undefined
-    start?: DateFilter | undefined
-    done?: DateFilter | undefined
-    created?: DateFilter | undefined
-    cancelled?: DateFilter | undefined
-    priority?: TaskPriorityFilter[] | undefined
-    folder?: string | undefined
-    tag?: string | undefined
-    heading?: string | string[] | undefined
-    path?: string | undefined
-    topLevelOnly?: boolean | undefined
-    limit?: number | undefined
-    sortBy?: TaskSortKey | undefined
-    sortDirection?: "asc" | "desc" | undefined
-  },
-  logger: Logger,
-  // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
-): ListTasksResult => {
-  const conditions: string[] = []
-  const queryParams: unknown[] = []
-
-  // Normalize status to concrete DB values (todo/in_progress/done/cancelled),
-  // expanding virtual values: not_done → todo + in_progress, all → skip the filter.
-  const statusInput = params.status ?? "not_done"
-  const statusValues = Array.isArray(statusInput) ? statusInput : [statusInput]
-  const CONCRETE_STATUSES = ["todo", "in_progress", "done", "cancelled"] as const
-  // Expand virtual values to concrete DB statuses, then deduplicate so
-  // ["not_done", "todo"] doesn't double-bind "todo" in the IN clause.
-  const statusValuesWithExpansions = statusValues.flatMap((value) => {
-    if (value === "all") return [...CONCRETE_STATUSES]
-    if (value === "not_done") return ["todo", "in_progress"] as const
-    return [value]
-  })
-  const expandedStatusValues = [...new Set(statusValuesWithExpansions)]
-  const coversAllStatuses = CONCRETE_STATUSES.every((status) =>
-    expandedStatusValues.includes(status),
-  )
-  const needsStatusFilter = expandedStatusValues.length > 0 && !coversAllStatuses
-
-  if (needsStatusFilter) {
-    conditions.push(`t.status IN (${expandedStatusValues.map(() => "?").join(", ")})`)
-    queryParams.push(...expandedStatusValues)
-  }
-
-  // A date filter only ever matches tasks that HAVE that date — SQL comparison
-  // with NULL is never true, so undated tasks drop out automatically.
-  const dateFilters: ReadonlyArray<{
-    column: "due" | "scheduled" | "start" | "done" | "created" | "cancelled"
-    filter: DateFilter | undefined
-  }> = [
-    { column: "due", filter: params.due },
-    { column: "scheduled", filter: params.scheduled },
-    { column: "start", filter: params.start },
-    { column: "done", filter: params.done },
-    { column: "created", filter: params.created },
-    { column: "cancelled", filter: params.cancelled },
-  ]
-
-  // column does two jobs:
-  // - names the SQL column, safe to interpolate because its type allows only
-  //   the six names above
-  // - names the filter in error messages, which vault_list_tasks' Errors
-  //   section quotes ("invalid due.before date: …")
-  for (const { column, filter } of dateFilters) {
-    if (!filter) continue
-
-    if (filter.on !== undefined) {
-      assertFilterDate(filter.on, `${column}.on`)
-      conditions.push(`t.${column} = ?`)
-      queryParams.push(filter.on)
-    }
-    if (filter.before !== undefined) {
-      assertFilterDate(filter.before, `${column}.before`)
-      conditions.push(`t.${column} < ?`)
-      queryParams.push(filter.before)
-    }
-    if (filter.after !== undefined) {
-      assertFilterDate(filter.after, `${column}.after`)
-      conditions.push(`t.${column} > ?`)
-      queryParams.push(filter.after)
-    }
-  }
-
-  if (params.priority !== undefined && params.priority.length > 0) {
-    // Priority values OR-combine (a task has exactly one level); "none"
-    // selects tasks with no priority signifier, stored as NULL.
-    const namedLevels = params.priority.filter((level) => level !== "none")
-    const priorityClauses: string[] = []
-
-    if (namedLevels.length > 0) {
-      priorityClauses.push(`t.priority IN (${namedLevels.map(() => "?").join(", ")})`)
-      queryParams.push(...namedLevels)
-    }
-    if (params.priority.includes("none")) {
-      priorityClauses.push("t.priority IS NULL")
-    }
-    conditions.push(`(${priorityClauses.join(" OR ")})`)
-  }
-
-  if (params.folder !== undefined) {
-    conditions.push("t.note_path LIKE ? ESCAPE '\\'")
-    queryParams.push(folderLikePattern(params.folder))
-  }
-
-  if (params.tag !== undefined) {
-    // Same nested-tag semantics as searchByTag without `exact`: "project"
-    // matches the stored task tags project and project/vault-cortex (kept
-    // without "#"), in any letter case.
-    conditions.push(`EXISTS (SELECT 1 FROM json_each(t.tags) WHERE ${NESTED_TAG_PREDICATE_SQL})`)
-    queryParams.push(nestedTagLikePattern(params.tag))
-  }
-
-  if (params.heading !== undefined) {
-    const headings = Array.isArray(params.heading) ? params.heading : [params.heading]
-
-    if (headings.length > 0) {
-      conditions.push(`t.heading IN (${headings.map(() => "?").join(", ")})`)
-      queryParams.push(...headings)
-    }
-  }
-
-  if (params.path !== undefined) {
-    assertPathHasExtension(params.path, ".md")
-    conditions.push("t.note_path = ?")
-    queryParams.push(params.path)
-  }
-
-  if (params.topLevelOnly) {
-    conditions.push("t.depth = 0")
-  }
-
-  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : ""
-
-  const sortBy = params.sortBy ?? "due"
-  const explicitDirection = toSqlDirection(params.sortDirection)
-  const orderBy = TASK_ORDER_BY[sortBy](explicitDirection)
-
-  // Math.floor: SQLite rejects a non-integer LIMIT binding with a cryptic
-  // "datatype mismatch" error, so a fractional limit is floored instead.
-  const limit = Math.max(0, Math.floor(params.limit ?? 50))
-
-  const countRow = context.db
-    .prepare<unknown[], { total: number }>(
-      `SELECT COUNT(*) as total FROM tasks t JOIN notes n ON n.path = t.note_path ${whereClause}`,
-    )
-    .get(...queryParams)
-
-  // An aggregate query with no GROUP BY returns exactly one row, even over an
-  // empty table.
-  if (!countRow) throw new Error("task count query returned no row")
-  const { total } = countRow
-
-  // Kanban detection: notes with kanban-plugin in frontmatter are Kanban boards,
-  // so their tasks need lane moves (not checkbox toggles) to complete.
-  // The children join aggregates each task's DIRECT children over the whole
-  // tasks table — deliberately outside the WHERE, so a card's checklist
-  // progress is unaffected by the query's filters. The group key
-  // (note_path, parent_line) is unique per parent, so the join never
-  // multiplies rows.
-  const sql = `
-    SELECT t.note_path, t.line, t.status_char, t.status, t.description,
-           t.created, t.scheduled, t.start, t.due, t.done, t.cancelled,
-           t.priority, t.recurrence, t.on_completion, t.task_id, t.depends_on,
-           t.tags, t.block_id, t.heading, t.folder,
-           t.depth, t.parent_line, t.parent_block_id,
-           COALESCE(children.subtask_done, 0) AS subtask_done,
-           COALESCE(children.subtask_total, 0) AS subtask_total,
-           CASE WHEN json_extract(n.properties, '$.kanban-plugin') IS NOT NULL
-                THEN 1 ELSE 0 END AS is_kanban_task,
-           n.kanban_done_lanes
-    FROM tasks t
-    JOIN notes n ON n.path = t.note_path
-    LEFT JOIN (
-      SELECT note_path, parent_line,
-             SUM(status = 'done') AS subtask_done,
-             COUNT(*) AS subtask_total
-      FROM tasks
-      WHERE parent_line IS NOT NULL
-      GROUP BY note_path, parent_line
-    ) children ON children.note_path = t.note_path
-               AND children.parent_line = t.line
-    ${whereClause}
-    ORDER BY ${orderBy}, t.note_path ASC, t.line ASC
-    LIMIT ?
-  `
-  const rows = context.db.prepare<unknown[], TaskRow>(sql).all(...queryParams, limit)
-  const taskEntries = rows.map(rowToTaskEntry)
-
-  logger.info("list tasks", {
-    status: statusInput,
-    sortBy,
-    resultCount: taskEntries.length,
-    total,
-  })
-  return { total, tasks: taskEntries }
 }
 
 /** Returns all tags in the vault, from the tags property and from note bodies,
@@ -1017,9 +644,9 @@ export const listPropertyValues = (
   const rows = context.db
     .prepare<Record<string, unknown>, { value: string; count: number }>(sql)
     .all(sqlParams)
-  const results = rows.map((row) => ({
-    value: row.value,
-    count: row.count,
+  const results = rows.map((valueCount) => ({
+    value: valueCount.value,
+    count: valueCount.count,
   }))
   logger.info("listed property values", {
     key: params.key,
@@ -1172,10 +799,10 @@ export const getBacklinks = (
   const rows = context.db
     .prepare<unknown[], { path: string; title: string; bytes: number }>(sql)
     .all(params.path)
-  const results: BacklinkEntry[] = rows.map((row) => ({
-    path: row.path,
-    title: row.title,
-    bytes: row.bytes,
+  const results: BacklinkEntry[] = rows.map((sourceRow) => ({
+    path: sourceRow.path,
+    title: sourceRow.title,
+    bytes: sourceRow.bytes,
   }))
   logger.info("get backlinks", {
     path: params.path,
@@ -1237,13 +864,13 @@ export const getOutgoingLinks = (
     dailyNotesFolder: params.dailyNotesFolder,
     dailyNotesFormat: params.dailyNotesFormat,
   })
-  const results: OutgoingLinkEntry[] = rows.map((row) => ({
-    path: row.path,
-    title: row.title,
-    exists: row.exists_flag === 1,
-    kind: row.kind,
-    bytes: row.bytes ?? null,
-    daily_note_forward_ref: row.exists_flag === 0 && isDailyNoteForwardRef(row.path),
+  const results: OutgoingLinkEntry[] = rows.map((targetRow) => ({
+    path: targetRow.path,
+    title: targetRow.title,
+    exists: targetRow.exists_flag === 1,
+    kind: targetRow.kind,
+    bytes: targetRow.bytes ?? null,
+    daily_note_forward_ref: targetRow.exists_flag === 0 && isDailyNoteForwardRef(targetRow.path),
   }))
   logger.info("get outgoing links", {
     path: params.path,
@@ -1251,6 +878,11 @@ export const getOutgoingLinks = (
   })
   return results
 }
+
+/** SQLite's expression depth limit (1000) caps how many folders the orphan
+ *  query can exclude. Each folder adds one level, and the rest of the query
+ *  takes the other 6. */
+export const MAX_ORPHAN_EXCLUDE_FOLDERS = 994
 
 /** Finds notes with no incoming links (orphans). */
 export const findOrphans = (

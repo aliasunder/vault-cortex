@@ -82,12 +82,12 @@ const MEMORY_RECALL_DISTANCE_MARGIN = 0.15
  *  any realistic evolution arc. */
 const DEFAULT_MEMORY_RECALL_LIMIT = 50
 
-/** A recall candidate holds its hydrated row, how it was found, and its scores.
+/** A recall candidate holds its hydrated entry, how it was found, and its scores.
  *  Entries with matchesAllTerms survive every cut — a lexical match on a short entry is
  *  near-proof of relevance (the cross-encoder can't know a distinctive term
  *  like a project name is what the query is about). */
 type MemoryRecallCandidate = {
-  row: MemoryEntryRow
+  entry: MemoryEntryRow
   /** True when this candidate came from the strict all-terms AND query;
    *  false for any-term rescue hits that bypass relevance cuts. */
   matchesAllTerms: boolean
@@ -131,13 +131,13 @@ const readMemoryVectorRows = (
  *    empty result. */
 const anyTermLexicalCandidates = (
   memory: NonNullable<SearchQueryContext["memory"]>,
-  params: { query: string; matchesFileFilter: (row: MemoryEntryRow) => boolean },
+  params: { query: string; matchesFileFilter: (entry: MemoryEntryRow) => boolean },
 ): MemoryRecallCandidate[] => {
   return memory.ftsSearchStmt
     .all(sanitizeFtsQueryAnyTerm(params.query))
     .filter(params.matchesFileFilter)
-    .map((row, bm25Position) => ({
-      row,
+    .map((entry, bm25Position) => ({
+      entry,
       matchesAllTerms: false,
       fusedScore: -bm25Position,
       distance: undefined,
@@ -157,7 +157,7 @@ const computeRerankScores = async (
   try {
     return await params.reranker.rerankPairs(
       params.query,
-      params.candidates.map((candidate) => memoryEntryModelText(candidate.row)),
+      params.candidates.map((candidate) => memoryEntryModelText(candidate.entry)),
     )
   } catch (error) {
     logger.warn("memory recall rerank failed, using distance margin", {
@@ -257,14 +257,14 @@ const compareMemoryEntriesChronologically = (a: MemoryEntryRow, b: MemoryEntryRo
  *  collides across files. The index is zero-padded to six digits so the
  *  identifier's byte order equals numeric entry order (unpadded, entry 10
  *  would sort before entry 9) for up to 999,999 entries in a file. */
-const memoryEntryFusionKey = (row: MemoryEntryRow): string =>
-  `${row.file}\u0000${String(row.entry_index).padStart(6, "0")}`
+const memoryEntryFusionKey = (entry: MemoryEntryRow): string =>
+  `${entry.file}\u0000${String(entry.entry_index).padStart(6, "0")}`
 
-const memoryEntryRowToWireEntry = (row: MemoryEntryRow): MemoryRecallEntry => ({
-  file: row.file,
-  section: row.section,
-  date: row.entry_date,
-  text: row.entry_text,
+const memoryEntryRowToWireEntry = (entry: MemoryEntryRow): MemoryRecallEntry => ({
+  file: entry.file,
+  section: entry.section,
+  date: entry.entry_date,
+  text: entry.entry_text,
 })
 
 /** Orders kept candidates most-relevant-first, truncates to limit, and
@@ -289,7 +289,7 @@ const buildMemoryRecallResult = ({
   const byRelevanceDescending = keptCandidates.toSorted((a, b) => relevance(b) - relevance(a))
   const survivors = byRelevanceDescending.slice(0, limit)
   const entries = survivors
-    .map((candidate) => candidate.row)
+    .map((candidate) => candidate.entry)
     .toSorted(compareMemoryEntriesChronologically)
     .map(memoryEntryRowToWireEntry)
   return {
@@ -330,13 +330,13 @@ export const memoryRecall = async (
     )
   }
   const limit = Math.max(1, Math.floor(params.limit ?? DEFAULT_MEMORY_RECALL_LIMIT))
-  const matchesFileFilter = (row: MemoryEntryRow): boolean =>
-    params.file === undefined || row.file === params.file
+  const matchesFileFilter = (entry: MemoryEntryRow): boolean =>
+    params.file === undefined || entry.file === params.file
 
   // The embedding is the only await before the two legs read the index, so both legs read one
   // index state. A write landing between the reads would otherwise give the same entry two fusion
   // keys (its entry_index shifts), and it would be returned twice.
-  const queryEmbedding = await embedQueryForKnn(context.vector.embedder, params.query, logger)
+  const queryEmbedding = await embedQueryForKnn(context.embedder, params.query, logger)
 
   // The vector query already searches only the requested file, so only the lexical
   // rows below need matchesFileFilter.
@@ -370,8 +370,8 @@ export const memoryRecall = async (
   // empty. (A single-token query re-runs identically and still finds nothing
   // — one redundant FTS query on an already-empty path.)
   if (vectorRows.length === 0) {
-    const allTermsCandidates = ftsRows.map((row, ftsRank) => ({
-      row,
+    const allTermsCandidates = ftsRows.map((entry, ftsRank) => ({
+      entry,
       matchesAllTerms: true,
       fusedScore: -ftsRank,
       distance: undefined,
@@ -396,36 +396,38 @@ export const memoryRecall = async (
   const fusedScores = computeRrfScores({
     rankedLists: [
       {
-        items: ftsRows.map((row) => ({
-          identifier: memoryEntryFusionKey(row),
+        items: ftsRows.map((entry) => ({
+          identifier: memoryEntryFusionKey(entry),
         })),
       },
       {
-        items: vectorRows.map((row) => ({
-          identifier: memoryEntryFusionKey(row),
+        items: vectorRows.map((entry) => ({
+          identifier: memoryEntryFusionKey(entry),
         })),
       },
     ],
   })
-  const rowsByKey = new Map<string, MemoryEntryRow>([
-    ...ftsRows.map((row): [string, MemoryEntryRow] => [memoryEntryFusionKey(row), row]),
-    ...vectorRows.map((row): [string, MemoryEntryRow] => [memoryEntryFusionKey(row), row]),
+  const entriesByKey = new Map<string, MemoryEntryRow>([
+    ...ftsRows.map((entry): [string, MemoryEntryRow] => [memoryEntryFusionKey(entry), entry]),
+    ...vectorRows.map((entry): [string, MemoryEntryRow] => [memoryEntryFusionKey(entry), entry]),
   ])
-  const distancesByKey = new Map(vectorRows.map((row) => [memoryEntryFusionKey(row), row.distance]))
-  const ftsKeys = new Set(ftsRows.map((row) => memoryEntryFusionKey(row)))
+  const distancesByKey = new Map(
+    vectorRows.map((entry) => [memoryEntryFusionKey(entry), entry.distance]),
+  )
+  const ftsKeys = new Set(ftsRows.map((entry) => memoryEntryFusionKey(entry)))
 
   // Past the admission limit, only vector-only candidates are skipped, because skipping a keyword
   // hit would lose a match on a distinctive name.
   const candidates: MemoryRecallCandidate[] = []
   for (const { identifier: entryKey, score } of fusedScores) {
-    const row = rowsByKey.get(entryKey)
+    const entry = entriesByKey.get(entryKey)
 
-    if (!row) throw new Error(`fused memory entry key has no row: ${JSON.stringify(entryKey)}`)
+    if (!entry) throw new Error(`fused memory entry key has no row: ${JSON.stringify(entryKey)}`)
     const matchesAllTerms = ftsKeys.has(entryKey)
 
     if (!matchesAllTerms && candidates.length >= MEMORY_VECTOR_ONLY_ADMISSION_LIMIT) continue
     candidates.push({
-      row,
+      entry,
       matchesAllTerms,
       fusedScore: score,
       distance: distancesByKey.get(entryKey),

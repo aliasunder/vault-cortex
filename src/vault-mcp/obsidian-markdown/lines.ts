@@ -660,6 +660,40 @@ export const findLineKinds = (lines: readonly string[]): LineKind[] => {
   return lineKinds
 }
 
+/** Whether a note shows a sign that a code block is missing its closing fence. The
+ *  fences below such a block pair up wrongly, so a block there that looks closed
+ *  can hold the note's own text. The signs are:
+ *  - a block outside any blockquote is still open at the end of the note. A quoted
+ *    block ends with its quote, so it hides nothing below it;
+ *  - a block holds a fence of its own character, at least as long as its own, that
+ *    has a language tag or follows a list marker. A closing fence has neither, and a
+ *    sample that shows such a fence needs a longer fence around it, or one of the
+ *    other character. */
+export const hasSignOfMissingFence = (lines: readonly string[]): boolean => {
+  // The walk threads the fence and comment state from line to line.
+  let state = INITIAL_LINE_STATE
+
+  for (const line of lines) {
+    const fenceAbove = state.openFence
+    state = advanceLineState(line, state).state
+
+    // Lines outside a block are skipped, and so are its own opening and closing
+    // fences.
+    if (!fenceAbove || !state.openFence) continue
+
+    // The block's own closing fence was skipped above, so a fence here of the same
+    // character and quote depth, at least as long, carries a tag or follows a list
+    // marker.
+    const innerFence = advanceFence(line.replace(LIST_ITEM_START, ""), null).openFence
+    const holdsOpeningFence =
+      innerFence?.quoteDepth === fenceAbove.quoteDepth &&
+      innerFence.delimiter.startsWith(fenceAbove.delimiter)
+
+    if (holdsOpeningFence) return true
+  }
+  return state.openFence?.quoteDepth === 0
+}
+
 // ── Line classification ─────────────────────────────────────────
 
 /** One line tagged with whether it sits in a fenced code block (a fence

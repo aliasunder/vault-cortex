@@ -328,7 +328,7 @@ describe("registerTools", () => {
     // The only guard against this drifting from the actual response shape.
     const [, config] = requireCall(TOOL_NAMES.VAULT_READ_NOTE)
     expect(config.inputSchema.shape.outline?.description).toBe(
-      "If true, returns { bytes, modified, leading_callout?, leading_content?, headings } as JSON instead of body content. headings: [{ level, text, bytes }]; leading_callout: { type, title, body } when the note has a top-of-file callout; leading_content: the rest of the body text above the first heading (callout lines excluded) when the note has any.",
+      "If true, returns { bytes, modified, leading_callout?, leading_content?, max_heading_level?, headings_omitted?, headings } as JSON instead of body content. headings: [{ level, text, bytes }]; leading_callout: { type, title, body } when the note has a top-of-file callout; leading_content: the rest of the body text above the first heading (callout lines excluded) when the note has any.",
     )
   })
 
@@ -492,7 +492,7 @@ describe("registerTools", () => {
     expect(sortLines).toBe(
       [
         '- sort_by "modified" uses filesystem mtime. Any file write counts (content edits, property changes, sync touches), so recently-synced notes appear recent even without user edits.',
-        '- sort_by "created" uses the created property; notes where it is missing or not an ISO date sort after every dated note, so a small limit can leave them out — use "modified" to see them.',
+        '- sort_by "created" uses the created property; notes where it is missing or not an ISO date (a space may replace the T) sort after every dated note, so a small limit can leave them out — use "modified" to see them.',
       ].join("\n"),
     )
   })
@@ -638,7 +638,7 @@ describe("registerTools", () => {
   })
 
   it("hands the server an input object that drops extra keys for a tool with no parameters", () => {
-    const [, config] = requireCall(TOOL_NAMES.VAULT_LIST_TAGS)
+    const [, config] = requireCall(TOOL_NAMES.VAULT_LIST_MEMORY_FILES)
     const result = config.inputSchema.safeParse({ random_string: "placeholder" })
     expect(result).toEqual({ success: true, data: {} })
   })
@@ -742,8 +742,13 @@ describe("sentences shared across sibling tools", () => {
     {
       label: "the note-metadata result shape",
       sentence:
-        'Returns: JSON array of note metadata: path, title (the title property; file name without .md when missing or not text), tags (the tags property; vault_update_properties edits it), body_tags (#tags in the note\'s text, one per spelling; vault_replace_in_note edits them; absent when none), related ([] when missing), folder (top-level, "" at the root), type (null when missing or not text), created (null when missing or not an ISO date), modified (ISO 8601 file time), bytes (on-disk size), and when present leading_callout (the opening callout, { type, title, body }) and additional_properties (every property but title, type, created, related and tags).',
+        'Returns: JSON array of note metadata: path, title (the title property; file name without .md when missing or not text), tags (the tags property; vault_update_properties edits it), body_tags (#tags in the note\'s text, one per spelling; vault_replace_in_note edits them; absent when none), related ([] when missing), folder (top-level, "" at the root), type (null when missing or not text), created (null when missing or not an ISO date), modified (ISO 8601 file time), bytes (on-disk size), and when present leading_callout (the opening callout, { type, title, body }) and additional_properties (every property but related and tags; title, type and created only when their own field could not use the value).',
       tools: NOTE_METADATA_TOOLS,
+    },
+    {
+      label: "when a note has no created date",
+      sentence: "missing or not an ISO date (a space may replace the T)",
+      tools: [TOOL_NAMES.VAULT_SEARCH, TOOL_NAMES.VAULT_RECENT_NOTES],
     },
     {
       label: "the folder scope of an index-backed folder input",
@@ -1082,6 +1087,34 @@ describe("error handling", () => {
     )
     expect(result.isError).toBe(true)
     expect(result.content[0]?.text).toBe("heading_level requires a heading")
+  })
+
+  it("vault_read_note rejects heading_level with an outline", async () => {
+    const [, , handler] = requireCall(TOOL_NAMES.VAULT_READ_NOTE)
+    const result = toToolResult(
+      await handler({ path: "note.md", outline: true, heading_level: 2 }, requestContext),
+    )
+    expect(result).toEqual({
+      isError: true,
+      content: [{ type: "text", text: "heading_level requires a heading" }],
+    })
+  })
+
+  it.each([
+    { label: "heading_depth alone", args: { heading_depth: 2 } },
+    { label: "heading_prefix alone", args: { heading_prefix: "Week" } },
+    { label: "heading_depth with a heading", args: { heading: "Active", heading_depth: 2 } },
+    {
+      label: "heading_prefix with properties_only",
+      args: { properties_only: true, heading_prefix: "Week" },
+    },
+  ])("vault_read_note rejects $label, without outline", async ({ args }) => {
+    const [, , handler] = requireCall(TOOL_NAMES.VAULT_READ_NOTE)
+    const result = toToolResult(await handler({ path: "note.md", ...args }, requestContext))
+    expect(result).toEqual({
+      isError: true,
+      content: [{ type: "text", text: "heading_depth and heading_prefix require outline" }],
+    })
   })
 })
 
@@ -1572,11 +1605,11 @@ describe("vault_patch_note handler", () => {
 describe("vault_read_note outline mode", () => {
   const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
-  it("serializes file metadata, leading content, and headings in that order", async () => {
+  it("serializes file metadata, leading content, heading counts, and headings in that order", async () => {
     const tempVault = await mkdtemp(join(tmpdir(), "tool-definitions-outline-"))
     onTestFinished(() => rm(tempVault, { recursive: true, force: true }))
     const content =
-      "> [!info] Scope\n> the callout body\n\nProse after the callout.\n\n## Section\n"
+      "> [!info] Scope\n> the callout body\n\nProse after the callout.\n\n## Section\n\n### Section detail\n\n## Other\n"
     const modifiedAt = DateTime.fromISO("2026-09-17T14:30:00.000Z")
 
     if (!modifiedAt.isValid) throw new Error("invalid test timestamp")
@@ -1594,7 +1627,11 @@ describe("vault_read_note outline mode", () => {
 
     if (!readCall) throw new Error("vault_read_note not registered")
 
-    const result = await readCall[2]({ path: "both.md", outline: true }, requestContext)
+    // Each filter drops one heading, so both have to reach the read
+    const result = await readCall[2](
+      { path: "both.md", outline: true, heading_depth: 2, heading_prefix: "section" },
+      requestContext,
+    )
 
     const expectedOutline = JSON.stringify({
       bytes: Buffer.byteLength(content, "utf8"),
@@ -1605,7 +1642,9 @@ describe("vault_read_note outline mode", () => {
         body: "the callout body",
       },
       leading_content: "Prose after the callout.",
-      headings: [{ level: 2, text: "Section", bytes: 11 }],
+      max_heading_level: 3,
+      headings_omitted: 2,
+      headings: [{ level: 2, text: "Section", bytes: 31 }],
     })
 
     // Exact JSON pins key order, which the conditional spreads determine.
@@ -2611,6 +2650,86 @@ describe("vault_search_by_tag handler", () => {
   })
 })
 
+describe("note metadata results", () => {
+  it.each([
+    { toolName: TOOL_NAMES.VAULT_SEARCH_BY_TAG, args: { tag: "project" } },
+    { toolName: TOOL_NAMES.VAULT_RECENT_NOTES, args: {} },
+    { toolName: TOOL_NAMES.VAULT_SEARCH_BY_FOLDER, args: { folder: "Projects" } },
+    { toolName: TOOL_NAMES.VAULT_SEARCH_BY_PROPERTY, args: { key: "status", value: "active" } },
+    { toolName: TOOL_NAMES.VAULT_FIND_ORPHANS, args: {} },
+  ])(
+    "$toolName returns a type value it cannot use under additional_properties",
+    async ({ toolName, args }) => {
+      const searchIndex = createSearchIndex(":memory:")
+      searchIndex.upsertNote(
+        withBodyTags({
+          filePath: "Projects/plan.md",
+          rawContent:
+            "---\ntags: [project]\ntype: [meeting, 1:1]\ncreated: 2024-03-02 10:00\nstatus: active\n---\nBody.",
+          fileStat: { mtimeMs: 1000, size: 100 },
+        }),
+        logger,
+      )
+      const metadataCall = registerWithConfig({}, { search: searchIndex }).find(
+        ([registeredName]) => registeredName === toolName,
+      )
+
+      if (!metadataCall) throw new Error(`tool not registered: ${toolName}`)
+
+      const result = toToolResult(
+        await metadataCall[2](args, { mcpReq: { id: "metadata-request" } }),
+      )
+
+      expect(result.isError).toBeUndefined()
+      expect(JSON.parse(requireTextContent(result))).toEqual([
+        {
+          path: "Projects/plan.md",
+          title: "plan",
+          tags: ["project"],
+          related: [],
+          folder: "Projects",
+          type: null,
+          created: DateTime.fromISO("2024-03-02T10:00").toISO(),
+          modified: DateTime.fromMillis(1000).toISO(),
+          bytes: 100,
+          additional_properties: { type: ["meeting", "1:1"], status: "active" },
+        },
+      ])
+    },
+  )
+})
+
+describe("vault_list_tags handler", () => {
+  it("returns the 20 best matches for a query that fits more tags", async () => {
+    const searchIndex = createSearchIndex(":memory:")
+    const tagNames = Array.from({ length: 25 }, (_, tagNumber) => {
+      return `tag-${String(tagNumber).padStart(2, "0")}`
+    })
+    searchIndex.upsertNote(
+      withBodyTags({
+        filePath: "a.md",
+        rawContent: `---\ntags: [${tagNames.join(", ")}]\n---\n`,
+        fileStat: { mtimeMs: 1000, size: 100 },
+      }),
+      logger,
+    )
+    const listTagsCall = registerWithConfig({}, { search: searchIndex }).find(
+      ([toolName]) => toolName === TOOL_NAMES.VAULT_LIST_TAGS,
+    )
+
+    if (!listTagsCall) throw new Error("vault_list_tags not registered")
+
+    const result = toToolResult(
+      await listTagsCall[2]({ query: "tag" }, { mcpReq: { id: "tags-request" } }),
+    )
+
+    expect(result.isError).toBeUndefined()
+    expect(JSON.parse(requireTextContent(result))).toEqual(
+      tagNames.slice(0, 20).map((tag) => ({ tag, count: 1 })),
+    )
+  })
+})
+
 describe("vault_find_orphans live folder defaults", () => {
   const setupOrphans = async (
     options: {
@@ -3051,6 +3170,37 @@ describe("vault_list_tasks handler", () => {
         },
       ],
     })
+  })
+
+  /** The lines of the tasks in a result, in result order. */
+  const readTaskLines = (result: ToolResult): unknown[] => {
+    const { tasks } = parseTasksPayload(JSON.parse(requireTextContent(result)))
+    return tasks.map((task) => task.line)
+  }
+
+  it("returns 50 open tasks without query, and 20 of any status with it", async () => {
+    const taskLines = Array.from({ length: 60 }, (_, taskNumber) => {
+      return `- [${taskNumber < 5 ? "x" : " "}] Errand ${taskNumber}`
+    })
+    const [, , handler] = registerWithTaskIndex(taskLines.join("\n"))
+
+    const listed = toToolResult(await handler({}, requestContext))
+    const found = toToolResult(await handler({ query: "errand" }, requestContext))
+
+    expect(readTaskLines(listed)).toEqual(Array.from({ length: 50 }, (_, i) => i + 6))
+    expect(readTaskLines(found)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1))
+  })
+
+  it("orders the tasks a query found by an explicit sort_by", async () => {
+    const [, , handler] = registerWithTaskIndex(
+      "- [ ] Errand 📅 2026-07-02\n- [ ] Errand 📅 2026-07-01\n- [ ] Unrelated 📅 2026-01-01",
+    )
+
+    const byRelevance = toToolResult(await handler({ query: "errand" }, requestContext))
+    const byDue = toToolResult(await handler({ query: "errand", sort_by: "due" }, requestContext))
+
+    expect(readTaskLines(byRelevance)).toEqual([1, 2])
+    expect(readTaskLines(byDue)).toEqual([2, 1])
   })
 
   it("returns folder as an empty string for a task in a root-level note", async () => {
@@ -5109,6 +5259,28 @@ describe("DISABLED_TOOLS", () => {
       endMarker: "\n- operation",
     })
     expect(ambiguousHeadingEntry).toBe(expectedEntry)
+  })
+
+  it.each([
+    {
+      label: "offers vault_replace_in_note while it is served",
+      disabledTools: "",
+      expectedEntry:
+        "- code or a comment in the entry holds another entry or section — close an open code block where its code ends, at its opening fence's indent, and retry; otherwise remove only the entry's lines with vault_replace_in_note.",
+    },
+    {
+      label: "offers a manual edit when vault_replace_in_note is disabled",
+      disabledTools: "vault_replace_in_note",
+      expectedEntry:
+        "- code or a comment in the entry holds another entry or section — close an open code block where its code ends, at its opening fence's indent, and retry; otherwise remove only the entry's lines with a manual edit.",
+    },
+  ])("vault_delete_memory's held-entry error $label", ({ disabledTools, expectedEntry }) => {
+    const heldEntryError = findDescriptionLine({
+      registeredCalls: registerWithConfig({ DISABLED_TOOLS: disabledTools }),
+      toolName: TOOL_NAMES.VAULT_DELETE_MEMORY,
+      linePrefix: "- code or a comment in the entry",
+    })
+    expect(heldEntryError).toBe(expectedEntry)
   })
 
   const WRITE_NOTE_WHEN_TO_USE =
