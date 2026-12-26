@@ -31,8 +31,7 @@ export class UnusableTemplateError extends Error {
 }
 
 /** The most a template and the note made from it may hold, which is as much as a
- *  client can write in one request. Without a limit, a short call that names a
- *  huge note would fill the server's memory and write far more than that. */
+ *  client can write in one request. */
 const MAX_TEXT_BYTES = 5 * 1024 * 1024
 
 const TEMPLATER_ADVISORY =
@@ -196,8 +195,8 @@ const createNote = async (
     logger,
   )
 
-  // Before any other work on the text, because filling it in and reading its
-  // properties take many times its size in memory
+  // Checked before any other work on the text, because filling it in and reading
+  // its properties take many times its size in memory
   if (Buffer.byteLength(templateText) > MAX_TEXT_BYTES) {
     throw new UnusableTemplateError({ templatePath, reason: "it is over 5 MB" })
   }
@@ -224,6 +223,8 @@ const createNote = async (
     body,
   })
 
+  // Titles, merged properties and the body can make the note far larger than its
+  // template, so a short call could write that much again each time
   if (Buffer.byteLength(noteText) > MAX_TEXT_BYTES) {
     throw new UnusableTemplateError({
       templatePath,
