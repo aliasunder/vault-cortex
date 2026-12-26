@@ -222,10 +222,12 @@ describe("createReranker", () => {
 
       expect(AutoTokenizer.from_pretrained).toHaveBeenCalledExactlyOnceWith(
         "example/multilingual-reranker",
+        { revision: "main" },
       )
       expect(AutoModelForSequenceClassification.from_pretrained).toHaveBeenCalledExactlyOnceWith(
         "example/multilingual-reranker",
         {
+          revision: "main",
           dtype: "fp32",
           session_options: { intraOpNumThreads: 1, interOpNumThreads: 1 },
         },

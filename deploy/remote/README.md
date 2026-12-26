@@ -991,11 +991,9 @@ EMBEDDING_MODEL=owner/name@0123456789abcdef0123456789abcdef01234567
 ```
 
 On the model's page, open **Files and versions**, then **History**, and copy the
-full commit hash. When you add, change or remove the commit, the next start:
-
-- deletes the model's files, including any you placed there yourself, and
-  downloads them again, so it needs the internet
-- embeds the whole vault again
+full commit hash. Each time you add, change or remove the commit, the server
+embeds the whole vault again. Every version you have used stays in
+`models/owner/name/` on the data volume, so going back to one needs no download.
 
 In languages written without spaces between words, such as Japanese, Chinese
 and Thai, keyword search finds only whole phrases and semantic search reads
@@ -1031,8 +1029,8 @@ per search as the default, and 300 to 700 MB of memory. To use one:
    `is still loading` says what to fix.
 
 `RERANKER_MODEL` takes a commit as `EMBEDDING_MODEL` does (see
-[Search in another language](#search-in-another-language)). A change to it
-downloads the reranker again and leaves your vault's embeddings alone.
+[Search in another language](#search-in-another-language)). A change to it does
+not embed the vault again.
 
 With another reranker, `vault_memory_recall` can return more or fewer entries,
 because its cutoff is fixed for the default one's scores. It scores up to 200

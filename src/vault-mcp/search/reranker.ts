@@ -2,15 +2,14 @@
 
 import type { DataType } from "@huggingface/transformers"
 import type { Logger } from "../../logger.js"
-import { getModelRevision, type ModelSource } from "./model-files.js"
-import { createModelLoader, MAX_INPUT_TOKENS } from "./model-loader.js"
+import { createModelLoader, MAX_INPUT_TOKENS, type ModelSource } from "./model-loader.js"
 
 /** The default reranker, and the Hugging Face commit the reranker's files download from.
  *  - search-models.ts applies the commit, so every install that keeps the default model and
  *    precision runs the same weights. Any other model downloads from the commit its setting names,
  *    or from the `main` branch of that model's repository.
- *  - A change to the commit must come with startup code that deletes the model files that installs
- *    already have, because the server checks existing files only against a commit the operator set. */
+ *  - Changing the commit needs a migration that deletes the model files that installs already have,
+ *    because the server reuses existing files without checking the commit. */
 export const RERANKER_PIN = {
   model: "Xenova/ms-marco-MiniLM-L-6-v2",
   commit: "a09144355adeed5f58c8ed011d209bf8ee5a1fec",
@@ -63,14 +62,15 @@ export type Reranker = ReturnType<typeof createReranker>
  *  `pipeline()` API) because text-classification pipelines do not support
  *  the `text_pair` tokenizer input needed for cross-encoder scoring. */
 export const createReranker = (settings: RerankerSettings, logger: Logger) => {
-  const { model, dtype } = settings
+  const { model, commit, dtype } = settings
 
   const modelLoader = createModelLoader(
     {
       modelRole: "reranker model",
       model,
+      commit,
       dtype,
-      revision: getModelRevision(settings, RERANKER_PIN),
+      defaultModelPin: RERANKER_PIN,
       modelClass: "AutoModelForSequenceClassification",
     },
     logger,

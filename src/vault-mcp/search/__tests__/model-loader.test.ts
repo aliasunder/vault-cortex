@@ -24,13 +24,17 @@ vi.mock("@huggingface/transformers", () => ({
   AutoModelForSequenceClassification: { from_pretrained: library.loadClassifier },
 }))
 
+const COMMIT = "1111111111111111111111111111111111111111"
+
+const DEFAULT_MODEL_PIN = { model: "example/default-model", commit: "0123456789abcdef" }
+
 const createLoader = (overrides: Partial<Parameters<typeof createModelLoader>[0]> = {}) => {
   return createModelLoader(
     {
       modelRole: "embedding model",
       model: "example/default-model",
       dtype: "q8",
-      revision: "0123456789abcdef",
+      defaultModelPin: DEFAULT_MODEL_PIN,
       modelClass: "AutoModel",
       ...overrides,
     },
@@ -50,12 +54,30 @@ describe("createModelLoader", () => {
       tokenizer: library.tokenizer,
       runModel: library.encoder,
     })
-    expect(library.loadTokenizer).toHaveBeenCalledExactlyOnceWith("example/other-model")
+    expect(library.loadTokenizer).toHaveBeenCalledExactlyOnceWith("example/other-model", {
+      revision: "main",
+    })
     expect(library.loadEncoder).toHaveBeenCalledExactlyOnceWith("example/other-model", {
+      revision: "main",
       dtype: "fp32",
       session_options: { intraOpNumThreads: 1, interOpNumThreads: 1 },
     })
     expect(library.loadClassifier).not.toHaveBeenCalled()
+  })
+
+  it("loads the tokenizer and the weights from the commit the setting names", async () => {
+    const loader = createLoader({ commit: COMMIT })
+
+    await loader.getModel()
+
+    expect(library.loadTokenizer).toHaveBeenCalledExactlyOnceWith("example/default-model", {
+      revision: COMMIT,
+    })
+    expect(library.loadEncoder).toHaveBeenCalledExactlyOnceWith("example/default-model", {
+      revision: COMMIT,
+      dtype: "q8",
+      session_options: { intraOpNumThreads: 1, interOpNumThreads: 1 },
+    })
   })
 
   it("loads a classifier when asked for one", async () => {
@@ -88,17 +110,30 @@ describe("createModelLoader", () => {
     )
   })
 
-  it("names the model and its revision when the load fails", async () => {
+  it.each([
+    {
+      label: "the default model at its pinned commit",
+      model: "example/default-model",
+      revision: "0123456789abcdef",
+    },
+    { label: "any other model at main", model: "example/other-model", revision: "main" },
+    {
+      label: "a model at the commit its setting names",
+      model: "example/default-model",
+      commit: COMMIT,
+      revision: COMMIT,
+    },
+  ])("names $label when the load fails", async ({ model, commit, revision }) => {
     library.loadEncoder.mockRejectedValueOnce(new Error("model download failed"))
     const warnSpy = vi.spyOn(logger, "warn")
     onTestFinished(() => warnSpy.mockRestore())
-    const loader = createLoader()
+    const loader = createLoader({ model, commit })
 
     await expect(loader.getModel()).rejects.toThrow(new Error("model download failed"))
     expect(warnSpy).toHaveBeenCalledExactlyOnceWith("embedding model failed to load", {
-      model: "example/default-model",
+      model,
       dtype: "q8",
-      revision: "0123456789abcdef",
+      revision,
       error: "[Error]: model download failed",
     })
   })

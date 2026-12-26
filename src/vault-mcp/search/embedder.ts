@@ -7,16 +7,20 @@
 import { createHash } from "node:crypto"
 import type { Logger } from "../../logger.js"
 import { describeError } from "../../utils/describe-error.js"
-import { getModelRevision, type ModelSource } from "./model-files.js"
-import { createModelLoader, MAX_INPUT_TOKENS, type LoadedModel } from "./model-loader.js"
+import {
+  createModelLoader,
+  MAX_INPUT_TOKENS,
+  type LoadedModel,
+  type ModelSource,
+} from "./model-loader.js"
 
 /** The default embedding model, and the Hugging Face commit the model's files download from.
  *  - search-models.ts applies the commit, so every install that keeps the default model runs the
  *    same weights. Any other model downloads from the commit its setting names, or from the `main`
  *    branch of that model's repository.
- *  - A change to the commit must come with startup code that deletes the model files and the vectors
- *    that installs already have, because the server checks existing files and vectors only against a
- *    commit the operator set. */
+ *  - Changing the commit needs a migration that deletes the model files and the vectors that
+ *    installs already have, because the server reuses existing files and vectors without checking
+ *    the commit. */
 export const EMBEDDER_PIN = {
   model: "Xenova/bge-small-en-v1.5",
   commit: "ea104dacec62c0de699686887e3f920caeb4f3e3",
@@ -73,8 +77,9 @@ export const createEmbedder = (settings: EmbedderSettings, logger: Logger) => {
     {
       modelRole: "embedding model",
       model,
+      commit,
       dtype: "q8",
-      revision: getModelRevision(settings, EMBEDDER_PIN),
+      defaultModelPin: EMBEDDER_PIN,
       modelClass: "AutoModel",
     },
     logger,

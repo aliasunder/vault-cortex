@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, it, expect, vi, beforeEach, onTestFinished } from "vitest"
@@ -205,7 +205,7 @@ describe("createSearchModels", () => {
     expect(models).toEqual({ embedder: undefined, reranker: undefined })
   })
 
-  it("leaves a request for a model that neither setting names on the URL the library built", async () => {
+  it("leaves a request for a model with no pin on the URL the library built", async () => {
     const createSearchModels = await loadCreateSearchModels()
     const libraryFetch = vi.fn()
     transformersState.fetch = libraryFetch
@@ -232,79 +232,41 @@ describe("createSearchModels", () => {
     )
   })
 
-  it("keeps the reranker's files when the rerank mode is none, whatever its commit", async () => {
+  it("answers the check for the tokenizer config of a model with a commit, and nothing else", async () => {
     const createSearchModels = await loadCreateSearchModels()
-    const modelCacheDir = await mkdtemp(join(tmpdir(), "search-models-"))
-    onTestFinished(() => rm(modelCacheDir, { recursive: true, force: true }))
-    for (const model of ["example/unpinned-model", "example/unpinned-reranker"]) {
-      await mkdir(join(modelCacheDir, model), { recursive: true })
-      await writeFile(join(modelCacheDir, model, "config.json"), "{}")
-    }
+    const libraryFetch = vi.fn()
+    transformersState.fetch = libraryFetch
+    const check = { headers: new Headers({ Range: "bytes=0-0" }) }
+    const committedUrl = "https://huggingface.co/example/unpinned-model/resolve/main"
+    const uncommittedUrl = "https://huggingface.co/example/unpinned-reranker/resolve/main"
 
     await createSearchModels(
       {
         embeddingEnabled: true,
         embedderSettings: { ...CONFIGURED_EMBEDDER_SETTINGS, commit: COMMIT },
-        rerankMode: "none",
-        rerankerSettings: { ...CONFIGURED_RERANKER_SETTINGS, commit: COMMIT },
-        modelCacheDir,
-      },
-      logger,
-    )
-
-    // The embedder's folder is gone, which shows that the new commit was compared.
-    expect(await readdir(join(modelCacheDir, "example"), { recursive: true })).toEqual([
-      "unpinned-reranker",
-      join("unpinned-reranker", "config.json"),
-    ])
-  })
-
-  it.each([
-    {
-      label: "the embedder",
-      failedModel: "example/unpinned-model",
-      embedderSettings: { ...CONFIGURED_EMBEDDER_SETTINGS, commit: COMMIT },
-      rerankerSettings: DEFAULT_RERANKER_SETTINGS,
-      builtModels: { embedder: undefined, reranker: RERANKER_API },
-    },
-    {
-      label: "the reranker",
-      failedModel: "example/unpinned-reranker",
-      embedderSettings: DEFAULT_EMBEDDER_SETTINGS,
-      rerankerSettings: { ...CONFIGURED_RERANKER_SETTINGS, commit: COMMIT },
-      builtModels: { embedder: EMBEDDER_API, reranker: undefined },
-    },
-  ])("leaves out only $label when its files can't be matched to its commit", async (testCase) => {
-    const { failedModel, embedderSettings, rerankerSettings, builtModels } = testCase
-    const createSearchModels = await loadCreateSearchModels()
-    const modelCacheDir = await mkdtemp(join(tmpdir(), "search-models-"))
-    onTestFinished(() => rm(modelCacheDir, { recursive: true, force: true }))
-    // A file in place of the folder for the records of `example/` models, so none can be written.
-    await mkdir(join(modelCacheDir, ".commits"))
-    await writeFile(join(modelCacheDir, ".commits", "example"), "")
-    const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => undefined)
-    onTestFinished(() => errorSpy.mockRestore())
-
-    const models = await createSearchModels(
-      {
-        embeddingEnabled: true,
-        embedderSettings,
         rerankMode: "blended",
-        rerankerSettings,
-        modelCacheDir,
+        rerankerSettings: CONFIGURED_RERANKER_SETTINGS,
+        modelCacheDir: "/test-data/models",
       },
       logger,
     )
+    const answer = await transformersState.fetch(`${committedUrl}/tokenizer_config.json`, check)
 
-    expect(models).toEqual(builtModels)
-    expect(errorSpy).toHaveBeenCalledExactlyOnceWith(
-      "search model is off, because its files could not be matched to the configured commit",
-      {
-        model: failedModel,
-        commit: COMMIT,
-        // Node words the error, and the message holds the temporary folder's path.
-        error: expect.stringMatching(/^\[Error\]: EEXIST: file already exists, mkdir /),
-      },
+    expect(answer).toEqual(new Response())
+    expect(libraryFetch).not.toHaveBeenCalled()
+
+    // A download of the same file, another file, and the check of a model without a commit.
+    await transformersState.fetch(`${committedUrl}/tokenizer_config.json`, {})
+    await transformersState.fetch(`${committedUrl}/tokenizer.json`, check)
+    await transformersState.fetch(`${uncommittedUrl}/tokenizer_config.json`, check)
+
+    expect(libraryFetch).toHaveBeenCalledTimes(3)
+    expect(libraryFetch).toHaveBeenNthCalledWith(1, `${committedUrl}/tokenizer_config.json`, {})
+    expect(libraryFetch).toHaveBeenNthCalledWith(2, `${committedUrl}/tokenizer.json`, check)
+    expect(libraryFetch).toHaveBeenNthCalledWith(
+      3,
+      `${uncommittedUrl}/tokenizer_config.json`,
+      check,
     )
   })
 
@@ -404,22 +366,28 @@ describe("createSearchModels", () => {
     })
   })
 
-  /** Fills a model cache with every file of both default models except the weights, sets `commit` for
-   *  both, then loads them in a child process with no network and returns the URLs the library
-   *  requested.
+  /** Loads both default models in a child process with no network, with every file but the weights
+   *  cached in `cachedFolder` of each model's folder, and returns the URLs the library requested.
    *  - A child process runs it, because this file's other real-library test has already filled the
    *    library's memory of both models.
    *  - The child prints its requests as it exits, because a load can fail while the library is still
    *    requesting other files. */
-  const listRequestsWithCachedFiles = async (commit?: string): Promise<string[]> => {
+  const listOfflineRequests = async ({
+    commit,
+    cachedFolder,
+  }: {
+    commit: string | undefined
+    cachedFolder: string
+  }): Promise<string[]> => {
     const modelCacheDir = await mkdtemp(join(tmpdir(), "search-models-"))
     onTestFinished(() => rm(modelCacheDir, { recursive: true, force: true }))
     for (const model of ["Xenova/bge-small-en-v1.5", "Xenova/ms-marco-MiniLM-L-6-v2"]) {
-      await mkdir(join(modelCacheDir, model), { recursive: true })
+      const folder = join(modelCacheDir, model, cachedFolder)
+      await mkdir(folder, { recursive: true })
       for (const fileName of ["config.json", "tokenizer_config.json"]) {
-        await writeFile(join(modelCacheDir, model, fileName), '{"model_type":"bert"}')
+        await writeFile(join(folder, fileName), '{"model_type":"bert"}')
       }
-      await writeFile(join(modelCacheDir, model, "tokenizer.json"), TOKENIZER_JSON)
+      await writeFile(join(folder, "tokenizer.json"), TOKENIZER_JSON)
     }
     const searchModelsUrl = new URL("../search-models.ts", import.meta.url).href
     const loggerUrl = new URL("../../../logger.ts", import.meta.url).href
@@ -452,23 +420,41 @@ describe("createSearchModels", () => {
     return JSON.parse(output)
   }
 
-  it(
-    "requests only the weights when the other files are cached with the real library",
-    async () => {
-      expect(await listRequestsWithCachedFiles()).toEqual([
+  it.each([
+    {
+      label: "without a commit",
+      commit: undefined,
+      cachedFolder: "",
+      requestedUrls: [
         `${PINNED_EMBEDDER_URL}/onnx/model_quantized.onnx`,
         `${PINNED_RERANKER_URL}/onnx/model_quantized.onnx`,
-      ])
+      ],
+    },
+    {
+      label: "with a commit",
+      commit: COMMIT,
+      cachedFolder: COMMIT,
+      requestedUrls: [
+        `https://huggingface.co/Xenova/bge-small-en-v1.5/resolve/${COMMIT}/onnx/model_quantized.onnx`,
+        `https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/${COMMIT}/onnx/model_quantized.onnx`,
+      ],
+    },
+  ])(
+    "requests only the weights of a model $label when its other files are cached, with the real library",
+    async ({ commit, cachedFolder, requestedUrls }) => {
+      expect(await listOfflineRequests({ commit, cachedFolder })).toEqual(requestedUrls)
     },
     CHILD_DEADLINE_MS + 5_000,
   )
 
   it(
-    "requests cached files again once the operator sets a commit with the real library",
+    "requests a commit's own files when the cached ones came without a commit, with the real library",
     async () => {
-      // The library stops at the first file it can't download, and it needs this file first.
-      expect(await listRequestsWithCachedFiles(COMMIT)).toEqual([
+      // Each model's load stops here, because it needs both tokenizer files before any other.
+      expect(await listOfflineRequests({ commit: COMMIT, cachedFolder: "" })).toEqual([
+        `https://huggingface.co/Xenova/bge-small-en-v1.5/resolve/${COMMIT}/tokenizer.json`,
         `https://huggingface.co/Xenova/bge-small-en-v1.5/resolve/${COMMIT}/tokenizer_config.json`,
+        `https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/${COMMIT}/tokenizer.json`,
         `https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/${COMMIT}/tokenizer_config.json`,
       ])
     },

@@ -82,8 +82,11 @@ describe("createEmbedder", () => {
 
       await embedder.embedPassage("trigger load")
 
-      expect(library.loadTokenizer).toHaveBeenCalledExactlyOnceWith("example/e5-model")
+      expect(library.loadTokenizer).toHaveBeenCalledExactlyOnceWith("example/e5-model", {
+        revision: "main",
+      })
       expect(library.loadWeights).toHaveBeenCalledExactlyOnceWith("example/e5-model", {
+        revision: "main",
         dtype: "q8",
         session_options: { intraOpNumThreads: 1, interOpNumThreads: 1 },
       })

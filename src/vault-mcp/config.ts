@@ -21,7 +21,7 @@ import { isToolName } from "./mcp-core/tool-registry.js"
 import type { ToolName } from "./mcp-core/tool-registry.js"
 import { DEFAULT_EMBEDDER_SETTINGS } from "./search/embedder.js"
 import type { EmbedderSettings } from "./search/embedder.js"
-import type { ModelSource } from "./search/model-files.js"
+import type { ModelSource } from "./search/model-loader.js"
 import { DEFAULT_RERANKER_SETTINGS, RERANKER_DTYPES } from "./search/reranker.js"
 import type { RerankerSettings } from "./search/reranker.js"
 
@@ -136,7 +136,7 @@ const readBlankAsUnset = (env: Record<string, string | undefined>, name: string)
 const HUGGING_FACE_MODEL_RE = /^(?<model>\w[\w.-]*\/\w[\w.-]*)(?:@(?<commit>[0-9a-f]{40}))?$/
 
 /** Reads a setting that names a Hugging Face model. A blank setting means `defaultModel` with no
- *  `commit`, and `getModelRevision` (model-files.ts) then supplies that model's built-in commit. */
+ *  `commit`, and that model then downloads from its built-in commit (search-models.ts). */
 const parseModelSource = (
   env: Record<string, string | undefined>,
   { name, defaultModel }: { name: string; defaultModel: string },

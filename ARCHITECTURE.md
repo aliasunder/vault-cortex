@@ -619,7 +619,7 @@ Alongside tools, the server registers MCP **prompts** (`prompts/list` / `prompts
 
 Both models lazy-load on first use (~1–2 s cold start each, kept in memory after). The first load downloads each model in the table from a pinned Hugging Face commit, so every install that keeps the defaults runs the same weights. The files are kept in `models/` beside the search index, on the data volume, so a recreated container reuses them.
 
-Both models can be replaced, for a vault that is not in English. A replacement keeps the version it first downloaded from `main`, or the commit its setting names (`owner/name@commit`). Downloaded files are cached by model name and never checked again, so the server records that commit in `models/.commits/`, and a start with a different one deletes the model's files before it downloads them again.
+Both models can be replaced, for a vault that is not in English. A replacement keeps the version it first downloaded from `main`, or the commit its setting names (`owner/name@commit`). Each commit's files have a folder of their own under `models/`, so a changed commit downloads its version and deletes nothing.
 
 `EMBEDDING_MODEL` replaces the embedding model ([steps](./deploy/remote/README.md#search-in-another-language)):
 
@@ -864,7 +864,6 @@ flowchart TD
 | `rrf.ts`, `reranker.ts`                                  | `computeRrfScores`; the cross-encoder and the position-aware blend                                                                                                                                                                                                     |
 | `chunker.ts`, `embedder.ts`, `search-models.ts`          | Chunking; the lazy-loading embedding model; building the models the config turns on                                                                                                                                                                                    |
 | `model-loader.ts`                                        | Loading each search model once, on first use, with the 512-token input limit and the 5 s query wait both share                                                                                                                                                         |
-| `model-files.ts`                                         | The commit each search model's files come from, and deleting the files of another commit                                                                                                                                                                               |
 | `file-watcher.ts`                                        | The chokidar watcher, startup holding and the new-directory rescan                                                                                                                                                                                                     |
 | `body-tag-parser.ts`, `body-tag-worker.ts`               | The body-tag worker thread, one note at a time under its time limit                                                                                                                                                                                                    |
 
