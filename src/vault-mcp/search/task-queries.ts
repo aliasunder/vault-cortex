@@ -365,7 +365,7 @@ export const searchTasks = async (
 
   // The only await. Ranking and reading the rows then see one state of the index, so a task's line
   // still names it when its row is read.
-  const queryEmbedding = await embedQueryForKnn(context.vector.embedder, query, logger)
+  const queryEmbedding = await embedQueryForKnn(context.embedder, query, logger)
 
   const { identifiers, searchMode } = rankByText(context.db, {
     query,

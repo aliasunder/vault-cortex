@@ -13,7 +13,7 @@ export const searchTags = async (
   params: { query: string; limit: number },
   logger: Logger,
 ): Promise<TagCount[]> => {
-  const queryEmbedding = await embedQueryForKnn(context.vector.embedder, params.query, logger)
+  const queryEmbedding = await embedQueryForKnn(context.embedder, params.query, logger)
   // Read after the await above, so the tags and counts are current when they are ranked
   const allTags = listAllTags(context, {}, logger)
 

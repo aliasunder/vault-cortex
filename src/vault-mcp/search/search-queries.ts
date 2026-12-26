@@ -345,16 +345,16 @@ export const fullTextSearch = (
   const bestRankScore = rows.reduce(
     // Spreading the rows into Math.max overflows the call stack past about
     // 100,000 rows.
-    (bestScore, noteHit) => Math.max(bestScore, noteHit.rank_score),
+    (bestScore, noteRow) => Math.max(bestScore, noteRow.rank_score),
     -Infinity,
   )
 
-  const results: SearchResult[] = rows.map((noteHit) => {
-    const score = noteHit.is_exact_name ? noteHit.rank_score + bestRankScore : noteHit.rank_score
+  return rows.map((noteRow) => {
+    const score = noteRow.is_exact_name ? noteRow.rank_score + bestRankScore : noteRow.rank_score
 
     return noteRowToSearchResult({
-      row: noteHit,
-      snippet: noteHit.snippet,
+      row: noteRow,
+      snippet: noteRow.snippet,
       // The result contract caps scores at four significant digits; SQL ranks
       // at full precision, so returned scores can tie without reordering hits
       score: Number(score.toPrecision(4)),
@@ -811,10 +811,10 @@ export const getBacklinks = (
   const rows = context.db
     .prepare<unknown[], { path: string; title: string; bytes: number }>(sql)
     .all(params.path)
-  const results: BacklinkEntry[] = rows.map((linkSource) => ({
-    path: linkSource.path,
-    title: linkSource.title,
-    bytes: linkSource.bytes,
+  const results: BacklinkEntry[] = rows.map((sourceRow) => ({
+    path: sourceRow.path,
+    title: sourceRow.title,
+    bytes: sourceRow.bytes,
   }))
   logger.info("get backlinks", {
     path: params.path,
@@ -876,13 +876,13 @@ export const getOutgoingLinks = (
     dailyNotesFolder: params.dailyNotesFolder,
     dailyNotesFormat: params.dailyNotesFormat,
   })
-  const results: OutgoingLinkEntry[] = rows.map((linkTarget) => ({
-    path: linkTarget.path,
-    title: linkTarget.title,
-    exists: linkTarget.exists_flag === 1,
-    kind: linkTarget.kind,
-    bytes: linkTarget.bytes ?? null,
-    daily_note_forward_ref: linkTarget.exists_flag === 0 && isDailyNoteForwardRef(linkTarget.path),
+  const results: OutgoingLinkEntry[] = rows.map((targetRow) => ({
+    path: targetRow.path,
+    title: targetRow.title,
+    exists: targetRow.exists_flag === 1,
+    kind: targetRow.kind,
+    bytes: targetRow.bytes ?? null,
+    daily_note_forward_ref: targetRow.exists_flag === 0 && isDailyNoteForwardRef(targetRow.path),
   }))
   logger.info("get outgoing links", {
     path: params.path,
