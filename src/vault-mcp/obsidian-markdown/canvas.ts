@@ -9,8 +9,8 @@ import { links } from "./links.js"
  * Reads and edits the text of an Obsidian .canvas file (JSON Canvas 1.0 —
  * https://jsoncanvas.org):
  * - renders the canvas as readable markdown;
- * - extracts and rewrites the links its cards hold, for the search index and
- *   the mover;
+ * - extracts and rewrites the links its cards and groups hold, for the search
+ *   index and the mover;
  * - checks its top-level shape when a caller writes a whole canvas.
  *
  * Obsidian calls nodes "cards": a text card is a `text` node, and a file card
@@ -50,6 +50,7 @@ type CanvasNode = Readonly<{
   height: number
   text?: string | undefined
   file?: string | undefined
+  background?: string | undefined
   subpath?: string | undefined
   url?: string | undefined
   label?: string | undefined
@@ -96,6 +97,7 @@ const parseNode = (raw: unknown): CanvasNode | null => {
     height,
     text: optionalString(raw.text),
     file: optionalString(raw.file),
+    background: optionalString(raw.background),
     subpath: optionalString(raw.subpath),
     url: optionalString(raw.url),
     label: optionalString(raw.label),
@@ -420,10 +422,22 @@ export const linearizeCanvas = (canvasJson: string): string => {
   return sections.join("\n\n")
 }
 
+/** The exact vault path a node names, and the property that holds it: a file
+ *  card's `file`, or a group's `background` image. Obsidian reads no link from
+ *  a `background` on another node. */
+const findExactPath = (
+  node: CanvasNode,
+): { property: "file" | "background"; path: string } | undefined => {
+  if (node.type === "file" && node.file) return { property: "file", path: node.file }
+  if (node.type === "group" && node.background) {
+    return { property: "background", path: node.background }
+  }
+  return undefined
+}
+
 /** The two kinds of link a canvas holds, each deduplicated in JSON order. */
 type CanvasLinks = {
-  /** The `file` path of every file card within the link-target limit, an
-   *  exact vault path. */
+  /** Every path findExactPath reads that is within the link-target limit. */
   exactPaths: string[]
   /** The targets of the links typed in text cards, without any heading or
    *  alias, before resolution. */
@@ -438,11 +452,11 @@ export const extractCanvasLinks = (canvasJson: string): CanvasLinks => {
 
   const rawNodes = isRecord(parsed) && Array.isArray(parsed.nodes) ? parsed.nodes : []
   const nodes = rawNodes.map(parseNode).filter((node) => node !== null)
-  // A file card holds an exact vault path, which always fits the link-target
-  // limit, so a card over it names no file. Skipping such cards keeps the Set
-  // below from slowing as links.isWithinLinkTargetLimit describes.
+  // An exact vault path always fits the link-target limit, so a longer one names
+  // no file. Skipping it keeps the Set below from slowing as
+  // links.isWithinLinkTargetLimit describes.
   const exactPaths = nodes
-    .flatMap((node) => (node.type === "file" && node.file ? [node.file] : []))
+    .flatMap((node) => findExactPath(node)?.path ?? [])
     .filter(links.isWithinLinkTargetLimit)
   const cardTexts = nodes.flatMap((node) => (node.type === "text" && node.text ? [node.text] : []))
   // A text card is plain Markdown with no properties block.
@@ -490,7 +504,8 @@ type NodeRewrite = { node: unknown; linksRewritten: number }
 /**
  * Rewrites the links in a Canvas and re-serializes it in Obsidian's format:
  * - Text cards: the Markdown goes through `rewriteCardText`.
- * - File cards: the `file` path goes through `rewriteFilePath`; null keeps it.
+ * - File cards and group backgrounds: the path findExactPath reads goes through
+ *   `rewriteFilePath`; null keeps it.
  * - Every other node, edge, and property is written back as parsed.
  *
  * Returns null when no link changed, so an unaffected canvas keeps its exact
@@ -506,8 +521,8 @@ export const rewriteCanvasLinks = (params: {
   if (!isRecord(parsed) || !Array.isArray(parsed.nodes)) return null
 
   // Nodes pass through parseNode, the same check extractCanvasLinks applies,
-  // so the rewrite reaches every card that function reads. It also reaches the
-  // file cards over the link-target limit that extraction skips, which name no
+  // so the rewrite reaches every link that function reads. It also reaches the
+  // exact paths over the link-target limit that extraction skips, which name no
   // file.
   const rewriteNode = (rawNode: unknown): NodeRewrite => {
     const node = parseNode(rawNode)
@@ -524,14 +539,13 @@ export const rewriteCanvasLinks = (params: {
       return { node: { ...rawNode, text: rewrite.text }, linksRewritten: rewrite.linksRewritten }
     }
 
-    if (node.type === "file" && node.file) {
-      const newFilePath = params.rewriteFilePath(node.file)
+    const exactPath = findExactPath(node)
 
-      if (newFilePath === null) return unchanged
-      return { node: { ...rawNode, file: newFilePath }, linksRewritten: 1 }
-    }
+    if (!exactPath) return unchanged
+    const newFilePath = params.rewriteFilePath(exactPath.path)
 
-    return unchanged
+    if (newFilePath === null) return unchanged
+    return { node: { ...rawNode, [exactPath.property]: newFilePath }, linksRewritten: 1 }
   }
 
   const nodeRewrites = parsed.nodes.map(rewriteNode)

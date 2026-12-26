@@ -405,6 +405,19 @@ describe("extractCanvasLinks", () => {
     file,
   })
 
+  /** A group at a fixed position that shows `background` as its background image. */
+  const groupWithBackground = (id: string, background: string): Record<string, unknown> => ({
+    id,
+    type: "group",
+    x: 0,
+    y: 0,
+    width: 400,
+    height: 300,
+    label: "Trip",
+    background,
+    backgroundStyle: "cover",
+  })
+
   it("lists each file card's path as written", () => {
     const json = canvasJson([
       fileNode("f1", "Notes/Plan.md"),
@@ -414,6 +427,55 @@ describe("extractCanvasLinks", () => {
 
     expect(extractCanvasLinks(json)).toEqual({
       exactPaths: ["Notes/Plan.md", "Diagrams/arch.png", "Plan.pdf"],
+      textCardLinks: [],
+    })
+  })
+
+  it("lists a group's background image as written", () => {
+    const json = canvasJson([
+      groupWithBackground("g1", "photos/kyoto.png"),
+      groupWithBackground("g2", "https://example.com/map.png"),
+    ])
+
+    expect(extractCanvasLinks(json)).toEqual({
+      exactPaths: ["photos/kyoto.png", "https://example.com/map.png"],
+      textCardLinks: [],
+    })
+  })
+
+  it("lists an image shown by two groups and a file card once", () => {
+    const json = canvasJson([
+      groupWithBackground("g1", "photos/kyoto.png"),
+      fileNode("f1", "photos/kyoto.png"),
+      groupWithBackground("g2", "photos/kyoto.png"),
+    ])
+
+    expect(extractCanvasLinks(json)).toEqual({
+      exactPaths: ["photos/kyoto.png"],
+      textCardLinks: [],
+    })
+  })
+
+  it("ignores a background on a text card or a file card", () => {
+    const json = canvasJson([
+      { ...textNode({ id: "t1", text: "[[Kept]]" }), background: "photos/on-text.png" },
+      { ...fileNode("f1", "Notes/Plan.md"), background: "photos/on-file.png" },
+    ])
+
+    expect(extractCanvasLinks(json)).toEqual({
+      exactPaths: ["Notes/Plan.md"],
+      textCardLinks: ["Kept"],
+    })
+  })
+
+  it("skips a background over the link-target limit", () => {
+    const json = canvasJson([
+      groupWithBackground("g1", "y".repeat(10_237)),
+      groupWithBackground("g2", "photos/kyoto.png"),
+    ])
+
+    expect(extractCanvasLinks(json)).toEqual({
+      exactPaths: ["photos/kyoto.png"],
       textCardLinks: [],
     })
   })
@@ -559,7 +621,7 @@ describe("extractCanvasLinks", () => {
     })
   })
 
-  it("ignores link-type and group-type nodes", () => {
+  it("ignores link-type nodes and a group's label", () => {
     const json = canvasJson([
       {
         id: "l1",
@@ -732,6 +794,67 @@ describe("rewriteCanvasLinks", () => {
       ].join("\n"),
       linksRewritten: 1,
     })
+  })
+
+  it("rewrites the background of each group that shows the moved file, and counts each one", () => {
+    const canvas = [
+      "{",
+      '\t"nodes":[',
+      '\t\t{"id":"g1","type":"group","x":0,"y":0,"width":400,"height":300,"label":"Kyoto","background":"pics/bg.png","backgroundStyle":"ratio"},',
+      '\t\t{"id":"g2","type":"group","x":500,"y":0,"width":400,"height":300,"background":"pics/other.png"},',
+      '\t\t{"id":"f1","type":"file","file":"pics/bg.png","x":0,"y":500,"width":400,"height":400},',
+      '\t\t{"id":"g3","type":"group","background":"pics/bg.png","x":500,"y":500,"width":400,"height":300,"custom":{"kept":true}}',
+      "\t],",
+      '\t"edges":[',
+      '\t\t{"id":"e1","fromNode":"g1","fromSide":"right","toNode":"f1","toSide":"left"}',
+      "\t]",
+      "}",
+    ].join("\n")
+
+    const result = rewriteCanvasLinks({
+      canvasJson: canvas,
+      rewriteCardText,
+      rewriteFilePath: (filePath) => (filePath === "pics/bg.png" ? "art/kyoto.png" : null),
+    })
+
+    expect(result).toEqual({
+      content: [
+        "{",
+        '\t"nodes":[',
+        '\t\t{"id":"g1","type":"group","x":0,"y":0,"width":400,"height":300,"label":"Kyoto","background":"art/kyoto.png","backgroundStyle":"ratio"},',
+        '\t\t{"id":"g2","type":"group","x":500,"y":0,"width":400,"height":300,"background":"pics/other.png"},',
+        '\t\t{"id":"f1","type":"file","file":"art/kyoto.png","x":0,"y":500,"width":400,"height":400},',
+        '\t\t{"id":"g3","type":"group","background":"art/kyoto.png","x":500,"y":500,"width":400,"height":300,"custom":{"kept":true}}',
+        "\t],",
+        '\t"edges":[',
+        '\t\t{"id":"e1","fromNode":"g1","fromSide":"right","toNode":"f1","toSide":"left"}',
+        "\t]",
+        "}",
+      ].join("\n"),
+      linksRewritten: 3,
+    })
+  })
+
+  it("leaves a background on a text card or a file card unchanged", () => {
+    const result = rewriteCanvasLinks({
+      canvasJson: canvasJson([
+        { ...textNode({ id: "t1", text: "No link" }), background: "Inbox/Note.md" },
+        {
+          id: "f1",
+          type: "file",
+          x: 0,
+          y: 0,
+          width: 400,
+          height: 300,
+          file: "Other.md",
+          background: "Inbox/Note.md",
+        },
+      ]),
+      rewriteCardText,
+      rewriteFilePath,
+    })
+
+    expect(result).toBeNull()
   })
 
   it("skips nodes missing geometry, matching the links the index records", () => {

@@ -777,8 +777,8 @@ const createDailyNoteForwardRefCheck = (params: {
 /** Returns notes and files that link TO the given path (incoming links /
  *  backlinks). The path can be a note, a canvas, an image or any other file, or
  *  a broken link's target text. A canvas appears as a backlink source when a
- *  link typed in one of its text cards resolves to the path, or a file card
- *  names it. */
+ *  link typed in one of its text cards resolves to the path, or a file card or
+ *  group background names it. */
 export const getBacklinks = (
   context: SearchQueryContext,
   params: { path: string },
@@ -817,7 +817,7 @@ export const getBacklinks = (
  *  defaulting to "note" for unresolved (broken) links. Only notes and canvases
  *  have links in the index, so any other path returns an empty list. A canvas's
  *  outgoing links are the links typed in its text cards and the exact paths
- *  its file cards name.
+ *  its file cards and group backgrounds name.
  *  A broken link to a daily note not yet created, as
  *  createDailyNoteForwardRefCheck defines it, is flagged
  *  daily_note_forward_ref. dailyNotesFolder is readDailyNotesConfig's

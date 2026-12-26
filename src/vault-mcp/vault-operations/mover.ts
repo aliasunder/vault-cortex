@@ -19,7 +19,8 @@
  *    4. Whole-note rewriting — combines body + frontmatter into one call; returns
  *       null when nothing changed so the caller can skip the write. A Canvas
  *       source is rewritten as JSON instead: its text cards through the body
- *       rewriter, and file cards that open the moved path get its new path.
+ *       rewriter, and file cards and group backgrounds that hold the moved path
+ *       get its new path.
  *    5. Orchestration (moveNoteOrFile, wrapped by moveNote and moveFile) —
  *       verify backlinks via filesystem scan, preflight all rewrites, commit
  *       writes + delete original. Each attempt runs under a multi-file lock;
@@ -714,8 +715,8 @@ const rewriteNoteContent = (
 }
 
 /** Rewrites the links in a Canvas source: text cards through the body
- *  rewriter, file cards through rewriteFilePath. Returns null when nothing
- *  changed. */
+ *  rewriter, file cards and group backgrounds through rewriteFilePath. Returns
+ *  null when nothing changed. */
 const rewriteCanvasContent = (params: {
   rawContent: string
   rewriteLink: RewriteLink
@@ -1106,7 +1107,8 @@ const MAX_BACKLINK_VERIFY_RETRIES = 3
 /** The links a file holds:
  *  - linkTargets: a note's body and frontmatter links, or the links typed in
  *    a Canvas's text cards, each resolved like a link;
- *  - exactPaths: a Canvas's file cards, each an exact vault path. */
+ *  - exactPaths: the exact vault paths of a Canvas's file cards and group
+ *    backgrounds. */
 const extractLinks = (params: {
   path: string
   content: string
@@ -1173,8 +1175,8 @@ const decodeJsonStringEscape = ({ groups }: RegExpExecArray): string => {
  *  when the ones before it fail, so a file found in an early view builds no
  *  later one:
  *  1. the text itself;
- *  2. for a Canvas, its JSON strings unescaped, the form in which a file
- *     card's path and a wikilink store a name (`Q\u0026A.md` reads as `Q&A.md`);
+ *  2. for a Canvas, its JSON strings unescaped, the form in which an exact
+ *     path and a wikilink store a name (`Q\u0026A.md` reads as `Q&A.md`);
  *  3. that text decoded the way a stored markdown link reads it, so a text
  *     card's `a\_b.md` reads as `a_b.md`.
  *  A view identical to an earlier one is not tried again. */
@@ -1215,9 +1217,9 @@ const listLinkableNames = (params: { targetPath: string; movedKind: MovedKind })
 /** Scans vault notes and Canvas files for links to targetPath, returning the
  *  paths the caller didn't already know about, such as a note or Canvas saved
  *  since the index last read it. A link counts when it resolves to
- *  targetPath as the moved kind, and a Canvas file card only when it holds
- *  targetPath exactly. Pre-filters by name substring before parsing. Read
- *  failures on individual files are logged and skipped. */
+ *  targetPath as the moved kind, and a Canvas file card or group background only
+ *  when it holds targetPath exactly. Pre-filters by name substring before
+ *  parsing. Read failures on individual files are logged and skipped. */
 const discoverBacklinksFromFilesystem = async (
   params: {
     vaultPath: string
@@ -1276,8 +1278,8 @@ const discoverBacklinksFromFilesystem = async (
             resolved.path === params.targetPath
           )
         }
-        // Obsidian opens a file card by its exact path, so a card that names
-        // the moved path any other way does not open it.
+        // Obsidian opens a file card, and draws a group background, by its exact
+        // path, so one that names the moved path any other way does not reach it.
         const holdsTargetPath = exactPaths.includes(params.targetPath)
         const linksToTarget = holdsTargetPath || linkTargets.some(resolvesToMovedTarget)
         return linksToTarget ? candidatePath : null
@@ -1590,9 +1592,9 @@ const moveNoteOrFile = async (
           return (rewriteParams) => rewriteTarget(rewriteParams, context)
         }
 
-        // Obsidian opens a file card by its exact vault path, so only a card
-        // holding the old path opens the moved path; the backlink scan matches cards
-        // the same way.
+        // Obsidian opens a file card, and draws a group background, by its exact
+        // vault path, so only one holding the old path reaches the moved file; the
+        // backlink scan matches them the same way.
         const rewriteCanvasFilePath = (filePath: string): string | null => {
           return filePath === listedOldPath ? newPath : null
         }

@@ -366,7 +366,8 @@ export type OutgoingLinkEntry = {
 //      complete path list so all targets can resolve.
 
 /** "link" is typed in a note or a Canvas text card and resolves like one;
- *  "exact-path" is a Canvas file card, stored as the exact path it names. */
+ *  "exact-path" is a Canvas file card or group background, stored as the exact
+ *  path it names. */
 type LinkKind = "link" | "exact-path"
 
 /** A "link" row's key without its link_kind, which re-resolution reads and updates. */
@@ -947,9 +948,9 @@ export const createSearchIndex = (
     -- - link_text is the target as the link extractors store it (links.extractAll
     --   for notes, extractCanvasLinks for Canvases), without heading or alias:
     --   a wikilink's as written, a markdown link's decoded as Obsidian stores it
-    --   ([x](My%20Note.md) gives 'My Note.md'), and a file card's exact path.
+    --   ([x](My%20Note.md) gives 'My Note.md'), and an exact path as it is.
     -- - link_kind is 'link' for a link typed in a note or a Canvas text card,
-    --   and 'exact-path' for a Canvas file card.
+    --   and 'exact-path' for a Canvas file card or group background.
     -- - link_name is links.pathToLinkName(link_text) ('Folder/Real' gives
     --   'real'), the key an added file's names are looked up by.
     -- The defaults let an earlier release's (source, target) inserts succeed
@@ -1882,9 +1883,9 @@ export const createSearchIndex = (
       if (isCanvas) {
         deleteLinksStmt.run(params.filePath)
 
-        // A file card opens the exact vault path it names, so it is stored
-        // as written. Resolving it like a link would send a Plan.pdf card
-        // to a Plan.pdf.md note.
+        // A file card opens the exact vault path it names, and a group shows its
+        // background from one, so both are stored as written. Resolving them
+        // like links would send a Plan.pdf card to a Plan.pdf.md note.
         for (const exactPath of canvasLinks.exactPaths) {
           insertLink({
             source: params.filePath,

@@ -8417,11 +8417,12 @@ describe("link rows", () => {
     ])
   })
 
-  it("stores a canvas file card as an exact-path row and a text-card link as a link row", async () => {
+  it("stores a canvas file card and a group background as exact-path rows and a text-card link as a link row", async () => {
     const { searchIndex, readLinkRows } = await createLinkRowsIndex()
     saveLinkTestNote(searchIndex, "Note.md")
     saveLinkTestCanvas(searchIndex, "board.canvas", [
       { type: "file", file: "Plan.pdf" },
+      { type: "group", background: "photos/Kyoto.png" },
       { type: "text", text: "[[Note]]" },
     ])
 
@@ -8439,6 +8440,13 @@ describe("link rows", () => {
         link_text: "Plan.pdf",
         link_kind: "exact-path",
         link_name: "plan.pdf",
+      },
+      {
+        source: "board.canvas",
+        target: "photos/Kyoto.png",
+        link_text: "photos/Kyoto.png",
+        link_kind: "exact-path",
+        link_name: "kyoto.png",
       },
     ])
   })
@@ -12516,6 +12524,28 @@ describe("canvas file content and links", () => {
         canvasIndex.getBacklinks({ path: "Notes/Plan.md" }, logger).map((link) => link.path),
       ).toEqual(["Boards/source.canvas"])
       expect(canvasIndex.getBacklinks({ path: "Notes/Route.md" }, logger)).toEqual([])
+    },
+  )
+
+  it.each([{ fileToolsEnabled: true }, { fileToolsEnabled: false }])(
+    "links a canvas to the image its group shows as a background with file tools $fileToolsEnabled",
+    ({ fileToolsEnabled }) => {
+      const canvasIndex = createSearchIndex(":memory:", undefined, undefined, { fileToolsEnabled })
+      seedLinkTargets(canvasIndex)
+      saveSourceCanvas(canvasIndex, [
+        { type: "group", background: "photos/Sunset.png" },
+        { type: "group", background: "Sunset.png" },
+        { type: "group", background: "https://example.com/map.png" },
+      ])
+
+      expect(outgoingExistence(canvasIndex)).toEqual([
+        { path: "Sunset.png", exists: false },
+        { path: "https://example.com/map.png", exists: false },
+        { path: "photos/Sunset.png", exists: true },
+      ])
+      expect(
+        canvasIndex.getBacklinks({ path: "photos/Sunset.png" }, logger).map((link) => link.path),
+      ).toEqual(["Boards/source.canvas"])
     },
   )
 
