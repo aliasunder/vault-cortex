@@ -1,0 +1,490 @@
+import { once } from "node:events"
+import { request } from "node:http"
+import { text } from "node:stream/consumers"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
+import { recordingLogger, type LogCall } from "../../../__tests__/helpers/recording-logger.js"
+import { startOAuthServer } from "./helpers/oauth-test-server.js"
+
+// Built on the documented local-dev placeholder (.gitleaks.toml allowlist).
+const LONG_TOKEN = "local-dev-token".padEnd(32, "-")
+const SHORT_TOKEN = LONG_TOKEN.slice(0, 31)
+const ALEX = { name: "alex", secret: "alex".repeat(10) }
+
+const PAGE_PATH = "/oauth/sign-ins"
+const TEN_MINUTES_MS = 10 * 60 * 1000
+
+/** Matches the hidden field that holds an open page's ID. */
+const PAGE_ID_PATTERN = /name="page_id" value="([^"]+)"/
+
+/** Matches a row's checkbox and app name, capturing the sign-in's ID and the name. */
+const ROW_PATTERN = /name="sign_in_id" value="([^"]+)">.*?class="app-name">([^<]*)</gs
+
+/** Matches the message above the page. */
+const MESSAGE_PATTERN = /role="status">([^<]*)</
+
+type OAuthTestServer = Awaited<ReturnType<typeof startOAuthServer>>
+
+/** What a person sees on an answer: whether it asks for the token, the message, the
+ *  listed apps and the open page's ID. */
+const readPage = async (response: Response) => {
+  const html = await response.text()
+  return {
+    status: response.status,
+    asksForToken: html.includes('name="token"'),
+    message: MESSAGE_PATTERN.exec(html)?.[1],
+    apps: [...html.matchAll(ROW_PATTERN)].map(([, id, name]) => ({ id, name })),
+    pageId: PAGE_ID_PATTERN.exec(html)?.[1],
+  }
+}
+
+/** Starts a server with two members' worth of sign-ins and opens the page. */
+const openPage = async (params: { authToken?: string; appNames?: ReadonlyArray<string> } = {}) => {
+  const { authToken = LONG_TOKEN, appNames = ["Laptop App", "Phone App"] } = params
+  const server = await startOAuthServer({ authToken, memberSecrets: [ALEX] })
+  const grants: Array<Awaited<ReturnType<OAuthTestServer["obtainRefreshGrant"]>>> = []
+
+  for (const appName of appNames) {
+    const client = await server.registerClient(undefined, appName)
+    grants.push(await server.obtainRefreshGrant(client))
+  }
+  const post = (
+    form: Record<string, string> | string[][],
+    request: { headers?: Record<string, string>; clientIp?: string } = {},
+  ): Promise<Response> => server.send({ path: PAGE_PATH, form, ...request })
+  const page = await readPage(await post({ token: authToken }))
+
+  if (!page.pageId) throw new Error("the token did not open the page")
+  const { pageId, apps } = page
+
+  const findSignInId = (appName: string): string => {
+    const signInId = apps.find(({ name }) => name === appName)?.id
+
+    if (!signInId) throw new Error(`${appName} is not listed`)
+    return signInId
+  }
+  const readAppNames = async (): Promise<Array<string | undefined>> => {
+    const { apps: listedApps } = await readPage(await post({ token: authToken }))
+    return listedApps.map(({ name }) => name).toSorted()
+  }
+
+  return { server, grants, post, page, pageId, findSignInId, readAppNames }
+}
+
+const freezeClock = (): number => {
+  vi.useFakeTimers({ toFake: ["Date"] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  return Date.now()
+}
+
+describe("opening the sign-ins page", () => {
+  it("shows a visitor the token field and nothing about the server", async () => {
+    const { server } = await openPage()
+
+    const response = await server.send({ path: PAGE_PATH })
+
+    expect(response.headers.get("cache-control")).toBe("no-store")
+    const html = await response.text()
+    expect(html).toContain('name="token"')
+    expect(
+      ["Laptop App", "Phone App", "alex", "page_id", "8000"].filter((text) => html.includes(text)),
+    ).toEqual([])
+  })
+
+  it("opens with MCP_AUTH_TOKEN and lists the signed-in apps", async () => {
+    const { page } = await openPage()
+
+    expect({ ...page, apps: page.apps.map(({ name }) => name).toSorted() }).toEqual({
+      status: 200,
+      asksForToken: false,
+      message: undefined,
+      apps: ["Laptop App", "Phone App"],
+      pageId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    })
+  })
+
+  it("opens with a token that was copied over two lines", async () => {
+    const { post } = await openPage()
+
+    const page = await readPage(
+      await post({ token: ` ${LONG_TOKEN.slice(0, 20)}\n${LONG_TOKEN.slice(20)} ` }),
+    )
+
+    expect(page.apps).toHaveLength(2)
+  })
+
+  it.each([
+    { label: "a wrong token", token: "wrong" },
+    { label: "a member's secret", token: ALEX.secret },
+    { label: "an empty token", token: "" },
+  ])("refuses $label and shows nothing", async ({ token }) => {
+    const { post } = await openPage()
+
+    expect(await readPage(await post({ token }))).toEqual({
+      status: 403,
+      asksForToken: true,
+      message:
+        "That isn't this server's MCP_AUTH_TOKEN. A person's own secret doesn't open this page.",
+      apps: [],
+      pageId: undefined,
+    })
+  })
+
+  it("sends every answer with no-store", async () => {
+    const { post, pageId } = await openPage()
+
+    const responses = await Promise.all([
+      post({ token: LONG_TOKEN }),
+      post({ token: "wrong" }),
+      post({ page_id: pageId, action: "create_secret", name: "maya" }),
+    ])
+
+    expect(responses.map((response) => response.headers.get("cache-control"))).toEqual([
+      "no-store",
+      "no-store",
+      "no-store",
+    ])
+  })
+
+  it("closes ten minutes after it opened, though it was used in between", async () => {
+    const openedAt = freezeClock()
+    const { post, pageId, findSignInId, readAppNames } = await openPage()
+    const showList = { page_id: pageId, action: "show_list" }
+    const signOutLaptop = {
+      page_id: pageId,
+      action: "sign_out",
+      sign_in_id: findSignInId("Laptop App"),
+    }
+
+    const firstUse = await post(showList)
+    vi.setSystemTime(openedAt + TEN_MINUTES_MS - 1)
+    const lastUse = await post(showList)
+    vi.setSystemTime(openedAt + TEN_MINUTES_MS)
+    const tooLate = await readPage(await post(signOutLaptop))
+
+    expect([firstUse.status, lastUse.status]).toEqual([200, 200])
+    expect(tooLate).toEqual({
+      status: 403,
+      asksForToken: true,
+      message: "This page closes 10 minutes after you open it. Enter the token again.",
+      apps: [],
+      pageId: undefined,
+    })
+    expect(await readAppNames()).toEqual(["Laptop App", "Phone App"])
+  })
+
+  it("answers a form that asks for nothing it offers with a 400", async () => {
+    const { post, pageId } = await openPage()
+
+    const response = await post({ page_id: pageId, action: "delete_vault" })
+
+    expect({ status: response.status, body: await response.text() }).toEqual({
+      status: 400,
+      body: "Invalid form submission.",
+    })
+  })
+})
+
+describe("signing apps out from the page", () => {
+  it("ends the ticked sign-in and keeps the other", async () => {
+    const logs: LogCall[] = []
+    const { server, grants, post, pageId, findSignInId } = await openPage()
+    const laptopId = findSignInId("Laptop App")
+    recordingLogger(logs)
+
+    const page = await readPage(
+      await post({ page_id: pageId, action: "sign_out", sign_in_id: laptopId }),
+    )
+
+    expect({ ...page, apps: page.apps.map(({ name }) => name) }).toEqual({
+      status: 200,
+      asksForToken: false,
+      message: "Signed out Laptop App.",
+      apps: ["Phone App"],
+      pageId,
+    })
+    const signOutLogs = logs.filter((log) => log.message === "oauth_signed_out_by_owner")
+    expect(signOutLogs.map((log) => log.data)).toEqual([
+      { component: "oauth-routes", clientIp: expect.any(String), signInIds: [laptopId] },
+    ])
+    const renewals = await Promise.all(grants.map((form) => server.send({ path: "/token", form })))
+    expect(renewals.map((renewal) => renewal.status)).toEqual([400, 200])
+  })
+
+  it("ends several ticked sign-ins in one post", async () => {
+    const { post, pageId, findSignInId, readAppNames } = await openPage({
+      appNames: ["Laptop App", "Phone App", "Tablet App"],
+    })
+
+    const page = await readPage(
+      await post([
+        ["page_id", pageId],
+        ["action", "sign_out"],
+        ["sign_in_id", findSignInId("Laptop App")],
+        ["sign_in_id", findSignInId("Tablet App")],
+      ]),
+    )
+
+    expect(page.message).toMatch(
+      /^Signed out (Laptop App and Tablet App|Tablet App and Laptop App)\.$/,
+    )
+    expect(await readAppNames()).toEqual(["Phone App"])
+  })
+
+  it("takes a form with 200 ticked sign-ins, and refuses one over 16 KB", async () => {
+    const { post, pageId, findSignInId, readAppNames } = await openPage()
+    const tickedIds = (count: number): string[][] => {
+      return Array.from({ length: count }, () => ["sign_in_id", crypto.randomUUID()])
+    }
+    const signOut = [
+      ["page_id", pageId],
+      ["action", "sign_out"],
+    ]
+    const phoneTicked = ["sign_in_id", findSignInId("Phone App")]
+
+    const tooLarge = await post([...signOut, ...tickedIds(400), phoneTicked])
+    const namesAfterRefusal = await readAppNames()
+    const accepted = await readPage(await post([...signOut, ...tickedIds(199), phoneTicked]))
+
+    expect(tooLarge.status).toBe(413)
+    expect(namesAfterRefusal).toEqual(["Laptop App", "Phone App"])
+    expect(accepted.message).toBe("Signed out Phone App.")
+  })
+
+  it("asks for a tick when none was made", async () => {
+    const { post, pageId } = await openPage()
+
+    const page = await readPage(await post({ page_id: pageId, action: "sign_out" }))
+
+    expect(page.message).toBe("Tick the apps to sign out first.")
+    expect(page.apps).toHaveLength(2)
+  })
+
+  it("answers a second press without an error", async () => {
+    const { post, pageId, findSignInId } = await openPage()
+    const signOutLaptop = {
+      page_id: pageId,
+      action: "sign_out",
+      sign_in_id: findSignInId("Laptop App"),
+    }
+    await post(signOutLaptop)
+
+    const page = await readPage(await post(signOutLaptop))
+
+    expect(page).toMatchObject({ status: 200, message: "Already signed out." })
+  })
+
+  it("signs nothing out for an ID that opened no page", async () => {
+    const { post, findSignInId, readAppNames } = await openPage()
+
+    const response = await post({
+      page_id: crypto.randomUUID(),
+      action: "sign_out",
+      sign_in_id: findSignInId("Laptop App"),
+    })
+
+    expect(response.status).toBe(403)
+    expect(await readAppNames()).toEqual(["Laptop App", "Phone App"])
+  })
+})
+
+describe("making a secret on the page", () => {
+  /** Matches the entry for MEMBER_SECRETS, capturing the secret. */
+  const ENTRY_PATTERN = /<code>maya:([0-9a-f]{64})<\/code>/
+
+  it("shows the entry, the secret and the address to connect to", async () => {
+    const logs: LogCall[] = []
+    const { post, pageId } = await openPage()
+    recordingLogger(logs)
+
+    const response = await post({ page_id: pageId, action: "create_secret", name: "maya" })
+
+    const html = await response.text()
+    const secret = ENTRY_PATTERN.exec(html)?.[1]
+
+    if (!secret) throw new Error("the page shows no entry")
+    expect(html).toContain(`<code>${secret}</code>`)
+    expect(html).toContain("<code>http://localhost:8000/mcp</code>")
+    expect(html).toContain("the entries already there: alex.")
+    const secretLogs = logs.filter((log) => log.message === "member_secret_created")
+    expect(secretLogs.map((log) => log.data)).toEqual([
+      { component: "oauth-routes", clientIp: expect.any(String), memberName: "maya" },
+    ])
+    expect(JSON.stringify(logs)).not.toContain(secret)
+  })
+
+  it.each([
+    { name: "", message: "Type a name first." },
+    {
+      name: "maya,sam",
+      message: "A name can hold letters, digits, spaces, dots, hyphens and underscores.",
+    },
+    {
+      name: "alex ",
+      message:
+        "alex already has an entry in MEMBER_SECRETS. To replace their secret, delete that entry and apply the change, then create a new one here.",
+    },
+  ])("refuses the name $name with a reason and keeps the list", async ({ name, message }) => {
+    const { post, pageId } = await openPage()
+
+    const page = await readPage(await post({ page_id: pageId, action: "create_secret", name }))
+
+    expect({ status: page.status, message: page.message, appCount: page.apps.length }).toEqual({
+      status: 200,
+      message,
+      appCount: 2,
+    })
+  })
+
+  it("makes none while MCP_AUTH_TOKEN is too short to share the server", async () => {
+    const logs: LogCall[] = []
+    const { post, pageId } = await openPage({ authToken: SHORT_TOKEN })
+    recordingLogger(logs)
+
+    const response = await post({ page_id: pageId, action: "create_secret", name: "maya" })
+
+    const html = await response.text()
+    expect(html).toContain("First set an <code>MCP_AUTH_TOKEN</code> of at least 32 characters.")
+    expect(ENTRY_PATTERN.test(html)).toBe(false)
+    expect(logs.filter((log) => log.message === "member_secret_created")).toEqual([])
+  })
+})
+
+describe("requests the page refuses by where they come from", () => {
+  it("refuses a form another site's page sends, though its ID and sign-in are real", async () => {
+    const { post, pageId, findSignInId, readAppNames } = await openPage()
+
+    const response = await post(
+      { page_id: pageId, action: "sign_out", sign_in_id: findSignInId("Laptop App") },
+      { headers: { origin: "https://other.example" } },
+    )
+
+    expect({ status: response.status, body: await response.text() }).toEqual({
+      status: 403,
+      body: "This form can only be sent from this server's own page.",
+    })
+    expect(await readAppNames()).toEqual(["Laptop App", "Phone App"])
+  })
+
+  it("links to its own address when a local server is opened under another host name", async () => {
+    const { server } = await openPage()
+
+    // Node's fetch sends its own Host, so this request is made without it.
+    const [response] = await once(
+      request(new URL(PAGE_PATH, server.baseUrl), {
+        headers: { host: "192.168.1.20:8000" },
+      }).end(),
+      "response",
+    )
+
+    const html = await text(response)
+    expect(response.statusCode).toBe(403)
+    expect(html).toContain('<a href="http://localhost:8000/oauth/sign-ins"')
+    expect(html).not.toContain('name="token"')
+  })
+
+  it("shows the token field after a click on another site in Safari", async () => {
+    const { server } = await openPage()
+
+    const response = await server.send({
+      path: PAGE_PATH,
+      headers: { "sec-fetch-site": "cross-site", "sec-fetch-dest": "document" },
+    })
+
+    expect(await readPage(response)).toMatchObject({ status: 200, asksForToken: true })
+  })
+})
+
+describe("the limit on wrong tokens", () => {
+  const VISITOR_IP = "203.0.113.7"
+  const RATE_LIMIT_HEADERS = ["ratelimit-policy", "ratelimit-limit", "ratelimit-remaining"]
+
+  /** Sends six wrong tokens from one address and returns what a visitor sees. */
+  const useUpLimit = async (post: Awaited<ReturnType<typeof openPage>>["post"]) => {
+    const answers: unknown[] = []
+
+    for (const attempt of [1, 2, 3, 4, 5, 6]) {
+      const response = await post({ token: `wrong-${attempt}` }, { clientIp: VISITOR_IP })
+      const headers = RATE_LIMIT_HEADERS.map((name) => response.headers.get(name))
+      const { status, asksForToken, message } = await readPage(response)
+      answers.push({ status, asksForToken, message, headers })
+    }
+    return answers
+  }
+
+  it("answers a visitor the same whether the server's token is long or short", async () => {
+    const { post: postToLong } = await openPage({ authToken: LONG_TOKEN })
+    const { post: postToShort } = await openPage({ authToken: SHORT_TOKEN })
+
+    const answersOfLong = await useUpLimit(postToLong)
+    const answersOfShort = await useUpLimit(postToShort)
+
+    expect(answersOfShort).toEqual(answersOfLong)
+    const wrongToken = {
+      status: 403,
+      asksForToken: true,
+      message:
+        "That isn't this server's MCP_AUTH_TOKEN. A person's own secret doesn't open this page.",
+    }
+    expect(answersOfLong).toEqual([
+      ...["4", "3", "2", "1", "0"].map((remaining) => ({
+        ...wrongToken,
+        headers: ["5;w=60", "5", remaining],
+      })),
+      {
+        status: 429,
+        asksForToken: true,
+        message: "Too many wrong tokens. Wait a minute, then try again.",
+        headers: ["5;w=60", "5", "0"],
+      },
+    ])
+  })
+
+  it("never keeps the owner out with a long token", async () => {
+    const { server, post, pageId } = await openPage({ authToken: LONG_TOKEN })
+    await useUpLimit(post)
+    const fromSameAddress = { clientIp: VISITOR_IP }
+
+    const answers = await Promise.all([
+      server.send({ path: PAGE_PATH, ...fromSameAddress }),
+      post({ token: LONG_TOKEN }, fromSameAddress),
+      post({ page_id: pageId, action: "show_list" }, fromSameAddress),
+      post({ token: "wrong" }, fromSameAddress),
+      post({ page_id: "made-up", action: "show_list" }, fromSameAddress),
+    ])
+
+    expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200, 429, 429])
+  })
+
+  it("refuses even the right token once used up while the token can be guessed", async () => {
+    const { server, post, pageId } = await openPage({ authToken: SHORT_TOKEN })
+    await useUpLimit(post)
+    const fromSameAddress = { clientIp: VISITOR_IP }
+
+    const answers = await Promise.all([
+      server.send({ path: PAGE_PATH, ...fromSameAddress }),
+      post({ token: SHORT_TOKEN }, fromSameAddress),
+      post({ page_id: pageId, action: "show_list" }, fromSameAddress),
+      post({ token: SHORT_TOKEN }),
+    ])
+
+    expect(answers.map((answer) => answer.status)).toEqual([200, 429, 200, 200])
+  })
+
+  it("does not count the owner's own requests", async () => {
+    const { post, pageId } = await openPage({ authToken: SHORT_TOKEN })
+    const fromOneAddress = { clientIp: VISITOR_IP }
+    const statuses: number[] = []
+
+    for (const form of [
+      ...Array.from({ length: 6 }, () => ({ token: SHORT_TOKEN })),
+      ...Array.from({ length: 6 }, () => ({ page_id: pageId, action: "show_list" })),
+    ]) {
+      const response = await post(form, fromOneAddress)
+      statuses.push(response.status)
+    }
+
+    expect(statuses).toEqual(Array.from({ length: 12 }, () => 200))
+  })
+})

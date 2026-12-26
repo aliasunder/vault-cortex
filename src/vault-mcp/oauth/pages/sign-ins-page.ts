@@ -1,0 +1,365 @@
+/** HTML for /oauth/sign-ins, where the owner sees which apps are signed in, signs
+ *  them out and makes a secret for a new person or device. It is written for an
+ *  Obsidian user on a phone, in the same visual style as the consent page. */
+
+import { DateTime } from "luxon"
+import { escapeHtml } from "../../../utils/escape-html.js"
+import { isLoopbackHostname } from "../../../utils/is-loopback-hostname.js"
+import type { SignInDate } from "../db/sign-ins-store.js"
+import type { ListedSignIn } from "../sign-ins/active-sign-ins.js"
+import { appNameToDisplayName } from "../utils/app-display-name.js"
+import { pressedButtonScript } from "../utils/pressed-button-script.js"
+import { renderSignInProblemPage } from "./sign-in-problem-page.js"
+
+const TITLE = "Signed-in apps"
+
+const STYLE = `
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{color-scheme:dark}
+  body{font-family:system-ui,-apple-system,sans-serif;background:#0f1117;color:#e4e4e7;display:flex;justify-content:center;align-items:flex-start;min-height:100vh;padding:1rem}
+  .card{background:#1c1c22;border:1px solid #2e2e38;border-radius:12px;padding:1.5rem 1.25rem;max-width:520px;width:100%}
+  h1{font-size:1.25rem;margin-bottom:1rem;color:#fafafa}
+  h2{font-size:1.05rem;margin:2rem 0 .75rem;color:#fafafa}
+  p,li{font-size:.95rem;line-height:1.5;color:#d4d4d8}
+  p{margin-bottom:1rem}
+  .muted{color:#a1a1aa;font-size:.875rem}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.875rem;color:#fafafa;overflow-wrap:anywhere}
+  ol,ul.plain{padding-left:1.25rem;margin-bottom:1rem}
+  ol>li{margin-bottom:1.25rem}
+  ul.plain li{margin:.25rem 0}
+  .label{display:block;font-size:.875rem;color:#d4d4d8;margin-bottom:.35rem}
+  .hint{font-size:.875rem;line-height:1.45;color:#a1a1aa;margin-top:.35rem}
+  a{color:#a5b4fc}
+  input[type=text],input[type=password]{width:100%;min-width:0;padding:.6rem .75rem;background:#0f1117;border:1px solid #3f3f4a;border-radius:6px;color:#fafafa;font-size:1rem}
+  input:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid #818cf8;outline-offset:2px}
+  .token-input{display:flex;gap:.5rem}
+  .token-input input{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  button{font:inherit;cursor:pointer;border-radius:6px}
+  .primary{width:100%;min-height:44px;padding:.6rem 1rem;border:none;font-weight:500;background:#6366f1;color:#fff;margin-top:.75rem}
+  .primary:hover{background:#4f46e5}
+  .secondary{flex:0 0 auto;min-height:44px;padding:0 .9rem;background:#27272a;border:1px solid #3f3f4a;color:#e4e4e7;font-size:.875rem}
+  .secondary:hover{background:#2e2e38}
+  .sent button{opacity:.6;cursor:default}
+  .apps{list-style:none}
+  .app{display:flex;gap:.85rem;padding:.8rem 0;border-top:1px solid #2e2e38;cursor:pointer}
+  .app input{flex:0 0 auto;width:1.35rem;height:1.35rem;margin-top:.1rem;accent-color:#6366f1}
+  .app-text{flex:1;min-width:0}
+  .app-name{display:block;font-size:1rem;font-weight:500;color:#fafafa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .app-detail{display:block;font-size:.875rem;line-height:1.45;color:#a1a1aa}
+  .app-warning{color:#fcd34d}
+  .bar{position:sticky;bottom:0;background:#1c1c22;border-top:1px solid #2e2e38;padding-bottom:.75rem;margin-bottom:1rem}
+  .notice,.error{padding:.6rem .75rem;border-radius:6px;font-size:.95rem;line-height:1.45;margin-bottom:1rem}
+  .notice{background:#14352a;border:1px solid #1f6b4f;color:#a7f3d0}
+  .error{background:#7f1d1d;border:1px solid #991b1b;color:#fecaca}
+  .copy{display:flex;gap:.5rem;align-items:flex-start;margin-top:.5rem}
+  .copy code{flex:1;min-width:0;padding:.6rem .75rem;background:#0f1117;border:1px solid #3f3f4a;border-radius:6px;user-select:all;-webkit-user-select:all}
+  [hidden]{display:none}
+  details{margin-bottom:1rem}
+  summary{cursor:pointer;color:#a5b4fc;font-size:.95rem;line-height:1.5}
+  details ul{margin-top:.5rem}
+`
+
+const renderShell = (body: string): string => `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${TITLE} — Vault Cortex</title>
+<style>${STYLE}</style>
+</head>
+<body>
+<main class="card">
+${body}
+</main>
+</body>
+</html>`
+
+/** What the server tells the owner about their last action. */
+export type PageMessage = { tone: "done" | "problem"; text: string }
+
+const renderMessage = (message: PageMessage | undefined): string => {
+  if (!message) return ""
+  const className = message.tone === "done" ? "notice" : "error"
+  return `<div class="${className}" role="status">${escapeHtml(message.text)}</div>`
+}
+
+/** The page before MCP_AUTH_TOKEN opens it. It is the same for every visitor and
+ *  says nothing about this deployment. */
+export const renderSignInsTokenPage = ({
+  formAction,
+  error,
+}: {
+  formAction: string
+  error?: string
+}): string => {
+  return renderShell(`<h1>${TITLE}</h1>
+${renderMessage(error ? { tone: "problem", text: error } : undefined)}
+<p>See which apps are signed in to this server, sign them out, and add a person or device.</p>
+<form method="POST" action="${escapeHtml(formAction)}">
+  <label class="label" for="token">MCP token</label>
+  <div class="token-input">
+    <input type="password" id="token" name="token" placeholder="MCP_AUTH_TOKEN" required autocomplete="off">
+    <button type="button" class="secondary" aria-label="Show or hide token" onclick="var tokenInput=document.getElementById('token');var hidden=tokenInput.type==='password';tokenInput.type=hidden?'text':'password';this.textContent=hidden?'Hide':'Show'">Show</button>
+  </div>
+  <div class="hint">The <code>MCP_AUTH_TOKEN</code> value from your <code>.env</code> file or your host's settings.</div>
+  <button type="submit" name="action" value="open" class="primary">Open</button>
+</form>
+<script>${pressedButtonScript({ formSelector: "form", pressedLabels: { open: "Opening…" } })}</script>`)
+}
+
+/** Shown in place of the token field when a local server is opened under another
+ *  host name. The server would refuse a form sent from there. */
+export const renderWrongAddressPage = (pageAddress: string): string => {
+  const safeAddress = escapeHtml(pageAddress)
+  return renderSignInProblemPage({
+    title: "Open this page at its own address",
+    bodyHtml: `<p>This server only answers this page at <a href="${safeAddress}" style="color:#a5b4fc">${safeAddress}</a>.</p>`,
+  })
+}
+
+/** The name to show for an app that gave none, or none with a visible character:
+ *  the host of its metadata document's address, or its ID. */
+const appIdToDisplayName = (appId: string): string => URL.parse(appId)?.host || appId
+
+/** The app's name as the page shows it. */
+const signInToAppName = ({ appId, appName }: ListedSignIn): string => {
+  return appNameToDisplayName(appName ?? "") || appIdToDisplayName(appId)
+}
+
+/** A time the browser rewrites in the visitor's own time zone (LOCAL_TIMES_SCRIPT).
+ *  Without scripts it stays in the server's. */
+const renderTime = (time: DateTime, show: "day" | "minute"): string => {
+  const serverText =
+    show === "day"
+      ? time.toLocaleString(DateTime.DATE_MED, { locale: "en" })
+      : `${time.toLocaleString(DateTime.DATETIME_MED, { locale: "en" })} ${time.offsetNameShort}`
+  return `<time datetime="${time.toUTC().toISO()}" data-show="${show}">${escapeHtml(serverText)}</time>`
+}
+
+const signInDateToText = ({ event, unixSeconds }: SignInDate): string => {
+  const day = renderTime(DateTime.fromSeconds(unixSeconds), "day")
+
+  switch (event) {
+    case "signed_in":
+      return `Signed in ${day}`
+    case "app_registered":
+      return `App first connected ${day}`
+  }
+}
+
+const renderSignInRow = (signIn: ListedSignIn): string => {
+  const details = [
+    `Last check-in ${renderTime(signIn.lastRenewedAt, "minute")}`,
+    signIn.date ? signInDateToText(signIn.date) : "",
+    signIn.approvedBy
+      ? `Approved by ${escapeHtml(signIn.approvedBy)}`
+      : "Approved with your MCP token",
+  ].filter(Boolean)
+  const severalSignIns =
+    signIn.signInCount > 1
+      ? `<span class="app-detail app-warning">Signs out ${signIn.signInCount} sign-ins of this app</span>`
+      : ""
+  return `<li><label class="app">
+      <input type="checkbox" name="sign_in_id" value="${escapeHtml(signIn.id)}">
+      <span class="app-text">
+        <span class="app-name">${escapeHtml(signInToAppName(signIn))}</span>
+        ${details.map((detail) => `<span class="app-detail">${detail}</span>`).join("\n        ")}
+        ${severalSignIns}
+      </span>
+    </label></li>`
+}
+
+/** What every form on the open page sends back beside its own fields. */
+type FormContext = { formAction: string; pageId: string }
+
+const renderPageIdField = (pageId: string): string => {
+  return `<input type="hidden" name="page_id" value="${escapeHtml(pageId)}">`
+}
+
+const renderSignIns = (
+  signIns: ReadonlyArray<ListedSignIn>,
+  { formAction, pageId }: FormContext,
+): string => {
+  if (signIns.length === 0) return `<p>No app is signed in.</p>`
+  return `<form method="POST" action="${escapeHtml(formAction)}" id="sign-out">
+  ${renderPageIdField(pageId)}
+  <ul class="apps">
+    ${signIns.map(renderSignInRow).join("\n    ")}
+  </ul>
+  <div class="bar"><button type="submit" name="action" value="sign_out" class="primary">Sign out selected</button></div>
+</form>
+<p class="muted">A signed-out app loses access at once, and comes back only when someone approves it again. An app in use checks in about every 6 hours.</p>`
+}
+
+/** What to do about a lost device, with the cases where signing its apps out is not
+ *  enough. */
+const LOST_DEVICE_HELP = `<details>
+  <summary>Lost a device?</summary>
+  <ul class="plain">
+    <li>Sign out its apps here. If you can't tell which they are, sign out every app with that name, then sign in again on the devices you keep.</li>
+    <li>If the device has your MCP token, in a saved password or a config file, change <code>MCP_AUTH_TOKEN</code> too. That signs everyone out.</li>
+    <li>If it has someone's own secret, replace that person's entry in <code>MEMBER_SECRETS</code> too.</li>
+    <li>Apps that send <code>MCP_AUTH_TOKEN</code> themselves, such as scripts, aren't listed here. Only changing the token stops them.</li>
+  </ul>
+</details>`
+
+const formatNames = (names: ReadonlyArray<string>): string => {
+  return new Intl.ListFormat("en").format(names)
+}
+
+/** Browsers offer the clipboard only on https and on the server's own computer. */
+const COPY_SCRIPT = `
+  document.querySelectorAll('[data-copy]').forEach((button) => {
+    if (!navigator.clipboard) return;
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(button.previousElementSibling.textContent);
+      button.textContent = 'Copied';
+      setTimeout(() => { button.textContent = 'Copy'; }, 2000);
+    });
+  });
+`
+
+export const signedOutMessage = (signedOut: ReadonlyArray<ListedSignIn>): PageMessage => {
+  // Another copy of the page, or the app itself, may have signed it out before.
+  if (signedOut.length === 0) return { tone: "done", text: "Already signed out." }
+  const signInsByName = Object.entries(Object.groupBy(signedOut, signInToAppName))
+  const namesWithCounts = signInsByName.map(([appName, { length: count } = []]) => {
+    return count > 1 ? `${appName} (${count})` : appName
+  })
+  return { tone: "done", text: `Signed out ${formatNames(namesWithCounts)}.` }
+}
+
+/** A value to copy. Tapping it selects all of it, and COPY_SCRIPT shows the button
+ *  where the browser lets a page copy. */
+const renderCopyField = (value: string, label: string): string => {
+  return `<div class="copy"><code>${escapeHtml(value)}</code><button type="button" class="secondary" data-copy hidden aria-label="Copy ${escapeHtml(label)}">Copy</button></div>`
+}
+
+/** The page that shows a secret once, right after it was made. It has nothing else
+ *  to press but the way back, because leaving the page loses the secret. */
+export const renderNewSecretPage = ({
+  formAction,
+  pageId,
+  name,
+  secret,
+  mcpUrl,
+  memberNames,
+}: FormContext & {
+  name: string
+  secret: string
+  /** The address the new person's app connects to. */
+  mcpUrl: URL
+  /** The names MEMBER_SECRETS had when the server started. */
+  memberNames: ReadonlyArray<string>
+}): string => {
+  const otherEntries =
+    memberNames.length > 0
+      ? `Put a comma between it and the entries already there: ${escapeHtml(formatNames(memberNames))}. An entry you leave out signs that person out.`
+      : `If the setting already has entries, put a comma between them.`
+  const localAddressNote = isLoopbackHostname(mcpUrl.hostname)
+    ? `<p class="hint">This address works only on the server's own computer. For another device, give the server an <code>https</code> address first.</p>`
+    : ""
+  return renderShell(`<h1>Secret for ${escapeHtml(name)}</h1>
+<p>You see it only now. The server hasn't saved it.</p>
+<ol>
+  <li>Add this to <code>MEMBER_SECRETS</code>, in the place where you keep <code>MCP_AUTH_TOKEN</code>.
+    ${renderCopyField(`${name}:${secret}`, "the entry")}
+    <p class="hint">${otherEntries}</p>
+  </li>
+  <li>Apply the change:
+    <ul class="plain">
+      <li>Render: save it.</li>
+      <li>Railway: apply the staged change.</li>
+      <li>Docker Compose: run <code>docker compose up -d</code>.</li>
+      <li>The CLI: run <code>npx vault-cortex@latest restart</code>.</li>
+      <li><code>docker run</code>: remove the container and run your command again.</li>
+    </ul>
+  </li>
+  <li>Connect the new app: add this address, and paste the secret when the app asks for approval. For another person, send them both.
+    ${renderCopyField(mcpUrl.href, "the address")}
+    ${renderCopyField(secret, "the secret")}
+    ${localAddressNote}
+  </li>
+</ol>
+<form method="POST" action="${escapeHtml(formAction)}">
+  ${renderPageIdField(pageId)}
+  <button type="submit" name="action" value="show_list" class="primary">Done, back to the apps</button>
+</form>
+<script>${COPY_SCRIPT}</script>`)
+}
+
+const renderAddMember = (
+  { memberNames, canAddMembers }: { memberNames: ReadonlyArray<string>; canAddMembers: boolean },
+  { formAction, pageId }: FormContext,
+): string => {
+  const heading = `<h2 id="add">Add a person or device</h2>`
+
+  if (!canAddMembers) {
+    return `${heading}
+<p>First set an <code>MCP_AUTH_TOKEN</code> of at least 32 characters. The server doesn't start with a shorter one once other people have secrets.</p>`
+  }
+  const listedNames =
+    memberNames.length > 0
+      ? `<p class="muted">Added already: ${escapeHtml(formatNames(memberNames))}. Names added since the server last started aren't shown.</p>`
+      : ""
+  return `${heading}
+<p>Each gets a secret to approve their own apps with, in place of your MCP token. They get full access to the vault.</p>
+${listedNames}
+<form method="POST" action="${escapeHtml(formAction)}" id="add-member">
+  ${renderPageIdField(pageId)}
+  <label class="label" for="name">Name</label>
+  <input type="text" id="name" name="name" placeholder="alex-laptop" required maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <button type="submit" name="action" value="create_secret" class="primary">Create secret</button>
+</form>`
+}
+
+const LOCAL_TIMES_SCRIPT = `
+  document.querySelectorAll('time').forEach((time) => {
+    const date = new Date(time.dateTime);
+    const isThisYear = date.getFullYear() === new Date().getFullYear();
+    time.textContent = date.toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: isThisYear ? undefined : 'numeric',
+      ...(time.dataset.show === 'minute' ? { hour: 'numeric', minute: '2-digit' } : {}),
+    });
+  });
+`
+
+type SignInsPageParams = FormContext & {
+  signIns: ReadonlyArray<ListedSignIn>
+  /** The names MEMBER_SECRETS had when the server started. */
+  memberNames: ReadonlyArray<string>
+  canAddMembers: boolean
+  message?: PageMessage | undefined
+}
+
+export const renderSignInsPage = ({
+  signIns,
+  memberNames,
+  canAddMembers,
+  message,
+  ...formContext
+}: SignInsPageParams): string => {
+  const pressedSignOutScript =
+    signIns.length > 0
+      ? pressedButtonScript({
+          formSelector: "#sign-out",
+          pressedLabels: { sign_out: "Signing out…" },
+        })
+      : ""
+  const pressedAddMemberScript = canAddMembers
+    ? pressedButtonScript({
+        formSelector: "#add-member",
+        pressedLabels: { create_secret: "Creating…" },
+      })
+    : ""
+  return renderShell(`<h1>${TITLE}</h1>
+${renderMessage(message)}
+<p><a href="#add">Add a person or device</a></p>
+${LOST_DEVICE_HELP}
+${renderSignIns(signIns, formContext)}
+${renderAddMember({ memberNames, canAddMembers }, formContext)}
+<script>${LOCAL_TIMES_SCRIPT}${pressedSignOutScript}${pressedAddMemberScript}</script>`)
+}

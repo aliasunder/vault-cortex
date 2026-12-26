@@ -1354,6 +1354,72 @@ describe("scope-widening refresh", () => {
   }, 60_000)
 })
 
+// ── The sign-ins page ───────────────────────────────────
+
+describe("the sign-ins page", () => {
+  /** Matches a listed sign-in's ID. */
+  const SIGN_IN_ID_PATTERN = /name="sign_in_id" value="([^"]+)"/g
+  const PAGE_ID_PATTERN = /name="page_id" value="([^"]+)"/
+
+  it("ends one sign-in at once while another of the same app stays connected", async () => {
+    const port = await freePort()
+    const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
+    onTestFinished(server.cleanup)
+    const client = await registerClient(port)
+    const laptopTokens = await authorize({ port, client, authToken: TOKEN_A })
+    const phoneTokens = await authorize({ port, client, authToken: TOKEN_A })
+    const phoneSession = await createTestClient(port, { bearer: phoneTokens.access_token })
+    onTestFinished(() => phoneSession.close())
+    const post = async (form: Record<string, string>): Promise<string> => {
+      const response = await fetch(`http://127.0.0.1:${port}/oauth/sign-ins`, {
+        method: "POST",
+        body: new URLSearchParams(form),
+      })
+      return response.text()
+    }
+    const page = await post({ token: TOKEN_A })
+    const pageId = PAGE_ID_PATTERN.exec(page)?.[1] ?? "(no page ID)"
+    /** The access token's subject, which is the ID of its sign-in. */
+    const readSignInId = (accessToken: string): string => {
+      const claims = verifyJwt({
+        token: accessToken,
+        secret: TOKEN_A,
+        expectedIssuer: `http://127.0.0.1:${port}/`,
+        expectedAudience: `http://127.0.0.1:${port}/mcp`,
+      })
+
+      if (!claims) throw new Error("the access token is not this server's")
+      return claims.sub
+    }
+    const laptopId = readSignInId(laptopTokens.access_token)
+    const phoneId = readSignInId(phoneTokens.access_token)
+    expect([...page.matchAll(SIGN_IN_ID_PATTERN)].map(([, id]) => id).toSorted()).toEqual(
+      [laptopId, phoneId].toSorted(),
+    )
+
+    await post({ page_id: pageId, action: "sign_out", sign_in_id: laptopId })
+
+    expect(await mcpStatusWithBearer(port, laptopTokens.access_token)).toBe(401)
+    const laptopRefresh = await refresh({
+      port,
+      client,
+      refreshToken: laptopTokens.refresh_token,
+    })
+    expect({ status: laptopRefresh.status, body: await laptopRefresh.json() }).toEqual({
+      status: 400,
+      body: { error: "invalid_grant", error_description: "Refresh token expired or invalid" },
+    })
+    const listing = await callTool({
+      client: phoneSession,
+      name: "vault_list_notes",
+      args: { folder: "Projects", glob: "alpha.md" },
+    })
+    expect(JSON.parse(textContent(listing))).toEqual(["Projects/alpha.md"])
+    const phoneRefresh = await refresh({ port, client, refreshToken: phoneTokens.refresh_token })
+    expect(phoneRefresh.status).toBe(200)
+  }, 60_000)
+})
+
 // ── Member secrets ──────────────────────────────────────
 
 describe("member secrets", () => {

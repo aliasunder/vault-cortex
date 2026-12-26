@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest"
+import { parseMemberSecrets } from "../../../config.js"
+import { createMemberSecret } from "../new-member-secret.js"
+
+/** 32 characters, the fewest the server accepts beside member secrets. */
+const AUTH_TOKEN = "local-dev-token".padEnd(32, "-")
+const ALEX = { name: "alex", secret: "alex".repeat(10) }
+
+/** Matches 256 random bits in hex. */
+const SECRET_PATTERN = /^[0-9a-f]{64}$/
+
+const createSecretFor = (typedName: string) => {
+  return createMemberSecret({ typedName, memberNames: [ALEX.name] })
+}
+
+describe("a secret for a new member", () => {
+  it.each([
+    { label: "a word", typedName: "maya", name: "maya" },
+    { label: "a device", typedName: "maya-laptop_2.home", name: "maya-laptop_2.home" },
+    { label: "two words", typedName: "Ana Maria", name: "Ana Maria" },
+    { label: "an accent and a digit", typedName: "José 2", name: "José 2" },
+    { label: "an accent typed as its own character", typedName: "José", name: "José" },
+    { label: "Hindi, whose vowels are marks", typedName: "प्रिया", name: "प्रिया" },
+    { label: "a leading hyphen", typedName: "-x", name: "-x" },
+    { label: "spaces around it", typedName: "  maya ", name: "maya" },
+  ])("gives $label an entry the server reads back unchanged", ({ typedName, name }) => {
+    const created = createSecretFor(typedName)
+
+    if (created.status !== "created") throw new Error(`refused: ${created.status}`)
+    expect(created).toEqual({
+      status: "created",
+      name,
+      secret: expect.stringMatching(SECRET_PATTERN),
+    })
+    const memberSecretsSetting = [ALEX, created]
+      .map((entry) => `${entry.name}:${entry.secret}`)
+      .join(",")
+    expect(parseMemberSecrets({ memberSecretsSetting, authToken: AUTH_TOKEN })).toEqual([
+      ALEX,
+      { name, secret: created.secret },
+    ])
+  })
+
+  it("is a new one each time", () => {
+    const [first, second] = [createSecretFor("maya"), createSecretFor("maya")]
+
+    if (first?.status !== "created" || second?.status !== "created") throw new Error("refused")
+    expect(first.secret).not.toBe(second.secret)
+  })
+
+  it.each([
+    { label: "an empty name", typedName: "" },
+    { label: "only spaces", typedName: "   " },
+  ])("refuses $label", ({ typedName }) => {
+    expect(createSecretFor(typedName)).toEqual({ status: "name_missing" })
+  })
+
+  it.each([
+    { label: "a comma, which ends the entry", typedName: "maya,sam" },
+    { label: "a colon, which ends the name", typedName: "maya:sam" },
+    { label: "a $, which Compose expands", typedName: "maya$HOME" },
+    { label: "a #, which starts a comment", typedName: "maya #2" },
+    { label: "a double quote", typedName: 'maya "m"' },
+    { label: "a single quote", typedName: "maya's" },
+    { label: "a line break", typedName: "maya\nsam" },
+    { label: "a zero-width space", typedName: `maya${String.fromCodePoint(0x200b)}` },
+    {
+      label: "a character that reverses the text",
+      typedName: `maya${String.fromCodePoint(0x202e)}`,
+    },
+  ])("refuses a name with $label", ({ typedName }) => {
+    expect(createSecretFor(typedName)).toEqual({ status: "name_not_allowed" })
+  })
+
+  it.each(["alex", "alex ", " alex"])(
+    "refuses %j, which MEMBER_SECRETS already lists",
+    (typedName) => {
+      expect(createSecretFor(typedName)).toEqual({ status: "name_listed", name: "alex" })
+    },
+  )
+})

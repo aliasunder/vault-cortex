@@ -125,11 +125,13 @@ export const parameterRefusal = (name: string): { status: number; body: unknown 
 })
 
 export const startOAuthServer = async ({
+  authToken = AUTH_TOKEN,
   serverUrl = LOCAL_SERVER_URL,
   memberSecrets = [],
   cimdEnabled = true,
   dbPath: existingDbPath,
 }: {
+  authToken?: string
   serverUrl?: URL
   memberSecrets?: ReadonlyArray<MemberSecret>
   cimdEnabled?: boolean
@@ -151,7 +153,7 @@ export const startOAuthServer = async ({
     createOAuthRoutes({
       serverUrl,
       oauthProvider: createOAuthProvider({
-        authToken: AUTH_TOKEN,
+        authToken,
         memberSecrets,
         dbPath,
         serverUrl,
@@ -235,7 +237,7 @@ export const startOAuthServer = async ({
     if (!requestId) throw new Error("the answer is not a consent page")
     const decision = await send({
       path: "/oauth/decide",
-      form: { request_id: requestId, token: AUTH_TOKEN, action: "approve" },
+      form: { request_id: requestId, token: authToken, action: "approve" },
     })
     const location = decision.headers.get("location")
 
@@ -285,6 +287,7 @@ export const startOAuthServer = async ({
   }
 
   return {
+    baseUrl,
     dbPath,
     send,
     registerClient,

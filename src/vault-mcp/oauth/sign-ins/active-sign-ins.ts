@@ -39,7 +39,7 @@ export type ApprovedSignIn = {
 }
 
 /** A sign-in as the owner sees it on the sign-ins page. */
-type ListedSignIn = {
+export type ListedSignIn = {
   id: string
   /** The ID the app registered with, or its metadata document's address. */
   appId: string

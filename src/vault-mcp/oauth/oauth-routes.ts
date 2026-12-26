@@ -13,7 +13,13 @@ import { createConsentDecisionHandler } from "./consent-decision-handler.js"
 import { createOAuthErrorHandler } from "./middleware/oauth-error-handler.js"
 import { createDiscoveryDocuments, createDiscoveryRoute } from "./discovery-routes.js"
 import type { OAuthProvider } from "./oauth-provider.js"
+import { renderSignInsTokenPage } from "./pages/sign-ins-page.js"
 import { createRegisterHandler } from "./register-handler.js"
+import {
+  createSignInsPageHandlers,
+  PAGE_NOT_OPENED_STATUS,
+  SIGN_INS_PAGE_PATH,
+} from "./sign-ins-page-handlers.js"
 import { createRevokeHandler, createTokenHandler } from "./token-handlers.js"
 import type { Logger } from "../../logger.js"
 
@@ -36,6 +42,11 @@ type OAuthRoutesOptions = {
 //   sign-ins/pending-sign-ins.ts), and what is stored has its own
 //   (MAX_STORED_CLIENT_BYTES in db/registrations-store.ts).
 const REGISTRATION_BODY_LIMIT_BYTES = 8 * 1024
+
+// The largest form of the sign-ins page sends the ID of every ticked sign-in, and
+// 200 of them take under 10 KB. Nothing is refused for more before this many bytes
+// are read, because the limit on wrong tokens needs the parsed form.
+const SIGN_INS_FORM_LIMIT_BYTES = 16 * 1024
 
 // How many requests a minute one client IP may send to each sign-in endpoint.
 // A complete sign-in sends at most two to any one of them, so 5 leaves room
@@ -65,7 +76,8 @@ export const createOAuthRoutes = ({
     return isOtherSiteRequest({ headers: req.headers, serverUrl })
   }
 
-  /** For the consent form, which only the server's own page posts. */
+  /** For the forms only the server's own pages post: the consent form and those of
+   *  the sign-ins page. */
   const refuseOtherSitePages: RequestHandler = (req, res, next) => {
     if (!isFromOtherSite(req)) {
       next()
@@ -252,6 +264,36 @@ export const createOAuthRoutes = ({
       resolveClientIp,
       logger: routeLogger,
     }),
+  )
+
+  const signInsPage = createSignInsPageHandlers({
+    serverUrl,
+    oauthProvider,
+    resolveClientIp,
+    logger: routeLogger,
+  })
+  router.use(SIGN_INS_PAGE_PATH, forbidCaching)
+  // Not limited, so the token field always loads.
+  router.get(SIGN_INS_PAGE_PATH, signInsPage.showTokenForm)
+  router.post(
+    SIGN_INS_PAGE_PATH,
+    refuseOtherSitePages,
+    // Before the limiter, which reads the form to tell which requests it must let
+    // through.
+    express.urlencoded({ extended: false, limit: SIGN_INS_FORM_LIMIT_BYTES }),
+    // Counts only wrong tokens. A visitor gets the same answers whether the
+    // server's token is long or short, so they never tell which it is.
+    rateLimit({
+      ...oauthRateLimitOptions,
+      skip: signInsPage.isAlwaysAnswered,
+      skipSuccessfulRequests: true,
+      requestWasSuccessful: (_req, res) => res.statusCode !== PAGE_NOT_OPENED_STATUS,
+      message: renderSignInsTokenPage({
+        formAction: SIGN_INS_PAGE_PATH,
+        error: "Too many wrong tokens. Wait a minute, then try again.",
+      }),
+    }),
+    signInsPage.answerForm,
   )
 
   return router

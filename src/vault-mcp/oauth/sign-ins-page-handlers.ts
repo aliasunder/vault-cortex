@@ -1,0 +1,208 @@
+/** /oauth/sign-ins: the page where the owner sees which apps are signed in, signs
+ *  them out and makes a secret for a new person or device. MCP_AUTH_TOKEN opens
+ *  it. Every form on it posts to the same address, so a browser that loads that
+ *  address again always gets a page. */
+
+import type { Request, RequestHandler, Response } from "express"
+import { removeTypedTokenWhitespace } from "../../auth.js"
+import type { Logger } from "../../logger.js"
+import type { ClientIpResolver } from "../http/client-ip.js"
+import { reachedLocalServerByAnotherName } from "../http/utils/is-other-site-request.js"
+import type { OAuthProvider } from "./oauth-provider.js"
+import { createMemberSecret } from "./owner-page/new-member-secret.js"
+import { createOpenPages, OPEN_PAGE_MINUTES } from "./owner-page/open-pages.js"
+import {
+  renderNewSecretPage,
+  renderSignInsPage,
+  renderSignInsTokenPage,
+  renderWrongAddressPage,
+  signedOutMessage,
+  type PageMessage,
+} from "./pages/sign-ins-page.js"
+
+export const SIGN_INS_PAGE_PATH = "/oauth/sign-ins"
+
+/** The status of every answer to a wrong token or an unknown page ID. The limit on
+ *  wrong tokens counts the answers that have it. */
+export const PAGE_NOT_OPENED_STATUS = 403
+
+const MCP_PATH = "/mcp"
+
+/** The values of a form field that a checkbox list can send once, several times or
+ *  not at all. */
+const formFieldToTexts = (field: unknown): string[] => {
+  return [field].flat().filter((value) => typeof value === "string")
+}
+
+type SignInsPageHandlers = {
+  showTokenForm: RequestHandler
+  answerForm: RequestHandler
+  /** Whether the limit on wrong tokens has to let a request through. */
+  isAlwaysAnswered: (req: Request) => boolean
+}
+
+export const createSignInsPageHandlers = ({
+  serverUrl,
+  oauthProvider,
+  resolveClientIp,
+  logger,
+}: {
+  serverUrl: URL
+  oauthProvider: OAuthProvider
+  resolveClientIp: ClientIpResolver
+  logger: Logger
+}): SignInsPageHandlers => {
+  const openPages = createOpenPages()
+
+  const isRightToken = (typedToken: unknown): boolean => {
+    if (typeof typedToken !== "string") return false
+    return oauthProvider.isServerToken(removeTypedTokenWhitespace(typedToken))
+  }
+
+  const refuseToOpen = (res: Response, error: string): void => {
+    res
+      .status(PAGE_NOT_OPENED_STATUS)
+      .type("html")
+      .send(renderSignInsTokenPage({ formAction: SIGN_INS_PAGE_PATH, error }))
+  }
+
+  /** The open page with the sign-ins as they are now. */
+  const renderList = (pageId: string, message?: PageMessage): string => {
+    return renderSignInsPage({
+      formAction: SIGN_INS_PAGE_PATH,
+      pageId,
+      signIns: oauthProvider.listSignIns(),
+      memberNames: oauthProvider.memberNames,
+      // The server refuses to start with entries beside a token this short.
+      canAddMembers: !oauthProvider.serverTokenIsGuessable,
+      message,
+    })
+  }
+
+  const signOut = (
+    pageId: string,
+    signInIds: ReadonlyArray<string>,
+    requestLogger: Logger,
+  ): string => {
+    if (signInIds.length === 0) {
+      return renderList(pageId, { tone: "problem", text: "Tick the apps to sign out first." })
+    }
+    const signedOut = oauthProvider.signOut(signInIds, requestLogger)
+    return renderList(pageId, signedOutMessage(signedOut))
+  }
+
+  const createSecret = (pageId: string, typedName: string, requestLogger: Logger): string => {
+    // The page then has no form for a name, and says why.
+    if (oauthProvider.serverTokenIsGuessable) return renderList(pageId)
+    const { memberNames } = oauthProvider
+    const created = createMemberSecret({ typedName, memberNames })
+
+    switch (created.status) {
+      case "created": {
+        const { name, secret } = created
+        requestLogger.info("member_secret_created", { memberName: name })
+        return renderNewSecretPage({
+          formAction: SIGN_INS_PAGE_PATH,
+          pageId,
+          name,
+          secret,
+          mcpUrl: new URL(MCP_PATH, serverUrl),
+          memberNames,
+        })
+      }
+      case "name_missing":
+        return renderList(pageId, { tone: "problem", text: "Type a name first." })
+      case "name_not_allowed":
+        return renderList(pageId, {
+          tone: "problem",
+          text: "A name can hold letters, digits, spaces, dots, hyphens and underscores.",
+        })
+      case "name_listed":
+        return renderList(pageId, {
+          tone: "problem",
+          text: `${created.name} already has an entry in MEMBER_SECRETS. To replace their secret, delete that entry and apply the change, then create a new one here.`,
+        })
+    }
+  }
+
+  /** Carries out what an open page's form asks for and returns the page to answer
+   *  with, or undefined when the form asks for nothing the page offers. */
+  const carryOutAction = (
+    pageId: string,
+    { action, sign_in_id: signInIds, name }: Record<string, unknown>,
+    requestLogger: Logger,
+  ): string | undefined => {
+    switch (action) {
+      case "sign_out":
+        return signOut(pageId, formFieldToTexts(signInIds), requestLogger)
+      case "create_secret":
+        return createSecret(pageId, typeof name === "string" ? name : "", requestLogger)
+      case "show_list":
+        return renderList(pageId)
+      default:
+        return undefined
+    }
+  }
+
+  const showTokenForm: RequestHandler = (req, res) => {
+    // The form's post would be refused there, after the token had crossed the
+    // network. Other kinds of other-site request still get the form, because a
+    // click on a link in Safari looks like one.
+    if (reachedLocalServerByAnotherName(req.headers.host, serverUrl)) {
+      const pageAddress = new URL(SIGN_INS_PAGE_PATH, serverUrl).href
+      res.status(403).type("html").send(renderWrongAddressPage(pageAddress))
+      return
+    }
+    res.type("html").send(renderSignInsTokenPage({ formAction: SIGN_INS_PAGE_PATH }))
+  }
+
+  const answerForm: RequestHandler = (req, res) => {
+    const formFields: Record<string, unknown> = req.body ?? {}
+    const { page_id: pageId, token } = formFields
+    const requestLogger = logger.child({ clientIp: resolveClientIp(req) })
+
+    // Only the token field's form comes without a page ID.
+    if (typeof pageId !== "string") {
+      if (!isRightToken(token)) {
+        requestLogger.warn("sign_ins_page_bad_token")
+        refuseToOpen(
+          res,
+          "That isn't this server's MCP_AUTH_TOKEN. A person's own secret doesn't open this page.",
+        )
+        return
+      }
+      requestLogger.info("sign_ins_page_opened")
+      res.type("html").send(renderList(openPages.openPage()))
+      return
+    }
+
+    if (!openPages.isOpen(pageId)) {
+      refuseToOpen(
+        res,
+        `This page closes ${OPEN_PAGE_MINUTES} minutes after you open it. Enter the token again.`,
+      )
+      return
+    }
+    const page = carryOutAction(pageId, formFields, requestLogger)
+
+    if (!page) {
+      res.status(400).send("Invalid form submission.")
+      return
+    }
+    res.type("html").send(page)
+  }
+
+  /** An open page's request and a right token that can't be guessed. A limit that
+   *  refused them would let anyone at the owner's address keep the owner from
+   *  signing a stolen device out. A right token short enough to guess is not let
+   *  through, because the limit is what keeps it from being guessed. */
+  const isAlwaysAnswered = (req: Request): boolean => {
+    const formFields: Record<string, unknown> = req.body ?? {}
+    const { page_id: pageId, token } = formFields
+
+    if (typeof pageId === "string") return openPages.isOpen(pageId)
+    return !oauthProvider.serverTokenIsGuessable && isRightToken(token)
+  }
+
+  return { showTokenForm, answerForm, isAlwaysAnswered }
+}
