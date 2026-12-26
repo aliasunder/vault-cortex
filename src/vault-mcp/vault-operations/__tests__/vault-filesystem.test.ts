@@ -4197,8 +4197,7 @@ describe("readNoteProperties", () => {
       "utf8",
     )
     const properties = await readNoteProperties({ vaultPath: vault, path: "stamped.md" }, logger)
-    expect(properties.created).toBe("2026-05-13T20:00:00-04:00")
-    expect(properties.date).toBe("2026-05-13")
+    expect(properties).toEqual({ date: "2026-05-13", created: "2026-05-13T20:00:00-04:00" })
   })
 
   it("parses YAML arrays and nested values", async () => {
@@ -4208,8 +4207,7 @@ describe("readNoteProperties", () => {
       "utf8",
     )
     const properties = await readNoteProperties({ vaultPath: vault, path: "nested.md" }, logger)
-    expect(properties.tags).toEqual(["one", "two"])
-    expect(properties.related).toEqual(["[[Note A]]"])
+    expect(properties).toEqual({ tags: ["one", "two"], related: ["[[Note A]]"] })
   })
 
   it("returns an empty object for a note whose properties block holds a list", async () => {
@@ -4295,10 +4293,7 @@ describe("updateProperties", () => {
       logger,
     )
     const content = await readFile(join(vault, "test.md"), "utf8")
-    const parsed = parseNote(content)
-    expect(parsed.content.trim()).toBe("Body content")
-    expect(parsed.data.status).toBe("active")
-    expect(parsed.data.title).toBe("Original")
+    expect(content).toBe("---\ntitle: Original\nstatus: active\n---\nBody content\n")
   })
 
   it("overwrites existing key values", async () => {
@@ -4326,10 +4321,7 @@ describe("updateProperties", () => {
       logger,
     )
     const content = await readFile(join(vault, "test.md"), "utf8")
-    const parsed = parseNote(content)
-    expect(parsed.data.title).toBe("Keep")
-    expect(parsed.data.tags).toEqual(["a", "b"])
-    expect(parsed.data.status).toBe("active")
+    expect(content).toBe("---\ntitle: Keep\ntags: [a, b]\nstatus: active\n---\nbody\n")
   })
 
   it("keeps an untouched local-offset created datetime byte-identical", async () => {
