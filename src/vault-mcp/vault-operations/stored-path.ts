@@ -72,7 +72,7 @@ export const isSameEntry = (first: EntryIdentity, second: EntryIdentity): boolea
  *  - A listed name that disappears before its lstat is skipped.
  *  - Throws when no listed name carries the identity: the entry moved during
  *    the walk, or the mount reports inode 0. The message takes a filesystem
- *    error's form, which the path tools' "another filesystem error" entry
+ *    error's form, which the path tools' "filesystem error code" entry
  *    covers. */
 const findStoredName = async (params: {
   folderPath: string

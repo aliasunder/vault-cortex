@@ -39,7 +39,7 @@ type UploadLinkRecord = {
   maxBytes: number
   overwrite: boolean
   approvedBy: string | undefined
-  expiresAt: DateTime
+  expiresAt: DateTime<true>
   refusedAttempts: number
   state: "pending" | "uploading"
 }
@@ -74,7 +74,8 @@ export type UploadLink = Readonly<{
   /** The most bytes the upload may hold: `limits.maxImageOrPdfBytes` for an
    *  image or a PDF, `limits.maxTextBytes` for any other file. */
   maxBytes: number
-  expiresAt: DateTime
+  /** Typed as a valid date, so its toISO() never returns null. */
+  expiresAt: DateTime<true>
 }>
 
 /** The limits every link carries, for the link tool's description. */

@@ -63,15 +63,18 @@ jobs:
 
       - name: Generate App token
         id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
+      # No App token here: the bump step below runs a package from npm, which
+      # must not find a repo-write credential in .git/config. The App token is
+      # supplied only to the push step.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -103,8 +106,12 @@ jobs:
           NEXT: ${{ steps.next.outputs.version }}
         run: |
           npm version "$NEXT" --no-git-tag-version
-          jq --arg v "$NEXT" '.version = $v | .packages[0].identifier = "ghcr.io/aliasunder/vault-cortex:" + $v' server.json > server.json.tmp && mv server.json.tmp server.json
-          npx prettier --write server.json
+          jq --arg v "$NEXT" '.version = $v | .packages[0].identifier = "ghcr.io/aliasunder/vault-cortex:" + $v' server.json > server.json.tmp
+          mv server.json.tmp server.json
+          # This job installs no dependencies, so a bare `npx prettier` would
+          # run whatever version is newest on npm.
+          PRETTIER_VERSION=$(jq -er '.devDependencies.prettier' package.json)
+          npx "prettier@$PRETTIER_VERSION" --write server.json
 
       - name: Commit, tag, and push
         env:
@@ -179,7 +186,7 @@ jobs:
     steps:
       - name: Generate App token
         id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}

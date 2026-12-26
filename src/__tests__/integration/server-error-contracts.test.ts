@@ -55,6 +55,12 @@ const expectToolError = (result: CallToolResult, expectedSubstring: string): voi
   expect(textContent(result)).toContain(expectedSubstring)
 }
 
+/** The whole result of a failed call: one text block holding the message. */
+const toolErrorResult = (text: string): CallToolResult => ({
+  content: [{ type: "text", text }],
+  isError: true,
+})
+
 // ── Single server boot for all error contract tests ──────────
 
 let client: Client
@@ -66,6 +72,15 @@ let serverVaultPath: string
 let serverStdout: () => string
 // The shared server's port, for a test that calls its HTTP endpoints directly
 let serverPort: number
+
+/** Plants a note straight on disk, as a hand edit or a sync would, and
+ *  removes it when the test ends. */
+const plantNote = async (notePath: string, content: string): Promise<string> => {
+  const fullPath = join(serverVaultPath, notePath)
+  await writeFile(fullPath, content)
+  onTestFinished(() => rm(fullPath, { force: true }))
+  return fullPath
+}
 
 beforeAll(async () => {
   const port = await freePort()
@@ -1526,21 +1541,6 @@ const TAG_REPAIR_STEPS =
   "To change it, remove the property that has the tag by setting it to null with vault_update_properties, then make this call again with the value that property should have."
 
 describe("unreadable properties blocks", () => {
-  /** Plants a note straight on disk, as a hand edit or a sync would, and
-   *  removes it when the test ends. */
-  const plantNote = async (notePath: string, content: string): Promise<string> => {
-    const fullPath = join(serverVaultPath, notePath)
-    await writeFile(fullPath, content)
-    onTestFinished(() => rm(fullPath, { force: true }))
-    return fullPath
-  }
-
-  /** The whole result of a failed call: one text block holding the message. */
-  const toolErrorResult = (text: string): CallToolResult => ({
-    content: [{ type: "text", text }],
-    isError: true,
-  })
-
   /** The refusal of a write that would leave the unclosed block at the top of a note. */
   const UNCLOSED_OPENING_BLOCK_MESSAGE = `the note would open with a properties block the server cannot keep: ${UNCLOSED_BLOCK_MESSAGE}`
   const UNCLOSED_OPENING_BLOCK_ERROR = `[Error]: ${UNCLOSED_OPENING_BLOCK_MESSAGE}. ${OPENING_BLOCK_STEP}`
@@ -1891,6 +1891,99 @@ describe("unreadable properties blocks", () => {
       source: await readFile(sourcePath, "utf8"),
     }).toEqual({ target: targetContent, source: sourceContent })
     await expect(readFile(destinationPath, "utf8")).rejects.toThrow("ENOENT")
+  })
+})
+
+// ── Writes inside a code block ───────────────────────────────
+
+describe("writes that would be inside a code block", () => {
+  it("vault_update_memory below a code block that is not closed", async () => {
+    const original = "## Notes (newest first)\n- **2026-05-05**: kept entry\n```\ncode\n"
+    const fullPath = await plantNote("About Me/Open Block.md", original)
+
+    const result = await callTool({
+      client,
+      name: "vault_update_memory",
+      args: {
+        file: "Open Block",
+        section: "Notes",
+        entry: "new entry",
+        options: { date: "2026-05-06", position: "bottom" },
+      },
+    })
+
+    expect(result).toEqual(
+      toolErrorResult(
+        '[Error]: entry not added: in "About Me/Open Block.md" it would be inside a code block that is not closed above it',
+      ),
+    )
+    expect(await readFile(fullPath, "utf8")).toBe(original)
+  })
+
+  it.each([
+    {
+      name: "vault_create_task",
+      args: { description: "New task", block_id: "new-task", heading: "Active" },
+      refusedTask: "the task",
+    },
+    {
+      name: "vault_update_task",
+      args: { block_id: "holds-block", add_subtasks: ["Stage 1"] },
+      refusedTask: "a subtask",
+    },
+  ])("$name below a code block that is not closed", async ({ name, args, refusedTask }) => {
+    const original = "## Active\n- [ ] Kept task ^holds-block\n  ```\n  code\n"
+    const fullPath = await plantNote("Open Block Tasks.md", original)
+
+    const result = await callTool({
+      client,
+      name,
+      args: { path: "Open Block Tasks.md", ...args },
+    })
+
+    expect(result).toEqual(
+      toolErrorResult(
+        `[Error]: nothing was written: ${refusedTask} would be inside a code block that is not closed above it`,
+      ),
+    )
+    expect(await readFile(fullPath, "utf8")).toBe(original)
+  })
+})
+
+// ── What ends a section below an edit ────────────────────────
+
+describe("a section edit that leaves a code block open", () => {
+  it.each([
+    {
+      label: "a later heading",
+      original: "## Log\nold\n\n## Next\nkeep\n",
+      lostEnd: 'the heading "## Next"',
+    },
+    {
+      label: "the comment that ends the note",
+      original: "## Log\nold\n\n%% private %%\n",
+      lostEnd: "the comment that ends the note",
+    },
+  ])("vault_patch_note above $label", async ({ original, lostEnd }) => {
+    const fullPath = await plantNote("Open Block Section.md", original)
+
+    const result = await callTool({
+      client,
+      name: "vault_patch_note",
+      args: {
+        path: "Open Block Section.md",
+        operation: "replace",
+        heading: "Log",
+        content: "```sh\nnpm ci\n",
+      },
+    })
+
+    expect(result).toEqual(
+      toolErrorResult(
+        `[Error]: nothing was written: with this content, ${lostEnd} would no longer be read as one. In the content, close every code block, %% comment and properties block (a --- line at the top of the note opens one, and the next --- line closes it), move a code fence that shares a line with a list marker onto the line below it, and put a longer fence around a code block that contains a fence line. If the content already does this, or the result named above is intended, make the same edit with vault_insert_at_anchor or vault_replace_in_note.`,
+      ),
+    )
+    expect(await readFile(fullPath, "utf8")).toBe(original)
   })
 })
 
@@ -2426,6 +2519,27 @@ describe("memory errors", () => {
     )
   })
 
+  it("vault_delete_memory of an entry whose comment holds another entry", async () => {
+    const plantedContent = await plantMemoryFile(
+      "Hidden",
+      "- **2026-01-02**: newer\n%%\n- **2026-01-01**: hidden\n%%\n- **2025-12-31**: older\n",
+    )
+
+    const result = await callTool({
+      client,
+      name: "vault_delete_memory",
+      args: { file: "Hidden", section: "Notes", date: "2026-01-02", entry: "newer" },
+    })
+    expect(result).toEqual(
+      toolErrorResult(
+        "[Error]: nothing was deleted: code or a comment in the entry holds another entry or section, at line 3 of the entry",
+      ),
+    )
+    await expect(readFile(join(serverVaultPath, "About Me", "Hidden.md"), "utf8")).resolves.toBe(
+      plantedContent,
+    )
+  })
+
   const plantHeadingWithoutSuffix = async (fileName: string): Promise<void> => {
     const memoryFile = join(serverVaultPath, "About Me", `${fileName}.md`)
     await writeFile(memoryFile, `# ${fileName}\n\n## Tax\n- **2026-01-01**: Hand-written\n`)
@@ -2520,6 +2634,15 @@ describe("parameter combinations", () => {
       args: { path: "Projects/alpha.md", heading_level: 2 },
     })
     expectToolError(result, "heading_level requires a heading")
+  })
+
+  it("vault_read_note with heading_depth but no outline", async () => {
+    const result = await callTool({
+      client,
+      name: "vault_read_note",
+      args: { path: "Projects/alpha.md", heading_depth: 2 },
+    })
+    expectToolError(result, "heading_depth and heading_prefix require outline")
   })
 
   it("vault_read_note with a whitespace-only heading", async () => {
@@ -2703,10 +2826,10 @@ describe("concurrent write in progress", () => {
   })
 
   it("the tools tested above are exactly those whose description lists the concurrent-write error", async () => {
-    const errorAsQuotedInDescriptions = '"concurrent write in progress"'
+    const errorLabel = "concurrent write in progress"
     const { tools } = await lockedClient.listTools()
     const toolsListingTheError = tools.filter((tool) => {
-      return tool.description?.includes(errorAsQuotedInDescriptions)
+      return tool.description?.includes(errorLabel)
     })
     expect(toolsListingTheError.map((tool) => tool.name).toSorted()).toEqual(
       refusedWrites.map(({ toolName }) => toolName).toSorted(),
@@ -2792,12 +2915,6 @@ describe("vault_move_file error contracts", () => {
   const readVaultFile = (path: string): Promise<string> => {
     return readFile(join(serverVaultPath, path), "utf8")
   }
-
-  /** The whole result of a failed call: one text block holding the message. */
-  const toolErrorResult = (text: string): CallToolResult => ({
-    content: [{ type: "text", text }],
-    isError: true,
-  })
 
   it("refuses a source under a protected folder", async () => {
     const result = await callTool({
@@ -3620,10 +3737,10 @@ describe("unknown parameters", () => {
   })
 
   it("serves a tool with no parameters when the call carries a placeholder argument", async () => {
-    const resultWithoutArgs = await callTool({ client, name: "vault_list_tags", args: {} })
+    const resultWithoutArgs = await callTool({ client, name: "vault_list_memory_files", args: {} })
     const result = await callTool({
       client,
-      name: "vault_list_tags",
+      name: "vault_list_memory_files",
       args: { random_string: "placeholder" },
     })
     expect(resultWithoutArgs.isError).toBeUndefined()

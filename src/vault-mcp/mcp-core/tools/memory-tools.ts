@@ -11,23 +11,24 @@ import {
   FILESYSTEM_ERROR_ENTRY,
   formatServedSentencesLine,
   INDEX_ENGINE_ERROR_ENTRY,
+  INSIDE_CODE_BLOCK_ERROR_ENTRY,
 } from "./tool-description-text.js"
 
 /** One entry for the bare-name checks every tool taking a memory file name
  *  runs, so the three descriptions cannot drift apart. */
 const MEMORY_FILE_NAME_ERROR_ENTRY =
-  '- "memory file must not start with a dot" / "… must be a bare name without path separators" / "… must be named without .md" — each message names the part of the name to drop'
+  "- memory file must not start with a dot, hold path separators or end in .md — the message names the part to drop"
 
 /** The memory store names a folder standing where the file would go. That
  *  folder is the vault owner's, so the caller picks another name instead of
  *  removing it. */
 const MEMORY_FILE_IS_FOLDER_ERROR_ENTRY =
-  '- "cannot write memory file …: that path is not a file" — a folder already has this name; choose another file name'
+  "- cannot write memory file, that path is not a file — a folder already has this name; choose another file name"
 
 /** The memory store words this failure itself, since the folder is server
  *  configuration and what stands in its way is the vault owner's. */
 const MEMORY_FOLDER_ERROR_ENTRY =
-  '- "cannot create memory folder …" — a file, or the folder in another letter case, is in its place; ask the vault\'s owner to rename it'
+  "- cannot create memory folder — a file, or the folder in another letter case, is in its place; ask the vault's owner to rename it"
 
 /** How every memory tool's section name matches a heading. One string keeps
  *  the three tools' parameter text in step. */
@@ -39,7 +40,7 @@ const SECTION_NAME_MATCHING_TEXT =
  *  - two leading BOMs before `---`, of which the save drops one;
  *  - a first line `---\r\r\n`, which the save writes as `---\r\n`. */
 const MEMORY_OPENING_BLOCK_ERROR_ENTRY =
-  "- \"memory file …: the note would open with a properties block …\" — saving would turn the file's opening lines into a properties block the server can't keep; the error says how to avoid it"
+  "- memory file would open with a properties block the server cannot keep — the error says how to avoid it"
 
 export const registerMemoryTools = ({
   registerTool,
@@ -65,12 +66,12 @@ export const registerMemoryTools = ({
 
   // The memory store wraps a failed read without the Node error's code, so the
   // filesystem-error entry's code names never match this message.
-  const memoryFileReadErrorEntry = `- "cannot read memory file …" — the file can't be read: ${memoryFileNameCheckRemedy}; otherwise ask the vault's owner to fix its permissions`
+  const memoryFileReadErrorEntry = `- cannot read memory file — ${memoryFileNameCheckRemedy}; otherwise ask the vault's owner to fix its permissions`
 
   // A heading without "(newest first)" is fixed in the note itself, so the
   // remedy names the note editor while it is served.
   const addMissingSuffixRemedy = `add the H2's "(newest first)"${whenToolEnabledText("vault_replace_in_note", " with vault_replace_in_note")}`
-  const sectionNotFoundErrorEntry = `- "section not found: …" — check the listed H2s; ${addMissingSuffixRemedy}.`
+  const sectionNotFoundErrorEntry = `- section not found — check the H2s the message lists; ${addMissingSuffixRemedy}.`
 
   // Tools a reader follows vault_list_memory_files with. Every one of them —
   // the read tool included — can be dropped individually via DISABLED_TOOLS,
@@ -123,12 +124,12 @@ Behavior:
 - With no memory files yet, a read returns an empty string; with on_or_after, an empty match returns { entries: [], total: 0, on_or_after }.
 
 Errors:
-- "section requires a file" / "on_or_after requires a file" — add file
-- "memory file not found" — ${memoryFileNotFoundRemedy}
+- section or on_or_after requires a file — add file
+- memory file not found — ${memoryFileNotFoundRemedy}
 ${MEMORY_FILE_NAME_ERROR_ENTRY}
 ${sectionNotFoundErrorEntry}
-- "date must be a real ISO calendar date" — on_or_after must be a valid YYYY-MM-DD date
-- "cannot read memory file …" / "cannot list memory folder …" — a memory file, or the ${config.memoryDir}/ folder itself on a call without file, can't be read: ${memoryFileNameCheckRemedy}; otherwise ask the vault's owner to check the folder
+- date must be a real ISO calendar date — on_or_after must be a valid YYYY-MM-DD date
+- cannot read memory file, or cannot list memory folder (on a call without file) — ${memoryFileNameCheckRemedy}; otherwise ask the vault's owner to check the folder
 
 Returns: Without on_or_after, raw markdown with the properties block stripped. With on_or_after, JSON { entries, total, on_or_after } where each entry is { file, section, date, text } — text is the raw entry markdown (bullet + continuation lines, wikilinks intact).`,
       inputSchema: {
@@ -212,8 +213,8 @@ When to use: ${discoveryPurpose}${whenToolEnabledText("vault_delete_memory", "; 
 Behavior: An empty or nonexistent memory folder returns an empty array, not an error. Lists every .md file directly inside ${config.memoryDir}/, sorted by file name. Subfolders are not read, and hidden (dot-prefixed) files are skipped.
 
 Errors:
-- "cannot list memory folder …" — a file stands at the memory folder's path, or its permissions block the server; ask the vault's owner to fix it
-- "cannot read memory file …" — one listed file can't be read, which fails the whole listing; retry once, then ask the vault's owner to check that file
+- cannot list memory folder — a file stands at the memory folder's path, or its permissions block the server; ask the vault's owner to fix it
+- cannot read memory file — one unreadable file fails the whole listing; retry once, then ask the vault's owner to check that file
 
 Returns: JSON array of file outlines, each { file, title, bytes, entry_policy, leading_callout, headings } — file is the name the other memory tools take as file (no .md); title is the title property, or file when there is none; bytes is the on-disk file size; headings lists H1 and H2 headings in order, each { level, text }, with entry_count on H2s; leading_callout is the top-of-file callout ({ type, title, body }; by convention a "Scope of this file" block describing what belongs in the file), or null; entry_policy is "append-only" (the default: by convention, entries are never edited or deleted) or "living" (a current-state file whose expired entries may be pruned; declared by an \`entry-policy\` property). The server does not enforce either policy.`,
       inputSchema: {},
@@ -361,12 +362,13 @@ Behavior:
 Obsidian syntax: Entry text is Obsidian Flavored Markdown. Watch for: #word = tag, [[ = wikilink. Escape with \\# or backticks when unintentional.
 
 Errors:
-- "entry must be a single line" / "section must be a single line" — the message names the fix.
-- "date must be a real ISO calendar date" — pass options.date as an existing calendar date in bare YYYY-MM-DD form, not a timestamp.
-- "entry contains a control character" / "section contains a control character" — remove the character the message names.
+- entry or section must be a single line — the message names the fix.
+- date must be a real ISO calendar date — pass options.date as an existing calendar date in bare YYYY-MM-DD form, not a timestamp.
+- entry or section contains a control character — remove the character the message names.
 ${MEMORY_FILE_NAME_ERROR_ENTRY}
-- "names an existing section" — ${addMissingSuffixRemedy}.
-- "is nearly identical" — use the existing heading or a clearly different name.
+- section names an existing section whose H2 lacks its ending — ${addMissingSuffixRemedy}.
+- section is nearly identical to an existing one — use the existing heading or a clearly different name.
+${INSIDE_CODE_BLOCK_ERROR_ENTRY}
 ${memoryFileReadErrorEntry}
 ${MEMORY_FILE_IS_FOLDER_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}
@@ -452,6 +454,9 @@ Returns: "Added entry to ${config.memoryDir}/<file>.md → ## <section>", plus a
   const entryNotFoundRemedy = isToolEnabled("vault_get_memory")
     ? "verify the exact text with vault_get_memory(file, section)"
     : "check entry's letter case and spacing"
+  const entryLinesRemovalMethod = isToolEnabled("vault_replace_in_note")
+    ? "vault_replace_in_note"
+    : "a manual edit"
 
   // A PROTECTED_PATHS override replaces the default list and may leave out the
   // memory folder; vault_delete_note's own text lists the override folders, so
@@ -459,6 +464,12 @@ Returns: "Added entry to ${config.memoryDir}/<file>.md → ## <section>", plus a
   const deleteNoteProtectedPathsClause = config.protectedPathsOverride
     ? ""
     : `; it refuses protected paths, ${config.memoryDir}/ among them`
+  const deleteMemoryAlternativesLine = formatServedSentencesLine([
+    whenToolEnabledText(
+      "vault_delete_note",
+      `Prefer vault_delete_note for deleting whole notes${deleteNoteProtectedPathsClause}.`,
+    ),
+  ])
 
   registerTool(
     TOOL_NAMES.VAULT_DELETE_MEMORY,
@@ -469,22 +480,20 @@ Returns: "Added entry to ${config.memoryDir}/<file>.md → ## <section>", plus a
 Example: vault_delete_memory({ file: "Opinions", section: "Tools and workflows (newest first)", date: "2026-05-01", entry: "Prefer X over Y" })
 Example: vault_delete_memory({ file: "Routines", section: "Daily/weekly rhythm (newest first)", date: "2026-03-10", entry: "Gym Tue/Thu at 7am" }) — prune an expired entry from an entry-policy: living file
 
-When to use: Removing an entry that was wrong when it was written. Memory files are append-only by default, so do NOT delete to reflect a change: append the new state${whenToolEnabledText("vault_update_memory", " via vault_update_memory")} instead. The exception is a file whose properties declare \`entry-policy: living\`${whenToolEnabledText("vault_list_memory_files", " (check via vault_list_memory_files)")} — a current-state file where deleting an expired entry is the intended maintenance.${whenToolEnabledText("vault_get_memory", " Call vault_get_memory(file, section) first to see exact entry text for matching.")}
-${whenToolEnabledText("vault_delete_note", `Prefer vault_delete_note for deleting whole notes${deleteNoteProtectedPathsClause}.\n`)}
-Parameters:
-- date + entry together pick the bullet line within the given section; identical copies make the match ambiguous. The entry text matches the bullet's first line only.
-- section scopes the match — an identical entry under a different heading is not found.
+When to use: Removing an entry that was wrong when it was written. Memory files are append-only by default, so do NOT delete to reflect a change: append the new state${whenToolEnabledText("vault_update_memory", " via vault_update_memory")} instead. The exception is a file whose properties declare \`entry-policy: living\`${whenToolEnabledText("vault_list_memory_files", " (check via vault_list_memory_files)")} — a current-state file where deleting an expired entry is the intended maintenance.${whenToolEnabledText("vault_get_memory", " Call vault_get_memory(file, section) first to see exact entry text for matching.")}${deleteMemoryAlternativesLine}
 
-Behavior: The delete also removes the lines that continue the matched entry.
+Parameters:
+- date + entry match one bullet's first line in the section; the delete also removes its continuation lines.
 
 Errors:
-- "memory file not found" — ${memoryFileNotFoundRemedy}.
+- memory file not found — ${memoryFileNotFoundRemedy}.
 ${MEMORY_FILE_NAME_ERROR_ENTRY}
-- "date must be YYYY-MM-DD" — pass the entry's date exactly as the file shows it, zero-padded.
+- date must be YYYY-MM-DD — pass the entry's date exactly as the file shows it, zero-padded.
 ${sectionNotFoundErrorEntry}
-- "no entry matching …" — ${entryNotFoundRemedy}.
-- "ambiguous: N entries match …" — remove the extra copy with ${whenToolEnabledText("vault_delete_span", "vault_delete_span (first_match: true) or ")}a manual edit, then retry.
-- "refusing memory write: … would shrink content" — the delete would remove more than half the file; ${whenToolEnabledText("vault_get_memory", "re-read it with vault_get_memory, and ")}remove an entry that really is that large with ${whenToolEnabledText("vault_delete_span", "vault_delete_span or ")}a manual edit.
+- no entry matching — ${entryNotFoundRemedy}.
+- ambiguous, N entries match — remove the extra copy with ${whenToolEnabledText("vault_delete_span", "vault_delete_span (first_match: true) or ")}a manual edit, then retry.
+- code or a comment in the entry holds another entry or section — close an open code block where its code ends, at its opening fence's indent, and retry; otherwise remove only the entry's lines with ${entryLinesRemovalMethod}.
+- refusing memory write, would shrink content — the delete would remove more than half the file; ${whenToolEnabledText("vault_get_memory", "re-read it with vault_get_memory, and ")}remove an entry that really is that large with ${whenToolEnabledText("vault_delete_span", "vault_delete_span or ")}a manual edit.
 ${memoryFileReadErrorEntry}
 ${FILESYSTEM_ERROR_ENTRY}
 ${MEMORY_OPENING_BLOCK_ERROR_ENTRY}

@@ -5,9 +5,12 @@ import {
   collapseEmptyLineRunsAtEdits,
   advanceFence,
   classifyLines,
+  closesMathBlock,
   findLineKinds,
+  findMathBlockOpenerRunLength,
   isThematicBreak,
   pageTextByLines,
+  hasSignOfMissingFence,
   type OpenFence,
 } from "../lines.js"
 
@@ -417,6 +420,55 @@ describe("findLineKinds", () => {
   })
 })
 
+// ── hasSignOfMissingFence ───────────────────────────────────────
+
+describe("hasSignOfMissingFence", () => {
+  it.each([
+    { label: "a block still open at the end", content: "```\ncode\n" },
+    { label: "a tilde block still open at the end", content: "~~~\ncode\n```\n" },
+    { label: "an open block below a closed one", content: "```\na\n```\n```js\ncode" },
+    { label: "a tagged fence inside a block", content: "```\ncode\n\ntext\n```js\nx\n```\n" },
+    {
+      label: "a longer tagged fence inside a block",
+      content: "```\ncode\n````js\nx\n````\n",
+    },
+    {
+      label: "a fence after a bullet inside a block",
+      content: "```\ncode\n\ntext\n- ```\n  x\n  ```\n",
+    },
+    {
+      label: "a fence after a list number inside a block",
+      content: "```\ncode\n\ntext\n1. ```sh\n   x\n   ```\n",
+    },
+    {
+      label: "a tagged fence inside a block of the same quote",
+      content: "> ```\n> code\n> ```js\n> x\n> ```\n",
+    },
+  ])("finds $label", ({ content }) => {
+    expect(hasSignOfMissingFence(splitIntoLines(content))).toBe(true)
+  })
+
+  it.each([
+    { label: "a note with no code", content: "text\n" },
+    { label: "closed blocks right below each other", content: "```\na\n```\n```js\nb\n```\n" },
+    { label: "a closing fence that ends the note", content: "```js\ncode\n```" },
+    {
+      label: "a tagged fence inside a longer fence",
+      content: "````md\n```js\nx\n```\n````\n",
+    },
+    {
+      label: "a tagged fence of the other character",
+      content: "~~~md\n```js\nx\n```\n~~~\n",
+    },
+    { label: "a quoted fence inside a block", content: "```md\n> ```js\n> x\n```\n" },
+    { label: "a quote that ends with its block open", content: "> ```\n> code\n\ntext\n" },
+    { label: "a quote that ends the note with its block open", content: "> ```\n> code" },
+    { label: "a fence inside a comment", content: "%%\n```js\n%%\n" },
+  ])("finds nothing in $label", ({ content }) => {
+    expect(hasSignOfMissingFence(splitIntoLines(content))).toBe(false)
+  })
+})
+
 // ── isThematicBreak ──────────────────────────────────────────────
 
 describe("isThematicBreak", () => {
@@ -444,6 +496,55 @@ describe("isThematicBreak", () => {
     { label: "marks indented by a tab", line: "\t***" },
   ])("does not read $label as a thematic break", ({ line }) => {
     expect(isThematicBreak(line)).toBe(false)
+  })
+})
+
+// ── findMathBlockOpenerRunLength ─────────────────────────────────
+
+describe("findMathBlockOpenerRunLength", () => {
+  it.each([
+    { label: "two dollar signs", line: "$$", expected: 2 },
+    { label: "a longer run", line: "$$$", expected: 3 },
+    { label: "a run after three spaces", line: "   $$", expected: 2 },
+    { label: "a run with text after it", line: "$$ E = mc^2", expected: 2 },
+  ])("measures $label", ({ line, expected }) => {
+    expect(findMathBlockOpenerRunLength(line)).toBe(expected)
+  })
+
+  it.each([
+    { label: "one dollar sign", line: "$" },
+    { label: "a run after four spaces", line: "    $$" },
+    { label: "a run after a tab", line: "\t$$" },
+    { label: "a run after text", line: "mc^2 $$" },
+    { label: "inline math", line: "$$ x $$" },
+    { label: "an empty line", line: "" },
+  ])("opens no block on $label", ({ line }) => {
+    expect(findMathBlockOpenerRunLength(line)).toBeNull()
+  })
+})
+
+// ── closesMathBlock ──────────────────────────────────────────────
+
+describe("closesMathBlock", () => {
+  it.each([
+    { label: "a run as long as the opener's", line: "$$", openerRunLength: 2 },
+    { label: "a run longer than the opener's", line: "$$$", openerRunLength: 2 },
+    { label: "an indented run", line: "    $$", openerRunLength: 2 },
+    { label: "a run after text", line: "mc^2 $$", openerRunLength: 2 },
+    { label: "a run with spaces after it", line: "$$  ", openerRunLength: 2 },
+  ])("closes the block on $label", ({ line, openerRunLength }) => {
+    expect(closesMathBlock(line, openerRunLength)).toBe(true)
+  })
+
+  it.each([
+    { label: "a run shorter than the opener's", line: "$$", openerRunLength: 3 },
+    { label: "a run with another $ before it", line: "$ $$", openerRunLength: 2 },
+    { label: "a run with text after it", line: "$$ x", openerRunLength: 2 },
+    { label: "a run with a tab after it", line: "$$\t", openerRunLength: 2 },
+    { label: "a line with no $", line: "mc^2", openerRunLength: 2 },
+    { label: "an empty line", line: "", openerRunLength: 2 },
+  ])("keeps the block open on $label", ({ line, openerRunLength }) => {
+    expect(closesMathBlock(line, openerRunLength)).toBe(false)
   })
 })
 

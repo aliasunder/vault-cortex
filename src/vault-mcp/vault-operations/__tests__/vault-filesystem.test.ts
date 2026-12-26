@@ -4880,6 +4880,7 @@ describe("readNoteOutline", () => {
     expect(await readNoteOutline({ vaultPath: vault, path }, logger)).toEqual({
       bytes: Buffer.byteLength(content, "utf8"),
       modified: modifiedAt.toLocal().toISO(),
+      max_heading_level: 1,
       headings: [
         {
           level: 1,
@@ -4901,6 +4902,7 @@ describe("readNoteOutline", () => {
     // No leading callout, so `leading_callout` is omitted from the outline object.
     expect(outline).toEqual({
       ...(await getExpectedFileMetadata("outline.md")),
+      max_heading_level: 2,
       headings: [
         { level: 1, text: "Title", bytes: Buffer.byteLength(body, "utf8") },
         {
@@ -4924,6 +4926,7 @@ describe("readNoteOutline", () => {
     expect(await readNoteOutline({ vaultPath: vault, path: "list-block.md" }, logger)).toEqual({
       ...(await getExpectedFileMetadata("list-block.md")),
       leading_content: "Intro",
+      max_heading_level: 2,
       headings: [
         { level: 2, text: "Plan", bytes: Buffer.byteLength("## Plan\nStep one\n", "utf8") },
       ],
@@ -4948,6 +4951,7 @@ describe("readNoteOutline", () => {
     expect(await readNoteOutline({ vaultPath: vault, path: "broken-block.md" }, logger)).toEqual({
       ...(await getExpectedFileMetadata("broken-block.md")),
       leading_content: "Intro",
+      max_heading_level: 2,
       headings: [
         { level: 2, text: "Plan", bytes: Buffer.byteLength("## Plan\nStep one\n", "utf8") },
       ],
@@ -4970,6 +4974,7 @@ describe("readNoteOutline", () => {
     expect(await readNoteOutline({ vaultPath: vault, path: "intro.md" }, logger)).toEqual({
       ...(await getExpectedFileMetadata("intro.md")),
       leading_content: "Intro prose.\nSecond line.",
+      max_heading_level: 2,
       headings: [
         {
           level: 2,
@@ -4994,6 +4999,7 @@ describe("readNoteOutline", () => {
         body: "the callout body",
       },
       leading_content: "Prose after the callout.",
+      max_heading_level: 2,
       headings: [
         {
           level: 2,
@@ -5012,6 +5018,7 @@ describe("readNoteOutline", () => {
     expect(outline).toEqual({
       ...(await getExpectedFileMetadata("calloutonly.md")),
       leading_callout: { type: "info", title: "Scope", body: "only this" },
+      max_heading_level: 2,
       headings: [
         {
           level: 2,
@@ -5050,6 +5057,7 @@ describe("readNoteOutline", () => {
     const outline = await readNoteOutline({ vaultPath: vault, path: "blank.md" }, logger)
     expect(outline).toEqual({
       ...(await getExpectedFileMetadata("blank.md")),
+      max_heading_level: 2,
       headings: [
         {
           level: 2,
@@ -5125,6 +5133,7 @@ describe("readNoteOutline", () => {
         title: "Scope of this file",
         body: "**Contains:** identity facts.\n**Convention:** append newest first.",
       },
+      max_heading_level: 2,
       headings: [
         { level: 1, text: "Me", bytes: Buffer.byteLength(body, "utf8") },
         {
@@ -5144,6 +5153,7 @@ describe("readNoteOutline", () => {
     // rather than above it — neither leading key applies.
     expect(outline).toEqual({
       ...(await getExpectedFileMetadata("nocallout.md")),
+      max_heading_level: 2,
       headings: [
         { level: 1, text: "Title", bytes: Buffer.byteLength(body, "utf8") },
         {
@@ -5169,7 +5179,211 @@ describe("readNoteOutline", () => {
     const outline = await readNoteOutline({ vaultPath: vault, path: "fm.md" }, logger)
     expect(outline).toEqual({
       ...(await getExpectedFileMetadata("fm.md")),
+      max_heading_level: 2,
       headings: [{ level: 2, text: "Only", bytes: Buffer.byteLength(body, "utf8") }],
+    })
+  })
+
+  it.each([
+    { headingDepth: 1, listedTexts: ["Title"], headingsOmitted: 4 },
+    { headingDepth: 2, listedTexts: ["Title", "First", "Second"], headingsOmitted: 2 },
+    { headingDepth: 3, listedTexts: ["Title", "First", "Detail", "Second"], headingsOmitted: 1 },
+  ])(
+    "lists only headings down to level $headingDepth and still reports the note's deepest level",
+    async ({ headingDepth, listedTexts, headingsOmitted }) => {
+      // The deepest heading is not the last one, so the last heading's level is not the answer
+      const body = "# Title\n\n## First\n\n### Detail\n\n#### Deep\n\n## Second\n"
+      await writeFile(join(vault, "levels.md"), body, "utf8")
+
+      const outline = await readNoteOutline(
+        { vaultPath: vault, path: "levels.md", headingDepth },
+        logger,
+      )
+
+      expect({ ...outline, headings: outline.headings.map((heading) => heading.text) }).toEqual({
+        ...(await getExpectedFileMetadata("levels.md")),
+        max_heading_level: 4,
+        headings_omitted: headingsOmitted,
+        headings: listedTexts,
+      })
+    },
+  )
+
+  it("lists headings of all six levels when no filter is given", async () => {
+    const body = "# One\n\n## Two\n\n### Three\n\n#### Four\n\n##### Five\n\n###### Six\n"
+    await writeFile(join(vault, "all-levels.md"), body, "utf8")
+
+    const outline = await readNoteOutline({ vaultPath: vault, path: "all-levels.md" }, logger)
+
+    expect({ ...outline, headings: outline.headings.map((heading) => heading.text) }).toEqual({
+      ...(await getExpectedFileMetadata("all-levels.md")),
+      max_heading_level: 6,
+      headings: ["One", "Two", "Three", "Four", "Five", "Six"],
+    })
+  })
+
+  it("lists a level-6 heading at depth 6 and leaves nothing out", async () => {
+    await writeFile(join(vault, "deepest.md"), "# Title\n\n###### Deepest\n", "utf8")
+
+    expect(
+      await readNoteOutline({ vaultPath: vault, path: "deepest.md", headingDepth: 6 }, logger),
+    ).toEqual({
+      ...(await getExpectedFileMetadata("deepest.md")),
+      max_heading_level: 6,
+      headings: [
+        { level: 1, text: "Title", bytes: Buffer.byteLength("# Title\n\n###### Deepest\n") },
+        { level: 6, text: "Deepest", bytes: Buffer.byteLength("###### Deepest\n") },
+      ],
+    })
+  })
+
+  it("counts depth by a heading's own level, not from the note's shallowest heading", async () => {
+    await writeFile(join(vault, "no-title.md"), "## First\n\n### Detail\n", "utf8")
+
+    expect(
+      await readNoteOutline({ vaultPath: vault, path: "no-title.md", headingDepth: 1 }, logger),
+    ).toEqual({
+      ...(await getExpectedFileMetadata("no-title.md")),
+      max_heading_level: 3,
+      headings_omitted: 2,
+      headings: [],
+    })
+  })
+
+  it.each([
+    {
+      label: "in another letter case",
+      headingPrefix: "pHASE",
+      listedTexts: ["Phase 1", "PHASE 2"],
+    },
+    { label: "with an accented letter", headingPrefix: "ÄND", listedTexts: ["Änderung"] },
+    { label: "that ends in a space", headingPrefix: "Update ", listedTexts: ["Update 1"] },
+  ])("lists headings that start with a prefix $label", async ({ headingPrefix, listedTexts }) => {
+    // "After Phase 1" and "Updates" are the near misses a looser match would list
+    const body =
+      "# Phase 1\n\n## PHASE 2\n\n## After Phase 1\n\n## Änderung\n\n## Update 1\n\n## Updates\n"
+    await writeFile(join(vault, "prefixes.md"), body, "utf8")
+
+    const outline = await readNoteOutline(
+      { vaultPath: vault, path: "prefixes.md", headingPrefix },
+      logger,
+    )
+
+    expect({ ...outline, headings: outline.headings.map((heading) => heading.text) }).toEqual({
+      ...(await getExpectedFileMetadata("prefixes.md")),
+      max_heading_level: 2,
+      headings_omitted: 6 - listedTexts.length,
+      headings: listedTexts,
+    })
+  })
+
+  it("matches a Greek prefix whose last capital sigma sits inside the heading's word", async () => {
+    await writeFile(join(vault, "greek.md"), "## ΚΟΣΜΟΣ\n\n## ΚΟΡΗ\n", "utf8")
+
+    expect(
+      await readNoteOutline({ vaultPath: vault, path: "greek.md", headingPrefix: "ΚΟΣ" }, logger),
+    ).toEqual({
+      ...(await getExpectedFileMetadata("greek.md")),
+      max_heading_level: 2,
+      headings_omitted: 1,
+      headings: [{ level: 2, text: "ΚΟΣΜΟΣ", bytes: Buffer.byteLength("## ΚΟΣΜΟΣ\n") }],
+    })
+  })
+
+  it("matches a prefix typed with a capital sharp s to a heading written with the small one", async () => {
+    await writeFile(join(vault, "sharp-s.md"), "## Straße\n\n## Strand\n", "utf8")
+
+    expect(
+      await readNoteOutline(
+        { vaultPath: vault, path: "sharp-s.md", headingPrefix: "STRAẞ" },
+        logger,
+      ),
+    ).toEqual({
+      ...(await getExpectedFileMetadata("sharp-s.md")),
+      max_heading_level: 2,
+      headings_omitted: 1,
+      headings: [{ level: 2, text: "Straße", bytes: Buffer.byteLength("## Straße\n") }],
+    })
+  })
+
+  it("lists a heading only when it passes both the depth and the prefix", async () => {
+    // Depth 2 alone keeps "Notes", and the prefix alone keeps "Week 1 details"
+    const body = "## Week 1\n\n### Week 1 details\n\n## Notes\n"
+    await writeFile(join(vault, "both-filters.md"), body, "utf8")
+
+    const outline = await readNoteOutline(
+      { vaultPath: vault, path: "both-filters.md", headingDepth: 2, headingPrefix: "week" },
+      logger,
+    )
+
+    // Its bytes still count the child heading the filters left out, as a section read returns it
+    expect(outline).toEqual({
+      ...(await getExpectedFileMetadata("both-filters.md")),
+      max_heading_level: 3,
+      headings_omitted: 2,
+      headings: [
+        {
+          level: 2,
+          text: "Week 1",
+          bytes: Buffer.byteLength("## Week 1\n\n### Week 1 details\n"),
+        },
+      ],
+    })
+  })
+
+  it("keeps the leading callout and leading text as they are when no heading matches", async () => {
+    const body = "> [!info] Map\n> read this first\n\nIntro.\n\n## Section\n\nbody\n"
+    await writeFile(join(vault, "no-match.md"), body, "utf8")
+
+    expect(
+      await readNoteOutline(
+        { vaultPath: vault, path: "no-match.md", headingPrefix: "missing" },
+        logger,
+      ),
+    ).toEqual({
+      ...(await getExpectedFileMetadata("no-match.md")),
+      leading_callout: { type: "info", title: "Map", body: "read this first" },
+      leading_content: "Intro.",
+      max_heading_level: 2,
+      headings_omitted: 1,
+      headings: [],
+    })
+  })
+
+  it("omits both heading counts for a filtered note with no headings", async () => {
+    await writeFile(join(vault, "no-headings.md"), "just prose\n", "utf8")
+
+    const outline = await readNoteOutline(
+      { vaultPath: vault, path: "no-headings.md", headingDepth: 2, headingPrefix: "a" },
+      logger,
+    )
+
+    expect(outline).toEqual({
+      ...(await getExpectedFileMetadata("no-headings.md")),
+      leading_content: "just prose",
+      headings: [],
+    })
+    expect("max_heading_level" in outline).toBe(false)
+    expect("headings_omitted" in outline).toBe(false)
+  })
+
+  it("logs how many headings it listed beside how many the filters left out", async () => {
+    const body = "Intro.\n\n## Week 1\n\nbody\n\n### Detail\n\n## Notes\n"
+    await writeFile(join(vault, "logged.md"), body, "utf8")
+    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
+    onTestFinished(() => infoSpy.mockRestore())
+
+    await readNoteOutline({ vaultPath: vault, path: "logged.md", headingPrefix: "week" }, logger)
+
+    expect(infoSpy).toHaveBeenCalledTimes(1)
+    expect(infoSpy).toHaveBeenCalledWith("read note outline", {
+      path: "logged.md",
+      headingCount: 1,
+      headingsOmitted: 2,
+      hasCallout: false,
+      hasLeadingContent: true,
+      fileBytes: Buffer.byteLength(body, "utf8"),
+      totalSectionBytes: Buffer.byteLength("## Week 1\n\nbody\n\n### Detail\n", "utf8"),
     })
   })
 

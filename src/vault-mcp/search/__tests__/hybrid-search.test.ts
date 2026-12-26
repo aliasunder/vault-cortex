@@ -23,10 +23,14 @@ const testStat = (mtimeMs: number, size = 100): { mtimeMs: number; size: number 
 const DECOYS_PAST_EVERY_LEG = SMALLEST_LEG_POOL * 2 + 1
 
 /** Query-side sibling of installStatementPoison (search-index.test.ts):
- *  patches the matching statement's .all (read queries) to throw while armed.
+ *  patches the matching statement's .all and .get (read queries) to throw while
+ *  armed, after beforeThrow has run on the statement's own connection.
  *  Must likewise be installed BEFORE createSearchIndex — query statements are
  *  prepared at factory scope. */
-const installQueryPoison = (sqlFragment: string) => {
+const installQueryPoison = (
+  sqlFragment: string,
+  beforeThrow: (db: Database.Database) => void = () => {},
+) => {
   const message = `injected failure on: ${sqlFragment}`
   const realPrepare: (this: Database.Database, source: string) => Database.Statement =
     Database.prototype.prepare
@@ -40,10 +44,21 @@ const installQueryPoison = (sqlFragment: string) => {
     const statement = realPrepare.call(this, source)
 
     if (source.includes(sqlFragment)) {
+      const throwWhileArmed = (): void => {
+        if (!poisonState.armed) return
+
+        beforeThrow(this)
+        throw new Error(message)
+      }
       const realAll = statement.all.bind(statement)
+      const realGet = statement.get.bind(statement)
       statement.all = (...queryParams: unknown[]) => {
-        if (poisonState.armed) throw new Error(message)
+        throwWhileArmed()
         return realAll(...queryParams)
+      }
+      statement.get = (...queryParams: unknown[]) => {
+        throwWhileArmed()
+        return realGet(...queryParams)
       }
     }
     return statement
@@ -803,9 +818,11 @@ Content about quarterly planning and roadmaps.
       mockEmbedder.embedQuery.mockResolvedValue(seededEmbedding(0))
       const hybridIndex = createSearchIndex(":memory:", mockEmbedder)
 
-      // Seeding is sequential so each note consumes its own controlled vector.
+      // Seeding is sequential so each note's chunk gets its own controlled vector. The other texts
+      // embedded are the notes' tags, which note search does not read.
       for (const note of notes) {
         const rawContent = `---\ntitle: Candidate\n${note.metadata}\n---\n\n${note.body ?? "Planning notes."}\n`
+        const isNoteChunk = (text: string): boolean => text.startsWith("Candidate")
         const sourceVersion = hybridIndex.upsertNote(
           withBodyTags({
             filePath: note.path,
@@ -814,10 +831,16 @@ Content about quarterly planning and roadmaps.
           }),
           logger,
         )
-        mockEmbedder.embedPassage.mockClear().mockResolvedValueOnce(note.embedding)
+        const embeddedChunks: string[] = []
+        mockEmbedder.embedPassage.mockImplementation((text: string) => {
+          if (!isNoteChunk(text)) return Promise.resolve(seededEmbedding(0))
+
+          embeddedChunks.push(text)
+          return Promise.resolve(note.embedding)
+        })
 
         await hybridIndex.embedNote({ sourceVersion, notePath: note.path, rawContent }, logger)
-        expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(1)
+        expect(embeddedChunks).toEqual([expect.stringMatching(/^Candidate\n/)])
       }
 
       return hybridIndex
@@ -1772,15 +1795,17 @@ This is a note with many words that should be truncated when using a small snipp
       const mockReranker = createMockReranker([1, 0, 0, 0.6058])
       const tieIndex = createSearchIndex(":memory:", mockEmbedder, mockReranker)
       const notePathsNearestFirst = ["first.md", "second.md", "third.md", "fourth.md"]
+      // A tag would be embedded too, and take a vector meant for a note
+      const rawContent = "---\ntitle: Career Goals\n---\n\nPlanning notes.\n"
       for (const [index, notePath] of notePathsNearestFirst.entries()) {
         const sourceVersion = tieIndex.upsertNote(
-          withBodyTags({ filePath: notePath, rawContent: NOTE_A, fileStat: testStat(1000) }),
+          withBodyTags({ filePath: notePath, rawContent, fileStat: testStat(1000) }),
           logger,
         )
         const embedding = seededEmbedding(0)
         embedding[1] = index / 10
         mockEmbedder.embedPassage.mockResolvedValueOnce(embedding)
-        await tieIndex.embedNote({ sourceVersion, notePath, rawContent: NOTE_A }, logger)
+        await tieIndex.embedNote({ sourceVersion, notePath, rawContent }, logger)
       }
 
       const { results } = await tieIndex.hybridSearch({ query: "zzqq" }, logger)
@@ -2053,7 +2078,7 @@ describe("hybridSearch — file content vector search", () => {
 
       // The note KNN throw is caught (warn logged) and the search degrades to
       // FTS-only ordering instead of propagating the error
-      expect(warnSpy).toHaveBeenCalledWith("vector search failed, falling back to FTS-only", {
+      expect(warnSpy).toHaveBeenCalledWith("note vector search failed", {
         error: `[Error]: ${knnPoison.message}`,
       })
       expect(search_mode).toBe("fts")
@@ -3135,7 +3160,7 @@ describe("hybridSearch — files found only in their deep parts", () => {
     expect(rerankSnippetCalls).toHaveLength(1)
   })
 
-  it("falls back to the result's own snippet when a write replaced the part before reranking", async () => {
+  it("sees all of a write that lands while the query is embedded", async () => {
     const reranker = createRecordingReranker()
     const replaceDeepFile = { run: () => {} }
     const fileIndex = createSearchIndex(
@@ -3145,31 +3170,161 @@ describe("hybridSearch — files found only in their deep parts", () => {
       { fileToolsEnabled: true },
     )
     await upsertAndEmbedFile(fileIndex, "alpha.csv", "unrelated text with a vector hit")
-    // Longer than 64 words, so the 64-word snippet and a 5-word display snippet differ
-    await upsertAndEmbedFile(
-      fileIndex,
-      "deep.csv",
-      `${filler(102_400)}\nzqticket ${"word ".repeat(100)}\n`,
+    // Without vectors, so the reranker's text comes from the part or the row the write replaces
+    fileIndex.upsertFileContent(
+      { filePath: "deep.csv", rawContent: DEEP_FILE_TEXT, fileStat: testStat(1000) },
+      logger,
     )
-    // The watcher's write lands while the search waits for the query's vector
     replaceDeepFile.run = () => {
       fileIndex.upsertFileContent(
-        { filePath: "deep.csv", rawContent: "replaced", fileStat: testStat(2000) },
+        { filePath: "deep.csv", rawContent: "zqticket replaced", fileStat: testStat(2000) },
         logger,
       )
     }
 
-    const { reranked } = await fileIndex.hybridSearch(
-      { query: "zqticket", snippet_tokens: 5 },
+    const { results } = await fileIndex.hybridSearch({ query: "zqticket" }, logger)
+
+    // Each file is found by one leg, so their scores tie and sort by path
+    expect(results.map(({ path, snippet }) => ({ path, snippet }))).toEqual([
+      { path: "alpha.csv", snippet: "alpha unrelated text with a vector hit" },
+      { path: "deep.csv", snippet: "zqticket replaced" },
+    ])
+    expect(reranker.rerankPairs).toHaveBeenCalledExactlyOnceWith("zqticket", [
+      "alpha\n\nunrelated text with a vector hit",
+      "zqticket replaced",
+    ])
+  })
+
+  it("sees none of a write that lands after the index was read", async () => {
+    const replaceDeepFile = { run: () => {} }
+    const reranker = {
+      rerankPairs: vi.fn((_query: string, documents: readonly string[]) => {
+        replaceDeepFile.run()
+        return Promise.resolve(documents.map(() => 0))
+      }),
+    }
+    const fileIndex = createSearchIndex(":memory:", createSameVectorEmbedder(), reranker, {
+      fileToolsEnabled: true,
+    })
+    await upsertAndEmbedFile(fileIndex, "alpha.csv", "unrelated text with a vector hit")
+    fileIndex.upsertFileContent(
+      { filePath: "deep.csv", rawContent: DEEP_FILE_TEXT, fileStat: testStat(1000) },
       logger,
     )
+    replaceDeepFile.run = () => {
+      fileIndex.upsertFileContent(
+        { filePath: "deep.csv", rawContent: "zqticket replaced", fileStat: testStat(2000) },
+        logger,
+      )
+    }
 
-    expect(reranked).toBe(true)
-    expect(reranker.rerankPairs).toHaveBeenCalledExactlyOnceWith("zqticket", [
-      // The 5-word display snippet; the 64-word one would hold 63 words after the ticket
-      "deep\n\nzqticket word word word word...",
-      "alpha\n\nunrelated text with a vector hit",
-    ])
+    const duringWrite = await fileIndex.hybridSearch({ query: "zqticket" }, logger)
+    const afterWrite = await fileIndex.hybridSearch({ query: "zqticket" }, logger)
+
+    const deepFileSnippets = [duringWrite, afterWrite].map(({ results }) => {
+      return results.find((result) => result.path === "deep.csv")?.snippet
+    })
+    expect(deepFileSnippets).toEqual(["\nzqticket thresholdword line\n", "zqticket replaced"])
+  })
+
+  it("returns the fused order without reranking when reading the reranker's texts fails", async () => {
+    const poison = installQueryPoison("64) AS snippet")
+    const reranker = createRecordingReranker()
+    const fileIndex = createSearchIndex(":memory:", createSameVectorEmbedder(), reranker, {
+      fileToolsEnabled: true,
+    })
+    await upsertAndEmbedFile(fileIndex, "alpha.csv", "unrelated text with a vector hit")
+    await upsertAndEmbedFile(fileIndex, "deep.csv", DEEP_FILE_TEXT)
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
+    onTestFinished(() => warnSpy.mockRestore())
+
+    const reranked = await fileIndex.hybridSearch({ query: "zqticket" }, logger)
+    expect(reranked.reranked).toBe(true)
+    reranker.rerankPairs.mockClear()
+    poison.arm()
+    const fused = await fileIndex.hybridSearch({ query: "zqticket" }, logger)
+
+    expect({ ...fused, results: fused.results.map((result) => result.path) }).toEqual({
+      results: ["deep.csv", "alpha.csv"],
+      search_mode: "hybrid",
+      reranked: false,
+    })
+    expect(reranker.rerankPairs).not.toHaveBeenCalled()
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith(
+      "reading reranker texts failed, using RRF-only ordering",
+      { error: `[Error]: ${poison.message}` },
+    )
+  })
+
+  it("returns the keyword results when a vector scan fails in a way that ends the read transaction", async () => {
+    // SQLite rolls a transaction back by itself on a disk error or when memory runs out
+    const poison = installQueryPoison("FROM file_content_vectors fv", (db) => db.exec("ROLLBACK"))
+    const fileIndex = createSearchIndex(":memory:", createSameVectorEmbedder(), undefined, {
+      fileToolsEnabled: true,
+    })
+    await upsertAndEmbedFile(fileIndex, "deep.csv", DEEP_FILE_TEXT)
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
+    onTestFinished(() => warnSpy.mockRestore())
+    poison.arm()
+
+    const failedScan = await fileIndex.hybridSearch({ query: "zqticket" }, logger)
+
+    expect({ ...failedScan, results: failedScan.results.map((result) => result.path) }).toEqual({
+      results: ["deep.csv"],
+      search_mode: "fts",
+      reranked: false,
+    })
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("file content vector search failed", {
+      error: `[Error]: ${poison.message}`,
+    })
+  })
+
+  it("logs one line with what each leg found and how long each stage took", async () => {
+    const fileIndex = createSearchIndex(
+      ":memory:",
+      createSameVectorEmbedder(),
+      createRecordingReranker(),
+      { fileToolsEnabled: true },
+    )
+    const noteText = "zqticket note"
+    const sourceVersion = fileIndex.upsertNote(
+      withBodyTags({ filePath: "note.md", rawContent: noteText, fileStat: testStat(1000) }),
+      logger,
+    )
+    await fileIndex.embedNote({ sourceVersion, notePath: "note.md", rawContent: noteText }, logger)
+    await upsertAndEmbedFile(fileIndex, "alpha.csv", "unrelated text with a vector hit")
+    fileIndex.upsertFileContent(
+      { filePath: "deep.csv", rawContent: DEEP_FILE_TEXT, fileStat: testStat(1000) },
+      logger,
+    )
+    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
+    onTestFinished(() => infoSpy.mockRestore())
+
+    await fileIndex.hybridSearch({ query: "zqticket", limit: 2 }, logger)
+
+    const anyDuration = expect.any(Number)
+    expect(infoSpy).toHaveBeenCalledExactlyOnceWith("hybrid search", {
+      query: "zqticket",
+      searchMode: "hybrid",
+      reranked: true,
+      ftsResults: 1,
+      vectorChunks: 1,
+      vectorHits: 1,
+      fileContentResults: 1,
+      fileContentVectorChunks: 1,
+      fileContentVectorHits: 1,
+      mergedResults: 3,
+      returnedResults: 2,
+      embedMs: anyDuration,
+      queueMs: 0,
+      noteKeywordMs: anyDuration,
+      fileKeywordMs: anyDuration,
+      noteVectorMs: anyDuration,
+      fileVectorMs: anyDuration,
+      fusionMs: anyDuration,
+      rerankTextMs: anyDuration,
+      rerankMs: anyDuration,
+    })
   })
 })
 
@@ -3472,5 +3627,32 @@ describe("hybridSearch — vectors of a path the index has no row for", () => {
     expect(results.map(({ path, score }) => ({ path, score }))).toEqual([
       { path: "kept.md", score: 0.03613 },
     ])
+  })
+})
+
+describe("createSearchIndex's createRetrieve", () => {
+  it.each([
+    {
+      label: "every feature on",
+      embedder: { ...DEFAULT_MODEL_STUB, embedPassage: vi.fn(), embedPassages: vi.fn() },
+      options: { fileToolsEnabled: true, ranking: { fileLegWeight: 0.25 } },
+      expectedSettings: {
+        fileToolsEnabled: true,
+        embeddingEnabled: true,
+        ranking: { fileLegWeight: 0.25 },
+      },
+    },
+    {
+      label: "every feature off",
+      embedder: undefined,
+      options: { fileToolsEnabled: false },
+      expectedSettings: { fileToolsEnabled: false, embeddingEnabled: false, ranking: undefined },
+    },
+  ])("gets the index's own settings, with $label", ({ embedder, options, expectedSettings }) => {
+    const createRetrieve = vi.fn(() => vi.fn())
+
+    createSearchIndex(":memory:", embedder, undefined, { ...options, createRetrieve })
+
+    expect(createRetrieve).toHaveBeenCalledExactlyOnceWith(expectedSettings)
   })
 })

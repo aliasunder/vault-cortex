@@ -147,6 +147,18 @@ const ALL_FILES_READ = [
 const DECISION_HEURISTICS_BODY =
   "- **2026-05-06**: Secrets invisible at every layer\n- **2026-05-05**: Least-privilege for AI agents"
 
+/** A vault whose Notes memory file holds `content`. */
+const createNotesVault = async (
+  content: string,
+): Promise<{ vaultPath: string; readNotes: () => Promise<string> }> => {
+  const vaultPath = await mkdtemp(join(tmpdir(), "notes-memory-"))
+  onTestFinished(() => rm(vaultPath, { recursive: true }))
+  const filePath = join(vaultPath, "About Me", "Notes.md")
+  await mkdir(join(vaultPath, "About Me"))
+  await writeFile(filePath, content, "utf8")
+  return { vaultPath, readNotes: () => readFile(filePath, "utf8") }
+}
+
 beforeEach(async () => {
   vault = await mkdtemp(join(tmpdir(), "memory-test-"))
   await mkdir(join(vault, "About Me"), { recursive: true })
@@ -1710,6 +1722,114 @@ describe("updateMemory auto-creation", () => {
   )
 })
 
+describe("updateMemory below a code block that is not closed", () => {
+  const OPEN_BLOCK = "```js\ncode\n"
+  const CLOSED_BLOCK = `${OPEN_BLOCK}\`\`\`\n`
+  const NEW_BULLET = "- **2026-05-15**: New entry"
+
+  const placementsBelowBlock: ReadonlyArray<{
+    label: string
+    buildNotes: (block: string) => string
+    section: string
+    position?: "bottom"
+    outcomeWhenClosed: "appended" | "created-section"
+    notesWhenClosed: string
+  }> = [
+    {
+      label: "at the bottom of the section that holds the block",
+      buildNotes: (block) => `## Kept (newest first)\n- **2026-01-01**: Kept entry\n${block}`,
+      section: "Kept",
+      position: "bottom",
+      outcomeWhenClosed: "appended",
+      notesWhenClosed: `## Kept (newest first)\n- **2026-01-01**: Kept entry\n${CLOSED_BLOCK}\n${NEW_BULLET}\n`,
+    },
+    {
+      label: "in a section that holds the block and no entry",
+      buildNotes: (block) => `## Kept (newest first)\n${block}`,
+      section: "Kept",
+      outcomeWhenClosed: "appended",
+      notesWhenClosed: `## Kept (newest first)\n${CLOSED_BLOCK}\n${NEW_BULLET}\n`,
+    },
+    {
+      label: "in a new section",
+      buildNotes: (block) => `## Kept (newest first)\n- **2026-01-01**: Kept entry\n${block}`,
+      section: "Added",
+      outcomeWhenClosed: "created-section",
+      notesWhenClosed: `## Kept (newest first)\n- **2026-01-01**: Kept entry\n${CLOSED_BLOCK}\n## Added (newest first)\n${NEW_BULLET}\n`,
+    },
+    {
+      label: "in an existing section below the block",
+      buildNotes: (block) => {
+        return `## Kept (newest first)\n${block}\n## Later (newest first)\n- **2026-01-02**: Later entry\n`
+      },
+      section: "Later",
+      outcomeWhenClosed: "appended",
+      notesWhenClosed: `## Kept (newest first)\n${CLOSED_BLOCK}\n## Later (newest first)\n${NEW_BULLET}\n- **2026-01-02**: Later entry\n`,
+    },
+  ]
+
+  it.each(placementsBelowBlock)(
+    "refuses an entry $label, on a repeat too",
+    async ({ buildNotes, section, position }) => {
+      const notes = buildNotes(OPEN_BLOCK)
+      const { vaultPath, readNotes } = await createNotesVault(notes)
+      const params = {
+        vaultPath,
+        file: "Notes",
+        section,
+        entry: "New entry",
+        date: "2026-05-15",
+        ...(position && { position }),
+      }
+      const refusal = new Error(
+        'entry not added: in "About Me/Notes.md" it would be inside a code block that is not closed above it',
+      )
+
+      await expect(updateMemory(params, logger)).rejects.toThrow(refusal)
+      await expect(updateMemory(params, logger)).rejects.toThrow(refusal)
+      expect(await readNotes()).toBe(notes)
+    },
+  )
+
+  it.each(placementsBelowBlock)(
+    "adds an entry $label once the block is closed, and a repeat writes nothing",
+    async ({ buildNotes, section, position, outcomeWhenClosed, notesWhenClosed }) => {
+      const { vaultPath, readNotes } = await createNotesVault(buildNotes(CLOSED_BLOCK))
+      const params = {
+        vaultPath,
+        file: "Notes",
+        section,
+        entry: "New entry",
+        date: "2026-05-15",
+        ...(position && { position }),
+      }
+
+      expect(await updateMemory(params, logger)).toBe(outcomeWhenClosed)
+      expect(await updateMemory(params, logger)).toBe("unchanged")
+      expect(await readNotes()).toBe(notesWhenClosed)
+    },
+  )
+
+  it("adds an entry above the section's first entry when the block stands below that entry", async () => {
+    const { vaultPath, readNotes } = await createNotesVault(
+      `## Kept (newest first)\n- **2026-01-01**: Kept entry\n${OPEN_BLOCK}`,
+    )
+    const params = {
+      vaultPath,
+      file: "Notes",
+      section: "Kept",
+      entry: "New entry",
+      date: "2026-05-15",
+    }
+
+    expect(await updateMemory(params, logger)).toBe("appended")
+    expect(await updateMemory(params, logger)).toBe("unchanged")
+    expect(await readNotes()).toBe(
+      `## Kept (newest first)\n${NEW_BULLET}\n- **2026-01-01**: Kept entry\n${OPEN_BLOCK}`,
+    )
+  })
+})
+
 describe("updateMemory near-duplicate section guard", () => {
   it("rejects an HTML-entity variant of an existing section instead of creating a duplicate", async () => {
     const contentBefore = await readFile(join(vault, "About Me/Opinions.md"), "utf8")
@@ -2720,6 +2840,191 @@ created: 2026-01-01T00:00:00-05:00
       ),
     )
     expect(await readFile(join(vault, "About Me/Twice.md"), "utf8")).toBe(twiceContent)
+  })
+})
+
+describe("deleteMemory of an entry whose code or comment holds another entry or section", () => {
+  const TARGET = "- **2026-01-01**: Target\n"
+  const NEXT = "- **2025-01-01**: Next\n"
+
+  const deleteTarget = (vaultPath: string): Promise<void> => {
+    return deleteMemory(
+      { vaultPath, file: "Notes", section: "S", date: "2026-01-01", entry: "Target" },
+      logger,
+    )
+  }
+
+  it.each([
+    {
+      label: "a section below a block that is not closed",
+      notes: `## S (newest first)\n${TARGET}\`\`\`\ncode\n\n## Later (newest first)\n${NEXT}`,
+      hiddenLine: 5,
+    },
+    {
+      label: "a section below a block that a later block's fence closes",
+      notes: `## S (newest first)\n${TARGET}\`\`\`\ncode\n\n## Later (newest first)\n${NEXT}\`\`\`js\nx\n\`\`\`\n`,
+      hiddenLine: 5,
+    },
+    {
+      label: "a heading without the suffix below a block that a later tagged block closes",
+      notes: `## S (newest first)\n${TARGET}\`\`\`\ncode\n\n## Tax\nkept\n\`\`\`js\nx\n\`\`\`\n`,
+      hiddenLine: 5,
+    },
+    {
+      label: "a section below a block that is indented under the entry and not closed",
+      notes: `## S (newest first)\n${TARGET}  \`\`\`\n  code\n\n## Later (newest first)\n${NEXT}`,
+      hiddenLine: 5,
+    },
+    {
+      label: "a heading without the suffix below a block that is not closed",
+      notes: `## S (newest first)\n${TARGET}\`\`\`\ncode\n\n## Tax\nkept\n`,
+      hiddenLine: 5,
+    },
+    {
+      label: "an underlined heading below a block that is not closed",
+      notes: `## S (newest first)\n${TARGET}\`\`\`\ncode\n\nTax\n---\nkept\n`,
+      hiddenLine: 5,
+    },
+    {
+      label: "the section's next entry below a block that is not closed",
+      notes: `## S (newest first)\n${TARGET}\`\`\`\ncode\n${NEXT}`,
+      hiddenLine: 4,
+    },
+    {
+      label: "a section inside a comment",
+      notes: `## S (newest first)\n${TARGET}%%\n## Hidden (newest first)\n%%\n${NEXT}`,
+      hiddenLine: 3,
+    },
+    {
+      label: "a heading without the suffix inside a comment",
+      notes: `## S (newest first)\n${TARGET}%%\n## Hidden\n%%\n${NEXT}`,
+      hiddenLine: 3,
+    },
+    {
+      // The comment ends with the list item, so the underline is outside it.
+      label: "an underlined heading that is the last line of a comment",
+      notes: `## S (newest first)\n${TARGET}  %%\nLater (newest first)\n---\n${NEXT}`,
+      hiddenLine: 3,
+    },
+    {
+      label: "an entry of the same section inside a comment",
+      notes: `## S (newest first)\n${TARGET}%%\n- **2025-06-01**: Hidden\n%%\n${NEXT}`,
+      hiddenLine: 3,
+    },
+    {
+      label: "a dated bullet inside a closed block",
+      notes: `## S (newest first)\n${TARGET}\`\`\`md\n- **2025-06-01**: Sample\n\`\`\`\n${NEXT}`,
+      hiddenLine: 3,
+    },
+    {
+      label: "a heading with the suffix and closing hashes inside a closed block",
+      notes: `## S (newest first)\n${TARGET}\`\`\`md\n## Sample (newest first) ##\n\`\`\`\n${NEXT}`,
+      hiddenLine: 3,
+    },
+    {
+      label: "a heading with the suffix in another letter case inside a closed block",
+      notes: `## S (newest first)\n${TARGET}\`\`\`md\n## Sample (Newest First)\n\`\`\`\n${NEXT}`,
+      hiddenLine: 3,
+    },
+    {
+      // With one fence missing, a block that looks closed can hold a section.
+      label: "a heading inside a closed block while a later block is not closed",
+      notes: `## S (newest first)\n${TARGET}\`\`\`md\n## Sample\n\`\`\`\n\n## Later (newest first)\n${NEXT}\`\`\`\ncode\n`,
+      hiddenLine: 3,
+    },
+    {
+      label: "a heading below a block that is not closed, as the section's second entry",
+      notes: `## S (newest first)\n${NEXT}${TARGET}\`\`\`\ncode\n\n## Tax\nkept\n`,
+      hiddenLine: 5,
+    },
+    {
+      label: "a heading inside a closed block while a block above the entry is not closed",
+      notes: `## A (newest first)\n- **2026-02-01**: Above\n\`\`\`\ncode\n\n\`\`\`js\nx\n\`\`\`\n\n## S (newest first)\n${TARGET}\`\`\`md\n## Sample\n\`\`\`\n${NEXT}`,
+      hiddenLine: 3,
+    },
+  ])("refuses when it holds $label, on a repeat too", async ({ notes, hiddenLine }) => {
+    const { vaultPath, readNotes } = await createNotesVault(notes)
+    const refusal = new Error(
+      `nothing was deleted: code or a comment in the entry holds another entry or section, at line ${hiddenLine} of the entry`,
+    )
+
+    await expect(deleteTarget(vaultPath)).rejects.toThrow(refusal)
+    await expect(deleteTarget(vaultPath)).rejects.toThrow(refusal)
+    expect(await readNotes()).toBe(notes)
+  })
+
+  it("gives the hidden section's line, not the file's shrink, when the entry is most of the file", async () => {
+    const longSection = `## Later (newest first)\n- **2025-01-01**: ${"x".repeat(1400)}\n`
+    const notes = `## S (newest first)\n${TARGET}\`\`\`\ncode\n\n${longSection}`
+    const { vaultPath, readNotes } = await createNotesVault(notes)
+
+    await expect(deleteTarget(vaultPath)).rejects.toThrow(
+      new Error(
+        "nothing was deleted: code or a comment in the entry holds another entry or section, at line 5 of the entry",
+      ),
+    )
+    expect(await readNotes()).toBe(notes)
+  })
+
+  it("deletes the entry and keeps the section below once the block is closed where its code ends", async () => {
+    const { vaultPath, readNotes } = await createNotesVault(
+      `## S (newest first)\n${TARGET}\`\`\`\ncode\n\`\`\`\n\n## Tax\nkept\n`,
+    )
+
+    await deleteTarget(vaultPath)
+
+    expect(await readNotes()).toBe("## S (newest first)\n\n## Tax\nkept\n")
+  })
+
+  it.each([
+    {
+      label: "a block that is not closed at the end of the file",
+      notes: `## S (newest first)\n${NEXT}${TARGET}\`\`\`\ncode\n`,
+      remaining: `## S (newest first)\n${NEXT}`,
+    },
+    {
+      label: "a shell sample with a # comment that is not closed at the end of the file",
+      notes: `## S (newest first)\n${NEXT}${TARGET}\`\`\`sh\n# install\nnpm ci\n`,
+      remaining: `## S (newest first)\n${NEXT}`,
+    },
+    {
+      label: "a shell sample with comments",
+      notes: `## S (newest first)\n${TARGET}\`\`\`sh\n# install\n## tools\nnpm ci\n\`\`\`\n${NEXT}`,
+      remaining: `## S (newest first)\n${NEXT}`,
+    },
+    {
+      label: "a sample properties block",
+      notes: `## S (newest first)\n${TARGET}\`\`\`yaml\n---\ntitle: x\n---\n\`\`\`\n${NEXT}`,
+      remaining: `## S (newest first)\n${NEXT}`,
+    },
+    {
+      // The closing fence is the file's last line, with no line break below it.
+      label: "a Markdown sample that ends the file",
+      notes: `## S (newest first)\n${NEXT}${TARGET}\`\`\`md\n## Sample\n\`\`\``,
+      remaining: `## S (newest first)\n${NEXT}`,
+    },
+    {
+      // Read alone, "a" above "-" would look like an underlined heading.
+      label: "a formula with a lone minus sign",
+      notes: `## S (newest first)\n${TARGET}$$\na\n-\nb\n$$\n${NEXT}`,
+      remaining: `## S (newest first)\n${NEXT}`,
+    },
+    {
+      label: "a comment with no entry or section in it",
+      notes: `## S (newest first)\n${TARGET}%%\nprivate\n%%\n${NEXT}`,
+      remaining: `## S (newest first)\n${NEXT}`,
+    },
+    {
+      label: "a comment below it that holds a section and ends the file",
+      notes: `## S (newest first)\n${TARGET}\n%%\n## Hidden (newest first)\n%%\n`,
+      remaining: "## S (newest first)\n\n%%\n## Hidden (newest first)\n%%\n",
+    },
+  ])("deletes an entry with $label", async ({ notes, remaining }) => {
+    const { vaultPath, readNotes } = await createNotesVault(notes)
+
+    await deleteTarget(vaultPath)
+
+    expect(await readNotes()).toBe(remaining)
   })
 })
 

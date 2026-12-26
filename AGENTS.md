@@ -56,7 +56,7 @@ scripts/ # Dev and ops helpers in TypeScript (not shipped in Docker); most open 
   deployment-env.ts # Loads ~/.config/vault-cortex/.env; shell variables override its values
   instance-env.ts # Derives PUBLIC_URL for manual deploys (npm run lightsail:up) the same way sst.config.ts and deploy.yml do, or the Lambda authorizer rejects tokens
   tool-surface-capture.ts # Boots one server per settings combination for the tool-surface snapshot test, size report, and LobeHub manifest; an on/off setting that gates tools goes in its SURFACE_AXES
-  obsidian-tag-oracle.ts, generate-body-tag-vectors.ts, compare-body-tags-random.ts # Check body tags, stored links and the %% comment rule against Obsidian's own parser (see CONTRIBUTING.md → Upgrading remark-parse)
+  obsidian-tag-oracle.ts, generate-body-tag-vectors.ts, compare-body-tags-random.ts # Check body tags, stored links, the %% comment rule and the heading rules against Obsidian's own parser (see CONTRIBUTING.md → Upgrading remark-parse)
 cli/src/ # npx vault-cortex CLI, run on the host: bin (entry) → main (wiring) → program (Commander); layers under "CLI layering"
   adapters/ # The outside world: docker, health, host-port, prompts, env-file, compose-file, vault, token, obsidian-api, vault-key
   rules/ # Decisions and text, no I/O: env-values, env-edits, member-secrets, compose-env-form, ports, bind-address, install-folder, install-list, optional-settings, vault-cortex-image, health-wait, messages, member-messages, env-templates, node-version
@@ -80,10 +80,10 @@ src/
       pdf-extractor.ts, pdf-extraction-child.ts, pdf-extraction-requests.ts, pdf-extraction-protocol.ts, pdf-page-images.ts # One shared child parses PDFs and images: PDF text reads, raw page images, image fits and deferred indexing
     http/ # HTTP code any route or entry point can use: client-ip, keep-alive; middleware/ error-handler, security-headers, allow-methods, forbid-caching; utils/ header-as-string, is-other-site-request
     mcp-core/ # MCP protocol surface: mcp-routes (the guards and the choice of handler), session-handler (the 2025 protocol's sessions), sessionless-handler (protocol 2026-07-28), mcp-server-factory (each client's server), server-metadata (the instructions and description every client gets), tool-registry, tool-definitions, prompt-definitions
-      tools/ # One <domain>-tools module per data-layer domain (vault-crud, search, task, memory, daily-note, asset), plus tool-helpers (registration plumbing and per-call result text) and tool-description-text (text two or more descriptions share)
+      tools/ # One <domain>-tools module per data-layer domain (vault-crud, search, task, memory, daily-note, asset), plus tool-helpers (registration plumbing and per-call result text) and tool-description-text (text two or more tool groups share)
       prompts/ # One <name>-prompt module per prompt (vault-orientation, memory-review, daily-review), plus prompt-helpers
       utils/ # Supporting files for the modules above: describe-mcp-request (a request's log fields, for both handlers), tool-availability, coded-error-remedy, write-result-text
-    search/ # SQLite FTS5, hybrid search, file watching, embedding: search-index, search-row-text (a file's search row and deep parts), pdf-later-pages, search-queries, fts-query, hybrid-search, memory-recall, search-helpers, rrf, embedder, reranker, model-loader, search-models, chunker, file-watcher, body-tag-parser + body-tag-worker
+    search/ # SQLite FTS5, hybrid search, file watching, embedding: search-index, search-row-text (a file's search row and deep parts), pdf-later-pages, search-queries, task-queries, tag-queries, task-tag-texts (the stored text of tasks and tags, and their ranking), fts-query, hybrid-search, search-retrieval (a hybrid search's database reads) + search-statements, search-retrieval-host + search-retrieval-worker, memory-recall, search-helpers, rrf, embedder, reranker, model-loader, search-models, chunker, file-watcher, body-tag-parser + body-tag-worker
     oauth/ # OAuth 2.1: oauth-provider, the route modules and the endpoint handlers; apps/ holds who is asking, sign-ins/ a sign-in from request to tokens, db/ the SQL stores, pages/ the pages a person sees, middleware/ the error handler, utils/ the guarded download, the public-address check and the errors
     setup/ # Setup mode (browser sign-in to Obsidian Sync while the :remote image has no working token): setup-server (entry), setup-routes, sync-token-store; clients/obsidian-api, pages/setup-page, utils/vault-key
     uploads/ # Upload links: upload-links, upload-routes
@@ -114,6 +114,9 @@ A module's folder is decided by **what it depends on**, not just its topic:
       or `advanceLineState`.
     - Code that reads links calls `classifyLines`, which tracks fences only,
       because Obsidian also stores links inside comments.
+    - `advanceLineState` does not track `$$` math blocks, because a stray `$$`
+      would then hide every heading and task below it. `headings.ts` finds
+      formulas itself (`findFormulaSignLines`).
     - Body tags (`obsidian-remark-parser.ts`) and embedding text
       (`plaintext.ts`) are not line walks and find comments on their own.
   - **PDF engine exception:** `pdf-engine.ts` is the one module in this folder
@@ -161,9 +164,9 @@ A module's folder is decided by **what it depends on**, not just its topic:
     helpers for result text built per call. The text after a write (its
     confirmation, then any advisories) is built with
     `utils/write-result-text.ts`, because `PUT /upload` returns it too.
-    `tool-description-text.ts` holds text that two or more descriptions state
-    word for word, and the `describe*` builders for description text that
-    depends on the config or the enabled set.
+    `tool-description-text.ts` holds description text that two or more tool
+    groups state in the same words; text only one group states stays in that
+    group's module.
   - **Tool handlers stay thin**: schema, wire mapping (snake_case ↔ camelCase),
     one data-layer call, and content-block/JSON formatting. Multi-step
     composition — filtering, counting, pagination, dispatching across parsers
@@ -396,7 +399,7 @@ All data-layer functions take named params and a **required** logger:
 ```typescript
 vaultFs.readNote({ vaultPath, path }, reqLogger)
 memoryStore.getMemory({ vaultPath, file, section }, reqLogger)
-search.fullTextSearch({ query, filters }, reqLogger) // search: the SearchIndex on ToolRegistrationContext
+search.hybridSearch({ query, filters }, reqLogger) // search: the SearchIndex on ToolRegistrationContext
 ```
 
 **Log levels:**
@@ -488,7 +491,7 @@ satisfy it.
 
 - No `function` declarations, and `type` over `interface`.
 - No `any` or `!` non-null assertions, and no `as` casts other than
-  `as const`. In tests, a cast is only a warning.
+  `as const`.
 - No nested ternaries, and no `else` after `return`.
 - No single-character identifiers (lint allows `i`, `a`/`b`, `k`, `_`).
 - No empty `catch {}` blocks (lint does not flag `.catch(() => {})`).
@@ -661,8 +664,8 @@ The rest are the author's responsibility at write time.
 
 - No `as` or `!` (`as const` exempt); runtime guards or type-guard
   functions instead. When a library returns `T | null` and the null case
-  is unreachable (`DateTime.now().toISO()`), throw on null, never
-  `?? ""` or another sentinel.
+  is unreachable (`DateTime.fromJSDate(date).toISODate()` on a `Date` known
+  to be valid), throw on null, never `?? ""` or another sentinel.
 - Truthy/falsy checks over explicit comparisons (`if (!taskLine)`),
   unless `0`, `""` or `false` are legitimate values. Optional chaining
   and nullish coalescing flatten guards (`heading?.text ?? "(none)"`).
@@ -806,15 +809,21 @@ the description and each parameter's Zod `.describe()` text.
   goes under `Behavior:`, not `Errors:`. Include `Obsidian syntax:` on
   write tools.
 - **`Errors:` lists only failures a client can receive, each proven end
-  to end.** A message appears only when a schema-valid call over the
+  to end.** A failure is listed only when a schema-valid call over the
   real transport returns it and a test in
-  `server-error-contracts.test.ts` makes that call; a message the input
-  schema rejects first is not listed, and a quoted message is the exact
-  text the server sends.
-- **Errors sharing a remedy share one bullet.** The bullet lists only the
-  messages that tool can raise (`"absolute path blocked"`,
-  `"path traversal blocked"`, `"hidden path blocked"`), then the remedy they
-  share. Every bullet still keeps a remedy.
+  `server-error-contracts.test.ts` makes that call; one the input
+  schema rejects first is not listed.
+- **An `Errors:` bullet opens with a short label, never a quoted message.**
+  The label uses the message's own words, with parameters under their wire
+  names (`block_id`, not `blockId`). It leaves out the parts that vary, such
+  as the path the message quotes, and takes a placeholder (`N`, `<format>`)
+  only where it makes no sense without one. After the dash comes only what
+  the label does not say.
+  - Wrong: `- "note not found" — path does not exist; verify path with vault_list_notes`
+  - Right: `- note not found — verify path with vault_list_notes`
+- **Errors sharing a remedy share one bullet.** Its label joins only the
+  failures the tool can raise (`absolute, traversal or hidden path blocked`).
+  Every bullet still keeps a remedy.
 - **Split parameter facts between `.describe()` and the tool
   description.** The calling model receives `.describe()` inside the
   input schema, so the description earns its space (and its grader
@@ -1344,13 +1353,17 @@ or merging such a PR, read
 [CONTRIBUTING.md → Upgrading pinned dependencies](./CONTRIBUTING.md#upgrading-pinned-dependencies)
 and run that package's re-verification first.
 
-On any edit of `src/vault-mcp/obsidian-markdown/obsidian-remark-parser.ts`,
-`body-tags.ts`, `remark-ports/`, the markdown link grammar and destination
-encoder in `links.ts`, or the `%%` comment rule in `lines.ts`, not only an
-upgrade: NEVER open, read or copy Obsidian's app code (`worker.js`, `app.js`).
-Obsidian is proprietary and this repo is MIT, so that code is written from
+NEVER open, read or copy Obsidian's app code (`worker.js`, `app.js`) on any
+edit, not only an upgrade, of this code in `src/vault-mcp/obsidian-markdown/`:
+
+- `obsidian-remark-parser.ts`, `body-tags.ts` and `remark-ports/`
+- the markdown link grammar and destination encoder in `links.ts`
+- the `%%` comment and `$$` rules in `lines.ts`
+- the setext and formula rules in `headings.ts`
+
+Obsidian is proprietary and this repo is MIT, so the code above is written from
 Obsidian's observed behaviour only. The only permitted contact is running
-`worker.js` as a black box and reading its answers, as the body-tag scripts in
+`worker.js` as a black box and reading its answers, as the scripts in
 CONTRIBUTING.md's "Upgrading remark-parse" do.
 
 ## Operational docs

@@ -72,6 +72,7 @@ import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
 import { describeError } from "../../utils/describe-error.js"
 import { lstatOrNull, readFileOrNull, statOrNull } from "../../utils/fs.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
+import { toComposedUnicode } from "../../utils/to-composed-unicode.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import type { Logger } from "../../logger.js"
 
@@ -148,15 +149,13 @@ const classifyLinkForm = (params: {
 }): LinkForm => {
   const { rawTarget, sourcePath, resolvedTarget } = params
 
-  // Links resolve whatever their letter case, so the form is read with case
-  // folded, final sigma included: [[folder/real]] for Folder/Real.md is a
-  // path-form link, and its rewrite keeps the folder. All three folds share
-  // lowercaseLinkName, because a capital Σ lowercases to ς before "/" and to σ
-  // before ".md". For an asset link, the fold covers more letters than the
-  // asset resolver does. That can only read a bare-name link as a path form,
-  // which costs a longer rewrite, never a broken one.
-  const foldedTarget = links.lowercaseLinkName(rawTarget)
-  const foldedResolvedTarget = links.lowercaseLinkName(resolvedTarget)
+  // Links resolve whatever their letter case and however their accents are
+  // spelled, so the form is read with letter case, accents and final sigma folded:
+  // [[folder/real]] for Folder/Real.md is a path-form link, and its rewrite
+  // keeps the folder. All three folds share foldLinkText, because a
+  // capital Σ lowercases to ς before "/" and to σ before ".md".
+  const foldedTarget = links.foldLinkText(rawTarget)
+  const foldedResolvedTarget = links.foldLinkText(resolvedTarget)
 
   // The resolved path carries the file's real extension — ".md" for notes,
   // the asset's own otherwise — so one rule covers both kinds (a stem-form
@@ -170,7 +169,7 @@ const classifyLinkForm = (params: {
 
   if (targetWithExtension === foldedResolvedTarget) return "absolute"
 
-  const foldedSourceFolder = links.lowercaseLinkName(posix.dirname(sourcePath))
+  const foldedSourceFolder = links.foldLinkText(posix.dirname(sourcePath))
 
   if (posix.join(foldedSourceFolder, targetWithExtension) === foldedResolvedTarget) {
     return "relative"
@@ -262,11 +261,12 @@ const buildReplacementTarget = (params: {
  *  own letter case, so the rename leaves it as it is. The link's written
  *  segments, with the new extension appended when the link omits one and with
  *  `./` and `../` resolved against the source's folder, must equal the tail
- *  of the new path byte for byte: `photo.png` and `../Assets/photo.png` (from
- *  `Folder/Source.md`) match `Assets/photo.png`; `Photo.PNG` and
- *  `assets/photo.png` do not. This is the file counterpart of the exact-case
- *  note check in links.resolveInExactCase; the asset resolver has no exact
- *  pass, because its suffix tiers fold letter case. */
+ *  of the new path once both have their accents composed: `photo.png` and
+ *  `../Assets/photo.png` (from `Folder/Source.md`) match `Assets/photo.png`;
+ *  `Photo.PNG` and `assets/photo.png` do not. This is the file counterpart of
+ *  the exact-case note check in links.resolveInExactCase. The asset resolver
+ *  cannot answer it, because its suffix tiers fold letter case even in the
+ *  exact pass. */
 const linkWritesFileNameExactly = (params: {
   rawTarget: string
   newTargetPath: string
@@ -274,16 +274,18 @@ const linkWritesFileNameExactly = (params: {
 }): boolean => {
   const { rawTarget, newTargetPath, sourcePath } = params
   const extension = posix.extname(newTargetPath)
-  // The extension is detected in any letter case, so a link that writes it in
-  // another case (`photo.PNG`) gains no second extension. The byte comparison
+  // The extension is detected in any letter case and accent form, so a link
+  // that writes it in another case (`photo.PNG`) gains no second extension. The comparison
   // below then refuses it for its letter case.
-  const carriesExtension = rawTarget.toLowerCase().endsWith(extension.toLowerCase())
+  const carriesExtension = links.foldLinkText(rawTarget).endsWith(links.foldLinkText(extension))
   const writtenPath = carriesExtension ? rawTarget : `${rawTarget}${extension}`
   const isRelativeSyntax = writtenPath.startsWith("./") || writtenPath.startsWith("../")
   const writtenSegments = isRelativeSyntax
     ? posix.join(posix.dirname(sourcePath), writtenPath)
     : writtenPath
-  return newTargetPath === writtenSegments || newTargetPath.endsWith(`/${writtenSegments}`)
+  const composedNewPath = toComposedUnicode(newTargetPath)
+  const composedSegments = toComposedUnicode(writtenSegments)
+  return composedNewPath === composedSegments || composedNewPath.endsWith(`/${composedSegments}`)
 }
 
 /** Returns the replacement target for one link, or null to leave it unchanged.
@@ -316,17 +318,10 @@ const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): stri
 
   // Resolves against the post-move vault from the source's new location —
   // shared by the "already resolves" check and the candidate verifier.
+  // A note wins over a file here as in the index. For a link to `B.png`, a
+  // bare `B` that also names a note `Z/B.md` therefore does not count as
+  // reaching the file.
   const resolveFromNewSource = (candidate: string): string | null => {
-    if (targetKind === "note") {
-      return links.resolve({
-        target: candidate,
-        allPaths: context.allNotePathsAfter,
-        sourcePath: context.newSourcePath,
-      })
-    }
-    // A note wins over a file here as in the index, so a candidate such as a
-    // bare `B` that also names a note `Z/B.md` does not count as reaching the
-    // file.
     const resolvedAfterMove = links.resolveNoteOrAsset({
       target: candidate,
       allPaths: context.allNotePathsAfter,
@@ -366,7 +361,7 @@ const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): stri
   //   target, which buildReplacementTarget writes with the extension.
   const grammarWritesExtension = targetKind === "asset" || grammar === "markdown"
   const carriesResolvedExtension =
-    originalExtension.toLowerCase() === posix.extname(resolvedBefore).toLowerCase()
+    links.foldLinkText(originalExtension) === links.foldLinkText(posix.extname(resolvedBefore))
   const keepExtension = grammarWritesExtension && carriesResolvedExtension
 
   // A markdown link that starts with "./" or "../" keeps a relative start.
@@ -775,7 +770,7 @@ const readGuardedStoredPaths = async (params: {
 /** The refusal for a spelling that opens an entry stored under another name:
  *  a character the filesystem ignores in names, a trailing dot a mount drops,
  *  or, for a destination folder, letter case as well. The message takes a
- *  filesystem error's form, which the path tools' "another filesystem error"
+ *  filesystem error's form, which the path tools' "filesystem error code"
  *  entry covers. */
 const storedUnderAnotherNameMessage = (params: { path: string; storedPath: string }): string => {
   return `ENOENT: "${params.path}" is stored as "${params.storedPath}"; use the spelling a listing returns`
@@ -1067,23 +1062,23 @@ const extractLinks = (params: {
   return { linkTargets: links.extractAll(parsed.content, frontmatter), fileCardPaths: [] }
 }
 
-/** Every lowercased spelling that a link writing `linkableName` (one of
+/** Every folded spelling that a link writing `linkableName` (one of
  *  listLinkableNames's names) can take in a note's or Canvas's text, for a
  *  substring pre-filter before the full parse. A link that percent-encodes,
  *  escapes or references the name's characters holds the plain name in the
  *  decoded view someSearchableViewHolds tries, except an embed with a
  *  malformed escape, which Obsidian stores with its percent text undecoded. */
-const listLowercaseNameSpellings = (linkableName: string): string[] => {
-  // Pre-filter names are lowercased so a case-mismatched link is never
-  // skipped before the resolver runs. The fold matches a note's stem to a
-  // link that writes the name before ".md", where a capital sigma ending the
-  // name lowercases to σ rather than ς.
-  const lowercaseName = links.lowercaseLinkName(linkableName)
+const listFoldedNameSpellings = (linkableName: string): string[] => {
+  // Pre-filter names are folded so a link in another letter case or accent
+  // spelling is never skipped before the resolver runs. The sigma fold
+  // matches a note's stem to a link that writes the name before ".md", where a
+  // capital sigma ending the name lowercases to σ rather than ς.
+  const foldedName = links.foldLinkText(linkableName)
   // A Canvas stores its links inside JSON strings, which escape `"` and `\`.
   // JSON.stringify applies that escaping; the slice drops the quotes it adds
   // around the string.
   const jsonEscapedName = JSON.stringify(linkableName).slice(1, -1)
-  const lowercaseJsonEscapedName = links.lowercaseLinkName(jsonEscapedName)
+  const foldedJsonEscapedName = links.foldLinkText(jsonEscapedName)
   // Some JSON writers (Python's json.dump by default) escape each non-ASCII
   // UTF-16 unit, writing "Café" as "Caf\u00e9" and an emoji as two escapes;
   // the regex has no u flag, so it matches those units one at a time. Escape
@@ -1096,7 +1091,7 @@ const listLowercaseNameSpellings = (linkableName: string): string[] => {
     })
     .toLowerCase()
 
-  return [lowercaseName, lowercaseJsonEscapedName, lowercaseAsciiEscapedName]
+  return [foldedName, foldedJsonEscapedName, lowercaseAsciiEscapedName]
 }
 
 /** An escape in a JSON string that a link's target can hold: an escaped quote
@@ -1146,7 +1141,7 @@ const someSearchableViewHolds = (params: {
 }
 
 /** The names a link to the moved path can write, before the pre-filter
- *  lowercases them: a note's stem; a file's full name and its stem, since
+ *  folds them: a note's stem; a file's full name and its stem, since
  *  `![[photo.png]]` and `[[photo]]` both reach `photo.png`. */
 const listLinkableNames = (params: { targetPath: string; movedKind: MovedKind }): string[] => {
   const fileName = posix.basename(params.targetPath)
@@ -1173,13 +1168,10 @@ const discoverBacklinksFromFilesystem = async (
   },
   logger: Logger,
 ): Promise<string[]> => {
-  const lowercaseNameSpellings = listLinkableNames(params).flatMap(listLowercaseNameSpellings)
-  // A view's final sigmas matter only to a spelling holding a sigma, so a
-  // move of any other name lowercases each view without the fold.
-  const foldsSigma = lowercaseNameSpellings.some((spelling) => spelling.includes("σ"))
+  const foldedNameSpellings = listLinkableNames(params).flatMap(listFoldedNameSpellings)
   const holdsNameSpelling = (view: string): boolean => {
-    const lowercaseView = foldsSigma ? links.lowercaseLinkName(view) : view.toLowerCase()
-    return lowercaseNameSpellings.some((spelling) => lowercaseView.includes(spelling))
+    const foldedView = links.foldLinkText(view)
+    return foldedNameSpellings.some((spelling) => foldedView.includes(spelling))
   }
 
   const candidatePaths = [...params.allNotePaths, ...params.allAssetPaths.filter(isCanvasPath)]

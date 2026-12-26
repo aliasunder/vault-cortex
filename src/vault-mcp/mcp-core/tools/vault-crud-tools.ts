@@ -24,38 +24,60 @@ import {
   toolInputErrorResult,
 } from "./tool-helpers.js"
 import {
-  BLANK_LINES_NEVER_DOUBLE_CLAUSE,
   CONCURRENT_WRITE_RETRY_ERROR_ENTRY,
   CONTENT_CONTROL_CHARACTER_ERROR_ENTRY,
-  EDIT_SAVE_RULES_SENTENCE,
   FILESYSTEM_ERROR_ENTRY,
   FOLDER_LETTER_CASE_ERROR_ENTRY,
   GLOB_TIMEOUT_ERROR_ENTRY,
   HEADING_LIST_CAP_CLAUSE,
   LISTING_FILESYSTEM_ERROR_ENTRY,
-  NOTE_END_BLANK_LINES_SENTENCE,
   RETRY_REREAD_CLAUSE,
-  WHITESPACE_ONLY_LINE_CLAUSE,
   describeDailyNotesConfigErrorEntry,
   describeLetterCaseSyncErrorEntry,
   describeProtectedPaths,
+  TRASH_COLLISION_ERROR_ENTRY,
+  MOVE_INDEX_ERROR_ENTRY,
+  PRUNE_KEEPS_FOLDER_SENTENCE,
+  PRUNE_BEST_EFFORT_SENTENCE,
+  SAME_PATH_MOVE_ERROR_ENTRY,
+  TRASH_CONFIG_ERROR_ENTRY,
   formatServedSentencesLine,
   NOTE_EXTENSION_ERROR_ENTRY,
   OPENING_BLOCK_ERROR_ENTRY,
   PATH_SAFETY_ERROR_ENTRY,
 } from "./tool-description-text.js"
 
+/** The save rules every body-editing tool opens with. A properties-block
+ *  CRLF that follows a raw CR is kept as it is, so the sentence covers the
+ *  body only. */
+const EDIT_SAVE_RULES_SENTENCE =
+  "Properties are kept as written, and body line breaks are saved as LF."
+
+/** How the patcher closes the gap a deleted line leaves. No full stop: a
+ *  text edit that empties a line keeps that line, so vault_replace_in_note
+ *  adds "and by at least one", while a whole-line delete does not. */
+const BLANK_LINES_NEVER_DOUBLE_CLAUSE =
+  "blank lines never double: the text above and below ends up separated by the wider of the two runs of empty lines that stood there"
+
+/** The same rule at the note's end, where no text follows the gap. */
+const NOTE_END_BLANK_LINES_SENTENCE =
+  'At the note\'s end, where no text follows, the run of empty lines above is kept one line shorter ("A\\n\\nB\\n" without "B" → "A\\n").'
+
+/** What counts as an empty line for the blank-line rules. */
+const WHITESPACE_ONLY_LINE_CLAUSE =
+  "line holding only spaces or tabs counts as text, not as an empty line"
+
 // Errors entries that two or more of this module's tools share word for word.
-const HEADING_NOT_FOUND_ERROR_ENTRY = `- "heading not found" — the message lists the available headings; ${HEADING_LIST_CAP_CLAUSE}`
+const HEADING_NOT_FOUND_ERROR_ENTRY = `- heading not found — the message lists the available headings; ${HEADING_LIST_CAP_CLAUSE}`
 const EMPTY_HEADING_ERROR_ENTRY =
-  '- "heading cannot be empty" — heading is whitespace only; pass the heading\'s text'
+  "- heading cannot be empty — it is whitespace only; pass the heading's text"
 const AMBIGUOUS_SPAN_ANCHOR_ERROR_ENTRY =
-  '- "ambiguous start anchor …" / "ambiguous end anchor …" — the anchor matches multiple lines; use a longer fragment or set first_match: true'
+  "- ambiguous start or end anchor — use a longer fragment or set first_match: true"
 
 /** The Errors entry of a tool whose write lock refused the call, when the caller
  *  re-reads the note before retrying because the other write may have changed it. */
 const CONCURRENT_WRITE_REREAD_ERROR_ENTRY =
-  '- "concurrent write in progress" — a write to this note is in flight; re-read it and retry'
+  "- concurrent write in progress — re-read the note and retry"
 
 /** Advisory sentence for a no-heading prepend that nested pre-existing content
  *  inside the heading it inserted. Names the remedy as a vault_patch_note
@@ -78,6 +100,11 @@ const describeDisplacedLeadingContent = ({
   }
   return `${nestedSentence} To add a section above the first heading without pulling existing content into it, use operation "insert_before" with heading "${firstHeading.text}" (H${firstHeading.level}).`
 }
+
+/** Added to the reply of an append whose content is partly read as code. It names
+ *  the fence's indent for the reason INSIDE_CODE_BLOCK_ERROR_ENTRY gives. */
+const APPEND_READ_AS_CODE_ADVISORY =
+  "Part of the content is read as code, so no tool reads a heading or task there. If that is not intended, a code block above it is missing its closing fence: add the fence where that block's code ends, indented like the opening one."
 
 /** The properties vault_write_note gives a note it creates: the name of the
  *  member behind the call under AUTHOR_PROPERTY, when both are set. */
@@ -113,22 +140,14 @@ export const registerVaultCrudTools = ({
   search,
   config,
   approvedBy,
-  // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
 }: ToolRegistrationContext): void => {
   // The read, edit, and delete tools' not-found remedies name vault_list_notes or
   // vault_read_note only while that tool is served; otherwise they fall back to a
-  // check that needs no tool. Each remedy keeps its own tools' wording, so the
-  // three note-not-found remedies differ by a word or two.
+  // check that needs no tool.
   const listNotesEnabled = isToolEnabled("vault_list_notes")
-  const noteNotFoundCheckRemedy = listNotesEnabled
-    ? "check vault_list_notes for valid paths"
-    : "check its spelling and letter case"
-  const noteNotFoundVerifyRemedy = listNotesEnabled
+  const noteNotFoundRemedy = listNotesEnabled
     ? "verify path with vault_list_notes"
     : "check the path's spelling and letter case"
-  const readNoteNotFoundRemedy = listNotesEnabled
-    ? "verify it with vault_list_notes"
-    : "check its spelling and letter case"
   const readNoteEnabled = isToolEnabled("vault_read_note")
   const textNotFoundRemedy = readNoteEnabled
     ? "verify exact text with vault_read_note"
@@ -138,9 +157,8 @@ export const registerVaultCrudTools = ({
     : "check the fragment's letter case and spacing"
 
   // Errors entries built from those remedies that two or more tools share word for word.
-  const noteNotFoundCheckErrorEntry = `- "note not found" — path does not exist; ${noteNotFoundCheckRemedy}`
-  const noteNotFoundVerifyErrorEntry = `- "note not found" — ${noteNotFoundVerifyRemedy}`
-  const spanAnchorNotFoundErrorEntry = `- "start anchor not found" / "end anchor not found" — no body line holds the fragment; ${anchorNotFoundRemedy}`
+  const noteNotFoundErrorEntry = `- note not found — ${noteNotFoundRemedy}`
+  const spanAnchorNotFoundErrorEntry = `- start or end anchor not found — ${anchorNotFoundRemedy}`
 
   const protectedPathsText = describeProtectedPaths({ config, whenToolEnabledText })
   const dailyNotesConfigErrorEntry = describeDailyNotesConfigErrorEntry(config)
@@ -185,28 +203,30 @@ export const registerVaultCrudTools = ({
 
 Example: vault_read_note({ path: "Projects/vault-cortex.md" })
 Example: vault_read_note({ path: "TASKS.md", outline: true })
+Example: vault_read_note({ path: "Journal.md", outline: true, heading_depth: 3, heading_prefix: "Week" }) — headings at levels 1 to 3 that start with "Week"
 Example: vault_read_note({ path: "TASKS.md", heading: "Active" })
 Example: vault_read_note({ path: "TASKS.md", heading: "Done", start_line: 1, limit: 20 })
 
-When to use: You know the exact path and need a specific note's content. For a large note (a long Kanban board or doc), use outline: true to see its headings and any text sitting above them, then heading: "..." to read just the one section you need. For a note or section too long for one response, page it with start_line and limit to read a window at a time. To check a note's or section's line count, request start_line: 1 with limit: 1 — one line plus the total.${readNoteAlternativesLine}
+When to use: You know the exact path and need a specific note's content. For a large note (a long Kanban board or doc), use outline: true to see its headings and any text sitting above them (add heading_depth: 2 for its top sections only), then heading: "..." to read just the one section you need. For a note or section too long for one response, page it with start_line and limit to read a window at a time. To check a note's or section's line count, request start_line: 1 with limit: 1 — one line plus the total.${readNoteAlternativesLine}
 
 Behavior: a section spans from its heading to the next heading with the same or a smaller level number (or EOF), so it includes its child headings. Empty headings ("##" with no text) act as boundaries but cannot be targeted; read the parent section or the full note${whenToolEnabledText("vault_replace_in_note", ", and edit them via vault_replace_in_note")}.
 
 Errors:
-- "note not found" — no note exists at this path; ${readNoteNotFoundRemedy}
+${noteNotFoundErrorEntry}
 ${HEADING_NOT_FOUND_ERROR_ENTRY}
-- "ambiguous heading" — multiple headings match; use heading_level to disambiguate, or read the full note (omit heading) when headings share the same level
-- "outline, heading, and properties_only are mutually exclusive — set at most one"
-- "heading_level requires a heading" — pass heading with it
+- ambiguous heading — use heading_level to disambiguate, or read the full note (omit heading) when headings share the same level
+- outline, heading and properties_only are mutually exclusive — set at most one
+- heading_level requires a heading — pass heading with it, or send heading_depth instead to limit an outline
+- heading_depth and heading_prefix require outline — pass outline: true with them
 ${EMPTY_HEADING_ERROR_ENTRY}
-- "line paging is not available in outline mode" / "… properties_only mode" — start_line and limit page only a full read or a heading section
-- "start line past the end" — the message states the line count; resend a start_line within it
-- 'path must end in ".md"' — add the extension to a note's path${whenToolEnabledText("vault_read_file", "; read other files (images, .canvas, data files) with vault_read_file")}
+- line paging is not available in outline or properties_only mode — start_line and limit page only a full read or a heading section
+- start line past the end — the message states the line count; resend a start_line within it
+- path must end in .md — add the extension to a note's path${whenToolEnabledText("vault_read_file", "; read other files (images, .canvas, data files) with vault_read_file")}
 ${PATH_SAFETY_ERROR_ENTRY}
-- "properties block is not valid YAML …" — only properties_only raises it; a full read, outline and heading still work; the error says how to repair it
+- properties block is not valid YAML — only properties_only raises it; a full read, outline and heading still work; the error says how to repair it
 ${FILESYSTEM_ERROR_ENTRY}
 
-Returns: Raw markdown string (default); JSON object of properties, {} when the note has none (properties_only); JSON outline object, shaped as the outline parameter describes (outline); raw markdown of the section, heading line included (heading). When start_line or limit is given, the result is preceded by a window-metadata text block ("path — lines 1–20 of 250 (continue with start_line: 21)"). Unpaged full reads return the file's exact bytes; heading sections and paged reads use LF line endings. In the outline, bytes at the root is the whole file's size, modified its modification time (ISO 8601), and each heading's bytes the size of the text heading mode returns for that section; an empty heading appears with text: "".`,
+Returns: Raw markdown string (default); JSON object of properties, {} when the note has none (properties_only); JSON outline object, shaped as the outline parameter describes (outline); raw markdown of the section, heading line included (heading). When start_line or limit is given, the result is preceded by a window-metadata text block ("path — lines 1–20 of 250 (continue with start_line: 21)"). Unpaged full reads return the file's exact bytes; heading sections and paged reads use LF line endings. In the outline, bytes at the root is the whole file's size, modified its modification time (ISO 8601), and each heading's bytes the size of the text heading mode returns for that section; an empty heading appears with text: "". max_heading_level is the whole note's deepest level; headings_omitted counts the headings that heading_depth and heading_prefix left out.`,
       inputSchema: {
         path: z
           .string()
@@ -222,7 +242,7 @@ Returns: Raw markdown string (default); JSON object of properties, {} when the n
           .boolean()
           .optional()
           .describe(
-            "If true, returns { bytes, modified, leading_callout?, leading_content?, headings } as JSON instead of body content. headings: [{ level, text, bytes }]; leading_callout: { type, title, body } when the note has a top-of-file callout; leading_content: the rest of the body text above the first heading (callout lines excluded) when the note has any.",
+            "If true, returns { bytes, modified, leading_callout?, leading_content?, max_heading_level?, headings_omitted?, headings } as JSON instead of body content. headings: [{ level, text, bytes }]; leading_callout: { type, title, body } when the note has a top-of-file callout; leading_content: the rest of the body text above the first heading (callout lines excluded) when the note has any.",
           ),
         heading: z
           .string()
@@ -237,6 +257,20 @@ Returns: Raw markdown string (default); JSON object of properties, {} when the n
           .optional()
           .describe(
             "Heading level (1-6) for disambiguation when multiple headings share the same text",
+          ),
+        heading_depth: z
+          .number()
+          .int()
+          .min(1)
+          .max(6)
+          .optional()
+          .describe("Deepest heading level the outline lists (1-6)."),
+        heading_prefix: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            "The outline lists only headings whose text starts with this, in any letter case.",
           ),
         start_line: z
           .number()
@@ -253,7 +287,17 @@ Returns: Raw markdown string (default); JSON object of properties, {} when the n
       },
     },
     async (
-      { path, properties_only, outline, heading, heading_level, start_line, limit },
+      {
+        path,
+        properties_only,
+        outline,
+        heading,
+        heading_level,
+        heading_depth,
+        heading_prefix,
+        start_line,
+        limit,
+      },
       reqLogger,
     ) => {
       reqLogger.info("tool_call", {
@@ -262,19 +306,20 @@ Returns: Raw markdown string (default); JSON object of properties, {} when the n
         outline,
         heading,
         headingLevel: heading_level,
+        headingDepth: heading_depth,
+        headingPrefix: heading_prefix,
         startLine: start_line,
         limit,
       })
 
       const returnError = (message: string) => toolInputErrorResult({ message, logger: reqLogger })
 
-      // The read modes select different content; allowing more than one would
-      // make the result ambiguous, so reject the combination up front. The
-      // schema's min(1) rejects an empty heading and a 0 for heading_level,
-      // start_line and limit, so truthy checks below find every value sent; a
-      // whitespace-only heading still counts as section mode, so the heading
-      // lookup rejects it rather than the read silently falling through to a
-      // full one.
+      // - The read modes select different content, so a call that sets more than
+      //   one is refused.
+      // - The schema's min(1) rejects an empty heading or heading_prefix and a 0
+      //   for any number, so the truthy checks here and below find every value sent.
+      // - A whitespace-only heading still counts as section mode, so the heading
+      //   lookup rejects it rather than the read falling through to a full one.
       const selectedModeCount = [properties_only, outline, Boolean(heading)].filter(Boolean).length
 
       if (selectedModeCount > 1) {
@@ -287,6 +332,14 @@ Returns: Raw markdown string (default); JSON object of properties, {} when the n
       // silently ignored, so require its companion explicitly.
       if (heading_level && !heading) {
         return returnError("heading_level requires a heading")
+      }
+
+      // Without outline the filters would be silently ignored, and an agent that
+      // asked for a short outline would get the whole note.
+      const hasOutlineFilter = Boolean(heading_depth || heading_prefix)
+
+      if (hasOutlineFilter && !outline) {
+        return returnError("heading_depth and heading_prefix require outline")
       }
 
       const isPagedRead = Boolean(start_line || limit)
@@ -329,7 +382,12 @@ Returns: Raw markdown string (default); JSON object of properties, {} when the n
       if (outline) {
         return safeHandler(
           reqLogger,
-          () => vaultFs.readNoteOutline({ vaultPath, path }, reqLogger),
+          () => {
+            return vaultFs.readNoteOutline(
+              { vaultPath, path, headingDepth: heading_depth, headingPrefix: heading_prefix },
+              reqLogger,
+            )
+          },
           (noteOutline) => {
             reqLogger.info("tool_result", { mode: "outline" })
             return JSON.stringify(noteOutline)
@@ -401,7 +459,7 @@ Parameters:
 Behavior: A nonexistent folder or no glob matches returns an empty array, not an error. Paths come back sorted by vault-relative path in code-unit order (uppercase before lowercase). Hidden (dot-prefixed) notes and folders are never listed.
 
 Errors:
-- "absolute path blocked" / "path traversal blocked" / "hidden path blocked" — use a vault-relative folder outside hidden folders, or omit folder to list the whole vault.
+- absolute, traversal or hidden path blocked — use a vault-relative folder outside hidden folders, or omit folder to list the whole vault.
 ${GLOB_TIMEOUT_ERROR_ENTRY}
 ${LISTING_FILESYSTEM_ERROR_ENTRY}.
 
@@ -481,14 +539,14 @@ Behavior:
 - A new note leaves out keys set to null.${describeAuthorPropertyBehavior(config)}
 
 Errors:
-- "note already exists" — set overwrite: true to replace it
-- 'path must end in ".md"' — add the extension to a note's path${whenToolEnabledText("vault_write_file", "; write other files (.canvas, .base, .json) with vault_write_file")}
-- "cannot write note …: that path is not a file" — a folder or a broken symlink has this name; choose another path
+- note already exists — set overwrite: true to replace it
+- path must end in .md — add the extension to a note's path${whenToolEnabledText("vault_write_file", "; write other files (.canvas, .base, .json) with vault_write_file")}
+- cannot write note, that path is not a file — a folder or a broken symlink has this name; choose another path
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
-- "body contains a control character" — remove the character the message names
+- body contains a control character — remove the character the message names
 ${FILESYSTEM_ERROR_ENTRY}
-- "properties block …" — with overwrite: true and properties, the note's properties block can't be read or merged into; the error says how to repair it
+- properties block is not valid YAML, holds a list or a single value, or uses a YAML tag the write would drop — with overwrite: true and properties; the error says how to repair it
 ${OPENING_BLOCK_ERROR_ENTRY}
 
 Obsidian syntax: Body is Obsidian Flavored Markdown (no escaping applied). Watch for: #word = tag (escape with \\#), [[ = wikilink, %% = comment block. In properties: quote wikilink values ("[[Note]]"), use YAML lists for tags, keep property types consistent (string/number/list mismatches cause silent query failures).
@@ -605,14 +663,15 @@ Behavior:
 - A section spans from its heading to the next heading with the same or a smaller level number (or EOF), so it includes its child headings. Empty headings ("##" with no text) act as boundaries but cannot be targeted${whenToolEnabledText("vault_replace_in_note", "; edit their content via vault_replace_in_note instead")}.${leadingCalloutEditEntry}
 
 Errors:
-${noteNotFoundCheckErrorEntry}
+${noteNotFoundErrorEntry}
 ${NOTE_EXTENSION_ERROR_ENTRY}
 ${HEADING_NOT_FOUND_ERROR_ENTRY}${whenToolEnabledText("vault_read_note", "; vault_read_note with outline: true lists every heading")}
-- "ambiguous heading" — multiple headings match; use heading_level to disambiguate; if they share a level, rename one${whenToolEnabledText("vault_replace_in_note", " or use vault_replace_in_note to target by text content")}
-- "operation … requires a heading target" — pass heading, or use append or prepend to edit the file body
+- ambiguous heading — use heading_level to disambiguate; if they share a level, rename one${whenToolEnabledText("vault_replace_in_note", " or use vault_replace_in_note to target by text content")}
+- operation requires a heading target — pass heading, or use append or prepend to edit the file body
 ${EMPTY_HEADING_ERROR_ENTRY}
-- "content begins with the heading … which would duplicate it" — content's first line repeats the target heading; omit it
-- "section … has N child headings …" — the target section contains child headings that replace would destroy; pass include_children: true to confirm, or target the child heading directly
+- content begins with the heading, which would duplicate it — omit it
+- section has child headings — replace would destroy them; pass include_children: true to confirm, or target the child heading directly
+- heading or note-ending comment would no longer be read as one — close the content's code blocks and %% comments
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 ${CONTENT_CONTROL_CHARACTER_ERROR_ENTRY}
@@ -689,7 +748,11 @@ Returns: Confirmation message — "Applied <operation> to <path> → <target>", 
           reqLogger.info("tool_result", {
             outcome: "patched",
             displaced: Boolean(result.displacedLeadingContent),
+            appendReadAsCode: result.appendReadAsCode,
           })
+          // Only an append sets appendReadAsCode, and only a prepend sets
+          // displacedLeadingContent, so at most one advisory applies.
+          if (result.appendReadAsCode) return `${result.message}. ${APPEND_READ_AS_CODE_ADVISORY}`
           if (!result.displacedLeadingContent) return result.message
           return `${result.message}. ${describeDisplacedLeadingContent(result.displacedLeadingContent)}`
         },
@@ -744,12 +807,12 @@ Behavior:
 - A ${WHITESPACE_ONLY_LINE_CLAUSE}.
 
 Errors:
-${noteNotFoundCheckErrorEntry}
+${noteNotFoundErrorEntry}
 ${NOTE_EXTENSION_ERROR_ENTRY}
-- "text not found" — old_text does not appear in the note body; ${textNotFoundRemedy}
+- text not found in the note body — ${textNotFoundRemedy}
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
-- "new_text contains a control character" — remove the character the message names
+- new_text contains a control character — remove the character the message names
 ${FILESYSTEM_ERROR_ENTRY}
 ${OPENING_BLOCK_ERROR_ENTRY}
 
@@ -855,7 +918,7 @@ Behavior:
 - A ${WHITESPACE_ONLY_LINE_CLAUSE}.
 
 Errors:
-${noteNotFoundVerifyErrorEntry}
+${noteNotFoundErrorEntry}
 ${NOTE_EXTENSION_ERROR_ENTRY}
 ${spanAnchorNotFoundErrorEntry}
 ${AMBIGUOUS_SPAN_ANCHOR_ERROR_ENTRY}
@@ -955,7 +1018,7 @@ Behavior:
 - Empty lines inside content are kept as written, and a ${WHITESPACE_ONLY_LINE_CLAUSE}.
 
 Errors:
-${noteNotFoundVerifyErrorEntry}
+${noteNotFoundErrorEntry}
 ${NOTE_EXTENSION_ERROR_ENTRY}
 ${spanAnchorNotFoundErrorEntry}
 ${AMBIGUOUS_SPAN_ANCHOR_ERROR_ENTRY}
@@ -1056,10 +1119,10 @@ Parameters:
 Behavior: A failed save leaves the note unchanged.
 
 Errors:
-${noteNotFoundVerifyErrorEntry}
+${noteNotFoundErrorEntry}
 ${NOTE_EXTENSION_ERROR_ENTRY}
-- "anchor not found" — no body line holds the fragment; ${anchorNotFoundRemedy}
-- "ambiguous anchor …" — the anchor matches multiple lines; use a longer fragment or set first_match: true
+- anchor not found — ${anchorNotFoundRemedy}
+- ambiguous anchor — use a longer fragment or set first_match: true
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 ${CONTENT_CONTROL_CHARACTER_ERROR_ENTRY}
@@ -1143,10 +1206,9 @@ Returns: Confirmation message "Inserted <N> line(s) <before|after> anchor in <pa
   - "Move to Obsidian trash" moves the note to \`.trash/\` and keeps it forever.
   - "Permanently delete" removes the note for good.`,
         trashMoveErrorEntries: `
-- "cannot move to trash … — ${TRASH_NAME_SUFFIX_LIMIT} collisions in .trash/" — .trash/ holds this name and ${TRASH_NAME_SUFFIX_LIMIT} numbered copies; ask the vault's owner to clear old copies, then retry
-- "cannot move to trash …" without "${TRASH_NAME_SUFFIX_LIMIT} collisions" — the note stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry`,
-        trashConfigErrorEntry: `
-- "cannot read trash config from .obsidian/app.json" — ask the vault's owner to repair it, then retry`,
+${TRASH_COLLISION_ERROR_ENTRY}
+- cannot move to trash (other than ${TRASH_NAME_SUFFIX_LIMIT} collisions) — the note stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry`,
+        trashConfigErrorEntry: `\n${TRASH_CONFIG_ERROR_ENTRY}`,
         returns: `Confirmation message naming the outcome — "Deleted <path>" for permanent removal, "Moved <path> to trash (<.trash/ path>)" when the note landed in .trash/.`,
       }
 
@@ -1171,15 +1233,15 @@ Behavior:${deleteNoteText.trashOutcomeEntries}
 - Links to the note from other notes become broken${whenToolEnabledText("vault_get_backlinks", "; list them first with vault_get_backlinks")}. Protected paths are refused: ${protectedPathsText}.
 
 Parameters:
-- prune_empty_folders keeps a folder that holds any file, even a hidden .DS_Store. Pruning is best-effort: a folder that can't be removed never fails the call.
+- ${PRUNE_KEEPS_FOLDER_SENTENCE} ${PRUNE_BEST_EFFORT_SENTENCE}
 
 Errors:
-- "cannot delete protected path" — the path sits under a protected folder; ${protectedPathRemedy}
+- cannot delete protected path — ${protectedPathRemedy}
 ${NOTE_EXTENSION_ERROR_ENTRY}
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
-- "note not found: …" — ${noteNotFoundVerifyRemedy}${deleteNoteText.trashMoveErrorEntries}
-- "cannot delete …" (other than a protected path) — the note stays put; ask the vault's owner to fix the cause (e.g. permissions), then retry
+${noteNotFoundErrorEntry}${deleteNoteText.trashMoveErrorEntries}
+- cannot delete (other than a protected path) — the note stays put; ask the vault's owner to fix the cause (e.g. permissions), then retry
 ${FILESYSTEM_ERROR_ENTRY}; the note stays put${deleteNoteText.trashConfigErrorEntry}${dailyNotesConfigErrorEntry}
 
 Returns: ${deleteNoteText.returns} Notes how many empty folders were pruned when any were.`,
@@ -1257,28 +1319,28 @@ Example: vault_move_note({ old_path: "Inbox/Spec.md", new_path: "Projects/Spec.m
 When to use: Renaming a note or relocating it to a different folder while keeping the link graph intact.${moveRoutingLine}
 
 Parameters:
-- prune_empty_folders keeps a folder that holds any file, even a hidden .DS_Store. An in-place rename or a move into a subfolder of the source prunes nothing. Pruning is best-effort: a folder that can't be removed never fails the call.
+- ${PRUNE_KEEPS_FOLDER_SENTENCE} An in-place rename or a move into a subfolder of the source prunes nothing. ${PRUNE_BEST_EFFORT_SENTENCE}
 
 Behavior:
 - A link is only rewritten when leaving it unchanged would break it, or would keep the old letter case after the note's file name changes, so a short [[Note]] that stays unambiguous after a folder move is left alone.
 - Protected paths can be neither moved nor moved into: ${protectedPathsText}.
 
 Errors:
-- "destination exists: …" — this tool never overwrites; pick a free new_path or delete the existing note first.
-- "note not found: …" — old_path does not exist; ${noteNotFoundVerifyRemedy}.
-- "source and destination are the same path" — pass a different new_path.
-- "cannot move protected path …" / "cannot move into protected path …" — old_path or new_path sits under a protected folder; pick a new_path outside it, or leave a protected note where it is.${dailyNotesConfigErrorEntry ? `${dailyNotesConfigErrorEntry}.` : ""}
+- destination exists — this tool never overwrites; pick a free new_path or delete the existing note first.
+- note not found at old_path — ${noteNotFoundRemedy}.
+${SAME_PATH_MOVE_ERROR_ENTRY}.
+- cannot move a protected path, or into one — pick a new_path outside the protected folder, or leave a protected note where it is.${dailyNotesConfigErrorEntry ? `${dailyNotesConfigErrorEntry}.` : ""}
 ${FOLDER_LETTER_CASE_ERROR_ENTRY}
 ${NOTE_EXTENSION_ERROR_ENTRY}.
-- "absolute path blocked" / "path traversal blocked" / "hidden path blocked" — use vault-relative paths with no hidden (dot-prefixed) file or folder in them.
-- "concurrent write in progress" — a write is in flight; retry the move.
-- "backlink set did not stabilize" — the notes linking to the note kept changing while the move prepared; nothing was written; retry the move.
-- "move aborted: could not read …" — names the note, or a note linking to it, that could not be read; nothing was written. Fix that note, then retry.
-- "move aborted: could not rewrite …" — says why a note could not be saved with its links rewritten, and how to fix it; nothing was written.
-- "move aborted: could not write to …" / "move aborted: could not rename to …" — new_path could not be created, and new parent folders it needed may remain; retry once, then ask the vault's owner to fix the folder or disk.${describeLetterCaseSyncErrorEntry(config)}
-- "move incomplete: …" — the move failed partway; no data is lost, and the message names what failed, the state it left, and the next step.
+- absolute, traversal or hidden path blocked — use vault-relative paths with no hidden (dot-prefixed) file or folder in them.
+${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}.
+- backlink set did not stabilize — the notes linking to the note kept changing while the move prepared; nothing was written; retry the move.
+- move aborted: could not read — the message names the note, or a note linking to it; nothing was written. Fix that note, then retry.
+- move aborted: could not rewrite — the message says why a note could not be saved with its links rewritten, and how to fix it; nothing was written.
+- move aborted: could not write or rename to new_path — new parent folders it needed may remain; retry once, then ask the vault's owner to fix the folder or disk.${describeLetterCaseSyncErrorEntry(config)}
+- move incomplete — no data is lost; the message names what failed, the state it left, and the next step.
 ${FILESYSTEM_ERROR_ENTRY}; nothing was written.
-- "[SqliteError]: …" — the search index failed and nothing was written; the message says what to do.
+${MOVE_INDEX_ERROR_ENTRY}.
 
 Obsidian syntax: Link rewrites preserve each link's existing form — embed marker (!), heading anchor (#…), and alias (|…) are kept; a markdown link keeps its original extension and link text.
 
@@ -1347,8 +1409,8 @@ Returns: JSON with moved_to (the new path), links_updated (count of link occurre
   )
 
   const updatePropertiesNoteNotFoundRemedy = isToolEnabled("vault_write_note")
-    ? "create the note first with vault_write_note"
-    : noteNotFoundCheckRemedy
+    ? "check the path, or create the note first with vault_write_note"
+    : noteNotFoundRemedy
   const updatePropertiesAlternativesLine = formatServedSentencesLine([
     whenToolEnabledText(
       "vault_write_note",
@@ -1376,12 +1438,12 @@ Behavior:
 - With replace: true, null writes a property with no value, {} removes the whole block, and YAML comments are dropped.
 
 Errors:
-- "note not found" — path does not exist; ${updatePropertiesNoteNotFoundRemedy}
+- note not found — ${updatePropertiesNoteNotFoundRemedy}
 ${NOTE_EXTENSION_ERROR_ENTRY}
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}
-- "properties block …" — without replace: true, the merge refuses a block that is invalid YAML, a list or a single value, and a new value for a property with a YAML type tag such as !!timestamp; the error says how to repair it
+- properties block is not valid YAML, holds a list or a single value, or uses a YAML tag (such as !!timestamp) the write would drop — without replace: true; the error says how to repair it
 ${OPENING_BLOCK_ERROR_ENTRY}
 
 Obsidian syntax: Use arrays for multi-value fields (tags: [a, b]), quote wikilinks ("[[Note]]"), keep types consistent (mismatches cause silent query failures).

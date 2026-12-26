@@ -1,4 +1,5 @@
 ---
+tags: [wildlife, carpentry]
 type: note
 ---
 

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { logger } from "../../../../logger.js"
 import { vaultFs } from "../../../vault-operations/vault-filesystem.js"
+import { SectionEndLostError } from "../../../vault-operations/vault-patcher.js"
 import {
   OverwriteBlockedError,
   UnkeepableOpeningBlockError,
@@ -16,7 +17,6 @@ import {
   createStrictInputObject,
   formatDeleteResult,
   formatTextWindow,
-  formatNoteMetadata,
   toolInputErrorResult,
 } from "../tool-helpers.js"
 
@@ -341,6 +341,45 @@ describe("safeHandler", () => {
     })
   })
 
+  it.each<{ label: string; servedTools: readonly ToolName[]; lineEditStep: string }>([
+    {
+      label: "both line tools",
+      servedTools: ["vault_insert_at_anchor", "vault_replace_in_note"],
+      lineEditStep:
+        " If the content already does this, or the result named above is intended, make the same edit with vault_insert_at_anchor or vault_replace_in_note.",
+    },
+    {
+      label: "one line tool",
+      servedTools: ["vault_replace_in_note"],
+      lineEditStep:
+        " If the content already does this, or the result named above is intended, make the same edit with vault_replace_in_note.",
+    },
+    { label: "neither line tool", servedTools: [], lineEditStep: "" },
+  ])(
+    "appends how to write the content to a refused section patch, naming $label",
+    async ({ servedTools, lineEditStep }) => {
+      const refusal =
+        'nothing was written: with this content, the heading "## Next" would no longer be read as one'
+
+      const result = await runFailingCall({
+        isToolEnabled: (name) => servedTools.includes(name),
+        fail: async () => {
+          throw new SectionEndLostError(refusal)
+        },
+      })
+
+      expect(result).toEqual({
+        content: [
+          {
+            type: "text",
+            text: `[Error]: ${refusal}. In the content, close every code block, %% comment and properties block (a --- line at the top of the note opens one, and the next --- line closes it), move a code fence that shares a line with a list marker onto the line below it, and put a longer fence around a code block that contains a fence line.${lineEditStep}`,
+          },
+        ],
+        isError: true,
+      })
+    },
+  )
+
   it.each<{ label: string; disabledTool: ToolName }>([
     { label: "vault_read_note", disabledTool: "vault_read_note" },
     { label: "vault_update_properties", disabledTool: "vault_update_properties" },
@@ -620,47 +659,6 @@ describe("formatTextWindow", () => {
         totalLines: 1,
       }),
     ).toBe("full.md — lines 1–1 of 1 (end of file)")
-  })
-})
-
-describe("formatNoteMetadata", () => {
-  it("keeps only unpromoted keys under additional_properties", () => {
-    const formatted = formatNoteMetadata({
-      path: "a.md",
-      title: "A",
-      tags: ["x"],
-      leading_callout: null,
-      properties: {
-        title: "A",
-        tags: ["x"],
-        type: "note",
-        created: "2026-01-01",
-        related: [],
-        topic: "tags",
-      },
-    })
-
-    expect(formatted).toEqual({
-      path: "a.md",
-      title: "A",
-      tags: ["x"],
-      additional_properties: { topic: "tags" },
-    })
-  })
-
-  it("drops the tags key the index read, in any letter case, and keeps a later one", () => {
-    const formatted = formatNoteMetadata({
-      path: "a.md",
-      tags: ["x"],
-      leading_callout: null,
-      properties: { Tags: ["x"], tags: ["y"] },
-    })
-
-    expect(formatted).toEqual({
-      path: "a.md",
-      tags: ["x"],
-      additional_properties: { tags: ["y"] },
-    })
   })
 })
 

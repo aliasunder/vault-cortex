@@ -74,7 +74,7 @@ jobs:
           # checkout then uses its default ref
           ref: ${{ steps.review-ref.outputs.ref }}
 
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: app-token
         with:
           client-id: ${{ secrets.UMM_CLIENT_ID }}
@@ -90,7 +90,7 @@ jobs:
       # needs no `|| '<value>'` fallback here. The existing fallbacks stay;
       # priority_docs needs its README.md fallback, because an empty value
       # disables priority docs.
-      - uses: aliasunder/umm-actually@3d24d65550943b171403a9880dffd0becb5d94c5 # v0.5.1
+      - uses: aliasunder/umm-actually@c1c859abe3cfd3cd8e0ff18cb675221cbd595b2d # v0.5.2
         with:
           github_token: ${{ steps.app-token.outputs.token }}
           openrouter_api_key: ${{ secrets.OPENROUTER_KEY }}

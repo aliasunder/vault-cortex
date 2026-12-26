@@ -92,8 +92,8 @@ export const assertRelativePath = (notePath: string): void => {
 
 /** Refuses a path holding a NUL character. Node's file calls would reject one
  *  with a TypeError that no tool description's `Errors:` section names, so the
- *  refusal takes a filesystem error's form, which the path tools' "another
- *  filesystem error" entry covers. */
+ *  refusal takes a filesystem error's form, which the path tools' "filesystem
+ *  error code" entry covers. */
 const assertPathHasNoNul = (notePath: string): void => {
   if (!notePath.includes("\u0000")) return
   throw new Error(`EINVAL: a path cannot contain a NUL character, '${notePath}'`)
@@ -206,7 +206,7 @@ const SAVED_AS_NOTE_NAME_RE = /\.md[. ]*$/i
  *  spaces, so `x.md.` is saved as `x.md`. The refusal holds even on a
  *  filesystem that would keep the name as given.
  *  - The message takes a filesystem error's form, which the path tools'
- *    "another filesystem error" entry covers. */
+ *    "filesystem error code" entry covers. */
 export const assertNewNameNotSavedAsNote = (params: {
   createdPath: string
   path: string
@@ -791,14 +791,36 @@ type NoteOutline = Readonly<{
   modified: string
   leading_callout?: LeadingCallout
   leading_content?: string
+  /** Deepest level in the whole note, omitted when it has no headings. */
+  max_heading_level?: number
+  /** How many headings the filters left out, omitted when none. */
+  headings_omitted?: number
   headings: HeadingOutline[]
 }>
 
-/** Returns file metadata and the heading tree without section bodies, plus visible content above the first heading. */
+const DEEPEST_MARKDOWN_HEADING_LEVEL = 6
+
+/** Makes heading texts comparable in any letter case. It lowercases, then uppercases,
+ *  because neither step does that alone:
+ *  - Lowercasing alone turns "ΚΟΣ" into "κος" and "ΚΟΣΜΟΣ" into "κοσμος", because "Σ"
+ *    becomes "ς" at the end of a word and "σ" inside it, so that prefix would miss that
+ *    heading. `caseFoldPath` ends in lowercase, so it would miss it too.
+ *  - Uppercasing alone leaves "ẞ" as it is but turns "ß" into "SS". */
+const foldHeadingLetterCase = (text: string): string => text.toLowerCase().toUpperCase()
+
+/** Returns file metadata and the note's headings without section bodies, plus visible content above the first heading.
+ *  `headingDepth` (the deepest level listed) and `headingPrefix` (in any letter case) narrow `headings` alone. */
 const readNoteOutline = async (
-  params: { vaultPath: string; path: string },
+  params: {
+    vaultPath: string
+    path: string
+    headingDepth?: number | undefined
+    headingPrefix?: string | undefined
+  },
   logger: Logger,
 ): Promise<NoteOutline> => {
+  // The defaults keep every heading, so a read without filters needs no branch of its own
+  const { headingDepth = DEEPEST_MARKDOWN_HEADING_LEVEL, headingPrefix = "" } = params
   assertPathHasExtension(params.path, ".md")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
   await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
@@ -816,17 +838,26 @@ const readNoteOutline = async (
   // linesBeforeFirstHeading returns a prefix of `lines`, so the callout span's
   // line indices filter it directly; a callout below the first heading lies
   // past the prefix and filters nothing.
-  const regionLines = linesBeforeFirstHeading(lines, headings)
-  const regionOutsideCallout = regionLines.filter(
+  const leadingLines = linesBeforeFirstHeading(lines, headings)
+  const leadingLinesOutsideCallout = leadingLines.filter(
     (_line, index) =>
       calloutSpan === null || index < calloutSpan.startLine || index >= calloutSpan.endLine,
   )
-  const leadingContent = trimBlankEdgeLines(regionOutsideCallout).join("\n")
+  const leadingContent = trimBlankEdgeLines(leadingLinesOutsideCallout).join("\n")
 
-  const outline = headings.map((heading) => {
-    // The section span runs from the heading line through bodyEndLine (the
-    // same span a section read returns), so the size hint matches what
-    // reading it would cost.
+  const foldedPrefix = foldHeadingLetterCase(headingPrefix)
+  const listedHeadings = headings.filter((heading) => {
+    return (
+      heading.level <= headingDepth && foldHeadingLetterCase(heading.text).startsWith(foldedPrefix)
+    )
+  })
+  const headingsOmitted = headings.length - listedHeadings.length
+  const maxHeadingLevel = headings.reduce((deepest, { level }) => Math.max(deepest, level), 0)
+
+  const headingOutlines = listedHeadings.map((heading) => {
+    // The section span runs from the heading line up to, but not including,
+    // bodyEndLine (the same span a section read returns), so the size hint
+    // matches what reading it would cost.
     const sectionText = lines.slice(heading.startLine, heading.bodyEndLine).join("\n")
     return {
       level: heading.level,
@@ -834,22 +865,25 @@ const readNoteOutline = async (
       bytes: Buffer.byteLength(sectionText, "utf8"),
     }
   })
-  const totalSectionBytes = outline.reduce((sum, section) => sum + section.bytes, 0)
+  const totalSectionBytes = headingOutlines.reduce((sum, section) => sum + section.bytes, 0)
   logger.info("read note outline", {
     path: params.path,
-    headingCount: outline.length,
+    headingCount: headingOutlines.length,
+    headingsOmitted,
     hasCallout: calloutSpan !== null,
     hasLeadingContent: leadingContent !== "",
     fileBytes: fileStats.size,
     totalSectionBytes,
   })
-  // Omit either key when absent, rather than emitting an explicit null.
+  // Each optional key is omitted when it has nothing to say, rather than sent as null or 0.
   return {
     bytes: fileStats.size,
     modified: mtimeToIso(fileStats.mtimeMs),
     ...(calloutSpan ? { leading_callout: calloutSpan.callout } : {}),
     ...(leadingContent ? { leading_content: leadingContent } : {}),
-    headings: outline,
+    ...(maxHeadingLevel ? { max_heading_level: maxHeadingLevel } : {}),
+    ...(headingsOmitted ? { headings_omitted: headingsOmitted } : {}),
+    headings: headingOutlines,
   }
 }
 

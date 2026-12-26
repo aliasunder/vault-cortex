@@ -14,6 +14,7 @@ import { withExclusiveFileLock } from "../../utils/file-write-lock.js"
 import {
   parseHeadings,
   findHeading,
+  findTrailingCommentStart,
   formatHeadingList,
   linesBeforeFirstHeading,
   type HeadingInfo,
@@ -22,6 +23,7 @@ import {
   splitIntoLines,
   trimBlankEdgeLines,
   collapseEmptyLineRunsAtEdits,
+  findLineKinds,
   type EmptyLineEdit,
 } from "../obsidian-markdown/lines.js"
 import type { Logger } from "../../logger.js"
@@ -47,13 +49,20 @@ export type DisplacedLeadingContent = Readonly<{
   firstHeading: PatchedNoteFirstHeading | null
 }>
 
-/** What a completed patch reports — the confirmation line, plus displacement
- *  facts when the write nested pre-existing content inside a newly inserted
- *  heading. */
+/** What a completed patch reports: the confirmation line, plus any surprising
+ *  effect of a write that did what the caller asked. */
 type PatchNoteResult = Readonly<{
   message: string
+  /** Set when a prepend nested pre-existing content inside a newly inserted heading. */
   displacedLeadingContent: DisplacedLeadingContent | null
+  /** Whether part of an append is read as code, because a code block above it was
+   *  not closed. */
+  appendReadAsCode: boolean
 }>
+
+/** A patch refused because one of the note's headings would no longer be read as
+ *  a heading, or the comment that ends the note as that comment. */
+export class SectionEndLostError extends Error {}
 
 // ── Internal helpers ────────────────────────────────────────────
 
@@ -75,8 +84,7 @@ const leadingHeadingOfContent = (contentLines: readonly string[]): HeadingInfo |
 /** What a heading-led, no-heading prepend would swallow: the body above the
  *  note's first heading, which the inserted heading now owns. Null when nothing
  *  sits there (the common, safe case) — including when the note's very first
- *  line is a heading, where a prepended heading of any level terminates at it
- *  and displaces nothing. */
+ *  line is a heading, because the content under that heading stays under it. */
 const findDisplacedLeadingContent = (lines: readonly string[]): DisplacedLeadingContent | null => {
   const headings = parseHeadings(lines)
   const linesAboveFirstHeading = trimBlankEdgeLines(linesBeforeFirstHeading(lines, headings))
@@ -89,66 +97,157 @@ const findDisplacedLeadingContent = (lines: readonly string[]): DisplacedLeading
   }
 }
 
-/** Appends `contentLines` to a body that ends just before line `bodyEndLine`.
+/** The line an append goes in at, for a body that ends just before line
+ *  `bodyEndLine`.
  *  - At the note's end, a final line break splits off an empty last element
  *    that only ends the line before it, so the content goes above that element
  *    (`"a\n"` → `["a", ""]` → content at index 1).
- *  - A body ending at a heading keeps its last empty line, and the content goes
- *    below it. One ending at a trailing `%% %%` comment block stops above the
- *    empty lines before the block, so the content goes above them. */
-const appendToBody = (params: {
-  lines: readonly string[]
-  contentLines: readonly string[]
-  bodyEndLine: number
-}): string[] => {
-  const { lines, contentLines, bodyEndLine } = params
+ *  - Anywhere else it is `bodyEndLine`. parseHeadings puts that below the empty
+ *    lines above the next heading, and above the empty lines before a trailing
+ *    `%% %%` comment block. */
+const findAppendLine = (lines: readonly string[], bodyEndLine: number): number => {
   const endsWithLineTerminator = bodyEndLine === lines.length && lines.at(-1) === ""
-  const insertionLine = endsWithLineTerminator ? bodyEndLine - 1 : bodyEndLine
-
-  return [...lines.slice(0, insertionLine), ...contentLines, ...lines.slice(insertionLine)]
+  return endsWithLineTerminator ? bodyEndLine - 1 : bodyEndLine
 }
 
-/** Splices new content into a line array at the position determined by operation and target. */
-const applySectionOperation = (params: {
+/** Whether an append puts text of its content inside a code block. Such a line is
+ *  text in the content alone and code in the note, as `## Next` is below a fence
+ *  that never closes.
+ *  - The rest of an unfinished code sample has such lines too, so the write goes
+ *    ahead and the caller is told.
+ *  - A line that only closes the block is code either way, so it does not count.
+ *  - No other operation is checked. The others write at a heading or at the top
+ *    of the body, where only a quoted block can still be open. */
+const isAppendReadAsCode = (params: {
+  linesOnNextRead: readonly string[]
+  contentStartLine: number
+  contentLineCount: number
+}): boolean => {
+  const { linesOnNextRead, contentStartLine, contentLineCount } = params
+  const contentLines = linesOnNextRead.slice(contentStartLine, contentStartLine + contentLineCount)
+  const kindsAlone = findLineKinds(contentLines)
+  const kindsInNote = findLineKinds(linesOnNextRead)
+
+  return contentLines.some((contentLine, offset) => {
+    return (
+      contentLine.trim() !== "" &&
+      kindsAlone[offset] === "text" &&
+      kindsInNote[contentStartLine + offset] === "code"
+    )
+  })
+}
+
+/** A line that ends the section above it, with the name a message gives it. */
+type SectionEnd = Readonly<{ line: number; name: string }>
+
+/** The lines that end a section: the first line of each heading, and of a
+ *  trailing `%% %%` comment, which a message calls the comment that ends the
+ *  note. */
+const findSectionEnds = (lines: readonly string[]): SectionEnd[] => {
+  const headingEnds = parseHeadings(lines).map((heading) => {
+    return {
+      line: heading.startLine,
+      name: `the heading "${"#".repeat(heading.level)} ${heading.text}"`,
+    }
+  })
+
+  const trailingCommentLine = findTrailingCommentStart(lines)
+
+  if (trailingCommentLine === null) return headingEnds
+
+  // The name does not quote the comment, because the server logs each refusal
+  // and a comment can be private.
+  return [...headingEnds, { line: trailingCommentLine, name: "the comment that ends the note" }]
+}
+
+/** Refuses a patch after which a heading it keeps would no longer be read as a
+ *  heading, or the comment that ends the note as that comment. That happens, for
+ *  example, when the content leaves a properties block, a code block or a comment
+ *  open.
+ *  - `firstLineBelow` is the first line the patch keeps below its content. The
+ *    headings a `replace` drops are between `contentStartLine` and that line, so
+ *    they are not checked.
+ *  - Above the content, only a new properties block is checked for. Its lines
+ *    are empty in `linesOnNextRead`. */
+const assertSectionEndsKept = (params: {
   lines: readonly string[]
-  contentLines: readonly string[]
+  linesOnNextRead: readonly string[]
+  contentStartLine: number
+  firstLineBelow: number
+}): void => {
+  const { lines, linesOnNextRead, contentStartLine, firstLineBelow } = params
+  const lineShift = linesOnNextRead.length - lines.length
+  const updatedSectionEndLines = new Set(
+    findSectionEnds(linesOnNextRead).map((sectionEnd) => sectionEnd.line),
+  )
+
+  // The patch moves the lines below the content and keeps their text, so a line
+  // that still ends a section is the same heading or comment as before.
+  const lostEnd = findSectionEnds(lines).find((sectionEnd) => {
+    if (sectionEnd.line < contentStartLine) return linesOnNextRead[sectionEnd.line] === ""
+
+    const isBelowContent = sectionEnd.line >= firstLineBelow
+    const stillEndsSection = updatedSectionEndLines.has(sectionEnd.line + lineShift)
+
+    return isBelowContent && !stillEndsSection
+  })
+
+  if (!lostEnd) return
+  throw new SectionEndLostError(
+    `nothing was written: with this content, ${lostEnd.name} would no longer be read as one`,
+  )
+}
+
+/** A patched body as the next read of the saved note has it, with each line at
+ *  the index it has in `updatedLines`.
+ *  - In a note with no properties block, `---` lines at the top of the body
+ *    become that block. Its lines are in no section, so they are empty here.
+ *  - A `\r\r\n` break leaves a `\r` at the end of its line, which the read drops. */
+const findLinesOnNextRead = (params: {
+  textBeforeBody: string
+  updatedLines: readonly string[]
+}): string[] => {
+  const { textBeforeBody, updatedLines } = params
+  const savedText = `${textBeforeBody}${updatedLines.join("\n")}`
+  const bodyLines = splitIntoLines(splitNoteKeepingBlock(savedText).body)
+  const newBlockLineCount = updatedLines.length - bodyLines.length
+
+  return [...Array.from({ length: newBlockLineCount }, () => ""), ...bodyLines]
+}
+
+/** Where a patch puts its content: the line it starts on, and how many of the
+ *  note's lines it takes the place of. */
+type Placement = Readonly<{ contentStartLine: number; replacedLineCount: number }>
+
+/** Where each of the four operations puts its content, relative to the section
+ *  of `target`. */
+const findSectionPlacement = (params: {
+  lines: readonly string[]
   target: HeadingInfo
   operation: Operation
-}): string[] => {
-  const { lines, contentLines, target, operation } = params
+}): Placement => {
+  const { lines, target, operation } = params
 
   switch (operation) {
     case "append":
-      return appendToBody({ lines, contentLines, bodyEndLine: target.bodyEndLine })
+      return {
+        contentStartLine: findAppendLine(lines, target.bodyEndLine),
+        replacedLineCount: 0,
+      }
     case "prepend":
-      return [
-        ...lines.slice(0, target.bodyStartLine),
-        ...contentLines,
-        ...lines.slice(target.bodyStartLine),
-      ]
+      return { contentStartLine: target.bodyStartLine, replacedLineCount: 0 }
     case "replace":
-      return [
-        ...lines.slice(0, target.bodyStartLine),
-        ...contentLines,
-        ...lines.slice(target.bodyEndLine),
-      ]
+      return {
+        contentStartLine: target.bodyStartLine,
+        replacedLineCount: target.bodyEndLine - target.bodyStartLine,
+      }
     case "insert_before":
-      return [
-        ...lines.slice(0, target.startLine),
-        ...contentLines,
-        ...lines.slice(target.startLine),
-      ]
+      return { contentStartLine: target.startLine, replacedLineCount: 0 }
   }
 }
 
-/** Reads a note for a body edit: the text before its body (the properties
- *  block, with LF line breaks), which the edit writes back without parsing,
- *  and its body lines. A path that opens a hidden entry is refused before the
- *  read. Callers hold the note's write lock. */
-const readNoteForPatch = async (
-  vaultPath: string,
-  path: string,
-): Promise<{
+/** A note open for a body edit. */
+type PatchableNote = Readonly<{
   fullPath: string
   textBeforeBody: string
   lines: string[]
@@ -156,7 +255,13 @@ const readNoteForPatch = async (
   bodyStartFileLine: number
   /** Raw on-disk file bytes — used for before/after size logging. */
   beforeBytes: number
-}> => {
+}>
+
+/** Reads a note for a body edit: the text before its body (the properties
+ *  block, with LF line breaks), which the edit writes back without parsing,
+ *  and its body lines. A path that opens a hidden entry is refused before the
+ *  read. Callers hold the note's write lock. */
+const readNoteForPatch = async (vaultPath: string, path: string): Promise<PatchableNote> => {
   assertPathHasExtension(path, ".md")
   const fullPath = resolveSafePath(vaultPath, path)
   const fileContent = await readExistingNote({ vaultPath, fullPath, path })
@@ -421,10 +526,121 @@ const resolveSpanLines = (params: {
   return { startLine, endLine }
 }
 
+// ── Patching the body or a section ──────────────────────────────
+
+/** A patch worked out but not saved yet. */
+type PreparedPatch = Readonly<{
+  placement: Placement
+  /** What the confirmation line and the log name as edited. */
+  targetLabel: string
+  displacedLeadingContent: DisplacedLeadingContent | null
+}>
+
+/** The patch that appends to the end of a note's body or prepends to its top. */
+const prepareBodyPatch = (params: {
+  note: PatchableNote
+  operation: Operation
+  contentLines: readonly string[]
+}): PreparedPatch => {
+  const { note, operation, contentLines } = params
+  const { lines } = note
+  const targetLabel = "file body"
+
+  if (operation === "replace" || operation === "insert_before") {
+    throw new Error(`operation "${operation}" requires a heading target`)
+  }
+  if (operation === "append") {
+    return {
+      placement: { contentStartLine: findAppendLine(lines, lines.length), replacedLineCount: 0 },
+      targetLabel,
+      displacedLeadingContent: null,
+    }
+  }
+
+  // The content goes in at body line 0. When it starts with a heading and the
+  // note already has content above its first heading, that content silently
+  // becomes the new section's body. The write is what was asked for, so report it
+  // rather than reject it. Only a heading-led prepend pays for the body parse.
+  // Detection runs on the pre-patch lines — afterwards the note's first heading
+  // is the inserted one.
+  const insertsLeadingHeading = leadingHeadingOfContent(contentLines) !== null
+  return {
+    placement: { contentStartLine: 0, replacedLineCount: 0 },
+    targetLabel,
+    displacedLeadingContent: insertsLeadingHeading ? findDisplacedLeadingContent(lines) : null,
+  }
+}
+
+/** The patch that applies one of the four operations to the section under a
+ *  heading. */
+const prepareSectionPatch = (params: {
+  note: PatchableNote
+  operation: Operation
+  contentLines: readonly string[]
+  heading: string
+  headingLevel: number | undefined
+  includeChildren: boolean | undefined
+}): PreparedPatch => {
+  const { note, operation, contentLines, heading, headingLevel, includeChildren } = params
+  const { lines, bodyStartFileLine } = note
+  const headings = parseHeadings(lines)
+  const target = findHeading({
+    headings,
+    text: heading,
+    level: headingLevel,
+    bodyStartFileLine,
+  })
+  const targetHeadingMarkdown = `${"#".repeat(target.level)} ${target.text}`
+
+  // Heading-targeted ops keep the matched heading, so a content that begins
+  // with that same heading would duplicate it. Reject with remediation rather
+  // than silently doubling it.
+  const leadingContentHeading = leadingHeadingOfContent(contentLines)
+  const contentRepeatsTargetHeading =
+    leadingContentHeading !== null &&
+    leadingContentHeading.level === target.level &&
+    leadingContentHeading.text === target.text
+
+  if (contentRepeatsTargetHeading) {
+    throw new Error(
+      `content begins with the heading "${targetHeadingMarkdown}", which would duplicate it — ` +
+        `heading-targeted ops keep the matched heading, so omit the heading line from content.`,
+    )
+  }
+
+  // Replace on a section with child headings requires explicit opt-in —
+  // without it, the caller may not realize children will be destroyed.
+  if (operation === "replace" && !includeChildren) {
+    // A section's body runs to the next heading of the same or higher level,
+    // so every heading inside that range is a child of the target.
+    const childHeadings = headings.filter((candidate) => {
+      return candidate.startLine >= target.bodyStartLine && candidate.startLine < target.bodyEndLine
+    })
+
+    if (childHeadings.length > 0) {
+      const noun = childHeadings.length === 1 ? "child heading" : "child headings"
+      throw new Error(
+        formatHeadingList({
+          lead: `section "${targetHeadingMarkdown}" has ${childHeadings.length} ${noun}`,
+          labels: childHeadings.map((child) => child.text),
+        }),
+      )
+    }
+  }
+
+  return {
+    placement: findSectionPlacement({ lines, target, operation }),
+    targetLabel: targetHeadingMarkdown,
+    displacedLeadingContent: null,
+  }
+}
+
 // ── Exported functions ──────────────────────────────────────────
 
-/** Edits the section under a target heading by one of four operations — append,
- *  prepend, replace, or insert_before. */
+/** Edits a note's body by one of four operations: append, prepend, replace or
+ *  insert_before. With a heading, the edit applies to that heading's section.
+ *  Without one, an append or prepend goes to the end or the top of the body, and
+ *  the other two are refused. */
 const patchNote = async (
   params: {
     vaultPath: string
@@ -445,117 +661,61 @@ const patchNote = async (
   assertNoControlCharacters(content, "content")
   const lockPath = resolveSafePath(params.vaultPath, path)
   return withExclusiveFileLock(lockPath, async () => {
-    const { fullPath, textBeforeBody, lines, bodyStartFileLine, beforeBytes } =
-      await readNoteForPatch(params.vaultPath, path)
+    const note = await readNoteForPatch(params.vaultPath, path)
     // The control-character check allows `\r`, so content may hold `\r\n`
     // breaks; splitIntoLines turns them into the LF lines the body uses.
     const contentLines = splitIntoLines(content)
 
-    // File-level operation (no heading target)
-    if (!heading) {
-      if (operation === "replace" || operation === "insert_before") {
-        throw new Error(`operation "${operation}" requires a heading target`)
-      }
+    const { placement, targetLabel, displacedLeadingContent } = heading
+      ? prepareSectionPatch({
+          note,
+          operation,
+          contentLines,
+          heading,
+          headingLevel,
+          includeChildren,
+        })
+      : prepareBodyPatch({ note, operation, contentLines })
+    const { contentStartLine, replacedLineCount } = placement
+    const firstLineBelow = contentStartLine + replacedLineCount
+    const updatedLines = [
+      ...note.lines.slice(0, contentStartLine),
+      ...contentLines,
+      ...note.lines.slice(firstLineBelow),
+    ]
 
-      // A no-heading prepend inserts at body line 0. When the inserted block
-      // starts with a heading and the note already has content above its first
-      // heading, that content silently becomes the new section's body. The write
-      // is what was asked for, so report it rather than reject it. Guards run
-      // cheapest-first: only a heading-led prepend pays for the body parse.
-      // Detection runs on the pre-patch lines — afterwards the note's first
-      // heading is the inserted one.
-      const insertsLeadingHeading =
-        operation === "prepend" && leadingHeadingOfContent(contentLines) !== null
-      const displacedLeadingContent = insertsLeadingHeading
-        ? findDisplacedLeadingContent(lines)
-        : null
-
-      const updatedLines =
-        operation === "append"
-          ? appendToBody({ lines, contentLines, bodyEndLine: lines.length })
-          : [...contentLines, ...lines]
-      const afterBytes = await writePatchedNote(
-        { fullPath, textBeforeBody, lines: updatedLines },
-        logger,
-      )
-      logger.info("patched note", {
-        path,
-        operation,
-        target: "file body",
-        beforeBytes,
-        afterBytes,
-        displacedBytes: displacedLeadingContent?.bytes,
-      })
-      return {
-        message: `Applied ${operation} to ${path} → file body`,
-        displacedLeadingContent,
-      }
-    }
-
-    // Section-level operation
-    const headings = parseHeadings(lines)
-    const target = findHeading({
-      headings,
-      text: heading,
-      level: headingLevel,
-      bodyStartFileLine,
+    const linesOnNextRead = findLinesOnNextRead({
+      textBeforeBody: note.textBeforeBody,
+      updatedLines,
     })
-    const targetHeadingMarkdown = `${"#".repeat(target.level)} ${target.text}`
 
-    // Heading-targeted ops keep the matched heading, so a content that begins
-    // with that same heading would duplicate it. Reject with remediation rather
-    // than silently doubling it.
-    const leadingContentHeading = leadingHeadingOfContent(contentLines)
-    const contentRepeatsTargetHeading =
-      leadingContentHeading !== null &&
-      leadingContentHeading.level === target.level &&
-      leadingContentHeading.text === target.text
+    assertSectionEndsKept({ lines: note.lines, linesOnNextRead, contentStartLine, firstLineBelow })
 
-    if (contentRepeatsTargetHeading) {
-      throw new Error(
-        `content begins with the heading "${targetHeadingMarkdown}", which would duplicate it — ` +
-          `heading-targeted ops keep the matched heading, so omit the heading line from content.`,
-      )
-    }
-
-    // Replace on a section with child headings requires explicit opt-in —
-    // without it, the caller may not realize children will be destroyed.
-    if (operation === "replace" && !includeChildren) {
-      // A section's body runs to the next heading of the same or higher level,
-      // so every heading inside that range is a child of the target.
-      const childHeadings = headings.filter((candidate) => {
-        return (
-          candidate.startLine >= target.bodyStartLine && candidate.startLine < target.bodyEndLine
-        )
+    const appendReadAsCode =
+      operation === "append" &&
+      isAppendReadAsCode({
+        linesOnNextRead,
+        contentStartLine,
+        contentLineCount: contentLines.length,
       })
-
-      if (childHeadings.length > 0) {
-        const noun = childHeadings.length === 1 ? "child heading" : "child headings"
-        throw new Error(
-          formatHeadingList({
-            lead: `section "${targetHeadingMarkdown}" has ${childHeadings.length} ${noun}`,
-            labels: childHeadings.map((child) => child.text),
-          }),
-        )
-      }
-    }
-
-    const updatedLines = applySectionOperation({ lines, contentLines, target, operation })
 
     const afterBytes = await writePatchedNote(
-      { fullPath, textBeforeBody, lines: updatedLines },
+      { fullPath: note.fullPath, textBeforeBody: note.textBeforeBody, lines: updatedLines },
       logger,
     )
     logger.info("patched note", {
       path,
       operation,
-      target: targetHeadingMarkdown,
-      beforeBytes,
+      target: targetLabel,
+      beforeBytes: note.beforeBytes,
       afterBytes,
+      displacedBytes: displacedLeadingContent?.bytes,
+      appendReadAsCode,
     })
     return {
-      message: `Applied ${operation} to ${path} → ${targetHeadingMarkdown}`,
-      displacedLeadingContent: null,
+      message: `Applied ${operation} to ${path} → ${targetLabel}`,
+      displacedLeadingContent,
+      appendReadAsCode,
     }
   })
 }

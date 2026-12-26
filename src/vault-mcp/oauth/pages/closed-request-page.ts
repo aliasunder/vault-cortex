@@ -1,7 +1,8 @@
 /** The page a browser gets when it answers a sign-in request the server no longer
  *  holds.
  *  - It names no cause, because the server can't always tell: the request was
- *    answered, ran out of time, was dropped by a restart or never existed.
+ *    answered, ran out of time, was dropped by a restart or to make room for a
+ *    newer one, or never existed.
  *  - A second press of Approve ends here too, after a first one that worked, so
  *    the text sends the person to their app first. */
 

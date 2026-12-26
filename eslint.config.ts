@@ -362,12 +362,6 @@ export default defineConfig(
     },
   },
   {
-    files: ["**/__tests__/**/*.ts", "**/*.test.ts"],
-    rules: {
-      "@typescript-eslint/consistent-type-assertions": ["warn", { assertionStyle: "never" }],
-    },
-  },
-  {
     files: ["sst.config.ts"],
     rules: {
       "@typescript-eslint/triple-slash-reference": "off",
@@ -433,6 +427,7 @@ export default defineConfig(
           "!**/utils/compare-utf8-bytes.js",
           "!**/utils/is-record.js",
           "!**/utils/levenshtein-distance.js",
+          "!**/utils/to-composed-unicode.js",
           "!**/utils/truncate-to-code-point-limit.js",
         ],
         allowTypeImports: true,

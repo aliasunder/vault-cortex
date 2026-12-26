@@ -9,6 +9,10 @@
  *  - advanceFence (CommonMark §4.5 fenced code) alone for links, because Obsidian
  *    stores the links inside comments.
  *
+ *  Single-line rules that more than one module needs are here too:
+ *  isThematicBreak, findListItemTextStart, findMathBlockOpenerRunLength and
+ *  closesMathBlock.
+ *
  *  pageTextByLines is the shared line-paging primitive used by both vault_read_note
  *  and vault_read_file to deliver text in 1-based line windows, and
  *  collapseEmptyLineRunsAtEdits shrinks the run of empty lines a note edit leaves. */
@@ -334,6 +338,31 @@ export const advanceFence = (line: string, openFence: OpenFence): FenceResult =>
   }
 }
 
+// ── Math blocks ─────────────────────────────────────────────────
+
+/** Matches a line that opens a `$$` math block, and captures its run of `$`: two
+ *  or more after at most three spaces, with no other `$` on the line. A line that
+ *  also holds a closer is inline math. */
+const MATH_BLOCK_OPENER = /^ {0,3}(\$\$+)[^$]*$/
+
+/** The length of the `$` run that opens a `$$` math block on this line, or null
+ *  when the line opens none. */
+export const findMathBlockOpenerRunLength = (line: string): number | null => {
+  return MATH_BLOCK_OPENER.exec(line)?.[1]?.length ?? null
+}
+
+/** Matches a line that ends in a run of `$`, and captures the run: no `$` stands
+ *  before it and only spaces after it. */
+const MATH_BLOCK_CLOSER = /^[^$]*(\$+) *$/
+
+/** Whether a line closes a `$$` math block that a run of `openerRunLength` `$`
+ *  opened. The closing run is at least as long. `a $$` closes a block, and `$ $$`
+ *  or a run with a tab after it does not. */
+export const closesMathBlock = (line: string, openerRunLength: number): boolean => {
+  const closerRun = MATH_BLOCK_CLOSER.exec(line)?.[1]
+  return Boolean(closerRun && closerRun.length >= openerRunLength)
+}
+
 // ── Fence and comment state ─────────────────────────────────────
 
 /** Marks the start and end of an Obsidian comment. */
@@ -475,6 +504,8 @@ const findOpenedComment = ({
   }
 
   if (!COMMENT_OPENER.test(innerContent)) return null
+  if (!listStaysOpen) return DEEP_INDENT.test(innerContent) ? null : { quoteDepth, minIndent: 0 }
+
   // A comment in the last item's text lasts until a line indented less than
   // that text, so a sub-item at that indent stays inside it. Any other comment
   // keeps its own indent as the limit:
@@ -482,13 +513,10 @@ const findOpenedComment = ({
   //   number of quotes, which Obsidian also measures by its own indent;
   // - one indented less than that text. Obsidian uses the text of the nearest
   //   item around it, which this walk does not track.
-  if (listStaysOpen) {
-    const textIndent = lastItemText?.quoteDepth === quoteDepth ? lastItemText.indent : null
-    const isInItemText =
-      textIndent !== null && indent >= textIndent && indent < textIndent + OWN_BLOCK_INDENT
-    return { quoteDepth, minIndent: isInItemText ? textIndent : indent }
-  }
-  return DEEP_INDENT.test(innerContent) ? null : { quoteDepth, minIndent: 0 }
+  const textIndent = lastItemText?.quoteDepth === quoteDepth ? lastItemText.indent : null
+  const isInItemText =
+    textIndent !== null && indent >= textIndent && indent < textIndent + OWN_BLOCK_INDENT
+  return { quoteDepth, minIndent: isInItemText ? textIndent : indent }
 }
 
 /** Where the text of a line's own list item starts, or of the last item above it
@@ -630,6 +658,40 @@ export const findLineKinds = (lines: readonly string[]): LineKind[] => {
     lineKinds.push(step.lineKind)
   }
   return lineKinds
+}
+
+/** Whether a note shows a sign that a code block is missing its closing fence. The
+ *  fences below such a block pair up wrongly, so a block there that looks closed
+ *  can hold the note's own text. The signs are:
+ *  - a block outside any blockquote is still open at the end of the note. A quoted
+ *    block ends with its quote, so it hides nothing below it;
+ *  - a block holds a fence of its own character, at least as long as its own, that
+ *    has a language tag or follows a list marker. A closing fence has neither, and a
+ *    sample that shows such a fence needs a longer fence around it, or one of the
+ *    other character. */
+export const hasSignOfMissingFence = (lines: readonly string[]): boolean => {
+  // The walk threads the fence and comment state from line to line.
+  let state = INITIAL_LINE_STATE
+
+  for (const line of lines) {
+    const fenceAbove = state.openFence
+    state = advanceLineState(line, state).state
+
+    // Lines outside a block are skipped, and so are its own opening and closing
+    // fences.
+    if (!fenceAbove || !state.openFence) continue
+
+    // The block's own closing fence was skipped above, so a fence here of the same
+    // character and quote depth, at least as long, carries a tag or follows a list
+    // marker.
+    const innerFence = advanceFence(line.replace(LIST_ITEM_START, ""), null).openFence
+    const holdsOpeningFence =
+      innerFence?.quoteDepth === fenceAbove.quoteDepth &&
+      innerFence.delimiter.startsWith(fenceAbove.delimiter)
+
+    if (holdsOpeningFence) return true
+  }
+  return state.openFence?.quoteDepth === 0
 }
 
 // ── Line classification ─────────────────────────────────────────

@@ -75,10 +75,10 @@ describe("tool surface baseline", () => {
    *  tool count, so a new tool adds one allowance. The cap has two blind spots:
    *  - It checks a combo's total, so one tool can grow while another shrinks;
    *    `npm run report:tool-surface-size` shows the per-tool sizes.
-   *  - The allowance sits just above the largest checked combo's average, so
-   *    only small growth passes.
+   *  - The allowance is the largest checked combo's average plus 2%, so growth
+   *    within that margin passes.
    *  Raising the allowance is a deliberate change with its reason in the PR. */
-  const CHARS_PER_TOOL_ALLOWANCE = 4034
+  const CHARS_PER_TOOL_ALLOWANCE = 3964
 
   it.each(SIZE_CAPPED_COMBO_NAMES)(
     "combo %s stays within the average per-tool size allowance",
@@ -124,7 +124,6 @@ describe("tool surface baseline", () => {
         declaresParameters: false,
         rejectsUnknownKeys: false,
       },
-      { path: "vault_list_tags.inputSchema", declaresParameters: false, rejectsUnknownKeys: false },
     ])
   })
 
