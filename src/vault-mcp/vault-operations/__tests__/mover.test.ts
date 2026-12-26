@@ -1437,7 +1437,7 @@ describe("moveNote — selectivity (must-not-rewrite cases)", () => {
     })
   })
 
-  it("rewrites an image and the link around it in one line", async () => {
+  it("rewrites an image, a wikilink and the link around both in one line", async () => {
     const { writeFixture, moveNote, readNote } = setupVault()
     await writeFixture("Old.md", "content\n")
     await writeFixture("Hub.md", "See [![a](Old.md) and [[Old]]](<Old.md> 'tip').\n")

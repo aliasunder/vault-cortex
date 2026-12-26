@@ -127,7 +127,7 @@ describe("matchLinksInLine", () => {
     { family: "wikilink openers with one closing bracket" },
     { family: "outer angle links failing after an inner link's title" },
   ])(
-    "scans markdown destinations with $family in linear time in an externally killed child",
+    "scans a line with $family in linear time in an externally killed child",
     ({ family }) => {
       const fixturePath = new URL("./helpers/link-scanner-adversary.ts", import.meta.url)
       const output = execFileSync(
