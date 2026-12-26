@@ -295,6 +295,12 @@ describe("mergePropertiesIntoBlock", () => {
         mergedLines: "Aliases:\n  - Ma\nTAGS:\n  - b\nstatus: draft\n",
       },
       {
+        label: "Tags is added as given to a note with no spelling of it",
+        blockLines: "lead: 007\n",
+        updates: { Tags: ["b"] },
+        mergedLines: "lead: 007\nTags:\n  - b\n",
+      },
+      {
         label: "tags changes only tags when the note also has Tags",
         blockLines: "Tags: [a]\ntags: [x]\n",
         updates: { tags: ["b"] },
@@ -341,16 +347,18 @@ describe("mergePropertiesIntoBlock", () => {
         updates: { tags: ["b"], Tags: null },
         mergedLines: "lead: 007\ntags:\n  - b\n",
       },
+      // In the next two, the update names the spelling the note lacks first. With
+      // the note's own name first, the exact-name rule alone would keep them.
       {
         label: "each spelling gets its own value",
         blockLines: "Tags: [a]\n",
-        updates: { Tags: ["b"], tags: ["c"] },
+        updates: { tags: ["c"], Tags: ["b"] },
         mergedLines: "Tags:\n  - b\ntags:\n  - c\n",
       },
       {
         label: "null for the spelling the note lacks leaves the other's new value",
         blockLines: "Tags: [a]\n",
-        updates: { Tags: ["b"], tags: null },
+        updates: { tags: null, Tags: ["b"] },
         mergedLines: "Tags:\n  - b\n",
       },
       {
