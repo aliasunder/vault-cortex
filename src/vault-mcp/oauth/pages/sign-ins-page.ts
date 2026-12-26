@@ -2,9 +2,11 @@
  *  them out and makes a secret for a new person or device. It is written for an
  *  Obsidian user on a phone, in the same visual style as the consent page. */
 
-import { DateTime } from "luxon"
+import { DateTime, Duration } from "luxon"
 import { escapeHtml } from "../../../utils/escape-html.js"
+import { MIN_UNGUESSABLE_TOKEN_LENGTH } from "../../config.js"
 import type { SignInDate } from "../db/sign-ins-store.js"
+import { ACCESS_TOKEN_TTL_S } from "../sign-ins/access-tokens.js"
 import type { ListedSignIn } from "../sign-ins/active-sign-ins.js"
 import { appNameToDisplayName } from "../utils/app-display-name.js"
 import { pressedButtonScript } from "../utils/pressed-button-script.js"
@@ -147,14 +149,14 @@ const signInDateToText = ({ event, unixSeconds }: SignInDate): string => {
 }
 
 const renderSignInRow = (signIn: ListedSignIn): string => {
-  const details = [
+  const detailsHtml = [
     `Last check-in ${renderTime(signIn.lastRenewedAt, "minute")}`,
     signIn.date ? signInDateToText(signIn.date) : "",
     signIn.approvedBy
       ? `Approved by ${escapeHtml(signIn.approvedBy)}`
       : "Approved with your MCP token",
   ].filter(Boolean)
-  const severalSignIns =
+  const signInCountHtml =
     signIn.signInCount > 1
       ? `<span class="app-detail">${signIn.signInCount} sign-ins, signed out together</span>`
       : ""
@@ -162,8 +164,8 @@ const renderSignInRow = (signIn: ListedSignIn): string => {
       <input type="checkbox" name="sign_in_id" value="${escapeHtml(signIn.id)}">
       <span class="app-text">
         <span class="app-name">${escapeHtml(signInToAppName(signIn))}</span>
-        ${details.map((detail) => `<span class="app-detail">${detail}</span>`).join("\n        ")}
-        ${severalSignIns}
+        ${detailsHtml.map((detailHtml) => `<span class="app-detail">${detailHtml}</span>`).join("\n        ")}
+        ${signInCountHtml}
       </span>
     </label></li>`
 }
@@ -180,7 +182,12 @@ const renderSignIns = (
   { formAction, pageId }: FormContext,
 ): string => {
   if (signIns.length === 0) return `<p>No app is signed in.</p>`
-  return `<p class="muted">An app in use checks in about every 6 hours. The server doesn't know which device an app is on.</p>
+  const checkInHours = Duration.fromObject({ seconds: ACCESS_TOKEN_TTL_S }).as("hours")
+  const signOutButtonScript = pressedButtonScript({
+    formSelector: "#sign-out",
+    pressedLabels: { sign_out: "Signing out…" },
+  })
+  return `<p class="muted">An app in use checks in about every ${checkInHours} hours. The server doesn't know which device an app is on.</p>
 <form method="POST" action="${escapeHtml(formAction)}" id="sign-out">
   ${renderPageIdField(pageId)}
   <ul class="apps">
@@ -188,6 +195,7 @@ const renderSignIns = (
   </ul>
   <div class="bar"><button type="submit" name="action" value="sign_out" class="primary">Sign out selected</button></div>
 </form>
+<script>${signOutButtonScript}</script>
 <p class="muted">A signed-out app loses access at once, and comes back only when someone approves it again.</p>`
 }
 
@@ -221,6 +229,19 @@ const formatNames = (names: ReadonlyArray<string>): string => {
   return new Intl.ListFormat("en").format(names)
 }
 
+export const signedOutMessage = (signedOut: ReadonlyArray<ListedSignIn>): PageMessage => {
+  // Another copy of the page, or the app itself, may have signed it out before.
+  if (signedOut.length === 0) return { tone: "done", text: "Already signed out." }
+  const signInsByName = Object.groupBy(signedOut, signInToAppName)
+  const namesWithCounts = Object.entries(signInsByName).map(([appName, signInsOfName = []]) => {
+    return signInsOfName.length > 1 ? `${appName} (${signInsOfName.length})` : appName
+  })
+  return {
+    tone: "done",
+    text: `Signed out ${formatNames(namesWithCounts)}. If you lost a device, the help below says what else to do.`,
+  }
+}
+
 /** Browsers offer the clipboard only on https and on the server's own computer. */
 const COPY_SCRIPT = `
   document.querySelectorAll('[data-copy]').forEach((button) => {
@@ -233,19 +254,6 @@ const COPY_SCRIPT = `
     });
   });
 `
-
-export const signedOutMessage = (signedOut: ReadonlyArray<ListedSignIn>): PageMessage => {
-  // Another copy of the page, or the app itself, may have signed it out before.
-  if (signedOut.length === 0) return { tone: "done", text: "Already signed out." }
-  const signInsByName = Object.entries(Object.groupBy(signedOut, signInToAppName))
-  const namesWithCounts = signInsByName.map(([appName, { length: count } = []]) => {
-    return count > 1 ? `${appName} (${count})` : appName
-  })
-  return {
-    tone: "done",
-    text: `Signed out ${formatNames(namesWithCounts)}. If you lost a device, the help below says what else to do.`,
-  }
-}
 
 /** A value to copy. Tapping it selects all of it, and COPY_SCRIPT shows the button
  *  where the browser lets a page copy. */
@@ -314,7 +322,7 @@ const renderAddMember = (
 
   if (!canAddMembers) {
     return `${heading}
-<p>First set an <code>MCP_AUTH_TOKEN</code> of at least 32 characters. The server doesn't start with a shorter one once other people have secrets.</p>`
+<p>First set an <code>MCP_AUTH_TOKEN</code> of at least ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters. The server doesn't start with a shorter one once other people have secrets.</p>`
   }
   const listedNames =
     memberNames.length > 0
@@ -323,6 +331,10 @@ const renderAddMember = (
   const localAddressNote = showLocalAddressNote
     ? `<p>This server's address works only on its own computer. To connect another device, give the server an <code>https</code> address first.</p>`
     : ""
+  const createSecretButtonScript = pressedButtonScript({
+    formSelector: "#add-member",
+    pressedLabels: { create_secret: "Creating…" },
+  })
   return `${heading}
 <p>Each gets a secret to approve their own apps with, in place of your MCP token. They get full access to the vault.</p>
 ${localAddressNote}
@@ -332,7 +344,8 @@ ${listedNames}
   <label class="label" for="name">Name</label>
   <input type="text" id="name" name="name" placeholder="alex-laptop" required maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false">
   <button type="submit" name="action" value="create_secret" class="primary">Create secret</button>
-</form>`
+</form>
+<script>${createSecretButtonScript}</script>`
 }
 
 const LOCAL_TIMES_SCRIPT = `
@@ -362,24 +375,11 @@ export const renderSignInsPage = ({
   message,
   ...formContext
 }: SignInsPageParams): string => {
-  const pressedSignOutScript =
-    signIns.length > 0
-      ? pressedButtonScript({
-          formSelector: "#sign-out",
-          pressedLabels: { sign_out: "Signing out…" },
-        })
-      : ""
-  const pressedAddMemberScript = canAddMembers
-    ? pressedButtonScript({
-        formSelector: "#add-member",
-        pressedLabels: { create_secret: "Creating…" },
-      })
-    : ""
   return renderShell(`<h1>${TITLE}</h1>
 ${renderMessage(message)}
 <p><a href="#add">Add a person or device</a></p>
 ${LOST_DEVICE_HELP}
 ${renderSignIns(signIns, formContext)}
 ${renderAddMember({ memberNames, canAddMembers, showLocalAddressNote }, formContext)}
-<script>${LOCAL_TIMES_SCRIPT}${pressedSignOutScript}${pressedAddMemberScript}</script>`)
+<script>${LOCAL_TIMES_SCRIPT}</script>`)
 }
