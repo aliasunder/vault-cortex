@@ -46,7 +46,7 @@ const TWO_SPELLINGS_MESSAGE =
   'note spells one property in more than one way ("Tags", "tags"), and only "Tags" is read'
 
 const TWO_SPELLINGS_REPAIR_STEP =
-  "Send the update again and name every spelling: a value for each one to keep, and null for each one to remove."
+  "Make this call again and name every spelling: a value for each one to keep, and null for each one to remove."
 
 const OBSIDIAN_ONLY_STEP = "Fix the properties block in Obsidian."
 

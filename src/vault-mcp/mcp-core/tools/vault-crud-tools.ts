@@ -546,7 +546,7 @@ ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 - body contains a control character — remove the character the message names
 ${FILESYSTEM_ERROR_ENTRY}
-- properties block is not valid YAML, holds a list or a single value, spells tags or aliases in two ways, or uses a YAML tag the write would drop — with overwrite: true and properties; the error says how to repair it
+- properties block is not valid YAML, holds a list or a single value, spells the tags or aliases key two ways, or uses a YAML tag the write would drop — with overwrite: true and properties; the error says how to repair it
 ${OPENING_BLOCK_ERROR_ENTRY}
 
 Obsidian syntax: Body is Obsidian Flavored Markdown (no escaping applied). Watch for: #word = tag (escape with \\#), [[ = wikilink, %% = comment block. In properties: quote wikilink values ("[[Note]]"), use YAML lists for tags, keep property types consistent (string/number/list mismatches cause silent query failures).
@@ -1449,7 +1449,7 @@ ${NOTE_EXTENSION_ERROR_ENTRY}
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}
-- properties block is not valid YAML, holds a list or a single value, spells tags or aliases in two ways, or uses a YAML tag (such as !!timestamp) the write would drop — without replace: true; the error says how to repair it
+- properties block is not valid YAML, holds a list or a single value, spells the tags or aliases key two ways, or uses a YAML tag (such as !!timestamp) the write would drop — without replace: true; the error says how to repair it
 ${OPENING_BLOCK_ERROR_ENTRY}
 
 Obsidian syntax: Use arrays for multi-value fields (tags: [a, b]), quote wikilinks ("[[Note]]"), keep types consistent (mismatches cause silent query failures).

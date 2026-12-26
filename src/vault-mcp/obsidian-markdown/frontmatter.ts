@@ -1,3 +1,6 @@
+/** Reads, writes, splits and joins a note's properties block (the YAML between
+ *  --- lines), as Obsidian opens one. */
+
 import matter from "gray-matter"
 import {
   isMap,
@@ -23,10 +26,10 @@ type UnsupportedPropertiesBlockKind =
   "invalid-yaml" | "not-key-value" | "explicit-tag" | "two-spellings"
 
 /**
- * A properties block the server cannot read, cannot change without losing part
- * of it, or, for `two-spellings`, cannot tell which key an update means in. The
- * default `name` is kept, so `describeError` prints it as
- * `[Error]: …` like every other domain error a client receives.
+ * A refusal to read or change a properties block, because the server cannot read
+ * it, would lose part of it, or cannot tell which spelling of a property an
+ * update means (`two-spellings`). The default `name` is kept, so `describeError`
+ * prints it as `[Error]: …` like every other domain error a client receives.
  */
 export class UnsupportedPropertiesBlockError extends Error {
   readonly kind: UnsupportedPropertiesBlockKind
@@ -42,8 +45,8 @@ export class UnsupportedPropertiesBlockError extends Error {
  * note's existing block. Its own class lets the tool layer pick the overwrite's
  * repair steps: the overwrite replaces the body anyway, so the repair is a
  * block replace and a second try. The not-key-value repair, which moves
- * the block's text into the body, does not apply. A refused tag keeps the
- * steps of a merge, which touch no body text.
+ * the block's text into the body, does not apply. A refused YAML tag and an
+ * unclear spelling keep the steps of a merge, which touch no body text.
  */
 export class OverwriteBlockedError extends UnsupportedPropertiesBlockError {}
 

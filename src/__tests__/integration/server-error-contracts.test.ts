@@ -1541,7 +1541,7 @@ const TAG_REPAIR_STEPS =
   "To change it, remove the property that has the tag by setting it to null with vault_update_properties, then make this call again with the value that property should have."
 
 const TWO_SPELLINGS_ERROR =
-  '[Error]: note spells one property in more than one way ("Tags", "tags"), and only "Tags" is read. Send the update again and name every spelling: a value for each one to keep, and null for each one to remove.'
+  '[Error]: note spells one property in more than one way ("Tags", "tags"), and only "Tags" is read. Make this call again and name every spelling: a value for each one to keep, and null for each one to remove.'
 
 describe("unreadable properties blocks", () => {
   /** The refusal of a write that would leave the unclosed block at the top of a note. */

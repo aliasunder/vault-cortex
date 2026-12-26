@@ -166,27 +166,30 @@ type SpellingParams = {
  * - it sets a value for the first spelling, the one the server reads;
  * - it names every spelling the note has, so the caller knows of all of them.
  *
- * Any other value would go to a key that is not read. A null for one spelling
- * would leave another, which the same call sent again would then match and
- * remove (renameUpdateToNoteKey).
+ * Without the refusal:
+ * - an update that leaves out the first spelling would be given its name
+ *   (renameUpdateToNoteKey), and so change a value the call does not name;
+ * - a null for the first spelling alone would remove it, and the same call sent
+ *   again would match the next spelling and remove that too.
  */
 const assertSpellingIsClear = (params: SpellingParams): void => {
   const { currentData, updates, findKey } = params
-  const noteSpellings = Object.keys(currentData).filter((name) => findKey({ [name]: null }))
-  const [readKey, ...otherSpellings] = noteSpellings
-  const updatesNameProperty = Boolean(findKey(updates))
+  const isSpelling = (name: string): boolean => Boolean(findKey({ [name]: null }))
+  const noteSpellings = Object.keys(currentData).filter(isSpelling)
+  const [firstSpelling, ...otherSpellings] = noteSpellings
+  const namesProperty = Object.keys(updates).some(isSpelling)
 
-  if (readKey === undefined || otherSpellings.length === 0 || !updatesNameProperty) return
+  if (!firstSpelling || otherSpellings.length === 0 || !namesProperty) return
 
-  const setsReadKey = Object.hasOwn(updates, readKey) && updates[readKey] !== null
+  const setsFirstSpelling = Object.hasOwn(updates, firstSpelling) && updates[firstSpelling] !== null
   const namesEverySpelling = noteSpellings.every((name) => Object.hasOwn(updates, name))
 
-  if (setsReadKey || namesEverySpelling) return
+  if (setsFirstSpelling || namesEverySpelling) return
 
   const quotedSpellings = noteSpellings.map((name) => `"${name}"`).join(", ")
   throw new UnsupportedPropertiesBlockError({
     kind: "two-spellings",
-    message: `note spells one property in more than one way (${quotedSpellings}), and only "${readKey}" is read`,
+    message: `note spells one property in more than one way (${quotedSpellings}), and only "${firstSpelling}" is read`,
   })
 }
 

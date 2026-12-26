@@ -236,7 +236,7 @@ const describePropertiesBlockRepair = (params: {
     case "explicit-tag":
       return "To change it, remove the property that has the tag by setting it to null with vault_update_properties, then make this call again with the value that property should have."
     case "two-spellings":
-      return "Send the update again and name every spelling: a value for each one to keep, and null for each one to remove."
+      return "Make this call again and name every spelling: a value for each one to keep, and null for each one to remove."
     // replace drops the whole block, and a block of invalid YAML, a list or a
     // single value is often prose written as body text, so that text has to
     // be copied before the replace and put back after it
@@ -320,16 +320,15 @@ export const createSafeHandlers = (params: {
     if (error instanceof UnkeepableOpeningBlockError) return OPENING_BLOCK_REMEDY
     // OverwriteBlockedError extends UnsupportedPropertiesBlockError, so it is
     // checked first: the parent's repair steps copy body text out and back,
-    // which an overwrite does not need. The steps for a block the server can
-    // read touch no body text, so both errors share them.
+    // which an overwrite does not need. The steps for the other kinds touch no
+    // body text, so both errors share them.
     // UnkeepableOpeningBlockError extends Error directly, so its place in this
     // order is free.
-    if (
+    const overwriteNeedsBlockReplace =
       error instanceof OverwriteBlockedError &&
       (error.kind === "invalid-yaml" || error.kind === "not-key-value")
-    ) {
-      return describeOverwriteRepair(isToolEnabled)
-    }
+
+    if (overwriteNeedsBlockReplace) return describeOverwriteRepair(isToolEnabled)
     if (error instanceof UnsupportedPropertiesBlockError) {
       return describePropertiesBlockRepair({ kind: error.kind, isToolEnabled })
     }
