@@ -123,6 +123,14 @@ const UNMERGEABLE_BLOCK_CASES = [
   },
 ]
 
+const TWO_SPELLINGS_NOTE = "---\nTags: [rules]\ntags: [stray]\n---\nold body\n"
+
+const TWO_SPELLINGS_REFUSAL = {
+  kind: "two-spellings",
+  message:
+    'note spells one property in more than one way ("Tags", "tags"), and only "Tags" is read',
+}
+
 /** A block that dumping its parsed values would change on every line. */
 const HAND_WRITTEN_BLOCK =
   "---\n# review states\nstatus: draft  # draft | done\nid: 12345678901234567890\nlead: 007\nver: 1.0\ntags: [a, b]\nwhen: !!timestamp 2024-01-01\n---\n"
@@ -1547,6 +1555,26 @@ describe("writeNote", () => {
     expect(await readFile(join(vault, "rules.md"), "utf8")).toBe(
       "---\nTags:\n  - rules\n  - new\nid: 007\n---\nnew body\n",
     )
+  })
+
+  it("refuses an overwrite whose tags are unclear on a note with Tags and tags, and leaves the note", async () => {
+    await writeFile(join(vault, "rules.md"), TWO_SPELLINGS_NOTE, "utf8")
+
+    const thrown = await writeNote(
+      {
+        vaultPath: vault,
+        path: "rules.md",
+        body: "new body\n",
+        properties: { tags: ["rules", "new"] },
+        windowsBindMount: false,
+        overwrite: true,
+      },
+      logger,
+    ).catch((error: unknown) => error)
+
+    expect(thrown).toBeInstanceOf(OverwriteBlockedError)
+    expect(describeRefusal(thrown)).toEqual(TWO_SPELLINGS_REFUSAL)
+    expect(await readFile(join(vault, "rules.md"), "utf8")).toBe(TWO_SPELLINGS_NOTE)
   })
 
   it("creates a note whose body opens with Multi Column plugin syntax", async () => {
@@ -4280,6 +4308,18 @@ describe("updateProperties", () => {
     expect(await readFile(join(vault, "rules.md"), "utf8")).toBe(
       "---\nTags:\n  - rules\n  - new\nid: 007\n---\nbody\n",
     )
+  })
+
+  it("refuses null for tags on a note with Tags and tags, and leaves the note", async () => {
+    await writeFile(join(vault, "rules.md"), TWO_SPELLINGS_NOTE, "utf8")
+
+    const thrown = await updateProperties(
+      { vaultPath: vault, path: "rules.md", properties: { tags: null } },
+      logger,
+    ).catch((error: unknown) => error)
+
+    expect(describeRefusal(thrown)).toEqual(TWO_SPELLINGS_REFUSAL)
+    expect(await readFile(join(vault, "rules.md"), "utf8")).toBe(TWO_SPELLINGS_NOTE)
   })
 
   it("merges new keys without changing body", async () => {

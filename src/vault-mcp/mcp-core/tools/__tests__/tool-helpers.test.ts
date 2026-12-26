@@ -42,6 +42,12 @@ const CARRY_TEXT_REPAIR_STEPS =
 const TAG_REPAIR_STEPS =
   "To change it, remove the property that has the tag by setting it to null with vault_update_properties, then make this call again with the value that property should have."
 
+const TWO_SPELLINGS_MESSAGE =
+  'note spells one property in more than one way ("Tags", "tags"), and only "Tags" is read'
+
+const TWO_SPELLINGS_REPAIR_STEP =
+  "Send the update again and name every spelling: a value for each one to keep, and null for each one to remove."
+
 const OBSIDIAN_ONLY_STEP = "Fix the properties block in Obsidian."
 
 const OVERWRITE_REPAIR_STEPS =
@@ -482,6 +488,28 @@ describe("safeHandler", () => {
             type: "text",
             text: `[Error]: properties block uses the YAML tag !done. ${TAG_REPAIR_STEPS}`,
           },
+        ],
+        isError: true,
+      })
+    },
+  )
+
+  it.each([
+    { label: "a refused merge", ErrorClass: UnsupportedPropertiesBlockError },
+    { label: "a refused overwrite", ErrorClass: OverwriteBlockedError },
+  ])(
+    "gives $label the step for a property spelled in two ways, whatever other tools are served",
+    async ({ ErrorClass }) => {
+      const result = await runFailingCall({
+        isToolEnabled: () => false,
+        fail: async () => {
+          throw new ErrorClass({ kind: "two-spellings", message: TWO_SPELLINGS_MESSAGE })
+        },
+      })
+
+      expect(result).toEqual({
+        content: [
+          { type: "text", text: `[Error]: ${TWO_SPELLINGS_MESSAGE}. ${TWO_SPELLINGS_REPAIR_STEP}` },
         ],
         isError: true,
       })

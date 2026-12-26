@@ -1540,6 +1540,9 @@ const OPENING_BLOCK_STEP =
 const TAG_REPAIR_STEPS =
   "To change it, remove the property that has the tag by setting it to null with vault_update_properties, then make this call again with the value that property should have."
 
+const TWO_SPELLINGS_ERROR =
+  '[Error]: note spells one property in more than one way ("Tags", "tags"), and only "Tags" is read. Send the update again and name every spelling: a value for each one to keep, and null for each one to remove.'
+
 describe("unreadable properties blocks", () => {
   /** The refusal of a write that would leave the unclosed block at the top of a note. */
   const UNCLOSED_OPENING_BLOCK_MESSAGE = `the note would open with a properties block the server cannot keep: ${UNCLOSED_BLOCK_MESSAGE}`
@@ -1602,6 +1605,31 @@ describe("unreadable properties blocks", () => {
     expect(await readFile(fullPath, "utf8")).toBe(
       "---\nlead: 007 # kept\ncreated: 2026-02-02\n---\nBody line\n",
     )
+  })
+
+  it("refuses to remove one of two spellings of tags, and the step it names lets the call through", async () => {
+    const twoSpellingsNote = "---\nTags: [rules] # kept\ntags: [stray]\n---\nBody line\n"
+    const fullPath = await plantNote("Two Spellings.md", twoSpellingsNote)
+
+    const refused = await callTool({
+      client,
+      name: "vault_update_properties",
+      args: { path: "Two Spellings.md", properties: { tags: null } },
+    })
+
+    expect(refused).toEqual(toolErrorResult(TWO_SPELLINGS_ERROR))
+    expect(await readFile(fullPath, "utf8")).toBe(twoSpellingsNote)
+
+    const repaired = await callTool({
+      client,
+      name: "vault_update_properties",
+      args: { path: "Two Spellings.md", properties: { Tags: ["rules"], tags: null } },
+    })
+
+    expect(repaired).toEqual({
+      content: [{ type: "text", text: "Updated properties on Two Spellings.md" }],
+    })
+    expect(await readFile(fullPath, "utf8")).toBe("---\nTags: [rules] # kept\n---\nBody line\n")
   })
 
   it("repairs the block with replace: true, after which a merge keeps, overwrites and deletes keys", async () => {
@@ -1776,6 +1804,41 @@ describe("unreadable properties blocks", () => {
       toolErrorResult(`[Error]: ${UNCLOSED_BLOCK_MESSAGE}. ${OVERWRITE_REPAIR_STEPS}`),
     )
     expect(await readFile(fullPath, "utf8")).toBe(UNCLOSED_BLOCK_NOTE)
+  })
+
+  it("refuses a vault_write_note overwrite that names one of two spellings of tags, and the step it names lets the call through", async () => {
+    const twoSpellingsNote = "---\nTags: [rules]\ntags: [stray]\n---\nBody line\n"
+    const fullPath = await plantNote("Two Spellings.md", twoSpellingsNote)
+
+    const refused = await callTool({
+      client,
+      name: "vault_write_note",
+      args: {
+        path: "Two Spellings.md",
+        body: "New body\n",
+        overwrite: true,
+        properties: { tags: ["rules", "new"] },
+      },
+    })
+
+    expect(refused).toEqual(toolErrorResult(TWO_SPELLINGS_ERROR))
+    expect(await readFile(fullPath, "utf8")).toBe(twoSpellingsNote)
+
+    const repaired = await callTool({
+      client,
+      name: "vault_write_note",
+      args: {
+        path: "Two Spellings.md",
+        body: "New body\n",
+        overwrite: true,
+        properties: { Tags: ["rules", "new"], tags: null },
+      },
+    })
+
+    expect(repaired).toEqual({
+      content: [{ type: "text", text: "Wrote Two Spellings.md" }],
+    })
+    expect(await readFile(fullPath, "utf8")).toBe("---\nTags:\n  - rules\n  - new\n---\nNew body\n")
   })
 
   /** The refusal of a write that would leave a single-value block at the top of a note. */

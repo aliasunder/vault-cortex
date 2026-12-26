@@ -209,12 +209,14 @@ type SafeHandlers = {
  *  text describePropertiesBlockRepair returns for that kind.
  *  - An "explicit-tag" block is valid key-value YAML with a tag such as
  *    `!!timestamp` on one value, so removing that property is enough.
+ *  - A "two-spellings" block needs only the refused call again, with more names.
  *  - The other kinds need a raw read and a whole-block replace, plus a body edit
  *    to put back the prose they often hold. */
 const REPAIR_TOOLS_BY_KIND = {
   "explicit-tag": ["vault_update_properties"],
   "invalid-yaml": ["vault_read_note", "vault_update_properties", "vault_patch_note"],
   "not-key-value": ["vault_read_note", "vault_update_properties", "vault_patch_note"],
+  "two-spellings": [],
 } as const satisfies Record<UnsupportedPropertiesBlockError["kind"], readonly ToolName[]>
 
 /** How an agent repairs a properties block the server refuses, by the kind
@@ -233,6 +235,8 @@ const describePropertiesBlockRepair = (params: {
     // that property's value instead of leaving the property removed
     case "explicit-tag":
       return "To change it, remove the property that has the tag by setting it to null with vault_update_properties, then make this call again with the value that property should have."
+    case "two-spellings":
+      return "Send the update again and name every spelling: a value for each one to keep, and null for each one to remove."
     // replace drops the whole block, and a block of invalid YAML, a list or a
     // single value is often prose written as body text, so that text has to
     // be copied before the replace and put back after it
@@ -316,10 +320,14 @@ export const createSafeHandlers = (params: {
     if (error instanceof UnkeepableOpeningBlockError) return OPENING_BLOCK_REMEDY
     // OverwriteBlockedError extends UnsupportedPropertiesBlockError, so it is
     // checked first: the parent's repair steps copy body text out and back,
-    // which an overwrite does not need. The steps for a tag touch no body text,
-    // so both errors share them. UnkeepableOpeningBlockError extends Error
-    // directly, so its place in this order is free.
-    if (error instanceof OverwriteBlockedError && error.kind !== "explicit-tag") {
+    // which an overwrite does not need. The steps for a block the server can
+    // read touch no body text, so both errors share them.
+    // UnkeepableOpeningBlockError extends Error directly, so its place in this
+    // order is free.
+    if (
+      error instanceof OverwriteBlockedError &&
+      (error.kind === "invalid-yaml" || error.kind === "not-key-value")
+    ) {
       return describeOverwriteRepair(isToolEnabled)
     }
     if (error instanceof UnsupportedPropertiesBlockError) {

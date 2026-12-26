@@ -19,11 +19,13 @@ export type ParsedNote = {
 }
 
 /** Which kind of properties block a read or write refused, so a caller can pick the remedy. */
-type UnsupportedPropertiesBlockKind = "invalid-yaml" | "not-key-value" | "explicit-tag"
+type UnsupportedPropertiesBlockKind =
+  "invalid-yaml" | "not-key-value" | "explicit-tag" | "two-spellings"
 
 /**
- * A properties block the server cannot read, or cannot change without
- * losing part of it. The default `name` is kept, so `describeError` prints it as
+ * A properties block the server cannot read, cannot change without losing part
+ * of it, or, for `two-spellings`, cannot tell which key an update means in. The
+ * default `name` is kept, so `describeError` prints it as
  * `[Error]: …` like every other domain error a client receives.
  */
 export class UnsupportedPropertiesBlockError extends Error {

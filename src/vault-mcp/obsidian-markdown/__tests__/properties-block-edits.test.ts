@@ -40,6 +40,38 @@ const describeRefusal = (thrown: unknown): { kind: string; message: string } | n
   return { kind: thrown.kind, message: thrown.message }
 }
 
+/** Every ordered choice of any of `items`, the empty one included. */
+const listOrderedSubsets = (items: readonly string[]): string[][] => {
+  const longerSubsets = items.flatMap((item) => {
+    const otherItems = items.filter((otherItem) => otherItem !== item)
+    return listOrderedSubsets(otherItems).map((subset) => [item, ...subset])
+  })
+  return [[], ...longerSubsets]
+}
+
+/** Every update that gives each of `names` one of `values`. */
+const listUpdates = (
+  names: readonly string[],
+  values: readonly unknown[],
+): Record<string, unknown>[] => {
+  const [firstName, ...otherNames] = names
+
+  if (firstName === undefined) return [{}]
+  return values.flatMap((value) => {
+    return listUpdates(otherNames, values).map((update) => ({ [firstName]: value, ...update }))
+  })
+}
+
+/** A merge's text, or "refused" when the note spells the property in two ways. */
+const mergeOrRefuse = (params: Parameters<typeof mergePropertiesIntoBlock>[0]): string => {
+  try {
+    return mergePropertiesIntoBlock(params)
+  } catch (error) {
+    if (describeRefusal(error)?.kind === "two-spellings") return "refused"
+    throw error
+  }
+}
+
 // ── mergePropertiesIntoBlock ────────────────────────────────────
 
 describe("mergePropertiesIntoBlock", () => {
@@ -301,24 +333,6 @@ describe("mergePropertiesIntoBlock", () => {
         mergedLines: "lead: 007\nTags:\n  - b\n",
       },
       {
-        label: "tags changes only tags when the note also has Tags",
-        blockLines: "Tags: [a]\ntags: [x]\n",
-        updates: { tags: ["b"] },
-        mergedLines: "Tags: [a]\ntags:\n  - b\n",
-      },
-      {
-        label: "Tags changes only Tags when the note also has tags",
-        blockLines: "Tags: [a]\ntags: [x]\n",
-        updates: { Tags: null },
-        mergedLines: "tags: [x]\n",
-      },
-      {
-        label: "a third spelling replaces the first of two keys",
-        blockLines: "Tags: [a]\ntags: [x]\n",
-        updates: { TAGS: ["b"] },
-        mergedLines: "Tags:\n  - b\ntags: [x]\n",
-      },
-      {
         label: "tags in a JSON block replaces the value under Tags",
         blockLines: '{"Tags": ["a"], "ver": 1.0}\n',
         updates: { tags: ["b"] },
@@ -347,8 +361,6 @@ describe("mergePropertiesIntoBlock", () => {
         updates: { tags: ["b"], Tags: null },
         mergedLines: "lead: 007\ntags:\n  - b\n",
       },
-      // In the next two, the update names the spelling the note lacks first. With
-      // the note's own name first, the exact-name rule alone would keep them.
       {
         label: "each spelling gets its own value",
         blockLines: "Tags: [a]\n",
@@ -367,16 +379,146 @@ describe("mergePropertiesIntoBlock", () => {
         updates: { Tags: ["b"], tags: ["c"] },
         mergedLines: "lead: 007\nTags:\n  - b\ntags:\n  - c\n",
       },
-      {
-        label: "a third spelling in the note stays as it is",
-        blockLines: "TAGS: [a]\n",
-        updates: { Tags: null, tags: ["b"] },
-        mergedLines: "TAGS: [a]\ntags:\n  - b\n",
-      },
-    ])("is written as given when the updates spell it in two ways: $label", (mergeCase) => {
+    ])("is written as given when the updates name the note's own key too: $label", (mergeCase) => {
       const { blockLines, updates, mergedLines } = mergeCase
 
       expect(mergeIntoLines(blockLines, updates)).toBe(`---\n${mergedLines}---\n`)
+    })
+
+    it("goes to the note's key under a third spelling when the updates name two others", () => {
+      expect(mergeIntoLines("TAGS: [a]\n", { Tags: null, tags: ["b"] })).toBe(
+        "---\ntags:\n  - b\n---\n",
+      )
+    })
+
+    describe("on a note that spells it in two ways", () => {
+      it.each([
+        {
+          label: "a value for the first key changes only that key",
+          blockLines: "Tags: [a]\ntags: [x]\n",
+          updates: { Tags: ["b"] },
+          mergedLines: "Tags:\n  - b\ntags: [x]\n",
+        },
+        {
+          label: "the first key's own value and null for the other remove the other",
+          blockLines: "Tags: [a]  # topics\ntags: [x]\n",
+          updates: { Tags: ["a"], tags: null },
+          mergedLines: "Tags: [a]  # topics\n",
+        },
+        {
+          label: "null for the first key and the other's own value keep the other",
+          blockLines: "Tags: [a]\ntags: [x]\n",
+          updates: { Tags: null, tags: ["x"] },
+          mergedLines: "tags: [x]\n",
+        },
+        {
+          label: "null for both removes both",
+          blockLines: "Tags: [a]\ntags: [x]\nlead: 007\n",
+          updates: { Tags: null, tags: null },
+          mergedLines: "lead: 007\n",
+        },
+        {
+          label: "another property is written",
+          blockLines: "Tags: [a]\ntags: [x]\n",
+          updates: { status: "done" },
+          mergedLines: "Tags: [a]\ntags: [x]\nstatus: done\n",
+        },
+        {
+          label: "tags are written beside two spellings of aliases",
+          blockLines: "Aliases: [Mom]\naliases: [Ma]\nTags: [a]\n",
+          updates: { tags: ["b"] },
+          mergedLines: "Aliases: [Mom]\naliases: [Ma]\nTags:\n  - b\n",
+        },
+      ])("writes the update as given: $label", ({ blockLines, updates, mergedLines }) => {
+        expect(mergeIntoLines(blockLines, updates)).toBe(`---\n${mergedLines}---\n`)
+      })
+
+      it.each([
+        {
+          label: "a value for the second key",
+          blockLines: "Tags: [a]\ntags: [x]\n",
+          updates: { tags: ["b"] },
+          message:
+            'note spells one property in more than one way ("Tags", "tags"), and only "Tags" is read',
+        },
+        {
+          label: "null for the second key",
+          blockLines: "Tags: [a]\ntags: [x]\n",
+          updates: { tags: null },
+          message:
+            'note spells one property in more than one way ("Tags", "tags"), and only "Tags" is read',
+        },
+        {
+          label: "null for the first key",
+          blockLines: "Tags: [a]\ntags: [x]\n",
+          updates: { Tags: null },
+          message:
+            'note spells one property in more than one way ("Tags", "tags"), and only "Tags" is read',
+        },
+        {
+          label: "a value for a spelling the note lacks",
+          blockLines: "Tags: [a]\ntags: [x]\n",
+          updates: { TAGS: ["b"] },
+          message:
+            'note spells one property in more than one way ("Tags", "tags"), and only "Tags" is read',
+        },
+        {
+          label: "nulls for two of three keys",
+          blockLines: "Tags: [a]\ntags: [x]\nTAGS: [y]\n",
+          updates: { Tags: null, tags: null },
+          message:
+            'note spells one property in more than one way ("Tags", "tags", "TAGS"), and only "Tags" is read',
+        },
+        {
+          label: "null for the second spelling of aliases",
+          blockLines: "aliases: [Mom]\nAliases: [Ma]\n",
+          updates: { Aliases: null },
+          message:
+            'note spells one property in more than one way ("aliases", "Aliases"), and only "aliases" is read',
+        },
+      ])("refuses $label", ({ blockLines, updates, message }) => {
+        const thrown = catchThrown(() => mergeIntoLines(blockLines, updates))
+
+        expect(describeRefusal(thrown)).toEqual({ kind: "two-spellings", message })
+      })
+    })
+
+    it.each([
+      { property: "tags", spellings: ["tags", "Tags", "TAGS"] },
+      { property: "aliases", spellings: ["aliases", "Aliases", "ALIASES"] },
+    ])("never changes the note when an update of $property is sent again", ({ spellings }) => {
+      const updateValues = [["new"], null]
+      const notes = listOrderedSubsets(spellings).map((noteSpellings) => {
+        return noteSpellings.map((name) => `${name}: [${name}]\n`).join("")
+      })
+      const updatesList = listOrderedSubsets(spellings)
+        .filter((names) => names.length > 0)
+        .flatMap((names) => listUpdates(names, updateValues))
+
+      const refusedFirstSends: string[] = []
+      const changedByRepeat: string[] = []
+      for (const blockLines of notes) {
+        for (const updates of updatesList) {
+          const label = `${blockLines} ${JSON.stringify(updates)}`
+          const textBeforeBody = `---\n${blockLines}lead: 007\n---\n`
+          const firstSend = mergeOrRefuse({ textBeforeBody, updates })
+
+          if (firstSend === "refused") {
+            refusedFirstSends.push(label)
+            continue
+          }
+          const secondSend = mergeOrRefuse({ textBeforeBody: firstSend, updates })
+          const isUnchanged = secondSend === firstSend || secondSend === "refused"
+
+          if (!isUnchanged) changedByRepeat.push(label)
+        }
+      }
+
+      expect(changedByRepeat).toEqual([])
+      // 16 notes by 78 updates, so an enumeration that refused or skipped more
+      // than the rule says could not pass
+      expect(notes.length * updatesList.length).toBe(1248)
+      expect(refusedFirstSends).toHaveLength(228)
     })
 
     it("refuses to replace a Tags value that has a YAML tag", () => {

@@ -154,32 +154,57 @@ type Properties = Readonly<Record<string, unknown>>
  *  the first key so spelled, the only one the server reads. */
 const ANY_CASE_KEY_FINDERS = [findTagsKey, findAliasesKey]
 
+type SpellingParams = {
+  currentData: Properties
+  updates: Properties
+  findKey: (properties: Properties) => string | undefined
+}
+
+/**
+ * Refuses an update of a property the note spells in two or more ways, unless it
+ * does one of these:
+ * - it sets a value for the first spelling, the one the server reads;
+ * - it names every spelling the note has, so the caller knows of all of them.
+ *
+ * Any other value would go to a key that is not read. A null for one spelling
+ * would leave another, which the same call sent again would then match and
+ * remove (renameUpdateToNoteKey).
+ */
+const assertSpellingIsClear = (params: SpellingParams): void => {
+  const { currentData, updates, findKey } = params
+  const noteSpellings = Object.keys(currentData).filter((name) => findKey({ [name]: null }))
+  const [readKey, ...otherSpellings] = noteSpellings
+  const updatesNameProperty = Boolean(findKey(updates))
+
+  if (readKey === undefined || otherSpellings.length === 0 || !updatesNameProperty) return
+
+  const setsReadKey = Object.hasOwn(updates, readKey) && updates[readKey] !== null
+  const namesEverySpelling = noteSpellings.every((name) => Object.hasOwn(updates, name))
+
+  if (setsReadKey || namesEverySpelling) return
+
+  const quotedSpellings = noteSpellings.map((name) => `"${name}"`).join(", ")
+  throw new UnsupportedPropertiesBlockError({
+    kind: "two-spellings",
+    message: `note spells one property in more than one way (${quotedSpellings}), and only "${readKey}" is read`,
+  })
+}
+
 /**
  * Gives an update the name the note has for that property (`tags` becomes
  * `Tags`). Under its own name, a new value would go to a second key that the
  * server does not read, and a null would remove nothing. The updates stay as
- * given when:
- * - the note has a property of exactly the update's name, even below another
- *   spelling (`Tags`, then `tags`), so a merge changes only the key it names;
- * - they spell the property in two ways, as `{ Tags: null, tags: ["a"] }` does
- *   to rename `Tags`.
+ * given when they name the note's own key too, as `{ Tags: null, tags: ["a"] }`
+ * does to rename `Tags`.
  */
-const renameUpdateToNoteKey = (params: {
-  currentData: Properties
-  updates: Properties
-  findKey: (properties: Properties) => string | undefined
-}): Properties => {
+const renameUpdateToNoteKey = (params: SpellingParams): Properties => {
   const { currentData, updates, findKey } = params
   const noteKey = findKey(currentData)
   const updateKey = findKey(updates)
 
-  if (!noteKey || !updateKey) return updates
+  if (!noteKey || !updateKey || Object.hasOwn(updates, noteKey)) return updates
 
   const { [updateKey]: newValue, ...otherUpdates } = updates
-  const noteHasExactName = Object.hasOwn(currentData, updateKey)
-  const updatesHaveSecondSpelling = Boolean(findKey(otherUpdates))
-
-  if (noteHasExactName || updatesHaveSecondSpelling) return updates
   return { ...otherUpdates, [noteKey]: newValue }
 }
 
@@ -454,8 +479,9 @@ const readDataWithAllDigits = (blockLines: string): Record<string, unknown> => {
  * (renameUpdateToNoteKey). Every other name is matched exactly.
  *
  * Throws `UnsupportedPropertiesBlockError` for a block that is not valid YAML
- * or not key-value properties, and when the merge would replace a value that
- * has an explicit YAML tag.
+ * or not key-value properties, when the merge would replace a value that has an
+ * explicit YAML tag, and for an unclear update of a property the note spells in
+ * two ways (assertSpellingIsClear).
  *
  * A few blocks cannot be edited in their text. Those are written again from
  * their merged values, which loses their comments and number forms (`007`
@@ -482,6 +508,11 @@ export const mergePropertiesIntoBlock = (params: {
 
   if (noteReading.status !== "properties") throw noteReading.error
   const { data: currentData } = noteReading
+
+  for (const findKey of ANY_CASE_KEY_FINDERS) {
+    assertSpellingIsClear({ currentData, updates, findKey })
+  }
+
   const renamedUpdates = ANY_CASE_KEY_FINDERS.reduce((updatesSoFar, findKey) => {
     return renameUpdateToNoteKey({ currentData, updates: updatesSoFar, findKey })
   }, updates)
