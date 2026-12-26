@@ -14,6 +14,7 @@ import { withExclusiveFileLock } from "../../utils/file-write-lock.js"
 import {
   parseHeadings,
   findHeading,
+  findTrailingCommentStart,
   formatHeadingList,
   linesBeforeFirstHeading,
   type HeadingInfo,
@@ -58,6 +59,10 @@ type PatchNoteResult = Readonly<{
    *  not closed. */
   appendReadAsCode: boolean
 }>
+
+/** A patch refused because one of the note's headings would no longer be read as
+ *  a heading, or the comment that ends the note as that comment. */
+export class SectionEndLostError extends Error {}
 
 // ── Internal helpers ────────────────────────────────────────────
 
@@ -114,13 +119,14 @@ const findAppendLine = (lines: readonly string[], bodyEndLine: number): number =
  *  - No other operation is checked. The others write at a heading or at the top
  *    of the body, where only a quoted block can still be open. */
 const isAppendReadAsCode = (params: {
-  updatedLines: readonly string[]
-  contentLines: readonly string[]
+  linesOnNextRead: readonly string[]
   contentStartLine: number
+  contentLineCount: number
 }): boolean => {
-  const { updatedLines, contentLines, contentStartLine } = params
+  const { linesOnNextRead, contentStartLine, contentLineCount } = params
+  const contentLines = linesOnNextRead.slice(contentStartLine, contentStartLine + contentLineCount)
   const kindsAlone = findLineKinds(contentLines)
-  const kindsInNote = findLineKinds(updatedLines)
+  const kindsInNote = findLineKinds(linesOnNextRead)
 
   return contentLines.some((contentLine, offset) => {
     return (
@@ -129,6 +135,84 @@ const isAppendReadAsCode = (params: {
       kindsInNote[contentStartLine + offset] === "code"
     )
   })
+}
+
+/** A line that ends the section above it, with the name a message gives it. */
+type SectionEnd = Readonly<{ line: number; name: string }>
+
+/** The lines that end a section: the first line of each heading, and of a
+ *  trailing `%% %%` comment, which a message calls the comment that ends the
+ *  note. */
+const findSectionEnds = (lines: readonly string[]): SectionEnd[] => {
+  const headingEnds = parseHeadings(lines).map((heading) => {
+    return {
+      line: heading.startLine,
+      name: `the heading "${"#".repeat(heading.level)} ${heading.text}"`,
+    }
+  })
+
+  const trailingCommentLine = findTrailingCommentStart(lines)
+
+  if (trailingCommentLine === null) return headingEnds
+
+  // The name does not quote the comment, because the server logs each refusal
+  // and a comment can be private.
+  return [...headingEnds, { line: trailingCommentLine, name: "the comment that ends the note" }]
+}
+
+/** Refuses a patch after which a heading it keeps would no longer be read as a
+ *  heading, or the comment that ends the note as that comment. That happens, for
+ *  example, when the content leaves a properties block, a code block or a comment
+ *  open.
+ *  - `firstLineBelow` is the first line the patch keeps below its content. The
+ *    headings a `replace` drops are between `contentStartLine` and that line, so
+ *    they are not checked.
+ *  - Above the content, only a new properties block is checked for. Its lines
+ *    are empty in `linesOnNextRead`. */
+const assertSectionEndsKept = (params: {
+  lines: readonly string[]
+  linesOnNextRead: readonly string[]
+  contentStartLine: number
+  firstLineBelow: number
+}): void => {
+  const { lines, linesOnNextRead, contentStartLine, firstLineBelow } = params
+  const lineShift = linesOnNextRead.length - lines.length
+  const updatedSectionEndLines = new Set(
+    findSectionEnds(linesOnNextRead).map((sectionEnd) => sectionEnd.line),
+  )
+
+  // The patch moves the lines below the content and keeps their text, so a line
+  // that still ends a section is the same heading or comment as before.
+  const lostEnd = findSectionEnds(lines).find((sectionEnd) => {
+    if (sectionEnd.line < contentStartLine) return linesOnNextRead[sectionEnd.line] === ""
+
+    const isBelowContent = sectionEnd.line >= firstLineBelow
+    const stillEndsSection = updatedSectionEndLines.has(sectionEnd.line + lineShift)
+
+    return isBelowContent && !stillEndsSection
+  })
+
+  if (!lostEnd) return
+  throw new SectionEndLostError(
+    `nothing was written: with this content, ${lostEnd.name} would no longer be read as one`,
+  )
+}
+
+/** A patched body as the next read of the saved note has it, with each line at
+ *  the index it has in `updatedLines`.
+ *  - In a note with no properties block, `---` lines at the top of the body
+ *    become that block. Its lines are in no section, so they are empty here.
+ *  - A `\r\r\n` break leaves a `\r` at the end of its line, which the read drops. */
+const findLinesOnNextRead = (params: {
+  textBeforeBody: string
+  updatedLines: readonly string[]
+}): string[] => {
+  const { textBeforeBody, updatedLines } = params
+  const savedText = `${textBeforeBody}${updatedLines.join("\n")}`
+  const bodyLines = splitIntoLines(splitNoteKeepingBlock(savedText).body)
+  const newBlockLineCount = updatedLines.length - bodyLines.length
+
+  return [...Array.from({ length: newBlockLineCount }, () => ""), ...bodyLines]
 }
 
 /** Where a patch puts its content: the line it starts on, and how many of the
@@ -448,7 +532,7 @@ const resolveSpanLines = (params: {
 type PreparedPatch = Readonly<{
   placement: Placement
   /** What the confirmation line and the log name as edited. */
-  target: string
+  targetLabel: string
   displacedLeadingContent: DisplacedLeadingContent | null
 }>
 
@@ -460,7 +544,7 @@ const prepareBodyPatch = (params: {
 }): PreparedPatch => {
   const { note, operation, contentLines } = params
   const { lines } = note
-  const target = "file body"
+  const targetLabel = "file body"
 
   if (operation === "replace" || operation === "insert_before") {
     throw new Error(`operation "${operation}" requires a heading target`)
@@ -468,7 +552,7 @@ const prepareBodyPatch = (params: {
   if (operation === "append") {
     return {
       placement: { contentStartLine: findAppendLine(lines, lines.length), replacedLineCount: 0 },
-      target,
+      targetLabel,
       displacedLeadingContent: null,
     }
   }
@@ -482,7 +566,7 @@ const prepareBodyPatch = (params: {
   const insertsLeadingHeading = leadingHeadingOfContent(contentLines) !== null
   return {
     placement: { contentStartLine: 0, replacedLineCount: 0 },
-    target,
+    targetLabel,
     displacedLeadingContent: insertsLeadingHeading ? findDisplacedLeadingContent(lines) : null,
   }
 }
@@ -546,7 +630,7 @@ const prepareSectionPatch = (params: {
 
   return {
     placement: findSectionPlacement({ lines, target, operation }),
-    target: targetHeadingMarkdown,
+    targetLabel: targetHeadingMarkdown,
     displacedLeadingContent: null,
   }
 }
@@ -582,7 +666,7 @@ const patchNote = async (
     // breaks; splitIntoLines turns them into the LF lines the body uses.
     const contentLines = splitIntoLines(content)
 
-    const { placement, target, displacedLeadingContent } = heading
+    const { placement, targetLabel, displacedLeadingContent } = heading
       ? prepareSectionPatch({
           note,
           operation,
@@ -593,13 +677,27 @@ const patchNote = async (
         })
       : prepareBodyPatch({ note, operation, contentLines })
     const { contentStartLine, replacedLineCount } = placement
+    const firstLineBelow = contentStartLine + replacedLineCount
     const updatedLines = [
       ...note.lines.slice(0, contentStartLine),
       ...contentLines,
-      ...note.lines.slice(contentStartLine + replacedLineCount),
+      ...note.lines.slice(firstLineBelow),
     ]
+
+    const linesOnNextRead = findLinesOnNextRead({
+      textBeforeBody: note.textBeforeBody,
+      updatedLines,
+    })
+
+    assertSectionEndsKept({ lines: note.lines, linesOnNextRead, contentStartLine, firstLineBelow })
+
     const appendReadAsCode =
-      operation === "append" && isAppendReadAsCode({ updatedLines, contentLines, contentStartLine })
+      operation === "append" &&
+      isAppendReadAsCode({
+        linesOnNextRead,
+        contentStartLine,
+        contentLineCount: contentLines.length,
+      })
 
     const afterBytes = await writePatchedNote(
       { fullPath: note.fullPath, textBeforeBody: note.textBeforeBody, lines: updatedLines },
@@ -608,14 +706,14 @@ const patchNote = async (
     logger.info("patched note", {
       path,
       operation,
-      target,
+      target: targetLabel,
       beforeBytes: note.beforeBytes,
       afterBytes,
       displacedBytes: displacedLeadingContent?.bytes,
       appendReadAsCode,
     })
     return {
-      message: `Applied ${operation} to ${path} → ${target}`,
+      message: `Applied ${operation} to ${path} → ${targetLabel}`,
       displacedLeadingContent,
       appendReadAsCode,
     }

@@ -1949,6 +1949,43 @@ describe("writes that would be inside a code block", () => {
   })
 })
 
+// ── What ends a section below an edit ────────────────────────
+
+describe("a section edit that leaves a code block open", () => {
+  it.each([
+    {
+      label: "a later heading",
+      original: "## Log\nold\n\n## Next\nkeep\n",
+      lostEnd: 'the heading "## Next"',
+    },
+    {
+      label: "the comment that ends the note",
+      original: "## Log\nold\n\n%% private %%\n",
+      lostEnd: "the comment that ends the note",
+    },
+  ])("vault_patch_note above $label", async ({ original, lostEnd }) => {
+    const fullPath = await plantNote("Open Block Section.md", original)
+
+    const result = await callTool({
+      client,
+      name: "vault_patch_note",
+      args: {
+        path: "Open Block Section.md",
+        operation: "replace",
+        heading: "Log",
+        content: "```sh\nnpm ci\n",
+      },
+    })
+
+    expect(result).toEqual(
+      toolErrorResult(
+        `[Error]: nothing was written: with this content, ${lostEnd} would no longer be read as one. In the content, close every code block, %% comment and properties block (a --- line at the top of the note opens one, and the next --- line closes it), move a code fence that shares a line with a list marker onto the line below it, and put a longer fence around a code block that contains a fence line. If the content already does this, or the result named above is intended, make the same edit with vault_insert_at_anchor or vault_replace_in_note.`,
+      ),
+    )
+    expect(await readFile(fullPath, "utf8")).toBe(original)
+  })
+})
+
 // ── Heading not found ────────────────────────────────────────
 
 describe("heading not found", () => {
