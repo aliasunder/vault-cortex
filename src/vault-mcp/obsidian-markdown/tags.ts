@@ -42,21 +42,20 @@ const findTagsValue = (frontmatter: Record<string, unknown>): unknown => {
   return tagsKey ? frontmatter[tagsKey] : undefined
 }
 
-/** The text entries of a `tags` value, each trimmed: a text value is one
- *  entry, a list keeps its text elements, and any other value has none. An
- *  entry that trims to "" stays here and fails `isObsidianTagName` later. */
-const textEntriesOf = (value: unknown): string[] => {
-  if (typeof value === "string") return [value.trim()]
-  if (Array.isArray(value)) {
-    return value.filter((element) => typeof element === "string").map((element) => element.trim())
-  }
+/** The text entries of a `tags` value: a text value is one entry, a list keeps
+ *  its text elements, and any other value has none. An entry that trims to ""
+ *  stays here and fails `isObsidianTagName` later. */
+const extractTextEntries = (value: unknown): string[] => {
+  if (typeof value === "string") return [value]
+  if (Array.isArray(value)) return value.filter((element) => typeof element === "string")
   return []
 }
 
-/** The tag name an entry carries: one leading `#` and one trailing `/`
- *  removed, as Obsidian removes them before testing the name. */
-const tagNameOf = (entry: string): string => {
-  const withoutHash = entry.startsWith("#") ? entry.slice(1) : entry
+/** The tag name an entry carries: trimmed, then one leading `#` and one trailing
+ *  `/` removed, as Obsidian removes them before testing the name. */
+const extractTagName = (entry: string): string => {
+  const trimmedEntry = entry.trim()
+  const withoutHash = trimmedEntry.startsWith("#") ? trimmedEntry.slice(1) : trimmedEntry
   return withoutHash.endsWith("/") ? withoutHash.slice(0, -1) : withoutHash
 }
 
@@ -72,7 +71,7 @@ const tagNameOf = (entry: string): string => {
  * - a name is kept only if `isObsidianTagName` accepts it.
  */
 export const parseFrontmatterTags = (frontmatter: Record<string, unknown>): string[] =>
-  textEntriesOf(findTagsValue(frontmatter)).map(tagNameOf).filter(isObsidianTagName)
+  extractTextEntries(findTagsValue(frontmatter)).map(extractTagName).filter(isObsidianTagName)
 
 /** Whether one entry of a `tags` value is something `parseFrontmatterTags`
  *  drops and a caller could lose. Null, empty text and a lone `#` or `/` name
@@ -81,7 +80,7 @@ const isRefusedTagEntry = (entry: unknown): boolean => {
   if (entry === null) return false
   if (typeof entry !== "string") return true
 
-  const tagName = tagNameOf(entry.trim())
+  const tagName = extractTagName(entry)
   return tagName !== "" && !isObsidianTagName(tagName)
 }
 
