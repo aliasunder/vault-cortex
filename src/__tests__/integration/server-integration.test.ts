@@ -553,6 +553,27 @@ describe.each([
       expect(textContent(result)).toContain("Projects/alpha.md")
     })
 
+    it("vault_get_backlinks lists the note that embeds an image", async () => {
+      const embeddingNotePath = "Orphan Note.md"
+      const embeddingNote = await stat(join(vaultPath, embeddingNotePath))
+
+      const result = await callTool({
+        client,
+        name: "vault_get_backlinks",
+        args: { path: "Attachments/site photo.png" },
+      })
+
+      const expectedBacklinks = {
+        path: "Attachments/site photo.png",
+        backlinks: [{ path: embeddingNotePath, title: "Orphan Note", bytes: embeddingNote.size }],
+        count: 1,
+      }
+      expect(result).toEqual({
+        content: [{ type: "text", text: JSON.stringify(expectedBacklinks) }],
+        ...resultMeta,
+      })
+    })
+
     it("vault_get_outgoing_links", async () => {
       const result = await callTool({
         client,

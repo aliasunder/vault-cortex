@@ -13204,8 +13204,8 @@ describe("canvas file content and links", () => {
     })
 
     it("getBacklinks returns the sources of a file that is neither a note nor a canvas", () => {
-      // The file move reads an image's backlinks through this query; the
-      // link tools refuse such a path in their handlers instead.
+      // The file move and vault_get_backlinks both read an image's backlinks
+      // through this query.
       const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
         fileToolsEnabled: true,
       })
@@ -13231,6 +13231,34 @@ describe("canvas file content and links", () => {
       const backlinks = fileIndex.getBacklinks({ path: "assets/photo.png" }, logger)
 
       expect(backlinks.map((backlink) => backlink.path)).toEqual(["Notes/trip.md"])
+    })
+
+    it("getBacklinks returns the sources of a file with no extension", () => {
+      const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
+        fileToolsEnabled: true,
+      })
+      fileIndex.upsertNote(
+        withBodyTags({
+          filePath: "Notes/terms.md",
+          rawContent: "# Terms\n\nSee [[LICENSE]].\n",
+          fileStat: testStat(1000, 30),
+        }),
+        logger,
+      )
+      fileIndex.upsertNote(
+        withBodyTags({
+          filePath: "Notes/other.md",
+          rawContent: "# Other\n\nSee [[NOTICE]].\n",
+          fileStat: testStat(1000, 40),
+        }),
+        logger,
+      )
+      fileIndex.upsertNonMdFile("legal/LICENSE", 500)
+      fileIndex.upsertNonMdFile("legal/NOTICE", 500)
+
+      const backlinks = fileIndex.getBacklinks({ path: "legal/LICENSE" }, logger)
+
+      expect(backlinks).toEqual([{ path: "Notes/terms.md", title: "terms", bytes: 30 }])
     })
   })
 
