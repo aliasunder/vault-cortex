@@ -12,6 +12,12 @@ import { getExtensionsOfKind } from "../../obsidian-markdown/file-kinds.js"
 import type { PdfExtractor } from "../pdf-extractor.js"
 import { logger } from "../../../logger.js"
 import { tempDiskIgnoresLetterCase } from "../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
+import {
+  colonNameMessage,
+  controlCharacterNameMessage,
+  deviceAdvisory,
+  linkAdvisory,
+} from "../../../__tests__/helpers/new-name-messages.js"
 
 // Every vault-filesystem export becomes a pass-through spy: the read tests
 // stub vaultFs, and the write tests run on a real temporary vault.
@@ -1520,6 +1526,52 @@ describe("writeAssetContent — refusals before any file is written", () => {
     expect(await readdir(vaultPath)).toEqual(["Data.csv"])
     expect(await readFile(join(vaultPath, "Data.csv"), "utf8")).toBe("first\n")
   })
+
+  it("refuses a new name holding a colon and creates no folder", async () => {
+    const vaultPath = await makeTempVault()
+
+    await expect(
+      assetOperations.writeAssetContent(
+        { ...writeDefaults, vaultPath, path: "exports/run 10:30.json", content: "{}" },
+        logger,
+      ),
+    ).rejects.toThrow(new Error(colonNameMessage("exports/run 10:30.json")))
+    expect(await readdir(vaultPath)).toEqual([])
+  })
+
+  it("replaces an existing file whose name holds a colon and a pipe, with no advisory", async () => {
+    const vaultPath = await makeTempVault()
+    await writeFile(join(vaultPath, "run 10:30 | a.csv"), "first\n", "utf8")
+
+    const result = await assetOperations.writeAssetContent(
+      {
+        ...writeDefaults,
+        vaultPath,
+        path: "run 10:30 | a.csv",
+        content: "second\n",
+        overwrite: true,
+      },
+      logger,
+    )
+
+    expect(result).toEqual({ kind: "text", advisories: [] })
+    expect(await readFile(join(vaultPath, "run 10:30 | a.csv"), "utf8")).toBe("second\n")
+  })
+
+  it("reports what a new name's character limits", async () => {
+    const vaultPath = await makeTempVault()
+
+    const result = await assetOperations.writeAssetContent(
+      { ...writeDefaults, vaultPath, path: "C#/build.log", content: "ok\n" },
+      logger,
+    )
+
+    expect(result).toEqual({
+      kind: "text",
+      advisories: [linkAdvisory({ quotedCharacter: '"#"', addedPath: "C#/build.log" })],
+    })
+    expect(await readFile(join(vaultPath, "C#/build.log"), "utf8")).toBe("ok\n")
+  })
 })
 
 // A small noise image, so a cut at half its length lands inside pixel data
@@ -1554,7 +1606,12 @@ describe("writeAssetContent — images and PDFs", () => {
         logger,
       )
 
-      expect(result).toEqual({ kind: "binary", bytes: bytes.length, sha256: sha256Of(bytes) })
+      expect(result).toEqual({
+        kind: "binary",
+        bytes: bytes.length,
+        sha256: sha256Of(bytes),
+        advisories: [],
+      })
       expect(await readFile(join(vaultPath, path))).toEqual(bytes)
     },
   )
@@ -1635,7 +1692,7 @@ describe("writeAssetContent — images and PDFs", () => {
       logger,
     )
 
-    expect(result).toEqual({ kind: "text" })
+    expect(result).toEqual({ kind: "text", advisories: [] })
     expect(await readFile(join(vaultPath, "notes/encoded.txt"), "utf8")).toBe(content)
   })
 
@@ -1753,7 +1810,12 @@ describe("writeAssetBytes", () => {
       logger,
     )
 
-    expect(result).toEqual({ kind: "binary", bytes: pngBytes.length, sha256: sha256Of(pngBytes) })
+    expect(result).toEqual({
+      kind: "binary",
+      bytes: pngBytes.length,
+      sha256: sha256Of(pngBytes),
+      advisories: [],
+    })
     expect(await readFile(join(vaultPath, "attachments/chart.png"))).toEqual(pngBytes)
   })
 
@@ -1766,8 +1828,36 @@ describe("writeAssetBytes", () => {
       logger,
     )
 
-    expect(result).toEqual({ kind: "text" })
+    expect(result).toEqual({ kind: "text", advisories: [] })
     expect(await readFile(join(vaultPath, "data/rows.csv"))).toEqual(csvBytes)
+  })
+
+  it("refuses a new name holding a control character and writes nothing", async () => {
+    const vaultPath = await makeTempVault()
+
+    await expect(
+      assetOperations.writeAssetBytes(
+        { ...writeDefaults, vaultPath, path: "chart\n1.png", bytes: pngBytes },
+        logger,
+      ),
+    ).rejects.toThrow(new Error(controlCharacterNameMessage("U+000A")))
+    expect(await readdir(vaultPath)).toEqual([])
+  })
+
+  it("reports what a new image's name limits beside its size and SHA-256", async () => {
+    const vaultPath = await makeTempVault()
+
+    const result = await assetOperations.writeAssetBytes(
+      { ...writeDefaults, vaultPath, path: "What is it?.png", bytes: pngBytes },
+      logger,
+    )
+
+    expect(result).toEqual({
+      kind: "binary",
+      bytes: pngBytes.length,
+      sha256: sha256Of(pngBytes),
+      advisories: [deviceAdvisory({ quotedCharacter: '"?"', addedPath: "What is it?.png" })],
+    })
   })
 
   it("refuses a text file whose bytes are not UTF-8 and writes nothing", async () => {

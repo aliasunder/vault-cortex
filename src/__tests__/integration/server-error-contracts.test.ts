@@ -40,6 +40,7 @@ import {
 import { tempDiskIgnoresLetterCase } from "../helpers/temp-disk-ignores-letter-case.js"
 import { createSyncClientDb } from "../helpers/sync-client-db.js"
 import { jsonParseFailureMessage } from "../helpers/json-parse-failure-message.js"
+import { colonNameMessage, controlCharacterNameMessage } from "../helpers/new-name-messages.js"
 import { runsAsRoot } from "../runs-as-root.js"
 import { MALFORMED_GIF_BYTES, ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
 
@@ -3204,9 +3205,9 @@ describe("vault_move_file error contracts", () => {
   })
 })
 
-// ── Names that differ only in letter case ────────────────────
+// ── The letter case and the characters of a new name ─────────
 
-describe("letter-case error contracts", () => {
+describe("new-name error contracts", () => {
   /** Writes a note and a file into a new folder of a server's vault. Returns a
    *  reader of what the folder then holds, by name. */
   const plantCaseFolder = async (vaultPath: string) => {
@@ -3253,6 +3254,53 @@ describe("letter-case error contracts", () => {
     await expect(readFolder()).resolves.toEqual(PLANTED_FILES)
     const rootNames = await readdir(serverVaultPath)
     expect(rootNames.filter((rootName) => rootName.toLowerCase() === "cased")).toEqual(["Cased"])
+  })
+
+  it.each([
+    {
+      name: "vault_write_note",
+      args: { path: "Cased/Standup 10:30.md", body: "refused" },
+      message: colonNameMessage("Standup 10:30.md"),
+    },
+    {
+      name: "vault_write_file",
+      args: { path: "Cased/one\ntwo.txt", content: "refused" },
+      message: controlCharacterNameMessage("U+000A"),
+    },
+    {
+      name: "vault_move_note",
+      args: { old_path: "Cased/Spec.md", new_path: "Cased/Spec 10:30.md" },
+      message: colonNameMessage("Spec 10:30.md"),
+    },
+    {
+      name: "vault_move_file",
+      args: { old_path: "Cased/Data.csv", new_path: "Cased/At 10:30/Data.csv" },
+      message: colonNameMessage("At 10:30/Data.csv"),
+    },
+  ])(
+    "$name refuses a colon or a control character in a new name and changes nothing",
+    async ({ name, args, message }) => {
+      const { readFolder } = await plantCaseFolder(serverVaultPath)
+
+      const result = await callTool({ client, name, args })
+
+      expect(result).toEqual(toolErrorResult(`[Error]: ${message}`))
+      await expect(readFolder()).resolves.toEqual(PLANTED_FILES)
+    },
+  )
+
+  it("vault_update_memory refuses a new file name holding a colon", async () => {
+    const memoryFolder = join(serverVaultPath, "About Me")
+    const namesBefore = await readdir(memoryFolder)
+
+    const result = await callTool({
+      client,
+      name: "vault_update_memory",
+      args: { file: "Q3: goals", section: "Goals", entry: "refused" },
+    })
+
+    expect(result).toEqual(toolErrorResult(`[Error]: ${colonNameMessage("Q3: goals.md")}`))
+    await expect(readdir(memoryFolder)).resolves.toEqual(namesBefore)
   })
 
   it.skipIf(tempDiskIgnoresLetterCase).each([
@@ -6194,6 +6242,32 @@ describe("a damaged index row carries the index remedy", () => {
 })
 
 // ── Upload links ─────────────────────────────────────────────
+
+// It runs on its own server: a refused upload leaves its link open, and the
+// tests below count the open links.
+it("answers an upload to a new name holding a colon with the refusal", async () => {
+  const server = await startServer(await freePort(), { UPLOAD_LINKS_ENABLED: "true" })
+  onTestFinished(() => server.cleanup())
+  const client = await createTestClient(server.port)
+  onTestFinished(() => client.close())
+  const namesBefore = await readdir(server.vaultPath)
+  const linkResult = await callTool({
+    client,
+    name: "vault_get_upload_link",
+    args: { path: "Uploads/scan 10:30.csv" },
+  })
+  const link = z
+    .object({ url: z.string(), headers: z.object({ Authorization: z.string() }) })
+    .parse(JSON.parse(textContent(linkResult)))
+
+  const answer = await fetch(link.url, { method: "PUT", headers: link.headers, body: "a,b\n" })
+
+  expect({ status: answer.status, text: await answer.text() }).toEqual({
+    status: 400,
+    text: `[Error]: ${colonNameMessage("Uploads/scan 10:30.csv")}\n`,
+  })
+  await expect(readdir(server.vaultPath)).resolves.toEqual(namesBefore)
+}, 30_000)
 
 describe("refusals on a server that serves upload links", () => {
   let linkClient: Client

@@ -53,7 +53,7 @@ import {
   atomicWriteFileExclusive,
   atomicCopyFileExclusive,
   carriedMode,
-  assertNoSecondSpellingAndCreateParents,
+  checkNewNamesAndCreateParents,
   pruneEmptyParents,
 } from "./vault-filesystem.js"
 import { assetOperations } from "./asset-operations.js"
@@ -98,6 +98,9 @@ type MoveResult = {
   /** Number of now-empty source folders removed after the move. Always 0 unless
    *  pruneEmptyFolders was set. */
   pruned_empty_folders: number
+  /** What some devices or links can't do with a name the move added. Present
+   *  only when there is something to say. */
+  advisories?: string[]
 }
 
 /** A link's target as the note or canvas at `source` writes it. */
@@ -983,8 +986,6 @@ const placeFileBytes = async (
 
 /** What both commits take. */
 type CommitParams = {
-  vaultPath: string
-  oldFullPath: string
   newFullPath: string
   oldPath: string
   newPath: string
@@ -1001,13 +1002,13 @@ type CommitParams = {
  *    fails for any reason but a taken name), a writer outside the server that
  *    replaces the destination in the instant before the publish is
  *    overwritten.
- *  Returns how many of the note's own links it rewrote, or 0 for a file. Throws
- *  the move's own errors, or the error of the spelling check and folder creation
- *  that run first. No note or file is written when it throws. */
-const commitDestination = async (params: CommitParams, logger: Logger): Promise<number> => {
-  const { vaultPath, oldFullPath, newFullPath, oldPath, newPath, moved, hardLinksSupported } =
-    params
-  await assertNoSecondSpellingAndCreateParents({ vaultPath, fullPath: newFullPath })
+ *  Returns how many of the note's own links it rewrote, or 0 for a file. No note
+ *  or file is written when it throws. */
+const commitDestination = async (
+  params: CommitParams & { oldFullPath: string },
+  logger: Logger,
+): Promise<number> => {
+  const { oldFullPath, newFullPath, oldPath, newPath, moved, hardLinksSupported } = params
 
   try {
     if (moved.kind === "file") {
@@ -1050,20 +1051,13 @@ const commitDestination = async (params: CommitParams, logger: Logger): Promise<
  *  many of the note's own links it rewrote. */
 const commitLetterCaseRename = async (
   params: CommitParams &
-    Pick<MoveParams, "syncClient"> & {
+    Pick<MoveParams, "vaultPath" | "syncClient"> & {
       rewriteMovedNote: (rawContent: string) => ReturnType<typeof rewriteNoteContent>
     },
   logger: Logger,
 ): Promise<number> => {
   const { vaultPath, newFullPath, oldPath, newPath, moved, hardLinksSupported } = params
 
-  // The old name is the one sibling the new name may collide with, because the
-  // rename takes it away.
-  await assertNoSecondSpellingAndCreateParents({
-    vaultPath,
-    fullPath: newFullPath,
-    ignoredSiblingName: posix.basename(oldPath),
-  })
   await letterCaseRenamer.renameLetterCase(
     {
       vaultPath,
@@ -1076,7 +1070,9 @@ const commitLetterCaseRename = async (
     logger,
   )
 
-  if (moved.kind === "file" || moved.linksRewritten === 0) return 0
+  const needsOwnLinksRewritten = moved.kind === "note" && moved.linksRewritten > 0
+
+  if (!needsOwnLinksRewritten) return 0
 
   // The note is read again, because the planned text can be old by now. Another
   // program can save the note before it is parked, and on a Docker Desktop mount
@@ -1679,9 +1675,17 @@ const moveNoteOrFile = async (
 
         // ── Commit: all reads succeeded, so the vault changes from here on. ──
 
-        const commitParams: CommitParams = {
+        const advisories = await checkNewNamesAndCreateParents({
           vaultPath,
-          oldFullPath,
+          fullPath: newFullPath,
+          sourcePath: listedOldPath,
+          // The old name is the one sibling a letter-case rename may collide
+          // with, because the rename takes it away. On any other move, a
+          // sibling with that name is another note or file.
+          ignoredSiblingName: isLetterCaseRename ? posix.basename(listedOldPath) : undefined,
+        })
+
+        const commitParams: CommitParams = {
           newFullPath,
           oldPath: listedOldPath,
           newPath,
@@ -1691,10 +1695,10 @@ const moveNoteOrFile = async (
 
         const movedLinksRewritten = isLetterCaseRename
           ? await commitLetterCaseRename(
-              { ...commitParams, syncClient: params.syncClient, rewriteMovedNote },
+              { ...commitParams, vaultPath, syncClient: params.syncClient, rewriteMovedNote },
               logger,
             )
-          : await commitDestination(commitParams, logger)
+          : await commitDestination({ ...commitParams, oldFullPath }, logger)
 
         /** The rewrite of a source's text as it is now. A letter-case rename
          *  waits for seconds, and Obsidian or its Sync client can save the
@@ -1802,6 +1806,7 @@ const moveNoteOrFile = async (
             links_updated: linksUpdated,
             updated_notes: writtenRewrites.map((rewrite) => rewrite.source).toSorted(),
             pruned_empty_folders: prunedFolderCount,
+            ...(advisories.length > 0 && { advisories }),
           },
         }
       })

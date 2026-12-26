@@ -15,6 +15,7 @@ import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { assetOperations } from "../vault-operations/asset-operations.js"
 import type { AssetWriteResult } from "../vault-operations/asset-operations.js"
 import { appendRemedy, remedyForCodedError } from "../mcp-core/utils/coded-error-remedy.js"
+import { formatAssetWriteResult } from "../mcp-core/utils/write-result-text.js"
 import type { ClaimedUpload, UploadLinks, UploadOutcome } from "./upload-links.js"
 
 export const UPLOAD_ROUTE_PATH = "/upload"
@@ -82,19 +83,8 @@ type UploadResult = Readonly<{ outcome: UploadOutcome; answer: UploadAnswer | un
 
 /** How a save ended: the file was written, or the error's text to answer with. */
 type SaveResult =
-  | Readonly<{ status: "written"; writeResult: AssetWriteResult }>
-  | Readonly<{ status: "refused" | "failed"; message: string }>
-
-/** The answer to a written upload. For an image or PDF it adds the size and
- *  SHA-256, which the uploader compares with the file it sent. */
-const formatWrittenUpload = (path: string, writeResult: AssetWriteResult): string => {
-  switch (writeResult.kind) {
-    case "text":
-      return `Wrote ${path}`
-    case "binary":
-      return `Wrote ${path} (${writeResult.bytes} bytes, SHA-256 ${writeResult.sha256})`
-  }
-}
+  | Readonly<{ outcome: "written"; writeResult: AssetWriteResult }>
+  | Readonly<{ outcome: "refused" | "failed"; message: string }>
 
 const SERVER_FAULT_RESULT: UploadResult = {
   outcome: "failed",
@@ -113,7 +103,9 @@ const PATH_ERROR_CODES: ReadonlySet<string> = new Set([
   "ELOOP",
 ])
 
-/** True for a coded Node error the path does not cause, such as a full disk. */
+/** True for a coded Node error the path does not cause, such as a full disk.
+ *  The server's own refusals carry no `code`, even one whose text starts with
+ *  "EINVAL:". */
 const isServerFailure = (error: unknown): boolean => {
   return isErrnoException(error) && !PATH_ERROR_CODES.has(error.code)
 }
@@ -154,17 +146,17 @@ export const createUploadRoutes = ({
 
     try {
       const writeResult = await assetOperations.writeAssetBytes(writeParams, uploadLogger)
-      return { status: "written", writeResult }
+      return { outcome: "written", writeResult }
     } catch (error) {
-      const status = isServerFailure(error) ? "failed" : "refused"
+      const outcome = isServerFailure(error) ? "failed" : "refused"
       const message = describeErrorRelativeTo({ error, directory: vaultPath })
 
       uploadLogger.warn("upload_received", {
-        outcome: status,
+        outcome,
         bytes: bytes.length,
         ...describeErrorForLog(error),
       })
-      return { status, message: appendRemedy({ message, remedy: remedyForCodedError(error) }) }
+      return { outcome, message: appendRemedy({ message, remedy: remedyForCodedError(error) }) }
     }
   }
 
@@ -200,10 +192,10 @@ export const createUploadRoutes = ({
 
     const saved = await saveUploadBytes(upload, body.bytes, uploadLogger)
 
-    if (saved.status !== "written") {
-      const status = saved.status === "failed" ? 500 : 400
+    if (saved.outcome !== "written") {
+      const status = saved.outcome === "failed" ? 500 : 400
       return {
-        outcome: saved.status,
+        outcome: saved.outcome,
         answer: { status, text: saved.message, closeConnection: false },
       }
     }
@@ -212,7 +204,7 @@ export const createUploadRoutes = ({
       outcome: "written",
       answer: {
         status: 200,
-        text: formatWrittenUpload(upload.path, saved.writeResult),
+        text: formatAssetWriteResult(upload.path, saved.writeResult),
         closeConnection: false,
       },
     }

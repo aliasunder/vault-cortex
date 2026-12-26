@@ -22,6 +22,7 @@ import { assetOperations } from "../../vault-operations/asset-operations.js"
 import { mover } from "../../vault-operations/mover.js"
 import { vaultFs } from "../../vault-operations/vault-filesystem.js"
 import { logger, type Logger } from "../../../logger.js"
+import { linkAdvisory } from "../../../__tests__/helpers/new-name-messages.js"
 import { withBodyTags } from "../../search/__tests__/body-tag-test-helpers.js"
 import { createUploadLinks, type UploadLinks } from "../../uploads/upload-links.js"
 import { uploadCodeHash, uploadLinkId } from "../../uploads/__tests__/helpers/upload-code-hash.js"
@@ -1430,6 +1431,21 @@ describe("vault_update_memory handler", () => {
         {
           type: "text",
           text: 'Added entry to About Me/Health.md → ## Sleep. Created a new memory file with a placeholder scope callout — use vault_replace_in_note to replace its "(describe what belongs in this file — and what doesn\'t)" placeholder with what the file contains, so other agents know what it is for.',
+        },
+      ],
+    })
+  })
+
+  it("adds what a new memory file's name limits after the scope callout request", async () => {
+    const updateMemory = await setupUpdateMemoryHandler()
+
+    expect(
+      await updateMemory({ file: "C# opinions", section: "Style", entry: "Prefers records" }),
+    ).toEqual({
+      content: [
+        {
+          type: "text",
+          text: `Added entry to About Me/C# opinions.md → ## Style. Created a new memory file with a placeholder scope callout — use vault_replace_in_note to replace its "(describe what belongs in this file — and what doesn't)" placeholder with what the file contains, so other agents know what it is for. ${linkAdvisory({ quotedCharacter: '"#"', addedPath: "C# opinions.md" })}`,
         },
       ],
     })
@@ -3280,12 +3296,13 @@ describe("vault_list_tasks handler", () => {
 describe("file tool handlers", () => {
   const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
-  /** Registers against a real temp vault and returns the two file handlers —
+  /** Registers against a real temp vault and returns the file handlers —
    *  the global harness registers against a nonexistent path. */
   const setupAssetHarness = async (): Promise<{
     vault: string
     readAsset: (args: unknown) => Promise<ToolResult>
     listAssets: (args: unknown) => Promise<ToolResult>
+    writeAsset: (args: unknown) => Promise<ToolResult>
   }> => {
     const tempVault = await mkdtemp(join(tmpdir(), "tool-definitions-assets-"))
     onTestFinished(() => rm(tempVault, { recursive: true, force: true }))
@@ -3308,6 +3325,7 @@ describe("file tool handlers", () => {
       vault: tempVault,
       readAsset: handlerFor(TOOL_NAMES.VAULT_READ_FILE),
       listAssets: handlerFor(TOOL_NAMES.VAULT_LIST_FILES),
+      writeAsset: handlerFor(TOOL_NAMES.VAULT_WRITE_FILE),
     }
   }
 
@@ -3905,7 +3923,7 @@ describe("file tool handlers", () => {
       // The write is stubbed, so the test sees the arguments the handler maps
       const writeSpy = vi
         .spyOn(assetOperations, "writeAssetContent")
-        .mockResolvedValueOnce({ kind: "text" })
+        .mockResolvedValueOnce({ kind: "text", advisories: [] })
       onTestFinished(() => writeSpy.mockRestore())
       const writeCall = registerWithConfig(env, { vaultPath: "/test-vault" }).find(
         ([toolName]) => toolName === TOOL_NAMES.VAULT_WRITE_FILE,
@@ -3935,12 +3953,32 @@ describe("file tool handlers", () => {
     },
   )
 
+  it("vault_write_file adds what a new name's character limits after the path", async () => {
+    const { vault, writeAsset } = await setupAssetHarness()
+
+    const result = await writeAsset({
+      path: "data/C# rows.csv",
+      content: "a,b\n",
+      overwrite: false,
+    })
+
+    expect(result).toEqual({
+      content: [
+        {
+          type: "text",
+          text: `Wrote data/C# rows.csv. ${linkAdvisory({ quotedCharacter: '"#"', addedPath: "data/C# rows.csv" })}`,
+        },
+      ],
+    })
+    expect(await readFile(join(vault, "data/C# rows.csv"), "utf8")).toBe("a,b\n")
+  })
+
   it("vault_write_file reports an image's size and SHA-256 after writing it", async () => {
     const sha256 = "a".repeat(64)
     // The write is stubbed, so the test sees how the handler words a binary result
     const writeSpy = vi
       .spyOn(assetOperations, "writeAssetContent")
-      .mockResolvedValueOnce({ kind: "binary", bytes: 2048, sha256 })
+      .mockResolvedValueOnce({ kind: "binary", bytes: 2048, sha256, advisories: [] })
     onTestFinished(() => writeSpy.mockRestore())
     const writeCall = registerWithConfig({}, { vaultPath: "/test-vault" }).find(
       ([toolName]) => toolName === TOOL_NAMES.VAULT_WRITE_FILE,
@@ -3969,7 +4007,7 @@ describe("file tool handlers", () => {
     "vault_write_note hands the write the WINDOWS_MODE setting when it is $label",
     async ({ env, windowsBindMount }) => {
       // The write is stubbed, so the test sees the arguments the handler maps
-      const writeSpy = vi.spyOn(vaultFs, "writeNote").mockResolvedValueOnce(undefined)
+      const writeSpy = vi.spyOn(vaultFs, "writeNote").mockResolvedValueOnce({ advisories: [] })
       onTestFinished(() => writeSpy.mockRestore())
       const writeCall = registerWithConfig(env, { vaultPath: "/test-vault" }).find(
         ([toolName]) => toolName === TOOL_NAMES.VAULT_WRITE_NOTE,
@@ -5941,7 +5979,7 @@ describe("vault_write_note author property", () => {
     env: Record<string, string>
     approvedBy: string | undefined
   }) => {
-    const writeNoteSpy = vi.spyOn(vaultFs, "writeNote").mockResolvedValue(undefined)
+    const writeNoteSpy = vi.spyOn(vaultFs, "writeNote").mockResolvedValue({ advisories: [] })
     onTestFinished(() => writeNoteSpy.mockRestore())
     const registeredCalls = registerWithConfig(params.env, { approvedBy: params.approvedBy })
     const writeNoteCall = registeredCalls.find(

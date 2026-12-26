@@ -5,13 +5,13 @@ import {
   assertNewNameNotSavedAsNote,
   assertNotMarkdownNote,
   atomicWriteFileExclusive,
-  assertNoSecondSpellingAndCreateParents,
+  checkNewNamesAndCreateParents,
   filterVaultPathsByGlob,
   resolveSafePath,
   resolveStoredPath,
   vaultFs,
 } from "./vault-filesystem.js"
-import { readVisibleStoredPath } from "./stored-path.js"
+import { listNewNames, readVisibleStoredPath } from "./stored-path.js"
 import type { StoredPath } from "./stored-path.js"
 import { buildTextResult, requestsLineWindow } from "./asset-text.js"
 import type { AssetTextResult } from "./asset-text.js"
@@ -616,9 +616,8 @@ const assertStoredPathWritable = (params: {
   path: string
   prepared: PreparedWrite
 }): void => {
-  const { path, prepared } = params
-  const { names, identities } = params.storedPath
-  const storedRelativePath = names.join("/")
+  const { storedPath, path, prepared } = params
+  const storedRelativePath = storedPath.names.join("/")
 
   // A mount can open a note, an image or a file with a checked format under a
   // spelling whose extension names another kind. The note check is lowercased,
@@ -632,8 +631,7 @@ const assertStoredPathWritable = (params: {
   // An existing file keeps the name its folder lists, which the note check
   // above has judged, so the FAT and exFAT check applies only to a name the
   // save creates.
-  const existingNameCount = identities.length
-  const finalNameExists = existingNameCount === names.length
+  const finalNameExists = listNewNames(storedPath).length === 0
 
   if (finalNameExists) return
   assertNewNameNotSavedAsNote({ createdPath: storedRelativePath, path })
@@ -642,10 +640,14 @@ const assertStoredPathWritable = (params: {
 /** What a write saved: nothing more for text, and for an image or PDF its size
  *  and SHA-256, which a caller compares with its source file's to catch damage
  *  the format checks cannot see. */
-export type AssetWriteResult =
+type SavedContent =
   Readonly<{ kind: "text" }> | Readonly<{ kind: "binary"; bytes: number; sha256: string }>
 
-const describeSavedContent = (prepared: PreparedWrite): AssetWriteResult => {
+/** What a write saved, and what some devices or links can't do with a name the
+ *  write added. */
+export type AssetWriteResult = SavedContent & Readonly<{ advisories: readonly string[] }>
+
+const toSavedContent = (prepared: PreparedWrite): SavedContent => {
   switch (prepared.kind) {
     case "text":
       return { kind: "text" }
@@ -661,8 +663,8 @@ const describeSavedContent = (prepared: PreparedWrite): AssetWriteResult => {
 /**
  * Saves checked content at fullPath under its write lock, creating any
  * missing parent folders once the stored names pass. Refuses:
- * - a path that opens a hidden entry, what assertStoredPathWritable refuses,
- *   or a second spelling of an existing name;
+ * - a path that opens a hidden entry, or what assertStoredPathWritable or
+ *   checkNewNamesAndCreateParents refuses;
  * - an existing file without `overwrite`;
  * - a folder or a broken symlink at the path;
  * - an existing file holding a NUL byte in its first NUL_SEARCH_WINDOW_BYTES,
@@ -683,12 +685,15 @@ const saveAsset = async (
   const { path, fullPath, prepared, overwrite } = params
   const content = prepared.kind === "text" ? prepared.content : prepared.bytes
 
-  await withExclusiveFileLock(fullPath, async () => {
+  return withExclusiveFileLock(fullPath, async () => {
     // A mount can open an entry under a spelling that passes writeAssetContent's
     // checks, so the names the entries are stored under are judged too.
     const storedPath = await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
     assertStoredPathWritable({ storedPath, path, prepared })
-    await assertNoSecondSpellingAndCreateParents({ vaultPath: params.vaultPath, fullPath })
+    const advisories = await checkNewNamesAndCreateParents({
+      vaultPath: params.vaultPath,
+      fullPath,
+    })
 
     const existingStats = await statOrNull(fullPath)
 
@@ -725,8 +730,8 @@ const saveAsset = async (
       beforeBytes: existingStats?.size ?? 0,
       afterBytes: Buffer.byteLength(content),
     })
+    return { ...toSavedContent(prepared), advisories }
   })
-  return describeSavedContent(prepared)
 }
 
 /**
