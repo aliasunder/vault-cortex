@@ -7,9 +7,50 @@ import { isDeepStrictEqual } from "node:util"
 import type { DateTime } from "luxon"
 import moment from "moment"
 
+/** The tokens that stand for a whole format of the locale, such as `L` for
+ *  `MM/DD/YYYY`. */
+const LOCALIZED_TOKENS = ["LTS", "LT", "L", "LL", "LLL", "LLLL", "l", "ll", "lll", "llll"] as const
+
+const isLocalizedToken = (piece: string): piece is (typeof LOCALIZED_TOKENS)[number] => {
+  return LOCALIZED_TOKENS.some((token) => token === piece)
+}
+
+/** Matches a localized token. A [literal] and a token after a backslash match
+ *  too, so that a caller can leave them alone. Copied from Moment 2.31.0
+ *  (`localFormattingTokens`). */
+const LOCALIZED_PIECE_RE = /\[[^[]*\]|\\?(?:LTS|LT|LL?L?L?|l{1,4})/g
+
+/** Matches each piece Moment cuts a format into: a [literal], a token, or any
+ *  other single character, the last two with a backslash before them or not.
+ *  Copied from Moment 2.31.0 (`formattingTokens`), its two oddities included:
+ *  a literal runs to the last "]" before the next "[", and `w|` is one piece. */
+const FORMAT_PIECE_RE =
+  /\[[^[]*\]|\\e|\\?(?:eHHmm|[Hh]mm(?:ss)?|Mo|MM?M?M?|Do|DDDo|DD?D?D?|ddd?d?|do?|w[o|w]?|W[o|W]?|Qo?|N{1,5}|YYYYYY|YYYYY|YYYY|YY|y{2,4}|yo?|gg(?:ggg?)?|GG(?:GGG?)?|e|E|a|A|hh?|HH?|kk?|mm?|ss?|S{1,9}|x|X|zz?|ZZ?|.)/g
+
+/** Gives the text Moment's own `format` gives, but passes it one token at a
+ *  time. Moment keeps every format it has written for the life of the process,
+ *  and a template's formats come from a client, so whole formats would fill the
+ *  server's memory. The tokens are a small fixed set. */
+const writeTokenByToken = (date: moment.Moment, momentFormat: string): string => {
+  const formatWithoutLocalizedTokens = momentFormat.replace(LOCALIZED_PIECE_RE, (piece) => {
+    return isLocalizedToken(piece) ? date.localeData().longDateFormat(piece) : piece
+  })
+  const pieces = formatWithoutLocalizedTokens.match(FORMAT_PIECE_RE) ?? []
+
+  const writtenPieces = pieces.map((piece) => {
+    // An "l" or "L" still here was escaped, so it is text, not a localized token
+    const isToken = /^[A-Za-z]+$/.test(piece) && !isLocalizedToken(piece)
+
+    if (isToken) return date.format(piece)
+    if (piece.length > 1 && piece.startsWith("[")) return piece.slice(1, -1)
+    return piece.replaceAll("\\", "")
+  })
+  return writtenPieces.join("")
+}
+
 /** Writes a date the way Obsidian writes it for the format, with month and
- *  weekday names in English. An empty format gives an ISO timestamp, as Moment
- *  defines it, so callers pass their default format instead. */
+ *  weekday names in English. An empty format gives no text, so callers pass their
+ *  default format instead. */
 export const formatObsidianDate = (dateTime: DateTime, momentFormat: string): string => {
   const { year, month, day, hour, minute, second, millisecond } = dateTime
   const dateFields = [year, month - 1, day, hour, minute, second, millisecond]
@@ -23,7 +64,7 @@ export const formatObsidianDate = (dateTime: DateTime, momentFormat: string): st
   //   Moment takes the first, so `Z` would be an hour off in the second. The
   //   timestamp keeps the offset.
   const readsSameFields = isDeepStrictEqual(sameInstant.toArray(), dateFields)
-  return (readsSameFields ? sameInstant : moment(dateFields)).format(momentFormat)
+  return writeTokenByToken(readsSameFields ? sameInstant : moment(dateFields), momentFormat)
 }
 
 /** Matches Moment.js [literal] escape groups — e.g. [Daily Note]. */

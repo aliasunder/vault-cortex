@@ -19,14 +19,13 @@ export type TemplateValues = Readonly<{
  *  format (`{{date:YYYY}}`), in any letter case.
  *  - Obsidian leaves a placeholder with spaces around the name as text, so this
  *    does too.
- *  - A format over 100 characters stays as text. Moment keeps every format it has
- *    written for the life of the process, and the longest one in 248 public
- *    templates has 21. The limit also keeps the search linear on a line of
- *    placeholders that never close. */
+ *  - A format over 100 characters stays as text, which keeps the search linear on
+ *    a line of placeholders that never close. The longest format in 248 public
+ *    templates has 21. */
 const PLACEHOLDER_RE = /\{\{(?:title|(date|time)(?::(.{0,100}?))?)\}\}/gi
 
-/** Bounds how far a small template can grow, and how many new formats it can
- *  leave in Moment's memory. The most placeholders in 248 public templates is 8. */
+/** Bounds how far a small template can grow. The most placeholders in 248 public
+ *  templates is 8. */
 const MAX_PLACEHOLDERS = 1_000
 
 /** Thrown for a template with more than MAX_PLACEHOLDERS placeholders. */

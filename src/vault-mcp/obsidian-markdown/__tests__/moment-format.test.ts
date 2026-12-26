@@ -1,10 +1,13 @@
+import * as fc from "fast-check"
 import { DateTime } from "luxon"
+import moment from "moment"
 import { describe, it, expect, onTestFinished, vi } from "vitest"
 import {
   dailyNoteFormatToNameFormat,
   formatObsidianDate,
   matchesDailyNoteName,
 } from "../moment-format.js"
+import { fixedRuns } from "./helpers/property-test-settings.js"
 
 describe("formatObsidianDate", () => {
   // Every expected text was recorded from Obsidian 1.16.2 running in English,
@@ -133,6 +136,55 @@ describe("formatObsidianDate", () => {
     expect(formatObsidianDate(secondHalfPastOne, "YYYY-MM-DDTHH:mmZ")).toBe(
       "2026-11-01T01:30-05:00",
     )
+  })
+})
+
+describe("formatObsidianDate on random formats", () => {
+  // Single characters reach every escape and unknown letter; whole tokens reach
+  // the long ones and the ways two of them join, such as "M" before "L".
+  const randomFormat = fc
+    .array(
+      fc.oneof(
+        fc.constantFrom(..."[]\\-:/ .|abceotéLlTSMDYQwWgGdDEAhHkmsxXzZNyé"),
+        fc.constantFrom("MMMM", "Do", "DDDo", "dddd", "gggg", "[W]", "LTS", "LLLL", "llll"),
+        fc.constantFrom("eHHmm", "\\e", "Hmmss", "YYYYYY", "yyyy", "SSSSSSSSS", "NNNNN", "ZZ"),
+      ),
+      { minLength: 1, maxLength: 20 },
+    )
+    .map((pieces) => pieces.join(""))
+
+  it("writes the text Moment writes for the whole format", async () => {
+    const dates = [
+      DateTime.fromISO("2026-01-01T00:05:09.007"),
+      DateTime.fromISO("2026-12-26T15:04:05.678"),
+    ]
+
+    await fc.assert(
+      fc.property(fc.constantFrom(...dates), randomFormat, (date, format) => {
+        expect(formatObsidianDate(date, format)).toBe(moment(date.toMillis()).format(format))
+      }),
+      fixedRuns(5_000),
+    )
+  })
+
+  it("gives Moment single tokens only, because it keeps every format it has written", async () => {
+    const formatSpy = vi.spyOn(moment.fn, "format")
+    onTestFinished(() => {
+      formatSpy.mockRestore()
+    })
+    const now = DateTime.fromISO("2026-12-26T15:04:05")
+
+    await fc.assert(
+      fc.property(randomFormat, (format) => {
+        formatObsidianDate(now, format)
+      }),
+      fixedRuns(5_000),
+    )
+
+    const formatsKept = new Set(formatSpy.mock.calls.map(([format]) => format))
+    expect(formatsKept).toContain("MMMM")
+    // Moment has 74 tokens, and a letter that is none of them counts too
+    expect(formatsKept.size).toBeLessThan(120)
   })
 })
 
