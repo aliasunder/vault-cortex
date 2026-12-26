@@ -541,7 +541,9 @@ const planMerge = ({ textBeforeBody, updates }: MergeParams): PlannedMerge => {
 
 /** Writes a block again from its merged values. */
 const rewriteWholeBlock = (plan: Extract<PlannedMerge, { kind: "whole-block" }>): string => {
-  const { blockLines, document, changes } = plan
+  const { blockLines, changes } = plan
+  // A copy, so that removing properties from it leaves the plan as it is
+  const document = plan.document.clone()
   const map = isMap(document.contents) ? document.contents : undefined
   const isRemoved = (pair: Pair): boolean => {
     const name = findPropertyName(pair)

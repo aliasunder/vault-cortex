@@ -82,23 +82,23 @@ const renameTagEntry = (entry: unknown, rename: TagRename): string | undefined =
 
   if (!newName) return undefined
   const trimmedEntry = entry.trim()
-  const nameStart = trimmedEntry.indexOf(name)
-  const textAfterName = trimmedEntry.slice(nameStart + name.length)
-  return `${trimmedEntry.slice(0, nameStart)}${newName}${textAfterName}`
+  const leadingHash = trimmedEntry.startsWith("#") ? "#" : ""
+  const trailingSlash = trimmedEntry.endsWith("/") ? "/" : ""
+  return `${leadingHash}${newName}${trailingSlash}`
 }
 
 /** The text two entries of a list share when Obsidian keeps only one of them
  *  after a rename. A `/` at the end sets them apart. */
-const toDuplicateKey = (entry: unknown): string | undefined => {
-  return typeof entry === "string" ? foldTag(removeLeadingHash(entry.trim())) : undefined
-}
+const toDuplicateKey = (entry: string): string => foldTag(removeLeadingHash(entry.trim()))
 
 /** A `tags` list with its tags renamed. A renamed entry is left out when the list
  *  has that tag already. Duplicates the rename does not make stay. */
 const renameTagsInList = (entries: ReadonlyArray<unknown>, rename: TagRename): unknown[] => {
-  const otherEntries = entries.filter((entry) => !renameTagEntry(entry, rename))
+  const otherTextEntries = entries
+    .filter((entry) => typeof entry === "string")
+    .filter((entry) => !renameTagEntry(entry, rename))
   // Grows as renamed entries are kept, so each is compared with the ones before it
-  const keptKeys = new Set(otherEntries.map(toDuplicateKey))
+  const keptKeys = new Set(otherTextEntries.map(toDuplicateKey))
 
   const newEntries: unknown[] = []
   for (const entry of entries) {
@@ -146,24 +146,24 @@ type Refusal = { status: "refused"; reason: string }
  *  stays as it is. A block that is not valid YAML holds no tags. */
 const renamePropertyTags = (params: {
   content: string
-  textBeforeBody: string
+  rawTextBeforeBody: string
   rename: TagRename
 }): { status: "renamed"; textBeforeBody: string; occurrences: number } | Refusal => {
-  const { content, textBeforeBody, rename } = params
+  const { content, rawTextBeforeBody, rename } = params
   const { data } = parseNoteSkippingUnreadableBlock(content)
   const tagsKey = findTagsKey(data)
   const { value, occurrences } = renameTagsValue(tagsKey ? data[tagsKey] : undefined, rename)
 
-  if (!tagsKey || occurrences === 0) return { status: "renamed", textBeforeBody, occurrences: 0 }
+  if (!tagsKey || occurrences === 0) {
+    return { status: "renamed", textBeforeBody: rawTextBeforeBody, occurrences: 0 }
+  }
 
+  const { textBeforeBody } = splitNoteKeepingBlock(content)
   try {
-    const editedText = mergePropertiesInPlace({
-      textBeforeBody: splitNoteKeepingBlock(content).textBeforeBody,
-      updates: { [tagsKey]: value },
-    })
+    const editedText = mergePropertiesInPlace({ textBeforeBody, updates: { [tagsKey]: value } })
 
-    // The new block is never empty, because it holds at least the tags
-    if (editedText) return { status: "renamed", textBeforeBody: editedText, occurrences }
+    if (editedText !== undefined)
+      return { status: "renamed", textBeforeBody: editedText, occurrences }
     return {
       status: "refused",
       reason:
@@ -193,8 +193,8 @@ export const renameTagInNote = (params: {
   const { content, bodyTags, rename } = params
   // The body is always the end of the note's text
   const { body } = splitPropertiesBlock(content)
-  const textBeforeBody = content.slice(0, content.length - body.length)
-  const propertiesRename = renamePropertyTags({ content, textBeforeBody, rename })
+  const rawTextBeforeBody = content.slice(0, content.length - body.length)
+  const propertiesRename = renamePropertyTags({ content, rawTextBeforeBody, rename })
 
   if (propertiesRename.status === "refused") return propertiesRename
 

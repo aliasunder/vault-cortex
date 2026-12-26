@@ -1580,7 +1580,7 @@ Returns: JSON with notes_changed, occurrences (tags changed in all notes), renam
             notesChanged: result.notes_changed,
             occurrences: result.occurrences,
           })
-          const unlistedCount = result.notes.length - MAX_LISTED_RENAMED_NOTES
+          const unlistedCount = result.notes.slice(MAX_LISTED_RENAMED_NOTES).length
           return JSON.stringify({
             ...result,
             notes: result.notes.slice(0, MAX_LISTED_RENAMED_NOTES),

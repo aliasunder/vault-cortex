@@ -58,7 +58,7 @@ type TagRenameResult = {
 
 // ── Reading one note ────────────────────────────────────────────
 
-type NoteRefusal = { status: "refused"; path: string; reason: string }
+type NoteFailure = { status: "failed"; path: string; reason: string }
 
 /** A note's new text, and the text it was worked out from. */
 type NoteChange = { path: string; sourceText: string; newText: string; occurrences: number }
@@ -66,7 +66,7 @@ type NoteChange = { path: string; sourceText: string; newText: string; occurrenc
 /** What a rename needs from one note. `change` is there when the note has the old
  *  tag. */
 type NoteReading =
-  { status: "read"; tags: ReadonlyArray<string>; change: NoteChange | undefined } | NoteRefusal
+  { status: "read"; tags: ReadonlyArray<string>; change: NoteChange | undefined } | NoteFailure
 
 /** Tests that skip a note without parsing it when it cannot hold a searched tag. */
 type TagMentionTests = {
@@ -105,7 +105,7 @@ type RenameContext = {
 const readBodyTags = async (
   params: { path: string; body: string; bodyTagParser: RenameContext["bodyTagParser"] },
   logger: Logger,
-): Promise<{ status: "read"; bodyTags: ReadonlyArray<BodyTag> } | NoteRefusal> => {
+): Promise<{ status: "read"; bodyTags: ReadonlyArray<BodyTag> } | NoteFailure> => {
   const { path, body, bodyTagParser } = params
   const result = await bodyTagParser.parse({ notePath: path, body }, logger)
 
@@ -115,12 +115,12 @@ const readBodyTags = async (
     case "no-candidate":
       return { status: "read", bodyTags: [] }
     case "over-limit":
-      return { status: "refused", path, reason: "reading the tags in its text took too long" }
+      return { status: "failed", path, reason: "reading the tags in its text took too long" }
     case "failed":
     case "unavailable":
     case "dropped":
     case "closed":
-      return { status: "refused", path, reason: "the tags in its text could not be read" }
+      return { status: "failed", path, reason: "the tags in its text could not be read" }
   }
 }
 
@@ -134,57 +134,58 @@ type NoteText = {
   text: string
   /** False when the file holds bytes that are not UTF-8. The text has a
    *  replacement character for each, so saving it would lose them. */
-  matchesBytes: boolean
+  isValidUtf8: boolean
 }
 
 /** A note's text, or null when the note is gone. */
 const readNoteText = async (
   { path, vaultPath }: { path: string; vaultPath: string },
   logger: Logger,
-): Promise<{ status: "read"; noteText: NoteText | null } | NoteRefusal> => {
+): Promise<{ status: "read"; noteText: NoteText | null } | NoteFailure> => {
   try {
     const bytes = await readFile(resolveStoredPath(vaultPath, path))
     return {
       status: "read",
-      noteText: { text: bytes.toString("utf8"), matchesBytes: isUtf8(bytes) },
+      noteText: { text: bytes.toString("utf8"), isValidUtf8: isUtf8(bytes) },
     }
   } catch (error) {
     if (isMissingPathError(error)) return { status: "read", noteText: null }
 
     logger.error("tag rename could not read a note", { path, error: describeError(error) })
-    return { status: "refused", path, reason: `it could not be read${formatErrorCode(error)}` }
+    return { status: "failed", path, reason: `it could not be read${formatErrorCode(error)}` }
   }
 }
 
-/** Finds the tags in a note's text and works out its new text. Null when the
- *  text cannot hold a searched tag. */
+/** Finds the tags in a note's text and works out its new text. A note whose text
+ *  cannot hold a searched tag is not parsed, and its reading lists no tags. */
 const planNote = async (
-  { path, noteText }: { path: string; noteText: NoteText },
-  { rename, mentionTests, bodyTagParser }: RenameContext,
+  params: { path: string; noteText: NoteText; context: RenameContext },
   logger: Logger,
-): Promise<NoteReading | null> => {
-  const { text: sourceText, matchesBytes } = noteText
+): Promise<NoteReading> => {
+  const { path, noteText, context } = params
+  const { rename, mentionTests, bodyTagParser } = context
+  const { text: sourceText, isValidUtf8 } = noteText
   const { blockText, body } = splitPropertiesBlock(sourceText)
   const blockMayHoldTag = blockText !== null && mentionTests.blockMayHoldTag(blockText)
   const bodyMayHoldTag = mentionTests.bodyMayHoldTag(body)
 
-  if (!blockMayHoldTag && !bodyMayHoldTag) return null
+  if (!blockMayHoldTag && !bodyMayHoldTag) return { status: "read", tags: [], change: undefined }
 
   const bodyReading = bodyMayHoldTag
     ? await readBodyTags({ path, body, bodyTagParser }, logger)
     : { status: "read" as const, bodyTags: [] }
 
-  if (bodyReading.status === "refused") return bodyReading
+  if (bodyReading.status === "failed") return bodyReading
   const { bodyTags } = bodyReading
   const noteRename = renameTagInNote({ content: sourceText, bodyTags, rename })
 
-  if (noteRename.status === "refused") return { ...noteRename, path }
+  if (noteRename.status === "refused") return { status: "failed", path, reason: noteRename.reason }
 
   const { content: newText, occurrences } = noteRename
 
-  if (occurrences > 0 && !matchesBytes) {
+  if (occurrences > 0 && !isValidUtf8) {
     return {
-      status: "refused",
+      status: "failed",
       path,
       reason: "it holds bytes that are not UTF-8 text, and saving it would lose them",
     }
@@ -220,13 +221,17 @@ const listTagsInUse = (allTags: ReadonlyArray<string>, { from, to }: TagRename):
   return listDistinctTags(tagsInUse)
 }
 
+const changesTagName = (tag: string, rename: TagRename): boolean => {
+  return (renameTagName(tag, rename) ?? tag) !== tag
+}
+
 /** The tags whose name changes. A spelling that is the new name already is left
  *  out before the distinct tags are listed, or it could stand for the others. */
 const listRenamedTags = (
   allTags: ReadonlyArray<string>,
   rename: TagRename,
 ): TagRenameResult["renamed_tags"] => {
-  const changingTags = allTags.filter((tag) => (renameTagName(tag, rename) ?? tag) !== tag)
+  const changingTags = allTags.filter((tag) => changesTagName(tag, rename))
   return listDistinctTags(changingTags).flatMap((tag) => {
     const newName = renameTagName(tag, rename)
     return newName ? [{ from: tag, to: newName }] : []
@@ -237,13 +242,13 @@ const listRenamedTags = (
 
 const formatLimitedList = (items: ReadonlyArray<string>, separator: string): string => {
   const listedItems = items.slice(0, MAX_LISTED_IN_ERROR).join(separator)
-  const unlistedCount = items.length - MAX_LISTED_IN_ERROR
+  const unlistedCount = items.slice(MAX_LISTED_IN_ERROR).length
   return unlistedCount > 0 ? `${listedItems}${separator}and ${unlistedCount} more` : listedItems
 }
 
-const formatRefusals = (refusals: ReadonlyArray<NoteRefusal>): string => {
+const formatFailures = (failures: ReadonlyArray<NoteFailure>): string => {
   return formatLimitedList(
-    refusals.map(({ path, reason }) => `"${path}": ${reason}`),
+    failures.map(({ path, reason }) => `"${path}": ${reason}`),
     "; ",
   )
 }
@@ -267,17 +272,17 @@ const planRename = async (context: RenameContext, logger: Logger): Promise<Renam
     mapper: async (path) => {
       const reading = await readNoteText({ path, vaultPath }, logger)
 
-      if (reading.status === "refused") return reading
+      if (reading.status === "failed") return reading
       // The note was deleted after the vault was listed
       if (!reading.noteText) return null
-      return planNote({ path, noteText: reading.noteText }, context, logger)
+      return planNote({ path, noteText: reading.noteText, context }, logger)
     },
   })
-  const refusals = readings.filter((reading) => reading?.status === "refused")
+  const failures = readings.filter((reading) => reading?.status === "failed")
 
-  if (refusals.length > 0) {
+  if (failures.length > 0) {
     throw new Error(
-      `tag rename aborted, nothing was written. Notes that could not be handled: ${formatRefusals(refusals)}`,
+      `tag rename aborted, nothing was written. Notes that could not be handled: ${formatFailures(failures)}`,
     )
   }
 
@@ -295,22 +300,21 @@ const planRename = async (context: RenameContext, logger: Logger): Promise<Renam
 
 // ── Writing the notes ───────────────────────────────────────────
 
-type NoteWrite = { status: "written"; path: string; occurrences: number } | NoteRefusal
+type NoteWrite = { status: "written"; path: string; occurrences: number } | NoteFailure
 
 /** Saves a note's new text. The note is read again first, because Obsidian or
  *  its Sync client can have saved it since:
  *  - a note with another text gets the rename in the text it has now;
  *  - a note that is gone, or no longer has the old tag, is left alone (null). */
 const writeNoteChange = async (
-  plannedChange: NoteChange,
-  context: RenameContext,
+  { plannedChange, context }: { plannedChange: NoteChange; context: RenameContext },
   logger: Logger,
 ): Promise<NoteWrite | null> => {
   const { path } = plannedChange
   const { vaultPath } = context
   const currentReading = await readNoteText({ path, vaultPath }, logger)
 
-  if (currentReading.status === "refused") return currentReading
+  if (currentReading.status === "failed") return currentReading
   const { noteText } = currentReading
 
   if (!noteText) return null
@@ -318,10 +322,10 @@ const writeNoteChange = async (
   const isUnchanged = noteText.text === plannedChange.sourceText
   const reading = isUnchanged
     ? { status: "read" as const, change: plannedChange }
-    : await planNote({ path, noteText }, context, logger)
+    : await planNote({ path, noteText, context }, logger)
 
-  if (reading?.status === "refused") return reading
-  if (!reading?.change) return null
+  if (reading.status === "failed") return reading
+  if (!reading.change) return null
   const { newText, occurrences } = reading.change
 
   try {
@@ -330,7 +334,7 @@ const writeNoteChange = async (
     return { status: "written", path, occurrences }
   } catch (error) {
     logger.error("tag rename could not write a note", { path, error: describeError(error) })
-    return { status: "refused", path, reason: `it could not be written${formatErrorCode(error)}` }
+    return { status: "failed", path, reason: `it could not be written${formatErrorCode(error)}` }
   }
 }
 
@@ -338,9 +342,7 @@ const writeNoteChange = async (
  *  wrong when it would also change a tag this run already renamed: renaming
  *  `a/b` to `a` turns `a/b/b` into `a/b`, and a second run turns that into `a`. */
 const describeFinish = (plan: RenamePlan, rename: TagRename): string => {
-  const wouldRenameTwice = plan.renamedTags.some(({ to: newName }) => {
-    return (renameTagName(newName, rename) ?? newName) !== newName
-  })
+  const wouldRenameTwice = plan.renamedTags.some(({ to }) => changesTagName(to, rename))
 
   return wouldRenameTwice
     ? "To finish, change the tag in the remaining notes one by one, because the same call again would also change tags that are already renamed."
@@ -350,8 +352,7 @@ const describeFinish = (plan: RenamePlan, rename: TagRename): string => {
 /** Writes all changes and returns the notes written. One note that fails does not
  *  stop the others, so the error can name every note that still has the tag. */
 const writeChanges = async (
-  plan: RenamePlan,
-  context: RenameContext,
+  { plan, context }: { plan: RenamePlan; context: RenameContext },
   logger: Logger,
 ): Promise<ReadonlyArray<{ path: string; occurrences: number }>> => {
   const { changes } = plan
@@ -360,15 +361,15 @@ const writeChanges = async (
     return mapWithConcurrency({
       items: changes,
       concurrency: NOTE_CONCURRENCY,
-      mapper: (change) => writeNoteChange(change, context, logger),
+      mapper: (plannedChange) => writeNoteChange({ plannedChange, context }, logger),
     })
   })
   const writtenNotes = writes.filter((write) => write?.status === "written")
-  const refusals = writes.filter((write) => write?.status === "refused")
+  const failures = writes.filter((write) => write?.status === "failed")
 
-  if (refusals.length > 0) {
+  if (failures.length > 0) {
     throw new Error(
-      `tag rename incomplete: ${writtenNotes.length} of ${changes.length} notes were written. ${describeFinish(plan, context.rename)} Notes that still have the old tag: ${formatRefusals(refusals)}`,
+      `tag rename incomplete: ${writtenNotes.length} of ${changes.length} notes were written. ${describeFinish(plan, context.rename)} Notes that still have the old tag: ${formatFailures(failures)}`,
     )
   }
   return writtenNotes
@@ -408,9 +409,15 @@ const renameTag = async (
     )
   }
 
-  const notes = dryRun ? plan.changes : await writeChanges(plan, context, logger)
+  const notes = dryRun ? plan.changes : await writeChanges({ plan, context }, logger)
   const occurrences = notes.reduce((sum, note) => sum + note.occurrences, 0)
-  logger.info("renamed a tag", { from, to, dryRun, notesChanged: notes.length, occurrences })
+  logger.info(dryRun ? "previewed a tag rename" : "renamed a tag", {
+    from,
+    to,
+    dryRun,
+    notesChanged: notes.length,
+    occurrences,
+  })
   return {
     ...(dryRun && { dry_run: true }),
     notes_changed: notes.length,
