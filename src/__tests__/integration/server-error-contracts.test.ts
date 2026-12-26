@@ -3208,11 +3208,6 @@ describe("vault_move_file error contracts", () => {
 // ── The letter case and the characters of a new name ─────────
 
 describe("new-name error contracts", () => {
-  const toolErrorResult = (text: string): CallToolResult => ({
-    content: [{ type: "text", text }],
-    isError: true,
-  })
-
   /** Writes a note and a file into a new folder of a server's vault. Returns a
    *  reader of what the folder then holds, by name. */
   const plantCaseFolder = async (vaultPath: string) => {
