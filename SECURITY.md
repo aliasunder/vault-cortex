@@ -527,17 +527,17 @@ client by its /56):
 
 ### Sign-ins page
 
-`/oauth/sign-ins` lists the signed-in apps, ends the sign-ins the owner picks,
-and makes a `name:secret` entry for `MEMBER_SECRETS`:
+`/oauth/sign-ins` lists the signed-in apps, signs out the ones the owner picks,
+and makes `MEMBER_SECRETS` entries:
 
-- **Opened by `MCP_AUTH_TOKEN` only** — compared in constant time. A member
-  secret does not open it, and before the token it shows nothing about the server
-- **Open for 10 minutes** — through a random ID its forms carry, held in memory.
+- **Opened by `MCP_AUTH_TOKEN` only** — compared in constant time, and never by a
+  member secret. Without the token it shows nothing about the server
+- **Open for 10 minutes** — through a random ID in its forms, held in memory.
   There is no cookie, and another site's forms are refused
-- **Wrong tokens are limited** — to 5 per minute per client IP. An open page and
-  a right token of 32 characters or more are never refused, so nobody who shares
-  the owner's IP can keep the owner from signing out a stolen device
-- **A new secret is shown once** — the server neither saves nor logs it
+- **Wrong tokens are limited** — 5 per minute per client IP. A right token of 32
+  characters or more is never refused, so nobody at the owner's IP can keep the
+  owner out
+- **A new secret is shown once** — neither saved nor logged
 
 Signing an app out refuses its access and refresh tokens at once. By design it
 does not reach:
