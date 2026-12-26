@@ -518,8 +518,9 @@ Connected clients can read and search but never edit.
 
 **Want one agent to only read while others write?** Set up a second install of
 the same vault, as [Run more than one vault](#run-more-than-one-vault)
-describes, with the same `VAULT_PATH` and `READONLY_MODE=true` in its `.env`.
-Connect that agent to the second install only. Each install has its own
+describes, with the same `VAULT_PATH` and `READONLY_MODE=true` in its `.env`. If
+`init` asks what the install should do, choose **Give this install its own
+name**. Connect that agent to the second install only. Each install has its own
 `MCP_AUTH_TOKEN`, so the second one's token doesn't open the first.
 
 Need finer control? `DISABLED_TOOLS` hides exactly the tools you name,
@@ -732,8 +733,8 @@ the secret on the consent page.
 
 **Want to be able to sign out one lost device?** Give each of your own devices
 an entry too, such as `alex-laptop`, and sign in there with its secret. Removing
-the entry signs out only that device. A claude.ai connector can't be split this
-way, because it is one sign-in for every device on your Claude account.
+the entry signs out only that device. A connector in claude.ai, Claude Desktop
+or Claude Mobile is one sign-in for your whole Claude account.
 
 What the names do and don't do:
 
@@ -741,9 +742,9 @@ What the names do and don't do:
 - Each person connects from their own AI account. Two people on one account
   share one sign-in under the name of whoever approved it last, so removing the
   other person leaves it signed in.
-- With `AUTHOR_PROPERTY=author`, a note a person's agent creates records their
-  name. Give yourself an entry too and sign your own clients in again with its
-  secret, so your notes get yours.
+- With `AUTHOR_PROPERTY=author`, a note a person's agent creates records the name
+  of the entry they signed in with. Give yourself an entry too and sign your own
+  clients in again with its secret, so your notes get your name.
 
 ## Troubleshooting
 
