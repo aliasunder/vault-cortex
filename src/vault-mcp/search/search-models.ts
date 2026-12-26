@@ -81,11 +81,14 @@ export const createSearchModels = async (
       await removeFilesOfOtherCommit({ modelCacheDir, model, commit }, logger)
       return true
     } catch (error) {
-      logger.error("search model is off, because files from another commit could not be removed", {
-        model,
-        commit: commit ?? "none",
-        error: describeError(error),
-      })
+      logger.error(
+        "search model is off, because its files could not be matched to the configured commit",
+        {
+          model,
+          commit: commit ?? "none",
+          error: describeError(error),
+        },
+      )
       return false
     }
   }

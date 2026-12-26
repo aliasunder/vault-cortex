@@ -255,7 +255,7 @@ describe("createSearchModels", () => {
 
     expect(models).toEqual({ embedder: EMBEDDER_API, reranker: undefined })
     expect(errorSpy).toHaveBeenCalledExactlyOnceWith(
-      "search model is off, because files from another commit could not be removed",
+      "search model is off, because its files could not be matched to the configured commit",
       {
         model: "example/unpinned-reranker",
         commit: COMMIT,
