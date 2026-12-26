@@ -140,6 +140,10 @@ export const dailyNoteFormatToNameFormat = (momentFormat: string): DailyNoteName
   return { momentFormat: fileNameFormat }
 }
 
+/** The most bytes a file name holds on common disks. A name with more characters
+ *  than this has more bytes too. */
+const MAX_FILE_NAME_LENGTH = 255
+
 /** Whether a note name (no folder, no extension) is a date written exactly
  *  as the daily-note format writes it, ignoring letter case, because a link
  *  that differs from a file name only in case still resolves to it. */
@@ -148,6 +152,11 @@ export const matchesDailyNoteName = (params: {
   format: DailyNoteNameFormat
 }): boolean => {
   const { momentFormat } = params.format
+
+  // No daily note can have such a name, and Moment takes far longer to read a
+  // long run of digits when the format holds a month or weekday name
+  if (params.name.length > MAX_FILE_NAME_LENGTH) return false
+
   const lowercaseName = params.name.toLowerCase()
   // Moment reads month and weekday names in any letter case, but skips a
   // [literal] only when it matches exactly, so the literals are lowercased like

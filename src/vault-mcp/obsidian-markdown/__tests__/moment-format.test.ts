@@ -289,6 +289,19 @@ describe("matchesDailyNoteName", () => {
     return nameFormat
   }
 
+  it("matches a name of 255 characters, the most a file name holds, and no longer one", () => {
+    const longestLiteral = "a".repeat(255 - " 2026-10-07".length)
+    const matchesWithLiteral = (literal: string): boolean => {
+      return matchesDailyNoteName({
+        name: `${literal} 2026-10-07`,
+        format: toNameFormat(`[${literal}] YYYY-MM-DD`),
+      })
+    }
+
+    expect(matchesWithLiteral(longestLiteral)).toBe(true)
+    expect(matchesWithLiteral(`${longestLiteral}a`)).toBe(false)
+  })
+
   it.each([
     { label: "a date in the default format", name: "2026-10-07", momentFormat: "YYYY-MM-DD" },
     {
