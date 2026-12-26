@@ -4,7 +4,6 @@
 
 import { DateTime } from "luxon"
 import { escapeHtml } from "../../../utils/escape-html.js"
-import { isLoopbackHostname } from "../../../utils/is-loopback-hostname.js"
 import type { SignInDate } from "../db/sign-ins-store.js"
 import type { ListedSignIn } from "../sign-ins/active-sign-ins.js"
 import { appNameToDisplayName } from "../utils/app-display-name.js"
@@ -28,6 +27,7 @@ const STYLE = `
   ol>li{margin-bottom:1.25rem}
   ul.plain li{margin:.25rem 0}
   .label{display:block;font-size:.875rem;color:#d4d4d8;margin-bottom:.35rem}
+  .field-label{margin:.75rem 0 -.15rem}
   .hint{font-size:.875rem;line-height:1.45;color:#a1a1aa;margin-top:.35rem}
   a{color:#a5b4fc}
   input[type=text],input[type=password]{width:100%;min-width:0;padding:.6rem .75rem;background:#0f1117;border:1px solid #3f3f4a;border-radius:6px;color:#fafafa;font-size:1rem}
@@ -46,13 +46,12 @@ const STYLE = `
   .app-text{flex:1;min-width:0}
   .app-name{display:block;font-size:1rem;font-weight:500;color:#fafafa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .app-detail{display:block;font-size:.875rem;line-height:1.45;color:#a1a1aa}
-  .app-warning{color:#fcd34d}
   .bar{position:sticky;bottom:0;background:#1c1c22;border-top:1px solid #2e2e38;padding-bottom:.75rem;margin-bottom:1rem}
   .notice,.error{padding:.6rem .75rem;border-radius:6px;font-size:.95rem;line-height:1.45;margin-bottom:1rem}
   .notice{background:#14352a;border:1px solid #1f6b4f;color:#a7f3d0}
   .error{background:#7f1d1d;border:1px solid #991b1b;color:#fecaca}
   .copy{display:flex;gap:.5rem;align-items:flex-start;margin-top:.5rem}
-  .copy code{flex:1;min-width:0;padding:.6rem .75rem;background:#0f1117;border:1px solid #3f3f4a;border-radius:6px;user-select:all;-webkit-user-select:all}
+  .copy code{flex:1;min-width:0;padding:.6rem .75rem;background:#0f1117;border:1px solid #3f3f4a;border-radius:6px;word-break:break-all;user-select:all;-webkit-user-select:all}
   [hidden]{display:none}
   details{margin-bottom:1rem}
   summary{cursor:pointer;color:#a5b4fc;font-size:.95rem;line-height:1.5}
@@ -157,7 +156,7 @@ const renderSignInRow = (signIn: ListedSignIn): string => {
   ].filter(Boolean)
   const severalSignIns =
     signIn.signInCount > 1
-      ? `<span class="app-detail app-warning">Signs out ${signIn.signInCount} sign-ins of this app</span>`
+      ? `<span class="app-detail">${signIn.signInCount} sign-ins, signed out together</span>`
       : ""
   return `<li><label class="app">
       <input type="checkbox" name="sign_in_id" value="${escapeHtml(signIn.id)}">
@@ -181,26 +180,41 @@ const renderSignIns = (
   { formAction, pageId }: FormContext,
 ): string => {
   if (signIns.length === 0) return `<p>No app is signed in.</p>`
-  return `<form method="POST" action="${escapeHtml(formAction)}" id="sign-out">
+  return `<p class="muted">An app in use checks in about every 6 hours. The server doesn't know which device an app is on.</p>
+<form method="POST" action="${escapeHtml(formAction)}" id="sign-out">
   ${renderPageIdField(pageId)}
   <ul class="apps">
     ${signIns.map(renderSignInRow).join("\n    ")}
   </ul>
   <div class="bar"><button type="submit" name="action" value="sign_out" class="primary">Sign out selected</button></div>
 </form>
-<p class="muted">A signed-out app loses access at once, and comes back only when someone approves it again. An app in use checks in about every 6 hours.</p>`
+<p class="muted">A signed-out app loses access at once, and comes back only when someone approves it again.</p>`
 }
 
-/** What to do about a lost device, with the cases where signing its apps out is not
- *  enough. */
+/** How a changed setting reaches the server, for each way to run it. */
+const APPLY_CHANGE_STEPS = `<ul class="plain">
+      <li>Render: save it.</li>
+      <li>Railway: apply the staged change.</li>
+      <li>Docker Compose: run <code>docker compose up -d</code>.</li>
+      <li>The CLI: run <code>npx vault-cortex@latest restart</code>.</li>
+      <li><code>docker run</code>: remove the container and run your command again.</li>
+    </ul>`
+
+/** What to do about a lost device or an unknown app, with the cases where signing
+ *  apps out is not enough. */
 const LOST_DEVICE_HELP = `<details>
-  <summary>Lost a device?</summary>
+  <summary>Lost a device? Unknown app?</summary>
   <ul class="plain">
-    <li>Sign out its apps here. If you can't tell which they are, sign out every app with that name, then sign in again on the devices you keep.</li>
-    <li>If the device has your MCP token, in a saved password or a config file, change <code>MCP_AUTH_TOKEN</code> too. That signs everyone out.</li>
+    <li>Sign out its apps here. If you can't tell which they are, sign out every app that could be on it, then sign in again on the devices you keep.</li>
+    <li>If the device may have your MCP token, in a saved password or a config file, change <code>MCP_AUTH_TOKEN</code> too. That signs everyone out.</li>
     <li>If it has someone's own secret, replace that person's entry in <code>MEMBER_SECRETS</code> too.</li>
     <li>Apps that send <code>MCP_AUTH_TOKEN</code> themselves, such as scripts, aren't listed here. Only changing the token stops them.</li>
+    <li>If you don't know an app, sign it out, and change the token or secret it was approved with.</li>
   </ul>
+  <details>
+    <summary>How to apply a changed setting</summary>
+    ${APPLY_CHANGE_STEPS}
+  </details>
 </details>`
 
 const formatNames = (names: ReadonlyArray<string>): string => {
@@ -227,7 +241,10 @@ export const signedOutMessage = (signedOut: ReadonlyArray<ListedSignIn>): PageMe
   const namesWithCounts = signInsByName.map(([appName, { length: count } = []]) => {
     return count > 1 ? `${appName} (${count})` : appName
   })
-  return { tone: "done", text: `Signed out ${formatNames(namesWithCounts)}.` }
+  return {
+    tone: "done",
+    text: `Signed out ${formatNames(namesWithCounts)}. If you lost a device, the help below says what else to do.`,
+  }
 }
 
 /** A value to copy. Tapping it selects all of it, and COPY_SCRIPT shows the button
@@ -255,30 +272,22 @@ export const renderNewSecretPage = ({
 }): string => {
   const otherEntries =
     memberNames.length > 0
-      ? `Keep the entries already there (${escapeHtml(formatNames(memberNames))}, and any you added since the server last started), with a comma between entries. Leaving one out signs that person out.`
+      ? `Keep the entries already there (${escapeHtml(formatNames(memberNames))}, and any you haven't applied yet), with a comma between entries. Leaving one out signs that person out.`
       : `If the setting already has entries, keep them, with a comma between entries.`
-  const localAddressNote = isLoopbackHostname(mcpUrl.hostname)
-    ? `<p class="hint">This address works only on the server's own computer. For another device, give the server an <code>https</code> address first.</p>`
-    : ""
   return renderShell(`<h1>Secret for ${escapeHtml(name)}</h1>
-<p>You see it only now. The server hasn't saved it.</p>
+<p>You see it only now, because the server doesn't save it. If you lose it, make another.</p>
 <ol>
   <li>Add this to <code>MEMBER_SECRETS</code>, in the place where you keep <code>MCP_AUTH_TOKEN</code>.
     ${renderCopyField(`${name}:${secret}`, "the entry")}
     <p class="hint">${otherEntries}</p>
   </li>
   <li>Apply the change:
-    <ul class="plain">
-      <li>Render: save it.</li>
-      <li>Railway: apply the staged change.</li>
-      <li>Docker Compose: run <code>docker compose up -d</code>.</li>
-      <li>The CLI: run <code>npx vault-cortex@latest restart</code>.</li>
-      <li><code>docker run</code>: remove the container and run your command again.</li>
-    </ul>
+    ${APPLY_CHANGE_STEPS}
   </li>
-  <li>Connect the new app: add this address, and paste the secret when the app asks for approval. For another person, send them both.
+  <li>Connect the new app: add this address, and paste this secret when the app asks for approval. For another person, send them the address and the secret.
+    <span class="label field-label">Address</span>
     ${renderCopyField(mcpUrl.href, "the address")}
-    ${localAddressNote}
+    <span class="label field-label">Secret</span>
     ${renderCopyField(secret, "the secret")}
   </li>
 </ol>
@@ -289,8 +298,16 @@ export const renderNewSecretPage = ({
 <script>${COPY_SCRIPT}</script>`)
 }
 
+type AddMemberParams = {
+  /** The names MEMBER_SECRETS had when the server started. */
+  memberNames: ReadonlyArray<string>
+  canAddMembers: boolean
+  /** Whether to say that only the server's own computer can open its address. */
+  showLocalAddressNote: boolean
+}
+
 const renderAddMember = (
-  { memberNames, canAddMembers }: { memberNames: ReadonlyArray<string>; canAddMembers: boolean },
+  { memberNames, canAddMembers, showLocalAddressNote }: AddMemberParams,
   { formAction, pageId }: FormContext,
 ): string => {
   const heading = `<h2 id="add">Add a person or device</h2>`
@@ -301,10 +318,14 @@ const renderAddMember = (
   }
   const listedNames =
     memberNames.length > 0
-      ? `<p class="muted">Added already: ${escapeHtml(formatNames(memberNames))}. Names added since the server last started aren't shown.</p>`
+      ? `<p class="muted">Added already: ${escapeHtml(formatNames(memberNames))}. An entry you haven't applied yet isn't shown.</p>`
       : ""
+  const localAddressNote = showLocalAddressNote
+    ? `<p>This server's address works only on its own computer. To connect another device, give the server an <code>https</code> address first.</p>`
+    : ""
   return `${heading}
 <p>Each gets a secret to approve their own apps with, in place of your MCP token. They get full access to the vault.</p>
+${localAddressNote}
 ${listedNames}
 <form method="POST" action="${escapeHtml(formAction)}" id="add-member">
   ${renderPageIdField(pageId)}
@@ -327,18 +348,17 @@ const LOCAL_TIMES_SCRIPT = `
   });
 `
 
-type SignInsPageParams = FormContext & {
-  signIns: ReadonlyArray<ListedSignIn>
-  /** The names MEMBER_SECRETS had when the server started. */
-  memberNames: ReadonlyArray<string>
-  canAddMembers: boolean
-  message?: PageMessage | undefined
-}
+type SignInsPageParams = FormContext &
+  AddMemberParams & {
+    signIns: ReadonlyArray<ListedSignIn>
+    message?: PageMessage | undefined
+  }
 
 export const renderSignInsPage = ({
   signIns,
   memberNames,
   canAddMembers,
+  showLocalAddressNote,
   message,
   ...formContext
 }: SignInsPageParams): string => {
@@ -360,6 +380,6 @@ ${renderMessage(message)}
 <p><a href="#add">Add a person or device</a></p>
 ${LOST_DEVICE_HELP}
 ${renderSignIns(signIns, formContext)}
-${renderAddMember({ memberNames, canAddMembers }, formContext)}
+${renderAddMember({ memberNames, canAddMembers, showLocalAddressNote }, formContext)}
 <script>${LOCAL_TIMES_SCRIPT}${pressedSignOutScript}${pressedAddMemberScript}</script>`)
 }

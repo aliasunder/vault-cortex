@@ -217,8 +217,9 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
       return row ? rowFieldsToTokenOwner(ownerId, parseRowFields(row.data)) : undefined
     },
 
-    /** The sign-ins whose app can still renew, the last renewed first. A damaged
-     *  row is left out, because its app can't renew either. */
+    /** The sign-ins whose app can still renew, the last renewed first. A row that is
+     *  neither a registration nor a sign-in is left out, because its app can't renew
+     *  either. Throws when a row's JSON can't be parsed. */
     listRenewableSignIns: ({ nowSeconds, serverTokenFingerprint }) => {
       const rows = selectRenewableStmt.all({
         nowSeconds,

@@ -6,6 +6,7 @@
 import type { Request, RequestHandler, Response } from "express"
 import { removeTypedTokenWhitespace } from "../../auth.js"
 import type { Logger } from "../../logger.js"
+import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
 import type { ClientIpResolver } from "../http/client-ip.js"
 import { reachedLocalServerByAnotherName } from "../http/utils/is-other-site-request.js"
 import type { OAuthProvider } from "./oauth-provider.js"
@@ -75,6 +76,7 @@ export const createSignInsPageHandlers = ({
       memberNames: oauthProvider.memberNames,
       // The server refuses to start with entries beside a token this short.
       canAddMembers: !oauthProvider.serverTokenIsGuessable,
+      showLocalAddressNote: isLoopbackHostname(serverUrl.hostname),
       message,
     })
   }
@@ -120,7 +122,7 @@ export const createSignInsPageHandlers = ({
       case "name_listed":
         return renderList(pageId, {
           tone: "problem",
-          text: `${created.name} already has an entry in MEMBER_SECRETS. To replace their secret, delete that entry and apply the change, then create a new one here.`,
+          text: `${created.name} already has an entry in MEMBER_SECRETS. To replace their secret, delete that entry and apply the change, which signs them out. Then create a new one here.`,
         })
     }
   }

@@ -10,7 +10,7 @@ import {
 type ListedSignIn = Parameters<typeof signedOutMessage>[0][number]
 
 const FORM = { formAction: "/oauth/sign-ins", pageId: "page-1" }
-const LIST = { ...FORM, memberNames: [], canAddMembers: true }
+const LIST = { ...FORM, memberNames: [], canAddMembers: true, showLocalAddressNote: false }
 
 /** 9:00 AM on March 1, 2026, in UTC. */
 const MARCH_FIRST = DateTime.fromISO("2026-03-01T09:00:00Z", { zone: "utc" })
@@ -95,10 +95,10 @@ describe("the list of signed-in apps", () => {
     ])
   })
 
-  it("warns when a row signs out several sign-ins", () => {
+  it("says how many sign-ins a row signs out together", () => {
     const html = renderSignInsPage({ ...LIST, signIns: [createSignIn({ signInCount: 3 })] })
 
-    expect(readRows(html)[0]?.at(-1)).toBe("Signs out 3 sign-ins of this app")
+    expect(readRows(html)[0]?.at(-1)).toBe("3 sign-ins, signed out together")
   })
 
   it.each([
@@ -190,11 +190,15 @@ describe("the list of signed-in apps", () => {
 
 describe("the message after signing apps out", () => {
   it.each([
-    { label: "one app", appNames: ["Claude"], text: "Signed out Claude." },
+    {
+      label: "one app",
+      appNames: ["Claude"],
+      text: "Signed out Claude. If you lost a device, the help below says what else to do.",
+    },
     {
       label: "several sign-ins of one app beside another",
       appNames: ["Claude Code", "Claude", "Claude Code"],
-      text: "Signed out Claude Code (2) and Claude.",
+      text: "Signed out Claude Code (2) and Claude. If you lost a device, the help below says what else to do.",
     },
     { label: "none, because they had ended", appNames: [], text: "Already signed out." },
   ])("names $label", ({ appNames, text }) => {
@@ -208,15 +212,12 @@ describe("the page with a new secret", () => {
   /** Matches a value to copy. */
   const COPY_PATTERN = /<div class="copy"><code>([^<]*)<\/code>/g
 
-  const renderFor = ({
-    memberNames = [],
-    mcpUrl = "https://vault.example/mcp",
-  }: { memberNames?: ReadonlyArray<string>; mcpUrl?: string } = {}): string => {
+  const renderFor = (memberNames: ReadonlyArray<string> = []): string => {
     return renderNewSecretPage({
       ...FORM,
       name: "maya",
       secret: "s3cret",
-      mcpUrl: new URL(mcpUrl),
+      mcpUrl: new URL("https://vault.example/mcp"),
       memberNames,
     })
   }
@@ -228,23 +229,8 @@ describe("the page with a new secret", () => {
   })
 
   it("names the entries the setting has to keep", () => {
-    expect(renderFor({ memberNames: ["alex", "sam"] })).toContain(
-      "Keep the entries already there (alex and sam, and any you added since the server last started), with a comma between entries. Leaving one out signs that person out.",
-    )
-  })
-
-  it.each([
-    {
-      label: "warns about an address on this computer",
-      host: "http://localhost:8000",
-      warnings: 1,
-    },
-    { label: "has no warning for an https address", host: "https://vault.example", warnings: 0 },
-  ])("$label", ({ host, warnings }) => {
-    const html = renderFor({ mcpUrl: `${host}/mcp` })
-
-    expect(html.split("This address works only on the server's own computer.")).toHaveLength(
-      warnings + 1,
+    expect(renderFor(["alex", "sam"])).toContain(
+      "Keep the entries already there (alex and sam, and any you haven't applied yet), with a comma between entries. Leaving one out signs that person out.",
     )
   })
 

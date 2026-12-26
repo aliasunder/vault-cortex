@@ -11,6 +11,7 @@ const SHORT_TOKEN = LONG_TOKEN.slice(0, 31)
 const ALEX = { name: "alex", secret: "alex".repeat(10) }
 
 const PAGE_PATH = "/oauth/sign-ins"
+const LOST_DEVICE_HINT = "If you lost a device, the help below says what else to do."
 const TEN_MINUTES_MS = 10 * 60 * 1000
 
 /** Matches the hidden field that holds an open page's ID. */
@@ -200,7 +201,7 @@ describe("signing apps out from the page", () => {
     expect({ ...page, apps: page.apps.map(({ name }) => name) }).toEqual({
       status: 200,
       asksForToken: false,
-      message: "Signed out Laptop App.",
+      message: `Signed out Laptop App. ${LOST_DEVICE_HINT}`,
       apps: ["Phone App"],
       pageId,
     })
@@ -226,9 +227,11 @@ describe("signing apps out from the page", () => {
       ]),
     )
 
-    expect(page.message).toMatch(
-      /^Signed out (Laptop App and Tablet App|Tablet App and Laptop App)\.$/,
-    )
+    // The two renew in the same second, so either can come first.
+    expect([
+      `Signed out Laptop App and Tablet App. ${LOST_DEVICE_HINT}`,
+      `Signed out Tablet App and Laptop App. ${LOST_DEVICE_HINT}`,
+    ]).toContain(page.message)
     expect(await readAppNames()).toEqual(["Phone App"])
   })
 
@@ -249,7 +252,7 @@ describe("signing apps out from the page", () => {
 
     expect(tooLarge.status).toBe(413)
     expect(namesAfterRefusal).toEqual(["Laptop App", "Phone App"])
-    expect(accepted.message).toBe("Signed out Phone App.")
+    expect(accepted.message).toBe(`Signed out Phone App. ${LOST_DEVICE_HINT}`)
   })
 
   it("asks for a tick when none was made", async () => {
@@ -306,7 +309,7 @@ describe("making a secret on the page", () => {
     if (!secret) throw new Error("the page shows no entry")
     expect(html).toContain(`<code>${secret}</code>`)
     expect(html).toContain("<code>http://localhost:8000/mcp</code>")
-    expect(html).toContain("Keep the entries already there (alex, and any you added")
+    expect(html).toContain("Keep the entries already there (alex, and any you haven't applied yet)")
     const secretLogs = logs.filter((log) => log.message === "member_secret_created")
     expect(secretLogs.map((log) => log.data)).toEqual([
       { component: "oauth-routes", clientIp: expect.any(String), memberName: "maya" },
@@ -323,7 +326,7 @@ describe("making a secret on the page", () => {
     {
       name: "alex ",
       message:
-        "alex already has an entry in MEMBER_SECRETS. To replace their secret, delete that entry and apply the change, then create a new one here.",
+        "alex already has an entry in MEMBER_SECRETS. To replace their secret, delete that entry and apply the change, which signs them out. Then create a new one here.",
     },
   ])("refuses the name $name with a reason and keeps the list", async ({ name, message }) => {
     const { post, pageId } = await openPage()
@@ -335,6 +338,27 @@ describe("making a secret on the page", () => {
       message,
       appCount: 2,
     })
+  })
+
+  it.each([
+    {
+      label: "says beforehand that only its own computer can reach a local server",
+      serverUrl: "http://localhost:8000",
+      saysSo: true,
+    },
+    {
+      label: "says nothing of the kind about an address others can reach",
+      serverUrl: "https://vault.example",
+      saysSo: false,
+    },
+  ])("$label", async ({ serverUrl, saysSo }) => {
+    const server = await startOAuthServer({ authToken: LONG_TOKEN, serverUrl: new URL(serverUrl) })
+
+    const response = await server.send({ path: PAGE_PATH, form: { token: LONG_TOKEN } })
+
+    const html = await response.text()
+    expect(html).toContain('id="add-member"')
+    expect(html.includes("This server's address works only on its own computer.")).toBe(saysSo)
   })
 
   it("makes none while MCP_AUTH_TOKEN is too short to share the server", async () => {
