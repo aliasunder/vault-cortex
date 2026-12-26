@@ -522,7 +522,7 @@ describes, with the same `VAULT_PATH` and `READONLY_MODE=true` in its `.env`. If
 `init` asks what the install should do, choose **Give this install its own
 name**. Connect that agent to the second install only.
 
-Need finer control? `DISABLED_TOOLS` hides exactly the tools you name,
+**Need finer control?** `DISABLED_TOOLS` hides exactly the tools you name,
 comma-separated — e.g. `DISABLED_TOOLS=vault_delete_note,vault_move_note`
 keeps writes on but removes deleting and moving notes. Names match the Tool
 column in the [README tools table](https://github.com/aliasunder/vault-cortex#tools).
@@ -732,8 +732,8 @@ the secret on the consent page.
 
 **Want to be able to sign out one lost device?** Give each of your own devices
 an entry too, such as `alex-laptop`, and sign in there with its secret. Removing
-the entry signs out only that device. A connector in claude.ai, Claude Desktop
-or Claude Mobile is one sign-in for your whole Claude account.
+the entry signs out only that device. The connectors in claude.ai, Claude Desktop
+and Claude Mobile share one sign-in, so they sign out together.
 
 What the names do and don't do:
 
@@ -742,8 +742,8 @@ What the names do and don't do:
   share one sign-in under the name of whoever approved it last, so removing the
   other person leaves it signed in.
 - With `AUTHOR_PROPERTY=author`, a note a person's agent creates records the name
-  of the entry they signed in with. Give yourself an entry too and sign your own
-  clients in again with its secret, so your notes get your name.
+  of the entry they signed in with. To get a name on your own notes too, give
+  yourself an entry and sign your own clients in again with its secret.
 
 ## Troubleshooting
 
