@@ -25,6 +25,10 @@ import { NoteNotFoundError, resolveVaultRelativePath, vaultFs } from "./vault-fi
 /** Thrown when the template's own text rules it out as the start of a note. */
 export class UnusableTemplateError extends Error {}
 
+/** As much as a client can write in one request. A short call that names a large
+ *  template would otherwise write far more than that. */
+const MAX_NEW_NOTE_BYTES = 5 * 1024 * 1024
+
 const TEMPLATER_ADVISORY =
   "The template's Templater commands (<% %>) were written as they are, because the server does not run them. Replace them in the new note."
 
@@ -209,6 +213,13 @@ const createNote = async (
     properties: { ...newNoteProperties, ...properties },
     body,
   })
+
+  if (Buffer.byteLength(noteText) > MAX_NEW_NOTE_BYTES) {
+    throw new UnusableTemplateError(
+      `template "${templatePath}" cannot start a note: the new note would be over 5 MB`,
+    )
+  }
+
   const { advisories } = await vaultFs.writeNote(
     { vaultPath, path, body: noteText, overwrite: false, windowsBindMount },
     logger,

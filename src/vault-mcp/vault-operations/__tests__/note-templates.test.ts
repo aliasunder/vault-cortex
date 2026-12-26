@@ -423,6 +423,23 @@ describe("noteTemplates.createNote", () => {
       expect(await readdir(vaultPath)).toEqual(["Templates"])
     })
 
+    it("writes a note of 5 MB and refuses a larger one", async () => {
+      const largestText = "a".repeat(5 * 1024 * 1024 - 1)
+      const vaultPath = await createVaultWithFiles({ "Templates/Large.md": `${largestText}\n` })
+
+      await createNote({ vaultPath, path: "Largest.md", template: "Templates/Large.md" })
+      await expect(
+        createNote({ vaultPath, path: "Larger.md", template: "Templates/Large.md", body: "b" }),
+      ).rejects.toThrow(
+        new Error(
+          'template "Templates/Large.md" cannot start a note: the new note would be over 5 MB',
+        ),
+      )
+
+      expect(await readVaultFile(vaultPath, "Largest.md")).toBe(`${largestText}\n`)
+      expect((await readdir(vaultPath)).toSorted()).toEqual(["Largest.md", "Templates"])
+    })
+
     it("refuses a template path that leads outside the vault", async () => {
       const vaultPath = await createVaultWithFiles({})
 
