@@ -26,6 +26,7 @@ import { registerPrompts } from "../prompt-definitions.js"
 import { TOOL_REGISTRY } from "../tool-registry.js"
 import { logger } from "../../../logger.js"
 import { createUploadLinks, type UploadLinks } from "../../uploads/upload-links.js"
+import packageJson from "../../../../package.json" with { type: "json" }
 
 // `logger` is a real exported object; its methods become spies inside
 // beforeEach (vi.spyOn). vi.mocked is a type-only cast that gives us
@@ -73,7 +74,7 @@ const TRUSTED_PROXY_CONFIG = loadConfig({ TRUST_PROXY_HOPS: "1" })
 const SERVER_INFO = {
   name: "vault-cortex",
   title: "Vault Cortex",
-  version: "1.0.0",
+  version: packageJson.version,
   description: `Read, write, and search an Obsidian vault. Provides hybrid search, tag queries, and a structured memory layer (About Me/) for personalization across conversations.`,
   icons: [
     {
