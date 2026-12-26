@@ -787,6 +787,28 @@ describe("getDailyNote", () => {
     expect(result).toEqual({ path: "Journal/2026-01-01.md", content: null, exists: false })
   })
 
+  it("still finds the path, and warns, when only the template needs a daily-notes.json it cannot read", async () => {
+    const vaultDir = await createVault()
+    await writeFile(join(vaultDir, ".obsidian", "daily-notes.json"), "{ broken", "utf8")
+    const warnSpy = vi.spyOn(logger, "warn")
+    onTestFinished(() => warnSpy.mockRestore())
+
+    const result = await getDailyNote(
+      {
+        vaultPath: vaultDir,
+        date: "2026-01-01",
+        settings: { source: "env", envSettings: { folder: "Diary", format: "DD-MM-YYYY" } },
+      },
+      logger,
+    )
+
+    expect(result).toEqual({ path: "Diary/01-01-2026.md", content: null, exists: false })
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+    expect(warnSpy).toHaveBeenCalledWith("cannot read daily notes config, using defaults", {
+      error: `[SyntaxError]: ${jsonParseFailureMessage("{ broken")}`,
+    })
+  })
+
   it("leaves the template out for a note that exists", async () => {
     const vaultDir = await createVault()
     await writeDailyNotesConfig(vaultDir, { folder: "Journal", template: "Templates/Daily" })

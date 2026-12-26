@@ -179,6 +179,10 @@ describe("dailyNoteFormatToNameFormat", () => {
     expect(dailyNoteFormatToNameFormat("[YYYY] MM-DD")).toBeNull()
   })
 
+  it("returns null when a [literal] parts two days of the month and no month is named", () => {
+    expect(dailyNoteFormatToNameFormat("YYYY-D[ to ]DD")).toBeNull()
+  })
+
   it("returns null when the file name names a week, not a day", () => {
     expect(dailyNoteFormatToNameFormat("gggg-[W]ww")).toBeNull()
   })
@@ -277,6 +281,11 @@ describe("matchesDailyNoteName", () => {
     },
     { label: "an ordinary note name", name: "Meeting notes", momentFormat: "YYYY-MM-DD" },
     { label: "a day the calendar lacks", name: "2026-13-40", momentFormat: "YYYY-MM-DD" },
+    {
+      label: "the words Moment writes for a date it cannot read",
+      name: "Invalid date",
+      momentFormat: "YYYY-MM-DD",
+    },
   ])("does not match $label", ({ name, momentFormat }) => {
     expect(matchesDailyNoteName({ name, format: toNameFormat(momentFormat) })).toBe(false)
   })

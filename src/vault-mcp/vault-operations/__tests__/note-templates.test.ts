@@ -68,6 +68,14 @@ describe("noteTemplates.createNote", () => {
     expect(await readVaultFile(vaultPath, "New.md")).toBe(template)
   })
 
+  it("ends the note with a line break when the template has none and there is no body", async () => {
+    const vaultPath = await createVaultWithFiles({ "Templates/Plain.md": "# Notes" })
+
+    await createNote({ vaultPath, path: "New.md", template: "Templates/Plain.md" })
+
+    expect(await readVaultFile(vaultPath, "New.md")).toBe("# Notes\n")
+  })
+
   it("merges properties into the template's block: the caller's, then the defaults, then the template's", async () => {
     const vaultPath = await createVaultWithFiles({
       "Templates/Meeting.md":
@@ -126,6 +134,34 @@ describe("noteTemplates.createNote", () => {
     expect(await readVaultFile(vaultPath, "Log.md")).toBe(expected)
   })
 
+  it.each([
+    {
+      label: "an empty template",
+      template: "",
+      body: "---\ntype: log\n---\nFirst entry\n",
+    },
+    {
+      label: "a template whose opening --- line nothing closes",
+      template: "---\ntype: log\n",
+      body: "---\nFirst entry\n",
+    },
+  ])("merges properties into the block the body completes below $label", async (blockCase) => {
+    const { template, body } = blockCase
+    const vaultPath = await createVaultWithFiles({ "Templates/Log.md": template })
+
+    await createNote({
+      vaultPath,
+      path: "Log.md",
+      template: "Templates/Log.md",
+      body,
+      properties: { status: "new" },
+    })
+
+    expect(await readVaultFile(vaultPath, "Log.md")).toBe(
+      "---\ntype: log\nstatus: new\n---\nFirst entry\n",
+    )
+  })
+
   it("writes Templater commands as they are and says so", async () => {
     const vaultPath = await createVaultWithFiles({
       "Templates/Daily.md": "# <% tp.file.title %> {{title}}\n",
@@ -143,6 +179,20 @@ describe("noteTemplates.createNote", () => {
       ],
     })
     expect(await readVaultFile(vaultPath, "Today.md")).toBe("# <% tp.file.title %> Today\n")
+  })
+
+  it("says nothing about Templater commands that only the body holds", async () => {
+    const vaultPath = await createVaultWithFiles({ "Templates/Plain.md": "# {{title}}\n" })
+
+    const result = await createNote({
+      vaultPath,
+      path: "Today.md",
+      template: "Templates/Plain.md",
+      body: "<% tp.file.title %>\n",
+    })
+
+    expect(result).toEqual({ advisories: [] })
+    expect(await readVaultFile(vaultPath, "Today.md")).toBe("# Today\n<% tp.file.title %>\n")
   })
 
   it("passes on what a write says about the new note's name", async () => {
@@ -203,13 +253,40 @@ describe("noteTemplates.createNote", () => {
       )
     })
 
-    it("treats a note outside the daily folder as an ordinary one", async () => {
+    it.each([
+      { label: "the vault root", folder: "/", path: "2026/03-05.md" },
+      {
+        label: "blank, so Obsidian's folder for new notes",
+        folder: "",
+        path: "Inbox/2026/03-05.md",
+      },
+    ])("keeps the format's folders in the title when the daily folder is $label", async (daily) => {
+      stopClock()
+      const vaultPath = await createVaultWithFiles({
+        ...DAILY_VAULT,
+        ".obsidian/daily-notes.json": JSON.stringify({
+          folder: daily.folder,
+          format: "YYYY/MM-DD",
+          template: "Templates/Daily",
+        }),
+        ".obsidian/app.json": '{"newFileLocation":"folder","newFileFolderPath":"Inbox"}',
+      })
+
+      await createNote({ vaultPath, path: daily.path, template: "Templates/Daily.md" })
+
+      expect(await readVaultFile(vaultPath, daily.path)).toBe("2026/03-05 | 2026-12-26 | 14:08\n")
+    })
+
+    it.each([
+      { label: "in another folder", path: "Work/Log.md" },
+      { label: "in a folder whose name starts with the daily folder's", path: "Daily log/Log.md" },
+    ])("treats a note $label as an ordinary one", async ({ path }) => {
       stopClock()
       const vaultPath = await createVaultWithFiles(DAILY_VAULT)
 
-      await createNote({ vaultPath, path: "Work/Log.md", template: "Templates/Daily.md" })
+      await createNote({ vaultPath, path, template: "Templates/Daily.md" })
 
-      expect(await readVaultFile(vaultPath, "Work/Log.md")).toBe("Log | 26.12.2026 | 2:08 PM\n")
+      expect(await readVaultFile(vaultPath, path)).toBe("Log | 26.12.2026 | 2:08 PM\n")
     })
 
     it("treats a note in the daily folder from another template as an ordinary one", async () => {

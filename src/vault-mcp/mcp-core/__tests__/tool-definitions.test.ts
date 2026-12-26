@@ -4051,15 +4051,25 @@ describe("file tool handlers", () => {
     const writeSpy = vi.spyOn(vaultFs, "writeNote")
     onTestFinished(() => writeSpy.mockRestore())
     const writeCall = registerWithConfig(
-      { DAILY_NOTES_FOLDER: "Journal", DAILY_NOTES_FORMAT: "DD-MM-YYYY" },
-      { vaultPath: "/test-vault" },
+      {
+        DAILY_NOTES_FOLDER: "Journal",
+        DAILY_NOTES_FORMAT: "DD-MM-YYYY",
+        AUTHOR_PROPERTY: "author",
+      },
+      { vaultPath: "/test-vault", approvedBy: "alice" },
     ).find(([toolName]) => toolName === TOOL_NAMES.VAULT_WRITE_NOTE)
 
     if (!writeCall) throw new Error("vault_write_note was not registered")
     const [, , writeHandler] = writeCall
 
     const result = await writeHandler(
-      { path: "Kickoff.md", body: "", template: "Templates/Meeting.md", overwrite: true },
+      {
+        path: "Kickoff.md",
+        body: "Agenda",
+        properties: { status: "new" },
+        template: "Templates/Meeting.md",
+        overwrite: true,
+      },
       requestContext,
     )
 
@@ -4072,9 +4082,9 @@ describe("file tool handlers", () => {
       {
         vaultPath: "/test-vault",
         path: "Kickoff.md",
-        body: "",
-        properties: undefined,
-        newNoteProperties: undefined,
+        body: "Agenda",
+        properties: { status: "new" },
+        newNoteProperties: { author: "alice" },
         windowsBindMount: false,
         template: "Templates/Meeting.md",
         dailyNotesEnvSettings: { folder: "Journal", format: "DD-MM-YYYY" },
