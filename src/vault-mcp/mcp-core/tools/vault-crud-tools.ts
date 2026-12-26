@@ -602,14 +602,23 @@ Returns: "Wrote <path>".`,
       return safeHandler(
         reqLogger,
         () => {
-          const { windowsBindMount } = config
-          const note = { vaultPath, path, body, properties, newNoteProperties, windowsBindMount }
+          const writeParams = {
+            vaultPath,
+            path,
+            body,
+            properties,
+            newNoteProperties,
+            windowsBindMount: config.windowsBindMount,
+          }
 
           // overwrite stays out: a template only starts a new note
           if (template) {
-            return noteTemplates.createNote({ ...note, template, dailyNotesEnvSettings }, reqLogger)
+            return noteTemplates.createNote(
+              { ...writeParams, template, dailyNotesEnvSettings },
+              reqLogger,
+            )
           }
-          return vaultFs.writeNote({ ...note, overwrite }, reqLogger)
+          return vaultFs.writeNote({ ...writeParams, overwrite }, reqLogger)
         },
         ({ advisories }) => {
           reqLogger.info("tool_result", { outcome: "written" })

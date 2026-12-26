@@ -50,25 +50,37 @@ const readTemplate = async (
 const resolveTemplateValues = async (
   params: {
     vaultPath: string
-    notePath: string
-    templatePath: string
+    canonicalNotePath: string
+    canonicalTemplatePath: string
     dailyNotesEnvSettings: DailyNotesEnvSettings
     templateFormats: Pick<TemplateValues, "dateFormat" | "timeFormat">
   },
   logger: Logger,
 ): Promise<TemplateValues> => {
-  const { vaultPath, notePath, templatePath, dailyNotesEnvSettings, templateFormats } = params
+  const {
+    vaultPath,
+    canonicalNotePath,
+    canonicalTemplatePath,
+    dailyNotesEnvSettings,
+    templateFormats,
+  } = params
   const now = DateTime.now()
   const dailyNoteTitle = await findDailyNoteTitle(
-    { vaultPath, notePath, templatePath, envSettings: dailyNotesEnvSettings },
+    {
+      vaultPath,
+      canonicalNotePath,
+      canonicalTemplatePath,
+      envSettings: dailyNotesEnvSettings,
+    },
     logger,
   )
 
   if (dailyNoteTitle !== null) {
     return { title: dailyNoteTitle, now, ...DEFAULT_TEMPLATE_FORMATS }
   }
+
   const { dateFormat, timeFormat } = templateFormats
-  return { title: posix.basename(notePath, ".md"), now, dateFormat, timeFormat }
+  return { title: posix.basename(canonicalNotePath, ".md"), now, dateFormat, timeFormat }
 }
 
 /** Puts the properties into the filled-in template's own block, and the body
@@ -81,7 +93,8 @@ const composeNoteText = (params: {
 }): string => {
   const { templateText, properties, body } = params
   const needsLineBreak = Boolean(body) && Boolean(templateText) && !templateText.endsWith("\n")
-  const textWithBody = `${templateText}${needsLineBreak ? "\n" : ""}${body}`
+  const separator = needsLineBreak ? "\n" : ""
+  const textWithBody = `${templateText}${separator}${body}`
 
   if (Object.keys(properties).length === 0) {
     return joinNoteKeepingBlock({ textBeforeBody: "", body: textWithBody })
@@ -94,6 +107,40 @@ const composeNoteText = (params: {
     }),
     body: note.body,
   })
+}
+
+/** Composes the new note's text from the template note's. When the template
+ *  cannot start a note, the error names it. */
+const composeNoteFromTemplate = (params: {
+  templatePath: string
+  templateText: string
+  templateValues: TemplateValues
+  properties: Record<string, unknown>
+  body: string
+}): string => {
+  const { templatePath, templateText, templateValues, properties, body } = params
+
+  try {
+    return composeNoteText({
+      templateText: expandTemplatePlaceholders(templateText, templateValues),
+      properties,
+      body,
+    })
+  } catch (error) {
+    // The tool layer's remedies for the two block errors repair the note that
+    // holds the block, which here is the user's template, so the error is
+    // replaced.
+    const isTemplateError =
+      error instanceof UnsupportedPropertiesBlockError ||
+      error instanceof UnkeepableOpeningBlockError ||
+      error instanceof TooManyPlaceholdersError
+
+    if (!isTemplateError) throw error
+    throw new Error(
+      `template "${templatePath}" cannot start a note: ${error.message}. Write the note with body and properties instead, and leave the template as it is.`,
+      { cause: error },
+    )
+  }
 }
 
 /** Creates a note from a template note, its placeholders filled in.
@@ -115,54 +162,49 @@ const createNote = async (
   },
   logger: Logger,
 ): Promise<{ advisories: string[] }> => {
-  const { vaultPath, path, body, dailyNotesEnvSettings, windowsBindMount } = params
+  const {
+    vaultPath,
+    path,
+    template,
+    body,
+    properties,
+    newNoteProperties,
+    dailyNotesEnvSettings,
+    windowsBindMount,
+  } = params
   assertPathHasExtension(path, ".md")
   assertNoControlCharacters(body, "body")
-  const templatePath = resolveVaultRelativePath({ vaultPath, notePath: params.template })
+
+  const templatePath = resolveVaultRelativePath({ vaultPath, notePath: template })
   const templateConfig = await readTemplateConfig(vaultPath, logger)
   const templateText = await readTemplate(
     { vaultPath, templatePath, templateFolder: templateConfig.folder },
     logger,
   )
+
   // writeNote checks the joined text and would name the body for a character
   // that the template holds
   assertNoControlCharacters(templateText, `template "${templatePath}"`)
+
   const templateValues = await resolveTemplateValues(
     {
       vaultPath,
-      notePath: resolveVaultRelativePath({ vaultPath, notePath: path }),
-      templatePath,
+      canonicalNotePath: resolveVaultRelativePath({ vaultPath, notePath: path }),
+      canonicalTemplatePath: templatePath,
       dailyNotesEnvSettings,
       templateFormats: templateConfig,
     },
     logger,
   )
-
-  const composeText = (): string => {
-    try {
-      return composeNoteText({
-        templateText: expandTemplatePlaceholders(templateText, templateValues),
-        properties: { ...params.newNoteProperties, ...params.properties },
-        body,
-      })
-    } catch (error) {
-      // The tool layer's remedies for the two block errors repair the note that
-      // holds the block, which here is the user's template, so the error is
-      // replaced.
-      const isTemplateError =
-        error instanceof UnsupportedPropertiesBlockError ||
-        error instanceof UnkeepableOpeningBlockError ||
-        error instanceof TooManyPlaceholdersError
-
-      if (!isTemplateError) throw error
-      throw new Error(
-        `template "${templatePath}" cannot start a note: ${error.message}. Write the note with body and properties instead, and leave the template as it is.`,
-        { cause: error },
-      )
-    }
-  }
+  const noteText = composeNoteFromTemplate({
+    templatePath,
+    templateText,
+    templateValues,
+    properties: { ...newNoteProperties, ...properties },
+    body,
+  })
   const { advisories } = await vaultFs.writeNote(
-    { vaultPath, path, body: composeText(), windowsBindMount },
+    { vaultPath, path, body: noteText, overwrite: false, windowsBindMount },
     logger,
   )
   logger.info("created note from template", { path, template: templatePath })

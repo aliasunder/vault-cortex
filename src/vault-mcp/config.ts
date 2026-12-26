@@ -90,13 +90,13 @@ const validateDailyNotesFormat = (momentFormat: string): string => {
   if (!renderedProbe.trim()) {
     throw new Error(`env-var: "DAILY_NOTES_FORMAT" renders to an empty filename`)
   }
-  if (momentFormat.includes("..") || renderedProbe.includes("..")) {
+  if (renderedProbe.includes("..")) {
     throw new Error(`env-var: "DAILY_NOTES_FORMAT" must not contain path traversal (..)`)
   }
-  if (momentFormat.startsWith("/") || renderedProbe.startsWith("/")) {
+  if (renderedProbe.startsWith("/")) {
     throw new Error(`env-var: "DAILY_NOTES_FORMAT" must not start with a path separator`)
   }
-  if (momentFormat.endsWith("/") || renderedProbe.endsWith("/")) {
+  if (renderedProbe.endsWith("/")) {
     throw new Error(`env-var: "DAILY_NOTES_FORMAT" must not end with a path separator`)
   }
 

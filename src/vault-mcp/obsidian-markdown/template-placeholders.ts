@@ -40,18 +40,17 @@ export const expandTemplatePlaceholders = (
   templateText: string,
   values: TemplateValues,
 ): string => {
-  // replace() calls the function once per placeholder, in order
-  let placeholderCount = 0
+  const placeholderCount = templateText.match(PLACEHOLDER_RE)?.length ?? 0
+
+  if (placeholderCount > MAX_PLACEHOLDERS) {
+    throw new TooManyPlaceholdersError(`it holds more than ${MAX_PLACEHOLDERS} placeholders`)
+  }
+
   const expandPlaceholder = (
     _placeholder: string,
     dateOrTime: string | undefined,
     ownFormat: string | undefined,
   ): string => {
-    placeholderCount += 1
-
-    if (placeholderCount > MAX_PLACEHOLDERS) {
-      throw new TooManyPlaceholdersError(`it holds more than ${MAX_PLACEHOLDERS} placeholders`)
-    }
     if (!dateOrTime) return values.title
 
     const defaultFormat =

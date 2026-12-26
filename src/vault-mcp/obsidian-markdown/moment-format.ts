@@ -26,16 +26,22 @@ const MOMENT_ESCAPE_RE = /\[[^\]]*\]/g
  *  the file. */
 const findFileNameFormat = (momentFormat: string): string => {
   const lastSlashIndex = momentFormat.lastIndexOf("/")
+
+  if (lastSlashIndex === -1) return momentFormat
+
   const fileNameFormat = momentFormat.slice(lastSlashIndex + 1)
   const isSlashInLiteral = [...momentFormat.matchAll(MOMENT_ESCAPE_RE)].some((literal) => {
     const literalEnd = literal.index + literal[0].length
     return literal.index < lastSlashIndex && lastSlashIndex < literalEnd
   })
 
+  if (!isSlashInLiteral) return fileNameFormat
+
   // The cut leaves the rest of the literal and its "]", so reopen it, and
   // drop the literal entirely when nothing of it follows the slash:
   // "[a/b]YYYY" gives "[b]YYYY", and "[Journal/]YYYY" gives "YYYY".
-  return isSlashInLiteral ? `[${fileNameFormat}`.replace(/^\[\]/, "") : fileNameFormat
+  const literalEndsAtSlash = fileNameFormat.startsWith("]")
+  return literalEndsAtSlash ? fileNameFormat.slice(1) : `[${fileNameFormat}`
 }
 
 /** Whether the format's tokens fix one calendar day: a year, plus a month and a
