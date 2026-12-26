@@ -130,7 +130,7 @@ type LinkSpan = {
 
 /** A wikilink read from its `[[`. storedTarget is empty for one that names no
  *  file (`[[#heading]]`, `[[ ]]`). */
-type ReadWikilink = Omit<LinkSpan, "start">
+type ScannedWikilink = Omit<LinkSpan, "start">
 
 /** How a markdown link writes its destination: in angle brackets
  *  (`[x](<My Note.md>)`) or bare (`[x](My%20Note.md)`). */
@@ -649,20 +649,6 @@ const buildParenRecords = (text: string): ParenRecords => {
   return { positions, matches }
 }
 
-/** The first position of `searchText` at or after `from`, or text.length. */
-const indexOfOrEnd = (params: { text: string; searchText: string; from: number }): number => {
-  const position = params.text.indexOf(params.searchText, params.from)
-  return position === -1 ? params.text.length : position
-}
-
-const findNonWhitespace = (text: string, from: number): number => {
-  // A caller that can revisit a run wraps this walk in a forward cursor.
-  let position = from
-
-  while (position < text.length && WHITESPACE.test(text.charAt(position))) position++
-  return position
-}
-
 /** Wraps a search for the first match at or after a position as a cursor:
  *  while a search starts at or before the last match, that match is still
  *  the first one, so the cursor returns it without scanning. The caller's
@@ -676,6 +662,20 @@ const createForwardCursor = (search: (from: number) => number): ((from: number) 
     if (lastMatch < from) lastMatch = search(from)
     return lastMatch
   }
+}
+
+/** The first position of `searchText` at or after `from`, or text.length. */
+const indexOfOrEnd = (params: { text: string; searchText: string; from: number }): number => {
+  const position = params.text.indexOf(params.searchText, params.from)
+  return position === -1 ? params.text.length : position
+}
+
+const findNonWhitespace = (text: string, from: number): number => {
+  // A caller that can revisit a run wraps this walk in a forward cursor.
+  let position = from
+
+  while (position < text.length && WHITESPACE.test(text.charAt(position))) position++
+  return position
 }
 
 /** The characters that close a link title opened by `"`, `'` or `(`. */
@@ -756,8 +756,7 @@ const createDestinationReader = (text: string): ((openParen: number) => ScannedL
     return findUnescaped({ text, from, accepts: (character) => WHITESPACE.test(character) })
   })
   const findAngleCloser = createForwardCursor((from) => {
-    const closer = text.indexOf(">", from)
-    return closer === -1 ? text.length : closer
+    return indexOfOrEnd({ text, searchText: ">", from })
   })
   const findLineBreak = createForwardCursor((from) => {
     // A plain walk: the cursor keeps each stretch from being walked twice.
@@ -771,7 +770,7 @@ const createDestinationReader = (text: string): ((openParen: number) => ScannedL
     bare: createFormCursors(text),
   }
   // The paren record index serves `(` positions, which only move forward.
-  let parenOrdinal = 0
+  let openParenRecord = 0
   // The last `(` read and its result, reused by the openers that share it.
   let cachedOpenParen = -1
   let cachedLink: ScannedLink | null = null
@@ -779,9 +778,9 @@ const createDestinationReader = (text: string): ((openParen: number) => ScannedL
   /** The position of the `)` that matches the `(` at openParen, or -1. The
    *  `(` of `](` follows a `]`, so it is unescaped and has a record. */
   const findMatchingParen = (openParen: number): number => {
-    while ((parens.positions[parenOrdinal] ?? text.length) < openParen) parenOrdinal++
-    const matchRecord = readRecord(parens.matches, parenOrdinal)
-    return matchRecord === -1 ? -1 : readRecord(parens.positions, matchRecord)
+    while ((parens.positions[openParenRecord] ?? text.length) < openParen) openParenRecord++
+    const closeParenRecord = readRecord(parens.matches, openParenRecord)
+    return closeParenRecord === -1 ? -1 : readRecord(parens.positions, closeParenRecord)
   }
 
   /** `<…>`: the first `>` closes it, and an LF or CR before that `>` fails
@@ -914,6 +913,17 @@ const toMarkdownLinkSpan = (params: {
   }
 }
 
+/** Replaces each inline code span in `line` with as many spaces, so a scan
+ *  finds no link inside one and every offset after it stays the same. The
+ *  spaces keep text on either side of a span from joining into a new link. */
+const maskInlineCode = (line: string): string => {
+  return replaceAllInBatches({
+    text: line,
+    pattern: INLINE_CODE_RE,
+    replacement: ([codeSpan]) => " ".repeat(codeSpan.length),
+  })
+}
+
 /** Replaces each Templater expression in `text` with as many spaces, so links
  *  inside one are not extracted and every offset after it stays the same.
  *  - Templater is an Obsidian plugin whose `<% … %>` (and `<%+ … %>`)
@@ -922,30 +932,41 @@ const toMarkdownLinkSpan = (params: {
  *  - An expression must close before the next line terminator, so a CR or a
  *    Unicode line separator inside `text` ends it too. */
 const maskTemplaterExpressions = (text: string): string => {
+  const isCloserAt = (position: number): boolean => text.startsWith("%>", position)
+  const findCloserOrLineEnd = createForwardCursor((from) => {
+    // A plain walk: the cursor keeps each stretch from being walked twice.
+    let position = from
+
+    while (
+      position < text.length &&
+      !LINE_TERMINATOR.test(text.charAt(position)) &&
+      !isCloserAt(position)
+    ) {
+      position++
+    }
+    return position
+  })
+
   const joiner = createTextJoiner()
-  // The closer cursor outlives a failed opener: a later opener finds no `%>`
-  // or line terminator before it.
-  let close = 0
   // How much of the text the joiner already holds; 0 means no expression.
   let copiedThrough = 0
+  let opener = text.indexOf("<%")
 
-  const isCloserAt = (position: number): boolean => {
-    return text[position] === "%" && text[position + 1] === ">"
-  }
+  while (opener !== -1) {
+    const closer = findCloserOrLineEnd(opener + "<%".length)
 
-  for (let start = 0; start < text.length; start++) {
-    if (text[start] !== "<" || text[start + 1] !== "%") continue
-    close = Math.max(close, start + 2)
-    while (close < text.length && !LINE_TERMINATOR.test(text.charAt(close)) && !isCloserAt(close)) {
-      close++
+    if (!isCloserAt(closer)) {
+      opener = text.indexOf("<%", opener + 1)
+      continue
     }
-    if (!isCloserAt(close)) continue
-    const end = close + 2
-    joiner.push(text.slice(copiedThrough, start))
-    joiner.push(" ".repeat(end - start))
+
+    const end = closer + "%>".length
+    joiner.push(text.slice(copiedThrough, opener))
+    joiner.push(" ".repeat(end - opener))
     copiedThrough = end
-    start = end - 1
+    opener = text.indexOf("<%", end)
   }
+
   if (copiedThrough === 0) return text
   joiner.push(text.slice(copiedThrough))
   return joiner.join()
@@ -963,7 +984,7 @@ const WIKILINK_TARGET_DELIMITER = /[#|]/
  *  - a second `[[` before that `]]` means the first one opened nothing.
  *  Both searches are forward cursors, so a line of `[[` that never close costs
  *  linear time. */
-const createWikilinkReader = (text: string): ((openBracket: number) => ReadWikilink | null) => {
+const createWikilinkReader = (text: string): ((openBracket: number) => ScannedWikilink | null) => {
   const findCloser = createForwardCursor((from) => indexOfOrEnd({ text, searchText: "]]", from }))
   const findOpener = createForwardCursor((from) => indexOfOrEnd({ text, searchText: "[[", from }))
 
@@ -972,6 +993,7 @@ const createWikilinkReader = (text: string): ((openBracket: number) => ReadWikil
     const closer = findCloser(targetStart + 1)
 
     if (closer === text.length || findOpener(targetStart) < closer) return null
+
     const delimiterOffset = text.slice(targetStart, closer).search(WIKILINK_TARGET_DELIMITER)
     const targetEnd = delimiterOffset === -1 ? closer : targetStart + delimiterOffset
     const storedTarget = readStoredWikilinkTarget(text.slice(targetStart, targetEnd))
@@ -1009,12 +1031,8 @@ const scanBodyLineLinks = (params: {
   const isUnescapedAt = (position: number, character: string): boolean => {
     return maskedLine[position] === character && !isEscapedAt(maskedLine, position)
   }
-  const findClosingBracket = createForwardCursor((from) => {
-    // A plain walk: the cursor keeps each stretch from being walked twice.
-    let position = from
-
-    while (position < maskedLine.length && !isUnescapedAt(position, "]")) position++
-    return position
+  const findAltTextEnd = createForwardCursor((from) => {
+    return findUnescaped({ text: maskedLine, from, accepts: (character) => character === "]" })
   })
 
   /** The link whose text ends at the `]` at textEnd, or null. */
@@ -1034,6 +1052,7 @@ const scanBodyLineLinks = (params: {
     const openBracket = opensEmbed ? start + 1 : start
 
     if (!isUnescapedAt(openBracket, "[")) return null
+
     const wikilink = maskedLine[openBracket + 1] === "[" ? readWikilink(openBracket) : null
 
     if (wikilink) {
@@ -1041,9 +1060,11 @@ const scanBodyLineLinks = (params: {
       return wikilink.end
     }
     if (!opensEmbed) return null
-    const image = readLinkAfterText(findClosingBracket(openBracket + 1))
+
+    const image = readLinkAfterText(findAltTextEnd(openBracket + 1))
 
     if (!image) return null
+
     const span = toMarkdownLinkSpan({ text: line, start, link: image, linkKind: "embed" })
 
     if (span) visitMarkdownLink(span)
@@ -1052,7 +1073,7 @@ const scanBodyLineLinks = (params: {
 
   /** Where the link text that starts at `from` ends: its first unescaped `]`
    *  outside the wikilinks and images in it, which are visited on the way. */
-  const visitLinkText = (from: number): number => {
+  const visitLinksInText = (from: number): number => {
     let position = from
 
     while (position < maskedLine.length && !isUnescapedAt(position, "]")) {
@@ -1074,7 +1095,8 @@ const scanBodyLineLinks = (params: {
       position++
       continue
     }
-    const textEnd = visitLinkText(position + 1)
+
+    const textEnd = visitLinksInText(position + 1)
     const link = readLinkAfterText(textEnd)
 
     // Every other `[` before textEnd has the same text end, so none of them
@@ -1083,6 +1105,7 @@ const scanBodyLineLinks = (params: {
       position = textEnd
       continue
     }
+
     // An image reaches this point when its alt text holds a wikilink.
     const opensEmbed = isUnescapedAt(position - 1, "!")
     const span = opensEmbed
@@ -1144,17 +1167,6 @@ const matchWikilinks = (text: string): LinkMatch[] => {
   return matches
 }
 
-/** Replaces each inline code span in `line` with as many spaces, so a scan
- *  finds no link inside one and every offset after it stays the same. The
- *  spaces keep text on either side of a span from joining into a new link. */
-const maskInlineCode = (line: string): string => {
-  return replaceAllInBatches({
-    text: line,
-    pattern: INLINE_CODE_RE,
-    replacement: ([codeSpan]) => " ".repeat(codeSpan.length),
-  })
-}
-
 // ── Parsing ─────────────────────────────────────────────────────
 
 const stripExtension = (filePath: string): string => {
@@ -1211,9 +1223,12 @@ const splitWikilink = (linkText: string): WikilinkParts | null => {
   const embed = linkText.startsWith("!") ? "!" : ""
 
   if (!linkText.startsWith("[[", embed.length)) return null
+
   const wikilink = createWikilinkReader(linkText)(embed.length)
 
-  if (wikilink?.end !== linkText.length || !wikilink.storedTarget) return null
+  if (!wikilink?.storedTarget) return null
+  if (wikilink.end !== linkText.length) return null
+
   const { targetStart, targetEnd } = wikilink
   const rawTarget = linkText.slice(targetStart, targetEnd)
   const afterTarget = linkText.slice(targetEnd, -"]]".length)
@@ -1223,11 +1238,12 @@ const splitWikilink = (linkText: string): WikilinkParts | null => {
   const trimmedTarget = rawTarget.trimEnd()
 
   if (!trimmedTarget.endsWith("\\")) return { embed, target: rawTarget, heading, alias }
-  const target = trimmedTarget.slice(0, -1)
-  const escape = rawTarget.slice(target.length)
 
-  if (heading) return { embed, target, heading: `${escape}${heading}`, alias }
-  return { embed, target, heading, alias: `${escape}${alias}` }
+  const target = trimmedTarget.slice(0, -"\\".length)
+  const backslashAndSpaces = rawTarget.slice(target.length)
+
+  if (heading) return { embed, target, heading: `${backslashAndSpaces}${heading}`, alias }
+  return { embed, target, heading, alias: `${backslashAndSpaces}${alias}` }
 }
 
 /** Splits a markdown link's text into its parts with the scanner's grammar,
