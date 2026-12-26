@@ -533,6 +533,23 @@ describe("env var consistency across deploy surfaces", () => {
       expect(cliOptional).toEqual(exampleOptional)
     },
   )
+
+  it("server.json lists every setting in the local .env.example that the image reads", () => {
+    // Docker Compose fills in the compose file with these. The registry install sets the port
+    // and the vault folder in its `docker run` arguments instead.
+    const composeOnlyVars = ["BIND_ADDRESS", "INSTANCE_NAME", "PORT", "VAULT_PATH"]
+    // The local guide leaves this setting out, because it is safe only behind a CDN that
+    // replaces the header on every request.
+    const registryOnlyVars = ["TRUST_CDN_CLIENT_IP_HEADER"]
+    const serverJson: { packages: Array<{ environmentVariables: Array<{ name: string }> }> } =
+      JSON.parse(readRepoFile("server.json"))
+    const manifestVars = serverJson.packages[0].environmentVariables.map(({ name }) => name)
+    const exampleVars = allEnvExampleVarNames(readRepoFile("deploy/local/.env.example"))
+
+    expect([...manifestVars, ...composeOnlyVars].toSorted()).toEqual(
+      [...exampleVars, ...registryOnlyVars].toSorted(),
+    )
+  })
 })
 
 describe("SYNC_CONFIGS default", () => {

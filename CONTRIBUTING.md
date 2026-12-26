@@ -693,12 +693,11 @@ The surfaces:
      user can edit it in place
 9. **Registry manifest** (`server.json`) — an `environmentVariables` entry
    for a setting the `:latest` image reads, container-internal vars excepted.
-   No drift test checks it.
 
 CI drift tests in `cli/src/rules/__tests__/templates.test.ts` catch omissions in
-the compose files, `.env.example` files and CLI templates (steps 2–4) after the
-fact, and pin `render.yaml` and the [Railway template](#railway-template)
-table (step 8).
+the compose files, `.env.example` files and CLI templates (steps 2–4) and in
+`server.json` (step 9) after the fact, and pin `render.yaml` and the
+[Railway template](#railway-template) table (step 8).
 
 ## Railway template
 
