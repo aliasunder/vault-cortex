@@ -1359,6 +1359,8 @@ describe("scope-widening refresh", () => {
 describe("the sign-ins page", () => {
   /** Matches a listed sign-in's ID. */
   const SIGN_IN_ID_PATTERN = /name="sign_in_id" value="([^"]+)"/g
+
+  /** Matches the hidden field that holds an open page's ID. */
   const PAGE_ID_PATTERN = /name="page_id" value="([^"]+)"/
 
   it("ends one sign-in at once while another of the same app stays connected", async () => {

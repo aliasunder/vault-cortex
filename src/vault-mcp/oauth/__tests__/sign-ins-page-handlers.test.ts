@@ -39,7 +39,7 @@ const readPage = async (response: Response) => {
   }
 }
 
-/** Starts a server with two members' worth of sign-ins and opens the page. */
+/** Starts a server, signs each app in with MCP_AUTH_TOKEN and opens the page. */
 const openPage = async (params: { authToken?: string; appNames?: ReadonlyArray<string> } = {}) => {
   const { authToken = LONG_TOKEN, appNames = ["Laptop App", "Phone App"] } = params
   // The server refuses to start with members beside a token as short as SHORT_TOKEN.
