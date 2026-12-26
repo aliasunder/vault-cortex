@@ -337,7 +337,7 @@ Property queries count and match values by these rules:
 
 Three further rules follow from the resolved folder and format:
 
-- **Date formats:** [Moment.js](https://momentjs.com/docs/#/displaying/format/), the library Obsidian uses, writes and matches the names, so every format token works. Its locale is English whatever Obsidian's app language is, which sets the month and weekday names and starts the weeks of `ww` and `gggg` on Sunday
+- **Date formats:** [Moment.js](https://momentjs.com/docs/#/displaying/format/), the library Obsidian uses, writes the names, so every format token works. Its locale is English whatever Obsidian's app language is, which sets the month and weekday names and starts the weeks of `ww` and `gggg` on Sunday
 - **Forward references:** a broken link to a daily note not yet created is flagged `daily_note_forward_ref` by `vault_get_outgoing_links` and left out of `vault-orientation`'s broken-link count. Two rules find one:
   - **Into the daily folder:** the target starts with the daily folder, in any letter case, as a link resolves once its note exists
   - **Bare date:** the target has no folder, and its name, less a trailing `.md`, is a date written exactly as the format's file-name part writes it, ignoring letter case; that part must hold a year plus a month and day, or a day of the year

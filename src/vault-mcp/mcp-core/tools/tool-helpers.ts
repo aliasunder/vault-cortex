@@ -186,7 +186,8 @@ type SafeHandlers = {
    *  cause and stack never reach the client. The text is:
    *  - `[ErrorName]: message`, with a Node error's paths made vault-relative;
    *  - then how to fix it, for a raw filesystem or index error, a
-   *    properties-block refusal or a refused section patch.
+   *    properties-block refusal, a refused section patch or a template that
+   *    cannot start a note.
    *
    *  The format callback produces the full content-block array — text, image,
    *  or mixed (the SDK union) — for tools whose results aren't a single text

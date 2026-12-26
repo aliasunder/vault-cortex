@@ -19,7 +19,7 @@ import { isRecord } from "../../utils/is-record.js"
 //   readNewNoteFolder             — Obsidian's new-note folder from .obsidian/app.json; warns + falls back
 // Their callers:
 //   readProtectedDailyNotesFolder — strict: rethrows an unreadable daily-notes.json (for the delete/move guard)
-//   readDailyNotesFileOrFallback  — tolerant: warns + falls back (for reads and prompts)
+//   readDailyNotesFileOrFallback  — tolerant: warns + falls back (for reads, prompts and notes from a template)
 //   readDailyNotesConfig          — public: env → file → fallbacks, through the tolerant reader
 
 type DailyNotesConfig = {
@@ -215,9 +215,10 @@ export const readProtectedDailyNotesFolder = async (
 }
 
 /** The file settings, or the fallbacks with a `warn` when the file exists but
- *  cannot be read or parsed. Only reads and prompts use it, where a wrong
- *  folder can only make a daily note read as missing; the delete and move
- *  guard throws instead (readProtectedDailyNotesFolder). */
+ *  cannot be read or parsed. Reads, prompts and notes made from a template use
+ *  it. There, a wrong setting can only make a daily note read as missing, or
+ *  give a new one the title and date formats of an ordinary note. The delete and
+ *  move guard throws instead (readProtectedDailyNotesFolder). */
 const readDailyNotesFileOrFallback = async (
   vaultPath: string,
   logger: Logger,
