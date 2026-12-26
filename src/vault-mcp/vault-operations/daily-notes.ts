@@ -1,10 +1,13 @@
+/** Daily notes: reads the settings Obsidian keeps for them, and finds a date's
+ *  note path and content. */
+
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { DateTime } from "luxon"
 import type { Logger } from "../../logger.js"
-import { vaultFs } from "./vault-filesystem.js"
+import { NoteNotFoundError, vaultFs } from "./vault-filesystem.js"
 import { formatObsidianDate } from "../obsidian-markdown/moment-format.js"
-import { normalizeFolderSetting } from "../obsidian-markdown/vault-paths.js"
+import { normalizePathSetting } from "../obsidian-markdown/vault-paths.js"
 import { describeError } from "../../utils/describe-error.js"
 import { isMissingPathError, readFileOrNull } from "../../utils/fs.js"
 import { isRecord } from "../../utils/is-record.js"
@@ -96,7 +99,7 @@ const readDailyNotesFile = async (vaultPath: string): Promise<DailyNotesFileSett
     // (pickDailyFolderToAdd in vault-folder-config.ts).
     const folderSetting: DailyNotesFolderSetting =
       typeof settings.folder === "string" && settings.folder.length > 0
-        ? { kind: "named", folder: normalizeFolderSetting(settings.folder) }
+        ? { kind: "named", folder: normalizePathSetting(settings.folder) }
         : { kind: "blank" }
     return {
       folderSetting,
@@ -134,7 +137,7 @@ const readNewNoteFolder = async (vaultPath: string, logger: Logger): Promise<str
     const { newFileLocation, newFileFolderPath } = settings
 
     if (newFileLocation === "folder" && typeof newFileFolderPath === "string") {
-      return normalizeFolderSetting(newFileFolderPath)
+      return normalizePathSetting(newFileFolderPath)
     }
     return ""
   } catch (error) {
@@ -166,7 +169,7 @@ const resolveDedicatedFolder = (folderSetting: DailyNotesFolderSetting): string 
   if (folderSetting.kind === "no-file") return DEFAULT_DAILY_NOTES_FOLDER
   if (folderSetting.kind === "blank") return null
 
-  // normalizeFolderSetting spells every vault-root setting ("/", "./") "".
+  // normalizePathSetting spells every vault-root setting ("/", "./") "".
   const isVaultRoot = folderSetting.folder === ""
 
   if (isVaultRoot) return null
@@ -335,12 +338,9 @@ export const getDailyNote = async (
     const content = await vaultFs.readNote({ vaultPath: params.vaultPath, path }, logger)
     return { path, content, exists: true }
   } catch (error) {
-    const errorMessage = describeError(error)
+    if (!(error instanceof NoteNotFoundError)) throw error
 
-    if (errorMessage.startsWith("[Error]: note not found")) {
-      logger.info("daily note not found", { path })
-      return { path, content: null, exists: false }
-    }
-    throw error
+    logger.info("daily note not found", { path })
+    return { path, content: null, exists: false }
   }
 }

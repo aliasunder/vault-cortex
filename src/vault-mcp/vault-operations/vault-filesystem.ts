@@ -260,7 +260,7 @@ const namesRootOrAbove = (folder: string): boolean => {
  *    dropped. The path's names are never dropped, so a file whose last name
  *    is only whitespace still counts as inside its folder.
  *  The folders must already be in toCanonicalVaultPath's spelling, from
- *  vaultFolderName (config.ts) and normalizeFolderSetting (vault-paths.ts).
+ *  vaultFolderName (config.ts) and normalizePathSetting (vault-paths.ts).
  *  The path is the caller's, from resolveVaultRelativePath, or the stored
  *  names isInsideProtectedFolderEntry joins, where a "\" stays a character
  *  of its name. A vault-root entry ("" or ".") or one above the root
@@ -708,8 +708,12 @@ const publishStagedFileExclusive = async (
   }
 }
 
-/** A missing note surfaces as "note not found" with the vault-relative path
- *  the caller passed. A path that opens a hidden entry is refused before the
+/** Thrown when no note exists at the path, so a caller can tell a missing note
+ *  from one that cannot be read. */
+export class NoteNotFoundError extends Error {}
+
+/** A missing note throws NoteNotFoundError with the vault-relative path the
+ *  caller passed. A path that opens a hidden entry is refused before the
  *  read. A caller that writes holds the note's write lock. */
 export const readExistingNote = async ({
   vaultPath,
@@ -724,7 +728,7 @@ export const readExistingNote = async ({
   const content = await readFileOrNull(fullPath)
 
   if (content === null) {
-    throw new Error(`note not found: "${path}"`)
+    throw new NoteNotFoundError(`note not found: "${path}"`)
   }
   return content
 }
@@ -827,7 +831,7 @@ const readNoteOutline = async (
   const [content, fileStats] = await Promise.all([readFileOrNull(fullPath), statOrNull(fullPath)])
 
   if (content === null || fileStats === null) {
-    throw new Error(`note not found: "${params.path}"`)
+    throw new NoteNotFoundError(`note not found: "${params.path}"`)
   }
 
   // The outline returns no properties, so the block is split off without being read

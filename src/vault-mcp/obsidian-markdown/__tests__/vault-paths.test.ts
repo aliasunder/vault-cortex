@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   hasHiddenPathSegment,
   isHiddenName,
-  normalizeFolderSetting,
+  normalizePathSetting,
   toCanonicalVaultPath,
   toForwardSlashes,
   toPlainSpaces,
@@ -49,7 +49,7 @@ describe("toPlainSpaces", () => {
   })
 })
 
-describe("normalizeFolderSetting", () => {
+describe("normalizePathSetting", () => {
   it.each([
     { label: "Obsidian's vault-root setting", setting: "/", expected: "" },
     { label: "a setting that collapses to .", setting: "./", expected: "" },
@@ -66,7 +66,7 @@ describe("normalizeFolderSetting", () => {
     { label: "no-break spaces", setting: "Daily\u00A0Notes\u202FLog", expected: "Daily Notes Log" },
     { label: "a decomposed letter", setting: "Cafe\u0301", expected: "Caf\u00E9" },
   ])("normalizes $label", ({ setting, expected }) => {
-    expect(normalizeFolderSetting(setting)).toBe(expected)
+    expect(normalizePathSetting(setting)).toBe(expected)
   })
 })
 
