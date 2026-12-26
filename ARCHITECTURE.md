@@ -257,11 +257,13 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 `vault_write_note` with `template` starts a new note from a template note (`vault-operations/note-templates.ts`):
 
 - **Placeholders:** `{{title}}`, `{{date}}` and `{{time}}` are filled in as Obsidian's Templates plugin does, in the formats `.obsidian/templates.json` sets, with month and weekday names in English.
-- **Daily notes:** in the daily notes folder, the daily template follows Obsidian's Daily notes plugin instead: default formats, and a title that keeps a date format's folders.
-- **Properties:** the call's win over the `AUTHOR_PROPERTY` default, which wins over the template's.
+- **Daily notes:** a note made from the daily template in the daily notes folder is filled in as Obsidian's Daily notes plugin does it instead. `{{date}}` and `{{time}}` take Obsidian's default formats whatever `templates.json` sets, and `{{title}}` is the note's path below that folder, so a date format with folders keeps them (`2026/05/2026-05-13`).
+- **Properties:** a property the call passes wins over the `AUTHOR_PROPERTY` default, which wins over the template's.
 - **Templater commands** stay as text, because the server never runs vault content, and the result says so.
-- **Refused:** an existing note, even with `overwrite`, and a template whose filled-in properties block is not valid YAML, because the server could not read the new note's properties.
-- **Limits:** a template with over 1,000 placeholders, or one whose new note would be over 5 MB, is refused too.
+- **Refused:**
+  - an existing note, even with `overwrite`
+  - a template whose filled-in properties block is not valid YAML, because the server could not read the new note's properties
+  - a template with over 1,000 placeholders, or one whose new note would be over 5 MB
 
 `vault_delete_note`, `vault_delete_file`, `vault_move_note` and `vault_move_file` refuse paths under the protected folders (**Protected paths** under [Data Integrity](#data-integrity) states the set and its defaults). A `daily-notes.json` that exists but cannot be read or parsed refuses the delete or move, because the folder to protect is unknown. With `DAILY_NOTES_FOLDER` set, the guard does not read the file.
 
@@ -334,7 +336,7 @@ Property queries count and match values by these rules:
 - **Blank folder in the file:** Obsidian's new-note location (`newFileLocation: "folder"` plus `newFileFolderPath` in `.obsidian/app.json`), otherwise the vault root
 - **Missing file:** takes the fallbacks
 - **Unparseable file:** takes the fallbacks and logs a `warn`
-- **Template:** for a day with no note, the result names the template the file sets, and `vault_write_note` creates the note from it. Two calls keep this tool read-only
+- **Template:** for a day with no note, the result names the daily template `daily-notes.json` sets, and a `vault_write_note` call creates the note from it. The read never creates the note, so this tool stays read-only
 
 Three further rules follow from the resolved folder and format:
 

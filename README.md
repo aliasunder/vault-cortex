@@ -297,11 +297,11 @@ See [ARCHITECTURE.md → Files](./ARCHITECTURE.md#files) for the image pipeline,
 
 Ask for a note "from my meeting template" and `vault_write_note` fills the template in as Obsidian's Templates plugin does:
 
-- **Title, date and time** — `{{title}}`, `{{date}}` and `{{time}}`, in the formats your Templates options or the template itself set.
-- **Properties** — the template's are kept, and the agent can add or change some.
-- **Templater commands stay as text** — the server never runs `<% %>` scripts. It tells the agent they are there, so the agent can replace them.
+- **Title, date and time** — `{{title}}`, `{{date}}` and `{{time}}`, in the formats your Templates options or the template itself set
+- **Properties** — the template's are kept, and the agent can add its own or change them
+- **Templater commands stay as text** — the server never runs `<% %>` scripts. It tells the agent they are there, so the agent can replace them
 
-A template only ever starts a new note; it never replaces one. In remote mode, your formats reach the server once **Vault configuration sync** is on ([Daily notes](#daily-notes) has the step).
+A template only ever starts a new note; it never replaces one. In remote mode, your Templates options reach the server once **Vault configuration sync** is on ([Daily notes](#daily-notes) has the step).
 
 See [ARCHITECTURE.md → Vault read/write](./ARCHITECTURE.md#vault-readwrite) for the placeholder rules and the templates the server refuses.
 
@@ -406,7 +406,7 @@ Settings are environment variables, set in `.env`, or in the service's **Variabl
 | `READONLY_MODE`        | —            | `false`                                                     | Set `true` to hide every tool that changes the vault and skip memory folder auto-creation — connected clients can read and search but never edit.                                                                                                                                 |
 | `DISABLED_TOOLS`       | —            | —                                                           | Hide individual tools by name, comma-separated (e.g. `vault_delete_note,vault_move_note`); names match the Tool column in the [tools table](#tools). It cannot re-enable a tool another setting hides, and an unknown name stops the server at startup.                           |
 | `PROTECTED_PATHS`      | —            | the memory folder (`MEMORY_DIR`) and the daily notes folder | Comma-separated folders whose notes and files can't be deleted or moved, and that no note or file can be moved into; their notes stay editable. A value you set replaces both default folders, so list them too to keep them protected.                                           |
-| `TZ`                   | —            | `UTC`                                                       | IANA timezone for timestamps and daily note resolution                                                                                                                                                                                                                            |
+| `TZ`                   | —            | `UTC`                                                       | IANA timezone for timestamps, daily note resolution and template dates                                                                                                                                                                                                            |
 | `TRASH_RETENTION_DAYS` | —            | `30`                                                        | Days a note or file the agent deletes under Obsidian's default "Move to system trash" setting stays in `.trash/` before the server cleans it up; `none` keeps it forever. Only what the server moved there is cleaned up. Unused with Obsidian Sync, whose deletes are permanent. |
 
 ### Daily notes
@@ -414,12 +414,12 @@ Settings are environment variables, set in `.env`, or in the service's **Variabl
 The server finds your daily notes the way Obsidian does, by the folder and filename date format set in Obsidian's Daily notes options, and treats them as their own kind of note:
 
 - **Read any day** — `vault_get_daily_note` returns today's note or any date's, past or future, with its path, so an agent can append to a section of it.
-- **Start a day from your template** — when a day has no note yet, the agent can create it from the template set in your Daily notes options ([Templates](#templates)).
+- **Start a day** — when a day has no note yet, the agent can create it where Obsidian would, from the template set in your Daily notes options if you have one ([Templates](#templates)).
 - **Review a day** — the `daily-review` prompt pulls any day's note together with its tasks, edits and links into one pass over what happened and what's open ([Prompts](#prompts) lists what it gathers).
 - **Links to days not yet written** — a link to next week's daily note, or any day's that doesn't exist yet, is flagged as a daily note not created yet rather than counted as a broken link.
 - **Protected by default** — the daily notes folder is protected (no deletes, no moves in or out) and left out of orphan detection, except when your daily notes sit in the vault root or the **Default location for new notes** folder ([Data Integrity](#data-integrity) says why).
 
-In remote mode, turn on Obsidian Settings → Sync → **Vault configuration sync** on each device so the Daily notes and Templates settings reach the server. The [local](./deploy/local/README.md#daily-notes) and [remote](./deploy/remote/README.md#daily-notes) guides' Daily notes sections cover the Periodic Notes plugin, the `DAILY_NOTES_FOLDER` and `DAILY_NOTES_FORMAT` overrides, and daily notes named in another language.
+In remote mode, turn on Obsidian Settings → Sync → **Vault configuration sync** on each device so the Daily notes and Templates settings reach the server. The [local](./deploy/local/README.md#daily-notes) and [remote](./deploy/remote/README.md#daily-notes) guides' Daily notes sections cover the Periodic Notes plugin, the `DAILY_NOTES_FOLDER` and `DAILY_NOTES_FORMAT` overrides, and what to change when Obsidian runs in another language.
 
 ---
 

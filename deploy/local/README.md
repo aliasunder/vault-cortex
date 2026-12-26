@@ -564,12 +564,13 @@ for the vault root), `DAILY_NOTES_FORMAT` (Obsidian's date format tokens,
 such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in `.env`; a set value
 wins over `daily-notes.json`.
 
-The server writes dates as Obsidian does in English: month and weekday names
-(`MMMM`, `dddd`), and weeks that start on Sunday (`ww`, `gggg`). If your
-Obsidian runs in another language and your format uses either, the server can't
-find your daily notes. Change the format in Obsidian to one made of the year,
-month and day numbers, such as `YYYY-MM-DD`. If you set `DAILY_NOTES_FORMAT`,
-change it to match.
+The server writes dates as an English-language Obsidian does: month and weekday
+names (`MMMM`, `MMM`, `dddd`, `ddd`) in English, and weeks that start on Sunday
+(`ww`, `gggg`). If your Obsidian runs in another language and your daily note
+format uses names or week numbers, the server looks for your daily notes under
+the wrong names. Change the format in Obsidian to one made of the year, month and
+day numbers, such as `YYYY-MM-DD`. If you set `DAILY_NOTES_FORMAT`, change it to
+match.
 
 ## Configuration
 

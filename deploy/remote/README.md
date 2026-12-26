@@ -832,10 +832,12 @@ read `.obsidian/`, so a community plugin's API keys sit unread on the server. A
 change in Obsidian applies on the next call once it syncs, with no restart.
 
 Until `daily-notes.json` reaches the server, it uses `Daily Notes` and
-`YYYY-MM-DD`. When **New file location** is empty, the server uses Obsidian's
-**Default location for new notes**, read once **Main settings** has synced
-and the vault root until then. Daily notes kept there or in the vault root
-are not protected by default
+`YYYY-MM-DD`. Until `templates.json` does, a note made from a
+[template](../../README.md#templates) gets Obsidian's default date and time
+formats, `YYYY-MM-DD` and `HH:mm`. When **New file location** is empty, the
+server uses Obsidian's **Default location for new notes**, read once **Main
+settings** has synced and the vault root until then. Daily notes kept there or
+in the vault root are not protected by default
 ([Data Integrity](../../README.md#data-integrity) says why).
 
 If the settings can't sync, or you use the Periodic Notes plugin, whose
@@ -844,12 +846,13 @@ settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`,
 date format tokens, such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in
 `.env`; a set value wins over `daily-notes.json`.
 
-The server writes dates as Obsidian does in English: month and weekday names
-(`MMMM`, `dddd`), and weeks that start on Sunday (`ww`, `gggg`). If your
-Obsidian runs in another language and your format uses either, the server can't
-find your daily notes. Change the format in Obsidian to one made of the year,
-month and day numbers, such as `YYYY-MM-DD`. If you set `DAILY_NOTES_FORMAT`,
-change it to match.
+The server writes dates as an English-language Obsidian does: month and weekday
+names (`MMMM`, `MMM`, `dddd`, `ddd`) in English, and weeks that start on Sunday
+(`ww`, `gggg`). If your Obsidian runs in another language and your daily note
+format uses names or week numbers, the server looks for your daily notes under
+the wrong names. Change the format in Obsidian to one made of the year, month and
+day numbers, such as `YYYY-MM-DD`. If you set `DAILY_NOTES_FORMAT`, change it to
+match.
 
 ## Configuration
 
