@@ -1,4 +1,8 @@
-import { hasTagCandidate, parseBodyTags } from "../../obsidian-markdown/body-tags.js"
+import {
+  hasTagCandidate,
+  locateBodyTags,
+  parseBodyTags,
+} from "../../obsidian-markdown/body-tags.js"
 import { splitPropertiesBlock } from "../../obsidian-markdown/frontmatter.js"
 import type { BodyTagParser } from "../body-tag-parser.js"
 
@@ -21,7 +25,7 @@ export const withBodyTags = <Params extends { rawContent: string }>(
 export const inProcessBodyTagParser: BodyTagParser = {
   parse: async ({ body }) => {
     if (!hasTagCandidate(body)) return { outcome: "no-candidate" }
-    return { outcome: "parsed", tags: parseBodyTags(body) }
+    return { outcome: "parsed", tags: locateBodyTags(body) }
   },
   close: async () => undefined,
 }

@@ -550,7 +550,16 @@ const commentBlockTokenizer: Tokenizer = function (eat, value, silent): Tokenize
     advancePoint(eat.now(), contentStart),
   )
 
-  return eat(subvalue)({ type: "comment", children })
+  const comment = eat(subvalue)({ type: "comment", children })
+
+  // A quote, list or footnote definition can start right after the closing
+  // `%%`, on its line. It adds the width of its own marker to the line's offset,
+  // so the offset has to count the text before it, or the positions inside it
+  // come out too early.
+  const commentEnd = eat.now()
+  this.offset[commentEnd.line] = commentEnd.column - 1
+
+  return comment
 }
 
 // ── Tables ─────────────────────────────────────────────────────────────────

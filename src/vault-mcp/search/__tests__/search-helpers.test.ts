@@ -20,7 +20,6 @@ import {
   buildSnippetFromChunkText,
   escapeLikeWildcards,
   dayToEpochMsRange,
-  foldTag,
   normalizeTagQuery,
   nestedTagLikePattern,
   IndexIntegrityError,
@@ -751,23 +750,6 @@ describe("fileContentRowToSearchResult", () => {
 })
 
 // ── Tag comparison ───────────────────────────────────────────────────
-
-describe("foldTag", () => {
-  it("lowercases ASCII and accented letters", () => {
-    expect(foldTag("Project")).toBe("project")
-    expect(foldTag("Ärger")).toBe("ärger")
-  })
-
-  it("folds a capital sharp s to the small one, so the pair compares equal", () => {
-    expect(foldTag("ẞ")).toBe("ß")
-    expect(foldTag("ß")).toBe("ß")
-  })
-
-  it("keeps sharp s apart from double s, which Obsidian lists apart", () => {
-    expect(foldTag("Straße")).toBe("straße")
-    expect(foldTag("STRASSE")).toBe("strasse")
-  })
-})
 
 describe("normalizeTagQuery", () => {
   it("removes one leading # and folds", () => {

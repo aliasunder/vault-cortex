@@ -31,6 +31,11 @@ export const isDigitsOnlyName = (name: string): boolean => DIGITS_ONLY_RE.test(n
 export const isObsidianTagName = (name: string): boolean =>
   TAG_NAME_RE.test(name) && !isDigitsOnlyName(name)
 
+/** Folds a tag's letter case by the rule Obsidian's Tags view uses to group
+ *  spellings, so two spellings of one tag give the same text. The `fold_tag` SQL
+ *  function uses the same rule. */
+export const foldTag = (tag: string): string => tag.toLowerCase()
+
 /** The first key spelled `tags` in any letter case, the only one Obsidian
  *  reads: a later `Tags` key is ignored even if the first one is empty. */
 export const findTagsKey = (frontmatter: Record<string, unknown>): string | undefined =>

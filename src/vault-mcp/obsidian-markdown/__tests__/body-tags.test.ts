@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { hasTagCandidate, parseBodyTags } from "../body-tags.js"
+import { hasTagCandidate, locateBodyTags, parseBodyTags } from "../body-tags.js"
 import { parseNoteSkippingUnreadableBlock } from "../frontmatter.js"
 import { assertLinearGrowth, measureCpuMedians, TIMING_FLOOR_MS } from "./helpers/linear-timing.js"
 import vectorFile from "./fixtures/obsidian-body-tag-vectors.json" with { type: "json" }
@@ -119,6 +119,48 @@ describe("parseBodyTags beside text that cannot hold a tag", () => {
       floorMs: TIMING_FLOOR_MS,
     })
   }, 60_000)
+})
+
+describe("locateBodyTags", () => {
+  it.each([
+    { label: "plain text", body: "see #tag now" },
+    { label: "a quote in a quote", body: "> a\n> > b #tag" },
+    { label: "a nested list item", body: "- a\n    - [ ] b #tag" },
+    { label: "a table cell", body: "| a | b |\n|---|---|\n| x | y #tag |" },
+    { label: "a callout title", body: "> [!note] a #tag\n> b" },
+    { label: "a callout body", body: "> [!note] a\n> b #tag" },
+    { label: "a footnote definition", body: "a[^1]\n\n[^1]: b #tag" },
+    { label: "an inline footnote", body: "a ^[b #tag]" },
+    { label: "a comment block", body: "%%\na #tag\n%%" },
+    { label: "a highlight with a colour marker", body: "a ==🔴#tag==" },
+    { label: "a line after an emoji and a CRLF line break", body: "👩‍💻 a\r\n\r\nb #tag" },
+    { label: "a quote on the line that closes a comment block", body: "%%\na%%> > b #tag" },
+    { label: "a list on the line that closes a comment block", body: "%%\na%%- b #tag" },
+    { label: "a footnote on the line that closes a comment block", body: "%%\na%%[^1]: b #tag" },
+    { label: "a quoted comment block's closing line", body: "> %%\n> a%%> b #tag" },
+  ])("gives the place of the name in $label", ({ body }) => {
+    expect(locateBodyTags(body)).toEqual([{ name: "tag", start: body.indexOf("tag") }])
+  })
+
+  // The letter just before the tag is the tag's own name, so a place that is
+  // one marker too early would still hold that name
+  it("does not take an equal letter in the text for the tag", () => {
+    expect(locateBodyTags("%%\na%%> > a #a")).toEqual([{ name: "a", start: 13 }])
+  })
+
+  it("leaves a trailing slash out of the name", () => {
+    expect(locateBodyTags("#tag/ #tag//")).toEqual([
+      { name: "tag", start: 1 },
+      { name: "tag/", start: 7 },
+    ])
+  })
+
+  it("lists an inline footnote's tags after every tag outside one", () => {
+    expect(locateBodyTags("^[#in] #out")).toEqual([
+      { name: "out", start: 8 },
+      { name: "in", start: 3 },
+    ])
+  })
 })
 
 describe("hasTagCandidate", () => {

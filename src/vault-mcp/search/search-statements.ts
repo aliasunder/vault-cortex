@@ -3,12 +3,8 @@
 
 import type Database from "better-sqlite3"
 import * as sqliteVec from "sqlite-vec"
-import {
-  foldTag,
-  IndexIntegrityError,
-  isString,
-  NOTE_METADATA_COLUMNS_SQL,
-} from "./search-helpers.js"
+import { foldTag } from "../obsidian-markdown/tags.js"
+import { IndexIntegrityError, isString, NOTE_METADATA_COLUMNS_SQL } from "./search-helpers.js"
 import type { FileContentFtsRow } from "./search-helpers.js"
 import type { NoteRow } from "./search-index.js"
 import type { RankingTuning } from "./search-queries.js"

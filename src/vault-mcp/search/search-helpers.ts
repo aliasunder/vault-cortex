@@ -7,6 +7,7 @@ import type { LeadingCallout } from "../obsidian-markdown/callouts.js"
 import { isRecord } from "../../utils/is-record.js"
 import { stripTrailingSlashes } from "../../utils/strip-trailing-slashes.js"
 import { findAliasesKey } from "../obsidian-markdown/aliases.js"
+import { foldTag } from "../obsidian-markdown/tags.js"
 import type { NoteRow, NoteMetadata, SearchResult, TaskRow, TaskEntry } from "./search-index.js"
 
 // ── Type guards ────────────────────────────────────────────────
@@ -31,10 +32,6 @@ export const coerceToArray = (value: unknown): string[] => {
 }
 
 // ── Tag comparison ─────────────────────────────────────────────
-
-/** Folds stored tags and query inputs by the rule Obsidian's Tags view uses
- *  to group spellings. The `fold_tag` SQL function uses the same rule. */
-export const foldTag = (tag: string): string => tag.toLowerCase()
 
 /**
  * Folds a tag input the way the index compares it: one leading `#` removed,
