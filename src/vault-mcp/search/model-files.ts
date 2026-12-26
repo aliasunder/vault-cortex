@@ -27,7 +27,8 @@ export const getModelRevision = (
 
 /** Deletes a model's downloaded files when the operator's commit was added, changed or removed since
  *  the download, so the model's next load downloads them again. Throws when the files can't be
- *  checked or deleted; the model must not load then. */
+ *  deleted, or when the record of their commit can't be read or written; the model must not load
+ *  then. */
 export const removeFilesOfOtherCommit = async (
   { modelCacheDir, model, commit: configuredCommit }: ModelSource & { modelCacheDir: string },
   logger: Logger,

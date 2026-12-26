@@ -23,8 +23,8 @@ const applyModelRevision = (
  *  into `modelCacheDir`, each from the commit or branch that `getModelRevision` gives.
  *  - A built model downloads and loads on its first call, so a wrong model id shows in the log then,
  *    not here.
- *  - Neither model is built when transformers.js fails to import. A model whose files from another
- *    commit can't be removed is left out. */
+ *  - Neither model is built when transformers.js fails to import. A model whose files can't be
+ *    matched to its commit is left out. */
 export const createSearchModels = async (
   params: Pick<
     VaultConfig,
@@ -76,7 +76,7 @@ export const createSearchModels = async (
     return { embedder: undefined, reranker: undefined }
   }
 
-  /** Returns false when files from another commit can still be in the model's folder. */
+  /** Returns false when the model's files can't be matched to its commit, so it must stay off. */
   const tryRemoveFilesOfOtherCommit = async ({ model, commit }: ModelSource): Promise<boolean> => {
     try {
       await removeFilesOfOtherCommit({ modelCacheDir, model, commit }, logger)
