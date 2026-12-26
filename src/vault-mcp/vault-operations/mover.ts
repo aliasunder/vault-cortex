@@ -715,12 +715,12 @@ const rewriteNoteContent = (
 }
 
 /** Rewrites the links in a Canvas source: text cards through the body
- *  rewriter, file cards and group backgrounds through rewriteFilePath. Returns
+ *  rewriter, file cards and group backgrounds through rewriteExactPath. Returns
  *  null when nothing changed. */
 const rewriteCanvasContent = (params: {
   rawContent: string
   rewriteLink: RewriteLink
-  rewriteFilePath: (filePath: string) => string | null
+  rewriteExactPath: (exactPath: string) => string | null
 }): { content: string; linksRewritten: number } | null => {
   return rewriteCanvasLinks({
     canvasJson: params.rawContent,
@@ -728,7 +728,7 @@ const rewriteCanvasContent = (params: {
       const { body, linksRewritten } = rewriteBody(text, params.rewriteLink)
       return { text: body, linksRewritten }
     },
-    rewriteFilePath: params.rewriteFilePath,
+    rewriteExactPath: params.rewriteExactPath,
   })
 }
 
@@ -1595,8 +1595,8 @@ const moveNoteOrFile = async (
         // Obsidian opens a file card, and draws a group background, by its exact
         // vault path, so only one holding the old path reaches the moved file; the
         // backlink scan matches them the same way.
-        const rewriteCanvasFilePath = (filePath: string): string | null => {
-          return filePath === listedOldPath ? newPath : null
+        const rewriteCanvasExactPath = (exactPath: string): string | null => {
+          return exactPath === listedOldPath ? newPath : null
         }
 
         const rewriteBacklinkSource = ({
@@ -1612,7 +1612,7 @@ const moveNoteOrFile = async (
             return rewriteCanvasContent({
               rawContent,
               rewriteLink,
-              rewriteFilePath: rewriteCanvasFilePath,
+              rewriteExactPath: rewriteCanvasExactPath,
             })
           }
           return rewriteNoteContent(rawContent, rewriteLink)

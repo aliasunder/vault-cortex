@@ -698,15 +698,15 @@ describe("rewriteCanvasLinks", () => {
     const linksRewritten = text.split("[[Inbox/Note]]").length - 1
     return { text: text.replaceAll("[[Inbox/Note]]", "[[Projects/Note]]"), linksRewritten }
   }
-  const rewriteFilePath = (filePath: string): string | null => {
-    return filePath === "Inbox/Note.md" ? "Projects/Note.md" : null
+  const rewriteExactPath = (exactPath: string): string | null => {
+    return exactPath === "Inbox/Note.md" ? "Projects/Note.md" : null
   }
 
   it("rewrites the matching file card and text card and writes the canvas back in Obsidian's layout", () => {
     const result = rewriteCanvasLinks({
       canvasJson: obsidianCanvas,
       rewriteCardText,
-      rewriteFilePath,
+      rewriteExactPath,
     })
 
     expect(result).toEqual({
@@ -731,7 +731,7 @@ describe("rewriteCanvasLinks", () => {
     const result = rewriteCanvasLinks({
       canvasJson: `${BYTE_ORDER_MARK}${obsidianCanvas}`,
       rewriteCardText,
-      rewriteFilePath,
+      rewriteExactPath,
     })
 
     expect(result).toEqual({
@@ -756,7 +756,7 @@ describe("rewriteCanvasLinks", () => {
     const result = rewriteCanvasLinks({
       canvasJson: `${BYTE_ORDER_MARK}${obsidianCanvas}`,
       rewriteCardText: (text) => ({ text, linksRewritten: 0 }),
-      rewriteFilePath: () => null,
+      rewriteExactPath: () => null,
     })
 
     expect(result).toBeNull()
@@ -766,7 +766,7 @@ describe("rewriteCanvasLinks", () => {
     const result = rewriteCanvasLinks({
       canvasJson: obsidianCanvas,
       rewriteCardText: (text) => ({ text: `${text} changed`, linksRewritten: 0 }),
-      rewriteFilePath: () => null,
+      rewriteExactPath: () => null,
     })
 
     expect(result).toBeNull()
@@ -779,7 +779,7 @@ describe("rewriteCanvasLinks", () => {
         { id: "f1", type: "file", x: 0, y: 0, width: 400, height: 300, file: "Inbox/Note.md" },
       ]),
       rewriteCardText: (text) => ({ text: `${text} changed`, linksRewritten: 0 }),
-      rewriteFilePath,
+      rewriteExactPath,
     })
 
     expect(result).toEqual({
@@ -814,7 +814,7 @@ describe("rewriteCanvasLinks", () => {
     const result = rewriteCanvasLinks({
       canvasJson: canvas,
       rewriteCardText,
-      rewriteFilePath: (filePath) => (filePath === "pics/bg.png" ? "art/kyoto.png" : null),
+      rewriteExactPath: (exactPath) => (exactPath === "pics/bg.png" ? "art/kyoto.png" : null),
     })
 
     expect(result).toEqual({
@@ -861,7 +861,7 @@ describe("rewriteCanvasLinks", () => {
         },
       ]),
       rewriteCardText,
-      rewriteFilePath,
+      rewriteExactPath,
     })
 
     expect(result).toBeNull()
@@ -874,7 +874,7 @@ describe("rewriteCanvasLinks", () => {
         { id: "t1", type: "text", text: "See [[Inbox/Note]]" },
       ]),
       rewriteCardText,
-      rewriteFilePath,
+      rewriteExactPath,
     })
 
     expect(result).toBeNull()
@@ -883,7 +883,7 @@ describe("rewriteCanvasLinks", () => {
   it("keeps a trailing newline and any top-level property besides nodes and edges", () => {
     const canvas = `{"nodes":[{"id":"f1","type":"file","file":"Inbox/Note.md","x":0,"y":0,"width":1,"height":1}],"edges":[],"metadata":{"version":"1.0"}}\n`
 
-    const result = rewriteCanvasLinks({ canvasJson: canvas, rewriteCardText, rewriteFilePath })
+    const result = rewriteCanvasLinks({ canvasJson: canvas, rewriteCardText, rewriteExactPath })
 
     expect(result).toEqual({
       content: [
@@ -899,7 +899,7 @@ describe("rewriteCanvasLinks", () => {
     })
   })
 
-  // Two cases hold Inbox/Note.md, which rewriteFilePath would change, so the
+  // Two cases hold Inbox/Note.md, which rewriteExactPath would change, so the
   // missing nodes list is the only reason nothing is rewritten.
   it.each([
     { label: "no nodes key", canvas: '{"edges":[]}' },
@@ -910,12 +910,12 @@ describe("rewriteCanvasLinks", () => {
     },
     { label: "a top-level null", canvas: "null" },
   ])("returns null for a canvas with $label", ({ canvas }) => {
-    expect(rewriteCanvasLinks({ canvasJson: canvas, rewriteCardText, rewriteFilePath })).toBeNull()
+    expect(rewriteCanvasLinks({ canvasJson: canvas, rewriteCardText, rewriteExactPath })).toBeNull()
   })
 
   it("throws on unparseable JSON", () => {
     const rewriteInvalidCanvas = (): void => {
-      rewriteCanvasLinks({ canvasJson: "{not json", rewriteCardText, rewriteFilePath })
+      rewriteCanvasLinks({ canvasJson: "{not json", rewriteCardText, rewriteExactPath })
     }
 
     expect(rewriteInvalidCanvas).toThrow(/^invalid \.canvas JSON: /)

@@ -93,8 +93,8 @@ const rewriteCardText = (text: string): { text: string; linksRewritten: number }
   }
 }
 
-const rewriteFilePath = (filePath: string): string | null => {
-  return filePath === OLD_PATH ? NEW_PATH : null
+const rewriteExactPath = (exactPath: string): string | null => {
+  return exactPath === OLD_PATH ? NEW_PATH : null
 }
 
 describe("rewriteCanvasLinks on random canvases", () => {
@@ -109,7 +109,7 @@ describe("rewriteCanvasLinks on random canvases", () => {
           return !isDeepStrictEqual(node, canvasData.nodes[nodeIndex])
         }).length
 
-        const rewritten = rewriteCanvasLinks({ canvasJson, rewriteCardText, rewriteFilePath })
+        const rewritten = rewriteCanvasLinks({ canvasJson, rewriteCardText, rewriteExactPath })
         movedCounts.add(Math.min(movedCount, 2))
 
         // A canvas without a moved link is not written again
@@ -135,7 +135,7 @@ describe("rewriteCanvasLinks on random canvases", () => {
       fc.property(canvas, (canvasData) => {
         const canvasJson = JSON.stringify(canvasData)
         const before = extractCanvasLinks(canvasJson)
-        const rewritten = rewriteCanvasLinks({ canvasJson, rewriteCardText, rewriteFilePath })
+        const rewritten = rewriteCanvasLinks({ canvasJson, rewriteCardText, rewriteExactPath })
         const canvasAfter = rewritten?.content ?? canvasJson
         const after = extractCanvasLinks(canvasAfter)
 

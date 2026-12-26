@@ -456,7 +456,8 @@ export const extractCanvasLinks = (canvasJson: string): CanvasLinks => {
   // no file. Skipping it keeps the Set below from slowing as
   // links.isWithinLinkTargetLimit describes.
   const exactPaths = nodes
-    .flatMap((node) => findExactPath(node)?.path ?? [])
+    .map((node) => findExactPath(node)?.path)
+    .filter((path) => path !== undefined)
     .filter(links.isWithinLinkTargetLimit)
   const cardTexts = nodes.flatMap((node) => (node.type === "text" && node.text ? [node.text] : []))
   // A text card is plain Markdown with no properties block.
@@ -505,7 +506,7 @@ type NodeRewrite = { node: unknown; linksRewritten: number }
  * Rewrites the links in a Canvas and re-serializes it in Obsidian's format:
  * - Text cards: the Markdown goes through `rewriteCardText`.
  * - File cards and group backgrounds: the path findExactPath reads goes through
- *   `rewriteFilePath`; null keeps it.
+ *   `rewriteExactPath`; null keeps it.
  * - Every other node, edge, and property is written back as parsed.
  *
  * Returns null when no link changed, so an unaffected canvas keeps its exact
@@ -514,7 +515,7 @@ type NodeRewrite = { node: unknown; linksRewritten: number }
 export const rewriteCanvasLinks = (params: {
   canvasJson: string
   rewriteCardText: (text: string) => { text: string; linksRewritten: number }
-  rewriteFilePath: (filePath: string) => string | null
+  rewriteExactPath: (exactPath: string) => string | null
 }): { content: string; linksRewritten: number } | null => {
   const parsed = parseCanvasJson(params.canvasJson)
 
@@ -542,10 +543,10 @@ export const rewriteCanvasLinks = (params: {
     const exactPath = findExactPath(node)
 
     if (!exactPath) return unchanged
-    const newFilePath = params.rewriteFilePath(exactPath.path)
+    const newExactPath = params.rewriteExactPath(exactPath.path)
 
-    if (newFilePath === null) return unchanged
-    return { node: { ...rawNode, [exactPath.property]: newFilePath }, linksRewritten: 1 }
+    if (newExactPath === null) return unchanged
+    return { node: { ...rawNode, [exactPath.property]: newExactPath }, linksRewritten: 1 }
   }
 
   const nodeRewrites = parsed.nodes.map(rewriteNode)
