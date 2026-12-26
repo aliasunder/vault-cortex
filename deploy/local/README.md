@@ -732,7 +732,8 @@ the secret on the consent page.
 
 **Want to be able to sign out one lost device?** Give each of your own devices
 an entry too, such as `alex-laptop`, and sign in there with its secret. Removing
-the entry signs out only that device.
+the entry signs out only that device. A claude.ai connector can't be split this
+way, because it is one sign-in for every device on your Claude account.
 
 What the names do and don't do:
 
