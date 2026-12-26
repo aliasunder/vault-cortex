@@ -2635,6 +2635,15 @@ describe("parameter combinations", () => {
     expectToolError(result, "heading_level requires a heading")
   })
 
+  it("vault_read_note with heading_depth but no outline", async () => {
+    const result = await callTool({
+      client,
+      name: "vault_read_note",
+      args: { path: "Projects/alpha.md", heading_depth: 2 },
+    })
+    expectToolError(result, "heading_depth and heading_prefix require outline")
+  })
+
   it("vault_read_note with a whitespace-only heading", async () => {
     const result = await callTool({
       client,
