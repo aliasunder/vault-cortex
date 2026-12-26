@@ -423,8 +423,8 @@ export const linearizeCanvas = (canvasJson: string): string => {
 }
 
 /** The exact vault path a node names, and the property that holds it: a file
- *  card's `file`, or a group's `background` image. Obsidian reads no link from
- *  a `background` on another node. */
+ *  card's `file`, or a group's `background` image. JSON Canvas defines
+ *  `background` for groups only, so one on another node is not read. */
 const findExactPath = (
   node: CanvasNode,
 ): { property: "file" | "background"; path: string } | undefined => {
