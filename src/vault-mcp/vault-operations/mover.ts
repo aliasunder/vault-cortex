@@ -2,10 +2,11 @@
  *  link that resolves to it, mirroring Obsidian's built-in rename. Reuses the
  *  link grammar, parsing, destination encoding and resolution from
  *  ../obsidian-markdown/links.ts, so the rewriter and indexer read links alike,
- *  except inside the expressions of the Templater plugin (`<% … %>`). The
- *  indexer skips a link in one. A move reads it, so it also finds a note whose
- *  only link to the moved path is in one. Outside the moved note, a move leaves
- *  two such links as they are, unless it rewrites their file for another link:
+ *  except inside the expressions of the Templater plugin (`<% … %>`): the
+ *  indexer skips a link in one, and a move rewrites it. The move's own scan
+ *  finds a note whose only link to the moved path is in one. Outside the moved
+ *  note, it does not look for two such links, so a move rewrites them only when
+ *  it rewrites their file for another link:
  *  - one that would reach another file after the move, because the index
  *    supplies those links (linksNamingDestination);
  *  - one in a Canvas text card, where Templater does not run.
@@ -491,8 +492,8 @@ type LinkMatch = ReturnType<typeof links.matchLinksInLine>[number]
 /** Takes a link's target as Obsidian stores it, with its grammar, and returns
  *  its replacement, or null to leave the link unchanged. readsBack says whether
  *  a spelling, written into the link's own text, reads back as that spelling.
- *  A move binds rewriteTarget to a context; its scan for notes
- *  passes one that records each target and changes nothing (extractLinks). */
+ *  A move binds rewriteTarget to a context; its scan for notes passes one that
+ *  records each target and changes nothing (extractLinks). */
 type RewriteLink = (params: RewriteLinkParams) => string | null
 
 type RewriteLinkParams = {
