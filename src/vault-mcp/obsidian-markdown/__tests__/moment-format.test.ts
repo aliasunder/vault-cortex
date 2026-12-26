@@ -180,6 +180,10 @@ describe("findUnsupportedTokens", () => {
       momentFormat: "ggggww",
       expected: ["ww", "gggg"],
     },
+    // Moment reads three letters as the two-letter token and one plain letter.
+    { label: "ww in www", momentFormat: "YYYY-www", expected: ["ww"] },
+    { label: "gg in ggg", momentFormat: "ggg-MM-DD", expected: ["gg"] },
+    { label: "GG in GGG", momentFormat: "GGG-MM-DD", expected: ["GG"] },
   ])("detects $label", ({ momentFormat, expected }) => {
     expect(findUnsupportedTokens(momentFormat)).toEqual(expected)
   })

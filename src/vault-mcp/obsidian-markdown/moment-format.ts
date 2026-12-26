@@ -93,13 +93,13 @@ const UNSUPPORTED_PATTERNS: ReadonlyArray<{ pattern: RegExp; token: string }> = 
   { pattern: /(?<!Z)Z(?!Z)/, token: "Z" },
   { pattern: /(?<![A-Za-z])Q(?![A-Za-z])/, token: "Q" },
   { pattern: /(?<![A-Za-z])w(?![A-Za-z])/, token: "w" },
-  // Luxon has its own local week tokens, but their week number and year differ
-  // from Moment's on most days in English, so ww, gg and gggg must not be
+  // Luxon has its own local week tokens, but in many years their week numbers
+  // differ from Moment's even in English, so ww, gg and gggg must not be
   // mapped to them.
-  { pattern: /(?<!w)ww(?!w)/, token: "ww" },
-  { pattern: /(?<!g)gg(?!g)/, token: "gg" },
+  { pattern: /ww/, token: "ww" },
+  { pattern: /(?<!g)gg(?!gg)/, token: "gg" },
   { pattern: /gggg/, token: "gggg" },
-  { pattern: /(?<!G)GG(?!G)/, token: "GG" },
+  { pattern: /(?<!G)GG(?!GG)/, token: "GG" },
   { pattern: /GGGG/, token: "GGGG" },
 ]
 
