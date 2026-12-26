@@ -696,7 +696,7 @@ The surfaces:
 
 CI drift tests in `cli/src/rules/__tests__/templates.test.ts` catch omissions in
 the compose files, `.env.example` files and CLI templates (steps 2–4) and in
-`server.json` (step 9) after the fact, and pin `render.yaml` and the
+`server.json` (step 9) after the fact. They also pin `render.yaml` and the
 [Railway template](#railway-template) table (step 8).
 
 ## Railway template

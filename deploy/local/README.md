@@ -646,9 +646,13 @@ another language, you can set one trained on that language or on many:
    [Rerank in another language](#rerank-in-another-language).
 
    The server downloads the model's newest version once and keeps it. To choose
-   the version yourself, set `EMBEDDING_MODEL=owner/name@<commit>`. For the
+   the version yourself, set `EMBEDDING_MODEL=owner/name@commit`. For the
    commit, open **Files and versions** on the model's page, then **History**, and
    copy the full commit hash.
+
+   Add the commit now if you want one: adding, changing or removing it later
+   embeds the whole vault again. Every version you have used stays on disk, so
+   going back to one needs no download.
 
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
    says. The server embeds the vault again in the background, and search finds
@@ -657,10 +661,6 @@ another language, you can set one trained on that language or on many:
    and `embedding pass complete` follows once the notes are done. A line with
    `embedding model failed to load` or `embedding width mismatch` says what to
    fix.
-
-Each time you add, change or remove the commit, the server embeds the whole
-vault again. Every version you have used stays on disk, so going back to one
-needs no download.
 
 In languages written without spaces between words, such as Japanese, Chinese
 and Thai, keyword search finds only whole phrases and semantic search reads
@@ -687,9 +687,10 @@ per search as the default, and 300 to 700 MB of memory. To use one:
    ```
 
    If the model has no `onnx/model_quantized.onnx`, add `RERANKER_DTYPE=fp32`.
-   To choose the model's version, add a commit, as step 2 of
-   [Search in another language](#search-in-another-language) says for
-   `EMBEDDING_MODEL`. Changing the reranker or its version does not embed the
+
+   To choose the model's version, set `RERANKER_MODEL=owner/name@commit`. Step 2
+   of [Search in another language](#search-in-another-language) says where to
+   find the commit. Changing the reranker or its version does not embed the
    vault again.
 
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)

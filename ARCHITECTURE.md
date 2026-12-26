@@ -619,7 +619,7 @@ Alongside tools, the server registers MCP **prompts** (`prompts/list` / `prompts
 
 Both models lazy-load on first use (~1–2 s cold start each, kept in memory after). The first load downloads each model in the table from a pinned Hugging Face commit, so every install that keeps the defaults runs the same weights. The files are kept in `models/` beside the search index, on the data volume, so a recreated container reuses them.
 
-Both models can be replaced, for a vault that is not in English. A replacement keeps the version it first downloaded from `main`, or the commit its setting names (`owner/name@commit`). Each commit's files have a folder of their own under `models/`, so a changed commit downloads its version and leaves the earlier files in place.
+Both models can be replaced, for a vault that is not in English. A replacement downloads from the commit its setting names (`owner/name@commit`), or with no commit keeps the version it first downloaded from `main`. Each commit's files have a folder of their own under `models/`, so changing the commit keeps the earlier files.
 
 `EMBEDDING_MODEL` replaces the embedding model ([steps](./deploy/remote/README.md#search-in-another-language)):
 
