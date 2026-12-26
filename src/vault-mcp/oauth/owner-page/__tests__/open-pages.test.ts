@@ -27,12 +27,21 @@ describe("open pages", () => {
   it("gives every page its own ID and closing time", () => {
     const openedAt = Date.now()
     const openPages = createOpenPages()
+    const readBoth = (): boolean[] => {
+      return [firstId, secondId].map((pageId) => openPages.isOpen(pageId))
+    }
     const firstId = openPages.openPage()
-    vi.setSystemTime(openedAt + TEN_MINUTES_MS)
+    vi.setSystemTime(openedAt + TEN_MINUTES_MS / 2)
     const secondId = openPages.openPage()
+    const whenSecondOpened = readBoth()
+    vi.setSystemTime(openedAt + TEN_MINUTES_MS)
+    const whenFirstCloses = readBoth()
 
     expect(secondId).not.toBe(firstId)
-    expect([firstId, secondId].map((pageId) => openPages.isOpen(pageId))).toEqual([false, true])
+    expect({ whenSecondOpened, whenFirstCloses }).toEqual({
+      whenSecondOpened: [true, true],
+      whenFirstCloses: [false, true],
+    })
   })
 
   it("knows no page it did not open", () => {

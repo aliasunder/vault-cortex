@@ -1,5 +1,6 @@
-import { DateTime } from "luxon"
-import { describe, expect, it } from "vitest"
+import { runInNewContext } from "node:vm"
+import { DateTime, Settings } from "luxon"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
 import {
   renderNewSecretPage,
   renderSignInsPage,
@@ -47,16 +48,31 @@ const readRows = (html: string): string[][] => {
 /** Matches a form with its fields. */
 const FORM_PATTERN = /<form method="POST" action="([^"]*)"[^>]*>(.*?)<\/form>/gs
 
-/** Matches the name and value of a field a form sends as it is, or of a button. */
+/** Matches a field a form sends, or its button, capturing the name and the value. A
+ *  field the visitor types in has no value yet. */
 const SENT_FIELD_PATTERN =
-  /<(?:input type="(?:hidden|checkbox)"|button type="submit") name="([^"]+)" value="([^"]+)"/g
+  /<(?:input type="(?:hidden|checkbox|text|password)"|button type="submit")(?: id="[^"]+")? name="([^"]+)"(?: value="([^"]+)")?/g
 
-/** What each form on a page sends, with no script involved. */
+/** What each form on a page sends, with no script involved. A field the visitor types
+ *  in is its name alone. */
 const readForms = (html: string): Array<{ action: string | undefined; fields: string[] }> => {
   return [...html.matchAll(FORM_PATTERN)].map(([, action, body = ""]) => ({
     action,
-    fields: [...body.matchAll(SENT_FIELD_PATTERN)].map(([, name, value]) => `${name}=${value}`),
+    fields: [...body.matchAll(SENT_FIELD_PATTERN)].map(([, name = "", value]) => {
+      return value === undefined ? name : `${name}=${value}`
+    }),
   }))
+}
+
+/** Matches a script on the page, capturing its code. */
+const SCRIPT_PATTERN = /<script>(.*?)<\/script>/gs
+
+/** Runs the page's scripts in page order, each with the globals made for its place on
+ *  the page. */
+const runScripts = (html: string, createGlobals: (scriptIndex: number) => object): void => {
+  for (const { index, 1: code = "" } of html.matchAll(SCRIPT_PATTERN)) {
+    runInNewContext(code, createGlobals(index))
+  }
 }
 
 describe("the list of signed-in apps", () => {
@@ -121,6 +137,16 @@ describe("the list of signed-in apps", () => {
     expect(readRows(html).map(([name]) => name)).toEqual([shown, shown])
   })
 
+  it("keeps a name of any length on one line, so it can't look like other rows", () => {
+    const appName = "a".repeat(4500)
+    const html = renderSignInsPage({ ...LIST, signIns: [createSignIn({ appName })] })
+
+    expect(html).toContain(
+      ".app-name{display:block;font-size:1rem;font-weight:500;color:#fafafa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    )
+    expect(html).toContain(`<span class="app-name">${appName}</span>`)
+  })
+
   it("shows markup in a name, an approver or an ID as text", () => {
     const html = renderSignInsPage({
       ...LIST,
@@ -161,7 +187,7 @@ describe("the list of signed-in apps", () => {
           "action=sign_out",
         ],
       },
-      { action: "/oauth/sign-ins", fields: ["page_id=page-1", "action=create_secret"] },
+      { action: "/oauth/sign-ins", fields: ["page_id=page-1", "name", "action=create_secret"] },
     ])
   })
 
@@ -170,7 +196,7 @@ describe("the list of signed-in apps", () => {
 
     expect(html).toContain("<p>No app is signed in.</p>")
     expect(readForms(html).map(({ fields }) => fields)).toEqual([
-      ["page_id=page-1", "action=create_secret"],
+      ["page_id=page-1", "name", "action=create_secret"],
     ])
   })
 
@@ -188,6 +214,124 @@ describe("the list of signed-in apps", () => {
   })
 })
 
+describe("the times on the list", () => {
+  /** Matches a time, capturing its instant, its precision and the server's text. */
+  const TIME_TEXT_PATTERN = /<time datetime="([^"]+)" data-show="(day|minute)">([^<]*)<\/time>/g
+
+  /** Turns every space into a plain one. English times hold a narrow no-break space. */
+  const toPlainSpaces = (text: string): string => text.replace(/\s/g, " ")
+
+  it("are in the server's time zone for a browser without scripts", () => {
+    Settings.defaultZone = "utc"
+    onTestFinished(() => {
+      Settings.defaultZone = "system"
+    })
+    const html = renderSignInsPage({ ...LIST, signIns: [createSignIn()] })
+
+    const texts = [...html.matchAll(TIME_TEXT_PATTERN)].map(([, , , text = ""]) => {
+      return toPlainSpaces(text)
+    })
+    expect(texts).toEqual(["Mar 1, 2026, 9:00 AM UTC", "Mar 1, 2026"])
+  })
+
+  it("change to the visitor's time zone, with the year only when it is another one", () => {
+    /** The clock of a visitor in Tokyo, whose browser is in English. */
+    class TokyoDate extends Date {
+      constructor(value = "2026-06-01T00:00:00Z") {
+        super(value)
+      }
+      override toLocaleString(
+        _locales?: Intl.LocalesArgument,
+        options?: Intl.DateTimeFormatOptions,
+      ): string {
+        return super.toLocaleString("en-US", { ...options, timeZone: "Asia/Tokyo" })
+      }
+    }
+    const lastYear = DateTime.fromISO("2025-08-10T20:00:00Z")
+    const html = renderSignInsPage({
+      ...LIST,
+      signIns: [
+        createSignIn({ date: { event: "signed_in", unixSeconds: lastYear.toUnixInteger() } }),
+      ],
+    })
+    const times = [...html.matchAll(TIME_TEXT_PATTERN)].map(([, dateTime, show, text = ""]) => ({
+      dateTime,
+      dataset: { show },
+      textContent: text,
+    }))
+
+    runScripts(html, () => ({
+      Date: TokyoDate,
+      document: {
+        querySelector: () => new EventTarget(),
+        querySelectorAll: (selector: string) => (selector === "time" ? times : []),
+      },
+    }))
+
+    expect(times.map(({ textContent }) => toPlainSpaces(textContent))).toEqual([
+      "Mar 1, 6:00 PM",
+      "Aug 11, 2025",
+    ])
+  })
+})
+
+describe("a pressed button", () => {
+  /** Matches a form's ID. */
+  const FORM_ID_PATTERN = /^<form[^>]* id="([^"]+)"/
+
+  /** Matches a form's submit button, capturing its value and text. */
+  const SUBMIT_BUTTON_PATTERN = /<button type="submit"[^>]* value="([^"]+)"[^>]*>([^<]*)</
+
+  /** Loads the page, presses the button of each form and returns the buttons' texts. */
+  const pressEveryButton = (html: string): string[] => {
+    const forms = [...html.matchAll(FORM_PATTERN)].map((formMatch) => {
+      const [formHtml] = formMatch
+      const [, value, textContent = ""] = SUBMIT_BUTTON_PATTERN.exec(formHtml) ?? []
+      return {
+        selectors: ["form", `#${FORM_ID_PATTERN.exec(formHtml)?.[1]}`],
+        endIndex: formMatch.index + formHtml.length,
+        button: { value, textContent },
+        element: Object.assign(new EventTarget(), {
+          classList: { add: vi.fn(), remove: vi.fn(), contains: () => false },
+        }),
+      }
+    })
+    // A script finds only the forms above it, as in a browser.
+    runScripts(html, (scriptIndex) => ({
+      document: {
+        querySelector: (selector: string) => {
+          const found = forms.find(({ selectors, endIndex }) => {
+            return endIndex <= scriptIndex && selectors.includes(selector)
+          })
+          return found?.element ?? null
+        },
+        querySelectorAll: () => [],
+      },
+      setTimeout: vi.fn(),
+    }))
+
+    return forms.map(({ element, button }) => {
+      element.dispatchEvent(Object.assign(new Event("submit"), { submitter: button }))
+      return button.textContent
+    })
+  }
+
+  it.each([
+    {
+      label: "the page before it is opened",
+      html: renderSignInsTokenPage({ formAction: "/oauth/sign-ins" }),
+      pressedTexts: ["Opening…"],
+    },
+    {
+      label: "the open page",
+      html: renderSignInsPage({ ...LIST, signIns: [createSignIn()] }),
+      pressedTexts: ["Signing out…", "Creating…"],
+    },
+  ])("says what it does on $label", ({ html, pressedTexts }) => {
+    expect(pressEveryButton(html)).toEqual(pressedTexts)
+  })
+})
+
 describe("the message after signing apps out", () => {
   it.each([
     {
@@ -196,7 +340,7 @@ describe("the message after signing apps out", () => {
       text: "Signed out Claude. If you lost a device, the help below says what else to do.",
     },
     {
-      label: "several sign-ins of one app beside another",
+      label: "several sign-ins of one app",
       appNames: ["Claude Code", "Claude", "Claude Code"],
       text: "Signed out Claude Code (2) and Claude. If you lost a device, the help below says what else to do.",
     },
@@ -234,6 +378,71 @@ describe("the page with a new secret", () => {
     )
   })
 
+  it("says to keep other entries when the server started with none", () => {
+    expect(renderFor([])).toContain(
+      '<p class="hint">If the setting already has entries, keep them, with a comma between entries.</p>',
+    )
+  })
+
+  it("shows markup in a listed name as text", () => {
+    const html = renderFor(["<i>sam</i>"])
+
+    expect(html).toContain("Keep the entries already there (&lt;i&gt;sam&lt;/i&gt;, and any")
+    expect(html).not.toContain("<i>")
+  })
+
+  describe("beside each value", () => {
+    /** Matches a value with its hidden Copy button, capturing the value. */
+    const COPY_BUTTON_PATTERN =
+      /<code>([^<]*)<\/code><button type="button" class="secondary" data-copy hidden/g
+
+    /** Loads the page in a browser with the given clipboard. */
+    const loadCopyButtons = (clipboard: { writeText: (text: string) => unknown } | undefined) => {
+      const html = renderFor()
+      const buttons = [...html.matchAll(COPY_BUTTON_PATTERN)].map(([, value]) => {
+        return Object.assign(new EventTarget(), {
+          hidden: true,
+          textContent: "Copy",
+          previousElementSibling: { textContent: value },
+        })
+      })
+      runScripts(html, () => ({
+        document: {
+          querySelectorAll: (selector: string) => (selector === "[data-copy]" ? buttons : []),
+        },
+        navigator: { clipboard },
+        setTimeout: vi.fn(),
+      }))
+      return buttons
+    }
+
+    it("offers a button that copies that value", async () => {
+      const writeText = vi.fn()
+      const buttons = loadCopyButtons({ writeText })
+      const hiddenStates = buttons.map(({ hidden }) => hidden)
+
+      for (const button of buttons) button.dispatchEvent(new Event("click"))
+      await vi.waitFor(() => {
+        expect(buttons.map(({ textContent }) => textContent)).toEqual([
+          "Copied",
+          "Copied",
+          "Copied",
+        ])
+      })
+
+      expect(hiddenStates).toEqual([false, false, false])
+      expect(writeText.mock.calls).toEqual([
+        ["maya:s3cret"],
+        ["https://vault.example/mcp"],
+        ["s3cret"],
+      ])
+    })
+
+    it("hides the button where the browser offers no clipboard", () => {
+      expect(loadCopyButtons(undefined).map(({ hidden }) => hidden)).toEqual([true, true, true])
+    })
+  })
+
   it("leads back to the list without the token", () => {
     expect(readForms(renderFor())).toEqual([
       { action: "/oauth/sign-ins", fields: ["page_id=page-1", "action=show_list"] },
@@ -242,10 +451,43 @@ describe("the page with a new secret", () => {
 })
 
 describe("the page before it is opened", () => {
-  it("masks the token and escapes an error", () => {
-    const html = renderSignInsTokenPage({ formAction: "/oauth/sign-ins", error: "<b>no</b>" })
+  const TOKEN_PAGE = { formAction: "/oauth/sign-ins" }
 
-    expect(html).toContain('<input type="password" id="token" name="token"')
+  it("masks the token", () => {
+    expect(renderSignInsTokenPage(TOKEN_PAGE)).toContain(
+      '<input type="password" id="token" name="token"',
+    )
+  })
+
+  it("shows and hides the typed token at each press of the button beside it", () => {
+    const onclick = /onclick="([^"]+)"/.exec(renderSignInsTokenPage(TOKEN_PAGE))?.[1]
+
+    if (!onclick) throw new Error("the page has no button to show the token")
+    const tokenInput = { type: "password" }
+    const button = { textContent: "Show" }
+    const pressShowButton = () => {
+      runInNewContext(`(function () { ${onclick} }).call(button)`, {
+        button,
+        document: { getElementById: (id: string) => (id === "token" ? tokenInput : null) },
+      })
+      return { type: tokenInput.type, buttonText: button.textContent }
+    }
+
+    expect([pressShowButton(), pressShowButton()]).toEqual([
+      { type: "text", buttonText: "Hide" },
+      { type: "password", buttonText: "Show" },
+    ])
+  })
+
+  it("sends the typed token without scripts", () => {
+    expect(readForms(renderSignInsTokenPage(TOKEN_PAGE))).toEqual([
+      { action: "/oauth/sign-ins", fields: ["token", "action=open"] },
+    ])
+  })
+
+  it("shows markup in an error as text", () => {
+    const html = renderSignInsTokenPage({ ...TOKEN_PAGE, error: "<b>no</b>" })
+
     expect(html).toContain('role="status">&lt;b&gt;no&lt;/b&gt;</div>')
   })
 })

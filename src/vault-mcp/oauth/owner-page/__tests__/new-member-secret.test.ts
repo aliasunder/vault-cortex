@@ -19,7 +19,11 @@ describe("a secret for a new member", () => {
     { label: "a device", typedName: "maya-laptop_2.home", name: "maya-laptop_2.home" },
     { label: "two words", typedName: "Ana Maria", name: "Ana Maria" },
     { label: "an accent and a digit", typedName: "José 2", name: "José 2" },
-    { label: "an accent typed as its own character", typedName: "José", name: "José" },
+    {
+      label: "an accent typed as its own character",
+      typedName: `Jose${String.fromCodePoint(0x301)}`,
+      name: `Jose${String.fromCodePoint(0x301)}`,
+    },
     { label: "Hindi, whose vowels are marks", typedName: "प्रिया", name: "प्रिया" },
     { label: "a leading hyphen", typedName: "-x", name: "-x" },
     { label: "spaces around it", typedName: "  maya ", name: "maya" },

@@ -3659,6 +3659,23 @@ describe("OAuth sign-ins", () => {
     return Object.fromEntries(await Promise.all(probes))
   }
 
+  // 32 characters, the shortest token that gets a fingerprint.
+  const LONG_AUTH_TOKEN = "long-token".padEnd(32, "x")
+  const OTHER_LONG_AUTH_TOKEN = "other-token".padEnd(32, "x")
+
+  // Mirrors the provider's derivation, so a change to what is stored shows up here.
+  const serverTokenFingerprint = (authToken: string): string => {
+    return createHmac("sha256", authToken).update("server-token").digest("hex")
+  }
+
+  /** The list with each date as an ISO string in UTC. */
+  const readList = (oauth: OAuthProvider): unknown[] => {
+    return oauth.listSignIns().map(({ lastRenewedAt, ...signedIn }) => ({
+      ...signedIn,
+      lastRenewedAt: lastRenewedAt.toUTC().toISO(),
+    }))
+  }
+
   const WORKS = { access: true, refresh: true }
   const ENDED = { access: false, refresh: false }
 
@@ -4148,18 +4165,6 @@ describe("OAuth sign-ins", () => {
   })
 
   describe("on the owner's list", () => {
-    // 32 characters, the shortest token that gets a fingerprint.
-    const LONG_AUTH_TOKEN = "long-token".padEnd(32, "x")
-    const OTHER_LONG_AUTH_TOKEN = "other-token".padEnd(32, "x")
-
-    /** The list with each date as an ISO string in UTC. */
-    const readList = (oauth: OAuthProvider): unknown[] => {
-      return oauth.listSignIns().map(({ lastRenewedAt, ...signedIn }) => ({
-        ...signedIn,
-        lastRenewedAt: lastRenewedAt.toUTC().toISO(),
-      }))
-    }
-
     const readListedIds = (oauth: OAuthProvider): string[] => {
       return oauth.listSignIns().map(({ id }) => id)
     }
@@ -4244,7 +4249,7 @@ describe("OAuth sign-ins", () => {
       expect(readListedIds(oauthWithShortToken)).toEqual([])
     })
 
-    it("lists a sign-in an earlier version saved, until it renews under a changed token", async () => {
+    it("lists a sign-in saved without a fingerprint under any token, until a renewal adds one", async () => {
       const dbPath = await createOAuthDbPath()
       const oauth = bootProvider(dbPath, { authToken: LONG_AUTH_TOKEN })
       const signedIn = signIn(oauth, DOCUMENT_APP, LONG_AUTH_TOKEN)
@@ -4259,28 +4264,35 @@ describe("OAuth sign-ins", () => {
     })
 
     it.each([
+      { label: "no fingerprint", tokenLength: 31, fingerprint: null },
       {
-        label: "saves no fingerprint while MCP_AUTH_TOKEN has 31 characters",
-        authToken: "x".repeat(31),
-        hasFingerprint: 0,
+        label: "a fingerprint",
+        tokenLength: 32,
+        fingerprint: serverTokenFingerprint("x".repeat(32)),
       },
-      {
-        label: "saves a fingerprint once MCP_AUTH_TOKEN has 32 characters",
-        authToken: "x".repeat(32),
-        hasFingerprint: 1,
-      },
-    ])("$label", async ({ authToken, hasFingerprint }) => {
+    ])("saves $label when MCP_AUTH_TOKEN has $tokenLength characters", async (testCase) => {
+      const { tokenLength, fingerprint } = testCase
+      const authToken = "x".repeat(tokenLength)
       const dbPath = await createOAuthDbPath()
       const oauth = bootProvider(dbPath, { authToken })
 
       signIn(oauth, DOCUMENT_APP, authToken)
 
       const refreshTokenRows = openDb(dbPath)
-        .prepare(
-          "SELECT server_token_fingerprint IS NOT NULL AS hasFingerprint FROM refresh_tokens",
-        )
+        .prepare("SELECT server_token_fingerprint AS fingerprint FROM refresh_tokens")
         .all()
-      expect(refreshTokenRows).toEqual([{ hasFingerprint }])
+      expect(refreshTokenRows).toEqual([{ fingerprint }])
+    })
+
+    it("leaves out a sign-in whose row names no app", async () => {
+      const dbPath = await createOAuthDbPath()
+      const oauth = bootProvider(dbPath)
+      const intact = signIn(oauth, DOCUMENT_APP)
+      const db = openDb(dbPath)
+      seedClientData(db, "row-without-app", {})
+      seedRefreshToken(db, "its-token", "row-without-app", ["vault"], SIXTY_DAYS_AHEAD)
+
+      expect(readListedIds(oauth)).toEqual([intact.signInId])
     })
 
     describe("signed out", () => {
@@ -4326,15 +4338,50 @@ describe("OAuth sign-ins", () => {
         oauth.signOut([ended.signInId], logger)
         const db = openDb(dbPath)
         const readTables = (): unknown[] => {
-          return ["clients", "refresh_tokens", "consumed_refresh_tokens", "revoked_clients"].map(
-            (table) => db.prepare(`SELECT * FROM ${table}`).all(),
-          )
+          return [
+            "clients",
+            "refresh_tokens",
+            "consumed_refresh_tokens",
+            "revoked_clients",
+            "revoked_tokens",
+          ].map((table) => db.prepare(`SELECT * FROM ${table}`).all())
         }
         const tablesBefore = readTables()
 
         expect(oauth.signOut([ended.signInId, "made-up"], logger)).toEqual([])
 
         expect(readTables()).toEqual(tablesBefore)
+      })
+
+      it("logs nothing when no chosen sign-in is listed", async () => {
+        const logs: LogCall[] = []
+        const oauth = bootProvider(await createOAuthDbPath())
+        const signedIn = signIn(oauth, DOCUMENT_APP)
+        const signOutLogger = recordingLogger(logs)
+
+        oauth.signOut(["made-up"], signOutLogger)
+        const logsOfMadeUpId = [...logs]
+        oauth.signOut([signedIn.signInId], signOutLogger)
+
+        expect(logsOfMadeUpId).toEqual([])
+        expect(logs.map((log) => log.message)).toEqual(["oauth_signed_out_by_owner"])
+      })
+
+      it("purges old cutoffs when it ends a sign-in", async () => {
+        const dbPath = await createOAuthDbPath()
+        const oauth = bootProvider(dbPath)
+        const signedIn = signIn(oauth, DOCUMENT_APP)
+        const db = openDb(dbPath)
+        db.prepare("INSERT INTO revoked_clients (client_id, revoked_at) VALUES (?, ?)").run(
+          "ended-seven-hours-ago",
+          DateTime.now().minus({ hours: 7 }).toUnixInteger(),
+        )
+
+        oauth.signOut([signedIn.signInId], logger)
+
+        expect(storedRevokedClients(db).map((cutoff) => cutoff.client_id)).toEqual([
+          signedIn.signInId,
+        ])
       })
     })
   })
@@ -4636,19 +4683,18 @@ describe("OAuth sign-ins", () => {
         })
         const oauth = bootProvider(dbPath)
 
-        const [listed, ...others] = oauth.listSignIns()
-
-        expect(others).toEqual([])
-        expect({ ...listed, lastRenewedAt: listed?.lastRenewedAt.toUTC().toISO() }).toEqual({
-          id: EARLIER_APP.id,
-          appId: EARLIER_APP.id,
-          appName: "Earlier App",
-          date: { event: "app_registered", unixSeconds: REGISTERED_AT },
-          approvedBy: undefined,
-          // 60 days before the phone's token expires.
-          lastRenewedAt: "2026-02-19T08:00:00.000Z",
-          signInCount: 2,
-        })
+        expect(readList(oauth)).toEqual([
+          {
+            id: EARLIER_APP.id,
+            appId: EARLIER_APP.id,
+            appName: "Earlier App",
+            date: { event: "app_registered", unixSeconds: REGISTERED_AT },
+            approvedBy: undefined,
+            // 60 days before the phone's token expires.
+            lastRenewedAt: "2026-02-19T08:00:00.000Z",
+            signInCount: 2,
+          },
+        ])
       })
 
       it("keeps its last renewal when the same app signs in anew", async () => {
@@ -4712,19 +4758,28 @@ describe("OAuth sign-ins", () => {
         expect(listedNames).toEqual(["Nested App"])
       })
 
-      it("lists a registration while one of its tokens belongs to the current MCP_AUTH_TOKEN", async () => {
+      it("counts a registration's sign-ins, except one saved under another MCP_AUTH_TOKEN", async () => {
         const { dbPath, db } = await setUpRegistration({
           "unmarked-token": SIXTY_DAYS_AHEAD,
+          "current-token": SIXTY_DAYS_AHEAD,
           "token-under-another": SIXTY_DAYS_AHEAD,
         })
-        db.prepare(
-          "UPDATE refresh_tokens SET server_token_fingerprint = 'other' WHERE token = ?",
-        ).run(refreshTokenKey("token-under-another"))
+        const setFingerprintStmt = db.prepare(
+          "UPDATE refresh_tokens SET server_token_fingerprint = ? WHERE token = ?",
+        )
+        setFingerprintStmt.run(
+          serverTokenFingerprint(LONG_AUTH_TOKEN),
+          refreshTokenKey("current-token"),
+        )
+        setFingerprintStmt.run(
+          serverTokenFingerprint(OTHER_LONG_AUTH_TOKEN),
+          refreshTokenKey("token-under-another"),
+        )
 
-        const listed = bootProvider(dbPath).listSignIns()
+        const listed = bootProvider(dbPath, { authToken: LONG_AUTH_TOKEN }).listSignIns()
 
         expect(listed.map(({ id, signInCount }) => ({ id, signInCount }))).toEqual([
-          { id: EARLIER_APP.id, signInCount: 1 },
+          { id: EARLIER_APP.id, signInCount: 2 },
         ])
       })
 
