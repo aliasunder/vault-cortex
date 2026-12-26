@@ -957,7 +957,7 @@ sign-in pages are public. These optional measures add defense-in-depth:
 
 - **Give each device its own secret** — when you lose a device,
   [Signed-in apps](#signed-in-apps) shows which apps to sign out, and removing
-  its entry signs out only that device.
+  its secret signs out only that device.
 
 - **Add a second auth layer** — the reference [AWS deployment](../../DEPLOY.md)
   validates tokens once at the network edge (API Gateway + Lambda authorizer)

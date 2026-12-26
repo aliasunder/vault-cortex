@@ -1081,9 +1081,9 @@ the sign-ins, ends the ones the owner picks, and makes a member secret:
   page asks for `MCP_AUTH_TOKEN` itself
   ([SECURITY.md → Sign-ins page](./SECURITY.md#sign-ins-page)).
 - **The list is read from the refresh tokens,** because a sign-in's row stays after
-  it ends. Each token saved under an `MCP_AUTH_TOKEN` of 32 characters or more
-  stores a fingerprint of it, and the list leaves out those of an earlier one,
-  which can never renew.
+  it ends. Each refresh token saved under an `MCP_AUTH_TOKEN` of 32 characters or
+  more stores a fingerprint of that value. The list leaves out a refresh token
+  with an earlier value's fingerprint, because it can never renew.
 - **A registration from before v1.7.0** can hold several sign-ins. It is one entry
   on the list, and ending it ends them all.
 
@@ -1126,8 +1126,8 @@ has it open, so it gets only a share of that person's limit:
   of the person's limit.
 - `/oauth/decide` and `/oauth/sign-ins` refuse posts from such a page, because
   only the server's own pages post there.
-- `http/utils/is-other-site-request.ts` tells them from the person's own by the
-  headers browsers add. [SECURITY.md → OAuth rate
+- `http/utils/is-other-site-request.ts` tells such a page's requests from the
+  person's own by the headers browsers add. [SECURITY.md → OAuth rate
   limits](./SECURITY.md#oauth-rate-limits) says when such a page can still block
   a sign-in.
 
