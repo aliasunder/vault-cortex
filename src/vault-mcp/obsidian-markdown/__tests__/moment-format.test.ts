@@ -139,13 +139,20 @@ describe("formatObsidianDate", () => {
   })
 })
 
+describe("formatObsidianDate with an empty format", () => {
+  it("writes no text", () => {
+    expect(formatObsidianDate(DateTime.fromISO("2026-12-26T15:04:05"), "")).toBe("")
+  })
+})
+
 describe("formatObsidianDate on random formats", () => {
-  // Single characters reach every escape and unknown letter; whole tokens reach
-  // the long ones and the ways two of them join, such as "M" before "L".
+  // Single characters reach the escapes and some letters Moment does not know.
+  // Whole tokens reach the long tokens and the ways two tokens join, such as "M"
+  // before "L".
   const randomFormat = fc
     .array(
       fc.oneof(
-        fc.constantFrom(..."[]\\-:/ .|abceotéLlTSMDYQwWgGdDEAhHkmsxXzZNyé"),
+        fc.constantFrom(..."[]\\-:/ .|abceotéLlTSMDYQwWgGdDEAhHkmsxXzZNy"),
         fc.constantFrom("MMMM", "Do", "DDDo", "dddd", "gggg", "[W]", "LTS", "LLLL", "llll"),
         fc.constantFrom("eHHmm", "\\e", "Hmmss", "YYYYYY", "yyyy", "SSSSSSSSS", "NNNNN", "ZZ"),
       ),
@@ -181,9 +188,14 @@ describe("formatObsidianDate on random formats", () => {
       fixedRuns(5_000),
     )
 
-    const formatsKept = new Set(formatSpy.mock.calls.map(([format]) => format))
+    const formatsKept = new Set(formatSpy.mock.calls.map(([format]) => format ?? ""))
     expect(formatsKept).toContain("MMMM")
-    // Moment has 74 tokens, and a letter that is none of them counts too
+    // A [literal] or a character outside A-Z is the template's own text, so
+    // Moment would keep any number of them
+    const formatsWithOtherText = [...formatsKept].filter((format) => !/^[A-Za-z]+$/.test(format))
+    expect(formatsWithOtherText).toEqual([])
+    // Moment has 79 tokens besides the localized ones, and the 27 letters that
+    // are no token count too
     expect(formatsKept.size).toBeLessThan(120)
   })
 })
@@ -237,6 +249,11 @@ describe("dailyNoteFormatToNameFormat", () => {
 
   it("returns null when the file name has a day but no month", () => {
     expect(dailyNoteFormatToNameFormat("YYYY-DD")).toBeNull()
+  })
+
+  it("returns null when a second bracket makes one literal of the date", () => {
+    // Moment ends a literal at the last "]" before the next "["
+    expect(dailyNoteFormatToNameFormat("[Day] YYYY-MM-DD]")).toBeNull()
   })
 
   it("returns null when the year appears only inside a [literal]", () => {

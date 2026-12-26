@@ -142,16 +142,15 @@ export const registerVaultCrudTools = ({
   config,
   approvedBy,
 }: ToolRegistrationContext): void => {
-  // The read, edit, and delete tools' not-found remedies name vault_list_notes or
-  // vault_read_note only while that tool is served; otherwise they fall back to a
-  // check that needs no tool.
+  // The not-found remedies name vault_list_notes or vault_read_note only while
+  // that tool is served; otherwise they fall back to a check that needs no tool.
   const listNotesEnabled = isToolEnabled("vault_list_notes")
   const noteNotFoundRemedy = listNotesEnabled
     ? "verify path with vault_list_notes"
     : "check the path's spelling and letter case"
   const templateNotFoundRemedy = listNotesEnabled
     ? "find its path with vault_list_notes, in the folder the message names, if any"
-    : "check the path against the folder the message names, if any"
+    : "check the path's spelling and letter case, and the folder the message names, if any"
   const readNoteEnabled = isToolEnabled("vault_read_note")
   const textNotFoundRemedy = readNoteEnabled
     ? "verify exact text with vault_read_note"

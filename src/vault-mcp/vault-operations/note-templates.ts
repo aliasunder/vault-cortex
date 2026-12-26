@@ -83,7 +83,8 @@ const resolveTemplateValues = async (
 
 /** Puts the properties into the filled-in template's own block, and the body
  *  below its text. With no properties to add, the text stays as written, apart
- *  from a line break added at its end when it has none. Throws when the note would open with a block the server cannot keep. */
+ *  from a line break added at its end when it has none. Throws when the note would
+ *  open with a block the server cannot keep. */
 const composeNoteText = (params: {
   templateText: string
   properties: Record<string, unknown>

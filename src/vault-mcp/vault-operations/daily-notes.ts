@@ -61,8 +61,9 @@ export type DailyNotesEnvSettings = {
   format?: string | undefined
 }
 
-/** Where a daily note's folder and format come from:
- *  - `env`: the env settings, with unset fields read from the vault's config.
+/** Where a daily note's folder, format and template come from:
+ *  - `env`: the env settings, with unset fields and the template read from the
+ *    vault's config.
  *  - `resolved`: a config readDailyNotesConfig already returned, used as is,
  *    so a caller that needs the config itself reads the files only once. */
 type DailyNotesSettings =
@@ -160,7 +161,8 @@ const readNewNoteFolder = async (vaultPath: string, logger: Logger): Promise<str
   } catch (error) {
     // The vault root is a safe default: this folder only locates daily notes,
     // and the delete and move guard never protects a blank folder setting, so
-    // a wrong folder can only make a daily note read as missing.
+    // a wrong folder can only make a daily note read as missing, or put the
+    // folder in the title of a new one.
     logger.warn("cannot read new note location, using the vault root", {
       error: describeError(error),
     })
@@ -218,9 +220,11 @@ export const readProtectedDailyNotesFolder = async (
 
 /** The file settings, or the fallbacks with a `warn` when the file exists but
  *  cannot be read or parsed. Reads, prompts and notes made from a template use
- *  it. There, a wrong setting can only make a daily note read as missing, or
- *  give a new one the title and date formats of an ordinary note. The delete and
- *  move guard throws instead (readProtectedDailyNotesFolder). */
+ *  these settings. For them, a wrong setting never changes an existing note. It
+ *  can make a daily note read as missing or be listed as an orphan, make a link
+ *  to a day not yet written count as broken, or give a new daily note the title
+ *  and date formats of an ordinary note. The delete and move guard throws
+ *  instead (readProtectedDailyNotesFolder). */
 const readDailyNotesFileOrFallback = async (
   vaultPath: string,
   logger: Logger,

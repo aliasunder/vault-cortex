@@ -893,6 +893,36 @@ describe("getDailyNote", () => {
     })
   })
 
+  it("takes the path and the template from a resolved config, reading no config file", async () => {
+    const vaultDir = await createVault()
+    // Different settings on disk, so a file read would change the result
+    await writeDailyNotesConfig(vaultDir, { folder: "Journal", template: "Templates/Other" })
+
+    const result = await getDailyNote(
+      {
+        vaultPath: vaultDir,
+        date: "2026-01-01",
+        settings: {
+          source: "resolved",
+          config: {
+            folder: "Diary",
+            format: "DD-MM-YYYY",
+            dedicatedFolder: "Diary",
+            templatePath: "Templates/Daily.md",
+          },
+        },
+      },
+      logger,
+    )
+
+    expect(result).toEqual({
+      path: "Diary/01-01-2026.md",
+      content: null,
+      exists: false,
+      template: "Templates/Daily.md",
+    })
+  })
+
   it("leaves the template out for a note that exists", async () => {
     const vaultDir = await createVault()
     await writeDailyNotesConfig(vaultDir, { folder: "Journal", template: "Templates/Daily" })

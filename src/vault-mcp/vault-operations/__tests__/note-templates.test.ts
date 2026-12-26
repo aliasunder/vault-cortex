@@ -253,6 +253,22 @@ describe("noteTemplates.createNote", () => {
       )
     })
 
+    it("keeps the format's folders in the title when DAILY_NOTES_FOLDER is the vault root", async () => {
+      stopClock()
+      const vaultPath = await createVaultWithFiles(DAILY_VAULT)
+
+      await createNote({
+        vaultPath,
+        path: "2026/03-05.md",
+        template: "Templates/Daily.md",
+        dailyNotesFolder: "",
+      })
+
+      expect(await readVaultFile(vaultPath, "2026/03-05.md")).toBe(
+        "2026/03-05 | 2026-12-26 | 14:08\n",
+      )
+    })
+
     it.each([
       { label: "the vault root", folder: "/", path: "2026/03-05.md" },
       {

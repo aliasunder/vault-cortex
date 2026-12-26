@@ -4727,7 +4727,7 @@ describe("DISABLED_TOOLS", () => {
       "- template not found — find its path with vault_list_notes, in the folder the message names, if any",
     )
     expect(templateNotFoundEntry("vault_list_notes")).toBe(
-      "- template not found — check the path against the folder the message names, if any",
+      "- template not found — check the path's spelling and letter case, and the folder the message names, if any",
     )
   })
 
