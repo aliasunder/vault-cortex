@@ -256,11 +256,11 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 
 `vault_write_note` with `template` starts a new note from a template note (`vault-operations/note-templates.ts`):
 
-- **Placeholders:** `{{title}}`, `{{date}}` and `{{time}}` are filled in by the rules observed in Obsidian 1.16.2, in the formats `.obsidian/templates.json` sets.
+- **Placeholders:** `{{title}}`, `{{date}}` and `{{time}}` are filled in as Obsidian's Templates plugin does, in the formats `.obsidian/templates.json` sets.
 - **Daily notes:** in the daily notes folder, the daily template follows Obsidian's Daily notes plugin instead: default formats, and a title that keeps a date format's folders.
 - **Properties:** the call's win over the `AUTHOR_PROPERTY` default, which wins over the template's.
 - **Templater commands** stay as text, because the server never runs vault content, and the result says so.
-- **Refused:** an existing note, even with `overwrite`, and a template whose filled-in properties block is not valid YAML, because the server could not edit it later.
+- **Refused:** an existing note, even with `overwrite`, and a template whose filled-in properties block is not valid YAML, because the server could not read the new note's properties.
 
 `vault_delete_note`, `vault_delete_file`, `vault_move_note` and `vault_move_file` refuse paths under the protected folders (**Protected paths** under [Data Integrity](#data-integrity) states the set and its defaults). A `daily-notes.json` that exists but cannot be read or parsed refuses the delete or move, because the folder to protect is unknown. With `DAILY_NOTES_FOLDER` set, the guard does not read the file.
 
@@ -337,7 +337,7 @@ Property queries count and match values by these rules:
 
 Three further rules follow from the resolved folder and format:
 
-- **Date formats:** [Moment.js](https://momentjs.com/docs/#/displaying/format/), the library Obsidian uses, writes the names, so every format token works. Its locale is English whatever Obsidian's app language is, which sets the month and weekday names and starts the weeks of `ww` and `gggg` on Sunday
+- **Date formats:** [Moment.js](https://momentjs.com/docs/#/displaying/format/), the library Obsidian uses, writes each daily note's name, so every format token works. It writes in English whatever Obsidian's app language is, so month and weekday names are English and the weeks of `ww` and `gggg` start on Sunday
 - **Forward references:** a broken link to a daily note not yet created is flagged `daily_note_forward_ref` by `vault_get_outgoing_links` and left out of `vault-orientation`'s broken-link count. Two rules find one:
   - **Into the daily folder:** the target starts with the daily folder, in any letter case, as a link resolves once its note exists
   - **Bare date:** the target has no folder, and its name, less a trailing `.md`, is a date written exactly as the format's file-name part writes it, ignoring letter case; that part must hold a year plus a month and day, or a day of the year
@@ -1632,9 +1632,9 @@ Docker hardening, and durability seatbelts above.
     file watcher, and index rebuild, so one definition of "hidden" holds in
     every layer, as `assertPathHasExtension` does for extensions.
   - The internal `.obsidian/` config readers (`daily-notes.ts`,
-    `task-format-config.ts`, `template-config.ts`, `trash-config.ts`) read fixed paths the server
-    composes itself, never a caller's path, so they call `readFile` directly
-    without this guard.
+    `task-format-config.ts`, `template-config.ts`, `trash-config.ts`) read
+    fixed paths the server composes itself, never a caller's path, so they
+    call `readFile` directly without this guard.
 - **`resolveStoredPath()`** (`vault-filesystem.ts`): the same checks with
   `\` kept as a character, for names read from the vault: listing stats,
   backlink scans and sources, a move's source in its listed spelling, folder

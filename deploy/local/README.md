@@ -547,17 +547,17 @@ To restore a trashed note or file, move it out of `.trash` by hand.
 
 ## Daily notes
 
-`vault_get_daily_note` uses the folder and date format set in Obsidian's
-Daily notes options, read from `.obsidian/daily-notes.json` in your vault, so
-there is nothing to set up; a change in Obsidian applies on the next call. When
-**New file location** is empty, the server uses Obsidian's **Default location
-for new notes**. Daily notes kept there or in the vault root are not protected
-by default ([Data Integrity](../../README.md#data-integrity) says why).
+`vault_get_daily_note` uses the folder, date format and template set in
+Obsidian's Daily notes options, read from `.obsidian/daily-notes.json` in your
+vault, so there is nothing to set up; a change in Obsidian applies on the next
+call. When **New file location** is empty, the server uses Obsidian's **Default
+location for new notes**. Daily notes kept there or in the vault root are not
+protected by default ([Data Integrity](../../README.md#data-integrity) says why).
 
-For a day with no note yet, the tool also names the note set under **Template
-file location**, so your agent can create the day from it. The server reads the
-Templates options the same way, from `.obsidian/templates.json`. `{{date}}` and
-`{{time}}` are the server's, so set `TZ` in `.env` to your timezone.
+The server reads the Templates options the same way, from
+`.obsidian/templates.json`. When your agent starts a note from a
+[template](../../README.md#templates), the server fills in `{{date}}` and
+`{{time}}` with its own date and time, so set `TZ` in `.env` to your timezone.
 
 If you use the Periodic Notes plugin, whose settings `daily-notes.json`
 doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`, `Planner/Daily`, or `/`

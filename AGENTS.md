@@ -291,11 +291,12 @@ goes in `obsidian-markdown/`, never `src/utils/`.
 - **Parser, small-helper, and config-reader modules** — the
   `obsidian-markdown/` parsers (`frontmatter`, `headings`, `callouts`,
   `lines`), `utils/`, and the config readers (`daily-notes`,
-  `task-format-config`, `template-config`, `trash-config`) — export **named functions**. The shape tracks whether
-  a module _performs operations_ (→ namespace) or _parses/reads
-  configuration_ (→ named), **not** whether it does I/O: the parsers are pure,
-  while the config readers do light I/O, yet both use named exports because
-  neither is an operation surface.
+  `task-format-config`, `template-config`, `trash-config`) — export
+  **named functions**. The shape tracks whether a module _performs
+  operations_ (→ namespace) or _parses/reads configuration_ (→ named),
+  **not** whether it does I/O: the parsers are pure, while the config
+  readers do light I/O, yet both use named exports because neither is an
+  operation surface.
 - **`links.ts` is the deliberate edge case** — a pure parser that nonetheless
   exports a single `links` namespace to keep link recognition private behind
   position-safe methods.

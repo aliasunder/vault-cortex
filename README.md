@@ -301,7 +301,9 @@ Ask for a note "from my meeting template" and `vault_write_note` fills the templ
 - **Properties** — the template's are kept, and the agent can add or change some.
 - **Templater commands stay as text** — the server never runs `<% %>` scripts. It tells the agent they are there, so the agent can replace them.
 
-A template only ever starts a new note; it never replaces one.
+A template only ever starts a new note; it never replaces one. With Obsidian Sync, turn on **Vault configuration sync** so the server gets your formats ([Daily notes](#daily-notes) has the step).
+
+See [ARCHITECTURE.md → Vault read/write](./ARCHITECTURE.md#vault-readwrite) for the placeholder rules and the templates it refuses.
 
 ---
 
@@ -312,7 +314,7 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 | Category        | Tool                         | Description                                                                                                                    |
 | --------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | **Vault CRUD**  | `vault_read_note`            | Read a note — full body, properties, outline, or a section                                                                     |
-|                 | `vault_write_note`           | Create a note, from a template if you like (fails if it already exists; set `overwrite` to replace)                            |
+|                 | `vault_write_note`           | Create a note, blank or from a template (fails if the note already exists; set `overwrite` to replace it)                      |
 |                 | `vault_patch_note`           | Heading-targeted edit (append, prepend, insert, or replace, which refuses a section with child headings unless told otherwise) |
 |                 | `vault_replace_in_note`      | Find-and-replace text in a note (first match or `replace_all_occurrences`)                                                     |
 |                 | `vault_delete_span`          | Delete a block of lines by short anchors, no full re-quote                                                                     |
@@ -347,7 +349,7 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 |                 | `vault_delete_file`          | Delete a non-markdown file — trashed per Obsidian's "Deleted files" setting, permanent under Sync (protected paths enforced)   |
 |                 | `vault_move_file`            | Move or rename a non-markdown file, rewriting links across the vault                                                           |
 |                 | `vault_list_files`           | Browse the vault's non-markdown files with sizes and per-extension counts, filtered by folder, extension or glob               |
-| **Daily Notes** | `vault_get_daily_note`       | Today's (or any date's) daily note, or the path and template to create it from                                                 |
+| **Daily Notes** | `vault_get_daily_note`       | Today's (or any date's) daily note, or the path and template for a day with no note yet                                        |
 
 ---
 
@@ -412,7 +414,7 @@ Settings are environment variables, set in `.env`, or in the service's **Variabl
 The server finds your daily notes the way Obsidian does, by the folder and filename date format set in Obsidian's Daily notes options, and treats them as their own kind of note:
 
 - **Read any day** — `vault_get_daily_note` returns today's note or any date's, past or future, with its path, so an agent can append to a section of it.
-- **Start a day from your template** — when that day's note doesn't exist yet, the agent gets its path and the template set in your Daily notes options, and creates the note from it ([Templates](#templates)).
+- **Start a day from your template** — when a day has no note yet, the agent can create it from the template set in your Daily notes options ([Templates](#templates)).
 - **Review a day** — the `daily-review` prompt pulls any day's note together with its tasks, edits and links into one pass over what happened and what's open ([Prompts](#prompts) lists what it gathers).
 - **Links to days not yet written** — a link to next week's daily note, or any day's that doesn't exist yet, is flagged as a daily note not created yet rather than counted as a broken link.
 - **Protected by default** — the daily notes folder is protected (no deletes, no moves in or out) and left out of orphan detection, except when your daily notes sit in the vault root or the **Default location for new notes** folder ([Data Integrity](#data-integrity) says why).

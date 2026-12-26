@@ -61,18 +61,6 @@
 
 See the [full Quick Start guide](https://github.com/aliasunder/vault-cortex#quick-start) for local setup (2 minutes with Docker), one-click hosting on Render or Railway, remote deployment with Obsidian Sync, and MCP client configuration.
 
-## Templates
-
-Ask for a note "from my meeting template" and `vault_write_note` fills the template in as Obsidian's Templates plugin does:
-
-- **Title, date and time** — `{{title}}`, `{{date}}` and `{{time}}`, in the formats your Templates options or the template itself set.
-- **Properties** — the template's are kept, and the agent can add or change some.
-- **Templater commands stay as text** — the server never runs `<% %>` scripts. It tells the agent they are there, so the agent can replace them.
-
-A template only ever starts a new note; it never replaces one.
-
----
-
 ## Tools
 
 Reads and edits can work on part of a note, so a long note doesn't fill the agent's context window. `vault_read_note` can return just a note's properties, its heading outline, one section, or a window of lines. `vault_replace_span` and `vault_delete_span` find a block by a short fragment of its first and last lines, and `vault_insert_at_anchor` places new lines beside a line found the same way, so the agent edits a block without reproducing it.
@@ -80,7 +68,7 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 | Category | Tool | Description |
 | --------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | **Vault CRUD** | `vault_read_note` | Read a note — full body, properties, outline, or a section |
-|  | `vault_write_note` | Create a note, from a template if you like (fails if it already exists; set `overwrite` to replace) |
+|  | `vault_write_note` | Create a note, blank or from a template (fails if the note already exists; set `overwrite` to replace it) |
 |  | `vault_patch_note` | Heading-targeted edit (append, prepend, insert, or replace, which refuses a section with child headings unless told otherwise) |
 |  | `vault_replace_in_note` | Find-and-replace text in a note (first match or `replace_all_occurrences`) |
 |  | `vault_delete_span` | Delete a block of lines by short anchors, no full re-quote |
@@ -115,7 +103,7 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 |  | `vault_delete_file` | Delete a non-markdown file — trashed per Obsidian's "Deleted files" setting, permanent under Sync (protected paths enforced) |
 |  | `vault_move_file` | Move or rename a non-markdown file, rewriting links across the vault |
 |  | `vault_list_files` | Browse the vault's non-markdown files with sizes and per-extension counts, filtered by folder, extension or glob |
-| **Daily Notes** | `vault_get_daily_note` | Today's (or any date's) daily note, or the path and template to create it from |
+| **Daily Notes** | `vault_get_daily_note` | Today's (or any date's) daily note, or the path and template for a day with no note yet |
 
 ---
 
