@@ -319,9 +319,6 @@ describe("consent page actions", () => {
   })
 })
 
-/** Matches the page's script, capturing its code. */
-const SCRIPT_PATTERN = /<script>(.*?)<\/script>/s
-
 /** Matches a button's pressed text. */
 const PRESSED_TEXT_PATTERN = /data-pressed="([^"]+)"/
 
@@ -340,7 +337,8 @@ const loadPageScript = () => {
     },
   }
   const pageDocument = new EventTarget()
-  runInNewContext(SCRIPT_PATTERN.exec(html)?.[1] ?? "", { document: pageDocument, setTimeout })
+  const script = html.split("<script>")[1]?.split("</script>")[0] ?? ""
+  runInNewContext(script, { document: pageDocument, setTimeout })
   const approve = {
     value: "approve",
     textContent: "Approve",

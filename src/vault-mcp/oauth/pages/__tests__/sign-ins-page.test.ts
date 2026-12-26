@@ -1,4 +1,4 @@
-import { runInNewContext } from "node:vm"
+import { compileFunction, createContext, runInNewContext } from "node:vm"
 import { DateTime, Settings } from "luxon"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import {
@@ -68,13 +68,12 @@ const readForms = (html: string): Array<{ action: string | undefined; fields: st
   }))
 }
 
-/** Matches a script on the page, capturing its code. */
-const SCRIPT_PATTERN = /<script>(.*?)<\/script>/gs
-
 /** Runs the page's scripts in page order. */
 const runScripts = (html: string, browserGlobals: object): void => {
-  for (const [, code = ""] of html.matchAll(SCRIPT_PATTERN)) {
-    runInNewContext(code, browserGlobals)
+  const [, ...fromEachScript] = html.split("<script>")
+  for (const htmlFromScript of fromEachScript) {
+    const [script = ""] = htmlFromScript.split("</script>")
+    runInNewContext(script, browserGlobals)
   }
 }
 
@@ -450,11 +449,11 @@ describe("the page before it is opened", () => {
     if (!onclick) throw new Error("the page has no button to show the token")
     const tokenInput = { type: "password" }
     const button = { textContent: "Show" }
+    const pageContext = createContext({
+      document: { getElementById: (id: string) => (id === "token" ? tokenInput : null) },
+    })
     const pressShowButton = () => {
-      runInNewContext(`(function () { ${onclick} }).call(button)`, {
-        button,
-        document: { getElementById: (id: string) => (id === "token" ? tokenInput : null) },
-      })
+      compileFunction(onclick, [], { parsingContext: pageContext }).call(button)
       return { type: tokenInput.type, buttonText: button.textContent }
     }
 
