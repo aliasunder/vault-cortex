@@ -147,17 +147,17 @@ type MarkdownLinkSpan = LinkSpan & {
   headingEnd: number
 }
 
-/** The parts of a wikilink `![[target#heading|alias]]`. Written back in this
- *  order around the brackets, they give its text:
+/** The parts of a wikilink `![[target#heading|alias]]`:
  *  - embed: `!`, or "" for a plain link;
- *  - target: as written and not trimmed, without a backslash it ended in;
+ *  - storedTarget: the target as Obsidian stores it, trimmed and without a
+ *    backslash it ended in;
  *  - heading and alias: each with its leading `#` or `|`, or "" without one;
  *  - a backslash the target ended in, with the whitespace after it, opens the
  *    heading (`[[a\#h]]` gives `\#h`), or the alias when there is no heading
  *    (`[[a\ |b]]` gives `\ |b`). */
 type WikilinkParts = {
   embed: string
-  target: string
+  storedTarget: string
   heading: string
   alias: string
 }
@@ -1128,8 +1128,8 @@ const scanBodyLineLinks = (params: {
   }
 }
 
-/** Finds a body line's links outside inline code, the ones inside Templater
- *  expressions included, as extractRewritableFromBody does.
+/** Finds a body line's links outside inline code, for a rewrite. Unlike
+ *  extractFromBody, it finds the ones inside Templater expressions too.
  *  - A match can lie inside a later one's text: `[![a](b.png)](c.md)` gives
  *    the image, then the link around it.
  *  - Offsets and each match's `text` come from `line` as written. */
@@ -1226,10 +1226,9 @@ const pathToLinkName = (path: string): string => {
  *  - The target ends at its first `#` or `|`, the heading at the next `|`, and
  *    the alias holds the rest. Each part can hold a lone `]`, and the alias
  *    can be empty.
- *  - A trailing backslash, with any whitespace after it, moves from the target
- *    into the heading, or into the alias when there is no heading, so the
- *    rebuilt link keeps it and the target reads as the index stores it
- *    (`[[a\ |b]]` stores `a`). */
+ *  - The stored target leaves out a trailing backslash (`[[a\ |b]]` stores
+ *    `a`), so the heading, or the alias when there is no heading, starts with
+ *    it and any whitespace after it. A rewritten link then keeps it. */
 const splitWikilink = (linkText: string): WikilinkParts | null => {
   const embed = linkText.startsWith("!") ? "!" : ""
 
@@ -1240,21 +1239,20 @@ const splitWikilink = (linkText: string): WikilinkParts | null => {
   if (!wikilink?.storedTarget) return null
   if (wikilink.end !== linkText.length) return null
 
-  const { targetStart, targetEnd } = wikilink
-  const rawTarget = linkText.slice(targetStart, targetEnd)
+  const { targetStart, targetEnd, storedTarget } = wikilink
   const afterTarget = linkText.slice(targetEnd, -"]]".length)
   const aliasIndex = afterTarget.indexOf("|")
   const heading = aliasIndex === -1 ? afterTarget : afterTarget.slice(0, aliasIndex)
   const alias = afterTarget.slice(heading.length)
+  const rawTarget = linkText.slice(targetStart, targetEnd)
   const trimmedTarget = rawTarget.trimEnd()
 
-  if (!trimmedTarget.endsWith("\\")) return { embed, target: rawTarget, heading, alias }
+  if (!trimmedTarget.endsWith("\\")) return { embed, storedTarget, heading, alias }
 
-  const target = trimmedTarget.slice(0, -"\\".length)
-  const backslashAndSpaces = rawTarget.slice(target.length)
+  const backslashAndSpaces = rawTarget.slice(trimmedTarget.length - "\\".length)
 
-  if (heading) return { embed, target, heading: `${backslashAndSpaces}${heading}`, alias }
-  return { embed, target, heading, alias: `${backslashAndSpaces}${alias}` }
+  if (heading) return { embed, storedTarget, heading: `${backslashAndSpaces}${heading}`, alias }
+  return { embed, storedTarget, heading, alias: `${backslashAndSpaces}${alias}` }
 }
 
 /** Splits a markdown link's text into its parts with the scanner's grammar,
@@ -1339,15 +1337,11 @@ const isExtractableTarget = (target: string): boolean => {
 
 // ── Extraction ──────────────────────────────────────────────────
 
-/** Extracts the targets of a note body's links outside fenced code blocks.
- *  `maskLine` replaces the spans to skip with as many spaces, so offsets in the
- *  masked line are offsets in the line. Returns deduplicated raw targets
- *  (pre-resolution) within the link-target limit. */
-const collectBodyTargets = (params: {
-  content: string
-  maskLine: (line: string) => string
-}): string[] => {
-  const { content, maskLine } = params
+/** Extracts the link targets the index stores for a note body, skipping links
+ *  inside fenced code blocks, inline code spans and Templater expressions.
+ *  Returns deduplicated raw targets (pre-resolution) within the link-target
+ *  limit. */
+const extractFromBody = (content: string): string[] => {
   const targets = new Set<string>()
   const addTarget = ({ storedTarget }: LinkSpan): void => {
     if (isExtractableTarget(storedTarget)) targets.add(storedTarget)
@@ -1357,29 +1351,13 @@ const collectBodyTargets = (params: {
     if (inCode) continue
 
     scanBodyLineLinks({
-      maskedLine: maskLine(text),
+      maskedLine: maskTemplaterExpressions(maskInlineCode(text)),
       line: text,
       visitWikilink: addTarget,
       visitMarkdownLink: addTarget,
     })
   }
   return [...targets]
-}
-
-/** Extracts the link targets the index stores for a note body, skipping links
- *  inside fenced code blocks, inline code spans and Templater expressions. */
-const extractFromBody = (content: string): string[] => {
-  return collectBodyTargets({
-    content,
-    maskLine: (line) => maskTemplaterExpressions(maskInlineCode(line)),
-  })
-}
-
-/** Extracts the targets of the links matchLinksInLine finds in a note body,
- *  which are the ones a move can rewrite. Unlike extractFromBody, it reads the
- *  links inside Templater expressions. */
-const extractRewritableFromBody = (content: string): string[] => {
-  return collectBodyTargets({ content, maskLine: maskInlineCode })
 }
 
 /** Extracts [[wikilink]] targets from frontmatter property values. Obsidian
@@ -1605,7 +1583,6 @@ export const links = {
   decodeLinkSpellings,
   encodeMarkdownDestination,
   extractFromBody,
-  extractRewritableFromBody,
   extractFromFrontmatter,
   extractAll,
   isWithinLinkTargetLimit,

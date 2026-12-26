@@ -262,34 +262,34 @@ describe("splitWikilink", () => {
     {
       name: "splits a bare wikilink",
       input: "[[A]]",
-      expected: { embed: "", target: "A", heading: "", alias: "" },
+      expected: { embed: "", storedTarget: "A", heading: "", alias: "" },
     },
     {
       name: "splits a wikilink with an alias",
       input: "[[A|x]]",
-      expected: { embed: "", target: "A", heading: "", alias: "|x" },
+      expected: { embed: "", storedTarget: "A", heading: "", alias: "|x" },
     },
     {
       name: "splits a wikilink with a heading",
       input: "[[A#h]]",
-      expected: { embed: "", target: "A", heading: "#h", alias: "" },
+      expected: { embed: "", storedTarget: "A", heading: "#h", alias: "" },
     },
     {
       name: "splits a wikilink with a heading and an alias",
       input: "[[A#h|x]]",
-      expected: { embed: "", target: "A", heading: "#h", alias: "|x" },
+      expected: { embed: "", storedTarget: "A", heading: "#h", alias: "|x" },
     },
     {
       name: "preserves the embed marker",
       input: "![[A]]",
-      expected: { embed: "!", target: "A", heading: "", alias: "" },
+      expected: { embed: "!", storedTarget: "A", heading: "", alias: "" },
     },
     {
       name: "strips the escaped pipe backslash and shifts it into the alias",
       input: "[[sessions/log-a\\|log-a]]",
       expected: {
         embed: "",
-        target: "sessions/log-a",
+        storedTarget: "sessions/log-a",
         heading: "",
         alias: "\\|log-a",
       },
@@ -299,7 +299,7 @@ describe("splitWikilink", () => {
       input: "[[Projects/Foo\\|display]]",
       expected: {
         embed: "",
-        target: "Projects/Foo",
+        storedTarget: "Projects/Foo",
         heading: "",
         alias: "\\|display",
       },
@@ -309,7 +309,7 @@ describe("splitWikilink", () => {
       input: "![[Photo\\|thumbnail]]",
       expected: {
         embed: "!",
-        target: "Photo",
+        storedTarget: "Photo",
         heading: "",
         alias: "\\|thumbnail",
       },
@@ -317,42 +317,42 @@ describe("splitWikilink", () => {
     {
       name: "strips a trailing backslash even when there is no alias",
       input: "[[path\\]]",
-      expected: { embed: "", target: "path", heading: "", alias: "\\" },
+      expected: { embed: "", storedTarget: "path", heading: "", alias: "\\" },
     },
     {
       name: "moves a backslash and the spaces after it into the alias",
       input: "[[a\\ |b]]",
-      expected: { embed: "", target: "a", heading: "", alias: "\\ |b" },
+      expected: { embed: "", storedTarget: "a", heading: "", alias: "\\ |b" },
     },
     {
       name: "moves a trailing backslash into the heading when one follows",
       input: "[[a\\#h|x]]",
-      expected: { embed: "", target: "a", heading: "\\#h", alias: "|x" },
+      expected: { embed: "", storedTarget: "a", heading: "\\#h", alias: "|x" },
     },
     {
-      name: "keeps the spaces at the end of a target with no escape",
+      name: "leaves the spaces at the end of a target out of its stored target",
       input: "[[a |b]]",
-      expected: { embed: "", target: "a ", heading: "", alias: "|b" },
+      expected: { embed: "", storedTarget: "a", heading: "", alias: "|b" },
     },
     {
       name: "keeps a lone `]` in each part",
       input: "[[a `]` b#h `]` c|x `]` d]]",
-      expected: { embed: "", target: "a `]` b", heading: "#h `]` c", alias: "|x `]` d" },
+      expected: { embed: "", storedTarget: "a `]` b", heading: "#h `]` c", alias: "|x `]` d" },
     },
     {
       name: "keeps `#` and `|` after the first `|` in the alias",
       input: "[[a|x#y|z]]",
-      expected: { embed: "", target: "a", heading: "", alias: "|x#y|z" },
+      expected: { embed: "", storedTarget: "a", heading: "", alias: "|x#y|z" },
     },
     {
       name: "splits a wikilink whose target is a lone `]`",
       input: "[[]]]",
-      expected: { embed: "", target: "]", heading: "", alias: "" },
+      expected: { embed: "", storedTarget: "]", heading: "", alias: "" },
     },
     {
       name: "splits a link whose alias is empty",
       input: "[[a#h `|]]",
-      expected: { embed: "", target: "a", heading: "#h `", alias: "|" },
+      expected: { embed: "", storedTarget: "a", heading: "#h `", alias: "|" },
     },
   ]
 
@@ -382,17 +382,17 @@ describe("splitWikilink", () => {
     {
       label: "target",
       input: `[[${LONG_PART}]]`,
-      expected: { embed: "", target: LONG_PART, heading: "", alias: "" },
+      expected: { embed: "", storedTarget: LONG_PART, heading: "", alias: "" },
     },
     {
       label: "heading",
       input: `[[a#${LONG_PART}]]`,
-      expected: { embed: "", target: "a", heading: `#${LONG_PART}`, alias: "" },
+      expected: { embed: "", storedTarget: "a", heading: `#${LONG_PART}`, alias: "" },
     },
     {
       label: "alias",
       input: `[[a|${LONG_PART}]]`,
-      expected: { embed: "", target: "a", heading: "", alias: `|${LONG_PART}` },
+      expected: { embed: "", storedTarget: "a", heading: "", alias: `|${LONG_PART}` },
     },
   ])("splits a link whose $label holds 8,400,000 characters", ({ input, expected }) => {
     expect(links.splitWikilink(input)).toEqual(expected)
@@ -1500,33 +1500,20 @@ describe("extractFromBody against Obsidian 1.16.2", () => {
   )
 })
 
-// ── extractRewritableFromBody ────────────────────────────────────
-
-describe("extractRewritableFromBody", () => {
-  // Obsidian 1.16.2 stores the link in each input. The index leaves it out,
-  // because it is template code, and a move still rewrites it.
+describe("links inside Templater expressions", () => {
+  // Obsidian 1.16.2 stores the target of each link below. The index leaves the
+  // links out, because they are template code, and a move still rewrites them.
   it.each([
-    { input: "<% tp.file.include('[[Old]]') %>", obsidian: ["Old"], rewritable: ["Old"] },
-    { input: '<% tp.file.include("[[Old#Part]]") %>', obsidian: ["Old#Part"], rewritable: ["Old"] },
-    { input: '<%* tR += "[x](Old.md)" %>', obsidian: ["Old.md"], rewritable: ["Old.md"] },
+    { input: "<% tp.file.include('[[Old]]') %>", matched: ["[[Old]]"] },
+    { input: '<% tp.file.include("[[Old#Part]]") %>', matched: ["[[Old#Part]]"] },
+    { input: '<%* tR += "[x](Old.md)" %>', matched: ["[x](Old.md)"] },
     {
       input: '<% "[![a](b.svg)](Old.md)" %>',
-      obsidian: ["Old.md", "b.svg"],
-      rewritable: ["b.svg", "Old.md"],
+      matched: ["![a](b.svg)", "[![a](b.svg)](Old.md)"],
     },
-  ])(
-    "finds $rewritable in $input, which extractFromBody skips",
-    ({ input, obsidian, rewritable }) => {
-      expect(links.extractRewritableFromBody(input)).toEqual(rewritable)
-      expect(targetsInStoredLinks(obsidian)).toEqual(rewritable.toSorted())
-      expect(links.extractFromBody(input)).toEqual([])
-    },
-  )
-
-  it("skips links in code, as extractFromBody does", () => {
-    const body = "```\n[[Fenced]]\n```\n`[[Inline]]` [[Kept]]"
-
-    expect(links.extractRewritableFromBody(body)).toEqual(["Kept"])
+  ])("matches $matched in $input, which extractFromBody skips", ({ input, matched }) => {
+    expect(links.matchLinksInLine(input).map(({ text }) => text)).toEqual(matched)
+    expect(links.extractFromBody(input)).toEqual([])
   })
 })
 
@@ -1650,9 +1637,8 @@ describe("link spelling decode memory", () => {
 describe("link extraction memory", () => {
   const LINE_LENGTH = 10_000_000
 
-  /** The masked copies of the line and the line with destinations blanked
-   *  cost a few bytes per character; holding each link found on the line
-   *  until its end would cost about 60. */
+  /** The masked copies of the line cost a few bytes per character; holding each
+   *  link found on the line until its end would cost about 60. */
   const BYTES_PER_CHARACTER = 8
 
   // Each case's line yields `targets` distinct targets.

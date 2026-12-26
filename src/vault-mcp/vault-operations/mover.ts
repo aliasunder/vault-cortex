@@ -38,7 +38,6 @@ import { link, lstat, readFile, readlink, stat, symlink, unlink } from "node:fs/
 import { posix } from "node:path"
 import {
   joinNoteKeepingBlock,
-  parseNoteSkippingUnreadableBlock,
   splitNoteKeepingBlock,
   UnkeepableOpeningBlockError,
 } from "../obsidian-markdown/frontmatter.js"
@@ -507,7 +506,7 @@ const rewriteWikilinkText = (linkText: string, rewriteLink: RewriteLink): string
 
   if (!parts) return null
   const newTarget = rewriteLink({
-    rawTarget: parts.target.trim(),
+    rawTarget: parts.storedTarget,
     grammar: "wikilink",
     readsBack: wikilinkReadsBackAs,
   })
@@ -1122,16 +1121,14 @@ const extractLinks = (params: {
     return { linkTargets: textCardLinks, exactPaths }
   }
 
-  // A note whose block is not valid YAML still links from its body, as the
-  // index and Obsidian's metadata cache read it
-  const parsed = parseNoteSkippingUnreadableBlock(params.content)
-  const frontmatter: Record<string, unknown> = parsed.data
-  // A link inside a Templater expression counts here, because the rewriter
-  // rewrites it and the index leaves it out, so no other step finds its note.
-  const linkTargets = [
-    ...links.extractRewritableFromBody(parsed.content),
-    ...links.extractFromFrontmatter(frontmatter),
-  ]
+  // The rewriter reads the note, so the scan finds every link a move can
+  // rewrite, the ones inside Templater expressions included. The index leaves
+  // those out, so no other step finds their note.
+  const linkTargets: string[] = []
+  rewriteNoteContent(params.content, ({ rawTarget }) => {
+    linkTargets.push(rawTarget)
+    return null
+  })
   return { linkTargets, exactPaths: [] }
 }
 

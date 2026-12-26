@@ -33,7 +33,7 @@ const vaultPath = fc
 const readTargetAsRewriter = ({ kind, text }: { kind: string; text: string }): string => {
   const target =
     kind === "wikilink"
-      ? links.splitWikilink(text)?.target.trim()
+      ? links.splitWikilink(text)?.storedTarget
       : links.splitMarkdownLink(text)?.storedTarget
 
   if (!target) throw new Error(`the rewriter reads no target in ${JSON.stringify(text)}`)
@@ -49,25 +49,23 @@ const LINK_PIECES = [
   "![i](p.png)",
   "[[w]]",
   "](x.md)",
-  "<%",
-  "%>",
 ] as const
 
 const linkLine = fc
   .array(fc.constantFrom(...LINK_PIECES), { minLength: 1, maxLength: 14 })
   .map((pieces) => pieces.join(""))
 
-describe("extractRewritableFromBody on random lines", () => {
-  // The move finds the notes to rewrite with extractRewritableFromBody and
-  // rewrites them with matchLinksInLine and the two split functions.
-  it("returns the targets the rewriter reads", async () => {
+describe("extractFromBody on random lines", () => {
+  // The index stores what extractFromBody returns, and a move rewrites what
+  // matchLinksInLine finds and the two split functions read.
+  it("returns the targets the rewriter reads, in a line without Templater expressions", async () => {
     await fc.assert(
       fc.property(linkLine, (line) => {
         // A leading word keeps the line from opening a fenced code block.
         const body = `See ${line}`
         const rewriterTargets = links.matchLinksInLine(body).map(readTargetAsRewriter)
 
-        expect(links.extractRewritableFromBody(body)).toEqual([...new Set(rewriterTargets)])
+        expect(links.extractFromBody(body)).toEqual([...new Set(rewriterTargets)])
       }),
       fixedRuns(5_000),
     )
