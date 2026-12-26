@@ -241,9 +241,11 @@ others stay connected.
 **Lost a device?**
 
 1. Sign out its apps on that page. If you can't tell which they are, sign out
-   every app with that name, then sign in again on the devices you keep.
-2. If the device holds your `MCP_AUTH_TOKEN`, in a saved password or a config
+   every app that could be on it, then sign in again on the devices you keep.
+2. If the device may hold your `MCP_AUTH_TOKEN`, in a saved password or a config
    file, change the token under **Variables** too. That signs everyone out.
+3. If it holds someone's own secret, replace that person's entry in
+   `MEMBER_SECRETS` too.
 
 **Adding a person or another device:**
 

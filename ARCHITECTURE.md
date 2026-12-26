@@ -1111,8 +1111,9 @@ Expired rows are removed two ways:
 **Rate limiting:** OAuth endpoints (`/token`, `/register`, `/authorize`,
 `/revoke`, `/oauth/decide`) each allow 5 requests a minute per client IP, an
 IPv6 client keyed by its /56; the setup page's own 5-per-minute limiter keys the
-same way. `/oauth/sign-ins` counts only wrong tokens, 5 a minute, and never
-refuses the owner ([SECURITY.md → Sign-ins page](./SECURITY.md#sign-ins-page)).
+same way. `/oauth/sign-ins` counts only wrong tokens, 5 a minute, and lets the
+owner past the limit unless `MCP_AUTH_TOKEN` is short enough to guess
+([SECURITY.md → Sign-ins page](./SECURITY.md#sign-ins-page)).
 
 A page on another site sends its requests from the address of the person who
 has it open, so it gets only a share of that person's limit:
