@@ -811,7 +811,7 @@ Parameters:
 
 Behavior: ${INDEX_LAG_LEAD}. A path nothing links to returns an empty result (count 0), not an error; if you expected links, ${linkEmptyResultRemedy}.
 
-Returns: JSON with path (as queried), backlinks (array of { path, title, bytes } sorted by title; bytes is the source's on-disk size), and count.
+Returns: JSON with path (as queried), backlinks (array of { path, title, bytes }, each source once, sorted by title; bytes is the source's on-disk size), and count.
 
 Errors:
 - path must end in a file extension — add it; a file without one is refused

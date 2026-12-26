@@ -555,7 +555,7 @@ Parameters:
 
 Behavior:
 - A link is rewritten only when leaving it would break it, send it to another file or keep an old file name, so a bare ![[photo.png]] that stays unambiguous after a folder move is left alone.
-- The moved file's own content is never edited: the links and file cards inside a moved canvas stay as they were.
+- The moved file's own content is never edited.
 - Protected paths can be neither moved nor moved into: ${protectedPathsText}.
 - Another writer (Obsidian Sync, Obsidian, a shell) can change a file while the move runs; the last action wins.
 
