@@ -96,7 +96,7 @@ const composeNoteText = (params: {
   body: string
 }): string => {
   const { templateText, properties, body } = params
-  const needsLineBreak = Boolean(body) && Boolean(templateText) && !templateText.endsWith("\n")
+  const needsLineBreak = Boolean(templateText) && !templateText.endsWith("\n")
   const separator = needsLineBreak ? "\n" : ""
   const textWithBody = `${templateText}${separator}${body}`
 

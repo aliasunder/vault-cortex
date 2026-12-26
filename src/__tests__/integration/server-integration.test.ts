@@ -3281,7 +3281,7 @@ describe("PROXY_MAX_BODY_BYTES with upload links on", () => {
   })
 })
 
-// ── Boot rejection ───────────────────────────────────────────
+// ── Daily-note formats ───────────────────────────────────────
 
 describe("DAILY_NOTES_FORMAT with an ordinal day", () => {
   let client: Client
@@ -3318,6 +3318,8 @@ describe("DAILY_NOTES_FORMAT with an ordinal day", () => {
     })
   })
 })
+
+// ── Boot rejection ───────────────────────────────────────────
 
 describe("boot rejection", () => {
   it("unknown DISABLED_TOOLS name exits with error", async () => {
@@ -3651,11 +3653,7 @@ describe("case-only renames", () => {
  *  structured stdout stream. */
 const SWEEP_LOG_MARKER = '"message":"trash retention sweep complete"'
 
-// ── Settings read on every call ───────────────────────────────
-//
-// Each scenario boots its own server and rewrites a .obsidian settings file
-// while it runs. The fixture vault has no daily-notes.json, and its Tasks
-// plugin config sets only the status registry.
+// ── Notes from the vault's templates ─────────────────────────
 
 describe("notes from the vault's templates", () => {
   it("creates today's daily note from the template the daily-note tool names", async () => {
@@ -3743,6 +3741,12 @@ describe("notes from the vault's templates", () => {
     )
   }, 30_000)
 })
+
+// ── Settings read on every call ───────────────────────────────
+//
+// Each scenario boots its own server and rewrites a .obsidian settings file
+// while it runs. The fixture vault has no daily-notes.json, and its Tasks
+// plugin config sets only the status registry.
 
 describe("daily notes folder read on every call", () => {
   it("delete, move and the daily-note tool follow a daily-notes.json folder change", async () => {
