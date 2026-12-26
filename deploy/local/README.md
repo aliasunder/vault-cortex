@@ -520,8 +520,7 @@ Connected clients can read and search but never edit.
 the same vault, as [Run more than one vault](#run-more-than-one-vault)
 describes, with the same `VAULT_PATH` and `READONLY_MODE=true` in its `.env`. If
 `init` asks what the install should do, choose **Give this install its own
-name**. Connect that agent to the second install only. Each install has its own
-`MCP_AUTH_TOKEN`, so the second one's token doesn't open the first.
+name**. Connect that agent to the second install only.
 
 Need finer control? `DISABLED_TOOLS` hides exactly the tools you name,
 comma-separated — e.g. `DISABLED_TOOLS=vault_delete_note,vault_move_note`
