@@ -562,7 +562,7 @@ Parameters:
 - ${PRUNE_KEEPS_FOLDER_SENTENCE}
 
 Behavior:
-- A link is rewritten only when leaving it would break it or keep the old letter case after a rename, so a bare ![[photo.png]] that stays unambiguous after a folder move is left alone.
+- A link is rewritten only when leaving it would break it, send it to another file or keep an old file name, so a bare ![[photo.png]] that stays unambiguous after a folder move is left alone.
 - The moved file's own content is never edited: a moved canvas's own text-card links and self file card stay as they were.
 - Protected paths can be neither moved nor moved into: ${protectedPathsText}.
 - Another writer (Obsidian Sync, Obsidian, a shell) can change a file while the move runs; the last action wins.
@@ -626,7 +626,7 @@ Returns: JSON with moved_to (the file's new vault-relative path), links_updated 
             { vaultPath, oldPath: canonicalOldPath, newPath: canonicalNewPath },
             async () => {
               const moveInputs = await readMoveInputs(
-                { vaultPath, search, config, canonicalOldPath },
+                { vaultPath, search, config, canonicalOldPath, canonicalNewPath },
                 reqLogger,
               )
               return mover.moveFile(

@@ -75,7 +75,7 @@ src/
   __tests__/embedding/ # Embedding tests; see "Embedding tests — when to add"
   vault-mcp/
     server.ts, config.ts # Entry point and env-var loader
-    obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, properties-block-edits, callouts, headings, links, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, memory-sections, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, vault-paths, text-file-syntax
+    obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, properties-block-edits, callouts, headings, links + path-lookup, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, memory-sections, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, vault-paths, text-file-syntax
     vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), vault-patcher, mover, letter-case-renamer, sync-client-record (the Sync client's list of files), memory-store, daily-notes, delete-options, vault-folder-config, task-mutations, task-format-config, trash-config, trash-sweeper, asset-operations, asset-text
       pdf-extractor.ts, pdf-extraction-child.ts, pdf-extraction-requests.ts, pdf-extraction-protocol.ts, pdf-page-images.ts # One shared child parses PDFs and images: PDF text reads, raw page images, image fits and deferred indexing
     http/ # HTTP code any route or entry point can use: client-ip, keep-alive; middleware/ error-handler, security-headers, allow-methods, forbid-caching; utils/ header-as-string, is-other-site-request

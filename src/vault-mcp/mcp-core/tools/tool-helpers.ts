@@ -80,6 +80,7 @@ export type ToolRegistrationContext = ToolAvailability &
 export const readMoveInputs = async (
   params: Pick<ToolRegistrationContext, "vaultPath" | "search" | "config"> & {
     canonicalOldPath: string
+    canonicalNewPath: string
   },
   logger: Logger,
 ): Promise<
@@ -87,13 +88,14 @@ export const readMoveInputs = async (
     MoveParams,
     | "protectedPaths"
     | "backlinkSources"
+    | "linksNamingDestination"
     | "allNotePaths"
     | "allAssetPaths"
     | "windowsBindMount"
     | "syncClient"
   >
 > => {
-  const { vaultPath, search, config, canonicalOldPath } = params
+  const { vaultPath, search, config, canonicalOldPath, canonicalNewPath } = params
 
   // The index stores links under the listed spelling, so a path in another
   // letter case finds no backlinks here; the mover's filesystem scan finds
@@ -107,6 +109,7 @@ export const readMoveInputs = async (
   return {
     protectedPaths,
     backlinkSources: backlinks.map((backlink) => backlink.path),
+    linksNamingDestination: search.getLinksNaming({ path: canonicalNewPath }, logger),
     allNotePaths,
     allAssetPaths,
     windowsBindMount: config.windowsBindMount,

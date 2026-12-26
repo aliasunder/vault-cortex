@@ -1,4 +1,5 @@
 import { posix } from "node:path"
+import { findFirstIndex } from "../../utils/find-first-index.js"
 import { isRecord } from "../../utils/is-record.js"
 import { truncateToCodePointLimit } from "../../utils/truncate-to-code-point-limit.js"
 import { stripLeadingBom } from "./frontmatter.js"
@@ -109,41 +110,19 @@ const parseEdge = (raw: unknown): CanvasEdge | null => {
   return { fromNode, toNode, label: optionalString(raw.label) }
 }
 
-/** Orders ids as JavaScript's `<` orders strings: by UTF-16 code unit. The id sort
- *  and findIdRank's binary search both use it, because the search must follow the sort. */
-const compareIds = (left: string, right: string): number => {
-  if (left < right) return -1
-  if (left > right) return 1
-  return 0
-}
-
-/** The position of `id` in `rankedIds`, which holds each id once, in compareIds order.
- *  It searches instead of reading a Map, which slows on long ids as rankCanvasIds describes. */
+/** The position of `id` in `rankedIds`, which holds each id once, in the order `toSorted()`
+ *  gives. It searches instead of reading a Map, which slows on long ids as rankCanvasIds
+ *  describes. */
 const findIdRank = (rankedIds: readonly string[], id: string): number => {
-  // A binary search narrows the half-open range [low, high) to the id's position.
-  let low = 0
-  let high = rankedIds.length
-  while (low < high) {
-    const middle = Math.floor((low + high) / 2)
-    const middleId = rankedIds[middle]
+  const rank = findFirstIndex(rankedIds.length, (index) => (rankedIds[index] ?? "") >= id)
 
-    // middle lies in [low, high), inside the list, so an id is always there.
-    if (middleId === undefined) throw new Error(`no ranked id at position ${middle}`)
-    const order = compareIds(middleId, id)
-
-    if (order === 0) return middle
-    if (order < 0) {
-      low = middle + 1
-      continue
-    }
-    high = middle
-  }
-  throw new Error("a canvas id is missing from the ranked ids")
+  if (rankedIds[rank] !== id) throw new Error("a canvas id is missing from the ranked ids")
+  return rank
 }
 
 /**
  * Gives every node id and edge endpoint a rank: equal ids share a rank, and
- * ranks follow compareIds order, which smallestContainingGroup's tie-breaks rely
+ * ranks follow the order `toSorted()` gives, which smallestContainingGroup's tie-breaks rely
  * on. An endpoint id that no node has still gets a rank, which no node shares, so
  * the edge list names that endpoint as missing. Ranks run from 0 to `rankCount - 1`,
  * so later steps compare numbers and index arrays by rank instead of using ids:
@@ -161,7 +140,7 @@ const rankCanvasIds = (params: {
   edges: readonly CanvasEdge[]
 }): { nodes: RankedNode[]; edges: RankedEdge[]; rankCount: number } => {
   const endpointIds = params.edges.flatMap((edge) => [edge.fromNode, edge.toNode])
-  const sortedIds = [...params.nodes.map((node) => node.id), ...endpointIds].toSorted(compareIds)
+  const sortedIds = [...params.nodes.map((node) => node.id), ...endpointIds].toSorted()
 
   // Sorting puts equal ids side by side, so keeping each id that differs from the
   // one before it removes duplicates without a Set.

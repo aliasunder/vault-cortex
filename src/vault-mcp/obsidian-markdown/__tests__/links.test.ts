@@ -1,6 +1,5 @@
-import { describe, it, expect, vi, onTestFinished } from "vitest"
+import { describe, it, expect } from "vitest"
 import { execFileSync } from "node:child_process"
-import { posix } from "node:path"
 import { links } from "../links.js"
 import {
   measureWorkerHeapGrowth,
@@ -357,6 +356,14 @@ describe("splitWikilink", () => {
 // ── splitMarkdownLink ────────────────────────────────────────────
 
 describe("splitMarkdownLink", () => {
+  // As many "./" steps as a pattern that reads them all runs out of V8's regex
+  // stack on.
+  it("reads a link that holds a colon after 8,400,000 steps", () => {
+    const target = `${"./".repeat(8_400_000)}a:b.md`
+
+    expect(links.splitMarkdownLink(`[x](${target})`)?.storedTarget === target).toBe(true)
+  })
+
   const scenarios = [
     {
       name: "splits a plain markdown link, capturing the .md extension",
@@ -1428,12 +1435,13 @@ describe("link extraction memory", () => {
 describe("link name fold memory", () => {
   const LINE_LENGTH = 10_000_000
 
-  /** The fold holds at most a lowercased copy, a buffer and the folded copy,
-   *  two bytes per character each, because Greek letters take two. Composing
-   *  the marks holds two copies: the joined pieces and the result. Whether
-   *  toLowerCase copies a line that is already lowercase depends on the Node
-   *  release, so every line shares one bound. */
-  const BYTES_PER_CHARACTER = 8
+  /** The limit lies between two measured peaks, because how many dead copies
+   *  of the line V8 still holds at the peak varies from run to run:
+   *  - the fold's own copies, two bytes per character each, reach 9 bytes per
+   *    character on a loaded CI runner;
+   *  - a fold that keeps a string per "ς", or every run of marks at once,
+   *    takes at least 13. */
+  const BYTES_PER_CHARACTER = 11
 
   const foldCases = [
     { shape: "final-sigmas", text: "final sigmas" },
@@ -1442,7 +1450,7 @@ describe("link name fold memory", () => {
   ] as const
 
   it.each(foldCases)(
-    "grows the heap at most 8 bytes per character lowercasing a 10,000,000-character line of $text",
+    "grows the heap less than 11 bytes per character lowercasing a 10,000,000-character line of $text",
     async ({ shape }) => {
       const { peakGrowth, resultLength } = await measureHeapGrowth(shape)
 
@@ -1640,16 +1648,16 @@ describe("resolve", () => {
     expect(links.resolve({ target: "Note", allPaths: equalLengthPaths })).toBe("aaa/Note.md")
   })
 
-  it("measures shortest by code points, so a non-BMP character counts as one", () => {
-    // "📚/a.md" is 6 code points but 7 UTF-16 units — under a String.length
-    // metric it ties with "ab/a.md" and loses the tie.
-    const paths = ["ab/a.md", "📚/a.md"]
-    expect(links.resolve({ target: "a", allPaths: paths })).toBe("📚/a.md")
+  it("measures the shortest path in UTF-16 units, so an emoji counts as two", () => {
+    // Both paths have 7 UTF-16 units, so byte order decides. By code points
+    // "📚/a.md" would be the shorter one.
+    const paths = ["📚/a.md", "ab/a.md"]
+    expect(links.resolve({ target: "a", allPaths: paths })).toBe("ab/a.md")
   })
 
   it("breaks equal-length ties in UTF-8 byte order, not UTF-16 order", () => {
-    // Both paths hold the same two characters in opposite order, so both
-    // length metrics tie. UTF-16 code units put the emoji (surrogates,
+    // Both paths hold the same two characters in opposite order, so their
+    // lengths tie. UTF-16 code units put the emoji (surrogates,
     // 0xD83D…) before U+FFFD, but UTF-8 bytes put U+FFFD (0xEF…) before
     // the emoji (0xF0…).
     const paths = ["😀�/a.md", "�😀/a.md"]
@@ -1672,8 +1680,8 @@ describe("resolve", () => {
   })
 
   it("resolves a descending relative path to the source's own subfolder over a shorter same-named path elsewhere", () => {
-    // "X/sub/target.md" is the shorter basename/suffix match, but the link is
-    // relative to Areas/note.md, so it must resolve into Areas/sub/.
+    // "X/sub/target.md" is the shorter path, but the linking note is in Areas/,
+    // so the match under Areas/ comes first.
     const paths = ["Areas/sub/target.md", "X/sub/target.md", "Areas/note.md"]
     expect(
       links.resolve({
@@ -1695,20 +1703,10 @@ describe("resolve", () => {
     ).toBe("Projects/other.md")
   })
 
-  it("cannot resolve an upward relative path without a source note", () => {
-    expect(links.resolve({ target: "../C/target", allPaths: ["A/C/target.md"] })).toBeNull()
-  })
+  it("resolves a link without a source note as from the vault root", () => {
+    const allPaths = ["A/C/target.md", "C/target.md"]
 
-  it("does not let an upward ../ path escape to a same-named vault-root note", () => {
-    // "secret.md" exists at the vault root, but "../secret" from a root note
-    // points above the vault — it must stay unresolved, not collapse onto it.
-    expect(
-      links.resolve({
-        target: "../secret",
-        allPaths: ["secret.md"],
-        sourcePath: "note.md",
-      }),
-    ).toBeNull()
+    expect(links.resolve({ target: "./C/target", allPaths })).toBe("C/target.md")
   })
 
   it.each([
@@ -1738,31 +1736,18 @@ describe("resolve", () => {
     ).toBe("A/C/target.md")
   })
 
-  it("keeps a relative match in the link's own case over an exact path that matches only with case folded", () => {
-    expect(
-      links.resolve({
-        target: "a",
-        allPaths: ["A.md", "sub/a.md", "sub/src.md"],
-        sourcePath: "sub/src.md",
-      }),
-    ).toBe("sub/a.md")
-  })
+  it("sends every spelling to one of two notes that differ only in letter case", () => {
+    const allPaths = ["real.md", "Real.md"]
+    const targets = ["Real", "real", "REAL"]
 
-  it("keeps a basename match in the link's own case over a shorter path that matches only with case folded", () => {
-    expect(links.resolve({ target: "note", allPaths: ["Note.md", "deep/note.md"] })).toBe(
-      "deep/note.md",
-    )
-  })
+    const reachedInBothOrders = [allPaths, allPaths.toReversed()].map((orderedPaths) => {
+      return targets.map((target) => links.resolve({ target, allPaths: orderedPaths }))
+    })
 
-  it("resolves each spelling of two notes that differ only in case to its own note", () => {
-    const allPaths = ["Real.md", "real.md"]
-
-    expect(links.resolve({ target: "Real", allPaths })).toBe("Real.md")
-    expect(links.resolve({ target: "real", allPaths })).toBe("real.md")
-  })
-
-  it("breaks a tie between two notes that differ only in case in byte order for a third spelling", () => {
-    expect(links.resolve({ target: "REAL", allPaths: ["real.md", "Real.md"] })).toBe("Real.md")
+    expect(reachedInBothOrders).toEqual([
+      ["Real.md", "Real.md", "Real.md"],
+      ["Real.md", "Real.md", "Real.md"],
+    ])
   })
 
   it("folds non-ASCII letters in note links", () => {
@@ -1805,11 +1790,17 @@ describe("resolve", () => {
     ).toBe("Trips/\u00c9t\u00e9/Plan.md")
   })
 
-  it("sends every accent form to the shorter of two notes whose names compose alike", () => {
-    const allPaths = ["Cafe\u0301.md", "Caf\u00e9.md"]
+  it("sends every accent form to one of two notes whose names compose alike, by byte order", () => {
+    const allPaths = ["Caf\u00e9.md", "Cafe\u0301.md"]
+    const targets = ["Cafe\u0301", "Caf\u00e9"]
+    const reachedInBothOrders = [allPaths, allPaths.toReversed()].map((orderedPaths) => {
+      return targets.map((target) => links.resolve({ target, allPaths: orderedPaths }))
+    })
 
-    expect(links.resolve({ target: "Cafe\u0301", allPaths })).toBe("Caf\u00e9.md")
-    expect(links.resolve({ target: "Caf\u00e9", allPaths })).toBe("Caf\u00e9.md")
+    expect(reachedInBothOrders).toEqual([
+      ["Cafe\u0301.md", "Cafe\u0301.md"],
+      ["Cafe\u0301.md", "Cafe\u0301.md"],
+    ])
   })
 
   it("keeps a final sigma apart from σ in a note link, as Obsidian does", () => {
@@ -1829,47 +1820,308 @@ describe("resolve", () => {
   })
 })
 
-// ── resolveInExactCase ───────────────────────────────────────────
+// ── Which file a link to a shared name reaches ───────────────────
 
-describe("resolveInExactCase", () => {
-  it("leaves a link unresolved when it reaches a note only with case folded", () => {
-    const allPaths = ["Folder/Real.md", "Other/Note.md"]
+type MeasuredLink = {
+  /** The note, or canvas, that holds the link. */
+  source: string
+  target: string
+  paths: readonly string[]
+  reaches: string | null
+}
 
-    // The folded resolver reaches the note, so the miss comes from letter case.
-    expect(links.resolve({ target: "real", allPaths })).toBe("Folder/Real.md")
-    expect(links.resolveInExactCase({ target: "real", allPaths })).toBeNull()
-  })
+/** What Obsidian 1.16.2 on macOS reached, read from its resolvedLinks. */
+const MEASURED_LINKS: Record<string, readonly MeasuredLink[]> = {
+  "the file whose whole path is the target": [
+    {
+      source: "n.md",
+      target: "photo.png",
+      paths: ["Photo.png", "sub/PHOTO.png"],
+      reaches: "Photo.png",
+    },
+    {
+      source: "n.md",
+      target: "photo.png",
+      paths: ["Photo.png", "sub/photo.png"],
+      reaches: "Photo.png",
+    },
+    {
+      source: "n.md",
+      target: "\u00e9clair.png",
+      paths: ["\u00c9clair.png", "sub/\u00c9CLAIR.png"],
+      reaches: "\u00c9clair.png",
+    },
+    {
+      source: "n.md",
+      target: "photos/sunset.png",
+      paths: ["Photos/Sunset.png", "more/photos/sunset.png"],
+      reaches: "Photos/Sunset.png",
+    },
+    {
+      source: "n.md",
+      target: "photos/sunset.png",
+      paths: ["Photos/Sunset.png", "more/PHOTOS/SUNSET.png"],
+      reaches: "Photos/Sunset.png",
+    },
+    { source: "n.md", target: "real", paths: ["Real.md", "sub/real.md"], reaches: "Real.md" },
+    { source: "n.md", target: "real", paths: ["Real.md", "sub/REAL.md"], reaches: "Real.md" },
+    {
+      source: "n/s.md",
+      target: "photo.png",
+      paths: ["Photo.png", "n/PHOTO.png"],
+      reaches: "Photo.png",
+    },
+    {
+      source: "n/s.md",
+      target: "photo.png",
+      paths: ["Photo.png", "n/photo.png"],
+      reaches: "Photo.png",
+    },
+    {
+      source: "n/s.md",
+      target: "photo.png",
+      paths: ["Photo.png", "m/PHOTO.png"],
+      reaches: "Photo.png",
+    },
+    { source: "sub/s.md", target: "a", paths: ["A.md", "sub/a.md"], reaches: "A.md" },
+    { source: "sub/s.md", target: "a", paths: ["a.md", "sub/deep/a.md"], reaches: "a.md" },
+    {
+      source: "n/s.md",
+      target: "deep/real",
+      paths: ["Deep/Real.md", "n/deep/real.md"],
+      reaches: "Deep/Real.md",
+    },
+    {
+      source: "n/s.md",
+      target: "deep/pic.png",
+      paths: ["deep/pic.png", "n/deep/pic.png"],
+      reaches: "deep/pic.png",
+    },
+  ],
+  "a file whose path starts with the linking note's folder": [
+    {
+      source: "longer/s.md",
+      target: "real",
+      paths: ["longer/deep/real.md", "m/real.md"],
+      reaches: "longer/deep/real.md",
+    },
+    {
+      source: "longer/s.md",
+      target: "pic.png",
+      paths: ["longer/deep/pic.png", "m/pic.png"],
+      reaches: "longer/deep/pic.png",
+    },
+    {
+      source: "longer/s.md",
+      target: "real",
+      paths: ["longer/deeper/real.md", "longer/a/b/real.md", "m/real.md"],
+      reaches: "longer/a/b/real.md",
+    },
+    {
+      source: "longer/s.md",
+      target: "deep/real",
+      paths: ["longer/x/deep/real.md", "m/deep/real.md"],
+      reaches: "longer/x/deep/real.md",
+    },
+    {
+      source: "aaaa/b/s.md",
+      target: "b/real",
+      paths: ["aaaa/b/real.md", "m/b/real.md"],
+      reaches: "aaaa/b/real.md",
+    },
+    {
+      source: "n/board.canvas",
+      target: "real",
+      paths: ["n/deep/real.md", "m/real.md"],
+      reaches: "n/deep/real.md",
+    },
+    {
+      source: "n/s.md",
+      target: "real",
+      paths: ["nlonger/real.md", "m/real.md"],
+      reaches: "nlonger/real.md",
+    },
+    {
+      source: "N/s.md",
+      target: "real",
+      paths: ["n longer/deep/real.md", "m/real.md"],
+      reaches: "n longer/deep/real.md",
+    },
+    {
+      source: "n/x/s.md",
+      target: "deep/real",
+      paths: ["n/xy/deep/real.md", "m/deep/real.md"],
+      reaches: "n/xy/deep/real.md",
+    },
+    { source: "A/B/s.md", target: "B.png", paths: ["A/B.png", "A/B/B.png"], reaches: "A/B.png" },
+  ],
+  "the shortest path": [
+    { source: "n.md", target: "real", paths: ["a/Real.md", "b/c/real.md"], reaches: "a/Real.md" },
+    {
+      source: "top/sub/s.md",
+      target: "real",
+      paths: ["top/real.md", "m/real.md"],
+      reaches: "m/real.md",
+    },
+    { source: "n/s.md", target: "ep/real", paths: ["m/deep/real.md"], reaches: "m/deep/real.md" },
+    {
+      source: "n.md",
+      target: "Caf\u00e9",
+      paths: ["abc/Caf\u00e9.md", "ab/Cafe\u0301.md"],
+      reaches: "ab/Cafe\u0301.md",
+    },
+  ],
+  "the one path that ./ or ../ names from the note's folder": [
+    { source: "n/s.md", target: "./real", paths: ["real.md", "n/real.md"], reaches: "n/real.md" },
+    {
+      source: "n/s.md",
+      target: "./real.png",
+      paths: ["real.png", "n/real.png"],
+      reaches: "n/real.png",
+    },
+    { source: "n/s.md", target: "./real", paths: ["real.md", "n/deep/real.md"], reaches: null },
+    { source: "n/s.md", target: "./real", paths: ["m/real.md"], reaches: null },
+    {
+      source: "n/x/s.md",
+      target: "../real",
+      paths: ["real.md", "n/real.md", "n/x/real.md"],
+      reaches: "n/real.md",
+    },
+    { source: "n/x/s.md", target: "../real.png", paths: ["real.png", "m/real.png"], reaches: null },
+    {
+      source: "n/x/s.md",
+      target: "../REAL",
+      paths: ["n/real.md", "m/REAL.md"],
+      reaches: "n/real.md",
+    },
+    {
+      source: "n/x/s.md",
+      target: "../deep/real",
+      paths: ["n/deep/real.md", "deep/real.md", "m/deep/real.md"],
+      reaches: "n/deep/real.md",
+    },
+    { source: "n/x/s.md", target: "../deep/real", paths: ["m/deep/real.md"], reaches: null },
+  ],
+  "a root note's link once ./ or ../ ends at the vault root or climbs past it": [
+    { source: "s.md", target: "../real", paths: ["real.md", "m/real.md"], reaches: "real.md" },
+    { source: "s.md", target: "../real", paths: ["m/real.md"], reaches: "m/real.md" },
+    { source: "s.md", target: "./real", paths: ["m/real.md"], reaches: "m/real.md" },
+    { source: "n/s.md", target: "../real", paths: ["m/real.md"], reaches: "m/real.md" },
+    { source: "n/s.md", target: "../../real", paths: ["real.md", "m/real.md"], reaches: "real.md" },
+    {
+      source: "n/s.md",
+      target: "../../real",
+      paths: ["mm/real.md", "n/deep/real.md"],
+      reaches: "mm/real.md",
+    },
+    {
+      source: "n/s.md",
+      target: "../../m/real",
+      paths: ["m/real.md", "n/m/real.md"],
+      reaches: "m/real.md",
+    },
+    {
+      source: "n/x/s.md",
+      target: "../../deep/real",
+      paths: ["m/deep/real.md"],
+      reaches: "m/deep/real.md",
+    },
+    {
+      source: "n/x/s.md",
+      target: "../../../deep/real",
+      paths: ["m/deep/real.md"],
+      reaches: "m/deep/real.md",
+    },
+  ],
+  "the one path that / names from the vault root": [
+    { source: "n/s.md", target: "/real", paths: ["real.md", "n/real.md"], reaches: "real.md" },
+    {
+      source: "n/s.md",
+      target: "/M/REAL",
+      paths: ["m/real.md", "n/m/real.md"],
+      reaches: "m/real.md",
+    },
+    {
+      source: "n/s.md",
+      target: "/m/pic.png",
+      paths: ["m/pic.png", "n/m/pic.png"],
+      reaches: "m/pic.png",
+    },
+    { source: "n/s.md", target: "/real", paths: ["m/real.md"], reaches: null },
+    {
+      source: "n/s.md",
+      target: "/deep/real",
+      paths: ["n/deep/real.md", "m/deep/real.md"],
+      reaches: null,
+    },
+  ],
+  "nothing for a .. or an empty segment after a name": [
+    { source: "n/s.md", target: "x/../real", paths: ["real.md", "n/real.md"], reaches: null },
+    { source: "n/s.md", target: "./x/../real", paths: ["n/real.md", "m/real.md"], reaches: null },
+    { source: "n/s.md", target: ".//real", paths: ["n/real.md"], reaches: null },
+    { source: "n/s.md", target: "n//real", paths: ["n/real.md"], reaches: null },
+  ],
+}
 
-  it("resolves a link in its own letter case through the source-relative tier", () => {
-    expect(
-      links.resolveInExactCase({
-        target: "../C/target",
-        allPaths: ["A/C/target.md", "A/B/note.md", "C/target.md"],
-        sourcePath: "A/B/note.md",
-      }),
-    ).toBe("A/C/target.md")
-  })
-
-  it("resolves a link that differs from its note only in accent form", () => {
-    expect(
-      links.resolveInExactCase({ target: "Cafe\u0301", allPaths: ["Recipes/Caf\u00e9.md"] }),
-    ).toBe("Recipes/Caf\u00e9.md")
-  })
-
-  it("leaves a link that writes .MD unresolved, since it writes the note's name in another case", () => {
-    const allPaths = ["Folder/Note.md"]
-
-    expect(links.resolveNoteOrAsset({ target: "Note.MD", allPaths, allAssetPaths: [] })).toEqual({
-      kind: "note",
-      path: "Folder/Note.md",
+describe("a link reaches the file Obsidian reaches", () => {
+  const measuredCases = Object.entries(MEASURED_LINKS).flatMap(([rule, measuredLinks]) => {
+    return measuredLinks.map((measuredLink) => {
+      const { source, target, paths } = measuredLink
+      return {
+        ...measuredLink,
+        title: `${rule}: ${target} in ${source} beside ${paths.join(", ")}`,
+      }
     })
-    expect(links.resolveInExactCase({ target: "Note.MD", allPaths })).toBeNull()
   })
 
-  it("picks the exact-case note over a shorter note that differs only in letter case", () => {
-    expect(
-      links.resolveInExactCase({ target: "real", allPaths: ["Real.md", "deep/real.md"] }),
-    ).toBe("deep/real.md")
+  // Obsidian's answer never depends on the order here, so neither may the server's.
+  for (const { title, source, target, paths, reaches } of measuredCases) {
+    it(title, () => {
+      const reachedInBothOrders = [paths, paths.toReversed()].map((orderedPaths) => {
+        const resolved = links.resolveNoteOrAsset({
+          target,
+          sourcePath: source,
+          allPaths: orderedPaths.filter((path) => path.endsWith(".md")),
+          allAssetPaths: orderedPaths.filter((path) => !path.endsWith(".md")),
+        })
+        return resolved?.path ?? null
+      })
+
+      expect(reachedInBothOrders).toEqual([reaches, reaches])
+    })
+  }
+
+  it.each([
+    {
+      label: "a file with the link's accent and case under the note's folder",
+      target: "\u00e9lan.png",
+      sourcePath: "N/s.md",
+      paths: ["Z/\u00c9lan.png", "N/sub/\u00e9lan.png"],
+      expected: "N/sub/\u00e9lan.png",
+    },
+    {
+      label: "a note under the note's folder over one with the other accent spelling",
+      target: "Caf\u00e9",
+      sourcePath: "N/s.md",
+      paths: ["Z/Cafe\u0301.md", "N/sub/Caf\u00e9.md"],
+      expected: "N/sub/Caf\u00e9.md",
+    },
+    {
+      label: "a root file over a longer path, neither in the link's letter case",
+      target: "\u00e9lan.png",
+      sourcePath: "s.md",
+      paths: ["A/\u00c9LAN.png", "\u00c9lan.png"],
+      expected: "\u00c9lan.png",
+    },
+  ])("combines the rules with accents: $label", ({ target, sourcePath, paths, expected }) => {
+    const resolved = links.resolveNoteOrAsset({
+      target,
+      sourcePath,
+      allPaths: paths.filter((path) => path.endsWith(".md")),
+      allAssetPaths: paths.filter((path) => !path.endsWith(".md")),
+    })
+
+    expect(resolved?.path).toBe(expected)
   })
 })
 
@@ -1972,7 +2224,7 @@ describe("resolveAsset", () => {
     "app/views/Inventory.base",
   ]
 
-  it("folds letter case in the path-suffix tier's first pass", () => {
+  it("resolves a bare file name in another letter case", () => {
     expect(
       links.resolveAsset({
         target: "sunset.png",
@@ -1981,7 +2233,7 @@ describe("resolveAsset", () => {
     ).toBe("photos/Sunset.png")
   })
 
-  it("folds letter case in the folder-qualified stem tier's first pass", () => {
+  it("resolves the end of an extensionless path in another letter case", () => {
     expect(
       links.resolveAsset({
         target: "views/Inventory",
@@ -1990,9 +2242,7 @@ describe("resolveAsset", () => {
     ).toBe("app/Views/Inventory.base")
   })
 
-  it("resolves a full path in another letter case through the folded exact tier", () => {
-    // The suffix tier's leading "/" can never match a path from the vault
-    // root, so only the folded exact tier can resolve this link.
+  it("resolves a full path in another letter case", () => {
     expect(
       links.resolveAsset({
         target: "photos/sunset.png",
@@ -2001,7 +2251,7 @@ describe("resolveAsset", () => {
     ).toBe("photos/Sunset.png")
   })
 
-  it("resolves a relative path in another letter case through the folded relative tier", () => {
+  it("resolves a relative file path in another letter case", () => {
     expect(
       links.resolveAsset({
         target: "../Assets/Photo.png",
@@ -2011,7 +2261,7 @@ describe("resolveAsset", () => {
     ).toBe("assets/photo.png")
   })
 
-  it("resolves an extensionless path in another letter case through the folded stem tier", () => {
+  it("resolves an extensionless full path in another letter case", () => {
     expect(
       links.resolveAsset({
         target: "Boards/trip route",
@@ -2020,7 +2270,7 @@ describe("resolveAsset", () => {
     ).toBe("boards/Trip Route.canvas")
   })
 
-  it("resolves an extensionless relative path in another letter case through the folded relative stem tier", () => {
+  it("resolves an extensionless relative path in another letter case", () => {
     expect(
       links.resolveAsset({
         target: "../Boards/trip route",
@@ -2030,22 +2280,13 @@ describe("resolveAsset", () => {
     ).toBe("boards/Trip Route.canvas")
   })
 
-  it("resolves a bare name in another letter case through the folded basename stem tier", () => {
+  it("resolves a bare extensionless name in another letter case", () => {
     expect(
       links.resolveAsset({
         target: "trip route",
         allAssetPaths: ["boards/Trip Route.canvas", "boards/Trip.canvas"],
       }),
     ).toBe("boards/Trip Route.canvas")
-  })
-
-  it("keeps an exact-case asset match over a shorter path that matches only with case folded", () => {
-    expect(
-      links.resolveAsset({
-        target: "photos/sunset.png",
-        allAssetPaths: ["Photos/Sunset.png", "more/photos/sunset.png"],
-      }),
-    ).toBe("more/photos/sunset.png")
   })
 
   it("folds a second path list of the same length afresh after resolving against a first", () => {
@@ -2059,13 +2300,13 @@ describe("resolveAsset", () => {
     )
   })
 
-  it("breaks a tie between two assets that differ only in case in byte order for a third spelling", () => {
-    expect(
-      links.resolveAsset({
-        target: "PHOTO.png",
-        allAssetPaths: ["photo.png", "Photo.png"],
-      }),
-    ).toBe("Photo.png")
+  it("breaks a tie between two files that differ only in case in byte order", () => {
+    const allAssetPaths = ["photo.png", "Photo.png"]
+    const reachedInBothOrders = [allAssetPaths, allAssetPaths.toReversed()].map((orderedPaths) => {
+      return links.resolveAsset({ target: "PHOTO.png", allAssetPaths: orderedPaths })
+    })
+
+    expect(reachedInBothOrders).toEqual(["Photo.png", "Photo.png"])
   })
 
   it.each([
@@ -2073,24 +2314,27 @@ describe("resolveAsset", () => {
     { label: "a decomposed link", written: "E\u0301clair", stored: "\u00c9clair" },
     { label: "a decomposed file name", written: "\u00c9clair", stored: "E\u0301clair" },
     { label: "both differences", written: "e\u0301clair", stored: "\u00c9clair" },
-  ])("resolves $label in a non-ASCII name through every tier", ({ written, stored }) => {
-    const allAssetPaths = [`Menu/Sweets/${stored}.png`, "Menu/Sweets/Eclair.png"]
-    const targets = [
-      `Menu/Sweets/${written}.png`,
-      `../Sweets/${written}.png`,
-      `Sweets/${written}.png`,
-      `Menu/Sweets/${written}`,
-      `../Sweets/${written}`,
-      `Sweets/${written}`,
-      written,
-    ]
+  ])(
+    "resolves $label in a non-ASCII name, however the link writes the path",
+    ({ written, stored }) => {
+      const allAssetPaths = [`Menu/Sweets/${stored}.png`, "Menu/Sweets/Eclair.png"]
+      const targets = [
+        `Menu/Sweets/${written}.png`,
+        `../Sweets/${written}.png`,
+        `Sweets/${written}.png`,
+        `Menu/Sweets/${written}`,
+        `../Sweets/${written}`,
+        `Sweets/${written}`,
+        written,
+      ]
 
-    expect(
-      targets.map((target) => {
-        return links.resolveAsset({ target, allAssetPaths, sourcePath: "Menu/Notes/source.md" })
-      }),
-    ).toEqual(targets.map(() => `Menu/Sweets/${stored}.png`))
-  })
+      expect(
+        targets.map((target) => {
+          return links.resolveAsset({ target, allAssetPaths, sourcePath: "Menu/Notes/source.md" })
+        }),
+      ).toEqual(targets.map(() => `Menu/Sweets/${stored}.png`))
+    },
+  )
 
   it.each([
     { label: "by path", target: "ΣΧΕΔΙΑ/ΧΑΡΤΗΣ" },
@@ -2132,9 +2376,14 @@ describe("resolveAsset", () => {
     expect(links.resolveAsset({ target: "photo.png", allAssetPaths })).toBe("assets/photo.png")
   })
 
-  it("prefers the full-filename match over a stem match (family ordering)", () => {
-    // "photo.png" stem-matches "b/photo.png.canvas", but the full-filename
-    // family runs first and wins with "a/photo.png".
+  it("measures an extensionless link's files with their extensions when picking the shortest path", () => {
+    const paths = ["a/photo.canvas", "bb/photo.png"]
+    expect(links.resolveAsset({ target: "photo", allAssetPaths: paths })).toBe("bb/photo.png")
+  })
+
+  it("prefers a full file name over a longer name that matches without its extension", () => {
+    // "b/photo.png.canvas" also matches without its extension, but full file
+    // names are tried first.
     const paths = ["b/photo.png.canvas", "a/photo.png"]
     expect(links.resolveAsset({ target: "photo.png", allAssetPaths: paths })).toBe("a/photo.png")
   })
@@ -2184,10 +2433,6 @@ describe("resolveAsset", () => {
 
   it("returns null when nothing matches", () => {
     expect(links.resolveAsset({ target: "missing.png", allAssetPaths })).toBeNull()
-  })
-
-  it("cannot resolve a relative target without a source path", () => {
-    expect(links.resolveAsset({ target: "../assets/photo.png", allAssetPaths })).toBeNull()
   })
 })
 
@@ -2268,7 +2513,7 @@ describe("resolveNoteOrAsset", () => {
     ).toBeNull()
   })
 
-  it("resolves a relative link from the source note's folder in both tiers", () => {
+  it("resolves a relative link to a note or a file from the source note's folder", () => {
     const resolveFromSubfolder = (target: string): ReturnType<typeof links.resolveNoteOrAsset> => {
       return links.resolveNoteOrAsset({
         target,
@@ -2302,12 +2547,14 @@ const createSeededRandom = (seed: number): (() => number) => {
 }
 
 /** A small pool, so paths that differ only in letter case or depth, and
- *  targets that hit them, come up often. The emoji is one code point but two
- *  UTF-16 units, so a resolver that measured paths in UTF-16 units would pick
- *  a different shortest path. */
+ *  targets that hit them, come up often. "a" starts "ab", so a note in `a/` has
+ *  files in `ab/` under its folder's text. The emoji is one code point but two
+ *  UTF-16 units, so a resolver that measured paths in code points would pick a
+ *  different shortest path. */
 const SEGMENT_TOKENS = [
   "a",
   "A",
+  "ab",
   "b",
   "É",
   "é",
@@ -2324,7 +2571,12 @@ const SEGMENT_TOKENS = [
   "photo",
   "😀",
 ]
-const TARGET_ONLY_TOKENS = ["..", ".", ""]
+/** "dir" ends "sub dir", so a target can start inside a folder's name. */
+const TARGET_ONLY_TOKENS = ["..", ".", "", "dir"]
+
+/** One name shared by many files, so its lookup has groups several levels deep. */
+const SHARED_NAME = "shared"
+const SHARED_NAME_COUNT = 200
 const ASSET_EXTENSIONS = [".png", ".PNG", ".gif", ".canvas", ".md.png", ""]
 
 const createCorpus = (seed: number) => {
@@ -2339,17 +2591,16 @@ const createCorpus = (seed: number) => {
     return Array.from({ length: 1 + Math.floor(random() * 4) }, () => pick(tokens))
   }
 
-  const notePaths = [
-    ...new Set(Array.from({ length: 300 }, () => `${drawSegments(SEGMENT_TOKENS).join("/")}.md`)),
+  const drawPaths = (): string[] => [
+    ...Array.from({ length: 300 }, () => drawSegments(SEGMENT_TOKENS).join("/")),
+    ...Array.from({ length: SHARED_NAME_COUNT }, () => {
+      return `${drawSegments(SEGMENT_TOKENS).join("/")}/${SHARED_NAME}`
+    }),
   ]
-  const assetPaths = [
-    ...new Set(
-      Array.from({ length: 300 }, () => {
-        return `${drawSegments(SEGMENT_TOKENS).join("/")}${pick(ASSET_EXTENSIONS)}`
-      }),
-    ),
-  ]
-  const targetTokens = [...SEGMENT_TOKENS, ...TARGET_ONLY_TOKENS]
+
+  const notePaths = [...new Set(drawPaths().map((path) => `${path}.md`))]
+  const assetPaths = [...new Set(drawPaths().map((path) => `${path}${pick(ASSET_EXTENSIONS)}`))]
+  const targetTokens = [...SEGMENT_TOKENS, ...TARGET_ONLY_TOKENS, SHARED_NAME, SHARED_NAME]
   const sources: ReadonlyArray<{ sourcePath?: string }> = [
     {},
     { sourcePath: "note.md" },
@@ -2370,7 +2621,7 @@ const ORACLE_TEST_TIMEOUT_MS = 30_000
 
 describe("resolver oracle", () => {
   it(
-    "resolve, resolveInExactCase and resolveAsset match the scanning resolvers on 10,000 seeded targets",
+    "resolve and resolveAsset match a scan of the rules on 10,000 seeded targets",
     () => {
       const { notePaths, assetPaths, lookups } = createCorpus(20261126)
 
@@ -2379,10 +2630,6 @@ describe("resolver oracle", () => {
           resolve: [
             links.resolve({ ...lookup, allPaths: notePaths }),
             linkResolverOracle.resolve({ ...lookup, allPaths: notePaths }),
-          ],
-          resolveInExactCase: [
-            links.resolveInExactCase({ ...lookup, allPaths: notePaths }),
-            linkResolverOracle.resolveInExactCase({ ...lookup, allPaths: notePaths }),
           ],
           resolveAsset: [
             links.resolveAsset({ ...lookup, allAssetPaths: assetPaths }),
@@ -2418,33 +2665,6 @@ describe("resolver oracle", () => {
     expect(resolvedAssetCount).toBeGreaterThan(1_000)
     expect(resolvedAssetCount).toBeLessThan(9_000)
   })
-
-  it.each([
-    {
-      label: "a full-name suffix skips a path equal to the target in another letter case",
-      target: "photo.png",
-      allAssetPaths: ["Photo.PNG", "a/photo.png"],
-      expected: "a/photo.png",
-    },
-    {
-      label: "a full-name suffix skips a shorter path equal to the target",
-      target: "photo.png",
-      allAssetPaths: ["Photo.png", "x/photo.png"],
-      expected: "x/photo.png",
-    },
-    {
-      label: "a stem suffix skips a path whose stem equals the target",
-      target: "a/photo",
-      allAssetPaths: ["A/Photo.png", "z/a/photo.gif"],
-      expected: "z/a/photo.gif",
-    },
-  ])(
-    "resolveAsset: $label, as the scanning resolver does",
-    ({ target, allAssetPaths, expected }) => {
-      expect(links.resolveAsset({ target, allAssetPaths })).toBe(expected)
-      expect(linkResolverOracle.resolveAsset({ target, allAssetPaths })).toBe(expected)
-    },
-  )
 })
 
 // ── Resolution cost ──────────────────────────────────────────────
@@ -2456,15 +2676,21 @@ const LOOKUP_GROWTH_LIMIT = 4
 
 describe("resolution cost against the path list", () => {
   it.each([
-    { label: "unresolved note targets", variant: "notes" },
+    { label: "unresolved note targets", variant: "notes", expectedResolvedCount: 0 },
+    { label: "unresolved file targets", variant: "files", expectedResolvedCount: 0 },
     {
-      label: "folder-qualified targets naming notes that all share one name",
-      variant: "same-name",
+      label: "links to one shared name, each from a folder whose text starts half of the paths",
+      variant: "same-name-own-folder",
+      expectedResolvedCount: 1_999,
     },
-    { label: "unresolved file targets", variant: "files" },
+    {
+      label: "targets that end 500 different sets of the paths of one shared name",
+      variant: "same-name-ending",
+      expectedResolvedCount: 1_999,
+    },
   ])(
-    "resolves 2,000 $label against eight times the paths in about the same time",
-    ({ variant }) => {
+    "resolves 1,999 $label against eight times the paths in about the same time",
+    ({ variant, expectedResolvedCount }) => {
       const helperPath = new URL("./helpers/link-resolution-growth.ts", import.meta.url)
       const output = execFileSync(
         process.execPath,
@@ -2481,8 +2707,8 @@ describe("resolution cost against the path list", () => {
           return { pathCount, resolvedCount }
         }),
       ).toEqual([
-        { pathCount: 1_000, resolvedCount: 0 },
-        { pathCount: 8_000, resolvedCount: 0 },
+        { pathCount: 1_000, resolvedCount: expectedResolvedCount },
+        { pathCount: 8_000, resolvedCount: expectedResolvedCount },
       ])
       expect(large.leastMs).toBeLessThanOrEqual(
         Math.max(TIMING_FLOOR_MS, small.leastMs) * LOOKUP_GROWTH_LIMIT,
@@ -2563,18 +2789,6 @@ describe("link-target limits", () => {
     ).toBe(deepNote)
   })
 
-  it("resolveInExactCase finds a 4,204-byte link from a note 700 folders deep", () => {
-    const deepNote = `${"a/".repeat(1050)}real.md`
-
-    expect(
-      links.resolveInExactCase({
-        target: deepRelativeLink,
-        allPaths: [deepNote],
-        sourcePath: deepSource,
-      }),
-    ).toBe(deepNote)
-  })
-
   it("resolveAsset finds a 4,208-byte link to a file from a note 700 folders deep", () => {
     const deepFile = `${"a/".repeat(1050)}real.png`
 
@@ -2592,15 +2806,6 @@ describe("link-target limits", () => {
 
     expect(links.resolve({ target: interleavedTarget(4095), allPaths })).toBe(allPaths[0])
     expect(links.resolve({ target: interleavedTarget(4096), allPaths })).toBeNull()
-  })
-
-  it("resolveInExactCase finds no note for a 4,096-byte target with a '..' after a name, even at its exact path", () => {
-    const allPaths = [`${interleavedTarget(4095)}.md`, `${interleavedTarget(4096)}.md`]
-
-    expect(links.resolveInExactCase({ target: interleavedTarget(4095), allPaths })).toBe(
-      allPaths[0],
-    )
-    expect(links.resolveInExactCase({ target: interleavedTarget(4096), allPaths })).toBeNull()
   })
 
   it("resolveAsset finds no file for a 4,096-byte target with a '..' after a name, even at its exact path", () => {
@@ -2626,75 +2831,6 @@ describe("link-target limits", () => {
 
     expect(boundaryTargets.map(fitsPathGuard)).toEqual([true, false])
     expect(boundaryTargets.map(links.isWithinLinkTargetLimit)).toEqual([true, false])
-  })
-
-  it("resolve skips the join for a target that climbs above the vault root from a note at the root", () => {
-    const joinSpy = vi.spyOn(posix, "join")
-    onTestFinished(() => joinSpy.mockRestore())
-
-    expect(links.resolve({ target: "../x", allPaths: ["x.md"], sourcePath: "note.md" })).toBeNull()
-    expect(joinSpy).not.toHaveBeenCalled()
-  })
-
-  it("resolve joins a target with a '..' after a name from a note at the vault root", () => {
-    const joinSpy = vi.spyOn(posix, "join")
-    onTestFinished(() => joinSpy.mockRestore())
-
-    expect(links.resolve({ target: "x/../y", allPaths: ["y.md"], sourcePath: "note.md" })).toBe(
-      "y.md",
-    )
-    expect(joinSpy).toHaveBeenCalledTimes(1)
-    expect(joinSpy).toHaveBeenCalledWith(".", "x/../y.md")
-  })
-
-  it("resolve skips the join for a target that climbs above the vault root", () => {
-    const joinSpy = vi.spyOn(posix, "join")
-    onTestFinished(() => joinSpy.mockRestore())
-
-    expect(
-      links.resolve({ target: ".././/../x", allPaths: ["x.md"], sourcePath: "a/note.md" }),
-    ).toBeNull()
-    expect(joinSpy).not.toHaveBeenCalled()
-  })
-
-  it("resolve joins a target that climbs exactly to the vault root", () => {
-    const joinSpy = vi.spyOn(posix, "join")
-    onTestFinished(() => joinSpy.mockRestore())
-
-    expect(links.resolve({ target: "./../x", allPaths: ["x.md"], sourcePath: "a/note.md" })).toBe(
-      "x.md",
-    )
-    expect(joinSpy).toHaveBeenCalledTimes(1)
-    expect(joinSpy).toHaveBeenCalledWith("a", "./../x.md")
-  })
-
-  it("resolveAsset skips the join for a target that climbs above the vault root", () => {
-    const joinSpy = vi.spyOn(posix, "join")
-    onTestFinished(() => joinSpy.mockRestore())
-
-    expect(
-      links.resolveAsset({
-        target: ".././/../x.png",
-        allAssetPaths: ["x.png"],
-        sourcePath: "a/note.md",
-      }),
-    ).toBeNull()
-    expect(joinSpy).not.toHaveBeenCalled()
-  })
-
-  it("resolveAsset joins a target that climbs exactly to the vault root", () => {
-    const joinSpy = vi.spyOn(posix, "join")
-    onTestFinished(() => joinSpy.mockRestore())
-
-    expect(
-      links.resolveAsset({
-        target: ".././/../x.png",
-        allAssetPaths: ["x.png"],
-        sourcePath: "a/b/note.md",
-      }),
-    ).toBe("x.png")
-    expect(joinSpy).toHaveBeenCalledTimes(1)
-    expect(joinSpy).toHaveBeenCalledWith("a/b", ".././/../x.png")
   })
 
   it(

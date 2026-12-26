@@ -176,7 +176,7 @@ The `obsidian-markdown/` parsers read text straight from vault files, so one cra
 - **Large canvases:** groups nest only while `content nodes × groups + groups²` stays at most 16,000,000 (2,800 groups with 2,800 nodes fit). A larger canvas renders flat, still listing every node, group label and connection.
 - **Body tags:** the tag parser can still slow quadratically, so it runs in a worker with a time limit (see **Body tags column** → Worker under [Property discovery + daily notes](#property-discovery--daily-notes)).
 
-Link targets have a length limit, because normalizing and deduplicating a longer target costs more than linear time on crafted input (`isWithinLinkTargetLimit` in `links.ts`):
+Link targets have a length limit, because deduplicating longer targets costs more than linear time on crafted input (`isWithinLinkTargetLimit` in `links.ts`):
 
 - **Up to 4,095 bytes** (Linux's longest path): any target.
 - **Up to 10,236 bytes:** a target whose `..` segments all come first, which covers the longest link Obsidian writes from the current file.
@@ -259,7 +259,7 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 `vault_move_note` moves or renames a note and rewrites every link across the vault that resolves to it, with the link-graph tools' own resolution, mirroring Obsidian's built-in rename. `vault_move_file` does the same for a non-markdown file, with the differences listed under [Files](#files). The two share one core in `vault-operations/mover.ts` and follow these rules:
 
 - **Canvas files:** links in text cards are rewritten like note links. A file card that opens the moved path gets its new path. Obsidian opens a file card by its exact path, so a card that names the path any other way is left as it is. An edited Canvas is saved in Obsidian's own `.canvas` layout
-- **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, or would keep the old letter case after the file name changes. When a rename changes a file's extension, a link that wrote the extension gets the new one, and a link written without it stays that way as long as it still reaches the file
+- **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, leave a `./` or `../` path that names no file, send it to another file, or keep the file's old letter case or extension. For example, `[[real]]` in `p/s.md` reaches `m/real.md`, and moving `archive/real.md` to `p/x/real.md` would take that link, so it becomes `[[m/real]]`. A note the search index has not read yet keeps such a link. When a rename changes or adds an extension, a link that wrote the whole file name gets the new one, and any other link stays extensionless while it reaches the file
 - **Stored spellings:** a move refuses a source or a destination folder that isn't spelled as the filesystem lists it, because the rewritten links would carry the wrong spelling. Only the source's letter case may differ (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement))
 - **Letter case:** a move can change the letter case of a file name, but never that of a folder (see **Names that differ only in letter case** under [Data Integrity](#data-integrity))
 - **Markdown link spellings:** a rewritten markdown link replaces only its target, along with any spaces between the target and its heading, so its link text, heading and title stay as written. Its new destination must read back as the new path. A bare destination that cannot is written in angle brackets, and a link no spelling can carry (a name holding `#`) is left as it is
@@ -399,16 +399,16 @@ Link queries use a `links` table populated during indexing:
   - **Inline code:** a code span hides any link whose `[` or `](` falls inside it, but a destination and its title keep their backticks, as Obsidian reads them: ``[x](<`draft`.md>)`` names `` `draft`.md ``. A wikilink's target keeps them too.
   - **Wikilinks inside:** Obsidian reads a wikilink in a markdown link's destination or title as part of that link, so it is not stored as a link of its own, even when the markdown link names a URL or a heading in the same note.
   - **Stored target:** each target is read the way Obsidian stores the link. Escape backslashes are dropped, character references decoded (`&amp;`), and percent escapes decoded like `decodeURI`, so reserved escapes such as `%26` stay encoded: `[x](Q%26A.md)` does not reach `Q&A.md`. A link with a malformed escape is skipped, while an embed (`![alt](100%.png)`) keeps its text undecoded. A link holding a `:` is skipped unless it starts with `./` or `../`, because Obsidian reads it as a URL.
-- **Resolution:** Each target other than a Canvas file card is resolved against all known note paths covering Obsidian's three "New link format" modes:
-  1. Exact vault-relative path (path from vault folder)
-  2. Path relative to the linking note (path from current file, including upward `../`)
-  3. Shortest path: the shortest path that ends with the target, folders included, so `[[sub/Note]]` reaches `A/sub/Note.md`
-- **Lookups:** `obsidian-markdown/links.ts` answers each tier from lookups built over a path list (the note paths or the non-markdown paths), so a resolve's cost grows with the link's length, not with the vault's size (`createFormLookup`, `createSuffixLookup`, `createLookupsCache`). The index keeps both path lists, and the lookups built over them, across edits. A write that adds or removes a note or a file clears that list inside its transaction, before anything resolves against it, and a failed write that could have changed either list clears both.
-- **Letter case and accents:** Obsidian resolves a link whatever its letter case, so `[[real]]` reaches `Folder/Real.md`. Resolution walks the three tiers in the link's own letter case, then again with letter case folded only when every tier misses. Both walks compose accents (Unicode NFC), so a link finds its file whichever way each of them stores an accented letter. The match is the stored path, and backlinks, orphans and both move tools follow it.
-  - For a file link that writes the extension or a folder, the shortest-path tier folds letter case in the first walk too: `![[photo.png]]` reaches the shorter `A/Photo.PNG` rather than `B/sub/photo.png`.
-  - Notes are tried before files, so `[[photo]]` reaches `Photo.md` rather than `photo.png`.
-  - Two notes whose paths differ only in letter case, possible on a case-sensitive filesystem, each keep the links written in their own spelling; a third spelling goes to the shortest path, then byte order. This is the server's own rule, not a statement of Obsidian's behaviour.
-- **Non-markdown files:** Targets that don't resolve to a note go to `links.resolveAsset`, the file resolver both move tools use too, over the paths in a `non_md_files` table (populated during rebuild, maintained by the file watcher). Both wikilinks and markdown-style links to `.canvas`, `.base`, images, PDFs, and other non-markdown files resolve as `kind: "file"` instead of being counted as broken.
+- **Resolution:** Each target other than a Canvas file card is resolved against the note paths, then against the other files, by the rules Obsidian follows when several files share a name, for links in all three "New link format" settings:
+  1. `/folder/Note` names one path from the vault root.
+  2. `./Note` and `../Note` name one path from the linking note's folder. When their steps end at the vault root or climb past it, the rest is looked up by rule 3, as a link in a root note.
+  3. Any other target reaches the file whose whole path it is, else a file whose path ends with it (`[[sub/Note]]` reaches `A/sub/Note.md`). Among several, a path that starts with the linking note's folder wins, then the shortest path.
+  - Rule 3 compares text, not folder names: a note in `Trips/` also prefers a file in `Trips 2024/`. Only the file's own name must match whole.
+  - A tie goes to byte order. Obsidian takes the file it indexed first, which can change when it restarts.
+- **Letter case and accents:** neither decides which file a link reaches. `[[real]]` reaches `Folder/Real.md`, and accents are composed on both sides (Unicode NFC), so a link finds its file whichever way each of them stores an accented letter. The match is the stored path, and backlinks, orphans and both move tools follow it.
+  - Two notes whose paths differ only in letter case, possible on a case-sensitive filesystem, are a tie: every spelling reaches the same one of them, as in Obsidian.
+- **Non-markdown files:** Targets that don't resolve to a note go to `links.resolveAsset`, the file resolver both move tools use too, over the paths in a `non_md_files` table (populated during rebuild, maintained by the file watcher). The resolver compares a target with each file's full name, then with each file's name without its extension, so `[[Trip Route]]` reaches `Trip Route.canvas`, a link Obsidian leaves broken. Both wikilinks and markdown-style links to `.canvas`, `.base`, images, PDFs, and other non-markdown files resolve as `kind: "file"` instead of being counted as broken.
+- **Lookups:** `obsidian-markdown/path-lookup.ts` builds its lookups over a path list (the note paths or the non-markdown paths) when a link first needs them. After that no resolve visits every file, even for a name that many files share, and crafted links cannot grow a lookup, because its size depends on the files alone. The index keeps both path lists, and the lookups built over them, across edits. A write that adds or removes a note or a file clears that list inside its transaction, before anything resolves against it, and a failed write that could have changed either list clears both.
 - **Stored rows:** Each row keeps the link's target as Sources stores it and its kind: a link typed in a note or a Canvas text card, or a Canvas file card. One note can hold two spellings that reach the same file (`[[../B]]` and `[[B]]`); each keeps its own row, and the link queries list the file once.
 - **Re-resolution:** When the file watcher adds or removes a file, the affected links re-resolve from their text, so a renamed file's links end where a rebuild would put them, whichever of the rename's two events arrives first:
   - Adding a file new to the index re-resolves, by the rules above, the links whose last path segment is the file's name, with or without its extension. A link that already reached another file moves to the new one when the new file now ranks first.
@@ -1553,8 +1553,9 @@ Docker hardening, and durability seatbelts above.
     (`MAX_BACKLINK_VERIFY_RETRIES`) aborts the move with nothing written.
     The scan reads what it can: a file it cannot read, or a Canvas whose
     JSON does not parse, is skipped with a warning and aborts the move only
-    when the index lists it as a backlink, and a note whose properties block
-    is not valid YAML is scanned for its body links.
+    when the index lists it as a backlink or as holding a link the move would
+    redirect, and a note whose properties block is not valid YAML is scanned
+    for its body links.
   - **Nothing is written until everything is computed.** The move reads
     every affected file and computes every rewrite first, so a failed read
     mutates no file.
