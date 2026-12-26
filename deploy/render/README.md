@@ -19,7 +19,7 @@ Prefer your own VPS? Use the [remote quickstart](../remote/) instead.
 Curious how the container is put together?
 [ARCHITECTURE.md →](../../ARCHITECTURE.md#container-startup).
 
-**Contents** — [Prerequisites](#prerequisites) · [Deploy](#deploy) · [Your URL and token](#your-url-and-token) · [Sign in to Obsidian Sync](#sign-in-to-obsidian-sync) · [Security](#security) · [First start](#first-start) · [Connect](#connect-your-mcp-client) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Verify](#verify) · [Updating](#updating) · [Restart, stop, delete](#restart-stop-delete) · [Config](#configuration) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Deploy](#deploy) · [Your URL and token](#your-url-and-token) · [Sign in to Obsidian Sync](#sign-in-to-obsidian-sync) · [Security](#security) · [First start](#first-start) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Updating](#updating) · [Restart, stop, delete](#restart-stop-delete) · [Config](#configuration) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -213,37 +213,6 @@ The same three steps in every app:
 Client-by-client details are in the remote quickstart's
 [Connect your MCP client](../remote/#connect-your-mcp-client).
 
-## Signed-in apps
-
-To see which apps are signed in to your server, open
-`https://<host>/oauth/sign-ins` in a browser and enter your `MCP_AUTH_TOKEN`.
-The page shows who approved each app, when it signed in and when it last checked
-in (an app in use does so about every 6 hours).
-
-- **To sign an app out,** tick it and press **Sign out selected**. It loses
-  access at once, and the others stay connected. The connectors in claude.ai,
-  Claude Desktop and Claude Mobile share one sign-in, so they sign out together.
-- **Lost a device?** Sign its apps out, then follow the **Lost a device?** help
-  on the page. A token or secret saved on the device still lets an app in until
-  you change it under **Environment**.
-
-## Sharing a vault with several people
-
-Give each person their own secret for the consent page, so removing one person
-signs out only them. Every person has full access to the vault.
-
-- **To add a person,** type a name under **Add a person or device** on the
-  [Signed-in apps](#signed-in-apps) page. It shows an entry, only once, to paste
-  into a variable named `MEMBER_SECRETS` under **Environment**, with the steps
-  that follow.
-- **To remove a person,** delete their entry and save. Signing their apps out
-  isn't enough, because their secret still works.
-- **An entry for each of your own devices,** such as `alex-laptop`, shows on the
-  list which one an app is on.
-
-The remote guide's
-[section on sharing](../remote/#sharing-a-vault-with-several-people) says more.
-
 ## Verify
 
 Open `https://<host>/healthz` in your browser — it answers `{"ok":true}`.
@@ -332,6 +301,43 @@ disk, never shrink it).
 pre-filled settings (`READONLY_MODE=true` becomes `false`, and
 `SYNC_MODE=pull-only` becomes `bidirectional`), but keeps your token and the
 values you entered. Render lists the changes before you approve them.
+
+## Signed-in apps
+
+To see which apps are signed in to your server, open
+`https://<host>/oauth/sign-ins` in a browser and enter your `MCP_AUTH_TOKEN`.
+The page shows who approved each app, when it signed in and when it last checked
+in (an app in use does so about every 6 hours).
+
+- **To sign an app out,** tick it and press **Sign out selected**. It loses
+  access at once, and the others stay connected. The connectors in claude.ai,
+  Claude Desktop and Claude Mobile share one sign-in, so they sign out together.
+- **Lost a device?** Sign its apps out, then follow the **Lost a device?** help
+  on the page. A token or secret saved on the device still lets an app in until
+  you change it under **Environment** and save.
+- **To tell your own devices apart,** add an entry for each, such as
+  `alex-laptop`, the way
+  [Sharing a vault with several people](#sharing-a-vault-with-several-people)
+  adds a person, and sign in there with its secret. The list then shows that
+  name, and removing the entry signs out only that device.
+- **Not on the list:** an app that sends `MCP_AUTH_TOKEN` as a bearer token.
+  Only changing the token stops it.
+
+## Sharing a vault with several people
+
+Give each person their own secret for the consent page, so removing one person
+signs out only them. Every person has full access to the vault.
+
+- **To add a person,** type a name under **Add a person or device** on the
+  [Signed-in apps](#signed-in-apps) page and press **Create secret**. The page
+  shows the person's entry only this once. Paste it into a variable named
+  `MEMBER_SECRETS` under **Environment**, then follow the page's other steps.
+- **To remove a person,** delete their entry and save. Signing their apps out
+  isn't enough, because their secret still works.
+
+The remote guide's
+[section on sharing](../remote/#sharing-a-vault-with-several-people) says what
+to send each person and what their names do.
 
 ## Troubleshooting
 

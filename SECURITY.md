@@ -42,8 +42,9 @@ notes below describe what the maintainer uses.
   deployment adds a second check in front of it (see [Reference deployment](#reference-deployment-maintainers-iac--not-required-by-adopters))
 - **Express server** — handles MCP protocol messages, OAuth flows, the
   consent page, and the page where the owner signs apps out (see
-  [Sign-ins page](#sign-ins-page)). On the `:remote` image it also serves the `/setup` sign-in
-  page in setup mode (see [Setup mode](#setup-mode-remote-image))
+  [Sign-ins page](#sign-ins-page)). On the `:remote` image it also serves the
+  `/setup` sign-in page in setup mode (see
+  [Setup mode](#setup-mode-remote-image))
 - **Upload links** — off by default. With `UPLOAD_LINKS_ENABLED=true`,
   `PUT /upload` writes one file for whoever holds a one-time code the
   `vault_get_upload_link` tool handed a signed-in client (see
@@ -154,9 +155,8 @@ mechanism-level detail.
   so a copy of it holds no usable credential. It also holds the name
   of the member who approved each client, beside an HMAC of that member's
   secret, never the secret itself. With an `MCP_AUTH_TOKEN` of 32 characters
-  or more, each refresh token has a fingerprint of that token beside it. A
-  shorter token gets none, because a copy of the database could then be used
-  to test guesses.
+  or more, the database also holds a fingerprint of that token. A shorter one
+  is left out, because a copied database could be used to test guesses of it.
   Hidden-path blocking does not cover a database relocated into a
   _visible_ vault folder. There the file tools list, delete and move it like
   any other vault file, and `vault_read_file` refuses it only because a
@@ -264,15 +264,16 @@ The server, and the `:remote` image's setup mode, set these headers:
 
 - **Framing** — every response carries `X-Frame-Options: DENY` and
   `Content-Security-Policy: frame-ancestors 'none'`, so no other site can
-  frame the consent, sign-ins or setup pages. The server's 404 for a request no route
-  answers is Express's built-in page, which replaces that content policy
-  with its own; `X-Frame-Options` still applies there
+  frame the consent, sign-ins or setup pages. The server's 404 for a request
+  no route answers is Express's built-in page, which replaces that content
+  policy with its own; `X-Frame-Options` still applies there
 - **Content type and referrer** — every response carries
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`, and
   none carries `X-Powered-By`
 - **Caching** — every answer from `/authorize`, `/token`, `/register`,
   `/revoke`, the consent form's `/oauth/decide` and the sign-ins page, the
-  server's `/setup` page and every setup-mode response send `Cache-Control: no-store`
+  server's `/setup` page and every setup-mode response send
+  `Cache-Control: no-store`
 
 ### Data corruption prevention
 
@@ -526,8 +527,8 @@ client by its /56):
 
 ### Sign-ins page
 
-`/oauth/sign-ins` lists the signed-in apps, ends the sign-ins the owner picks, and
-makes a `name:secret` entry for `MEMBER_SECRETS`:
+`/oauth/sign-ins` lists the signed-in apps, ends the sign-ins the owner picks,
+and makes a `name:secret` entry for `MEMBER_SECRETS`:
 
 - **Opened by `MCP_AUTH_TOKEN` only** — compared in constant time. A member
   secret does not open it, and before the token it shows nothing about the server
@@ -536,7 +537,7 @@ makes a `name:secret` entry for `MEMBER_SECRETS`:
 - **Wrong tokens are limited** — to 5 per minute per client IP. An open page and
   a right token of 32 characters or more are never refused, so nobody who shares
   the owner's IP can keep the owner from signing out a stolen device
-- **Nothing is stored** — a new secret is shown once, never saved or logged
+- **A new secret is shown once** — the server neither saves nor logs it
 
 Signing an app out refuses its access and refresh tokens at once. By design it
 does not reach:
@@ -544,14 +545,13 @@ does not reach:
 - a tool call that is already running
 - an upload link handed out in the 3 minutes before (see
   [Upload links](#upload-links))
-- an approval given in the 10 minutes before that the app has not used yet,
-  which starts a new sign-in
+- an approval from the 10 minutes before, if the app has not used it yet. Using
+  it starts a new sign-in
 
 The list holds every sign-in whose refresh token still works. It does not show:
 
-- an access token whose sign-in can no longer renew, which stops within 6 hours.
-  One case is an app that first signed in on a server older than 1.7.0 and has
-  signed itself out
+- an access token whose sign-in can no longer renew. It stops working within 6
+  hours
 - an app that sends `MCP_AUTH_TOKEN` as its bearer token. It has no sign-in, and
   only changing the token stops it
 

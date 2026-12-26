@@ -955,8 +955,9 @@ sign-in pages are public. These optional measures add defense-in-depth:
   your laptop, verify SSH works through the Tailscale hostname, then close
   port 22 in your firewall.
 
-- **Give each device its own secret** — when you lose one,
-  [Signed-in apps](#signed-in-apps) then shows which apps to sign out.
+- **Give each device its own secret** — when you lose a device,
+  [Signed-in apps](#signed-in-apps) shows which apps to sign out, and removing
+  its entry signs out only that device.
 
 - **Add a second auth layer** — the reference [AWS deployment](../../DEPLOY.md)
   validates tokens once at the network edge (API Gateway + Lambda authorizer)
@@ -1064,7 +1065,7 @@ in (an app in use does so about every 6 hours).
   [Restart](#restart).
 - **To tell your own devices apart,** give each an entry in `MEMBER_SECRETS`,
   such as `alex-laptop`, and sign in there with its secret. The list then shows
-  that name.
+  that name, and removing the entry signs out only that device.
   [Sharing a vault with several people](#sharing-a-vault-with-several-people)
   has the steps.
 - **Not on the list:** an app that sends `MCP_AUTH_TOKEN` as a bearer token.
@@ -1083,7 +1084,8 @@ running server; see [`member`](../../cli/#member).
 **Set up with Docker Compose or `docker run`?**
 
 1. On the [Signed-in apps](#signed-in-apps) page, type a name under **Add a
-   person or device**. It shows an entry to paste, `alex:<secret>`, only once.
+   person or device** and press **Create secret**. The page shows the person's
+   entry, `alex:<secret>`, only this once.
 2. List everyone's entry on one line in your `.env`:
    `MEMBER_SECRETS=alex:<secret>,sam:<secret>`.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).

@@ -111,7 +111,9 @@ curl -sf http://localhost:8000/healthz
 ```
 
 Reconcile SST state so the next deploy uses the new instance — see
-"Reconciling SST state after a restore" below.
+"Reconciling SST state after a restore" below. Then check your clients'
+sign-ins, as [Auth implications after any restore](#auth-implications-after-any-restore)
+says.
 
 ### Scenario C — VM gone AND the auto-snapshot has aged out
 
@@ -236,14 +238,16 @@ downtime.
 
 ## Auth implications after any restore
 
-- **Existing JWTs (6h)** keep working until expiry — `/mcp` validation
-  is stateless HMAC signature checking. Clients hold these silently.
+- **Existing JWTs (6h)** keep working until they expire, unless you sign the
+  app out. Clients hold these silently.
 - **Refresh tokens** are in `oauth.db`. What happens next depends on the
   snapshot:
-  - Recent snapshot (Scenario B), `MCP_AUTH_TOKEN` unchanged: refresh tokens
-    carry over and clients silently get new JWTs on their next refresh. A
-    sign-in ended since the snapshot comes back too, so open
-    `/oauth/sign-ins` and sign it out again.
+  - Recent snapshot (Scenario B), `MCP_AUTH_TOKEN` unchanged: an app that has
+    not renewed its sign-in since the snapshot stays connected. One that has,
+    as an app in use does about every 6 hours, must sign in again when its
+    access JWT expires. A sign-in you ended since the snapshot comes back, so
+    sign it out again on the
+    [Signed-in apps page](./deploy/remote/README.md#signed-in-apps).
   - Snapshot from before refresh tokens were stored under their HMAC key:
     the first boot clears the raw rows and each client re-auths once — when
     its access JWT expires, within 6 hours.

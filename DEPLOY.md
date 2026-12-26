@@ -176,8 +176,9 @@ docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.clientIp == "203.0.11
 # All tool calls
 docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.message == "tool_call")'
 
-# Refused tokens, on /mcp, the consent page and the sign-ins page (a token the Lambda
-# authorizer refuses never reaches the container; its auth_failed lines are in CloudWatch, below)
+# Refused tokens, on /mcp, the consent page and the /oauth/sign-ins page (a token
+# the Lambda authorizer refuses never reaches the container; its auth_failed
+# lines are in CloudWatch, below)
 docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.message == "oauth_token_rejected" or .message == "oauth_consent_bad_token" or .message == "sign_ins_page_bad_token")'
 ```
 
@@ -484,7 +485,7 @@ ssh -i ~/.ssh/vault-cortex ubuntu@<lightsailIp> \
 
 ### Rotating `MCP_AUTH_TOKEN`
 
-Rotation ends every OAuth session. The gateway answers each connected client's old token with `403`, which clients don't treat as a sign-in prompt, so reconnect each client to send it back through the consent page. Clients that use the token directly need the new value. To sign out one app and keep the others connected, use the [sign-ins page](./deploy/remote/README.md#signed-in-apps) instead.
+Rotation ends every OAuth session. The gateway answers each connected client's old token with `403`, which clients don't treat as a sign-in prompt, so reconnect each client to send it back through the consent page. Clients that use the token directly need the new value. To sign out one app and keep the others connected, use the [Signed-in apps page](./deploy/remote/README.md#signed-in-apps) instead.
 
 The token must stay in sync across four places: the SST secret (`npm run sst -- secret set McpAuthToken`), the GitHub repo secret, `~/.config/vault-cortex/.env` (which `npm run lightsail:up` copies to the instance), and the instance `.env`. CI writes the instance `.env` from the GitHub secret on every deploy, so the laptop rotation procedure is:
 
