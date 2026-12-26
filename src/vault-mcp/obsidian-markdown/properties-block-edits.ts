@@ -87,7 +87,10 @@ const findContentEnd = (node: unknown): number | undefined => {
     const lastItem: unknown = node.items.at(-1)
     return findContentEnd(isPair(lastItem) ? (lastItem.value ?? lastItem.key) : lastItem)
   }
-  return isNode(node) ? node.range?.[1] : undefined
+
+  if (!isNode(node) || !node.range) return undefined
+  const [, valueEnd] = node.range
+  return valueEnd
 }
 
 /** A property's lines in the block, and where its colon is. */
@@ -166,12 +169,13 @@ const renameUpdateToNoteKey = (params: {
   const noteKey = findKey(currentData)
   const updateKey = findKey(updates)
 
-  if (!noteKey || !updateKey || Object.hasOwn(currentData, updateKey)) return updates
+  if (!noteKey || !updateKey) return updates
 
   const { [updateKey]: newValue, ...otherUpdates } = updates
-  const hasSecondSpelling = findKey(otherUpdates) !== undefined
+  const noteHasExactName = Object.hasOwn(currentData, updateKey)
+  const updatesHaveSecondSpelling = Boolean(findKey(otherUpdates))
 
-  if (hasSecondSpelling) return updates
+  if (noteHasExactName || updatesHaveSecondSpelling) return updates
   return { ...otherUpdates, [noteKey]: newValue }
 }
 
@@ -185,8 +189,8 @@ type PropertyChanges = ReadonlyMap<string, unknown>
  * comes back rounded) leaves its text alone.
  */
 const findPropertyChanges = (params: {
-  currentData: Readonly<Record<string, unknown>>
-  updates: Readonly<Record<string, unknown>>
+  currentData: Properties
+  updates: Properties
 }): PropertyChanges => {
   const { currentData, updates } = params
   const changedEntries = Object.entries(updates).filter(([name, value]) => {
@@ -231,6 +235,10 @@ const LEADING_COMMENT_LINES = /^(?:[ \t]*(?:#.*)?\n)+/
  *  of its own. */
 const BLANK_OR_COMMENT_INDENT = /^[ \t]+(?=#|$)/gm
 
+/** Matches a line break with text on the line after it, so an empty line and the
+ *  end of a text are left without an indent. */
+const LINE_BREAK_BEFORE_TEXT = /\n(?=.)/g
+
 /** Dumps one property, with every line after its first indented by `blockIndent`. */
 const dumpProperty = (params: {
   name: string
@@ -239,7 +247,8 @@ const dumpProperty = (params: {
   blockIndent: string
 }): string => {
   const { name, value, valueStyle, blockIndent } = params
-  return stringifyYaml({ [name]: value }, valueStyle).replaceAll(/\n(?=.)/g, `\n${blockIndent}`)
+  const dumpedProperty = stringifyYaml({ [name]: value }, valueStyle)
+  return dumpedProperty.replaceAll(LINE_BREAK_BEFORE_TEXT, `\n${blockIndent}`)
 }
 
 const buildRemovalEdit = (params: {
@@ -280,7 +289,7 @@ const buildReplacementEdit = (params: {
 const editPropertyLines = (params: {
   blockLines: string
   document: Document
-  currentData: Readonly<Record<string, unknown>>
+  currentData: Properties
   changes: PropertyChanges
   valueStyle: ValueStyle
 }): string | undefined => {
@@ -359,7 +368,7 @@ const splitJsonIntoLines = (map: YAMLMap, blockLines: string): string | undefine
 const findEditThatReadsBack = (params: {
   blockLines: string
   changes: PropertyChanges
-  mergedData: Readonly<Record<string, unknown>>
+  mergedData: Properties
 }): string | undefined => {
   const { blockLines, changes, mergedData } = params
 
@@ -450,7 +459,7 @@ const readDataWithAllDigits = (blockLines: string): Record<string, unknown> => {
  */
 export const mergePropertiesIntoBlock = (params: {
   textBeforeBody: string
-  updates: Readonly<Record<string, unknown>>
+  updates: Properties
 }): string => {
   const { textBeforeBody, updates } = params
 
@@ -464,34 +473,36 @@ export const mergePropertiesIntoBlock = (params: {
 
   if (noteReading.status !== "properties") throw noteReading.error
   const { data: currentData } = noteReading
-  const namedUpdates = ANY_CASE_KEY_FINDERS.reduce((renamedUpdates, findKey) => {
-    return renameUpdateToNoteKey({ currentData, updates: renamedUpdates, findKey })
+  const renamedUpdates = ANY_CASE_KEY_FINDERS.reduce((updatesSoFar, findKey) => {
+    return renameUpdateToNoteKey({ currentData, updates: updatesSoFar, findKey })
   }, updates)
-  const changes = findPropertyChanges({ currentData, updates: namedUpdates })
+  const changes = findPropertyChanges({ currentData, updates: renamedUpdates })
 
   if (changes.size === 0) return textBeforeBody
 
   // With that line break, a text that keeps its trailing blank lines (`|+`)
   // reads the same whether or not another property follows it, so the edited
   // block can be compared with this reading
-  const baselineReading = readPropertiesBlock(blockLines)
+  const fullBlockReading = readPropertiesBlock(blockLines)
 
-  if (baselineReading.status !== "properties") throw baselineReading.error
-  const { document } = baselineReading
+  if (fullBlockReading.status !== "properties") throw fullBlockReading.error
+  const { document } = fullBlockReading
   const map = isMap(document.contents) ? document.contents : undefined
-
-  for (const pair of map?.items ?? []) {
-    const name = findPropertyName(pair)
-    const isReplaced = name !== undefined && changes.has(name) && changes.get(name) !== null
-
-    if (isReplaced && isNode(pair.value)) assertNoExplicitTag(pair.value)
-  }
 
   const isRemoved = (pair: Pair): boolean => {
     const name = findPropertyName(pair)
     return name !== undefined && changes.get(name) === null
   }
-  const mergedData = mergeFrontmatter(baselineReading.data, Object.fromEntries(changes))
+  const isReplaced = (pair: Pair): boolean => {
+    const name = findPropertyName(pair)
+    return name !== undefined && changes.has(name) && changes.get(name) !== null
+  }
+
+  for (const pair of map?.items ?? []) {
+    if (isReplaced(pair) && isNode(pair.value)) assertNoExplicitTag(pair.value)
+  }
+
+  const mergedData = mergeFrontmatter(fullBlockReading.data, Object.fromEntries(changes))
   const linesToEdit = map?.flow ? splitJsonIntoLines(map, blockLines) : blockLines
   const editedLines =
     linesToEdit === undefined
@@ -502,8 +513,8 @@ export const mergePropertiesIntoBlock = (params: {
     // A removed property is not written again, so its own tag is no reason to
     // refuse. Removing it is also the repair that a refused tag asks for.
     if (map) map.items = map.items.filter((pair) => !isRemoved(pair))
-
     assertNoExplicitTag(document)
+
     return serializePropertiesBlock(
       mergeFrontmatter(readDataWithAllDigits(blockLines), Object.fromEntries(changes)),
     )
