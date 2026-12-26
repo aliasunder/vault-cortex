@@ -1055,10 +1055,8 @@ connect as [Connect your MCP client](#connect-your-mcp-client) says and paste
 the secret on the consent page.
 
 **Want to be able to sign out one lost device?** Give each of your own devices
-an entry too, such as `alex-laptop`, and sign in on it with that secret instead
-of your `MCP_AUTH_TOKEN`. Removing the entry then signs out only that device.
-This works for clients that sign in on the device itself, such as Claude Code.
-A claude.ai connector is one sign-in for every device on your Claude account.
+an entry too, such as `alex-laptop`, and sign in there with its secret. Removing
+the entry signs out only that device.
 
 What the names do and don't do:
 
