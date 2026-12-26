@@ -25,9 +25,10 @@ import { NoteNotFoundError, resolveVaultRelativePath, vaultFs } from "./vault-fi
 /** Thrown when the template's own text rules it out as the start of a note. */
 export class UnusableTemplateError extends Error {}
 
-/** As much as a client can write in one request. A short call that names a large
- *  template would otherwise write far more than that. */
-const MAX_NEW_NOTE_BYTES = 5 * 1024 * 1024
+/** The most a template and the note made from it may hold, which is as much as a
+ *  client can write in one request. Without a limit, a short call that names a
+ *  huge note would fill the server's memory and write far more than that. */
+const MAX_TEXT_BYTES = 5 * 1024 * 1024
 
 const TEMPLATER_ADVISORY =
   "The template's Templater commands (<% %>) were written as they are, because the server does not run them. Replace them in the new note."
@@ -193,6 +194,14 @@ const createNote = async (
     logger,
   )
 
+  // Before any other work on the text, because filling it in and reading its
+  // properties take many times its size in memory
+  if (Buffer.byteLength(templateText) > MAX_TEXT_BYTES) {
+    throw new UnusableTemplateError(
+      `template "${templatePath}" cannot start a note: it is over 5 MB`,
+    )
+  }
+
   // writeNote checks the joined text and would name the body for a character
   // that the template holds
   assertNoControlCharacters(templateText, `template "${templatePath}"`)
@@ -215,7 +224,7 @@ const createNote = async (
     body,
   })
 
-  if (Buffer.byteLength(noteText) > MAX_NEW_NOTE_BYTES) {
+  if (Buffer.byteLength(noteText) > MAX_TEXT_BYTES) {
     throw new UnusableTemplateError(
       `template "${templatePath}" cannot start a note: the new note would be over 5 MB`,
     )

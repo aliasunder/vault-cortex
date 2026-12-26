@@ -263,7 +263,7 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 - **Refused:**
   - an existing note, even with `overwrite`
   - a template whose filled-in properties block is not valid YAML, because the server could not read the new note's properties
-  - a template with over 1,000 placeholders, or one whose new note would be over 5 MB
+  - a template with over 1,000 placeholders, and a template or a new note over 5 MB
 
 `vault_delete_note`, `vault_delete_file`, `vault_move_note` and `vault_move_file` refuse paths under the protected folders (**Protected paths** under [Data Integrity](#data-integrity) states the set and its defaults). A `daily-notes.json` that exists but cannot be read or parsed refuses the delete or move, because the folder to protect is unknown. With `DAILY_NOTES_FOLDER` set, the guard does not read the file.
 
