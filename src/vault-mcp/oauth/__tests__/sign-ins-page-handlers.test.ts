@@ -522,6 +522,28 @@ describe("the limit on wrong tokens", () => {
     ])
   })
 
+  it("gives the server's own address wherever it shows the token field", async () => {
+    const { server, post } = await openPage()
+    const responses = [await server.send({ path: PAGE_PATH })]
+
+    for (const attempt of [1, 2, 3, 4, 5, 6]) {
+      responses.push(await post({ token: `wrong-${attempt}` }, { clientIp: VISITOR_IP }))
+    }
+
+    const answers = await Promise.all(
+      responses.map(async (response) => ({
+        status: response.status,
+        pageAddress: /data-page-address="([^"]+)"/.exec(await response.text())?.[1],
+      })),
+    )
+    expect(answers).toEqual(
+      [200, 403, 403, 403, 403, 403, 429].map((status) => ({
+        status,
+        pageAddress: "http://localhost:8000/oauth/sign-ins",
+      })),
+    )
+  })
+
   it("never keeps the owner out with a long token", async () => {
     const { server, post, pageId } = await openPage({ authToken: LONG_TOKEN })
     await useUpLimit(post)

@@ -71,9 +71,11 @@ const readForms = (html: string): Array<{ action: string | undefined; fields: st
 }
 
 /** Stands in for a page whose form carries the page's address. */
-const createPageDocument = () => {
+const createPageDocument = (pageAddress = PAGE_ADDRESS) => {
   return Object.assign(new EventTarget(), {
-    querySelector: () => ({ dataset: { pageAddress: PAGE_ADDRESS } }),
+    querySelector: (selector: string) => {
+      return selector === "form" ? { dataset: { pageAddress } } : null
+    },
     querySelectorAll: () => [],
   })
 }
@@ -335,6 +337,10 @@ describe("a pressed button", () => {
 
 describe("a reload", () => {
   it.each([
+    {
+      label: "a refusal",
+      html: renderSignInsTokenPage({ pageAddress: PAGE_ADDRESS, error: "Wrong token." }),
+    },
     { label: "the list", html: renderSignInsPage({ ...LIST, signIns: [] }) },
     {
       label: "the page with a new secret",
@@ -506,24 +512,31 @@ describe("the page before it is opened", () => {
   it.each([
     {
       label: "moves a visitor who came to another address over plain http",
+      pageAddress: PAGE_ADDRESS,
       visited: { isSecureContext: false, origin: "http://203.0.113.5:8000" },
       movesTo: [[PAGE_ADDRESS]],
     },
     {
       label: "stays at another address over https",
+      pageAddress: PAGE_ADDRESS,
       visited: { isSecureContext: true, origin: "https://other.example" },
       movesTo: [],
     },
     {
       label: "stays at its own address when that is plain http",
-      visited: { isSecureContext: false, origin: "https://vault.example" },
+      pageAddress: "http://localhost:8000/oauth/sign-ins",
+      visited: { isSecureContext: false, origin: "http://localhost:8000" },
       movesTo: [],
     },
-  ])("$label", ({ visited: { isSecureContext, origin }, movesTo }) => {
+  ])("$label", ({ pageAddress, visited: { isSecureContext, origin }, movesTo }) => {
     const replace = vi.fn()
     const location = { origin, pathname: "/oauth/sign-ins", replace }
 
-    runScripts(renderSignInsTokenPage({ pageAddress: PAGE_ADDRESS }), { isSecureContext, location })
+    runScripts(renderSignInsTokenPage({ pageAddress }), {
+      document: createPageDocument(pageAddress),
+      isSecureContext,
+      location,
+    })
 
     expect(replace.mock.calls).toEqual(movesTo)
   })

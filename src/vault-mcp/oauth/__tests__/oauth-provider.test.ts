@@ -4600,19 +4600,36 @@ describe("OAuth sign-ins", () => {
       const oauth = bootProvider(dbPath)
       const laptopNow = refreshSignIn(oauth, laptop)
       const phoneNow = refreshSignIn(oauth, phone)
+      const newSignIn = signIn(oauth, EARLIER_APP)
 
       oauth.revokeToken({ appId: EARLIER_APP.id, token: laptopNow.refreshToken })
       const laptopAccessWhilePhoneCanRenew = await accessTokenWorks(oauth, laptopNow.accessToken)
       oauth.revokeToken({ appId: EARLIER_APP.id, token: phoneNow.refreshToken })
 
       expect(laptopAccessWhilePhoneCanRenew).toBe(true)
-      expect(storedRefreshTokenKeys(db)).toEqual([])
+      expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(newSignIn.refreshToken)])
       await expect(oauth.verifyAccessToken(laptopNow.accessToken)).rejects.toStrictEqual(
         TOKEN_REVOKED,
       )
       await expect(oauth.verifyAccessToken(phoneNow.accessToken)).rejects.toStrictEqual(
         TOKEN_REVOKED,
       )
+      expect(await probeSignIn(oauth, newSignIn)).toEqual(WORKS)
+    })
+
+    it("keeps the last refresh token when the registration's cutoff cannot be written", async () => {
+      const { dbPath, db } = await setUpEarlierSignIns()
+      const oauth = bootProvider(dbPath)
+      oauth.revokeToken({ appId: EARLIER_APP.id, token: phone.refreshToken })
+      db.exec(`
+        CREATE TRIGGER block_cutoff BEFORE INSERT ON revoked_clients
+        BEGIN SELECT RAISE(ABORT, 'cutoff blocked'); END;
+      `)
+
+      expect(() => {
+        oauth.revokeToken({ appId: EARLIER_APP.id, token: laptop.refreshToken })
+      }).toThrow(new Database.SqliteError("cutoff blocked", "SQLITE_CONSTRAINT_TRIGGER"))
+      expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(laptop.refreshToken)])
     })
 
     it("signs nothing out when the refresh token shown was already used", async () => {

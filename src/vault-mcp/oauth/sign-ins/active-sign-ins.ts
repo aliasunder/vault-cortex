@@ -228,29 +228,33 @@ export const createActiveSignIns = ({
     })
   }
 
-  /** Ends a registration from an earlier version when none of its sign-ins can renew.
-   *  Call it after removing one of its refresh tokens.
+  /** Removes a refresh token of a registration from an earlier version, used or not,
+   *  and ends the registration when none of its sign-ins can renew.
    *  - While another sign-in can renew, the registration stays on the owner's list,
    *    and signing it out there refuses every access token issued for it.
    *  - With none left it is off the list, and an access token issued before would
-   *    work on for hours with nothing to end it. */
-  const endRegistrationThatCannotRenew = (registrationId: string): void => {
-    const canRenew = listRenewableSignIns().some(({ ownerId }) => ownerId === registrationId)
+   *    work on for hours with nothing to end it.
+   *  - One transaction, because a partial write would leave exactly that. */
+  const removeTokenOfRegistration = db.transaction(
+    ({ registrationId, storageKey }: { registrationId: string; storageKey: string }): void => {
+      refreshTokens.deleteToken(storageKey)
+      refreshTokens.deleteConsumedToken(storageKey)
+      const canRenew = listRenewableSignIns().some(({ ownerId }) => ownerId === registrationId)
 
-    if (!canRenew) purgeAndEndSignIns([registrationId])
-  }
+      if (!canRenew) purgeAndEndSignIns([registrationId])
+    },
+  )
 
   /** Ends a sign-in whose app asked to renew with a wider scope. Its refresh token
    *  is used up already, so the app has to sign in again, and its access token
    *  would otherwise work on for hours with nothing left to list or renew.
    *
    *  A registration from an earlier version may hold other sign-ins, which have to
-   *  stay connected. There only the record of the used token goes. With that
-   *  record, a retry would count as a replay and end them all. */
+   *  stay connected. There the record of the used token goes too, because with it a
+   *  retry would count as a replay and end them all. */
   const endRefusedSignIn = (signInId: string, storageKey: string): void => {
     if (signIns.findTokenOwner(signInId)?.mayHoldSeveralSignIns) {
-      refreshTokens.deleteConsumedToken(storageKey)
-      endRegistrationThatCannotRenew(signInId)
+      removeTokenOfRegistration({ registrationId: signInId, storageKey })
       return
     }
     purgeAndEndSignIns([signInId])
@@ -455,11 +459,13 @@ export const createActiveSignIns = ({
       return presented
     }
 
-    // The registration's other sign-ins have to stay connected, so a live token
-    // ends by itself. A consumed one doesn't say which of them it came from.
+    // The registration's other sign-ins have to stay connected, so only the live
+    // token shown is removed. A consumed one doesn't say which of them it came from.
     if (presented.type === "consumed_refresh_token") return { type: "unknown" }
-    refreshTokens.deleteToken(presented.storageKey)
-    endRegistrationThatCannotRenew(presented.signInId)
+    removeTokenOfRegistration({
+      registrationId: presented.signInId,
+      storageKey: presented.storageKey,
+    })
     return presented
   }
 

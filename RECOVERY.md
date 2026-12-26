@@ -239,7 +239,9 @@ downtime.
 ## Auth implications after any restore
 
 - **Existing JWTs (6h)** keep working until they expire, unless you sign the
-  app out. Clients hold these silently.
+  app out. Clients hold these silently. An app that signed in after the
+  snapshot is not on the Signed-in apps page, so only a new `MCP_AUTH_TOKEN`
+  stops its JWT sooner.
 - **Sign-ins you ended since the snapshot** come back. Sign them out again on
   the [Signed-in apps page](./deploy/remote/README.md#signed-in-apps).
 - **Refresh tokens** are in `oauth.db`. What happens next depends on the
