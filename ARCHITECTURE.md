@@ -1551,13 +1551,10 @@ Docker hardening, and durability seatbelts above.
     notes and Canvas files for backlinks the search index missed, because
     the index can lag a recent write and leaves out links inside Templater
     expressions. New linking files join the lock set and the scan repeats;
-    a set still growing after 3 retries (`MAX_BACKLINK_VERIFY_RETRIES`)
-    aborts the move with nothing written.
-    The scan reads what it can: a file it cannot read, or a Canvas whose
-    JSON does not parse, is skipped with a warning and aborts the move only
-    when the index lists it as a backlink or as holding a link the move would
-    redirect, and a note whose properties block is not valid YAML is scanned
-    for its body links.
+    a set that keeps growing aborts the move with nothing written. A file
+    the scan cannot read or parse is skipped with a warning, and aborts the
+    move only when the index lists it as a backlink or as holding a link the
+    move would redirect.
   - **Nothing is written until everything is computed.** The move reads
     every affected file and computes every rewrite first, so a failed read
     mutates no file.
