@@ -326,8 +326,12 @@ export const getDailyNotePath = async (
 
 /** The title Obsidian gives a daily note made from the daily template: the
  *  note's path below the daily notes folder, so a format with folders keeps
- *  them ("2026/05/2026-05-13"). Null for any other note or template. Both
- *  paths are canonical, as resolveVaultRelativePath returns them. */
+ *  them ("2026/05/2026-05-13").
+ *  - Null when the template is not the daily one, or the note is outside the
+ *    daily notes folder. The note's name is not checked, so with that folder at
+ *    the vault root, every note made from the daily template counts.
+ *  - Both paths end in ".md" and are canonical, as resolveVaultRelativePath
+ *    returns them. */
 export const findDailyNoteTitle = async (
   params: {
     vaultPath: string
@@ -384,8 +388,8 @@ export const getDailyNote = async (
     if (!(error instanceof NoteNotFoundError)) throw error
 
     logger.info("daily note not found", { path })
-    // The DAILY_NOTES_* settings have none for the template, so the file is
-    // read for it even when both are set.
+    // No DAILY_NOTES_* setting names a template, so the file is read for it even
+    // when DAILY_NOTES_FOLDER and DAILY_NOTES_FORMAT are both set.
     const { templatePath } = await readDailyNotesFileOrFallback(params.vaultPath, logger)
     return {
       path,

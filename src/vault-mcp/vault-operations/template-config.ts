@@ -17,7 +17,8 @@ type TemplateSettings = {
   timeFormat: string
 }
 
-/** Obsidian's own formats. Daily notes always use these two. */
+/** Obsidian's default formats for `{{date}}` and `{{time}}`. A note made from
+ *  the daily template always uses them, whatever templates.json sets. */
 export const DEFAULT_TEMPLATE_FORMATS = { dateFormat: "YYYY-MM-DD", timeFormat: "HH:mm" } as const
 
 const DEFAULT_SETTINGS: TemplateSettings = { folder: "", ...DEFAULT_TEMPLATE_FORMATS }

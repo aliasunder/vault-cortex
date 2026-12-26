@@ -544,7 +544,7 @@ When to use: Creating a new note, or replacing a whole note's body.${writeNoteAl
 Behavior:
 - Properties merge with any existing properties when overwriting (new keys added, matching keys overwritten, keys set to null removed, unmentioned keys preserved); overwriting without properties keeps the properties block.
 - A new note leaves out keys set to null.
-- With template, the new note is that note's text with Obsidian's {{title}}, {{date}} and {{time}} filled in (now, in the server's timezone), properties merged in and body below. Templater commands (<% %>) stay as written.${describeAuthorPropertyBehavior(config)}
+- With template, the new note is the template's text with Obsidian's {{title}}, {{date}} and {{time}} filled in (now, in the server's timezone), properties merged in and body below. Templater commands (<% %>) stay as written.${describeAuthorPropertyBehavior(config)}
 
 Errors:
 - note already exists — set overwrite: true to replace it; with template, add to the existing note instead
@@ -611,7 +611,8 @@ Returns: "Wrote <path>".`,
             windowsBindMount: config.windowsBindMount,
           }
 
-          // overwrite stays out: a template only starts a new note
+          // overwrite is ignored on purpose: a template only starts a new note, so
+          // createNote refuses an existing one
           if (template) {
             return noteTemplates.createNote(
               { ...writeParams, template, dailyNotesEnvSettings },

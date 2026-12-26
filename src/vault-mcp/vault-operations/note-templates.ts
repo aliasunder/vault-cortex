@@ -23,11 +23,15 @@ import type { DailyNotesEnvSettings } from "./daily-notes.js"
 import { DEFAULT_TEMPLATE_FORMATS, readTemplateConfig } from "./template-config.js"
 import { NoteNotFoundError, resolveVaultRelativePath, vaultFs } from "./vault-filesystem.js"
 
+/** Thrown when the template's own text rules it out as the start of a note. */
+export class UnusableTemplateError extends Error {}
+
 const TEMPLATER_ADVISORY =
   "The template's Templater commands (<% %>) were written as they are, because the server does not run them. Replace them in the new note."
 
 /** Reads the template note. When it does not exist, the error names the
- *  vault's template folder, which no tool can look up. */
+ *  vault's template folder, because the caller cannot read that setting: every
+ *  read refuses `.obsidian/`. */
 const readTemplate = async (
   params: { vaultPath: string; templatePath: string; templateFolder: string },
   logger: Logger,
@@ -45,8 +49,8 @@ const readTemplate = async (
 }
 
 /** The placeholder values for the new note. A daily note made from the daily
- *  template takes its title and formats from Obsidian's Daily notes plugin,
- *  which ignores the Templates plugin's formats. */
+ *  template gets the title findDailyNoteTitle builds and Obsidian's default
+ *  formats, because the Daily notes plugin ignores the Templates plugin's. */
 const resolveTemplateValues = async (
   params: {
     vaultPath: string
@@ -84,8 +88,8 @@ const resolveTemplateValues = async (
 }
 
 /** Puts the properties into the filled-in template's own block, and the body
- *  below its text. With no properties to add, the template's text keeps its
- *  bytes. Throws when the note would open with a block the server cannot keep. */
+ *  below its text. With no properties to add, the text stays as written, apart
+ *  from a line break added at its end when it has none. Throws when the note would open with a block the server cannot keep. */
 const composeNoteText = (params: {
   templateText: string
   properties: Record<string, unknown>
@@ -97,8 +101,13 @@ const composeNoteText = (params: {
   const textWithBody = `${templateText}${separator}${body}`
 
   if (Object.keys(properties).length === 0) {
+    // writeNote refuses such a block too, but only after it has created the
+    // note's folders, and its error does not name the template.
     return joinNoteKeepingBlock({ textBeforeBody: "", body: textWithBody })
   }
+
+  // Split after the join, because the body can complete a properties block:
+  // when the template is empty, or opens with a --- line that nothing closes.
   const note = splitNoteKeepingBlock(textWithBody)
   return joinNoteKeepingBlock({
     textBeforeBody: mergePropertiesIntoBlock({
@@ -127,17 +136,17 @@ const composeNoteFromTemplate = (params: {
       body,
     })
   } catch (error) {
-    // The tool layer's remedies for the two block errors repair the note that
-    // holds the block, which here is the user's template, so the error is
-    // replaced.
+    // For the two block errors, the tool layer adds steps that repair the note
+    // holding the block (describeToolErrorRemedy). Here that note is the user's
+    // template, so an error with its own remedy replaces them.
     const isTemplateError =
       error instanceof UnsupportedPropertiesBlockError ||
       error instanceof UnkeepableOpeningBlockError ||
       error instanceof TooManyPlaceholdersError
 
     if (!isTemplateError) throw error
-    throw new Error(
-      `template "${templatePath}" cannot start a note: ${error.message}. Write the note with body and properties instead, and leave the template as it is.`,
+    throw new UnusableTemplateError(
+      `template "${templatePath}" cannot start a note: ${error.message}`,
       { cause: error },
     )
   }
@@ -146,7 +155,8 @@ const composeNoteFromTemplate = (params: {
 /** Creates a note from a template note, its placeholders filled in.
  *  - An existing note is always refused.
  *  - A caller's property wins over a new-note default, which wins over the
- *    template's. Null leaves a property out.
+ *    template's. Null leaves a property out, even one the template
+ *    sets.
  *  - `advisories` adds a sentence about Templater commands to the ones a
  *    write gives. */
 const createNote = async (

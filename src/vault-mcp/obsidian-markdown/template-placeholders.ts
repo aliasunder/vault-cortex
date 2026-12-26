@@ -43,7 +43,7 @@ export const expandTemplatePlaceholders = (
   const placeholderCount = templateText.match(PLACEHOLDER_RE)?.length ?? 0
 
   if (placeholderCount > MAX_PLACEHOLDERS) {
-    throw new TooManyPlaceholdersError(`it holds more than ${MAX_PLACEHOLDERS} placeholders`)
+    throw new TooManyPlaceholdersError(`more than ${MAX_PLACEHOLDERS} placeholders`)
   }
 
   const expandPlaceholder = (

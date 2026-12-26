@@ -47,7 +47,9 @@ const findFileNameFormat = (momentFormat: string): string => {
 /** Whether the format's tokens fix one calendar day: a year, plus a month and a
  *  day of the month, or a day of the year. Moment fills a missing unit from
  *  today's date, so a format without one would match names such as "07" or
- *  "1984" that are not dates. */
+ *  "1984" that are not dates. A localized token such as
+ *  `ll` is not counted, so a link to a day not yet written in such a format
+ *  counts as broken. */
 const namesCompleteDate = (momentFormat: string): boolean => {
   // "|" is no Moment token, so tokens on either side of a literal stay apart
   const formatOutsideLiterals = momentFormat.replace(MOMENT_ESCAPE_RE, "|")

@@ -114,7 +114,7 @@ describe("expandTemplatePlaceholders", () => {
       "New note".repeat(1_000),
     )
     expect(() => expandTemplatePlaceholders("{{title}}".repeat(1_001), VALUES)).toThrow(
-      new TooManyPlaceholdersError("it holds more than 1000 placeholders"),
+      new TooManyPlaceholdersError("more than 1000 placeholders"),
     )
   })
 

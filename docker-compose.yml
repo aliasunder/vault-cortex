@@ -33,7 +33,7 @@ services:
       SYNC_EXCLUDED_FOLDERS: ${SYNC_EXCLUDED_FOLDERS:-}
       SYNC_FILE_TYPES: ${SYNC_FILE_TYPES:-}
       # Obsidian config-category sync (default: core and community plugin data,
-      # including daily-note settings and the Tasks plugin format, plus app for
+      # including daily-note and template settings and the Tasks plugin format, plus app for
       # the new-note location). "none" disables; the category values are listed
       # in .env.example.
       SYNC_CONFIGS: ${SYNC_CONFIGS:-core-plugin-data,community-plugin-data,app}

@@ -289,11 +289,7 @@ describe("noteTemplates.createNote", () => {
             template: "Templates/Daily.md",
             properties,
           }),
-        ).rejects.toThrow(
-          new Error(
-            `template "Templates/Daily.md" cannot start a note: ${reason}. Write the note with body and properties instead, and leave the template as it is.`,
-          ),
-        )
+        ).rejects.toThrow(new Error(`template "Templates/Daily.md" cannot start a note: ${reason}`))
         expect(await readdir(vaultPath)).toEqual(["Templates"])
       },
     )
@@ -329,9 +325,7 @@ describe("noteTemplates.createNote", () => {
       await expect(
         createNote({ vaultPath, path: "New.md", template: "Templates/Huge.md" }),
       ).rejects.toThrow(
-        new Error(
-          'template "Templates/Huge.md" cannot start a note: it holds more than 1000 placeholders. Write the note with body and properties instead, and leave the template as it is.',
-        ),
+        new Error('template "Templates/Huge.md" cannot start a note: more than 1000 placeholders'),
       )
       expect(await readdir(vaultPath)).toEqual(["Templates"])
     })
