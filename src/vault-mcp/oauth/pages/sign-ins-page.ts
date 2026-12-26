@@ -11,7 +11,6 @@ import { ACCESS_TOKEN_TTL_S } from "../sign-ins/access-tokens.js"
 import type { ListedSignIn } from "../sign-ins/active-sign-ins.js"
 import { appNameToDisplayName } from "../utils/app-display-name.js"
 import { PRESSED_BUTTON_SCRIPT } from "../utils/pressed-button-script.js"
-import { renderSignInProblemPage } from "./sign-in-problem-page.js"
 
 /** Where the page is, and where every form on it posts to. */
 export const SIGN_INS_PAGE_PATH = "/oauth/sign-ins"
@@ -99,7 +98,7 @@ const OWN_ADDRESS_SCRIPT = `
   }
 `
 
-/** The page before MCP_AUTH_TOKEN opens it. It says nothing about this deployment.
+/** The page before MCP_AUTH_TOKEN opens it. It says nothing about who is signed in.
  *  The server knows its form by the missing page ID. */
 export const renderSignInsTokenPage = ({
   pageAddress,
@@ -125,10 +124,8 @@ ${renderMessage(error ? { tone: "problem", text: error } : undefined)}
  *  host name. The server would refuse a form sent from there. */
 export const renderWrongAddressPage = (pageAddress: string): string => {
   const safeAddress = escapeHtml(pageAddress)
-  return renderSignInProblemPage({
-    title: "Open this page at its own address",
-    bodyHtml: `<p>This server answers this page only at <a href="${safeAddress}" style="color:#a5b4fc">${safeAddress}</a>, on the computer it runs on.</p>`,
-  })
+  return renderShell(`<h1>Open this page at its own address</h1>
+<p>This server answers this page only at <a href="${safeAddress}">${safeAddress}</a>, on the computer it runs on.</p>`)
 }
 
 /** The name to show for an app whose own name is missing or has no visible

@@ -34,6 +34,7 @@ type SignInsPageHandlers = {
   showTokenForm: RequestHandler
   answerForm: RequestHandler
   isExemptFromWrongTokenLimit: (req: Request) => boolean
+  tooManyWrongTokensPage: string
 }
 
 export const createSignInsPageHandlers = ({
@@ -209,5 +210,10 @@ export const createSignInsPageHandlers = ({
     return isRightToken(token) && !oauthProvider.serverTokenIsGuessable
   }
 
-  return { showTokenForm, answerForm, isExemptFromWrongTokenLimit }
+  const tooManyWrongTokensPage = renderSignInsTokenPage({
+    pageAddress,
+    error: "Too many wrong tokens. Wait a minute, then try again.",
+  })
+
+  return { showTokenForm, answerForm, isExemptFromWrongTokenLimit, tooManyWrongTokensPage }
 }

@@ -13,7 +13,7 @@ import { createConsentDecisionHandler } from "./consent-decision-handler.js"
 import { createOAuthErrorHandler } from "./middleware/oauth-error-handler.js"
 import { createDiscoveryDocuments, createDiscoveryRoute } from "./discovery-routes.js"
 import type { OAuthProvider } from "./oauth-provider.js"
-import { renderSignInsTokenPage, SIGN_INS_PAGE_PATH } from "./pages/sign-ins-page.js"
+import { SIGN_INS_PAGE_PATH } from "./pages/sign-ins-page.js"
 import { createRegisterHandler } from "./register-handler.js"
 import { createSignInsPageHandlers } from "./sign-ins-page-handlers.js"
 import { createRevokeHandler, createTokenHandler } from "./token-handlers.js"
@@ -279,10 +279,7 @@ export const createOAuthRoutes = ({
     ...oauthRateLimitOptions,
     skip: signInsPage.isExemptFromWrongTokenLimit,
     skipSuccessfulRequests: true,
-    message: renderSignInsTokenPage({
-      pageAddress: new URL(SIGN_INS_PAGE_PATH, serverUrl).href,
-      error: "Too many wrong tokens. Wait a minute, then try again.",
-    }),
+    message: signInsPage.tooManyWrongTokensPage,
   })
 
   router.use(SIGN_INS_PAGE_PATH, forbidCaching)
