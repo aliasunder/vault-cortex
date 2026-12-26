@@ -38,12 +38,12 @@ breaking:
 - A new refusal of a call that can destroy a note or file the call does not
   name, such as creating `findings.md` beside `Findings.md`, which lets Obsidian
   Sync replace one note's text with the other's
-- A new refusal of an update that names only one of two spellings of a property
-  the note holds twice, such as `tags` on a note with `Tags` and `tags`, because
-  the server can't tell which one the call means
 - A new refusal to give a note, file or folder a name that holds a control
   character, or a name that Obsidian refuses on every platform, such as one
   holding `:`
+- A new refusal of a property update on a note that spells that property in more
+  than one way, such as `tags` on a note with `Tags` and `tags`, when the server
+  can't tell which one the call means
 - A change to anything listed under "Not covered" below
 
 ## Covered
