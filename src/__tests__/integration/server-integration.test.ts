@@ -3283,7 +3283,7 @@ describe("PROXY_MAX_BODY_BYTES with upload links on", () => {
 
 // ── Boot rejection ───────────────────────────────────────────
 
-describe("DAILY_NOTES_FORMAT with unsupported token", () => {
+describe("DAILY_NOTES_FORMAT with an ordinal day", () => {
   let client: Client
   let cleanup: (() => Promise<void>) | undefined
 
@@ -3304,19 +3304,18 @@ describe("DAILY_NOTES_FORMAT with unsupported token", () => {
     }
   })
 
-  it("server starts despite unsupported token in format", async () => {
-    const names = await toolNames(client)
-    expect(names).toContain("vault_get_daily_note")
-  })
-
-  it("vault_get_daily_note returns a tool error for unsupported Do token", async () => {
+  it("vault_get_daily_note finds the path Obsidian gives the day", async () => {
     const result = await callTool({
       client,
       name: "vault_get_daily_note",
       args: { date: "2026-01-15" },
     })
-    expect(result.isError).toBe(true)
-    expect(textContent(result)).toContain("unsupported token(s): Do")
+    expect(result.isError).toBeFalsy()
+    expect(JSON.parse(textContent(result))).toEqual({
+      path: "Daily Notes/January 15th, 2026.md",
+      content: null,
+      exists: false,
+    })
   })
 })
 

@@ -843,23 +843,12 @@ settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`,
 date format tokens, such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in
 `.env`; a set value wins over `daily-notes.json`.
 
-`vault_get_daily_note` returns an error when the date format uses one of the
-unsupported tokens below. Change the format in Obsidian to one without them. If
-you set `DAILY_NOTES_FORMAT`, change it to match.
-
-- Ordinals: `Do`, `Mo`, `DDDo`, `wo`
-- Two-letter weekday names and weekday numbers: `dd`, `d`, `e`
-- Weeks and week years: `w`/`ww`, `gg`/`gggg`, `GG`/`GGGG`
-- Quarter: `Q`
-- Hours from 1 to 24: `k`/`kk`
-- Time zone offset: `Z`/`ZZ`
-- Localized formats: `L`–`LLLL`, `LT`, `LTS`
-
-The server knows month and weekday names (`MMMM`, `MMM`, `dddd`, `ddd`) in
-English only, so it can't find daily notes whose names Obsidian wrote in another
-language. If your Obsidian runs in another language, change the format in
-Obsidian to one made of numbers, such as `YYYY-MM-DD`. If you set
-`DAILY_NOTES_FORMAT`, change it to match.
+The server writes dates as Obsidian does in English: month and weekday names
+(`MMMM`, `dddd`), and weeks that start on Sunday (`ww`, `gggg`). If your
+Obsidian runs in another language and your format uses either, the server can't
+find your daily notes. Change the format in Obsidian to one made of the year,
+month and day numbers, such as `YYYY-MM-DD`. If you set `DAILY_NOTES_FORMAT`,
+change it to match.
 
 ## Configuration
 

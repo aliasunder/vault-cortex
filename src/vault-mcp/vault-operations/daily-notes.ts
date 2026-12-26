@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { DateTime } from "luxon"
 import type { Logger } from "../../logger.js"
 import { vaultFs } from "./vault-filesystem.js"
-import { momentToLuxonFormat, findUnsupportedTokens } from "../obsidian-markdown/moment-format.js"
+import { formatObsidianDate } from "../obsidian-markdown/moment-format.js"
 import { normalizeFolderSetting } from "../obsidian-markdown/vault-paths.js"
 import { describeError } from "../../utils/describe-error.js"
 import { isMissingPathError, readFileOrNull } from "../../utils/fs.js"
@@ -286,16 +286,6 @@ export const getDailyNotePath = async (
       ? settings.config
       : await readDailyNotesConfig({ vaultPath, envSettings: settings?.envSettings }, logger)
 
-  const unsupportedTokens = findUnsupportedTokens(config.format)
-
-  if (unsupportedTokens.length > 0) {
-    throw new Error(
-      `daily note format contains unsupported token(s): ${unsupportedTokens.join(", ")} — the server cannot reproduce the filenames Obsidian creates with these tokens; change the format in Obsidian or set DAILY_NOTES_FORMAT to a supported format`,
-    )
-  }
-
-  const luxonFormat = momentToLuxonFormat(config.format)
-
   if (date && !STRICT_ISO_DATE_RE.test(date)) {
     throw new Error(`invalid date "${date}" — use YYYY-MM-DD format (e.g. "2026-05-13")`)
   }
@@ -311,7 +301,7 @@ export const getDailyNotePath = async (
 
   // Obsidian trims the formatted date before building the path, so a format
   // with a space at either end still names "2026-05-13.md".
-  const filename = dateTime.toFormat(luxonFormat).trim()
+  const filename = formatObsidianDate(dateTime, config.format).trim()
 
   return config.folder ? `${config.folder}/${filename}.md` : `${filename}.md`
 }

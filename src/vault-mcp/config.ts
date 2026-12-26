@@ -6,7 +6,7 @@
 import { z } from "zod"
 import envVar from "env-var"
 import { DateTime } from "luxon"
-import { momentToLuxonFormat, findUnsupportedTokens } from "./obsidian-markdown/moment-format.js"
+import { formatObsidianDate } from "./obsidian-markdown/moment-format.js"
 import {
   toForwardSlashes,
   toCanonicalVaultPath,
@@ -83,10 +83,9 @@ const parseVaultFolderList = (raw: string): string[] => {
 
 /** Validates a DAILY_NOTES_FORMAT value by probe-rendering a fixed date.
  *  Structural checks only — structurally unsafe results (traversal,
- *  leading/trailing slashes, empty) are rejected. Warns when the format contains
- *  unsupported tokens. Returns the raw moment string unchanged. */
+ *  leading/trailing slashes, empty) are rejected. Returns the format unchanged. */
 const validateDailyNotesFormat = (momentFormat: string): string => {
-  const renderedProbe = DateTime.fromISO("2026-01-31").toFormat(momentToLuxonFormat(momentFormat))
+  const renderedProbe = formatObsidianDate(DateTime.fromISO("2026-01-31"), momentFormat)
 
   if (!renderedProbe.trim()) {
     throw new Error(`env-var: "DAILY_NOTES_FORMAT" renders to an empty filename`)
@@ -101,13 +100,6 @@ const validateDailyNotesFormat = (momentFormat: string): string => {
     throw new Error(`env-var: "DAILY_NOTES_FORMAT" must not end with a path separator`)
   }
 
-  const unsupportedTokens = findUnsupportedTokens(momentFormat)
-
-  if (unsupportedTokens.length > 0) {
-    logger.warn(
-      `DAILY_NOTES_FORMAT contains unsupported token(s): ${unsupportedTokens.join(", ")} — daily note lookups will fail; vault_get_daily_note will return an error until the format is changed`,
-    )
-  }
   return momentFormat
 }
 

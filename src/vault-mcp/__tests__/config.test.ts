@@ -292,26 +292,12 @@ describe("loadConfig", () => {
       )
     })
 
-    it("accepts a Do format and warns about unsupported token", () => {
+    it("accepts a format with ordinal and week tokens without a warning", () => {
       const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
       onTestFinished(() => warnSpy.mockRestore())
-      const config = loadConfig({ DAILY_NOTES_FORMAT: "MMMM Do, YYYY" })
-      expect(config.dailyNotesFormat).toBe("MMMM Do, YYYY")
-      expect(warnSpy).toHaveBeenCalledTimes(1)
-      expect(warnSpy).toHaveBeenCalledWith(
-        "DAILY_NOTES_FORMAT contains unsupported token(s): Do — daily note lookups will fail; vault_get_daily_note will return an error until the format is changed",
-      )
-    })
-
-    it("accepts a dd format and warns about unsupported token", () => {
-      const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
-      onTestFinished(() => warnSpy.mockRestore())
-      const config = loadConfig({ DAILY_NOTES_FORMAT: "YYYY-MM-DD dd" })
-      expect(config.dailyNotesFormat).toBe("YYYY-MM-DD dd")
-      expect(warnSpy).toHaveBeenCalledTimes(1)
-      expect(warnSpy).toHaveBeenCalledWith(
-        "DAILY_NOTES_FORMAT contains unsupported token(s): dd — daily note lookups will fail; vault_get_daily_note will return an error until the format is changed",
-      )
+      const config = loadConfig({ DAILY_NOTES_FORMAT: "gggg/[W]ww/MMMM Do, YYYY" })
+      expect(config.dailyNotesFormat).toBe("gggg/[W]ww/MMMM Do, YYYY")
+      expect(warnSpy).not.toHaveBeenCalled()
     })
   })
 

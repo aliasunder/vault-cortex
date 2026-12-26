@@ -519,7 +519,9 @@ The rest are the author's responsibility at write time.
   export style is under "Module layering" above.
 - Luxon `DateTime` over the native `Date` API (`DateTime.now()`,
   `.toISO()`, `.toISODate()`, `.toUnixInteger()`); no manual millisecond
-  arithmetic or `setDate()` mutation.
+  arithmetic or `setDate()` mutation. A date in a format the user set in
+  Obsidian goes through `formatObsidianDate` (`moment-format.ts`), the one
+  module that imports `moment`.
 - Standalone scripts are TypeScript (`.ts`, tsx-compatible), never
   `.mjs`/`.js`; `scripts/` meets the same bar as `src/`.
 - Default-on features get an explicit sentinel off switch

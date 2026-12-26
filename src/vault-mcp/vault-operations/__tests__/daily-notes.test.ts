@@ -682,42 +682,16 @@ describe("getDailyNotePath", () => {
     )
   })
 
-  it("rejects a format containing unsupported tokens (Do)", async () => {
+  it.each([
+    { format: "MMMM Do, YYYY", expected: "Journal/May 13th, 2026.md" },
+    { format: "YYYY-MM-DD dd", expected: "Journal/2026-05-13 We.md" },
+    { format: "gggg/[W]ww/YYYY-MM-DD", expected: "Journal/2026/W20/2026-05-13.md" },
+  ])("builds the path of the format $format", async ({ format, expected }) => {
     const vaultDir = await createVault()
-    await writeDailyNotesConfig(vaultDir, { folder: "Journal", format: "MMMM Do, YYYY" })
+    await writeDailyNotesConfig(vaultDir, { folder: "Journal", format })
 
-    await expect(
-      getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger),
-    ).rejects.toThrow(
-      new Error(
-        "daily note format contains unsupported token(s): Do — the server cannot reproduce the filenames Obsidian creates with these tokens; change the format in Obsidian or set DAILY_NOTES_FORMAT to a supported format",
-      ),
-    )
-  })
-
-  it("rejects a format containing unsupported tokens (dd)", async () => {
-    const vaultDir = await createVault()
-    await writeDailyNotesConfig(vaultDir, { folder: "Journal", format: "YYYY-MM-DD dd" })
-
-    await expect(
-      getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger),
-    ).rejects.toThrow(
-      new Error(
-        "daily note format contains unsupported token(s): dd — the server cannot reproduce the filenames Obsidian creates with these tokens; change the format in Obsidian or set DAILY_NOTES_FORMAT to a supported format",
-      ),
-    )
-  })
-
-  it("rejects a format with week tokens in its folder part (gggg, ww)", async () => {
-    const vaultDir = await createVault()
-    await writeDailyNotesConfig(vaultDir, { folder: "Journal", format: "gggg/[W]ww/YYYY-MM-DD" })
-
-    await expect(
-      getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger),
-    ).rejects.toThrow(
-      new Error(
-        "daily note format contains unsupported token(s): ww, gggg — the server cannot reproduce the filenames Obsidian creates with these tokens; change the format in Obsidian or set DAILY_NOTES_FORMAT to a supported format",
-      ),
+    expect(await getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger)).toBe(
+      expected,
     )
   })
 
