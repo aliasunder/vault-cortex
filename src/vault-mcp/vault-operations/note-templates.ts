@@ -53,7 +53,8 @@ const readTemplate = async (
 
 /** The placeholder values for the new note. A daily note made from the daily
  *  template gets the title findDailyNoteTitle builds and Obsidian's default
- *  formats, because the Daily notes plugin ignores the Templates plugin's. */
+ *  formats, because the Daily notes plugin ignores the Templates plugin's.
+ *  `{{date}}` is today in a daily note for any day, as Obsidian writes it. */
 const resolveTemplateValues = async (
   params: {
     vaultPath: string

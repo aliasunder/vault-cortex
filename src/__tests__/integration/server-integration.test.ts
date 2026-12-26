@@ -3656,7 +3656,7 @@ const SWEEP_LOG_MARKER = '"message":"trash retention sweep complete"'
 // ── Notes from the vault's templates ─────────────────────────
 
 describe("notes from the vault's templates", () => {
-  it("creates today's daily note from the template the daily-note tool names", async () => {
+  it("creates a day's daily note from the template the daily-note tool names", async () => {
     const server = await startServer(await freePort())
     onTestFinished(() => server.cleanup())
     const client = await createTestClient(server.port)
