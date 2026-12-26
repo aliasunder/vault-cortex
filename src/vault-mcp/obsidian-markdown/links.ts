@@ -100,8 +100,8 @@ const stripEscapedPipe = (target: string): string => target.replace(/\\$/, "")
 
 /** Trims a wikilink's target and drops a table-pipe escape, then trims the
  *  space before that escape too, as Obsidian stores `[[Note \|Alias]]` as `Note`. */
-const readStoredWikilinkTarget = (rawTarget: string): string => {
-  return stripEscapedPipe(rawTarget.trim()).trimEnd()
+const readStoredWikilinkTarget = (writtenTarget: string): string => {
+  return stripEscapedPipe(writtenTarget.trim()).trimEnd()
 }
 
 // ── Types ───────────────────────────────────────────────────────
@@ -1244,12 +1244,12 @@ const splitWikilink = (linkText: string): WikilinkParts | null => {
   const aliasIndex = afterTarget.indexOf("|")
   const heading = aliasIndex === -1 ? afterTarget : afterTarget.slice(0, aliasIndex)
   const alias = afterTarget.slice(heading.length)
-  const rawTarget = linkText.slice(targetStart, targetEnd)
-  const trimmedTarget = rawTarget.trimEnd()
+  const writtenTarget = linkText.slice(targetStart, targetEnd)
+  const trimmedTarget = writtenTarget.trimEnd()
 
   if (!trimmedTarget.endsWith("\\")) return { embed, storedTarget, heading, alias }
 
-  const backslashAndSpaces = rawTarget.slice(trimmedTarget.length - "\\".length)
+  const backslashAndSpaces = writtenTarget.slice(trimmedTarget.length - "\\".length)
 
   if (heading) return { embed, storedTarget, heading: `${backslashAndSpaces}${heading}`, alias }
   return { embed, storedTarget, heading, alias: `${backslashAndSpaces}${alias}` }

@@ -104,7 +104,8 @@ type MoveResult = {
   advisories?: string[]
 }
 
-/** A link's target as the note or canvas at `source` writes it. */
+/** The target of a link in the note or canvas at `source`, as Obsidian stores
+ *  it. */
 type LinkFromSource = { source: string; rawTarget: string }
 
 /** Every note path and every file path in the vault, before the move and after
@@ -487,10 +488,10 @@ const listRedirectedSources = (
 
 type LinkMatch = ReturnType<typeof links.matchLinksInLine>[number]
 
-/** Takes a raw link target (with its grammar) and
- *  returns its replacement, or null to leave the link unchanged. readsBack
- *  says whether a spelling, written into the link's own text, reads back as
- *  that spelling. A move binds rewriteTarget to a context; its scan for notes
+/** Takes a link's target as Obsidian stores it, with its grammar, and returns
+ *  its replacement, or null to leave the link unchanged. readsBack says whether
+ *  a spelling, written into the link's own text, reads back as that spelling.
+ *  A move binds rewriteTarget to a context; its scan for notes
  *  passes one that records each target and changes nothing (extractLinks). */
 type RewriteLink = (params: RewriteLinkParams) => string | null
 
