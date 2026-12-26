@@ -129,7 +129,7 @@ export const createOAuthProvider = ({
     exchangeRefreshToken: activeSignIns.exchangeRefreshToken,
     revokeToken: activeSignIns.revokeToken,
     isServerToken: (submittedToken) => {
-      const match = memberApprovals.matchConsentToken(submittedToken)
+      const match = memberApprovals.matchSubmittedToken(submittedToken)
       return match.status === "matched" && match.approval.approver === "server_token"
     },
     serverTokenIsGuessable: isGuessableToken(authToken),

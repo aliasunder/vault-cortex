@@ -248,7 +248,7 @@ export const createPendingSignIns = ({
       })
       throw new Error("No pending request")
     }
-    const tokenMatch = memberApprovals.matchConsentToken(submittedToken)
+    const tokenMatch = memberApprovals.matchSubmittedToken(submittedToken)
 
     if (tokenMatch.status === "wrong_token") return { status: "wrong_token" }
     pendingRequests.delete(requestId)

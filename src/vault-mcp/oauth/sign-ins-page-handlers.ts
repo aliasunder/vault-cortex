@@ -38,8 +38,7 @@ const formFieldToTexts = (field: unknown): string[] => {
 type SignInsPageHandlers = {
   showTokenForm: RequestHandler
   answerForm: RequestHandler
-  /** Whether the limit on wrong tokens has to let a request through. */
-  isAlwaysAnswered: (req: Request) => boolean
+  isExemptFromWrongTokenLimit: (req: Request) => boolean
 }
 
 export const createSignInsPageHandlers = ({
@@ -81,9 +80,8 @@ export const createSignInsPageHandlers = ({
     })
   }
 
-  const signOut = (
-    pageId: string,
-    signInIds: ReadonlyArray<string>,
+  const signOutAndRenderList = (
+    { pageId, signInIds }: { pageId: string; signInIds: ReadonlyArray<string> },
     requestLogger: Logger,
   ): string => {
     if (signInIds.length === 0) {
@@ -93,7 +91,10 @@ export const createSignInsPageHandlers = ({
     return renderList(pageId, signedOutMessage(signedOut))
   }
 
-  const createSecret = (pageId: string, typedName: string, requestLogger: Logger): string => {
+  const createSecretAndRenderPage = (
+    { pageId, typedName }: { pageId: string; typedName: string },
+    requestLogger: Logger,
+  ): string => {
     // The page then has no form for a name, and says why.
     if (oauthProvider.serverTokenIsGuessable) return renderList(pageId)
     const { memberNames } = oauthProvider
@@ -130,15 +131,22 @@ export const createSignInsPageHandlers = ({
   /** Carries out what an open page's form asks for and returns the page to answer
    *  with, or undefined when the form asks for nothing the page offers. */
   const carryOutAction = (
-    pageId: string,
-    { action, sign_in_id: signInIds, name }: Record<string, unknown>,
+    { pageId, formFields }: { pageId: string; formFields: Record<string, unknown> },
     requestLogger: Logger,
   ): string | undefined => {
+    const { action, sign_in_id: tickedIds, name: typedName } = formFields
+
     switch (action) {
       case "sign_out":
-        return signOut(pageId, formFieldToTexts(signInIds), requestLogger)
+        return signOutAndRenderList(
+          { pageId, signInIds: formFieldToTexts(tickedIds) },
+          requestLogger,
+        )
       case "create_secret":
-        return createSecret(pageId, typeof name === "string" ? name : "", requestLogger)
+        return createSecretAndRenderPage(
+          { pageId, typedName: typeof typedName === "string" ? typedName : "" },
+          requestLogger,
+        )
       case "show_list":
         return renderList(pageId)
       default:
@@ -185,7 +193,7 @@ export const createSignInsPageHandlers = ({
       )
       return
     }
-    const page = carryOutAction(pageId, formFields, requestLogger)
+    const page = carryOutAction({ pageId, formFields }, requestLogger)
 
     if (!page) {
       res.status(400).send("Invalid form submission.")
@@ -198,7 +206,7 @@ export const createSignInsPageHandlers = ({
    *  refused them would let anyone at the owner's address keep the owner from
    *  signing a stolen device out. A right token short enough to guess is not let
    *  through, because the limit is what keeps it from being guessed. */
-  const isAlwaysAnswered = (req: Request): boolean => {
+  const isExemptFromWrongTokenLimit = (req: Request): boolean => {
     const formFields: Record<string, unknown> = req.body ?? {}
     const { page_id: pageId, token } = formFields
 
@@ -206,5 +214,5 @@ export const createSignInsPageHandlers = ({
     return !oauthProvider.serverTokenIsGuessable && isRightToken(token)
   }
 
-  return { showTokenForm, answerForm, isAlwaysAnswered }
+  return { showTokenForm, answerForm, isExemptFromWrongTokenLimit }
 }

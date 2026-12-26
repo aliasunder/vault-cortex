@@ -13,10 +13,11 @@ import type { ActiveSignIns } from "./active-sign-ins.js"
 // the label keeps a fingerprint from ever equaling one of them.
 const MEMBER_SECRET_FINGERPRINT_LABEL = "member-secret:"
 
-type ConsentTokenMatch = { status: "matched"; approval: SignInApproval } | { status: "wrong_token" }
+type SubmittedTokenMatch =
+  { status: "matched"; approval: SignInApproval } | { status: "wrong_token" }
 
 export type MemberApprovals = {
-  matchConsentToken: (submittedToken: string) => ConsentTokenMatch
+  matchSubmittedToken: (submittedToken: string) => SubmittedTokenMatch
   endSignInsOfUnlistedMemberSecrets: () => void
 }
 
@@ -54,10 +55,10 @@ export const createMemberApprovals = ({
     return { name, secretFingerprint: digest }
   }
 
-  /** Whose token a consent submission holds. MCP_AUTH_TOKEN is checked before
+  /** Whose token a person submitted. MCP_AUTH_TOKEN is checked before
    *  the MEMBER_SECRETS entries, and an empty submission matches neither, even
    *  if a configured value were empty. */
-  const matchConsentToken = (submittedToken: string): ConsentTokenMatch => {
+  const matchSubmittedToken = (submittedToken: string): SubmittedTokenMatch => {
     if (!submittedToken) return { status: "wrong_token" }
     if (safeEqual(submittedToken, authToken)) {
       return { status: "matched", approval: { approver: "server_token" } }
@@ -97,5 +98,5 @@ export const createMemberApprovals = ({
     })
   }
 
-  return { matchConsentToken, endSignInsOfUnlistedMemberSecrets }
+  return { matchSubmittedToken, endSignInsOfUnlistedMemberSecrets }
 }

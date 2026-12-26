@@ -85,10 +85,16 @@ const textOrUndefined = (value: unknown): string | undefined => {
   return typeof value === "string" ? value : undefined
 }
 
-const rowFieldsToDate = (
-  { started_at: startedAt }: RowFields,
-  { client_id_issued_at: registeredAt }: RowFields,
-): SignInDate | undefined => {
+const rowFieldsToDate = ({
+  ownerFields,
+  registrationFields,
+}: {
+  ownerFields: RowFields
+  registrationFields: RowFields
+}): SignInDate | undefined => {
+  const { started_at: startedAt } = ownerFields
+  const { client_id_issued_at: registeredAt } = registrationFields
+
   if (typeof startedAt === "number") return { event: "signed_in", unixSeconds: startedAt }
   if (typeof registeredAt === "number") {
     return { event: "app_registered", unixSeconds: registeredAt }
@@ -226,8 +232,8 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
         serverTokenFingerprint: serverTokenFingerprint ?? null,
       })
       return rows.flatMap(({ data, approvedBy, ...row }) => {
-        const fields = parseRowFields(data)
-        const owner = rowFieldsToTokenOwner(row.ownerId, fields)
+        const ownerFields = parseRowFields(data)
+        const owner = rowFieldsToTokenOwner(row.ownerId, ownerFields)
 
         if (!owner) return []
         // A registration that owns tokens has its name and date in its own row.
@@ -237,9 +243,9 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
             ...row,
             appId: owner.appId,
             appName:
-              textOrUndefined(fields["app_name"]) ??
+              textOrUndefined(ownerFields["app_name"]) ??
               textOrUndefined(registrationFields["client_name"]),
-            date: rowFieldsToDate(fields, registrationFields),
+            date: rowFieldsToDate({ ownerFields, registrationFields }),
             approvedBy: approvedBy ?? undefined,
           },
         ]

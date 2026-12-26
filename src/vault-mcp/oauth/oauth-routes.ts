@@ -272,6 +272,20 @@ export const createOAuthRoutes = ({
     resolveClientIp,
     logger: routeLogger,
   })
+
+  // Counts only wrong tokens. A visitor gets the same answers whether the
+  // server's token is long or short, so they never tell which it is.
+  const wrongTokenLimiter = rateLimit({
+    ...oauthRateLimitOptions,
+    skip: signInsPage.isExemptFromWrongTokenLimit,
+    skipSuccessfulRequests: true,
+    requestWasSuccessful: (_req, res) => res.statusCode !== PAGE_NOT_OPENED_STATUS,
+    message: renderSignInsTokenPage({
+      formAction: SIGN_INS_PAGE_PATH,
+      error: "Too many wrong tokens. Wait a minute, then try again.",
+    }),
+  })
+
   router.use(SIGN_INS_PAGE_PATH, forbidCaching)
   // Not limited, so the token field always loads.
   router.get(SIGN_INS_PAGE_PATH, signInsPage.showTokenForm)
@@ -281,18 +295,7 @@ export const createOAuthRoutes = ({
     // Before the limiter, which reads the form to tell which requests it must let
     // through.
     express.urlencoded({ extended: false, limit: SIGN_INS_FORM_LIMIT_BYTES }),
-    // Counts only wrong tokens. A visitor gets the same answers whether the
-    // server's token is long or short, so they never tell which it is.
-    rateLimit({
-      ...oauthRateLimitOptions,
-      skip: signInsPage.isAlwaysAnswered,
-      skipSuccessfulRequests: true,
-      requestWasSuccessful: (_req, res) => res.statusCode !== PAGE_NOT_OPENED_STATUS,
-      message: renderSignInsTokenPage({
-        formAction: SIGN_INS_PAGE_PATH,
-        error: "Too many wrong tokens. Wait a minute, then try again.",
-      }),
-    }),
+    wrongTokenLimiter,
     signInsPage.answerForm,
   )
 

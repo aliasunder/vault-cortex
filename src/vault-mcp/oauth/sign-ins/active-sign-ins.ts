@@ -260,9 +260,9 @@ export const createActiveSignIns = ({
     const nowSeconds = DateTime.now().toUnixInteger()
 
     const row = refreshTokens.findToken(storageKey)
-    const isLiveTokenOfThisApp = row && signIns.findTokenOwner(row.signInId)?.appId === appId
+    const isUnusedTokenOfThisApp = row && signIns.findTokenOwner(row.signInId)?.appId === appId
 
-    if (isLiveTokenOfThisApp) {
+    if (isUnusedTokenOfThisApp) {
       if (row.expiresAt < nowSeconds) {
         // An expired token was never presentable again, so its deletion
         // needs no consumed record — a later replay is a plain miss.
