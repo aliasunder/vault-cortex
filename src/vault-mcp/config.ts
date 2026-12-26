@@ -21,6 +21,7 @@ import { isToolName } from "./mcp-core/tool-registry.js"
 import type { ToolName } from "./mcp-core/tool-registry.js"
 import { DEFAULT_EMBEDDER_SETTINGS } from "./search/embedder.js"
 import type { EmbedderSettings } from "./search/embedder.js"
+import type { ModelSource } from "./search/model-files.js"
 import { DEFAULT_RERANKER_SETTINGS, RERANKER_DTYPES } from "./search/reranker.js"
 import type { RerankerSettings } from "./search/reranker.js"
 
@@ -127,23 +128,27 @@ const readBlankAsUnset = (env: Record<string, string | undefined>, name: string)
   return envVar.from({ [name]: env[name]?.trim() || undefined }).get(name)
 }
 
-/** Matches a Hugging Face model id, `owner/name`. Neither part can start with a dot, so the id,
- *  which names a folder in the model cache, can't lead out of it. */
-const HUGGING_FACE_MODEL_ID_RE = /^\w[\w.-]*\/\w[\w.-]*$/
+/** Matches a Hugging Face model id, `owner/name`, alone or followed by `@` and a commit.
+ *  - Neither part of the id can start with a dot, so the id, which names a folder in the model
+ *    cache, can't lead out of it.
+ *  - The commit is a full hash. Downloaded files are never checked again, so a branch or a tag,
+ *    which can move, would not fix the model's version. */
+const HUGGING_FACE_MODEL_RE = /^(?<model>\w[\w.-]*\/\w[\w.-]*)(?:@(?<commit>[0-9a-f]{40}))?$/
 
 /** Reads a setting that names a Hugging Face model. A blank setting means `defaultModel`. */
-const parseModelId = (
+const parseModelSource = (
   env: Record<string, string | undefined>,
   { name, defaultModel }: { name: string; defaultModel: string },
-): string => {
-  const model = readBlankAsUnset(env, name).default(defaultModel).asString()
+): ModelSource => {
+  const setting = readBlankAsUnset(env, name).default(defaultModel).asString()
+  const { model, commit } = HUGGING_FACE_MODEL_RE.exec(setting)?.groups ?? {}
 
-  if (!HUGGING_FACE_MODEL_ID_RE.test(model)) {
+  if (!model) {
     throw new Error(
-      `env-var: "${name}" must be a Hugging Face model id in the form owner/name, got "${model}"`,
+      `env-var: "${name}" must be a Hugging Face model id in the form owner/name, or owner/name@commit with the full 40-character commit hash, got "${setting}"`,
     )
   }
-  return model
+  return { model, commit }
 }
 
 /** Parses the four EMBEDDING_* settings that choose the model.
@@ -153,7 +158,7 @@ const parseModelId = (
  *  - Prefixes are trimmed because launchers disagree on whether a trailing space survives; the
  *    embedder adds the space. */
 const parseEmbedderSettings = (env: Record<string, string | undefined>): EmbedderSettings => {
-  const model = parseModelId(env, {
+  const modelSource = parseModelSource(env, {
     name: "EMBEDDING_MODEL",
     defaultModel: DEFAULT_EMBEDDER_SETTINGS.model,
   })
@@ -165,7 +170,7 @@ const parseEmbedderSettings = (env: Record<string, string | undefined>): Embedde
   )
 
   return {
-    model,
+    ...modelSource,
     dimensions,
     queryPrefix: readBlankAsUnset(env, "EMBEDDING_QUERY_PREFIX")
       .default(DEFAULT_EMBEDDER_SETTINGS.queryPrefix)
@@ -180,7 +185,7 @@ const parseEmbedderSettings = (env: Record<string, string | undefined>): Embedde
  *  file can pass both settings through without repeating the default values. */
 const parseRerankerSettings = (env: Record<string, string | undefined>): RerankerSettings => {
   return {
-    model: parseModelId(env, {
+    ...parseModelSource(env, {
       name: "RERANKER_MODEL",
       defaultModel: DEFAULT_RERANKER_SETTINGS.model,
     }),

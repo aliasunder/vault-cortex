@@ -24,15 +24,13 @@ vi.mock("@huggingface/transformers", () => ({
   AutoModelForSequenceClassification: { from_pretrained: library.loadClassifier },
 }))
 
-const DEFAULT_MODEL_PIN = { model: "example/default-model", commit: "0123456789abcdef" }
-
 const createLoader = (overrides: Partial<Parameters<typeof createModelLoader>[0]> = {}) => {
   return createModelLoader(
     {
       modelRole: "embedding model",
       model: "example/default-model",
       dtype: "q8",
-      defaultModelPin: DEFAULT_MODEL_PIN,
+      revision: "0123456789abcdef",
       modelClass: "AutoModel",
       ...overrides,
     },
@@ -69,7 +67,7 @@ describe("createModelLoader", () => {
     expect(library.loadEncoder).not.toHaveBeenCalled()
   })
 
-  it("logs the model, its precision and its load time on the first call only", async () => {
+  it("logs the model, its revision, its precision and its load time on the first call only", async () => {
     const infoSpy = vi.spyOn(logger, "info")
     onTestFinished(() => infoSpy.mockRestore())
     const loader = createLoader({ modelRole: "reranker model", dtype: "fp32" })
@@ -81,28 +79,26 @@ describe("createModelLoader", () => {
       "reranker model loaded",
       // The load time varies between runs, so the assertion checks only that elapsedMs
       // is a number.
-      { model: "example/default-model", dtype: "fp32", elapsedMs: expect.any(Number) },
+      {
+        model: "example/default-model",
+        revision: "0123456789abcdef",
+        dtype: "fp32",
+        elapsedMs: expect.any(Number),
+      },
     )
   })
 
-  it.each([
-    {
-      label: "the default model at its pinned commit",
-      model: "example/default-model",
-      revision: "0123456789abcdef",
-    },
-    { label: "any other model at main", model: "example/other-model", revision: "main" },
-  ])("names $label when the load fails", async ({ model, revision }) => {
+  it("names the model and its revision when the load fails", async () => {
     library.loadEncoder.mockRejectedValueOnce(new Error("model download failed"))
     const warnSpy = vi.spyOn(logger, "warn")
     onTestFinished(() => warnSpy.mockRestore())
-    const loader = createLoader({ model })
+    const loader = createLoader()
 
     await expect(loader.getModel()).rejects.toThrow(new Error("model download failed"))
     expect(warnSpy).toHaveBeenCalledExactlyOnceWith("embedding model failed to load", {
-      model,
+      model: "example/default-model",
       dtype: "q8",
-      revision,
+      revision: "0123456789abcdef",
       error: "[Error]: model download failed",
     })
   })

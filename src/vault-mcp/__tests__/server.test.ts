@@ -145,11 +145,11 @@ describe("startServer", () => {
 
     it("builds the configured search models", async () => {
       const { modelCacheDir } = await startUntilSearchModels({
-        EMBEDDING_MODEL: "example/other-model",
+        EMBEDDING_MODEL: `example/other-model@${"a".repeat(40)}`,
         EMBEDDING_DIMENSIONS: "256",
         EMBEDDING_QUERY_PREFIX: "query:",
         EMBEDDING_PASSAGE_PREFIX: "passage:",
-        RERANKER_MODEL: "example/other-reranker",
+        RERANKER_MODEL: `example/other-reranker@${"b".repeat(40)}`,
         RERANKER_DTYPE: "fp32",
       })
 
@@ -158,12 +158,17 @@ describe("startServer", () => {
           embeddingEnabled: false,
           embedderSettings: {
             model: "example/other-model",
+            commit: "a".repeat(40),
             dimensions: 256,
             queryPrefix: "query:",
             passagePrefix: "passage:",
           },
           rerankMode: "blended",
-          rerankerSettings: { model: "example/other-reranker", dtype: "fp32" },
+          rerankerSettings: {
+            model: "example/other-reranker",
+            commit: "b".repeat(40),
+            dtype: "fp32",
+          },
           modelCacheDir,
         },
         logger,

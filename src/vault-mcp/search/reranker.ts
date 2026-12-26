@@ -2,14 +2,15 @@
 
 import type { DataType } from "@huggingface/transformers"
 import type { Logger } from "../../logger.js"
+import { getModelRevision, type ModelSource } from "./model-files.js"
 import { createModelLoader, MAX_INPUT_TOKENS } from "./model-loader.js"
 
 /** The default reranker, and the Hugging Face commit the reranker's files download from.
  *  - search-models.ts applies the commit, so every install that keeps the default model and
- *    precision runs the same weights. Any other model downloads from the `main` branch of that
- *    model's repository.
+ *    precision runs the same weights. Any other model downloads from the commit its setting names,
+ *    or from the `main` branch of that model's repository.
  *  - Changing the commit needs a migration that deletes the model files that installs already have,
- *    because the server reuses existing files without checking the commit. */
+ *    because the server checks existing files only against a commit the operator set. */
 export const RERANKER_PIN = {
   model: "Xenova/ms-marco-MiniLM-L-6-v2",
   commit: "a09144355adeed5f58c8ed011d209bf8ee5a1fec",
@@ -33,14 +34,14 @@ export const RERANKER_DTYPES = [
   "q4f16",
 ] as const satisfies readonly DataType[]
 
-export type RerankerSettings = Readonly<{
-  /** A Hugging Face id, `owner/name`, of a cross-encoder that gives one relevance score for a query
-   *  and a text. Memory recall drops an entry that scores below a floor (memory-recall.ts) tuned to
-   *  the default model's scores, so another model can change which entries a recall returns. */
-  model: string
-  /** The precision of the model's ONNX weights. */
-  dtype: (typeof RERANKER_DTYPES)[number]
-}>
+/** The cross-encoder the reranker runs. The model gives one relevance score for a query and a text.
+ *  Memory recall drops an entry that scores below a floor (memory-recall.ts) tuned to the default
+ *  model's scores, so another model can change which entries a recall returns. */
+export type RerankerSettings = ModelSource &
+  Readonly<{
+    /** The precision of the model's ONNX weights. */
+    dtype: (typeof RERANKER_DTYPES)[number]
+  }>
 
 export const DEFAULT_RERANKER_SETTINGS: RerankerSettings = {
   model: RERANKER_PIN.model,
@@ -69,7 +70,7 @@ export const createReranker = (settings: RerankerSettings, logger: Logger) => {
       modelRole: "reranker model",
       model,
       dtype,
-      defaultModelPin: RERANKER_PIN,
+      revision: getModelRevision(settings, RERANKER_PIN),
       modelClass: "AutoModelForSequenceClassification",
     },
     logger,

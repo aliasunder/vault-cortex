@@ -2,8 +2,8 @@
  *  the reranker share.
  *
  *  `createEmbedder` and `createReranker` each create one loader. `createSearchModels`
- *  (search-models.ts) sets the download folder, and the Hugging Face commit of each default model,
- *  for the whole process, so the load calls in this file name no folder and no commit. */
+ *  (search-models.ts) sets the download folder, and the Hugging Face commit of each model, for the
+ *  whole process, so the load calls in this file name no folder and no commit. */
 
 import type { DataType } from "@huggingface/transformers"
 import type { Logger } from "../../logger.js"
@@ -41,14 +41,14 @@ export const createModelLoader = (
     /** The precision of the model's weights. Each precision is a separate file in the model's
      *  repository, and transformers.js downloads only the file for this precision. */
     dtype: DataType
-    /** The default model for `modelRole` and the commit that model is pinned to. The loader uses
-     *  this pin only to name the commit in the failed-to-load log line. */
-    defaultModelPin: Readonly<{ model: string; commit: string }>
+    /** The commit or branch the model downloads from. The loader uses the revision only in its log
+     *  lines, because createSearchModels redirects the download. */
+    revision: string
     modelClass: "AutoModel" | "AutoModelForSequenceClassification"
   },
   logger: Logger,
 ) => {
-  const { modelRole, model, dtype, defaultModelPin, modelClass } = params
+  const { modelRole, model, dtype, revision, modelClass } = params
 
   // The tokenizer is kept apart from the weights, so a retry after the weights failed to load
   // doesn't parse the tokenizer again.
@@ -74,15 +74,15 @@ export const createModelLoader = (
         session_options: { intraOpNumThreads: 1, interOpNumThreads: 1 },
       })
       const elapsedMs = Math.round(performance.now() - startMs)
-      logger.info(`${modelRole} loaded`, { model, dtype, elapsedMs })
+      logger.info(`${modelRole} loaded`, { model, revision, dtype, elapsedMs })
       return { tokenizer, runModel }
     } catch (error) {
       logger.warn(`${modelRole} failed to load`, {
         model,
         dtype,
-        // createSearchModels redirects a default model's download from the `main` branch to the
-        // pinned commit, but the error text from transformers.js can still name `main`.
-        revision: model === defaultModelPin.model ? defaultModelPin.commit : "main",
+        // createSearchModels redirects a pinned model's download from the `main` branch to the
+        // model's commit, but the error text from transformers.js can still name `main`.
+        revision,
         error: describeError(error),
       })
       throw error

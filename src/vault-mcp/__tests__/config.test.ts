@@ -496,10 +496,22 @@ describe("loadConfig", () => {
       })
     })
 
+    it("reads the commit after the model id", () => {
+      const config = loadConfig({
+        RERANKER_MODEL: "example-org/Some_Reranker.v2@0123456789abcdef0123456789abcdef01234567",
+      })
+
+      expect(config.rerankerSettings).toEqual({
+        model: "example-org/Some_Reranker.v2",
+        commit: "0123456789abcdef0123456789abcdef01234567",
+        dtype: "q8",
+      })
+    })
+
     it("refuses a model id that leads out of the model folder", () => {
       expect(() => loadConfig({ RERANKER_MODEL: "../models" })).toThrow(
         new Error(
-          'env-var: "RERANKER_MODEL" must be a Hugging Face model id in the form owner/name, got "../models"',
+          'env-var: "RERANKER_MODEL" must be a Hugging Face model id in the form owner/name, or owner/name@commit with the full 40-character commit hash, got "../models"',
         ),
       )
     })
@@ -580,6 +592,18 @@ describe("loadConfig", () => {
       })
     })
 
+    it("reads the commit after the model id", () => {
+      const config = loadConfig({
+        EMBEDDING_MODEL: "example-org/Some_Model.v2@0123456789abcdef0123456789abcdef01234567",
+      })
+
+      expect(config.embedderSettings).toEqual({
+        ...DEFAULT_EMBEDDER_SETTINGS,
+        model: "example-org/Some_Model.v2",
+        commit: "0123456789abcdef0123456789abcdef01234567",
+      })
+    })
+
     it("trims the prefixes, because launchers disagree on whether a trailing space survives", () => {
       const config = loadConfig({
         EMBEDDING_QUERY_PREFIX: "Represent this sentence: ",
@@ -614,10 +638,16 @@ describe("loadConfig", () => {
       { label: "a URL", model: "https://huggingface.co/owner/name" },
       { label: "an absolute path", model: "/data/models" },
       { label: "a second line", model: "owner/name\nother" },
+      { label: "a branch in place of a commit", model: "owner/name@main" },
+      { label: "a short commit hash", model: "owner/name@0123456" },
+      { label: "a commit in capitals", model: `owner/name@${"A".repeat(40)}` },
+      { label: "a commit that is too long", model: `owner/name@${"a".repeat(41)}` },
+      { label: "nothing after the @", model: "owner/name@" },
+      { label: "a commit and no name", model: `owner@${"a".repeat(40)}` },
     ])("refuses a model id with $label", ({ model }) => {
       expect(() => loadConfig({ EMBEDDING_MODEL: model })).toThrow(
         new Error(
-          `env-var: "EMBEDDING_MODEL" must be a Hugging Face model id in the form owner/name, got "${model}"`,
+          `env-var: "EMBEDDING_MODEL" must be a Hugging Face model id in the form owner/name, or owner/name@commit with the full 40-character commit hash, got "${model}"`,
         ),
       )
     })

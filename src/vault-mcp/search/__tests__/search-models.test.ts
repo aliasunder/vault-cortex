@@ -19,6 +19,8 @@ const CONFIGURED_EMBEDDER_SETTINGS = {
 
 const CONFIGURED_RERANKER_SETTINGS = { model: "example/unpinned-reranker", dtype: "int8" } as const
 
+const COMMIT = "1111111111111111111111111111111111111111"
+
 const PINNED_EMBEDDER_URL =
   "https://huggingface.co/Xenova/bge-small-en-v1.5/resolve/ea104dacec62c0de699686887e3f920caeb4f3e3"
 const PINNED_RERANKER_URL =
@@ -230,9 +232,42 @@ describe("createSearchModels", () => {
     )
   })
 
+  it("leaves out a model whose files from another commit can't be removed, and builds the other", async () => {
+    const createSearchModels = await loadCreateSearchModels()
+    const modelCacheDir = await mkdtemp(join(tmpdir(), "search-models-"))
+    onTestFinished(() => rm(modelCacheDir, { recursive: true, force: true }))
+    // A file in place of the folder for the records of `example/` models, so none can be written.
+    await mkdir(join(modelCacheDir, ".commits"))
+    await writeFile(join(modelCacheDir, ".commits", "example"), "")
+    const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => undefined)
+    onTestFinished(() => errorSpy.mockRestore())
+
+    const models = await createSearchModels(
+      {
+        embeddingEnabled: true,
+        embedderSettings: DEFAULT_EMBEDDER_SETTINGS,
+        rerankMode: "blended",
+        rerankerSettings: { ...CONFIGURED_RERANKER_SETTINGS, commit: COMMIT },
+        modelCacheDir,
+      },
+      logger,
+    )
+
+    expect(models).toEqual({ embedder: EMBEDDER_API, reranker: undefined })
+    expect(errorSpy).toHaveBeenCalledExactlyOnceWith(
+      "search model is off, because files from another commit could not be removed",
+      {
+        model: "example/unpinned-reranker",
+        commit: COMMIT,
+        // Node words the error, and the message holds the temporary folder's path.
+        error: expect.stringMatching(/^\[Error\]: EEXIST: file already exists, mkdir /),
+      },
+    )
+  })
+
   // Loads the real library, so an update that builds its URLs differently fails here. One test
   // covers every model, because the library remembers what it read for the life of the process.
-  it("requests a pinned model's files at its commit and a configured model's at main with the real library", async () => {
+  it("requests each model's files at its built-in commit, at main, or at the operator's commit with the real library", async () => {
     vi.doUnmock("@huggingface/transformers")
     const modelCacheDir = await mkdtemp(join(tmpdir(), "search-models-"))
     onTestFinished(() => rm(modelCacheDir, { recursive: true, force: true }))
@@ -267,6 +302,24 @@ describe("createSearchModels", () => {
       },
       logger,
     )
+    const committedModels = await createSearchModels(
+      {
+        embeddingEnabled: true,
+        embedderSettings: {
+          ...CONFIGURED_EMBEDDER_SETTINGS,
+          model: "example/committed-model",
+          commit: COMMIT,
+        },
+        rerankMode: "blended",
+        rerankerSettings: {
+          ...CONFIGURED_RERANKER_SETTINGS,
+          model: "example/committed-reranker",
+          commit: COMMIT,
+        },
+        modelCacheDir,
+      },
+      logger,
+    )
 
     // Each load fails on the first 404, while the library is still requesting other files.
     await Promise.allSettled([
@@ -274,6 +327,8 @@ describe("createSearchModels", () => {
       pinnedModels.reranker?.rerankPairs("query", ["document"]),
       configuredModels.embedder?.embedQuery("text"),
       configuredModels.reranker?.rerankPairs("query", ["document"]),
+      committedModels.embedder?.embedQuery("text"),
+      committedModels.reranker?.rerankPairs("query", ["document"]),
     ])
 
     await vi.waitFor(() => {
@@ -286,6 +341,14 @@ describe("createSearchModels", () => {
         `${PINNED_RERANKER_URL}/onnx/model.onnx`,
         `${PINNED_RERANKER_URL}/tokenizer.json`,
         `${PINNED_RERANKER_URL}/tokenizer_config.json`,
+        `https://huggingface.co/example/committed-model/resolve/${COMMIT}/config.json`,
+        `https://huggingface.co/example/committed-model/resolve/${COMMIT}/onnx/model_quantized.onnx`,
+        `https://huggingface.co/example/committed-model/resolve/${COMMIT}/tokenizer.json`,
+        `https://huggingface.co/example/committed-model/resolve/${COMMIT}/tokenizer_config.json`,
+        `https://huggingface.co/example/committed-reranker/resolve/${COMMIT}/config.json`,
+        `https://huggingface.co/example/committed-reranker/resolve/${COMMIT}/onnx/model_int8.onnx`,
+        `https://huggingface.co/example/committed-reranker/resolve/${COMMIT}/tokenizer.json`,
+        `https://huggingface.co/example/committed-reranker/resolve/${COMMIT}/tokenizer_config.json`,
         "https://huggingface.co/example/unpinned-model/resolve/main/config.json",
         "https://huggingface.co/example/unpinned-model/resolve/main/onnx/model_quantized.onnx",
         "https://huggingface.co/example/unpinned-model/resolve/main/tokenizer.json",
@@ -298,53 +361,72 @@ describe("createSearchModels", () => {
     })
   })
 
-  // A child process runs it, because this file's other real-library test has already filled the
-  // library's memory of both models. The child prints its requests as it exits, because a load
-  // can fail while the library is still requesting other files.
+  /** Fills a model cache with every file of both default models except the weights, sets `commit` for
+   *  both, then loads them in a child process with no network and returns the URLs the library
+   *  requested.
+   *  - A child process runs it, because this file's other real-library test has already filled the
+   *    library's memory of both models.
+   *  - The child prints its requests as it exits, because a load can fail while the library is still
+   *    requesting other files. */
+  const listRequestsWithCachedFiles = async (commit?: string): Promise<string[]> => {
+    const modelCacheDir = await mkdtemp(join(tmpdir(), "search-models-"))
+    onTestFinished(() => rm(modelCacheDir, { recursive: true, force: true }))
+    for (const model of ["Xenova/bge-small-en-v1.5", "Xenova/ms-marco-MiniLM-L-6-v2"]) {
+      await mkdir(join(modelCacheDir, model), { recursive: true })
+      for (const fileName of ["config.json", "tokenizer_config.json"]) {
+        await writeFile(join(modelCacheDir, model, fileName), '{"model_type":"bert"}')
+      }
+      await writeFile(join(modelCacheDir, model, "tokenizer.json"), TOKENIZER_JSON)
+    }
+    const searchModelsUrl = new URL("../search-models.ts", import.meta.url).href
+    const loggerUrl = new URL("../../../logger.ts", import.meta.url).href
+
+    const output = runScriptInChild(`
+      import { env } from "@huggingface/transformers";
+      import { createSearchModels } from ${JSON.stringify(searchModelsUrl)};
+      import { logger } from ${JSON.stringify(loggerUrl)};
+      const requestedUrls = [];
+      env.fetch = async (url) => {
+        requestedUrls.push(String(url));
+        throw new Error("no network");
+      };
+      process.on("exit", () => process.stdout.write(JSON.stringify(requestedUrls.toSorted())));
+      const { embedder, reranker } = await createSearchModels(
+        {
+          embeddingEnabled: true,
+          embedderSettings: ${JSON.stringify({ ...DEFAULT_EMBEDDER_SETTINGS, commit })},
+          rerankMode: "blended",
+          rerankerSettings: ${JSON.stringify({ ...DEFAULT_RERANKER_SETTINGS, commit })},
+          modelCacheDir: ${JSON.stringify(modelCacheDir)},
+        },
+        logger,
+      );
+      await Promise.allSettled([
+        embedder.embedQuery("text"),
+        reranker.rerankPairs("query", ["document"]),
+      ]);
+    `)
+    return JSON.parse(output)
+  }
+
   it(
     "requests only the weights when the other files are cached with the real library",
     async () => {
-      const modelCacheDir = await mkdtemp(join(tmpdir(), "search-models-"))
-      onTestFinished(() => rm(modelCacheDir, { recursive: true, force: true }))
-      for (const model of ["Xenova/bge-small-en-v1.5", "Xenova/ms-marco-MiniLM-L-6-v2"]) {
-        await mkdir(join(modelCacheDir, model), { recursive: true })
-        for (const fileName of ["config.json", "tokenizer_config.json"]) {
-          await writeFile(join(modelCacheDir, model, fileName), '{"model_type":"bert"}')
-        }
-        await writeFile(join(modelCacheDir, model, "tokenizer.json"), TOKENIZER_JSON)
-      }
-      const searchModelsUrl = new URL("../search-models.ts", import.meta.url).href
-      const loggerUrl = new URL("../../../logger.ts", import.meta.url).href
-
-      const output = runScriptInChild(`
-        import { env } from "@huggingface/transformers";
-        import { createSearchModels } from ${JSON.stringify(searchModelsUrl)};
-        import { logger } from ${JSON.stringify(loggerUrl)};
-        const requestedUrls = [];
-        env.fetch = async (url) => {
-          requestedUrls.push(String(url));
-          throw new Error("no network");
-        };
-        process.on("exit", () => process.stdout.write(JSON.stringify(requestedUrls.toSorted())));
-        const { embedder, reranker } = await createSearchModels(
-          {
-            embeddingEnabled: true,
-            embedderSettings: ${JSON.stringify(DEFAULT_EMBEDDER_SETTINGS)},
-            rerankMode: "blended",
-            rerankerSettings: ${JSON.stringify(DEFAULT_RERANKER_SETTINGS)},
-            modelCacheDir: ${JSON.stringify(modelCacheDir)},
-          },
-          logger,
-        );
-        await Promise.allSettled([
-          embedder.embedQuery("text"),
-          reranker.rerankPairs("query", ["document"]),
-        ]);
-      `)
-
-      expect(JSON.parse(output)).toEqual([
+      expect(await listRequestsWithCachedFiles()).toEqual([
         `${PINNED_EMBEDDER_URL}/onnx/model_quantized.onnx`,
         `${PINNED_RERANKER_URL}/onnx/model_quantized.onnx`,
+      ])
+    },
+    CHILD_DEADLINE_MS + 5_000,
+  )
+
+  it(
+    "requests cached files again once the operator sets a commit with the real library",
+    async () => {
+      // The library stops at the first file it can't download, and it needs this file first.
+      expect(await listRequestsWithCachedFiles(COMMIT)).toEqual([
+        `https://huggingface.co/Xenova/bge-small-en-v1.5/resolve/${COMMIT}/tokenizer_config.json`,
+        `https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/${COMMIT}/tokenizer_config.json`,
       ])
     },
     CHILD_DEADLINE_MS + 5_000,

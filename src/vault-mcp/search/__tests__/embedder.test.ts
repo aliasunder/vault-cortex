@@ -383,6 +383,18 @@ describe("createEmbedder", () => {
       passagePrefix: "passage:",
     })
   })
+
+  // Two commits of one model can give different vectors, so the index has to tell them apart.
+  it("names the commit of a pinned model in the settings its stored vectors depend on", () => {
+    const commit = "1111111111111111111111111111111111111111"
+    const embedder = createEmbedder({ ...E5_SETTINGS, commit }, logger)
+
+    expect(embedder.vectorSettings).toEqual({
+      model: `example/e5-model@${commit}`,
+      dimensions: 384,
+      passagePrefix: "passage:",
+    })
+  })
 })
 
 describe("contentHash", () => {
