@@ -867,6 +867,12 @@ describe("mergePropertiesInPlace", () => {
     ).toBeUndefined()
   })
 
+  it("returns an empty text, not undefined, when the last property is removed", () => {
+    expect(
+      mergePropertiesInPlace({ textBeforeBody: "---\ntags: [a]\n---\n", updates: { tags: null } }),
+    ).toBe("")
+  })
+
   it("throws the refusals of a merge", () => {
     const thrown = catchThrown(() => {
       return mergePropertiesInPlace({

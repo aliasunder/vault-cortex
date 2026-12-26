@@ -1,17 +1,24 @@
-import { chmod, readdir, readFile, rm, writeFile } from "node:fs/promises"
-import { join } from "node:path"
-import { describe, expect, it, vi } from "vitest"
+import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { dirname, join, relative } from "node:path"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import type { Logger } from "../../../logger.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
 import { inProcessBodyTagParser } from "../../search/__tests__/body-tag-test-helpers.js"
 import { tagRenamer } from "../tag-renamer.js"
-import { atomicWriteFile } from "../vault-filesystem.js"
+import { atomicWriteFile, vaultFs } from "../vault-filesystem.js"
 import { createTempVault } from "./helpers/create-temp-vault.js"
 
 // Spy-wrapped so single tests can fail a write or act before one, while every
 // other call keeps the real implementation
 vi.mock("../vault-filesystem.js", { spy: true })
+
+/** Written as a code point so no invisible literal hides in the source. */
+const BOM = String.fromCodePoint(0xfeff)
+
+afterEach(() => {
+  vi.resetAllMocks()
+})
 
 const createLogger = (): Logger => {
   const mock: Logger = {
@@ -30,18 +37,25 @@ type VaultFiles = Record<string, string>
 const createVault = async (files: VaultFiles): Promise<string> => {
   const vaultPath = await createTempVault("tag-renamer-test-")
   for (const [path, content] of Object.entries(files)) {
-    await writeFile(join(vaultPath, path), content)
+    const filePath = join(vaultPath, path)
+    await mkdir(dirname(filePath), { recursive: true })
+    await writeFile(filePath, content)
   }
   return vaultPath
 }
 
 /** Every file of the vault with its text, temp files of a save included. */
 const readVault = async (vaultPath: string): Promise<VaultFiles> => {
-  const names = await readdir(vaultPath)
-  const entries = await Promise.all(
-    names.map(async (name) => [name, await readFile(join(vaultPath, name), "utf8")] as const),
+  const folderEntries = await readdir(vaultPath, { recursive: true, withFileTypes: true })
+  const filePaths = folderEntries
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name))
+  const textByPath = await Promise.all(
+    filePaths.map(async (filePath) => {
+      return [relative(vaultPath, filePath), await readFile(filePath, "utf8")] as const
+    }),
   )
-  return Object.fromEntries(entries)
+  return Object.fromEntries(textByPath)
 }
 
 type RenameParams = Parameters<typeof tagRenamer.renameTag>[0]
@@ -49,6 +63,7 @@ type RenameParams = Parameters<typeof tagRenamer.renameTag>[0]
 /** Renames `project` to `work` unless a test says otherwise. */
 const renameTag = (
   params: Pick<RenameParams, "vaultPath"> & Partial<RenameParams>,
+  logger: Logger = createLogger(),
 ): ReturnType<typeof tagRenamer.renameTag> => {
   return tagRenamer.renameTag(
     {
@@ -59,7 +74,7 @@ const renameTag = (
       bodyTagParser: inProcessBodyTagParser,
       ...params,
     },
-    createLogger(),
+    logger,
   )
 }
 
@@ -112,6 +127,70 @@ describe("renameTag", () => {
     })
   })
 
+  it("renames in every folder, protected ones included, but in no hidden folder", async () => {
+    const hiddenFiles = { ".trash/Old.md": "#project\n", ".obsidian/Cache.md": "#project\n" }
+    const vaultPath = await createVault({
+      ...hiddenFiles,
+      "About Me/Me.md": "#project\n",
+      "Areas/Home/Log.md": "#project\n",
+    })
+
+    const result = await renameTag({ vaultPath })
+
+    expect(result.notes).toEqual(["About Me/Me.md", "Areas/Home/Log.md"])
+    expect(await readVault(vaultPath)).toEqual({
+      ...hiddenFiles,
+      "About Me/Me.md": "#work\n",
+      "Areas/Home/Log.md": "#work\n",
+    })
+  })
+
+  it("keeps the BOM of a note whose properties do not change", async () => {
+    const vaultPath = await createVault({ "a.md": `${BOM}---\nid: 007\n---\n#project\n` })
+
+    await renameTag({ vaultPath })
+
+    expect(await readVault(vaultPath)).toEqual({
+      "a.md": `${BOM}---\nid: 007\n---\n#work\n`,
+    })
+  })
+
+  it("skips a note that is deleted after the notes are listed", async () => {
+    const vaultPath = await createVault({ "a.md": "#project\n", "gone.md": "#project\n" })
+    vi.mocked(vaultFs.listNotes).mockImplementationOnce(async () => {
+      await rm(join(vaultPath, "gone.md"))
+      return ["a.md", "gone.md"]
+    })
+
+    expect(await renameTag({ vaultPath })).toEqual({
+      notes_changed: 1,
+      occurrences: 1,
+      renamed_tags: [{ from: "project", to: "work" }],
+      notes: ["a.md"],
+    })
+    expect(await readVault(vaultPath)).toEqual({ "a.md": "#work\n" })
+  })
+
+  it.each([
+    { label: "a dry run", dryRun: true, message: "previewed a tag rename" },
+    { label: "a real run", dryRun: false, message: "renamed a tag" },
+  ])("logs one summary of $label", async ({ dryRun, message }) => {
+    const vaultPath = await createVault({ "a.md": "#project #project/x\n" })
+    const logger = createLogger()
+
+    await renameTag({ vaultPath, dryRun }, logger)
+
+    // Listing the notes logs its own line first
+    expect(logger.info).toHaveBeenCalledTimes(2)
+    expect(logger.info).toHaveBeenLastCalledWith(message, {
+      from: "project",
+      to: "work",
+      dryRun,
+      notesChanged: 1,
+      occurrences: 2,
+    })
+  })
+
   it("returns on a dry run what a real run returns, and writes nothing", async () => {
     const files = { "a.md": "#project\n", "b.md": "---\ntags: [project/x]\n---\n" }
     const vaultPath = await createVault(files)
@@ -120,8 +199,17 @@ describe("renameTag", () => {
 
     expect(await readVault(vaultPath)).toEqual(files)
     const realResult = await renameTag({ vaultPath })
-    expect(dryResult).toEqual({ dry_run: true, ...realResult })
-    expect(realResult.notes).toEqual(["a.md", "b.md"])
+    const expectedResult = {
+      notes_changed: 2,
+      occurrences: 2,
+      renamed_tags: [
+        { from: "project", to: "work" },
+        { from: "project/x", to: "work/x" },
+      ],
+      notes: ["a.md", "b.md"],
+    }
+    expect(dryResult).toEqual({ dry_run: true, ...expectedResult })
+    expect(realResult).toEqual(expectedResult)
   })
 
   it("changes only the letter case, without a merge", async () => {
@@ -272,6 +360,23 @@ describe("renameTag", () => {
       })
     })
 
+    it("is not looked for with merge, so a note with only that name cannot stop the rename", async () => {
+      const vaultPath = await createVault({ "a.md": "#project\n", "slow.md": "#work\n" })
+      const parse: RenameParams["bodyTagParser"]["parse"] = async (params, logger) => {
+        if (params.notePath === "slow.md") return { outcome: "over-limit" }
+        return inProcessBodyTagParser.parse(params, logger)
+      }
+
+      await expect(renameTag({ vaultPath, bodyTagParser: { parse } })).rejects.toThrow(
+        new Error(
+          'tag rename aborted, nothing was written. Notes that could not be handled: "slow.md": reading the tags in its text took too long',
+        ),
+      )
+      await renameTag({ vaultPath, merge: true, bodyTagParser: { parse } })
+
+      expect(await readVault(vaultPath)).toEqual({ "a.md": "#work\n", "slow.md": "#work\n" })
+    })
+
     it("does not count the tags being renamed, when a nested tag moves up a level", async () => {
       const vaultPath = await createVault({ "a.md": "#project/x #project/x/y\n" })
 
@@ -329,12 +434,28 @@ describe("renameTag", () => {
       expect(await readVault(vaultPath)).toEqual(files)
     })
 
+    it("naming ten of the notes that cannot be handled and counting the rest", async () => {
+      const notePaths = Array.from("abcdefghijkl", (letter) => `${letter}.md`)
+      const files = Object.fromEntries(notePaths.map((path) => [path, "#project\n"]))
+      const vaultPath = await createVault(files)
+      const parse: RenameParams["bodyTagParser"]["parse"] = async () => ({ outcome: "over-limit" })
+      const listedNotes = notePaths
+        .slice(0, 10)
+        .map((path) => `"${path}": reading the tags in its text took too long`)
+
+      await expect(renameTag({ vaultPath, bodyTagParser: { parse } })).rejects.toThrow(
+        new Error(
+          `tag rename aborted, nothing was written. Notes that could not be handled: ${listedNotes.join("; ")}; and 2 more`,
+        ),
+      )
+      expect(await readVault(vaultPath)).toEqual(files)
+    })
+
     // The é of a Latin-1 file is one byte that is not UTF-8
-    it("when a note with the tag is not UTF-8 text, and keeps the bytes of one without it", async () => {
+    it("when a note with the tag is not UTF-8 text", async () => {
       const vaultPath = await createVault({ "a.md": "#project\n" })
       const latinNote = Buffer.from("caf\u00e9 #project\n", "latin1")
       await writeFile(join(vaultPath, "latin.md"), latinNote)
-      await writeFile(join(vaultPath, "other.md"), Buffer.from("caf\u00e9 #work-log\n", "latin1"))
 
       await expect(renameTag({ vaultPath })).rejects.toThrow(
         new Error(
@@ -347,13 +468,20 @@ describe("renameTag", () => {
 
     it.skipIf(runsAsRoot)("when a note cannot be read", async () => {
       const vaultPath = await createVault({ "a.md": "#project\n", "locked.md": "x\n" })
-      await chmod(join(vaultPath, "locked.md"), 0o000)
+      const lockedPath = join(vaultPath, "locked.md")
+      await chmod(lockedPath, 0o000)
+      const logger = createLogger()
 
-      await expect(renameTag({ vaultPath })).rejects.toThrow(
+      await expect(renameTag({ vaultPath }, logger)).rejects.toThrow(
         new Error(
           'tag rename aborted, nothing was written. Notes that could not be handled: "locked.md": it could not be read (EACCES)',
         ),
       )
+      expect(logger.error).toHaveBeenCalledTimes(1)
+      expect(logger.error).toHaveBeenCalledWith("tag rename could not read a note", {
+        path: "locked.md",
+        error: `[Error]: EACCES: permission denied, open '${lockedPath}'`,
+      })
       expect(await readFile(join(vaultPath, "a.md"), "utf8")).toBe("#project\n")
     })
 
@@ -371,6 +499,21 @@ describe("renameTag", () => {
 
       expect(await readVault(vaultPath)).toEqual(files)
     })
+  })
+
+  // The body holds the new name's letters, so the note is read for its tags
+  it("keeps the bytes of a note that is not UTF-8 text and does not have the tag", async () => {
+    const vaultPath = await createVault({ "a.md": "#project\n" })
+    const latinNote = Buffer.from("caf\u00e9 #work-log\n", "latin1")
+    await writeFile(join(vaultPath, "latin.md"), latinNote)
+
+    expect(await renameTag({ vaultPath })).toEqual({
+      notes_changed: 1,
+      occurrences: 1,
+      renamed_tags: [{ from: "project", to: "work" }],
+      notes: ["a.md"],
+    })
+    expect(await readFile(join(vaultPath, "latin.md"))).toEqual(latinNote)
   })
 
   // Obsidian Sync writes past the server's locks. Ten notes are written at
@@ -395,8 +538,12 @@ describe("renameTag", () => {
         ...renamedFirstNotes,
         "z.md": "New line, #work #work/x\n",
       })
-      expect(result.notes_changed).toBe(11)
-      expect(result.occurrences).toBe(12)
+      expect(result).toEqual({
+        notes_changed: 11,
+        occurrences: 12,
+        renamed_tags: [{ from: "project", to: "work" }],
+        notes: [...Object.keys(firstNotes), "z.md"],
+      })
     })
 
     it.each([
@@ -417,8 +564,30 @@ describe("renameTag", () => {
       const result = await renameTag({ vaultPath })
 
       expect(await readVault(vaultPath)).toEqual({ ...renamedFirstNotes, ...lastNote })
-      expect(result.notes).toEqual(Object.keys(firstNotes))
+      expect(result).toEqual({
+        notes_changed: 10,
+        occurrences: 10,
+        renamed_tags: [{ from: "project", to: "work" }],
+        notes: Object.keys(firstNotes),
+      })
     })
+
+    it.skipIf(runsAsRoot)(
+      "is named in an error when it can no longer be read, and the rest is written",
+      async () => {
+        const vaultPath = await createVault({ ...firstNotes, "z.md": "#project\n" })
+        const lastNotePath = join(vaultPath, "z.md")
+        await actBeforeFirstWrite(() => chmod(lastNotePath, 0o000))
+
+        await expect(renameTag({ vaultPath })).rejects.toThrow(
+          new Error(
+            'tag rename incomplete: 10 of 11 notes were written. To finish, make the same call again with merge set to true. Notes that still have the old tag: "z.md": it could not be read (EACCES)',
+          ),
+        )
+        await chmod(lastNotePath, 0o600)
+        expect(await readVault(vaultPath)).toEqual({ ...renamedFirstNotes, "z.md": "#project\n" })
+      },
+    )
 
     it("is named in an error when it can no longer be handled, and the rest is written", async () => {
       const changedNote = "---\ntags: !!seq [project]\n---\n"
@@ -442,11 +611,18 @@ describe("renameTag", () => {
       throw Object.assign(new Error("no space left on device, write"), { code: "ENOSPC" })
     })
 
-    await expect(renameTag({ vaultPath })).rejects.toThrow(
+    const logger = createLogger()
+
+    await expect(renameTag({ vaultPath }, logger)).rejects.toThrow(
       new Error(
         'tag rename incomplete: 1 of 2 notes were written. To finish, make the same call again with merge set to true. Notes that still have the old tag: "a.md": it could not be written (ENOSPC)',
       ),
     )
+    expect(logger.error).toHaveBeenCalledTimes(1)
+    expect(logger.error).toHaveBeenCalledWith("tag rename could not write a note", {
+      path: "a.md",
+      error: "[Error]: no space left on device, write",
+    })
     expect(await readVault(vaultPath)).toEqual({ "a.md": "#project\n", "b.md": "#work\n" })
 
     vi.mocked(atomicWriteFile).mockImplementation(writeForReal)

@@ -407,8 +407,12 @@ describe("createBodyTagParser", () => {
       reply: { kind: "parsed", requestId: 99, tags: [{ name: "stale", start: 1 }] },
     },
     {
-      label: "a reply whose tags are not all names",
-      reply: { kind: "parsed", requestId: 1, tags: ["stale", 7] },
+      label: "a reply with a tag that has no place",
+      reply: { kind: "parsed", requestId: 1, tags: [{ name: "stale", start: 1 }, { name: "x" }] },
+    },
+    {
+      label: "a reply with a tag that has no name",
+      reply: { kind: "parsed", requestId: 1, tags: [{ name: "stale", start: 1 }, { start: 8 }] },
     },
   ])("ignores $label and waits for the note's own reply", async ({ reply }) => {
     const parser = createTestParser(SHORT_LIMIT_MS)

@@ -2992,7 +2992,12 @@ describe("vault_rename_tag refusals", () => {
       ),
     )
     expect(textAfterRefusal).toBe("#renameold #renameused/x\n")
-    expect(merged.isError).not.toBe(true)
+    expect(JSON.parse(textContent(merged))).toEqual({
+      notes_changed: 1,
+      occurrences: 1,
+      renamed_tags: [{ from: "renameold", to: "renameused" }],
+      notes: ["rename-in-use.md"],
+    })
     expect(await readFile(notePath, "utf8")).toBe("#renameused #renameused/x\n")
   })
 

@@ -54,9 +54,11 @@ describe("parseTagRename", () => {
     )
   })
 
-  it("accepts a new letter case, and a name that only starts with the old one", () => {
-    expect(parseTagRename({ from: "project", to: "Project" }).to).toBe("Project")
-    expect(parseTagRename({ from: "project", to: "projects" }).to).toBe("projects")
+  it.each([
+    { label: "the old name in another letter case", to: "Project" },
+    { label: "a name that only starts with the old one", to: "projects" },
+  ])("accepts $label as the new name", ({ to }) => {
+    expect(parseTagRename({ from: "project", to })).toEqual({ from: "project", to })
   })
 })
 
@@ -174,6 +176,15 @@ describe("renameTagInNote in the tags property", () => {
       status: "renamed",
       content: `---\n${after}\n---\nbody\n`,
       occurrences,
+    })
+  })
+
+  // Not recorded from Obsidian. The server reads " work " as the tag work
+  it("adds no second entry for a tag the list already has with spaces around it", () => {
+    expect(renameProjectToWork('---\ntags: [" work ", project, z]\n---\nbody\n')).toEqual({
+      status: "renamed",
+      content: '---\ntags:\n  - " work "\n  - z\n---\nbody\n',
+      occurrences: 1,
     })
   })
 
