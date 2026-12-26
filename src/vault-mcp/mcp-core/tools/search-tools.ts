@@ -17,7 +17,7 @@ import {
 import { DEEP_MATCH_MAX_TOKEN_GAP, SEARCH_LEG_ROW_CAP } from "../../search/search-retrieval.js"
 import { MAX_ORPHAN_EXCLUDE_FOLDERS } from "../../search/search-queries.js"
 import type { NoteMetadata } from "../../search/search-index.js"
-import { isTagsKey } from "../../obsidian-markdown/tags.js"
+import { findTagsKey, hasRefusedTagEntry } from "../../obsidian-markdown/tags.js"
 import { createStrictInputObject, dateFilterSchema } from "./tool-helpers.js"
 import {
   EMPTY_TAG_ERROR_ENTRY,
@@ -62,7 +62,7 @@ const describeNoteMetadataResult = (tagsFieldsText: string): string => {
   ].join(", ")
   const whenPresentFieldsText = [
     "leading_callout (the opening callout, { type, title, body })",
-    "additional_properties (every property but related and tags; title, type and created only when their own field could not use the value)",
+    "additional_properties (every property but related; title, type, created and tags only when their own field could not use the whole value)",
   ].join(" and ")
 
   return `JSON array of note metadata: ${fieldsText}, and when present ${whenPresentFieldsText}.`
@@ -71,13 +71,19 @@ const describeNoteMetadataResult = (tagsFieldsText: string): string => {
 /** Whether `additional_properties` leaves out a property because the note's
  *  own field covers it. The index falls back to the file name or null for a
  *  title, type or created value it cannot use, so those three are covered only
- *  when the field took the value, or when the property is null. */
+ *  when the field took the value, or when the property is null. The tags
+ *  property is covered only when Obsidian refuses none of its entries. */
 const isCoveredByOwnField = (params: {
   note: NoteMetadata
+  noteTagsKey: string | undefined
   key: string
   value: unknown
 }): boolean => {
-  const { note, key, value } = params
+  const { note, noteTagsKey, key, value } = params
+
+  // One refused entry leaves the whole list uncovered: a caller adds a tag by
+  // writing the list back with vault_update_properties, which replaces every entry
+  if (key === noteTagsKey) return !hasRefusedTagEntry(value)
 
   switch (key) {
     case "title":
@@ -98,17 +104,17 @@ const isCoveredByOwnField = (params: {
 /** Reshapes NoteMetadata for client responses: keeps the top-level fields,
  *  leaving out a null leading_callout, and replaces `properties` (full
  *  frontmatter, mostly duplicated) with `additional_properties` (only the
- *  properties no top-level field covers), left out when there are none. */
+ *  properties no top-level field fully covers), left out when there are none. */
 export const formatNoteMetadata = (note: NoteMetadata): Record<string, unknown> => {
   const { properties, leading_callout: leadingCallout, ...fields } = note
 
   // The index reads the first key spelled `tags` in any letter case (`tags`,
   // `Tags`, `TAGS`), as Obsidian does. It ignores a later one, so that one stays
   // in additional_properties.
-  const noteTagsKey = Object.keys(properties).find(isTagsKey)
+  const noteTagsKey = findTagsKey(properties)
   const additionalProperties = Object.fromEntries(
     Object.entries(properties).filter(([key, value]) => {
-      return key !== noteTagsKey && !isCoveredByOwnField({ note, key, value })
+      return !isCoveredByOwnField({ note, noteTagsKey, key, value })
     }),
   )
 

@@ -743,7 +743,7 @@ describe("sentences shared across sibling tools", () => {
     {
       label: "the note-metadata result shape",
       sentence:
-        'Returns: JSON array of note metadata: path, title (the title property; file name without .md when missing or not text), tags (the tags property; vault_update_properties edits it), body_tags (#tags in the note\'s text, one per spelling; vault_replace_in_note edits them; absent when none), related ([] when missing), folder (top-level, "" at the root), type (null when missing or not text), created (null when missing or not an ISO date), modified (ISO 8601 file time), bytes (on-disk size), and when present leading_callout (the opening callout, { type, title, body }) and additional_properties (every property but related and tags; title, type and created only when their own field could not use the value).',
+        'Returns: JSON array of note metadata: path, title (the title property; file name without .md when missing or not text), tags (the tags property; vault_update_properties edits it), body_tags (#tags in the note\'s text, one per spelling; vault_replace_in_note edits them; absent when none), related ([] when missing), folder (top-level, "" at the root), type (null when missing or not text), created (null when missing or not an ISO date), modified (ISO 8601 file time), bytes (on-disk size), and when present leading_callout (the opening callout, { type, title, body }) and additional_properties (every property but related; title, type, created and tags only when their own field could not use the whole value).',
       tools: NOTE_METADATA_TOOLS,
     },
     {
@@ -2674,14 +2674,14 @@ describe("note metadata results", () => {
     { toolName: TOOL_NAMES.VAULT_SEARCH_BY_PROPERTY, args: { key: "status", value: "active" } },
     { toolName: TOOL_NAMES.VAULT_FIND_ORPHANS, args: {} },
   ])(
-    "$toolName returns a type value it cannot use under additional_properties",
+    "$toolName returns type and tags values it cannot fully use under additional_properties",
     async ({ toolName, args }) => {
       const searchIndex = createSearchIndex(":memory:")
       searchIndex.upsertNote(
         withBodyTags({
           filePath: "Projects/plan.md",
           rawContent:
-            "---\ntags: [project]\ntype: [meeting, 1:1]\ncreated: 2024-03-02 10:00\nstatus: active\n---\nBody.",
+            "---\ntags: [project, g&g]\ntype: [meeting, 1:1]\ncreated: 2024-03-02 10:00\nstatus: active\n---\nBody.",
           fileStat: { mtimeMs: 1000, size: 100 },
         }),
         logger,
@@ -2708,7 +2708,11 @@ describe("note metadata results", () => {
           created: DateTime.fromISO("2024-03-02T10:00").toISO(),
           modified: DateTime.fromMillis(1000).toISO(),
           bytes: 100,
-          additional_properties: { type: ["meeting", "1:1"], status: "active" },
+          additional_properties: {
+            tags: ["project", "g&g"],
+            type: ["meeting", "1:1"],
+            status: "active",
+          },
         },
       ])
     },
