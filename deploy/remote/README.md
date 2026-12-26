@@ -843,12 +843,12 @@ settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`,
 date format tokens, such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in
 `.env`; a set value wins over `daily-notes.json`.
 
-`vault_get_daily_note` returns an error when the date format uses a token the
-server doesn't support. Use a format without these tokens, in Obsidian or in
-`DAILY_NOTES_FORMAT`:
+`vault_get_daily_note` returns an error when the date format uses one of the
+unsupported tokens below. Change the format in Obsidian to one without them. If
+you set `DAILY_NOTES_FORMAT`, change it to match.
 
 - Ordinals: `Do`, `Mo`, `DDDo`, `wo`
-- Weekdays: `dd`, `d`, `e`
+- Two-letter weekday names and weekday numbers: `dd`, `d`, `e`
 - Weeks and week years: `w`/`ww`, `gg`/`gggg`, `GG`/`GGGG`
 - Quarter: `Q`
 - Hours from 1 to 24: `k`/`kk`
