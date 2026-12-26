@@ -50,6 +50,22 @@ const formatOutgoingLink = (link: OutgoingLinkEntry): string => {
   return `- ${link.path}${titleSuffix}`
 }
 
+/** The review's first line: the note under review, or how to create the
+ *  missing one. */
+const describeDailyNoteLead = (params: {
+  dailyNote: { path: string; exists: boolean }
+  canWriteNotes: boolean
+}): string => {
+  const { dailyNote, canWriteNotes } = params
+
+  if (dailyNote.exists) return `Daily note: \`${dailyNote.path}\``
+
+  const missingNoteSentence = `No daily note found at \`${dailyNote.path}\`.`
+
+  if (!canWriteNotes) return missingNoteSentence
+  return `${missingNoteSentence} If you'd like one, create it at that path with vault_write_note.`
+}
+
 /** Assembles the outgoing links section with a broken-link summary. */
 const formatOutgoingLinksSection = (
   noteExists: boolean,
@@ -372,13 +388,13 @@ export const registerDailyReviewPrompt = ({
           .map((step, index) => `${index + 1}. ${step}`)
           .join("\n")
 
-        const noNoteMessage = isToolEnabled("vault_write_note")
-          ? `No daily note found at \`${dailyNote.path}\`. If you'd like one, create it at that path with vault_write_note.`
-          : `No daily note found at \`${dailyNote.path}\`.`
         const dailyReview = [
           "# Daily review",
           "",
-          dailyNote.exists ? `Daily note: \`${dailyNote.path}\`` : noNoteMessage,
+          describeDailyNoteLead({
+            dailyNote,
+            canWriteNotes: isToolEnabled("vault_write_note"),
+          }),
           "",
           "## Daily note",
           "",
