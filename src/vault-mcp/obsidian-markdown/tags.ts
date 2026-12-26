@@ -85,7 +85,8 @@ const isRefusedTagEntry = (entry: unknown): boolean => {
   return tagName !== "" && !isObsidianTagName(tagName)
 }
 
-/** Whether `parseFrontmatterTags` leaves out an entry of this `tags` value. An
- *  entry that only loses its spaces, `#` or trailing `/` is not left out. */
+/** Whether `parseFrontmatterTags` leaves out an entry of this `tags` value that
+ *  names something. An entry that only loses its spaces, `#` or trailing `/` is
+ *  not left out. */
 export const hasRefusedTagEntry = (value: unknown): boolean =>
   Array.isArray(value) ? value.some(isRefusedTagEntry) : isRefusedTagEntry(value)
