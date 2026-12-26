@@ -124,7 +124,6 @@ describe("tool surface baseline", () => {
         declaresParameters: false,
         rejectsUnknownKeys: false,
       },
-      { path: "vault_list_tags.inputSchema", declaresParameters: false, rejectsUnknownKeys: false },
     ])
   })
 

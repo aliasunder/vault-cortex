@@ -269,7 +269,7 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 | `vault_search`           | `query, filters?, limit?, snippet_tokens?, include_leading_callout?` | readOnlyHint |
 | `vault_search_by_tag`    | `tag, exact?, limit?`                                                | readOnlyHint |
 | `vault_search_by_folder` | `folder, recursive?, limit?`                                         | readOnlyHint |
-| `vault_list_tags`        | —                                                                    | readOnlyHint |
+| `vault_list_tags`        | `query?`                                                             | readOnlyHint |
 | `vault_recent_notes`     | `sort_by?, limit?`                                                   | readOnlyHint |
 
 `vault_search` is the entry point to the full hybrid ranking pipeline — keyword, vector, and cross-encoder reranking — described in [Hybrid Search](#hybrid-search).
@@ -285,7 +285,7 @@ Tag inputs share these rules:
 - **Nesting:** every tag input matches the tags nested under it (`project` matches `project/a/b` but not `projects`), unless `exact: true` is set on `vault_search_by_tag`.
 - **`#`:** a leading `#` on an input is dropped, and an input that is only `#` is rejected.
 
-`vault_list_tags` counts property tags and body tags together, as Obsidian's Tags view does, and merges spellings that differ only in letter case into one entry. The entry shows the spelling with the most occurrences across both, where a repeat within one note counts again, and its count is the number of notes carrying any of the spellings in either place.
+`vault_list_tags` counts property tags and body tags together, as Obsidian's Tags view does, and merges spellings that differ only in letter case into one entry. The entry shows the spelling with the most occurrences across both, where a repeat within one note counts again, and its count is the number of notes carrying any of the spellings in either place. With `query`, it returns at most 20 entries, those nearest the query ([Topic search](#topic-search-over-tasks-and-tags)).
 
 ### Property discovery + daily notes
 
@@ -535,7 +535,7 @@ How extracted text reaches the index, and when, is under [Indexing](#indexing).
 
 | Tool                | Input                                                                                                                                                                                                                                                    | Annotation       |
 | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| `vault_list_tasks`  | `status?, due?, scheduled?, start?, created?, done?, cancelled?, priority?, folder?, tag?, heading?, path?, top_level_only?, sort_by?, sort_direction?, limit?`                                                                                          | readOnlyHint     |
+| `vault_list_tasks`  | `query?, status?, due?, scheduled?, start?, created?, done?, cancelled?, priority?, folder?, tag?, heading?, path?, top_level_only?, sort_by?, sort_direction?, limit?`                                                                                  | readOnlyHint     |
 | `vault_create_task` | `path, description, block_id?, heading?, parent_block_id?, parent_line?, position?, priority?, recurrence?, on_completion?, due?, scheduled?, start?, task_id?, depends_on?, subtasks?, format?`                                                         | !destructiveHint |
 | `vault_update_task` | `path, block_id?, line?, expected_description?, status?, priority?, recurrence?, on_completion?, description?, due?, scheduled?, start?, created?, task_id?, depends_on?, add_subtasks?, assign_block_id?, next_block_id?, heading?, position?, format?` | destructiveHint  |
 
@@ -548,10 +548,11 @@ A `tasks` table in the same SQLite database stores checkbox task lines, parsed b
 
 Each row carries its attribution — note path, full parent folder, 1-based file line number, and the nearest heading when the task sits under one (the Kanban lane on a board) — so no follow-up reads are needed to locate a task. Rows are replaced per note inside `upsertNote`, deleted in `removeNote`, and wiped on rebuild — the same lifecycle as the FTS rows.
 
-`vault_list_tasks` queries the table with structured filters and sort keys:
+`vault_list_tasks` queries the table with structured filters, sort keys and an optional topic:
 
 - **Filters** — status; six date fields (due, scheduled, start, created, done, cancelled), each with before/on/after bounds; priority; folder, tag, heading, and path scoping; `top_level_only`, which excludes sub-tasks from board reads.
 - **Sort keys** — `due`, `scheduled`, `start`, `created`, `done`, `priority`, `note_mtime`, `position`.
+- **Topic search** — `query` ranks the tasks the filters keep by how near their descriptions are to a topic ([Topic search](#topic-search-over-tasks-and-tags)).
 
 Four design choices shape that query surface:
 
@@ -704,13 +705,22 @@ better-sqlite3 queries are synchronous, so on the main thread a search over a la
 - **Failure:** a worker that stops fails the search it was serving, and the next search starts a new worker. No search falls back to reading on the main thread.
 - **Not covered:** every other read of the index runs on the main thread, `vault_memory_recall`'s included.
 
+### Topic search over tasks and tags
+
+`vault_list_tasks` and `vault_list_tags` take a `query`, and `search/task-tag-texts.ts` ranks their results:
+
+- **Storage:** each distinct task description and tag is stored once, keyed by its text, with a keyword row and a vector, so saving a board, which replaces all its task rows, indexes and embeds only the descriptions that changed.
+- **Ranking:** RRF fuses two lists: the candidates holding any query word, in BM25 order, and every candidate with a vector, by its distance from the query's. `vault_list_tasks`' filters choose the candidates, and neither list is cut before `limit`, because the vectors are few enough to scan in full.
+- **No cross-encoder:** scoring the default 20 results would hold the server's one JavaScript thread for about half a second a call.
+- **No relevance cut-off:** distances alone do not separate matches from the rest, so with embeddings on, a query returns the nearest tasks or tags even when none fits it. A task query returns no `total`, because the count would be every task the filters keep.
+
 ### Indexing
 
 **Indexing flow:** `rebuildFromVault` runs passes 1 and 2, then returns while the remaining passes run in the background:
 
 1. **Pass 1** — index notes (FTS5 + metadata), each with the body tags stored before the rebuild
 2. **Pass 2** — extract links (with the complete path list for resolution), then index canvas, SVG, HTML and script content and the [other text formats](#files), and give images and files of other extensions a name-only row. A PDF gets its file-name row now and its text in the PDF pass
-3. **Pass 3 (background)** — embed notes, then the file content pass 2 indexed. Until a note's vectors exist, search finds it by keyword only
+3. **Pass 3 (background)** — embed notes, then the file content pass 2 indexed, then tasks and tags. Until a note's vectors exist, search finds it by keyword only
 4. **Body-tag pass (background)** — parse each note's body tags again in the body-tag worker thread and write the ones that changed (see **Body tags column**)
 5. **PDF pass (after the server listens)** — read the PDFs the rebuild and the watcher queued, in the PDF child (see [Files](#files)), while search answers; publish each first read when the file is still the version that was read, then embed the published PDFs while their later pages are read into [deep parts](#files)
 6. **Deep-part pass (background)** — read each file in the other text formats larger than its search row to 4 MiB and write its [deep parts](#files), one file at a time, waiting while a tool call runs. Pass 2 reads such a file only to its search row, never all 4 MiB of it
@@ -728,7 +738,7 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 
 **Vector persistence:** vector tables survive restarts and rebuilds; only the source tables are reset. Pass 3 removes the chunks and vectors of deleted notes and files, then embeds only chunks whose content hash (SHA-256 of the chunk text) has no stored vector in the same note or file, so an edit near the top of a long note re-embeds only the chunks whose text changed. An embedding failure deletes no vectors: chunks embedded before it keep their new vectors and the rest keep their old ones until the next successful indexing.
 
-- **Changed embedding settings:** vectors made with different settings can't be compared, so the index records the model, width and passage prefix its vectors were made with. A start with different ones empties every vector and chunk table, and the background passes embed the whole vault again.
+- **Changed embedding settings:** vectors made with different settings can't be compared, so the index records the model, width and passage prefix its vectors were made with. A start with different ones clears every stored vector and chunk, those of tasks and tags included, and the background passes embed the whole vault again.
 - **PDFs:** a restart keeps a PDF's chunks and vectors, so semantic search answers from them until the PDF pass re-embeds the chunks whose text changed. A PDF that changes while the server runs loses them until it is embedded again. One over `MAX_FILE_BYTES`, or whose first read or publication fails, is found by file name only.
 
 **Embedding freshness:** a background job that outlived its source writes nothing:
@@ -740,8 +750,8 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 
 **Background embedding and tool calls:** model inference runs synchronously on the server's one JavaScript thread.
 
-- Before each background model call (a chunk, or a batch of 16 memory entries, `MEMORY_EMBED_BATCH_SIZE`), the job waits until no tool call or prompt is running, for at most 5 s (`BACKGROUND_EMBED_MAX_WAIT_MS`), so a tool call that outlasts that cap waits behind one model call each time the cap elapses. A tool call or prompt that arrives while a model call runs still waits for the model call to finish.
-- The index runs one note or file embedding job at a time, whether the watcher or the rebuild queued it, so when that wait times out, one of these jobs' model calls runs, not one per waiting job. The server also holds one note's or file's chunks at a time.
+- Before each background model call (a chunk, a task or tag, or a batch of 16 memory entries, `MEMORY_EMBED_BATCH_SIZE`), the job waits until no tool call or prompt is running, for at most 5 s (`BACKGROUND_EMBED_MAX_WAIT_MS`), so a tool call that outlasts that cap waits behind one model call each time the cap elapses. A tool call or prompt that arrives while a model call runs still waits for the model call to finish.
+- The index runs one embedding job at a time for notes, files, tasks and tags, whether the watcher or the rebuild queued it, so when that wait times out, one of these jobs' model calls runs, not one per waiting job. The server also holds one note's or file's chunks at a time.
 
 **Embedding pipeline:** markdown syntax is stripped before embedding (`plaintext.ts`). A short note (under 500 body words, `CHUNK_THRESHOLD_TOKENS`) stays one title-prefixed chunk, and splits like a long note only when the prefix pushes it past the chunk budget. A split that yields no fragment falls back to one whole-body chunk. A long note splits by heading in `chunker.ts`:
 
@@ -751,7 +761,7 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 - **Sub-splitting:** an oversized section splits at paragraph boundaries within the chunk budget (450 words, `MAX_CHUNK_TOKENS`, minus the prefix's cost), and a trailing fragment under 50 words (`MIN_CHUNK_TOKENS`) merges into the one before it
 - **Prefix part length:** the title, the metadata line and each heading name are cut to 2,000 code points (`MAX_CHUNK_PREFIX_PART_CODE_POINTS`) before joining a prefix, about 370 of the model's 512 tokens in English, so a long title cannot push the body out of view; the TOC chunk keeps them whole
 - **Chunk limits:** a note's or file's chunks stop at 16,384 (`MAX_NOTE_CHUNKS`), or once their text reaches 50 times the stripped body's length (`MAX_CHUNK_TEXT_TO_BODY_RATIO`) or 50 million characters (`MAX_NOTE_CHUNK_TEXT_CHARACTERS`), whichever comes first, so embedding work stays proportional to note length; the first chunk and the TOC chunk always stay, and full-text search covers a note past the limit in full. The constants in `chunker.ts` carry the measurements behind them
-- **Model input cut:** before the embedding model or the reranker reads a chunk, a memory entry or a search result, its text is cut to 32,768 code points (`MAX_MODEL_INPUT_CODE_POINTS`), because tokenizing time grows with a text's length; both read only the first 512 tokens with any model (`MAX_INPUT_TOKENS`), so the cut changes no vector or score for ordinary text
+- **Model input cut:** before the embedding model or the reranker reads a chunk, a memory entry, a task or tag, or a search result, its text is cut to 32,768 code points (`MAX_MODEL_INPUT_CODE_POINTS`), because tokenizing time grows with a text's length; both read only the first 512 tokens with any model (`MAX_INPUT_TOKENS`), so the cut changes no vector or score for ordinary text
 
 **Schema:** the file and vector tables live in the same SQLite database as FTS5; memory entry vectors are described under [Memory](#memory):
 
@@ -761,6 +771,7 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 - `note_vectors` (vec0): Float32 embeddings keyed by chunk ID, `EMBEDDING_DIMENSIONS` wide (384 by default)
 - `file_content_chunks`: chunk text, position index and content hash per non-markdown file (canvas, PDF, text, SVG, HTML; scripts are never embedded)
 - `file_content_vectors` (vec0): Float32 embeddings keyed by chunk ID, as wide as `note_vectors`
+- `task_tag_texts` + `task_tag_texts_fts`: each distinct task description and tag, with its Float32 embedding in an ordinary column, and its FTS5 index
 - `search_settings`: the embedding settings the stored vectors were made with
 
 **New-directory rescan:** chokidar can lose a file created in a directory it has just discovered ([chokidar#1471](https://github.com/paulmillr/chokidar/issues/1471)), and the server's atomic write into a freshly created folder hits that window, leaving the note invisible to search until an unrelated event touches it. The watcher therefore rescans every new directory once, 4 s later (twice the 2 s write-stability threshold, so in-flight writes settle first), indexes what chokidar missed and registers it so later events fire (`rescanNewDirectory` in `file-watcher.ts`).
@@ -834,12 +845,14 @@ flowchart TD
 | `search-index.ts`                                        | `createSearchIndex` factory: schema, migrations, index writes (`upsertNote`, `removeNote`, `rebuildFromVault`, `upsertFileContent`, `upsertFileNameOnly`, `removeFileContent`), embedder and reranker wiring; binds the queries through a `SearchQueryContext` closure |
 | `search-row-text.ts`                                     | A file's text for search: which reader supplies it, how much the search row keeps and the parts of the rest, for the startup rebuild and the file watcher alike                                                                                                        |
 | `pdf-later-pages.ts`                                     | The pages a long PDF's first read left out: reads them and stores their text as deep parts, for the startup rebuild and the file watcher alike                                                                                                                         |
-| `search-queries.ts`                                      | The read queries other than hybrid search and memory recall (keyword search, tags, properties, tasks, links, orphans, vault stats), the `SearchQueryContext` type, and the shared note-filter SQL (`buildNoteFilterSql`)                                               |
+| `search-queries.ts`                                      | The read queries for keyword search, tags, properties, links, orphans and vault stats, the `SearchQueryContext` type, and the shared note-filter SQL (`buildNoteFilterSql`)                                                                                            |
 | `hybrid-search.ts`                                       | `hybridSearch`: embeds the query, gets the candidates from `retrieveSearchCandidates`, reranks them and logs the search                                                                                                                                                |
 | `search-retrieval.ts`                                    | `retrieveSearchCandidates`: every database read of one hybrid search (the four retrieval legs, RRF fusion, the reranker's texts), with the FTS-only fallback                                                                                                           |
 | `search-statements.ts`                                   | The statements and SQL functions a hybrid search reads with, for the index's own connection and the search worker's                                                                                                                                                    |
 | `search-retrieval-host.ts`, `search-retrieval-worker.ts` | The search worker thread, which runs `retrieveSearchCandidates` on a read-only connection, one search at a time                                                                                                                                                        |
 | `memory-recall.ts`                                       | `memoryRecall`: the lexical and vector legs over memory entries, RRF fusion, the cross-encoder window and relevance floor, and the fallbacks                                                                                                                           |
+| `task-queries.ts`, `tag-queries.ts`                      | `listTasks` and `searchTasks`, with the task filters and sort keys; `searchTags`, the topic search over tags                                                                                                                                                           |
+| `task-tag-texts.ts`                                      | The stored text of each task and tag, with its keyword row and vector: the tables, their upkeep, the background embedding, and the ranking both topic searches use                                                                                                     |
 | `search-helpers.ts`                                      | Pure row mappers and tag comparison                                                                                                                                                                                                                                    |
 | `fts-query.ts`                                           | FTS5 query sanitization                                                                                                                                                                                                                                                |
 | `rrf.ts`, `reranker.ts`                                  | `computeRrfScores`; the cross-encoder and the position-aware blend                                                                                                                                                                                                     |

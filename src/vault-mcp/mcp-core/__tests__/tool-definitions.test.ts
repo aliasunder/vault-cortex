@@ -638,7 +638,7 @@ describe("registerTools", () => {
   })
 
   it("hands the server an input object that drops extra keys for a tool with no parameters", () => {
-    const [, config] = requireCall(TOOL_NAMES.VAULT_LIST_TAGS)
+    const [, config] = requireCall(TOOL_NAMES.VAULT_LIST_MEMORY_FILES)
     const result = config.inputSchema.safeParse({ random_string: "placeholder" })
     expect(result).toEqual({ success: true, data: {} })
   })
@@ -2611,6 +2611,37 @@ describe("vault_search_by_tag handler", () => {
   })
 })
 
+describe("vault_list_tags handler", () => {
+  it("returns the 20 best matches for a query that fits more tags", async () => {
+    const searchIndex = createSearchIndex(":memory:")
+    const tagNames = Array.from({ length: 25 }, (_, tagNumber) => {
+      return `tag-${String(tagNumber).padStart(2, "0")}`
+    })
+    searchIndex.upsertNote(
+      withBodyTags({
+        filePath: "a.md",
+        rawContent: `---\ntags: [${tagNames.join(", ")}]\n---\n`,
+        fileStat: { mtimeMs: 1000, size: 100 },
+      }),
+      logger,
+    )
+    const listTagsCall = registerWithConfig({}, { search: searchIndex }).find(
+      ([toolName]) => toolName === TOOL_NAMES.VAULT_LIST_TAGS,
+    )
+
+    if (!listTagsCall) throw new Error("vault_list_tags not registered")
+
+    const result = toToolResult(
+      await listTagsCall[2]({ query: "tag" }, { mcpReq: { id: "tags-request" } }),
+    )
+
+    expect(result.isError).toBeUndefined()
+    expect(JSON.parse(requireTextContent(result))).toEqual(
+      tagNames.slice(0, 20).map((tag) => ({ tag, count: 1 })),
+    )
+  })
+})
+
 describe("vault_find_orphans live folder defaults", () => {
   const setupOrphans = async (
     options: {
@@ -3051,6 +3082,37 @@ describe("vault_list_tasks handler", () => {
         },
       ],
     })
+  })
+
+  /** The lines of the tasks in a result, in result order. */
+  const readTaskLines = (result: ToolResult): unknown[] => {
+    const { tasks } = parseTasksPayload(JSON.parse(requireTextContent(result)))
+    return tasks.map((task) => task.line)
+  }
+
+  it("returns 50 open tasks without query, and 20 of any status with it", async () => {
+    const taskLines = Array.from({ length: 60 }, (_, taskNumber) => {
+      return `- [${taskNumber < 5 ? "x" : " "}] Errand ${taskNumber}`
+    })
+    const [, , handler] = registerWithTaskIndex(taskLines.join("\n"))
+
+    const listed = toToolResult(await handler({}, requestContext))
+    const found = toToolResult(await handler({ query: "errand" }, requestContext))
+
+    expect(readTaskLines(listed)).toEqual(Array.from({ length: 50 }, (_, i) => i + 6))
+    expect(readTaskLines(found)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1))
+  })
+
+  it("orders the tasks a query found by an explicit sort_by", async () => {
+    const [, , handler] = registerWithTaskIndex(
+      "- [ ] Errand 📅 2026-07-02\n- [ ] Errand 📅 2026-07-01\n- [ ] Unrelated 📅 2026-01-01",
+    )
+
+    const byRelevance = toToolResult(await handler({ query: "errand" }, requestContext))
+    const byDue = toToolResult(await handler({ query: "errand", sort_by: "due" }, requestContext))
+
+    expect(readTaskLines(byRelevance)).toEqual([1, 2])
+    expect(readTaskLines(byDue)).toEqual([2, 1])
   })
 
   it("returns folder as an empty string for a task in a root-level note", async () => {

@@ -58,6 +58,9 @@ import { prepareSearchStatements, registerSearchExtensions } from "./search-stat
 import type { SearchRetrievalSettings } from "./search-statements.js"
 import { memoryRecall } from "./memory-recall.js"
 import { hybridSearch } from "./hybrid-search.js"
+import { searchTags } from "./tag-queries.js"
+import { listTasks, searchTasks } from "./task-queries.js"
+import { createTaskTagTexts, createTaskTagTextTables } from "./task-tag-texts.js"
 import { createPdfLaterPagesReader, type PublishedPdf } from "./pdf-later-pages.js"
 import {
   fileTextToIndexedText,
@@ -290,6 +293,10 @@ export type TaskSortKey =
  *  count — so callers can tell "50 of 338" from "all 50". */
 export type ListTasksResult = { total: number; tasks: TaskEntry[] }
 
+/** searchTasks response: the tasks nearest the query. It has no total, because with vectors every
+ *  task the filters keep is ranked, so a count would say nothing about matches. */
+export type SearchTasksResult = { tasks: TaskEntry[]; search_mode: "hybrid" | "fts" }
+
 /** One recalled memory entry on the wire. file + section feed directly back
  *  into vault_get_memory / vault_delete_memory; text is the raw entry
  *  markdown (wikilinks intact, continuation lines included). */
@@ -367,6 +374,9 @@ type StoredLink = { source: string; target: string; linkText: string }
 /** Each background pass logs its own failure, so a caller may leave its promise unawaited. */
 export type RebuildResult = {
   count: number
+  /** Resolves once the notes, memory entries and files other than PDFs are embedded. Tasks and tags
+   *  are embedded apart from it: once this and `bodyTags` settle, or earlier when a note is saved.
+   *  Nothing awaits them. */
   embedding: Promise<void>
   bodyTags: Promise<void>
   /** Resolves once each PDF the rebuild listed has its text, later pages included, and its
@@ -400,8 +410,8 @@ const readStoredBodyTags = (
 
 // ── Background embedding ────────────────────────────────────────
 
-/** How long a background model call (a chunk's text, or a batch of memory
- *  entries) waits for running tool calls and prompts to finish.
+/** How long a background model call (a chunk, a task or tag, or a batch of
+ *  memory entries) waits for running tool calls and prompts to finish.
  *  - A model call holds the JavaScript thread until it returns (see
  *    `computeVectors` in embedder.ts), so one made during a tool call delays
  *    that call by one inference.
@@ -574,7 +584,8 @@ const createVectorTables = (
       settingsRow?.value ?? serializeVectorSettings(UNRECORDED_VECTOR_SETTINGS)
 
     // - The chunk tables go with the vectors, because embedding skips a chunk whose stored hash
-    //   matches its text.
+    //   matches its text. A task's or tag's text stays and loses only its vector, because a text
+    //   with no vector is always embedded.
     // - The tables of a feature that is off are dropped too. Otherwise its old vectors would be
     //   searched again when the feature comes back on.
     if (recordedSettings !== currentSettings) {
@@ -584,6 +595,7 @@ const createVectorTables = (
         DROP TABLE IF EXISTS memory_entry_vectors;
         DROP TABLE IF EXISTS file_content_vectors;
         DROP TABLE IF EXISTS file_content_chunks;
+        UPDATE task_tag_texts SET embedding = NULL;
       `)
     }
 
@@ -794,8 +806,8 @@ const createOwnConnectionRetrieve = (
  *  - Opening the database creates the schema, or migrates an older one.
  *  - The returned write methods keep the rows for notes, files, deep parts and vectors
  *    current, and rebuildFromVault fills them at startup.
- *  - The returned read methods bind the queries in search-queries.ts, hybrid-search.ts and
- *    memory-recall.ts to this database. */
+ *  - The returned read methods bind the queries in search-queries.ts, task-queries.ts,
+ *    tag-queries.ts, hybrid-search.ts and memory-recall.ts to this database. */
 export const createSearchIndex = (
   dbPath: string,
   embedder?: Embedder,
@@ -990,6 +1002,9 @@ export const createSearchIndex = (
       file_identity  TEXT
     );
   `)
+
+  // Before createVectorTables, which clears the texts' vectors when the settings changed
+  createTaskTagTextTables(db)
 
   // Without an embedder, the search index operates in FTS5-only mode with no
   // model download or vector storage.
@@ -2193,6 +2208,10 @@ export const createSearchIndex = (
         })
       }
 
+      // Reads the note and task rows written above. Before the skipLinks return, so rebuild
+      // Pass 1 covers it.
+      taskTagTexts.saveNoteTexts(note.path)
+
       // Memory files additionally maintain their entry-granular index. Placed
       // before the skipLinks return so rebuild Pass 1 covers it.
       if (memoryFile) {
@@ -2235,6 +2254,13 @@ export const createSearchIndex = (
     return sourceVersion
   }
 
+  /** Replaces a note's stored body tags without indexing the note again, and stores the new tags'
+   *  texts for tag search. The caller starts their embedding. */
+  const updateBodyTags = db.transaction((params: { notePath: string; bodyTagsJson: string }) => {
+    updateBodyTagsStmt.run(params.bodyTagsJson, params.notePath)
+    taskTagTexts.saveNoteTexts(params.notePath)
+  })
+
   // ── Embedding pipeline ─────────────────────────────────────────
 
   /** Tool calls and prompts in flight. Background model calls wait on it. The MCP
@@ -2242,6 +2268,9 @@ export const createSearchIndex = (
    *  and each prompt (`trackedPromptHandler` in prompt-helpers.ts) through
    *  trackForegroundWork. */
   const foregroundWork = createActivityTracker()
+  const waitForForegroundWork = (): Promise<void> => {
+    return foregroundWork.waitUntilIdle({ maxWaitMs: BACKGROUND_EMBED_MAX_WAIT_MS })
+  }
 
   /** Makes one background model call (`callModel`: a chunk's text, or a batch of
    *  memory entries).
@@ -2256,7 +2285,7 @@ export const createSearchIndex = (
   ): Promise<ModelOutput | null> => {
     const { sourcePath, sourceVersion, callModel } = params
 
-    await foregroundWork.waitUntilIdle({ maxWaitMs: BACKGROUND_EMBED_MAX_WAIT_MS })
+    await waitForForegroundWork()
 
     if (!isCurrentSourceVersion({ sourcePath, sourceVersion }, logger)) return null
     return callModel()
@@ -2282,11 +2311,11 @@ export const createSearchIndex = (
     return Buffer.from(embedding.buffer, embedding.byteOffset, embedding.byteLength)
   }
 
-  // The note or file embedding job queued last. Reassigned as each job joins,
+  // The embedding job queued last. Reassigned as each job joins,
   // so `let`.
   let lastEmbeddingJob: Promise<unknown> = Promise.resolve()
 
-  /** Runs a note or file embedding job after the previous one settles, whatever
+  /** Runs a note, file, task or tag embedding job after the previous one settles, whatever
    *  its outcome, and returns the job's own result or rejection.
    *  - Jobs for different paths take turns, so the server holds one note's or
    *    file's chunks at a time.
@@ -2302,6 +2331,13 @@ export const createSearchIndex = (
     lastEmbeddingJob = currentJob
     return currentJob
   }
+
+  const taskTagTexts = createTaskTagTexts({
+    db,
+    embedder,
+    runEmbeddingJob,
+    waitForForegroundWork,
+  })
 
   /** Embeds a note's chunks.
    *  - `rawContent` is the content upsertNote indexed under `sourceVersion`, so upsertNote
@@ -2449,7 +2485,7 @@ export const createSearchIndex = (
     return embeddedCount
   }
 
-  /** embedAndStoreChunksNow in its turn among the note and file embedding jobs. */
+  /** embedAndStoreChunksNow in its turn among the embedding jobs. */
   const embedAndStoreChunks = (
     params: { notePath: string; rawContent: string; sourceVersion: symbol },
     logger: Logger,
@@ -2536,6 +2572,8 @@ export const createSearchIndex = (
 
   /** Embed a note's content into vector storage — section-level chunks for
    *  every note, plus entry-level vectors when the note is a memory file.
+   *  It then starts the background embedding of every task and tag in the
+   *  vault that still has no vector.
    *  No-op when the embedding pipeline is disabled (no embedder provided).
    *  Safe to call unconditionally. */
   const embedNote = async (
@@ -2551,6 +2589,10 @@ export const createSearchIndex = (
     if (memoryFile && isCurrentSourceVersion({ sourcePath: notePath, sourceVersion }, logger)) {
       await embedMemoryEntriesForFile({ memoryFile, notePath, sourceVersion }, logger)
     }
+
+    // Not awaited: after an upgrade it embeds every task and tag in the vault, and the file watcher
+    // embeds a path's next write only once this call returns
+    void taskTagTexts.embedMissingTexts(logger)
   }
 
   /** Embeds a file's indexed text from file_content. The return counts changed
@@ -2687,7 +2729,7 @@ export const createSearchIndex = (
     return embeddedCount
   }
 
-  /** embedAndStoreFileChunksNow in its turn among the note and file embedding jobs. */
+  /** embedAndStoreFileChunksNow in its turn among the embedding jobs. */
   const embedAndStoreFileChunks = (
     params: { filePath: string; sourceVersion: symbol },
     logger: Logger,
@@ -2925,7 +2967,7 @@ export const createSearchIndex = (
 
       if (fileText === null) continue
 
-      await foregroundWork.waitUntilIdle({ maxWaitMs: BACKGROUND_EMBED_MAX_WAIT_MS })
+      await waitForForegroundWork()
 
       // No await separates this check from the write, so a newer watcher write keeps its parts
       if (!isScheduledVersionCurrent(scheduledSearchRow)) continue
@@ -3428,6 +3470,10 @@ export const createSearchIndex = (
       throw error
     }
 
+    // Runs after the write transaction, unlike the cleanups at the start, because it compares with
+    // the tasks and notes rows written there
+    taskTagTexts.deleteUnusedTexts()
+
     /** The rebuild count excludes notes whose Pass 1 index write failed; embedding uses the same set. */
     const indexedNotes = noteContents.filter((note) => !skippedNotePaths.has(note.relativePath))
     const totalBytes = indexedNotes.reduce((sum, note) => sum + note.sizeBytes, 0)
@@ -3668,7 +3714,7 @@ export const createSearchIndex = (
         // Pass 1 wrote the stored tags into this note's row, so only a change
         // needs a write
         if (bodyTagsJson !== storedBodyTagsJson) {
-          updateBodyTagsStmt.run(bodyTagsJson, note.relativePath)
+          updateBodyTags({ notePath: note.relativePath, bodyTagsJson })
           updatedPaths.push(note.relativePath)
         }
         await setImmediateAsync()
@@ -3691,6 +3737,12 @@ export const createSearchIndex = (
 
     bodyTagPromise.catch((error) => {
       logger.error("body-tag pass failed", { error: describeError(error) })
+    })
+
+    // After both passes, so notes are embedded first and the body-tag pass has stored its new tags.
+    // allSettled, because either pass can fail.
+    void Promise.allSettled([embeddingPromise, bodyTagPromise]).then(() => {
+      return taskTagTexts.embedMissingTexts(logger)
     })
 
     const pdfPass = runPdfPass(
@@ -3832,8 +3884,10 @@ export const createSearchIndex = (
     memoryRecall: bindQueryContext(memoryRecall),
     searchByTag: bindQueryContext(queries.searchByTag),
     searchByFolder: bindQueryContext(queries.searchByFolder),
-    listTasks: bindQueryContext(queries.listTasks),
+    listTasks: bindQueryContext(listTasks),
+    searchTasks: bindQueryContext(searchTasks),
     listAllTags: bindQueryContext(queries.listAllTags),
+    searchTags: bindQueryContext(searchTags),
     recentNotes: bindQueryContext(queries.recentNotes),
     listPropertyKeys: bindQueryContext(queries.listPropertyKeys),
     listPropertyValues: bindQueryContext(queries.listPropertyValues),
