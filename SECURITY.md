@@ -531,10 +531,9 @@ client by its /56):
 and makes `MEMBER_SECRETS` entries:
 
 - **Opened by `MCP_AUTH_TOKEN` only** — compared in constant time. A member secret
-  does not open it, and without the token it shows nothing about the server
-- **Open for 10 minutes** — through a random ID in its forms, held in memory.
-  There is no cookie, and another site's forms are refused. In Safari, reloading
-  the page sends the typed token again and reopens it, until the tab is closed
+  does not open it
+- **Open for 10 minutes** — through a random ID held in memory, with no cookie.
+  Safari reopens it on a reload, by sending the typed token again
 - **Wrong tokens are limited** — 5 per minute per client IP. A right token of 32
   characters or more is never refused, so nobody at the owner's IP can keep the
   owner out
@@ -549,12 +548,9 @@ does not reach:
 - an approval from the 10 minutes before, if the app has not used it yet. Using
   it starts a new sign-in
 
-The list holds every sign-in whose refresh token still works. It does not show:
-
-- an access token whose sign-in can no longer renew. It stops working within 6
-  hours
-- an app that sends `MCP_AUTH_TOKEN` as its bearer token. It has no sign-in, and
-  only changing the token stops it
+The list holds every sign-in whose refresh token still works. An app that sends
+`MCP_AUTH_TOKEN` as its bearer token has no sign-in, so it is not on the list, and
+only changing the token stops it.
 
 ### MCP endpoint
 

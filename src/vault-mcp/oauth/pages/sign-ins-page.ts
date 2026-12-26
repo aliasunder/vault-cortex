@@ -88,19 +88,37 @@ const renderMessage = (message: PageMessage | undefined): string => {
   return `<div class="${className}" role="status">${escapeHtml(message.text)}</div>`
 }
 
+/** Browser code that moves the visitor to the server's own address when they came to
+ *  another one over plain http. The server refuses the form there, but only after the
+ *  token has crossed the network unencrypted. Browsers treat this computer's own
+ *  address as secure, so an SSH tunnel to localhost still works. */
+const OWN_ADDRESS_SCRIPT = `
+  const { pageAddress } = document.querySelector('form').dataset;
+  if (!isSecureContext && location.origin !== new URL(pageAddress).origin) {
+    location.replace(pageAddress);
+  }
+`
+
 /** The page before MCP_AUTH_TOKEN opens it. It says nothing about this deployment.
  *  The server knows its form by the missing page ID. */
-export const renderSignInsTokenPage = (error?: string): string => {
+export const renderSignInsTokenPage = ({
+  pageAddress,
+  error,
+}: {
+  /** This page at PUBLIC_URL. */
+  pageAddress: string
+  error?: string
+}): string => {
   return renderShell(`<h1>${TITLE}</h1>
 ${renderMessage(error ? { tone: "problem", text: error } : undefined)}
 <p>See which apps are signed in to this server, sign them out, and add a person or device.</p>
-<form method="POST" action="${SIGN_INS_PAGE_PATH}">
+<form method="POST" action="${SIGN_INS_PAGE_PATH}" data-page-address="${escapeHtml(pageAddress)}">
   <label class="label" for="token">MCP token</label>
   ${renderTokenInput("MCP_AUTH_TOKEN")}
   <div class="hint">The <code>MCP_AUTH_TOKEN</code> value from your <code>.env</code> file or your host's settings.</div>
   <button type="submit" class="primary" data-pressed="Opening…">Open</button>
 </form>
-<script>${PRESSED_BUTTON_SCRIPT}</script>`)
+<script>${OWN_ADDRESS_SCRIPT}${PRESSED_BUTTON_SCRIPT}</script>`)
 }
 
 /** Shown in place of the token field when a local server is opened under another

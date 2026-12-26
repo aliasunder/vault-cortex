@@ -83,7 +83,7 @@ const freezeClock = (): number => {
 }
 
 describe("opening the sign-ins page", () => {
-  it("shows a visitor the token field and nothing about the server", async () => {
+  it("shows a visitor the token field and nothing about who is signed in", async () => {
     const { server } = await openPage()
 
     const response = await server.send({ path: PAGE_PATH })
@@ -92,7 +92,7 @@ describe("opening the sign-ins page", () => {
     const html = await response.text()
     expect(html).toContain('name="token"')
     expect(
-      ["Laptop App", "Phone App", "alex", "page_id", "8000"].filter((text) => html.includes(text)),
+      ["Laptop App", "Phone App", "alex", "page_id"].filter((text) => html.includes(text)),
     ).toEqual([])
   })
 

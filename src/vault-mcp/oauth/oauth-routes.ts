@@ -279,7 +279,10 @@ export const createOAuthRoutes = ({
     ...oauthRateLimitOptions,
     skip: signInsPage.isExemptFromWrongTokenLimit,
     skipSuccessfulRequests: true,
-    message: renderSignInsTokenPage("Too many wrong tokens. Wait a minute, then try again."),
+    message: renderSignInsTokenPage({
+      pageAddress: new URL(SIGN_INS_PAGE_PATH, serverUrl).href,
+      error: "Too many wrong tokens. Wait a minute, then try again.",
+    }),
   })
 
   router.use(SIGN_INS_PAGE_PATH, forbidCaching)

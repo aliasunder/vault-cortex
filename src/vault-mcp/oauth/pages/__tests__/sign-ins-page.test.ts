@@ -17,6 +17,8 @@ const LIST = {
   showLocalAddressNote: false,
 }
 
+const PAGE_ADDRESS = "https://vault.example/oauth/sign-ins"
+
 /** 9:00 AM on March 1, 2026, in UTC. */
 const MARCH_FIRST = DateTime.fromISO("2026-03-01T09:00:00Z", { zone: "utc" })
 
@@ -68,13 +70,23 @@ const readForms = (html: string): Array<{ action: string | undefined; fields: st
   }))
 }
 
+/** Stands in for a page whose form carries the page's address. */
+const createPageDocument = () => {
+  return Object.assign(new EventTarget(), {
+    querySelector: () => ({ dataset: { pageAddress: PAGE_ADDRESS } }),
+    querySelectorAll: () => [],
+  })
+}
+
 /** Runs the page's scripts in page order. `browserGlobals` replaces the parts of the
  *  stand-in browser that a test reads. */
 const runScripts = (html: string, browserGlobals: object): void => {
   const browser = {
-    document: Object.assign(new EventTarget(), { querySelectorAll: () => [] }),
+    URL,
+    document: createPageDocument(),
     history: { replaceState: () => undefined },
-    location: { pathname: "/oauth/sign-ins" },
+    isSecureContext: true,
+    location: { origin: "https://vault.example", pathname: "/oauth/sign-ins" },
     ...browserGlobals,
   }
   const [, ...fromEachScript] = html.split("<script>")
@@ -290,7 +302,7 @@ describe("a pressed button", () => {
   /** Loads the page once, presses each submit button in a form of its own and returns
    *  the text each then shows. */
   const pressEveryButton = (html: string): string[] => {
-    const pageDocument = Object.assign(new EventTarget(), { querySelectorAll: () => [] })
+    const pageDocument = createPageDocument()
     runScripts(html, { document: pageDocument, setTimeout: vi.fn() })
     return [...html.matchAll(SUBMIT_BUTTON_PATTERN)].map(([, pressed, textContent = ""]) => {
       const form = { classList: { add: vi.fn(), remove: vi.fn(), contains: () => false } }
@@ -308,7 +320,7 @@ describe("a pressed button", () => {
   it.each([
     {
       label: "the page before it is opened",
-      html: renderSignInsTokenPage(),
+      html: renderSignInsTokenPage({ pageAddress: PAGE_ADDRESS }),
       pressedTexts: ["Opening…"],
     },
     {
@@ -476,17 +488,56 @@ describe("the page with a new secret", () => {
 
 describe("the page before it is opened", () => {
   it("titles the browser tab", () => {
-    const title = /<title>([^<]*)<\/title>/.exec(renderSignInsTokenPage())?.[1]
+    const title = /<title>([^<]*)<\/title>/.exec(
+      renderSignInsTokenPage({ pageAddress: PAGE_ADDRESS }),
+    )?.[1]
 
     expect(title).toBe("Signed-in apps — Vault Cortex")
   })
 
+  it("carries its own address, which the script below reads", () => {
+    const html = renderSignInsTokenPage({ pageAddress: PAGE_ADDRESS })
+
+    expect(html).toContain(
+      `<form method="POST" action="/oauth/sign-ins" data-page-address="${PAGE_ADDRESS}">`,
+    )
+  })
+
+  it.each([
+    {
+      label: "moves a visitor who came to another address over plain http",
+      visited: { isSecureContext: false, origin: "http://203.0.113.5:8000" },
+      movesTo: [[PAGE_ADDRESS]],
+    },
+    {
+      label: "stays at another address over https",
+      visited: { isSecureContext: true, origin: "https://other.example" },
+      movesTo: [],
+    },
+    {
+      label: "stays at its own address when that is plain http",
+      visited: { isSecureContext: false, origin: "https://vault.example" },
+      movesTo: [],
+    },
+  ])("$label", ({ visited: { isSecureContext, origin }, movesTo }) => {
+    const replace = vi.fn()
+    const location = { origin, pathname: "/oauth/sign-ins", replace }
+
+    runScripts(renderSignInsTokenPage({ pageAddress: PAGE_ADDRESS }), { isSecureContext, location })
+
+    expect(replace.mock.calls).toEqual(movesTo)
+  })
+
   it("masks the token", () => {
-    expect(renderSignInsTokenPage()).toContain('<input type="password" id="token" name="token"')
+    expect(renderSignInsTokenPage({ pageAddress: PAGE_ADDRESS })).toContain(
+      '<input type="password" id="token" name="token"',
+    )
   })
 
   it("shows and hides the typed token at each press of the button beside it", () => {
-    const onclick = /onclick="([^"]+)"/.exec(renderSignInsTokenPage())?.[1]
+    const onclick = /onclick="([^"]+)"/.exec(
+      renderSignInsTokenPage({ pageAddress: PAGE_ADDRESS }),
+    )?.[1]
 
     if (!onclick) throw new Error("the page has no button to show the token")
     const tokenInput = { type: "password" }
@@ -506,13 +557,13 @@ describe("the page before it is opened", () => {
   })
 
   it("sends the typed token without scripts", () => {
-    expect(readForms(renderSignInsTokenPage())).toEqual([
+    expect(readForms(renderSignInsTokenPage({ pageAddress: PAGE_ADDRESS }))).toEqual([
       { action: "/oauth/sign-ins", fields: ["token"] },
     ])
   })
 
   it("shows markup in an error as text", () => {
-    const html = renderSignInsTokenPage("<b>no</b>")
+    const html = renderSignInsTokenPage({ pageAddress: PAGE_ADDRESS, error: "<b>no</b>" })
 
     expect(html).toContain('role="status">&lt;b&gt;no&lt;/b&gt;</div>')
   })

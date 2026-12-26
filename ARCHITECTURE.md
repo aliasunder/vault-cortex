@@ -1096,6 +1096,9 @@ is removed:
 - At `/revoke`, a client can end only its own sign-ins. A refresh token ends the
   whole sign-in, even a used one, because someone else may have used it first.
   An access token is revoked by itself.
+- In a registration from before v1.7.0, a token doesn't say which of several
+  sign-ins it came from. A sign-out or a wider scope there removes only the
+  refresh token shown, and ends the registration when no other can renew.
 - Revoked tokens and cutoffs are deleted once they are older than an access
   token can live, at boot and before each new one.
 

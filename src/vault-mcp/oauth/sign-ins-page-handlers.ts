@@ -48,6 +48,7 @@ export const createSignInsPageHandlers = ({
   logger: Logger
 }): SignInsPageHandlers => {
   const openPages = createOpenPages()
+  const pageAddress = new URL(SIGN_INS_PAGE_PATH, serverUrl).href
 
   const isRightToken = (typedToken: unknown): boolean => {
     if (typeof typedToken !== "string") return false
@@ -57,7 +58,7 @@ export const createSignInsPageHandlers = ({
   /** Answers a wrong token or the ID of a page that is not open. The limit on wrong
    *  tokens counts the answers with an error status. */
   const refuseToOpen = (res: Response, error: string): void => {
-    res.status(403).type("html").send(renderSignInsTokenPage(error))
+    res.status(403).type("html").send(renderSignInsTokenPage({ pageAddress, error }))
   }
 
   /** The open page with the sign-ins as they are now. */
@@ -150,11 +151,10 @@ export const createSignInsPageHandlers = ({
     // token had crossed the network. Other requests that isOtherSiteRequest flags
     // still get the form, because it also flags a click on a link in Safari.
     if (reachedLocalServerByAnotherName(req.headers.host, serverUrl)) {
-      const pageAddress = new URL(SIGN_INS_PAGE_PATH, serverUrl).href
       res.status(403).type("html").send(renderWrongAddressPage(pageAddress))
       return
     }
-    res.type("html").send(renderSignInsTokenPage())
+    res.type("html").send(renderSignInsTokenPage({ pageAddress }))
   }
 
   const answerForm: RequestHandler = (req, res) => {

@@ -221,6 +221,25 @@ export const createActiveSignIns = ({
     }
   }
 
+  const listRenewableSignIns = () => {
+    return signIns.listRenewableSignIns({
+      nowSeconds: DateTime.now().toUnixInteger(),
+      serverTokenFingerprint,
+    })
+  }
+
+  /** Ends a registration from an earlier version when none of its sign-ins can renew.
+   *  Call it after removing one of its refresh tokens.
+   *  - While another sign-in can renew, the registration stays on the owner's list,
+   *    and signing it out there refuses every access token issued for it.
+   *  - With none left it is off the list, and an access token issued before would
+   *    work on for hours with nothing to end it. */
+  const endRegistrationThatCannotRenew = (registrationId: string): void => {
+    const canRenew = listRenewableSignIns().some(({ ownerId }) => ownerId === registrationId)
+
+    if (!canRenew) purgeAndEndSignIns([registrationId])
+  }
+
   /** Ends a sign-in whose app asked to renew with a wider scope. Its refresh token
    *  is used up already, so the app has to sign in again, and its access token
    *  would otherwise work on for hours with nothing left to list or renew.
@@ -231,6 +250,7 @@ export const createActiveSignIns = ({
   const endRefusedSignIn = (signInId: string, storageKey: string): void => {
     if (signIns.findTokenOwner(signInId)?.mayHoldSeveralSignIns) {
       refreshTokens.deleteConsumedToken(storageKey)
+      endRegistrationThatCannotRenew(signInId)
       return
     }
     purgeAndEndSignIns([signInId])
@@ -439,6 +459,7 @@ export const createActiveSignIns = ({
     // ends by itself. A consumed one doesn't say which of them it came from.
     if (presented.type === "consumed_refresh_token") return { type: "unknown" }
     refreshTokens.deleteToken(presented.storageKey)
+    endRegistrationThatCannotRenew(presented.signInId)
     return presented
   }
 
@@ -455,11 +476,7 @@ export const createActiveSignIns = ({
   }
 
   const listSignIns: ActiveSignIns["listSignIns"] = () => {
-    const renewableSignIns = signIns.listRenewableSignIns({
-      nowSeconds: DateTime.now().toUnixInteger(),
-      serverTokenFingerprint,
-    })
-    return renewableSignIns.map((signIn) => ({
+    return listRenewableSignIns().map((signIn) => ({
       id: signIn.ownerId,
       appId: signIn.appId,
       appName: signIn.appName,

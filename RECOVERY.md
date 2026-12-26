@@ -245,8 +245,8 @@ downtime.
 - **Refresh tokens** are in `oauth.db`. What happens next depends on the
   snapshot:
   - Recent snapshot (Scenario B), `MCP_AUTH_TOKEN` unchanged: an app that has
-    signed in or renewed since the snapshot, as one in use does about every 6
-    hours, must sign in again. The others stay connected.
+    signed in or renewed since the snapshot must sign in again. An app in use
+    renews about every 6 hours. The others stay connected.
   - Snapshot from before refresh tokens were stored under their HMAC key:
     the first boot clears the raw rows and each client re-auths once — when
     its access JWT expires, within 6 hours.

@@ -4595,6 +4595,26 @@ describe("OAuth sign-ins", () => {
       ])
     })
 
+    it("ends the registration when the token shown was the last that could renew", async () => {
+      const { dbPath, db } = await setUpEarlierSignIns()
+      const oauth = bootProvider(dbPath)
+      const laptopNow = refreshSignIn(oauth, laptop)
+      const phoneNow = refreshSignIn(oauth, phone)
+
+      oauth.revokeToken({ appId: EARLIER_APP.id, token: laptopNow.refreshToken })
+      const laptopAccessWhilePhoneCanRenew = await accessTokenWorks(oauth, laptopNow.accessToken)
+      oauth.revokeToken({ appId: EARLIER_APP.id, token: phoneNow.refreshToken })
+
+      expect(laptopAccessWhilePhoneCanRenew).toBe(true)
+      expect(storedRefreshTokenKeys(db)).toEqual([])
+      await expect(oauth.verifyAccessToken(laptopNow.accessToken)).rejects.toStrictEqual(
+        TOKEN_REVOKED,
+      )
+      await expect(oauth.verifyAccessToken(phoneNow.accessToken)).rejects.toStrictEqual(
+        TOKEN_REVOKED,
+      )
+    })
+
     it("signs nothing out when the refresh token shown was already used", async () => {
       const { dbPath, logs, providerLogger } = await setUpEarlierSignIns()
       const oauth = bootProvider(dbPath, { providerLogger })
@@ -4652,6 +4672,27 @@ describe("OAuth sign-ins", () => {
       expect(() => refreshSignIn(oauth, laptop)).toThrow(INVALID_REFRESH_TOKEN)
       expect(storedRevokedClients(db)).toEqual([])
       expect(await probeSignIn(oauth, phoneNow)).toEqual(WORKS)
+    })
+
+    it("ends the registration when its last sign-in asks for a wider scope", async () => {
+      const { dbPath } = await setUpEarlierSignIns()
+      const oauth = bootProvider(dbPath)
+      const laptopNow = refreshSignIn(oauth, laptop)
+      oauth.revokeToken({ appId: EARLIER_APP.id, token: phone.refreshToken })
+      expect(await accessTokenWorks(oauth, laptopNow.accessToken)).toBe(true)
+
+      expect(() => {
+        return oauth.exchangeRefreshToken({
+          appId: EARLIER_APP.id,
+          refreshToken: laptopNow.refreshToken,
+          scopes: ["vault", "admin"],
+          resource: undefined,
+        })
+      }).toThrow(new OAuthError("invalid_scope", "Requested scope exceeds the granted scope"))
+
+      await expect(oauth.verifyAccessToken(laptopNow.accessToken)).rejects.toStrictEqual(
+        TOKEN_REVOKED,
+      )
     })
 
     describe("on the owner's list", () => {
