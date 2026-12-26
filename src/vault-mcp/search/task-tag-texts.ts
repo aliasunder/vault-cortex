@@ -24,10 +24,6 @@ const taskAndTagTextsSql = (params: { tasksWhere: string; notesWhere: string }):
   SELECT value FROM notes, json_each(notes.body_tags) WHERE ${params.notesWhere}
 `
 
-/** Matches the underscores inside a word, such as those of the tag to_read_later.
- *  stripMarkdownSyntax would take two of them for italic markers and join the words. */
-const UNDERSCORES_INSIDE_WORD = /(?<=[\p{L}\p{N}])_+(?=[\p{L}\p{N}])/gu
-
 /** Creates the tables that hold the stored texts. `embedding` is null until the background loop
  *  reaches the text, and again once createVectorTables in search-index.ts sees changed embedding
  *  settings, so this runs before that function. */
@@ -125,7 +121,7 @@ export const createTaskTagTexts = (params: {
       // Waits once its turn has come, so when the wait times out one model call runs, not one per
       // queued job
       await waitForForegroundWork()
-      const plainText = stripMarkdownSyntax(text.replace(UNDERSCORES_INSIDE_WORD, " "))
+      const plainText = stripMarkdownSyntax(text)
       const vector = await embedder.embedPassage(truncateModelInput(plainText))
       const embedding = Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength)
       updateEmbeddingStmt.run({ id, embedding })

@@ -202,7 +202,7 @@ describe("background embedding", () => {
     })
   })
 
-  it("gives the model the words of a snake_case tag or name, not one joined word", async () => {
+  it("gives the model a snake_case tag or name whole, without Markdown markers", async () => {
     const embedder = createCountingEmbedder()
     const index = createSearchIndex(":memory:", embedder)
 
@@ -212,8 +212,8 @@ describe("background embedding", () => {
     })
 
     await vi.waitFor(() => {
-      expect(embedder.embedPassage).toHaveBeenCalledWith("to read later")
-      expect(embedder.embedPassage).toHaveBeenCalledWith("Soon rename user id to account id")
+      expect(embedder.embedPassage).toHaveBeenCalledWith("to_read_later")
+      expect(embedder.embedPassage).toHaveBeenCalledWith("Soon rename user_id to account_id")
     })
   })
 
