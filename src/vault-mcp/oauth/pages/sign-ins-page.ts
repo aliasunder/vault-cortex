@@ -115,7 +115,7 @@ export const renderWrongAddressPage = (pageAddress: string): string => {
   const safeAddress = escapeHtml(pageAddress)
   return renderSignInProblemPage({
     title: "Open this page at its own address",
-    bodyHtml: `<p>This server only answers this page at <a href="${safeAddress}" style="color:#a5b4fc">${safeAddress}</a>.</p>`,
+    bodyHtml: `<p>This server answers this page only at <a href="${safeAddress}" style="color:#a5b4fc">${safeAddress}</a>, on the computer it runs on.</p>`,
   })
 }
 

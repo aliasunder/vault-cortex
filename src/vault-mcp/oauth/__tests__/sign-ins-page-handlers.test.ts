@@ -201,7 +201,8 @@ describe("opening the sign-ins page", () => {
     expect(tooLate).toEqual({
       status: 403,
       asksForToken: true,
-      message: "This page closes 10 minutes after you open it. Enter the token again.",
+      message:
+        "This page closes 10 minutes after you open it, and when the server restarts. Enter the token again.",
       apps: [],
       pageId: undefined,
     })

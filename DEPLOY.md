@@ -176,9 +176,9 @@ docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.clientIp == "203.0.11
 # All tool calls
 docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.message == "tool_call")'
 
-# Refused tokens, on /mcp and on the consent page (a token the Lambda authorizer
-# refuses never reaches the container; its auth_failed lines are in CloudWatch, below)
-docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.message == "oauth_token_rejected" or .message == "oauth_consent_bad_token")'
+# Refused tokens, on /mcp, the consent page and the sign-ins page (a token the Lambda
+# authorizer refuses never reaches the container; its auth_failed lines are in CloudWatch, below)
+docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.message == "oauth_token_rejected" or .message == "oauth_consent_bad_token" or .message == "sign_ins_page_bad_token")'
 ```
 
 Note: `2>&1` is needed because error-level logs go to stderr — piping to jq requires combining both streams.

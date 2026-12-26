@@ -1087,8 +1087,9 @@ the sign-ins, ends the ones the owner picks, and makes a member secret:
 - **A registration from before v1.7.0** can hold several sign-ins. It is one entry
   on the list, and ending it ends them all.
 
-**Ending a sign-in** happens when its client signs out, the owner ends it, a used
-refresh token is replayed, or the member who approved it is removed:
+**Ending a sign-in** happens when its client signs out or asks for a wider scope,
+the owner ends it, a used refresh token is replayed, or the member who approved it
+is removed:
 
 - Its refresh tokens are deleted, and a cutoff stored under its ID rejects every
   access token issued for it.

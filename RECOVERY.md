@@ -241,7 +241,9 @@ downtime.
 - **Refresh tokens** are in `oauth.db`. What happens next depends on the
   snapshot:
   - Recent snapshot (Scenario B), `MCP_AUTH_TOKEN` unchanged: refresh tokens
-    carry over and clients silently get new JWTs on their next refresh.
+    carry over and clients silently get new JWTs on their next refresh. A
+    sign-in ended since the snapshot comes back too, so open
+    `/oauth/sign-ins` and sign it out again.
   - Snapshot from before refresh tokens were stored under their HMAC key:
     the first boot clears the raw rows and each client re-auths once — when
     its access JWT expires, within 6 hours.

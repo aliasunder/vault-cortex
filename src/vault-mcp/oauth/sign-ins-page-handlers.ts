@@ -191,7 +191,7 @@ export const createSignInsPageHandlers = ({
     if (!openPages.isOpen(pageId)) {
       refuseToOpen(
         res,
-        `This page closes ${OPEN_PAGE_MINUTES} minutes after you open it. Enter the token again.`,
+        `This page closes ${OPEN_PAGE_MINUTES} minutes after you open it, and when the server restarts. Enter the token again.`,
       )
       return
     }
