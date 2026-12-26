@@ -172,6 +172,25 @@ const findFirstLineBelow = (params: {
   }
 }
 
+/** The whole file an edit should save. */
+const buildExpectedText = (params: {
+  noteText: string
+  content: string
+  target: HeadingInfo | undefined
+  operation: EditOperation
+}): string => {
+  const { noteText, content, target, operation } = params
+  const lines = readBodyLines(noteText)
+  const firstLineBelow = findFirstLineBelow({ lines, target, operation })
+  const contentStartLine = operation === "replace" && target ? target.bodyStartLine : firstLineBelow
+  const bodyLines = [
+    ...lines.slice(0, contentStartLine),
+    ...splitIntoLines(content),
+    ...lines.slice(firstLineBelow),
+  ]
+  return `${splitNoteKeepingBlock(noteText).textBeforeBody}${bodyLines.join("\n")}\n`
+}
+
 /** Matches the refusals an edit can meet on these notes. */
 const EDIT_REFUSAL =
   /^nothing was written: with this content, (?:the heading ".*"|the comment that ends the note) would no longer be read as one$|^content begins with the heading ".*", which would duplicate it|^the note would open with a properties block the server cannot keep: /
@@ -226,10 +245,7 @@ describe("patchNote on random notes", () => {
           }
 
           const firstLineBelow = findFirstLineBelow({ lines: linesBefore, target, operation })
-          const contentAndLinesBelow = [
-            ...splitIntoLines(content),
-            ...linesBefore.slice(firstLineBelow),
-          ].join("\n")
+          const expectedText = buildExpectedText({ noteText, content, target, operation })
           const labelsBelow = listSectionEnds(linesBefore)
             .filter(({ line }) => line >= firstLineBelow)
             .map(({ label }) => label)
@@ -237,7 +253,8 @@ describe("patchNote on random notes", () => {
 
           if (labelsBelow.length > 0) outcomes.add(`${operation} saved`)
 
-          expect(savedText.trimEnd().endsWith(contentAndLinesBelow.trimEnd())).toBe(true)
+          // The number of line breaks at the end depends on how the note ended
+          expect(savedText.trimEnd()).toBe(expectedText.trimEnd())
           expect(labelsBelow.filter((label) => !labelsAfter.includes(label))).toEqual([])
         }),
         fixedRuns(500),
