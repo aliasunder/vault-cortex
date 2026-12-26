@@ -554,8 +554,9 @@ call. When **New file location** is empty, the server uses Obsidian's **Default
 location for new notes**. Daily notes kept there or in the vault root are not
 protected by default ([Data Integrity](../../README.md#data-integrity) says why).
 
-The server reads the Templates options the same way, from
-`.obsidian/templates.json`.
+For any other note made from a [template](../../README.md#templates), the
+server reads the date and time formats in Obsidian's Templates options the same
+way, from `.obsidian/templates.json`.
 
 If you use the Periodic Notes plugin, whose settings `daily-notes.json`
 doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`, `Planner/Daily`, or `/`

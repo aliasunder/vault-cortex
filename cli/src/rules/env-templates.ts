@@ -96,7 +96,8 @@ MAX_PDF_RENDER_PAGES=5
 # empty .trash by hand to remove them.
 TRASH_RETENTION_DAYS=30
 
-# Your IANA timezone — affects daily note resolution and memory timestamps.
+# Your IANA timezone — affects daily note dates, timestamps, and the {{date}} and
+# {{time}} of a note made from a template.
 # TZ=America/New_York
 
 # Enable or disable the embedding pipeline (default: true).
@@ -348,7 +349,8 @@ const REMOTE_OPTIONAL_BLOCK = `# Optional ────────────�
 # register the client.
 CIMD_ENABLED=true
 
-# Your IANA timezone — affects daily note resolution and memory timestamps.
+# Your IANA timezone — affects daily note dates, timestamps, and the {{date}} and
+# {{time}} of a note made from a template.
 # TZ=America/New_York
 
 # Enable or disable the embedding pipeline (default: true).
