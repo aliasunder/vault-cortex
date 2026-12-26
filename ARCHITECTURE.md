@@ -1520,7 +1520,8 @@ Docker hardening, and durability seatbelts above.
   `withExclusiveMultiFileLock` (all-or-nothing fail-fast) acquires all
   locks in one synchronous tick — used by the mover, which must lock the
   source, destination, and every backlink source for the whole
-  read-plan-write span. The trash move and the cleanup in
+  read-plan-write span, and by the tag rename, which locks the notes it
+  changes while it writes them. The trash move and the cleanup in
   `trash-sweeper.ts` share one serializing key for the whole `.trash/`
   domain.
 - **Properties-block guard** (`frontmatter.ts`,
@@ -1584,7 +1585,7 @@ Docker hardening, and durability seatbelts above.
   - **Each note is read again just before it is saved,** so a change that Sync
     delivered meanwhile is kept and gets the rename too.
   - **A failed write leaves the other notes renamed.** The error names the notes
-    left, and the same call with `merge` finishes them.
+    left and says how to finish them.
 - **Names that differ only in letter case** (`vault-filesystem.ts`,
   `letter-case-renamer.ts`): a Mac or a Windows PC holds `Spec.md` and `spec.md`
   as one file. When a synced vault has both, even for an instant, Obsidian Sync

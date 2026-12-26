@@ -7,8 +7,10 @@
  *       handled, no note has the tag, or the new name is in use and the caller
  *       did not ask for a merge.
  *    3. Lock the notes to change, all or none, and write them. A write that fails
- *       leaves the others written, and the same call with `merge` finishes. */
+ *       leaves the others written, and the error says how to finish. */
 
+import { isUtf8 } from "node:buffer"
+import { readFile } from "node:fs/promises"
 import type { Logger } from "../../logger.js"
 import type { BodyTagParser } from "../search/body-tag-parser.js"
 import type { BodyTag } from "../obsidian-markdown/body-tags.js"
@@ -27,7 +29,7 @@ import {
 import { foldTag, parseFrontmatterTags } from "../obsidian-markdown/tags.js"
 import { describeError } from "../../utils/describe-error.js"
 import { withExclusiveMultiFileLock } from "../../utils/file-write-lock.js"
-import { readFileOrNull } from "../../utils/fs.js"
+import { isMissingPathError } from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
 import { atomicWriteFile, resolveStoredPath, vaultFs } from "./vault-filesystem.js"
@@ -128,14 +130,27 @@ const formatErrorCode = (error: unknown): string => {
   return isErrnoException(error) ? ` (${error.code})` : ""
 }
 
+type NoteText = {
+  text: string
+  /** False when the file holds bytes that are not UTF-8. The text has a
+   *  replacement character for each, so saving it would lose them. */
+  matchesBytes: boolean
+}
+
 /** A note's text, or null when the note is gone. */
 const readNoteText = async (
   { path, vaultPath }: { path: string; vaultPath: string },
   logger: Logger,
-): Promise<{ status: "read"; text: string | null } | NoteRefusal> => {
+): Promise<{ status: "read"; noteText: NoteText | null } | NoteRefusal> => {
   try {
-    return { status: "read", text: await readFileOrNull(resolveStoredPath(vaultPath, path)) }
+    const bytes = await readFile(resolveStoredPath(vaultPath, path))
+    return {
+      status: "read",
+      noteText: { text: bytes.toString("utf8"), matchesBytes: isUtf8(bytes) },
+    }
   } catch (error) {
+    if (isMissingPathError(error)) return { status: "read", noteText: null }
+
     logger.error("tag rename could not read a note", { path, error: describeError(error) })
     return { status: "refused", path, reason: `it could not be read${formatErrorCode(error)}` }
   }
@@ -144,10 +159,11 @@ const readNoteText = async (
 /** Finds the tags in a note's text and works out its new text. Null when the
  *  text cannot hold a searched tag. */
 const planNote = async (
-  { path, sourceText }: { path: string; sourceText: string },
+  { path, noteText }: { path: string; noteText: NoteText },
   { rename, mentionTests, bodyTagParser }: RenameContext,
   logger: Logger,
 ): Promise<NoteReading | null> => {
+  const { text: sourceText, matchesBytes } = noteText
   const { blockText, body } = splitPropertiesBlock(sourceText)
   const blockMayHoldTag = blockText !== null && mentionTests.blockMayHoldTag(blockText)
   const bodyMayHoldTag = mentionTests.bodyMayHoldTag(body)
@@ -165,6 +181,15 @@ const planNote = async (
   if (noteRename.status === "refused") return { ...noteRename, path }
 
   const { content: newText, occurrences } = noteRename
+
+  if (occurrences > 0 && !matchesBytes) {
+    return {
+      status: "refused",
+      path,
+      reason: "it holds bytes that are not UTF-8 text, and saving it would lose them",
+    }
+  }
+
   const { data: properties } = parseNoteSkippingUnreadableBlock(sourceText)
   return {
     status: "read",
@@ -244,8 +269,8 @@ const planRename = async (context: RenameContext, logger: Logger): Promise<Renam
 
       if (reading.status === "refused") return reading
       // The note was deleted after the vault was listed
-      if (reading.text === null) return null
-      return planNote({ path, sourceText: reading.text }, context, logger)
+      if (!reading.noteText) return null
+      return planNote({ path, noteText: reading.noteText }, context, logger)
     },
   })
   const refusals = readings.filter((reading) => reading?.status === "refused")
@@ -286,14 +311,14 @@ const writeNoteChange = async (
   const currentReading = await readNoteText({ path, vaultPath }, logger)
 
   if (currentReading.status === "refused") return currentReading
-  const { text: sourceText } = currentReading
+  const { noteText } = currentReading
 
-  if (sourceText === null) return null
+  if (!noteText) return null
 
-  const isUnchanged = sourceText === plannedChange.sourceText
+  const isUnchanged = noteText.text === plannedChange.sourceText
   const reading = isUnchanged
     ? { status: "read" as const, change: plannedChange }
-    : await planNote({ path, sourceText }, context, logger)
+    : await planNote({ path, noteText }, context, logger)
 
   if (reading?.status === "refused") return reading
   if (!reading?.change) return null
@@ -309,13 +334,27 @@ const writeNoteChange = async (
   }
 }
 
+/** How to finish a rename that left some notes unwritten. The same call again is
+ *  wrong when it would also change a tag this run already renamed: renaming
+ *  `a/b` to `a` turns `a/b/b` into `a/b`, and a second run turns that into `a`. */
+const describeFinish = (plan: RenamePlan, rename: TagRename): string => {
+  const wouldRenameTwice = plan.renamedTags.some(({ to: newName }) => {
+    return (renameTagName(newName, rename) ?? newName) !== newName
+  })
+
+  return wouldRenameTwice
+    ? "To finish, change the tag in the remaining notes one by one, because the same call again would also change tags that are already renamed."
+    : "To finish, make the same call again with merge set to true."
+}
+
 /** Writes all changes and returns the notes written. One note that fails does not
  *  stop the others, so the error can name every note that still has the tag. */
 const writeChanges = async (
-  changes: ReadonlyArray<NoteChange>,
+  plan: RenamePlan,
   context: RenameContext,
   logger: Logger,
 ): Promise<ReadonlyArray<{ path: string; occurrences: number }>> => {
+  const { changes } = plan
   const lockPaths = changes.map(({ path }) => resolveStoredPath(context.vaultPath, path))
   const writes = await withExclusiveMultiFileLock(lockPaths, () => {
     return mapWithConcurrency({
@@ -329,7 +368,7 @@ const writeChanges = async (
 
   if (refusals.length > 0) {
     throw new Error(
-      `tag rename incomplete: ${writtenNotes.length} of ${changes.length} notes were written. To finish, make the same call again with merge set to true. Notes that still have the old tag: ${formatRefusals(refusals)}`,
+      `tag rename incomplete: ${writtenNotes.length} of ${changes.length} notes were written. ${describeFinish(plan, context.rename)} Notes that still have the old tag: ${formatRefusals(refusals)}`,
     )
   }
   return writtenNotes
@@ -369,7 +408,7 @@ const renameTag = async (
     )
   }
 
-  const notes = dryRun ? plan.changes : await writeChanges(plan.changes, context, logger)
+  const notes = dryRun ? plan.changes : await writeChanges(plan, context, logger)
   const occurrences = notes.reduce((sum, note) => sum + note.occurrences, 0)
   logger.info("renamed a tag", { from, to, dryRun, notesChanged: notes.length, occurrences })
   return {

@@ -329,6 +329,22 @@ describe("renameTag", () => {
       expect(await readVault(vaultPath)).toEqual(files)
     })
 
+    // The é of a Latin-1 file is one byte that is not UTF-8
+    it("when a note with the tag is not UTF-8 text, and keeps the bytes of one without it", async () => {
+      const vaultPath = await createVault({ "a.md": "#project\n" })
+      const latinNote = Buffer.from("caf\u00e9 #project\n", "latin1")
+      await writeFile(join(vaultPath, "latin.md"), latinNote)
+      await writeFile(join(vaultPath, "other.md"), Buffer.from("caf\u00e9 #work-log\n", "latin1"))
+
+      await expect(renameTag({ vaultPath })).rejects.toThrow(
+        new Error(
+          'tag rename aborted, nothing was written. Notes that could not be handled: "latin.md": it holds bytes that are not UTF-8 text, and saving it would lose them',
+        ),
+      )
+      expect(await readFile(join(vaultPath, "latin.md"))).toEqual(latinNote)
+      expect(await readFile(join(vaultPath, "a.md"), "utf8")).toBe("#project\n")
+    })
+
     it.skipIf(runsAsRoot)("when a note cannot be read", async () => {
       const vaultPath = await createVault({ "a.md": "#project\n", "locked.md": "x\n" })
       await chmod(join(vaultPath, "locked.md"), 0o000)
@@ -437,5 +453,25 @@ describe("renameTag", () => {
     await renameTag({ vaultPath, merge: true })
 
     expect(await readVault(vaultPath)).toEqual({ "a.md": "#work\n", "b.md": "#work\n" })
+  })
+
+  // The first run turns #project/x/x into #project/x, which a second run would
+  // turn into #project
+  it("does not advise the same call again when it would rename a tag twice", async () => {
+    const vaultPath = await createVault({ "a.md": "#project/x\n", "b.md": "#project/x/x\n" })
+    const writeForReal = await importRealWrite()
+    vi.mocked(atomicWriteFile).mockImplementation(async (params, logger) => {
+      if (!params.filePath.endsWith("a.md")) return writeForReal(params, logger)
+      throw Object.assign(new Error("no space left on device, write"), { code: "ENOSPC" })
+    })
+
+    const rename = renameTag({ vaultPath, from: "project/x", to: "project" })
+
+    await expect(rename).rejects.toThrow(
+      new Error(
+        'tag rename incomplete: 1 of 2 notes were written. To finish, change the tag in the remaining notes one by one, because the same call again would also change tags that are already renamed. Notes that still have the old tag: "a.md": it could not be written (ENOSPC)',
+      ),
+    )
+    expect(await readVault(vaultPath)).toEqual({ "a.md": "#project/x\n", "b.md": "#project/x\n" })
   })
 })

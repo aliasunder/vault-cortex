@@ -4223,6 +4223,24 @@ describe("vault_rename_tag handler", () => {
     )
   })
 
+  it("lists the first 100 note paths and counts the rest", async () => {
+    const notePaths = Array.from({ length: 102 }, (_unused, index) => `Note ${index}.md`)
+    const renameResult = {
+      notes_changed: 102,
+      occurrences: 102,
+      renamed_tags: [{ from: "project", to: "work" }],
+      notes: notePaths,
+    }
+    const renameSpy = vi.spyOn(tagRenamer, "renameTag").mockResolvedValueOnce(renameResult)
+    onTestFinished(() => renameSpy.mockRestore())
+    const [, , renameHandler] = requireCall(TOOL_NAMES.VAULT_RENAME_TAG)
+
+    const result = await renameHandler({ from: "project", to: "work" }, requestContext)
+
+    const listedResult = { ...renameResult, notes: notePaths.slice(0, 100), notes_not_listed: 2 }
+    expect(result).toEqual({ content: [{ type: "text", text: JSON.stringify(listedResult) }] })
+  })
+
   it.each([
     {
       label: "names both edit tools while they are served",
