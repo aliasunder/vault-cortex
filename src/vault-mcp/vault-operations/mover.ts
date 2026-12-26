@@ -2,12 +2,13 @@
  *  link that resolves to it, mirroring Obsidian's built-in rename. Reuses the
  *  link grammar, parsing, destination encoding and resolution from
  *  ../obsidian-markdown/links.ts so the rewriter and indexer read links alike
- *  except around Templater expressions, which only the indexer blanks:
- *  - the indexer skips a link inside one;
- *  - the rewriter rewrites a link inside one only in the moved note and in a
- *    note that, outside one, also links to the moved note or file or holds a
- *    link the move would redirect, because the notes to rewrite are found by
- *    reading links as the indexer does.
+ *  except around Templater expressions, which only the indexer blanks. The
+ *  move's own scan of the vault reads the links inside them, so it finds a note
+ *  whose only link to the moved path is in one. Two such links are rewritten
+ *  only when the move rewrites their file for another link too:
+ *  - one the move would redirect to another file, because those are found in
+ *    the index;
+ *  - one in a Canvas text card, where Templater does not run.
  *
  *  How it comes together — building blocks first, orchestrator last:
  *    1. Target classification — decides IF a link needs rewriting and what form
@@ -500,19 +501,13 @@ type RewriteLinkParams = {
 }
 
 /** Rewrites one matched wikilink, preserving the embed marker, heading, and
- *  alias; null when the target is empty or needs no change. */
+ *  alias; null when the target needs no change. */
 const rewriteWikilinkText = (linkText: string, rewriteLink: RewriteLink): string | null => {
   const parts = links.splitWikilink(linkText)
 
   if (!parts) return null
-  const rawTarget = parts.target.trim()
-
-  // An empty target (`[[ ]]`, `[[ #h]]`) names no note, and the index skips
-  // it. Resolved from the moved note's folder, it would match a file named
-  // like that folder (`A/B.png` beside `A/B/`) and become a link to it.
-  if (!rawTarget) return null
   const newTarget = rewriteLink({
-    rawTarget,
+    rawTarget: parts.target.trim(),
     grammar: "wikilink",
     readsBack: wikilinkReadsBackAs,
   })
@@ -1128,7 +1123,13 @@ const extractLinks = (params: {
   // index and Obsidian's metadata cache read it
   const parsed = parseNoteSkippingUnreadableBlock(params.content)
   const frontmatter: Record<string, unknown> = parsed.data
-  return { linkTargets: links.extractAll(parsed.content, frontmatter), exactPaths: [] }
+  // A link inside a Templater expression counts here, because the rewriter
+  // rewrites it and the index leaves it out, so no other step finds its note.
+  const linkTargets = [
+    ...links.extractRewritableFromBody(parsed.content),
+    ...links.extractFromFrontmatter(frontmatter),
+  ]
+  return { linkTargets, exactPaths: [] }
 }
 
 /** Every folded spelling that a link writing `linkableName` (one of
