@@ -11,6 +11,7 @@ import {
   type BodyTagParser,
 } from "./search/body-tag-parser.js"
 import { createSearchModels } from "./search/search-models.js"
+import { createSearchRetrievalHost } from "./search/search-retrieval-host.js"
 import { createMemoryStore } from "./vault-operations/memory-store.js"
 import { createPdfExtractor, type PdfExtractor } from "./vault-operations/pdf-extractor.js"
 import { readTaskFormatConfig } from "./vault-operations/task-format-config.js"
@@ -230,6 +231,9 @@ export const startServer = async (): Promise<void> => {
     memoryDir: config.memoryEnabled ? config.memoryDir : undefined,
     fileToolsEnabled: config.fileToolsEnabled,
     statusRegistry,
+    createRetrieve: (settings) => {
+      return createSearchRetrievalHost({ indexDbPath: searchDbPath, settings }).retrieve
+    },
   })
 
   // Before the watcher starts, so its template writes are not held and re-read.

@@ -13,7 +13,8 @@
 import { describe, it, expect, beforeAll, afterAll, onTestFinished, vi } from "vitest"
 import { DateTime } from "luxon"
 import { createHash } from "node:crypto"
-import { readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Agent as HttpAgent, request as httpRequest } from "node:http"
 import { connect as connectTcp } from "node:net"
@@ -45,6 +46,7 @@ import { createSyncClientDb } from "../helpers/sync-client-db.js"
 import { MINIMAL_PDF_TEXT, ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
 import { ISO_TIMESTAMP_PATTERN } from "../helpers/iso-timestamp-pattern.js"
 import { buildMinimalPdf } from "../../vault-mcp/obsidian-markdown/__tests__/pdf-fixture.js"
+import { SLOW_NOTE, SLOW_SEARCH } from "../../vault-mcp/search/__tests__/helpers/slow-search.js"
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -184,6 +186,14 @@ const DEFAULT_TOOL_NAMES = [
   "vault_write_file",
   "vault_write_note",
 ]
+
+/** The paths a vault_search returned, best first. */
+const readResultPaths = (result: CallToolResult): string[] => {
+  const { results } = z
+    .object({ results: z.array(z.object({ path: z.string() })) })
+    .parse(JSON.parse(textContent(result)))
+  return results.map(({ path }) => path)
+}
 
 const defaultToolNamesWithout = (hiddenToolNames: ReadonlyArray<string>): string[] => {
   return DEFAULT_TOOL_NAMES.filter((toolName) => !hiddenToolNames.includes(toolName))
@@ -2098,6 +2108,101 @@ describe("SIGTERM during a request", () => {
   }, 30_000)
 })
 
+// ── Searches in the search worker ──────────────────────────────
+
+describe("a slow search", () => {
+  /** A server over a vault that holds SLOW_NOTE, whose search worker has already started, so a slow
+   *  search spends its time reading. */
+  const startServerWithSlowNote = async () => {
+    const slowVault = await mkdtemp(join(tmpdir(), "vc-integ-slow-vault-"))
+    onTestFinished(() => rm(slowVault, { recursive: true, force: true }))
+    await writeFile(join(slowVault, SLOW_NOTE.path), SLOW_NOTE.content)
+    const server = await startServer(await freePort(), {}, { fixtureVault: slowVault })
+    onTestFinished(server.cleanup)
+    const client = await createTestClient(server.port)
+    onTestFinished(() => client.close())
+    await callTool({ client, name: "vault_search", args: { query: SLOW_SEARCH.query } })
+
+    /** Each line the server has logged so far. */
+    const readLogLines = (): Record<string, unknown>[] => {
+      const completeLines = server.stdout().split("\n").slice(0, -1)
+      return completeLines.map((line) => z.record(z.string(), z.unknown()).parse(JSON.parse(line)))
+    }
+
+    /** Starts the slow search and returns once the server has begun it. */
+    const beginSlowSearch = async (): Promise<{ search: Promise<CallToolResult> }> => {
+      const search = callTool({ client, name: "vault_search", args: SLOW_SEARCH })
+      await vi.waitFor(() => {
+        const searchCalls = readLogLines().filter((line) => line.message === "tool_call")
+        expect(searchCalls.at(-1)?.filters).toEqual(SLOW_SEARCH.filters)
+      }, SPAWNED_SERVER_WAIT)
+      return { search }
+    }
+    return { server, readLogLines, beginSlowSearch }
+  }
+
+  it("leaves the server answering other requests until it is done", async () => {
+    const { server, beginSlowSearch } = await startServerWithSlowNote()
+    const { search } = await beginSlowSearch()
+    const handleSearchAnswer = vi.fn()
+    void search.then(handleSearchAnswer)
+
+    // One after another, so a server that the search blocks answers the first only after it
+    for (let requestNumber = 1; requestNumber <= 10; requestNumber++) {
+      const response = await fetch(`http://127.0.0.1:${server.port}/healthz`)
+      expect(response.status).toBe(200)
+    }
+
+    expect(handleSearchAnswer).not.toHaveBeenCalled()
+    expect(readResultPaths(await search)).toEqual([SLOW_NOTE.path])
+  }, 30_000)
+
+  it("is answered when SIGTERM arrives while it runs", async () => {
+    const { server, readLogLines, beginSlowSearch } = await startServerWithSlowNote()
+    const exitCode = new Promise<number | null>((resolveExitCode) => {
+      server.child.once("close", resolveExitCode)
+    })
+    const { search } = await beginSlowSearch()
+
+    server.child.kill("SIGTERM")
+
+    expect(readResultPaths(await search)).toEqual([SLOW_NOTE.path])
+    expect(await exitCode).toBe(0)
+    const shutdownMessages = ["SIGTERM received, draining", "hybrid search", "drained, exiting"]
+    const searchAndShutdownMessages = readLogLines()
+      .map((line) => line.message)
+      .filter((message) => shutdownMessages.some((shutdownMessage) => shutdownMessage === message))
+    // The first "hybrid search" is the one that started the worker
+    expect(searchAndShutdownMessages).toEqual(["hybrid search", ...shutdownMessages])
+  }, 30_000)
+
+  it("logs which stage took the time", async () => {
+    const { readLogLines, beginSlowSearch } = await startServerWithSlowNote()
+    const { search } = await beginSlowSearch()
+    await search
+
+    const slowSearchLine = readLogLines().findLast((line) => line.message === "hybrid search")
+    const stageDurations = z
+      .object({
+        embedMs: z.number(),
+        queueMs: z.number(),
+        noteKeywordMs: z.number(),
+        fileKeywordMs: z.number(),
+        noteVectorMs: z.number(),
+        fileVectorMs: z.number(),
+        fusionMs: z.number(),
+        rerankTextMs: z.number(),
+        rerankMs: z.number(),
+      })
+      .parse(slowSearchLine)
+    const [slowestStage] = Object.entries(stageDurations).toSorted(
+      ([, durationA], [, durationB]) => durationB - durationA,
+    )
+    // The slow filter runs in the note keyword query, and this server has no embedding model
+    expect(slowestStage?.[0]).toBe("noteKeywordMs")
+  }, 30_000)
+})
+
 // ── TRUST_PROXY_HOPS=1 ─────────────────────────────────────────
 
 describe("TRUST_PROXY_HOPS=1", () => {
@@ -2746,6 +2851,12 @@ describe("FILE_TOOLS_ENABLED=false", () => {
         "vault_move_file",
       ]),
     )
+  })
+
+  it("vault_search finds notes, and not a text file that also matches", async () => {
+    const result = await callTool({ client, name: "vault_search", args: { query: "text" } })
+
+    expect(readResultPaths(result)).toEqual(["Ambiguous Headings.md", "Multi Column Template.md"])
   })
 
   it("all 3 prompts present", async () => {

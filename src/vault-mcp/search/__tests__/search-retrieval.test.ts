@@ -1,0 +1,145 @@
+import Database from "better-sqlite3"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
+import { logger } from "../../../logger.js"
+import { retrieveSearchCandidates } from "../search-retrieval.js"
+import type { SearchRetrieval, SearchRetrievalParams } from "../search-retrieval.js"
+import { prepareSearchStatements, registerSearchExtensions } from "../search-statements.js"
+import type { SearchRetrievalSettings } from "../search-statements.js"
+import {
+  createFileBackedIndex,
+  FILE_BACKED_INDEX_SETTINGS,
+  indexFile,
+  indexNote,
+} from "./helpers/file-backed-index.js"
+import { WORD_EMBEDDER } from "./helpers/word-embedder.js"
+
+/** Runs one retrieval through a read-only connection of its own. */
+const retrieveThroughReadOnlyConnection = async (params: {
+  indexDbPath: string
+  settings: SearchRetrievalSettings
+  request: Pick<SearchRetrievalParams, "query" | "filters">
+}): Promise<SearchRetrieval> => {
+  const { indexDbPath, settings, request } = params
+  const db = new Database(indexDbPath, { readonly: true })
+  onTestFinished(() => {
+    db.close()
+  })
+  registerSearchExtensions(db)
+  const queryVector = await WORD_EMBEDDER.embedQuery(request.query)
+
+  return retrieveSearchCandidates(
+    { db, statements: prepareSearchStatements(db, settings) },
+    {
+      ...request,
+      rankingLimit: 20,
+      snippetTokens: 30,
+      includeLeadingCallout: false,
+      queryEmbedding: Buffer.from(queryVector.buffer),
+      needsRerankTexts: true,
+    },
+  )
+}
+
+const createKitchenIndex = async (options?: Parameters<typeof createFileBackedIndex>[0]) => {
+  const fixture = await createFileBackedIndex(options)
+  await indexNote(fixture.index, {
+    path: "Recipes/bread.md",
+    content: "---\ntags: [Baking/Bread]\n---\nKnead the dough, then rest the dough for an hour.",
+  })
+  await indexNote(fixture.index, {
+    path: "Recipes/soup.md",
+    content: "Simmer the stock for an hour. #cooking",
+  })
+  await indexNote(fixture.index, {
+    path: "Garden/beds.md",
+    content: "Rest the soil for an hour before sowing. #baking",
+  })
+  await indexFile(fixture.index, {
+    path: "Recipes/oven.csv",
+    content: "dough,oven\nsourdough,hot",
+  })
+  await indexFile(fixture.index, { path: "Garden/seeds.csv", content: "seed,depth\nbean,shallow" })
+  return fixture
+}
+
+describe("retrieveSearchCandidates", () => {
+  it.each([
+    {
+      label: "no filter, files included",
+      request: { query: "rest the dough", filters: undefined },
+      expectedPaths: [
+        "Recipes/bread.md",
+        "Garden/beds.md",
+        "Recipes/soup.md",
+        "Recipes/oven.csv",
+        "Garden/seeds.csv",
+      ],
+    },
+    {
+      label: "a tag filter in another letter case",
+      request: { query: "rest the dough", filters: { tags: ["BAKING"] } },
+      expectedPaths: ["Recipes/bread.md", "Garden/beds.md"],
+    },
+    {
+      label: "a folder filter",
+      request: { query: "rest the dough", filters: { folder: "Recipes" } },
+      expectedPaths: ["Recipes/bread.md", "Recipes/soup.md", "Recipes/oven.csv"],
+    },
+  ])(
+    "finds through a read-only connection what the index's own connection finds, with $label",
+    async ({ request, expectedPaths }) => {
+      // Records its texts and then fails, so the index returns the fused order the retrieval gives
+      const rerankPairs = vi.fn(async (): Promise<number[]> => {
+        throw new Error("no scores")
+      })
+      const { index, indexDbPath } = await createKitchenIndex({ reranker: { rerankPairs } })
+
+      const ownSearch = await index.hybridSearch(request, logger)
+      const retrieval = await retrieveThroughReadOnlyConnection({
+        indexDbPath,
+        settings: FILE_BACKED_INDEX_SETTINGS,
+        request,
+      })
+
+      expect(retrieval.candidates.map((candidate) => candidate.path)).toEqual(expectedPaths)
+      expect(retrieval.searchMode).toBe("hybrid")
+      expect(retrieval.candidates).toEqual(ownSearch.results)
+      expect(rerankPairs).toHaveBeenCalledExactlyOnceWith(request.query, retrieval.rerankTexts)
+    },
+  )
+
+  it("reads no rows of a feature the settings turn off", async () => {
+    const { indexDbPath } = await createKitchenIndex()
+    const request = { query: "dough", filters: undefined }
+
+    const everythingOn = await retrieveThroughReadOnlyConnection({
+      indexDbPath,
+      settings: FILE_BACKED_INDEX_SETTINGS,
+      request,
+    })
+    const everythingOff = await retrieveThroughReadOnlyConnection({
+      indexDbPath,
+      settings: { fileToolsEnabled: false, embeddingEnabled: false },
+      request,
+    })
+
+    expect(everythingOn.counts).toEqual({
+      ftsResults: 1,
+      vectorChunks: 3,
+      vectorHits: 3,
+      fileContentResults: 1,
+      fileContentVectorChunks: 2,
+      fileContentVectorHits: 2,
+      mergedResults: 5,
+    })
+    expect(everythingOff.counts).toEqual({
+      ftsResults: 1,
+      vectorChunks: 0,
+      vectorHits: 0,
+      fileContentResults: 0,
+      fileContentVectorChunks: 0,
+      fileContentVectorHits: 0,
+      mergedResults: 1,
+    })
+  })
+})

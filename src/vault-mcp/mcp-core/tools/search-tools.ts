@@ -11,7 +11,7 @@ import {
   MAX_INDEXED_HTML_OR_SCRIPT_BYTES,
   MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
 } from "../../search/search-row-text.js"
-import { DEEP_MATCH_MAX_TOKEN_GAP, SEARCH_LEG_ROW_CAP } from "../../search/hybrid-search.js"
+import { DEEP_MATCH_MAX_TOKEN_GAP, SEARCH_LEG_ROW_CAP } from "../../search/search-retrieval.js"
 import { assertLinkQueryPath } from "../../search/search-queries.js"
 import { createStrictInputObject, dateFilterSchema, formatNoteMetadata } from "./tool-helpers.js"
 import {

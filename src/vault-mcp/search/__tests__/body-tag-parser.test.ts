@@ -1,6 +1,7 @@
 import { setImmediate as setImmediateAsync } from "node:timers/promises"
 import { Worker } from "node:worker_threads"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
+import { latestWorker } from "../../../__tests__/helpers/latest-worker.js"
 import { logger } from "../../../logger.js"
 import { createBodyTagParser, type BodyTagParser } from "../body-tag-parser.js"
 import { createSearchIndex } from "../search-index.js"
@@ -10,14 +11,6 @@ import { withBodyTags } from "./body-tag-test-helpers.js"
 // started, to deliver a crash or a reply at a moment a real worker cannot be
 // made to choose
 vi.mock("node:worker_threads", { spy: true })
-
-/** The worker the parser started most recently. */
-const latestWorker = (): Worker => {
-  const startedWorker = vi.mocked(Worker).mock.instances.at(-1)
-
-  if (!startedWorker) throw new Error("the parser started no worker")
-  return startedWorker
-}
 
 /** A paragraph remark-parse 8 takes seconds on (its emphasis scan is
  *  quadratic in runs of intraword `_`), ending in a tag so the no-candidate

@@ -626,14 +626,14 @@ Both models can be replaced, for a vault that is not in English. A replacement i
 
 ### Query fusion
 
-`vault_search` calls `hybridSearch`, which runs up to four ranked retrieval legs and merges results via RRF. The flow:
+`vault_search` calls `hybridSearch`, which embeds the query, runs up to four ranked retrieval legs and merges results via RRF. The flow:
 
-1. **Note FTS5** keyword search (synchronous, `fullTextSearch`):
+1. **Note FTS5** keyword search (`fullTextSearch`):
    - Aliases are indexed beside the title ([aliases](https://obsidian.md/help/aliases)), so an alias match ranks like a title match.
    - A note whose title or alias equals the whole query sorts first, ignoring letter case and one pair of surrounding double quotes.
 2. **File content FTS5** over the kinds the [Files](#files) table lists, name-only rows included (skipped when note-specific filters are active):
    - When no file's search row matches, the leg returns the files whose [deep parts](#files) do
-3. **Note vector search** — embed the query → sqlite-vec KNN over `note_vectors` → deduplicate to best chunk per note
+3. **Note vector search** — query embedding → sqlite-vec KNN over `note_vectors` → deduplicate to best chunk per note
 4. **File content vector search** — same query embedding → KNN over `file_content_vectors` → deduplicate to best chunk per file (same skip condition as step 2)
 5. **RRF fusion** (`computeRrfScores`) — score = Σ(1/(k+rank)) across all available lists, k=60, with top-rank bonuses (+0.05 rank 1, +0.02 ranks 2–3):
    - The two file-content legs contribute at half weight (0.5, applied to base term + bonus together) — a large file matching scattered common words across its chunks earns leg rank too easily, so a file result needs a strong match or corroboration from another leg to reach the top ranks
@@ -644,7 +644,7 @@ Filters apply inside SQL on every leg, before that leg's candidate limit, so eac
 
 - **Folder:** a `LIKE 'folder/%'` predicate on the FTS queries and a `chunk_id IN (…)` pre-filter on the KNN queries, on all four legs; folder matching ignores ASCII letter case on every leg.
 - **Other filters:** note FTS and note KNN build their clauses with one function, `buildNoteFilterSql` (folder, tags, type, related, properties, created and modified). The note KNN query keeps only chunks of notes that pass every filter (a `chunk_id IN (…)` subquery) before sqlite-vec picks the k nearest.
-- **File-content legs** can filter only by folder, so `hybridSearch` skips both whenever any other filter is set.
+- **File-content legs** can filter only by folder, so a search skips both whenever any other filter is set.
 
 ### Cross-encoder reranking
 
@@ -693,6 +693,16 @@ flowchart LR
 - both vector searches return empty
 
 The response includes `search_mode: "hybrid" | "fts"` and `reranked: boolean` so clients know which ranking produced the scores. The tool description is also conditional — hybrid-aware when embeddings are enabled, keyword-only when disabled.
+
+### Search worker
+
+better-sqlite3 queries are synchronous, so on the main thread a search over a large index or a slow disk would hold up every other request. The server therefore runs a search's database reads ([the four legs and their fusion](#query-fusion), and the reranker's texts) in one worker thread with a read-only connection of its own. Embedding the query and reranking stay on the main thread.
+
+- **One snapshot per search:** a search's reads share one read transaction, so the search sees none of a write that commits during them.
+- **One search at a time:** a second worker would read the same disk into a page cache of its own, so the other searches wait for the running one.
+- **Timings:** the `hybrid search` log line gives the time each stage took, and how long the search waited for the worker (`queueMs`).
+- **Failure:** a worker that stops fails the search it was serving, and the next search starts a new worker. No search falls back to reading on the main thread.
+- **Not covered:** every other read of the index runs on the main thread, `vault_memory_recall`'s included.
 
 ### Indexing
 
@@ -819,21 +829,24 @@ flowchart TD
 
 ### Module decomposition
 
-| Module                                          | Responsibility                                                                                                                                                                                                                                                         |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `search-index.ts`                               | `createSearchIndex` factory: schema, migrations, index writes (`upsertNote`, `removeNote`, `rebuildFromVault`, `upsertFileContent`, `upsertFileNameOnly`, `removeFileContent`), embedder and reranker wiring; binds the queries through a `SearchQueryContext` closure |
-| `search-row-text.ts`                            | A file's text for search: which reader supplies it, how much the search row keeps and the parts of the rest, for the startup rebuild and the file watcher alike                                                                                                        |
-| `pdf-later-pages.ts`                            | The pages a long PDF's first read left out: reads them and stores their text as deep parts, for the startup rebuild and the file watcher alike                                                                                                                         |
-| `search-queries.ts`                             | The read queries other than hybrid search and memory recall (keyword search, tags, properties, tasks, links, orphans, vault stats), the `SearchQueryContext` type, and the shared note-filter SQL (`buildNoteFilterSql`)                                               |
-| `hybrid-search.ts`                              | `hybridSearch`: the four retrieval legs, RRF fusion and reranking, with the FTS-only fallback                                                                                                                                                                          |
-| `memory-recall.ts`                              | `memoryRecall`: the lexical and vector legs over memory entries, RRF fusion, the cross-encoder window and relevance floor, and the fallbacks                                                                                                                           |
-| `search-helpers.ts`                             | Pure row mappers and tag comparison                                                                                                                                                                                                                                    |
-| `fts-query.ts`                                  | FTS5 query sanitization                                                                                                                                                                                                                                                |
-| `rrf.ts`, `reranker.ts`                         | `computeRrfScores`; the cross-encoder and the position-aware blend                                                                                                                                                                                                     |
-| `chunker.ts`, `embedder.ts`, `search-models.ts` | Chunking; the lazy-loading embedding model; building the models the config turns on                                                                                                                                                                                    |
-| `model-loader.ts`                               | Loading each search model once, on first use, with the 512-token input limit and the 5 s query wait both share                                                                                                                                                         |
-| `file-watcher.ts`                               | The chokidar watcher, startup holding and the new-directory rescan                                                                                                                                                                                                     |
-| `body-tag-parser.ts`, `body-tag-worker.ts`      | The body-tag worker thread, one note at a time under its time limit                                                                                                                                                                                                    |
+| Module                                                   | Responsibility                                                                                                                                                                                                                                                         |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `search-index.ts`                                        | `createSearchIndex` factory: schema, migrations, index writes (`upsertNote`, `removeNote`, `rebuildFromVault`, `upsertFileContent`, `upsertFileNameOnly`, `removeFileContent`), embedder and reranker wiring; binds the queries through a `SearchQueryContext` closure |
+| `search-row-text.ts`                                     | A file's text for search: which reader supplies it, how much the search row keeps and the parts of the rest, for the startup rebuild and the file watcher alike                                                                                                        |
+| `pdf-later-pages.ts`                                     | The pages a long PDF's first read left out: reads them and stores their text as deep parts, for the startup rebuild and the file watcher alike                                                                                                                         |
+| `search-queries.ts`                                      | The read queries other than hybrid search and memory recall (keyword search, tags, properties, tasks, links, orphans, vault stats), the `SearchQueryContext` type, and the shared note-filter SQL (`buildNoteFilterSql`)                                               |
+| `hybrid-search.ts`                                       | `hybridSearch`: embeds the query, gets the candidates from `retrieveSearchCandidates`, reranks them and logs the search                                                                                                                                                |
+| `search-retrieval.ts`                                    | `retrieveSearchCandidates`: every database read of one hybrid search (the four retrieval legs, RRF fusion, the reranker's texts), with the FTS-only fallback                                                                                                           |
+| `search-statements.ts`                                   | The statements and SQL functions a hybrid search reads with, for the index's own connection and the search worker's                                                                                                                                                    |
+| `search-retrieval-host.ts`, `search-retrieval-worker.ts` | The search worker thread, which runs `retrieveSearchCandidates` on a read-only connection, one search at a time                                                                                                                                                        |
+| `memory-recall.ts`                                       | `memoryRecall`: the lexical and vector legs over memory entries, RRF fusion, the cross-encoder window and relevance floor, and the fallbacks                                                                                                                           |
+| `search-helpers.ts`                                      | Pure row mappers and tag comparison                                                                                                                                                                                                                                    |
+| `fts-query.ts`                                           | FTS5 query sanitization                                                                                                                                                                                                                                                |
+| `rrf.ts`, `reranker.ts`                                  | `computeRrfScores`; the cross-encoder and the position-aware blend                                                                                                                                                                                                     |
+| `chunker.ts`, `embedder.ts`, `search-models.ts`          | Chunking; the lazy-loading embedding model; building the models the config turns on                                                                                                                                                                                    |
+| `model-loader.ts`                                        | Loading each search model once, on first use, with the 512-token input limit and the 5 s query wait both share                                                                                                                                                         |
+| `file-watcher.ts`                                        | The chokidar watcher, startup holding and the new-directory rescan                                                                                                                                                                                                     |
+| `body-tag-parser.ts`, `body-tag-worker.ts`               | The body-tag worker thread, one note at a time under its time limit                                                                                                                                                                                                    |
 
 ## Infrastructure
 

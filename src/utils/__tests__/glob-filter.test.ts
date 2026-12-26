@@ -1,5 +1,6 @@
 import { Worker } from "node:worker_threads"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
+import { latestWorker } from "../../__tests__/helpers/latest-worker.js"
 import { logger } from "../../logger.js"
 import { createGlobFilter } from "../glob-filter.js"
 
@@ -11,14 +12,6 @@ const { Worker: RealWorker } =
   await vi.importActual<typeof import("node:worker_threads")>("node:worker_threads")
 
 const createErrorLogger = () => ({ ...logger, error: vi.fn() })
-
-/** The worker the most recent call started. */
-const latestWorker = (): Worker => {
-  const startedWorker = vi.mocked(Worker).mock.instances.at(-1)
-
-  if (!startedWorker) throw new Error("no worker was started")
-  return startedWorker
-}
 
 /** The value a promise rejects with, or null when it resolves. */
 const rejectionOf = async (promise: Promise<unknown>): Promise<unknown> => {
