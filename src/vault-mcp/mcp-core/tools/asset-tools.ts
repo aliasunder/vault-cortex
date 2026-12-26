@@ -542,7 +542,7 @@ Returns: ${deleteFileText.returns} Notes how many empty folders were pruned when
     TOOL_NAMES.VAULT_MOVE_FILE,
     {
       title: "Move File",
-      description: `Move or rename a non-markdown file and rewrite every link to it across the vault, like Obsidian's rename: [[wikilinks]], ![[embeds]], [markdown](links.png), wikilinks in properties, and Canvas text-card links, file cards and group backgrounds showing the file.
+      description: `Move or rename a non-markdown file and rewrite every link to it across the vault, like Obsidian's rename: [[wikilinks]], ![[embeds]], [markdown](links.png), wikilinks in properties, and Canvas text-card links, file cards and group backgrounds.
 
 Example: vault_move_file({ old_path: "Inbox/IMG_4821.jpg", new_path: "reference/travel/kyoto-station.jpg" })
 Example: vault_move_file({ old_path: "Scratch/board.canvas", new_path: "Boards/Roadmap.canvas", prune_empty_folders: true })
@@ -555,7 +555,7 @@ Parameters:
 
 Behavior:
 - A link is rewritten only when leaving it would break it, send it to another file or keep an old file name, so a bare ![[photo.png]] that stays unambiguous after a folder move is left alone.
-- The moved file's own content is never edited: a moved canvas's own text-card links and self file card stay as they were.
+- The moved file's own content is never edited: the links and file cards inside a moved canvas stay as they were.
 - Protected paths can be neither moved nor moved into: ${protectedPathsText}.
 - Another writer (Obsidian Sync, Obsidian, a shell) can change a file while the move runs; the last action wins.
 

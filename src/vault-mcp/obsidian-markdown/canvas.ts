@@ -22,10 +22,11 @@ import { links } from "./links.js"
  * joined by opaque node ids — a reader consuming the raw JSON spends most of
  * its attention on `x`/`y`/`width`/`height` noise and mental id-joins. The
  * rendition keeps exactly what carries meaning and re-expresses it as
- * document structure (see linearizeCanvas). Geometry is dropped entirely — it
- * is presentation, and the rendition is a reading surface, not a
- * round-trippable format (callers wanting fidelity request the raw source
- * instead).
+ * document structure (see linearizeCanvas). Geometry and a group's background
+ * image are dropped, because they are presentation and the rendition is a
+ * reading surface, not a round-trippable format (callers wanting fidelity
+ * request the raw source instead). The background still counts as a link
+ * (findExactPath).
  *
  * The canvas-to-document idea has community precedent — e.g. the
  * Canvas2Document plugin (https://github.com/slnsys/obsidian-canvas2document)
@@ -452,8 +453,8 @@ export const extractCanvasLinks = (canvasJson: string): CanvasLinks => {
 
   const rawNodes = isRecord(parsed) && Array.isArray(parsed.nodes) ? parsed.nodes : []
   const nodes = rawNodes.map(parseNode).filter((node) => node !== null)
-  // An exact vault path always fits the link-target limit, so a longer one names
-  // no file. Skipping it keeps the Set below from slowing as
+  // The link-target limit admits the longest path Linux opens, so an exact path
+  // over it names no file. Skipping it keeps the Set below from slowing as
   // links.isWithinLinkTargetLimit describes.
   const exactPaths = nodes
     .map((node) => findExactPath(node)?.path)

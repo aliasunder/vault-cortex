@@ -715,12 +715,13 @@ const rewriteNoteContent = (
 }
 
 /** Rewrites the links in a Canvas source: text cards through the body
- *  rewriter, file cards and group backgrounds through rewriteExactPath. Returns
- *  null when nothing changed. */
+ *  rewriter, and the exact paths of file cards and group backgrounds from the
+ *  moved file's old path to its new one. Returns null when nothing changed. */
 const rewriteCanvasContent = (params: {
   rawContent: string
   rewriteLink: RewriteLink
-  rewriteExactPath: (exactPath: string) => string | null
+  oldTargetPath: string
+  newTargetPath: string
 }): { content: string; linksRewritten: number } | null => {
   return rewriteCanvasLinks({
     canvasJson: params.rawContent,
@@ -728,7 +729,12 @@ const rewriteCanvasContent = (params: {
       const { body, linksRewritten } = rewriteBody(text, params.rewriteLink)
       return { text: body, linksRewritten }
     },
-    rewriteExactPath: params.rewriteExactPath,
+    // Obsidian opens a file card, and draws a group background, by its exact
+    // vault path, so only one holding the old path reaches the moved file; the
+    // backlink scan matches them the same way.
+    rewriteExactPath: (exactPath) => {
+      return exactPath === params.oldTargetPath ? params.newTargetPath : null
+    },
   })
 }
 
@@ -1333,7 +1339,8 @@ export type MoveParams = {
   protectedPaths: readonly string[]
   backlinkSources: readonly string[]
   /** The links in the vault that write newPath's file name, whichever file they
-   *  reach now. The move can take one from its file. */
+   *  reach now. The move can take one from its file. A Canvas's exact paths are
+   *  left out, because a move cannot redirect them. */
   linksNamingDestination: readonly LinkFromSource[]
   /** Every .md path in the vault — links.resolve checks against this to determine where links point. */
   allNotePaths: readonly string[]
@@ -1592,13 +1599,6 @@ const moveNoteOrFile = async (
           return (rewriteParams) => rewriteTarget(rewriteParams, context)
         }
 
-        // Obsidian opens a file card, and draws a group background, by its exact
-        // vault path, so only one holding the old path reaches the moved file; the
-        // backlink scan matches them the same way.
-        const rewriteCanvasExactPath = (exactPath: string): string | null => {
-          return exactPath === listedOldPath ? newPath : null
-        }
-
         const rewriteBacklinkSource = ({
           source,
           rawContent,
@@ -1612,7 +1612,8 @@ const moveNoteOrFile = async (
             return rewriteCanvasContent({
               rawContent,
               rewriteLink,
-              rewriteExactPath: rewriteCanvasExactPath,
+              oldTargetPath: listedOldPath,
+              newTargetPath: newPath,
             })
           }
           return rewriteNoteContent(rawContent, rewriteLink)

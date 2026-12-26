@@ -340,8 +340,9 @@ export type OutgoingLinkEntry = {
 
 // ── Link extraction ─────────────────────────────────────────────
 //
-// Links between notes are tracked in a `links` table (source → target)
-// to power backlink queries, outgoing link lookups, and orphan detection.
+// The links that notes and Canvases hold are tracked in a `links` table
+// (source → target) to power backlink queries, outgoing link lookups, and
+// orphan detection.
 // The link grammar — recognizing, parsing, and resolving links — lives in
 // ../obsidian-markdown/links.ts; this section only composes it for indexing.
 //
@@ -354,6 +355,9 @@ export type OutgoingLinkEntry = {
 //      target to a note path, or to a non_md_files path when no note matches.
 //   3. upsertNote stores each link's resolved target beside its text. Unresolved
 //      targets are stored as-is (raw text) for broken-link detection.
+//      upsertFileContent stores the links typed in a Canvas's text cards the
+//      same way, and each exact path the Canvas holds as an "exact-path" row,
+//      which step 4 never reads.
 //   4. Each link re-resolves from its text when the files it could name change:
 //      - adding a file new to the index re-resolves the links whose name
 //        matches it, covering Obsidian's "link first, create later" workflow
