@@ -717,25 +717,35 @@ entries, so with a slow model it can take longer than your MCP client waits.
 ## Signed-in apps
 
 To see which apps are signed in to your server, open
-`<PUBLIC_URL>/oauth/sign-ins` in a browser and enter your `MCP_AUTH_TOKEN`. The
-page shows who approved each app, when it signed in and when it last checked in.
-Tick an app and press **Sign out selected**: it loses access at once, and the
-others stay connected.
+`<PUBLIC_URL>/oauth/sign-ins` (`http://localhost:8000/oauth/sign-ins` unless you
+changed it) in a browser and enter your `MCP_AUTH_TOKEN`. The page shows who
+approved each app, when it signed in and when it last checked in (an app in use
+does so about every 6 hours). Tick an app and press **Sign out selected**: it
+loses access at once, and the others stay connected.
 
 **Lost a device?**
 
 1. Sign out its apps on that page. If you can't tell which they are, sign out
-   every app that could be on it, then sign in again on the devices you keep.
+   every app that could be on it.
 2. If the device may hold your `MCP_AUTH_TOKEN`, in a saved password or a config
-   file, change the token in your `.env` too and apply the edit: see **Changed
-   `.env`?** under [Restart](#restart). That signs everyone out.
-3. If it holds someone's own secret, replace that person's entry too (see
-   [Sharing a vault with several people](#sharing-a-vault-with-several-people)).
+   file, change the token too. `openssl rand -hex 32` makes a new one (on
+   Windows, the command in step 3 of **Manual setup** under [Setup](#setup)
+   does). Put it in your `.env` and apply the edit: see **Changed `.env`?**
+   under [Restart](#restart). That signs everyone out, and an app that sends the
+   token itself needs the new one.
+3. If it may hold a secret from `MEMBER_SECRETS`, its own or another person's,
+   replace that entry too: remove it and add a new one, as
+   [Sharing a vault with several people](#sharing-a-vault-with-several-people)
+   shows. Until then, an app can sign in with that secret again.
+4. Sign in again on the devices you keep. Each app takes you back to the consent
+   page when you use it or reconnect it.
 
 What to know about the list:
 
 - To tell your own devices apart, give each an entry in `MEMBER_SECRETS`, such as
   `alex-laptop`, and sign in there with its secret. The list then shows that name.
+  [Sharing a vault with several people](#sharing-a-vault-with-several-people) has
+  the steps.
 - The connectors in claude.ai, Claude Desktop and Claude Mobile share one
   sign-in, so they sign out together.
 - An app that sends `MCP_AUTH_TOKEN` as a bearer token isn't listed. Only
@@ -753,20 +763,20 @@ connect only while this computer is on.
 
 **Set up with the CLI?** From the folder you ran `init` in, run
 `npx vault-cortex@latest member add alex`, and
-`npx vault-cortex@latest member remove alex` to sign them out; see
-[`member`](../../cli/#member).
+`npx vault-cortex@latest member remove alex` to sign them out. Both restart a
+running server; see [`member`](../../cli/#member).
 
 **Set up with Docker Compose or `docker run`?**
 
 1. On the [Signed-in apps](#signed-in-apps) page, type a name under **Add a
-   person or device**. It shows an entry to paste, `alex:<secret>`, once.
+   person or device**. It shows an entry to paste, `alex:<secret>`, only once.
 2. List everyone's entry on one line in your `.env`:
    `MEMBER_SECRETS=alex:<secret>,sam:<secret>`.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).
 
-To remove a person, delete their entry and apply the edit the same way. Signing
-their apps out on the [Signed-in apps](#signed-in-apps) page isn't enough,
-because their secret still works.
+To remove a person without the CLI, delete their entry and apply the edit the
+same way. Signing their apps out on the [Signed-in apps](#signed-in-apps) page
+isn't enough, because their secret still works.
 
 Send each person their secret and `<PUBLIC_URL>/mcp` by copy and paste. They
 connect as the remote guide's
@@ -779,9 +789,9 @@ What the names do and don't do:
 - Each person connects from their own AI account. Two people on one account
   share one sign-in under the name of whoever approved it last, so removing the
   other person leaves it signed in.
-- With `AUTHOR_PROPERTY=author`, a note a person's agent creates records the name
-  of the entry they signed in with. To get a name on your own notes too, give
-  yourself an entry and sign your own clients in again with its secret.
+- With `AUTHOR_PROPERTY=author`, a note a person's agent creates records the
+  name of the entry they signed in with. To get a name on your own notes too,
+  give yourself an entry and sign your own clients in again with its secret.
 
 ## Troubleshooting
 

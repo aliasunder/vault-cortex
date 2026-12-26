@@ -216,34 +216,50 @@ Client-by-client details are in the remote quickstart's
 ## Signed-in apps
 
 To see which apps are signed in to your server, open
-`https://<host>/oauth/sign-ins` in a browser and enter your `MCP_AUTH_TOKEN`. The
-page shows who approved each app, when it signed in and when it last checked in.
-Tick an app and press **Sign out selected**: it loses access at once, and the
-others stay connected.
+`https://<host>/oauth/sign-ins` in a browser and enter your `MCP_AUTH_TOKEN`.
+The page shows who approved each app, when it signed in and when it last checked
+in (an app in use does so about every 6 hours). Tick an app and press **Sign out
+selected**: it loses access at once, and the others stay connected.
 
 **Lost a device?**
 
 1. Sign out its apps on that page. If you can't tell which they are, sign out
-   every app that could be on it, then sign in again on the devices you keep.
+   every app that could be on it.
 2. If the device may hold your `MCP_AUTH_TOKEN`, in a saved password or a config
-   file, change the token under **Environment** too. That signs everyone out.
-3. If it holds someone's own secret, replace that person's entry in
-   `MEMBER_SECRETS` too.
+   file, change it under **Environment** to a new random value of at least 32
+   characters, such as a password manager makes, and save. That signs everyone
+   out, and an app that sends the token itself needs the new one.
+3. If it may hold a secret from `MEMBER_SECRETS`, its own or another person's,
+   replace that entry too: remove it and add a new one, as below. Until then, an
+   app can sign in with that secret again.
+4. Sign in again on the devices you keep. Each app takes you back to the consent
+   page when you use it or reconnect it.
+
+What to know about the list:
+
+- To tell your own devices apart, give each an entry in `MEMBER_SECRETS`, such as
+  `alex-laptop`, and sign in there with its secret. The list then shows that name.
+  The steps are below.
+- The connectors in claude.ai, Claude Desktop and Claude Mobile share one
+  sign-in, so they sign out together.
+- An app that sends `MCP_AUTH_TOKEN` as a bearer token isn't listed. Only
+  changing the token stops it.
 
 **Adding a person or another device:**
 
 1. On the same page, type a name under **Add a person or device**. It shows an
-   entry to paste, `alex:<secret>`, once.
+   entry to paste, `alex:<secret>`, only once.
 2. Under **Environment**, paste the entry into a variable named
    `MEMBER_SECRETS`. If the variable has entries already, keep them and put a
    comma between entries. Saving redeploys the service.
-3. Connect the new app with the address and the secret the page shows. For
-   another person, send them both.
+3. After the redeploy, connect the new app with the address and the secret the
+   page shows. For another person, send them both.
 
-To remove a person, delete their entry. Signing their apps out isn't enough,
-because their secret still works. The remote guide's
+To remove a person, delete their entry and save. Signing their apps out isn't
+enough, because their secret still works. Every person has full access to the
+vault. The remote guide's
 [Sharing a vault with several people](../remote/#sharing-a-vault-with-several-people)
-says what each person can do.
+says more.
 
 ## Verify
 
