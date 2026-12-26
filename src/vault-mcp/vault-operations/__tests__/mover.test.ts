@@ -1519,6 +1519,27 @@ describe("moveNote — selectivity (must-not-rewrite cases)", () => {
     })
   })
 
+  it("finds an unindexed note by its link inside a Templater expression, but not a Canvas text card", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    const canvas = obsidianCanvas([
+      '{"id":"t1","type":"text","text":"<% [[Old]] %>","x":0,"y":0,"width":250,"height":60}',
+    ])
+    await writeFixture("Old.md", "content\n")
+    await writeFixture("Linker.md", "<% [[Old]] %>\n")
+    await writeFixture("Board.canvas", canvas)
+
+    const result = await moveNote({ oldPath: "Old.md", newPath: "New.md", backlinkSources: [] })
+
+    expect(await readNote("Linker.md")).toBe("<% [[New]] %>\n")
+    expect(await readNote("Board.canvas")).toBe(canvas)
+    expect(result).toEqual({
+      moved_to: "New.md",
+      links_updated: 1,
+      updated_notes: ["Linker.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
   it("rewrites a frontmatter wikilink between backticks, which frontmatter reads as a link", async () => {
     const { writeFixture, moveNote, readNote } = setupVault()
     await writeFixture("Foo.md", "content\n")

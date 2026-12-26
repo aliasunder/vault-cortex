@@ -232,6 +232,29 @@ describe("matchLinksInLine", () => {
   })
 })
 
+// ── matchWikilinks ───────────────────────────────────────────────
+
+describe("matchWikilinks", () => {
+  it("finds each wikilink with its offsets, an embed's from its marker", () => {
+    expect(links.matchWikilinks("see [[A]] and ![[b.png|x]]")).toEqual([
+      { text: "[[A]]", start: 4, end: 9, kind: "wikilink" },
+      { text: "![[b.png|x]]", start: 14, end: 26, kind: "wikilink" },
+    ])
+  })
+
+  it("finds the wikilink after a `[[` that opens none", () => {
+    expect(links.matchWikilinks("[[a and [[b]]")).toEqual([
+      { text: "[[b]]", start: 8, end: 13, kind: "wikilink" },
+    ])
+  })
+
+  it("leaves out wikilinks that name no file and finds the one after them", () => {
+    expect(links.matchWikilinks("[[ ]] [[#h]] [[b]]")).toEqual([
+      { text: "[[b]]", start: 13, end: 18, kind: "wikilink" },
+    ])
+  })
+})
+
 // ── splitWikilink ────────────────────────────────────────────────
 
 describe("splitWikilink", () => {
@@ -744,6 +767,16 @@ describe("extractFromBody", () => {
     const content = "<% unclosed expression [[Real Link]]"
     const targets = links.extractFromBody(content)
     expect(targets).toEqual(["Real Link"])
+  })
+
+  it("does not close a Templater expression with the `%` of its own opener", () => {
+    const targets = links.extractFromBody("<%> [[Inside]] %> [[After]]")
+    expect(targets).toEqual(["After"])
+  })
+
+  it("skips a Templater expression after an opener that a line separator leaves unclosed", () => {
+    const targets = links.extractFromBody("<% [[Before]]\u2028<% [[Inside]] %> [[After]]")
+    expect(targets).toEqual(["Before", "After"])
   })
 
   it("extracts markdown links and embeds to non-.md assets", () => {
@@ -1395,6 +1428,7 @@ describe("extractFromBody against Obsidian 1.16.2", () => {
     { input: "`[[a` ]b]]", obsidian: [], expected: [] },
     { input: "[[a](b.md) c]]", obsidian: ["a](b.md) c"], expected: ["a](b.md) c"] },
     { input: "[[a](b.md)]", obsidian: ["b.md"], expected: ["b.md"] },
+    { input: "x ![[#a](y.md)#!]]!", obsidian: ["#a](y.md)#!"], expected: [] },
     { input: "[[a]]](b.md)", obsidian: ["a"], expected: ["a"] },
     { input: '[x](c.md "[[a]b]]")', obsidian: ["c.md"], expected: ["c.md"] },
     { input: "[[a|]]", obsidian: ["a"], expected: ["a"] },
@@ -1446,6 +1480,12 @@ describe("extractFromBody against Obsidian 1.16.2", () => {
     {
       construct: "a `]` in a code span inside link text",
       input: "[![a](b.svg)`]`](c.md)",
+      obsidian: ["b.svg"],
+      extracted: ["b.svg", "c.md"],
+    },
+    {
+      construct: "a `]` in a code span inside an image's alt text",
+      input: "[![`]`](b.svg)](c.md)",
       obsidian: ["b.svg"],
       extracted: ["b.svg", "c.md"],
     },
