@@ -19,6 +19,7 @@ import {
 } from "yaml"
 import type { Document, Node, Pair, YAMLMap } from "yaml"
 import { applyTextEdits, type TextEdit } from "../../utils/apply-text-edits.js"
+import { findAliasesKey } from "./aliases.js"
 import {
   mergeFrontmatter,
   readPropertiesBlock,
@@ -26,6 +27,7 @@ import {
   UnsupportedPropertiesBlockError,
   YAML_DUMP_OPTIONS,
 } from "./frontmatter.js"
+import { findTagsKey } from "./tags.js"
 
 const FENCE = "---"
 
@@ -141,6 +143,37 @@ const findOwnComment = (pair: Pair, ownLines: OwnLines): string => {
 }
 
 // ── Merging properties ──────────────────────────────────────────
+
+type Properties = Readonly<Record<string, unknown>>
+
+/** One function for each property that is read in any letter case. It returns the
+ *  first key so spelled, the only one that counts. */
+const ANY_CASE_KEY_FINDERS = [findTagsKey, findAliasesKey]
+
+/**
+ * Gives the update of one such property the name the note has for it (`tags`
+ * becomes `Tags`), because a second key would have no effect. The updates stay
+ * as given when:
+ * - the note has a property of exactly the update's name;
+ * - they spell the property in two ways, as a caller does to rename `Tags`.
+ */
+const renameUpdateToNoteKey = (params: {
+  currentData: Properties
+  updates: Properties
+  findKey: (properties: Properties) => string | undefined
+}): Properties => {
+  const { currentData, updates, findKey } = params
+  const noteKey = findKey(currentData)
+  const updateKey = findKey(updates)
+
+  if (!noteKey || !updateKey || Object.hasOwn(currentData, updateKey)) return updates
+
+  const { [updateKey]: newValue, ...otherUpdates } = updates
+  const hasSecondSpelling = findKey(otherUpdates) !== undefined
+
+  if (hasSecondSpelling) return updates
+  return { ...otherUpdates, [noteKey]: newValue }
+}
 
 /** The properties a merge changes, by name: a new value, or null to remove it. */
 type PropertyChanges = ReadonlyMap<string, unknown>
@@ -398,7 +431,9 @@ const readDataWithAllDigits = (blockLines: string): Record<string, unknown> => {
  * Merges `updates` into the block in the text before a note's body, as
  * `splitNoteKeepingBlock` returns it, and returns that text for
  * `joinNoteKeepingBlock`. A null removes the property. The lines of every
- * property the merge does not change stay as written.
+ * property the merge does not change stay as written. An update of `tags` or
+ * `aliases` changes the note's own key for it in any letter case
+ * (renameUpdateToNoteKey). Every other name is matched exactly.
  *
  * Throws `UnsupportedPropertiesBlockError` for a block that is not valid YAML
  * or not key-value properties, and when the merge would replace a value that
@@ -428,7 +463,11 @@ export const mergePropertiesIntoBlock = (params: {
   const noteReading = readPropertiesBlock(blockLines.slice(0, -1))
 
   if (noteReading.status !== "properties") throw noteReading.error
-  const changes = findPropertyChanges({ currentData: noteReading.data, updates })
+  const { data: currentData } = noteReading
+  const namedUpdates = ANY_CASE_KEY_FINDERS.reduce((renamedUpdates, findKey) => {
+    return renameUpdateToNoteKey({ currentData, updates: renamedUpdates, findKey })
+  }, updates)
+  const changes = findPropertyChanges({ currentData, updates: namedUpdates })
 
   if (changes.size === 0) return textBeforeBody
 

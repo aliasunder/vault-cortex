@@ -1529,6 +1529,26 @@ describe("writeNote new-note properties", () => {
 })
 
 describe("writeNote", () => {
+  it("overwrites the tags of a note whose property is spelled Tags under that key", async () => {
+    await writeFile(join(vault, "rules.md"), "---\nTags: [rules]\nid: 007\n---\nold body\n", "utf8")
+
+    await writeNote(
+      {
+        vaultPath: vault,
+        path: "rules.md",
+        body: "new body\n",
+        properties: { tags: ["rules", "new"] },
+        windowsBindMount: false,
+        overwrite: true,
+      },
+      logger,
+    )
+
+    expect(await readFile(join(vault, "rules.md"), "utf8")).toBe(
+      "---\nTags:\n  - rules\n  - new\nid: 007\n---\nnew body\n",
+    )
+  })
+
   it("creates a note whose body opens with Multi Column plugin syntax", async () => {
     const pluginBody = "--- start-multi-column: ExampleRegion1\ncolumn text\n--- end-multi-column\n"
     await writeNote(
@@ -4249,6 +4269,19 @@ describe("updateProperties", () => {
     // The new block uses LF; the body keeps its CRLF line breaks
     const written = await readFile(join(vault, "crlf.md"), "utf8")
     expect(written).toBe("---\ntitle: C\ntype: x\nstatus: active\n---\nbody\r\n")
+  })
+
+  it("changes the tags of a note whose property is spelled Tags under that key", async () => {
+    await writeFile(join(vault, "rules.md"), "---\nTags: [rules]\nid: 007\n---\nbody\n", "utf8")
+
+    await updateProperties(
+      { vaultPath: vault, path: "rules.md", properties: { tags: ["rules", "new"] } },
+      logger,
+    )
+
+    expect(await readFile(join(vault, "rules.md"), "utf8")).toBe(
+      "---\nTags:\n  - rules\n  - new\nid: 007\n---\nbody\n",
+    )
   })
 
   it("merges new keys without changing body", async () => {

@@ -244,6 +244,149 @@ describe("mergePropertiesIntoBlock", () => {
     expect(mergeIntoLines(blockLines, updates)).toBe(`---\n${mergedLines}---\n`)
   })
 
+  describe("a property the server reads in any letter case", () => {
+    it.each([
+      {
+        label: "tags replaces the value under Tags and keeps the comment beside it",
+        blockLines: "id: 007\nTags: [a]  # topics\nlead: 1.0\n",
+        updates: { tags: ["a", "b"] },
+        mergedLines: "id: 007\nTags:  # topics\n  - a\n  - b\nlead: 1.0\n",
+      },
+      {
+        label: "Tags replaces the value under tags",
+        blockLines: "tags: [a]\nlead: 007\n",
+        updates: { Tags: ["b"] },
+        mergedLines: "tags:\n  - b\nlead: 007\n",
+      },
+      {
+        label: "null for tags removes Tags",
+        blockLines: "Tags: [a]\nlead: 007\n",
+        updates: { tags: null },
+        mergedLines: "lead: 007\n",
+      },
+      {
+        label: "tags fills an empty Tags",
+        blockLines: "Tags:\nlead: 007\n",
+        updates: { tags: ["a"] },
+        mergedLines: "Tags:\n  - a\nlead: 007\n",
+      },
+      {
+        label: "tags equal to the value under Tags changes nothing",
+        blockLines: "Tags: [a, b]\nlead: 007\n",
+        updates: { tags: ["a", "b"] },
+        mergedLines: "Tags: [a, b]\nlead: 007\n",
+      },
+      {
+        label: "aliases replaces the value under Aliases",
+        blockLines: "Aliases: [Mom]\nlead: 007\n",
+        updates: { aliases: ["Mom", "Ma"] },
+        mergedLines: "Aliases:\n  - Mom\n  - Ma\nlead: 007\n",
+      },
+      {
+        label: "null for aliases removes Aliases",
+        blockLines: "Aliases: [Mom]\nlead: 007\n",
+        updates: { aliases: null },
+        mergedLines: "lead: 007\n",
+      },
+      {
+        label: "tags, aliases and a new property are written in one merge",
+        blockLines: "Aliases: [Mom]\nTAGS: [a]\n",
+        updates: { tags: ["b"], status: "draft", aliases: ["Ma"] },
+        mergedLines: "Aliases:\n  - Ma\nTAGS:\n  - b\nstatus: draft\n",
+      },
+      {
+        label: "tags changes only tags when the note also has Tags",
+        blockLines: "Tags: [a]\ntags: [x]\n",
+        updates: { tags: ["b"] },
+        mergedLines: "Tags: [a]\ntags:\n  - b\n",
+      },
+      {
+        label: "Tags changes only Tags when the note also has tags",
+        blockLines: "Tags: [a]\ntags: [x]\n",
+        updates: { Tags: null },
+        mergedLines: "tags: [x]\n",
+      },
+      {
+        label: "a third spelling replaces the first of two keys",
+        blockLines: "Tags: [a]\ntags: [x]\n",
+        updates: { TAGS: ["b"] },
+        mergedLines: "Tags:\n  - b\ntags: [x]\n",
+      },
+      {
+        label: "tags in a JSON block replaces the value under Tags",
+        blockLines: '{"Tags": ["a"], "ver": 1.0}\n',
+        updates: { tags: ["b"] },
+        mergedLines: '"Tags":\n  - b\n"ver": 1.0\n',
+      },
+      {
+        label: "tags in a block written again from its values replaces the value under Tags",
+        blockLines: "{Tags: [a], lead: 007}\n",
+        updates: { tags: ["b"] },
+        mergedLines: "Tags:\n  - b\nlead: 7\n",
+      },
+    ])("$label", ({ blockLines, updates, mergedLines }) => {
+      expect(mergeIntoLines(blockLines, updates)).toBe(`---\n${mergedLines}---\n`)
+    })
+
+    it.each([
+      {
+        label: "Tags is renamed to tags",
+        blockLines: "Tags: [a]\nlead: 007\n",
+        updates: { Tags: null, tags: ["b"] },
+        mergedLines: "lead: 007\ntags:\n  - b\n",
+      },
+      {
+        label: "Tags is renamed to tags when the new name comes first",
+        blockLines: "Tags: [a]\nlead: 007\n",
+        updates: { tags: ["b"], Tags: null },
+        mergedLines: "lead: 007\ntags:\n  - b\n",
+      },
+      {
+        label: "each spelling gets its own value",
+        blockLines: "Tags: [a]\n",
+        updates: { Tags: ["b"], tags: ["c"] },
+        mergedLines: "Tags:\n  - b\ntags:\n  - c\n",
+      },
+      {
+        label: "null for the spelling the note lacks leaves the other's new value",
+        blockLines: "Tags: [a]\n",
+        updates: { Tags: ["b"], tags: null },
+        mergedLines: "Tags:\n  - b\n",
+      },
+      {
+        label: "both are added to a note with neither",
+        blockLines: "lead: 007\n",
+        updates: { Tags: ["b"], tags: ["c"] },
+        mergedLines: "lead: 007\nTags:\n  - b\ntags:\n  - c\n",
+      },
+      {
+        label: "a third spelling in the note stays as it is",
+        blockLines: "TAGS: [a]\n",
+        updates: { Tags: null, tags: ["b"] },
+        mergedLines: "TAGS: [a]\ntags:\n  - b\n",
+      },
+    ])("is written as given when the updates spell it in two ways: $label", (mergeCase) => {
+      const { blockLines, updates, mergedLines } = mergeCase
+
+      expect(mergeIntoLines(blockLines, updates)).toBe(`---\n${mergedLines}---\n`)
+    })
+
+    it("refuses to replace a Tags value that has a YAML tag", () => {
+      const thrown = catchThrown(() => mergeIntoLines("Tags: !done [a]\n", { tags: ["b"] }))
+
+      expect(describeRefusal(thrown)).toEqual({
+        kind: "explicit-tag",
+        message: "properties block uses the YAML tag !done, which rewriting the note would drop",
+      })
+    })
+  })
+
+  it("adds a property whose name differs from an existing one only in letter case", () => {
+    expect(mergeIntoLines("Status: draft\nID: 007\n", { status: "done", id: "x" })).toBe(
+      "---\nStatus: draft\nID: 007\nstatus: done\nid: x\n---\n",
+    )
+  })
+
   it("leaves no block when the last property goes and only blank lines are left", () => {
     expect(mergeIntoLines("\nstatus: draft\n\n", { status: null })).toBe("")
   })
