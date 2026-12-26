@@ -608,6 +608,22 @@ describe("extractCanvasLinks", () => {
     })
   })
 
+  it.each([
+    { label: "a file card with an empty path", node: fileNode("n1", "") },
+    { label: "a group with an empty background", node: groupWithBackground("n1", "") },
+    {
+      label: "a group whose background is not a string",
+      node: { ...groupWithBackground("n1", ""), background: 5 },
+    },
+  ])("lists no path for $label", ({ node }) => {
+    const json = canvasJson([node, groupWithBackground("g1", "photos/kyoto.png")])
+
+    expect(extractCanvasLinks(json)).toEqual({
+      exactPaths: ["photos/kyoto.png"],
+      textCardLinks: [],
+    })
+  })
+
   it("skips cards missing required geometry fields", () => {
     const json = canvasJson([
       { id: "bad-file", type: "file", file: "Notes/missing-geom.md" },

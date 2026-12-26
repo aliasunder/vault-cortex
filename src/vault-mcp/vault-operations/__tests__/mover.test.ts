@@ -6369,6 +6369,34 @@ describe("moveFile — link rewriting", () => {
     expect(await readNote("Hub.md")).toBe("![[kyoto.png]]\n")
   })
 
+  it("rewrites the listed spelling in a Canvas's file card and group background when old_path is a case alias", async () => {
+    const { vault, writeBytes, writeFixture, moveFile, readNote } = setupVault()
+    await writeBytes("Assets/Photo.png", BINARY_BYTES)
+    await writeFixture(
+      "Board.canvas",
+      obsidianCanvas([
+        '{"id":"f1","type":"file","file":"Assets/Photo.png","x":0,"y":0,"width":400,"height":400}',
+        '{"id":"g1","type":"group","x":500,"y":0,"width":400,"height":300,"background":"Assets/Photo.png"}',
+      ]),
+    )
+    stubLstatAliases(new Map([[join(vault, "assets/photo.png"), join(vault, "Assets/Photo.png")]]))
+
+    const result = await moveFile({ oldPath: "assets/photo.png", newPath: "pictures/kyoto.png" })
+
+    expect(await readNote("Board.canvas")).toBe(
+      obsidianCanvas([
+        '{"id":"f1","type":"file","file":"pictures/kyoto.png","x":0,"y":0,"width":400,"height":400}',
+        '{"id":"g1","type":"group","x":500,"y":0,"width":400,"height":300,"background":"pictures/kyoto.png"}',
+      ]),
+    )
+    expect(result).toEqual({
+      moved_to: "pictures/kyoto.png",
+      links_updated: 2,
+      updated_notes: ["Board.canvas"],
+      pruned_empty_folders: 0,
+    })
+  })
+
   it("leaves a bare embed alone on a folder move and rewrites a path-form link in the same note", async () => {
     const { writeBytes, writeFixture, moveFile, readNote, noteExists } = setupVault()
     await writeBytes("assets/photo.png", BINARY_BYTES)

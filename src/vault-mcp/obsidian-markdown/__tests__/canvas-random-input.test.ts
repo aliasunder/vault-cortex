@@ -73,16 +73,15 @@ const moveNode = (node: unknown): unknown => {
   return node
 }
 
-/** The places in a canvas's text that hold the moved file's new path or link. */
-const listNewLinkPlaces = (canvasJson: string): string[] => {
+/** The types of the nodes in which extractCanvasLinks, given each node alone,
+ *  reads the moved file's new path or link. */
+const listNodeTypesWithNewLink = (canvasJson: string): unknown[] => {
   const { nodes }: { nodes: unknown[] } = JSON.parse(canvasJson)
 
   return nodes.flatMap((node) => {
-    if (!isRecord(node)) return []
-    if (node.type === "file" && node.file === NEW_PATH) return ["file card"]
-    if (node.type === "group" && node.background === NEW_PATH) return ["group background"]
-    if (typeof node.text === "string" && node.text.includes(NEW_LINK)) return ["text card"]
-    return []
+    const { exactPaths, textCardLinks } = extractCanvasLinks(JSON.stringify({ nodes: [node] }))
+    const holdsNewLink = exactPaths.includes(NEW_PATH) || textCardLinks.includes("Moved")
+    return isRecord(node) && holdsNewLink ? [node.type] : []
   })
 }
 
@@ -129,7 +128,7 @@ describe("rewriteCanvasLinks on random canvases", () => {
   })
 
   it("writes a canvas that reads back with the new links in place of the old ones", async () => {
-    const newLinkPlaces = new Set<string>()
+    const nodeTypesWithNewLink = new Set<unknown>()
 
     await fc.assert(
       fc.property(canvas, (canvasData) => {
@@ -139,7 +138,9 @@ describe("rewriteCanvasLinks on random canvases", () => {
         const canvasAfter = rewritten?.content ?? canvasJson
         const after = extractCanvasLinks(canvasAfter)
 
-        for (const place of listNewLinkPlaces(canvasAfter)) newLinkPlaces.add(place)
+        for (const nodeType of listNodeTypesWithNewLink(canvasAfter)) {
+          nodeTypesWithNewLink.add(nodeType)
+        }
 
         expect(after.exactPaths).toEqual(
           before.exactPaths.map((path) => (path === OLD_PATH ? NEW_PATH : path)),
@@ -151,7 +152,7 @@ describe("rewriteCanvasLinks on random canvases", () => {
       fixedRuns(200),
     )
 
-    // Each place that can hold a link held a moved one in some canvas
-    expect(newLinkPlaces).toEqual(new Set(["file card", "group background", "text card"]))
+    // A moved link was read back from each type of node that can hold one
+    expect(nodeTypesWithNewLink).toEqual(new Set(["file", "group", "text"]))
   })
 })
