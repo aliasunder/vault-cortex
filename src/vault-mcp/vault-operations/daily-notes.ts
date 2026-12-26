@@ -286,28 +286,13 @@ export const describeNonCalendarDate = (date: string): string => {
   return `"${date}" is not a calendar date. Pass a real date in YYYY-MM-DD format.`
 }
 
-const resolveDailyNotesConfig = async (
-  params: { vaultPath: string; settings: DailyNotesSettings | undefined },
-  logger: Logger,
-): Promise<DailyNotesConfig> => {
-  const { vaultPath, settings } = params
-
-  if (settings?.source === "resolved") return settings.config
-  return readDailyNotesConfig({ vaultPath, envSettings: settings?.envSettings }, logger)
-}
-
-/** Resolves a date to a vault-relative daily note path. Without settings,
- *  the folder and format come from the vault's config and the fallbacks. */
-export const getDailyNotePath = async (
-  params: {
-    vaultPath: string
-    date?: string | undefined
-    settings?: DailyNotesSettings | undefined
-  },
-  logger: Logger,
-): Promise<string> => {
-  const { vaultPath, date, settings } = params
-  const config = await resolveDailyNotesConfig({ vaultPath, settings }, logger)
+/** The vault-relative path of a date's daily note, or of today's without a
+ *  date. */
+export const getDailyNotePath = (params: {
+  config: DailyNotesConfig
+  date?: string | undefined
+}): string => {
+  const { config, date } = params
 
   if (date && !STRICT_ISO_DATE_RE.test(date)) {
     throw new Error(`invalid date "${date}" — use YYYY-MM-DD format (e.g. "2026-05-13")`)
@@ -377,11 +362,11 @@ export const getDailyNote = async (
   logger: Logger,
 ): Promise<DailyNoteResult> => {
   const { vaultPath, date, settings } = params
-  const config = await resolveDailyNotesConfig({ vaultPath, settings }, logger)
-  const path = await getDailyNotePath(
-    { vaultPath, date, settings: { source: "resolved", config } },
-    logger,
-  )
+  const config =
+    settings?.source === "resolved"
+      ? settings.config
+      : await readDailyNotesConfig({ vaultPath, envSettings: settings?.envSettings }, logger)
+  const path = getDailyNotePath({ config, date })
 
   try {
     const content = await vaultFs.readNote({ vaultPath, path }, logger)

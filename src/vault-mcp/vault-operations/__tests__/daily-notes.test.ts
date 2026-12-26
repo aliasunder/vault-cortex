@@ -1,5 +1,4 @@
 import { describe, it, expect, onTestFinished, vi } from "vitest"
-import { DateTime } from "luxon"
 import { writeFile, mkdir } from "node:fs/promises"
 import { join } from "node:path"
 import { logger } from "../../../logger.js"
@@ -621,148 +620,54 @@ describe("readProtectedDailyNotesFolder", () => {
 // ── getDailyNotePath ─────────────────────────────────────────────
 
 describe("getDailyNotePath", () => {
-  it("resolves a specific date with default config", async () => {
-    const vaultDir = await createVault()
+  const JOURNAL_CONFIG = {
+    folder: "Journal",
+    format: "YYYY-MM-DD",
+    dedicatedFolder: "Journal",
+    templatePath: null,
+  }
 
-    const path = await getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger)
+  it("puts the date in the config's format in its folder", () => {
+    const config = { ...JOURNAL_CONFIG, format: "DD-MM-YYYY" }
 
-    expect(path).toBe("Daily Notes/2026-05-13.md")
+    expect(getDailyNotePath({ config, date: "2026-05-13" })).toBe("Journal/13-05-2026.md")
   })
 
-  it("resolves with custom folder and format", async () => {
-    const vaultDir = await createVault()
-    await writeDailyNotesConfig(vaultDir, { folder: "Journal", format: "DD-MM-YYYY" })
+  it("builds a path at the vault root when daily notes live there", () => {
+    const config = { ...JOURNAL_CONFIG, folder: "", dedicatedFolder: null }
 
-    const path = await getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger)
-
-    expect(path).toBe("Journal/13-05-2026.md")
+    expect(getDailyNotePath({ config, date: "2026-05-13" })).toBe("2026-05-13.md")
   })
 
-  it("resolves a path at the vault root when daily notes live there", async () => {
-    const vaultDir = await createVault()
-    await writeDailyNotesConfig(vaultDir, { folder: "/", format: "DD-MM-YYYY" })
+  it("trims spaces the format leaves at either end of the filename, as Obsidian does", () => {
+    const config = { ...JOURNAL_CONFIG, format: " YYYY-MM-DD " }
 
-    const path = await getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger)
-
-    expect(path).toBe("13-05-2026.md")
+    expect(getDailyNotePath({ config, date: "2026-05-13" })).toBe("Journal/2026-05-13.md")
   })
 
-  it("trims spaces the format leaves at either end of the filename, as Obsidian does", async () => {
-    const vaultDir = await createVault()
-    await writeDailyNotesConfig(vaultDir, { folder: "Journal", format: " YYYY-MM-DD " })
+  it("defaults to today when no date provided", () => {
+    vi.useFakeTimers({ now: new Date(2026, 4, 13, 23, 30) })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
 
-    const path = await getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger)
-
-    expect(path).toBe("Journal/2026-05-13.md")
+    expect(getDailyNotePath({ config: JOURNAL_CONFIG })).toBe("Journal/2026-05-13.md")
   })
 
-  it("uses a resolved config as is, reading no config file", async () => {
-    const vaultDir = await createVault()
-    // A different folder and format on disk, so a file read would change the path
-    await writeDailyNotesConfig(vaultDir, { folder: "Journal", format: "YYYY-MM-DD" })
-
-    const path = await getDailyNotePath(
-      {
-        vaultPath: vaultDir,
-        date: "2026-05-13",
-        settings: {
-          source: "resolved",
-          config: { folder: "", format: "DD-MM-YYYY", dedicatedFolder: null, templatePath: null },
-        },
-      },
-      logger,
-    )
-
-    expect(path).toBe("13-05-2026.md")
-  })
-
-  it("resolves with env overrides winning over the config file", async () => {
-    const vaultDir = await createVault()
-    await writeDailyNotesConfig(vaultDir, { folder: "Journal", format: "YYYY-MM-DD" })
-
-    const path = await getDailyNotePath(
-      {
-        vaultPath: vaultDir,
-        date: "2026-05-13",
-        settings: {
-          source: "env",
-          envSettings: { folder: "Override Folder", format: "DD-MM-YYYY" },
-        },
-      },
-      logger,
-    )
-
-    expect(path).toBe("Override Folder/13-05-2026.md")
-  })
-
-  it("follows a folder change between two calls", async () => {
-    const vaultDir = await createVault()
-    await writeDailyNotesConfig(vaultDir, { folder: "Journal" })
-
-    const first = await getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger)
-    expect(first).toBe("Journal/2026-05-13.md")
-
-    await writeDailyNotesConfig(vaultDir, { folder: "Diary" })
-    const second = await getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger)
-    expect(second).toBe("Diary/2026-05-13.md")
-  })
-
-  it("defaults to today when no date provided", async () => {
-    const vaultDir = await createVault()
-
-    const path = await getDailyNotePath({ vaultPath: vaultDir }, logger)
-
-    // Use Luxon's local-timezone today (same as the code under test) to
-    // avoid UTC/local date mismatch near midnight
-    const todayLocal = DateTime.now().toFormat("yyyy-MM-dd")
-    expect(path).toBe(`Daily Notes/${todayLocal}.md`)
-  })
-
-  it("throws on invalid date format", async () => {
-    const vaultDir = await createVault()
-
-    await expect(
-      getDailyNotePath({ vaultPath: vaultDir, date: "not-a-date" }, logger),
-    ).rejects.toThrow(
-      new Error('invalid date "not-a-date" — use YYYY-MM-DD format (e.g. "2026-05-13")'),
+  it.each([
+    { label: "text that is no date", date: "not-a-date" },
+    { label: "a year only", date: "2026" },
+    { label: "a year and month only", date: "2026-05" },
+    { label: "a full ISO timestamp", date: "2026-05-13T14:30:00Z" },
+  ])("rejects $label", ({ date }) => {
+    expect(() => getDailyNotePath({ config: JOURNAL_CONFIG, date })).toThrow(
+      new Error(`invalid date "${date}" — use YYYY-MM-DD format (e.g. "2026-05-13")`),
     )
   })
 
-  it("rejects a well-formed date that is not on the calendar as not a calendar date", async () => {
-    const vaultDir = await createVault()
-
-    await expect(
-      getDailyNotePath({ vaultPath: vaultDir, date: "2026-02-30" }, logger),
-    ).rejects.toThrow(
+  it("rejects a well-formed date that is not on the calendar as not a calendar date", () => {
+    expect(() => getDailyNotePath({ config: JOURNAL_CONFIG, date: "2026-02-30" })).toThrow(
       new Error('"2026-02-30" is not a calendar date. Pass a real date in YYYY-MM-DD format.'),
-    )
-  })
-
-  it("rejects partial ISO dates (year only)", async () => {
-    const vaultDir = await createVault()
-
-    await expect(getDailyNotePath({ vaultPath: vaultDir, date: "2026" }, logger)).rejects.toThrow(
-      new Error('invalid date "2026" — use YYYY-MM-DD format (e.g. "2026-05-13")'),
-    )
-  })
-
-  it("rejects partial ISO dates (year-month only)", async () => {
-    const vaultDir = await createVault()
-
-    await expect(
-      getDailyNotePath({ vaultPath: vaultDir, date: "2026-05" }, logger),
-    ).rejects.toThrow(
-      new Error('invalid date "2026-05" — use YYYY-MM-DD format (e.g. "2026-05-13")'),
-    )
-  })
-
-  it("rejects full ISO timestamps", async () => {
-    const vaultDir = await createVault()
-
-    await expect(
-      getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13T14:30:00Z" }, logger),
-    ).rejects.toThrow(
-      new Error('invalid date "2026-05-13T14:30:00Z" — use YYYY-MM-DD format (e.g. "2026-05-13")'),
     )
   })
 
@@ -770,22 +675,11 @@ describe("getDailyNotePath", () => {
     { format: "MMMM Do, YYYY", expected: "Journal/May 13th, 2026.md" },
     { format: "YYYY-MM-DD dd", expected: "Journal/2026-05-13 We.md" },
     { format: "gggg/[W]ww/YYYY-MM-DD", expected: "Journal/2026/W20/2026-05-13.md" },
-  ])("builds the path of the format $format", async ({ format, expected }) => {
-    const vaultDir = await createVault()
-    await writeDailyNotesConfig(vaultDir, { folder: "Journal", format })
+    { format: "YYYY/[W]WW/YYYY-MM-DD", expected: "Journal/2026/W20/2026-05-13.md" },
+  ])("builds the path of the format $format", ({ format, expected }) => {
+    const config = { ...JOURNAL_CONFIG, format }
 
-    expect(await getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger)).toBe(
-      expected,
-    )
-  })
-
-  it("builds the path of a format with an ISO week folder (WW)", async () => {
-    const vaultDir = await createVault()
-    await writeDailyNotesConfig(vaultDir, { folder: "Journal", format: "YYYY/[W]WW/YYYY-MM-DD" })
-
-    expect(await getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger)).toBe(
-      "Journal/2026/W20/2026-05-13.md",
-    )
+    expect(getDailyNotePath({ config, date: "2026-05-13" })).toBe(expected)
   })
 })
 
@@ -932,6 +826,17 @@ describe("getDailyNote", () => {
     const result = await getDailyNote({ vaultPath: vaultDir, date: "2026-01-01" }, logger)
 
     expect(result).toEqual({ path: "Journal/2026-01-01.md", content: "written\n", exists: true })
+  })
+
+  it("follows a folder change in Obsidian between two calls", async () => {
+    const vaultDir = await createVault()
+    await writeDailyNotesConfig(vaultDir, { folder: "Journal" })
+
+    const first = await getDailyNote({ vaultPath: vaultDir, date: "2026-05-13" }, logger)
+    await writeDailyNotesConfig(vaultDir, { folder: "Diary" })
+    const second = await getDailyNote({ vaultPath: vaultDir, date: "2026-05-13" }, logger)
+
+    expect([first.path, second.path]).toEqual(["Journal/2026-05-13.md", "Diary/2026-05-13.md"])
   })
 
   it("rethrows non-ENOENT errors (e.g. path traversal)", async () => {

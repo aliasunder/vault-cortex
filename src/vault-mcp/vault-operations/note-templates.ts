@@ -22,8 +22,13 @@ import { findDailyNoteTitle } from "./daily-notes.js"
 import { DEFAULT_TEMPLATE_FORMATS, readTemplateConfig } from "./template-config.js"
 import { NoteNotFoundError, resolveVaultRelativePath, vaultFs } from "./vault-filesystem.js"
 
-/** Thrown when the template's own text rules it out as the start of a note. */
-export class UnusableTemplateError extends Error {}
+/** Thrown when a template cannot start the new note. */
+export class UnusableTemplateError extends Error {
+  constructor(params: { templatePath: string; reason: string; cause?: unknown }) {
+    const { templatePath, reason, cause } = params
+    super(`template "${templatePath}" cannot start a note: ${reason}`, { cause })
+  }
+}
 
 /** The most a template and the note made from it may hold, which is as much as a
  *  client can write in one request. Without a limit, a short call that names a
@@ -146,10 +151,7 @@ const composeNoteFromTemplate = (params: {
       error instanceof TooManyPlaceholdersError
 
     if (!isTemplateError) throw error
-    throw new UnusableTemplateError(
-      `template "${templatePath}" cannot start a note: ${error.message}`,
-      { cause: error },
-    )
+    throw new UnusableTemplateError({ templatePath, reason: error.message, cause: error })
   }
 }
 
@@ -197,9 +199,7 @@ const createNote = async (
   // Before any other work on the text, because filling it in and reading its
   // properties take many times its size in memory
   if (Buffer.byteLength(templateText) > MAX_TEXT_BYTES) {
-    throw new UnusableTemplateError(
-      `template "${templatePath}" cannot start a note: it is over 5 MB`,
-    )
+    throw new UnusableTemplateError({ templatePath, reason: "it is over 5 MB" })
   }
 
   // writeNote checks the joined text and would name the body for a character
@@ -225,9 +225,10 @@ const createNote = async (
   })
 
   if (Buffer.byteLength(noteText) > MAX_TEXT_BYTES) {
-    throw new UnusableTemplateError(
-      `template "${templatePath}" cannot start a note: the new note would be over 5 MB`,
-    )
+    throw new UnusableTemplateError({
+      templatePath,
+      reason: "the new note would be over 5 MB",
+    })
   }
 
   const { advisories } = await vaultFs.writeNote(
