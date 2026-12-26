@@ -42,17 +42,20 @@ const fileCard = fc
   .tuple(otherProperties, cardFrame, fc.constantFrom(OLD_PATH, "Other.md", "image.png"))
   .map(([others, frame, file]) => ({ ...others, ...frame, type: "file", file }))
 
-const otherNode = fc.oneof(
-  fc.tuple(otherProperties, cardFrame).map(([others, frame]) => {
-    return { ...others, ...frame, type: "group", label: OLD_LINK }
-  }),
-  jsonValue,
-)
+const group = fc
+  .tuple(
+    otherProperties,
+    cardFrame,
+    fc.constantFrom({}, { background: OLD_PATH }, { background: "image.png" }),
+  )
+  .map(([others, frame, background]) => {
+    return { ...others, ...frame, type: "group", label: OLD_LINK, ...background }
+  })
 
 const canvas = fc
   .tuple(
     otherProperties,
-    fc.array(fc.oneof(textCard, fileCard, otherNode), { maxLength: 6 }),
+    fc.array(fc.oneof(textCard, fileCard, group, jsonValue), { maxLength: 6 }),
     fc.array(jsonValue, { maxLength: 3 }),
   )
   .map(([others, nodes, edges]) => ({ ...others, nodes, edges }))
@@ -61,10 +64,25 @@ const canvas = fc
 const moveNode = (node: unknown): unknown => {
   if (!isRecord(node)) return node
   if (node.type === "file" && node.file === OLD_PATH) return { ...node, file: NEW_PATH }
+  if (node.type === "group" && node.background === OLD_PATH) {
+    return { ...node, background: NEW_PATH }
+  }
   if (node.type === "text" && typeof node.text === "string") {
     return { ...node, text: node.text.replace(OLD_LINK, () => NEW_LINK) }
   }
   return node
+}
+
+/** The types of the nodes in which extractCanvasLinks, given each node alone,
+ *  reads the moved file's new path or link. */
+const listNodeTypesWithNewLink = (canvasJson: string): unknown[] => {
+  const { nodes }: { nodes: unknown[] } = JSON.parse(canvasJson)
+
+  return nodes.flatMap((node) => {
+    const { exactPaths, textCardLinks } = extractCanvasLinks(JSON.stringify({ nodes: [node] }))
+    const holdsNewLink = exactPaths.includes(NEW_PATH) || textCardLinks.includes("Moved")
+    return isRecord(node) && holdsNewLink ? [node.type] : []
+  })
 }
 
 const rewriteCardText = (text: string): { text: string; linksRewritten: number } => {
@@ -74,8 +92,8 @@ const rewriteCardText = (text: string): { text: string; linksRewritten: number }
   }
 }
 
-const rewriteFilePath = (filePath: string): string | null => {
-  return filePath === OLD_PATH ? NEW_PATH : null
+const rewriteExactPath = (exactPath: string): string | null => {
+  return exactPath === OLD_PATH ? NEW_PATH : null
 }
 
 describe("rewriteCanvasLinks on random canvases", () => {
@@ -90,7 +108,7 @@ describe("rewriteCanvasLinks on random canvases", () => {
           return !isDeepStrictEqual(node, canvasData.nodes[nodeIndex])
         }).length
 
-        const rewritten = rewriteCanvasLinks({ canvasJson, rewriteCardText, rewriteFilePath })
+        const rewritten = rewriteCanvasLinks({ canvasJson, rewriteCardText, rewriteExactPath })
         movedCounts.add(Math.min(movedCount, 2))
 
         // A canvas without a moved link is not written again
@@ -110,20 +128,22 @@ describe("rewriteCanvasLinks on random canvases", () => {
   })
 
   it("writes a canvas that reads back with the new links in place of the old ones", async () => {
-    const newLinksRead = new Set<string>()
+    const nodeTypesWithNewLink = new Set<unknown>()
 
     await fc.assert(
       fc.property(canvas, (canvasData) => {
         const canvasJson = JSON.stringify(canvasData)
         const before = extractCanvasLinks(canvasJson)
-        const rewritten = rewriteCanvasLinks({ canvasJson, rewriteCardText, rewriteFilePath })
-        const after = extractCanvasLinks(rewritten?.content ?? canvasJson)
+        const rewritten = rewriteCanvasLinks({ canvasJson, rewriteCardText, rewriteExactPath })
+        const canvasAfter = rewritten?.content ?? canvasJson
+        const after = extractCanvasLinks(canvasAfter)
 
-        if (after.fileCardPaths.includes(NEW_PATH)) newLinksRead.add("file card")
-        if (after.textCardLinks.includes("Moved")) newLinksRead.add("text card")
+        for (const nodeType of listNodeTypesWithNewLink(canvasAfter)) {
+          nodeTypesWithNewLink.add(nodeType)
+        }
 
-        expect(after.fileCardPaths).toEqual(
-          before.fileCardPaths.map((path) => (path === OLD_PATH ? NEW_PATH : path)),
+        expect(after.exactPaths).toEqual(
+          before.exactPaths.map((path) => (path === OLD_PATH ? NEW_PATH : path)),
         )
         expect(after.textCardLinks).toEqual(
           before.textCardLinks.map((target) => (target === OLD_PATH ? "Moved" : target)),
@@ -132,7 +152,7 @@ describe("rewriteCanvasLinks on random canvases", () => {
       fixedRuns(200),
     )
 
-    // Both kinds of card held a moved link in some canvas
-    expect(newLinksRead).toEqual(new Set(["file card", "text card"]))
+    // A moved link was read back from each type of node that can hold one
+    expect(nodeTypesWithNewLink).toEqual(new Set(["file", "group", "text"]))
   })
 })

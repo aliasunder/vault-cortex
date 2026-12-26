@@ -405,6 +405,19 @@ describe("extractCanvasLinks", () => {
     file,
   })
 
+  /** A group at a fixed position that shows `background` as its background image. */
+  const groupWithBackground = (id: string, background: string): Record<string, unknown> => ({
+    id,
+    type: "group",
+    x: 0,
+    y: 0,
+    width: 400,
+    height: 300,
+    label: "Trip",
+    background,
+    backgroundStyle: "cover",
+  })
+
   it("lists each file card's path as written", () => {
     const json = canvasJson([
       fileNode("f1", "Notes/Plan.md"),
@@ -413,7 +426,56 @@ describe("extractCanvasLinks", () => {
     ])
 
     expect(extractCanvasLinks(json)).toEqual({
-      fileCardPaths: ["Notes/Plan.md", "Diagrams/arch.png", "Plan.pdf"],
+      exactPaths: ["Notes/Plan.md", "Diagrams/arch.png", "Plan.pdf"],
+      textCardLinks: [],
+    })
+  })
+
+  it("lists a group's background image as written", () => {
+    const json = canvasJson([
+      groupWithBackground("g1", "photos/kyoto.png"),
+      groupWithBackground("g2", "https://example.com/map.png"),
+    ])
+
+    expect(extractCanvasLinks(json)).toEqual({
+      exactPaths: ["photos/kyoto.png", "https://example.com/map.png"],
+      textCardLinks: [],
+    })
+  })
+
+  it("lists an image shown by two groups and a file card once", () => {
+    const json = canvasJson([
+      groupWithBackground("g1", "photos/kyoto.png"),
+      fileNode("f1", "photos/kyoto.png"),
+      groupWithBackground("g2", "photos/kyoto.png"),
+    ])
+
+    expect(extractCanvasLinks(json)).toEqual({
+      exactPaths: ["photos/kyoto.png"],
+      textCardLinks: [],
+    })
+  })
+
+  it("ignores a background on a text card or a file card", () => {
+    const json = canvasJson([
+      { ...textNode({ id: "t1", text: "[[Kept]]" }), background: "photos/on-text.png" },
+      { ...fileNode("f1", "Notes/Plan.md"), background: "photos/on-file.png" },
+    ])
+
+    expect(extractCanvasLinks(json)).toEqual({
+      exactPaths: ["Notes/Plan.md"],
+      textCardLinks: ["Kept"],
+    })
+  })
+
+  it("skips a background over the link-target limit", () => {
+    const json = canvasJson([
+      groupWithBackground("g1", "y".repeat(10_237)),
+      groupWithBackground("g2", "photos/kyoto.png"),
+    ])
+
+    expect(extractCanvasLinks(json)).toEqual({
+      exactPaths: ["photos/kyoto.png"],
       textCardLinks: [],
     })
   })
@@ -423,7 +485,7 @@ describe("extractCanvasLinks", () => {
     const json = canvasJson([fileNode("f1", keptPath), fileNode("f2", "y".repeat(10_237))])
 
     expect(Buffer.byteLength(keptPath)).toBe(4095)
-    expect(extractCanvasLinks(json)).toEqual({ fileCardPaths: [keptPath], textCardLinks: [] })
+    expect(extractCanvasLinks(json)).toEqual({ exactPaths: [keptPath], textCardLinks: [] })
   })
 
   it(
@@ -460,7 +522,7 @@ describe("extractCanvasLinks", () => {
     ])
 
     expect(extractCanvasLinks(json)).toEqual({
-      fileCardPaths: [],
+      exactPaths: [],
       textCardLinks: ["F.md", "A", "B", "C", "D", "E.png"],
     })
   })
@@ -468,19 +530,19 @@ describe("extractCanvasLinks", () => {
   it("keeps a relative link's target as written", () => {
     const json = canvasJson([textNode({ id: "t1", text: "Up one folder: [[../Note]]" })])
 
-    expect(extractCanvasLinks(json)).toEqual({ fileCardPaths: [], textCardLinks: ["../Note"] })
+    expect(extractCanvasLinks(json)).toEqual({ exactPaths: [], textCardLinks: ["../Note"] })
   })
 
   it("leaves out a link inside inline code", () => {
     const json = canvasJson([textNode({ id: "t1", text: "Typed `[[Code]]` beside [[Kept]]" })])
 
-    expect(extractCanvasLinks(json)).toEqual({ fileCardPaths: [], textCardLinks: ["Kept"] })
+    expect(extractCanvasLinks(json)).toEqual({ exactPaths: [], textCardLinks: ["Kept"] })
   })
 
   it("leaves out a link inside a fenced block", () => {
     const json = canvasJson([textNode({ id: "t1", text: "[[Kept]]\n\n```\n[[Fenced]]\n```" })])
 
-    expect(extractCanvasLinks(json)).toEqual({ fileCardPaths: [], textCardLinks: ["Kept"] })
+    expect(extractCanvasLinks(json)).toEqual({ exactPaths: [], textCardLinks: ["Kept"] })
   })
 
   it("reads a file card and a text card from the same canvas", () => {
@@ -490,7 +552,7 @@ describe("extractCanvasLinks", () => {
     ])
 
     expect(extractCanvasLinks(json)).toEqual({
-      fileCardPaths: ["Notes/Plan.md"],
+      exactPaths: ["Notes/Plan.md"],
       textCardLinks: ["Backlog"],
     })
   })
@@ -502,7 +564,7 @@ describe("extractCanvasLinks", () => {
     ])
 
     expect(extractCanvasLinks(json)).toEqual({
-      fileCardPaths: [],
+      exactPaths: [],
       textCardLinks: ["Plan", "Backlog"],
     })
   })
@@ -511,7 +573,7 @@ describe("extractCanvasLinks", () => {
     const json = canvasJson([fileNode("f1", "Notes/Plan.md"), fileNode("f2", "Notes/Plan.md")])
 
     expect(extractCanvasLinks(json)).toEqual({
-      fileCardPaths: ["Notes/Plan.md"],
+      exactPaths: ["Notes/Plan.md"],
       textCardLinks: [],
     })
   })
@@ -522,7 +584,7 @@ describe("extractCanvasLinks", () => {
       textNode({ id: "t2", text: "[[Kept]]" }),
     ])
 
-    expect(extractCanvasLinks(json)).toEqual({ fileCardPaths: [], textCardLinks: ["Kept"] })
+    expect(extractCanvasLinks(json)).toEqual({ exactPaths: [], textCardLinks: ["Kept"] })
   })
 
   it("finds no link in text cards without one", () => {
@@ -531,7 +593,7 @@ describe("extractCanvasLinks", () => {
       textNode({ id: "t2", text: "more text" }),
     ])
 
-    expect(extractCanvasLinks(json)).toEqual({ fileCardPaths: [], textCardLinks: [] })
+    expect(extractCanvasLinks(json)).toEqual({ exactPaths: [], textCardLinks: [] })
   })
 
   it("skips a file card with no file field", () => {
@@ -541,7 +603,23 @@ describe("extractCanvasLinks", () => {
     ])
 
     expect(extractCanvasLinks(json)).toEqual({
-      fileCardPaths: ["Diagrams/arch.png"],
+      exactPaths: ["Diagrams/arch.png"],
+      textCardLinks: [],
+    })
+  })
+
+  it.each([
+    { label: "a file card with an empty path", node: fileNode("n1", "") },
+    { label: "a group with an empty background", node: groupWithBackground("n1", "") },
+    {
+      label: "a group whose background is not a string",
+      node: { ...groupWithBackground("n1", ""), background: 5 },
+    },
+  ])("lists no path for $label", ({ node }) => {
+    const json = canvasJson([node, groupWithBackground("g1", "photos/kyoto.png")])
+
+    expect(extractCanvasLinks(json)).toEqual({
+      exactPaths: ["photos/kyoto.png"],
       textCardLinks: [],
     })
   })
@@ -554,12 +632,12 @@ describe("extractCanvasLinks", () => {
     ])
 
     expect(extractCanvasLinks(json)).toEqual({
-      fileCardPaths: ["Notes/has-geom.md"],
+      exactPaths: ["Notes/has-geom.md"],
       textCardLinks: [],
     })
   })
 
-  it("ignores link-type and group-type nodes", () => {
+  it("ignores link-type nodes and a group's label", () => {
     const json = canvasJson([
       {
         id: "l1",
@@ -583,7 +661,7 @@ describe("extractCanvasLinks", () => {
     ])
 
     expect(extractCanvasLinks(json)).toEqual({
-      fileCardPaths: ["Notes/real.md"],
+      exactPaths: ["Notes/real.md"],
       textCardLinks: [],
     })
   })
@@ -594,7 +672,7 @@ describe("extractCanvasLinks", () => {
     { label: "a top-level array", canvas: '[{"type":"text","text":"[[Plan]]"}]' },
     { label: "a top-level null", canvas: "null" },
   ])("finds no links in $label", ({ canvas }) => {
-    expect(extractCanvasLinks(canvas)).toEqual({ fileCardPaths: [], textCardLinks: [] })
+    expect(extractCanvasLinks(canvas)).toEqual({ exactPaths: [], textCardLinks: [] })
   })
 
   it("throws on unparseable JSON", () => {
@@ -608,7 +686,7 @@ describe("extractCanvasLinks", () => {
     ])}`
 
     expect(extractCanvasLinks(json)).toEqual({
-      fileCardPaths: ["Notes/Plan.md"],
+      exactPaths: ["Notes/Plan.md"],
       textCardLinks: ["Backlog"],
     })
   })
@@ -636,15 +714,15 @@ describe("rewriteCanvasLinks", () => {
     const linksRewritten = text.split("[[Inbox/Note]]").length - 1
     return { text: text.replaceAll("[[Inbox/Note]]", "[[Projects/Note]]"), linksRewritten }
   }
-  const rewriteFilePath = (filePath: string): string | null => {
-    return filePath === "Inbox/Note.md" ? "Projects/Note.md" : null
+  const rewriteExactPath = (exactPath: string): string | null => {
+    return exactPath === "Inbox/Note.md" ? "Projects/Note.md" : null
   }
 
   it("rewrites the matching file card and text card and writes the canvas back in Obsidian's layout", () => {
     const result = rewriteCanvasLinks({
       canvasJson: obsidianCanvas,
       rewriteCardText,
-      rewriteFilePath,
+      rewriteExactPath,
     })
 
     expect(result).toEqual({
@@ -669,7 +747,7 @@ describe("rewriteCanvasLinks", () => {
     const result = rewriteCanvasLinks({
       canvasJson: `${BYTE_ORDER_MARK}${obsidianCanvas}`,
       rewriteCardText,
-      rewriteFilePath,
+      rewriteExactPath,
     })
 
     expect(result).toEqual({
@@ -694,7 +772,7 @@ describe("rewriteCanvasLinks", () => {
     const result = rewriteCanvasLinks({
       canvasJson: `${BYTE_ORDER_MARK}${obsidianCanvas}`,
       rewriteCardText: (text) => ({ text, linksRewritten: 0 }),
-      rewriteFilePath: () => null,
+      rewriteExactPath: () => null,
     })
 
     expect(result).toBeNull()
@@ -704,7 +782,7 @@ describe("rewriteCanvasLinks", () => {
     const result = rewriteCanvasLinks({
       canvasJson: obsidianCanvas,
       rewriteCardText: (text) => ({ text: `${text} changed`, linksRewritten: 0 }),
-      rewriteFilePath: () => null,
+      rewriteExactPath: () => null,
     })
 
     expect(result).toBeNull()
@@ -717,7 +795,7 @@ describe("rewriteCanvasLinks", () => {
         { id: "f1", type: "file", x: 0, y: 0, width: 400, height: 300, file: "Inbox/Note.md" },
       ]),
       rewriteCardText: (text) => ({ text: `${text} changed`, linksRewritten: 0 }),
-      rewriteFilePath,
+      rewriteExactPath,
     })
 
     expect(result).toEqual({
@@ -734,6 +812,77 @@ describe("rewriteCanvasLinks", () => {
     })
   })
 
+  it("rewrites the background of each group that shows the moved file, and counts each one", () => {
+    const canvas = [
+      "{",
+      '\t"nodes":[',
+      '\t\t{"id":"g1","type":"group","x":0,"y":0,"width":400,"height":300,"label":"Kyoto","background":"pics/bg.png","backgroundStyle":"ratio"},',
+      '\t\t{"id":"g2","type":"group","x":500,"y":0,"width":400,"height":300,"background":"pics/other.png"},',
+      '\t\t{"id":"f1","type":"file","file":"pics/bg.png","x":0,"y":500,"width":400,"height":400},',
+      '\t\t{"id":"g3","type":"group","background":"pics/bg.png","x":500,"y":500,"width":400,"height":300,"custom":{"kept":true}}',
+      "\t],",
+      '\t"edges":[',
+      '\t\t{"id":"e1","fromNode":"g1","fromSide":"right","toNode":"f1","toSide":"left"}',
+      "\t]",
+      "}",
+    ].join("\n")
+
+    const result = rewriteCanvasLinks({
+      canvasJson: canvas,
+      rewriteCardText,
+      rewriteExactPath: (exactPath) => (exactPath === "pics/bg.png" ? "art/kyoto.png" : null),
+    })
+
+    expect(result).toEqual({
+      content: [
+        "{",
+        '\t"nodes":[',
+        '\t\t{"id":"g1","type":"group","x":0,"y":0,"width":400,"height":300,"label":"Kyoto","background":"art/kyoto.png","backgroundStyle":"ratio"},',
+        '\t\t{"id":"g2","type":"group","x":500,"y":0,"width":400,"height":300,"background":"pics/other.png"},',
+        '\t\t{"id":"f1","type":"file","file":"art/kyoto.png","x":0,"y":500,"width":400,"height":400},',
+        '\t\t{"id":"g3","type":"group","background":"art/kyoto.png","x":500,"y":500,"width":400,"height":300,"custom":{"kept":true}}',
+        "\t],",
+        '\t"edges":[',
+        '\t\t{"id":"e1","fromNode":"g1","fromSide":"right","toNode":"f1","toSide":"left"}',
+        "\t]",
+        "}",
+      ].join("\n"),
+      linksRewritten: 3,
+    })
+  })
+
+  it("leaves a background on a text, file or link card unchanged", () => {
+    const result = rewriteCanvasLinks({
+      canvasJson: canvasJson([
+        { ...textNode({ id: "t1", text: "No link" }), background: "Inbox/Note.md" },
+        {
+          id: "f1",
+          type: "file",
+          x: 0,
+          y: 0,
+          width: 400,
+          height: 300,
+          file: "Other.md",
+          background: "Inbox/Note.md",
+        },
+        {
+          id: "l1",
+          type: "link",
+          x: 0,
+          y: 0,
+          width: 400,
+          height: 300,
+          url: "https://example.com",
+          background: "Inbox/Note.md",
+        },
+      ]),
+      rewriteCardText,
+      rewriteExactPath,
+    })
+
+    expect(result).toBeNull()
+  })
+
   it("skips nodes missing geometry, matching the links the index records", () => {
     const result = rewriteCanvasLinks({
       canvasJson: canvasJson([
@@ -741,7 +890,7 @@ describe("rewriteCanvasLinks", () => {
         { id: "t1", type: "text", text: "See [[Inbox/Note]]" },
       ]),
       rewriteCardText,
-      rewriteFilePath,
+      rewriteExactPath,
     })
 
     expect(result).toBeNull()
@@ -750,7 +899,7 @@ describe("rewriteCanvasLinks", () => {
   it("keeps a trailing newline and any top-level property besides nodes and edges", () => {
     const canvas = `{"nodes":[{"id":"f1","type":"file","file":"Inbox/Note.md","x":0,"y":0,"width":1,"height":1}],"edges":[],"metadata":{"version":"1.0"}}\n`
 
-    const result = rewriteCanvasLinks({ canvasJson: canvas, rewriteCardText, rewriteFilePath })
+    const result = rewriteCanvasLinks({ canvasJson: canvas, rewriteCardText, rewriteExactPath })
 
     expect(result).toEqual({
       content: [
@@ -766,7 +915,7 @@ describe("rewriteCanvasLinks", () => {
     })
   })
 
-  // Two cases hold Inbox/Note.md, which rewriteFilePath would change, so the
+  // Two cases hold Inbox/Note.md, which rewriteExactPath would change, so the
   // missing nodes list is the only reason nothing is rewritten.
   it.each([
     { label: "no nodes key", canvas: '{"edges":[]}' },
@@ -777,12 +926,12 @@ describe("rewriteCanvasLinks", () => {
     },
     { label: "a top-level null", canvas: "null" },
   ])("returns null for a canvas with $label", ({ canvas }) => {
-    expect(rewriteCanvasLinks({ canvasJson: canvas, rewriteCardText, rewriteFilePath })).toBeNull()
+    expect(rewriteCanvasLinks({ canvasJson: canvas, rewriteCardText, rewriteExactPath })).toBeNull()
   })
 
   it("throws on unparseable JSON", () => {
     const rewriteInvalidCanvas = (): void => {
-      rewriteCanvasLinks({ canvasJson: "{not json", rewriteCardText, rewriteFilePath })
+      rewriteCanvasLinks({ canvasJson: "{not json", rewriteCardText, rewriteExactPath })
     }
 
     expect(rewriteInvalidCanvas).toThrow(/^invalid \.canvas JSON: /)
