@@ -108,12 +108,12 @@ describe("formatNoteMetadata", () => {
       expected: { tags: ["rules"], additional_properties: { tags: ["#rules", "g&g"] } },
     },
     {
-      label: "a refused entry under the key as the note spells it",
+      label: "a refused entry under a key spelled Tags",
       tagsProperty: 'Tags: ["g&g"]',
       expected: { tags: [], additional_properties: { Tags: ["g&g"] } },
     },
     {
-      label: "nothing extra when entries lose a # or a /",
+      label: "nothing extra when only a # or / is lost",
       tagsProperty: 'tags: ["#rules", "nested/"]',
       expected: { tags: ["rules", "nested"] },
     },

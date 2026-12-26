@@ -146,7 +146,7 @@ describe("hasRefusedTagEntry", () => {
   it.each([
     { label: "an accepted text value", value: "rules" },
     {
-      label: "entries that only lose spaces, a # or a /",
+      label: "entries losing only spaces, a # or a /",
       value: ["#rules", "nested/", " padded "],
     },
     { label: "null", value: null },
