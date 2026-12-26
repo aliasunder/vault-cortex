@@ -4,8 +4,9 @@
  *  ../obsidian-markdown/links.ts so the rewriter and indexer read links alike
  *  except around Templater expressions, which only the indexer blanks. The
  *  move's own scan of the vault reads the links inside them, so it finds a note
- *  whose only link to the moved path is in one. Two such links are rewritten
- *  only when the move rewrites their file for another link too:
+ *  whose only link to the moved path is in one. Outside the moved note, two
+ *  such links are rewritten only when the move rewrites their file for another
+ *  link too:
  *  - one the move would redirect to another file, because those are found in
  *    the index;
  *  - one in a Canvas text card, where Templater does not run.

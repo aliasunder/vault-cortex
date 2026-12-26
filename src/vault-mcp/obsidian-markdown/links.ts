@@ -176,8 +176,6 @@ type MarkdownLinkParts = {
   destinationForm: DestinationForm
 }
 
-// ── Line scanning ───────────────────────────────────────────────
-
 // ── Markdown link destinations ──────────────────────────────────
 
 /** Decodes the numeric reference a piece opens with and keeps the rest of the
@@ -864,10 +862,12 @@ const createDestinationReader = (text: string): ((openParen: number) => ScannedL
   }
 }
 
+// ── Line scanning ───────────────────────────────────────────────
+
 /** Whether the character at `position` (a `[` or `]`, or the `!` before a
  *  `[`) is escaped by an odd run of backslashes. A backslash run sits
- *  directly before one character, which the scan checks at most once, so a
- *  line's walks add up to its length. */
+ *  directly before one character, which the scan checks a fixed number of
+ *  times at most, so a line's walks stay linear in its length. */
 const isEscapedAt = (text: string, position: number): boolean => {
   // The walk counts the backslashes directly before the character.
   let backslashStart = position
