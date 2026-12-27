@@ -422,7 +422,8 @@ describe("a reload", () => {
     runScripts(html, { history: { replaceState } })
 
     // A browser forgets the form of an entry that is replaced, address unchanged.
-    expect(replaceState.mock.calls).toEqual([[null, "", "/oauth/sign-ins"]])
+    expect(replaceState).toHaveBeenCalledTimes(1)
+    expect(replaceState).toHaveBeenCalledWith(null, "", "/oauth/sign-ins")
   })
 })
 
@@ -661,11 +662,10 @@ describe("the page with a new secret", () => {
       })
 
       expect(hiddenStates).toEqual([false, false, false])
-      expect(writeText.mock.calls).toEqual([
-        ["maya:s3cret"],
-        ["https://vault.example/mcp"],
-        ["s3cret"],
-      ])
+      expect(writeText).toHaveBeenCalledTimes(3)
+      expect(writeText).toHaveBeenNthCalledWith(1, "maya:s3cret")
+      expect(writeText).toHaveBeenNthCalledWith(2, "https://vault.example/mcp")
+      expect(writeText).toHaveBeenNthCalledWith(3, "s3cret")
     })
 
     it("names each button by what it copies, for a screen reader", () => {
@@ -738,7 +738,10 @@ describe("the page before it is opened", () => {
       location,
     })
 
-    expect(replace.mock.calls).toEqual(movesTo)
+    expect(replace).toHaveBeenCalledTimes(movesTo.length)
+    for (const [callIndex, argumentsForCall] of movesTo.entries()) {
+      expect(replace).toHaveBeenNthCalledWith(callIndex + 1, ...argumentsForCall)
+    }
   })
 
   it("masks the token", () => {

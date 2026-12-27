@@ -467,7 +467,7 @@ describe("the last page while the server restarts", () => {
     }
     // A page that has stopped checking makes no more requests, however long it stays open.
     if (answers.at(-1) === "fullServer") await vi.advanceTimersByTimeAsync(60_000)
-    return { screens, checks: fetchHealth.mock.calls }
+    return { screens, fetchHealth }
   }
 
   const STARTING = {
@@ -478,10 +478,18 @@ describe("the last page while the server restarts", () => {
   const READY = { title: "Setup complete — Vault Cortex", headings: ["Setup complete"] }
 
   it("waits through the host's errors and then shows the ready part", async () => {
-    const { screens, checks } = await watchPage(["noServer", "hostError", "hostPage", "fullServer"])
+    const { screens, fetchHealth } = await watchPage([
+      "noServer",
+      "hostError",
+      "hostPage",
+      "fullServer",
+    ])
 
     expect(screens).toEqual([STARTING, STARTING, STARTING, READY])
-    expect(checks).toEqual(Array(4).fill(["/healthz", { cache: "no-store" }]))
+    expect(fetchHealth).toHaveBeenCalledTimes(4)
+    for (const callNumber of [1, 2, 3, 4]) {
+      expect(fetchHealth).toHaveBeenNthCalledWith(callNumber, "/healthz", { cache: "no-store" })
+    }
   })
 
   it("asks for the sign-in again when the server comes back in setup mode", async () => {
@@ -617,11 +625,10 @@ describe("a pressed button", () => {
 })
 
 describe("a reload", () => {
-  /** The addresses the page puts in place of the entry a form opened. */
-  const readReplacedEntries = (html: string): unknown[][] => {
+  const runPageWithHistorySpy = (html: string) => {
     const replaceState = vi.fn()
     runPageScript(html, { history: { replaceState }, setTimeout: vi.fn() })
-    return replaceState.mock.calls
+    return replaceState
   }
 
   it.each([
@@ -642,12 +649,15 @@ describe("a reload", () => {
     { label: "the last page", html: renderSetupPage(RESTARTING) },
   ])("of $label opens /setup anew instead of sending the form again", ({ html }) => {
     // A browser forgets the form of an entry that is replaced, address unchanged.
-    expect(readReplacedEntries(html)).toEqual([[null, "", "/setup"]])
+    const replaceState = runPageWithHistorySpy(html)
+
+    expect(replaceState).toHaveBeenCalledTimes(1)
+    expect(replaceState).toHaveBeenCalledWith(null, "", "/setup")
   })
 
   it("of the first two-factor page sends the sign-in form again, which brings the code field back", () => {
     const html = renderSetupPage({ kind: "mfa", pendingSignInId: "id-1" })
 
-    expect(readReplacedEntries(html)).toEqual([])
+    expect(runPageWithHistorySpy(html)).not.toHaveBeenCalled()
   })
 })
