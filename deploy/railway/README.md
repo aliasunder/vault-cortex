@@ -96,7 +96,7 @@ Obsidian Sync through the setup page:
    vault settings, writes the token, and restarts to download your vault
    and build the search index. The page follows the progress automatically.
    Keep it open: until the server is back, a reload shows an error, but the
-   setup goes on.
+   setup goes on. If you close it, open `https://<host>/setup` later.
    A vault of a few thousand notes takes two to three minutes; a large vault
    can take longer.
 
