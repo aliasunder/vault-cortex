@@ -88,7 +88,10 @@ const MAX_LISTED_RENAME_ENTRIES = 100
 
 /** One list of a tag rename's result, cut to MAX_LISTED_RENAME_ENTRIES, with the
  *  count of the entries left out beside it. */
-const limitRenameList = (field: string, entries: ReadonlyArray<unknown>): object => {
+const limitRenameList = (
+  field: "renamed_tags" | "already_in_use" | "notes",
+  entries: ReadonlyArray<unknown>,
+): Record<string, unknown> => {
   const unlistedCount = entries.slice(MAX_LISTED_RENAME_ENTRIES).length
   return {
     [field]: entries.slice(0, MAX_LISTED_RENAME_ENTRIES),

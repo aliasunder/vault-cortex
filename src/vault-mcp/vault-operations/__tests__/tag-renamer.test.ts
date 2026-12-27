@@ -722,12 +722,18 @@ describe("renameTag", () => {
     expect(await readVault(vaultPath)).toEqual({ "a.md": "#project\n" })
   })
 
-  // The old and new text of the long note are over 50 million characters together
-  it("works a note out again at its write when its text is too long to hold", async () => {
-    const longText = "x".repeat(26_000_000)
+  // Each long note's old and new text are 26 million characters, so only the first
+  // fits under 50 million. Ten notes are planned at once, so the second is the
+  // eleventh.
+  it("works a note out again at its write when the texts held before it leave no room", async () => {
+    const longText = "x".repeat(13_000_000)
+    const shortNotes = Object.fromEntries(
+      Array.from({ length: 9 }, (_unused, index) => [`b${index}.md`, "#project\n"]),
+    )
     const vaultPath = await createVault({
-      "long.md": `#project ${longText}`,
-      "short.md": "#project\n",
+      "a.md": `#project ${longText}`,
+      ...shortNotes,
+      "z.md": `#project ${longText}`,
     })
     const parse = vi.fn<RenameParams["bodyTagParser"]["parse"]>(async () => {
       return { outcome: "parsed", tags: [{ name: "project", start: 1 }] }
@@ -735,20 +741,38 @@ describe("renameTag", () => {
 
     const result = await renameTag({ vaultPath, bodyTagParser: { parse } })
 
+    const notePaths = ["a.md", ...Object.keys(shortNotes), "z.md"]
     expect(result).toEqual({
-      notes_changed: 2,
-      occurrences: 2,
+      notes_changed: 11,
+      occurrences: 11,
       renamed_tags: [{ from: "project", to: "work" }],
-      notes: ["long.md", "short.md"],
+      notes: notePaths,
     })
     expect(parse.mock.calls.map(([{ notePath }]) => notePath).toSorted()).toEqual([
-      "long.md",
-      "long.md",
-      "short.md",
+      ...notePaths,
+      "z.md",
     ])
-    const { "long.md": renamedLongText, ...otherFiles } = await readVault(vaultPath)
-    // Compared as a boolean, because a failed match would print the whole text
-    expect(renamedLongText === `#work ${longText}`).toBe(true)
-    expect(otherFiles).toEqual({ "short.md": "#work\n" })
+    const { "a.md": firstText, "z.md": lastText, ...otherFiles } = await readVault(vaultPath)
+    // Compared as booleans, because a failed match would print the whole text
+    expect(firstText === `#work ${longText}`).toBe(true)
+    expect(lastText === `#work ${longText}`).toBe(true)
+    expect(otherFiles).toEqual(
+      Object.fromEntries(Object.keys(shortNotes).map((path) => [path, "#work\n"])),
+    )
+  })
+
+  it("renames in the text of a note whose properties the parser fails on, when they lack the tag", async () => {
+    const block = `---\nx:\n  ${"- ".repeat(6000)}a\ny: 1\n---\n`
+    const vaultPath = await createVault({ "deep.md": `${block}#project\n` })
+
+    const result = await renameTag({ vaultPath })
+
+    expect(result).toEqual({
+      notes_changed: 1,
+      occurrences: 1,
+      renamed_tags: [{ from: "project", to: "work" }],
+      notes: ["deep.md"],
+    })
+    expect(await readVault(vaultPath)).toEqual({ "deep.md": `${block}#work\n` })
   })
 })

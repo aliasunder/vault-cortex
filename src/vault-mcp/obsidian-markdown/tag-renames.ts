@@ -59,7 +59,7 @@ export const parseTagRename = (names: { from: string; to: string }): TagRename =
 
 /** The new name of `from` or of a tag nested under it, whose nested part keeps
  *  its own letters; undefined for any other tag. */
-export const renameTagName = (tag: string, rename: TagRename): string | undefined => {
+const renameTagName = (tag: string, rename: TagRename): string | undefined => {
   if (!isSameOrNestedTag({ tag, parentTag: rename.from })) return undefined
 
   // Cut by levels, because a letter such as `İ` is longer in lowercase, so the

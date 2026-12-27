@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest"
 import { locateBodyTags } from "../body-tags.js"
 import { parseNoteSkippingUnreadableBlock, splitPropertiesBlock } from "../frontmatter.js"
 import {
+  findChangedTagName,
   isSameOrNestedTag,
   parseTagRename,
   renameTagInNote,
-  renameTagName,
   type NoteTagRename,
   type TagRename,
 } from "../tag-renames.js"
@@ -81,23 +81,23 @@ describe("isSameOrNestedTag", () => {
   })
 })
 
-describe("renameTagName", () => {
+describe("findChangedTagName", () => {
   it.each([
     { tag: "Project", newName: "area/work" },
     { tag: "project/Alpha/x", newName: "area/work/Alpha/x" },
     { tag: "project//a", newName: "area/work//a" },
     { tag: "projects", newName: undefined },
   ])("gives $newName for $tag", ({ tag, newName }) => {
-    expect(renameTagName(tag, { from: "project", to: "area/work" })).toBe(newName)
+    expect(findChangedTagName(tag, { from: "project", to: "area/work" })).toBe(newName)
   })
 
   it("keeps the nested part when the old name is longer in lowercase", () => {
     expect("İ".toLowerCase()).toHaveLength(2)
-    expect(renameTagName("İ/Alpha", { from: "i\u0307", to: "work" })).toBe("work/Alpha")
+    expect(findChangedTagName("İ/Alpha", { from: "i\u0307", to: "work" })).toBe("work/Alpha")
   })
 
   it("renames one level of a nested tag", () => {
-    expect(renameTagName("a/B/c", { from: "a/b", to: "a/x" })).toBe("a/x/c")
+    expect(findChangedTagName("a/B/c", { from: "a/b", to: "a/x" })).toBe("a/x/c")
   })
 })
 
