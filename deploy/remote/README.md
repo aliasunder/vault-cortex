@@ -841,11 +841,19 @@ If the settings can't sync, or you use the Periodic Notes plugin, whose
 settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`,
 `Planner/Daily`, or `/` for the vault root), `DAILY_NOTES_FORMAT` (Obsidian's
 date format tokens, such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in
-`.env`; a set value wins over `daily-notes.json`. Ordinals (`Do`, `Mo`,
-`DDDo`, `wo`), `dd`, `d`, `e`, `k`/`kk`, `w`, `Q`, `Z`/`ZZ` and the localized
-formats (`L`–`LLLL`, `LT`, `LTS`) are unsupported; a format that uses one
-makes `vault_get_daily_note` return an error, so change the format in
-Obsidian or set `DAILY_NOTES_FORMAT` to one without them.
+`.env`; a set value wins over `daily-notes.json`.
+
+`vault_get_daily_note` returns an error when the date format uses one of the
+unsupported tokens below. Change the format in Obsidian to one without them. If
+you set `DAILY_NOTES_FORMAT`, change it to match.
+
+- Ordinals: `Do`, `Mo`, `DDDo`, `wo`
+- Two-letter weekday names and weekday numbers: `dd`, `d`, `e`
+- Weeks and week years: `w`/`ww`, `gg`/`gggg`, `GG`/`GGGG`
+- Quarter: `Q`
+- Hours from 1 to 24: `k`/`kk`
+- Time zone offset: `Z`/`ZZ`
+- Localized formats: `L`–`LLLL`, `LT`, `LTS`
 
 The server knows month and weekday names (`MMMM`, `MMM`, `dddd`, `ddd`) in
 English only, so it can't find daily notes whose names Obsidian wrote in another
