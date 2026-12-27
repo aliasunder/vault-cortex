@@ -291,6 +291,17 @@ describe("renameTag", () => {
     })
   })
 
+  it("parses no body that only has a longer tag starting with the name", async () => {
+    const vaultPath = await createVault({ "a.md": "#project\n", "b.md": "#projects #project-x\n" })
+    const parse = vi.fn(inProcessBodyTagParser.parse)
+    const logger = createLogger()
+
+    await renameTag({ vaultPath, bodyTagParser: { parse } }, logger)
+
+    expect(parse).toHaveBeenCalledTimes(1)
+    expect(parse).toHaveBeenCalledWith({ notePath: "a.md", body: "#project\n" }, logger)
+  })
+
   describe("a new name that is in use", () => {
     it.each([
       { label: "the same tag", inUse: "#Work\n", tags: "#Work" },
@@ -377,6 +388,29 @@ describe("renameTag", () => {
       expect(await readVault(vaultPath)).toEqual({ "a.md": "#work\n", "slow.md": "#work\n" })
     })
 
+    it("is named when a note stops the rename, unless the caller asked for a merge", async () => {
+      const vaultPath = await createVault({
+        "a.md": "#project\n",
+        "b.md": "#work #work/y\n",
+        "slow.md": "#project\n",
+      })
+      const parse: RenameParams["bodyTagParser"]["parse"] = async (params, logger) => {
+        if (params.notePath === "slow.md") return { outcome: "over-limit" }
+        return inProcessBodyTagParser.parse(params, logger)
+      }
+      const abortMessage =
+        'tag rename aborted, nothing was written. Notes that could not be handled: "slow.md": reading the tags in its text took too long'
+
+      await expect(renameTag({ vaultPath, bodyTagParser: { parse } })).rejects.toThrow(
+        new Error(
+          `${abortMessage}. New tag name "work" is also in use, and a merge cannot be undone. Tags in use: #work, #work/y`,
+        ),
+      )
+      await expect(renameTag({ vaultPath, merge: true, bodyTagParser: { parse } })).rejects.toThrow(
+        new Error(abortMessage),
+      )
+    })
+
     it("does not count the tags being renamed, when a nested tag moves up a level", async () => {
       const vaultPath = await createVault({ "a.md": "#project/x #project/x/y\n" })
 
@@ -400,8 +434,14 @@ describe("renameTag", () => {
     it.each([
       { outcome: "over-limit", reason: "reading the tags in its text took too long" },
       { outcome: "failed", reason: "the tags in its text could not be read" },
-      { outcome: "unavailable", reason: "the tags in its text could not be read" },
-      { outcome: "closed", reason: "the tags in its text could not be read" },
+      {
+        outcome: "unavailable",
+        reason: "the server's tag parser was not running, so the same call can be sent again",
+      },
+      {
+        outcome: "closed",
+        reason: "the server's tag parser was not running, so the same call can be sent again",
+      },
     ] as const)("when the parser answers $outcome for one note", async ({ outcome, reason }) => {
       const files = { "a.md": "#project\n", "b.md": "#project\n" }
       const vaultPath = await createVault(files)

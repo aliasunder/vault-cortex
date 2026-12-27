@@ -81,6 +81,12 @@ const createTagMentionTests = (searchedTags: ReadonlyArray<string>): TagMentionT
   // from its text could then fold differently, and its note would be skipped with
   // the old tag in it. foldLinkText gives `Σ` one form.
   const foldedTags = searchedTags.map(links.foldLinkText)
+  // Matches `#` and a searched name, unless a letter, a digit, `_` or `-` goes on
+  // with the name: `#projects` is another tag than `#project`. Every character
+  // that can end a tag, and the `/` before a nested part, lets it match.
+  const tagsInBody = foldedTags.map((foldedTag) => {
+    return new RegExp(`#${RegExp.escape(foldedTag)}(?![\\p{Ll}\\p{Lo}\\p{Nd}_-])`, "u")
+  })
   return {
     // YAML can write a letter of a name as an escape (`"\u0061"`)
     blockMayHoldTag: (blockText) => {
@@ -90,7 +96,7 @@ const createTagMentionTests = (searchedTags: ReadonlyArray<string>): TagMentionT
     },
     bodyMayHoldTag: (body) => {
       const foldedBody = links.foldLinkText(body)
-      return foldedTags.some((foldedTag) => foldedBody.includes(`#${foldedTag}`))
+      return tagsInBody.some((tagInBody) => tagInBody.test(foldedBody))
     },
   }
 }
@@ -99,6 +105,7 @@ const createTagMentionTests = (searchedTags: ReadonlyArray<string>): TagMentionT
 type RenameContext = {
   vaultPath: string
   rename: TagRename
+  merge: boolean
   mentionTests: TagMentionTests
   bodyTagParser: Pick<BodyTagParser, "parse">
 }
@@ -120,10 +127,15 @@ const readBodyTags = async (
     case "over-limit":
       return { status: "failed", path, reason: "reading the tags in its text took too long" }
     case "failed":
-    case "unavailable":
     case "dropped":
-    case "closed":
       return { status: "failed", path, reason: "the tags in its text could not be read" }
+    case "unavailable":
+    case "closed":
+      return {
+        status: "failed",
+        path,
+        reason: "the server's tag parser was not running, so the same call can be sent again",
+      }
   }
 }
 
@@ -259,6 +271,13 @@ const formatFailures = (failures: ReadonlyArray<NoteFailure>): string => {
   )
 }
 
+const formatTags = (tags: ReadonlyArray<string>): string => {
+  return formatLimitedList(
+    tags.map((tag) => `#${tag}`),
+    ", ",
+  )
+}
+
 // ── Planning the rename ─────────────────────────────────────────
 
 type RenamePlan = {
@@ -271,7 +290,7 @@ type RenamePlan = {
 /** Reads every note and works out all changes, writing nothing. Throws when a
  *  note cannot be handled, and when no note has the tag. */
 const planRename = async (context: RenameContext, logger: Logger): Promise<RenamePlan> => {
-  const { vaultPath, rename } = context
+  const { vaultPath, rename, merge } = context
 
   const readings = await mapWithConcurrency({
     items: await vaultFs.listNotes({ vaultPath }, logger),
@@ -286,15 +305,23 @@ const planRename = async (context: RenameContext, logger: Logger): Promise<Renam
     },
   })
   const failures = readings.filter((reading) => reading?.status === "failed")
+  const readNotes = readings.filter((reading) => reading?.status === "read")
+  const allTags = readNotes.flatMap(({ tags }) => tags)
 
   if (failures.length > 0) {
+    // Once the tag is changed by hand in these notes, the next call needs `merge`
+    // and no longer looks for the new name. So only this error can say that other
+    // notes use it.
+    const tagsInUse = merge ? [] : listTagsInUse(allTags, rename)
+    const inUseWarning =
+      tagsInUse.length > 0
+        ? `. New tag name "${rename.to}" is also in use, and a merge cannot be undone. Tags in use: ${formatTags(tagsInUse)}`
+        : ""
     throw new Error(
-      `tag rename aborted, nothing was written. Notes that could not be handled: ${formatFailures(failures)}`,
+      `tag rename aborted, nothing was written. Notes that could not be handled: ${formatFailures(failures)}${inUseWarning}`,
     )
   }
 
-  const readNotes = readings.filter((reading) => reading?.status === "read")
-  const allTags = readNotes.flatMap(({ tags }) => tags)
   const hasOldTag = allTags.some((tag) => isSameOrNestedTag({ tag, parentTag: rename.from }))
 
   if (!hasOldTag) throw new Error(`no note has the tag "${rename.from}"`)
@@ -408,14 +435,13 @@ const renameTag = async (
   // With `merge`, it does not matter whether other notes use the new name, so
   // they are not read for it
   const mentionTests = createTagMentionTests(merge ? [from] : [from, to])
-  const context: RenameContext = { vaultPath, rename, mentionTests, bodyTagParser }
+  const context: RenameContext = { vaultPath, rename, merge, mentionTests, bodyTagParser }
   const plan = await planRename(context, logger)
   const tagsInUse = merge ? [] : listTagsInUse(plan.tags, rename)
 
   if (tagsInUse.length > 0 && !dryRun) {
-    const hashedTags = tagsInUse.map((tag) => `#${tag}`)
     throw new Error(
-      `new tag name "${to}" is already in use, and a merge cannot be undone; nothing was written. Tags in use: ${formatLimitedList(hashedTags, ", ")}`,
+      `new tag name "${to}" is already in use, and a merge cannot be undone; nothing was written. Tags in use: ${formatTags(tagsInUse)}`,
     )
   }
 
