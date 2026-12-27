@@ -1,5 +1,6 @@
 import { chmod, lstat, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
+import { setTimeout as sleep } from "node:timers/promises"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { recordingLogger } from "../../../__tests__/helpers/recording-logger.js"
 import type { LogCall } from "../../../__tests__/helpers/recording-logger.js"
@@ -823,6 +824,8 @@ describe("moveFolder — changes while the move prepares", () => {
               logger,
             ),
           )
+          // Long enough for the note to be saved if nothing held it back.
+          await sleep(100)
         }
         return actualFs.rename(from, to)
       })

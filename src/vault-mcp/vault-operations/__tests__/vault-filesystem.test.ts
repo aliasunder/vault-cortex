@@ -39,6 +39,7 @@ import {
   atomicCopyFileExclusive,
   carriedMode,
   checkNewNamesAndCreateParents,
+  folderMoveTakesProtected,
   isInsideProtectedFolderEntry,
   isProtectedPath,
   pruneEmptyParents,
@@ -2658,6 +2659,28 @@ describe("isProtectedPath", () => {
     })
 
     expect(protectedResults).toEqual([false, true])
+  })
+})
+
+describe("folderMoveTakesProtected", () => {
+  it.each([
+    { folder: "Life/Journal", expected: true },
+    { folder: "life/journal", expected: true },
+    { folder: "Life/Journal/2026", expected: true },
+    { folder: "Life", expected: true },
+    { folder: "LIFE", expected: true },
+    { folder: "Life/Journal 2", expected: false },
+    { folder: "Life/Work", expected: false },
+    { folder: "Li", expected: false },
+    { folder: "Journal", expected: false },
+  ])("answers $expected for $folder when Life/Journal is protected", ({ folder, expected }) => {
+    expect(folderMoveTakesProtected({ folder, protectedPaths: ["Life/Journal"] })).toBe(expected)
+  })
+
+  it("protects nothing for a setting at the vault root or above it", () => {
+    const protectedPaths = ["", ".", "../Life/Journal"]
+
+    expect(folderMoveTakesProtected({ folder: "Life", protectedPaths })).toBe(false)
   })
 })
 
