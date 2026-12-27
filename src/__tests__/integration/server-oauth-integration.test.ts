@@ -1375,14 +1375,21 @@ describe("the sign-ins page", () => {
       await fetch(pageAddress, { method: "POST", body: new URLSearchParams({ token: TOKEN_A }) }),
     ]
 
-    const answers = responses.map((response) => ({
-      status: response.status,
-      headers: readSecurityHeaders(response),
-      cacheControl: response.headers.get("cache-control"),
-    }))
+    const answers = await Promise.all(
+      responses.map(async (response) => ({
+        status: response.status,
+        isOpenPage: PAGE_ID_PATTERN.test(await response.text()),
+        headers: readSecurityHeaders(response),
+        cacheControl: response.headers.get("cache-control"),
+      })),
+    )
     expect(answers).toEqual(
-      [200, 403, 200].map((status) => ({
-        status,
+      [
+        { status: 200, isOpenPage: false },
+        { status: 403, isOpenPage: false },
+        { status: 200, isOpenPage: true },
+      ].map((answer) => ({
+        ...answer,
         headers: EXPECTED_SECURITY_HEADERS,
         cacheControl: "no-store",
       })),
