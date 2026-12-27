@@ -295,19 +295,16 @@ describe("the page after too many tries", () => {
   })
 })
 
-/** Matches one part of the last page, capturing its state, its title, whether it starts
- *  hidden, and what is inside it. */
-const PART_PATTERN =
-  /<section data-state="([^"]+)" data-title="([^"]+)"( hidden)?>(.*?)<\/section>/gs
+/** Matches one part of the last page, capturing its state, whether it starts hidden, and
+ *  what is inside it. */
+const PART_PATTERN = /<section data-state="([^"]+)"( hidden)?>(.*?)<\/section>/gs
 
 const readParts = (html: string) => {
-  return [...html.matchAll(PART_PATTERN)].map(
-    ([, state = "", title = "", hidden, partHtml = ""]) => ({
-      dataset: { state, title },
-      hidden: Boolean(hidden),
-      text: readTextBlocks(partHtml),
-    }),
-  )
+  return [...html.matchAll(PART_PATTERN)].map(([, state = "", hidden, partHtml = ""]) => ({
+    dataset: { state },
+    hidden: Boolean(hidden),
+    text: readTextBlocks(partHtml),
+  }))
 }
 
 describe("the last page", () => {
@@ -320,7 +317,7 @@ describe("the last page", () => {
       title: "Starting your server — Vault Cortex",
       visibleParts: [
         {
-          dataset: { state: "starting", title: "Starting your server — Vault Cortex" },
+          dataset: { state: "starting" },
           hidden: false,
           text: [
             "Starting your server",
@@ -340,7 +337,7 @@ describe("the last page", () => {
 
     expect(hiddenParts).toEqual([
       {
-        dataset: { state: "ready", title: "Setup complete — Vault Cortex" },
+        dataset: { state: "ready" },
         hidden: true,
         text: [
           "Setup complete",
@@ -352,7 +349,7 @@ describe("the last page", () => {
         ],
       },
       {
-        dataset: { state: "signed-out", title: "Sign in again — Vault Cortex" },
+        dataset: { state: "signed-out" },
         hidden: true,
         text: [
           "Sign in again",
@@ -437,7 +434,11 @@ describe("the last page while the server restarts", () => {
    *  after each, with the number of checks made in all. */
   const watchPage = async (answers: ReadonlyArray<keyof typeof ANSWERS>) => {
     const html = renderSetupPage(RESTARTING)
-    const parts = readParts(html)
+    const parts = readParts(html).map((part) => ({
+      ...part,
+      querySelector: (selector: string) =>
+        selector === "h1" ? { textContent: part.text[0] } : null,
+    }))
     const pageDocument = {
       title: readTitle(html),
       querySelectorAll: (selector: string) => (selector === "[data-state]" ? parts : []),

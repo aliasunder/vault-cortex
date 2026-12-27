@@ -61,7 +61,6 @@ const STYLE = `
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:system-ui,-apple-system,sans-serif;background:#0f1117;color:#e4e4e7;display:flex;justify-content:center;align-items:center;min-height:100vh;padding:1rem}
   .card{background:#1c1c22;border:1px solid #2e2e38;border-radius:12px;padding:2rem;max-width:460px;width:100%}
-  [hidden]{display:none}
   h1{font-size:1.25rem;margin-bottom:1rem;color:#fafafa}
   p{font-size:.9rem;line-height:1.5;margin-bottom:1rem;color:#d4d4d8}
   p.muted{color:#a1a1aa;font-size:.85rem}
@@ -315,7 +314,7 @@ const SERVER_STATE_SCRIPT = `
   const showPart = (state) => {
     document.querySelectorAll('[data-state]').forEach((part) => {
       part.hidden = part.dataset.state !== state;
-      if (!part.hidden) document.title = part.dataset.title;
+      if (!part.hidden) document.title = part.querySelector('h1').textContent + ' — Vault Cortex';
     });
   };
   const checkServer = async () => {
@@ -342,7 +341,7 @@ const renderRestarting = ({
   return shell({
     title: "Starting your server",
     bodyHtml: `<div aria-live="polite">
-  <section data-state="starting" data-title="Starting your server — Vault Cortex">
+  <section data-state="starting">
     <h1>Starting your server</h1>
     <p>${signedInAs} The server is restarting to download your vault and build its search index. That takes a few minutes, or about 15 for a large vault.</p>
     <p><span class="spinner"></span>This page updates by itself when the server is ready.</p>
@@ -350,12 +349,12 @@ const renderRestarting = ({
     <p>${setupAddressHtml}</p>
     <p class="muted">Still waiting after 15 minutes? The server's log says why. ${logAdvice(hostingPlatform)}</p>
   </section>
-  <section data-state="ready" data-title="Setup complete — Vault Cortex" hidden>
+  <section data-state="ready" hidden>
     <h1>Setup complete</h1>
     <p>${signedInAs} Your vault is ready.</p>
     ${renderConnectSteps({ addressHtml: appAddressHtml, hostingPlatform })}
   </section>
-  <section data-state="signed-out" data-title="Sign in again — Vault Cortex" hidden>
+  <section data-state="signed-out" hidden>
     <h1>Sign in again</h1>
     <p>The server has restarted, but it could not log in to Obsidian. That happens when Obsidian's servers don't answer. Wait a few minutes, then sign in again.</p>
     ${BACK_TO_SIGN_IN_LINK}

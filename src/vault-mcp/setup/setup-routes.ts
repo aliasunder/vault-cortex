@@ -283,14 +283,16 @@ export const createSetupRoutes = ({
     req,
     res,
     body,
+    pendingSignInId,
     requestLogger,
   }: {
     req: Request
     res: Response
     body: Record<string, unknown>
+    pendingSignInId: string
     requestLogger: Logger
   }): Promise<void> => {
-    const pending = consumePendingSignIn(formField(body, "request_id"))
+    const pending = consumePendingSignIn(pendingSignInId)
 
     if (!pending) {
       sendSignInPage(req, res, {
@@ -364,10 +366,10 @@ export const createSetupRoutes = ({
       })
 
       const pendingSignInId = formField(body, "request_id")
-      const isMfaCodeForm = Boolean(pendingSignInId)
 
-      if (isMfaCodeForm) {
-        await handleMfaForm({ req, res, body, requestLogger })
+      // Only the two-factor form carries an ID.
+      if (pendingSignInId) {
+        await handleMfaForm({ req, res, body, pendingSignInId, requestLogger })
         return
       }
       await handleSignInForm({ req, res, body, requestLogger })
