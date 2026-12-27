@@ -64,7 +64,7 @@ const STYLE = `
   h1{font-size:1.25rem;margin-bottom:1rem;color:#fafafa}
   p{font-size:.9rem;line-height:1.5;margin-bottom:1rem;color:#d4d4d8}
   p.muted{color:#a1a1aa;font-size:.85rem}
-  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.85rem;color:#fafafa;word-break:break-all}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.85rem;color:#fafafa;overflow-wrap:anywhere}
   code.address{display:block;padding:.6rem .75rem;background:#0f1117;border:1px solid #2e2e38;border-radius:6px;user-select:all;-webkit-user-select:all}
   ul{padding-left:1.25rem;margin-bottom:1rem;font-size:.9rem;line-height:1.5}
   .field{margin-bottom:1rem}
