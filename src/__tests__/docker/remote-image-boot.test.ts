@@ -1944,7 +1944,7 @@ describe("remote image boot — token file on the volume rejected by the Sync cl
     const html = await (await fetch(`http://127.0.0.1:${port}/setup`)).text()
     expect(token).toBe("fake-stale-sync-token")
     expect(html).toContain(
-      '<div class="notice">Your saved Obsidian login stopped working. Sign in again to replace it.</div>',
+      '<div class="notice">The server could not log in to Obsidian with your saved login. Sign in again to replace it. If that fails too, Obsidian may not be answering, so wait a few minutes.</div>',
     )
   })
 

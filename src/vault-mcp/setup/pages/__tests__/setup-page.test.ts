@@ -94,7 +94,8 @@ describe("the sign-in page", () => {
     {
       label: "a saved login that stopped working",
       view: { ...SIGN_IN, savedLoginFailed: true },
-      notice: "Your saved Obsidian login stopped working. Sign in again to replace it.",
+      notice:
+        "The server could not log in to Obsidian with your saved login. Sign in again to replace it. If that fails too, Obsidian may not be answering, so wait a few minutes.",
     },
     {
       label: "a page served without HTTPS",
@@ -325,7 +326,7 @@ describe("the last page", () => {
             "Starting your server",
             "Signed in as r&amp;d@example.com. The server is restarting to download your vault and build its search index. That takes a few minutes, or about 15 for a large vault.",
             "This page updates by itself when the server is ready.",
-            "Keep this page open. Until the server is ready, a reload shows an error, but the setup goes on. If you close it, open this address later:",
+            "Keep this page open. Until the server is ready, a reload or Back shows an error, but the setup goes on. If you close it, open this address later:",
             "https://vault.example.com/setup",
             "Still waiting after 15 minutes? The server's log says why. Run docker logs vault-cortex. If the container has stopped, start it with docker start vault-cortex.",
           ],
@@ -346,7 +347,8 @@ describe("the last page", () => {
           "Signed in as r&amp;d@example.com. Your vault is ready.",
           "To connect your AI app, add this address in the app:",
           "https://vault.example.com/mcp",
-          "When the app asks for approval, paste the server's MCP_AUTH_TOKEN.",
+          "How to add it in your app",
+          "When the app asks for approval, paste the MCP_AUTH_TOKEN value from your deployment's settings.",
         ],
       },
       {
@@ -371,16 +373,33 @@ describe("the last page", () => {
   })
 
   it.each([
-    { hostingPlatform: "render", advice: "Open the service's Logs tab on Render." },
+    {
+      hostingPlatform: "render",
+      logPlace: "the service's Logs tab on Render",
+      tokenPlace: "the service's Environment tab on Render",
+    },
     {
       hostingPlatform: "railway",
-      advice: "Open the service's Deployments → View logs on Railway.",
+      logPlace: "the service's Deployments → View logs on Railway",
+      tokenPlace: "the service's Variables tab on Railway",
     },
-  ] as const)("says where the log is on $hostingPlatform", ({ hostingPlatform, advice }) => {
-    const [startingPart] = readParts(renderSetupPage({ ...RESTARTING, hostingPlatform }))
+  ] as const)(
+    "says where the log and the token are on $hostingPlatform",
+    ({ hostingPlatform, logPlace, tokenPlace }) => {
+      const [startingPart, readyPart] = readParts(
+        renderSetupPage({ ...RESTARTING, hostingPlatform }),
+      )
 
-    expect(startingPart?.text.at(-1)).toBe(
-      `Still waiting after 15 minutes? The server's log says why. ${advice}`,
+      expect([startingPart?.text.at(-1), readyPart?.text.at(-1)]).toEqual([
+        `Still waiting after 15 minutes? The server's log says why. Open ${logPlace}.`,
+        `When the app asks for approval, paste the MCP_AUTH_TOKEN value from ${tokenPlace}.`,
+      ])
+    },
+  )
+
+  it("links the README's steps for each app, in a tab of its own", () => {
+    expect(renderSetupPage(RESTARTING)).toContain(
+      '<a class="guide" href="https://github.com/aliasunder/vault-cortex#connect-your-mcp-client" target="_blank" rel="noopener">How to add it in your app</a>',
     )
   })
 
@@ -480,7 +499,8 @@ describe("the page of a server that is set up", () => {
         "This server is set up and running.",
         "To connect your AI app, add this address in the app:",
         "this page's address, with /mcp in place of /setup",
-        "When the app asks for approval, paste the server's MCP_AUTH_TOKEN.",
+        "How to add it in your app",
+        "When the app asks for approval, paste the MCP_AUTH_TOKEN value from your deployment's settings.",
       ],
     })
   })

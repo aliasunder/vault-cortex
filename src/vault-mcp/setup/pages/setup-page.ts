@@ -67,6 +67,7 @@ const STYLE = `
   p.muted{color:#a1a1aa;font-size:.85rem}
   code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.85rem;color:#fafafa;overflow-wrap:anywhere}
   code.address{display:block;padding:.6rem .75rem;background:#0f1117;border:1px solid #2e2e38;border-radius:6px;user-select:all;-webkit-user-select:all}
+  a.guide{display:inline-block;padding:.6rem 0;color:#a5b4fc}
   ul{padding-left:1.25rem;margin-bottom:1rem;font-size:.9rem;line-height:1.5}
   .field{margin-bottom:1rem}
   .label{display:block;font-size:.75rem;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin-bottom:.25rem}
@@ -81,6 +82,7 @@ const STYLE = `
   .primary:hover{background:#4f46e5}
   .sent button{opacity:.6;cursor:default}
   .error{background:#7f1d1d;border:1px solid #991b1b;color:#fca5a5;padding:.5rem .75rem;border-radius:6px;font-size:.85rem;margin-bottom:1rem}
+  .card:has(.sent) .error{visibility:hidden}
   .notice{background:#1e293b;border:1px solid #334155;color:#cbd5e1;padding:.5rem .75rem;border-radius:6px;font-size:.85rem;margin-bottom:1rem}
   .spinner{display:inline-block;width:.8rem;height:.8rem;border:2px solid #6366f1;border-top-color:transparent;border-radius:50%;animation:spin 1s linear infinite;vertical-align:-.1rem;margin-right:.4rem}
   @keyframes spin{to{transform:rotate(360deg)}}
@@ -138,7 +140,7 @@ const renderSignIn = ({
     bodyHtml: `<h1>Connect Obsidian Sync</h1>
   ${
     savedLoginFailed
-      ? `<div class="notice">Your saved Obsidian login stopped working. Sign in again to replace it.</div>`
+      ? `<div class="notice">The server could not log in to Obsidian with your saved login. Sign in again to replace it. If that fails too, Obsidian may not be answering, so wait a few minutes.</div>`
       : ""
   }
   ${
@@ -261,12 +263,22 @@ const renderRateLimited = (): string => {
   })
 }
 
+/** Where the README says how to add the server in each app. */
+const CONNECT_GUIDE_URL = "https://github.com/aliasunder/vault-cortex#connect-your-mcp-client"
+
 /** How to connect an app, once the server runs. The address is no link, because a
  *  browser that opens it gets an error. */
-const renderConnectSteps = (addressHtml: string): string => {
+const renderConnectSteps = ({
+  addressHtml,
+  hostingPlatform,
+}: {
+  addressHtml: string
+  hostingPlatform?: HostingPlatform | undefined
+}): string => {
   return `<p>To connect your AI app, add this address in the app:</p>
     <p>${addressHtml}</p>
-    <p>When the app asks for approval, paste the server's <code>MCP_AUTH_TOKEN</code>.</p>`
+    <p><a class="guide" href="${CONNECT_GUIDE_URL}" target="_blank" rel="noopener">How to add it in your app</a></p>
+    <p>When the app asks for approval, paste the <code>MCP_AUTH_TOKEN</code> value from ${settingsLocation(hostingPlatform)}.</p>`
 }
 
 /** Where the reader finds out why the server does not come up. The names are the deploy
@@ -334,14 +346,14 @@ const renderRestarting = ({
     <h1>Starting your server</h1>
     <p>${signedInAs} The server is restarting to download your vault and build its search index. That takes a few minutes, or about 15 for a large vault.</p>
     <p><span class="spinner"></span>This page updates by itself when the server is ready.</p>
-    <p>Keep this page open. Until the server is ready, a reload shows an error, but the setup goes on. If you close it, open this address later:</p>
+    <p>Keep this page open. Until the server is ready, a reload or Back shows an error, but the setup goes on. If you close it, open this address later:</p>
     <p>${setupAddressHtml}</p>
     <p class="muted">Still waiting after 15 minutes? The server's log says why. ${logAdvice(hostingPlatform)}</p>
   </section>
   <section data-state="ready" data-title="Setup complete — Vault Cortex" hidden>
     <h1>Setup complete</h1>
     <p>${signedInAs} Your vault is ready.</p>
-    ${renderConnectSteps(appAddressHtml)}
+    ${renderConnectSteps({ addressHtml: appAddressHtml, hostingPlatform })}
   </section>
   <section data-state="signed-out" data-title="Sign in again — Vault Cortex" hidden>
     <h1>Sign in again</h1>
@@ -366,7 +378,7 @@ const renderConfigured = (): string => {
     title: "Already set up",
     bodyHtml: `<h1>Already set up</h1>
   <p>This server is set up and running.</p>
-  ${renderConnectSteps(`<code class="address" id="app-address">this page's address, with /mcp in place of /setup</code>`)}`,
+  ${renderConnectSteps({ addressHtml: `<code class="address" id="app-address">this page's address, with /mcp in place of /setup</code>` })}`,
     scripts: [APP_ADDRESS_SCRIPT],
   })
 }
