@@ -102,9 +102,20 @@ export const withExclusiveMultiFileLock = <T>(
   return thisWrite
 }
 
-/** Whether a write is in progress on a path below the folder, apart from the
- *  ones the caller holds itself. For an operation on a whole folder, because a
- *  lock covers one path and nothing below it. */
+/** Fail-fast lock — rejects immediately when a write is already in progress
+ *  on the same file rather than queuing behind it. This prevents a write
+ *  planned against stale state from silently executing after the in-flight
+ *  write changes the file. The caller should re-read the file and retry.
+ *  This is the single-file case of withExclusiveMultiFileLock. */
+export const withExclusiveFileLock = <T>(
+  filePath: string,
+  operation: () => Promise<T>,
+): Promise<T> => withExclusiveMultiFileLock([filePath], operation)
+
+/** Whether a write is in progress on any path below `folderPath`, leaving out
+ *  the locks on `heldPaths`, which the caller holds itself. An operation on a
+ *  whole folder needs this check, because a lock on the folder covers that one
+ *  path and nothing below it. */
 export const isOtherWriteBelow = (params: {
   folderPath: string
   heldPaths: readonly string[]
@@ -115,13 +126,3 @@ export const isOtherWriteBelow = (params: {
     return key.startsWith(folderPrefix) && !heldKeys.has(key)
   })
 }
-
-/** Fail-fast lock — rejects immediately when a write is already in progress
- *  on the same file rather than queuing behind it. This prevents a write
- *  planned against stale state from silently executing after the in-flight
- *  write changes the file. The caller should re-read the file and retry.
- *  This is the single-file case of withExclusiveMultiFileLock. */
-export const withExclusiveFileLock = <T>(
-  filePath: string,
-  operation: () => Promise<T>,
-): Promise<T> => withExclusiveMultiFileLock([filePath], operation)

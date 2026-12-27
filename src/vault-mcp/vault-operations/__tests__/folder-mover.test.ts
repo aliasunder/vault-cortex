@@ -926,6 +926,20 @@ describe("moveFolder — changes while the move prepares", () => {
       )
       await noteIsPastItsChecks
     })
+    // If the move listed the folder before it looked for running writes, the note
+    // could land in between and be missed by both. This makes it land there.
+    const { listNotes } = vaultFs
+    const listNotesSpy = vi.spyOn(vaultFs, "listNotes")
+    listNotesSpy.mockImplementation(async (params, listLogger) => {
+      const listedPaths = await listNotes(params, listLogger)
+
+      if (params.folder === "Old") {
+        letNoteLand(true)
+        await noteWrite
+      }
+      return listedPaths
+    })
+    onTestFinished(() => listNotesSpy.mockRestore())
 
     await expect(moveFolder({ oldPath: "Old", newPath: "New" })).rejects.toThrow(
       new Error("concurrent write in progress"),
@@ -998,6 +1012,28 @@ describe("moveFolder — changes while the move prepares", () => {
         "New/b.md": "b\n",
         "old/a.md": "[[New/b]]\n",
       })
+    },
+  )
+
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "rewrites a linking note in a folder whose name differs from the moved one's only in letter case",
+    async () => {
+      const { moveFolder, readTree } = await setupVault({
+        "Old/a.md": "a\n",
+        "old/Hub.md": "[[Old/a]]\n",
+      })
+
+      const result = await moveFolder({ oldPath: "Old", newPath: "New" })
+
+      expect(result).toEqual({
+        moved_to: "New",
+        notes_moved: 1,
+        files_moved: 0,
+        links_updated: 1,
+        updated_notes: ["old/Hub.md"],
+        pruned_empty_folders: 0,
+      })
+      expect(await readTree()).toEqual({ "New/a.md": "a\n", "old/Hub.md": "[[New/a]]\n" })
     },
   )
 

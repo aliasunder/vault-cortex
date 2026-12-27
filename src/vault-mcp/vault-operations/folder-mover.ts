@@ -529,9 +529,11 @@ const commitFolderMove = async (
       // empty, or create one at the new path by writing a note below it.
       await assertFolderMovesToFreePath(paths)
 
-      // A new note holds its own lock from before its name check until it is saved,
-      // so this finds one that is not on disk yet. It comes before the listing: a
-      // note that lands while the listing runs could be missing from both.
+      // A new note's path is locked from before its name check until the note is
+      // saved, so isOtherWriteBelow finds a note that is not on disk yet. It runs
+      // before assertFolderUnchanged lists the folder: in the other order, a note
+      // saved during the listing could be missing from it and have released its
+      // lock already.
       if (isOtherWriteBelow({ folderPath: paths.oldFullPath, heldPaths: lockedPaths })) {
         throw new Error("concurrent write in progress")
       }
@@ -597,6 +599,8 @@ const commitFolderMove = async (
  *  - The folder's two paths and its own notes and files are locked for the whole
  *    move, and the other files to rewrite from the end of the scan. Either lock is
  *    refused when one of its paths is being written.
+ *  - A write to any other path in the folder, such as a new note's, refuses the
+ *    move right before the rename.
  *  - No other move runs meanwhile (runUnlessMovesOverlap). */
 const moveFolder = async (params: FolderMoveParams, logger: Logger): Promise<FolderMoveResult> => {
   const { vaultPath, protectedPaths } = params
@@ -608,9 +612,9 @@ const moveFolder = async (params: FolderMoveParams, logger: Logger): Promise<Fol
     const toFullPath = (path: string): string => resolveStoredPath(vaultPath, path)
     // A lock covers one path and nothing below it, so each note and file has its
     // own. The two on the folder's paths keep a write from putting a file there.
-    // Without the lock on the old path, an empty folder could be removed and a note
-    // saved as "Old.md" in its place after the last look at both paths, and the
-    // rename would turn that note into "New.js".
+    // Without the lock on the old path, a move of an empty folder "Old.md" to
+    // "New.js" could rename a note instead: after the last look at both paths,
+    // another call could remove the folder and save a note as "Old.md".
     const folderLockPaths = [
       paths.oldFullPath,
       paths.newFullPath,
@@ -625,11 +629,11 @@ const moveFolder = async (params: FolderMoveParams, logger: Logger): Promise<Fol
     return withExclusiveMultiFileLock(folderLockPaths, async () => {
       await assertFolderCanMove({ vaultPath, paths, protectedPaths })
       const { pathsToRewrite, uncheckedPaths } = await scanVault({ vaultPath, movePlan }, logger)
-      const unlockedPaths = pathsToRewrite
+      const rewriteLockPaths = pathsToRewrite
         .map(toFullPath)
         .filter((fullPath) => !foldedLockedPaths.has(caseFoldPath(fullPath)))
 
-      return withExclusiveMultiFileLock(unlockedPaths, () => {
+      return withExclusiveMultiFileLock(rewriteLockPaths, () => {
         return commitFolderMove(
           {
             move: params,
@@ -637,7 +641,7 @@ const moveFolder = async (params: FolderMoveParams, logger: Logger): Promise<Fol
             movePlan,
             pathsToRewrite,
             uncheckedPaths,
-            lockedPaths: [...folderLockPaths, ...unlockedPaths],
+            lockedPaths: [...folderLockPaths, ...rewriteLockPaths],
           },
           logger,
         )
