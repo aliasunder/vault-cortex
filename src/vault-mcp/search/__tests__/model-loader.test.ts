@@ -24,6 +24,8 @@ vi.mock("@huggingface/transformers", () => ({
   AutoModelForSequenceClassification: { from_pretrained: library.loadClassifier },
 }))
 
+const COMMIT = "1111111111111111111111111111111111111111"
+
 const DEFAULT_MODEL_PIN = { model: "example/default-model", commit: "0123456789abcdef" }
 
 const createLoader = (overrides: Partial<Parameters<typeof createModelLoader>[0]> = {}) => {
@@ -52,12 +54,30 @@ describe("createModelLoader", () => {
       tokenizer: library.tokenizer,
       runModel: library.encoder,
     })
-    expect(library.loadTokenizer).toHaveBeenCalledExactlyOnceWith("example/other-model")
+    expect(library.loadTokenizer).toHaveBeenCalledExactlyOnceWith("example/other-model", {
+      revision: "main",
+    })
     expect(library.loadEncoder).toHaveBeenCalledExactlyOnceWith("example/other-model", {
+      revision: "main",
       dtype: "fp32",
       session_options: { intraOpNumThreads: 1, interOpNumThreads: 1 },
     })
     expect(library.loadClassifier).not.toHaveBeenCalled()
+  })
+
+  it("loads the tokenizer and the weights from the commit the setting names", async () => {
+    const loader = createLoader({ commit: COMMIT })
+
+    await loader.getModel()
+
+    expect(library.loadTokenizer).toHaveBeenCalledExactlyOnceWith("example/default-model", {
+      revision: COMMIT,
+    })
+    expect(library.loadEncoder).toHaveBeenCalledExactlyOnceWith("example/default-model", {
+      revision: COMMIT,
+      dtype: "q8",
+      session_options: { intraOpNumThreads: 1, interOpNumThreads: 1 },
+    })
   })
 
   it("loads a classifier when asked for one", async () => {
@@ -69,21 +89,31 @@ describe("createModelLoader", () => {
     expect(library.loadEncoder).not.toHaveBeenCalled()
   })
 
-  it("logs the model, its precision and its load time on the first call only", async () => {
-    const infoSpy = vi.spyOn(logger, "info")
-    onTestFinished(() => infoSpy.mockRestore())
-    const loader = createLoader({ modelRole: "reranker model", dtype: "fp32" })
+  it.each([
+    {
+      label: "the default model at its pinned commit",
+      commit: undefined,
+      revision: "0123456789abcdef",
+    },
+    { label: "a model at the commit its setting names", commit: COMMIT, revision: COMMIT },
+  ])(
+    "logs $label, its precision and its load time on the first call only",
+    async ({ commit, revision }) => {
+      const infoSpy = vi.spyOn(logger, "info")
+      onTestFinished(() => infoSpy.mockRestore())
+      const loader = createLoader({ modelRole: "reranker model", dtype: "fp32", commit })
 
-    await loader.getModel()
-    await loader.getModelForQuery()
+      await loader.getModel()
+      await loader.getModelForQuery()
 
-    expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
-      "reranker model loaded",
-      // The load time varies between runs, so the assertion checks only that elapsedMs
-      // is a number.
-      { model: "example/default-model", dtype: "fp32", elapsedMs: expect.any(Number) },
-    )
-  })
+      expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
+        "reranker model loaded",
+        // The load time varies between runs, so the assertion checks only that elapsedMs
+        // is a number.
+        { model: "example/default-model", revision, dtype: "fp32", elapsedMs: expect.any(Number) },
+      )
+    },
+  )
 
   it.each([
     {
@@ -92,11 +122,17 @@ describe("createModelLoader", () => {
       revision: "0123456789abcdef",
     },
     { label: "any other model at main", model: "example/other-model", revision: "main" },
-  ])("names $label when the load fails", async ({ model, revision }) => {
+    {
+      label: "a model at the commit its setting names",
+      model: "example/default-model",
+      commit: COMMIT,
+      revision: COMMIT,
+    },
+  ])("names $label when the load fails", async ({ model, commit, revision }) => {
     library.loadEncoder.mockRejectedValueOnce(new Error("model download failed"))
     const warnSpy = vi.spyOn(logger, "warn")
     onTestFinished(() => warnSpy.mockRestore())
-    const loader = createLoader({ model })
+    const loader = createLoader({ model, commit })
 
     await expect(loader.getModel()).rejects.toThrow(new Error("model download failed"))
     expect(warnSpy).toHaveBeenCalledExactlyOnceWith("embedding model failed to load", {

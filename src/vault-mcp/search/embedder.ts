@@ -7,11 +7,18 @@
 import { createHash } from "node:crypto"
 import type { Logger } from "../../logger.js"
 import { describeError } from "../../utils/describe-error.js"
-import { createModelLoader, MAX_INPUT_TOKENS, type LoadedModel } from "./model-loader.js"
+import {
+  createModelLoader,
+  MAX_INPUT_TOKENS,
+  type LoadedModel,
+  type ModelSource,
+} from "./model-loader.js"
 
 /** The default embedding model, and the Hugging Face commit the model's files download from.
- *  - search-models.ts applies the commit, so every install that keeps the default model runs the
- *    same weights. Any other model downloads from the `main` branch of that model's repository.
+ *  - search-models.ts applies the commit unless EMBEDDING_MODEL names another one, so every install
+ *    that keeps the default model and names no commit runs the same weights. Any other model
+ *    downloads from the commit its setting names, or from the `main` branch of that model's
+ *    repository.
  *  - Changing the commit needs a migration that deletes the model files and the vectors that
  *    installs already have, because the server reuses existing files and vectors without checking
  *    the commit. */
@@ -20,22 +27,21 @@ export const EMBEDDER_PIN = {
   commit: "ea104dacec62c0de699686887e3f920caeb4f3e3",
 }
 
-/** The model the embedder runs and how it feeds it. */
-export type EmbedderSettings = Readonly<{
-  /** A Hugging Face id, `owner/name`. The model needs:
-   *  - 8-bit ONNX weights (`onnx/model_quantized.onnx`)
-   *  - mean pooling, the only kind done here; one made for another kind loads without an error
-   *    and may match worse
-   *  - room for MAX_INPUT_TOKENS tokens; one that takes fewer never sees the end of a full chunk */
-  model: string
-  /** The width of the model's vectors. The model's own config can't supply it, because a
-   *  projection layer can change the width. */
-  dimensions: number
-  /** The words some models expect before a search query, such as `query:`. Empty adds nothing. */
-  queryPrefix: string
-  /** The words some models expect before a text to be found, such as `passage:`. */
-  passagePrefix: string
-}>
+/** The model the embedder runs and how it feeds it. The model needs:
+ *  - 8-bit ONNX weights (`onnx/model_quantized.onnx`)
+ *  - mean pooling, the only kind done here; one made for another kind loads without an error
+ *    and may match worse
+ *  - room for MAX_INPUT_TOKENS tokens; one that takes fewer never sees the end of a full chunk */
+export type EmbedderSettings = ModelSource &
+  Readonly<{
+    /** The width of the model's vectors. The model's own config can't supply it, because a
+     *  projection layer can change the width. */
+    dimensions: number
+    /** The words some models expect before a search query, such as `query:`. Empty adds nothing. */
+    queryPrefix: string
+    /** The words some models expect before a text to be found, such as `passage:`. */
+    passagePrefix: string
+  }>
 
 export const DEFAULT_EMBEDDER_SETTINGS: EmbedderSettings = {
   model: EMBEDDER_PIN.model,
@@ -46,7 +52,12 @@ export const DEFAULT_EMBEDDER_SETTINGS: EmbedderSettings = {
 
 /** The settings that decide a stored vector's values. Vectors made with different ones can't be
  *  compared. The query prefix is absent because no query's vector is stored. */
-export type VectorSettings = Pick<EmbedderSettings, "model" | "dimensions" | "passagePrefix">
+export type VectorSettings = Pick<EmbedderSettings, "dimensions" | "passagePrefix"> &
+  Readonly<{
+    /** `owner/name`, or `owner/name@commit` when the operator set a commit, because two commits of
+     *  one model can give different vectors. */
+    model: string
+  }>
 
 /** SHA-256 content hash — used to skip re-embedding unchanged chunks. */
 export const contentHash = (text: string): string => createHash("sha256").update(text).digest("hex")
@@ -56,13 +67,18 @@ const joinPrefix = (prefix: string, text: string): string => (prefix ? `${prefix
 export type Embedder = ReturnType<typeof createEmbedder>
 
 export const createEmbedder = (settings: EmbedderSettings, logger: Logger) => {
-  const { model, dimensions, queryPrefix, passagePrefix } = settings
-  const vectorSettings: VectorSettings = { model, dimensions, passagePrefix }
+  const { model, commit, dimensions, queryPrefix, passagePrefix } = settings
+  const vectorSettings: VectorSettings = {
+    model: commit ? `${model}@${commit}` : model,
+    dimensions,
+    passagePrefix,
+  }
 
   const modelLoader = createModelLoader(
     {
       modelRole: "embedding model",
       model,
+      commit,
       dtype: "q8",
       defaultModelPin: EMBEDDER_PIN,
       modelClass: "AutoModel",

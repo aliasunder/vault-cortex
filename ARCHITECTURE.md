@@ -620,7 +620,7 @@ Alongside tools, the server registers MCP **prompts** (`prompts/list` / `prompts
 
 Both models lazy-load on first use (~1–2 s cold start each, kept in memory after). The first load downloads each model in the table from a pinned Hugging Face commit, so every install that keeps the defaults runs the same weights. The files are kept in `models/` beside the search index, on the data volume, so a recreated container reuses them.
 
-Both models can be replaced, for a vault that is not in English. A replacement is not pinned: an install keeps the version it first downloaded from `main`.
+Both models can be replaced, for a vault that is not in English. A replacement downloads from the commit its setting names (`owner/name@commit`), or with no commit keeps the version it first downloaded from `main`. Each commit's files have a folder of their own under `models/`, so changing the commit keeps the earlier files.
 
 `EMBEDDING_MODEL` replaces the embedding model ([steps](./deploy/remote/README.md#search-in-another-language)):
 
@@ -745,7 +745,7 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 
 **Vector persistence:** vector tables survive restarts and rebuilds; only the source tables are reset. Pass 3 removes the chunks and vectors of deleted notes and files, then embeds only chunks whose content hash (SHA-256 of the chunk text) has no stored vector in the same note or file, so an edit near the top of a long note re-embeds only the chunks whose text changed. An embedding failure deletes no vectors: chunks embedded before it keep their new vectors and the rest keep their old ones until the next successful indexing.
 
-- **Changed embedding settings:** vectors made with different settings can't be compared, so the index records the model, width and passage prefix its vectors were made with. A start with different ones clears every stored vector and chunk, those of tasks and tags included, and the background passes embed the whole vault again.
+- **Changed embedding settings:** vectors made with different settings can't be compared, so the index records the model (with its commit, when the setting names one), width and passage prefix its vectors were made with. A start with different ones clears every stored vector and chunk, those of tasks and tags included, and the background passes embed the whole vault again.
 - **PDFs:** a restart keeps a PDF's chunks and vectors, so semantic search answers from them until the PDF pass re-embeds the chunks whose text changed. A PDF that changes while the server runs loses them until it is embedded again. One over `MAX_FILE_BYTES`, or whose first read or publication fails, is found by file name only.
 
 **Embedding freshness:** a background job that outlived its source writes nothing:

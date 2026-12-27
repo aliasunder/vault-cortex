@@ -2,12 +2,13 @@
 
 import type { DataType } from "@huggingface/transformers"
 import type { Logger } from "../../logger.js"
-import { createModelLoader, MAX_INPUT_TOKENS } from "./model-loader.js"
+import { createModelLoader, MAX_INPUT_TOKENS, type ModelSource } from "./model-loader.js"
 
 /** The default reranker, and the Hugging Face commit the reranker's files download from.
- *  - search-models.ts applies the commit, so every install that keeps the default model and
- *    precision runs the same weights. Any other model downloads from the `main` branch of that
- *    model's repository.
+ *  - search-models.ts applies the commit unless RERANKER_MODEL names another one, so every install
+ *    that keeps the default model and precision and names no commit runs the same weights. Any other
+ *    model downloads from the commit its setting names, or from the `main` branch of that model's
+ *    repository.
  *  - Changing the commit needs a migration that deletes the model files that installs already have,
  *    because the server reuses existing files without checking the commit. */
 export const RERANKER_PIN = {
@@ -33,14 +34,14 @@ export const RERANKER_DTYPES = [
   "q4f16",
 ] as const satisfies readonly DataType[]
 
-export type RerankerSettings = Readonly<{
-  /** A Hugging Face id, `owner/name`, of a cross-encoder that gives one relevance score for a query
-   *  and a text. Memory recall drops an entry that scores below a floor (memory-recall.ts) tuned to
-   *  the default model's scores, so another model can change which entries a recall returns. */
-  model: string
-  /** The precision of the model's ONNX weights. */
-  dtype: (typeof RERANKER_DTYPES)[number]
-}>
+/** The cross-encoder the reranker runs. The model gives one relevance score for a query and a text.
+ *  Memory recall drops an entry that scores below a floor (memory-recall.ts) tuned to the default
+ *  model's scores, so another model can change which entries a recall returns. */
+export type RerankerSettings = ModelSource &
+  Readonly<{
+    /** The precision of the model's ONNX weights. */
+    dtype: (typeof RERANKER_DTYPES)[number]
+  }>
 
 export const DEFAULT_RERANKER_SETTINGS: RerankerSettings = {
   model: RERANKER_PIN.model,
@@ -62,12 +63,13 @@ export type Reranker = ReturnType<typeof createReranker>
  *  `pipeline()` API) because text-classification pipelines do not support
  *  the `text_pair` tokenizer input needed for cross-encoder scoring. */
 export const createReranker = (settings: RerankerSettings, logger: Logger) => {
-  const { model, dtype } = settings
+  const { model, commit, dtype } = settings
 
   const modelLoader = createModelLoader(
     {
       modelRole: "reranker model",
       model,
+      commit,
       dtype,
       defaultModelPin: RERANKER_PIN,
       modelClass: "AutoModelForSequenceClassification",

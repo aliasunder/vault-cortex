@@ -222,10 +222,12 @@ describe("createReranker", () => {
 
       expect(AutoTokenizer.from_pretrained).toHaveBeenCalledExactlyOnceWith(
         "example/multilingual-reranker",
+        { revision: "main" },
       )
       expect(AutoModelForSequenceClassification.from_pretrained).toHaveBeenCalledExactlyOnceWith(
         "example/multilingual-reranker",
         {
+          revision: "main",
           dtype: "fp32",
           session_options: { intraOpNumThreads: 1, interOpNumThreads: 1 },
         },
@@ -244,20 +246,38 @@ describe("createReranker", () => {
       })
     })
 
-    it("names the default model's pinned commit when the load fails", async () => {
+    it.each([
+      {
+        label: "the default model's pinned commit",
+        settings: DEFAULT_RERANKER_SETTINGS,
+        model: "Xenova/ms-marco-MiniLM-L-6-v2",
+        dtype: "q8",
+        revision: "a09144355adeed5f58c8ed011d209bf8ee5a1fec",
+      },
+      {
+        label: "the operator's commit",
+        settings: {
+          ...CONFIGURED_RERANKER_SETTINGS,
+          commit: "1111111111111111111111111111111111111111",
+        },
+        model: "example/multilingual-reranker",
+        dtype: "fp32",
+        revision: "1111111111111111111111111111111111111111",
+      },
+    ])("names $label when the load fails", async ({ settings, model, dtype, revision }) => {
       const { AutoModelForSequenceClassification } = await import("@huggingface/transformers")
       vi.mocked(AutoModelForSequenceClassification.from_pretrained).mockRejectedValueOnce(
         new Error("download failed"),
       )
       const warnSpy = vi.spyOn(logger, "warn")
       onTestFinished(() => warnSpy.mockRestore())
-      const reranker = createReranker(DEFAULT_RERANKER_SETTINGS, logger)
+      const reranker = createReranker(settings, logger)
 
       await expect(reranker.rerankPairs("q", ["d"])).rejects.toThrow(new Error("download failed"))
       expect(warnSpy).toHaveBeenCalledExactlyOnceWith("reranker model failed to load", {
-        model: "Xenova/ms-marco-MiniLM-L-6-v2",
-        dtype: "q8",
-        revision: "a09144355adeed5f58c8ed011d209bf8ee5a1fec",
+        model,
+        dtype,
+        revision,
         error: "[Error]: download failed",
       })
     })
