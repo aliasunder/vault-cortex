@@ -46,7 +46,7 @@ import {
   resolveVaultRelativePath,
   vaultFs,
 } from "./vault-filesystem.js"
-import { foldPathAsMacDisk } from "../../utils/case-fold-path.js"
+import { caseFoldPath, foldPathAsMacDisk } from "../../utils/case-fold-path.js"
 import { describeError } from "../../utils/describe-error.js"
 import { withExclusiveMultiFileLock } from "../../utils/file-write-lock.js"
 import {
@@ -582,12 +582,19 @@ const moveFolder = async (params: FolderMoveParams, logger: Logger): Promise<Fol
       ...[...newPathsByOldPath].flat().map(toFullPath),
     ]
 
+    // Folded as the locks fold their keys. A file outside the folder can share a
+    // key with one in it, as "old/a.md" does with "Old/a.md", and a second lock on
+    // that key would refuse the move every time.
+    const lockedPaths = new Set(folderLockPaths.map(caseFoldPath))
+
     return withExclusiveMultiFileLock(folderLockPaths, async () => {
       await assertFolderCanMove({ vaultPath, paths, protectedPaths })
       const { pathsToRewrite, uncheckedPaths } = await scanVault({ vaultPath, movePlan }, logger)
-      const pathsOutsideFolder = pathsToRewrite.filter((path) => !newPathsByOldPath.has(path))
+      const unlockedPaths = pathsToRewrite
+        .map(toFullPath)
+        .filter((fullPath) => !lockedPaths.has(caseFoldPath(fullPath)))
 
-      return withExclusiveMultiFileLock(pathsOutsideFolder.map(toFullPath), () => {
+      return withExclusiveMultiFileLock(unlockedPaths, () => {
         return commitFolderMove(
           { move: params, paths, movePlan, pathsToRewrite, uncheckedPaths },
           logger,

@@ -789,6 +789,26 @@ describe("moveFolder — changes while the move prepares", () => {
     expect(await readTree()).toEqual(treeBefore)
   })
 
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "rewrites a linking note whose path differs from a moved note's only in letter case",
+    async () => {
+      const { moveFolder, readTree } = await setupVault({
+        "Old/a.md": "a\n",
+        "Old/b.md": "b\n",
+        "old/a.md": "[[Old/b]]\n",
+      })
+
+      const result = await moveFolder({ oldPath: "Old", newPath: "New" })
+
+      expect(result.updated_notes).toEqual(["old/a.md"])
+      expect(await readTree()).toEqual({
+        "New/a.md": "a\n",
+        "New/b.md": "b\n",
+        "old/a.md": "[[New/b]]\n",
+      })
+    },
+  )
+
   it("refuses to start while another move runs, and another move to start while it runs", async () => {
     const { vaultPath, moveFolder, readTree } = await setupVault({ "Old/a.md": "a\n" })
     const otherMove = { vaultPath, runsAlone: false }
