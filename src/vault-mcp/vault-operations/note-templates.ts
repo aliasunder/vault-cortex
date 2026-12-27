@@ -141,6 +141,13 @@ const composeNoteFromTemplate = (params: {
       body,
     })
   } catch (error) {
+    // The template can start this note. The call only has to name every spelling
+    // of the property, and the tool layer's step for this error says so.
+    const isUnclearSpelling =
+      error instanceof UnsupportedPropertiesBlockError && error.kind === "two-spellings"
+
+    if (isUnclearSpelling) throw error
+
     // For the two block errors, the tool layer adds steps that repair the note
     // holding the block (describeToolErrorRemedy). Here that note is the user's
     // template, so an error with its own remedy replaces them.

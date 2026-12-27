@@ -3,6 +3,7 @@ import { dirname, join } from "node:path"
 import { DateTime } from "luxon"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { logger } from "../../../logger.js"
+import { UnsupportedPropertiesBlockError } from "../../obsidian-markdown/frontmatter.js"
 import { noteTemplates } from "../note-templates.js"
 import { createTempVault } from "./helpers/create-temp-vault.js"
 
@@ -404,6 +405,8 @@ describe("noteTemplates.createNote", () => {
       },
     )
 
+    // The error keeps its own kind, because the tool layer adds a step for it that
+    // lets the call through: naming both spellings
     it("refuses tags for a template that spells the key two ways, and writes nothing", async () => {
       const vaultPath = await createVaultWithFiles({
         "Templates/Meeting.md": "---\nTags: [meeting]\ntags: [work]\n---\n",
@@ -417,9 +420,11 @@ describe("noteTemplates.createNote", () => {
           properties: { tags: ["launch"] },
         }),
       ).rejects.toThrow(
-        new Error(
-          'template "Templates/Meeting.md" cannot start a note: note spells one property in more than one way ("Tags", "tags"), and only "Tags" is read',
-        ),
+        new UnsupportedPropertiesBlockError({
+          kind: "two-spellings",
+          message:
+            'note spells one property in more than one way ("Tags", "tags"), and only "Tags" is read',
+        }),
       )
       expect(await readdir(vaultPath)).toEqual(["Templates"])
     })

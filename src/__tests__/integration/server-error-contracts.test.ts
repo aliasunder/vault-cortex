@@ -1910,6 +1910,39 @@ describe("unreadable properties blocks", () => {
     expect(await readFile(fullPath, "utf8")).toBe("---\nTags:\n  - rules\n  - new\n---\nNew body\n")
   })
 
+  it("refuses tags for a template that spells the key two ways, and the step it names lets the call through", async () => {
+    await plantNote(
+      "Two Spellings Template.md",
+      "---\nTags: [rules]\ntags: [stray]\n---\n# Rules\n",
+    )
+    const newNotePath = join(serverVaultPath, "From Two Spellings.md")
+    onTestFinished(() => rm(newNotePath, { force: true }))
+    const newNote = {
+      path: "From Two Spellings.md",
+      template: "Two Spellings Template.md",
+      body: "",
+    }
+
+    const refused = await callTool({
+      client,
+      name: "vault_write_note",
+      args: { ...newNote, properties: { tags: ["new"] } },
+    })
+
+    expect(refused).toEqual(toolErrorResult(TWO_SPELLINGS_ERROR))
+
+    const repaired = await callTool({
+      client,
+      name: "vault_write_note",
+      args: { ...newNote, properties: { Tags: ["new"], tags: null } },
+    })
+
+    expect(repaired).toEqual({
+      content: [{ type: "text", text: "Wrote From Two Spellings.md" }],
+    })
+    expect(await readFile(newNotePath, "utf8")).toBe("---\nTags:\n  - new\n---\n# Rules\n")
+  })
+
   /** The refusal of a write that would leave a single-value block at the top of a note. */
   const SINGLE_VALUE_OPENING_BLOCK_MESSAGE =
     "the note would open with a properties block the server cannot keep: properties block holds a single value, not key-value pairs (a --- line at the top and a later --- line make a properties block), so rewriting the note would delete it"
