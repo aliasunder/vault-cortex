@@ -59,7 +59,7 @@ import {
   extractLinks,
   rewriteLinksForMove,
 } from "../obsidian-markdown/link-rewriter.js"
-import type { LinkRewrite, MovePlan } from "../obsidian-markdown/link-rewriter.js"
+import type { MovePlan } from "../obsidian-markdown/link-rewriter.js"
 import { links } from "../obsidian-markdown/links.js"
 import { isCanvasPath } from "../obsidian-markdown/file-kinds.js"
 import { replaceAllInBatches } from "../../utils/batched-text.js"
@@ -344,10 +344,7 @@ const commitDestination = async (
  *  rewritten links over it. The old name is gone when this returns. Returns how
  *  many of the note's own links it rewrote. */
 const commitLetterCaseRename = async (
-  params: CommitParams &
-    Pick<MoveParams, "vaultPath" | "syncClient"> & {
-      rewriteMovedNote: (rawContent: string) => LinkRewrite | null
-    },
+  params: CommitParams & Pick<MoveOperation, "vaultPath" | "syncClient" | "movePlan">,
   logger: Logger,
 ): Promise<number> => {
   const { vaultPath, newFullPath, oldPath, newPath, moved, hardLinksSupported } = params
@@ -372,7 +369,8 @@ const commitLetterCaseRename = async (
   // program can save the note before it is parked, and on a Docker Desktop mount
   // a save at the new spelling can reach the parked note (letter-case-renamer.ts).
   try {
-    const rewrite = params.rewriteMovedNote(await readFile(newFullPath, "utf8"))
+    const rawContent = await readFile(newFullPath, "utf8")
+    const rewrite = rewriteLinksForMove({ sourcePath: oldPath, rawContent }, params.movePlan)
 
     if (!rewrite) return 0
     await atomicWriteFile({ filePath: newFullPath, content: rewrite.content }, logger)
@@ -937,14 +935,9 @@ const commitMove = async (
     moved: plannedMove.moved,
     hardLinksSupported: !operation.windowsBindMount,
   }
-  // A letter-case rename runs the moved note's rewrite again on the text it
-  // reads after its wait, so an edit made during the wait is kept.
-  const rewriteMovedNote = (rawContent: string): LinkRewrite | null => {
-    return rewriteLinksForMove({ sourcePath: oldPath, rawContent }, movePlan)
-  }
   const movedLinksRewritten = isLetterCaseRename
     ? await commitLetterCaseRename(
-        { ...commitParams, vaultPath, syncClient: operation.syncClient, rewriteMovedNote },
+        { ...commitParams, vaultPath, syncClient: operation.syncClient, movePlan },
         logger,
       )
     : await commitDestination({ ...commitParams, oldFullPath }, logger)

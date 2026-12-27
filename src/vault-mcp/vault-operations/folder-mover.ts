@@ -424,12 +424,6 @@ const renameFolder = async (paths: FolderPaths, logger: Logger): Promise<void> =
       to: newPath,
       error: describeError(error),
     })
-
-    // Another program put a folder with something in it at the new path since it was
-    // last found free.
-    if (isErrnoException(error, "ENOTEMPTY") || isErrnoException(error, "EEXIST")) {
-      throw new Error(`destination exists: "${newPath}"`, { cause: error })
-    }
     const errorCode = isErrnoException(error) ? ` (${error.code})` : ""
     throw new Error(
       `move aborted: the disk could not rename "${oldPath}" to "${newPath}"${errorCode}. Nothing was moved.`,

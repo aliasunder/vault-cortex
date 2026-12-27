@@ -1060,25 +1060,12 @@ describe("moveFolder — failures", () => {
     })
 
     await expect(moveFolder({ oldPath: "Old", newPath: "New" })).rejects.toThrow(
-      new Error('destination exists: "New"'),
+      new Error(
+        'move aborted: the disk could not rename "Old" to "New" (ENOTEMPTY). Nothing was moved.',
+      ),
     )
 
     expect(await readTree()).toEqual({ ...treeBefore, "New/other.md": "other\n" })
-  })
-
-  it("reports a taken destination on a disk that answers EEXIST for one", async () => {
-    const { vaultPath, moveFolder, readTree } = await setupVault({ "Old/a.md": "a\n" })
-    changeBeforeFolderRename(vaultPath, async () => {
-      await mkdir(join(vaultPath, "New"))
-      await writeFile(join(vaultPath, "New/other.md"), "other\n")
-      throw Object.assign(new Error("EEXIST: file already exists"), { code: "EEXIST" })
-    })
-
-    await expect(moveFolder({ oldPath: "Old", newPath: "New" })).rejects.toThrow(
-      new Error('destination exists: "New"'),
-    )
-
-    expect(await readTree()).toEqual({ "Old/a.md": "a\n", "New/other.md": "other\n" })
   })
 
   it("rewrites no link when another program takes the folder away right before the rename", async () => {
