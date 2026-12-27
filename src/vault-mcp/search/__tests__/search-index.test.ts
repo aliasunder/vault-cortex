@@ -15140,7 +15140,7 @@ describe("committed embedding source versions", () => {
     await writeFile(join(vaultPath, "queued.txt"), "Old file snapshot.")
     const model = Promise.withResolvers<Float32Array>()
     fixture.embedder.embedPassage.mockImplementationOnce(() => model.promise)
-    const { embedding } = await fixture.searchIndex.updateFromVault(
+    const { embedding, rereadKeptFiles } = await fixture.searchIndex.updateFromVault(
       {
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
@@ -15189,6 +15189,7 @@ describe("committed embedding source versions", () => {
     model.resolve(new Float32Array(384).fill(0.1))
     await embedding
     await watcherJobs
+    await rereadKeptFiles()
 
     expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(3)
     expect(
@@ -16002,6 +16003,7 @@ describe("file content vector embeddings", () => {
     )
     await rebuilt.embedding
     await rebuilt.pdfPass
+    await rebuilt.rereadKeptFiles()
 
     // The canvas still indexes for its links, so it reached the rebuild's file list
     expect(

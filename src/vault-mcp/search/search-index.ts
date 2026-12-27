@@ -381,6 +381,14 @@ type LinkKind = "link" | "exact-path"
 /** A "link" row's key without its link_kind, which re-resolution reads and updates. */
 type StoredLink = { source: string; target: string; linkText: string }
 
+/** What an embedding pass did with its notes. */
+type EmbeddingTotals = {
+  notes: number
+  chunksEmbedded: number
+  entriesEmbedded: number
+  embedErrors: number
+}
+
 /** Each background pass logs its own failure, so a caller may leave its promise unawaited. The passes
  *  behind the promises go over the files read before the server listens, which are the new and
  *  changed ones, and the PDF pass also over the kept PDFs. */
@@ -390,7 +398,7 @@ export type UpdateResult = {
   /** Resolves once those notes, their memory entries and those files other than PDFs are embedded.
    *  Tasks and tags are embedded apart from it: once this and `bodyTags` settle, or earlier when a
    *  note is saved. Nothing awaits them. */
-  embedding: Promise<void>
+  embedding: Promise<EmbeddingTotals>
   bodyTags: Promise<void>
   /** Resolves once each PDF has its text, later pages included, and its vectors. Rejects only when
    *  a PDF's embedding failed; an extraction or publish failure is the PDF's own and is logged per
@@ -402,9 +410,10 @@ export type UpdateResult = {
    *  reads and writes one file at a time and rejects only on a fault in the pass itself: a file it
    *  cannot read or write is logged and keeps its search row only. */
   deepPartPass: Promise<void>
-  /** Reads every file the start kept again, then embeds what changed. Call it once, when the server
-   *  listens: until it reaches a file, search answers from what an earlier start or an earlier
-   *  release made of it. Never rejects. */
+  /** Reads every file the start kept again, then embeds what changed, and logs "embedding pass
+   *  complete" once the files behind `embedding` are done too. Call it on every start, once the
+   *  server listens: until it reaches a file, search answers from what an earlier start or an
+   *  earlier release made of it. Never rejects. */
   rereadKeptFiles: () => Promise<void>
 }
 
@@ -3368,7 +3377,7 @@ export const createSearchIndex = (
   const embedIndexedNotes = async <PassNote extends IndexedNote>(
     params: NotesForPass<PassNote>,
     logger: Logger,
-  ): Promise<{ chunksEmbedded: number; entriesEmbedded: number; embedErrors: number }> => {
+  ): Promise<EmbeddingTotals> => {
     // Running totals accumulated across the sequential embedding loop
     let chunksEmbedded = 0
     let entriesEmbedded = 0
@@ -3407,7 +3416,7 @@ export const createSearchIndex = (
       // the wait can see it.
       await setImmediateAsync()
     }
-    return { chunksEmbedded, entriesEmbedded, embedErrors }
+    return { notes: params.notes.length, chunksEmbedded, entriesEmbedded, embedErrors }
   }
 
   /** Embeds the indexed text of each given file whose kind is embedded. A file's failure is logged. */
@@ -3625,12 +3634,13 @@ export const createSearchIndex = (
   const rereadKeptFiles = async (
     params: {
       keptVersions: ReadonlyMap<VaultFile, symbol>
+      startEmbedding: Promise<EmbeddingTotals>
       bodyTagParser: BodyTagParser
       maxFileBytes: number
     },
     logger: Logger,
   ): Promise<void> => {
-    const { keptVersions, bodyTagParser, maxFileBytes } = params
+    const { keptVersions, startEmbedding, bodyTagParser, maxFileBytes } = params
     const passStart = performance.now()
     const rereadNotes: IndexedNote[] = []
     const rereadTextFiles = new Map<VaultFile, symbol>()
@@ -3685,14 +3695,21 @@ export const createSearchIndex = (
 
     const embedRereadFiles = async (): Promise<void> => {
       if (!embedder) return
-      const { chunksEmbedded, embedErrors } = await embedIndexedNotes(
-        { notes: rereadNotes, readContent },
-        logger,
-      )
+      const rereadTotals = await embedIndexedNotes({ notes: rereadNotes, readContent }, logger)
       await embedIndexedFiles(rereadTextFiles, logger)
+
+      // The line below says that search by meaning covers the vault, so it waits for the files read
+      // before the server listened. updateFromVault logs a failure of theirs.
+      const [startOutcome] = await Promise.allSettled([startEmbedding])
+
+      if (startOutcome.status === "rejected") return
+      const startTotals = startOutcome.value
+      const entriesEmbedded = startTotals.entriesEmbedded + rereadTotals.entriesEmbedded
+      const embedErrors = startTotals.embedErrors + rereadTotals.embedErrors
       logger.info("embedding pass complete", {
-        notes: rereadNotes.length,
-        chunksEmbedded,
+        notes: startTotals.notes + rereadTotals.notes,
+        chunksEmbedded: startTotals.chunksEmbedded + rereadTotals.chunksEmbedded,
+        ...(entriesEmbedded > 0 ? { entriesEmbedded } : {}),
         ...(embedErrors > 0 ? { embedErrors } : {}),
       })
     }
@@ -3813,27 +3830,13 @@ export const createSearchIndex = (
       notes: writes.notes,
       readContent: async (note: StartWrites["notes"][number]) => note.content,
     }
-    const embeddingPromise = embedder
-      ? (async () => {
-          const { chunksEmbedded, entriesEmbedded, embedErrors } = await embedIndexedNotes(
-            notesReadAtStart,
-            logger,
-          )
-          await embedIndexedFiles(writes.textFileVersions, logger)
-
-          // With kept files, rereadKeptFiles logs this line once they are embedded too
-          const passName =
-            keptFiles.length === 0
-              ? "embedding pass complete"
-              : "embedded the files read at startup"
-          logger.info(passName, {
-            notes: writes.notes.length,
-            chunksEmbedded,
-            ...(entriesEmbedded > 0 ? { entriesEmbedded } : {}),
-            ...(embedErrors > 0 ? { embedErrors } : {}),
-          })
-        })()
-      : Promise.resolve()
+    const embedFilesReadAtStart = async (): Promise<EmbeddingTotals> => {
+      if (!embedder) return { notes: 0, chunksEmbedded: 0, entriesEmbedded: 0, embedErrors: 0 }
+      const totals = await embedIndexedNotes(notesReadAtStart, logger)
+      await embedIndexedFiles(writes.textFileVersions, logger)
+      return totals
+    }
+    const embeddingPromise = embedFilesReadAtStart()
 
     // Log but don't crash on unhandled embedding errors
     embeddingPromise.catch((err) => {
@@ -3887,7 +3890,10 @@ export const createSearchIndex = (
       deepPartPass,
       rereadKeptFiles: async () => {
         try {
-          await rereadKeptFiles({ keptVersions, bodyTagParser, maxFileBytes }, logger)
+          await rereadKeptFiles(
+            { keptVersions, startEmbedding: embeddingPromise, bodyTagParser, maxFileBytes },
+            logger,
+          )
         } catch (error) {
           logger.error("vault re-read pass failed", { error: describeError(error) })
         }

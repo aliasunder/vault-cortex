@@ -340,6 +340,53 @@ describe("the re-read pass", () => {
     expect(embeddedTexts.toSorted()).toEqual(["data\n\nkeptopal", "note\n\nkeptamber"])
   })
 
+  it.each([
+    {
+      label: "a first start",
+      earlierFiles: undefined,
+      totals: { notes: 1, chunksEmbedded: 1 },
+    },
+    {
+      label: "a restart with one new note",
+      earlierFiles: { "kept.md": "keptopal", "data.txt": "keptjade" },
+      totals: { notes: 2, chunksEmbedded: 1 },
+    },
+  ])(
+    "logs that embedding is complete only once the files read before listening are embedded, on $label",
+    async ({ earlierFiles, totals }) => {
+      const vault = await createVault(earlierFiles ?? {})
+
+      if (earlierFiles) await startAndFinish(vault)
+      await vault.write("new.md", "newamber")
+      const { embedder } = createCountingEmbedder()
+      const model = Promise.withResolvers<undefined>()
+      const heldEmbedder: Embedder = {
+        ...embedder,
+        embedPassage: async (text) => {
+          await model.promise
+          return embedder.embedPassage(text)
+        },
+      }
+      const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
+      onTestFinished(() => infoSpy.mockRestore())
+      const embeddingSummaries = () => {
+        return infoSpy.mock.calls.filter(([message]) => message === "embedding pass complete")
+      }
+      const { update } = await startServer(vault, { embedder: heldEmbedder })
+
+      const pass = update.rereadKeptFiles()
+      await vi.waitFor(() => {
+        expect(infoSpy).toHaveBeenCalledWith("vault re-read pass complete", expect.anything())
+      })
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(embeddingSummaries()).toEqual([])
+
+      model.resolve(undefined)
+      await pass
+      expect(embeddingSummaries()).toEqual([["embedding pass complete", totals]])
+    },
+  )
+
   /** Holds the pass's read of one note until released. */
   const holdReadOf = async (heldPath: string) => {
     const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")

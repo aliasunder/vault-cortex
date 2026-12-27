@@ -73,6 +73,9 @@ type WatcherOptions = NonNullable<Parameters<typeof watchVaultAndBuildIndex>[0][
 /** Obsidian's default daily-note format; no link in these tests is a bare date. */
 const DEFAULT_DAILY_NOTES_FORMAT = "YYYY-MM-DD"
 
+/** The totals of a start that embeds no file. */
+const NOTHING_EMBEDDED = { notes: 0, chunksEmbedded: 0, entriesEmbedded: 0, embedErrors: 0 }
+
 /** Starts the watcher with the startup rebuild stubbed to find nothing, so the
  *  only indexing a test sees comes from the watcher's own events and rescans,
  *  including for files the test wrote before starting it. */
@@ -88,7 +91,7 @@ const startWatcherWithoutRebuild = async (
 ): Promise<void> => {
   vi.spyOn(target.search, "updateFromVault").mockResolvedValue({
     count: 0,
-    embedding: Promise.resolve(),
+    embedding: Promise.resolve(NOTHING_EMBEDDED),
     bodyTags: Promise.resolve(),
     pdfPass: Promise.resolve(),
     deepPartPass: Promise.resolve(),
@@ -2983,7 +2986,7 @@ describe("watchVaultAndBuildIndex — changes during startup", HELD_BATCH_TIMEOU
         await rebuildGate.promise
         return {
           count: 0,
-          embedding: Promise.resolve(),
+          embedding: Promise.resolve(NOTHING_EMBEDDED),
           bodyTags: Promise.resolve(),
           pdfPass: Promise.resolve(),
           deepPartPass: Promise.resolve(),
@@ -4608,7 +4611,7 @@ describe("file watcher — new-directory rescan", () => {
         await rebuildGate.promise
         return {
           count: 0,
-          embedding: Promise.resolve(),
+          embedding: Promise.resolve(NOTHING_EMBEDDED),
           bodyTags: Promise.resolve(),
           pdfPass: Promise.resolve(),
           deepPartPass: Promise.resolve(),
