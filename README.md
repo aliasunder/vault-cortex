@@ -420,7 +420,7 @@ The server finds your daily notes the way Obsidian does, by the folder and filen
 - **Links to days not yet written** — a link to next week's daily note, or any day's that doesn't exist yet, is flagged as a daily note not created yet rather than counted as a broken link.
 - **Protected by default** — the daily notes folder is protected (no deletes, no moves in or out) and left out of orphan detection, except when your daily notes sit in the vault root or the **Default location for new notes** folder ([Data Integrity](#data-integrity) says why).
 
-In remote mode, turn on Obsidian Settings → Sync → **Vault configuration sync** on each device, with its core plugin settings and installed community plugins, so the Daily notes, Templates and Periodic Notes settings reach the server. The [local](./deploy/local/README.md#daily-notes) and [remote](./deploy/remote/README.md#daily-notes) guides' Daily notes sections cover the Periodic Notes plugin, the `DAILY_NOTES_FOLDER` and `DAILY_NOTES_FORMAT` overrides, how weeks are counted, and what to change when Obsidian runs in another language.
+In remote mode, turn on Obsidian Settings → Sync → **Vault configuration sync** on each device, with its core plugin settings and installed community plugins, so the Daily notes, Templates and Periodic Notes settings reach the server. The [local](./deploy/local/README.md#daily-notes) and [remote](./deploy/remote/README.md#daily-notes) guides cover the Periodic Notes plugin, the `DAILY_NOTES_FOLDER` and `DAILY_NOTES_FORMAT` overrides, how weeks are counted, and what to change when Obsidian runs in another language.
 
 ---
 

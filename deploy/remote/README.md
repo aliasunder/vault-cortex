@@ -16,7 +16,7 @@ Docker. A hosting platform that allows only one volume runs the same image with
 everything on that volume, as **Single persistent volume** under
 [Setup](#setup) describes.
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Weekly Notes](#weekly-monthly-quarterly-and-yearly-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -869,9 +869,13 @@ can't see which one your Obsidian uses. When your vault doesn't settle it, the
 server gives the agent both weeks, and the agent asks you. To settle it for good,
 do one of these:
 
-- **With the Calendar plugin** — choose your region under **Override locale**.
+- **With the Calendar plugin** — choose your region under **Override locale**. If
+  a note's format uses month or weekday names, choose an English one, such as
+  `en-gb` for ISO weeks: the choice also sets the language of names in Obsidian,
+  and the server writes them in English.
 - **If your weeks are ISO weeks** (they start on Monday) — in Periodic Notes,
-  write the weekly format with `GGGG` and `WW`, such as `GGGG-[W]WW`.
+  write the weekly format with `GGGG` and `WW`, such as `GGGG-[W]WW`. Your notes
+  keep their names.
 
 ## Configuration
 
