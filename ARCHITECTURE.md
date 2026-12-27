@@ -271,7 +271,7 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 
 - **Finding the notes:** it reads every note in the vault, not the search index, because the index can lag a recent write
 - **A new name already in use:** the rename is refused unless the call asks for a merge, because no later rename can take the merged tags apart
-- **Protected folders:** their notes are renamed too, because the protection covers only deletes and moves
+- **Protected folders:** the tag is renamed in their notes too, because the protection covers only deletes and moves
 
 ### Search
 
@@ -1584,7 +1584,7 @@ Docker hardening, and durability seatbelts above.
     it.
   - **Each note is read again just before it is saved,** so an edit saved since
     the plan is kept and gets the rename too.
-  - **A failed write leaves the other notes renamed.** The error names the notes
+  - **A failed write leaves the tag renamed in the other notes.** The error names the notes
     that still have the old tag and says how to finish.
 - **Names that differ only in letter case** (`vault-filesystem.ts`,
   `letter-case-renamer.ts`): a Mac or a Windows PC holds `Spec.md` and `spec.md`
