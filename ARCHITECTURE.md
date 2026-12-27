@@ -500,7 +500,7 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Before
 `vault_move_folder` moves or renames a folder with everything in it (`vault-operations/folder-mover.ts`). It renames the folder on disk in one step, as Obsidian does, so nothing is copied, and hidden files and empty subfolders come along. It differs from a note or file move in five ways:
 
 - **One scan finds every link.** The move reads each note and canvas in the vault once, instead of asking the index per file. A file it cannot read is named in the result, because one damaged canvas would otherwise stop every folder move.
-- **The rename comes before the link saves.** Each linking file is read again right before its save. A save that fails is named in the error, and the others go on. If the server stops in between, the log lists the files that may still link to the old path.
+- **The rename comes before the link saves.** A save that fails is named in the error, and the others go on.
 - **A moved canvas gets its own links rewritten,** because it often shows other files of the same folder.
 - **It runs alone.** Another move at the same time is refused.
 - **Some folders are refused:** one that gained or lost a file after the move listed it, one that holds a protected folder, and one reached through a symlink.
