@@ -84,8 +84,10 @@ On Windows or in WSL, read
      **Manual setup** in the [local guide](./deploy/local/README.md#setup)
      themselves and set `TZ`, `READONLY_MODE` and `MEMORY_ENABLED` in `.env` before
      they start the server. Go on at step 6.
-   - `list` shows an install: ask whether to use it. If yes, leave its settings
-     alone and go to [Connect the AI apps](#6-connect-the-ai-apps).
+   - `list` shows an install: ask whether to use it. If yes, change none of its
+     settings yourself. For reading only or no memory folder, the user runs
+     `npx vault-cortex@latest configure --dir <its folder>`, or edits its `.env`
+     when `list` says that `compose` manages it. Go on at step 6.
    - The user wants a second vault: add
      `--instance-name <name> --port <free port>` before `2>&1` in step 3, and use
      another `--dir`. Pick a name and a port that `list` doesn't show, because a
@@ -111,30 +113,30 @@ On Windows or in WSL, read
    node -e "const fs=require('fs'),f=process.argv[1];fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace(/^#? ?TZ=.*/m,'TZ=America/Toronto').replace(/^READONLY_MODE=.*/m,'READONLY_MODE=true').replace(/^MEMORY_ENABLED=.*/m,'MEMORY_ENABLED=false'))" "$HOME/vault-cortex/.env"
    ```
 
-   Do this only for the install you just made. An older install's settings are
-   the user's to change, with `npx vault-cortex@latest configure --dir <its folder>`,
-   or in its `.env` when `list` says that `compose` manages it.
+   Do this only for the install you just made.
 
-5. **Start the server.** Allow ten minutes, because the first start downloads the
-   image:
+5. **Start the server.** If this computer had Vault Cortex before, first run
+   `docker pull ghcr.io/aliasunder/vault-cortex:latest`, because `start` uses an
+   image that is already there. Allow ten minutes for a first start, which
+   downloads the image:
 
    ```bash
    npx -y vault-cortex@latest start --dir "$HOME/vault-cortex"
    ```
 
-   - This computer had Vault Cortex before: run
-     `docker pull ghcr.io/aliasunder/vault-cortex:latest` first, because `start`
-     uses an image that is already there.
-   - The port is in use: change `PORT` and `PUBLIC_URL` to a free one the same way
-     as in step 4 (`PORT=8001` and `PUBLIC_URL=http://localhost:8001`), then start
-     again.
+   If the port is in use, change `PORT` and `PUBLIC_URL` to a free one the same
+   way as in step 4 (`PORT=8001` and `PUBLIC_URL=http://localhost:8001`), then
+   start again.
 
 6. **Check it.** `start` prints the address for the apps after `MCP address:`, such
-   as `http://localhost:8000/mcp`. The same address with `/healthz` in place of
-   `/mcp` answers `{"ok":true}` to `curl`.
-7. **For an `https` address,** set `PUBLIC_URL` to it the same way as in step 4, run
-   `npx -y vault-cortex@latest restart --dir "$HOME/vault-cortex"`, and connect every
-   app, also on this computer, to `<PUBLIC_URL>/mcp`.
+   as `http://localhost:8000/mcp`. For an install you didn't start, use the port
+   that `list` shows. The same address with `/healthz` in place of `/mcp` answers
+   `{"ok":true}` to `curl`.
+7. **For an `https` address,** first lead the user through one option under
+   [HTTPS access](./deploy/remote/README.md#https-access), because the account or
+   domain is theirs. Then set `PUBLIC_URL` to the address the same way as in step 4,
+   run `npx -y vault-cortex@latest restart --dir "$HOME/vault-cortex"`, and connect
+   every app, also on this computer, to `<PUBLIC_URL>/mcp`.
 
 ## 4. One click on Railway or Render
 
@@ -149,8 +151,8 @@ the [Render guide](./deploy/render/README.md) in this order:
 3. **Your URL and token.** Ask the user for the address. They copy the token and
    keep it to themselves, because the setup page and each app ask for it.
 4. **Reading only, or no memory folder?** The user sets `READONLY_MODE` to `true` or
-   `MEMORY_ENABLED` to `false` on the page that holds the token, and waits for the
-   new deploy.
+   `MEMORY_ENABLED` to `false` on the page that holds the token. On Railway they
+   then apply the staged change. They wait for the new deploy.
 5. **Sign in to Obsidian Sync,** on the server's own page.
 6. **Check it:** `curl https://<host>/healthz` answers `{"ok":true}` once the
    vault is downloaded, which can take several minutes. An answer with
@@ -159,7 +161,9 @@ the [Render guide](./deploy/render/README.md) in this order:
 
 ## 5. Their own server
 
-Follow the [remote guide](./deploy/remote/README.md) in this order:
+These steps happen on the server. Run a command yourself only in a shell on that
+server that the user opened for you; otherwise give it to the user. Follow the
+[remote guide](./deploy/remote/README.md) in this order:
 
 1. **Prerequisites,** and Node.js for the CLI.
 2. **HTTPS access,** before the setup, because the setup asks for the address.
@@ -199,10 +203,11 @@ Follow the [remote guide](./deploy/remote/README.md) in this order:
 2. **Add the address to each app** as a remote (HTTP) MCP server, with no client
    ID, secret or token. A consent page opens in the browser, and the user pastes the
    token there.
+   - An app's settings file can hold keys for other servers. Look for a name and add
+     an entry with commands that don't show the file, and keep every entry that is
+     there.
    - Check first whether the app already has a server called `vault-cortex`. If it
      does, ask the user, or use another name, because Codex replaces it unasked.
-   - A settings file can hold keys for other servers. Add the entry with a command
-     that doesn't show the file, and keep every entry that is there.
 
    | App                                                                        | You                                                                                                                                                                                                             | The user                                                                                                                       |
    | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
