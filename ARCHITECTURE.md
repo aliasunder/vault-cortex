@@ -354,7 +354,7 @@ Three further rules follow from the resolved folder and format:
 - **Settings shapes:** the released plugin's, and the calendar sets of its 1.0 beta, where the active set counts
 - **Named from the period's first day,** as the released plugin does. The beta names a weekly note from the day the user opened it, so with its settings the week's other days are tried too
 - **No fallback:** a period that is turned off, or settings that are missing or unparseable, is an error, because a guessed folder would send the next write to the wrong place
-- **Week rule:** a week's first day and number follow the user's system, which no vault file names. The Calendar plugin's first weekday replaces that of 2 or 3. The first rule that applies decides:
+- **Week rule:** a week's first day and number follow the user's system, which no vault file names. The first rule below that applies decides, and the Calendar plugin's first weekday replaces the one in rule 2 or 3:
   1. an ISO-only format (`GGGG-[W]WW`): [ISO 8601](https://en.wikipedia.org/wiki/ISO_week_date) weeks
   2. the Calendar plugin's locale
   3. US weeks, with the ISO week as `alternative`
