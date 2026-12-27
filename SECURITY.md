@@ -167,8 +167,8 @@ These effects are by design:
   alike. Under Obsidian Sync it is permanent on the server, and Sync's
   version history is the recovery path.
 - A move also rewrites links in other notes and canvases, those in protected
-  folders included: links to the moved note or file, and links to other files
-  that would otherwise start reaching the moved one.
+  folders included: links to what moved, and links to other files that would
+  otherwise start reaching it.
 - A client approved with a member secret has the same access as
   one approved with `MCP_AUTH_TOKEN`: member secrets tell sign-ins apart but
   do not narrow them. A member secret approves the consent page only and is
@@ -190,7 +190,8 @@ These effects are by design:
 - The file tools that write, delete or move refuse a markdown note in any
   letter case, judged by the name it is stored under as well as the spelling
   sent. Disabling a note tool therefore can't be bypassed through its file
-  counterpart. `vault_read_file` refuses only an exact `.md` name, so a file
+  counterpart. `vault_move_folder` moves notes and files, so it is served only
+  while `vault_move_note` and `vault_move_file` both are. `vault_read_file` refuses only an exact `.md` name, so a file
   stored as `Plan.MD` reads as text.
 - Cross-references in surviving descriptions and prompts are
   availability-keyed and disappear with their target. A test disables
@@ -211,6 +212,8 @@ These effects are by design:
 - `moveNote` and `moveFile` read and plan every rewrite before writing
   anything, and check existence inside a lock on every file the move
   touches, so no other tool call can change those files in between
+- `moveFolder` renames the folder in one step after planning every rewrite. It
+  refuses when the folder's files are no longer the ones it listed
 - `deleteCanonicalPath` (behind `deleteNote` and `deleteAsset`) checks
   existence inside the lock — prevents racing with a concurrent patch that
   could recreate the file after unlink

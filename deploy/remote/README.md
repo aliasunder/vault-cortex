@@ -739,11 +739,12 @@ and [templates/memory](../../templates/memory/README.md) for the file format.
 ## File Tools
 
 File tools (`vault_read_file`, `vault_write_file`, `vault_delete_file`,
-`vault_move_file`, `vault_list_files`) are enabled by default. Set
-`FILE_TOOLS_ENABLED=false` in your `.env` to hide them and leave file content
-out of search, or
+`vault_move_file`, `vault_move_folder`, `vault_list_files`) are enabled by
+default. Set `FILE_TOOLS_ENABLED=false` in your `.env` to hide them and leave
+file content out of search, or
 `DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file` to keep
-reading files but turn off writing, deleting and moving them.
+reading files but turn off writing, deleting and moving them. Folder moves are
+off whenever `vault_move_note` or `vault_move_file` is.
 
 Obsidian syncs CSV, JSON, TXT, HTML and script files only to devices that
 have **Sync all other types** turned on in Settings → Sync, so the
