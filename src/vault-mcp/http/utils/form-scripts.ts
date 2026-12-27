@@ -49,6 +49,20 @@ export const renderPressedButtonScript = (pressedStateMs = DEFAULT_PRESSED_STATE
 `
 }
 
+/** Browser code for the button of renderTokenInput, which shows and hides the typed
+ *  token. */
+export const SHOW_TOKEN_SCRIPT = `
+  document.addEventListener('click', (event) => {
+    const button = event.target;
+
+    if (!button.matches('.reveal')) return;
+    const tokenInput = button.form.elements.token;
+    const isMasked = tokenInput.type === 'password';
+    tokenInput.type = isMasked ? 'text' : 'password';
+    button.textContent = isMasked ? 'Hide' : 'Show';
+  });
+`
+
 /** Browser code that makes the tab forget the form that opened this page. A reload
  *  would otherwise send that form again, with everything typed into it, however long
  *  ago. Safari still sends the form on a reload. There the script helps only when the

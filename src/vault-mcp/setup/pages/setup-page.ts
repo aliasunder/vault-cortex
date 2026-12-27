@@ -4,7 +4,11 @@
  *  OAuth consent page. */
 
 import { escapeHtml } from "../../../utils/escape-html.js"
-import { FORGET_FORM_SCRIPT, renderPressedButtonScript } from "../../http/utils/form-scripts.js"
+import {
+  FORGET_FORM_SCRIPT,
+  renderPressedButtonScript,
+  SHOW_TOKEN_SCRIPT,
+} from "../../http/utils/form-scripts.js"
 import { renderPageShell, renderTokenInput } from "../../http/utils/page-html.js"
 import { REQUEST_TIMEOUT_MS } from "../clients/obsidian-api.js"
 import { NEWEST_SUPPORTED_ENCRYPTION_VERSION } from "../utils/vault-key.js"
@@ -100,8 +104,8 @@ const shell = ({
   return renderPageShell({
     title,
     style: STYLE,
-    bodyHtml: `${bodyHtml}
-  <script>${scripts.join("\n")}</script>`,
+    bodyHtml,
+    scripts,
   })
 }
 
@@ -161,7 +165,7 @@ const renderSignIn = ({
   </div>
   <button type="submit" class="primary" data-pressed="Signing in… don't reload">Sign in</button>
   </form>`,
-    scripts: [FORGET_FORM_SCRIPT, PRESSED_BUTTON_SCRIPT],
+    scripts: [FORGET_FORM_SCRIPT, PRESSED_BUTTON_SCRIPT, SHOW_TOKEN_SCRIPT],
   })
 }
 
