@@ -1535,14 +1535,14 @@ Errors:
 - new tag name is already in use — nothing was written; to join the tags, pass merge: true
 - invalid tag name, or invalid new tag name — the message states the rule
 - cannot move a tag inside itself — pass a new name that is not nested under the old one
-- tag rename aborted — nothing was written; the message says why for each note. Change the tag in those notes yourself, then call again with merge: true, or ask the vault's owner to fix a note that could not be read
+- tag rename aborted — nothing was written; the message says why for each note. Change the tag in those notes yourself, then call again with merge: true, or ask the vault's owner to fix a note that could not be read or is not UTF-8
 - tag rename incomplete — the message names the notes left and how to finish
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}
 
 Obsidian syntax: A tag name holds letters, digits, emoji, _, - and /, and at least one character that is not a digit.
 
-Returns: JSON with notes_changed, occurrences (tags changed in all notes), renamed_tags (each { from, to }) and notes (their paths, at most ${MAX_LISTED_RENAMED_NOTES}; notes_not_listed counts the rest). A dry run adds dry_run: true and, when to is in use, already_in_use (the tags it would merge with).`,
+Returns: JSON with notes_changed, occurrences (tags changed in all notes), renamed_tags (each { from, to }) and notes (their paths, at most ${MAX_LISTED_RENAMED_NOTES}; notes_not_listed counts the rest). A dry run adds dry_run: true and, when to is in use and merge is false, already_in_use (the tags it would merge with).`,
       inputSchema: {
         from: z
           .string()

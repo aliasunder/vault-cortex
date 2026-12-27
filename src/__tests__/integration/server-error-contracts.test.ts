@@ -1438,12 +1438,16 @@ describe("filesystem errors name the path vault-relative and carry their remedy"
     })
   })
 
-  it.skipIf(runsAsRoot).each(["vault_list_notes", "vault_list_files"])(
-    "%s on a vault holding a folder it cannot open names the folder",
-    async (name) => {
+  it.skipIf(runsAsRoot).each([
+    { name: "vault_list_notes", args: {} },
+    { name: "vault_list_files", args: {} },
+    { name: "vault_rename_tag", args: { from: "active", to: "renamed" } },
+  ])(
+    "$name on a vault holding a folder it cannot open names the folder",
+    async ({ name, args }) => {
       await plantFolderWithMode({ folderPath: "Sealed Folder", mode: 0o000 })
 
-      const result = await callTool({ client, name, args: {} })
+      const result = await callTool({ client, name, args })
       expect(result).toEqual({
         content: [
           {
