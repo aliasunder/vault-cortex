@@ -229,6 +229,13 @@ describe("the list of signed-in apps", () => {
     ])
   })
 
+  // A finger needs 44 pixels.
+  it("makes the fields as high as the buttons beside them", () => {
+    expect(renderSignInsPage({ ...LIST, signIns: [] })).toContain(
+      "input[type=text],input[type=password]{width:100%;min-width:0;min-height:44px;",
+    )
+  })
+
   it("says so when no app is signed in, and offers nothing to sign out", () => {
     const html = renderSignInsPage({ ...LIST, signIns: [] })
 

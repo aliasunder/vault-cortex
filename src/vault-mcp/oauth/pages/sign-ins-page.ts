@@ -36,7 +36,7 @@ const STYLE = `
   .field-label{margin:.75rem 0 -.15rem}
   .hint{font-size:.875rem;line-height:1.45;color:#a1a1aa;margin-top:.35rem}
   a{color:#a5b4fc}
-  input[type=text],input[type=password]{width:100%;min-width:0;padding:.6rem .75rem;background:#0f1117;border:1px solid #3f3f4a;border-radius:6px;color:#fafafa;font-size:1rem}
+  input[type=text],input[type=password]{width:100%;min-width:0;min-height:44px;padding:.6rem .75rem;background:#0f1117;border:1px solid #3f3f4a;border-radius:6px;color:#fafafa;font-size:1rem}
   input:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid #818cf8;outline-offset:2px}
   .token-input{display:flex;gap:.5rem}
   .token-input input{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
