@@ -1,6 +1,7 @@
 import { runInNewContext } from "node:vm"
+import { createFormScriptHarness } from "../../../http/utils/__tests__/helpers/form-script-harness.js"
 import { DateTime, Settings } from "luxon"
-import { describe, expect, it, onTestFinished, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import {
   renderNewSecretPage,
   renderSignInsPage,
@@ -92,6 +93,9 @@ const runScripts = (html: string, browserGlobals: object): void => {
     history: { replaceState: () => undefined },
     isSecureContext: true,
     location: { origin: "https://vault.example", pathname: "/oauth/sign-ins" },
+    window: new EventTarget(),
+    setTimeout,
+    clearTimeout,
     ...browserGlobals,
   }
   const [, ...fromEachScript] = html.split("<script>")
@@ -328,41 +332,70 @@ describe("the times on the list", () => {
 })
 
 describe("a pressed button", () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
   /** Matches a submit button, capturing its pressed text, if it has one, and its own. */
   const SUBMIT_BUTTON_PATTERN = /<button type="submit"[^>]*?(?: data-pressed="([^"]+)")?>([^<]*)</g
 
-  /** Loads the page once, presses each submit button in a form of its own and returns
-   *  the text each then shows. */
-  const pressEveryButton = (html: string): string[] => {
+  /** Matches a form's feedback restoration policy. */
+  const FEEDBACK_RESET_PATTERN = /data-feedback-reset="([^"]+)"/
+
+  /** Loads the page's script with a stand-in for each rendered form and submit button. */
+  const loadButtonForms = (html: string) => {
     const pageDocument = createPageDocument()
-    runScripts(html, { document: pageDocument, setTimeout: vi.fn() })
-    return [...html.matchAll(SUBMIT_BUTTON_PATTERN)].map(([, pressed, textContent = ""]) => {
-      const form = { classList: { add: vi.fn(), remove: vi.fn(), contains: () => false } }
-      const button = { dataset: { pressed }, textContent }
-      // The event reaches the document, and its target stays the form.
-      const submitEvent = Object.defineProperties(new Event("submit"), {
-        target: { value: form },
-        submitter: { value: button },
+    const pageWindow = new EventTarget()
+    runScripts(html, { document: pageDocument, window: pageWindow })
+    const forms = [...html.matchAll(FORM_PATTERN)].flatMap(([formHtml]) => {
+      const feedbackReset = FEEDBACK_RESET_PATTERN.exec(formHtml)?.[1]
+      return [...formHtml.matchAll(SUBMIT_BUTTON_PATTERN)].map(([, pressed, textContent = ""]) => {
+        const harness = createFormScriptHarness({ feedbackReset, pageDocument, pageWindow })
+        const button = { dataset: { pressed }, textContent }
+        const press = (): boolean => harness.press(button)
+        const readState = () => ({ text: button.textContent, classes: [...harness.formClasses] })
+        return { press, readState }
       })
-      pageDocument.dispatchEvent(submitEvent)
-      return button.textContent
     })
+    return { pageWindow, forms }
   }
 
   it.each([
     {
       label: "the page before it is opened",
       html: renderSignInsTokenPage({ pageAddress: PAGE_ADDRESS }),
+      originalTexts: ["Open"],
       pressedTexts: ["Opening…"],
     },
     {
       label: "the open page",
       html: renderSignInsPage({ ...LIST, signIns: [createSignIn()] }),
+      originalTexts: ["Sign out selected", "Create secret"],
       pressedTexts: ["Signing out…", "Creating…"],
     },
-  ])("says what it does on $label", ({ html, pressedTexts }) => {
-    expect(pressEveryButton(html)).toEqual(pressedTexts)
-  })
+  ])(
+    "on $label keeps pending feedback through departure",
+    ({ html, originalTexts, pressedTexts }) => {
+      const page = loadButtonForms(html)
+
+      expect(page.forms.map((form) => form.press())).toEqual(pressedTexts.map(() => true))
+      expect(page.forms.map((form) => form.readState())).toEqual(
+        pressedTexts.map((text) => ({ text, classes: ["sent"] })),
+      )
+      page.pageWindow.dispatchEvent(new Event("pagehide"))
+      vi.advanceTimersByTime(9_999)
+
+      expect(page.forms.map((form) => form.press())).toEqual(pressedTexts.map(() => false))
+      expect(page.forms.map((form) => form.readState())).toEqual(
+        pressedTexts.map((text) => ({ text, classes: ["sent"] })),
+      )
+      vi.advanceTimersByTime(1)
+
+      expect(page.forms.map((form) => form.readState())).toEqual(
+        originalTexts.map((text) => ({ text, classes: [] })),
+      )
+      expect(page.forms.map((form) => form.press())).toEqual(pressedTexts.map(() => true))
+    },
+  )
 })
 
 describe("a reload", () => {
@@ -389,7 +422,8 @@ describe("a reload", () => {
     runScripts(html, { history: { replaceState } })
 
     // A browser forgets the form of an entry that is replaced, address unchanged.
-    expect(replaceState.mock.calls).toEqual([[null, "", "/oauth/sign-ins"]])
+    expect(replaceState).toHaveBeenCalledTimes(1)
+    expect(replaceState).toHaveBeenCalledWith(null, "", "/oauth/sign-ins")
   })
 })
 
@@ -628,11 +662,10 @@ describe("the page with a new secret", () => {
       })
 
       expect(hiddenStates).toEqual([false, false, false])
-      expect(writeText.mock.calls).toEqual([
-        ["maya:s3cret"],
-        ["https://vault.example/mcp"],
-        ["s3cret"],
-      ])
+      expect(writeText).toHaveBeenCalledTimes(3)
+      expect(writeText).toHaveBeenNthCalledWith(1, "maya:s3cret")
+      expect(writeText).toHaveBeenNthCalledWith(2, "https://vault.example/mcp")
+      expect(writeText).toHaveBeenNthCalledWith(3, "s3cret")
     })
 
     it("names each button by what it copies, for a screen reader", () => {
@@ -705,7 +738,10 @@ describe("the page before it is opened", () => {
       location,
     })
 
-    expect(replace.mock.calls).toEqual(movesTo)
+    expect(replace).toHaveBeenCalledTimes(movesTo.length)
+    for (const [callIndex, argumentsForCall] of movesTo.entries()) {
+      expect(replace).toHaveBeenNthCalledWith(callIndex + 1, ...argumentsForCall)
+    }
   })
 
   it("masks the token", () => {

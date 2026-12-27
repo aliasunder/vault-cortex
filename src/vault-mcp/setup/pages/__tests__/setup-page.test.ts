@@ -1,4 +1,5 @@
 import { runInNewContext } from "node:vm"
+import { createFormScriptHarness } from "../../../http/utils/__tests__/helpers/form-script-harness.js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PreflightProblem } from "../../vault-preflight.js"
 import { renderSetupPage } from "../setup-page.js"
@@ -64,7 +65,9 @@ const runPageScript = (html: string, browserGlobals: object): void => {
     }),
     history: { replaceState: () => undefined },
     location: { origin: "https://vault.example.com", pathname: "/setup" },
+    window: new EventTarget(),
     setTimeout,
+    clearTimeout,
     ...browserGlobals,
   })
 }
@@ -436,8 +439,6 @@ describe("the last page while the server restarts", () => {
     fullServer: () => Promise.resolve(Response.json({ ok: true })),
   }
 
-  /** Loads the page, answers one check after the other, and returns what is on screen
-   *  after each, with the number of checks made in all. */
   const watchPage = async (answers: ReadonlyArray<keyof typeof ANSWERS>) => {
     const html = renderSetupPage(RESTARTING)
     const parts = readParts(html).map((part) => ({
@@ -464,7 +465,7 @@ describe("the last page while the server restarts", () => {
     }
     // A page that has stopped checking makes no more requests, however long it stays open.
     if (answers.at(-1) === "fullServer") await vi.advanceTimersByTimeAsync(60_000)
-    return { screens, checks: fetchHealth.mock.calls }
+    return { screens, fetchHealth }
   }
 
   const STARTING = {
@@ -475,10 +476,18 @@ describe("the last page while the server restarts", () => {
   const READY = { title: "Setup complete — Vault Cortex", headings: ["Setup complete"] }
 
   it("waits through the host's errors and then shows the ready part", async () => {
-    const { screens, checks } = await watchPage(["noServer", "hostError", "hostPage", "fullServer"])
+    const { screens, fetchHealth } = await watchPage([
+      "noServer",
+      "hostError",
+      "hostPage",
+      "fullServer",
+    ])
 
     expect(screens).toEqual([STARTING, STARTING, STARTING, READY])
-    expect(checks).toEqual(Array(4).fill(["/healthz", { cache: "no-store" }]))
+    expect(fetchHealth).toHaveBeenCalledTimes(4)
+    for (const callNumber of [1, 2, 3, 4]) {
+      expect(fetchHealth).toHaveBeenNthCalledWith(callNumber, "/healthz", { cache: "no-store" })
+    }
   })
 
   it("asks for the sign-in again when the server comes back in setup mode", async () => {
@@ -535,30 +544,21 @@ describe("a pressed button", () => {
   /** Matches the submit button, capturing its pressed text and its own. */
   const SUBMIT_BUTTON_PATTERN = /<button type="submit"[^>]* data-pressed="([^"]+)">([^<]*)</
 
+  /** Matches a form's feedback restoration policy. */
+  const FEEDBACK_RESET_PATTERN = /data-feedback-reset="([^"]+)"/
+
   /** Loads the page's script. `press` submits the form as the button does, and returns
    *  whether the browser would send it. */
   const loadForm = (html: string) => {
-    const pageDocument = new EventTarget()
-    runPageScript(html, { document: pageDocument })
+    const harness = createFormScriptHarness({
+      feedbackReset: FEEDBACK_RESET_PATTERN.exec(html)?.[1],
+    })
+    const { pageDocument, pageWindow } = harness
+    runPageScript(html, { document: pageDocument, window: pageWindow })
     const [, pressed, textContent = ""] = SUBMIT_BUTTON_PATTERN.exec(html) ?? []
     const button = { dataset: { pressed }, textContent }
-    const formClasses = new Set<string>()
-    const form = {
-      classList: {
-        add: (name: string) => formClasses.add(name),
-        remove: (name: string) => formClasses.delete(name),
-        contains: (name: string) => formClasses.has(name),
-      },
-    }
-    const press = (): boolean => {
-      // The event reaches the document, and its target stays the form.
-      const submitEvent = Object.defineProperties(new Event("submit", { cancelable: true }), {
-        target: { value: form },
-        submitter: { value: button },
-      })
-      return pageDocument.dispatchEvent(submitEvent)
-    }
-    return { button, press }
+    const press = (): boolean => harness.press(button)
+    return { button, press, pageWindow }
   }
 
   // A sign-in can take three calls to Obsidian of 30 seconds each.
@@ -592,14 +592,41 @@ describe("a pressed button", () => {
     })
     expect(press()).toBe(true)
   })
+
+  it.each([
+    {
+      label: "the sign-in page",
+      html: renderSetupPage(SIGN_IN),
+      text: "Sign in",
+      pressedText: "Signing in… don't reload",
+    },
+    {
+      label: "the two-factor page",
+      html: renderSetupPage({ kind: "mfa", pendingSignInId: "id-1" }),
+      text: "Verify",
+      pressedText: "Verifying… don't reload",
+    },
+  ])("on $label keeps a pending submission through departure", ({ html, text, pressedText }) => {
+    const { button, press, pageWindow } = loadForm(html)
+
+    expect(press()).toBe(true)
+    pageWindow.dispatchEvent(new Event("pagehide"))
+    vi.advanceTimersByTime(119_999)
+
+    expect(press()).toBe(false)
+    expect(button.textContent).toBe(pressedText)
+    vi.advanceTimersByTime(1)
+
+    expect(button.textContent).toBe(text)
+    expect(press()).toBe(true)
+  })
 })
 
 describe("a reload", () => {
-  /** The addresses the page puts in place of the entry a form opened. */
-  const readReplacedEntries = (html: string): unknown[][] => {
+  const runPageWithHistorySpy = (html: string) => {
     const replaceState = vi.fn()
     runPageScript(html, { history: { replaceState }, setTimeout: vi.fn() })
-    return replaceState.mock.calls
+    return replaceState
   }
 
   it.each([
@@ -620,12 +647,15 @@ describe("a reload", () => {
     { label: "the last page", html: renderSetupPage(RESTARTING) },
   ])("of $label opens /setup anew instead of sending the form again", ({ html }) => {
     // A browser forgets the form of an entry that is replaced, address unchanged.
-    expect(readReplacedEntries(html)).toEqual([[null, "", "/setup"]])
+    const replaceState = runPageWithHistorySpy(html)
+
+    expect(replaceState).toHaveBeenCalledTimes(1)
+    expect(replaceState).toHaveBeenCalledWith(null, "", "/setup")
   })
 
   it("of the first two-factor page sends the sign-in form again, which brings the code field back", () => {
     const html = renderSetupPage({ kind: "mfa", pendingSignInId: "id-1" })
 
-    expect(readReplacedEntries(html)).toEqual([])
+    expect(runPageWithHistorySpy(html)).not.toHaveBeenCalled()
   })
 })

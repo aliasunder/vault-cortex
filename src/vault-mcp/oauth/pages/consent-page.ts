@@ -72,10 +72,11 @@ const renderDocumentAppParts = ({
   }
 }
 
-/** Two sizes are for a phone:
+/** These sizes keep the page usable on a phone:
  *  - The token field and the buttons are at least 44px high, so a finger hits them.
  *  - The token field's text is 1rem (16px), because Safari on an iPhone zooms in on a
- *    field with smaller text. */
+ *    field with smaller text.
+ *  - The status row reserves two lines, so its message does not move the buttons. */
 const STYLE = `
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:system-ui,-apple-system,sans-serif;background:#0f1117;color:#e4e4e7;display:flex;justify-content:center;align-items:center;min-height:100vh;padding:1rem}
@@ -99,7 +100,8 @@ const STYLE = `
   .approve:hover{background:#4f46e5}
   .deny{background:#27272a;color:#a1a1aa;border:1px solid #2e2e38}
   .deny:hover{background:#2e2e38}
-  .sent .actions button{opacity:.6;cursor:default}
+  .sent .actions button,.waiting .actions button{opacity:.6;cursor:default}
+  .decision-status{min-height:2.8em;margin-top:.5rem;font-size:.85rem;line-height:1.4;color:#a1a1aa}
   .error{background:#7f1d1d;border:1px solid #991b1b;color:#fca5a5;padding:.5rem .75rem;border-radius:6px;font-size:.85rem;margin-bottom:1rem}
 `
 
@@ -112,6 +114,74 @@ const TOKEN_HINT = `<div class="hint">Use the secret this server's owner gave yo
  *  first submit button. `row-reverse` on `.actions` then shows Deny on the left. */
 const DECISION_BUTTONS = `<button type="submit" name="action" value="approve" class="approve" data-pressed="Approving…">Approve</button>
       <button type="submit" name="action" value="deny" class="deny" data-pressed="Denying…" formnovalidate>Deny</button>`
+
+// A sub-second pause gives the person a moment to see the page.
+const APPEARANCE_WAIT_MS = 600
+
+/** Readiness belongs to the approval page; the shared feedback script serves other forms. */
+const DECISION_READY_SCRIPT = `
+(() => {
+  const form = document.querySelector('form');
+  const buttons = form.querySelectorAll('.actions button');
+  const message = form.querySelector('[role="status"]');
+  // The page can become inactive between user actions.
+  let readiness = 'inactive';
+  // Each activation replaces the pending wait.
+  let timer;
+
+  const isActive = () => document.visibilityState === 'visible' && document.hasFocus();
+  const setReadiness = (nextReadiness) => {
+    readiness = nextReadiness;
+    const available = readiness === 'ready';
+    form.classList.toggle('waiting', !available);
+    for (const button of buttons) button.setAttribute('aria-disabled', String(!available));
+    if (readiness !== 'waiting') message.textContent = '';
+  };
+  const deactivate = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    setReadiness('inactive');
+  };
+  const restartWait = () => {
+    deactivate();
+
+    if (!isActive()) return;
+    setReadiness('waiting');
+    timer = setTimeout(() => {
+      timer = undefined;
+
+      if (!isActive()) {
+        setReadiness('inactive');
+        return;
+      }
+      setReadiness('ready');
+    }, ${APPEARANCE_WAIT_MS});
+  };
+  window.addEventListener('blur', deactivate);
+  window.addEventListener('pagehide', deactivate);
+  window.addEventListener('focus', restartWait);
+  window.addEventListener('pageshow', restartWait);
+  document.addEventListener('visibilitychange', restartWait);
+  form.addEventListener('submit', (event) => {
+    if (form.classList.contains('sent')) {
+      event.preventDefault();
+      return;
+    }
+
+    if (!isActive()) {
+      deactivate();
+      event.preventDefault();
+      return;
+    }
+    if (readiness === 'ready') return;
+    event.preventDefault();
+
+    if (readiness === 'inactive') restartWait();
+    message.textContent = 'Please wait a moment. Check the app, then choose again.';
+  });
+  restartWait();
+})();
+`
 
 /** The page where a person approves or denies an app. The token field's caption is not
  *  a `<label for>`, because that needs an `id`, and the field must not have one (see
@@ -149,7 +219,7 @@ export const renderConsentPage = ({
     <div class="label">Access</div>
     <div class="value">${escapeHtml(GRANT_DESCRIPTION)}</div>
   </div>
-  <form method="POST" action="/oauth/decide">
+  <form method="POST" action="/oauth/decide" data-feedback-reset="departure">
     <input type="hidden" name="request_id" value="${escapeHtml(requestId)}">
     <div class="field">
       <div class="label">${TOKEN_CAPTION}</div>
@@ -159,8 +229,9 @@ export const renderConsentPage = ({
     <div class="actions">
       ${DECISION_BUTTONS}
     </div>
+    <p class="decision-status" role="status"></p>
   </form>
-  <script>${renderPressedButtonScript()}</script>`,
+  <script>${DECISION_READY_SCRIPT}${renderPressedButtonScript()}</script>`,
   })
 }
 
