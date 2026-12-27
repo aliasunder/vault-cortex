@@ -16,6 +16,8 @@ export type RefreshTokensStore = {
     signInId: string
     scopes: string
     expiresAt: number
+    /** Undefined leaves the row unmarked. */
+    serverTokenFingerprint: string | undefined
   }) => void
   findToken: (
     storageKey: string,
@@ -35,10 +37,19 @@ export type RefreshTokensStore = {
 
 export const createRefreshTokensStore = (db: Database.Database): RefreshTokensStore => {
   const insertRefreshTokenStmt = db.prepare<
-    [{ storageKey: string; signInId: string; scopes: string; expiresAt: number }]
-  >(
-    "INSERT INTO refresh_tokens (token, client_id, scopes, expires_at) VALUES (@storageKey, @signInId, @scopes, @expiresAt)",
-  )
+    [
+      {
+        storageKey: string
+        signInId: string
+        scopes: string
+        expiresAt: number
+        serverTokenFingerprint: string | null
+      },
+    ]
+  >(`
+    INSERT INTO refresh_tokens (token, client_id, scopes, expires_at, server_token_fingerprint)
+    VALUES (@storageKey, @signInId, @scopes, @expiresAt, @serverTokenFingerprint)
+  `)
   const selectRefreshTokenStmt = db.prepare<
     [string],
     { signInId: string; scopes: string; expiresAt: number }
@@ -76,8 +87,11 @@ export const createRefreshTokensStore = (db: Database.Database): RefreshTokensSt
   )
 
   return {
-    addToken: (token) => {
-      insertRefreshTokenStmt.run(token)
+    addToken: ({ serverTokenFingerprint, ...token }) => {
+      insertRefreshTokenStmt.run({
+        ...token,
+        serverTokenFingerprint: serverTokenFingerprint ?? null,
+      })
     },
     findToken: (storageKey) => selectRefreshTokenStmt.get(storageKey),
     deleteToken: (storageKey) => {

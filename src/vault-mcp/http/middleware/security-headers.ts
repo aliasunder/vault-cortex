@@ -4,7 +4,7 @@ const SECURITY_HEADERS = {
   // Browsers that predate the frame-ancestors directive read only this header.
   "X-Frame-Options": "DENY",
   // The policy names only frame-ancestors, because a fuller one would block the
-  // consent and setup pages' inline script and styles.
+  // inline script and styles of the consent, sign-ins and setup pages.
   "Content-Security-Policy": "frame-ancestors 'none'",
   "X-Content-Type-Options": "nosniff",
   // Sends no referrer to other sites. no-referrer would also make the consent

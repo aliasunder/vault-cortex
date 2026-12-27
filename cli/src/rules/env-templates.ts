@@ -68,6 +68,12 @@ PUBLIC_URL=http://localhost:8000
 # register the client.
 CIMD_ENABLED=true
 
+# The page at <PUBLIC_URL>/oauth/sign-ins, which opens with MCP_AUTH_TOKEN, lists
+# the signed-in apps, signs them out and makes MEMBER_SECRETS entries (default:
+# true). Set to false to turn it off. Nothing else lists the signed-in apps or
+# signs one out.
+SIGN_INS_PAGE_ENABLED=true
+
 # Largest file vault_read_file will read, in bytes (default: 52428800 = 50 MiB).
 # Reading a larger file returns an error instead of content, and a larger PDF
 # is found in search by name only. An upload link takes an image or PDF up to
@@ -349,6 +355,12 @@ const REMOTE_OPTIONAL_BLOCK = `# Optional ────────────�
 # on a page that says the app's details couldn't be loaded. New sign-ins then
 # register the client.
 CIMD_ENABLED=true
+
+# The page at <PUBLIC_URL>/oauth/sign-ins, which opens with MCP_AUTH_TOKEN, lists
+# the signed-in apps, signs them out and makes MEMBER_SECRETS entries (default:
+# true). Set to false to turn it off. Nothing else lists the signed-in apps or
+# signs one out.
+SIGN_INS_PAGE_ENABLED=true
 
 # Your IANA timezone — affects daily note resolution and memory timestamps.
 # TZ=America/New_York

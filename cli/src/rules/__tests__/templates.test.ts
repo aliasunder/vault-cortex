@@ -220,6 +220,29 @@ describe("port publishing in the compose templates", () => {
   })
 })
 
+describe("how the compose files name the install to the server", () => {
+  it.each([
+    { composePath: "deploy/local/docker-compose.yml", installMethod: "compose" },
+    { composePath: "deploy/remote/docker-compose.yml", installMethod: "compose" },
+    { composePath: "docker-compose.yml", installMethod: "aws" },
+  ])("$composePath sets INSTALL_METHOD to $installMethod", ({ composePath, installMethod }) => {
+    expect(readComposeService(composePath).environment.INSTALL_METHOD).toBe(installMethod)
+  })
+})
+
+describe("the sign-ins page switch in the compose files", () => {
+  it.each([
+    { composePath: "deploy/local/docker-compose.yml" },
+    { composePath: "deploy/remote/docker-compose.yml" },
+    { composePath: "docker-compose.yml" },
+    { composePath: "docker-compose.local.yml" },
+  ])("$composePath passes SIGN_INS_PAGE_ENABLED through, on by default", ({ composePath }) => {
+    expect(readComposeService(composePath).environment.SIGN_INS_PAGE_ENABLED).toBe(
+      "${SIGN_INS_PAGE_ENABLED:-true}",
+    )
+  })
+})
+
 describe("container log rotation in the compose files", () => {
   it.each([
     { composePath: "deploy/local/docker-compose.yml" },

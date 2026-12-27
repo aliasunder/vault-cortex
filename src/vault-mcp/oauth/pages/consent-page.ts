@@ -3,6 +3,9 @@
 
 import { escapeHtml } from "../../../utils/escape-html.js"
 import { isLoopbackHostname } from "../../../utils/is-loopback-hostname.js"
+import { renderPageShell, renderTokenInput } from "../../http/utils/page-html.js"
+import { appNameToDisplayName } from "../utils/app-display-name.js"
+import { PRESSED_BUTTON_SCRIPT } from "../utils/pressed-button-script.js"
 import { renderSignInProblemPage } from "./sign-in-problem-page.js"
 
 type ConsentPageParams = {
@@ -21,18 +24,6 @@ type ConsentPageParams = {
 // A new sign-in always gets the vault scope, and no tool checks a scope, so
 // approval grants whatever the tools allow.
 const GRANT_DESCRIPTION = "Everything this server's tools can do in your vault"
-
-/** Matches a run of spaces, line breaks and characters that show nothing
- *  (zero-width, text direction, blank letters, the blank Braille pattern, the
- *  placeholder for an embedded object). */
-const SPACE_OR_INVISIBLE_RUN = /[\p{Z}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800\uFFFC]+/gu
-
-/** An app's name with single spaces and no invisible character, which could make
- *  it read as another app's name. The page's `app-name` style then keeps it on
- *  one line, because a name that wraps could look like other rows of the page. */
-const clientNameToDisplayName = (clientName: string): string => {
-  return clientName.replace(SPACE_OR_INVISIBLE_RUN, " ").trim()
-}
 
 /** Where Approve sends access, as the page shows it:
  *  - an address with a host: its scheme and host, port included. The scheme
@@ -81,55 +72,7 @@ const renderDocumentAppParts = ({
   }
 }
 
-/** How long a press keeps the buttons off. The next page normally replaces this
- *  one sooner. The buttons have to work again when the person stopped the loading
- *  or pressed Back, or when an app link opened the app outside the browser. A
- *  press while a slower page is still loading cancels that load. */
-const PRESSED_STATE_MS = 10_000
-
-/** Shows that a press registered, and stops a second press from sending a request
- *  the server has already answered.
- *  - The buttons are dimmed, not disabled, because a browser leaves a disabled
- *    button's `action` value out of the form.
- *  - The browser raises `submit` for Approve only once the token field is filled
- *    in, so pressing it with an empty field changes nothing.
- *  - Without this script the form still works. */
-const PRESSED_BUTTON_SCRIPT = `
-  document.querySelector('form').addEventListener('submit', (event) => {
-    const form = event.target;
-
-    if (form.classList.contains('sent')) {
-      event.preventDefault();
-      return;
-    }
-    const button = event.submitter;
-    const label = button.textContent;
-    button.textContent = button.value === 'approve' ? 'Approving…' : 'Denying…';
-    form.classList.add('sent');
-    setTimeout(() => {
-      button.textContent = label;
-      form.classList.remove('sent');
-    }, ${PRESSED_STATE_MS});
-  });
-`
-
-export const renderConsentPage = ({
-  clientName,
-  clientId,
-  publishedBy,
-  redirectUri,
-  requestId,
-  error,
-}: ConsentPageParams): string => {
-  const { publisherRow, loopbackNote } = renderDocumentAppParts({ publishedBy, redirectUri })
-  const displayName = clientNameToDisplayName(clientName ?? "") || clientId
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Authorize — Vault Cortex</title>
-<style>
+const STYLE = `
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:system-ui,-apple-system,sans-serif;background:#0f1117;color:#e4e4e7;display:flex;justify-content:center;align-items:center;min-height:100vh;padding:1rem}
   .card{background:#1c1c22;border:1px solid #2e2e38;border-radius:12px;padding:2rem;max-width:420px;width:100%}
@@ -153,11 +96,22 @@ export const renderConsentPage = ({
   .deny:hover{background:#2e2e38}
   .sent .actions button{opacity:.6;cursor:default}
   .error{background:#7f1d1d;border:1px solid #991b1b;color:#fca5a5;padding:.5rem .75rem;border-radius:6px;font-size:.85rem;margin-bottom:1rem}
-</style>
-</head>
-<body>
-<div class="card">
-  <h1>Authorize access</h1>
+`
+
+export const renderConsentPage = ({
+  clientName,
+  clientId,
+  publishedBy,
+  redirectUri,
+  requestId,
+  error,
+}: ConsentPageParams): string => {
+  const { publisherRow, loopbackNote } = renderDocumentAppParts({ publishedBy, redirectUri })
+  const displayName = appNameToDisplayName(clientName ?? "") || clientId
+  return renderPageShell({
+    title: "Authorize",
+    style: STYLE,
+    bodyHtml: `<h1>Authorize access</h1>
   ${error ? `<div class="error">${escapeHtml(error)}</div>` : ""}
   <div class="field app-name">
     <div class="label">Application</div>
@@ -179,20 +133,15 @@ export const renderConsentPage = ({
     <input type="hidden" name="request_id" value="${escapeHtml(requestId)}">
     <div class="field">
       <div class="label">Server token or member secret</div>
-      <div class="token-input">
-        <input type="password" id="token" name="token" placeholder="Your token or secret" required autocomplete="off">
-        <button type="button" class="reveal" aria-label="Show or hide token" onclick="var tokenInput=document.getElementById('token');var hidden=tokenInput.type==='password';tokenInput.type=hidden?'text':'password';this.textContent=hidden?'Hide':'Show'">Show</button>
-      </div>
+      ${renderTokenInput("Your token or secret")}
     </div>
     <div class="actions">
-      <button type="submit" name="action" value="deny" class="deny" formnovalidate>Deny</button>
-      <button type="submit" name="action" value="approve" class="approve">Approve</button>
+      <button type="submit" name="action" value="deny" class="deny" data-pressed="Denying…" formnovalidate>Deny</button>
+      <button type="submit" name="action" value="approve" class="approve" data-pressed="Approving…">Approve</button>
     </div>
   </form>
-</div>
-<script>${PRESSED_BUTTON_SCRIPT}</script>
-</body>
-</html>`
+  <script>${PRESSED_BUTTON_SCRIPT}</script>`,
+  })
 }
 
 /** Shown after Deny. The denial is answered here, never by a redirect to

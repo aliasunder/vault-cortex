@@ -26,6 +26,8 @@ services:
       HOST: "0.0.0.0"
       VAULT_PATH: /vault
       INDEX_DB_PATH: /data/index.db
+      # Tells the server's pages which steps to show for changing a setting.
+      INSTALL_METHOD: compose
       MCP_AUTH_TOKEN: "${MCP_AUTH_TOKEN:?Set MCP_AUTH_TOKEN in .env — see .env.example}"
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8000}
       # Consent-page secrets for other people who share this vault, and the property
@@ -35,6 +37,8 @@ services:
       # Sign-in with the details a client's maker publishes (see .env.example).
       # "false" makes a new sign-in register the client with the server instead.
       CIMD_ENABLED: ${CIMD_ENABLED:-true}
+      # The page that lists the signed-in apps (see .env.example). "false" turns it off.
+      SIGN_INS_PAGE_ENABLED: ${SIGN_INS_PAGE_ENABLED:-true}
       # Client-IP trust for rate limiting (see .env.example): the defaults
       # are safe with nothing in front of the server; set TRUST_PROXY_HOPS=1
       # when a proxy or tunnel that writes X-Forwarded-For sits in front.

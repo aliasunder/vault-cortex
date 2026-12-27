@@ -742,6 +742,58 @@ describe("loadConfig", () => {
     })
   })
 
+  describe("SIGN_INS_PAGE_ENABLED", () => {
+    it("defaults to true", () => {
+      expect(loadConfig({}).signInsPageEnabled).toBe(true)
+    })
+
+    it("turns the sign-ins page off with false", () => {
+      expect(loadConfig({ SIGN_INS_PAGE_ENABLED: "false" }).signInsPageEnabled).toBe(false)
+    })
+
+    it("refuses a value that is not a boolean", () => {
+      expect(() => loadConfig({ SIGN_INS_PAGE_ENABLED: "none" })).toThrow(
+        new EnvVarError(`"SIGN_INS_PAGE_ENABLED" ${BOOLEAN_REQUIREMENT}`),
+      )
+    })
+  })
+
+  describe("how the server was installed", () => {
+    const RENDER = { RENDER_EXTERNAL_URL: "https://vault.onrender.com" }
+    const RAILWAY = { RAILWAY_PUBLIC_DOMAIN: "vault.up.railway.app" }
+
+    it.each([
+      { label: "Render", env: RENDER, installMethod: "render" },
+      { label: "Railway", env: RAILWAY, installMethod: "railway" },
+      {
+        label: "Render when both platforms' variables are set",
+        env: { ...RENDER, ...RAILWAY },
+        installMethod: "render",
+      },
+      {
+        label: "the platform over the starter",
+        env: { ...RAILWAY, INSTALL_METHOD: "compose" },
+        installMethod: "railway",
+      },
+      { label: "the AWS deployment", env: { INSTALL_METHOD: "aws" }, installMethod: "aws" },
+      { label: "the CLI", env: { INSTALL_METHOD: "cli" }, installMethod: "cli" },
+      { label: "Docker Compose", env: { INSTALL_METHOD: "compose" }, installMethod: "compose" },
+      { label: "no install when nothing names one", env: {}, installMethod: undefined },
+      {
+        label: "no install for a blank platform variable",
+        env: { RENDER_EXTERNAL_URL: " ", RAILWAY_PUBLIC_DOMAIN: " " },
+        installMethod: undefined,
+      },
+      {
+        label: "no install for a starter this version does not know",
+        env: { INSTALL_METHOD: "helm" },
+        installMethod: undefined,
+      },
+    ])("reads $label", ({ env, installMethod }) => {
+      expect(loadConfig(env).installMethod).toBe(installMethod)
+    })
+  })
+
   describe("CIMD_ENABLED", () => {
     it("defaults to true", () => {
       expect(loadConfig({}).cimdEnabled).toBe(true)
