@@ -1,0 +1,493 @@
+import { DateTime } from "luxon"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
+import { jsonParseFailureMessage } from "../../../__tests__/helpers/json-parse-failure-message.js"
+import { logger } from "../../../logger.js"
+import { getPeriodicNote } from "../periodic-notes.js"
+import type { PeriodicNoteResult } from "../periodic-notes.js"
+import { createVaultWithFiles } from "./helpers/create-vault-with-files.js"
+
+const PERIODIC_NOTES_FILE = ".obsidian/plugins/periodic-notes/data.json"
+const CALENDAR_FILE = ".obsidian/plugins/calendar/data.json"
+
+/** The settings file of a vault that keeps weekly notes in P. */
+const weeklySettings = (format: string): string => {
+  return JSON.stringify({ weekly: { enabled: true, format, folder: "P", template: "" } })
+}
+
+/** The Calendar plugin's file as it is saved, with the given week settings. */
+const calendarSettings = (settings: { weekStart?: string; localeOverride?: string }): string => {
+  return JSON.stringify({ weekStart: "locale", localeOverride: "system-default", ...settings })
+}
+
+const readWeeklyNote = async (
+  files: Record<string, string>,
+  date: string,
+): Promise<PeriodicNoteResult> => {
+  const vaultPath = await createVaultWithFiles(files)
+  return getPeriodicNote({ vaultPath, period: "weekly", date }, logger)
+}
+
+describe("getPeriodicNote", () => {
+  const DEFAULT_SETTINGS = JSON.stringify({
+    weekly: { enabled: true, format: "", folder: "", template: "" },
+    monthly: { enabled: true, format: "", folder: "/Journal/Months/", template: "Meta/Month" },
+    quarterly: { enabled: true, format: "", folder: "Journal", template: "Meta/Quarter.md" },
+    yearly: { enabled: true, format: "", folder: "Journal", template: "" },
+  })
+
+  it.each([
+    {
+      period: "weekly" as const,
+      expected: {
+        path: "2026-W21.md",
+        content: null,
+        exists: false,
+        start: "2026-05-17",
+        end: "2026-05-23",
+      },
+    },
+    {
+      period: "monthly" as const,
+      expected: {
+        path: "Journal/Months/2026-05.md",
+        content: null,
+        exists: false,
+        template: "Meta/Month.md",
+        start: "2026-05-01",
+        end: "2026-05-31",
+      },
+    },
+    {
+      period: "quarterly" as const,
+      expected: {
+        path: "Journal/2026-Q2.md",
+        content: null,
+        exists: false,
+        template: "Meta/Quarter.md",
+        start: "2026-04-01",
+        end: "2026-06-30",
+      },
+    },
+    {
+      period: "yearly" as const,
+      expected: {
+        path: "Journal/2026.md",
+        content: null,
+        exists: false,
+        start: "2026-01-01",
+        end: "2026-12-31",
+      },
+    },
+  ])(
+    "gives the $period note's path in the plugin's default format, with the period's days and template",
+    async ({ period, expected }) => {
+      const vaultPath = await createVaultWithFiles({ [PERIODIC_NOTES_FILE]: DEFAULT_SETTINGS })
+
+      expect(await getPeriodicNote({ vaultPath, period, date: "2026-05-20" }, logger)).toEqual(
+        expected,
+      )
+    },
+  )
+
+  it("reads the note when it exists, and leaves the template out", async () => {
+    const vaultPath = await createVaultWithFiles({
+      [PERIODIC_NOTES_FILE]: DEFAULT_SETTINGS,
+      "Journal/Months/2026-05.md": "# May\n",
+      "Journal/Months/2026-04.md": "# April\n",
+    })
+
+    const result = await getPeriodicNote(
+      { vaultPath, period: "monthly", date: "2026-05-31" },
+      logger,
+    )
+
+    expect(result).toEqual({
+      path: "Journal/Months/2026-05.md",
+      content: "# May\n",
+      exists: true,
+      start: "2026-05-01",
+      end: "2026-05-31",
+    })
+  })
+
+  it("takes today without a date", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: DateTime.local(2026, 5, 20, 23, 30).toJSDate() })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const vaultPath = await createVaultWithFiles({ [PERIODIC_NOTES_FILE]: DEFAULT_SETTINGS })
+
+    const result = await getPeriodicNote({ vaultPath, period: "quarterly" }, logger)
+
+    expect(result.path).toBe("Journal/2026-Q2.md")
+  })
+
+  // Every name was recorded from Obsidian 1.16.2 with Periodic Notes 0.0.17, for
+  // a weekly note opened on the day.
+  describe("names a week as the plugin does", () => {
+    const DAYS = ["2026-12-26", "2026-12-27", "2026-12-28", "2027-01-01", "2027-01-03"]
+    const FORMATS = ["", "YYYY-[W]ww", "YYYY-MM-DD-[w]ww"]
+
+    const US_NAMES = {
+      "": ["2026-W52", "2027-W01", "2027-W01", "2027-W01", "2027-W02"],
+      "YYYY-[W]ww": ["2026-W52", "2026-W01", "2026-W01", "2026-W01", "2027-W02"],
+      "YYYY-MM-DD-[w]ww": [
+        "2026-12-20-w52",
+        "2026-12-27-w01",
+        "2026-12-27-w01",
+        "2026-12-27-w01",
+        "2027-01-03-w02",
+      ],
+    }
+    const BRITISH_NAMES = {
+      "": ["2026-W52", "2026-W52", "2026-W53", "2026-W53", "2026-W53"],
+      "YYYY-[W]ww": ["2026-W52", "2026-W52", "2026-W53", "2026-W53", "2026-W53"],
+      "YYYY-MM-DD-[w]ww": [
+        "2026-12-21-w52",
+        "2026-12-21-w52",
+        "2026-12-28-w53",
+        "2026-12-28-w53",
+        "2026-12-28-w53",
+      ],
+    }
+    const US_NAMES_FROM_MONDAY = {
+      "": ["2026-W52", "2026-W52", "2027-W01", "2027-W01", "2027-W01"],
+      "YYYY-[W]ww": ["2026-W52", "2026-W52", "2026-W01", "2026-W01", "2026-W01"],
+      "YYYY-MM-DD-[w]ww": [
+        "2026-12-21-w52",
+        "2026-12-21-w52",
+        "2026-12-28-w01",
+        "2026-12-28-w01",
+        "2026-12-28-w01",
+      ],
+    }
+    const US_NAMES_FROM_SATURDAY = {
+      "": ["2026-W52", "2026-W52", "2026-W52", "2026-W52", "2027-W01"],
+      "YYYY-[W]ww": ["2026-W52", "2026-W52", "2026-W52", "2026-W52", "2027-W01"],
+      "YYYY-MM-DD-[w]ww": [
+        "2026-12-26-w52",
+        "2026-12-26-w52",
+        "2026-12-26-w52",
+        "2026-12-26-w52",
+        "2027-01-02-w01",
+      ],
+    }
+    const BRITISH_NAMES_FROM_SUNDAY = {
+      "": ["2026-W52", "2026-W53", "2026-W53", "2026-W53", "2027-W01"],
+      "YYYY-[W]ww": ["2026-W52", "2026-W53", "2026-W53", "2026-W53", "2027-W01"],
+      "YYYY-MM-DD-[w]ww": [
+        "2026-12-20-w52",
+        "2026-12-27-w53",
+        "2026-12-27-w53",
+        "2026-12-27-w53",
+        "2027-01-03-w01",
+      ],
+    }
+
+    /** The note names for each format and day: the first answer's, and those of
+     *  the alternative, which repeats the first answer's name when it is absent. */
+    const collectNames = async (
+      calendar?: string,
+    ): Promise<{ first: Record<string, string[]>; other: Record<string, string[]> }> => {
+      const first: Record<string, string[]> = {}
+      const other: Record<string, string[]> = {}
+      for (const format of FORMATS) {
+        const results = await Promise.all(
+          DAYS.map((day) => {
+            return readWeeklyNote(
+              {
+                [PERIODIC_NOTES_FILE]: weeklySettings(format),
+                ...(calendar && { [CALENDAR_FILE]: calendar }),
+              },
+              day,
+            )
+          }),
+        )
+        const nameFromPath = (path: string): string => path.slice("P/".length, -".md".length)
+        first[format] = results.map((result) => nameFromPath(result.path))
+        other[format] = results.map((result) =>
+          nameFromPath(result.alternative?.path ?? result.path),
+        )
+      }
+      return { first, other }
+    }
+
+    it("on a US system first and a British one second, when the vault settles nothing", async () => {
+      expect(await collectNames()).toEqual({ first: US_NAMES, other: BRITISH_NAMES })
+      expect(await collectNames(calendarSettings({}))).toEqual({
+        first: US_NAMES,
+        other: BRITISH_NAMES,
+      })
+    })
+
+    it("with the first weekday set in Calendar", async () => {
+      expect(await collectNames(calendarSettings({ weekStart: "monday" }))).toEqual({
+        first: US_NAMES_FROM_MONDAY,
+        other: BRITISH_NAMES,
+      })
+      expect(await collectNames(calendarSettings({ weekStart: "sunday" }))).toEqual({
+        first: US_NAMES,
+        other: BRITISH_NAMES_FROM_SUNDAY,
+      })
+      const fromSaturday = await collectNames(calendarSettings({ weekStart: "saturday" }))
+      expect(fromSaturday.first).toEqual(US_NAMES_FROM_SATURDAY)
+    })
+
+    it("with the locale set in Calendar, which leaves one answer", async () => {
+      expect(await collectNames(calendarSettings({ localeOverride: "en-gb" }))).toEqual({
+        first: BRITISH_NAMES,
+        other: BRITISH_NAMES,
+      })
+      expect(
+        await collectNames(calendarSettings({ localeOverride: "en-gb", weekStart: "sunday" })),
+      ).toEqual({ first: BRITISH_NAMES_FROM_SUNDAY, other: BRITISH_NAMES_FROM_SUNDAY })
+      expect(await collectNames(calendarSettings({ localeOverride: "en" }))).toEqual({
+        first: US_NAMES,
+        other: US_NAMES,
+      })
+    })
+  })
+
+  it("gives the other possible note with its days, whether or not the first one exists", async () => {
+    const files = { [PERIODIC_NOTES_FILE]: weeklySettings("") }
+    const days = { start: "2027-03-07", end: "2027-03-13" }
+    const alternative = { path: "P/2027-W10.md", start: "2027-03-08", end: "2027-03-14" }
+
+    expect(await readWeeklyNote(files, "2027-03-10")).toEqual({
+      path: "P/2027-W11.md",
+      content: null,
+      exists: false,
+      ...days,
+      alternative,
+    })
+    expect(
+      await readWeeklyNote(
+        { ...files, "P/2027-W11.md": "Eleven", "P/2027-W10.md": "Ten" },
+        "2027-03-10",
+      ),
+    ).toEqual({ path: "P/2027-W11.md", content: "Eleven", exists: true, ...days, alternative })
+  })
+
+  it("applies the week rule to a month whose format names the year by its week", async () => {
+    const vaultPath = await createVaultWithFiles({
+      [PERIODIC_NOTES_FILE]: JSON.stringify({ monthly: { enabled: true, format: "gggg/MM" } }),
+    })
+
+    const result = await getPeriodicNote(
+      { vaultPath, period: "monthly", date: "2027-01-20" },
+      logger,
+    )
+
+    const days = { start: "2027-01-01", end: "2027-01-31" }
+    expect(result).toEqual({
+      path: "2027/01.md",
+      content: null,
+      exists: false,
+      ...days,
+      alternative: { path: "2026/01.md", ...days },
+    })
+  })
+
+  it.each([
+    { label: "no Calendar settings", calendar: undefined },
+    {
+      label: "a Calendar week that starts on Sunday",
+      calendar: calendarSettings({ weekStart: "sunday" }),
+    },
+    { label: "a US locale in Calendar", calendar: calendarSettings({ localeOverride: "en" }) },
+  ])("follows ISO weeks for a format of ISO week tokens, with $label", async ({ calendar }) => {
+    const result = await readWeeklyNote(
+      {
+        [PERIODIC_NOTES_FILE]: weeklySettings("GGGG-[W]WW"),
+        ...(calendar && { [CALENDAR_FILE]: calendar }),
+      },
+      "2026-12-27",
+    )
+
+    expect(result).toEqual({
+      path: "P/2026-W52.md",
+      content: null,
+      exists: false,
+      start: "2026-12-21",
+      end: "2026-12-27",
+    })
+  })
+
+  it("counts an unreadable Calendar file as no settings and logs why", async () => {
+    const requestLogger = logger.child({ requestId: "request-1" })
+    const warnSpy = vi.spyOn(requestLogger, "warn")
+    const vaultPath = await createVaultWithFiles({
+      [PERIODIC_NOTES_FILE]: weeklySettings(""),
+      [CALENDAR_FILE]: "{broken",
+    })
+
+    const result = await getPeriodicNote(
+      { vaultPath, period: "weekly", date: "2027-03-10" },
+      requestLogger,
+    )
+
+    expect([result.path, result.alternative?.path]).toEqual(["P/2027-W11.md", "P/2027-W10.md"])
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+    expect(warnSpy).toHaveBeenCalledWith("cannot read calendar settings, week rule unknown", {
+      error: `[SyntaxError]: ${jsonParseFailureMessage("{broken")}`,
+    })
+  })
+
+  describe("with the settings of the plugin's 1.0 beta", () => {
+    const betaSettings = (weekFormat: string): string => {
+      return JSON.stringify({
+        // Older keys the beta keeps in the file and no longer reads
+        weekly: { enabled: true, format: "", folder: "Old", template: "Old" },
+        yearly: { enabled: true, format: "", folder: "Old", template: "Old" },
+        activeCalendarSet: "Work",
+        calendarSets: [
+          { id: "Default", week: { enabled: true, format: "", folder: "Home" } },
+          {
+            id: "Work",
+            week: { enabled: true, format: weekFormat, folder: "Work", templatePath: "Meta/Week" },
+            year: { enabled: false, format: "", folder: "Work" },
+          },
+        ],
+      })
+    }
+
+    it("reads the active calendar set", async () => {
+      expect(
+        await readWeeklyNote({ [PERIODIC_NOTES_FILE]: betaSettings("") }, "2026-05-20"),
+      ).toEqual({
+        path: "Work/2026-W21.md",
+        content: null,
+        exists: false,
+        template: "Meta/Week.md",
+        start: "2026-05-17",
+        end: "2026-05-23",
+      })
+    })
+
+    it("counts a period that is off there as off, although the older key is on", async () => {
+      const vaultPath = await createVaultWithFiles({ [PERIODIC_NOTES_FILE]: betaSettings("") })
+
+      await expect(getPeriodicNote({ vaultPath, period: "yearly" }, logger)).rejects.toThrow(
+        new Error("yearly notes are not turned on in the Periodic Notes plugin"),
+      )
+    })
+
+    it("finds a weekly note named from the day the user opened it", async () => {
+      const result = await readWeeklyNote(
+        {
+          [PERIODIC_NOTES_FILE]: betaSettings("YYYY-MM-DD-[w]ww"),
+          "Work/2026-05-19-w21.md": "Opened on Tuesday",
+          "Work/2026-05-26-w22.md": "The week after",
+        },
+        "2026-05-22",
+      )
+
+      expect(result).toEqual({
+        path: "Work/2026-05-19-w21.md",
+        content: "Opened on Tuesday",
+        exists: true,
+        start: "2026-05-17",
+        end: "2026-05-23",
+        alternative: { path: "Work/2026-05-18-w21.md", start: "2026-05-18", end: "2026-05-24" },
+      })
+    })
+  })
+
+  it("does not take a note named from another day for the released plugin's", async () => {
+    const result = await readWeeklyNote(
+      {
+        [PERIODIC_NOTES_FILE]: weeklySettings("YYYY-MM-DD-[w]ww"),
+        "P/2026-05-19-w21.md": "Named by hand",
+      },
+      "2026-05-22",
+    )
+
+    expect([result.path, result.exists]).toEqual(["P/2026-05-17-w21.md", false])
+  })
+
+  it("does not take next year's note for a year whose last days its format counts to the next", async () => {
+    const vaultPath = await createVaultWithFiles({
+      [PERIODIC_NOTES_FILE]: JSON.stringify({
+        calendarSets: [{ id: "Default", year: { enabled: true, format: "gggg/gggg" } }],
+        activeCalendarSet: "Default",
+      }),
+      "2027/2027.md": "Next year",
+    })
+
+    const result = await getPeriodicNote(
+      { vaultPath, period: "yearly", date: "2026-06-01" },
+      logger,
+    )
+
+    expect([result.path, result.exists]).toEqual(["2026/2026.md", false])
+  })
+
+  it("keeps the spaces around a name, as the plugin does", async () => {
+    const vaultPath = await createVaultWithFiles({
+      [PERIODIC_NOTES_FILE]: JSON.stringify({
+        monthly: { enabled: true, format: " YYYY-MM ", folder: " Months " },
+      }),
+    })
+
+    const result = await getPeriodicNote(
+      { vaultPath, period: "monthly", date: "2026-05-20" },
+      logger,
+    )
+
+    expect(result.path).toBe("Months/ 2026-05 .md")
+  })
+
+  it.each([
+    { label: "is turned off", file: '{"weekly":{"enabled":false,"folder":"P"}}' },
+    { label: "is missing from the settings", file: '{"monthly":{"enabled":true}}' },
+    { label: "is in a file that holds no settings", file: "null" },
+  ])("refuses a period that $label", async ({ file }) => {
+    await expect(readWeeklyNote({ [PERIODIC_NOTES_FILE]: file }, "2026-05-20")).rejects.toThrow(
+      new Error("weekly notes are not turned on in the Periodic Notes plugin"),
+    )
+  })
+
+  it("refuses a vault without the plugin's settings", async () => {
+    await expect(readWeeklyNote({ "Note.md": "" }, "2026-05-20")).rejects.toThrow(
+      new Error("periodic notes settings not found: .obsidian/plugins/periodic-notes/data.json"),
+    )
+  })
+
+  it("refuses settings it cannot parse, and logs the cause", async () => {
+    const requestLogger = logger.child({ requestId: "request-1" })
+    const warnSpy = vi.spyOn(requestLogger, "warn")
+    const vaultPath = await createVaultWithFiles({ [PERIODIC_NOTES_FILE]: "{broken" })
+
+    await expect(getPeriodicNote({ vaultPath, period: "weekly" }, requestLogger)).rejects.toThrow(
+      new Error(
+        "cannot read periodic notes settings from .obsidian/plugins/periodic-notes/data.json",
+        { cause: expect.any(SyntaxError) },
+      ),
+    )
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+    expect(warnSpy).toHaveBeenCalledWith("cannot read periodic notes settings", {
+      error: `[SyntaxError]: ${jsonParseFailureMessage("{broken")}`,
+    })
+  })
+
+  it.each([
+    { label: "outside the vault", folder: "../Journal" },
+    { label: "that is hidden", folder: ".journal" },
+  ])("refuses a period's folder $label", async ({ folder }) => {
+    const vaultPath = await createVaultWithFiles({
+      [PERIODIC_NOTES_FILE]: JSON.stringify({ yearly: { enabled: true, folder } }),
+    })
+
+    await expect(
+      getPeriodicNote({ vaultPath, period: "yearly", date: "2026-05-20" }, logger),
+    ).rejects.toThrow(/blocked/)
+  })
+
+  it("refuses a day the calendar lacks", async () => {
+    await expect(
+      readWeeklyNote({ [PERIODIC_NOTES_FILE]: weeklySettings("") }, "2026-02-30"),
+    ).rejects.toThrow(
+      new Error('"2026-02-30" is not a calendar date. Pass a real date in YYYY-MM-DD format.'),
+    )
+  })
+})

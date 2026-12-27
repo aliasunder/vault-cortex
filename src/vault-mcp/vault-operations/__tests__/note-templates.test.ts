@@ -1,21 +1,11 @@
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
-import { dirname, join } from "node:path"
+import { readdir, readFile } from "node:fs/promises"
+import { join } from "node:path"
 import { DateTime } from "luxon"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { logger } from "../../../logger.js"
 import { UnsupportedPropertiesBlockError } from "../../obsidian-markdown/frontmatter.js"
 import { noteTemplates } from "../note-templates.js"
-import { createTempVault } from "./helpers/create-temp-vault.js"
-
-/** A vault that holds the given files, keyed by vault-relative path. */
-const createVaultWithFiles = async (files: Record<string, string>): Promise<string> => {
-  const vaultPath = await createTempVault("note-templates-test-")
-  for (const [path, content] of Object.entries(files)) {
-    await mkdir(dirname(join(vaultPath, path)), { recursive: true })
-    await writeFile(join(vaultPath, path), content, "utf8")
-  }
-  return vaultPath
-}
+import { createVaultWithFiles } from "./helpers/create-vault-with-files.js"
 
 /** Sets the clock to December 26, 2026, 2:08 PM local time. */
 const stopClock = (): void => {

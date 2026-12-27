@@ -85,9 +85,10 @@ const FALLBACK_FILE_SETTINGS: DailyNotesFileSettings = {
   templatePath: null,
 }
 
-/** Obsidian saves the daily template's path with or without ".md", and reads
- *  both. Null when no template is set. */
-const parseTemplateSetting = (templateSetting: unknown): string | null => {
+/** The vault-relative path of a template that Obsidian or the Periodic Notes
+ *  plugin has saved. Both save it with or without ".md", and read either. Null
+ *  when no template is set. */
+export const parseTemplateSetting = (templateSetting: unknown): string | null => {
   if (typeof templateSetting !== "string") return null
 
   const templatePath = normalizePathSetting(templateSetting)
@@ -288,14 +289,8 @@ export const describeNonCalendarDate = (date: string): string => {
   return `"${date}" is not a calendar date. Pass a real date in YYYY-MM-DD format.`
 }
 
-/** The vault-relative path of a date's daily note, or of today's without a
- *  date. */
-export const getDailyNotePath = (params: {
-  config: DailyNotesConfig
-  date?: string | undefined
-}): string => {
-  const { config, date } = params
-
+/** The day a client's YYYY-MM-DD date names, or now without a date. */
+export const parseNoteDate = (date: string | undefined): DateTime => {
   if (date && !STRICT_ISO_DATE_RE.test(date)) {
     throw new Error(`invalid date "${date}" — use YYYY-MM-DD format (e.g. "2026-05-13")`)
   }
@@ -308,6 +303,17 @@ export const getDailyNotePath = (params: {
   if (date && !dateTime.isValid) {
     throw new Error(describeNonCalendarDate(date))
   }
+  return dateTime
+}
+
+/** The vault-relative path of a date's daily note, or of today's without a
+ *  date. */
+export const getDailyNotePath = (params: {
+  config: DailyNotesConfig
+  date?: string | undefined
+}): string => {
+  const { config, date } = params
+  const dateTime = parseNoteDate(date)
 
   // Obsidian trims the formatted date before building the path, so a format
   // with a space at either end still names "2026-05-13.md".
@@ -348,6 +354,19 @@ export const findDailyNoteTitle = async (
   return canonicalNotePath.slice(folderPrefix.length, -".md".length)
 }
 
+/** The note's text, or null when no note exists at the path. */
+export const readNoteOrNull = async (
+  params: { vaultPath: string; path: string },
+  logger: Logger,
+): Promise<string | null> => {
+  try {
+    return await vaultFs.readNote(params, logger)
+  } catch (error) {
+    if (error instanceof NoteNotFoundError) return null
+    throw error
+  }
+}
+
 export type DailyNoteResult =
   | { path: string; content: string; exists: true }
   /** `template` is the vault's daily template, when one is set. */
@@ -370,18 +389,15 @@ export const getDailyNote = async (
       : await readDailyNotesConfig({ vaultPath, envSettings: settings?.envSettings }, logger)
   const path = getDailyNotePath({ config, date })
 
-  try {
-    const content = await vaultFs.readNote({ vaultPath, path }, logger)
-    return { path, content, exists: true }
-  } catch (error) {
-    if (!(error instanceof NoteNotFoundError)) throw error
+  const content = await readNoteOrNull({ vaultPath, path }, logger)
 
-    logger.info("daily note not found", { path })
-    return {
-      path,
-      content: null,
-      exists: false,
-      ...(config.templatePath && { template: config.templatePath }),
-    }
+  if (content !== null) return { path, content, exists: true }
+
+  logger.info("daily note not found", { path })
+  return {
+    path,
+    content: null,
+    exists: false,
+    ...(config.templatePath && { template: config.templatePath }),
   }
 }

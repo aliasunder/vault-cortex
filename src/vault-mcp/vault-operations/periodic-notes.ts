@@ -1,0 +1,331 @@
+/** Periodic notes: finds the weekly, monthly, quarterly or yearly note of a date
+ *  from the settings of the Periodic Notes plugin, and the week rule from those
+ *  of the Calendar plugin. */
+
+import { readFile } from "node:fs/promises"
+import { join } from "node:path"
+import { DateTime } from "luxon"
+import type { DurationLikeObject } from "luxon"
+import type { Logger } from "../../logger.js"
+import {
+  findLocaleWeekRule,
+  formatObsidianDate,
+  ISO_WEEK_RULE,
+  US_WEEK_RULE,
+  usesOnlyIsoWeeks,
+} from "../obsidian-markdown/moment-format.js"
+import type { WeekRule } from "../obsidian-markdown/moment-format.js"
+import { normalizePathSetting } from "../obsidian-markdown/vault-paths.js"
+import { describeError } from "../../utils/describe-error.js"
+import { isMissingPathError, readFileOrNull } from "../../utils/fs.js"
+import { isRecord } from "../../utils/is-record.js"
+import { parseNoteDate, parseTemplateSetting, readNoteOrNull } from "./daily-notes.js"
+import type { DailyNoteResult } from "./daily-notes.js"
+
+export type NotePeriod = "weekly" | "monthly" | "quarterly" | "yearly"
+
+type PeriodDefinition = Readonly<{
+  /** The period's key in a calendar set, the shape of the plugin's 1.0 beta. */
+  calendarSetKey: string
+  /** The plugin's format for a period whose format setting is blank. */
+  defaultFormat: string
+  length: DurationLikeObject
+}>
+
+const PERIODS: Readonly<Record<NotePeriod, PeriodDefinition>> = {
+  weekly: { calendarSetKey: "week", defaultFormat: "gggg-[W]ww", length: { weeks: 1 } },
+  monthly: { calendarSetKey: "month", defaultFormat: "YYYY-MM", length: { months: 1 } },
+  quarterly: { calendarSetKey: "quarter", defaultFormat: "YYYY-[Q]Q", length: { quarters: 1 } },
+  yearly: { calendarSetKey: "year", defaultFormat: "YYYY", length: { years: 1 } },
+}
+
+// ── Settings ────────────────────────────────────────────────────
+
+type PeriodSettings = Readonly<{
+  /** Vault-relative, with no leading or trailing slash; "" is the vault root. */
+  folder: string
+  format: string
+  /** The vault-relative path of the period's template, or null when none is set. */
+  templatePath: string | null
+  /** The 1.0 beta names a note from the day the user opened it, the released
+   *  plugin from the period's first day. */
+  namedFromAnyDay: boolean
+}>
+
+const PERIODIC_NOTES_FILE = ".obsidian/plugins/periodic-notes/data.json"
+
+/** The plugin's settings, or null when it has none in this vault. Throws when
+ *  the file exists but cannot be read or parsed: a guessed folder would send the
+ *  next write to the wrong place. */
+const readPeriodicNotesFile = async (
+  vaultPath: string,
+  logger: Logger,
+): Promise<Record<string, unknown> | null> => {
+  try {
+    // Read on every call, so a change in the plugin applies to the next one.
+    // readFile, not readFileOrNull, which would read a folder at this path as
+    // a vault without the plugin.
+    const parsedFile: unknown = JSON.parse(
+      await readFile(join(vaultPath, PERIODIC_NOTES_FILE), "utf8"),
+    )
+    // Valid JSON can be `null` or a bare value, which turns no period on
+    return isRecord(parsedFile) ? parsedFile : {}
+  } catch (error) {
+    if (isMissingPathError(error)) return null
+
+    // The warn carries the raw cause; only the thrown message reaches the client
+    logger.warn("cannot read periodic notes settings", { error: describeError(error) })
+    throw new Error(`cannot read periodic notes settings from ${PERIODIC_NOTES_FILE}`, {
+      cause: error,
+    })
+  }
+}
+
+/** The settings of a period that is turned on, or null for one that is off. */
+const findPeriodSettings = (
+  file: Readonly<Record<string, unknown>>,
+  period: NotePeriod,
+): PeriodSettings | null => {
+  const { calendarSetKey, defaultFormat } = PERIODS[period]
+  const calendarSets = Array.isArray(file.calendarSets) ? file.calendarSets.filter(isRecord) : []
+  // The beta keeps the released version's keys beside its calendar sets, but no
+  // longer reads them
+  const hasCalendarSets = calendarSets.length > 0
+  const activeSet = calendarSets.find((calendarSet) => calendarSet.id === file.activeCalendarSet)
+  const settings = hasCalendarSets ? activeSet?.[calendarSetKey] : file[period]
+
+  if (!isRecord(settings) || settings.enabled !== true) return null
+
+  const { folder, format } = settings
+  return {
+    folder: typeof folder === "string" ? normalizePathSetting(folder.trim()) : "",
+    format: typeof format === "string" && format ? format : defaultFormat,
+    templatePath: parseTemplateSetting(hasCalendarSets ? settings.templatePath : settings.template),
+    namedFromAnyDay: hasCalendarSets,
+  }
+}
+
+/** The settings of a period that is turned on. Throws when it is off, or when
+ *  the vault has no settings of the plugin. */
+const readPeriodSettings = async (
+  { vaultPath, period }: { vaultPath: string; period: NotePeriod },
+  logger: Logger,
+): Promise<PeriodSettings> => {
+  const file = await readPeriodicNotesFile(vaultPath, logger)
+
+  if (!file) throw new Error(`periodic notes settings not found: ${PERIODIC_NOTES_FILE}`)
+
+  const settings = findPeriodSettings(file, period)
+
+  if (!settings) throw new Error(`${period} notes are not turned on in the Periodic Notes plugin`)
+  return settings
+}
+
+// ── Week rule ───────────────────────────────────────────────────
+
+/** The Calendar plugin's names for the day a week starts on, in Moment's order. */
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
+
+/** What the Calendar plugin's settings say about weeks. That plugin changes the
+ *  week rule of the whole app, so it decides how Periodic Notes names a week. */
+type CalendarWeekSettings = Readonly<{
+  /** The rule of the locale the user chose there, or null when none is chosen. */
+  localeRule: WeekRule | null
+  /** The first day of the week the user chose there (0 is Sunday), or null. */
+  firstWeekday: number | null
+}>
+
+const NO_CALENDAR_SETTINGS: CalendarWeekSettings = { localeRule: null, firstWeekday: null }
+
+/** Reads the Calendar plugin's settings. A missing file says nothing about
+ *  weeks. So does one that cannot be read or parsed, with a `warn`: the week rule
+ *  then counts as unknown, which getPeriodicNote shows its caller. */
+const readCalendarWeekSettings = async (
+  vaultPath: string,
+  logger: Logger,
+): Promise<CalendarWeekSettings> => {
+  try {
+    const fileContent = await readFileOrNull(
+      join(vaultPath, ".obsidian", "plugins", "calendar", "data.json"),
+    )
+
+    if (fileContent === null) return NO_CALENDAR_SETTINGS
+
+    const parsedFile: unknown = JSON.parse(fileContent)
+    const { localeOverride, weekStart } = isRecord(parsedFile) ? parsedFile : {}
+    // "system-default" and "locale" are the plugin's words for "not chosen".
+    // Neither names a locale or a weekday, so both lookups find nothing.
+    const localeRule =
+      typeof localeOverride === "string" ? findLocaleWeekRule(localeOverride) : null
+    const weekdayIndex = WEEKDAYS.findIndex((weekday) => weekday === weekStart)
+    return { localeRule, firstWeekday: weekdayIndex === -1 ? null : weekdayIndex }
+  } catch (error) {
+    logger.warn("cannot read calendar settings, week rule unknown", {
+      error: describeError(error),
+    })
+    return NO_CALENDAR_SETTINGS
+  }
+}
+
+/** The week rules the user's Obsidian may follow for the format, likeliest first.
+ *  - One rule when the vault's files settle it. A format with ISO week tokens
+ *    alone does, because the plugin cannot reopen a note named by one under
+ *    another rule.
+ *  - Otherwise two, because Obsidian takes the rule from the language and region
+ *    of the user's system, which no file in the vault names. */
+const findPossibleWeekRules = (
+  format: string,
+  { localeRule, firstWeekday }: CalendarWeekSettings,
+): readonly [WeekRule, ...WeekRule[]] => {
+  if (usesOnlyIsoWeeks(format)) return [ISO_WEEK_RULE]
+
+  // The Calendar plugin replaces the first weekday and leaves `doy` as it is
+  const applyFirstWeekday = (rule: WeekRule): WeekRule => {
+    return firstWeekday === null ? rule : { ...rule, dow: firstWeekday }
+  }
+
+  if (localeRule) return [applyFirstWeekday(localeRule)]
+  return [applyFirstWeekday(US_WEEK_RULE), applyFirstWeekday(ISO_WEEK_RULE)]
+}
+
+// ── A period and its note ───────────────────────────────────────
+
+/** One week, month, quarter or year, and the path of its note. */
+type DatedPeriod = Readonly<{ path: string; start: DateTime; end: DateTime }>
+
+const findPeriodStart = (params: {
+  date: DateTime
+  period: NotePeriod
+  weekRule: WeekRule
+}): DateTime => {
+  const { date, period, weekRule } = params
+
+  switch (period) {
+    case "weekly": {
+      // Luxon counts Sunday as 7, the week rule as 0
+      const daysIntoWeek = ((date.weekday % 7) - weekRule.dow + 7) % 7
+      return date.startOf("day").minus({ days: daysIntoWeek })
+    }
+    case "monthly":
+      return date.startOf("month")
+    case "quarterly":
+      return date.startOf("quarter")
+    case "yearly":
+      return date.startOf("year")
+  }
+}
+
+/** The path the settings give a note named from the day. The name is not
+ *  trimmed, because the plugin does not trim it. */
+const buildNotePath = (params: {
+  settings: PeriodSettings
+  day: DateTime
+  weekRule: WeekRule
+}): string => {
+  const { settings, day, weekRule } = params
+  const name = formatObsidianDate(day, settings.format, weekRule)
+  return normalizePathSetting(`${settings.folder}/${name}.md`)
+}
+
+const findDatedPeriod = (params: {
+  settings: PeriodSettings
+  period: NotePeriod
+  date: DateTime
+  weekRule: WeekRule
+}): DatedPeriod => {
+  const { settings, period, date, weekRule } = params
+  const start = findPeriodStart({ date, period, weekRule })
+  return {
+    path: buildNotePath({ settings, day: start, weekRule }),
+    start,
+    end: start.plus(PERIODS[period].length).minus({ days: 1 }),
+  }
+}
+
+// ── Reading a period's note ─────────────────────────────────────
+
+/** The days as the client sees them, in YYYY-MM-DD form. */
+type PeriodDates = { start: string; end: string }
+
+export type PeriodicNoteResult = DailyNoteResult &
+  PeriodDates & {
+    /** The note of the date under the other possible week rule, when the vault does
+     *  not say which rule the user's Obsidian follows and the two paths differ. */
+    alternative?: PeriodDates & { path: string }
+  }
+
+const describeDates = ({ start, end }: DatedPeriod): PeriodDates => {
+  return { start: start.toFormat("yyyy-MM-dd"), end: end.toFormat("yyyy-MM-dd") }
+}
+
+/** The names the 1.0 beta may have given the week's note: one for each day the
+ *  user could have opened it, without the first day's. */
+const listOtherDayPaths = (params: {
+  settings: PeriodSettings
+  week: DatedPeriod
+  weekRule: WeekRule
+}): string[] => {
+  const { settings, week, weekRule } = params
+  const paths = [1, 2, 3, 4, 5, 6].map((dayIndex) => {
+    return buildNotePath({ settings, day: week.start.plus({ days: dayIndex }), weekRule })
+  })
+  return [...new Set(paths)].filter((path) => path !== week.path)
+}
+
+/** Reads the first note that exists among the paths, or returns null. */
+const readFirstNote = async (
+  { vaultPath, paths }: { vaultPath: string; paths: readonly string[] },
+  logger: Logger,
+): Promise<{ path: string; content: string } | null> => {
+  for (const path of paths) {
+    const content = await readNoteOrNull({ vaultPath, path }, logger)
+
+    if (content !== null) return { path, content }
+  }
+  return null
+}
+
+/** Reads the weekly, monthly, quarterly or yearly note of a date, or of today
+ *  without a date. Throws when the Periodic Notes plugin's settings do not say
+ *  where that period's notes are. */
+export const getPeriodicNote = async (
+  params: { vaultPath: string; period: NotePeriod; date?: string | undefined },
+  logger: Logger,
+): Promise<PeriodicNoteResult> => {
+  const { vaultPath, period } = params
+  const date = parseNoteDate(params.date)
+  const settings = await readPeriodSettings({ vaultPath, period }, logger)
+  const calendarSettings = await readCalendarWeekSettings(vaultPath, logger)
+  const [weekRule, otherWeekRule] = findPossibleWeekRules(settings.format, calendarSettings)
+  const datedPeriod = findDatedPeriod({ settings, period, date, weekRule })
+  const alternative =
+    otherWeekRule && findDatedPeriod({ settings, period, date, weekRule: otherWeekRule })
+  const otherDayPaths =
+    settings.namedFromAnyDay && period === "weekly"
+      ? listOtherDayPaths({ settings, week: datedPeriod, weekRule })
+      : []
+
+  const periodDetails = {
+    ...describeDates(datedPeriod),
+    ...(alternative &&
+      alternative.path !== datedPeriod.path && {
+        alternative: { path: alternative.path, ...describeDates(alternative) },
+      }),
+  }
+  const note = await readFirstNote(
+    { vaultPath, paths: [datedPeriod.path, ...otherDayPaths] },
+    logger,
+  )
+
+  if (note) return { ...note, exists: true, ...periodDetails }
+
+  const { path } = datedPeriod
+  logger.info("periodic note not found", { period, path })
+  return {
+    path,
+    content: null,
+    exists: false,
+    ...(settings.templatePath && { template: settings.templatePath }),
+    ...periodDetails,
+  }
+}
