@@ -13880,7 +13880,7 @@ describe("SVG files", () => {
     ])
   })
 
-  it("finds a label past the first 100 KiB of an SVG's text through a deep part, which holds no markup after the deep-part pass", async () => {
+  it("finds a label past the first 100 KiB of an SVG's text through a deep part, which holds no markup after the re-read pass", async () => {
     // About 126 KB of label text before the last label
     const fillerLabels = Array.from({ length: 7_000 }, (_, index) => {
       return `<text>filler label ${index}</text>`
@@ -14614,7 +14614,7 @@ describe("text formats in a rebuild", () => {
     )
   }
 
-  it("reads a text file's search row in the rebuild and its first 4 MiB in the deep-part pass", async () => {
+  it("reads a text file's search row in the rebuild and its first 4 MiB in the re-read pass", async () => {
     const vaultDir = await mkdtemp(join(tmpdir(), "text-formats-"))
     onTestFinished(() => rm(vaultDir, { recursive: true }))
     const logPath = await writeLargeLog(vaultDir, "middletopaz")
@@ -14762,6 +14762,62 @@ describe("text formats in a rebuild", () => {
       path: "prefixread.log",
       error: "[Error]: controlled read failure",
     })
+  })
+
+  it("embeds the new text of a changed large text file when the rest of it cannot be read", async () => {
+    const vaultDir = await mkdtemp(join(tmpdir(), "text-formats-"))
+    const indexDir = await mkdtemp(join(tmpdir(), "text-formats-index-"))
+    onTestFinished(async () => {
+      await rm(vaultDir, { recursive: true })
+      await rm(indexDir, { recursive: true, force: true })
+    })
+    const dbPath = join(indexDir, "index.db")
+    const vector = new Float32Array(384).fill(0.1)
+    const embedder = {
+      ...DEFAULT_MODEL_STUB,
+      embedPassage: async () => vector,
+      embedPassages: async (texts: readonly string[]) => texts.map(() => vector),
+    }
+    const fileIndex = createSearchIndex(dbPath, embedder, undefined, {
+      fileToolsEnabled: true,
+    })
+    const logPath = join(vaultDir, "large.log")
+    // Both versions are larger than the 100 KiB search row
+    await writeFile(logPath, "staletopaz ".repeat(12_000))
+    const firstStart = await rebuildTextVault(fileIndex, vaultDir)
+    await firstStart.rereadKeptFiles()
+    await writeFile(logPath, "freshjade ".repeat(12_000))
+    const actualFs =
+      await vi.importActual<typeof import("../../../utils/fs.js")>("../../../utils/fs.js")
+    const prefixReadSpy = vi.mocked(readFileTextPrefix).mockImplementation((params) => {
+      if (params.maxBytes === 4_194_304) return Promise.reject(new Error("controlled read failure"))
+      return actualFs.readFileTextPrefix(params)
+    })
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
+    onTestFinished(() => {
+      prefixReadSpy.mockRestore()
+      warnSpy.mockRestore()
+    })
+
+    const secondStart = await rebuildTextVault(fileIndex, vaultDir)
+    await secondStart.rereadKeptFiles()
+
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped unreadable file", {
+      path: "large.log",
+      error: "[Error]: controlled read failure",
+    })
+    const inspect = new Database(dbPath)
+    onTestFinished(() => {
+      inspect.close()
+    })
+    const countChunksWith = (word: string): unknown => {
+      return inspect
+        .prepare("SELECT COUNT(*) FROM file_content_chunks WHERE chunk_text LIKE ?")
+        .pluck()
+        .get(`%${word}%`)
+    }
+    expect(countChunksWith("staletopaz")).toBe(0)
+    expect(countChunksWith("freshjade")).toBeGreaterThan(0)
   })
 
   it("keeps a file's search row and logs a warning when its deep parts cannot be written", async () => {

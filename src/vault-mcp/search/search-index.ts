@@ -393,7 +393,8 @@ type EmbeddingTotals = {
 export type UpdateResult = {
   /** The notes read and indexed before the server listens. */
   count: number
-  /** Resolves once those notes, their memory entries and those files other than PDFs are embedded.
+  /** Resolves once those notes, their memory entries and those files other than PDFs are embedded,
+   *  apart from the large text files, which `rereadKeptFiles` embeds after reading the rest of them.
    *  Tasks and tags are embedded apart from it: once this and `bodyTags` settle, or earlier when a
    *  note is saved. Nothing awaits them. */
   embedding: Promise<EmbeddingTotals>
@@ -2032,7 +2033,7 @@ export const createSearchIndex = (
   // combined with INSERT OR REPLACE cause FTS5 corruption.
 
   /** Indexes a note and returns its source version, a token embedNote checks so that an embed
-   *  of this content is dropped once a later write replaces it. Pass it with the same content.
+   *  of this content is dropped once a later write replaces it.
    *  - `bodyTags` are the tags a body-tag parser found in the text after the properties block.
    *    The parser runs off the main thread, so the caller parses before calling.
    *  - `bodyTags: "keep-stored"` keeps the tags stored for the path (none for a new path),
@@ -3102,8 +3103,8 @@ export const createSearchIndex = (
     removeFileContent({ filePath: path }, logger)
   }
 
-  /** The vault paths that only links or chunks still name, such as those of a note deleted while
-   *  embeddings were off, after its row went. */
+  /** The paths that a stored link or chunk has as its source and the vault no longer holds. It finds
+   *  what outlived its row, such as the chunks of a note deleted while embeddings were off. */
   const listLeftoverPaths = (vaultPaths: ReadonlySet<string>): string[] => {
     const storedSources = [
       ...selectLinkSourcesStmt.all().map((link) => link.source),
@@ -3637,16 +3638,12 @@ export const createSearchIndex = (
     logger: Logger,
   ): UpdateResult => {
     const { writes, keptVersions, bodyTagParser, pdfExtractor, maxFileBytes } = params
-    // The start read only the search row of a large text file. The re-read pass takes these first and
-    // embeds them, because its write gives them a new version.
-    const { largeTextFiles = [], wholeTextFiles = [] } = Object.groupBy(
-      writes.textFileVersions,
-      ([file]) => (hasDeepParts(file) ? "largeTextFiles" : "wholeTextFiles"),
-    )
+    // The start read only the search row of a large text file, so the re-read pass takes these first
+    const largeTextFiles = [...writes.textFileVersions].filter(([file]) => hasDeepParts(file))
     const embedFilesReadAtStart = async (): Promise<EmbeddingTotals> => {
       if (!embedder) return { notes: 0, chunksEmbedded: 0, entriesEmbedded: 0, embedErrors: 0 }
       const totals = await embedIndexedNotes(writes.notes, logger)
-      await embedIndexedFiles(new Map(wholeTextFiles), logger)
+      await embedIndexedFiles(writes.textFileVersions, logger)
       return totals
     }
     const embeddingPromise = embedFilesReadAtStart()
@@ -3783,7 +3780,12 @@ export const createSearchIndex = (
           for (const { relativePath, sizeBytes } of keptFiles) {
             if (!relativePath.endsWith(".md")) writeNonMdFileRow(relativePath, sizeBytes)
           }
-          for (const path of addedPaths) reResolveLinksNaming(path)
+          // Links resolve against the whole listing already, so one path stands for every added path with
+          // its file name
+          const addedPathsByName = new Map(
+            addedPaths.map((path) => [links.pathToLinkName(path), path]),
+          )
+          for (const path of addedPathsByName.values()) reResolveLinksNaming(path)
         })()
         return await readAndWriteFiles({ files: filesToRead, maxFileBytes }, logger)
       } finally {

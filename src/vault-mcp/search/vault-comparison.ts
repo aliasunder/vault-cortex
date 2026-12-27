@@ -46,8 +46,8 @@ export const statVaultFile = async (
   }
 }
 
-/** Lists the vault's visible files, notes first, so the re-read pass reaches every note before the
- *  other files. A file that cannot be statted is left out, so the
+/** Lists the vault's visible files, notes first, so the re-read pass reaches every kept note
+ *  before the other kept files. A file that cannot be statted is left out, so the
  *  index treats it as gone. Throws when the vault folder is missing or cannot be listed. */
 export const listVaultFiles = async (vaultPath: string, logger: Logger): Promise<VaultFile[]> => {
   const allEntries = await readDescendantEntriesOrNull(vaultPath)
@@ -123,6 +123,14 @@ export const markEveryFileUnread = (db: Database.Database): void => {
   for (const { name } of existingTables) {
     db.prepare(`UPDATE ${name} SET mtime = ?`).run(UNREAD_FILE_TIME)
   }
+
+  // While file tools are off, a file is compared by its size alone, and no file has the size NULL. A
+  // table from before the bytes column gets NULL in every row when the column is added.
+  const storesAssetSizes = db
+    .prepare("SELECT 1 FROM pragma_table_info('non_md_files') WHERE name = 'bytes'")
+    .get()
+
+  if (storesAssetSizes) db.exec("UPDATE non_md_files SET bytes = NULL")
 }
 
 /** Creates the covering indexes readStoredFiles reads
@@ -165,7 +173,8 @@ export const readStoredFiles = (
 
 /** Sorts the vault's files into those the index can keep and those a start reads first.
  *  - A file changed while keeping its size and modified time counts as kept, so its rows are right
- *    again only once the re-read pass reaches it.
+ *    again only once the re-read pass reaches it. While file tools are off, so does a canvas changed
+ *    while keeping its size, because no row holds its time.
  *  - `needsReading` names the files that are always read, whatever the index holds for them. */
 export const compareVaultWithIndex = (params: {
   vaultFiles: readonly VaultFile[]

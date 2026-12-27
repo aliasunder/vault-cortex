@@ -25,6 +25,7 @@ import {
 } from "../../../__tests__/helpers/pdf-extractor.js"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import { logger } from "../../../logger.js"
+import { links } from "../../obsidian-markdown/links.js"
 import type { PdfExtractor } from "../../vault-operations/pdf-extractor.js"
 import type { BodyTagParser } from "../body-tag-parser.js"
 import type { Embedder } from "../embedder.js"
@@ -463,6 +464,37 @@ describe("a start on a stored index", () => {
       expect(readForegroundRows(vault.dbPath)).toEqual(readForegroundRows(freshDbPath))
     },
   )
+
+  it("resolves a link once, however many added files have the name it writes", async () => {
+    const vault = await createVault({ "linker.md": "See [[Plan]]." })
+    await startAndFinish(vault)
+    for (const folder of ["a", "b", "c"]) await vault.write(`${folder}/Plan.md`, "text")
+    const resolveSpy = vi.spyOn(links, "resolveNoteOrAsset")
+    onTestFinished(() => resolveSpy.mockRestore())
+
+    const { index } = await startServer(vault)
+
+    expect(resolveSpy.mock.calls.filter(([params]) => params.target === "Plan")).toHaveLength(1)
+    expect(index.getBacklinks({ path: "a/Plan.md" }, logger).map(({ path }) => path)).toEqual([
+      "linker.md",
+    ])
+  })
+
+  it("links a canvas again before it returns after an upgrade that dropped the links, with file tools off", async () => {
+    const features: Features = { memoryDir: undefined, fileToolsEnabled: false }
+    const vault = await createVault({
+      "note.md": "keptamber",
+      "board.canvas": canvasLinkingTo("note"),
+    })
+    await startAndFinish(vault, { features })
+    restoreOldLinksTable(vault.dbPath)
+
+    const { index } = await startServer(vault, { features })
+
+    expect(index.getBacklinks({ path: "note.md" }, logger).map(({ path }) => path)).toEqual([
+      "board.canvas",
+    ])
+  })
 
   it("removes what embeddings and the memory folder stored for files deleted while they were off", async () => {
     const vault = await createVault({

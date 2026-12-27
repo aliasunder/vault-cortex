@@ -426,8 +426,8 @@ export const startServer = async (): Promise<void> => {
       // PDF text extraction for startup and for held and live watcher changes waits for
       // this call, so it never delays listening.
       pdfExtractor.startIndexing()
-      // Reads the files that did not change since the last start, so what this release makes of
-      // them replaces what an earlier one stored. A failure is already logged.
+      // Reads the rest of the large text files this start indexed, then the files that did not change
+      // since the last start, so what this release makes of them replaces what an earlier one stored. A failure is already logged.
       void rereadKeptFiles()
     })
     listeningServer.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS
