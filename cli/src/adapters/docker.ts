@@ -250,12 +250,14 @@ const CONTAINER_PORT = 8000
  * Container-internal env vars that must override the user's .env values.
  * VAULT_PATH in .env is the host path (for the vault mount); the container
  * must see /vault. PORT/HOST/INDEX_DB_PATH are hardcoded infrastructure.
+ * INSTALL_METHOD tells the server's pages which steps to show for this install.
  */
 const CONTAINER_ENV_OVERRIDES = [
   "VAULT_PATH=/vault",
   `PORT=${CONTAINER_PORT}`,
   "HOST=0.0.0.0",
   "INDEX_DB_PATH=/data/index.db",
+  "INSTALL_METHOD=cli",
 ]
 
 /**

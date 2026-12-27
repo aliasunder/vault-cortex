@@ -1396,6 +1396,52 @@ describe("the sign-ins page", () => {
     )
   })
 
+  it("gives the steps of the install that INSTALL_METHOD names", async () => {
+    const port = await freePort()
+    const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A, INSTALL_METHOD: "compose" })
+    onTestFinished(server.cleanup)
+    const pageAddress = `http://127.0.0.1:${port}/oauth/sign-ins`
+    const openPage = await fetch(pageAddress, {
+      method: "POST",
+      body: new URLSearchParams({ token: TOKEN_A }),
+    })
+    const pageId = PAGE_ID_PATTERN.exec(await openPage.text())?.[1] ?? "(no page ID)"
+
+    const secretPage = await fetch(pageAddress, {
+      method: "POST",
+      body: new URLSearchParams({ page_id: pageId, action: "create_secret", name: "maya" }),
+    })
+
+    expect(await secretPage.text()).toContain(
+      "<li>In that folder, run <code>docker compose up -d</code>.</li>",
+    )
+  })
+
+  it("is gone with SIGN_INS_PAGE_ENABLED=false, while an app signs in and calls the server", async () => {
+    const port = await freePort()
+    const server = await startServer(port, {
+      MCP_AUTH_TOKEN: TOKEN_A,
+      SIGN_INS_PAGE_ENABLED: "false",
+    })
+    onTestFinished(server.cleanup)
+    const client = await registerClient(port)
+    const tokens = await authorize({ port, client, authToken: TOKEN_A })
+
+    const answers = await Promise.all([
+      fetch(`http://127.0.0.1:${port}/oauth/sign-ins`),
+      fetch(`http://127.0.0.1:${port}/oauth/sign-ins`, {
+        method: "POST",
+        body: new URLSearchParams({ token: TOKEN_A }),
+      }),
+    ])
+
+    expect(answers.map(({ status }) => status)).toEqual([404, 404])
+    const session = await createTestClient(port, { bearer: tokens.access_token })
+    onTestFinished(() => session.close())
+    const { tools } = await session.listTools()
+    expect(tools.map(({ name }) => name)).toContain("vault_list_notes")
+  })
+
   it("ends one sign-in at once while another of the same app stays connected", async () => {
     const port = await freePort()
     const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })

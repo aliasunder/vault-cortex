@@ -7,6 +7,7 @@ import type { Request, RequestHandler, Response } from "express"
 import { removeTypedTokenWhitespace } from "../../auth.js"
 import type { Logger } from "../../logger.js"
 import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
+import type { InstallMethod } from "../config.js"
 import type { ClientIpResolver } from "../http/client-ip.js"
 import { reachedLocalServerByAnotherName } from "../http/utils/is-other-site-request.js"
 import type { OAuthProvider } from "./oauth-provider.js"
@@ -39,11 +40,13 @@ type SignInsPageHandlers = {
 
 export const createSignInsPageHandlers = ({
   serverUrl,
+  installMethod,
   oauthProvider,
   resolveClientIp,
   logger,
 }: {
   serverUrl: URL
+  installMethod: InstallMethod | undefined
   oauthProvider: OAuthProvider
   resolveClientIp: ClientIpResolver
   logger: Logger
@@ -72,6 +75,7 @@ export const createSignInsPageHandlers = ({
       // MCP_AUTH_TOKEN is this short (parseMemberSecrets in config.ts).
       canAddMembers: !oauthProvider.serverTokenIsGuessable,
       showLocalAddressNote: isLoopbackHostname(serverUrl.hostname),
+      installMethod,
       message,
     })
   }
@@ -104,6 +108,7 @@ export const createSignInsPageHandlers = ({
           secret,
           mcpUrl: new URL(MCP_PATH, serverUrl),
           memberNames,
+          installMethod,
         })
       }
       case "name_missing":

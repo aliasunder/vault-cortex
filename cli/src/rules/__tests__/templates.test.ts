@@ -220,6 +220,16 @@ describe("port publishing in the compose templates", () => {
   })
 })
 
+describe("how the compose files name the install to the server", () => {
+  it.each([
+    { composePath: "deploy/local/docker-compose.yml", installMethod: "compose" },
+    { composePath: "deploy/remote/docker-compose.yml", installMethod: "compose" },
+    { composePath: "docker-compose.yml", installMethod: "aws" },
+  ])("$composePath sets INSTALL_METHOD to $installMethod", ({ composePath, installMethod }) => {
+    expect(readComposeService(composePath).environment.INSTALL_METHOD).toBe(installMethod)
+  })
+})
+
 describe("container log rotation in the compose files", () => {
   it.each([
     { composePath: "deploy/local/docker-compose.yml" },

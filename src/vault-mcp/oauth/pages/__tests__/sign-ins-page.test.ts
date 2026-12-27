@@ -9,12 +9,14 @@ import {
 } from "../sign-ins-page.js"
 
 type ListedSignIn = Parameters<typeof signedOutMessage>[0][number]
+type InstallMethod = NonNullable<Parameters<typeof renderNewSecretPage>[0]["installMethod"]>
 
 const LIST = {
   pageId: "page-1",
   memberNames: [],
   canAddMembers: true,
   showLocalAddressNote: false,
+  installMethod: undefined,
 }
 
 const PAGE_ADDRESS = "https://vault.example/oauth/sign-ins"
@@ -350,6 +352,7 @@ describe("a reload", () => {
         secret: "s3cret",
         mcpUrl: new URL("https://vault.example/mcp"),
         memberNames: [],
+        installMethod: undefined,
       }),
     },
   ])("does not send the form that opened $label again", ({ html }) => {
@@ -359,6 +362,41 @@ describe("a reload", () => {
 
     // A browser forgets the form of an entry that is replaced, address unchanged.
     expect(replaceState.mock.calls).toEqual([[null, "", "/oauth/sign-ins"]])
+  })
+})
+
+describe("the parts of the list page that depend on the install", () => {
+  /** What the help says about changing a setting. */
+  const readChangeSettingHelp = (installMethod: InstallMethod | undefined): string => {
+    const html = renderSignInsPage({ ...LIST, signIns: [], installMethod })
+    const [, fromHelp = ""] = html.split("<summary>How to change a setting</summary>")
+    const [help = ""] = fromHelp.split("</details>")
+    return help.trim().split(/\s+/).join(" ")
+  }
+
+  it("gives the install's steps for changing a setting after a device is lost", () => {
+    expect(readChangeSettingHelp("compose")).toBe(
+      "<ol> <li>Change it in the <code>.env</code> file next to your <code>docker-compose.yml</code>.</li> <li>In that folder, run <code>docker compose up -d</code>.</li> </ol>",
+    )
+  })
+
+  it("sends the owner of an AWS deployment to the guide for changing the token", () => {
+    const [, tokenNote = ""] = readChangeSettingHelp("aws").split("</ol> ")
+
+    expect(tokenNote).toBe(
+      '<p><code>MCP_AUTH_TOKEN</code> is kept in more places than that. Follow <a href="https://github.com/aliasunder/vault-cortex/blob/main/DEPLOY.md#rotating-mcp_auth_token">Rotating <code>MCP_AUTH_TOKEN</code></a> to change it.</p>',
+    )
+  })
+
+  it("names the CLI's own command only on a CLI install", () => {
+    const installMethods = ["render", "railway", "aws", "cli", "compose", undefined] as const
+    const withCommand = installMethods.filter((installMethod) => {
+      return renderSignInsPage({ ...LIST, signIns: [], installMethod }).includes(
+        "npx vault-cortex@latest member add alex-laptop",
+      )
+    })
+
+    expect(withCommand).toEqual(["cli"])
   })
 })
 
@@ -386,15 +424,86 @@ describe("the page with a new secret", () => {
   /** Matches a value to copy. */
   const COPY_PATTERN = /<div class="copy"><code>([^<]*)<\/code>/g
 
-  const renderFor = (memberNames: ReadonlyArray<string> = []): string => {
+  const renderFor = (
+    memberNames: ReadonlyArray<string> = [],
+    installMethod?: InstallMethod,
+  ): string => {
     return renderNewSecretPage({
       pageId: "page-1",
       name: "maya",
       secret: "s3cret",
       mcpUrl: new URL("https://vault.example/mcp"),
       memberNames,
+      installMethod,
     })
   }
+
+  const OTHER_ENTRIES_HINT =
+    "If the setting already has entries, keep them, with a comma between entries."
+
+  it.each<{
+    label: string
+    installMethod?: InstallMethod
+    place: string
+    hint: string
+    apply: string
+  }>([
+    {
+      label: "Render",
+      installMethod: "render",
+      place: "on your service's <strong>Environment</strong> tab on Render",
+      hint: OTHER_ENTRIES_HINT,
+      apply: "Save the change.",
+    },
+    {
+      label: "Railway",
+      installMethod: "railway",
+      place: "on your service's <strong>Variables</strong> tab on Railway",
+      hint: `${OTHER_ENTRIES_HINT} Railway doesn't show a sealed variable, so enter its whole list again.`,
+      apply: "Apply the staged change.",
+    },
+    {
+      label: "the AWS deployment",
+      installMethod: "aws",
+      place:
+        "in your GitHub repository's Actions secrets, or in <code>~/.config/vault-cortex/.env</code> if you deploy from your computer",
+      hint: `${OTHER_ENTRIES_HINT} GitHub doesn't show a saved secret, so enter its whole list again.`,
+      apply:
+        'Deploy the change: <ul class="plain"> <li>From GitHub: run the <strong>Force Deploy</strong> workflow.</li> <li>From your computer: run <code>npm run lightsail:up</code>.</li> </ul>',
+    },
+    {
+      label: "the CLI",
+      installMethod: "cli",
+      place: "in the <code>.env</code> file that <code>init</code> made",
+      hint: OTHER_ENTRIES_HINT,
+      apply:
+        "In the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest restart</code>.",
+    },
+    {
+      label: "Docker Compose",
+      installMethod: "compose",
+      place: "in the <code>.env</code> file next to your <code>docker-compose.yml</code>",
+      hint: OTHER_ENTRIES_HINT,
+      apply: "In that folder, run <code>docker compose up -d</code>.",
+    },
+    {
+      label: "every Docker way when the install is not known",
+      place: "in the place where you keep <code>MCP_AUTH_TOKEN</code>",
+      hint: OTHER_ENTRIES_HINT,
+      apply:
+        'Apply the change: <ul class="plain"> <li>Docker Compose: run <code>docker compose up -d</code>.</li> <li>The CLI: run <code>npx vault-cortex@latest restart</code>.</li> <li><code>docker run</code>: remove the container and run your command again.</li> </ul>',
+    },
+  ])("gives the steps of $label", ({ installMethod, place, hint, apply }) => {
+    const html = renderFor([], installMethod)
+
+    const [, fromSteps = ""] = html.split("<ol>")
+    const [settingSteps = ""] = fromSteps.split("<li>Connect the new app:")
+    const entryField =
+      '<div class="copy"><code>maya:s3cret</code><button type="button" class="secondary" data-copy hidden aria-label="Copy the entry">Copy</button></div>'
+    expect(settingSteps.trim().split(/\s+/).join(" ")).toBe(
+      `<li>Add this to <code>MEMBER_SECRETS</code> ${place}. ${entryField} <p class="hint">${hint}</p> </li> <li>${apply}</li>`,
+    )
+  })
 
   it("shows the entry, the address and the secret, each to copy on its own", () => {
     const copied = [...renderFor().matchAll(COPY_PATTERN)].map(([, value]) => value)

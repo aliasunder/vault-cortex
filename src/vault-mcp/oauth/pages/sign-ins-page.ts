@@ -5,6 +5,7 @@
 import { DateTime, Duration } from "luxon"
 import { escapeHtml } from "../../../utils/escape-html.js"
 import { MIN_UNGUESSABLE_TOKEN_LENGTH } from "../../config.js"
+import type { InstallMethod } from "../../config.js"
 import { renderPageShell, renderTokenInput } from "../../http/utils/page-html.js"
 import type { SignInDate } from "../db/sign-ins-store.js"
 import { ACCESS_TOKEN_TTL_S } from "../sign-ins/access-tokens.js"
@@ -60,7 +61,7 @@ const STYLE = `
   [hidden]{display:none}
   details{margin-bottom:1rem}
   summary{cursor:pointer;color:#a5b4fc;font-size:.95rem;line-height:1.5}
-  details ul{margin-top:.5rem}
+  details ul,details ol{margin-top:.5rem}
 `
 
 /** Browser code that makes the tab forget the form that opened this page. A reload
@@ -199,18 +200,76 @@ const renderSignIns = (signIns: ReadonlyArray<ListedSignIn>, pageId: string): st
 <p class="muted">A signed-out app loses access at once, and comes back only when someone approves it again.</p>`
 }
 
-/** How a changed setting reaches the server, for each way to run it. */
-const APPLY_CHANGE_STEPS = `<ul class="plain">
-      <li>Render: save it.</li>
-      <li>Railway: apply the staged change.</li>
+/** How the owner changes a setting on their install. */
+type SettingSteps = {
+  /** Where the setting is kept, to follow its name in a sentence. */
+  placeHtml: string
+  applyHtml: string
+  /** What to know about a list whose saved value the owner may not see. */
+  listNote?: string
+  /** Where MCP_AUTH_TOKEN has steps of its own. */
+  tokenNoteHtml?: string
+}
+
+const ROTATE_TOKEN_GUIDE_URL =
+  "https://github.com/aliasunder/vault-cortex/blob/main/DEPLOY.md#rotating-mcp_auth_token"
+
+const findSettingSteps = (installMethod: InstallMethod | undefined): SettingSteps => {
+  switch (installMethod) {
+    case "render":
+      return {
+        placeHtml: "on your service's <strong>Environment</strong> tab on Render",
+        applyHtml: "Save the change.",
+      }
+    case "railway":
+      return {
+        placeHtml: "on your service's <strong>Variables</strong> tab on Railway",
+        applyHtml: "Apply the staged change.",
+        listNote: "Railway doesn't show a sealed variable, so enter its whole list again.",
+      }
+    case "aws":
+      return {
+        placeHtml:
+          "in your GitHub repository's Actions secrets, or in <code>~/.config/vault-cortex/.env</code> if you deploy from your computer",
+        applyHtml: `Deploy the change:
+    <ul class="plain">
+      <li>From GitHub: run the <strong>Force Deploy</strong> workflow.</li>
+      <li>From your computer: run <code>npm run lightsail:up</code>.</li>
+    </ul>`,
+        listNote: "GitHub doesn't show a saved secret, so enter its whole list again.",
+        tokenNoteHtml: `<code>MCP_AUTH_TOKEN</code> is kept in more places than that. Follow <a href="${ROTATE_TOKEN_GUIDE_URL}">Rotating <code>MCP_AUTH_TOKEN</code></a> to change it.`,
+      }
+    case "cli":
+      return {
+        placeHtml: "in the <code>.env</code> file that <code>init</code> made",
+        applyHtml:
+          "In the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest restart</code>.",
+      }
+    case "compose":
+      return {
+        placeHtml: "in the <code>.env</code> file next to your <code>docker-compose.yml</code>",
+        applyHtml: "In that folder, run <code>docker compose up -d</code>.",
+      }
+    case undefined:
+      return {
+        placeHtml: "in the place where you keep <code>MCP_AUTH_TOKEN</code>",
+        applyHtml: `Apply the change:
+    <ul class="plain">
       <li>Docker Compose: run <code>docker compose up -d</code>.</li>
       <li>The CLI: run <code>npx vault-cortex@latest restart</code>.</li>
       <li><code>docker run</code>: remove the container and run your command again.</li>
-    </ul>`
+    </ul>`,
+      }
+  }
+}
 
 /** What to do about a lost device or an unknown app, with the cases where signing
  *  apps out is not enough. */
-const LOST_DEVICE_HELP = `<details>
+const renderLostDeviceHelp = ({
+  placeHtml,
+  applyHtml,
+  tokenNoteHtml,
+}: SettingSteps): string => `<details>
   <summary>Lost a device? Unknown app?</summary>
   <ul class="plain">
     <li>Sign out its apps here. If you can't tell which they are, sign out every app that could be on it.</li>
@@ -221,8 +280,12 @@ const LOST_DEVICE_HELP = `<details>
     <li>If you don't know an app, sign it out, and change the token or secret it was approved with.</li>
   </ul>
   <details>
-    <summary>How to apply a changed setting</summary>
-    ${APPLY_CHANGE_STEPS}
+    <summary>How to change a setting</summary>
+    <ol>
+      <li>Change it ${placeHtml}.</li>
+      <li>${applyHtml}</li>
+    </ol>
+    ${tokenNoteHtml ? `<p>${tokenNoteHtml}</p>` : ""}
   </details>
 </details>`
 
@@ -270,6 +333,7 @@ export const renderNewSecretPage = ({
   secret,
   mcpUrl,
   memberNames,
+  installMethod,
 }: {
   pageId: string
   name: string
@@ -278,7 +342,9 @@ export const renderNewSecretPage = ({
   mcpUrl: URL
   /** The names MEMBER_SECRETS had when the server started. */
   memberNames: ReadonlyArray<string>
+  installMethod: InstallMethod | undefined
 }): string => {
+  const { placeHtml, applyHtml, listNote } = findSettingSteps(installMethod)
   const otherEntries =
     memberNames.length > 0
       ? `Keep the entries already there (${escapeHtml(formatNames(memberNames))}, and any you haven't applied yet), with a comma between entries. Leaving one out signs that person out.`
@@ -286,13 +352,11 @@ export const renderNewSecretPage = ({
   return renderShell(`<h1>Secret for ${escapeHtml(name)}</h1>
 <p>You see it only now, because the server doesn't save it. If you lose it, make another.</p>
 <ol>
-  <li>Add this to <code>MEMBER_SECRETS</code>, in the place where you keep <code>MCP_AUTH_TOKEN</code>.
+  <li>Add this to <code>MEMBER_SECRETS</code> ${placeHtml}.
     ${renderCopyField({ value: `${name}:${secret}`, label: "the entry" })}
-    <p class="hint">${otherEntries}</p>
+    <p class="hint">${[otherEntries, listNote].filter(Boolean).join(" ")}</p>
   </li>
-  <li>Apply the change:
-    ${APPLY_CHANGE_STEPS}
-  </li>
+  <li>${applyHtml}</li>
   <li>Connect the new app: add this address, and paste this secret when the app asks for approval. For another person, send them the address and the secret.
     <span class="label field-label">Address</span>
     ${renderCopyField({ value: mcpUrl.href, label: "the address" })}
@@ -314,6 +378,7 @@ type AddMemberParams = {
   canAddMembers: boolean
   /** Whether to say that only the server's own computer can open its address. */
   showLocalAddressNote: boolean
+  installMethod: InstallMethod | undefined
 }
 
 const renderAddMember = ({
@@ -321,6 +386,7 @@ const renderAddMember = ({
   memberNames,
   canAddMembers,
   showLocalAddressNote,
+  installMethod,
 }: AddMemberParams): string => {
   const heading = `<h2 id="add">Add a person or device</h2>`
 
@@ -335,10 +401,15 @@ const renderAddMember = ({
   const localAddressNote = showLocalAddressNote
     ? `<p>This server's address works only on its own computer. To connect another device, give the server an <code>https</code> address first.</p>`
     : ""
+  const cliNote =
+    installMethod === "cli"
+      ? `<p class="muted">You can also use the CLI: in the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest member add alex-laptop</code>. It saves the entry, restarts the server and shows the secret.</p>`
+      : ""
   return `${heading}
 <p>Each gets a secret to approve their own apps with, in place of your MCP token. They get full access to the vault.</p>
 ${localAddressNote}
 ${listedNames}
+${cliNote}
 <form method="POST" action="${SIGN_INS_PAGE_PATH}">
   ${renderPageIdField(pageId)}
   <label class="label" for="name">Name</label>
@@ -374,7 +445,7 @@ export const renderSignInsPage = ({
   return renderShell(`<h1>${TITLE}</h1>
 ${renderMessage(message)}
 <p><a href="#add">Add a person or device</a></p>
-${LOST_DEVICE_HELP}
+${renderLostDeviceHelp(findSettingSteps(addMemberParams.installMethod))}
 ${renderSignIns(signIns, pageId)}
 ${renderAddMember({ pageId, ...addMemberParams })}
 <script>${LOCAL_TIMES_SCRIPT}${PRESSED_BUTTON_SCRIPT}</script>`)

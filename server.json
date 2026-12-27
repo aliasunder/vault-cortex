@@ -218,6 +218,11 @@
           "default": "true"
         },
         {
+          "name": "SIGN_INS_PAGE_ENABLED",
+          "description": "Serve the page at /oauth/sign-ins, which opens with MCP_AUTH_TOKEN, lists the signed-in apps, signs them out and makes MEMBER_SECRETS entries. Set to false to turn it off.",
+          "default": "true"
+        },
+        {
           "name": "TZ",
           "description": "IANA timezone for timestamps and daily note resolution.",
           "default": "UTC"

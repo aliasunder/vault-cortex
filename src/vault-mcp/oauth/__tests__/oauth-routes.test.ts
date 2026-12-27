@@ -114,6 +114,7 @@ describe("OAuth consent token submission", () => {
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
       cimdEnabled: true,
+      signInsPageEnabled: true,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -326,6 +327,7 @@ describe("OAuth member secret submission", () => {
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
       cimdEnabled: true,
+      signInsPageEnabled: true,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -483,6 +485,7 @@ describe("OAuth consent body validation", () => {
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
       cimdEnabled: true,
+      signInsPageEnabled: true,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -609,6 +612,7 @@ describe("OAuth consent audit logging", () => {
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
       cimdEnabled: true,
+      signInsPageEnabled: true,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -840,6 +844,7 @@ describe("OAuth endpoint rate limiting", () => {
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
       cimdEnabled: true,
+      signInsPageEnabled: true,
       // These tests simulate distinct clients through the Forwarded header,
       // which only works when the deployment trusts it.
       resolveClientIp: createClientIpResolver({
@@ -1177,6 +1182,7 @@ describe("OAuth rate limiting when the Forwarded header is not trusted (default)
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
       cimdEnabled: true,
+      signInsPageEnabled: true,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -1296,6 +1302,7 @@ describe("OAuth registration body cap", () => {
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
       cimdEnabled: true,
+      signInsPageEnabled: true,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -1394,6 +1401,7 @@ describe("OAuth protected resource metadata", () => {
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
       cimdEnabled: true,
+      signInsPageEnabled: true,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -1551,6 +1559,7 @@ describe("OAuth refresh over HTTP", () => {
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
       cimdEnabled: true,
+      signInsPageEnabled: true,
       resolveClientIp,
       logger,
     })

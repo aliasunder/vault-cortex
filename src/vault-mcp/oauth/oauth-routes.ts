@@ -4,6 +4,7 @@ import cors from "cors"
 import express, { Router } from "express"
 import type { NextFunction, Request, RequestHandler, Response } from "express"
 import { ipKeyGenerator, rateLimit } from "express-rate-limit"
+import type { InstallMethod } from "../config.js"
 import type { ClientIpResolver } from "../http/client-ip.js"
 import { allowMethods } from "../http/middleware/allow-methods.js"
 import { forbidCaching } from "../http/middleware/forbid-caching.js"
@@ -27,6 +28,8 @@ type OAuthRoutesOptions = {
    *  keep working whether this is true or false, because /token and /revoke
    *  never read it. */
   cimdEnabled: boolean
+  signInsPageEnabled: boolean
+  installMethod?: InstallMethod | undefined
   resolveClientIp: ClientIpResolver
   logger: Logger
 }
@@ -63,6 +66,8 @@ export const createOAuthRoutes = ({
   oauthProvider,
   serviceDocumentationUrl,
   cimdEnabled,
+  signInsPageEnabled,
+  installMethod,
   resolveClientIp,
   logger,
 }: OAuthRoutesOptions): Router => {
@@ -263,8 +268,11 @@ export const createOAuthRoutes = ({
     }),
   )
 
+  if (!signInsPageEnabled) return router
+
   const signInsPage = createSignInsPageHandlers({
     serverUrl,
+    installMethod,
     oauthProvider,
     resolveClientIp,
     logger: routeLogger,

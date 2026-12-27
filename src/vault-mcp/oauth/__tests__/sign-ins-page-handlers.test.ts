@@ -3,6 +3,7 @@ import { request } from "node:http"
 import { text } from "node:stream/consumers"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { recordingLogger, type LogCall } from "../../../__tests__/helpers/recording-logger.js"
+import type { InstallMethod } from "../../config.js"
 import { startOAuthServer } from "./helpers/oauth-test-server.js"
 
 // Built on the documented local-dev placeholder (.gitleaks.toml allowlist).
@@ -94,6 +95,36 @@ describe("opening the sign-ins page", () => {
     expect(
       ["Laptop App", "Phone App", "alex", "page_id"].filter((text) => html.includes(text)),
     ).toEqual([])
+  })
+
+  it("shows a visitor the same token field on every kind of install", async () => {
+    const readTokenForm = async (installMethod?: InstallMethod): Promise<string> => {
+      const server = await startOAuthServer({ installMethod })
+      const response = await server.send({ path: PAGE_PATH })
+      return response.text()
+    }
+    const tokenForm = await readTokenForm()
+    expect(tokenForm).toContain('name="token"')
+
+    const installMethods = ["render", "railway", "aws", "cli", "compose"] as const
+    const tokenForms = await Promise.all(installMethods.map(readTokenForm))
+
+    expect(tokenForms).toEqual(installMethods.map(() => tokenForm))
+  })
+
+  it("answers 404 when the page is turned off, and apps still sign in", async () => {
+    const server = await startOAuthServer({ authToken: LONG_TOKEN, signInsPageEnabled: false })
+
+    const answers = [
+      await server.send({ path: PAGE_PATH }),
+      await server.send({ path: PAGE_PATH, form: { token: LONG_TOKEN } }),
+      await server.send({ path: PAGE_PATH, form: { page_id: "page-1", action: "show_list" } }),
+    ]
+
+    expect(answers.map(({ status }) => status)).toEqual([404, 404, 404])
+    const client = await server.registerClient(undefined, "Laptop App")
+    const grant = await server.obtainRefreshGrant(client)
+    expect(grant.refresh_token).toMatch(/./)
   })
 
   it("opens with MCP_AUTH_TOKEN and lists the signed-in apps", async () => {

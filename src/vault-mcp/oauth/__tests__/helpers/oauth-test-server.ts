@@ -14,7 +14,7 @@ import { OAuthClientInformationFullSchema, OAuthTokensSchema } from "@modelconte
 import { createClientIpResolver } from "../../../http/client-ip.js"
 import { createErrorHandler } from "../../../http/middleware/error-handler.js"
 import { logger } from "../../../../logger.js"
-import type { MemberSecret } from "../../../config.js"
+import type { InstallMethod, MemberSecret } from "../../../config.js"
 import { createOAuthProvider } from "../../oauth-provider.js"
 import { createOAuthRoutes } from "../../oauth-routes.js"
 import { fetchPublicJson } from "../../utils/fetch-public-json.js"
@@ -129,12 +129,16 @@ export const startOAuthServer = async ({
   serverUrl = LOCAL_SERVER_URL,
   memberSecrets = [],
   cimdEnabled = true,
+  signInsPageEnabled = true,
+  installMethod,
   dbPath: existingDbPath,
 }: {
   authToken?: string
   serverUrl?: URL
   memberSecrets?: ReadonlyArray<MemberSecret>
   cimdEnabled?: boolean
+  signInsPageEnabled?: boolean
+  installMethod?: InstallMethod | undefined
   /** The database of a server started earlier in the test, to start again on
    *  what it stored. */
   dbPath?: string
@@ -161,6 +165,8 @@ export const startOAuthServer = async ({
       }),
       serviceDocumentationUrl: "https://example.com",
       cimdEnabled,
+      signInsPageEnabled,
+      installMethod,
       resolveClientIp,
       logger,
     }),
