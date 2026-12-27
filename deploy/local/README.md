@@ -562,25 +562,29 @@ If the Periodic Notes plugin makes your daily notes too, the server doesn't take
 their folder and format from it. Set `DAILY_NOTES_FOLDER` (`Journal`,
 `Planner/Daily`, or `/` for the vault root), `DAILY_NOTES_FORMAT` (Obsidian's date
 format tokens, such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in `.env`; a
-set value wins over `daily-notes.json`.
+set value wins over `daily-notes.json`. The template of a new daily note still
+comes from Obsidian's Daily notes options.
 
 ### Weekly, monthly, quarterly and yearly notes
 
 `vault_get_daily_note` also finds these notes, by the folder, format and template
-you set for each period in the Periodic Notes plugin. A note the agent starts
-from a period's template is filled in as that plugin does it, `{{date+4d}}` and
-`{{monday:YYYY-MM-DD}}` included.
+of each period you turn on in the Periodic Notes plugin; a change there applies
+on the next call. A note the agent starts from a period's template is filled in
+as Periodic Notes does it, `{{date+4d}}` and `{{monday:YYYY-MM-DD}}` included.
 
-In some years, 2027 and 2028 among them, a week has another number in the US than
-in most of Europe. Obsidian counts the way your computer's language and region
-do, which the server can't see, so it gives the agent both weeks and the agent
-asks you. To settle it for good:
+A week can have one number in the US and another in most of Europe, as it does
+from December 28, 2026 to the end of 2028. Obsidian counts the way your
+computer's language and region do, which the server can't see. When the vault
+doesn't settle it, the server gives the agent both weeks, and the agent asks you.
+Either of these settles it for good:
 
-- **ISO weeks** (they start on Monday, as in most of Europe) — in Periodic Notes,
-  write the weekly format with `GGGG` and `WW`: `GGGG-[W]WW` instead of the
-  default `gggg-[W]ww`. Your notes keep their names.
-- **Any other way of counting** — in the Calendar plugin, choose your language
-  and region under **Override locale**.
+- **With the Calendar plugin** — choose your language and region under **Override
+  locale**. The server reads that setting, so if you already chose one there is
+  nothing to do.
+- **With ISO weeks** (they start on Monday, as in most of Europe) — in Periodic
+  Notes, write the weekly format with `GGGG` and `WW`: `GGGG-[W]WW` instead of the
+  default `gggg-[W]ww`. Your notes keep their names, because your Obsidian already
+  counts this way.
 
 ### Names and week numbers in other languages
 
