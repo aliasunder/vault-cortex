@@ -56,6 +56,20 @@ describe("parseTagRename", () => {
     expect(parseTagRename({ from: "a//b", to: "c" })).toEqual({ from: "a//b", to: "c" })
   })
 
+  it("takes names of 200 characters, and refuses a longer one without repeating it", () => {
+    const longestName = "a".repeat(200)
+    const tooLongName = "a".repeat(201)
+
+    expect(parseTagRename({ from: longestName, to: "b" }).from).toBe(longestName)
+    expect(parseTagRename({ from: "b", to: longestName }).to).toBe(longestName)
+    expect(() => parseTagRename({ from: tooLongName, to: "b" })).toThrow(
+      new Error("invalid tag name: it is longer than 200 characters"),
+    )
+    expect(() => parseTagRename({ from: "b", to: tooLongName })).toThrow(
+      new Error("invalid new tag name: it is longer than 200 characters"),
+    )
+  })
+
   it("refuses to move a tag inside itself, in any letter case", () => {
     expect(() => parseTagRename({ from: "project", to: "Project/child" })).toThrow(
       new Error('cannot move tag "project" inside itself: "Project/child"'),

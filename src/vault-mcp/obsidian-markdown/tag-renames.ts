@@ -17,6 +17,11 @@ import { extractTagName, findTagsKey, foldTag, isObsidianTagName } from "./tags.
 /** A tag's old and new names, both without the `#`. */
 export type TagRename = Readonly<{ from: string; to: string }>
 
+/** The most characters a rename takes in either name. The new name is written once
+ *  for each occurrence, so without a limit one call could make a note of any
+ *  size. No tag someone types comes near it. */
+const MAX_TAG_NAME_LENGTH = 200
+
 const removeLeadingHash = (text: string): string => {
   return text.startsWith("#") ? text.slice(1) : text
 }
@@ -34,6 +39,15 @@ export const isSameOrNestedTag = (params: { tag: string; parentTag: string }): b
 export const parseTagRename = (names: { from: string; to: string }): TagRename => {
   const from = removeLeadingHash(names.from)
   const to = removeLeadingHash(names.to)
+
+  // The message leaves the name out, because it can be megabytes long
+  if (from.length > MAX_TAG_NAME_LENGTH) {
+    throw new Error(`invalid tag name: it is longer than ${MAX_TAG_NAME_LENGTH} characters`)
+  }
+
+  if (to.length > MAX_TAG_NAME_LENGTH) {
+    throw new Error(`invalid new tag name: it is longer than ${MAX_TAG_NAME_LENGTH} characters`)
+  }
 
   if (!isObsidianTagName(from)) {
     throw new Error(

@@ -73,8 +73,8 @@ type NoteFailure = { status: "failed"; path: string; reason: string }
 /** A note's new text, and the text it was worked out from. */
 type NoteChange = { path: string; sourceText: string; newText: string; occurrences: number }
 
-/** What a rename needs from one note. `change` is there when the note has the old
- *  tag. */
+/** What a rename needs from one note: the tags it has among those looked for, and
+ *  its change when it has the old tag. */
 type NoteReading =
   { status: "read"; tags: ReadonlyArray<string>; change: NoteChange | undefined } | NoteFailure
 
@@ -89,11 +89,12 @@ const createTagMentionTests = (searchedTags: ReadonlyArray<string>): TagMentionT
   // from its text could then fold differently, and its note would be skipped with
   // the old tag in it. foldLinkText gives `Σ` one form.
   const foldedTags = searchedTags.map(links.foldLinkText)
-  // Matches `#` and a searched name, unless a letter, a digit, `_` or `-` goes on
-  // with the name: `#projects` is another tag than `#project`. Every character
-  // that can end a tag, and the `/` before a nested part, lets it match.
+  // Matches `#` and a searched name, unless a letter, a digit or `-` goes on with
+  // the name: `#projects` is another tag than `#project`. Every character that
+  // can end a tag, and the `/` before a nested part, lets it match. So does `_`,
+  // because it can close emphasis around the tag (`_#project_`).
   const tagsInBody = foldedTags.map((foldedTag) => {
-    return new RegExp(`#${RegExp.escape(foldedTag)}(?![\\p{Ll}\\p{Lo}\\p{Nd}_-])`, "u")
+    return new RegExp(`#${RegExp.escape(foldedTag)}(?![\\p{Ll}\\p{Lo}\\p{Nd}-])`, "u")
   })
   return {
     // YAML can write a letter of a name as an escape (`"\u0061"`)
@@ -114,6 +115,8 @@ type RenameContext = {
   vaultPath: string
   rename: TagRename
   merge: boolean
+  /** The tags the rename looks for, each with the tags nested under it. */
+  searchedTags: ReadonlyArray<string>
   mentionTests: TagMentionTests
   bodyTagParser: Pick<BodyTagParser, "parse">
 }
@@ -186,7 +189,7 @@ const workOutNote = async (
   logger: Logger,
 ): Promise<NoteReading> => {
   const { path, noteText, context } = params
-  const { rename, mentionTests, bodyTagParser } = context
+  const { rename, searchedTags, mentionTests, bodyTagParser } = context
   const { text: sourceText, isValidUtf8 } = noteText
   const { blockText, body } = splitPropertiesBlock(sourceText)
   const blockMayHoldTag = blockText !== null && mentionTests.blockMayHoldTag(blockText)
@@ -217,7 +220,10 @@ const workOutNote = async (
     }
   }
 
-  const tags = [...parseFrontmatterTags(properties), ...bodyTags.map(({ name }) => name)]
+  const noteTags = [...parseFrontmatterTags(properties), ...bodyTags.map(({ name }) => name)]
+  const tags = noteTags.filter((tag) => {
+    return searchedTags.some((searchedTag) => isSameOrNestedTag({ tag, parentTag: searchedTag }))
+  })
   return {
     status: "read",
     // Copies, because V8 keeps a name cut from the note's text as a reference to
@@ -504,8 +510,15 @@ const renameTag = async (
   const { from, to } = rename
   // With `merge`, it does not matter whether other notes use the new name, so
   // they are not read for it
-  const mentionTests = createTagMentionTests(merge ? [from] : [from, to])
-  const context: RenameContext = { vaultPath, rename, merge, mentionTests, bodyTagParser }
+  const searchedTags = merge ? [from] : [from, to]
+  const context: RenameContext = {
+    vaultPath,
+    rename,
+    merge,
+    searchedTags,
+    mentionTests: createTagMentionTests(searchedTags),
+    bodyTagParser,
+  }
   const plan = await planRename(context, logger)
   const { tagsInUse } = plan
 

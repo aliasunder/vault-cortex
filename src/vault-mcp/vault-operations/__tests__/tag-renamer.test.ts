@@ -1,9 +1,14 @@
 import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, join, relative } from "node:path"
+import * as fc from "fast-check"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import type { Logger } from "../../../logger.js"
+import { applyTextEdits } from "../../../utils/apply-text-edits.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
+import { fixedRuns } from "../../obsidian-markdown/__tests__/helpers/property-test-settings.js"
+import { locateBodyTags } from "../../obsidian-markdown/body-tags.js"
+import { isSameOrNestedTag } from "../../obsidian-markdown/tag-renames.js"
 import { inProcessBodyTagParser } from "../../search/__tests__/body-tag-test-helpers.js"
 import { tagRenamer } from "../tag-renamer.js"
 import { atomicWriteFile, vaultFs } from "../vault-filesystem.js"
@@ -291,6 +296,49 @@ describe("renameTag", () => {
     })
   })
 
+  it.each([
+    { before: "_#project_ and __#project__", after: "_#work_ and __#work__" },
+    { before: "*#project* and ~~#project~~", after: "*#work* and ~~#work~~" },
+    { before: "==_#Project_== (#project)", after: "==_#work_== (#project)" },
+  ])("renames a tag with formatting marks around it: $before", async ({ before, after }) => {
+    const vaultPath = await createVault({ "a.md": `${before}\n` })
+
+    await renameTag({ vaultPath })
+
+    expect(await readVault(vaultPath)).toEqual({ "a.md": `${after}\n` })
+  })
+
+  // A note is parsed only when a search of its text finds the name. A tag that the
+  // search missed would keep its old name while the call reports success.
+  it("renames every tag the parser finds, whatever text is around it", async () => {
+    const textPieces = [
+      ...["#project", "#Project/a", "#projects", "#project-x", "#project_"],
+      ...["_", "__", "*", "~~", "==", "`", "%%", "[", "]", "- ", "> ", "\n", " ", "x", "1", "-"],
+    ]
+    const bodies = await fc.sample(
+      fc.array(fc.constantFrom(...textPieces), { minLength: 2, maxLength: 8 }),
+      fixedRuns(1_500),
+    )
+    const files = Object.fromEntries(
+      bodies.map((pieces, index) => [`${index}.md`, `text ${pieces.join("")}`]),
+    )
+    const vaultPath = await createVault(files)
+
+    const { occurrences } = await renameTag({ vaultPath })
+
+    const expectedFiles = Object.fromEntries(
+      Object.entries(files).map(([path, body]) => {
+        const edits = locateBodyTags(body)
+          .filter(({ name }) => isSameOrNestedTag({ tag: name, parentTag: "project" }))
+          .map(({ start }) => ({ start, end: start + "project".length, replacement: "work" }))
+        return [path, applyTextEdits(body, edits)]
+      }),
+    )
+    expect(await readVault(vaultPath)).toEqual(expectedFiles)
+    // A run whose notes held no such tags would check nothing
+    expect(occurrences).toBeGreaterThan(300)
+  })
+
   it("parses no body that only has a longer tag starting with the name", async () => {
     const vaultPath = await createVault({ "a.md": "#project\n", "b.md": "#projects #project-x\n" })
     const parse = vi.fn(inProcessBodyTagParser.parse)
@@ -338,6 +386,18 @@ describe("renameTag", () => {
           `new tag name "work" is already in use, and a merge cannot be undone; nothing was written. Tags in use: ${usedTags.slice(0, 10).join(", ")}, and 2 more`,
         ),
       )
+    })
+
+    it("is found when formatting marks are around it", async () => {
+      const files = { "a.md": "#project\n", "b.md": "Some _#work_ here\n" }
+      const vaultPath = await createVault(files)
+
+      await expect(renameTag({ vaultPath })).rejects.toThrow(
+        new Error(
+          'new tag name "work" is already in use, and a merge cannot be undone; nothing was written. Tags in use: #work',
+        ),
+      )
+      expect(await readVault(vaultPath)).toEqual(files)
     })
 
     it("is listed by a dry run", async () => {
