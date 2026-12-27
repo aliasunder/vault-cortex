@@ -2139,7 +2139,7 @@ describe.each([
         status: response.statusCode,
         location: response.headers.location,
         cacheControl: response.headers["cache-control"],
-      }).toEqual({ status: 303, location: "/setup", cacheControl: "no-store" })
+      }).toEqual({ status: 303, location: "/setup", cacheControl: "no-store, no-transform" })
     })
 
     it("opens that page in a browser that sends the form again", async () => {
@@ -2156,7 +2156,7 @@ describe.each([
       const response = await fetch(`http://127.0.0.1:${port}/setup`)
 
       expect(response.status).toBe(200)
-      expect(response.headers.get("cache-control")).toBe("no-store")
+      expect(response.headers.get("cache-control")).toBe("no-store, no-transform")
     })
 
     it("does not redirect a browser GET on the root once configured — that behavior belongs to setup mode only", async () => {

@@ -250,7 +250,7 @@ describe("/authorize refusals in a browser", () => {
     }).toEqual({
       status: 400,
       contentType: "text/html; charset=utf-8",
-      cacheControl: "no-store",
+      cacheControl: "no-store, no-transform",
       location: null,
       page: renderRefusedRequestPage(reason),
     })
@@ -602,7 +602,7 @@ describe("/authorize for an app with a metadata document", () => {
       }).toEqual({
         status: httpStatus,
         contentType: "text/html; charset=utf-8",
-        cacheControl: "no-store",
+        cacheControl: "no-store, no-transform",
         location: null,
         page,
       })

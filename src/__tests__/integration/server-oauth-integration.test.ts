@@ -461,7 +461,11 @@ describe("JSON parser placement", () => {
       status: response.status,
       cacheControl: response.headers.get("cache-control"),
       body: await response.text(),
-    }).toEqual({ status: 400, cacheControl: "no-store", body: "Invalid form submission." })
+    }).toEqual({
+      status: 400,
+      cacheControl: "no-store, no-transform",
+      body: "Invalid form submission.",
+    })
     await server.cleanup()
     expect(server.stderr()).not.toContain('"message":"unhandled_error"')
   })
@@ -500,7 +504,7 @@ describe("consent page response headers", () => {
         status: 200,
         heading: "Authorize access",
         headers: EXPECTED_SECURITY_HEADERS,
-        cacheControl: "no-store",
+        cacheControl: "no-store, no-transform",
       })
     },
   )
@@ -571,7 +575,7 @@ describe("consent page response headers", () => {
       body: await response.json(),
     }).toEqual({
       status: 413,
-      cacheControl: "no-store",
+      cacheControl: "no-store, no-transform",
       body: { error: "request body too large" },
     })
   })
@@ -647,7 +651,7 @@ describe("authorization errors answered directly", () => {
       }).toEqual({
         status: 400,
         location: null,
-        cacheControl: "no-store",
+        cacheControl: "no-store, no-transform",
         body,
       })
       expect(readSecurityHeaders(response)).toEqual(EXPECTED_SECURITY_HEADERS)
@@ -703,7 +707,7 @@ describe("authorization errors answered directly", () => {
       status: 400,
       contentType: "text/html; charset=utf-8",
       location: null,
-      cacheControl: "no-store",
+      cacheControl: "no-store, no-transform",
       firstSentence: "The server doesn't have this app's registration.",
     })
     expect(readSecurityHeaders(response)).toEqual(EXPECTED_SECURITY_HEADERS)
@@ -1489,7 +1493,7 @@ describe("the sign-ins page", () => {
       ].map((answer) => ({
         ...answer,
         headers: EXPECTED_OWNER_PAGE_HEADERS,
-        cacheControl: "no-store",
+        cacheControl: "no-store, no-transform",
       })),
     )
   })

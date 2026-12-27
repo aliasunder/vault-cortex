@@ -7,7 +7,7 @@ import { ipKeyGenerator, rateLimit } from "express-rate-limit"
 import type { InstallMethod } from "../config.js"
 import type { ClientIpResolver } from "../http/client-ip.js"
 import { allowMethods } from "../http/middleware/allow-methods.js"
-import { forbidCaching } from "../http/middleware/forbid-caching.js"
+import { forbidCachingAndRewriting } from "../http/middleware/forbid-caching-and-rewriting.js"
 import { ownerPageHeaders } from "../http/middleware/security-headers.js"
 import { isOtherSiteRequest } from "../http/utils/is-other-site-request.js"
 import { createAuthorizeHandler } from "./authorize-handler.js"
@@ -193,7 +193,7 @@ export const createOAuthRoutes = ({
 
     // Every answer of a sign-in path can hold an authorization code, a token,
     // a client secret or a consent request's ID, so none is cached.
-    endpoint.use(forbidCaching)
+    endpoint.use(forbidCachingAndRewriting)
 
     // Ahead of allowMethods and the limiters, so a page can read their refusals
     // too. cors() also answers a preflight OPTIONS, which allowMethods would
@@ -264,7 +264,7 @@ export const createOAuthRoutes = ({
   //   no parsing.
   // - Another site's page never posts this form, so its request is refused
   //   before it counts toward the limit.
-  router.use("/oauth/decide", forbidCaching)
+  router.use("/oauth/decide", forbidCachingAndRewriting)
   router.post(
     "/oauth/decide",
     refuseOtherSitePages,
@@ -299,7 +299,7 @@ export const createOAuthRoutes = ({
       message: signInsPage.tooManyWrongTokensPage,
     })
 
-    router.use(SIGN_INS_PAGE_PATH, forbidCaching, ownerPageHeaders)
+    router.use(SIGN_INS_PAGE_PATH, forbidCachingAndRewriting, ownerPageHeaders)
     // Not limited, so the token field always loads.
     router.get(SIGN_INS_PAGE_PATH, signInsPage.showTokenForm)
     router.post(
