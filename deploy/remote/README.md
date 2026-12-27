@@ -791,7 +791,14 @@ and `mirror-remote` (see [Configuration](#configuration)), even with
 `READONLY_MODE=false`. Nothing uploads in those modes, so Obsidian Sync could
 overwrite an agent's edits and keep no copy of them.
 
-Need finer control? `DISABLED_TOOLS` hides exactly the tools you name,
+**Want one agent to only read while others write?** Set up a second install of
+the same vault, as [Run more than one vault](#run-more-than-one-vault)
+describes, with its own volumes, the same `VAULT_NAME`, and
+`READONLY_MODE=true` in its `.env`. If `init` asks what the install should do,
+choose **Give this install its own name**. Connect that agent to the second
+install only.
+
+**Need finer control?** `DISABLED_TOOLS` hides exactly the tools you name,
 comma-separated — e.g. `DISABLED_TOOLS=vault_delete_note,vault_move_note`
 keeps writes on but removes deleting and moving notes. Names match the Tool
 column in the [README tools table](https://github.com/aliasunder/vault-cortex#tools).
@@ -948,6 +955,11 @@ sign-in pages are public. These optional measures add defense-in-depth:
   your laptop, verify SSH works through the Tailscale hostname, then close
   port 22 in your firewall.
 
+- **Give each device its own secret** — you can then sign out one lost device
+  and keep the others signed in (see **Want to be able to sign out one lost
+  device?** under
+  [Sharing a vault with several people](#sharing-a-vault-with-several-people)).
+
 - **Add a second auth layer** — the reference [AWS deployment](../../DEPLOY.md)
   validates tokens once at the network edge (API Gateway + Lambda authorizer)
   and again at the server. The principle applies anywhere: an auth-aware
@@ -1065,15 +1077,20 @@ address must be an [`https` address](#https-access) for them to sign in. They
 connect as [Connect your MCP client](#connect-your-mcp-client) says and paste
 the secret on the consent page.
 
+**Want to be able to sign out one lost device?** Give each of your own devices
+an entry too, such as `alex-laptop`, and sign in there with its secret. Removing
+the entry signs out only that device. The connectors in claude.ai, Claude Desktop
+and Claude Mobile share one sign-in, so they sign out together.
+
 What the names do and don't do:
 
 - Every person has full access to the vault.
 - Each person connects from their own AI account. Two people on one account
   share one sign-in under the name of whoever approved it last, so removing the
   other person leaves it signed in.
-- With `AUTHOR_PROPERTY=author`, a note a person's agent creates records their
-  name. Give yourself an entry too and sign your own clients in again with its
-  secret, so your notes get yours.
+- With `AUTHOR_PROPERTY=author`, a note a person's agent creates records the name
+  of the entry they signed in with. To get a name on your own notes too, give
+  yourself an entry and sign your own clients in again with its secret.
 
 ## Troubleshooting
 

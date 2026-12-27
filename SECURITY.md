@@ -1,5 +1,30 @@
 # Security Policy
 
+## Reporting a Vulnerability
+
+If you discover a security issue, please report it through
+[GitHub's private vulnerability reporting](https://github.com/aliasunder/vault-cortex/security/advisories/new)
+rather than opening a public issue.
+
+Please include:
+
+- A description of the vulnerability
+- Steps to reproduce or a proof of concept
+- The potential impact
+
+You should receive an acknowledgment within **48 hours**. I'll work with you to
+understand the issue and coordinate a fix before any public disclosure.
+
+## Supported Versions
+
+Only the latest release is actively maintained. If you're using an older
+version, please upgrade before reporting.
+
+| Version | Supported |
+| ------- | --------- |
+| Latest  | Yes       |
+| Older   | No        |
+
 ## Scope
 
 Vault Cortex is a remote MCP server that exposes an Obsidian vault over HTTPS.
@@ -724,28 +749,3 @@ docker inspect --format='{{index .RepoDigests 0}}' ghcr.io/aliasunder/vault-cort
 # Compare the sha256:... with the digests.txt line for the same tag:
 # :v0.38.0 is the local target, :v0.38.0-remote the remote target
 ```
-
-## Reporting a Vulnerability
-
-If you discover a security issue, please report it through
-[GitHub's private vulnerability reporting](https://github.com/aliasunder/vault-cortex/security/advisories/new)
-rather than opening a public issue.
-
-Please include:
-
-- A description of the vulnerability
-- Steps to reproduce or a proof of concept
-- The potential impact
-
-You should receive an acknowledgment within **48 hours**. I'll work with you to
-understand the issue and coordinate a fix before any public disclosure.
-
-## Supported Versions
-
-Only the latest release is actively maintained. If you're using an older
-version, please upgrade before reporting.
-
-| Version | Supported |
-| ------- | --------- |
-| Latest  | Yes       |
-| Older   | No        |
