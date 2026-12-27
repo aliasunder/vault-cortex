@@ -27,7 +27,7 @@ const TEXT_BLOCK_PATTERN =
 /** The text of each block, in the order of the page. */
 const readTextBlocks = (html: string): string[] => {
   return [...html.matchAll(TEXT_BLOCK_PATTERN)].map(([, , blockHtml = "", boxHtml = ""]) => {
-    return `${blockHtml}${boxHtml}`.replace(/<[^>]+>/g, "")
+    return `${blockHtml}${boxHtml}`.split(/<[^>]+>/).join("")
   })
 }
 
