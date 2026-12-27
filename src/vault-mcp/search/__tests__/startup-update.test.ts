@@ -23,6 +23,7 @@ import { unusedPdfExtractor } from "../../../__tests__/helpers/pdf-extractor.js"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import { logger } from "../../../logger.js"
 import type { PdfExtractor } from "../../vault-operations/pdf-extractor.js"
+import type { BodyTagParser } from "../body-tag-parser.js"
 import type { Embedder } from "../embedder.js"
 import { createSearchIndex, type SearchIndex } from "../search-index.js"
 import { inProcessBodyTagParser, withBodyTags } from "./body-tag-test-helpers.js"
@@ -77,21 +78,23 @@ const createVault = async (files: Record<string, string>) => {
 const startServer = async (
   params: { vaultPath: string; dbPath: string },
   options: {
-    embedder?: Embedder
+    embedder?: Embedder | "off"
     features?: Features
+    bodyTagParser?: BodyTagParser
     pdfExtractor?: PdfExtractor
   } = {},
 ) => {
+  const { embedder = createCountingEmbedder().embedder } = options
   const index = createSearchIndex(
     params.dbPath,
-    options.embedder ?? createCountingEmbedder().embedder,
+    embedder === "off" ? undefined : embedder,
     undefined,
     options.features ?? ALL_FEATURES,
   )
   const update = await index.updateFromVault(
     {
       vaultPath: params.vaultPath,
-      bodyTagParser: inProcessBodyTagParser,
+      bodyTagParser: options.bodyTagParser ?? inProcessBodyTagParser,
       pdfExtractor: options.pdfExtractor ?? unusedPdfExtractor,
       maxFileBytes: 1_000_000,
     },
@@ -112,6 +115,13 @@ const startAndFinish = async (
   const started = await startServer(params, options)
   await started.finishPasses()
   return started
+}
+
+const canvasLinkingTo = (noteName: string): string => {
+  return JSON.stringify({
+    nodes: [{ id: "card", type: "text", text: `[[${noteName}]]`, x: 0, y: 0, width: 1, height: 1 }],
+    edges: [],
+  })
 }
 
 const openDatabase = (dbPath: string): Database.Database => {
@@ -136,6 +146,35 @@ const readPathsSinceLastCall = (vaultPath: string): string[] => {
     .map((path) => path.slice(vaultPath.length + 1))
   vi.mocked(readFile).mockClear()
   return paths
+}
+
+/** Gives the tables of a vault with a.txt ("keptamber") and b.txt ("oldopal") the shape of a release
+ *  before the names column, after b.txt was saved: b.txt has row 3 in file_content and row 2 in
+ *  file_content_fts. */
+const restoreUnpairedFileRows = (dbPath: string): void => {
+  const oldDatabase = new Database(dbPath)
+  oldDatabase.exec(`
+    DROP TABLE notes_fts;
+    CREATE VIRTUAL TABLE notes_fts USING fts5(path UNINDEXED, title, content, metadata);
+    DELETE FROM file_content_fts;
+    UPDATE file_content SET rowid = 3 WHERE path = 'b.txt';
+    UPDATE file_content SET rowid = 1 WHERE path = 'a.txt';
+    INSERT INTO file_content_fts (rowid, path, title, content)
+      VALUES (1, 'a.txt', 'a', 'keptamber'), (2, 'b.txt', 'b', 'oldopal');
+  `)
+  oldDatabase.close()
+}
+
+/** Gives the links table the shape of a release before the link_kind column. */
+const restoreOldLinksTable = (dbPath: string): void => {
+  const oldDatabase = new Database(dbPath)
+  oldDatabase.exec(`
+    DROP TABLE links;
+    CREATE TABLE links (
+      source TEXT NOT NULL, target TEXT NOT NULL, PRIMARY KEY (source, target)
+    );
+  `)
+  oldDatabase.close()
 }
 
 describe("a start on a stored index", () => {
@@ -203,6 +242,17 @@ describe("a start on a stored index", () => {
     expect(readAllRows(vault.dbPath)).toEqual(storedRows)
   })
 
+  const failReadsOf = async (failingPath: string): Promise<void> => {
+    const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+    vi.mocked(readFile).mockImplementation(async (path, options) => {
+      if (path === failingPath) throw new Error("controlled read failure")
+      return actualFs.readFile(path, options)
+    })
+    onTestFinished(() => {
+      vi.mocked(readFile).mockRestore()
+    })
+  }
+
   it("leaves no row for a changed note it cannot read, and points links at the next file of that name", async () => {
     const vault = await createVault({
       "B.md": "rootopal",
@@ -211,14 +261,7 @@ describe("a start on a stored index", () => {
     })
     await startAndFinish(vault)
     await vault.write("B.md", "rootjade")
-    const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
-    vi.mocked(readFile).mockImplementation(async (path, options) => {
-      if (path === join(vault.vaultPath, "B.md")) throw new Error("controlled read failure")
-      return actualFs.readFile(path, options)
-    })
-    onTestFinished(() => {
-      vi.mocked(readFile).mockRestore()
-    })
+    await failReadsOf(join(vault.vaultPath, "B.md"))
     const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
     onTestFinished(() => warnSpy.mockRestore())
 
@@ -229,9 +272,60 @@ describe("a start on a stored index", () => {
       error: "[Error]: controlled read failure",
     })
     expect(searchPaths(index, "rootopal OR rootjade")).toEqual([])
+    expect(
+      openDatabase(vault.dbPath)
+        .prepare("SELECT DISTINCT note_path FROM note_chunks ORDER BY note_path")
+        .pluck()
+        .all(),
+    ).toEqual(["Other/B.md", "linker.md"])
     expect(index.getBacklinks({ path: "Other/B.md" }, logger).map(({ path }) => path)).toEqual([
       "linker.md",
     ])
+  })
+
+  it("leaves no text or link of a changed canvas it cannot read", async () => {
+    const vault = await createVault({
+      "note.md": "keptamber",
+      "board.canvas": canvasLinkingTo("note"),
+    })
+    await startAndFinish(vault)
+    await vault.write("board.canvas", canvasLinkingTo("another note"))
+    await failReadsOf(join(vault.vaultPath, "board.canvas"))
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
+    onTestFinished(() => warnSpy.mockRestore())
+
+    await startServer(vault)
+
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped unreadable file", {
+      path: "board.canvas",
+      error: "[Error]: controlled read failure",
+    })
+    const database = openDatabase(vault.dbPath)
+    expect(database.prepare("SELECT path FROM file_content").all()).toEqual([])
+    expect(database.prepare("SELECT source FROM links").all()).toEqual([])
+    expect(database.prepare("SELECT path FROM non_md_files").all()).toEqual([
+      { path: "board.canvas" },
+    ])
+  })
+
+  it("counts a note it cannot read as skipped in its log line", async () => {
+    const vault = await createVault({ "kept.md": "keptamber", "broken.md": "brokenopal" })
+    await failReadsOf(join(vault.vaultPath, "broken.md"))
+    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
+    onTestFinished(() => infoSpy.mockRestore())
+
+    await startServer(vault)
+
+    expect(infoSpy).toHaveBeenCalledWith("updated index", {
+      notesRead: 1,
+      filesRead: 2,
+      filesKept: 0,
+      pathsRemoved: 0,
+      orphanNoteVectorsRemoved: 0,
+      orphanFileVectorsRemoved: 0,
+      orphanMemoryVectorsRemoved: 0,
+      skipped: 1,
+    })
   })
 
   it("gives complete rows before it returns when file tools or the memory folder is switched on", async () => {
@@ -283,19 +377,7 @@ describe("a start on a stored index", () => {
   it("finds a file once, by its current text, after an upgrade from a release that paired no file rows", async () => {
     const vault = await createVault({ "a.txt": "keptamber", "b.txt": "oldopal" })
     await startAndFinish(vault)
-    const oldDatabase = new Database(vault.dbPath)
-    // As that release leaves its tables after b.txt was saved: b.txt has row 3 in file_content and
-    // row 2 in file_content_fts
-    oldDatabase.exec(`
-      DROP TABLE notes_fts;
-      CREATE VIRTUAL TABLE notes_fts USING fts5(path UNINDEXED, title, content, metadata);
-      DELETE FROM file_content_fts;
-      UPDATE file_content SET rowid = 3 WHERE path = 'b.txt';
-      UPDATE file_content SET rowid = 1 WHERE path = 'a.txt';
-      INSERT INTO file_content_fts (rowid, path, title, content)
-        VALUES (1, 'a.txt', 'a', 'keptamber'), (2, 'b.txt', 'b', 'oldopal');
-    `)
-    oldDatabase.close()
+    restoreUnpairedFileRows(vault.dbPath)
     await vault.write("b.txt", "newjade")
 
     await startServer(vault)
@@ -303,6 +385,169 @@ describe("a start on a stored index", () => {
     const freshDbPath = join(vault.directory, "fresh.db")
     await startServer({ vaultPath: vault.vaultPath, dbPath: freshDbPath })
     expect(readForegroundRows(vault.dbPath)).toEqual(readForegroundRows(freshDbPath))
+  })
+
+  it.each([
+    {
+      label: "the file keyword table",
+      restoreOldTables: restoreUnpairedFileRows,
+      lastStatement: "DROP TABLE IF EXISTS file_content_fts",
+    },
+    {
+      label: "the note keyword table",
+      restoreOldTables: restoreUnpairedFileRows,
+      lastStatement: "DROP TABLE notes_fts",
+    },
+    {
+      label: "the links table",
+      restoreOldTables: restoreOldLinksTable,
+      lastStatement: "DROP TABLE links",
+    },
+  ])(
+    "gives complete rows after an upgrade that stopped once it had dropped $label",
+    async ({ restoreOldTables, lastStatement }) => {
+      const vault = await createVault({
+        "a.txt": "keptamber",
+        "b.txt": "oldopal",
+        "linker.md": "[[target]]",
+        "target.md": "keptjade",
+      })
+      await startAndFinish(vault)
+      restoreOldTables(vault.dbPath)
+      const realExec = Database.prototype.exec
+      const execSpy = vi.spyOn(Database.prototype, "exec").mockImplementation(function (
+        this: Database.Database,
+        source: string,
+      ) {
+        const database = realExec.call(this, source)
+
+        if (source === lastStatement) throw new Error("controlled stop")
+        return database
+      })
+      onTestFinished(() => execSpy.mockRestore())
+      expect(() => createSearchIndex(vault.dbPath, undefined, undefined, ALL_FEATURES)).toThrow(
+        new Error("controlled stop"),
+      )
+      execSpy.mockRestore()
+
+      await startServer(vault)
+
+      const freshDbPath = join(vault.directory, "fresh.db")
+      await startServer({ vaultPath: vault.vaultPath, dbPath: freshDbPath })
+      expect(readForegroundRows(vault.dbPath)).toEqual(readForegroundRows(freshDbPath))
+    },
+  )
+
+  it("removes what embeddings and the memory folder stored for files deleted while they were off", async () => {
+    const vault = await createVault({
+      "kept.md": "keptamber",
+      "gone.md": "goneamber",
+      "kept.txt": "keptopal",
+      "gone.txt": "goneopal",
+      "About Me/Me.md": "## Facts\n\n- **2026-01-05**: Prefers tea.\n",
+      "About Me/Gone.md": "## Facts\n\n- **2026-01-05**: Prefers rain.\n",
+    })
+    await startAndFinish(vault)
+    for (const path of ["gone.md", "gone.txt", "About Me/Gone.md"]) {
+      await rm(join(vault.vaultPath, path))
+    }
+    await startAndFinish(vault, {
+      embedder: "off",
+      features: { ...ALL_FEATURES, memoryDir: undefined },
+    })
+    const storedSources = () => {
+      return openDatabase(vault.dbPath)
+        .prepare(
+          `SELECT note_path FROM note_chunks UNION SELECT file_path FROM file_content_chunks
+           UNION SELECT file FROM memory_entries ORDER BY 1`,
+        )
+        .pluck()
+        .all()
+    }
+    expect(storedSources()).toEqual([
+      "About Me/Gone.md",
+      "About Me/Me.md",
+      "Gone",
+      "Me",
+      "gone.md",
+      "gone.txt",
+      "kept.md",
+      "kept.txt",
+    ])
+
+    await startServer(vault)
+
+    expect(storedSources()).toEqual(["About Me/Me.md", "Me", "kept.md", "kept.txt"])
+  })
+
+  it("removes the links of a canvas whose removal a stopped server left unfinished", async () => {
+    const features: Features = { memoryDir: undefined, fileToolsEnabled: false }
+    const vault = await createVault({
+      "note.md": "keptamber",
+      "board.canvas": canvasLinkingTo("note"),
+    })
+    const { index: stoppedIndex } = await startAndFinish(vault, { features })
+    await rm(join(vault.vaultPath, "board.canvas"))
+    // The first of the two writes the watcher makes for a deleted file
+    stoppedIndex.removeNonMdFile("board.canvas")
+    const linkSources = () => {
+      return openDatabase(vault.dbPath).prepare("SELECT source FROM links").pluck().all()
+    }
+    expect(linkSources()).toEqual(["board.canvas"])
+
+    await startServer(vault, { features })
+
+    expect(linkSources()).toEqual([])
+  })
+
+  it("reads every canvas while file tools are off, so an edit that kept its size is found", async () => {
+    const features: Features = { memoryDir: undefined, fileToolsEnabled: false }
+    const vault = await createVault({
+      "a.md": "keptamber",
+      "b.md": "keptopal",
+      "board.canvas": canvasLinkingTo("a"),
+    })
+    await startAndFinish(vault, { features })
+    await vault.write("board.canvas", canvasLinkingTo("b"))
+
+    const { index } = await startServer(vault, { features })
+
+    expect(index.getBacklinks({ path: "a.md" }, logger)).toEqual([])
+    expect(index.getBacklinks({ path: "b.md" }, logger).map(({ path }) => path)).toEqual([
+      "board.canvas",
+    ])
+  })
+
+  it("writes one group of files before it reads the next", async () => {
+    // A group holds at most 256 files
+    const notes = Array.from({ length: 257 }, (_unused, noteIndex) => [`${noteIndex}.md`, "text"])
+    const vault = await createVault(Object.fromEntries(notes))
+    const index = createSearchIndex(vault.dbPath, undefined, undefined, ALL_FEATURES)
+    const countStoredNotes = openDatabase(vault.dbPath)
+      .prepare("SELECT COUNT(*) FROM notes")
+      .pluck()
+    const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+    const storedNotesAtRead: unknown[] = []
+    vi.mocked(readFile).mockImplementation(async (path, options) => {
+      storedNotesAtRead.push(countStoredNotes.get())
+      return actualFs.readFile(path, options)
+    })
+    onTestFinished(() => {
+      vi.mocked(readFile).mockRestore()
+    })
+
+    const { count } = await index.updateFromVault(
+      {
+        vaultPath: vault.vaultPath,
+        bodyTagParser: inProcessBodyTagParser,
+        pdfExtractor: unusedPdfExtractor,
+        maxFileBytes: 1_000_000,
+      },
+      logger,
+    )
+
+    expect(count).toBe(257)
+    expect(storedNotesAtRead).toEqual([...Array<number>(256).fill(0), 256])
   })
 
   it("reads what a stopped start had not reached, and leaves nothing half-written", async () => {
@@ -348,6 +593,27 @@ describe("the re-read pass", () => {
     await finishPasses()
 
     expect(searchPaths(index, "newjade")).toEqual(["edited.md"])
+    const freshDbPath = join(vault.directory, "fresh.db")
+    await startAndFinish({ vaultPath: vault.vaultPath, dbPath: freshDbPath })
+    expect(readAllRows(vault.dbPath)).toEqual(readAllRows(freshDbPath))
+  })
+
+  it("repairs the rows of kept files and of the links in them", async () => {
+    const vault = await createVault({
+      "target.md": "keptamber",
+      "data.txt": "keptopal",
+      "photo.png": "image data",
+      "board.canvas": canvasLinkingTo("target"),
+    })
+    await startAndFinish(vault)
+    openDatabase(vault.dbPath).exec(`
+      UPDATE file_content SET title = 'Wrong', content = 'wrong';
+      UPDATE file_content_fts SET title = 'Wrong', content = 'wrong';
+      UPDATE links SET target = 'wrong.md';
+    `)
+
+    await startAndFinish(vault)
+
     const freshDbPath = join(vault.directory, "fresh.db")
     await startAndFinish({ vaultPath: vault.vaultPath, dbPath: freshDbPath })
     expect(readAllRows(vault.dbPath)).toEqual(readAllRows(freshDbPath))
@@ -514,6 +780,94 @@ describe("the re-read pass", () => {
     expect(searchPaths(index, "keptamber")).toEqual(["note.md"])
   })
 
+  it("keeps a kept note's body tags when its text cannot be read for them", async () => {
+    const vault = await createVault({ "note.md": "Kept #garden" })
+    await startAndFinish(vault)
+    const { index, update } = await startServer(vault, { embedder: "off" })
+    const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+    // The first read rewrites the note's rows, and the second is the body-tag pass's
+    vi.mocked(readFile)
+      .mockImplementationOnce(actualFs.readFile)
+      .mockRejectedValueOnce(new Error("controlled read failure"))
+    onTestFinished(() => {
+      vi.mocked(readFile).mockRestore()
+    })
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
+    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
+    onTestFinished(() => {
+      warnSpy.mockRestore()
+      infoSpy.mockRestore()
+    })
+
+    await update.rereadKeptFiles()
+
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped unreadable note", {
+      path: "note.md",
+      error: "[Error]: controlled read failure",
+    })
+    expect(infoSpy).toHaveBeenCalledWith("body-tag pass complete", {
+      notes: 1,
+      parsed: 0,
+      withoutCandidate: 0,
+      overLimit: 0,
+      failed: 0,
+      superseded: 0,
+      unread: 1,
+      updated: 0,
+      durationMs: expect.any(Number),
+    })
+    expect(index.searchByTag({ tag: "garden" }, logger).map(({ path }) => path)).toEqual([
+      "note.md",
+    ])
+  })
+
+  it("logs a failure instead of rejecting, and still embeds the task texts it stored", async () => {
+    const vault = await createVault({ "note.md": "- [ ] Water plants" })
+    await startAndFinish(vault, { embedder: "off" })
+    // As an index holds them that a release without task texts filled
+    openDatabase(vault.dbPath).exec("DELETE FROM task_tag_texts; DELETE FROM task_tag_texts_fts;")
+    const { embedder, embeddedTexts } = createCountingEmbedder()
+    const { update } = await startServer(vault, {
+      embedder,
+      bodyTagParser: {
+        parse: async () => {
+          throw new Error("controlled parser failure")
+        },
+        close: async () => undefined,
+      },
+    })
+    const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
+    onTestFinished(() => errorSpy.mockRestore())
+
+    await expect(update.rereadKeptFiles()).resolves.toBeUndefined()
+
+    expect(errorSpy).toHaveBeenCalledExactlyOnceWith("vault re-read pass failed", {
+      error: "[Error]: controlled parser failure",
+    })
+    await vi.waitFor(() => {
+      expect(embeddedTexts).toContain("Water plants")
+    })
+  })
+
+  it.each(["EACCES", "EPERM"])(
+    "drops the text of a kept note whose read is refused with %s",
+    async (code) => {
+      const vault = await createVault({ "note.md": "keptamber" })
+      await startAndFinish(vault)
+      const { index, finishPasses } = await startServer(vault)
+      expect(searchPaths(index, "keptamber")).toEqual(["note.md"])
+      const refusal = Object.assign(new Error("controlled refusal"), { code })
+      vi.mocked(readFile).mockRejectedValue(refusal)
+      onTestFinished(() => {
+        vi.mocked(readFile).mockRestore()
+      })
+
+      await finishPasses()
+
+      expect(searchPaths(index, "keptamber")).toEqual([])
+    },
+  )
+
   it.skipIf(runsAsRoot)(
     "drops the text of a kept note and file it may no longer read",
     async () => {
@@ -590,12 +944,22 @@ describe("the re-read pass", () => {
       expect(vi.mocked(readFile)).toHaveBeenCalledTimes(1)
     })
     await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(readPathsSinceLastCall(vault.vaultPath)).toHaveLength(1)
+    const readsDuringCall = readPathsSinceLastCall(vault.vaultPath)
+    expect(readsDuringCall).toHaveLength(1)
 
     toolCall.resolve(undefined)
     await trackedCall
     await pass
-    expect(readPathsSinceLastCall(vault.vaultPath).toSorted()).toContain("b.md")
+    // The body-tag and embedding passes each read both notes again
+    const readsAfterCall = readPathsSinceLastCall(vault.vaultPath)
+    expect([...readsDuringCall, ...readsAfterCall].toSorted()).toEqual([
+      "a.md",
+      "a.md",
+      "a.md",
+      "b.md",
+      "b.md",
+      "b.md",
+    ])
   })
 
   it("lets a running tool call finish before it reads a large text file", async () => {
@@ -606,14 +970,17 @@ describe("the re-read pass", () => {
     onTestFinished(() => infoSpy.mockRestore())
     const toolCall = Promise.withResolvers<undefined>()
     const trackedCall = index.trackForegroundWork(() => toolCall.promise)
+    vi.mocked(stat).mockClear()
 
     const pass = update.rereadKeptFiles()
     await new Promise((resolve) => setTimeout(resolve, 100))
-    expect(infoSpy).not.toHaveBeenCalledWith("vault re-read pass complete", expect.anything())
+    // The pass checks a file's size and time just before it reads it
+    expect(vi.mocked(stat)).not.toHaveBeenCalled()
 
     toolCall.resolve(undefined)
     await trackedCall
     await pass
+    expect(vi.mocked(stat)).toHaveBeenCalledExactlyOnceWith(join(vault.vaultPath, "log.txt"))
     expect(infoSpy).toHaveBeenCalledWith("vault re-read pass complete", {
       files: 1,
       leftToWatcher: 0,
@@ -661,6 +1028,22 @@ describe("a kept PDF", () => {
       .all()
     expect(lateText).toEqual([{ content: "lateopal" }])
     expect(embeddedTexts).toEqual([])
+  })
+
+  it("is read again after a new PDF, which search finds by its name only until then", async () => {
+    const vault = await createPdfVault()
+    await startAndFinish(vault, { pdfExtractor: extractAmber })
+    await vault.write("new.pdf", "%PDF-1.4 a new stand-in")
+    const firstPageReads: string[] = []
+
+    await startAndFinish(vault, {
+      pdfExtractor: pdfExtractorReturning(async (request, requestLogger) => {
+        if (request.firstPage === 1) firstPageReads.push(request.path)
+        return extractAmber.extractForIndex(request, requestLogger)
+      }),
+    })
+
+    expect(firstPageReads).toEqual(["new.pdf", "paper.pdf"])
   })
 
   it("keeps its text, chunks and vectors when it cannot be read again", async () => {

@@ -803,6 +803,35 @@ describe("file watcher — obsolete events and embedding queues", () => {
     expect(search.searchByTag({ tag: "plan" }, logger)).toEqual([])
   })
 
+  it("stores the time a note had before its read, so a write during the read is seen at the next start", async () => {
+    const { testVault, database, fire } = await createControlledWatcher()
+    const notePath = join(testVault, "note.md")
+    const timeBeforeRead = new Date("2026-01-05T10:00:00Z")
+    const timeDuringRead = new Date("2026-01-05T10:00:05Z")
+    await writeFile(notePath, "older amber text")
+    await utimes(notePath, timeBeforeRead, timeBeforeRead)
+    const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+    vi.mocked(readFile).mockImplementation(async (path, options) => {
+      const content = await actualFs.readFile(path, options)
+
+      if (path === notePath) {
+        await writeFile(notePath, "newer amber text")
+        await utimes(notePath, timeDuringRead, timeDuringRead)
+      }
+      return content
+    })
+    onTestFinished(() => {
+      vi.mocked(readFile).mockRestore()
+    })
+
+    await fire("add", "note.md")
+
+    expect(database.prepare("SELECT content, mtime FROM notes").all()).toEqual([
+      { content: "older amber text", mtime: timeBeforeRead.getTime() },
+    ])
+    expect((await stat(notePath)).mtimeMs).toBe(timeDuringRead.getTime())
+  })
+
   it.each([{ event: "add" }, { event: "change" }] as const)(
     "contains a non-markdown stat failure during $event and recovers",
     async ({ event }) => {

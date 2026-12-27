@@ -15,7 +15,7 @@ import { DateTime } from "luxon"
 import { createHash } from "node:crypto"
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, relative } from "node:path"
 import { Agent as HttpAgent, request as httpRequest } from "node:http"
 import { connect as connectTcp } from "node:net"
 import Database from "better-sqlite3"
@@ -2393,10 +2393,22 @@ describe("a restart on the same index", () => {
     await vi.waitFor(() => {
       expect(readLogLine("vault re-read pass complete")).toBeDefined()
     }, SPAWNED_SERVER_WAIT)
-    const update = readLogLine("updated index")
+    const vaultEntries = await readdir(firstServer.vaultPath, {
+      recursive: true,
+      withFileTypes: true,
+    })
+    const visibleFiles = vaultEntries
+      .filter((entry) => entry.isFile())
+      .map((entry) => relative(firstServer.vaultPath, join(entry.parentPath, entry.name)))
+      .filter((path) => !path.split("/").some((segment) => segment.startsWith(".")))
+    const memoryFiles = visibleFiles.filter((path) => path.startsWith("About Me/"))
     // Only the memory folder's notes are read before the server listens
-    expect(update?.filesRead).toBe(update?.notesRead)
-    expect(update?.filesKept).toBeGreaterThan(0)
+    expect(readLogLine("updated index")).toMatchObject({
+      notesRead: memoryFiles.length,
+      filesRead: memoryFiles.length,
+      filesKept: visibleFiles.length - memoryFiles.length,
+      pathsRemoved: 0,
+    })
     const result = await callTool({
       client,
       name: "vault_recent_notes",

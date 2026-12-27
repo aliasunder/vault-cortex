@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest"
-import { compareVaultWithIndex, type VaultFile } from "../vault-comparison.js"
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import Database from "better-sqlite3"
+import { describe, expect, it, onTestFinished } from "vitest"
+import { createSearchIndex } from "../search-index.js"
+import { compareVaultWithIndex, readStoredFiles, type VaultFile } from "../vault-comparison.js"
 
 const vaultFile = (relativePath: string, modifiedAtMs = 1000, sizeBytes = 10): VaultFile => ({
   relativePath,
@@ -79,6 +84,24 @@ describe("compareVaultWithIndex", () => {
     })
   })
 
+  it("reads a file whose search row was written for another size", () => {
+    const comparison = compare({
+      vaultFiles: [vaultFile("data.txt")],
+      stored: {
+        ...NOTHING_STORED,
+        assetSizes: new Map([["data.txt", 10]]),
+        fileContent: new Map([["data.txt", { mtime: 1000, bytes: 9 }]]),
+      },
+    })
+
+    expect(comparison).toEqual({
+      kept: [],
+      read: ["data.txt"],
+      addedPaths: [],
+      removedPaths: [],
+    })
+  })
+
   it("reads a file that has an asset row but no search row, unless its kind gets none", () => {
     const vaultFiles = [vaultFile("photo.png")]
     const stored = { ...NOTHING_STORED, assetSizes: new Map([["photo.png", 10]]) }
@@ -139,5 +162,35 @@ describe("compareVaultWithIndex", () => {
     })
 
     expect(comparison.removedPaths).toEqual(["gone.md", "gone.png", "row-only.txt"])
+  })
+})
+
+describe("readStoredFiles", () => {
+  it("reads the notes' and files' times and sizes from an index, never from the rows that hold their text", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "stored-files-"))
+    onTestFinished(() => rm(directory, { recursive: true, force: true }))
+    const dbPath = join(directory, "index.db")
+    createSearchIndex(dbPath, undefined, undefined, { fileToolsEnabled: true })
+    const executedSql: string[] = []
+    const database = new Database(dbPath, { verbose: (sql) => executedSql.push(String(sql)) })
+    onTestFinished(() => {
+      database.close()
+    })
+
+    readStoredFiles(database, { fileToolsEnabled: true })
+
+    const readPlan = (table: string): string[] => {
+      const tableQueries = executedSql.filter((sql) => sql.includes(`FROM ${table}`))
+      return tableQueries.flatMap((sql) => {
+        return database
+          .prepare<[], { detail: string }>(`EXPLAIN QUERY PLAN ${sql}`)
+          .all()
+          .map((step) => step.detail)
+      })
+    }
+    expect(readPlan("notes")).toEqual(["SCAN notes USING COVERING INDEX idx_notes_file_state"])
+    expect(readPlan("file_content")).toEqual([
+      "SCAN file_content USING COVERING INDEX idx_file_content_file_state",
+    ])
   })
 })

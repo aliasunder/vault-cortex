@@ -11,19 +11,19 @@ describe("groupBySize", () => {
     })
   }
 
-  it("fills each group up to the byte limit, in order", () => {
+  it("fills each group up to the size limit, in order", () => {
     expect(groupSizes([4, 6, 1, 9, 2])).toEqual([[4, 6], [1, 9], [2]])
   })
 
-  it("gives a file over the byte limit a group of its own", () => {
+  it("gives an item over the size limit a group of its own", () => {
     expect(groupSizes([1, 25, 1])).toEqual([[1], [25], [1]])
   })
 
-  it("starts a new group at the file limit", () => {
+  it("starts a new group at the item limit", () => {
     expect(groupSizes([0, 0, 0], 2)).toEqual([[0, 0], [0]])
   })
 
-  it("makes no group from no files", () => {
+  it("makes no group from no items", () => {
     expect(groupSizes([])).toEqual([])
   })
 })
