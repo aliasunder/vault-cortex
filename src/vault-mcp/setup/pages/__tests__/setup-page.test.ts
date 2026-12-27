@@ -392,7 +392,8 @@ describe("the last page while the server restarts", () => {
   /** What a browser gets when it asks /healthz. */
   const ANSWERS = {
     noServer: () => Promise.reject(new TypeError("Failed to fetch")),
-    hostError: () => Promise.resolve(new Response("<h1>Bad Gateway</h1>", { status: 502 })),
+    // Some hosts answer with JSON, which would read as a server that is ready.
+    hostError: () => Promise.resolve(Response.json({ code: 502 }, { status: 502 })),
     hostPage: () => Promise.resolve(new Response("<h1>Starting</h1>")),
     setupMode: () => Promise.resolve(Response.json({ ok: true, mode: "setup" })),
     fullServer: () => Promise.resolve(Response.json({ ok: true })),
