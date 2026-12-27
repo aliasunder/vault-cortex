@@ -1,6 +1,6 @@
 import { runInNewContext } from "node:vm"
 import { DateTime, Settings } from "luxon"
-import { describe, expect, it, onTestFinished, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import {
   renderNewSecretPage,
   renderSignInsPage,
@@ -331,44 +331,85 @@ describe("the times on the list", () => {
 })
 
 describe("a pressed button", () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
   /** Matches a submit button, capturing its pressed text, if it has one, and its own. */
   const SUBMIT_BUTTON_PATTERN = /<button type="submit"[^>]*?(?: data-pressed="([^"]+)")?>([^<]*)</g
 
-  /** Loads the page once, presses each submit button in a form of its own and returns
-   *  the text each then shows. */
-  const pressEveryButton = (html: string): string[] => {
+  /** Matches a form's feedback restoration policy. */
+  const FEEDBACK_RESET_PATTERN = /data-feedback-reset="([^"]+)"/
+
+  /** Loads the page's script with a stand-in for each rendered form and submit button. */
+  const loadButtonForms = (html: string) => {
     const pageDocument = createPageDocument()
-    runScripts(html, { document: pageDocument, setTimeout: vi.fn() })
-    return [...html.matchAll(SUBMIT_BUTTON_PATTERN)].map(([, pressed, textContent = ""]) => {
-      const form = {
-        dataset: {},
-        classList: { add: vi.fn(), remove: vi.fn(), contains: () => false },
-      }
-      const button = { dataset: { pressed }, textContent }
-      // The event reaches the document, and its target stays the form.
-      const submitEvent = Object.defineProperties(new Event("submit"), {
-        target: { value: form },
-        submitter: { value: button },
+    const pageWindow = new EventTarget()
+    runScripts(html, { document: pageDocument, window: pageWindow })
+    const forms = [...html.matchAll(FORM_PATTERN)].flatMap(([formHtml]) => {
+      const feedbackReset = FEEDBACK_RESET_PATTERN.exec(formHtml)?.[1]
+      return [...formHtml.matchAll(SUBMIT_BUTTON_PATTERN)].map(([, pressed, textContent = ""]) => {
+        const formClasses = new Set<string>()
+        const form = {
+          dataset: { feedbackReset },
+          classList: {
+            add: (name: string) => formClasses.add(name),
+            remove: (name: string) => formClasses.delete(name),
+            contains: (name: string) => formClasses.has(name),
+          },
+        }
+        const button = { dataset: { pressed }, textContent }
+        const press = (): boolean => {
+          // The event reaches the document, and its target stays the form.
+          const submitEvent = Object.defineProperties(new Event("submit", { cancelable: true }), {
+            target: { value: form },
+            submitter: { value: button },
+          })
+          return pageDocument.dispatchEvent(submitEvent)
+        }
+        const readState = () => ({ text: button.textContent, classes: [...formClasses] })
+        return { press, readState }
       })
-      pageDocument.dispatchEvent(submitEvent)
-      return button.textContent
     })
+    return { pageWindow, forms }
   }
 
   it.each([
     {
       label: "the page before it is opened",
       html: renderSignInsTokenPage({ pageAddress: PAGE_ADDRESS }),
+      originalTexts: ["Open"],
       pressedTexts: ["Opening…"],
     },
     {
       label: "the open page",
       html: renderSignInsPage({ ...LIST, signIns: [createSignIn()] }),
+      originalTexts: ["Sign out selected", "Create secret"],
       pressedTexts: ["Signing out…", "Creating…"],
     },
-  ])("says what it does on $label", ({ html, pressedTexts }) => {
-    expect(pressEveryButton(html)).toEqual(pressedTexts)
-  })
+  ])(
+    "on $label keeps pending feedback through departure",
+    ({ html, originalTexts, pressedTexts }) => {
+      const page = loadButtonForms(html)
+
+      expect(page.forms.map((form) => form.press())).toEqual(pressedTexts.map(() => true))
+      expect(page.forms.map((form) => form.readState())).toEqual(
+        pressedTexts.map((text) => ({ text, classes: ["sent"] })),
+      )
+      page.pageWindow.dispatchEvent(new Event("pagehide"))
+      vi.advanceTimersByTime(9_999)
+
+      expect(page.forms.map((form) => form.press())).toEqual(pressedTexts.map(() => false))
+      expect(page.forms.map((form) => form.readState())).toEqual(
+        pressedTexts.map((text) => ({ text, classes: ["sent"] })),
+      )
+      vi.advanceTimersByTime(1)
+
+      expect(page.forms.map((form) => form.readState())).toEqual(
+        originalTexts.map((text) => ({ text, classes: [] })),
+      )
+      expect(page.forms.map((form) => form.press())).toEqual(pressedTexts.map(() => true))
+    },
+  )
 })
 
 describe("a reload", () => {

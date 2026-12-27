@@ -422,12 +422,15 @@ const createDecisionButton = ({
   value: string
   text: string
 }) => {
+  const buttonHtml = pattern.exec(html)?.[0]
+
+  if (!buttonHtml) throw new Error("Decision button missing")
   const attributes = new Map<string, string>()
   return {
     value,
     textContent: text,
-    disabled: false,
-    dataset: { pressed: PRESSED_TEXT_PATTERN.exec(pattern.exec(html)?.[0] ?? "")?.[1] },
+    disabled: buttonHtml.includes(" disabled"),
+    dataset: { pressed: PRESSED_TEXT_PATTERN.exec(buttonHtml)?.[1] },
     setAttribute: (name: string, attributeValue: string) => attributes.set(name, attributeValue),
     getAttribute: (name: string) => attributes.get(name) ?? null,
   }
@@ -547,7 +550,7 @@ describe("consent page interactions", () => {
   it("never disables the pressed button", () => {
     const page = loadReadyPageScript()
 
-    page.press(page.approve)
+    expect(page.press(page.approve)).toBe(true)
 
     expect({
       value: page.approve.value,
@@ -718,6 +721,62 @@ describe("consent page interactions", () => {
 
     expect(page.press(page.deny)).toBe(true)
   })
+
+  it.each([
+    {
+      label: "focus returns",
+      inactive: { focused: false, visibility: "visible" },
+      target: "pageWindow",
+      leaveEvent: "blur",
+      returnEvent: "focus",
+    },
+    {
+      label: "visibility returns",
+      inactive: { focused: true, visibility: "hidden" },
+      target: "pageDocument",
+      leaveEvent: "visibilitychange",
+      returnEvent: "visibilitychange",
+    },
+    {
+      label: "history shows the page again",
+      inactive: { focused: true, visibility: "visible" },
+      target: "pageWindow",
+      leaveEvent: "pagehide",
+      returnEvent: "pageshow",
+    },
+  ] as const)(
+    "replaces a pending wait when $label",
+    ({ inactive, target, leaveEvent, returnEvent }) => {
+      const page = loadPageScript()
+      vi.advanceTimersByTime(400)
+      Object.assign(page.activity, inactive)
+      page[target].dispatchEvent(new Event(leaveEvent))
+      vi.advanceTimersByTime(100)
+      page.activity.focused = true
+      page.activity.visibility = "visible"
+      page[target].dispatchEvent(new Event(returnEvent))
+      vi.advanceTimersByTime(100)
+
+      expect(page.press(page.approve)).toBe(false)
+      expect(page.readReadiness()).toEqual({
+        waiting: true,
+        approveUnavailable: "true",
+        denyUnavailable: "true",
+        message: "Please wait a moment. Check the app, then choose again.",
+      })
+      vi.advanceTimersByTime(499)
+
+      expect(page.press(page.approve)).toBe(false)
+      vi.advanceTimersByTime(1)
+
+      expect(page.press(page.approve)).toBe(true)
+      expect(page.readPage()).toEqual({
+        approveText: "Approving…",
+        denyText: "Deny",
+        formClasses: ["sent"],
+      })
+    },
+  )
 
   it("restarts the wait for a later pageshow even when already ready", () => {
     const page = loadReadyPageScript()

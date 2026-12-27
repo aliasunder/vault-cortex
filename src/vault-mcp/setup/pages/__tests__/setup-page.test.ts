@@ -537,16 +537,20 @@ describe("a pressed button", () => {
   /** Matches the submit button, capturing its pressed text and its own. */
   const SUBMIT_BUTTON_PATTERN = /<button type="submit"[^>]* data-pressed="([^"]+)">([^<]*)</
 
+  /** Matches a form's feedback restoration policy. */
+  const FEEDBACK_RESET_PATTERN = /data-feedback-reset="([^"]+)"/
+
   /** Loads the page's script. `press` submits the form as the button does, and returns
    *  whether the browser would send it. */
   const loadForm = (html: string) => {
     const pageDocument = new EventTarget()
-    runPageScript(html, { document: pageDocument })
+    const pageWindow = new EventTarget()
+    runPageScript(html, { document: pageDocument, window: pageWindow })
     const [, pressed, textContent = ""] = SUBMIT_BUTTON_PATTERN.exec(html) ?? []
     const button = { dataset: { pressed }, textContent }
     const formClasses = new Set<string>()
     const form = {
-      dataset: {},
+      dataset: { feedbackReset: FEEDBACK_RESET_PATTERN.exec(html)?.[1] },
       classList: {
         add: (name: string) => formClasses.add(name),
         remove: (name: string) => formClasses.delete(name),
@@ -561,7 +565,7 @@ describe("a pressed button", () => {
       })
       return pageDocument.dispatchEvent(submitEvent)
     }
-    return { button, press }
+    return { button, press, pageWindow }
   }
 
   // A sign-in can take three calls to Obsidian of 30 seconds each.
@@ -593,6 +597,34 @@ describe("a pressed button", () => {
       textBefore: pressedText,
       textAfter: text,
     })
+    expect(press()).toBe(true)
+  })
+
+  it.each([
+    {
+      label: "the sign-in page",
+      html: renderSetupPage(SIGN_IN),
+      text: "Sign in",
+      pressedText: "Signing in… don't reload",
+    },
+    {
+      label: "the two-factor page",
+      html: renderSetupPage({ kind: "mfa", pendingSignInId: "id-1" }),
+      text: "Verify",
+      pressedText: "Verifying… don't reload",
+    },
+  ])("on $label keeps a pending submission through departure", ({ html, text, pressedText }) => {
+    const { button, press, pageWindow } = loadForm(html)
+
+    expect(press()).toBe(true)
+    pageWindow.dispatchEvent(new Event("pagehide"))
+    vi.advanceTimersByTime(119_999)
+
+    expect(press()).toBe(false)
+    expect(button.textContent).toBe(pressedText)
+    vi.advanceTimersByTime(1)
+
+    expect(button.textContent).toBe(text)
     expect(press()).toBe(true)
   })
 })
