@@ -14141,7 +14141,7 @@ describe("files indexed by name only", () => {
   }
 
   /** An index over a temporary vault, with a read-only handle on its database
-   *  and a rebuild function that waits for the embedding and PDF passes. */
+   *  and an update function that waits for the embedding and PDF passes. */
   const createVaultIndex = async (params: {
     files: ReadonlyArray<{ path: string; content: string | Buffer }>
     embedder?: Parameters<typeof createSearchIndex>[1]
