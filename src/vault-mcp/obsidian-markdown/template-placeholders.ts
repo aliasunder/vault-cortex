@@ -60,7 +60,7 @@ export const expandTemplatePlaceholders = (
     const defaultFormat =
       dateOrTime.toLowerCase() === "date" ? values.dateFormat : values.timeFormat
     // `{{date:}}` has an empty format, which means the default one
-    return formatObsidianDate(values.now, ownFormat || defaultFormat)
+    return formatObsidianDate({ dateTime: values.now, momentFormat: ownFormat || defaultFormat })
   }
 
   return templateText.replace(PLACEHOLDER_RE, expandPlaceholder)
@@ -128,7 +128,8 @@ const SUM_UNITS: Readonly<Record<string, DurationUnit>> = {
 
 /** The date a sum gives. As in the plugin, two units add nothing: `q`, which
  *  Moment lacks, and `D`, which it reads as the day of the month. */
-const addToDate = (date: DateTime, amount: string, unit: string): DateTime => {
+const addToDate = (params: { date: DateTime; amount: string; unit: string }): DateTime => {
+  const { date, amount, unit } = params
   const durationUnit = SUM_UNITS[unit]
 
   if (!durationUnit) return date
@@ -160,7 +161,7 @@ export const expandPeriodPlaceholders = (
     const daysFromStart = (weekdayNumber - start.weekday + 7) % 7
     // The plugin gives a weekday no time of day, so `{{monday:HH:mm}}` is 00:00
     const day = start.startOf("day").plus({ days: daysFromStart })
-    return formatObsidianDate(day, format, weekRule)
+    return formatObsidianDate({ dateTime: day, momentFormat: format, weekRule })
   }
 
   const expandPlaceholder = (placeholder: string, parts: PeriodPlaceholderParts): string => {
@@ -173,13 +174,17 @@ export const expandPeriodPlaceholders = (
 
     if (!dateOrTime) return title
 
-    const date = amount && unit ? addToDate(start, amount, unit) : start
+    const date = amount && unit ? addToDate({ date: start, amount, unit }) : start
 
     // A sum can leave the range of dates that exist
     if (!date.isValid) return placeholder
 
     const defaultFormat = dateOrTime.toLowerCase() === "date" ? dateFormat : DEFAULT_TIME_FORMAT
-    return formatObsidianDate(date, parts.ownFormat?.trim() || defaultFormat, weekRule)
+    return formatObsidianDate({
+      dateTime: date,
+      momentFormat: parts.ownFormat?.trim() || defaultFormat,
+      weekRule,
+    })
   }
 
   return templateText.replace(PERIOD_PLACEHOLDER_RE, (placeholder: string, ...matchDetails) => {

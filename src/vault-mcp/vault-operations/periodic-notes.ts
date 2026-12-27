@@ -236,7 +236,7 @@ const buildNotePath = (params: {
   weekRule: WeekRule
 }): string => {
   const { settings, day, weekRule } = params
-  const name = formatObsidianDate(day, settings.format, weekRule)
+  const name = formatObsidianDate({ dateTime: day, momentFormat: settings.format, weekRule })
   return normalizePathSetting(`${toFolderPrefix(settings.folder)}${name}.md`)
 }
 
@@ -295,15 +295,15 @@ const listNotePaths = (params: {
   if (!settings.namedFromAnyDay || settings.period !== "weekly") return [path]
 
   const daysOfWeek = [0, 1, 2, 3, 4, 5, 6].map((dayIndex) => start.plus({ days: dayIndex }))
-  const weekYear = formatObsidianDate(start, "gggg", weekRule)
+  const weekYear = formatObsidianDate({ dateTime: start, momentFormat: "gggg", weekRule })
   const namingDays = repeatsNamesAtYearEnd(settings.format)
     ? daysOfWeek.filter((day) => String(day.year) === weekYear)
     : daysOfWeek
   const paths = namingDays.map((day) => buildNotePath({ settings, day, weekRule }))
 
   // The week's own year may hold none of its days: with weeks from Saturday and
-  // the ISO `doy`, January 2 to 8, 2027 is the last week of 2026. The
-  // first day names the note then.
+  // the ISO `doy`, January 2 to 8, 2027 is the last week of 2026. The first
+  // day names the note then.
   const [firstPath = path, ...otherPaths] = new Set(paths)
   return [firstPath, ...otherPaths]
 }

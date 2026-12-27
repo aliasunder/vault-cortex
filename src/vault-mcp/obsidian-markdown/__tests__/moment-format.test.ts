@@ -120,7 +120,10 @@ describe("formatObsidianDate", () => {
     },
   ])("writes $format as Obsidian does", ({ format, expected }) => {
     const written = DAYS.map((day) => {
-      return formatObsidianDate(DateTime.fromISO(`${day}T15:04:05`), format)
+      return formatObsidianDate({
+        dateTime: DateTime.fromISO(`${day}T15:04:05`),
+        momentFormat: format,
+      })
     })
     expect(written).toEqual(expected)
   })
@@ -128,7 +131,9 @@ describe("formatObsidianDate", () => {
   it("keeps the day of a date whose time zone offset then held seconds", () => {
     // New York was 4 h 56 min 2 s behind UTC until 1883
     const day = DateTime.fromISO("1850-01-01", { zone: "America/New_York" })
-    expect(formatObsidianDate(day, "YYYY-MM-DD HH:mm")).toBe("1850-01-01 00:00")
+    expect(formatObsidianDate({ dateTime: day, momentFormat: "YYYY-MM-DD HH:mm" })).toBe(
+      "1850-01-01 00:00",
+    )
   })
 
   it("keeps the offset of a time in the hour that clocks repeat in autumn", () => {
@@ -138,15 +143,17 @@ describe("formatObsidianDate", () => {
     })
     // New York reads 1:30 AM twice that night, first at -04:00, then at -05:00
     const secondHalfPastOne = DateTime.fromISO("2026-11-01T01:30:00-05:00")
-    expect(formatObsidianDate(secondHalfPastOne, "YYYY-MM-DDTHH:mmZ")).toBe(
-      "2026-11-01T01:30-05:00",
-    )
+    expect(
+      formatObsidianDate({ dateTime: secondHalfPastOne, momentFormat: "YYYY-MM-DDTHH:mmZ" }),
+    ).toBe("2026-11-01T01:30-05:00")
   })
 })
 
 describe("formatObsidianDate with an empty format", () => {
   it("writes no text", () => {
-    expect(formatObsidianDate(DateTime.fromISO("2026-12-26T15:04:05"), "")).toBe("")
+    expect(
+      formatObsidianDate({ dateTime: DateTime.fromISO("2026-12-26T15:04:05"), momentFormat: "" }),
+    ).toBe("")
   })
 })
 
@@ -173,7 +180,9 @@ describe("formatObsidianDate on random formats", () => {
 
     await fc.assert(
       fc.property(fc.constantFrom(...dates), randomFormat, (date, format) => {
-        expect(formatObsidianDate(date, format)).toBe(moment(date.toMillis()).format(format))
+        expect(formatObsidianDate({ dateTime: date, momentFormat: format })).toBe(
+          moment(date.toMillis()).format(format),
+        )
       }),
       fixedRuns(5_000),
     )
@@ -188,7 +197,7 @@ describe("formatObsidianDate on random formats", () => {
 
     await fc.assert(
       fc.property(randomFormat, (format) => {
-        formatObsidianDate(now, format)
+        formatObsidianDate({ dateTime: now, momentFormat: format })
       }),
       fixedRuns(5_000),
     )
@@ -209,16 +218,26 @@ describe("formatObsidianDate with a week rule", () => {
   it("numbers weeks by the rule and writes the rest of the date in English", () => {
     const date = DateTime.local(2026, 12, 28)
 
-    expect(formatObsidianDate(date, "gggg-[W]ww MMMM Do", ISO_WEEK_RULE)).toBe(
-      "2026-W53 December 28th",
-    )
+    expect(
+      formatObsidianDate({
+        dateTime: date,
+        momentFormat: "gggg-[W]ww MMMM Do",
+        weekRule: ISO_WEEK_RULE,
+      }),
+    ).toBe("2026-W53 December 28th")
   })
 
   it("leaves a later date without a rule on weeks that start on Sunday", () => {
     // A rule with no other user in these tests, so this call defines its locale
-    formatObsidianDate(DateTime.local(2026, 12, 28), "ww", { dow: 5, doy: 9 })
+    formatObsidianDate({
+      dateTime: DateTime.local(2026, 12, 28),
+      momentFormat: "ww",
+      weekRule: { dow: 5, doy: 9 },
+    })
 
-    expect(formatObsidianDate(DateTime.local(2026, 12, 28), "gggg-[W]ww")).toBe("2027-W01")
+    expect(
+      formatObsidianDate({ dateTime: DateTime.local(2026, 12, 28), momentFormat: "gggg-[W]ww" }),
+    ).toBe("2027-W01")
     expect(moment.locale()).toBe("en")
   })
 })
@@ -266,13 +285,21 @@ describe("findLocaleWeekRule", () => {
     const weekRule = { dow: 3, doy: 6 }
 
     expect(findLocaleWeekRule("en-week-3-6")).toEqual({ dow: 0, doy: 6 })
-    expect(formatObsidianDate(DateTime.local(2027, 1, 5), "gggg-[W]ww", weekRule)).toBe("2027-W01")
+    expect(
+      formatObsidianDate({
+        dateTime: DateTime.local(2027, 1, 5),
+        momentFormat: "gggg-[W]ww",
+        weekRule,
+      }),
+    ).toBe("2027-W01")
   })
 
   it("keeps writing dates in English after a locale is looked up", () => {
     findLocaleWeekRule("fr")
 
-    expect(formatObsidianDate(DateTime.local(2026, 12, 28), "MMMM")).toBe("December")
+    expect(
+      formatObsidianDate({ dateTime: DateTime.local(2026, 12, 28), momentFormat: "MMMM" }),
+    ).toBe("December")
   })
 })
 
@@ -315,6 +342,7 @@ describe("repeatsNamesAtYearEnd", () => {
     { format: "YYYY/gggg-[W]ww", expected: false },
     { format: "YYYY/GGGG-[W]WW", expected: false },
     { format: "YYYY/[W]ww ll", expected: false },
+    { format: "YYYY/[W]ww L", expected: false },
     { format: "[W]ww", expected: false },
   ])("is $expected for $format", ({ format, expected }) => {
     expect(repeatsNamesAtYearEnd(format)).toBe(expected)

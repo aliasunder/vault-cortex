@@ -126,11 +126,12 @@ const writeTokenByToken = (date: moment.Moment, momentFormat: string): string =>
  *  weekday names in English and weeks numbered by the rule. Without a rule, weeks
  *  are US weeks, which is how the server names daily notes. An empty format gives
  *  no text, so callers pass their default format instead. */
-export const formatObsidianDate = (
-  dateTime: DateTime,
-  momentFormat: string,
-  weekRule: WeekRule = US_WEEK_RULE,
-): string => {
+export const formatObsidianDate = (params: {
+  dateTime: DateTime
+  momentFormat: string
+  weekRule?: WeekRule
+}): string => {
+  const { dateTime, momentFormat, weekRule = US_WEEK_RULE } = params
   const { year, month, day, hour, minute, second, millisecond } = dateTime
   const dateFields = [year, month - 1, day, hour, minute, second, millisecond]
   const sameInstant = moment(dateTime.toMillis())

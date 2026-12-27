@@ -688,7 +688,7 @@ describe("noteTemplates.createNote", () => {
       const vaultPath = await createVaultWithFiles(PERIODIC_FILES)
 
       await expect(createNote({ vaultPath, ...params })).rejects.toThrow(new Error(message))
-      expect(await readdir(vaultPath)).toEqual([".obsidian", "Templates"])
+      expect((await readdir(vaultPath)).toSorted()).toEqual([".obsidian", "Templates"])
     })
 
     it("refuses a first day in a vault without the plugin's settings", async () => {

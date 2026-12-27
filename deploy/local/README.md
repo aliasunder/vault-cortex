@@ -569,8 +569,8 @@ comes from Obsidian's Daily notes options.
 ### Names and week numbers
 
 The server writes month and weekday names (`MMMM`, `MMM`, `dddd`, `ddd`) in
-English, and in daily notes it counts weeks (`ww`, `gggg`) as the US does. It
-looks for your notes under the wrong file names in two cases:
+English, and in daily notes it counts weeks (`ww`, `gggg`) as the US does, from
+Sunday. It looks for your notes under the wrong file names in two cases:
 
 - **A note format uses month or weekday names, and your Obsidian isn't in
   English** — change the format in Obsidian to numbers, such as `YYYY-MM-DD` or
@@ -580,7 +580,8 @@ looks for your notes under the wrong file names in two cases:
   of Europe), change them to `WW` and `GGGG`, and your notes keep their names.
   Otherwise, use a format without week numbers.
 
-If you set `DAILY_NOTES_FORMAT`, change it to match.
+If you set `DAILY_NOTES_FORMAT`, change it to match. Older notes keep their old
+names, so rename the ones the agent should find.
 
 ## Weekly, monthly, quarterly and yearly notes
 
@@ -589,11 +590,10 @@ Periodic Notes plugin, and the agent can start a new one from the period's
 template, filled in as the plugin fills it. If your Obsidian isn't in English, read
 [Names and week numbers](#names-and-week-numbers) first.
 
-The rest of this section is about weekly notes only. The US and most of Europe can
-give the same week different numbers, and the server can't see which numbering your
-Obsidian uses. Unless one of the settings below tells it, the server gives the agent
-both weeks, and the agent asks you which is yours. To settle it for good, do one of
-these:
+For weekly notes, the US and most of Europe can give the same week different
+numbers, and the server can't see which numbering your Obsidian uses. Unless one of
+the settings below tells it, the server gives the agent both weeks, and the agent
+asks you which is yours. To settle it for good, do one of these:
 
 - **With the Calendar plugin** — choose your region under **Override locale**. If
   a note's format uses month or weekday names, choose an English one, such as `en`

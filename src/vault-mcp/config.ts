@@ -85,7 +85,10 @@ const parseVaultFolderList = (raw: string): string[] => {
  *  Structural checks only — structurally unsafe results (traversal,
  *  leading/trailing slashes, empty) are rejected. Returns the format unchanged. */
 const validateDailyNotesFormat = (momentFormat: string): string => {
-  const renderedProbe = formatObsidianDate(DateTime.fromISO("2026-01-31"), momentFormat)
+  const renderedProbe = formatObsidianDate({
+    dateTime: DateTime.fromISO("2026-01-31"),
+    momentFormat,
+  })
 
   if (!renderedProbe.trim()) {
     throw new Error(`env-var: "DAILY_NOTES_FORMAT" renders to an empty filename`)

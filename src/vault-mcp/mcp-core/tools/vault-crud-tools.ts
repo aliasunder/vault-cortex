@@ -542,7 +542,7 @@ Behavior:
 - Properties merge with any existing properties when overwriting (new keys added, matching keys overwritten, keys set to null removed, unmentioned keys preserved); overwriting without properties keeps the properties block.
 - A new note leaves out keys set to null.
 - With template, the new note is the template's text with Obsidian's {{title}}, {{date}} and {{time}} filled in (now, in the server's timezone), properties merged in and body below. Templater commands (<% %>) stay as written.
-- With the template of a weekly, monthly, quarterly or yearly note, period_start is required unless the note is a daily one, and dates count from it instead of now.${describeAuthorPropertyBehavior(config)}
+- With the template of a weekly, monthly, quarterly or yearly note, period_start is required, unless the new note is a daily note. With period_start, dates count from it instead of now.${describeAuthorPropertyBehavior(config)}
 
 Errors:
 - note already exists — set overwrite: true to replace it; with template, add to the existing note instead
