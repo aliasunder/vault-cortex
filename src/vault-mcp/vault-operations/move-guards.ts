@@ -152,14 +152,3 @@ export const runUnlessMovesOverlap = async <T>(
     runningMoves.delete(move)
   }
 }
-
-/** runUnlessMovesOverlap for the move of one note or file. Both paths are
- *  canonical. Only a letter-case rename runs alone, because it takes its note or
- *  file out of the vault for seconds (letter-case-renamer.ts). */
-export const runNoteOrFileMoveUnlessOverlap = async <T>(
-  params: { vaultPath: string; oldPath: string; newPath: string },
-  listVaultAndMove: () => Promise<T>,
-): Promise<T> => {
-  const runsAlone = differOnlyInLetterCase(params)
-  return runUnlessMovesOverlap({ vaultPath: params.vaultPath, runsAlone }, listVaultAndMove)
-}

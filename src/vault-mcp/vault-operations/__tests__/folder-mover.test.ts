@@ -855,7 +855,6 @@ describe("moveFolder — changes while the move prepares", () => {
     { label: "a note in the folder", lockedPath: "Old/a.md" },
     { label: "a linking note outside it", lockedPath: "Hub.md" },
     { label: "the new path of a note in the folder", lockedPath: "New/a.md" },
-    { label: "a file at the folder's own path", lockedPath: "Old" },
     { label: "a file at the folder's new path", lockedPath: "New" },
   ])("refuses while $label is being written", async ({ lockedPath }) => {
     const { vaultPath, moveFolder, readTree } = await setupVault({

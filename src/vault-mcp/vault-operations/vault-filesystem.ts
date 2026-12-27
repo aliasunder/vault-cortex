@@ -550,11 +550,11 @@ export const checkNewNamesAndCreateParents = async (params: NewEntry): Promise<s
 /** checkNewNamesAndCreateParents for a new folder, which `placeFolder` creates
  *  under the same lock.
  *  - A folder needs this, because the lock on its path does not cover the paths
- *    below it. A note written
- *    to "notes/b.md" between the check of a new "Notes" and its creation would
- *    leave the vault with both spellings.
- *  - `assertSourceUnchanged` runs first under the lock, so no other call of this
- *    server can check a new name between it and the creation. */
+ *    below it. A note written to "notes/b.md" between the check of a new "Notes"
+ *    and its creation would leave the vault with both spellings.
+ *  - `assertSourceUnchanged` runs under the lock, so no other call of this server
+ *    can check a new name between it and the creation. It runs first, so its
+ *    refusal leaves no new parent folder behind. */
 export const checkNewNamesAndPlaceFolder = async (
   params: NewEntry & {
     assertSourceUnchanged: () => Promise<void>

@@ -417,7 +417,8 @@ const renameFolder = async (paths: FolderPaths, logger: Logger): Promise<void> =
       error: describeError(error),
     })
 
-    // Another program created the destination after it was found free.
+    // Something was put at the new path after it was found free: a note this server
+    // wrote below it during the scan, or a folder another program created.
     if (isErrnoException(error, "ENOTEMPTY") || isErrnoException(error, "EEXIST")) {
       throw new Error(`destination exists: "${newPath}"`, { cause: error })
     }
@@ -591,9 +592,9 @@ const moveFolder = async (params: FolderMoveParams, logger: Logger): Promise<Fol
     const { newPathsByOldPath } = movePlan
     const toFullPath = (path: string): string => resolveStoredPath(vaultPath, path)
     // A lock covers one path and nothing below it, so each note and file has its
-    // own. The two on the folder's paths stop a write from creating a file there.
+    // own. The one on the folder's new path stops a write from creating a file
+    // there.
     const folderLockPaths = [
-      paths.oldFullPath,
       paths.newFullPath,
       ...[...newPathsByOldPath.keys(), ...newPathsByOldPath.values()].map(toFullPath),
     ]

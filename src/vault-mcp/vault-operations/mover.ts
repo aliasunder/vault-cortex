@@ -52,7 +52,7 @@ import {
   buildMoveAbortError,
   differOnlyInLetterCase,
   readGuardedStoredPaths,
-  runNoteOrFileMoveUnlessOverlap,
+  runUnlessMovesOverlap,
 } from "./move-guards.js"
 import {
   createMovePlan,
@@ -1194,6 +1194,17 @@ const moveFile = async (
     )
   }
   return moveNoteOrFile({ ...params, movedKind: "file", checkSourceEntry }, logger)
+}
+
+/** runUnlessMovesOverlap for the move of one note or file. Both paths are
+ *  canonical. Only a letter-case rename runs alone, because it takes its note or
+ *  file out of the vault for seconds (letter-case-renamer.ts). */
+const runNoteOrFileMoveUnlessOverlap = async <T>(
+  params: { vaultPath: string; oldPath: string; newPath: string },
+  listVaultAndMove: () => Promise<T>,
+): Promise<T> => {
+  const runsAlone = differOnlyInLetterCase(params)
+  return runUnlessMovesOverlap({ vaultPath: params.vaultPath, runsAlone }, listVaultAndMove)
 }
 
 export const mover = {

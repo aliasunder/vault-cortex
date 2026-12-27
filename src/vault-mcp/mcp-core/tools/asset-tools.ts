@@ -694,7 +694,7 @@ ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}.
 - move aborted: a note or file was added to or removed from the folder — retry.
 - move aborted: could not rewrite — the message names the note and how to fix it; nothing was moved.
-- move aborted: the disk could not rename — retry once, then ask the vault's owner to move the folder.
+- move aborted: the disk could not rename — new parent folders may remain; retry once, then ask the vault's owner to move the folder.
 - move incomplete — the folder moved, but links in the files the message names were not updated; correct the ones the move broke or redirected.
 ${FILESYSTEM_ERROR_ENTRY}; nothing was moved.
 
