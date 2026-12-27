@@ -11,7 +11,7 @@ import {
   formatObsidianDate,
   matchesDailyNoteName,
 } from "../obsidian-markdown/moment-format.js"
-import { normalizePathSetting } from "../obsidian-markdown/vault-paths.js"
+import { normalizePathSetting, parseTemplateSetting } from "../obsidian-markdown/vault-paths.js"
 import { describeError } from "../../utils/describe-error.js"
 import { isMissingPathError, readFileOrNull } from "../../utils/fs.js"
 import { isRecord } from "../../utils/is-record.js"
@@ -26,7 +26,7 @@ import { isRecord } from "../../utils/is-record.js"
 //   readDailyNotesFileOrFallback  — tolerant: warns + falls back (for reads, prompts and notes from a template)
 //   readDailyNotesConfig          — public: env → file → fallbacks, through the tolerant reader
 
-type DailyNotesConfig = {
+export type DailyNotesConfig = {
   /** Where daily notes are read from: vault-relative, with no leading or
    *  trailing slash; "" is the vault root. */
   folder: string
@@ -87,18 +87,6 @@ const FALLBACK_FILE_SETTINGS: DailyNotesFileSettings = {
   folderSetting: { kind: "no-file" },
   format: DEFAULT_DAILY_NOTES_FORMAT,
   templatePath: null,
-}
-
-/** The vault-relative path of a template that Obsidian or the Periodic Notes
- *  plugin has saved. Both save it with or without ".md", and read either. Null
- *  when no template is set. */
-export const parseTemplateSetting = (templateSetting: unknown): string | null => {
-  if (typeof templateSetting !== "string") return null
-
-  const templatePath = normalizePathSetting(templateSetting)
-
-  if (!templatePath) return null
-  return templatePath.endsWith(".md") ? templatePath : `${templatePath}.md`
 }
 
 /** Reads and parses .obsidian/daily-notes.json. A missing file gives the
@@ -335,21 +323,13 @@ export const getDailyNotePath = (params: {
  *    the vault root, every note made from the daily template counts.
  *  - Both paths end in ".md" and are canonical, as resolveVaultRelativePath
  *    returns them. */
-export const findDailyNoteTitle = async (
-  params: {
-    vaultPath: string
-    canonicalNotePath: string
-    canonicalTemplatePath: string
-    /** The DAILY_NOTES_FOLDER setting, when it is set. */
-    dailyNotesFolder: string | undefined
-  },
-  logger: Logger,
-): Promise<string | null> => {
-  const { vaultPath, canonicalNotePath, canonicalTemplatePath, dailyNotesFolder } = params
-  const { folder, templatePath } = await readDailyNotesConfig(
-    { vaultPath, envSettings: { folder: dailyNotesFolder } },
-    logger,
-  )
+export const findDailyNoteTitle = (params: {
+  config: DailyNotesConfig
+  canonicalNotePath: string
+  canonicalTemplatePath: string
+}): string | null => {
+  const { config, canonicalNotePath, canonicalTemplatePath } = params
+  const { folder, templatePath } = config
 
   if (canonicalTemplatePath !== templatePath) return null
 
@@ -365,16 +345,12 @@ export const findDailyNoteTitle = async (
  *    sit in the same folder and start from the same template.
  *  - When the format's names cannot be read back as a date, every note in the
  *    folder counts. */
-export const isDailyNotePath = async (
-  params: {
-    vaultPath: string
-    canonicalNotePath: string
-    envSettings: DailyNotesEnvSettings
-  },
-  logger: Logger,
-): Promise<boolean> => {
-  const { vaultPath, canonicalNotePath, envSettings } = params
-  const { folder, format } = await readDailyNotesConfig({ vaultPath, envSettings }, logger)
+export const isDailyNotePath = (params: {
+  config: DailyNotesConfig
+  canonicalNotePath: string
+}): boolean => {
+  const { config, canonicalNotePath } = params
+  const { folder, format } = config
 
   if (folder && !canonicalNotePath.startsWith(`${folder}/`)) return false
 

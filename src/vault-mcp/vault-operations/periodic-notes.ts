@@ -5,7 +5,7 @@
 import { readFile } from "node:fs/promises"
 import { join, posix } from "node:path"
 import { DateTime } from "luxon"
-import type { DurationLikeObject } from "luxon"
+import type { DateTimeUnit } from "luxon"
 import type { Logger } from "../../logger.js"
 import {
   findLocaleWeekRule,
@@ -17,11 +17,11 @@ import {
 } from "../obsidian-markdown/moment-format.js"
 import type { WeekRule } from "../obsidian-markdown/moment-format.js"
 import type { PeriodTemplateValues } from "../obsidian-markdown/template-placeholders.js"
-import { normalizePathSetting } from "../obsidian-markdown/vault-paths.js"
-import { describeError } from "../../utils/describe-error.js"
+import { normalizePathSetting, parseTemplateSetting } from "../obsidian-markdown/vault-paths.js"
+import { describeError, describeErrorForLog } from "../../utils/describe-error.js"
 import { isMissingPathError, readFileOrNull } from "../../utils/fs.js"
 import { isRecord } from "../../utils/is-record.js"
-import { parseNoteDate, parseTemplateSetting } from "./daily-notes.js"
+import { parseNoteDate } from "./daily-notes.js"
 import { vaultFs } from "./vault-filesystem.js"
 
 const NOTE_PERIODS = ["weekly", "monthly", "quarterly", "yearly"] as const
@@ -29,18 +29,18 @@ const NOTE_PERIODS = ["weekly", "monthly", "quarterly", "yearly"] as const
 export type NotePeriod = (typeof NOTE_PERIODS)[number]
 
 type PeriodDefinition = Readonly<{
-  /** The period's key in a calendar set, the shape of the plugin's 1.0 beta. */
-  calendarSetKey: string
+  /** Luxon's name for the period's length. The plugin's 1.0 beta uses the same
+   *  word as the period's key in a calendar set. */
+  unit: DateTimeUnit
   /** The plugin's format for a period whose format setting is blank. */
   defaultFormat: string
-  length: DurationLikeObject
 }>
 
 const PERIOD_DEFINITIONS: Readonly<Record<NotePeriod, PeriodDefinition>> = {
-  weekly: { calendarSetKey: "week", defaultFormat: "gggg-[W]ww", length: { weeks: 1 } },
-  monthly: { calendarSetKey: "month", defaultFormat: "YYYY-MM", length: { months: 1 } },
-  quarterly: { calendarSetKey: "quarter", defaultFormat: "YYYY-[Q]Q", length: { quarters: 1 } },
-  yearly: { calendarSetKey: "year", defaultFormat: "YYYY", length: { years: 1 } },
+  weekly: { unit: "week", defaultFormat: "gggg-[W]ww" },
+  monthly: { unit: "month", defaultFormat: "YYYY-MM" },
+  quarterly: { unit: "quarter", defaultFormat: "YYYY-[Q]Q" },
+  yearly: { unit: "year", defaultFormat: "YYYY" },
 }
 
 // ── Settings ────────────────────────────────────────────────────
@@ -63,7 +63,6 @@ const PERIODIC_NOTES_FILE = ".obsidian/plugins/periodic-notes/data.json"
  *  next write to the wrong place. */
 const readPeriodicNotesFile = async (
   vaultPath: string,
-  logger: Logger,
 ): Promise<Record<string, unknown> | null> => {
   try {
     // Read on every call, so a change in the plugin applies to the next one.
@@ -77,8 +76,6 @@ const readPeriodicNotesFile = async (
   } catch (error) {
     if (isMissingPathError(error)) return null
 
-    // The warn carries the raw cause; only the thrown message reaches the client
-    logger.warn("cannot read periodic notes settings", { error: describeError(error) })
     throw new Error(`cannot read periodic notes settings from ${PERIODIC_NOTES_FILE}`, {
       cause: error,
     })
@@ -94,13 +91,13 @@ const findPeriodSettings = (
   file: Readonly<Record<string, unknown>>,
   period: NotePeriod,
 ): PeriodSettings | null => {
-  const { calendarSetKey, defaultFormat } = PERIOD_DEFINITIONS[period]
+  const { unit, defaultFormat } = PERIOD_DEFINITIONS[period]
   const calendarSets = Array.isArray(file.calendarSets) ? file.calendarSets.filter(isRecord) : []
   // The beta keeps the released version's keys beside its calendar sets, but no
   // longer reads them
   const isBetaFile = calendarSets.length > 0
   const activeSet = calendarSets.find((calendarSet) => calendarSet.id === file.activeCalendarSet)
-  const settings = isBetaFile ? activeSet?.[calendarSetKey] : file[period]
+  const settings = isBetaFile ? activeSet?.[unit] : file[period]
 
   if (!isRecord(settings) || settings.enabled !== true) return null
 
@@ -117,11 +114,12 @@ const findPeriodSettings = (
 
 /** The settings of a period that is turned on. Throws when it is off, or when
  *  the vault has no settings of the plugin. */
-const readPeriodSettings = async (
-  { vaultPath, period }: { vaultPath: string; period: NotePeriod },
-  logger: Logger,
-): Promise<PeriodSettings> => {
-  const file = await readPeriodicNotesFile(vaultPath, logger)
+const readPeriodSettings = async (params: {
+  vaultPath: string
+  period: NotePeriod
+}): Promise<PeriodSettings> => {
+  const { vaultPath, period } = params
+  const file = await readPeriodicNotesFile(vaultPath)
 
   if (!file) throw new Error(`periodic notes settings not found: ${PERIODIC_NOTES_FILE}`)
 
@@ -218,20 +216,13 @@ const findPeriodStart = (params: {
 }): DateTime => {
   const { date, period, weekRule } = params
 
-  switch (period) {
-    case "weekly": {
-      // Luxon counts Sunday as 7, the week rule as 0
-      const weekday = date.weekday % 7
-      const daysIntoWeek = (weekday - weekRule.dow + 7) % 7
-      return date.startOf("day").minus({ days: daysIntoWeek })
-    }
-    case "monthly":
-      return date.startOf("month")
-    case "quarterly":
-      return date.startOf("quarter")
-    case "yearly":
-      return date.startOf("year")
-  }
+  if (period !== "weekly") return date.startOf(PERIOD_DEFINITIONS[period].unit)
+
+  // Luxon's own weeks always start on Monday. It counts Sunday as 7, the week
+  // rule as 0.
+  const weekday = date.weekday % 7
+  const daysIntoWeek = (weekday - weekRule.dow + 7) % 7
+  return date.startOf("day").minus({ days: daysIntoWeek })
 }
 
 /** The start of every path in the folder; "" for the vault root. */
@@ -260,7 +251,7 @@ const findDatedPeriod = (params: {
   return {
     path: buildNotePath({ settings, day: start, weekRule }),
     start,
-    end: start.plus(PERIOD_DEFINITIONS[period].length).minus({ days: 1 }),
+    end: start.plus({ [PERIOD_DEFINITIONS[period].unit]: 1 }).minus({ days: 1 }),
     weekRule,
   }
 }
@@ -298,7 +289,7 @@ const listNotePaths = (params: {
   settings: PeriodSettings
   period: NotePeriod
   datedPeriod: DatedPeriod
-}): string[] => {
+}): readonly [string, ...string[]] => {
   const { settings, period, datedPeriod } = params
   const { path, start, weekRule } = datedPeriod
 
@@ -309,7 +300,9 @@ const listNotePaths = (params: {
   const namingDays = namesMonthOrDay(settings.format)
     ? daysOfWeek
     : daysOfWeek.filter((day) => String(day.year) === weekYear)
-  return [...new Set(namingDays.map((day) => buildNotePath({ settings, day, weekRule })))]
+  const paths = namingDays.map((day) => buildNotePath({ settings, day, weekRule }))
+  const [firstPath = path, ...otherPaths] = new Set(paths)
+  return [firstPath, ...otherPaths]
 }
 
 /** Reads the first note that exists among the paths, or returns null. */
@@ -325,6 +318,28 @@ const readFirstNote = async (
   return null
 }
 
+/** The path of the period's note: the note that exists, or else the first path
+ *  it may have. A period with one possible path is not read at all, because the
+ *  caller needs no text. */
+const findNotePath = async (
+  params: {
+    vaultPath: string
+    settings: PeriodSettings
+    period: NotePeriod
+    datedPeriod: DatedPeriod
+  },
+  logger: Logger,
+): Promise<string> => {
+  const { vaultPath, ...noteOfPeriod } = params
+  const paths = listNotePaths(noteOfPeriod)
+  const [firstPath] = paths
+
+  if (paths.length === 1) return firstPath
+
+  const note = await readFirstNote({ vaultPath, paths }, logger)
+  return note?.path ?? firstPath
+}
+
 /** Reads the weekly, monthly, quarterly or yearly note of a date, or of today
  *  without a date. Throws when the Periodic Notes plugin's settings do not say
  *  where that period's notes are. */
@@ -334,7 +349,7 @@ export const getPeriodicNote = async (
 ): Promise<PeriodicNoteResult> => {
   const { vaultPath, period } = params
   const date = parseNoteDate(params.date)
-  const settings = await readPeriodSettings({ vaultPath, period }, logger)
+  const settings = await readPeriodSettings({ vaultPath, period })
   const calendarSettings = await readCalendarWeekSettings(vaultPath, logger)
   const [weekRule, otherWeekRule] = findPossibleWeekRules(settings.format, calendarSettings)
   const datedPeriod = findDatedPeriod({ settings, period, date, weekRule })
@@ -344,29 +359,25 @@ export const getPeriodicNote = async (
     otherPeriod?.path === datedPeriod.path && otherPeriod.start.equals(datedPeriod.start)
   const alternative = rulesAgree ? undefined : otherPeriod
 
-  /** The period's note, or the path it would have and null content. */
-  const findNote = async (
-    wantedPeriod: DatedPeriod,
-  ): Promise<{ path: string; content: string | null }> => {
-    const paths = listNotePaths({ settings, period, datedPeriod: wantedPeriod })
-    const [firstPath = wantedPeriod.path] = paths
-    return (await readFirstNote({ vaultPath, paths }, logger)) ?? { path: firstPath, content: null }
-  }
-  const { path, content } = await findNote(datedPeriod)
-  const alternativeNote = alternative && (await findNote(alternative))
+  const paths = listNotePaths({ settings, period, datedPeriod })
+  const note = await readFirstNote({ vaultPath, paths }, logger)
+  const alternativePath =
+    alternative &&
+    (await findNotePath({ vaultPath, settings, period, datedPeriod: alternative }, logger))
 
   const periodDetails = {
     ...describeDates(datedPeriod),
     ...(settings.templatePath && { template: settings.templatePath }),
-    ...(alternativeNote && {
-      alternative: { path: alternativeNote.path, ...describeDates(alternative) },
+    ...(alternativePath && {
+      alternative: { path: alternativePath, ...describeDates(alternative) },
     }),
   }
 
-  if (content !== null) return { path, content, exists: true, ...periodDetails }
+  if (note) return { ...note, exists: true, ...periodDetails }
 
+  const [path] = paths
   logger.info("periodic note not found", { period, path })
-  return { path, content, exists: false, ...periodDetails }
+  return { path, content: null, exists: false, ...periodDetails }
 }
 
 // ── Notes made from a period's template ─────────────────────────
@@ -436,7 +447,7 @@ export const findPeriodTemplateValues = async (
 ): Promise<PeriodTemplateValues> => {
   const { vaultPath, canonicalNotePath, canonicalTemplatePath, periodStart } = params
   const startDay = parseNoteDate(periodStart)
-  const file = await readPeriodicNotesFile(vaultPath, logger)
+  const file = await readPeriodicNotesFile(vaultPath)
 
   if (!file) throw new Error(`periodic notes settings not found: ${PERIODIC_NOTES_FILE}`)
 
@@ -491,14 +502,12 @@ export const findPeriodUsingTemplate = async (
   const { vaultPath, canonicalTemplatePath } = params
 
   try {
-    const file = await readPeriodicNotesFile(vaultPath, logger)
+    const file = await readPeriodicNotesFile(vaultPath)
 
     if (!file) return null
     return listPeriodsUsingTemplate(file, canonicalTemplatePath)[0]?.period ?? null
   } catch (error) {
-    logger.warn("cannot tell whether the template belongs to a period", {
-      error: describeError(error),
-    })
+    logger.warn("cannot tell whether the template belongs to a period", describeErrorForLog(error))
     return null
   }
 }

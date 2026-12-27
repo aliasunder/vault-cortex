@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { DateTime } from "luxon"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
+import { jsonParseFailureMessage } from "../../../__tests__/helpers/json-parse-failure-message.js"
 import { logger } from "../../../logger.js"
 import { UnsupportedPropertiesBlockError } from "../../obsidian-markdown/frontmatter.js"
 import { noteTemplates } from "../note-templates.js"
@@ -744,6 +745,7 @@ describe("noteTemplates.createNote", () => {
           {
             error:
               "[Error]: cannot read periodic notes settings from .obsidian/plugins/periodic-notes/data.json",
+            cause: `[SyntaxError]: ${jsonParseFailureMessage("{broken")}`,
           },
         )
       })

@@ -1,12 +1,13 @@
+import { chmod } from "node:fs/promises"
 import { join } from "node:path"
 import { DateTime } from "luxon"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { jsonParseFailureMessage } from "../../../__tests__/helpers/json-parse-failure-message.js"
+import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import { logger } from "../../../logger.js"
 import { getPeriodicNote } from "../periodic-notes.js"
 import type { PeriodicNoteResult } from "../periodic-notes.js"
 import { createVaultWithFiles } from "./helpers/create-vault-with-files.js"
-import { folderReadFailureMessage } from "./helpers/folder-read-failure-message.js"
 
 const PERIODIC_NOTES_FILE = ".obsidian/plugins/periodic-notes/data.json"
 const CALENDAR_FILE = ".obsidian/plugins/calendar/data.json"
@@ -622,39 +623,50 @@ describe("getPeriodicNote", () => {
     )
   })
 
-  it("refuses settings it cannot parse, and logs the cause", async () => {
-    const requestLogger = logger.child({ requestId: "request-1" })
-    const warnSpy = vi.spyOn(requestLogger, "warn")
+  it.skipIf(runsAsRoot)("answers when the other week's note cannot be read", async () => {
+    const vaultPath = await createVaultWithFiles({
+      [PERIODIC_NOTES_FILE]: JSON.stringify({ weekly: { enabled: true } }),
+      "2027-W10.md": "The other week",
+      "2027-W11.md": "This week",
+    })
+    await chmod(join(vaultPath, "2027-W10.md"), 0o000)
+
+    expect(
+      await getPeriodicNote({ vaultPath, period: "weekly", date: "2027-03-10" }, logger),
+    ).toEqual({
+      path: "2027-W11.md",
+      content: "This week",
+      exists: true,
+      period_start: "2027-03-07",
+      period_end: "2027-03-13",
+      alternative: {
+        path: "2027-W10.md",
+        period_start: "2027-03-08",
+        period_end: "2027-03-14",
+      },
+    })
+  })
+
+  it("refuses settings it cannot parse", async () => {
     const vaultPath = await createVaultWithFiles({ [PERIODIC_NOTES_FILE]: "{broken" })
 
-    await expect(getPeriodicNote({ vaultPath, period: "weekly" }, requestLogger)).rejects.toThrow(
+    await expect(getPeriodicNote({ vaultPath, period: "weekly" }, logger)).rejects.toThrow(
       new Error(
         "cannot read periodic notes settings from .obsidian/plugins/periodic-notes/data.json",
         { cause: expect.any(SyntaxError) },
       ),
     )
-    expect(warnSpy).toHaveBeenCalledTimes(1)
-    expect(warnSpy).toHaveBeenCalledWith("cannot read periodic notes settings", {
-      error: `[SyntaxError]: ${jsonParseFailureMessage("{broken")}`,
-    })
   })
 
   it("refuses a folder in the place of the settings file, instead of counting the plugin as absent", async () => {
-    const requestLogger = logger.child({ requestId: "request-1" })
-    const warnSpy = vi.spyOn(requestLogger, "warn")
     const vaultPath = await createVaultWithFiles({ [`${PERIODIC_NOTES_FILE}/note.md`]: "" })
-    const readFailureMessage = await folderReadFailureMessage(join(vaultPath, PERIODIC_NOTES_FILE))
 
-    await expect(getPeriodicNote({ vaultPath, period: "weekly" }, requestLogger)).rejects.toThrow(
+    await expect(getPeriodicNote({ vaultPath, period: "weekly" }, logger)).rejects.toThrow(
       new Error(
         "cannot read periodic notes settings from .obsidian/plugins/periodic-notes/data.json",
         { cause: expect.any(Error) },
       ),
     )
-    expect(warnSpy).toHaveBeenCalledTimes(1)
-    expect(warnSpy).toHaveBeenCalledWith("cannot read periodic notes settings", {
-      error: `[Error]: ${readFailureMessage}`,
-    })
   })
 
   it.each([

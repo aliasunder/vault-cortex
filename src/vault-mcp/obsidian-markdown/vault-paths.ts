@@ -63,6 +63,18 @@ export const normalizePathSetting = (pathSetting: string): string => {
   return toPlainSpaces(path).normalize("NFC")
 }
 
+/** The vault-relative path of a template that Obsidian or the Periodic Notes
+ *  plugin has saved. Both save it with or without ".md", and read either. Null
+ *  when no template is set. */
+export const parseTemplateSetting = (templateSetting: unknown): string | null => {
+  if (typeof templateSetting !== "string") return null
+
+  const templatePath = normalizePathSetting(templateSetting)
+
+  if (!templatePath) return null
+  return templatePath.endsWith(".md") ? templatePath : `${templatePath}.md`
+}
+
 /** Matches a name whose first character outside the Unicode
  *  Default_Ignorable_Code_Point property is a dot. */
 const HIDDEN_NAME_RE = /^\p{Default_Ignorable_Code_Point}*\./u

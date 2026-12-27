@@ -739,16 +739,10 @@ describe("isDailyNotePath", () => {
       path: "Projects/13.md",
       expected: false,
     },
-  ])("is $expected for $label", async ({ settings, path, expected }) => {
-    const vaultDir = await createVault()
-    await writeDailyNotesConfig(vaultDir, settings)
+  ])("is $expected for $label", ({ settings, path, expected }) => {
+    const config = { ...settings, dedicatedFolder: null, templatePath: null }
 
-    expect(
-      await isDailyNotePath(
-        { vaultPath: vaultDir, canonicalNotePath: path, envSettings: {} },
-        logger,
-      ),
-    ).toBe(expected)
+    expect(isDailyNotePath({ config, canonicalNotePath: path })).toBe(expected)
   })
 })
 
