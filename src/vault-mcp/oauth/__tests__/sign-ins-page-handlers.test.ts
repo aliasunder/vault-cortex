@@ -123,8 +123,27 @@ describe("opening the sign-ins page", () => {
 
     expect(answers.map(({ status }) => status)).toEqual([404, 404, 404])
     const client = await server.registerClient(undefined, "Laptop App")
-    const grant = await server.obtainRefreshGrant(client)
-    expect(grant.refresh_token).toMatch(/./)
+    const renewal = await server.send({
+      path: "/token",
+      form: await server.obtainRefreshGrant(client),
+    })
+    expect(renewal.status).toBe(200)
+  })
+
+  it("gives the steps of the server's own install on the list and beside a new secret", async () => {
+    const server = await startOAuthServer({ authToken: LONG_TOKEN, installMethod: "compose" })
+
+    const list = await server.send({ path: PAGE_PATH, form: { token: LONG_TOKEN } })
+    const listHtml = await list.text()
+    const pageId = PAGE_ID_PATTERN.exec(listHtml)?.[1] ?? "(no page ID)"
+    const secretPage = await server.send({
+      path: PAGE_PATH,
+      form: { page_id: pageId, action: "create_secret", name: "maya" },
+    })
+
+    const composeStep = "<li>In that folder, run <code>docker compose up -d</code>.</li>"
+    expect(listHtml).toContain(composeStep)
+    expect(await secretPage.text()).toContain(composeStep)
   })
 
   it("opens with MCP_AUTH_TOKEN and lists the signed-in apps", async () => {

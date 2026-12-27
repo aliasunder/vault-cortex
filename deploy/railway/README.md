@@ -345,8 +345,9 @@ in (an app in use does so about every 6 hours).
 - **Not on the list:** an app that sends `MCP_AUTH_TOKEN` as a bearer token.
   Only changing the token stops it.
 - **To turn the page off,** set `SIGN_INS_PAGE_ENABLED` to `false` under
-  **Variables** and apply the staged change. Nothing else lists the signed-in
-  apps or signs one out, so turn the page on again if you lose a device.
+  **Variables** and apply the staged change. Turn it on again to add a person, or
+  if you lose a device, because nothing else lists the signed-in apps or signs one
+  out.
 
 ## Sharing a vault with several people
 
@@ -355,11 +356,12 @@ signs out only them. Every person has full access to the vault.
 
 To add a person, type a name under **Add a person or device** on the
 [Signed-in apps](#signed-in-apps) page, press **Create secret** and follow the
-steps it shows. `MEMBER_SECRETS` goes under **Variables**. Keep the entries
-already there. A sealed variable needs the whole list again.
+steps it shows.
 
-To remove a person, delete their entry and apply the staged change. Signing their
-apps out isn't enough, because their secret still works.
+To remove a person, delete their entry from `MEMBER_SECRETS` under **Variables**
+and apply the staged change. If you sealed the variable, enter the whole list
+again without them. Signing their apps out isn't enough, because their secret
+still works.
 
 The remote guide's
 [section on sharing](../remote/#sharing-a-vault-with-several-people) says what

@@ -29,7 +29,7 @@ type OAuthRoutesOptions = {
    *  never read it. */
   cimdEnabled: boolean
   signInsPageEnabled: boolean
-  installMethod?: InstallMethod | undefined
+  installMethod: InstallMethod | undefined
   resolveClientIp: ClientIpResolver
   logger: Logger
 }
@@ -268,40 +268,42 @@ export const createOAuthRoutes = ({
     }),
   )
 
-  if (!signInsPageEnabled) return router
+  const mountSignInsPage = (): void => {
+    const signInsPage = createSignInsPageHandlers({
+      serverUrl,
+      installMethod,
+      oauthProvider,
+      resolveClientIp,
+      logger: routeLogger,
+    })
 
-  const signInsPage = createSignInsPageHandlers({
-    serverUrl,
-    installMethod,
-    oauthProvider,
-    resolveClientIp,
-    logger: routeLogger,
-  })
+    // - Each post that is not exempt is counted, and the count is taken back when the
+    //   answer is a success. What stays counted is a wrong token, or the ID of a page
+    //   that is not open.
+    // - Someone without the right token gets the same answers whether the server's
+    //   token is long or short, so the answers never tell which it is.
+    const wrongTokenLimiter = rateLimit({
+      ...oauthRateLimitOptions,
+      skip: signInsPage.isExemptFromWrongTokenLimit,
+      skipSuccessfulRequests: true,
+      message: signInsPage.tooManyWrongTokensPage,
+    })
 
-  // - Each post that is not exempt is counted, and the count is taken back when the
-  //   answer is a success. What stays counted is a wrong token, or the ID of a page
-  //   that is not open.
-  // - Someone without the right token gets the same answers whether the server's
-  //   token is long or short, so the answers never tell which it is.
-  const wrongTokenLimiter = rateLimit({
-    ...oauthRateLimitOptions,
-    skip: signInsPage.isExemptFromWrongTokenLimit,
-    skipSuccessfulRequests: true,
-    message: signInsPage.tooManyWrongTokensPage,
-  })
+    router.use(SIGN_INS_PAGE_PATH, forbidCaching)
+    // Not limited, so the token field always loads.
+    router.get(SIGN_INS_PAGE_PATH, signInsPage.showTokenForm)
+    router.post(
+      SIGN_INS_PAGE_PATH,
+      refuseOtherSitePages,
+      // Before the limiter, which reads the form to tell which requests it must let
+      // through.
+      express.urlencoded({ extended: false, limit: SIGN_INS_FORM_LIMIT_BYTES }),
+      wrongTokenLimiter,
+      signInsPage.answerForm,
+    )
+  }
 
-  router.use(SIGN_INS_PAGE_PATH, forbidCaching)
-  // Not limited, so the token field always loads.
-  router.get(SIGN_INS_PAGE_PATH, signInsPage.showTokenForm)
-  router.post(
-    SIGN_INS_PAGE_PATH,
-    refuseOtherSitePages,
-    // Before the limiter, which reads the form to tell which requests it must let
-    // through.
-    express.urlencoded({ extended: false, limit: SIGN_INS_FORM_LIMIT_BYTES }),
-    wrongTokenLimiter,
-    signInsPage.answerForm,
-  )
+  if (signInsPageEnabled) mountSignInsPage()
 
   return router
 }

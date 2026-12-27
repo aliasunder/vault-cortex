@@ -205,8 +205,9 @@ type SettingSteps = {
   /** Where the setting is kept, to follow its name in a sentence. */
   placeHtml: string
   applyHtml: string
-  /** What to know about a list whose saved value the owner may not see. */
-  listNote?: string
+  /** For an install that can hide a saved value, so that the owner can't add to
+   *  MEMBER_SECRETS there and has to enter the whole list again. */
+  listNoteHtml?: string
   /** Where MCP_AUTH_TOKEN has steps of its own. */
   tokenNoteHtml?: string
 }
@@ -214,7 +215,11 @@ type SettingSteps = {
 const ROTATE_TOKEN_GUIDE_URL =
   "https://github.com/aliasunder/vault-cortex/blob/main/DEPLOY.md#rotating-mcp_auth_token"
 
-const findSettingSteps = (installMethod: InstallMethod | undefined): SettingSteps => {
+/** Without `--dir`, every CLI command changes the install in ./vault-cortex, which on
+ *  a computer with several installs can be another server. */
+const CLI_DIR_NOTE = "If you gave <code>init</code> a <code>--dir</code>, add the same one."
+
+const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): SettingSteps => {
   switch (installMethod) {
     case "render":
       return {
@@ -225,7 +230,7 @@ const findSettingSteps = (installMethod: InstallMethod | undefined): SettingStep
       return {
         placeHtml: "on your service's <strong>Variables</strong> tab on Railway",
         applyHtml: "Apply the staged change.",
-        listNote: "Railway doesn't show a sealed variable, so enter its whole list again.",
+        listNoteHtml: "Railway doesn't show a sealed variable, so enter its whole list again.",
       }
     case "aws":
       return {
@@ -235,15 +240,15 @@ const findSettingSteps = (installMethod: InstallMethod | undefined): SettingStep
     <ul class="plain">
       <li>From GitHub: run the <strong>Force Deploy</strong> workflow.</li>
       <li>From your computer: run <code>npm run lightsail:up</code>.</li>
-    </ul>`,
-        listNote: "GitHub doesn't show a saved secret, so enter its whole list again.",
+    </ul>
+    <p class="hint">If you deploy both ways, change it in both places. Otherwise the next deploy from the other one brings the old value back.</p>`,
+        listNoteHtml: "GitHub doesn't show a saved secret, so enter its whole list again.",
         tokenNoteHtml: `<code>MCP_AUTH_TOKEN</code> is kept in more places than that. Follow <a href="${ROTATE_TOKEN_GUIDE_URL}">Rotating <code>MCP_AUTH_TOKEN</code></a> to change it.`,
       }
     case "cli":
       return {
         placeHtml: "in the <code>.env</code> file that <code>init</code> made",
-        applyHtml:
-          "In the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest restart</code>.",
+        applyHtml: `In the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest restart</code>. ${CLI_DIR_NOTE}`,
       }
     case "compose":
       return {
@@ -256,7 +261,7 @@ const findSettingSteps = (installMethod: InstallMethod | undefined): SettingStep
         applyHtml: `Apply the change:
     <ul class="plain">
       <li>Docker Compose: run <code>docker compose up -d</code>.</li>
-      <li>The CLI: run <code>npx vault-cortex@latest restart</code>.</li>
+      <li>The CLI: run <code>npx vault-cortex@latest restart</code>. ${CLI_DIR_NOTE}</li>
       <li><code>docker run</code>: remove the container and run your command again.</li>
     </ul>`,
       }
@@ -268,13 +273,15 @@ const findSettingSteps = (installMethod: InstallMethod | undefined): SettingStep
 const renderLostDeviceHelp = ({
   placeHtml,
   applyHtml,
+  listNoteHtml,
   tokenNoteHtml,
-}: SettingSteps): string => `<details>
+}: SettingSteps): string => {
+  return `<details>
   <summary>Lost a device? Unknown app?</summary>
   <ul class="plain">
     <li>Sign out its apps here. If you can't tell which they are, sign out every app that could be on it.</li>
     <li>If the device may have your MCP token, in a saved password or a config file, change <code>MCP_AUTH_TOKEN</code> to a new random value of at least ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters. That signs everyone out.</li>
-    <li>If it may have a secret from <code>MEMBER_SECRETS</code>, its own or another person's, replace that entry. Until then, an app can sign in with that secret again.</li>
+    <li>If it may have a secret from <code>MEMBER_SECRETS</code>, its own or another person's, replace that entry. Until then, an app can sign in with that secret again.${listNoteHtml ? ` ${listNoteHtml}` : ""}</li>
     <li>Then sign in again on the devices you keep.</li>
     <li>Apps that send <code>MCP_AUTH_TOKEN</code> themselves, such as scripts, aren't listed here. Only changing the token stops them.</li>
     <li>If you don't know an app, sign it out, and change the token or secret it was approved with.</li>
@@ -288,6 +295,7 @@ const renderLostDeviceHelp = ({
     ${tokenNoteHtml ? `<p>${tokenNoteHtml}</p>` : ""}
   </details>
 </details>`
+}
 
 const formatNames = (names: ReadonlyArray<string>): string => {
   return new Intl.ListFormat("en").format(names)
@@ -344,7 +352,7 @@ export const renderNewSecretPage = ({
   memberNames: ReadonlyArray<string>
   installMethod: InstallMethod | undefined
 }): string => {
-  const { placeHtml, applyHtml, listNote } = findSettingSteps(installMethod)
+  const { placeHtml, applyHtml, listNoteHtml } = installMethodToSettingSteps(installMethod)
   const otherEntries =
     memberNames.length > 0
       ? `Keep the entries already there (${escapeHtml(formatNames(memberNames))}, and any you haven't applied yet), with a comma between entries. Leaving one out signs that person out.`
@@ -354,7 +362,7 @@ export const renderNewSecretPage = ({
 <ol>
   <li>Add this to <code>MEMBER_SECRETS</code> ${placeHtml}.
     ${renderCopyField({ value: `${name}:${secret}`, label: "the entry" })}
-    <p class="hint">${[otherEntries, listNote].filter(Boolean).join(" ")}</p>
+    <p class="hint">${[otherEntries, listNoteHtml].filter(Boolean).join(" ")}</p>
   </li>
   <li>${applyHtml}</li>
   <li>Connect the new app: add this address, and paste this secret when the app asks for approval. For another person, send them the address and the secret.
@@ -403,7 +411,7 @@ const renderAddMember = ({
     : ""
   const cliNote =
     installMethod === "cli"
-      ? `<p class="muted">You can also use the CLI: in the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest member add alex-laptop</code>. It saves the entry, restarts the server and shows the secret.</p>`
+      ? `<p class="muted">You can also use the CLI: in the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest member add alex-laptop</code>. ${CLI_DIR_NOTE} The command saves the entry, restarts the server and shows the secret.</p>`
       : ""
   return `${heading}
 <p>Each gets a secret to approve their own apps with, in place of your MCP token. They get full access to the vault.</p>
@@ -440,13 +448,14 @@ export const renderSignInsPage = ({
   signIns,
   message,
   pageId,
+  installMethod,
   ...addMemberParams
 }: SignInsPageParams): string => {
   return renderShell(`<h1>${TITLE}</h1>
 ${renderMessage(message)}
 <p><a href="#add">Add a person or device</a></p>
-${renderLostDeviceHelp(findSettingSteps(addMemberParams.installMethod))}
+${renderLostDeviceHelp(installMethodToSettingSteps(installMethod))}
 ${renderSignIns(signIns, pageId)}
-${renderAddMember({ pageId, ...addMemberParams })}
+${renderAddMember({ pageId, installMethod, ...addMemberParams })}
 <script>${LOCAL_TIMES_SCRIPT}${PRESSED_BUTTON_SCRIPT}</script>`)
 }

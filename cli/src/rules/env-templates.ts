@@ -70,8 +70,8 @@ CIMD_ENABLED=true
 
 # The page at <PUBLIC_URL>/oauth/sign-ins, which opens with MCP_AUTH_TOKEN, lists
 # the signed-in apps, signs them out and makes MEMBER_SECRETS entries (default:
-# true). Set to false to turn it off. The CLI also adds and removes people, but
-# it can't list the signed-in apps or sign one out.
+# true). Set to false to turn it off. Nothing else lists the signed-in apps or
+# signs one out.
 SIGN_INS_PAGE_ENABLED=true
 
 # Largest file vault_read_file will read, in bytes (default: 52428800 = 50 MiB).
@@ -358,8 +358,8 @@ CIMD_ENABLED=true
 
 # The page at <PUBLIC_URL>/oauth/sign-ins, which opens with MCP_AUTH_TOKEN, lists
 # the signed-in apps, signs them out and makes MEMBER_SECRETS entries (default:
-# true). Set to false to turn it off. The CLI also adds and removes people, but
-# it can't list the signed-in apps or sign one out.
+# true). Set to false to turn it off. Nothing else lists the signed-in apps or
+# signs one out.
 SIGN_INS_PAGE_ENABLED=true
 
 # Your IANA timezone — affects daily note resolution and memory timestamps.

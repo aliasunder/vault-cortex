@@ -115,6 +115,7 @@ describe("OAuth consent token submission", () => {
       serviceDocumentationUrl: "https://example.com",
       cimdEnabled: true,
       signInsPageEnabled: true,
+      installMethod: undefined,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -328,6 +329,7 @@ describe("OAuth member secret submission", () => {
       serviceDocumentationUrl: "https://example.com",
       cimdEnabled: true,
       signInsPageEnabled: true,
+      installMethod: undefined,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -486,6 +488,7 @@ describe("OAuth consent body validation", () => {
       serviceDocumentationUrl: "https://example.com",
       cimdEnabled: true,
       signInsPageEnabled: true,
+      installMethod: undefined,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -613,6 +616,7 @@ describe("OAuth consent audit logging", () => {
       serviceDocumentationUrl: "https://example.com",
       cimdEnabled: true,
       signInsPageEnabled: true,
+      installMethod: undefined,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -845,6 +849,7 @@ describe("OAuth endpoint rate limiting", () => {
       serviceDocumentationUrl: "https://example.com",
       cimdEnabled: true,
       signInsPageEnabled: true,
+      installMethod: undefined,
       // These tests simulate distinct clients through the Forwarded header,
       // which only works when the deployment trusts it.
       resolveClientIp: createClientIpResolver({
@@ -1183,6 +1188,7 @@ describe("OAuth rate limiting when the Forwarded header is not trusted (default)
       serviceDocumentationUrl: "https://example.com",
       cimdEnabled: true,
       signInsPageEnabled: true,
+      installMethod: undefined,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -1303,6 +1309,7 @@ describe("OAuth registration body cap", () => {
       serviceDocumentationUrl: "https://example.com",
       cimdEnabled: true,
       signInsPageEnabled: true,
+      installMethod: undefined,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -1402,6 +1409,7 @@ describe("OAuth protected resource metadata", () => {
       serviceDocumentationUrl: "https://example.com",
       cimdEnabled: true,
       signInsPageEnabled: true,
+      installMethod: undefined,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -1560,6 +1568,7 @@ describe("OAuth refresh over HTTP", () => {
       serviceDocumentationUrl: "https://example.com",
       cimdEnabled: true,
       signInsPageEnabled: true,
+      installMethod: undefined,
       resolveClientIp,
       logger,
     })

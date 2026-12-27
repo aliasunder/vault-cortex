@@ -1,5 +1,5 @@
-/** The settings the tool surface and data layer read, validated and typed
- *  once by loadConfig, and the MEMBER_SECRETS and PUBLIC_URL parsers. The entry
+/** The settings the rest of the server reads, validated and typed once by
+ *  loadConfig, and the MEMBER_SECRETS and PUBLIC_URL parsers. The entry
  *  points, server.ts and setup-server.ts, read their own connection settings
  *  and apply those parsers to them. */
 
@@ -241,16 +241,15 @@ export type InstallMethod = HostingPlatform | (typeof SELF_HOSTED_INSTALL_METHOD
 
 /** How the server was installed, which decides the steps its pages give for changing
  *  a setting. Undefined when nothing says so: a `docker run` command, or a compose
- *  file or CLI from before INSTALL_METHOD.
- *  - The hosting platforms are recognised by a variable each one sets on its services.
- *    They are checked in the same order as the PUBLIC_URL derivation in
- *    rootfs/etc/s6-overlay/scripts/print-derived-env, so a page never names a
- *    different platform than the one the URL came from.
- *  - An unknown INSTALL_METHOD counts as unset, so a newer CLI can start an older
- *    server. */
+ *  file or CLI from before INSTALL_METHOD. */
 const readInstallMethod = (env: Record<string, string | undefined>): InstallMethod | undefined => {
+  // Each hosting platform sets one of these variables on its services. The order matches
+  // the PUBLIC_URL derivation in rootfs/etc/s6-overlay/scripts/print-derived-env, so a
+  // page never names a different platform than the one the URL came from.
   if (env.RENDER_EXTERNAL_URL?.trim()) return "render"
   if (env.RAILWAY_PUBLIC_DOMAIN?.trim()) return "railway"
+
+  // An unknown value counts as unset, so a newer CLI can start an older server.
   return SELF_HOSTED_INSTALL_METHODS.find((method) => method === env.INSTALL_METHOD)
 }
 

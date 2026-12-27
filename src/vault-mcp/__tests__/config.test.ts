@@ -781,7 +781,7 @@ describe("loadConfig", () => {
       { label: "no install when nothing names one", env: {}, installMethod: undefined },
       {
         label: "no install for a blank platform variable",
-        env: { RENDER_EXTERNAL_URL: " ", RAILWAY_PUBLIC_DOMAIN: "" },
+        env: { RENDER_EXTERNAL_URL: " ", RAILWAY_PUBLIC_DOMAIN: " " },
         installMethod: undefined,
       },
       {

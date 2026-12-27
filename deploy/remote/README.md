@@ -1073,9 +1073,7 @@ in (an app in use does so about every 6 hours).
   Only changing the token stops it.
 - **To turn the page off,** set `SIGN_INS_PAGE_ENABLED=false` in your `.env` and
   apply the edit. No CLI command lists the signed-in apps or signs one out, so
-  turn the page on again if you lose a device. To add a person without the page,
-  run `npx vault-cortex@latest member add <name>`, or make the secret with
-  `openssl rand -hex 32`.
+  turn the page on again if you lose a device.
 
 ## Sharing a vault with several people
 
@@ -1091,7 +1089,8 @@ running server; see [`member`](../../cli/#member).
 
 1. On the [Signed-in apps](#signed-in-apps) page, type a name under **Add a
    person or device** and press **Create secret**. The page shows the person's
-   entry, `alex:<secret>`, only this once.
+   entry, `alex:<secret>`, only this once. With the page off, make the secret
+   the way you made `MCP_AUTH_TOKEN`.
 2. List everyone's entry on one line in your `.env`:
    `MEMBER_SECRETS=alex:<secret>,sam:<secret>`.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).

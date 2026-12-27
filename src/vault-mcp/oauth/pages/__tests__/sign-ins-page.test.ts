@@ -380,6 +380,31 @@ describe("the parts of the list page that depend on the install", () => {
     )
   })
 
+  it("says to enter the whole list again only where the saved one can be hidden", () => {
+    const installMethods = ["render", "railway", "aws", "cli", "compose", undefined] as const
+    const replacingAnEntry = installMethods.map((installMethod) => {
+      const html = renderSignInsPage({ ...LIST, signIns: [], installMethod })
+      const [, fromAdvice = ""] = html.split("an app can sign in with that secret again.")
+      const [listNote = ""] = fromAdvice.split("</li>")
+      return { installMethod, listNote: listNote.trim() }
+    })
+
+    expect(replacingAnEntry).toEqual([
+      { installMethod: "render", listNote: "" },
+      {
+        installMethod: "railway",
+        listNote: "Railway doesn't show a sealed variable, so enter its whole list again.",
+      },
+      {
+        installMethod: "aws",
+        listNote: "GitHub doesn't show a saved secret, so enter its whole list again.",
+      },
+      { installMethod: "cli", listNote: "" },
+      { installMethod: "compose", listNote: "" },
+      { installMethod: undefined, listNote: "" },
+    ])
+  })
+
   it("sends the owner of an AWS deployment to the guide for changing the token", () => {
     const [, tokenNote = ""] = readChangeSettingHelp("aws").split("</ol> ")
 
@@ -390,13 +415,22 @@ describe("the parts of the list page that depend on the install", () => {
 
   it("names the CLI's own command only on a CLI install", () => {
     const installMethods = ["render", "railway", "aws", "cli", "compose", undefined] as const
-    const withCommand = installMethods.filter((installMethod) => {
-      return renderSignInsPage({ ...LIST, signIns: [], installMethod }).includes(
-        "npx vault-cortex@latest member add alex-laptop",
-      )
+    const commandLines = installMethods.map((installMethod) => {
+      const html = renderSignInsPage({ ...LIST, signIns: [], installMethod })
+      const lines = html.split("\n").filter((line) => line.includes("member add"))
+      return { installMethod, lines }
     })
 
-    expect(withCommand).toEqual(["cli"])
+    const cliLine =
+      '<p class="muted">You can also use the CLI: in the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest member add alex-laptop</code>. If you gave <code>init</code> a <code>--dir</code>, add the same one. The command saves the entry, restarts the server and shows the secret.</p>'
+    expect(commandLines).toEqual([
+      { installMethod: "render", lines: [] },
+      { installMethod: "railway", lines: [] },
+      { installMethod: "aws", lines: [] },
+      { installMethod: "cli", lines: [cliLine] },
+      { installMethod: "compose", lines: [] },
+      { installMethod: undefined, lines: [] },
+    ])
   })
 })
 
@@ -469,7 +503,7 @@ describe("the page with a new secret", () => {
         "in your GitHub repository's Actions secrets, or in <code>~/.config/vault-cortex/.env</code> if you deploy from your computer",
       hint: `${OTHER_ENTRIES_HINT} GitHub doesn't show a saved secret, so enter its whole list again.`,
       apply:
-        'Deploy the change: <ul class="plain"> <li>From GitHub: run the <strong>Force Deploy</strong> workflow.</li> <li>From your computer: run <code>npm run lightsail:up</code>.</li> </ul>',
+        'Deploy the change: <ul class="plain"> <li>From GitHub: run the <strong>Force Deploy</strong> workflow.</li> <li>From your computer: run <code>npm run lightsail:up</code>.</li> </ul> <p class="hint">If you deploy both ways, change it in both places. Otherwise the next deploy from the other one brings the old value back.</p>',
     },
     {
       label: "the CLI",
@@ -477,7 +511,7 @@ describe("the page with a new secret", () => {
       place: "in the <code>.env</code> file that <code>init</code> made",
       hint: OTHER_ENTRIES_HINT,
       apply:
-        "In the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest restart</code>.",
+        "In the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest restart</code>. If you gave <code>init</code> a <code>--dir</code>, add the same one.",
     },
     {
       label: "Docker Compose",
@@ -491,7 +525,7 @@ describe("the page with a new secret", () => {
       place: "in the place where you keep <code>MCP_AUTH_TOKEN</code>",
       hint: OTHER_ENTRIES_HINT,
       apply:
-        'Apply the change: <ul class="plain"> <li>Docker Compose: run <code>docker compose up -d</code>.</li> <li>The CLI: run <code>npx vault-cortex@latest restart</code>.</li> <li><code>docker run</code>: remove the container and run your command again.</li> </ul>',
+        'Apply the change: <ul class="plain"> <li>Docker Compose: run <code>docker compose up -d</code>.</li> <li>The CLI: run <code>npx vault-cortex@latest restart</code>. If you gave <code>init</code> a <code>--dir</code>, add the same one.</li> <li><code>docker run</code>: remove the container and run your command again.</li> </ul>',
     },
   ])("gives the steps of $label", ({ installMethod, place, hint, apply }) => {
     const html = renderFor([], installMethod)
