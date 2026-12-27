@@ -1363,6 +1363,32 @@ describe("the sign-ins page", () => {
   /** Matches the hidden field that holds an open page's ID. */
   const PAGE_ID_PATTERN = /name="page_id" value="([^"]+)"/
 
+  it("comes with the security headers and is not cacheable, before and after a token", async () => {
+    const port = await freePort()
+    const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
+    onTestFinished(server.cleanup)
+    const pageAddress = `http://127.0.0.1:${port}/oauth/sign-ins`
+
+    const responses = [
+      await fetch(pageAddress),
+      await fetch(pageAddress, { method: "POST", body: new URLSearchParams({ token: "wrong" }) }),
+      await fetch(pageAddress, { method: "POST", body: new URLSearchParams({ token: TOKEN_A }) }),
+    ]
+
+    const answers = responses.map((response) => ({
+      status: response.status,
+      headers: readSecurityHeaders(response),
+      cacheControl: response.headers.get("cache-control"),
+    }))
+    expect(answers).toEqual(
+      [200, 403, 200].map((status) => ({
+        status,
+        headers: EXPECTED_SECURITY_HEADERS,
+        cacheControl: "no-store",
+      })),
+    )
+  })
+
   it("ends one sign-in at once while another of the same app stays connected", async () => {
     const port = await freePort()
     const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
