@@ -1,6 +1,7 @@
 import { runInNewContext } from "node:vm"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { renderPressedButtonScript } from "../form-scripts.js"
+import { createFormScriptHarness } from "./helpers/form-script-harness.js"
 
 const loadFormScript = ({
   feedbackReset,
@@ -9,18 +10,9 @@ const loadFormScript = ({
   feedbackReset?: "departure"
   pressedStateMs?: number
 } = {}) => {
-  const formClasses = new Set<string>()
-  const form = {
-    dataset: { feedbackReset },
-    classList: {
-      add: (name: string) => formClasses.add(name),
-      remove: (name: string) => formClasses.delete(name),
-      contains: (name: string) => formClasses.has(name),
-    },
-  }
+  const harness = createFormScriptHarness({ feedbackReset })
+  const { formClasses, pageDocument, pageWindow } = harness
   const button = { textContent: "Continue", dataset: { pressed: "Continuing…" } }
-  const pageDocument = new EventTarget()
-  const pageWindow = new EventTarget()
   runInNewContext(renderPressedButtonScript(pressedStateMs), {
     document: pageDocument,
     window: pageWindow,
@@ -28,13 +20,8 @@ const loadFormScript = ({
     clearTimeout,
   })
 
-  const createSubmitEvent = (): Event => {
-    return Object.defineProperties(new Event("submit", { cancelable: true }), {
-      target: { value: form },
-      submitter: { value: button },
-    })
-  }
-  const press = (): boolean => pageDocument.dispatchEvent(createSubmitEvent())
+  const createSubmitEvent = (): Event => harness.createSubmitEvent(button)
+  const press = (): boolean => harness.press(button)
   const readState = () => ({ text: button.textContent, classes: [...formClasses] })
   return { pageDocument, pageWindow, createSubmitEvent, press, readState }
 }

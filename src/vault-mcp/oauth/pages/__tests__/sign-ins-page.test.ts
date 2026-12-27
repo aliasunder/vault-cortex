@@ -1,4 +1,5 @@
 import { runInNewContext } from "node:vm"
+import { createFormScriptHarness } from "../../../http/utils/__tests__/helpers/form-script-harness.js"
 import { DateTime, Settings } from "luxon"
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import {
@@ -348,25 +349,10 @@ describe("a pressed button", () => {
     const forms = [...html.matchAll(FORM_PATTERN)].flatMap(([formHtml]) => {
       const feedbackReset = FEEDBACK_RESET_PATTERN.exec(formHtml)?.[1]
       return [...formHtml.matchAll(SUBMIT_BUTTON_PATTERN)].map(([, pressed, textContent = ""]) => {
-        const formClasses = new Set<string>()
-        const form = {
-          dataset: { feedbackReset },
-          classList: {
-            add: (name: string) => formClasses.add(name),
-            remove: (name: string) => formClasses.delete(name),
-            contains: (name: string) => formClasses.has(name),
-          },
-        }
+        const harness = createFormScriptHarness({ feedbackReset, pageDocument, pageWindow })
         const button = { dataset: { pressed }, textContent }
-        const press = (): boolean => {
-          // The event reaches the document, and its target stays the form.
-          const submitEvent = Object.defineProperties(new Event("submit", { cancelable: true }), {
-            target: { value: form },
-            submitter: { value: button },
-          })
-          return pageDocument.dispatchEvent(submitEvent)
-        }
-        const readState = () => ({ text: button.textContent, classes: [...formClasses] })
+        const press = (): boolean => harness.press(button)
+        const readState = () => ({ text: button.textContent, classes: [...harness.formClasses] })
         return { press, readState }
       })
     })

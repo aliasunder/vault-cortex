@@ -1,4 +1,5 @@
 import { runInNewContext } from "node:vm"
+import { createFormScriptHarness } from "../../../http/utils/__tests__/helpers/form-script-harness.js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PreflightProblem } from "../../vault-preflight.js"
 import { renderSetupPage } from "../setup-page.js"
@@ -543,28 +544,14 @@ describe("a pressed button", () => {
   /** Loads the page's script. `press` submits the form as the button does, and returns
    *  whether the browser would send it. */
   const loadForm = (html: string) => {
-    const pageDocument = new EventTarget()
-    const pageWindow = new EventTarget()
+    const harness = createFormScriptHarness({
+      feedbackReset: FEEDBACK_RESET_PATTERN.exec(html)?.[1],
+    })
+    const { pageDocument, pageWindow } = harness
     runPageScript(html, { document: pageDocument, window: pageWindow })
     const [, pressed, textContent = ""] = SUBMIT_BUTTON_PATTERN.exec(html) ?? []
     const button = { dataset: { pressed }, textContent }
-    const formClasses = new Set<string>()
-    const form = {
-      dataset: { feedbackReset: FEEDBACK_RESET_PATTERN.exec(html)?.[1] },
-      classList: {
-        add: (name: string) => formClasses.add(name),
-        remove: (name: string) => formClasses.delete(name),
-        contains: (name: string) => formClasses.has(name),
-      },
-    }
-    const press = (): boolean => {
-      // The event reaches the document, and its target stays the form.
-      const submitEvent = Object.defineProperties(new Event("submit", { cancelable: true }), {
-        target: { value: form },
-        submitter: { value: button },
-      })
-      return pageDocument.dispatchEvent(submitEvent)
-    }
+    const press = (): boolean => harness.press(button)
     return { button, press, pageWindow }
   }
 

@@ -1,4 +1,5 @@
 import { runInNewContext } from "node:vm"
+import { createFormScriptHarness } from "../../../http/utils/__tests__/helpers/form-script-harness.js"
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest"
 import { renderAccessDeniedPage, renderConsentPage } from "../consent-page.js"
 import { readDeclarations } from "./helpers/read-declarations.js"
@@ -459,31 +460,19 @@ const loadPageScript = ({
   })
   const activity = { focused, visibility }
   const message = { textContent: "" }
-  const formClasses = new Set<string>()
-  const form = Object.assign(new EventTarget(), {
-    dataset: { feedbackReset: FEEDBACK_RESET_PATTERN.exec(html)?.[1] },
-    classList: {
-      add: (className: string) => formClasses.add(className),
-      remove: (className: string) => formClasses.delete(className),
-      contains: (className: string) => formClasses.has(className),
-      toggle: (className: string, force: boolean) => {
-        if (force) {
-          formClasses.add(className)
-          return true
-        }
-        formClasses.delete(className)
-        return false
-      },
-    },
+  const harness = createFormScriptHarness({
+    feedbackReset: FEEDBACK_RESET_PATTERN.exec(html)?.[1],
+  })
+  const { form, formClasses, pageWindow, press } = harness
+  Object.assign(form, {
     querySelectorAll: (selector: string) => (selector === ".actions button" ? [approve, deny] : []),
     querySelector: (selector: string) => (selector === '[role="status"]' ? message : null),
   })
-  const pageDocument = Object.defineProperties(new EventTarget(), {
+  const pageDocument = Object.defineProperties(harness.pageDocument, {
     visibilityState: { get: () => activity.visibility },
     hasFocus: { value: () => activity.focused },
     querySelector: { value: (selector: string) => (selector === "form" ? form : null) },
   })
-  const pageWindow = new EventTarget()
   const script = html.split("<script>")[1]?.split("</script>")[0] ?? ""
   runInNewContext(script, {
     document: pageDocument,
@@ -491,18 +480,6 @@ const loadPageScript = ({
     setTimeout,
     clearTimeout,
   })
-
-  /** Submits the form as a press of `button` does. Returns whether the browser
-   *  would send it. */
-  const press = (button: typeof approve): boolean => {
-    // The real DOM bubbles from the form to the document; the stand-in has no tree.
-    const submitEvent = Object.defineProperties(new Event("submit", { cancelable: true }), {
-      target: { value: form },
-      submitter: { value: button },
-    })
-    form.dispatchEvent(submitEvent)
-    return pageDocument.dispatchEvent(submitEvent)
-  }
 
   const readPage = () => ({
     approveText: approve.textContent,
