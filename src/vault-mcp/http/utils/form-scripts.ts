@@ -33,16 +33,16 @@ export const renderPressedButtonScript = (pressedStateMs = DEFAULT_PRESSED_STATE
     const label = button.textContent;
     button.textContent = button.dataset.pressed;
     form.classList.add('sent');
-    const restore = () => {
+    const restoreFeedback = () => {
       clearTimeout(timer);
-      window.removeEventListener('pagehide', restore);
+      window.removeEventListener('pagehide', restoreFeedback);
       button.textContent = label;
       form.classList.remove('sent');
     };
-    const timer = setTimeout(restore, ${pressedStateMs});
+    const timer = setTimeout(restoreFeedback, ${pressedStateMs});
 
     if (form.dataset.feedbackReset === 'departure') {
-      window.addEventListener('pagehide', restore, { once: true });
+      window.addEventListener('pagehide', restoreFeedback, { once: true });
     }
   });
 `

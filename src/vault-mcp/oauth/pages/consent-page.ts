@@ -142,7 +142,7 @@ const DECISION_READY_SCRIPT = `
     timer = undefined;
     setReadiness('inactive');
   };
-  const beginWait = () => {
+  const restartWait = () => {
     deactivate();
 
     if (!isActive()) return;
@@ -159,11 +159,14 @@ const DECISION_READY_SCRIPT = `
   };
   window.addEventListener('blur', deactivate);
   window.addEventListener('pagehide', deactivate);
-  window.addEventListener('focus', beginWait);
-  window.addEventListener('pageshow', beginWait);
-  document.addEventListener('visibilitychange', beginWait);
+  window.addEventListener('focus', restartWait);
+  window.addEventListener('pageshow', restartWait);
+  document.addEventListener('visibilitychange', restartWait);
   form.addEventListener('submit', (event) => {
-    if (form.classList.contains('sent')) return;
+    if (form.classList.contains('sent')) {
+      event.preventDefault();
+      return;
+    }
 
     if (!isActive()) {
       deactivate();
@@ -173,10 +176,10 @@ const DECISION_READY_SCRIPT = `
     if (readiness === 'ready') return;
     event.preventDefault();
 
-    if (readiness === 'inactive') beginWait();
+    if (readiness === 'inactive') restartWait();
     message.textContent = 'Please wait a moment. Check the app, then choose again.';
   });
-  beginWait();
+  restartWait();
 })();
 `
 
