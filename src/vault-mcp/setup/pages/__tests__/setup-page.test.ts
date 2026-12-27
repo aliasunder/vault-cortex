@@ -19,6 +19,14 @@ describe("renderSetupPage — sign-in", () => {
     expect(html).not.toContain("not using HTTPS")
   })
 
+  it("keeps the token field in the form, where its Show button finds it", () => {
+    const formBody = /<form method="POST" action="\/setup">(.*?)<\/form>/s.exec(
+      renderSetupPage(SIGN_IN),
+    )?.[1]
+
+    expect(formBody).toContain('<input type="password" id="token" name="token"')
+  })
+
   it("explains a failed saved login above the form", () => {
     const html = renderSetupPage({ ...SIGN_IN, savedLoginFailed: true })
 
