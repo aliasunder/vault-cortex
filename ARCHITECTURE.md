@@ -250,7 +250,7 @@ Every tool handles a note's properties block by the same rules, so a write never
 - **Property edits** change the block's own text (`obsidian-markdown/properties-block-edits.ts`), so every property they do not change keeps its comments, its formatting and the form of its numbers (`007`, a 20-digit ID):
   - **A merge** (`vault_update_properties`, or an overwrite that passes properties) refuses invalid YAML, a list, a single value, and a new value for a property with a YAML tag. It keeps an edit only when the edited block reads back as the merged values. Any other block is written again from those values, without its comments, its formatting or a number form such as `007`.
   - **A move** replaces only the text values that hold a link it rewrites. It leaves a block that is not valid YAML as it is, because Obsidian reads no properties there.
-  - **A tag rename** changes only the property the server reads tags from, and refuses a block that a merge would write again whole.
+  - **A tag rename** changes only the property the server reads tags from, and refuses a note whose block a merge would write again whole.
 - **Property names** in a merge match exactly, except `tags` and `aliases`, which the server reads from the first key so spelled in any letter case: `tags` sent to a note that has only `Tags` changes `Tags`. On a note that has both `Tags` and `tags`, an update that names only one is refused unless it sets a value for the first, because the server can't tell which key the call means.
 - **Results** are checked when body text could become the properties block. With no properties to write, a body that starts with `---` lines becomes that block, and the write is refused when the server could not read or keep it. That happens with a new body that starts with those lines, an edit that removes the text above them (deleting a heading), or a call that removes every property.
 - **Refusals** carry the server's own message, with the YAML parser's line and column when it reports a position, plus the repair steps for that kind of refusal (`describeToolErrorRemedy` in `mcp-core/tools/tool-helpers.ts`). When those steps need a tool the server does not serve, the refusal points at Obsidian instead. `vault_update_properties` with `replace: true` writes the whole block without parsing the old one, so it repairs any block a merge refuses. The old block's comments are lost.
@@ -267,11 +267,11 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 - **Letter case:** a move can change the letter case of a file name, but never that of a folder (see **Names that differ only in letter case** under [Data Integrity](#data-integrity))
 - **Markdown link spellings:** a rewritten markdown link replaces only its target, along with any spaces between the target and its heading, so its link text, heading and title stay as written. Its new destination must read back as the new path. A bare destination that cannot is written in angle brackets, and a link no spelling can carry (a name holding `#`) is left as it is
 
-`vault_rename_tag` renames a tag and the tags nested under it in every note, by the rules of Rename in Obsidian's Tags view (`obsidian-markdown/tag-renames.ts`). **Plan-then-write tag rename** under [Data Integrity](#data-integrity) describes the writes. These choices are the server's own:
+`vault_rename_tag` renames a tag and the tags nested under it in every note, in the `tags` property and as `#tag` in the text, by the rules of Rename in Obsidian's Tags view (`obsidian-markdown/tag-renames.ts`). **Plan-then-write tag rename** under [Data Integrity](#data-integrity) describes the writes. These choices are the server's own:
 
-- **Finding the notes:** it reads the files, because the search index can lag a recent write
-- **A new name already in use** is refused unless the call asks for a merge, because no later rename can take the merged tags apart
-- **Protected folders** are included, because their protection covers only deletes and moves
+- **Finding the notes:** it reads every note in the vault, not the search index, because the index can lag a recent write
+- **A new name already in use:** the rename is refused unless the call asks for a merge, because no later rename can take the merged tags apart
+- **Protected folders:** their notes are renamed too, because the protection covers only deletes and moves
 
 ### Search
 
@@ -1577,14 +1577,15 @@ Docker hardening, and durability seatbelts above.
     copies rather than losing content. A rename that changes only letter case
     is the exception (see **Names that differ only in letter case**).
 - **Plan-then-write tag rename** (`tag-renamer.ts`): a tag rename can change
-  hundreds of notes in one call.
+  hundreds of notes in one call, and three rules keep it from losing an edit or
+  ending half-done without saying so:
   - **Nothing is written until every note's new text is worked out.** A note
     that can't be read or edited safely stops the rename, and the error names
     it.
-  - **Each note is read again just before it is saved,** so a change that Sync
-    delivered meanwhile is kept and gets the rename too.
+  - **Each note is read again just before it is saved,** so an edit saved since
+    the plan is kept and gets the rename too.
   - **A failed write leaves the other notes renamed.** The error names the notes
-    left and says how to finish them.
+    that still have the old tag and says how to finish.
 - **Names that differ only in letter case** (`vault-filesystem.ts`,
   `letter-case-renamer.ts`): a Mac or a Windows PC holds `Spec.md` and `spec.md`
   as one file. When a synced vault has both, even for an instant, Obsidian Sync
