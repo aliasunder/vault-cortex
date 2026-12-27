@@ -1378,8 +1378,8 @@ piece of the boot has one job in it:
   runs a normal boot with the token on the volume. The exit code is 1,
   because Railway's default policy treats 0 as finished and leaves the
   container down.
-- **The last page** (`setup-page.ts`) stays in the browser while nothing
-  answers. It asks `/healthz` until the full server is up, and offers the
+- **The last page** (`setup-page.ts`) waits in the browser through the
+  restart. It asks `/healthz` until the full server answers, and offers the
   sign-in again when the server comes back in setup mode.
 
 **When login keeps failing.** `init-obsidian-login` tries `ob login` five
@@ -1397,7 +1397,8 @@ token, so the script retries both. After the fifth failure:
   container to retry the kept token.
 
 The full server answers `/setup` with a static "already set up" page. When a
-browser sends the sign-in form again, the server redirects it to that page.
+reload of the last page sends the sign-in form again, the server redirects it
+to that page.
 Switching accounts requires setting `OBSIDIAN_AUTH_TOKEN`, which always
 wins over the file.
 

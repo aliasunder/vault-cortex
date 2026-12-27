@@ -96,10 +96,10 @@ through the setup page:
    and build the search index. A vault of a few thousand notes takes two to
    three minutes; a large vault can take longer.
 
-   The page follows the progress automatically, so keep it open. Until the
-   server is back, a reload shows an error, but the setup goes on. If you
-   close the page, open `https://<host>/setup` later: it says "Already set up"
-   once the server is ready.
+   Keep the page open. It updates by itself when the server is ready. Until
+   then, a reload shows an error, but the setup goes on. If you close the
+   page, open `https://<host>/setup` later: it says "Already set up" once the
+   server is ready.
 
 Once the page shows your MCP URL, the server is live and ready to connect.
 
