@@ -528,11 +528,14 @@ const commitFolderMove = async (
   const prunedFolderCount = move.pruneEmptyFolders
     ? await pruneEmptyParents({ vaultPath, path: oldPath }, logger)
     : 0
+  const uncheckedPathsAfterMove = uncheckedPaths.map((path) => {
+    return movePlan.newPathsByOldPath.get(path) ?? path
+  })
   const advisories =
-    uncheckedPaths.length > 0
+    uncheckedPathsAfterMove.length > 0
       ? [
           ...nameAdvisories,
-          `These files could not be read, so their links were not checked: ${quotePaths(uncheckedPaths)}.`,
+          `These files could not be read, so their links were not checked: ${quotePaths(uncheckedPathsAfterMove)}.`,
         ]
       : nameAdvisories
   const movedPaths = [...movePlan.newPathsByOldPath.keys()]

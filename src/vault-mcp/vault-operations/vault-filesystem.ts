@@ -392,8 +392,7 @@ export const isInsideProtectedFolderEntry = async (params: {
 }
 
 /** folderMoveTakesProtected, judged by the entries on disk as
- *  isInsideProtectedFolderEntry judges a note or file. `storedPath` is the
- *  existing folder's. True when either holds:
+ *  isInsideProtectedFolderEntry judges a note or file. True when either holds:
  *  - An entry in the folder would be in a protected folder.
  *  - The folder is an entry on the way to a protected folder, compared by device
  *    and inode. */
@@ -413,7 +412,8 @@ export const folderEntryMoveTakesProtected = async (params: {
     return true
   }
 
-  const folderIdentity = identities.at(-1)
+  // Not the last identity: when the folder is missing, that one is its parent's.
+  const folderIdentity = identities.at(names.length - 1)
 
   if (!folderIdentity) return false
 

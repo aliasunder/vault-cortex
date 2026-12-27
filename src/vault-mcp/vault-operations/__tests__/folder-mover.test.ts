@@ -482,6 +482,12 @@ describe("moveFolder — refusals, each leaving the vault as it was", () => {
       message: 'folder not found: "Missing"',
     },
     {
+      label: "a missing folder beside a protected one",
+      oldPath: "Life/Missing",
+      newPath: "New",
+      message: 'folder not found: "Life/Missing"',
+    },
+    {
       label: "a note as the source",
       oldPath: "Old/a.md",
       newPath: "New",
@@ -997,6 +1003,17 @@ describe("moveFolder — files the scan cannot read", () => {
       "Empty.canvas": "",
       "Hub.md": "[[New/a]]\n",
     })
+  })
+
+  it("names a damaged canvas of the folder at its path after the move", async () => {
+    const { moveFolder, readTree } = await setupVault({ "Old/Broken.canvas": "{" })
+
+    const result = await moveFolder({ oldPath: "Old", newPath: "New" })
+
+    expect(result.advisories).toEqual([
+      'These files could not be read, so their links were not checked: "New/Broken.canvas".',
+    ])
+    expect(await readTree()).toEqual({ "New/Broken.canvas": "{" })
   })
 
   it.skipIf(runsAsRoot)("names a note the server may not read", async () => {
