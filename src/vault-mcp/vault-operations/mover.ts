@@ -110,7 +110,7 @@ type MoveResult = {
 type LinkFromSource = { source: string; rawTarget: string }
 
 /** Every note path and every file path in the vault, before the move and after
- *  it. Only the moved kind's two lists differ. */
+ *  it. */
 type MovePathLists = {
   allNotePaths: readonly string[]
   allNotePathsAfter: readonly string[]
@@ -118,25 +118,20 @@ type MovePathLists = {
   allAssetPathsAfter: readonly string[]
 }
 
-/** Context for rewriting links in one note. Two paths are in play, named by
- *  link-graph direction: the "source" holds the link (its location is where
- *  relative links resolve from), the "target" is the note or file being
- *  moved. The source has an old/new path pair because when rewriting the moved
- *  note's own links, the source IS the moved note — its location changes,
- *  which shifts how its relative links resolve. For every other note,
- *  old === new. */
-type RewriteContext = MovePathLists & {
-  movedKind: MovedKind
-  oldSourcePath: string
-  newSourcePath: string
-  oldTargetPath: string
-  newTargetPath: string
+/** What a move changes in the vault. */
+type MovePlan = MovePathLists & {
+  /** The new path of each moved note and file, by its old path. One path names
+   *  a note or a file, never both, so the map needs no kind. */
+  newPathsByOldPath: ReadonlyMap<string, string>
 }
 
-/** Whether a link's resolved kind is the kind being moved. The resolver names
- *  a non-markdown file an "asset"; the mover names it a "file". */
-const resolvedKindMatches = (movedKind: MovedKind, resolvedKind: "note" | "asset"): boolean => {
-  return movedKind === "note" ? resolvedKind === "note" : resolvedKind === "asset"
+/** Context for rewriting the links of one note or canvas, the source.
+ *  oldSourcePath is where its links resolve from before the move, and
+ *  newSourcePath is where they resolve from afterwards. The two differ only for
+ *  a source that itself moves, which shifts how its relative links resolve. */
+type RewriteContext = MovePlan & {
+  oldSourcePath: string
+  newSourcePath: string
 }
 
 /** Which of Obsidian's link forms a raw target used to resolve, so the
@@ -332,7 +327,7 @@ const relativePathStillNamesTarget = (params: {
  *  Null when unresolved, still pointing at the right path, not affected, left
  *  to a note that takes its name, or when no spelling reaches the target from
  *  the new location. A target matching both a note and an asset resolves to
- *  the note. Only a link to the moved path follows the move. A link to any
+ *  the note. Only a link to a moved path follows the move. A link to any
  *  other file is rewritten only when its source note moves, or when the moved
  *  file would take it: a `real.md` moved under the linking note's folder takes
  *  `[[real]]` from `m/real.md`. */
@@ -350,12 +345,11 @@ const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): stri
 
   const { kind: targetKind, path: resolvedBefore } = resolvedTargetBefore
 
-  // Follow the moved note or file to its new location; every other target
+  // Follow a moved note or file to its new location; every other target
   // keeps its resolved path, and the rewrite below only re-expresses how the
   // link reaches it.
-  const linksToMovedTarget =
-    resolvedKindMatches(context.movedKind, targetKind) && resolvedBefore === context.oldTargetPath
-  const desiredTarget = linksToMovedTarget ? context.newTargetPath : resolvedBefore
+  const movedTargetPath = context.newPathsByOldPath.get(resolvedBefore)
+  const desiredTarget = movedTargetPath ?? resolvedBefore
 
   // Resolves against the post-move vault from the source's new location —
   // shared by the "already resolves" check and the candidate verifier.
@@ -380,7 +374,7 @@ const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): stri
   const carriesResolvedExtension = carriesExtension({ rawTarget, resolvedPath: resolvedBefore })
   const reachesFileWithoutExtension = targetKind === "asset" && !carriesResolvedExtension
   const sourceStays = context.oldSourcePath === context.newSourcePath
-  const isOtherFile = sourceStays && !linksToMovedTarget
+  const isOtherFile = sourceStays && !movedTargetPath
   const givesWayToNote =
     isOtherFile && reachesFileWithoutExtension && resolveAfterMove(rawTarget)?.kind === "note"
 
@@ -411,9 +405,7 @@ const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): stri
   // yet it is rewritten to [[foo]]. A move that keeps the file name leaves
   // [[real]] alone while it still reaches the note, as Obsidian does on a
   // folder move.
-  const fileNameChanges =
-    posix.basename(context.oldTargetPath) !== posix.basename(context.newTargetPath)
-  const mustWriteNewName = linksToMovedTarget && fileNameChanges
+  const mustWriteNewName = posix.basename(resolvedBefore) !== posix.basename(desiredTarget)
   const staysAsWritten =
     resolveFromNewSource(rawTarget) === desiredTarget &&
     relativePathStillNamesTarget({
@@ -715,13 +707,13 @@ const rewriteNoteContent = (
 }
 
 /** Rewrites the links in a Canvas source: text cards through the body
- *  rewriter, and the exact paths of file cards and group backgrounds from the
- *  moved file's old path to its new one. Returns null when nothing changed. */
+ *  rewriter, and the exact paths of file cards and group backgrounds from a
+ *  moved note or file's old path to its new one. Returns null when nothing
+ *  changed. */
 const rewriteCanvasContent = (params: {
   rawContent: string
   rewriteLink: RewriteLink
-  oldTargetPath: string
-  newTargetPath: string
+  newPathsByOldPath: ReadonlyMap<string, string>
 }): { content: string; linksRewritten: number } | null => {
   return rewriteCanvasLinks({
     canvasJson: params.rawContent,
@@ -730,11 +722,9 @@ const rewriteCanvasContent = (params: {
       return { text: body, linksRewritten }
     },
     // Obsidian opens a file card, and draws a group background, by its exact
-    // vault path, so only one holding the old path reaches the moved file; the
-    // backlink scan matches them the same way.
-    rewriteExactPath: (exactPath) => {
-      return exactPath === params.oldTargetPath ? params.newTargetPath : null
-    },
+    // vault path, so only one holding an old path reaches a moved note or
+    // file; the backlink scan matches them the same way.
+    rewriteExactPath: (exactPath) => params.newPathsByOldPath.get(exactPath) ?? null,
   })
 }
 
@@ -1282,11 +1272,7 @@ const discoverBacklinksFromFilesystem = async (
             allAssetPaths: params.allAssetPaths,
             sourcePath: candidatePath,
           })
-          return (
-            resolved !== null &&
-            resolvedKindMatches(params.movedKind, resolved.kind) &&
-            resolved.path === params.targetPath
-          )
+          return resolved?.path === params.targetPath
         }
         // Obsidian opens a file card, and draws a group background, by its exact
         // path, so one that names the moved path any other way does not reach it.
@@ -1447,11 +1433,12 @@ const moveNoteOrFile = async (
   const movedKindPathsAfter = movedKindPaths.map((path) =>
     path === listedOldPath ? newPath : path,
   )
-  const pathLists: MovePathLists = {
+  const movePlan: MovePlan = {
     allNotePaths,
     allNotePathsAfter: movedKind === "note" ? movedKindPathsAfter : allNotePaths,
     allAssetPaths,
     allAssetPathsAfter: movedKind === "file" ? movedKindPathsAfter : allAssetPaths,
+    newPathsByOldPath: new Map([[listedOldPath, newPath]]),
   }
 
   // ── Backlink verification + retry loop ──────────────────────────
@@ -1465,7 +1452,7 @@ const moveNoteOrFile = async (
 
   const backlinkSourcePaths = [
     ...params.backlinkSources,
-    ...listRedirectedSources(params.linksNamingDestination, pathLists),
+    ...listRedirectedSources(params.linksNamingDestination, movePlan),
   ]
   // Counts the retries made so far, so it is 0 on the first pass and the scan
   // runs at most MAX_BACKLINK_VERIFY_RETRIES + 1 times. Mutable because the
@@ -1594,12 +1581,9 @@ const moveNoteOrFile = async (
           after: string
         }): RewriteLink => {
           const context: RewriteContext = {
-            movedKind,
+            ...movePlan,
             oldSourcePath: sourceLocation.before,
             newSourcePath: sourceLocation.after,
-            oldTargetPath: listedOldPath,
-            newTargetPath: newPath,
-            ...pathLists,
           }
           return (rewriteParams) => rewriteTarget(rewriteParams, context)
         }
@@ -1617,8 +1601,7 @@ const moveNoteOrFile = async (
             return rewriteCanvasContent({
               rawContent,
               rewriteLink,
-              oldTargetPath: listedOldPath,
-              newTargetPath: newPath,
+              newPathsByOldPath: movePlan.newPathsByOldPath,
             })
           }
           return rewriteNoteContent(rawContent, rewriteLink)
