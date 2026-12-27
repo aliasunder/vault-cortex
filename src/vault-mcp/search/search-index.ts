@@ -517,11 +517,13 @@ const resolveCreatedDate = (frontmatter: Record<string, unknown>): string | null
  *  four more end at the 500-page limit, which makes about 90. Both are far under this. */
 const DEEP_PART_ROWIDS_PER_FILE = 1024
 
-/** The first and last rowid file_content_deep_fts sets aside for a file's parts. */
-const getDeepPartRowidRange = (fileRowid: number): { first: number; last: number } => {
-  const rangeStart = fileRowid * DEEP_PART_ROWIDS_PER_FILE
+/** The first and last rowid file_content_deep_fts sets aside for a file's parts. They are BigInts
+ *  because better-sqlite3 binds a number as REAL, and FTS5 ignores a REAL rowid limit: each query
+ *  over the range would then read every file's parts. */
+const getDeepPartRowidRange = (fileRowid: number): { first: bigint; last: bigint } => {
+  const rangeStart = BigInt(fileRowid * DEEP_PART_ROWIDS_PER_FILE)
 
-  return { first: rangeStart, last: rangeStart + DEEP_PART_ROWIDS_PER_FILE - 1 }
+  return { first: rangeStart, last: rangeStart + BigInt(DEEP_PART_ROWIDS_PER_FILE - 1) }
 }
 
 /** The write statements over the file_content tables, which exist only while file tools are on. Each
@@ -557,14 +559,14 @@ const prepareFileContentStatements = (db: Database.Database) => {
     selectRowid: db.prepare<[string], { rowid: number }>(
       `SELECT rowid FROM file_content WHERE path = ?`,
     ),
-    deleteDeepParts: db.prepare<[number, number]>(
+    deleteDeepParts: db.prepare<[bigint, bigint]>(
       `DELETE FROM file_content_deep_fts WHERE rowid BETWEEN ? AND ?`,
     ),
-    selectLastDeepPart: db.prepare<[number, number], { rowid: number }>(
+    selectLastDeepPart: db.prepare<[bigint, bigint], { rowid: number }>(
       `SELECT rowid FROM file_content_deep_fts WHERE rowid BETWEEN ? AND ?
        ORDER BY rowid DESC LIMIT 1`,
     ),
-    insertDeepPart: db.prepare<[number, string, string]>(
+    insertDeepPart: db.prepare<[bigint, string, string]>(
       `INSERT INTO file_content_deep_fts (rowid, path, content) VALUES (?, ?, ?)`,
     ),
   }
@@ -1795,7 +1797,11 @@ export const createSearchIndex = (
 
     const deepParts = splitDeepTextParts(params.indexedText)
     for (const [partOffset, deepPart] of deepParts.entries()) {
-      fileContentStatements.insertDeepPart.run(first + partOffset, params.filePath, deepPart)
+      fileContentStatements.insertDeepPart.run(
+        first + BigInt(partOffset),
+        params.filePath,
+        deepPart,
+      )
     }
     return deepParts.length
   }
@@ -2967,11 +2973,11 @@ export const createSearchIndex = (
 
       const { first, last } = getDeepPartRowidRange(searchRow.rowid)
       const lastPart = fileContentStatements.selectLastDeepPart.get(first, last)
-      const nextPartRowid = lastPart ? lastPart.rowid + 1 : first
+      const nextPartRowid = lastPart ? BigInt(lastPart.rowid + 1) : first
 
       for (const [partOffset, deepPart] of splitFollowingTextParts(params.text).entries()) {
         fileContentStatements.insertDeepPart.run(
-          nextPartRowid + partOffset,
+          nextPartRowid + BigInt(partOffset),
           params.filePath,
           deepPart,
         )
