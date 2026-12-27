@@ -2987,7 +2987,7 @@ export const createSearchIndex = (
         if (storedText) return
         removeFileChunksAndVectors(file.relativePath)
       } catch (error) {
-        logger.warn("PDF content pass could not remove old text, chunks and vectors", {
+        logger.warn("PDF content pass could not remove old chunks and vectors", {
           path: file.relativePath,
           ...describeErrorForLog(error),
         })
