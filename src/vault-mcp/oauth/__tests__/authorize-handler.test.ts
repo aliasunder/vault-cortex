@@ -139,6 +139,11 @@ describe("/authorize parameters", () => {
       value: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-c",
     },
     {
+      label: "a code_challenge with one character too many",
+      name: "code_challenge",
+      value: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cMA",
+    },
+    {
       label: "a code_challenge with base64 padding after it",
       name: "code_challenge",
       value: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM=",
