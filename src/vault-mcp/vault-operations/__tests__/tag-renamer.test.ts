@@ -525,6 +525,26 @@ describe("renameTag", () => {
       expect(await readFile(join(vaultPath, "a.md"), "utf8")).toBe("#project\n")
     })
 
+    // The YAML library throws on a list nested this deep when a property follows it
+    it("naming a note whose properties make the parser throw", async () => {
+      const deepNote = `---\ntags: [project]\nx:\n  ${"- ".repeat(6000)}a\ny: 1\n---\n`
+      const files = { "a.md": "#project\n", "deep.md": deepNote }
+      const vaultPath = await createVault(files)
+      const logger = createLogger()
+
+      await expect(renameTag({ vaultPath }, logger)).rejects.toThrow(
+        new Error(
+          'tag rename aborted, nothing was written. Notes that could not be handled: "deep.md": its tags could not be read',
+        ),
+      )
+      expect(await readVault(vaultPath)).toEqual(files)
+      expect(logger.error).toHaveBeenCalledTimes(1)
+      expect(logger.error).toHaveBeenCalledWith("tag rename could not work out a note", {
+        path: "deep.md",
+        error: "[RangeError]: Maximum call stack size exceeded",
+      })
+    })
+
     it("when another write holds one of the notes", async () => {
       const files = { "a.md": "#project\n", "b.md": "#project\n" }
       const vaultPath = await createVault(files)

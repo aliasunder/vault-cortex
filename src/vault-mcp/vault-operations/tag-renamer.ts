@@ -200,7 +200,7 @@ const createChangeHolder = (): ((change: NoteChange) => PlannedChange) => {
 
 /** Finds the tags in a note's text and works out its new text. A note whose text
  *  cannot hold a searched tag is not parsed, and its reading lists no tags. */
-const planNote = async (
+const workOutNote = async (
   params: { path: string; noteText: NoteText; context: RenameContext },
   logger: Logger,
 ): Promise<NoteReading> => {
@@ -241,6 +241,22 @@ const planNote = async (
     // that text, and the plan would then hold every note whole
     tags: structuredClone(tags),
     change: occurrences > 0 ? { path, sourceText, newText, occurrences } : undefined,
+  }
+}
+
+/** workOutNote, with an error it throws turned into the note's failure. The YAML
+ *  library throws on lists nested thousands deep, and that error alone would not
+ *  name the note. */
+const planNote = async (
+  params: { path: string; noteText: NoteText; context: RenameContext },
+  logger: Logger,
+): Promise<NoteReading> => {
+  try {
+    return await workOutNote(params, logger)
+  } catch (error) {
+    const { path } = params
+    logger.error("tag rename could not work out a note", { path, error: describeError(error) })
+    return { status: "failed", path, reason: "its tags could not be read" }
   }
 }
 

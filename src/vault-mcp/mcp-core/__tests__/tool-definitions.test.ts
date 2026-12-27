@@ -4223,21 +4223,39 @@ describe("vault_rename_tag handler", () => {
     )
   })
 
-  it("lists the first 100 note paths and counts the rest", async () => {
+  it("lists the first 100 entries of each list and counts the rest", async () => {
     const notePaths = Array.from({ length: 102 }, (_unused, index) => `Note ${index}.md`)
-    const renameResult = {
+    const renamedTags = Array.from({ length: 101 }, (_unused, index) => {
+      return { from: `project/${index}`, to: `work/${index}` }
+    })
+    const tagsInUse = Array.from({ length: 103 }, (_unused, index) => `work/used-${index}`)
+    const renameSpy = vi.spyOn(tagRenamer, "renameTag").mockResolvedValueOnce({
+      dry_run: true,
       notes_changed: 102,
       occurrences: 102,
-      renamed_tags: [{ from: "project", to: "work" }],
+      renamed_tags: renamedTags,
+      already_in_use: tagsInUse,
       notes: notePaths,
-    }
-    const renameSpy = vi.spyOn(tagRenamer, "renameTag").mockResolvedValueOnce(renameResult)
+    })
     onTestFinished(() => renameSpy.mockRestore())
     const [, , renameHandler] = requireCall(TOOL_NAMES.VAULT_RENAME_TAG)
 
-    const result = await renameHandler({ from: "project", to: "work" }, requestContext)
+    const result = await renameHandler(
+      { from: "project", to: "work", dry_run: true },
+      requestContext,
+    )
 
-    const listedResult = { ...renameResult, notes: notePaths.slice(0, 100), notes_not_listed: 2 }
+    const listedResult = {
+      dry_run: true,
+      notes_changed: 102,
+      occurrences: 102,
+      renamed_tags: renamedTags.slice(0, 100),
+      renamed_tags_not_listed: 1,
+      already_in_use: tagsInUse.slice(0, 100),
+      already_in_use_not_listed: 3,
+      notes: notePaths.slice(0, 100),
+      notes_not_listed: 2,
+    }
     expect(result).toEqual({ content: [{ type: "text", text: JSON.stringify(listedResult) }] })
   })
 

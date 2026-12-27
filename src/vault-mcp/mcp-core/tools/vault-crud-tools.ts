@@ -81,9 +81,20 @@ const AMBIGUOUS_SPAN_ANCHOR_ERROR_ENTRY =
 const CONCURRENT_WRITE_REREAD_ERROR_ENTRY =
   "- concurrent write in progress — re-read the note and retry"
 
-/** The most paths a tag rename lists. A tag can be on thousands of notes, and
- *  their paths would fill much of the calling model's context. */
-const MAX_LISTED_RENAMED_NOTES = 100
+/** The most entries a tag rename returns in each of its lists. A tag can be on
+ *  thousands of notes and have as many nested tags, and they would fill much of
+ *  the calling model's context. */
+const MAX_LISTED_RENAME_ENTRIES = 100
+
+/** One list of a tag rename's result, cut to MAX_LISTED_RENAME_ENTRIES, with the
+ *  count of the entries left out beside it. */
+const limitRenameList = (field: string, entries: ReadonlyArray<unknown>): object => {
+  const unlistedCount = entries.slice(MAX_LISTED_RENAME_ENTRIES).length
+  return {
+    [field]: entries.slice(0, MAX_LISTED_RENAME_ENTRIES),
+    ...(unlistedCount > 0 && { [`${field}_not_listed`]: unlistedCount }),
+  }
+}
 
 /** Advisory sentence for a no-heading prepend that nested pre-existing content
  *  inside the heading it inserted. Names the remedy as a vault_patch_note
@@ -1543,7 +1554,7 @@ ${FILESYSTEM_ERROR_ENTRY}
 
 Obsidian syntax: A tag name holds letters, digits, emoji, _, - and /, and at least one character that is not a digit.
 
-Returns: JSON with notes_changed, occurrences (tags changed in all notes), renamed_tags (each { from, to }) and notes (their paths, at most ${MAX_LISTED_RENAMED_NOTES}; notes_not_listed counts the rest). A dry run adds dry_run: true and, when to is in use and merge is false, already_in_use (the tags it would merge with).`,
+Returns: JSON with notes_changed, occurrences (tags changed in all notes), renamed_tags (each { from, to }) and notes (their paths). A dry run adds dry_run: true and, when to is in use and merge is false, already_in_use (the tags it would merge with). Each list holds at most ${MAX_LISTED_RENAME_ENTRIES} entries; a field such as notes_not_listed counts the rest.`,
       inputSchema: {
         from: z
           .string()
@@ -1581,11 +1592,12 @@ Returns: JSON with notes_changed, occurrences (tags changed in all notes), renam
             notesChanged: result.notes_changed,
             occurrences: result.occurrences,
           })
-          const unlistedCount = result.notes.slice(MAX_LISTED_RENAMED_NOTES).length
+          const { renamed_tags: renamedTags, already_in_use: tagsInUse, notes, ...counts } = result
           return JSON.stringify({
-            ...result,
-            notes: result.notes.slice(0, MAX_LISTED_RENAMED_NOTES),
-            ...(unlistedCount > 0 && { notes_not_listed: unlistedCount }),
+            ...counts,
+            ...limitRenameList("renamed_tags", renamedTags),
+            ...(tagsInUse && limitRenameList("already_in_use", tagsInUse)),
+            ...limitRenameList("notes", notes),
           })
         },
       )
