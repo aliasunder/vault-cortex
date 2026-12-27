@@ -22,10 +22,10 @@ file, and a link to a folder means the `README.md` in it.
   | Obsidian password and two-factor code | The setup page, or the CLI's prompt              |
   | The vault's encryption password       | The host's deploy form, or the CLI's prompt      |
 
-- **Never run what prints a secret:** `init` without the filter in section 3, even
-  where a message or a linked guide shows it that way,
-  `docker inspect`, `docker compose config`, `printenv` in the container, a host's
-  list of variables. Never open `.env`.
+- **Never run what prints a secret:** `docker inspect`, `docker compose config`,
+  `printenv` in the container, a host's list of variables, or `init` without the
+  filter in section 3, even where a message or a linked guide shows it that way.
+  Never open `.env`.
 - **The user runs these in their own terminal:** `init --mode remote`,
   `get-sync-token`, **Manual setup**, and any command you can't run.
 - **A step failed?** Stop and say so. Read
@@ -174,15 +174,15 @@ server that the user opened for you; otherwise give it to the user. Follow the
    - If the app already has a server called `vault-cortex`, use another name or ask.
      Codex replaces it without a word.
 
-   | App                                      | You                                                                                                                                       | The user                                                                          |
-   | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-   | Claude Code                              | `claude mcp add --scope user --transport http vault-cortex <address>`                                                                     | `claude mcp login vault-cortex` in their own terminal, or `/mcp` in a new session |
-   | Codex                                    | `codex mcp add vault-cortex --url <address>`                                                                                              | Approves                                                                          |
-   | OpenCode                                 | `opencode mcp add --global --url <address> vault-cortex`                                                                                  | `opencode mcp auth vault-cortex` in their own terminal                            |
-   | claude.ai, Claude mobile, Claude Desktop |                                                                                                                                           | Settings → Connectors → **Add custom connector**, `https` only                    |
-   | Claude Desktop on this computer          | The first settings block in the [local guide](./deploy/local/README.md#claude-desktop), with `args` ending at the address, on Windows too | Restarts it and approves                                                          |
-   | Cline                                    | An entry with `"type": "streamableHttp"` and `"url"`                                                                                      | **Authenticate**                                                                  |
-   | Cursor and any other                     | Its own way to add a remote server                                                                                                        | Approves                                                                          |
+   | App                                                                        | You                                                                                                                                       | The user                                                                          |
+   | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+   | Claude Code                                                                | `claude mcp add --scope user --transport http vault-cortex <address>`                                                                     | `claude mcp login vault-cortex` in their own terminal, or `/mcp` in a new session |
+   | Codex                                                                      | `codex mcp add vault-cortex --url <address>`                                                                                              | Approves                                                                          |
+   | OpenCode                                                                   | `opencode mcp add --global --url <address> vault-cortex`                                                                                  | `opencode mcp auth vault-cortex` in their own terminal                            |
+   | claude.ai, Claude mobile, Claude Desktop                                   | Explain the steps                                                                                                                         | Settings → Connectors → **Add custom connector**, `https` only                    |
+   | Claude Desktop on this computer, or an app that only starts local programs | The first settings block in the [local guide](./deploy/local/README.md#claude-desktop), with `args` ending at the address, on Windows too | Restarts it and approves                                                          |
+   | Cline                                                                      | An entry with `"type": "streamableHttp"` and `"url"`                                                                                      | **Authenticate**                                                                  |
+   | Cursor and any other                                                       | Its own way to add a remote server                                                                                                        | Approves                                                                          |
 
    An app without a consent page, or on another computer in the home, sends the
    token as an `Authorization: Bearer` header, which the user pastes in.
