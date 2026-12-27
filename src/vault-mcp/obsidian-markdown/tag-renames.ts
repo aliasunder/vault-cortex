@@ -39,7 +39,8 @@ export const isSameOrNestedTag = (params: { tag: string; parentTag: string }): b
 /** Reads the two names a caller gives, with or without the `#`. Refuses the names
  *  Obsidian refuses, and any longer than MAX_TAG_NAME_LENGTH. */
 export const parseTagRename = (names: { from: string; to: string }): TagRename => {
-  const from = removeLeadingHash(names.from)
+  // As in a note, one `/` at the end is no part of the old name
+  const from = extractTagName(names.from)
   const to = removeLeadingHash(names.to)
 
   // The message leaves the name out, because it can be megabytes long

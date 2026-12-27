@@ -56,6 +56,13 @@ describe("parseTagRename", () => {
     expect(parseTagRename({ from: "a//b", to: "c" })).toEqual({ from: "a//b", to: "c" })
   })
 
+  it("reads an old name with a / at the end as the tag before it", () => {
+    expect(parseTagRename({ from: "#project/", to: "work" })).toEqual({
+      from: "project",
+      to: "work",
+    })
+  })
+
   it("takes names of 200 characters, and refuses a longer one without repeating it", () => {
     const longestName = "a".repeat(200)
     const tooLongName = "a".repeat(201)

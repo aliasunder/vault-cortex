@@ -1,7 +1,7 @@
 import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, join, relative } from "node:path"
 import * as fc from "fast-check"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import type { Logger } from "../../../logger.js"
 import { applyTextEdits } from "../../../utils/apply-text-edits.js"
@@ -620,13 +620,14 @@ describe("renameTag", () => {
       const vaultPath = await createVault(files)
       const { promise: heldWrite, resolve: endHeldWrite } = Promise.withResolvers<undefined>()
       const lockHeld = withExclusiveFileLock(join(vaultPath, "b.md"), () => heldWrite)
+      onTestFinished(async () => {
+        endHeldWrite(undefined)
+        await lockHeld
+      })
 
       await expect(renameTag({ vaultPath })).rejects.toThrow(
         new Error("concurrent write in progress"),
       )
-      endHeldWrite(undefined)
-      await lockHeld
-
       expect(await readVault(vaultPath)).toEqual(files)
     })
   })
