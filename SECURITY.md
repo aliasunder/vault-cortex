@@ -538,6 +538,9 @@ address answers 404. Its protections:
   characters or more is never refused
 - **A new secret is shown once** — neither saved nor logged
 
+By design, `MCP_AUTH_TOKEN` can sign out every app on the list, those approved
+with a member secret included.
+
 Signing an app out refuses its access and refresh tokens at once. By design it
 does not reach:
 

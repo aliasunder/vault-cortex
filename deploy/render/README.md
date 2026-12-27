@@ -336,7 +336,9 @@ in (an app in use does so about every 6 hours).
 ## Sharing a vault with several people
 
 Give each person their own secret for the consent page, so removing one person
-signs out only them. Every person has full access to the vault.
+signs out only them. Every person has full access to the vault. Keep
+`MCP_AUTH_TOKEN` for yourself, because it can also sign everyone out on the
+[Signed-in apps](#signed-in-apps) page.
 
 To add a person, type a name under **Add a person or device** on the
 [Signed-in apps](#signed-in-apps) page, press **Create secret** and follow the
