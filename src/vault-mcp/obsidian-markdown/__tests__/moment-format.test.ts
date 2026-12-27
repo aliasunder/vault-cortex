@@ -8,6 +8,7 @@ import {
   formatObsidianDate,
   ISO_WEEK_RULE,
   matchesDailyNoteName,
+  namesMonthOrDay,
   usesOnlyIsoWeeks,
 } from "../moment-format.js"
 import { fixedRuns } from "./helpers/property-test-settings.js"
@@ -264,6 +265,17 @@ describe("usesOnlyIsoWeeks", () => {
     { format: "YYYY-[Week]", expected: false },
   ])("is $expected for $format", ({ format, expected }) => {
     expect(usesOnlyIsoWeeks(format)).toBe(expected)
+  })
+})
+
+describe("namesMonthOrDay", () => {
+  it.each([
+    { format: "YYYY-MM-DD-[w]ww", expected: true },
+    { format: "gggg-MMMM-[W]ww", expected: true },
+    { format: "YYYY-[W]ww", expected: false },
+    { format: "gggg [Monday] ww", expected: false },
+  ])("is $expected for $format", ({ format, expected }) => {
+    expect(namesMonthOrDay(format)).toBe(expected)
   })
 })
 

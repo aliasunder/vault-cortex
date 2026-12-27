@@ -443,6 +443,41 @@ describe("getPeriodicNote", () => {
       })
     })
 
+    it("does not take last January's note for the week a year ends in", async () => {
+      const files = {
+        [PERIODIC_NOTES_FILE]: betaSettings("YYYY-[W]ww"),
+        [CALENDAR_FILE]: calendarSettings({ localeOverride: "en" }),
+        "Work/2026-W01.md": "January 2026",
+      }
+      const week = {
+        path: "Work/2027-W01.md",
+        template: "Meta/Week.md",
+        period_start: "2026-12-27",
+        period_end: "2027-01-02",
+      }
+
+      expect(await readWeeklyNote(files, "2026-12-29")).toEqual({
+        ...week,
+        content: null,
+        exists: false,
+      })
+      expect(
+        await readWeeklyNote({ ...files, "Work/2027-W01.md": "January 2027" }, "2026-12-29"),
+      ).toEqual({ ...week, content: "January 2027", exists: true })
+    })
+
+    it("names the last week of a year after that year, although it ends in the next", async () => {
+      const result = await readWeeklyNote(
+        {
+          [PERIODIC_NOTES_FILE]: betaSettings("YYYY-[W]WW"),
+          "Work/2026-W53.md": "The last week",
+        },
+        "2027-01-02",
+      )
+
+      expect([result.path, result.content]).toEqual(["Work/2026-W53.md", "The last week"])
+    })
+
     it("finds a weekly note named from the day the user opened it", async () => {
       const result = await readWeeklyNote(
         {

@@ -863,7 +863,9 @@ Either of these settles it for good:
 
 - **With the Calendar plugin** — choose your language and region under **Override
   locale**. The server reads that setting, so if you already chose one there is
-  nothing to do.
+  nothing to do. In Obsidian it also sets the language of month and weekday names,
+  which the server writes in English. If a note's format uses those names, choose
+  an English one, such as `en-gb` for ISO weeks.
 - **With ISO weeks** (they start on Monday, as in most of Europe) — in Periodic
   Notes, write the weekly format with `GGGG` and `WW`: `GGGG-[W]WW` instead of the
   default `gggg-[W]ww`. Your notes keep their names, because your Obsidian already

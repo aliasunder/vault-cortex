@@ -159,6 +159,12 @@ export const usesOnlyIsoWeeks = (momentFormat: string): boolean => {
   return /[WG]/.test(formatOutsideLiterals) && !/[wg]/.test(formatOutsideLiterals)
 }
 
+/** Whether the format writes a month or a day, so that two days of one week can
+ *  have names of their own. */
+export const namesMonthOrDay = (momentFormat: string): boolean => {
+  return /[MD]/.test(cutLiterals(momentFormat))
+}
+
 /** Whether the format's tokens fix one calendar day: a year, plus a month and a
  *  day of the month, or a day of the year. Moment fills a missing unit from
  *  today's date, so a format without one would match names such as "07" or

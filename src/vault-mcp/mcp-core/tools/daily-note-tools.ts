@@ -32,7 +32,7 @@ Parameters:
 Errors:
 - invalid date, or not a calendar date — pass a real date in YYYY-MM-DD form
 - notes not turned on, or periodic notes settings not found or cannot be read — ask the vault's owner to turn the period on in the Periodic Notes plugin, and to sync community plugin settings if the vault uses Obsidian Sync
-- absolute, traversal or hidden path blocked — the configured daily notes folder or format leads outside the vault or into a hidden folder; ask the vault's owner to change it in Obsidian, or for a daily note the server's operator to set DAILY_NOTES_FOLDER and DAILY_NOTES_FORMAT
+- absolute, traversal or hidden path blocked — the note's configured folder or format leads outside the vault or into a hidden folder; ask the vault's owner to change it in Obsidian, or for a daily note the server's operator to set DAILY_NOTES_FOLDER and DAILY_NOTES_FORMAT
 ${FILESYSTEM_ERROR_ENTRY}
 
 Returns: JSON with path (string — resolved vault-relative path), content (string|null — the note's full text, properties block included, or null when the note doesn't exist), and exists (boolean). When exists is false, template names the note the vault starts daily notes from, if one is set.${whenToolEnabledText("vault_write_note", " Create the note with vault_write_note, passing the returned path and template.")}

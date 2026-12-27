@@ -11,6 +11,7 @@ import {
   findLocaleWeekRule,
   formatObsidianDate,
   ISO_WEEK_RULE,
+  namesMonthOrDay,
   US_WEEK_RULE,
   usesOnlyIsoWeeks,
 } from "../obsidian-markdown/moment-format.js"
@@ -182,8 +183,8 @@ const readCalendarWeekSettings = async (
  *    alone does: where weeks start on Sunday, the plugin names such a note after
  *    the ISO week before and cannot open it a second time.
  *  - Otherwise two, because Obsidian takes the rule from the language and region
- *    of the user's system, which no file in the vault names. For a format without
- *    week tokens, such as `YYYY-MM`, both give the same note. */
+ *    of the user's system, which no file in the vault names. Both give the same
+ *    month, quarter or year note when its format has no week tokens. */
 const findPossibleWeekRules = (
   format: string,
   { localeRule, firstWeekday }: CalendarWeekSettings,
@@ -287,9 +288,12 @@ const describeDates = ({ start, end }: DatedPeriod): PeriodDates => {
 }
 
 /** The paths the period's note may have, the one its first day gives first. The
- *  1.0 beta names a weekly note from the day the user opened it, so a format with
- *  a day or month in it, such as `YYYY-MM-DD-[w]ww`, can give a path for each day
- *  of the week. */
+ *  1.0 beta names a weekly note from the day the user opened it, so each day of
+ *  the week can give another path:
+ *  - With a month or day in the format, as in `YYYY-MM-DD-[w]ww`, every day counts.
+ *  - Without one, as in `YYYY-[W]ww`, only the days in the year the week belongs to
+ *    count. The last days of December 2026 are in week 1 of 2027, and their
+ *    `2026-W01` is the name of a week in January 2026. */
 const listNotePaths = (params: {
   settings: PeriodSettings
   period: NotePeriod
@@ -300,10 +304,12 @@ const listNotePaths = (params: {
 
   if (!settings.namedFromAnyDay || period !== "weekly") return [path]
 
-  const laterDayPaths = [1, 2, 3, 4, 5, 6].map((dayIndex) => {
-    return buildNotePath({ settings, day: start.plus({ days: dayIndex }), weekRule })
-  })
-  return [...new Set([path, ...laterDayPaths])]
+  const daysOfWeek = [0, 1, 2, 3, 4, 5, 6].map((dayIndex) => start.plus({ days: dayIndex }))
+  const weekYear = formatObsidianDate(start, "gggg", weekRule)
+  const namingDays = namesMonthOrDay(settings.format)
+    ? daysOfWeek
+    : daysOfWeek.filter((day) => String(day.year) === weekYear)
+  return [...new Set(namingDays.map((day) => buildNotePath({ settings, day, weekRule })))]
 }
 
 /** Reads the first note that exists among the paths, or returns null. */
@@ -338,31 +344,29 @@ export const getPeriodicNote = async (
     otherPeriod?.path === datedPeriod.path && otherPeriod.start.equals(datedPeriod.start)
   const alternative = rulesAgree ? undefined : otherPeriod
 
-  const findNote = (
+  /** The period's note, or the path it would have and null content. */
+  const findNote = async (
     wantedPeriod: DatedPeriod,
-  ): Promise<{ path: string; content: string } | null> => {
+  ): Promise<{ path: string; content: string | null }> => {
     const paths = listNotePaths({ settings, period, datedPeriod: wantedPeriod })
-    return readFirstNote({ vaultPath, paths }, logger)
+    const [firstPath = wantedPeriod.path] = paths
+    return (await readFirstNote({ vaultPath, paths }, logger)) ?? { path: firstPath, content: null }
   }
-  const note = await findNote(datedPeriod)
+  const { path, content } = await findNote(datedPeriod)
   const alternativeNote = alternative && (await findNote(alternative))
 
   const periodDetails = {
     ...describeDates(datedPeriod),
     ...(settings.templatePath && { template: settings.templatePath }),
-    ...(alternative && {
-      alternative: {
-        path: alternativeNote?.path ?? alternative.path,
-        ...describeDates(alternative),
-      },
+    ...(alternativeNote && {
+      alternative: { path: alternativeNote.path, ...describeDates(alternative) },
     }),
   }
 
-  if (note) return { ...note, exists: true, ...periodDetails }
+  if (content !== null) return { path, content, exists: true, ...periodDetails }
 
-  const { path } = datedPeriod
   logger.info("periodic note not found", { period, path })
-  return { path, content: null, exists: false, ...periodDetails }
+  return { path, content, exists: false, ...periodDetails }
 }
 
 // ── Notes made from a period's template ─────────────────────────
