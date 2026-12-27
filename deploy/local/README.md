@@ -570,7 +570,7 @@ comes from Obsidian's Daily notes options.
 
 The server writes month and weekday names (`MMMM`, `MMM`, `dddd`, `ddd`) in
 English, and in daily notes it counts weeks (`ww`, `gggg`) as the US does, from
-Sunday. It looks for your notes under the wrong file names in two cases:
+Sunday. It looks for the wrong file names in two cases:
 
 - **A note format uses month or weekday names, and your Obsidian isn't in
   English** — change the format in Obsidian to numbers, such as `YYYY-MM-DD` or
@@ -580,8 +580,8 @@ Sunday. It looks for your notes under the wrong file names in two cases:
   of Europe), change them to `WW` and `GGGG`, and your notes keep their names.
   Otherwise, use a format without week numbers.
 
-If you set `DAILY_NOTES_FORMAT`, change it to match. Older notes keep their old
-names, so rename the ones the agent should find.
+If you set `DAILY_NOTES_FORMAT`, change it to match. Obsidian doesn't rename
+older notes.
 
 ## Weekly, monthly, quarterly and yearly notes
 
