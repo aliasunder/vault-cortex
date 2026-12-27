@@ -1978,39 +1978,39 @@ describe("moveNote — asset link rewriting", () => {
     })
   })
 
-  it.each([
-    {
-      label: "a folder holding #",
-      file: "q#1/B.png",
-      content: "See ![[B]].\n",
-      oldPath: "note.md",
-      newPath: "B.md",
-    },
-    {
-      label: "an extension holding #",
-      file: "Galleries/q/B.txt#draft",
-      content: "See [[q/B|reference]].\n",
-      oldPath: "S/note.md",
-      newPath: "Galleries/q/B.md",
-    },
-  ])(
-    "leaves a moved note's file wikilink as written when every spelling of the file's path in $label reads back as another target",
-    async ({ file, content, oldPath, newPath }) => {
-      const { writeFixture, moveNote, readNote } = setupVault()
-      await writeFixture(file, "data")
-      await writeFixture(oldPath, content)
+  it("writes a file's bare name when no link can write the folder holding #", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("q#1/B.png", "data")
+    await writeFixture("note.md", "See ![[B]].\n")
 
-      const result = await moveNote({ oldPath, newPath })
+    const result = await moveNote({ oldPath: "note.md", newPath: "B.md" })
 
-      expect(await readNote(newPath)).toBe(content)
-      expect(result).toEqual({
-        moved_to: newPath,
-        links_updated: 0,
-        updated_notes: [],
-        pruned_empty_folders: 0,
-      })
-    },
-  )
+    // [[B]] now names the moved note, and [[q#1/B.png]] names a heading in q.
+    expect(await readNote("B.md")).toBe("See ![[B.png]].\n")
+    expect(result).toEqual({
+      moved_to: "B.md",
+      links_updated: 1,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("leaves a moved note's file wikilink as written when every spelling of a file whose extension holds # reads back as another target", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    const content = "See [[q/B|reference]].\n"
+    await writeFixture("Galleries/q/B.txt#draft", "data")
+    await writeFixture("S/note.md", content)
+
+    const result = await moveNote({ oldPath: "S/note.md", newPath: "Galleries/q/B.md" })
+
+    expect(await readNote("Galleries/q/B.md")).toBe(content)
+    expect(result).toEqual({
+      moved_to: "Galleries/q/B.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+  })
 
   it("rewrites a backlink to a renamed note that ends in a space with a spelling that keeps the space", async () => {
     const { writeFixture, moveNote, readNote } = setupVault()

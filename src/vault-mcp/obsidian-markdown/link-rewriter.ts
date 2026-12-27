@@ -154,7 +154,10 @@ const wikilinkReadsBackAs = (target: string): boolean => {
  *  3. for a wikilink whose step 2 dropped the extension, the vault-absolute
  *     path with desiredTarget's extension, because the extensionless `B`
  *     reaches a note `B.md` beside `B.png` instead of the file. A markdown
- *     link always keeps its extension state, so it gets no third spelling.
+ *     link always keeps its extension state, so it gets no third spelling;
+ *  4. the file name alone, with and without the extension as in steps 2 and 3,
+ *     for a folder no link can write: `[[C#/Plan]]` names a heading in a note
+ *     `C`, and `[[Plan]]` reaches `C#/Plan.md` when no other `Plan.md` takes it.
  *
  *  - A note whose path ends with the file's whole path and ".md" (`B.png.md`
  *    in any folder, for a `B.png` at the vault root) takes every spelling, so
@@ -213,7 +216,8 @@ const buildReplacementTarget = (params: {
   const vaultAbsoluteSpellings = triesExtensionSpelling
     ? [absoluteForm, desiredTarget]
     : [absoluteForm]
-  return vaultAbsoluteSpellings.find(resolvesToDesired) ?? null
+  const bareNameSpellings = vaultAbsoluteSpellings.map((path) => posix.basename(path))
+  return [...vaultAbsoluteSpellings, ...bareNameSpellings].find(resolvesToDesired) ?? null
 }
 
 /** Matches what a target writes before its first name: the `/` of a path from
