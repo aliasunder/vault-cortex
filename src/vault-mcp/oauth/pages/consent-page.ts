@@ -163,12 +163,10 @@ export const renderConsentPage = ({
   })
 }
 
-/** Shown after Deny. The denial is answered here, never by a redirect to
- *  the client's registered address, for the same reason /authorize answers
- *  its errors here: anyone can register an address. */
 export const renderAccessDeniedPage = (): string => {
   return renderSignInProblemPage({
-    title: "Access denied",
-    bodyHtml: `<p>This sign-in was denied and the application was not given access. You can close this window.</p>`,
+    title: "You denied access",
+    bodyHtml: `<p>The app was not given access. You can close this window.</p>
+  <p>To connect after all, start the sign-in again from the app.</p>`,
   })
 }

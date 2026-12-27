@@ -536,7 +536,7 @@ describe("access-denied page", () => {
   const HEADING_PATTERN = /<h1>([^<]*)<\/h1>/
   const PARAGRAPH_PATTERN = /<p>([^<]*)<\/p>/g
 
-  it("tells the person the sign-in was denied and that the window can close", () => {
+  it("tells the person what they did, that the window can close, and how to connect after all", () => {
     const html = renderAccessDeniedPage()
 
     expect({
@@ -546,10 +546,11 @@ describe("access-denied page", () => {
       hasForm: html.includes("<form"),
       hasLink: html.includes("<a "),
     }).toEqual({
-      title: "Access denied — Vault Cortex",
-      heading: "Access denied",
+      title: "You denied access — Vault Cortex",
+      heading: "You denied access",
       paragraphs: [
-        "This sign-in was denied and the application was not given access. You can close this window.",
+        "The app was not given access. You can close this window.",
+        "To connect after all, start the sign-in again from the app.",
       ],
       hasForm: false,
       hasLink: false,
