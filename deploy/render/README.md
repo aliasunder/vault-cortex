@@ -318,8 +318,8 @@ in (an app in use does so about every 6 hours).
   on the page. A token or secret saved on the device still lets an app in until
   you change it under **Environment** and save.
 - **To tell your own devices apart,** give each an entry in `MEMBER_SECRETS`,
-  such as `alex-laptop`, and sign in there with its secret. The list then shows
-  that name, and removing the entry signs out only that device.
+  such as `alex-laptop`, and sign in on that device with its secret. The list
+  then shows that name, and removing the entry signs out only that device.
   [Sharing a vault with several people](#sharing-a-vault-with-several-people)
   has the steps.
 - **Not on the list:** an app that sends `MCP_AUTH_TOKEN` as a bearer token.
@@ -330,14 +330,18 @@ in (an app in use does so about every 6 hours).
 Give each person their own secret for the consent page, so removing one person
 signs out only them. Every person has full access to the vault.
 
-- **To add a person,** type a name under **Add a person or device** on the
-  [Signed-in apps](#signed-in-apps) page and press **Create secret**. The page
-  shows the person's entry only this once. Put it in a variable named
-  `MEMBER_SECRETS` under **Environment**, after a comma when the variable
-  already holds entries, and save. Then send the person the address and the
-  secret from the same page.
-- **To remove a person,** delete their entry and save. Signing their apps out
-  isn't enough, because their secret still works.
+To add a person:
+
+1. On the [Signed-in apps](#signed-in-apps) page, type a name under **Add a
+   person or device** and press **Create secret**. The page shows the person's
+   entry only this once, so keep it open.
+2. Under **Environment**, put the entry in a variable named `MEMBER_SECRETS`. If
+   the variable already holds entries, add it after a comma.
+3. Save.
+4. Send the person the address and the secret the page shows.
+
+To remove a person, delete their entry and save. Signing their apps out isn't
+enough, because their secret still works.
 
 The remote guide's
 [section on sharing](../remote/#sharing-a-vault-with-several-people) says what

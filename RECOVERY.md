@@ -244,13 +244,15 @@ downtime.
   [Signed-in apps page](./deploy/remote/README.md#signed-in-apps) stops its JWT
   sooner. An app that signed in after the snapshot is not listed there, so only
   a new `MCP_AUTH_TOKEN` stops its JWT.
-- **Sign-ins you ended since the snapshot** come back. Sign them out again on
-  that page.
+- **Sign-ins you ended since the snapshot** come back. So do the old
+  `MCP_AUTH_TOKEN` and `MEMBER_SECRETS`, if you changed either since then. Deploy
+  again to write the current values, then sign out on that page any app that is
+  still listed and should not be.
 - **Refresh tokens** are in `oauth.db`. What happens next depends on the
   snapshot:
   - Recent snapshot (Scenario B), `MCP_AUTH_TOKEN` unchanged: an app that has
-    signed in or renewed since the snapshot must sign in again. An app in use
-    renews about every 6 hours. The others stay connected.
+    signed in or renewed since the snapshot must sign in again, and the others
+    stay connected. An app in use renews about every 6 hours.
   - Snapshot from before refresh tokens were stored under their HMAC key:
     the first boot clears the raw rows and each client re-auths once — when
     its access JWT expires, within 6 hours.

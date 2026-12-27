@@ -155,9 +155,9 @@ mechanism-level detail.
   so a copy of it holds no usable credential. It also holds the name
   of the member who approved each client, beside an HMAC of that member's
   secret, never the secret itself. When `MCP_AUTH_TOKEN` has 32 characters or
-  more, it also holds an HMAC of a fixed label under that token. It holds none
-  for a shorter token, because a copied database could be used to test guesses
-  of it.
+  more, the database also holds an HMAC of a fixed label under that token. It
+  holds none for a shorter token, because a copied database could be used to
+  test guesses of it.
   Hidden-path blocking does not cover a database relocated into a
   _visible_ vault folder. There the file tools list, delete and move it like
   any other vault file, and `vault_read_file` refuses it only because a
