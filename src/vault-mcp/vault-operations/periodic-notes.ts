@@ -321,8 +321,8 @@ const readFirstNote = async (
 }
 
 /** The path of the period's note: the note that exists, or else the first path
- *  it may have. When the note has only one possible path, nothing is read, because the
- *  caller needs no text. */
+ *  it may have. When the note has only one possible path, nothing is read, because
+ *  the caller needs no text. */
 const findNotePath = async (
   params: {
     vaultPath: string
