@@ -2,11 +2,15 @@
  *  note path and content. */
 
 import { readFile } from "node:fs/promises"
-import { join } from "node:path"
+import { join, posix } from "node:path"
 import { DateTime } from "luxon"
 import type { Logger } from "../../logger.js"
 import { NoteNotFoundError, vaultFs } from "./vault-filesystem.js"
-import { formatObsidianDate } from "../obsidian-markdown/moment-format.js"
+import {
+  dailyNoteFormatToNameFormat,
+  formatObsidianDate,
+  matchesDailyNoteName,
+} from "../obsidian-markdown/moment-format.js"
 import { normalizePathSetting } from "../obsidian-markdown/vault-paths.js"
 import { describeError } from "../../utils/describe-error.js"
 import { isMissingPathError, readFileOrNull } from "../../utils/fs.js"
@@ -352,6 +356,31 @@ export const findDailyNoteTitle = async (
 
   if (!canonicalNotePath.startsWith(folderPrefix)) return null
   return canonicalNotePath.slice(folderPrefix.length, -".md".length)
+}
+
+/** Whether the path is a daily note's: inside the daily notes folder, with a name
+ *  the date format writes. A format whose names cannot be read back as a date
+ *  leaves the folder to decide. */
+export const isDailyNotePath = async (
+  params: {
+    vaultPath: string
+    canonicalNotePath: string
+    envSettings: DailyNotesEnvSettings
+  },
+  logger: Logger,
+): Promise<boolean> => {
+  const { vaultPath, canonicalNotePath, envSettings } = params
+  const { folder, format } = await readDailyNotesConfig({ vaultPath, envSettings }, logger)
+
+  if (folder && !canonicalNotePath.startsWith(`${folder}/`)) return false
+
+  const nameFormat = dailyNoteFormatToNameFormat(format)
+
+  if (!nameFormat) return true
+  return matchesDailyNoteName({
+    name: posix.basename(canonicalNotePath, ".md"),
+    format: nameFormat,
+  })
 }
 
 /** The note's text, or null when no note exists at the path. */

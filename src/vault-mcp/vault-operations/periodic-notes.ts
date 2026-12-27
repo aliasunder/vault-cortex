@@ -3,7 +3,7 @@
  *  of the Calendar plugin. */
 
 import { readFile } from "node:fs/promises"
-import { join } from "node:path"
+import { join, posix } from "node:path"
 import { DateTime } from "luxon"
 import type { DurationLikeObject } from "luxon"
 import type { Logger } from "../../logger.js"
@@ -15,12 +15,12 @@ import {
   usesOnlyIsoWeeks,
 } from "../obsidian-markdown/moment-format.js"
 import type { WeekRule } from "../obsidian-markdown/moment-format.js"
+import type { PeriodTemplateValues } from "../obsidian-markdown/template-placeholders.js"
 import { normalizePathSetting } from "../obsidian-markdown/vault-paths.js"
 import { describeError } from "../../utils/describe-error.js"
 import { isMissingPathError, readFileOrNull } from "../../utils/fs.js"
 import { isRecord } from "../../utils/is-record.js"
 import { parseNoteDate, parseTemplateSetting, readNoteOrNull } from "./daily-notes.js"
-import type { DailyNoteResult } from "./daily-notes.js"
 
 export type NotePeriod = "weekly" | "monthly" | "quarterly" | "yearly"
 
@@ -245,17 +245,23 @@ const findDatedPeriod = (params: {
 // ── Reading a period's note ─────────────────────────────────────
 
 /** The days as the client sees them, in YYYY-MM-DD form. */
-type PeriodDates = { start: string; end: string }
+type PeriodDates = { period_start: string; period_end: string }
 
-export type PeriodicNoteResult = DailyNoteResult &
-  PeriodDates & {
+type NoteOfPeriod = PeriodDates & { path: string }
+
+export type PeriodicNoteResult = NoteOfPeriod &
+  ({ content: string; exists: true } | { content: null; exists: false }) & {
+    /** The period's template, when one is set. A note that exists has it too,
+     *  because the alternative may still have to be made. */
+    template?: string
     /** The note of the date under the other possible week rule, when the vault does
-     *  not say which rule the user's Obsidian follows and the two paths differ. */
-    alternative?: PeriodDates & { path: string }
+     *  not say which rule the user's Obsidian follows and the path or the days
+     *  differ. */
+    alternative?: NoteOfPeriod
   }
 
 const describeDates = ({ start, end }: DatedPeriod): PeriodDates => {
-  return { start: start.toFormat("yyyy-MM-dd"), end: end.toFormat("yyyy-MM-dd") }
+  return { period_start: start.toFormat("yyyy-MM-dd"), period_end: end.toFormat("yyyy-MM-dd") }
 }
 
 /** The names the 1.0 beta may have given the week's note: one for each day the
@@ -298,8 +304,11 @@ export const getPeriodicNote = async (
   const calendarSettings = await readCalendarWeekSettings(vaultPath, logger)
   const [weekRule, otherWeekRule] = findPossibleWeekRules(settings.format, calendarSettings)
   const datedPeriod = findDatedPeriod({ settings, period, date, weekRule })
-  const alternative =
+  const otherPeriod =
     otherWeekRule && findDatedPeriod({ settings, period, date, weekRule: otherWeekRule })
+  const isAmbiguous =
+    otherPeriod !== undefined &&
+    (otherPeriod.path !== datedPeriod.path || !otherPeriod.start.equals(datedPeriod.start))
   const otherDayPaths =
     settings.namedFromAnyDay && period === "weekly"
       ? listOtherDayPaths({ settings, week: datedPeriod, weekRule })
@@ -307,10 +316,10 @@ export const getPeriodicNote = async (
 
   const periodDetails = {
     ...describeDates(datedPeriod),
-    ...(alternative &&
-      alternative.path !== datedPeriod.path && {
-        alternative: { path: alternative.path, ...describeDates(alternative) },
-      }),
+    ...(settings.templatePath && { template: settings.templatePath }),
+    ...(isAmbiguous && {
+      alternative: { path: otherPeriod.path, ...describeDates(otherPeriod) },
+    }),
   }
   const note = await readFirstNote(
     { vaultPath, paths: [datedPeriod.path, ...otherDayPaths] },
@@ -321,11 +330,113 @@ export const getPeriodicNote = async (
 
   const { path } = datedPeriod
   logger.info("periodic note not found", { period, path })
+  return { path, content: null, exists: false, ...periodDetails }
+}
+
+// ── Notes made from a period's template ─────────────────────────
+
+type PeriodWithSettings = { period: NotePeriod; settings: PeriodSettings }
+
+/** The periods that are turned on and start their notes from the template. More
+ *  than one can, because the plugin lets periods share a template. */
+const listPeriodsUsingTemplate = (
+  file: Readonly<Record<string, unknown>>,
+  canonicalTemplatePath: string,
+): PeriodWithSettings[] => {
+  const periods = ["weekly", "monthly", "quarterly", "yearly"] as const
+  return periods.flatMap((period) => {
+    const settings = findPeriodSettings(file, period)
+    return settings?.templatePath === canonicalTemplatePath ? [{ period, settings }] : []
+  })
+}
+
+/** What the placeholders stand for in a note made from a period's template.
+ *  Throws when the template starts no period's note, or when the date is not the
+ *  first day of such a period. */
+export const findPeriodTemplateValues = async (
+  params: {
+    vaultPath: string
+    canonicalNotePath: string
+    canonicalTemplatePath: string
+    /** The period's first day, in YYYY-MM-DD form. */
+    periodStart: string
+  },
+  logger: Logger,
+): Promise<PeriodTemplateValues> => {
+  const { vaultPath, canonicalNotePath, canonicalTemplatePath, periodStart } = params
+  const startDay = parseNoteDate(periodStart)
+  const file = await readPeriodicNotesFile(vaultPath, logger)
+
+  if (!file) throw new Error(`periodic notes settings not found: ${PERIODIC_NOTES_FILE}`)
+
+  const periodsUsingTemplate = listPeriodsUsingTemplate(file, canonicalTemplatePath)
+
+  if (periodsUsingTemplate.length === 0) {
+    throw new Error(
+      `"${canonicalTemplatePath}" is not the template of a period that is turned on in the Periodic Notes plugin`,
+    )
+  }
+
+  const calendarSettings = await readCalendarWeekSettings(vaultPath, logger)
+  const candidates = periodsUsingTemplate.flatMap(({ period, settings }) => {
+    return findPossibleWeekRules(settings.format, calendarSettings).map((weekRule) => {
+      const datedPeriod = findDatedPeriod({ settings, period, date: startDay, weekRule })
+      return { period, settings, weekRule, datedPeriod }
+    })
+  })
+  const candidatesFromDay = candidates.filter(({ datedPeriod }) => {
+    return datedPeriod.start.hasSame(startDay, "day")
+  })
+  // The path tells apart two periods that share the template, and two week rules
+  // that start on one day. A path neither names is a note of the user's own.
+  const chosen =
+    candidatesFromDay.find(({ datedPeriod }) => datedPeriod.path === canonicalNotePath) ??
+    candidatesFromDay[0]
+
+  if (!chosen) {
+    const possibleStarts = new Set(
+      candidates.map(
+        ({ period, datedPeriod }) => `${describeDates(datedPeriod).period_start} (${period})`,
+      ),
+    )
+    throw new Error(
+      `${periodStart} is not the first day of a period that uses "${canonicalTemplatePath}"; the first day is ${[...possibleStarts].join(" or ")}`,
+    )
+  }
+
+  const { period, settings, weekRule } = chosen
+  const now = DateTime.now()
+  const folderPrefix = settings.folder ? `${settings.folder}/` : ""
+  // The plugin's title keeps the folders of the format
+  const titlePath = canonicalNotePath.startsWith(folderPrefix)
+    ? canonicalNotePath.slice(folderPrefix.length)
+    : posix.basename(canonicalNotePath)
   return {
-    path,
-    content: null,
-    exists: false,
-    ...(settings.templatePath && { template: settings.templatePath }),
-    ...periodDetails,
+    title: titlePath.slice(0, -".md".length),
+    start: startDay.set({ hour: now.hour, minute: now.minute, second: now.second }),
+    dateFormat: settings.format,
+    weekRule,
+    isWeek: period === "weekly",
+  }
+}
+
+/** The first period whose template this is, or null. Settings that cannot be read
+ *  count as none, with a `warn`. */
+export const findPeriodUsingTemplate = async (
+  params: { vaultPath: string; canonicalTemplatePath: string },
+  logger: Logger,
+): Promise<NotePeriod | null> => {
+  const { vaultPath, canonicalTemplatePath } = params
+
+  try {
+    const file = await readPeriodicNotesFile(vaultPath, logger)
+
+    if (!file) return null
+    return listPeriodsUsingTemplate(file, canonicalTemplatePath)[0]?.period ?? null
+  } catch (error) {
+    logger.warn("cannot tell whether the template belongs to a period", {
+      error: describeError(error),
+    })
+    return null
   }
 }

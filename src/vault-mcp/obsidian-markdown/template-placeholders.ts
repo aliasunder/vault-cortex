@@ -1,9 +1,10 @@
 /** Fills in the placeholders of a template note as Obsidian's Templates and
- *  Daily notes plugins do, and tells whether it holds Templater commands,
- *  which the server never runs. */
+ *  Daily notes plugins do, or as the Periodic Notes plugin does, and tells
+ *  whether it holds Templater commands, which the server never runs. */
 
-import type { DateTime } from "luxon"
+import type { DateTime, DurationUnit } from "luxon"
 import { formatObsidianDate } from "./moment-format.js"
+import type { WeekRule } from "./moment-format.js"
 
 /** What a template's placeholders stand for in one new note. */
 export type TemplateValues = Readonly<{
@@ -31,6 +32,14 @@ const MAX_PLACEHOLDERS = 1_000
 /** Thrown for a template with more than MAX_PLACEHOLDERS placeholders. */
 export class TooManyPlaceholdersError extends Error {}
 
+const assertPlaceholderCount = (templateText: string, placeholderRe: RegExp): void => {
+  const placeholderCount = templateText.match(placeholderRe)?.length ?? 0
+
+  if (placeholderCount > MAX_PLACEHOLDERS) {
+    throw new TooManyPlaceholdersError(`more than ${MAX_PLACEHOLDERS} placeholders`)
+  }
+}
+
 /** Replaces every placeholder in one pass, so a title that itself reads
  *  `{{date}}` stays as it is. A date placeholder anywhere counts, the
  *  properties block and code included, as in Obsidian. Throws
@@ -39,11 +48,7 @@ export const expandTemplatePlaceholders = (
   templateText: string,
   values: TemplateValues,
 ): string => {
-  const placeholderCount = templateText.match(PLACEHOLDER_RE)?.length ?? 0
-
-  if (placeholderCount > MAX_PLACEHOLDERS) {
-    throw new TooManyPlaceholdersError(`more than ${MAX_PLACEHOLDERS} placeholders`)
-  }
+  assertPlaceholderCount(templateText, PLACEHOLDER_RE)
 
   const expandPlaceholder = (
     _placeholder: string,
@@ -59,6 +64,110 @@ export const expandTemplatePlaceholders = (
   }
 
   return templateText.replace(PLACEHOLDER_RE, expandPlaceholder)
+}
+
+/** What the placeholders of a weekly, monthly, quarterly or yearly note's
+ *  template stand for in one new note. */
+export type PeriodTemplateValues = Readonly<{
+  title: string
+  /** The period's first day, at the time of day the note is made. */
+  start: DateTime
+  /** The format of a `{{date}}` that names none: the one that names the note. */
+  dateFormat: string
+  weekRule: WeekRule
+  /** Whether `{{monday:…}}` to `{{sunday:…}}` stand for days of the period. */
+  isWeek: boolean
+}>
+
+/** Matches the placeholders of the Periodic Notes plugin, in any letter case:
+ *  - `{{title}}`
+ *  - `{{date}}` and `{{time}}`, with a sum (`{{date+4d}}`), a format
+ *    (`{{date:YYYY}}`) or both
+ *  - a weekday with a format (`{{monday:YYYY-MM-DD}}`)
+ *
+ *  The plugin allows any number of spaces between the parts. This allows 10,
+ *  which with the 100 characters of a format keeps the search linear. */
+const PERIOD_PLACEHOLDER_RE =
+  /\{\{\s{0,10}(?:title|(?<dateOrTime>date|time)\s{0,10}(?:(?<amount>[+-]\d{1,9})(?<unit>[yqmwdhs]))?\s{0,10}(?::(?<dateFormat>.{0,100}?))?|(?<weekday>sunday|monday|tuesday|wednesday|thursday|friday|saturday)\s{0,10}:(?!\}\})(?<weekdayFormat>.{1,100}?))\s{0,10}\}\}/gi
+
+type PeriodPlaceholderParts = Partial<
+  Record<"dateOrTime" | "amount" | "unit" | "dateFormat" | "weekday" | "weekdayFormat", string>
+>
+
+/** The units of a sum. `M` is a month and `m` a minute, as in Moment. */
+const SUM_UNITS: Readonly<Record<string, DurationUnit>> = {
+  y: "years",
+  Q: "quarters",
+  M: "months",
+  w: "weeks",
+  d: "days",
+  h: "hours",
+  m: "minutes",
+  s: "seconds",
+}
+
+/** The weekday names of Luxon, which counts Monday as 1. */
+const WEEKDAY_NUMBERS: Readonly<Record<string, number>> = {
+  monday: 1,
+  tuesday: 2,
+  wednesday: 3,
+  thursday: 4,
+  friday: 5,
+  saturday: 6,
+  sunday: 7,
+}
+
+/** The date a sum gives. A unit Moment lacks (`q`) adds nothing, as in the plugin. */
+const addToDate = (date: DateTime, amount: string, unit: string): DateTime => {
+  const durationUnit = SUM_UNITS[unit] ?? SUM_UNITS[unit.toLowerCase()]
+  return durationUnit ? date.plus({ [durationUnit]: Number(amount) }) : date
+}
+
+/** Replaces every placeholder as the Periodic Notes plugin does when it makes a
+ *  period's note, in one pass. Dates count from the period's first day. Throws
+ *  TooManyPlaceholdersError past the limit.
+ *
+ *  Three placeholders differ from the plugin, whose text for them is a fault:
+ *  - `{{time}}` is the time of day; the plugin writes the note's name.
+ *  - `{{date:}}` and `{{time:}}` have an empty format, which means the default
+ *    one; the plugin runs on to a later "}}".
+ *  - `{{monday:}}` stays as written; the plugin writes an ISO timestamp. */
+export const expandPeriodPlaceholders = (
+  templateText: string,
+  values: PeriodTemplateValues,
+): string => {
+  const { title, start, dateFormat, weekRule, isWeek } = values
+  assertPlaceholderCount(templateText, PERIOD_PLACEHOLDER_RE)
+
+  const expandWeekday = (weekday: string, format: string): string => {
+    const daysFromStart = ((WEEKDAY_NUMBERS[weekday.toLowerCase()] ?? 0) - start.weekday + 7) % 7
+    return formatObsidianDate(start.plus({ days: daysFromStart }), format, weekRule)
+  }
+
+  const expandPlaceholder = (placeholder: string, parts: PeriodPlaceholderParts): string => {
+    const { dateOrTime, amount, unit, weekday } = parts
+
+    if (weekday) {
+      const weekdayFormat = parts.weekdayFormat?.trim()
+      return isWeek && weekdayFormat ? expandWeekday(weekday, weekdayFormat) : placeholder
+    }
+
+    if (!dateOrTime) return title
+
+    const date = amount && unit ? addToDate(start, amount, unit) : start
+
+    // A sum can leave the range of dates that exist
+    if (!date.isValid) return placeholder
+
+    const defaultFormat = dateOrTime.toLowerCase() === "date" ? dateFormat : "HH:mm"
+    return formatObsidianDate(date, parts.dateFormat?.trim() || defaultFormat, weekRule)
+  }
+
+  return templateText.replace(PERIOD_PLACEHOLDER_RE, (placeholder: string, ...matchDetails) => {
+    // The named groups come last among replace's arguments
+    const parts: PeriodPlaceholderParts = matchDetails.at(-1)
+    return expandPlaceholder(placeholder, parts)
+  })
 }
 
 /** Whether the text holds a command of the Templater plugin (`<% … %>`). */

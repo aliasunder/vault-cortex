@@ -21,7 +21,7 @@ const createNote = (
   params: Pick<CreateNoteParams, "vaultPath" | "path" | "template"> & Partial<CreateNoteParams>,
 ): ReturnType<typeof noteTemplates.createNote> => {
   return noteTemplates.createNote(
-    { body: "", dailyNotesFolder: undefined, windowsBindMount: false, ...params },
+    { body: "", dailyNotesEnvSettings: {}, windowsBindMount: false, ...params },
     logger,
   )
 }
@@ -253,7 +253,7 @@ describe("noteTemplates.createNote", () => {
         vaultPath,
         path: "Journal/2026-03-05.md",
         template: "Templates/Daily.md",
-        dailyNotesFolder: "Journal",
+        dailyNotesEnvSettings: { folder: "Journal" },
       })
 
       expect(await readVaultFile(vaultPath, "Journal/2026-03-05.md")).toBe(
@@ -269,7 +269,7 @@ describe("noteTemplates.createNote", () => {
         vaultPath,
         path: "2026/03-05.md",
         template: "Templates/Daily.md",
-        dailyNotesFolder: "",
+        dailyNotesEnvSettings: { folder: "" },
       })
 
       expect(await readVaultFile(vaultPath, "2026/03-05.md")).toBe(
@@ -524,6 +524,271 @@ describe("noteTemplates.createNote", () => {
       await expect(createNote({ vaultPath, path, template })).rejects.toThrow(
         new Error(`path must end in ".md" (received "${received}")`),
       )
+    })
+  })
+
+  describe("with the template of a period in the Periodic Notes plugin", () => {
+    const WEEKLY_TEMPLATE = "{{title}} {{date:YYYY-MM-DD}} {{sunday:YYYY-MM-DD}} {{time}}\n"
+
+    /** Weekly notes in Weekly and quarterly ones in Journal, each with a template. */
+    const PERIODIC_FILES = {
+      ".obsidian/plugins/periodic-notes/data.json": JSON.stringify({
+        weekly: { enabled: true, format: "", folder: "Weekly", template: "Templates/Weekly" },
+        monthly: { enabled: false, format: "", folder: "", template: "Templates/Monthly.md" },
+        quarterly: {
+          enabled: true,
+          format: "YYYY/[Q]Q",
+          folder: "Journal",
+          template: "Templates/Quarterly.md",
+        },
+      }),
+      "Templates/Weekly.md": WEEKLY_TEMPLATE,
+      "Templates/Monthly.md": "{{date}}\n",
+      "Templates/Quarterly.md": "{{title}} {{date}} {{date+1M:MMMM}} {{monday:DD}}\n",
+      "Templates/Plain.md": "{{date}}\n",
+    }
+
+    it.each([
+      {
+        label: "a week that starts on Sunday",
+        path: "Weekly/2027-W11.md",
+        periodStart: "2027-03-07",
+        expected: "2027-W11 2027-03-07 2027-03-07 14:08\n",
+      },
+      {
+        label: "a week that starts on Monday",
+        path: "Weekly/2027-W10.md",
+        periodStart: "2027-03-08",
+        expected: "2027-W10 2027-03-08 2027-03-14 14:08\n",
+      },
+      {
+        label: "a week whose name is the same from Sunday, from its Monday",
+        path: "Weekly/2026-W24.md",
+        periodStart: "2026-06-08",
+        expected: "2026-W24 2026-06-08 2026-06-14 14:08\n",
+      },
+      {
+        label: "a note with a name and folder of its own",
+        path: "Projects/Offsite.md",
+        periodStart: "2027-03-07",
+        expected: "Offsite 2027-03-07 2027-03-07 14:08\n",
+      },
+    ])("fills in the dates of $label", async ({ path, periodStart, expected }) => {
+      stopClock()
+      const vaultPath = await createVaultWithFiles(PERIODIC_FILES)
+
+      await createNote({ vaultPath, path, template: "Templates/Weekly.md", periodStart })
+
+      expect(await readVaultFile(vaultPath, path)).toBe(expected)
+    })
+
+    it("numbers a week in the text by the rule that names the note", async () => {
+      const files = { ...PERIODIC_FILES, "Templates/Weekly.md": "{{date}}\n" }
+      const vaultPath = await createVaultWithFiles(files)
+
+      for (const [path, periodStart] of [
+        ["Weekly/2027-W11.md", "2027-03-07"],
+        ["Weekly/2027-W10.md", "2027-03-08"],
+      ] as const) {
+        await createNote({ vaultPath, path, template: "Templates/Weekly.md", periodStart })
+      }
+
+      expect(await readVaultFile(vaultPath, "Weekly/2027-W11.md")).toBe("2027-W11\n")
+      expect(await readVaultFile(vaultPath, "Weekly/2027-W10.md")).toBe("2027-W10\n")
+    })
+
+    it("gives a quarter its own format and leaves weekdays as written", async () => {
+      const vaultPath = await createVaultWithFiles(PERIODIC_FILES)
+
+      await createNote({
+        vaultPath,
+        path: "Journal/2027/Q2.md",
+        template: "Templates/Quarterly.md",
+        periodStart: "2027-04-01",
+      })
+
+      expect(await readVaultFile(vaultPath, "Journal/2027/Q2.md")).toBe(
+        "2027/Q2 2027/Q2 May {{monday:DD}}\n",
+      )
+    })
+
+    it("tells periods that share a template apart by the first day and the path", async () => {
+      const sharedPeriod = { enabled: true, folder: "P", template: "Templates/Shared" }
+      const vaultPath = await createVaultWithFiles({
+        ".obsidian/plugins/periodic-notes/data.json": JSON.stringify({
+          weekly: sharedPeriod,
+          monthly: sharedPeriod,
+          yearly: sharedPeriod,
+        }),
+        "Templates/Shared.md": "{{date}}\n",
+      })
+      const createSharedNote = (path: string, periodStart: string): Promise<unknown> => {
+        return createNote({ vaultPath, path, template: "Templates/Shared.md", periodStart })
+      }
+
+      await createSharedNote("P/2027-02.md", "2027-02-01")
+      await createSharedNote("P/2028.md", "2028-01-01")
+      await createSharedNote("P/2028-01.md", "2028-01-01")
+
+      expect(await readVaultFile(vaultPath, "P/2027-02.md")).toBe("2027-02\n")
+      expect(await readVaultFile(vaultPath, "P/2028.md")).toBe("2028\n")
+      expect(await readVaultFile(vaultPath, "P/2028-01.md")).toBe("2028-01\n")
+    })
+
+    it.each([
+      {
+        label: "without the first day",
+        params: { path: "Weekly/2027-W11.md", template: "Templates/Weekly.md" },
+        message:
+          '"Templates/Weekly.md" is the template of the weekly notes, so it needs the first day of the note\'s period',
+      },
+      {
+        label: "for a day that no week starts on",
+        params: {
+          path: "Weekly/2027-W11.md",
+          template: "Templates/Weekly.md",
+          periodStart: "2027-03-10",
+        },
+        message:
+          '2027-03-10 is not the first day of a period that uses "Templates/Weekly.md"; the first day is 2027-03-07 (weekly) or 2027-03-08 (weekly)',
+      },
+      {
+        label: "when the first day comes with a template no period uses",
+        params: { path: "Plain.md", template: "Templates/Plain.md", periodStart: "2027-03-07" },
+        message:
+          '"Templates/Plain.md" is not the template of a period that is turned on in the Periodic Notes plugin',
+      },
+      {
+        label: "when the period is turned off",
+        params: { path: "2027-03.md", template: "Templates/Monthly.md", periodStart: "2027-03-01" },
+        message:
+          '"Templates/Monthly.md" is not the template of a period that is turned on in the Periodic Notes plugin',
+      },
+      {
+        label: "when the first day is not a date",
+        params: {
+          path: "Weekly/2027-W11.md",
+          template: "Templates/Weekly.md",
+          periodStart: "March 7",
+        },
+        message: 'invalid date "March 7" — use YYYY-MM-DD format (e.g. "2026-05-13")',
+      },
+    ])("refuses the note $label, and writes nothing", async ({ params, message }) => {
+      const vaultPath = await createVaultWithFiles(PERIODIC_FILES)
+
+      await expect(createNote({ vaultPath, ...params })).rejects.toThrow(new Error(message))
+      expect(await readdir(vaultPath)).toEqual([".obsidian", "Templates"])
+    })
+
+    it("refuses a first day in a vault without the plugin's settings", async () => {
+      const vaultPath = await createVaultWithFiles({ "Templates/Weekly.md": WEEKLY_TEMPLATE })
+
+      await expect(
+        createNote({
+          vaultPath,
+          path: "Weekly/2027-W11.md",
+          template: "Templates/Weekly.md",
+          periodStart: "2027-03-07",
+        }),
+      ).rejects.toThrow(
+        new Error("periodic notes settings not found: .obsidian/plugins/periodic-notes/data.json"),
+      )
+      expect(await readdir(vaultPath)).toEqual(["Templates"])
+    })
+
+    describe("when the settings cannot be parsed", () => {
+      const BROKEN_FILES = {
+        ".obsidian/plugins/periodic-notes/data.json": "{broken",
+        "Templates/Weekly.md": "{{date}} {{monday:DD}}\n",
+      }
+
+      it("refuses a first day", async () => {
+        const vaultPath = await createVaultWithFiles(BROKEN_FILES)
+
+        await expect(
+          createNote({
+            vaultPath,
+            path: "Weekly/2027-W11.md",
+            template: "Templates/Weekly.md",
+            periodStart: "2027-03-07",
+          }),
+        ).rejects.toThrow(
+          new Error(
+            "cannot read periodic notes settings from .obsidian/plugins/periodic-notes/data.json",
+            { cause: expect.any(SyntaxError) },
+          ),
+        )
+      })
+
+      it("fills the template in as an ordinary one without a first day", async () => {
+        stopClock()
+        const vaultPath = await createVaultWithFiles(BROKEN_FILES)
+
+        await createNote({ vaultPath, path: "Note.md", template: "Templates/Weekly.md" })
+
+        expect(await readVaultFile(vaultPath, "Note.md")).toBe("2026-12-26 {{monday:DD}}\n")
+      })
+    })
+
+    describe("that the daily note shares", () => {
+      const SHARED_FILES = {
+        ".obsidian/daily-notes.json": '{"folder":"Journal","template":"Templates/Shared"}',
+        ".obsidian/templates.json": '{"dateFormat":"DD.MM.YYYY"}',
+        ".obsidian/plugins/periodic-notes/data.json": JSON.stringify({
+          weekly: { enabled: true, format: "", folder: "Journal", template: "Templates/Shared" },
+        }),
+        "Templates/Shared.md": "{{title}} {{date}}\n",
+      }
+      const template = "Templates/Shared.md"
+
+      it("fills in a daily note without a first day, and a weekly one with it", async () => {
+        stopClock()
+        const vaultPath = await createVaultWithFiles(SHARED_FILES)
+
+        await createNote({ vaultPath, path: "Journal/2026-12-30.md", template })
+        await createNote({
+          vaultPath,
+          path: "Journal/2027-W11.md",
+          template,
+          periodStart: "2027-03-07",
+        })
+
+        expect(await readVaultFile(vaultPath, "Journal/2026-12-30.md")).toBe(
+          "2026-12-30 2026-12-26\n",
+        )
+        expect(await readVaultFile(vaultPath, "Journal/2027-W11.md")).toBe("2027-W11 2027-W11\n")
+      })
+
+      it("refuses a weekly note without a first day, although it is in the daily folder", async () => {
+        const vaultPath = await createVaultWithFiles(SHARED_FILES)
+
+        await expect(
+          createNote({ vaultPath, path: "Journal/2027-W11.md", template }),
+        ).rejects.toThrow(
+          new Error(
+            '"Templates/Shared.md" is the template of the weekly notes, so it needs the first day of the note\'s period',
+          ),
+        )
+      })
+
+      it("knows a daily note by the folder and format the operator set", async () => {
+        stopClock()
+        const vaultPath = await createVaultWithFiles({
+          ...SHARED_FILES,
+          ".obsidian/daily-notes.json": "{}",
+        })
+
+        await createNote({
+          vaultPath,
+          path: "Planner/2026-12-30-Wednesday.md",
+          template,
+          dailyNotesEnvSettings: { folder: "Planner", format: "YYYY-MM-DD-dddd" },
+        })
+
+        expect(await readVaultFile(vaultPath, "Planner/2026-12-30-Wednesday.md")).toBe(
+          "2026-12-30-Wednesday 26.12.2026\n",
+        )
+      })
     })
   })
 })

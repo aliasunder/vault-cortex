@@ -42,8 +42,14 @@ describe("getPeriodicNote", () => {
         path: "2026-W21.md",
         content: null,
         exists: false,
-        start: "2026-05-17",
-        end: "2026-05-23",
+        period_start: "2026-05-17",
+        period_end: "2026-05-23",
+        // One name under both week rules, but not the same days
+        alternative: {
+          path: "2026-W21.md",
+          period_start: "2026-05-18",
+          period_end: "2026-05-24",
+        },
       },
     },
     {
@@ -53,8 +59,8 @@ describe("getPeriodicNote", () => {
         content: null,
         exists: false,
         template: "Meta/Month.md",
-        start: "2026-05-01",
-        end: "2026-05-31",
+        period_start: "2026-05-01",
+        period_end: "2026-05-31",
       },
     },
     {
@@ -64,8 +70,8 @@ describe("getPeriodicNote", () => {
         content: null,
         exists: false,
         template: "Meta/Quarter.md",
-        start: "2026-04-01",
-        end: "2026-06-30",
+        period_start: "2026-04-01",
+        period_end: "2026-06-30",
       },
     },
     {
@@ -74,8 +80,8 @@ describe("getPeriodicNote", () => {
         path: "Journal/2026.md",
         content: null,
         exists: false,
-        start: "2026-01-01",
-        end: "2026-12-31",
+        period_start: "2026-01-01",
+        period_end: "2026-12-31",
       },
     },
   ])(
@@ -89,7 +95,7 @@ describe("getPeriodicNote", () => {
     },
   )
 
-  it("reads the note when it exists, and leaves the template out", async () => {
+  it("reads the note when it exists, and still names the template", async () => {
     const vaultPath = await createVaultWithFiles({
       [PERIODIC_NOTES_FILE]: DEFAULT_SETTINGS,
       "Journal/Months/2026-05.md": "# May\n",
@@ -105,8 +111,9 @@ describe("getPeriodicNote", () => {
       path: "Journal/Months/2026-05.md",
       content: "# May\n",
       exists: true,
-      start: "2026-05-01",
-      end: "2026-05-31",
+      template: "Meta/Month.md",
+      period_start: "2026-05-01",
+      period_end: "2026-05-31",
     })
   })
 
@@ -250,8 +257,12 @@ describe("getPeriodicNote", () => {
 
   it("gives the other possible note with its days, whether or not the first one exists", async () => {
     const files = { [PERIODIC_NOTES_FILE]: weeklySettings("") }
-    const days = { start: "2027-03-07", end: "2027-03-13" }
-    const alternative = { path: "P/2027-W10.md", start: "2027-03-08", end: "2027-03-14" }
+    const days = { period_start: "2027-03-07", period_end: "2027-03-13" }
+    const alternative = {
+      path: "P/2027-W10.md",
+      period_start: "2027-03-08",
+      period_end: "2027-03-14",
+    }
 
     expect(await readWeeklyNote(files, "2027-03-10")).toEqual({
       path: "P/2027-W11.md",
@@ -268,6 +279,24 @@ describe("getPeriodicNote", () => {
     ).toEqual({ path: "P/2027-W11.md", content: "Eleven", exists: true, ...days, alternative })
   })
 
+  it("gives no other note when Calendar's locale settles how weeks are counted", async () => {
+    const result = await readWeeklyNote(
+      {
+        [PERIODIC_NOTES_FILE]: weeklySettings(""),
+        [CALENDAR_FILE]: calendarSettings({ localeOverride: "en-gb" }),
+      },
+      "2026-05-20",
+    )
+
+    expect(result).toEqual({
+      path: "P/2026-W21.md",
+      content: null,
+      exists: false,
+      period_start: "2026-05-18",
+      period_end: "2026-05-24",
+    })
+  })
+
   it("applies the week rule to a month whose format names the year by its week", async () => {
     const vaultPath = await createVaultWithFiles({
       [PERIODIC_NOTES_FILE]: JSON.stringify({ monthly: { enabled: true, format: "gggg/MM" } }),
@@ -278,7 +307,7 @@ describe("getPeriodicNote", () => {
       logger,
     )
 
-    const days = { start: "2027-01-01", end: "2027-01-31" }
+    const days = { period_start: "2027-01-01", period_end: "2027-01-31" }
     expect(result).toEqual({
       path: "2027/01.md",
       content: null,
@@ -308,8 +337,8 @@ describe("getPeriodicNote", () => {
       path: "P/2026-W52.md",
       content: null,
       exists: false,
-      start: "2026-12-21",
-      end: "2026-12-27",
+      period_start: "2026-12-21",
+      period_end: "2026-12-27",
     })
   })
 
@@ -359,8 +388,13 @@ describe("getPeriodicNote", () => {
         content: null,
         exists: false,
         template: "Meta/Week.md",
-        start: "2026-05-17",
-        end: "2026-05-23",
+        period_start: "2026-05-17",
+        period_end: "2026-05-23",
+        alternative: {
+          path: "Work/2026-W21.md",
+          period_start: "2026-05-18",
+          period_end: "2026-05-24",
+        },
       })
     })
 
@@ -386,9 +420,14 @@ describe("getPeriodicNote", () => {
         path: "Work/2026-05-19-w21.md",
         content: "Opened on Tuesday",
         exists: true,
-        start: "2026-05-17",
-        end: "2026-05-23",
-        alternative: { path: "Work/2026-05-18-w21.md", start: "2026-05-18", end: "2026-05-24" },
+        template: "Meta/Week.md",
+        period_start: "2026-05-17",
+        period_end: "2026-05-23",
+        alternative: {
+          path: "Work/2026-05-18-w21.md",
+          period_start: "2026-05-18",
+          period_end: "2026-05-24",
+        },
       })
     })
   })

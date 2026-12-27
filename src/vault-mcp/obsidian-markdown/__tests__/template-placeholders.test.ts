@@ -1,6 +1,8 @@
 import { DateTime } from "luxon"
 import { describe, expect, it } from "vitest"
+import { ISO_WEEK_RULE, US_WEEK_RULE } from "../moment-format.js"
 import {
+  expandPeriodPlaceholders,
   expandTemplatePlaceholders,
   hasTemplaterCommands,
   TooManyPlaceholdersError,
@@ -132,6 +134,159 @@ describe("expandTemplatePlaceholders", () => {
     })
 
     assertLinearGrowth({ label: "unclosed placeholders", sizes, medians, floorMs: TIMING_FLOOR_MS })
+  })
+})
+
+describe("expandPeriodPlaceholders", () => {
+  // The week of December 20 to 26, 2026, for a note made at 1:45:30 PM
+  const WEEK = {
+    title: "2026-W52",
+    start: DateTime.local(2026, 12, 20, 13, 45, 30),
+    dateFormat: "gggg-[W]ww",
+    weekRule: US_WEEK_RULE,
+    isWeek: true,
+  }
+
+  // Every expected text was recorded from Obsidian 1.16.2 with Periodic Notes 0.0.17
+  it.each([
+    {
+      label: "the title",
+      template: "{{title}} {{ title }} {{TITLE}}",
+      expected: "2026-W52 2026-W52 2026-W52",
+    },
+    { label: "the date in the note's own format", template: "{{date}}", expected: "2026-W52" },
+    {
+      label: "a date with its own format",
+      template: "{{date:YYYY-MM-DD}}",
+      expected: "2026-12-20",
+    },
+    {
+      label: "spaces between the parts",
+      template: "{{ date : YYYY-MM-DD ddd }} {{date +1w :YYYY-MM-DD}}",
+      expected: "2026-12-20 Sun 2026-12-27",
+    },
+    {
+      label: "a time with a date format",
+      template: "{{time:YYYY-MM-DD}}",
+      expected: "2026-12-20",
+    },
+    {
+      label: "sums of days, weeks, quarters and years",
+      template:
+        "{{date+4d:YYYY-MM-DD}} {{date-7d:gggg-[W]ww}} {{date+1Q:YYYY-MM-DD}} {{date+1y:YYYY}}",
+      expected: "2026-12-24 2026-W51 2027-03-20 2027",
+    },
+    {
+      label: "M as months and m as minutes",
+      template: "{{date+1M:YYYY-MM}} {{date+1m:HH}}",
+      expected: "2027-01 13",
+    },
+    { label: "a sum without a format", template: "{{date+1d}}", expected: "2026-W52" },
+    {
+      label: "a sum with a unit Moment lacks as no sum",
+      template: "{{date+1q:YYYY-MM-DD}}",
+      expected: "2026-12-20",
+    },
+    {
+      label: "weekdays of the week",
+      template:
+        "{{monday:YYYY-MM-DD}} {{ sunday : ddd DD }} {{saturday:YYYY-MM-DD}} {{SUNDAY:YYYY-MM-DD}}",
+      expected: "2026-12-21 Sun 20 2026-12-26 2026-12-20",
+    },
+    {
+      label: "a format up to the first closing braces",
+      template: "{{date:[}] YYYY}}",
+      expected: "} 2026",
+    },
+    { label: "a sum of ten thousand days", template: "{{date+10000d:YYYY}}", expected: "2054" },
+  ])("fills in $label", ({ template, expected }) => {
+    expect(expandPeriodPlaceholders(template, WEEK)).toBe(expected)
+  })
+
+  it("counts weekdays and week numbers by the week rule", () => {
+    const isoWeek = {
+      ...WEEK,
+      title: "2026-W53",
+      start: DateTime.local(2026, 12, 28, 13, 45, 30),
+      weekRule: ISO_WEEK_RULE,
+    }
+
+    expect(
+      expandPeriodPlaceholders(
+        "{{date}} {{monday:YYYY-MM-DD}} {{sunday:YYYY-MM-DD}} {{date-7d:gggg-[W]ww}}",
+        isoWeek,
+      ),
+    ).toBe("2026-W53 2026-12-28 2027-01-03 2026-W52")
+  })
+
+  it("leaves weekdays as written in the note of another period", () => {
+    const quarter = {
+      ...WEEK,
+      title: "2026-Q2",
+      start: DateTime.local(2026, 4, 1, 13, 45, 30),
+      dateFormat: "YYYY-[Q]Q",
+      isWeek: false,
+    }
+
+    expect(expandPeriodPlaceholders("{{date}} {{monday:YYYY-MM-DD}}", quarter)).toBe(
+      "2026-Q2 {{monday:YYYY-MM-DD}}",
+    )
+  })
+
+  // For these the plugin writes text no user can want: the note's name for the
+  // time, the text up to a later "}}", and an ISO timestamp
+  it("writes the time of day, and the default format for an empty one", () => {
+    expect(expandPeriodPlaceholders("{{time}} {{ time }} {{time:}} {{date:}}", WEEK)).toBe(
+      "13:45 13:45 13:45 2026-W52",
+    )
+  })
+
+  it.each([
+    { label: "a weekday without a format", template: "{{monday}} {{monday:}} {{monday: }}" },
+    {
+      label: "names the plugin does not know in a week",
+      template: "{{yesterday}} {{month}} {{year}}",
+    },
+    { label: "a title with a format", template: "{{title:x}}" },
+    { label: "a sum that leaves the range of dates", template: "{{date+999999999y:YYYY}}" },
+    { label: "a format that runs over two lines", template: "{{date:YYYY\nMM}}" },
+    { label: "more than ten spaces in one place", template: `{{${" ".repeat(11)}date}}` },
+    { label: "a Templater command", template: "<% tp.file.title %>" },
+  ])("leaves $label as written", ({ template }) => {
+    expect(expandPeriodPlaceholders(template, WEEK)).toBe(template)
+  })
+
+  it("does not fill in a placeholder that the title itself holds", () => {
+    expect(expandPeriodPlaceholders("{{title}}", { ...WEEK, title: "{{date}} $& $1" })).toBe(
+      "{{date}} $& $1",
+    )
+  })
+
+  it("refuses more than 1,000 placeholders", () => {
+    expect(() => expandPeriodPlaceholders("{{title}}".repeat(1_001), WEEK)).toThrow(
+      new TooManyPlaceholdersError("more than 1000 placeholders"),
+    )
+  })
+
+  it.each([
+    { label: "unclosed placeholders", unit: "{{date:" },
+    { label: "a long run of spaces", unit: " " },
+    { label: "unclosed placeholders with spaces", unit: "{{date         " },
+  ])("reads $label in linear time", ({ label, unit }) => {
+    const sizes = [10_000, 20_000, 40_000]
+    const medians = measureCpuMedians({
+      sizes,
+      prepareRun: (size) => {
+        const unclosedText = `{{date${unit.repeat(size)}x`
+        const template = `{{title}}${unclosedText}`
+        const expected = `2026-W52${unclosedText}`
+        return () => {
+          expect(expandPeriodPlaceholders(template, WEEK) === expected).toBe(true)
+        }
+      },
+    })
+
+    assertLinearGrowth({ label, sizes, medians, floorMs: TIMING_FLOOR_MS })
   })
 })
 

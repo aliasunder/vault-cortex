@@ -541,12 +541,15 @@ When to use: Creating a new note, or replacing a whole note's body.${writeNoteAl
 Behavior:
 - Properties merge with any existing properties when overwriting (new keys added, matching keys overwritten, keys set to null removed, unmentioned keys preserved); overwriting without properties keeps the properties block.
 - A new note leaves out keys set to null.
-- With template, the new note is the template's text with Obsidian's {{title}}, {{date}} and {{time}} filled in (now, in the server's timezone), properties merged in and body below. Templater commands (<% %>) stay as written.${describeAuthorPropertyBehavior(config)}
+- With template, the new note is the template's text with Obsidian's {{title}}, {{date}} and {{time}} filled in (now, in the server's timezone), properties merged in and body below. Templater commands (<% %>) stay as written.
+- With the template of a weekly, monthly, quarterly or yearly note, period_start is required, and dates count from it instead of now.${describeAuthorPropertyBehavior(config)}
 
 Errors:
 - note already exists — set overwrite: true to replace it; with template, add to the existing note instead
 - template not found — ${templateNotFoundRemedy}
 - template cannot start a note — write the note with body and properties instead
+- template needs the first day of the note's period, or not the first day of a period — pass period_start${whenToolEnabledText("vault_get_daily_note", " as vault_get_daily_note returned it")}
+- not the template of a period, or periodic notes settings not found or cannot be read — leave period_start out
 - path must end in .md — add the extension to a note's path${whenToolEnabledText("vault_write_file", "; write other files (.canvas, .base, .json) with vault_write_file")}
 - cannot write note, that path is not a file — a folder or a broken symlink has this name; choose another path
 ${PATH_SAFETY_ERROR_ENTRY}
@@ -587,14 +590,20 @@ Returns: "Wrote <path>".`,
           .describe(
             'Vault-relative path of the note to start a new note from (e.g. "Templates/Meeting.md").',
           ),
+        period_start: z
+          .string()
+          .min(1)
+          .optional()
+          .describe("First day of the week, month, quarter or year the note is for (YYYY-MM-DD)."),
       },
     },
-    async ({ path, body, properties, overwrite, template }, reqLogger) => {
+    async ({ path, body, properties, overwrite, template, period_start }, reqLogger) => {
       reqLogger.info("tool_call", {
         path,
         hasProperties: Boolean(properties),
         overwrite,
         template,
+        period_start,
       })
       return safeHandler(
         reqLogger,
@@ -612,7 +621,15 @@ Returns: "Wrote <path>".`,
           // createNote refuses an existing one
           if (template) {
             return noteTemplates.createNote(
-              { ...writeParams, template, dailyNotesFolder: config.dailyNotesFolder },
+              {
+                ...writeParams,
+                template,
+                periodStart: period_start,
+                dailyNotesEnvSettings: {
+                  folder: config.dailyNotesFolder,
+                  format: config.dailyNotesFormat,
+                },
+              },
               reqLogger,
             )
           }
