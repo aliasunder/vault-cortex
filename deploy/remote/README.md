@@ -1265,8 +1265,8 @@ checking it, so a token or secret that wrapped across lines in a terminal still
 works. A missing or extra character is the usual cause, so copy it again:
 
 - your own sign-in: `MCP_AUTH_TOKEN` from your `.env`;
-- a person who shares the vault: their secret, the part after the colon in their
-  `MEMBER_SECRETS` entry.
+- a person or device with its own `MEMBER_SECRETS` entry: the part after the
+  colon in that entry.
 
 **"Too many requests, please try again later", or `too_many_requests`, while
 signing in.** The server accepts five sign-in requests a minute from one address.
