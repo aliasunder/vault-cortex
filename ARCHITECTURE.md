@@ -1397,8 +1397,8 @@ token, so the script retries both. After the fifth failure:
   container to retry the kept token.
 
 The full server answers `/setup` with a static "already set up" page. When a
-reload of the last page sends the sign-in form again, the server redirects it
-to that page.
+reload of the last page sends the sign-in form again, the server redirects the
+browser to `/setup`.
 Switching accounts requires setting `OBSIDIAN_AUTH_TOKEN`, which always
 wins over the file.
 
