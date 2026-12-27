@@ -599,7 +599,7 @@ describe("authorization errors answered directly", () => {
     expect({
       status: response.status,
       contentType: response.headers.get("content-type"),
-      reason: /<code>([^<]*)<\/code>/.exec(await response.text())?.[1],
+      reason: /<code class="reason">([^<]*)<\/code>/.exec(await response.text())?.[1],
     }).toEqual({
       status: 400,
       contentType: "text/html; charset=utf-8",

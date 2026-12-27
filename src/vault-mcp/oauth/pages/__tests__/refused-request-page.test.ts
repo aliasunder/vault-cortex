@@ -14,13 +14,13 @@ describe("refused request page", () => {
   <p>Part of the sign-in request is missing, or the server can't accept it.</p>
   <p><strong>If you copied the address, or clicked it in a terminal:</strong> a long address runs over several lines, and only part of it may have come through. Go back to your app, copy the whole address and open it.</p>
   <p><strong>If your app opened this page:</strong> start the sign-in again from the app.</p>
-  <p>If this page comes back, send this line to the person who runs the server, or to the app's maker:</p>
-  <p><code>invalid_request: Invalid or missing parameter: code_challenge</code></p>`)
+  <p>If this page comes back, send this message to the person who runs the server, or to the app's maker:</p>
+  <code class="reason">invalid_request: Invalid or missing parameter: code_challenge</code>`)
   })
 
   it("escapes the reason", () => {
     const html = renderRefusedRequestPage("<b>reason</b>")
 
-    expect(html).toContain("<code>&lt;b&gt;reason&lt;/b&gt;</code>")
+    expect(html).toContain('<code class="reason">&lt;b&gt;reason&lt;/b&gt;</code>')
   })
 })
