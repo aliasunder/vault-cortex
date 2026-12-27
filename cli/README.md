@@ -169,6 +169,11 @@ A person on another computer needs an `https` address. The setup guide's
 [remote](https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people))
 shows how to get one and how the person signs in.
 
+To see which apps are signed in, or to sign one out, use the server's Signed-in
+apps page
+([local](https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#signed-in-apps),
+[remote](https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#signed-in-apps)).
+
 On a [Compose install](#compose-installs), `member add <name> --dir .` saves
 nothing: it shows the `MEMBER_SECRETS` entry to paste into your `.env`. To
 remove a person there, delete their entry by hand, as the guide shows.

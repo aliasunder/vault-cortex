@@ -36,6 +36,15 @@ const expectedRows = (destination: string): Array<{ label: string; value: string
   { label: "Access", value: GRANT_TEXT },
 ]
 
+/** Matches the title in the browser tab. */
+const TITLE_PATTERN = /<title>([^<]*)<\/title>/
+
+it("titles the consent page's browser tab", () => {
+  const html = renderConsentPage(baseParams)
+
+  expect(TITLE_PATTERN.exec(html)?.[1]).toBe("Authorize — Vault Cortex")
+})
+
 describe("consent page rows", () => {
   it.each([
     {
@@ -302,44 +311,56 @@ describe("consent page actions", () => {
       approveButton: APPROVE_BUTTON_PATTERN.exec(html)?.[0],
     }).toEqual({
       tokenRequired: true,
-      denyButton: '<button type="submit" name="action" value="deny" class="deny" formnovalidate>',
-      approveButton: '<button type="submit" name="action" value="approve" class="approve">',
+      denyButton:
+        '<button type="submit" name="action" value="deny" class="deny" data-pressed="Denying…" formnovalidate>',
+      approveButton:
+        '<button type="submit" name="action" value="approve" class="approve" data-pressed="Approving…">',
     })
   })
 })
 
-/** The code of the script element after the form. The script looks the form up as
- *  soon as it runs, so one placed before it would find nothing. */
-const readScript = (html: string): string => {
-  const afterForm = html.split("</form>")[1]
-  const script = afterForm?.split("<script>")[1]?.split("</script>")[0]
-
-  if (!script) throw new Error("the page has no script after its form")
-  return script
-}
+/** Matches a button's pressed text. */
+const PRESSED_TEXT_PATTERN = /data-pressed="([^"]+)"/
 
 /** Runs the page's script against a stand-in for its form and buttons. */
 const loadPageScript = () => {
+  const html = renderConsentPage(baseParams)
+  const readPressedText = (buttonPattern: RegExp): string | undefined => {
+    return PRESSED_TEXT_PATTERN.exec(buttonPattern.exec(html)?.[0] ?? "")?.[1]
+  }
   const formClasses = new Set<string>()
-  const form = Object.assign(new EventTarget(), {
+  const form = {
     classList: {
       add: (className: string) => formClasses.add(className),
       remove: (className: string) => formClasses.delete(className),
       contains: (className: string) => formClasses.has(className),
     },
-  })
-  runInNewContext(readScript(renderConsentPage(baseParams)), {
-    document: { querySelector: (selector: string) => (selector === "form" ? form : null) },
-    setTimeout,
-  })
-  const approve = { value: "approve", textContent: "Approve", disabled: false }
-  const deny = { value: "deny", textContent: "Deny", disabled: false }
+  }
+  const pageDocument = new EventTarget()
+  const script = html.split("<script>")[1]?.split("</script>")[0] ?? ""
+  runInNewContext(script, { document: pageDocument, setTimeout })
+  const approve = {
+    value: "approve",
+    textContent: "Approve",
+    disabled: false,
+    dataset: { pressed: readPressedText(APPROVE_BUTTON_PATTERN) },
+  }
+  const deny = {
+    value: "deny",
+    textContent: "Deny",
+    disabled: false,
+    dataset: { pressed: readPressedText(DENY_BUTTON_PATTERN) },
+  }
 
   /** Submits the form as a press of `button` does. Returns whether the browser
    *  would send it. */
   const press = (button: typeof approve): boolean => {
-    const submitEvent = new Event("submit", { cancelable: true })
-    return form.dispatchEvent(Object.assign(submitEvent, { submitter: button }))
+    // The event reaches the document, and its target stays the form.
+    const submitEvent = Object.defineProperties(new Event("submit", { cancelable: true }), {
+      target: { value: form },
+      submitter: { value: button },
+    })
+    return pageDocument.dispatchEvent(submitEvent)
   }
 
   const readPage = () => ({
@@ -382,6 +403,7 @@ describe("consent page after a press", () => {
       value: "approve",
       textContent: "Approving…",
       disabled: false,
+      dataset: { pressed: "Approving…" },
     })
   })
 
@@ -422,7 +444,6 @@ describe("consent page after a press", () => {
 })
 
 describe("access-denied page", () => {
-  const TITLE_PATTERN = /<title>([^<]*)<\/title>/
   const HEADING_PATTERN = /<h1>([^<]*)<\/h1>/
   const PARAGRAPH_PATTERN = /<p>([^<]*)<\/p>/g
 

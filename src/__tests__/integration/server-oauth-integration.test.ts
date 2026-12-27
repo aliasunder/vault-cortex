@@ -1354,6 +1354,153 @@ describe("scope-widening refresh", () => {
   }, 60_000)
 })
 
+// ── The sign-ins page ───────────────────────────────────
+
+describe("the sign-ins page", () => {
+  /** Matches a listed sign-in's ID. */
+  const SIGN_IN_ID_PATTERN = /name="sign_in_id" value="([^"]+)"/g
+
+  /** Matches the hidden field that holds an open page's ID. */
+  const PAGE_ID_PATTERN = /name="page_id" value="([^"]+)"/
+
+  it("comes with the security headers and is not cacheable, before and after a token", async () => {
+    const port = await freePort()
+    const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
+    onTestFinished(server.cleanup)
+    const pageAddress = `http://127.0.0.1:${port}/oauth/sign-ins`
+
+    const responses = [
+      await fetch(pageAddress),
+      await fetch(pageAddress, { method: "POST", body: new URLSearchParams({ token: "wrong" }) }),
+      await fetch(pageAddress, { method: "POST", body: new URLSearchParams({ token: TOKEN_A }) }),
+    ]
+
+    const answers = await Promise.all(
+      responses.map(async (response) => ({
+        status: response.status,
+        isOpenPage: PAGE_ID_PATTERN.test(await response.text()),
+        headers: readSecurityHeaders(response),
+        cacheControl: response.headers.get("cache-control"),
+      })),
+    )
+    expect(answers).toEqual(
+      [
+        { status: 200, isOpenPage: false },
+        { status: 403, isOpenPage: false },
+        { status: 200, isOpenPage: true },
+      ].map((answer) => ({
+        ...answer,
+        headers: EXPECTED_SECURITY_HEADERS,
+        cacheControl: "no-store",
+      })),
+    )
+  })
+
+  it("gives the steps of the install that INSTALL_METHOD names", async () => {
+    const port = await freePort()
+    const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A, INSTALL_METHOD: "compose" })
+    onTestFinished(server.cleanup)
+    const pageAddress = `http://127.0.0.1:${port}/oauth/sign-ins`
+    const openPage = await fetch(pageAddress, {
+      method: "POST",
+      body: new URLSearchParams({ token: TOKEN_A }),
+    })
+    const pageId = PAGE_ID_PATTERN.exec(await openPage.text())?.[1] ?? "(no page ID)"
+
+    const secretPage = await fetch(pageAddress, {
+      method: "POST",
+      body: new URLSearchParams({ page_id: pageId, action: "create_secret", name: "maya" }),
+    })
+
+    expect(await secretPage.text()).toContain(
+      "<li>In that folder, run <code>docker compose up -d</code>.</li>",
+    )
+  })
+
+  it("is gone with SIGN_INS_PAGE_ENABLED=false, while an app signs in and calls the server", async () => {
+    const port = await freePort()
+    const server = await startServer(port, {
+      MCP_AUTH_TOKEN: TOKEN_A,
+      SIGN_INS_PAGE_ENABLED: "false",
+    })
+    onTestFinished(server.cleanup)
+    const client = await registerClient(port)
+    const tokens = await authorize({ port, client, authToken: TOKEN_A })
+
+    const answers = await Promise.all([
+      fetch(`http://127.0.0.1:${port}/oauth/sign-ins`),
+      fetch(`http://127.0.0.1:${port}/oauth/sign-ins`, {
+        method: "POST",
+        body: new URLSearchParams({ token: TOKEN_A }),
+      }),
+    ])
+
+    expect(answers.map(({ status }) => status)).toEqual([404, 404])
+    const session = await createTestClient(port, { bearer: tokens.access_token })
+    onTestFinished(() => session.close())
+    const { tools } = await session.listTools()
+    expect(tools.map(({ name }) => name)).toContain("vault_list_notes")
+  })
+
+  it("ends one sign-in at once while another of the same app stays connected", async () => {
+    const port = await freePort()
+    const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
+    onTestFinished(server.cleanup)
+    const client = await registerClient(port)
+    const laptopTokens = await authorize({ port, client, authToken: TOKEN_A })
+    const phoneTokens = await authorize({ port, client, authToken: TOKEN_A })
+    const phoneSession = await createTestClient(port, { bearer: phoneTokens.access_token })
+    onTestFinished(() => phoneSession.close())
+    const post = async (form: Record<string, string>): Promise<string> => {
+      const response = await fetch(`http://127.0.0.1:${port}/oauth/sign-ins`, {
+        method: "POST",
+        body: new URLSearchParams(form),
+      })
+      return response.text()
+    }
+    const page = await post({ token: TOKEN_A })
+    const pageId = PAGE_ID_PATTERN.exec(page)?.[1] ?? "(no page ID)"
+    /** The access token's subject, which is the ID of its sign-in. */
+    const readSignInId = (accessToken: string): string => {
+      const claims = verifyJwt({
+        token: accessToken,
+        secret: TOKEN_A,
+        expectedIssuer: `http://127.0.0.1:${port}/`,
+        expectedAudience: `http://127.0.0.1:${port}/mcp`,
+      })
+
+      if (!claims) throw new Error("the access token is not this server's")
+      return claims.sub
+    }
+    const laptopId = readSignInId(laptopTokens.access_token)
+    const phoneId = readSignInId(phoneTokens.access_token)
+    expect([...page.matchAll(SIGN_IN_ID_PATTERN)].map(([, id]) => id).toSorted()).toEqual(
+      [laptopId, phoneId].toSorted(),
+    )
+
+    await post({ page_id: pageId, action: "sign_out", sign_in_id: laptopId })
+
+    expect(await mcpStatusWithBearer(port, laptopTokens.access_token)).toBe(401)
+    const laptopRefresh = await refresh({
+      port,
+      client,
+      refreshToken: laptopTokens.refresh_token,
+    })
+    expect({ status: laptopRefresh.status, body: await laptopRefresh.json() }).toEqual({
+      status: 400,
+      body: { error: "invalid_grant", error_description: "Refresh token expired or invalid" },
+    })
+    const listing = await callTool({
+      client: phoneSession,
+      name: "vault_list_notes",
+      args: { folder: "Projects", glob: "alpha.md" },
+    })
+    expect(JSON.parse(textContent(listing))).toEqual(["Projects/alpha.md"])
+    const phoneRefresh = await refresh({ port, client, refreshToken: phoneTokens.refresh_token })
+    expect(phoneRefresh.status).toBe(200)
+  }, 60_000)
+})
+
 // ── Member secrets ──────────────────────────────────────
 
 describe("member secrets", () => {

@@ -68,6 +68,12 @@ PUBLIC_URL=http://localhost:8000
 # register the client.
 CIMD_ENABLED=true
 
+# The page at <PUBLIC_URL>/oauth/sign-ins, which opens with MCP_AUTH_TOKEN, lists
+# the signed-in apps, signs them out and makes MEMBER_SECRETS entries (default:
+# true). Set to false to turn it off. Nothing else lists the signed-in apps or
+# signs one out.
+SIGN_INS_PAGE_ENABLED=true
+
 # Largest file vault_read_file will read, in bytes (default: 52428800 = 50 MiB).
 # Reading a larger file returns an error instead of content, and a larger PDF
 # is found in search by name only. An upload link takes an image or PDF up to
@@ -113,7 +119,8 @@ EMBEDDING_ENABLED=true
 # Embedding model for semantic search. The default is trained on English; for a
 # vault in another language, see
 # https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#search-in-another-language
-#   EMBEDDING_MODEL           a Hugging Face model id, owner/name
+#   EMBEDDING_MODEL           a Hugging Face model id, owner/name, or
+#                             owner/name@commit for one version
 #   EMBEDDING_DIMENSIONS      how many dimensions its vectors have
 #   EMBEDDING_QUERY_PREFIX    the words it expects before a search (query:)
 #   EMBEDDING_PASSAGE_PREFIX  the words it expects before a note (passage:)
@@ -138,7 +145,8 @@ RERANK_MODE=blended
 # Reranker model. The default is trained on English; for a vault in another
 # language, see
 # https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#rerank-in-another-language
-#   RERANKER_MODEL  a Hugging Face model id, owner/name
+#   RERANKER_MODEL  a Hugging Face model id, owner/name, or
+#                   owner/name@commit for one version
 #   RERANKER_DTYPE  the precision of the model's weights. q8 downloads
 #                   onnx/model_quantized.onnx, and fp32 downloads
 #                   onnx/model.onnx. Use fp32 when the model has no
@@ -349,6 +357,12 @@ const REMOTE_OPTIONAL_BLOCK = `# Optional ────────────�
 # register the client.
 CIMD_ENABLED=true
 
+# The page at <PUBLIC_URL>/oauth/sign-ins, which opens with MCP_AUTH_TOKEN, lists
+# the signed-in apps, signs them out and makes MEMBER_SECRETS entries (default:
+# true). Set to false to turn it off. Nothing else lists the signed-in apps or
+# signs one out.
+SIGN_INS_PAGE_ENABLED=true
+
 # Your IANA timezone — affects daily note dates, timestamps, and the {{date}} and
 # {{time}} of a note made from a template.
 # TZ=America/New_York
@@ -366,7 +380,8 @@ EMBEDDING_ENABLED=true
 # Embedding model for semantic search. The default is trained on English; for a
 # vault in another language, see
 # https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#search-in-another-language
-#   EMBEDDING_MODEL           a Hugging Face model id, owner/name
+#   EMBEDDING_MODEL           a Hugging Face model id, owner/name, or
+#                             owner/name@commit for one version
 #   EMBEDDING_DIMENSIONS      how many dimensions its vectors have
 #   EMBEDDING_QUERY_PREFIX    the words it expects before a search (query:)
 #   EMBEDDING_PASSAGE_PREFIX  the words it expects before a note (passage:)
@@ -391,7 +406,8 @@ RERANK_MODE=blended
 # Reranker model. The default is trained on English; for a vault in another
 # language, see
 # https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#rerank-in-another-language
-#   RERANKER_MODEL  a Hugging Face model id, owner/name
+#   RERANKER_MODEL  a Hugging Face model id, owner/name, or
+#                   owner/name@commit for one version
 #   RERANKER_DTYPE  the precision of the model's weights. q8 downloads
 #                   onnx/model_quantized.onnx, and fp32 downloads
 #                   onnx/model.onnx. Use fp32 when the model has no

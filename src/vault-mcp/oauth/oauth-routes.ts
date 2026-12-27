@@ -4,6 +4,7 @@ import cors from "cors"
 import express, { Router } from "express"
 import type { NextFunction, Request, RequestHandler, Response } from "express"
 import { ipKeyGenerator, rateLimit } from "express-rate-limit"
+import type { InstallMethod } from "../config.js"
 import type { ClientIpResolver } from "../http/client-ip.js"
 import { allowMethods } from "../http/middleware/allow-methods.js"
 import { forbidCaching } from "../http/middleware/forbid-caching.js"
@@ -13,7 +14,9 @@ import { createConsentDecisionHandler } from "./consent-decision-handler.js"
 import { createOAuthErrorHandler } from "./middleware/oauth-error-handler.js"
 import { createDiscoveryDocuments, createDiscoveryRoute } from "./discovery-routes.js"
 import type { OAuthProvider } from "./oauth-provider.js"
+import { SIGN_INS_PAGE_PATH } from "./pages/sign-ins-page.js"
 import { createRegisterHandler } from "./register-handler.js"
+import { createSignInsPageHandlers } from "./sign-ins-page-handlers.js"
 import { createRevokeHandler, createTokenHandler } from "./token-handlers.js"
 import type { Logger } from "../../logger.js"
 
@@ -25,6 +28,8 @@ type OAuthRoutesOptions = {
    *  keep working whether this is true or false, because /token and /revoke
    *  never read it. */
   cimdEnabled: boolean
+  signInsPageEnabled: boolean
+  installMethod: InstallMethod | undefined
   resolveClientIp: ClientIpResolver
   logger: Logger
 }
@@ -36,6 +41,12 @@ type OAuthRoutesOptions = {
 //   sign-ins/pending-sign-ins.ts), and what is stored has its own
 //   (MAX_STORED_CLIENT_BYTES in db/registrations-store.ts).
 const REGISTRATION_BODY_LIMIT_BYTES = 8 * 1024
+
+// The largest form of the sign-ins page sends the ID of every ticked sign-in, and
+// 200 of them take under 10 KB. The limit on wrong tokens needs the parsed form, so
+// the server reads up to this many bytes even from a request it then refuses. A
+// larger form gets a 413.
+const SIGN_INS_FORM_LIMIT_BYTES = 16 * 1024
 
 // How many requests a minute one client IP may send to each sign-in endpoint.
 // A complete sign-in sends at most two to any one of them, so 5 leaves room
@@ -55,6 +66,8 @@ export const createOAuthRoutes = ({
   oauthProvider,
   serviceDocumentationUrl,
   cimdEnabled,
+  signInsPageEnabled,
+  installMethod,
   resolveClientIp,
   logger,
 }: OAuthRoutesOptions): Router => {
@@ -65,7 +78,8 @@ export const createOAuthRoutes = ({
     return isOtherSiteRequest({ headers: req.headers, serverUrl })
   }
 
-  /** For the consent form, which only the server's own page posts. */
+  /** For the forms only the server's own pages post: the consent form and those of
+   *  the sign-ins page. */
   const refuseOtherSitePages: RequestHandler = (req, res, next) => {
     if (!isFromOtherSite(req)) {
       next()
@@ -253,6 +267,43 @@ export const createOAuthRoutes = ({
       logger: routeLogger,
     }),
   )
+
+  const mountSignInsPage = (): void => {
+    const signInsPage = createSignInsPageHandlers({
+      serverUrl,
+      installMethod,
+      oauthProvider,
+      resolveClientIp,
+      logger: routeLogger,
+    })
+
+    // - Each post that is not exempt is counted, and the count is taken back when the
+    //   answer is a success. What stays counted is a wrong token, or the ID of a page
+    //   that is not open.
+    // - Someone without the right token gets the same answers whether the server's
+    //   token is long or short, so the answers never tell which it is.
+    const wrongTokenLimiter = rateLimit({
+      ...oauthRateLimitOptions,
+      skip: signInsPage.isExemptFromWrongTokenLimit,
+      skipSuccessfulRequests: true,
+      message: signInsPage.tooManyWrongTokensPage,
+    })
+
+    router.use(SIGN_INS_PAGE_PATH, forbidCaching)
+    // Not limited, so the token field always loads.
+    router.get(SIGN_INS_PAGE_PATH, signInsPage.showTokenForm)
+    router.post(
+      SIGN_INS_PAGE_PATH,
+      refuseOtherSitePages,
+      // Before the limiter, which reads the form to tell which requests it must let
+      // through.
+      express.urlencoded({ extended: false, limit: SIGN_INS_FORM_LIMIT_BYTES }),
+      wrongTokenLimiter,
+      signInsPage.answerForm,
+    )
+  }
+
+  if (signInsPageEnabled) mountSignInsPage()
 
   return router
 }

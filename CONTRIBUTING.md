@@ -635,8 +635,9 @@ When adding, removing, or changing an env var that the server or a `:remote`
 init script reads, update every downstream surface, with existing entries as a
 pattern. Not every var goes in every file:
 
-- Container-internal vars (`HOST`, `INDEX_DB_PATH`) are hardcoded in compose and
-  skip `.env.example` and the guides' Configuration tables.
+- Container-internal vars (`HOST`, `INDEX_DB_PATH`, `INSTALL_METHOD`) are
+  hardcoded in compose and skip `.env.example` and the guides' Configuration
+  tables.
 - A value one deployment's platform fixes is hardcoded in that deployment's
   compose file and skips its `.env.example` and workflows: the root
   `docker-compose.yml` sets `PROXY_MAX_BODY_BYTES` to API Gateway's limit, while
@@ -693,12 +694,11 @@ The surfaces:
      user can edit it in place
 9. **Registry manifest** (`server.json`) — an `environmentVariables` entry
    for a setting the `:latest` image reads, container-internal vars excepted.
-   No drift test checks it.
 
 CI drift tests in `cli/src/rules/__tests__/templates.test.ts` catch omissions in
-the compose files, `.env.example` files and CLI templates (steps 2–4) after the
-fact, and pin `render.yaml` and the [Railway template](#railway-template)
-table (step 8).
+the compose files, `.env.example` files and CLI templates (steps 2–4) and in
+`server.json` (step 9) after the fact. They also pin `render.yaml` and the
+[Railway template](#railway-template) table (step 8).
 
 ## Railway template
 

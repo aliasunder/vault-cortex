@@ -482,10 +482,22 @@ describe("loadConfig", () => {
       })
     })
 
+    it("reads the commit after the model id", () => {
+      const config = loadConfig({
+        RERANKER_MODEL: "example-org/Some_Reranker.v2@0123456789abcdef0123456789abcdef01234567",
+      })
+
+      expect(config.rerankerSettings).toEqual({
+        model: "example-org/Some_Reranker.v2",
+        commit: "0123456789abcdef0123456789abcdef01234567",
+        dtype: "q8",
+      })
+    })
+
     it("refuses a model id that leads out of the model folder", () => {
       expect(() => loadConfig({ RERANKER_MODEL: "../models" })).toThrow(
         new Error(
-          'env-var: "RERANKER_MODEL" must be a Hugging Face model id in the form owner/name, got "../models"',
+          'env-var: "RERANKER_MODEL" must be a Hugging Face model id in the form owner/name, or owner/name@commit with the full 40-character commit hash, got "../models"',
         ),
       )
     })
@@ -566,6 +578,18 @@ describe("loadConfig", () => {
       })
     })
 
+    it("reads the commit after the model id", () => {
+      const config = loadConfig({
+        EMBEDDING_MODEL: "example-org/Some_Model.v2@0123456789abcdef0123456789abcdef01234567",
+      })
+
+      expect(config.embedderSettings).toEqual({
+        ...DEFAULT_EMBEDDER_SETTINGS,
+        model: "example-org/Some_Model.v2",
+        commit: "0123456789abcdef0123456789abcdef01234567",
+      })
+    })
+
     it("trims the prefixes, because launchers disagree on whether a trailing space survives", () => {
       const config = loadConfig({
         EMBEDDING_QUERY_PREFIX: "Represent this sentence: ",
@@ -600,10 +624,16 @@ describe("loadConfig", () => {
       { label: "a URL", model: "https://huggingface.co/owner/name" },
       { label: "an absolute path", model: "/data/models" },
       { label: "a second line", model: "owner/name\nother" },
+      { label: "a branch in place of a commit", model: "owner/name@main" },
+      { label: "a short commit hash", model: "owner/name@0123456" },
+      { label: "a commit in capitals", model: `owner/name@${"A".repeat(40)}` },
+      { label: "a commit that is too long", model: `owner/name@${"a".repeat(41)}` },
+      { label: "nothing after the @", model: "owner/name@" },
+      { label: "a commit and no name", model: `owner@${"a".repeat(40)}` },
     ])("refuses a model id with $label", ({ model }) => {
       expect(() => loadConfig({ EMBEDDING_MODEL: model })).toThrow(
         new Error(
-          `env-var: "EMBEDDING_MODEL" must be a Hugging Face model id in the form owner/name, got "${model}"`,
+          `env-var: "EMBEDDING_MODEL" must be a Hugging Face model id in the form owner/name, or owner/name@commit with the full 40-character commit hash, got "${model}"`,
         ),
       )
     })
@@ -695,6 +725,58 @@ describe("loadConfig", () => {
       })
       expect(config.fileToolsEnabled).toBe(false)
       expect(config.maxImageOutputBytes).toBe(65_536)
+    })
+  })
+
+  describe("SIGN_INS_PAGE_ENABLED", () => {
+    it("defaults to true", () => {
+      expect(loadConfig({}).signInsPageEnabled).toBe(true)
+    })
+
+    it("turns the sign-ins page off with false", () => {
+      expect(loadConfig({ SIGN_INS_PAGE_ENABLED: "false" }).signInsPageEnabled).toBe(false)
+    })
+
+    it("refuses a value that is not a boolean", () => {
+      expect(() => loadConfig({ SIGN_INS_PAGE_ENABLED: "none" })).toThrow(
+        new EnvVarError(`"SIGN_INS_PAGE_ENABLED" ${BOOLEAN_REQUIREMENT}`),
+      )
+    })
+  })
+
+  describe("how the server was installed", () => {
+    const RENDER = { RENDER_EXTERNAL_URL: "https://vault.onrender.com" }
+    const RAILWAY = { RAILWAY_PUBLIC_DOMAIN: "vault.up.railway.app" }
+
+    it.each([
+      { label: "Render", env: RENDER, installMethod: "render" },
+      { label: "Railway", env: RAILWAY, installMethod: "railway" },
+      {
+        label: "Render when both platforms' variables are set",
+        env: { ...RENDER, ...RAILWAY },
+        installMethod: "render",
+      },
+      {
+        label: "the platform over the starter",
+        env: { ...RAILWAY, INSTALL_METHOD: "compose" },
+        installMethod: "railway",
+      },
+      { label: "the AWS deployment", env: { INSTALL_METHOD: "aws" }, installMethod: "aws" },
+      { label: "the CLI", env: { INSTALL_METHOD: "cli" }, installMethod: "cli" },
+      { label: "Docker Compose", env: { INSTALL_METHOD: "compose" }, installMethod: "compose" },
+      { label: "no install when nothing names one", env: {}, installMethod: undefined },
+      {
+        label: "no install for a blank platform variable",
+        env: { RENDER_EXTERNAL_URL: " ", RAILWAY_PUBLIC_DOMAIN: " " },
+        installMethod: undefined,
+      },
+      {
+        label: "no install for a starter this version does not know",
+        env: { INSTALL_METHOD: "helm" },
+        installMethod: undefined,
+      },
+    ])("reads $label", ({ env, installMethod }) => {
+      expect(loadConfig(env).installMethod).toBe(installMethod)
     })
   })
 

@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.10.1] — 2026-12-27
+
+### Features
+
+- **search:** Commit pin for a custom embedding model or reranker (#1008)
+- **tools:** Character checks for new note, file and folder names (#984)
+
+### Bug Fixes
+
+- **links:** Links around images, in Templater expressions and to names with a lone ] in moves and backlinks (#1014)
+- **properties:** Tag and alias updates on a note that spells the key Tags or Aliases (#1006)
+- **daily-notes:** Error for date formats with the week tokens ww, gg, gggg, GG or GGGG (#1005)
+- **mcp:** The server's real version in place of 1.0.0, and a version label on released images (#1011)
+- **links:** Canvas group background images in backlinks, outgoing links and moves (#1002)
+- **search:** Tags property shown in results when Obsidian does not accept one of its entries (#1001)
+- **links:** Links to a name several files share reach the file Obsidian reaches (#998)
+
+### Documentation
+
+- Per-device secrets, a read-only second install, and vulnerability reporting first in SECURITY.md (#1007)
+
+### CI / Infrastructure
+
+- Bump umm-actually to v1.0.0 (#1020)
+
 ## [1.10.0] — 2026-12-26
 
 ### Features

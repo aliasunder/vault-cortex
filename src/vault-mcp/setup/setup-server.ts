@@ -9,6 +9,7 @@ import type { Request, Response } from "express"
 import { join } from "node:path"
 import env from "env-var"
 import { loadConfig, parseMemberSecrets, parsePublicUrl } from "../config.js"
+import type { InstallMethod } from "../config.js"
 import { logger } from "../../logger.js"
 import { createClientIpResolver } from "../http/client-ip.js"
 import { KEEP_ALIVE_TIMEOUT_MS } from "../http/keep-alive.js"
@@ -19,14 +20,12 @@ import { securityHeaders } from "../http/middleware/security-headers.js"
 import { createSetupRoutes } from "./setup-routes.js"
 import type { HostingPlatform } from "./pages/setup-page.js"
 
-/** Which container hosting platform the page is served from, read from the
- *  variable each platform sets on its services. Checked in the same order
- *  as the PUBLIC_URL derivation in rootfs/etc/s6-overlay/scripts/print-derived-env,
- *  so the page never names a different platform than the one the URL came from. */
-const detectHostingPlatform = (): HostingPlatform | undefined => {
-  if (env.get("RENDER_EXTERNAL_URL").asString()?.trim()) return "render"
-  if (env.get("RAILWAY_PUBLIC_DOMAIN").asString()?.trim()) return "railway"
-  return undefined
+/** The hosting platform whose dashboard the page can name, or undefined on every
+ *  other kind of install. */
+const installMethodToHostingPlatform = (
+  installMethod: InstallMethod | undefined,
+): HostingPlatform | undefined => {
+  return installMethod === "render" || installMethod === "railway" ? installMethod : undefined
 }
 
 const startSetupServer = (): void => {
@@ -61,7 +60,7 @@ const startSetupServer = (): void => {
   const vaultPassword = env.get("VAULT_PASSWORD").asString() || undefined
   // init-obsidian-login sets this value when the saved login keeps failing.
   const savedLoginFailed = env.get("SETUP_REASON").asString() === "login-failed"
-  const hostingPlatform = detectHostingPlatform()
+  const hostingPlatform = installMethodToHostingPlatform(config.installMethod)
 
   // An https address takes a browser that came in over plain http to the
   // encrypted page. A localhost one would send a client on another computer
