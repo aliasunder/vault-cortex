@@ -158,7 +158,9 @@ export const expandPeriodPlaceholders = (
   const expandWeekday = (weekday: string, format: string): string => {
     const weekdayNumber = WEEKDAY_NAMES.indexOf(weekday.toLowerCase()) + 1
     const daysFromStart = (weekdayNumber - start.weekday + 7) % 7
-    return formatObsidianDate(start.plus({ days: daysFromStart }), format, weekRule)
+    // The plugin gives a weekday no time of day, so `{{monday:HH:mm}}` is 00:00
+    const day = start.startOf("day").plus({ days: daysFromStart })
+    return formatObsidianDate(day, format, weekRule)
   }
 
   const expandPlaceholder = (placeholder: string, parts: PeriodPlaceholderParts): string => {

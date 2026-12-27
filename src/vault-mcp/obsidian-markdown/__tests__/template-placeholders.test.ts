@@ -241,6 +241,11 @@ describe("expandPeriodPlaceholders", () => {
     ).toBe("2026-W53 2026-12-28 2027-01-03 2026-W52")
   })
 
+  // The timestamp recorded for "{{monday:}}" ends in T00:00:00
+  it("gives a weekday midnight as its time of day, as the plugin does", () => {
+    expect(expandPeriodPlaceholders("{{monday:YYYY-MM-DD HH:mm}}", WEEK)).toBe("2026-12-21 00:00")
+  })
+
   it("leaves weekdays as written in the note of another period", () => {
     const quarter = {
       ...WEEK,
