@@ -415,7 +415,7 @@ The server finds your daily notes the way Obsidian does, by the folder and filen
 
 - **Read any day** — `vault_get_daily_note` returns today's note or any date's, past or future, with its path, so an agent can append to a section of it.
 - **Start a day** — when a day has no note yet, the agent can create it where Obsidian would, from the template set in your Daily notes options if you have one ([Templates](#templates)).
-- **Open the week, month, quarter or year** — with the Periodic Notes plugin, the agent finds the weekly, monthly, quarterly or yearly note of today or any date, and starts a missing one from that period's template.
+- **Open the week, month, quarter or year** — with the Periodic Notes plugin, the agent finds that period's note for today or any date, and starts a missing one from the period's template.
 - **Review a day** — the `daily-review` prompt pulls any day's note together with its tasks, edits and links into one pass over what happened and what's open ([Prompts](#prompts) lists what it gathers).
 - **Links to days not yet written** — a link to next week's daily note, or any day's that doesn't exist yet, is flagged as a daily note not created yet rather than counted as a broken link.
 - **Protected by default** — the daily notes folder is protected (no deletes, no moves in or out) and left out of orphan detection, except when your daily notes sit in the vault root or the **Default location for new notes** folder ([Data Integrity](#data-integrity) says why).

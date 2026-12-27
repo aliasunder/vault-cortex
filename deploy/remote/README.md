@@ -826,9 +826,9 @@ is on at both ends:
 - **Desktop side** — Obsidian Settings → Sync → **Vault configuration sync**,
   per device; Obsidian pushes only the categories you turn on there.
 
-The server itself opens only six of the synced files (`daily-notes.json`,
+Of the synced files, the server itself opens only `daily-notes.json`,
 `templates.json`, `app.json` and the settings of the Tasks, Periodic Notes and
-Calendar plugins), and no tool can read `.obsidian/`, so a community plugin's API
+Calendar plugins, and no tool can read `.obsidian/`, so a community plugin's API
 keys sit unread on the server. A change in Obsidian applies on the next call once
 it syncs, with no restart.
 
@@ -852,39 +852,41 @@ template of a new daily note still comes from Obsidian's Daily notes options.
 
 The server writes month and weekday names (`MMMM`, `MMM`, `dddd`, `ddd`) in
 English, and in daily notes it counts weeks (`ww`, `gggg`) as the US does, from
-Sunday. It looks for your notes under the wrong file names when:
+Sunday. It looks for your notes under the wrong file names in two cases:
 
-- your Obsidian runs in another language and a note format uses month or weekday names
-- your weeks aren't US weeks and your daily note format uses `ww` or `gggg`
+- **Your Obsidian runs in another language and a note format uses month or weekday
+  names** — change the format in Obsidian to one made of numbers, such as
+  `YYYY-MM-DD` for daily or `YYYY-MM` for monthly notes.
+- **Your weeks aren't US weeks and your daily note format uses `ww` or `gggg`** — if
+  they are ISO weeks (from Monday, as in most of Europe), change `ww` to `WW` and
+  `gggg` to `GGGG`, and your notes keep their names. If they are neither, change to
+  a format without week numbers.
 
-If your weeks are ISO weeks (from Monday, as in most of Europe), change `ww` to
-`WW` and `gggg` to `GGGG` in the daily format, and your notes keep their names.
-Otherwise, change the format in Obsidian to one without the names or week numbers,
-such as `YYYY-MM-DD` for daily or `YYYY-MM` for monthly notes. If you set
-`DAILY_NOTES_FORMAT`, change it to match.
+If you set `DAILY_NOTES_FORMAT`, change it to match.
 
 ## Weekly, monthly, quarterly and yearly notes
 
 `vault_get_daily_note` also finds the notes of each period you turn on in the
 Periodic Notes plugin, and the agent can start a new one from the period's
-template. The settings of the Periodic Notes and Calendar plugins must sync to
+template, filled in as the plugin fills it. The settings of the Periodic Notes and Calendar plugins must sync to
 the server first: turn on **Installed community plugins** as
 [Daily notes](#daily-notes) describes. If your Obsidian isn't in English, read
 [Names and week numbers](#names-and-week-numbers) first.
 
-The US and most of Europe can give the same week different numbers, and the
-server can't see which numbering your Obsidian uses. Unless one of the settings
-below tells it, the server gives the agent both weeks, and the agent asks you. To
-settle it for good, do one of these:
+The rest of this section is about weekly notes only. The US and most of Europe can
+give the same week different numbers, and the server can't see which numbering your
+Obsidian uses. Unless one of the settings below tells it, the server gives the agent
+both weeks, and the agent asks you which is yours. To settle it for good, do one of
+these:
 
 - **With the Calendar plugin** — choose your region under **Override locale**. If
   a note's format uses month or weekday names, choose an English one, such as `en`
   for US weeks or `en-gb` for ISO weeks: the choice also sets the language of names
   in Obsidian, and the server writes them in English.
-- **If your weeks are ISO weeks** — in Periodic Notes, change `ww` to `WW` in the
-  weekly format, and `gggg`, if it is there, to `GGGG`. For example, `gggg-[W]ww`
-  becomes `GGGG-[W]WW`. ISO weeks start on Monday, and week 1 is the one with
-  January 4 in it. Your notes keep their names.
+- **If your weeks are ISO weeks** (they start on Monday, and week 1 is the one with
+  January 4 in it) — in Periodic Notes, change `ww` to `WW` in the weekly format,
+  and `gggg`, if it is there, to `GGGG`: `gggg-[W]ww` becomes `GGGG-[W]WW`. Your
+  notes keep their names.
 
 ## Configuration
 
