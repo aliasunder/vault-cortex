@@ -201,8 +201,14 @@ const findPossibleWeekRules = (
 
 // ── A period and its note ───────────────────────────────────────
 
-/** One week, month, quarter or year, and the path of its note. */
-type DatedPeriod = Readonly<{ path: string; start: DateTime; end: DateTime }>
+/** One week, month, quarter or year under a week rule, and the path of the note
+ *  named from its first day. */
+type DatedPeriod = Readonly<{
+  path: string
+  start: DateTime
+  end: DateTime
+  weekRule: WeekRule
+}>
 
 const findPeriodStart = (params: {
   date: DateTime
@@ -254,6 +260,7 @@ const findDatedPeriod = (params: {
     path: buildNotePath({ settings, day: start, weekRule }),
     start,
     end: start.plus(PERIOD_DEFINITIONS[period].length).minus({ days: 1 }),
+    weekRule,
   }
 }
 
@@ -279,19 +286,24 @@ const describeDates = ({ start, end }: DatedPeriod): PeriodDates => {
   return { period_start: start.toFormat("yyyy-MM-dd"), period_end: end.toFormat("yyyy-MM-dd") }
 }
 
-/** The names the 1.0 beta may have given the week's note: one for each day the
- *  user could have opened it, without the first day's. Only a format with a day
- *  or month in it, such as `YYYY-MM-DD-[w]ww`, gives any. */
-const listOtherDayPaths = (params: {
+/** The paths the period's note may have, the one its first day gives first. The
+ *  1.0 beta names a weekly note from the day the user opened it, so a format with
+ *  a day or month in it, such as `YYYY-MM-DD-[w]ww`, can give a path for each day
+ *  of the week. */
+const listNotePaths = (params: {
   settings: PeriodSettings
-  week: DatedPeriod
-  weekRule: WeekRule
+  period: NotePeriod
+  datedPeriod: DatedPeriod
 }): string[] => {
-  const { settings, week, weekRule } = params
-  const paths = [1, 2, 3, 4, 5, 6].map((dayIndex) => {
-    return buildNotePath({ settings, day: week.start.plus({ days: dayIndex }), weekRule })
+  const { settings, period, datedPeriod } = params
+  const { path, start, weekRule } = datedPeriod
+
+  if (!settings.namedFromAnyDay || period !== "weekly") return [path]
+
+  const laterDayPaths = [1, 2, 3, 4, 5, 6].map((dayIndex) => {
+    return buildNotePath({ settings, day: start.plus({ days: dayIndex }), weekRule })
   })
-  return [...new Set(paths)].filter((path) => path !== week.path)
+  return [...new Set([path, ...laterDayPaths])]
 }
 
 /** Reads the first note that exists among the paths, or returns null. */
@@ -325,24 +337,26 @@ export const getPeriodicNote = async (
   const rulesAgree =
     otherPeriod?.path === datedPeriod.path && otherPeriod.start.equals(datedPeriod.start)
   const alternative = rulesAgree ? undefined : otherPeriod
-  // Weekly notes only: under a yearly `gggg/gggg`, a day in late December names
-  // the next year's note
-  const otherDayPaths =
-    settings.namedFromAnyDay && period === "weekly"
-      ? listOtherDayPaths({ settings, week: datedPeriod, weekRule })
-      : []
+
+  const findNote = (
+    wantedPeriod: DatedPeriod,
+  ): Promise<{ path: string; content: string } | null> => {
+    const paths = listNotePaths({ settings, period, datedPeriod: wantedPeriod })
+    return readFirstNote({ vaultPath, paths }, logger)
+  }
+  const note = await findNote(datedPeriod)
+  const alternativeNote = alternative && (await findNote(alternative))
 
   const periodDetails = {
     ...describeDates(datedPeriod),
     ...(settings.templatePath && { template: settings.templatePath }),
     ...(alternative && {
-      alternative: { path: alternative.path, ...describeDates(alternative) },
+      alternative: {
+        path: alternativeNote?.path ?? alternative.path,
+        ...describeDates(alternative),
+      },
     }),
   }
-  const note = await readFirstNote(
-    { vaultPath, paths: [datedPeriod.path, ...otherDayPaths] },
-    logger,
-  )
 
   if (note) return { ...note, exists: true, ...periodDetails }
 
@@ -368,8 +382,7 @@ const listPeriodsUsingTemplate = (
 }
 
 /** A period that holds the date, under one of the possible week rules. */
-type PeriodCandidate = PeriodWithSettings &
-  Readonly<{ weekRule: WeekRule; datedPeriod: DatedPeriod }>
+type PeriodCandidate = PeriodWithSettings & Readonly<{ datedPeriod: DatedPeriod }>
 
 const listPeriodCandidates = (params: {
   periodsUsingTemplate: readonly PeriodWithSettings[]
@@ -381,7 +394,7 @@ const listPeriodCandidates = (params: {
   return periodsUsingTemplate.flatMap(({ period, settings }) => {
     return findPossibleWeekRules(settings.format, calendarSettings).map((weekRule) => {
       const datedPeriod = findDatedPeriod({ settings, period, date, weekRule })
-      return { period, settings, weekRule, datedPeriod }
+      return { period, settings, datedPeriod }
     })
   })
 }
@@ -453,13 +466,13 @@ export const findPeriodTemplateValues = async (
     )
   }
 
-  const { period, settings, weekRule } = chosen
+  const { period, settings, datedPeriod } = chosen
   const now = DateTime.now()
   return {
     title: buildPeriodNoteTitle(canonicalNotePath, settings.folder),
     start: startDay.set({ hour: now.hour, minute: now.minute, second: now.second }),
     dateFormat: settings.format,
-    weekRule,
+    weekRule: datedPeriod.weekRule,
     isWeek: period === "weekly",
   }
 }

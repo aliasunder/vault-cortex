@@ -419,6 +419,30 @@ describe("getPeriodicNote", () => {
       ).rejects.toThrow(new Error("weekly notes are not turned on in the Periodic Notes plugin"))
     })
 
+    it("finds such a note for the other possible week, when weeks are counted another way", async () => {
+      const result = await readWeeklyNote(
+        {
+          [PERIODIC_NOTES_FILE]: betaSettings("YYYY-MM-DD-[w]ww"),
+          "Work/2026-12-30-w53.md": "Opened on Wednesday",
+        },
+        "2026-12-30",
+      )
+
+      expect(result).toEqual({
+        path: "Work/2026-12-27-w01.md",
+        content: null,
+        exists: false,
+        template: "Meta/Week.md",
+        period_start: "2026-12-27",
+        period_end: "2027-01-02",
+        alternative: {
+          path: "Work/2026-12-30-w53.md",
+          period_start: "2026-12-28",
+          period_end: "2027-01-03",
+        },
+      })
+    })
+
     it("finds a weekly note named from the day the user opened it", async () => {
       const result = await readWeeklyNote(
         {
@@ -437,7 +461,7 @@ describe("getPeriodicNote", () => {
         period_start: "2026-05-17",
         period_end: "2026-05-23",
         alternative: {
-          path: "Work/2026-05-18-w21.md",
+          path: "Work/2026-05-19-w21.md",
           period_start: "2026-05-18",
           period_end: "2026-05-24",
         },
