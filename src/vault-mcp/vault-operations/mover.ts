@@ -4,11 +4,12 @@
  *  checks every move runs are in move-guards.ts.
  *
  *  A move rewrites a link inside a Templater expression, which the indexer
- *  skips, and its own scan finds a note whose only link to the moved path is in
- *  one. Outside the moved note, it does not look for two such links, so a move
- *  rewrites them only when it rewrites their file for another link:
+ *  skips, and its own scan (step 1 below) finds a note whose only link to the
+ *  moved path is in one. Outside the moved note, it does not look for two such
+ *  links, so a move rewrites them only when it rewrites their file for another
+ *  link:
  *  - one that would reach another file after the move, because the index
- *    supplies those links (linksNamingDestination);
+ *    supplies those links (MoveParams.linksNamingDestination);
  *  - one in a Canvas text card, where Templater does not run.
  *
  *  How a move runs (moveNoteOrFile, wrapped by moveNote and moveFile):
@@ -22,8 +23,8 @@
  *  letter-case-renamer.ts.
  *
  *  A caller lists the vault and moves inside runNoteOrFileMoveUnlessOverlap,
- *  because moveNote and moveFile do not check for a running letter-case rename
- *  or folder move themselves. */
+ *  because the listing has to be inside the guard too. moveFolder
+ *  (folder-mover.ts) lists the vault itself, so it takes the guard itself. */
 
 import { link, lstat, readFile, readlink, stat, symlink, unlink } from "node:fs/promises"
 import { posix } from "node:path"
@@ -263,8 +264,9 @@ const placeFileBytes = async (
     }
   }
 
-  // The copy is still published by link: fs.protected_hardlinks refuses only a
-  // file the server does not own, and the server owns the staged copy.
+  // The copy is staged beside the destination and published by a link of its own.
+  // That one can work where the link above failed: it stays on one disk, and
+  // fs.protected_hardlinks refuses only a file the server does not own.
   await atomicCopyFileExclusive(
     {
       sourcePath: oldFullPath,
@@ -1043,7 +1045,7 @@ const attemptMove = (
 /** Moves a note or a file and rewrites every link across the vault that
  *  resolves to it or that it would take from another file.
  *
- *  Three phases, each under an exclusive multi-file lock:
+ *  Three phases, all under one exclusive multi-file lock:
  *    1. Verify — filesystem scan confirms the backlink set is complete,
  *       catching sources the search index hasn't indexed yet.
  *    2. Preflight — reads all files and computes rewrites, aborting on any

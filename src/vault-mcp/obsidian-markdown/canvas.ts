@@ -10,7 +10,7 @@ import { links } from "./links.js"
  * https://jsoncanvas.org):
  * - renders the canvas as readable markdown;
  * - extracts and rewrites the links its cards and groups hold, for the search
- *   index and the mover;
+ *   index and the link rewriter;
  * - checks its top-level shape when a caller writes a whole canvas.
  *
  * Obsidian calls nodes "cards": a text card is a `text` node, and a file card

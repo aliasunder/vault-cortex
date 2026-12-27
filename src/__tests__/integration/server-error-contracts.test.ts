@@ -3295,7 +3295,8 @@ describe("vault_move_folder error contracts", () => {
     {
       label: "a protected folder",
       args: { old_path: "About Me", new_path: "Elsewhere" },
-      message: 'cannot move protected path "About Me"',
+      message:
+        'cannot move protected path "About Me": a protected folder can\'t be moved, nor a folder that holds one',
     },
     {
       label: "a destination in a protected folder",

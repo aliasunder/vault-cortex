@@ -1221,9 +1221,9 @@ const pathToLinkName = (path: string): string => {
   return name.endsWith(".md") ? name.slice(0, -".md".length) : name
 }
 
-/** The names a link can write to reach a file: its full name ([[photo.png]]) and
- *  its name without the extension ([[Trip Route]] for Trip Route.canvas), each as
- *  pathToLinkName gives it. A note's two differ only when its name ends in ".md"
+/** The pathToLinkName keys of the links that can reach a file: one for its full
+ *  name ([[photo.png]]) and one for its name without the extension
+ *  ([[Trip Route]] for Trip Route.canvas). A note's two differ only when its name ends in ".md"
  *  twice, such as `x.MD.md`, which [[x.MD]] reaches. */
 const listLinkNamesReaching = (path: string): string[] => {
   return [path, stripExtension(path)].map(pathToLinkName)

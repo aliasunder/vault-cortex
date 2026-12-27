@@ -394,7 +394,8 @@ export const isInsideProtectedFolderEntry = async (params: {
 }
 
 /** folderMoveTakesProtected, judged by the entries on disk as
- *  isInsideProtectedFolderEntry judges a note or file. True when either holds:
+ *  isInsideProtectedFolderEntry judges a note or file. True when any of these holds:
+ *  - By its stored names, the folder holds a protected folder.
  *  - An entry in the folder would be in a protected folder.
  *  - The folder is an entry on the way to a protected folder, compared by device
  *    and inode. */
@@ -408,6 +409,8 @@ export const folderEntryMoveTakesProtected = async (params: {
 
   if (holdsProtectedFolder({ folder: names.join("/"), protectedPaths })) return true
 
+  // isInsideProtectedFolderEntry never counts the last name, so a made-up one
+  // makes it judge the folder itself.
   const pathInFolder: StoredPath = { names: [...names, "entry"], identities }
 
   if (await isInsideProtectedFolderEntry({ vaultPath, storedPath: pathInFolder, protectedPaths })) {
@@ -532,8 +535,9 @@ const checkAndCreateParentsInsideLock = async (params: NewEntry): Promise<string
  *    both pass the checks and create both folders.
  *  - The caller must hold the file lock on `fullPath`. That lock's key is
  *    case-folded, so two spellings of one whole path are never checked at once,
- *    and this lock can end before the file is created. A new folder has no such
- *    lock and goes through checkNewNamesAndPlaceFolder.
+ *    and this lock can end before the file is created. A lock on a new folder
+ *    does not cover the paths below it, so a folder goes through
+ *    checkNewNamesAndPlaceFolder.
  *  - The messages start with an error code, as a Node filesystem error's do, so
  *    the tools' FILESYSTEM_ERROR_ENTRY covers them. The errors carry no `code`,
  *    so a caller that catches EEXIST from the folder creation lets them through. */
@@ -545,7 +549,8 @@ export const checkNewNamesAndCreateParents = async (params: NewEntry): Promise<s
 
 /** checkNewNamesAndCreateParents for a new folder, which `placeFolder` creates
  *  under the same lock.
- *  - A folder needs this, because no file lock covers its name. A note written
+ *  - A folder needs this, because the lock on its path does not cover the paths
+ *    below it. A note written
  *    to "notes/b.md" between the check of a new "Notes" and its creation would
  *    leave the vault with both spellings.
  *  - `assertSourceUnchanged` runs first under the lock, so no other call of this

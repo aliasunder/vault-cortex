@@ -4,8 +4,9 @@
  *
  *  Reuses the link grammar, parsing, destination encoding and resolution from
  *  links.ts, so the rewriter and the indexer read links alike, except inside the
- *  expressions of the Templater plugin (`<% … %>`): the indexer skips a link in
- *  one, and a move rewrites it.
+ *  expressions of the Templater plugin (`<% … %>`): the indexer's
+ *  links.extractFromBody skips a link in one, and links.matchLinksInLine, which
+ *  this module calls, finds it.
  *
  *  Building blocks first, whole files last:
  *    1. Target classification — decides IF a link needs rewriting and what form
@@ -76,7 +77,10 @@ type RewriteContext = MovePlan & {
 /** Which of Obsidian's link forms a raw target used to resolve, so the
  *  replacement can be written back in the same style.
  *  The absolute form names the path from the vault root. A link may write it
- *  with a leading slash, and a replacement writes it without one. */
+ *  with a leading slash, and a replacement writes it without one.
+ *  The basename form also stands for a partial path, such as `[[sub/Note]]` for
+ *  `A/sub/Note.md`. Its replacement is the bare name when that reaches the
+ *  file. */
 type LinkForm = "basename" | "absolute" | "relative"
 
 /** Which link grammar a replacement is written back into. Markdown links
@@ -230,7 +234,9 @@ const TARGET_START = /^(?:\/|(?:\.\.?\/)+)/
  *  `Assets/photo.png`, `photo.png`, `/Assets/photo.png` and
  *  `../Assets/photo.png` pass; `Photo.PNG` and `assets/photo.png` do not.
  *  A link that keeps its extension must write the new one too: `photo.jpg` does
- *  not pass for `photo.jpg.webp`. */
+ *  not pass for `photo.jpg.webp`.
+ *  A match on the end of a name, as `oto.png` has in `photo.png`, does no harm,
+ *  because the caller also requires that the link reaches this file. */
 const linkWritesNewNameExactly = (params: {
   rawTarget: string
   newTargetPath: string

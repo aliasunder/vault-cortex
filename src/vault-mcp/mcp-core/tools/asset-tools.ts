@@ -659,6 +659,8 @@ Returns: JSON with moved_to (the file's new vault-relative path), links_updated 
     ? `find the path with ${folderListingTools}`
     : "check the path"
 
+  // The description names vault_move_note and vault_move_file outright, because
+  // this tool is served only while both are (folderMovesServed).
   registerTool(
     TOOL_NAMES.VAULT_MOVE_FOLDER,
     {

@@ -497,12 +497,13 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Before
 - **A symlink moves as a link.** One with a relative target can't move to another folder, because the target is read from the folder the link is in.
 - **A large upload keeps its kind.** While upload links are served, an image or PDF over the 5 MB text cap can't be renamed to another kind, because the readers of other kinds parse a file whole.
 
-`vault_move_folder` moves or renames a folder with everything in it (`vault-operations/folder-mover.ts`). It renames the folder on disk in one step, as Obsidian does, so nothing is copied, and hidden files and empty subfolders come along. It differs from a note or file move in four ways:
+`vault_move_folder` moves or renames a folder with everything in it (`vault-operations/folder-mover.ts`). It renames the folder on disk in one step, as Obsidian does, so nothing is copied, and hidden files and empty subfolders come along. It differs from a note or file move in five ways:
 
 - **One scan finds every link.** The move reads each note and canvas in the vault once, instead of asking the index per file. A file it cannot read is named in the result, because one damaged canvas would otherwise stop every folder move.
 - **The rename comes before the link saves.** Each linking file is read again right before its save. A save that fails is named in the error, and the others go on. If the server stops in between, the log lists the files that may still link to the old path.
 - **A moved canvas gets its own links rewritten,** because it often shows other files of the same folder.
-- **It runs alone.** Another move at the same time is refused, and so is a folder that gained or lost a file after the move listed it, one that holds a protected folder, and one reached through a symlink.
+- **It runs alone.** Another move at the same time is refused.
+- **Some folders are refused:** one that gained or lost a file after the move listed it, one that holds a protected folder, and one reached through a symlink.
 
 A file tool is a separate tool from its note counterpart (`vault_delete_file` beside `vault_delete_note`) because `FILE_TOOLS_ENABLED` is a registry-group switch (see the tool gating paragraph under [MCP Tools](#mcp-tools)): a single tool serving notes and files would need a branch on that flag inside its handler.
 

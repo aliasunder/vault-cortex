@@ -32,10 +32,10 @@ export const buildMoveAbortError = (params: { subject: string; error: unknown })
 
 /** Refuses a move whose source or destination opens a hidden entry or one
  *  inside a protected folder, judged by the entries the paths open, and
- *  returns both stored paths for the checks that follow. moveNoteOrFile runs
- *  the same checks on the canonical spellings before the lock; a mount can
- *  open a guarded entry under a spelling they pass. The protected-folder
- *  errors quote the canonical paths. */
+ *  returns both stored paths for the checks that follow. moveNoteOrFile and
+ *  moveFolder check the canonical spellings before the lock; a mount can open a
+ *  guarded entry under a spelling those checks pass. The protected-folder errors
+ *  quote the canonical paths. */
 export const readGuardedStoredPaths = async (params: {
   vaultPath: string
   oldFullPath: string

@@ -66,6 +66,10 @@ const setupVault = async (files: Record<string, string>) => {
   }
 }
 
+const protectedFolderMessage = (folder: string): string => {
+  return `cannot move protected path "${folder}": a protected folder can't be moved, nor a folder that holds one`
+}
+
 /** Runs `change` once, right after the scan first reads the file at `fullPath`. */
 const changeAfterScanReads = (fullPath: string, change: () => Promise<void>): void => {
   // Mutable because the change must run on the first read only.
@@ -431,19 +435,19 @@ describe("moveFolder — refusals, each leaving the vault as it was", () => {
       label: "a protected folder",
       oldPath: "About Me",
       newPath: "Archive",
-      message: 'cannot move protected path "About Me"',
+      message: protectedFolderMessage("About Me"),
     },
     {
       label: "a protected folder in another letter case",
       oldPath: "about me",
       newPath: "Archive",
-      message: 'cannot move protected path "about me"',
+      message: protectedFolderMessage("about me"),
     },
     {
       label: "a folder that holds a protected one",
       oldPath: "Life",
       newPath: "Archive",
-      message: 'cannot move protected path "Life"',
+      message: protectedFolderMessage("Life"),
     },
     {
       label: "a destination that is a protected folder",
@@ -567,7 +571,7 @@ describe("moveFolder — refusals, each leaving the vault as it was", () => {
         newPath: "Archive",
         protectedPaths: scenario.protectedPaths,
       }),
-    ).rejects.toThrow(new Error('cannot move protected path "Journal"'))
+    ).rejects.toThrow(new Error(protectedFolderMessage("Journal")))
 
     expect(await readTree()).toEqual(treeBefore)
   })

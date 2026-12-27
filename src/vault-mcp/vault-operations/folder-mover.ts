@@ -6,8 +6,9 @@
  *       folder with its new one.
  *    2. Lock the folder's notes and files at both paths, and check the entries
  *       on disk.
- *    3. Scan every note and canvas for links the move changes. The scan reads no
- *       index, so a note saved a moment ago is not missed.
+ *    3. Scan every note and canvas for links the move changes. The scan does not
+ *       ask the search index, which can lag a save, so a note saved a moment ago
+ *       is not missed.
  *    4. Lock the files to rewrite, rename the folder on disk, then rewrite each.
  *
  *  - The folder is renamed in one step with everything in it, hidden files and
@@ -112,6 +113,10 @@ const toMovedPath = (params: { path: string; oldFolder: string; newFolder: strin
   return `${params.newFolder}${params.path.slice(params.oldFolder.length)}`
 }
 
+const protectedFolderMessage = (folder: string): string => {
+  return `cannot move protected path "${folder}": a protected folder can't be moved, nor a folder that holds one`
+}
+
 /** Canonicalizes both paths and refuses a move its names alone rule out. */
 const resolveFolderPaths = (
   params: Pick<FolderMoveParams, "vaultPath" | "oldPath" | "newPath" | "protectedPaths">,
@@ -122,7 +127,7 @@ const resolveFolderPaths = (
 
   if (oldPath === newPath) throw new Error("source and destination are the same path")
   if (folderMoveTakesProtected({ folder: oldPath, protectedPaths })) {
-    throw new Error(`cannot move protected path "${oldPath}"`)
+    throw new Error(protectedFolderMessage(oldPath))
   }
   if (isProtectedFolder({ folder: newPath, protectedPaths })) {
     throw new Error(`cannot move into protected path "${newPath}"`)
@@ -228,8 +233,9 @@ const assertNoSymlinkedFolder = async (params: {
  *  afterwards. A symlink moves as the link, and a relative target is read from
  *  the link's own folder.
  *  - The target it has now, moved along when it is in the folder, must be the
- *    target it has at its new place. So a link between two files of the folder
- *    passes, and so does an absolute one to a file outside it.
+ *    target it has at its new place. So a relative link between two files of
+ *    the folder passes, and so does an absolute one to a file outside it. An
+ *    absolute link to a file in the folder is refused.
  *  - The entries are read from disk, because the vault's listing leaves out
  *    hidden and broken symlinks and those to folders. */
 const assertSymlinksKeepTheirTargets = async (paths: FolderPaths): Promise<void> => {
@@ -264,6 +270,8 @@ const assertFolderCanMove = async (params: {
 }): Promise<void> => {
   const { vaultPath, paths, protectedPaths } = params
   const { oldPath, newPath, oldFullPath, newFullPath } = paths
+  // The vault's listing holds no folders, so unlike a note's, the old path has no
+  // listed spelling beside the canonical one.
   const storedPaths = await readGuardedStoredPaths({
     vaultPath,
     oldFullPath,
@@ -273,13 +281,15 @@ const assertFolderCanMove = async (params: {
     protectedPaths,
   })
   const { oldStoredPath, newStoredPath } = storedPaths
+  // readGuardedStoredPaths refuses only a path inside a protected folder. A
+  // folder can also be one, or hold one.
   const takesProtected = await folderEntryMoveTakesProtected({
     vaultPath,
     storedPath: oldStoredPath,
     protectedPaths,
   })
 
-  if (takesProtected) throw new Error(`cannot move protected path "${oldPath}"`)
+  if (takesProtected) throw new Error(protectedFolderMessage(oldPath))
 
   assertMoveWorksWithStoredSpellings({
     oldPath,
@@ -316,8 +326,9 @@ const scanFile = async (
       ? "needs-rewrite"
       : "unaffected"
   } catch (error) {
-    // The rewrite is known to be needed and known to fail, so the move stops
-    // here, before it changes anything.
+    // The note needs a rewrite, and the result would open with a properties
+    // block the server cannot keep. The move stops here, before it changes
+    // anything.
     if (error instanceof UnkeepableOpeningBlockError) {
       throw buildMoveAbortError({ subject: `"${path}"`, error })
     }
@@ -490,8 +501,9 @@ const rewriteFilesFoundByScan = async (
 
 // ── Orchestration ───────────────────────────────────────────────
 
-/** Renames the folder and rewrites the files the scan found. The caller holds
- *  the lock on each of them. */
+/** Renames the folder, rewrites the files the scan found, then prunes. The
+ *  caller holds the lock on each of those files. A failed save throws, so
+ *  nothing is pruned after one. */
 const commitFolderMove = async (
   params: {
     move: FolderMoveParams
@@ -579,15 +591,17 @@ const moveFolder = async (params: FolderMoveParams, logger: Logger): Promise<Fol
     const movePlan = await planFolderMove({ vaultPath, paths, protectedPaths }, logger)
     const { newPathsByOldPath } = movePlan
     const toFullPath = (path: string): string => resolveStoredPath(vaultPath, path)
+    // A lock covers one path and nothing below it, so each note and file has its
+    // own. The two on the folder's paths stop a write from creating a file there.
     const folderLockPaths = [
       paths.oldFullPath,
       paths.newFullPath,
       ...[...newPathsByOldPath.keys(), ...newPathsByOldPath.values()].map(toFullPath),
     ]
 
-    // Folded as the locks fold their keys. A file outside the folder can share a
-    // key with one in it, as "old/a.md" does with "Old/a.md", and a second lock on
-    // that key would refuse the move every time.
+    // The locks are not re-entrant, so the second one leaves out what the first
+    // holds. Compared as the locks fold their keys: "old/a.md" outside the folder
+    // shares a key with "Old/a.md" in it.
     const foldedLockedPaths = new Set(folderLockPaths.map(caseFoldPath))
 
     return withExclusiveMultiFileLock(folderLockPaths, async () => {

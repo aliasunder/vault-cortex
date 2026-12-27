@@ -1,9 +1,8 @@
 /** Declarative tool registry — the single home of every tool's name, group,
  *  and MCP annotations. Gating derives from this data: the orchestrator
- *  filters the registry through the config predicates (group flags,
- *  read-only mode via `readOnlyHint`, DISABLED_TOOLS) to compute the enabled
- *  set, and the registration wrapper injects each tool's annotations so group
- *  modules never restate them. A pure leaf module with zero imports, so
+ *  filters the registry through the config predicates (isEntryEnabled in
+ *  tool-definitions.ts) to compute the enabled set, and the registration wrapper
+ *  injects each tool's annotations so group modules never restate them. A pure leaf module with zero imports, so
  *  config validation and tests can consume it without loading the tool or
  *  vault-operations layers. */
 
@@ -309,6 +308,8 @@ export const TOOL_REGISTRY: readonly RegistryEntry[] = [
     group: "asset",
     annotations: DESTRUCTIVE_WRITE_ANNOTATIONS,
   },
+  // It moves notes too. The asset group makes FILE_TOOLS_ENABLED=false hide it
+  // together with vault_move_file.
   {
     name: TOOL_NAMES.VAULT_MOVE_FOLDER,
     group: "asset",
