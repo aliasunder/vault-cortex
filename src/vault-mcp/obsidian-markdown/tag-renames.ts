@@ -58,7 +58,7 @@ export const parseTagRename = (names: { from: string; to: string }): TagRename =
 
   if (!isObsidianTagName(from)) {
     throw new Error(
-      `invalid tag name "${names.from}": a tag name has no spaces, no punctuation but _ - and /, and at least one character that is not a digit`,
+      `invalid tag name "${names.from.trim()}": a tag name has no spaces, no punctuation but _ - and /, and at least one character that is not a digit`,
     )
   }
 

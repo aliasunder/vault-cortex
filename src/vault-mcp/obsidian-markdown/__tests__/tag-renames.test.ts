@@ -63,6 +63,14 @@ describe("parseTagRename", () => {
     })
   })
 
+  it("leaves the spaces around a refused old name out of the message", () => {
+    expect(() => parseTagRename({ from: `${" ".repeat(300)}a b`, to: "work" })).toThrow(
+      new Error(
+        'invalid tag name "a b": a tag name has no spaces, no punctuation but _ - and /, and at least one character that is not a digit',
+      ),
+    )
+  })
+
   it("takes names of 200 characters, and refuses a longer one without repeating it", () => {
     const longestName = "a".repeat(200)
     const tooLongName = "a".repeat(201)
