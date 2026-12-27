@@ -269,6 +269,31 @@ describe("a start on a stored index", () => {
     expect(searchPaths(index, "goneopal")).toEqual([])
   })
 
+  it("finds a file once, by its current text, after an upgrade from a release that paired no file rows", async () => {
+    const vault = await createVault({ "a.txt": "keptamber", "b.txt": "oldopal" })
+    await startAndFinish(vault)
+    const oldDatabase = new Database(vault.dbPath)
+    // As that release leaves its tables after b.txt was saved: b.txt has row 3 in file_content and
+    // row 2 in file_content_fts
+    oldDatabase.exec(`
+      DROP TABLE notes_fts;
+      CREATE VIRTUAL TABLE notes_fts USING fts5(path UNINDEXED, title, content, metadata);
+      DELETE FROM file_content_fts;
+      UPDATE file_content SET rowid = 3 WHERE path = 'b.txt';
+      UPDATE file_content SET rowid = 1 WHERE path = 'a.txt';
+      INSERT INTO file_content_fts (rowid, path, title, content)
+        VALUES (1, 'a.txt', 'a', 'keptamber'), (2, 'b.txt', 'b', 'oldopal');
+    `)
+    oldDatabase.close()
+    await vault.write("b.txt", "newjade")
+
+    await startServer(vault)
+
+    const freshDbPath = join(vault.directory, "fresh.db")
+    await startServer({ vaultPath: vault.vaultPath, dbPath: freshDbPath })
+    expect(readForegroundRows(vault.dbPath)).toEqual(readForegroundRows(freshDbPath))
+  })
+
   it("reads what a stopped start had not reached, and leaves nothing half-written", async () => {
     const vault = await createVault({ "a.md": "[[b]] firstamber", "b.md": "secondamber" })
     const stoppedIndex = createSearchIndex(vault.dbPath, undefined, undefined, ALL_FEATURES)
@@ -596,6 +621,35 @@ describe("a kept PDF", () => {
       error: "[Error]: controlled extraction failure",
     })
     expect(readAllRows(vault.dbPath)).toEqual(storedRows)
+  })
+
+  it("loses its older version's chunks when a stopped start left it without text and it cannot be read", async () => {
+    const vault = await createPdfVault()
+    await startAndFinish(vault, { pdfExtractor: extractAmber })
+    await vault.write("paper.pdf", "%PDF-1.4 a changed stand-in")
+    // This start stops before the PDF pass reads the changed file
+    await startServer(vault, {
+      pdfExtractor: pdfExtractorReturning(async () => ({ status: "cancelled" })),
+    })
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
+    onTestFinished(() => warnSpy.mockRestore())
+
+    const failingExtractor = pdfExtractorReturning(async () => {
+      throw new Error("controlled extraction failure")
+    })
+
+    await startAndFinish(vault, { pdfExtractor: failingExtractor })
+
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("PDF content pass could not index file", {
+      path: "paper.pdf",
+      error: "[Error]: controlled extraction failure",
+    })
+    const freshDbPath = join(vault.directory, "fresh.db")
+    await startAndFinish(
+      { vaultPath: vault.vaultPath, dbPath: freshDbPath },
+      { pdfExtractor: failingExtractor },
+    )
+    expect(readAllRows(vault.dbPath)).toEqual(readAllRows(freshDbPath))
   })
 })
 

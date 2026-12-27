@@ -850,11 +850,17 @@ export const createSearchIndex = (
   // that lacks the names column, which every older schema lacks, drop the table
   // so the CREATE below rebuilds it with the new schema. The next start then has
   // to read every file.
+  // - Some of those releases gave a file's row in file_content_fts another rowid
+  //   than its file_content row, so no write would ever find the old row. That
+  //   table is dropped too.
+  // - The rows are marked before the drop, and notes_fts goes last, so a start
+  //   that stops in between runs this again.
   const ftsColumns = db.prepare<unknown[], { name: string }>("PRAGMA table_info(notes_fts)").all()
 
   if (ftsColumns.length > 0 && !ftsColumns.some((column) => column.name === "names")) {
-    db.exec("DROP TABLE notes_fts")
     readEveryFileAtNextStart(db)
+    db.exec("DROP TABLE IF EXISTS file_content_fts")
+    db.exec("DROP TABLE notes_fts")
   }
 
   // The links primary key gained columns, which ALTER TABLE cannot add to a key.
@@ -864,8 +870,8 @@ export const createSearchIndex = (
   const linkColumns = db.prepare<unknown[], { name: string }>("PRAGMA table_info(links)").all()
 
   if (linkColumns.length > 0 && !linkColumns.some((column) => column.name === "link_kind")) {
-    db.exec("DROP TABLE links")
     readEveryFileAtNextStart(db)
+    db.exec("DROP TABLE links")
   }
 
   db.exec(`
@@ -2915,8 +2921,6 @@ export const createSearchIndex = (
       pdfExtractor: PdfExtractor
       /** Each PDF to read, in order, with the version of its stored row. */
       pdfVersions: ReadonlyMap<VaultFile, symbol>
-      /** The PDFs whose rows a start kept, which hold the text of an earlier read. */
-      keptPdfs: ReadonlySet<VaultFile>
     },
     logger: Logger,
   ): Promise<void> => {
@@ -2959,11 +2963,13 @@ export const createSearchIndex = (
       }
     }
 
-    /** Removes the chunks and vectors of a PDF the pass leaves name-only. A kept PDF still has the
-     *  text they were made from, so it keeps them. A failure is logged like a failed publish, so
-     *  one PDF's failed delete never stops the pass. */
+    /** Removes the chunks and vectors of a PDF the pass leaves name-only. A PDF whose row still
+     *  holds the text of an earlier read keeps them, because they were made from that text. A
+     *  failure is logged like a failed publish, so one PDF's failed delete never stops the pass. */
     const removeUnpublishedPdfChunksAndVectors = (file: VaultFile): void => {
-      if (params.keptPdfs.has(file)) return
+      const storedText = selectFileContentForEmbeddingStmt?.get(file.relativePath)?.content
+
+      if (storedText) return
 
       try {
         removeFileChunksAndVectors(file.relativePath)
@@ -3863,7 +3869,6 @@ export const createSearchIndex = (
         pdfExtractor,
         // New and changed PDFs first, since search finds those by name only until they are read
         pdfVersions: new Map([...writes.awaitingPdfVersions, ...keptPdfVersions]),
-        keptPdfs: new Set(keptPdfVersions.map(([file]) => file)),
       },
       logger,
     )
