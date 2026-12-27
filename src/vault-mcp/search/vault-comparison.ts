@@ -111,7 +111,7 @@ const UNREAD_FILE_TIME = -1
  *  drops a table that holds what files say, or when a release changes what a stored column holds.
  *  The rows stay, because each keyword row is paired with its table's row by rowid: emptying one
  *  table would leave keyword rows that no later write removes. */
-export const readEveryFileAtNextStart = (db: Database.Database): void => {
+export const markEveryFileUnread = (db: Database.Database): void => {
   const existingTables = db
     .prepare<[], { name: string }>(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('notes', 'file_content')",
@@ -227,9 +227,7 @@ export const groupFilesBySize = <GroupedFile>(params: {
     const fileBytes = bytesToRead(file)
     const currentGroup = groups.at(-1)
     const fitsCurrentGroup =
-      currentGroup !== undefined &&
-      currentGroup.length < maxGroupFiles &&
-      groupBytes + fileBytes <= maxGroupBytes
+      currentGroup && currentGroup.length < maxGroupFiles && groupBytes + fileBytes <= maxGroupBytes
 
     if (fitsCurrentGroup) {
       currentGroup.push(file)

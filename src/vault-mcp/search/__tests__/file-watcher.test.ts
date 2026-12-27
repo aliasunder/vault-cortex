@@ -23,7 +23,7 @@ import { createSearchIndex } from "../search-index.js"
 import { extractPdfText } from "../../obsidian-markdown/pdf.js"
 import { readDescendantEntriesOrNull, readFileTextPrefix, statOrNull } from "../../../utils/fs.js"
 import type { SearchIndex } from "../search-index.js"
-import { watchVaultAndBuildIndex as startVaultWatcher } from "../file-watcher.js"
+import { watchVaultAndUpdateIndex as startVaultWatcher } from "../file-watcher.js"
 import type { PdfExtractor, PdfIndexExtraction } from "../../vault-operations/pdf-extractor.js"
 import {
   createHeldPdfExtractor,
@@ -51,7 +51,7 @@ vi.mock("node:fs/promises", { spy: true })
 vi.mock("../../obsidian-markdown/pdf.js", { spy: true })
 
 type WatcherParams = Parameters<typeof startVaultWatcher>[0]
-const watchVaultAndBuildIndex = (
+const watchVaultAndUpdateIndex = (
   params: Omit<WatcherParams, "pdfExtractor" | "maxFileBytes"> &
     Partial<Pick<WatcherParams, "pdfExtractor" | "maxFileBytes">>,
   watcherLogger: Parameters<typeof startVaultWatcher>[1],
@@ -68,7 +68,7 @@ const watchVaultAndBuildIndex = (
 let vault: string
 let index: SearchIndex
 
-type WatcherOptions = NonNullable<Parameters<typeof watchVaultAndBuildIndex>[0]["watcherOptions"]>
+type WatcherOptions = NonNullable<Parameters<typeof watchVaultAndUpdateIndex>[0]["watcherOptions"]>
 
 /** Obsidian's default daily-note format; no link in these tests is a bare date. */
 const DEFAULT_DAILY_NOTES_FORMAT = "YYYY-MM-DD"
@@ -97,7 +97,7 @@ const startWatcherWithoutRebuild = async (
     deepPartPass: Promise.resolve(),
     rereadKeptFiles: () => Promise.resolve(),
   })
-  const startup = await watchVaultAndBuildIndex(
+  const startup = await watchVaultAndUpdateIndex(
     { ...target, ...(watcherOptions ? { watcherOptions } : {}), bodyTagParser },
     logger,
   )
@@ -154,7 +154,7 @@ const REAL_WATCHER_OPTIONS = {
   usePolling: REAL_WATCHERS_USE_POLLING,
 }
 
-// watchVaultAndBuildIndex returns no handle to close its watcher, so each test
+// watchVaultAndUpdateIndex returns no handle to close its watcher, so each test
 // closes the watchers it started, found through the spied chokidar.watch.
 // Left open, they keep watching temp vaults the tests have already deleted.
 afterEach(async () => {
@@ -2937,7 +2937,7 @@ const gateRootListing = async (testVault: string) => {
 // macOS the largest batch takes over 4 seconds, close to vitest's 5-second default.
 const HELD_BATCH_TIMEOUT = { timeout: 15000 }
 
-describe("watchVaultAndBuildIndex — changes during startup", HELD_BATCH_TIMEOUT, () => {
+describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEOUT, () => {
   /** A controlled watcher whose startup rebuild waits for finishRebuild, unless
    *  realRebuild is set. The database lives outside the vault, so its own files
    *  never appear among the held changes. */
@@ -3006,7 +3006,7 @@ describe("watchVaultAndBuildIndex — changes during startup", HELD_BATCH_TIMEOU
       setup?.pdfExtractor === "held"
         ? createHeldPdfExtractor(testVault)
         : createInProcessPdfExtractor(testVault)
-    const startup = watchVaultAndBuildIndex(
+    const startup = watchVaultAndUpdateIndex(
       {
         vaultPath: testVault,
         search,
@@ -4317,7 +4317,7 @@ describe("watchVaultAndBuildIndex — changes during startup", HELD_BATCH_TIMEOU
   })
 })
 
-describe("watchVaultAndBuildIndex — startup through real chokidar", () => {
+describe("watchVaultAndUpdateIndex — startup through real chokidar", () => {
   it(
     "indexes edits, creations and deletions that land while the rebuild reads the vault",
     { timeout: 20000 },
@@ -4406,7 +4406,7 @@ describe("watchVaultAndBuildIndex — startup through real chokidar", () => {
         recordDeliveredPath(removeNonMdFile, (filePath) => filePath),
       )
 
-      const startup = watchVaultAndBuildIndex(
+      const startup = watchVaultAndUpdateIndex(
         {
           vaultPath: testVault,
           search,
@@ -4640,7 +4640,7 @@ describe("file watcher — new-directory rescan", () => {
         infoSpy.mockRestore()
       })
       const { fireAddDir } = installFakeChokidar({})
-      const startup = watchVaultAndBuildIndex(
+      const startup = watchVaultAndUpdateIndex(
         {
           vaultPath: vault,
           search: index,

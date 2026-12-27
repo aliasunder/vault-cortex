@@ -738,9 +738,9 @@ In the background:
    - An edit that kept both the size and the modified time is found here, not in the comparison.
 3. **PDF pass (after the server listens)** — read the PDFs in the PDF child (see [Files](#files)), new and changed ones first, while search answers; publish each first read when the file is still the version that was read, then embed the published PDFs while their later pages are read into [deep parts](#files). An unchanged PDF is found by its stored text meanwhile, and keeps it when it cannot be read again.
 
-**Changing what a stored column holds:** for the first minutes after an upgrade, the new release reads rows an earlier one wrote. A release that drops a table filled from the vault, or changes what a column holds, calls `readEveryFileAtNextStart` (`search/vault-comparison.ts`), so its first start reads every file before the server listens.
+**Changing what a stored column holds:** for the first minutes after an upgrade, the new release reads rows an earlier one wrote. A release that drops a table filled from the vault, or changes what a column holds, calls `markEveryFileUnread` (`search/vault-comparison.ts`), so its first start reads every file before the server listens.
 
-**Startup order:** `watchVaultAndBuildIndex` (`search/file-watcher.ts`) starts the file watcher before `updateFromVault` reads the vault, so a change that lands meanwhile is neither missed nor replaced by an older read:
+**Startup order:** `watchVaultAndUpdateIndex` (`search/file-watcher.ts`) starts the file watcher before `updateFromVault` reads the vault, so a change that lands meanwhile is neither missed nor replaced by an older read:
 
 1. **The watcher starts holding.** It records each path chokidar reports as changed instead of indexing it, and startup waits for chokidar's initial scan. A tool's vault write reaches the index as a watcher event, so nothing else indexes a vault change meanwhile.
 2. **`updateFromVault` runs.**

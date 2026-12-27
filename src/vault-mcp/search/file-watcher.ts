@@ -1,7 +1,7 @@
 /** File watcher — builds the search index at startup and keeps it and the
  *  vector embeddings current via chokidar events, plus a rescan safety net for
  *  the files chokidar's new-directory handling loses (see rescanNewDirectory).
- *  Startup order is watchVaultAndBuildIndex's job. */
+ *  Startup order is watchVaultAndUpdateIndex's job. */
 
 import { watch } from "chokidar"
 import { DateTime } from "luxon"
@@ -52,7 +52,7 @@ const DEFAULT_WRITE_FINISH_POLL_INTERVAL_MS = 100
 
 /**
  * Default for FileWatcherOptions.heldChangesDeadline. The server starts
- * listening only after watchVaultAndBuildIndex resolves, so the deadline caps
+ * listening only after watchVaultAndUpdateIndex resolves, so the deadline caps
  * how long a Sync backlog arriving during startup delays listening.
  * - The local compose health check's 20 s start period sets the value: 10 s
  *   leaves the server time to listen inside it.
@@ -1208,7 +1208,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
  * index writes, or at heldChangesDeadline if they take longer. PDF text is
  * extracted once the caller releases the extractor after listening.
  */
-export const watchVaultAndBuildIndex = async (
+export const watchVaultAndUpdateIndex = async (
   params: WatchVaultParams,
   logger: Logger,
 ): Promise<UpdateResult> => {

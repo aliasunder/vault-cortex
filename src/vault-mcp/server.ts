@@ -16,7 +16,7 @@ import { createMemoryStore } from "./vault-operations/memory-store.js"
 import { createPdfExtractor, type PdfExtractor } from "./vault-operations/pdf-extractor.js"
 import { readTaskFormatConfig } from "./vault-operations/task-format-config.js"
 import { trashSweeper } from "./vault-operations/trash-sweeper.js"
-import { watchVaultAndBuildIndex } from "./search/file-watcher.js"
+import { watchVaultAndUpdateIndex } from "./search/file-watcher.js"
 import { createOAuthProvider } from "./oauth/oauth-provider.js"
 import { createOAuthRoutes } from "./oauth/oauth-routes.js"
 import { createMcpRoutes, MCP_JSON_BODY_LIMIT_BYTES } from "./mcp-core/mcp-routes.js"
@@ -290,7 +290,7 @@ export const startServer = async (): Promise<void> => {
   try {
     // Startup leaves the embedding, body-tag and PDF passes running, so the server takes requests
     // while they run; each pass logs its own failure.
-    const { count, rereadKeptFiles } = await watchVaultAndBuildIndex(
+    const { count, rereadKeptFiles } = await watchVaultAndUpdateIndex(
       {
         vaultPath,
         search,

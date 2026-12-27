@@ -745,7 +745,7 @@ The rest are the author's responsibility at write time.
 - The index survives upgrades, so new code reads rows an earlier release wrote
   until the re-read pass has gone over the vault. In `src/vault-mcp/search/`,
   a change that drops a table filled from the vault, or changes what a stored
-  column holds, calls `readEveryFileAtNextStart` (`vault-comparison.ts`), and a
+  column holds, calls `markEveryFileUnread` (`vault-comparison.ts`), and a
   new column's default means "not known yet". A parser change needs nothing.
 - Prepared statements at factory scope, compiled once; filter inside the
   query before any `LIMIT`/`k` window.

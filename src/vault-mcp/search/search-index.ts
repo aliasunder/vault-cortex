@@ -75,7 +75,7 @@ import {
   createStoredFileIndexes,
   groupFilesBySize,
   listVaultFiles,
-  readEveryFileAtNextStart,
+  markEveryFileUnread,
   readStoredFiles,
   statVaultFile,
   type VaultFile,
@@ -864,7 +864,7 @@ export const createSearchIndex = (
   const ftsColumns = db.prepare<unknown[], { name: string }>("PRAGMA table_info(notes_fts)").all()
 
   if (ftsColumns.length > 0 && !ftsColumns.some((column) => column.name === "names")) {
-    readEveryFileAtNextStart(db)
+    markEveryFileUnread(db)
     db.exec("DROP TABLE IF EXISTS file_content_fts")
     db.exec("DROP TABLE notes_fts")
   }
@@ -876,7 +876,7 @@ export const createSearchIndex = (
   const linkColumns = db.prepare<unknown[], { name: string }>("PRAGMA table_info(links)").all()
 
   if (linkColumns.length > 0 && !linkColumns.some((column) => column.name === "link_kind")) {
-    readEveryFileAtNextStart(db)
+    markEveryFileUnread(db)
     db.exec("DROP TABLE links")
   }
 
@@ -1239,11 +1239,11 @@ export const createSearchIndex = (
 
   /** While a start writes files, the vault's listing, which every link resolves against in place of
    *  the rows written so far; undefined at any other time. */
-  let fixedLinkPaths:
+  let startupLinkPaths:
     { notePaths: readonly string[]; nonMarkdownPaths: readonly string[] } | undefined
 
   const getNotePaths = (): readonly string[] => {
-    if (fixedLinkPaths) return fixedLinkPaths.notePaths
+    if (startupLinkPaths) return startupLinkPaths.notePaths
     cachedNotePaths ??= selectAllNotePathsStmt.all().map((note) => note.path)
     return cachedNotePaths
   }
@@ -1272,7 +1272,7 @@ export const createSearchIndex = (
    *  getNotePaths' list is, by the writes that add or remove a file. */
   let cachedNonMarkdownPaths: readonly string[] | undefined
   const getNonMarkdownPaths = (): readonly string[] => {
-    if (fixedLinkPaths) return fixedLinkPaths.nonMarkdownPaths
+    if (startupLinkPaths) return startupLinkPaths.nonMarkdownPaths
     cachedNonMarkdownPaths ??= selectAllNonMdPathsStmt.all().map((file) => file.path)
     return cachedNonMarkdownPaths
   }
@@ -2159,7 +2159,7 @@ export const createSearchIndex = (
           })
         })()
       } catch (error) {
-        if (!fixedLinkPaths) throw error
+        if (!startupLinkPaths) throw error
         logger.warn("indexed a note without its links, which could not be stored", {
           path: note.path,
           error: describeError(error),
@@ -2253,8 +2253,8 @@ export const createSearchIndex = (
 
       // An edit leaves the set of paths, and so every other link's answer,
       // unchanged; a new path can claim the links that name it. While a start
-      // writes files, the fixed lists hold every path already.
-      if (isNewNote && !fixedLinkPaths) reResolveLinksNaming(note.path)
+      // writes files, the startup lists hold every path already.
+      if (isNewNote && !startupLinkPaths) reResolveLinksNaming(note.path)
     }).immediate
 
     runListChangingWrite(upsertNoteRows)
@@ -3095,6 +3095,12 @@ export const createSearchIndex = (
     return isTextFile && file.sizeBytes > MAX_SEARCH_ROW_TEXT_BYTES
   }
 
+  /** Whether the PDF pass extracts the file's text: every PDF up to the byte cap. */
+  const isReadByPdfPass = (params: { file: VaultFile; maxFileBytes: number }): boolean => {
+    const { file, maxFileBytes } = params
+    return getSearchRowReader(file.relativePath) === "pdf" && file.sizeBytes <= maxFileBytes
+  }
+
   /** Reads one file for a start or the re-read pass. `maxTextFileBytes` limits a text file only: a
    *  start reads its search row, and the re-read pass all the text search keeps. A failed read is
    *  logged. */
@@ -3123,9 +3129,10 @@ export const createSearchIndex = (
         return { status: "no-search-row" }
       case "nameOnly":
         return { status: "name-only" }
-      // The PDF pass never extracts a PDF over the byte cap
       case "pdf":
-        return { status: file.sizeBytes > maxFileBytes ? "name-only" : "pdf-awaiting-text" }
+        return {
+          status: isReadByPdfPass({ file, maxFileBytes }) ? "pdf-awaiting-text" : "name-only",
+        }
       case "canvas":
       case "text":
       case "svg":
@@ -3214,26 +3221,32 @@ export const createSearchIndex = (
     logger: Logger,
   ): void => {
     const { vaultPaths } = params
-    const pathsWithSource = new Set([...vaultPaths, ...params.removedPaths])
-    const isGone = (path: string): boolean => !pathsWithSource.has(path)
+    const pathsToLeave = new Set([...vaultPaths, ...params.removedPaths])
+    const isOrphan = (path: string): boolean => !pathsToLeave.has(path)
     const linkSources = selectLinkSourcesStmt.all().map((link) => link.source)
     const chunkNotes = (selectAllNoteChunkPathsStmt?.all() ?? []).map((chunk) => chunk.note_path)
     const chunkFiles = (selectAllFileChunkPathsStmt?.all() ?? []).map((chunk) => chunk.file_path)
 
     removeEachPath(
-      { paths: linkSources.filter(isGone), remove: (path) => deleteLinksStmt.run(path) },
+      { paths: linkSources.filter(isOrphan), remove: (path) => deleteLinksStmt.run(path) },
       logger,
     )
-    removeEachPath({ paths: chunkNotes.filter(isGone), remove: removeNoteChunksAndVectors }, logger)
-    removeEachPath({ paths: chunkFiles.filter(isGone), remove: removeFileChunksAndVectors }, logger)
+    removeEachPath(
+      { paths: chunkNotes.filter(isOrphan), remove: removeNoteChunksAndVectors },
+      logger,
+    )
+    removeEachPath(
+      { paths: chunkFiles.filter(isOrphan), remove: removeFileChunksAndVectors },
+      logger,
+    )
 
     // Built from the vault's listing, so a memory file that fails to read or index keeps its
     // entries: they are stored apart from its note row and would have to be embedded again
     const memoryFilesInVault = new Set([...vaultPaths].map(memoryFileNameFromPath))
-    const goneMemoryFiles = (selectDistinctMemoryFilesStmt?.all() ?? [])
+    const orphanMemoryFiles = (selectDistinctMemoryFilesStmt?.all() ?? [])
       .map((memoryFile) => memoryFile.file)
       .filter((fileName) => !memoryFilesInVault.has(fileName))
-    removeEachPath({ paths: goneMemoryFiles, remove: removeMemoryEntriesForFile }, logger)
+    removeEachPath({ paths: orphanMemoryFiles, remove: removeMemoryEntriesForFile }, logger)
   }
 
   /** A note this process wrote to the index, for the passes that follow the write. */
@@ -3257,17 +3270,18 @@ export const createSearchIndex = (
     awaitingPdfVersions: Map<VaultFile, symbol>
   }
 
-  /** Writes one note a start read. A failure is logged and leaves no row, so one note never keeps
-   *  the server from starting; its vectors and memory entries stay, because they are stored by
-   *  content and the next successful write reuses them. */
+  /** Writes one note a start read and returns its version, or undefined when the write failed. A
+   *  failure is logged and leaves no row, so one note never keeps the server from starting; its
+   *  vectors and memory entries stay, because they are stored by content and the next successful
+   *  write reuses them. */
   const writeStartNote = (
-    params: { file: VaultFile; content: string; writes: StartWrites },
+    params: { file: VaultFile; content: string },
     logger: Logger,
-  ): void => {
-    const { file, content, writes } = params
+  ): symbol | undefined => {
+    const { file, content } = params
 
     try {
-      const sourceVersion = upsertNote(
+      return upsertNote(
         {
           filePath: file.relativePath,
           rawContent: content,
@@ -3276,24 +3290,24 @@ export const createSearchIndex = (
         },
         logger,
       )
-      writes.notes.push({ file, content, sourceVersion })
     } catch (error) {
       logger.warn("skipped note that failed to index during startup indexing", {
         path: file.relativePath,
         error: describeError(error),
       })
       removeNoteRows(file.relativePath)
-      writes.failedNotePaths.add(file.relativePath)
+      return undefined
     }
   }
 
-  /** Writes one non-markdown file a start read. A failure is logged and leaves the file's asset
-   *  row, so links to it still resolve. */
+  /** Writes one non-markdown file a start read. Returns the version of a row that holds text or
+   *  awaits a PDF's, and undefined for any other file. A failure is logged and leaves the file's
+   *  asset row, so links to it still resolve. */
   const writeStartFile = (
-    params: { file: VaultFile; reading: FileReading; writes: StartWrites },
+    params: { file: VaultFile; reading: Exclude<FileReading, { status: "note" }> },
     logger: Logger,
-  ): void => {
-    const { file, reading, writes } = params
+  ): symbol | undefined => {
+    const { file, reading } = params
     const filePath = file.relativePath
     const fileStat = { mtimeMs: file.modifiedAtMs, size: file.sizeBytes }
     writeNonMdFileRow(filePath, file.sizeBytes)
@@ -3301,29 +3315,20 @@ export const createSearchIndex = (
     try {
       switch (reading.status) {
         case "text":
-          writes.textFileVersions.set(
-            file,
-            upsertFileContent({ filePath, rawContent: reading.text, fileStat }, logger),
-          )
-          return
+          return upsertFileContent({ filePath, rawContent: reading.text, fileStat }, logger)
         // Search finds the PDF by its name from here on. Its chunks and vectors stay until the PDF
         // pass publishes its text, so semantic search answers from them meanwhile.
         case "pdf-awaiting-text":
-          writes.awaitingPdfVersions.set(
-            file,
-            upsertFileContent({ filePath, rawContent: "", fileStat }, logger),
-          )
-          return
+          return upsertFileContent({ filePath, rawContent: "", fileStat }, logger)
         case "name-only":
           upsertFileNameOnly({ filePath, fileStat }, logger)
-          return
+          return undefined
         case "no-search-row":
-          return
+          return undefined
         // The rows of the file's earlier version would answer for text it no longer has
-        case "note":
         case "unreadable":
           removeFileContent({ filePath }, logger)
-          return
+          return undefined
       }
     } catch (error) {
       logger.warn("skipped file that failed to index during startup indexing", {
@@ -3331,6 +3336,7 @@ export const createSearchIndex = (
         error: describeError(error),
       })
       removeFileContent({ filePath }, logger)
+      return undefined
     }
   }
 
@@ -3373,17 +3379,29 @@ export const createSearchIndex = (
 
       db.transaction(() => {
         for (const { file, reading } of readings) {
-          if (!file.relativePath.endsWith(".md")) {
-            writeStartFile({ file, reading, writes }, logger)
-            continue
-          }
           if (reading.status === "note") {
-            writeStartNote({ file, content: reading.content, writes }, logger)
+            const { content } = reading
+            const sourceVersion = writeStartNote({ file, content }, logger)
+
+            if (sourceVersion) writes.notes.push({ file, content, sourceVersion })
+            else writes.failedNotePaths.add(file.relativePath)
             continue
           }
-          removeNoteRows(file.relativePath)
-          removeNoteChunksAndVectors(file.relativePath)
-          writes.failedNotePaths.add(file.relativePath)
+
+          if (file.relativePath.endsWith(".md")) {
+            removeNoteRows(file.relativePath)
+            removeNoteChunksAndVectors(file.relativePath)
+            writes.failedNotePaths.add(file.relativePath)
+            continue
+          }
+
+          const sourceVersion = writeStartFile({ file, reading }, logger)
+
+          if (!sourceVersion) continue
+          if (reading.status === "text") writes.textFileVersions.set(file, sourceVersion)
+          if (reading.status === "pdf-awaiting-text") {
+            writes.awaitingPdfVersions.set(file, sourceVersion)
+          }
         }
       })()
     }
@@ -3566,8 +3584,7 @@ export const createSearchIndex = (
   type RereadResult =
     | { status: "note-written"; sourceVersion: symbol }
     | { status: "text-written"; sourceVersion: symbol }
-    // Written, with nothing to embed
-    | { status: "written" }
+    | { status: "nothing-to-embed" }
     // The file changed or went, or a later write or removal replaced its version: the watcher's
     // event for it decides what the index holds
     | { status: "left-to-watcher" }
@@ -3625,7 +3642,7 @@ export const createSearchIndex = (
         }
         case "name-only":
           upsertFileNameOnly({ filePath, fileStat }, logger)
-          return { status: "written" }
+          return { status: "nothing-to-embed" }
         // Search must not go on showing the text of a file the server may no longer read. Any other
         // failure can pass, and dropping the rows would embed the file again after it.
         case "unreadable":
@@ -3637,7 +3654,7 @@ export const createSearchIndex = (
         // The PDF pass reads kept PDFs, and a file with no search row has no text to read again
         case "pdf-awaiting-text":
         case "no-search-row":
-          return { status: "written" }
+          return { status: "nothing-to-embed" }
       }
     } catch (error) {
       logger.warn("vault re-read pass could not index a file", {
@@ -3655,7 +3672,7 @@ export const createSearchIndex = (
    *    Waiting before every file would let a busy server stretch the pass to hours.
    *  - Once every row is written, the notes' body tags are parsed and the files are embedded; a chunk
    *    whose text did not change makes no model call. */
-  const rereadKeptFiles = async (
+  const runRereadPass = async (
     params: {
       keptVersions: ReadonlyMap<VaultFile, symbol>
       startEmbedding: Promise<EmbeddingTotals>
@@ -3690,7 +3707,7 @@ export const createSearchIndex = (
         case "text-written":
           rereadTextFiles.set(file, result.sourceVersion)
           break
-        case "written":
+        case "nothing-to-embed":
           break
         case "left-to-watcher":
           leftToWatcher++
@@ -3755,7 +3772,7 @@ export const createSearchIndex = (
    *    changes the tables this writes; one that lands during its reads is replaced by the older
    *    content it read.
    *  - The file watcher is the only other caller that makes source writes at runtime, and
-   *    watchVaultAndBuildIndex holds it until this returns; a new runtime caller must go through
+   *    watchVaultAndUpdateIndex holds it until this returns; a new runtime caller must go through
    *    that hold.
    *  - Each returned pass promise rejects if its pass fails. This function already logs that
    *    failure, so a caller may leave the promises unawaited. */
@@ -3783,7 +3800,7 @@ export const createSearchIndex = (
     const { keptFiles, filesToRead, addedPaths, removedPaths } = compareVaultWithIndex({
       vaultFiles,
       stored: readStoredFiles(db, { fileToolsEnabled }),
-      hasSearchRow: (path) => fileToolsEnabled && getSearchRowReader(path) !== null,
+      hasSearchRow: (path) => fileToolsEnabled && Boolean(getSearchRowReader(path)),
       needsReading: (path) => {
         // - Memory entries are stored under the file's bare name, so after MEMORY_DIR changes, the
         //   entries of a file with the same name in the old folder would pass for this file's.
@@ -3806,9 +3823,9 @@ export const createSearchIndex = (
 
     /** The files' writes, with links resolved against the vault's listing instead of the rows
      *  written so far, so each link resolves once whatever order the files are written in. */
-    const writeFilesWithFixedPaths = async (): Promise<StartWrites> => {
+    const writeFilesWithStartupPaths = async (): Promise<StartWrites> => {
       try {
-        fixedLinkPaths = {
+        startupLinkPaths = {
           notePaths: [...vaultPaths].filter((path) => path.endsWith(".md")),
           nonMarkdownPaths: [...vaultPaths].filter((path) => !path.endsWith(".md")),
         }
@@ -3821,16 +3838,12 @@ export const createSearchIndex = (
           for (const path of addedPaths) reResolveLinksNaming(path)
         })()
         return await readAndWriteFiles({ files: filesToRead, maxFileBytes }, logger)
-      } catch (error) {
-        // An embed must not run against rows a rollback removed
-        sourceVersions.clear()
-        throw error
       } finally {
-        fixedLinkPaths = undefined
+        startupLinkPaths = undefined
         clearPathListCaches()
       }
     }
-    const writes = await writeFilesWithFixedPaths()
+    const writes = await writeFilesWithStartupPaths()
 
     // A note that could not be indexed was in the listing the links resolved against, so its links
     // resolve again, now against the paths the index holds
@@ -3865,13 +3878,13 @@ export const createSearchIndex = (
     const embeddingPromise = embedFilesReadAtStart()
 
     // Log but don't crash on unhandled embedding errors
-    embeddingPromise.catch((err) => {
-      logger.error("embedding pass failed", { error: describeError(err) })
+    embeddingPromise.catch((error: unknown) => {
+      logger.error("embedding pass failed", { error: describeError(error) })
     })
 
     const bodyTagPromise = runBodyTagPass({ ...notesReadAtStart, bodyTagParser }, logger)
 
-    bodyTagPromise.catch((error) => {
+    bodyTagPromise.catch((error: unknown) => {
       logger.error("body-tag pass failed", { error: describeError(error) })
     })
 
@@ -3881,11 +3894,12 @@ export const createSearchIndex = (
       return taskTagTexts.embedMissingTexts(logger)
     })
 
-    const isReadByPdfPass = (file: VaultFile): boolean => {
-      return getSearchRowReader(file.relativePath) === "pdf" && file.sizeBytes <= maxFileBytes
-    }
-    const keptPdfVersions = [...keptVersions].filter(([file]) => isReadByPdfPass(file))
-    const versionsToReread = [...keptVersions].filter(([file]) => !isReadByPdfPass(file))
+    const keptPdfVersions = [...keptVersions].filter(([file]) => {
+      return isReadByPdfPass({ file, maxFileBytes })
+    })
+    const versionsToReread = [...keptVersions].filter(([file]) => {
+      return !isReadByPdfPass({ file, maxFileBytes })
+    })
     const pdfPass = runPdfPass(
       {
         pdfExtractor,
@@ -3916,7 +3930,7 @@ export const createSearchIndex = (
       deepPartPass,
       rereadKeptFiles: async () => {
         try {
-          await rereadKeptFiles(
+          await runRereadPass(
             {
               keptVersions: new Map(versionsToReread),
               startEmbedding: embeddingPromise,
