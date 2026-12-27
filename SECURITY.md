@@ -168,8 +168,8 @@ These effects are by design:
   version history is the recovery path.
 - A move also rewrites links in other notes and canvases, those in protected
   folders included: links to what moved, and links to other files that would
-  otherwise start reaching it. Moving a folder takes the hidden files in it
-  along, and they stay hidden.
+  otherwise start reaching it.
+- Moving a folder takes the hidden files in it along, and they stay hidden.
 - A client approved with a member secret has the same access as
   one approved with `MCP_AUTH_TOKEN`: member secrets tell sign-ins apart but
   do not narrow them. A member secret approves the consent page only and is

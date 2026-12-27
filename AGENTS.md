@@ -891,8 +891,10 @@ the description and each parameter's Zod `.describe()` text.
    - a move: `readGuardedStoredPaths` (`move-guards.ts`), which makes the
      hidden and protected checks for both paths;
    - a delete or move of a whole folder: also `folderEntryMoveTakesProtected`,
-     because the other checks never count the folder itself;
-   - a new name: last, `checkNewNamesAndCreateParents` in place of `mkdir`, or
+     because the other checks refuse only a path inside a protected folder, and
+     a folder can also be one or hold one;
+   - a write that can create a note, file or folder: last,
+     `checkNewNamesAndCreateParents` in place of `mkdir`, or
      `checkNewNamesAndPlaceFolder` when the new entry is a folder. Add the
      advisories they return to the tool's result.
 4. **Tests** — unit tests for the data-layer function beside its module,

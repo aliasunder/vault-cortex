@@ -180,7 +180,7 @@ under **Variables**: `READONLY_MODE=true` removes every tool that writes to
 the vault, and `FILE_TOOLS_ENABLED=false` or `MEMORY_ENABLED=false` hide
 those tool groups entirely;
 `DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file` keeps
-file reads and removes only file writing, deleting and moving, and folder
+file reads and removes file writing, deleting and moving, and with them folder
 moves (see the remote guide's
 [Configuration](../remote/README.md#configuration) table).
 

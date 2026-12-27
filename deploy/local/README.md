@@ -483,8 +483,8 @@ File tools (`vault_read_file`, `vault_write_file`, `vault_delete_file`,
 default. Set `FILE_TOOLS_ENABLED=false` in your `.env` to hide them and leave
 file content out of search, or
 `DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file` to keep
-reading files but turn off writing, deleting and moving them. Folder moves are
-off whenever `vault_move_note` or `vault_move_file` is.
+reading files but turn off writing, deleting and moving them. Turning off
+`vault_move_note` or `vault_move_file` turns off folder moves too.
 
 ### Upload links
 

@@ -278,7 +278,7 @@ Your notes embed screenshots, reference architecture diagrams, and link out to c
 - **Delete** — remove a canvas, an image, a PDF, or any other file from any client. Links and embeds to it in your notes break, as they do when you delete a file in Obsidian, and files in the protected folders (`PROTECTED_PATHS`) are refused. A deleted file goes where a deleted note goes:
   - without Obsidian Sync, Obsidian's default "Deleted files" setting, "Move to system trash", puts the file in the vault's `.trash/` folder, because the container has no system trash. Moving the file back restores it until the server clears it after `TRASH_RETENTION_DAYS`, and the [local guide](./deploy/local/README.md#deleting-notes-and-files) covers the other two settings
   - with Obsidian Sync the delete is permanent, and Sync's version history keeps a deleted attachment for two weeks
-- **Move** — rename a canvas, an image, a PDF, or any other file, or move it to another folder, from any client. Links, embeds, Canvas cards and Canvas group backgrounds that point at it keep working, as they do when you rename a file in Obsidian. A move never overwrites an existing file, and files can't be moved out of or into the protected folders (`PROTECTED_PATHS`). A whole folder moves in one call too, with its notes, files and subfolders
+- **Move** — rename a canvas, an image, a PDF, or any other file, or move it to another folder, from any client. Links, embeds, Canvas cards and Canvas group backgrounds that point at it keep working, as they do when you rename a file in Obsidian. A move never overwrites an existing file, and files can't be moved out of or into the protected folders (`PROTECTED_PATHS`). The agent can also move or rename a whole folder in one step, with its notes, files and subfolders, and links to everything in it keep working
 
 Search does not cover all of a big file, so a phrase far into a long CSV, log or PDF can be missed even though the agent can open the file and read it all. Each kind of search covers this much of a file's text:
 
@@ -287,7 +287,7 @@ Search does not cover all of a big file, so a phrase far into a long CSV, log or
 
 A scanned PDF with no text layer is found by name only, and so is a PDF over `MAX_FILE_BYTES` (50 MiB by default), the size above which the server refuses to read any file. Every file, images and videos included, is found by the words in its name.
 
-Set `FILE_TOOLS_ENABLED=false` to hide the file tools and leave file content out of search, or `DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file` to keep reading files but turn off writing, deleting and moving them. Folder moves are off whenever `vault_move_note` or `vault_move_file` is.
+Set `FILE_TOOLS_ENABLED=false` to hide the file tools and leave file content out of search, or `DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file` to keep reading files but turn off writing, deleting and moving them. Turning off `vault_move_note` or `vault_move_file` turns off folder moves too.
 
 See [ARCHITECTURE.md → Files](./ARCHITECTURE.md#files) for the image pipeline, each format's size limits, and the checks a write passes.
 

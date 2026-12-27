@@ -195,7 +195,7 @@ Common metadata on all discovery tools (`vault_search`, `vault_search_by_tag`, `
 2. **Read-only mode** — `READONLY_MODE=true` keeps exactly the tools whose own `readOnlyHint` annotation says they don't write; write tools are never advertised to clients rather than rejected at call time. The `memory-review` prompt follows its write tool, and the memory bootstrap is skipped. The one-way sync modes (`SYNC_MODE=pull-only` and `mirror-remote`) turn it on too, because the Sync client uploads nothing in them and can replace the server's copy without keeping a conflict copy, so an agent's edit could be lost.
 3. **Per-tool disabling** — `DISABLED_TOOLS` subtracts individually named tools. Purely subtractive: it cannot re-enable a tool an earlier predicate removed. Unknown names fail the boot (a typo that silently disabled nothing would mislead the operator).
 4. **Upload links** — `vault_get_upload_link` is served only with `UPLOAD_LINKS_ENABLED=true` and while `vault_write_file` is served, since every upload goes through that tool's write path.
-5. **Folder moves** — `vault_move_folder` moves notes and files, so it is served only while `vault_move_note` and `vault_move_file` both are. Disabling either keeps agents from moving that kind, inside a folder too.
+5. **Folder moves** — `vault_move_folder` moves notes and files, so it is served only while `vault_move_note` and `vault_move_file` both are: with one of them disabled, a folder move would still move what that tool moves.
 
 Two more rules hold around the predicate chain:
 
@@ -261,11 +261,11 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 `vault_move_note` moves or renames a note and rewrites every link across the vault that resolves to it, with the link-graph tools' own resolution, mirroring Obsidian's built-in rename. `vault_move_file` does the same for a non-markdown file, with the differences listed under [Files](#files). The two share one core in `vault-operations/mover.ts`. `vault_move_folder` (see [Files](#files)) shares the link rewriter, `obsidian-markdown/link-rewriter.ts`, and the checks in `move-guards.ts`. All three follow these rules:
 
 - **Canvas files:** links in text cards are rewritten like note links. A file card or a group background that holds the moved path gets its new path. Obsidian opens a file card, and draws a background, by its exact path, so one that names the path any other way is left as it is. An edited Canvas is saved in Obsidian's own `.canvas` layout
-- **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, leave a `./` or `../` path that names no file, send it to another file, or keep the file's old letter case or extension. For example, `[[real]]` in `p/s.md` reaches `m/real.md`, and moving `archive/real.md` to `p/x/real.md` would take that link, so it becomes `[[m/real]]`. A note or file move leaves such a link in a note the search index has not read yet. When a rename changes or adds an extension, a link that wrote the whole file name gets the new one, and any other link stays extensionless while it reaches the file
+- **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, leave a `./` or `../` path that names no file, send it to another file, or keep the file's old letter case or extension. For example, `[[real]]` in `p/s.md` reaches `m/real.md`, and moving `archive/real.md` to `p/x/real.md` would take that link, so it becomes `[[m/real]]`. After a note or file move, a note the search index has not read yet keeps such a link. When a rename changes or adds an extension, a link that wrote the whole file name gets the new one, and any other link stays extensionless while it reaches the file
 - **Stored spellings:** a move refuses a source or a destination folder that isn't spelled as the filesystem lists it, because the rewritten links would carry the wrong spelling. Only the letter case of a source note or file may differ (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement))
 - **Letter case:** a move can change the letter case of a file name, but never that of a folder (see **Names that differ only in letter case** under [Data Integrity](#data-integrity))
 - **Markdown link spellings:** a rewritten markdown link replaces only its target, along with any spaces between the target and its heading, so its link text, heading and title stay as written. Its new destination must read back as the new path. A bare destination that cannot is written in angle brackets, and a link no spelling can carry (a name holding `#`) is left as it is
-- **Folders no link can name:** a wikilink or a markdown link to something in a folder such as `C#` gets the file's name alone, when that name reaches it
+- **Folders no link can name:** `[[C#/Plan]]` names a heading in a note `C`, so a rewritten link to a file in a folder such as `C#` is the file's name alone, when that name reaches the file
 
 ### Search
 
@@ -503,7 +503,7 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Before
 - **One scan finds every link.** It reads each note and canvas in the vault, instead of asking the index per file. A file it cannot read is named in the result, because one damaged canvas would otherwise stop every folder move.
 - **The rename comes before the link saves.** A save that fails is named in the error, and the others go on. If the server stops before the last save, the log lists every file the move had to rewrite.
 - **A moved canvas gets its own links rewritten,** because it often shows other files of the same folder.
-- **It runs alone.** Another move at the same time is refused.
+- **It runs alone.** A folder move and any other move never overlap: whichever call comes second is refused.
 - **Some folders are refused:** one that gained or lost a file after the move listed it, one that holds a protected folder, and one reached through a symlink.
 
 A file tool is a separate tool from its note counterpart (`vault_delete_file` beside `vault_delete_note`) because `FILE_TOOLS_ENABLED` is a registry-group switch (see the tool gating paragraph under [MCP Tools](#mcp-tools)): a note tool that also took files would need a branch on that flag inside its handler. `vault_move_folder` takes both and is in the file group, so the flag turns it off whole.
@@ -1559,9 +1559,9 @@ Docker hardening, and durability seatbelts above.
     under `system` more than `TRASH_RETENTION_DAYS` ago. It deletes a file
     only while it is still the unchanged one the server trashed, so a file
     Obsidian later trashed under the same name is left alone.
-- **Verify-then-preflight-then-commit move** (`mover.ts`): three rules
-  keep a note or file move from losing content or links. [Files](#files) says
-  where a folder move differs:
+- **Verify-then-preflight-then-commit move** (`mover.ts`): a folder move
+  differs as [Files](#files) says. Three rules keep a note or file move from
+  losing content or links:
   - **The backlink set is settled first.** Under the lock, a move scans
     notes and Canvas files for backlinks the search index missed, because
     the index can lag a recent write and leaves out links inside Templater
