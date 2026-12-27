@@ -1545,7 +1545,7 @@ Behavior:
 - A large rename goes on after a client stops waiting for it.${whenToolEnabledText("vault_search_by_tag", " After a timeout or lost response, look up both tags with vault_search_by_tag before you call again.")}
 
 Errors:
-- no note has the tag — ${whenToolEnabledText("vault_list_tags", "check the name with vault_list_tags; ")}an earlier call that timed out may have renamed it
+- no note has the tag — check the name${whenToolEnabledText("vault_list_tags", " with vault_list_tags")}; an earlier call that timed out may have renamed it
 - new tag name is already in use — nothing was written; to join the tags, pass merge: true
 - invalid tag name, or invalid new tag name — the message states the rule
 - to contains a control character — remove the character the message names

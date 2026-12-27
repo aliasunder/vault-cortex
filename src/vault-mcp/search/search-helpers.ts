@@ -7,7 +7,7 @@ import type { LeadingCallout } from "../obsidian-markdown/callouts.js"
 import { isRecord } from "../../utils/is-record.js"
 import { stripTrailingSlashes } from "../../utils/strip-trailing-slashes.js"
 import { findAliasesKey } from "../obsidian-markdown/aliases.js"
-import { foldTag } from "../obsidian-markdown/tags.js"
+import { foldTag, removeLeadingHash } from "../obsidian-markdown/tags.js"
 import type { NoteRow, NoteMetadata, SearchResult, TaskRow, TaskEntry } from "./search-index.js"
 
 // ── Type guards ────────────────────────────────────────────────
@@ -40,7 +40,7 @@ export const coerceToArray = (value: unknown): string[] => {
  * empty string first (`.min(1)`), so the input that reaches the throw is "#".
  */
 export const normalizeTagQuery = (input: string): string => {
-  const tagName = input.startsWith("#") ? input.slice(1) : input
+  const tagName = removeLeadingHash(input)
 
   if (tagName === "") throw new Error('tag must not be empty after its leading "#"')
   return foldTag(tagName)

@@ -52,11 +52,15 @@ const findTagsValue = (frontmatter: Record<string, unknown>): unknown => {
 const listTagEntries = (value: unknown): ReadonlyArray<unknown> =>
   Array.isArray(value) ? value : [value]
 
+/** One leading `#` is how a tag is written, not part of its name. */
+export const removeLeadingHash = (text: string): string => {
+  return text.startsWith("#") ? text.slice(1) : text
+}
+
 /** The tag name an entry carries: trimmed, then one leading `#` and one trailing
  *  `/` removed, as Obsidian removes them before testing the name. */
 export const extractTagName = (entry: string): string => {
-  const trimmedEntry = entry.trim()
-  const withoutHash = trimmedEntry.startsWith("#") ? trimmedEntry.slice(1) : trimmedEntry
+  const withoutHash = removeLeadingHash(entry.trim())
   return withoutHash.endsWith("/") ? withoutHash.slice(0, -1) : withoutHash
 }
 

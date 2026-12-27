@@ -114,7 +114,6 @@ const createTagMentionTests = (searchedTags: ReadonlyArray<string>): TagMentionT
 type RenameContext = {
   vaultPath: string
   rename: TagRename
-  merge: boolean
   /** The tags the rename looks for, each with the tags nested under it. */
   searchedTags: ReadonlyArray<string>
   mentionTests: TagMentionTests
@@ -227,7 +226,8 @@ const workOutNote = async (
   return {
     status: "read",
     // Copies, because V8 keeps a name cut from the note's text as a reference to
-    // that text, and the plan would then hold every note whole
+    // that text, and the plan would then hold every note whole. Today the Set
+    // already breaks that reference, but nothing in the language promises it
     tags: structuredClone([...new Set(tags)]),
     change: occurrences > 0 ? { path, sourceText, newText, occurrences } : undefined,
   }
@@ -369,7 +369,7 @@ const planListedNote = async (
 /** Reads every note and works out all changes, writing nothing. Throws when a
  *  note cannot be handled, and when no note has the tag. */
 const planRename = async (context: RenameContext, logger: Logger): Promise<RenamePlan> => {
-  const { vaultPath, rename, merge } = context
+  const { vaultPath, rename } = context
   const holdChange = createChangeHolder()
 
   const readings = await mapWithConcurrency({
@@ -380,7 +380,7 @@ const planRename = async (context: RenameContext, logger: Logger): Promise<Renam
   const failures = readings.filter((reading) => reading?.status === "failed")
   const readNotes = readings.filter((reading) => reading?.status === "read")
   const allTags = readNotes.flatMap(({ tags }) => tags)
-  const tagsInUse = merge ? [] : listTagsInUse(allTags, rename)
+  const tagsInUse = listTagsInUse(allTags, rename)
 
   if (failures.length > 0) {
     // Once the tag is changed by hand in these notes, the next call needs `merge`
@@ -514,7 +514,6 @@ const renameTag = async (
   const context: RenameContext = {
     vaultPath,
     rename,
-    merge,
     searchedTags,
     mentionTests: createTagMentionTests(searchedTags),
     bodyTagParser,

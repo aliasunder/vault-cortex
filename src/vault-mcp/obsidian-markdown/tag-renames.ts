@@ -10,7 +10,13 @@ import {
   UnsupportedPropertiesBlockError,
 } from "./frontmatter.js"
 import { mergePropertiesInPlace } from "./properties-block-edits.js"
-import { extractTagName, findTagsKey, foldTag, isObsidianTagName } from "./tags.js"
+import {
+  extractTagName,
+  findTagsKey,
+  foldTag,
+  isObsidianTagName,
+  removeLeadingHash,
+} from "./tags.js"
 
 // ── Names ───────────────────────────────────────────────────────
 
@@ -19,14 +25,12 @@ export type TagRename = Readonly<{ from: string; to: string }>
 
 /** The most characters a rename takes in either name. The new name is written once
  *  for each occurrence, so without a limit one call could make a note of any
- *  size. A tag someone chose is far shorter. Only text typed right after a `#`
- *  with no space in it, such as a Chinese paragraph, makes a longer one, and that
- *  tag can be changed in its own note. */
+ *  size. The old name is searched for in every note, and a name of millions of
+ *  characters would keep the server busy for seconds. A tag someone chose is far
+ *  shorter. Only text typed right after a `#` with no space in it, such as a
+ *  Chinese paragraph, makes a longer one, and that tag can be changed in its own
+ *  note. */
 const MAX_TAG_NAME_LENGTH = 200
-
-const removeLeadingHash = (text: string): string => {
-  return text.startsWith("#") ? text.slice(1) : text
-}
 
 /** Whether a tag is `parentTag` or nested under it, in any letter case.
  *  NESTED_TAG_PREDICATE_SQL in search-helpers.ts is the same rule in SQL. */
