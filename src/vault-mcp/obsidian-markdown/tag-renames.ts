@@ -5,7 +5,6 @@
 import { applyTextEdits } from "../../utils/apply-text-edits.js"
 import type { BodyTag } from "./body-tags.js"
 import {
-  parseNoteSkippingUnreadableBlock,
   splitNoteKeepingBlock,
   splitPropertiesBlock,
   UnsupportedPropertiesBlockError,
@@ -68,6 +67,13 @@ export const renameTagName = (tag: string, rename: TagRename): string | undefine
   const levelCount = rename.from.split("/").length
   const nestedLevels = tag.split("/").slice(levelCount)
   return [rename.to, ...nestedLevels].join("/")
+}
+
+/** The new name of a tag the rename changes; undefined for another tag, and for
+ *  one that is already spelled the new way. */
+export const findChangedTagName = (tag: string, rename: TagRename): string | undefined => {
+  const newName = renameTagName(tag, rename)
+  return newName === tag ? undefined : newName
 }
 
 // ── The tags property ───────────────────────────────────────────
@@ -153,13 +159,14 @@ type Refusal = { status: "refused"; reason: string }
  *  stays as it is. A block that is not valid YAML holds no tags. */
 const renamePropertyTags = (params: {
   content: string
+  properties: Readonly<Record<string, unknown>>
   rawTextBeforeBody: string
   rename: TagRename
 }): { status: "renamed"; textBeforeBody: string; occurrences: number } | Refusal => {
-  const { content, rawTextBeforeBody, rename } = params
-  const { data } = parseNoteSkippingUnreadableBlock(content)
-  const tagsKey = findTagsKey(data)
-  const { value, occurrences } = renameTagsValue(tagsKey ? data[tagsKey] : undefined, rename)
+  const { content, properties, rawTextBeforeBody, rename } = params
+  const tagsKey = findTagsKey(properties)
+  const currentValue = tagsKey ? properties[tagsKey] : undefined
+  const { value, occurrences } = renameTagsValue(currentValue, rename)
 
   if (!tagsKey || occurrences === 0) {
     return { status: "renamed", textBeforeBody: rawTextBeforeBody, occurrences: 0 }
@@ -188,26 +195,28 @@ export type NoteTagRename = { status: "renamed"; content: string; occurrences: n
 
 /**
  * Renames a tag and the tags nested under it in one note.
+ * - `properties` are the note's properties, none for a block that is not valid YAML.
  * - `bodyTags` are the tags `locateBodyTags` finds in this note's body.
  * - All other text stays, line breaks included. Only a changed properties block
  *   loses a BOM and gets LF line breaks, as in every edit of a property.
  */
 export const renameTagInNote = (params: {
   content: string
+  properties: Readonly<Record<string, unknown>>
   bodyTags: ReadonlyArray<BodyTag>
   rename: TagRename
 }): NoteTagRename => {
-  const { content, bodyTags, rename } = params
+  const { content, properties, bodyTags, rename } = params
   // splitPropertiesBlock keeps the body's bytes, so the body ends `content`
   const { body } = splitPropertiesBlock(content)
   const rawTextBeforeBody = content.slice(0, content.length - body.length)
-  const propertiesRename = renamePropertyTags({ content, rawTextBeforeBody, rename })
+  const propertiesRename = renamePropertyTags({ content, properties, rawTextBeforeBody, rename })
 
   if (propertiesRename.status === "refused") return propertiesRename
 
   const changedTags = bodyTags.flatMap(({ name, start }) => {
-    const newName = renameTagName(name, rename)
-    return newName && newName !== name ? [{ name, start, newName }] : []
+    const newName = findChangedTagName(name, rename)
+    return newName ? [{ name, start, newName }] : []
   })
   // A guard against a parser defect, which no known note has: an edit at a wrong
   // place would change other text and leave the tag

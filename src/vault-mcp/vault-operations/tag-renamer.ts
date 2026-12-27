@@ -23,7 +23,7 @@ import {
   isSameOrNestedTag,
   parseTagRename,
   renameTagInNote,
-  renameTagName,
+  findChangedTagName,
   type TagRename,
 } from "../obsidian-markdown/tag-renames.js"
 import { foldTag, parseFrontmatterTags } from "../obsidian-markdown/tags.js"
@@ -192,7 +192,8 @@ const planNote = async (
 
   if (bodyReading.status === "failed") return bodyReading
   const { bodyTags } = bodyReading
-  const noteRename = renameTagInNote({ content: sourceText, bodyTags, rename })
+  const { data: properties } = parseNoteSkippingUnreadableBlock(sourceText)
+  const noteRename = renameTagInNote({ content: sourceText, properties, bodyTags, rename })
 
   if (noteRename.status === "refused") return { status: "failed", path, reason: noteRename.reason }
 
@@ -206,7 +207,6 @@ const planNote = async (
     }
   }
 
-  const { data: properties } = parseNoteSkippingUnreadableBlock(sourceText)
   return {
     status: "read",
     tags: [...parseFrontmatterTags(properties), ...bodyTags.map(({ name }) => name)],
@@ -236,10 +236,6 @@ const listTagsInUse = (allTags: ReadonlyArray<string>, { from, to }: TagRename):
   return listDistinctTags(tagsInUse)
 }
 
-const changesTagName = (tag: string, rename: TagRename): boolean => {
-  return (renameTagName(tag, rename) ?? tag) !== tag
-}
-
 /** The tags whose name changes. A tag that already has the new spelling is left
  *  out first: listDistinctTags keeps the first spelling it sees, so when only the
  *  letter case changes, a `project` seen first would hide the `Project` that
@@ -248,10 +244,10 @@ const listRenamedTags = (
   allTags: ReadonlyArray<string>,
   rename: TagRename,
 ): TagRenameResult["renamed_tags"] => {
-  const changingTags = allTags.filter((tag) => changesTagName(tag, rename))
+  const changingTags = allTags.filter((tag) => findChangedTagName(tag, rename))
   return listDistinctTags(changingTags).flatMap((tag) => {
     // A changing tag always has a new name, so the check only narrows the type
-    const newName = renameTagName(tag, rename)
+    const newName = findChangedTagName(tag, rename)
     return newName ? [{ from: tag, to: newName }] : []
   })
 }
@@ -283,8 +279,8 @@ const formatTags = (tags: ReadonlyArray<string>): string => {
 type RenamePlan = {
   changes: ReadonlyArray<NoteChange>
   renamedTags: TagRenameResult["renamed_tags"]
-  /** The tags of every note that may hold a searched tag. */
-  tags: ReadonlyArray<string>
+  /** Empty with `merge`, because the new name is then not looked for. */
+  tagsInUse: string[]
 }
 
 /** Reads every note and works out all changes, writing nothing. Throws when a
@@ -307,12 +303,12 @@ const planRename = async (context: RenameContext, logger: Logger): Promise<Renam
   const failures = readings.filter((reading) => reading?.status === "failed")
   const readNotes = readings.filter((reading) => reading?.status === "read")
   const allTags = readNotes.flatMap(({ tags }) => tags)
+  const tagsInUse = merge ? [] : listTagsInUse(allTags, rename)
 
   if (failures.length > 0) {
     // Once the tag is changed by hand in these notes, the next call needs `merge`
     // and no longer looks for the new name. So only this error can say that other
     // notes use it.
-    const tagsInUse = merge ? [] : listTagsInUse(allTags, rename)
     const inUseWarning =
       tagsInUse.length > 0
         ? `. New tag name "${rename.to}" is also in use, and a merge cannot be undone. Tags in use: ${formatTags(tagsInUse)}`
@@ -328,7 +324,7 @@ const planRename = async (context: RenameContext, logger: Logger): Promise<Renam
   return {
     changes: readNotes.flatMap(({ change }) => change ?? []),
     renamedTags: listRenamedTags(allTags, rename),
-    tags: allTags,
+    tagsInUse,
   }
 }
 
@@ -379,7 +375,7 @@ const writeNoteChange = async (
  *    renaming `a/b` to `a` turns `a/b/b` into `a/b`, and a second run turns that
  *    into `a`. */
 const describeFinish = (plan: RenamePlan, rename: TagRename): string => {
-  const wouldRenameTwice = plan.renamedTags.some(({ to }) => changesTagName(to, rename))
+  const wouldRenameTwice = plan.renamedTags.some(({ to }) => findChangedTagName(to, rename))
 
   return wouldRenameTwice
     ? "To finish, change the tag in the remaining notes one by one, because the same call again would also change tags that are already renamed."
@@ -437,7 +433,7 @@ const renameTag = async (
   const mentionTests = createTagMentionTests(merge ? [from] : [from, to])
   const context: RenameContext = { vaultPath, rename, merge, mentionTests, bodyTagParser }
   const plan = await planRename(context, logger)
-  const tagsInUse = merge ? [] : listTagsInUse(plan.tags, rename)
+  const { tagsInUse } = plan
 
   if (tagsInUse.length > 0 && !dryRun) {
     throw new Error(
@@ -459,7 +455,7 @@ const renameTag = async (
     notes_changed: notes.length,
     occurrences,
     renamed_tags: plan.renamedTags,
-    ...(tagsInUse.length > 0 && { already_in_use: [...tagsInUse] }),
+    ...(tagsInUse.length > 0 && { already_in_use: tagsInUse }),
     notes: notes.map(({ path }) => path),
   }
 }

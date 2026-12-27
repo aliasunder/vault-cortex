@@ -1,20 +1,28 @@
 import { describe, expect, it } from "vitest"
 import { locateBodyTags } from "../body-tags.js"
-import { splitPropertiesBlock } from "../frontmatter.js"
+import { parseNoteSkippingUnreadableBlock, splitPropertiesBlock } from "../frontmatter.js"
 import {
   isSameOrNestedTag,
   parseTagRename,
   renameTagInNote,
   renameTagName,
   type NoteTagRename,
+  type TagRename,
 } from "../tag-renames.js"
 
 /** Written as a code point so no invisible literal hides in the source. */
 const BOM = String.fromCodePoint(0xfeff)
 
-const renameProjectToWork = (content: string): NoteTagRename => {
+/** Renames in a note whose properties and body tags are read as the server reads
+ *  them. */
+const renameInNote = (content: string, rename: TagRename): NoteTagRename => {
+  const { data: properties } = parseNoteSkippingUnreadableBlock(content)
   const bodyTags = locateBodyTags(splitPropertiesBlock(content).body)
-  return renameTagInNote({ content, bodyTags, rename: { from: "project", to: "work" } })
+  return renameTagInNote({ content, properties, bodyTags, rename })
+}
+
+const renameProjectToWork = (content: string): NoteTagRename => {
+  return renameInNote(content, { from: "project", to: "work" })
 }
 
 describe("parseTagRename", () => {
@@ -216,9 +224,8 @@ describe("renameTagInNote in the tags property", () => {
 
   it("leaves a list that has the new letter case everywhere as it is, with its duplicates", () => {
     const content = "---\ntags: [Work, Work]\n---\n#Work\n"
-    const bodyTags = locateBodyTags("#Work\n")
 
-    expect(renameTagInNote({ content, bodyTags, rename: { from: "work", to: "Work" } })).toEqual({
+    expect(renameInNote(content, { from: "work", to: "Work" })).toEqual({
       status: "renamed",
       content,
       occurrences: 0,
@@ -228,9 +235,11 @@ describe("renameTagInNote in the tags property", () => {
   it("leaves an entry with spaces around it as it is when it has the new letter case", () => {
     const content = '---\ntags: [" project "]\n---\nText\n'
 
-    expect(
-      renameTagInNote({ content, bodyTags: [], rename: { from: "Project", to: "project" } }),
-    ).toEqual({ status: "renamed", content, occurrences: 0 })
+    expect(renameInNote(content, { from: "Project", to: "project" })).toEqual({
+      status: "renamed",
+      content,
+      occurrences: 0,
+    })
   })
 
   it("refuses a value with an explicit YAML tag", () => {
@@ -396,6 +405,7 @@ describe("renameTagInNote in the body", () => {
     expect(
       renameTagInNote({
         content: "a project #project\n",
+        properties: {},
         bodyTags: [{ name: "project", start: 2 }],
         rename: { from: "project", to: "work" },
       }),
