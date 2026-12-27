@@ -235,23 +235,34 @@ describe("/authorize refusals in a browser", () => {
     })
   })
 
-  it.each([{ path: "/token" }, { path: "/register" }, { path: "/revoke" }])(
-    "leaves $path to answer a browser as JSON",
-    async ({ path }) => {
-      const server = await startOAuthServer()
-
-      const response = await server.send({
-        path,
-        ...(path === "/register" ? { json: {} } : { form: {} }),
-        headers: { accept: BROWSER_ACCEPT },
-      })
-
-      expect({
-        status: response.status,
-        contentType: response.headers.get("content-type"),
-      }).toEqual({ status: 400, contentType: "application/json; charset=utf-8" })
+  it.each([
+    { path: "/token", content: { form: {} }, refusal: parameterRefusal("client_id") },
+    { path: "/revoke", content: { form: {} }, refusal: parameterRefusal("client_id") },
+    {
+      path: "/register",
+      content: { json: {} },
+      refusal: {
+        status: 400,
+        body: {
+          error: "invalid_client_metadata",
+          error_description: "Invalid or missing client metadata: redirect_uris",
+        },
+      },
     },
-  )
+  ])("leaves $path to answer a browser as JSON", async ({ path, content, refusal }) => {
+    const server = await startOAuthServer()
+
+    const response = await server.send({
+      path,
+      ...content,
+      headers: { accept: BROWSER_ACCEPT },
+    })
+
+    expect({
+      contentType: response.headers.get("content-type"),
+      ...(await readAnswer(response)),
+    }).toEqual({ contentType: "application/json; charset=utf-8", ...refusal })
+  })
 })
 
 describe("/authorize redirect addresses", () => {
