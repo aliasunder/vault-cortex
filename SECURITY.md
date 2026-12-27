@@ -261,7 +261,8 @@ These effects are by design:
 
 ### Response headers
 
-The server, and the `:remote` image's setup mode, set these headers:
+The server, and the `:remote` image's setup mode, set these headers, and each
+page adds a content policy in its HTML:
 
 - **Framing** — every response carries `X-Frame-Options: DENY` and
   `frame-ancestors 'none'` in its `Content-Security-Policy`, so no other site
@@ -273,9 +274,9 @@ The server, and the `:remote` image's setup mode, set these headers:
   [Injection](#injection)
 - **Injected code** — every page also carries a content policy of its own, in a
   `<meta>` tag rather than a header. It names the page's one script and one
-  style by their SHA-256 hash and refuses every other script, style, frame and
-  image, so a script that got past the escaping, or one that a proxy adds, can't
-  read a typed token
+  style by their SHA-256 hash and refuses every other script and style, and
+  every frame and image, so a script that got past the escaping can't read a
+  typed token
 - **Opener** — the sign-ins and setup pages carry
   `Cross-Origin-Opener-Policy: same-origin`, so another site that opened one in
   a new tab can't later load a look-alike of its own in that tab. Browsers apply
@@ -297,8 +298,8 @@ These gaps are by design:
   [set it at their proxy](./deploy/remote/README.md#hardening-recommended).
 - **The consent page carries neither `form-action` nor
   `Cross-Origin-Opener-Policy`.** With either one, browsers would stop apps from
-  signing in. So only the escaping stops an injected form there, because a form
-  needs no script.
+  signing in. Without `form-action`, only the escaping stops an injected form
+  there, because the page's own content policy refuses scripts, not forms.
 - **The 404 for an address no route answers has Express's content policy,
   `default-src 'none'`, in place of the server's.** It is Express's built-in page,
   and the other headers still apply there.

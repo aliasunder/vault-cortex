@@ -50,16 +50,18 @@ export const renderPressedButtonScript = (pressedStateMs = DEFAULT_PRESSED_STATE
 }
 
 /** Browser code for the button of renderTokenInput, which shows and hides the typed
- *  token. */
+ *  token. A browser that translates the page puts the button's text in elements of its
+ *  own, and a press then lands on one of those, so the script looks for the button around
+ *  the pressed element. */
 export const SHOW_TOKEN_SCRIPT = `
   document.addEventListener('click', (event) => {
-    const button = event.target;
+    const showButton = event.target.closest('.reveal');
 
-    if (!button.matches('.reveal')) return;
-    const tokenInput = button.form.elements.token;
+    if (!showButton) return;
+    const tokenInput = showButton.form.elements.token;
     const isMasked = tokenInput.type === 'password';
     tokenInput.type = isMasked ? 'text' : 'password';
-    button.textContent = isMasked ? 'Hide' : 'Show';
+    showButton.textContent = isMasked ? 'Hide' : 'Show';
   });
 `
 

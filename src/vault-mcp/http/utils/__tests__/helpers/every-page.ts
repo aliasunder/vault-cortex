@@ -2,6 +2,7 @@
  *  hold for all of them. A new page or a new branch of one goes in here. */
 
 import { DateTime } from "luxon"
+import type { InstallMethod } from "../../../../config.js"
 import { renderClosedRequestPage } from "../../../../oauth/pages/closed-request-page.js"
 import { renderAccessDeniedPage, renderConsentPage } from "../../../../oauth/pages/consent-page.js"
 import { renderRefusedRequestPage } from "../../../../oauth/pages/refused-request-page.js"
@@ -19,11 +20,9 @@ import {
 import { renderSetupPage } from "../../../../setup/pages/setup-page.js"
 import type { PreflightProblem } from "../../../../setup/vault-preflight.js"
 
-type InstallMethod = Parameters<typeof renderSignInsPage>[0]["installMethod"]
-
 type PageWithValues = {
   label: string
-  /** Renders the page with `text` in every value that is a text. */
+  /** Renders the page with `text` in every value that is a text or an address. */
   render: (text: string) => string
 }
 
@@ -56,7 +55,7 @@ const createSignInsList = (text: string): Parameters<typeof renderSignInsPage>[0
   }
 }
 
-const INSTALL_METHODS: ReadonlyArray<InstallMethod> = [
+const INSTALL_METHODS: ReadonlyArray<InstallMethod | undefined> = [
   "render",
   "railway",
   "aws",
@@ -65,16 +64,41 @@ const INSTALL_METHODS: ReadonlyArray<InstallMethod> = [
   undefined,
 ]
 
-const createSetupProblems = (text: string): ReadonlyArray<PreflightProblem> => [
-  { kind: "vault-name-unset" },
-  { kind: "vault-not-found", vaultName: text, vaultNames: [] },
-  { kind: "vault-not-found", vaultName: text, vaultNames: [text] },
-  { kind: "vault-name-ambiguous", vaultName: text },
-  { kind: "password-missing", vaultName: text },
-  { kind: "vault-access-rejected", vaultName: text, apiMessage: text },
-  { kind: "vault-key-underivable", vaultName: text, encryptionVersion: undefined },
-  { kind: "vault-key-underivable", vaultName: text, encryptionVersion: 1 },
-  { kind: "vault-key-underivable", vaultName: text, encryptionVersion: 1_000 },
+const SETUP_PROBLEMS: ReadonlyArray<{
+  label: string
+  createProblem: (text: string) => PreflightProblem
+}> = [
+  { label: "no vault name set", createProblem: () => ({ kind: "vault-name-unset" }) },
+  {
+    label: "a vault name in an account with no vaults",
+    createProblem: (text) => ({ kind: "vault-not-found", vaultName: text, vaultNames: [] }),
+  },
+  {
+    label: "a vault name that no vault has",
+    createProblem: (text) => ({ kind: "vault-not-found", vaultName: text, vaultNames: [text] }),
+  },
+  {
+    label: "a vault name that two vaults share",
+    createProblem: (text) => ({ kind: "vault-name-ambiguous", vaultName: text }),
+  },
+  {
+    label: "a missing vault password",
+    createProblem: (text) => ({ kind: "password-missing", vaultName: text }),
+  },
+  {
+    label: "a vault password that Obsidian refuses",
+    createProblem: (text) => ({ kind: "vault-access-rejected", vaultName: text, apiMessage: text }),
+  },
+  ...[
+    { label: "a vault with no encryption version", encryptionVersion: undefined },
+    { label: "an encryption version that is too old", encryptionVersion: 1 },
+    { label: "an encryption version that is too new", encryptionVersion: 1_000 },
+  ].map(({ label, encryptionVersion }) => ({
+    label,
+    createProblem: (text: string): PreflightProblem => {
+      return { kind: "vault-key-underivable", vaultName: text, encryptionVersion }
+    },
+  })),
 ]
 
 const CONSENT_PAGES: ReadonlyArray<PageWithValues> = [
@@ -85,7 +109,8 @@ const CONSENT_PAGES: ReadonlyArray<PageWithValues> = [
         clientName: text,
         clientId: text,
         publishedBy: undefined,
-        redirectUri: "https://app.example/callback",
+        // An app link shows whole on the page, the rest of it included.
+        redirectUri: `com.example.app:${text}`,
         requestId: text,
       })
     },
@@ -97,7 +122,7 @@ const CONSENT_PAGES: ReadonlyArray<PageWithValues> = [
         clientName: text,
         clientId: text,
         publishedBy: text,
-        redirectUri: "http://localhost:4100/callback",
+        redirectUri: `http://localhost:4100/callback?state=${text}`,
         requestId: text,
         error: text,
       })
@@ -152,7 +177,7 @@ const SIGN_INS_PAGES: ReadonlyArray<PageWithValues> = [
           pageId: text,
           name: text,
           secret: text,
-          mcpUrl: new URL("https://vault.example/mcp"),
+          mcpUrl: new URL(text, "https://vault.example"),
           memberNames: [text],
           installMethod,
         })
@@ -166,7 +191,7 @@ const SIGN_INS_PAGES: ReadonlyArray<PageWithValues> = [
         pageId: text,
         name: text,
         secret: text,
-        mcpUrl: new URL("https://vault.example/mcp"),
+        mcpUrl: new URL(text, "https://vault.example"),
         memberNames: [],
         installMethod: undefined,
       })
@@ -198,7 +223,7 @@ const SETUP_PAGES: ReadonlyArray<PageWithValues> = [
           return renderSetupPage({
             kind: "restarting",
             accountEmail: text,
-            publicUrl: new URL("https://vault.example"),
+            publicUrl: new URL(text, "https://vault.example"),
             hostingPlatform,
           })
         },
@@ -219,13 +244,10 @@ const SETUP_PAGES: ReadonlyArray<PageWithValues> = [
     label: "a two-factor code after a wrong one",
     render: (text) => renderSetupPage({ kind: "mfa", pendingSignInId: text, error: text }),
   },
-  ...createSetupProblems("").map(({ kind }, problemIndex) => ({
-    label: `setup problem ${problemIndex + 1}, ${kind}`,
+  ...SETUP_PROBLEMS.map(({ label, createProblem }) => ({
+    label: `setup stopped by ${label}`,
     render: (text: string) => {
-      const problem = createSetupProblems(text)[problemIndex]
-
-      if (!problem) throw new Error(`no setup problem ${problemIndex}`)
-      return renderSetupPage({ kind: "blocked", accountEmail: text, problem })
+      return renderSetupPage({ kind: "blocked", accountEmail: text, problem: createProblem(text) })
     },
   })),
 ]

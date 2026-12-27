@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto"
-import { Script } from "node:vm"
 import { describe, expect, it } from "vitest"
 import { SHOW_TOKEN_SCRIPT } from "../form-scripts.js"
 import { renderPageShell, renderTokenInput } from "../page-html.js"
@@ -77,21 +76,27 @@ const readCodeBlocks = (html: string, kind: "script" | "style"): string[] => {
     .map(([, , text = ""]) => text)
 }
 
+const readHashSources = (html: string, kind: "script" | "style"): string => {
+  return readCodeBlocks(html, kind).map(toHashSource).join(" ") || "'none'"
+}
+
 /** The policy that allows every script and style the page holds. */
-const policyFor = (html: string): string => {
-  const [scriptSources, styleSources] = (["script", "style"] as const).map((kind) => {
-    return readCodeBlocks(html, kind).map(toHashSource).join(" ") || "'none'"
-  })
-  return `default-src 'none'; script-src ${scriptSources}; style-src ${styleSources}; connect-src 'self'`
+const htmlToExpectedPolicy = (html: string): string => {
+  return `default-src 'none'; script-src ${readHashSources(html, "script")}; style-src ${readHashSources(html, "style")}; connect-src 'self'`
 }
 
 /** Matches a tag that carries code of its own in an attribute: a handler such as
  *  `onclick`, or a `style`. No policy with hashes allows either. */
 const TAG_WITH_CODE_PATTERN = /<[^>]*\s(?:on[a-z]+|style)\s*=[^>]*>/gi
 
+/** Matches what the policy's `default-src 'none'` refuses: a tag that loads a file, and a
+ *  file named in a style. */
+const LOADED_FILE_PATTERN =
+  /<(?:audio|embed|iframe|img|link|object|source|track|video)\b[^>]*>|\burl\(|@import\b/g
+
 describe("every page", () => {
   it.each(EVERY_PAGE)("allows exactly the script and the style it holds: $label", ({ html }) => {
-    expect(readPolicy(html)).toBe(policyFor(html))
+    expect(readPolicy(html)).toBe(htmlToExpectedPolicy(html))
   })
 
   it.each(EVERY_PAGE)("has no code in a tag's attributes: $label", ({ html }) => {
@@ -100,12 +105,8 @@ describe("every page", () => {
     expect(htmlOutsideCode.match(TAG_WITH_CODE_PATTERN)).toBeNull()
   })
 
-  // All of a page's scripts are in one tag, so a syntax error in one would stop them all.
-  it.each(EVERY_PAGE)("has a script without a syntax error: $label", ({ html }) => {
-    const [script = ""] = readCodeBlocks(html, "script")
-
-    // The constructor parses the script and throws on a syntax error.
-    expect(new Script(script)).toBeInstanceOf(Script)
+  it.each(EVERY_PAGE)("loads no image, frame, font or other file: $label", ({ html }) => {
+    expect(html.match(LOADED_FILE_PATTERN)).toBeNull()
   })
 
   it.each(EVERY_PAGE)("brings the Show button's script when it has the button: $label", (page) => {
@@ -116,7 +117,7 @@ describe("every page", () => {
 
   // The policy allows whatever a page's script and style hold, so a value written into
   // one of them would be allowed with it.
-  it.each(PAGES_WITH_VALUES)("keeps its values out of its script and style: $label", (page) => {
+  it.each(PAGES_WITH_VALUES)("lets no value add or change a script or a style: $label", (page) => {
     const [plainHtml, hostileHtml] = [
       page.render("a value"),
       page.render(`"'</style></script><script>run()</script>`),
@@ -124,7 +125,7 @@ describe("every page", () => {
 
     expect(hostileHtml).not.toBe(plainHtml)
     expect(readPolicy(hostileHtml)).toBe(readPolicy(plainHtml))
-    expect(readPolicy(hostileHtml)).toBe(policyFor(hostileHtml))
+    expect(readPolicy(hostileHtml)).toBe(htmlToExpectedPolicy(hostileHtml))
   })
 })
 

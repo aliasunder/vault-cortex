@@ -1,6 +1,7 @@
 /** The security headers: one set for every response, and a second for the sign-ins and
  *  setup pages. A page's scripts, styles and other content have a policy of their own, in
- *  the page itself (page-html.ts), and the browser applies both. */
+ *  the page itself (page-html.ts). The browser applies that policy and the one in the
+ *  headers. */
 
 import type { RequestHandler } from "express"
 
