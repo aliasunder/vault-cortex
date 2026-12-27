@@ -162,6 +162,23 @@ describe("noteTemplates.createNote", () => {
     )
   })
 
+  it("gives tags to the key the template spells Tags", async () => {
+    const vaultPath = await createVaultWithFiles({
+      "Templates/Meeting.md": "---\nTags: [meeting]\nstatus: new\n---\n# {{title}}\n",
+    })
+
+    await createNote({
+      vaultPath,
+      path: "Kickoff.md",
+      template: "Templates/Meeting.md",
+      properties: { tags: ["launch"] },
+    })
+
+    expect(await readVaultFile(vaultPath, "Kickoff.md")).toBe(
+      "---\nTags:\n  - launch\nstatus: new\n---\n# Kickoff\n",
+    )
+  })
+
   it("writes Templater commands as they are and says so", async () => {
     const vaultPath = await createVaultWithFiles({
       "Templates/Daily.md": "# <% tp.file.title %> {{title}}\n",
@@ -386,6 +403,26 @@ describe("noteTemplates.createNote", () => {
         expect(await readdir(vaultPath)).toEqual(["Templates"])
       },
     )
+
+    it("refuses tags for a template that spells the key two ways, and writes nothing", async () => {
+      const vaultPath = await createVaultWithFiles({
+        "Templates/Meeting.md": "---\nTags: [meeting]\ntags: [work]\n---\n",
+      })
+
+      await expect(
+        createNote({
+          vaultPath,
+          path: "Kickoff.md",
+          template: "Templates/Meeting.md",
+          properties: { tags: ["launch"] },
+        }),
+      ).rejects.toThrow(
+        new Error(
+          'template "Templates/Meeting.md" cannot start a note: note spells one property in more than one way ("Tags", "tags"), and only "Tags" is read',
+        ),
+      )
+      expect(await readdir(vaultPath)).toEqual(["Templates"])
+    })
 
     it.each([
       {
