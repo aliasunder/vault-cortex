@@ -29,8 +29,9 @@ file, and a link to a folder means the `README.md` in it.
 - **Some steps are the user's to run,** in their own terminal, because they print
   a secret or ask for one: `init --mode remote`, `get-sync-token`, and the
   **Manual setup** sections of the guides.
-- **Can't run commands on the user's computer?** Give them one command at a time
-  and ask what it printed, without the token.
+- **Can't run a command,** because you have no access to the user's computer or a
+  permission rule stops you? Give the user one command at a time and ask what it
+  printed, without the token.
 - **A step failed?** Stop, tell the user what happened, and use the
   Troubleshooting section of the guide you are following.
 
@@ -174,15 +175,16 @@ Follow the [remote guide](./deploy/remote/README.md) in this order:
    ID, secret or token. An approval page opens in the browser, and the user pastes
    the token there.
 
-   | App                         | How                                                                                                                                                                                                                        |
-   | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | Claude Code                 | `claude mcp add --scope user --transport http vault-cortex <address>`, then `claude mcp login vault-cortex`. If the login fails, the user runs `/mcp` in a new session and picks `vault-cortex`                            |
-   | Codex                       | `codex mcp add vault-cortex --url <address>`, which starts the sign-in itself                                                                                                                                              |
-   | OpenCode                    | `opencode mcp add --global --url <address> vault-cortex`, then `opencode mcp auth vault-cortex`                                                                                                                            |
-   | claude.ai and Claude mobile | On claude.ai, the user opens Settings → Connectors → **Add custom connector**. It takes `https` addresses only                                                                                                             |
-   | Claude Desktop              | The same connector for an `https` address. For this computer, the [settings in the local guide](./deploy/local/README.md#claude-desktop) without `--header` and the line after it, so that the approval page opens instead |
-   | Cline                       | An entry in its MCP settings with `"type": "streamableHttp"` and the address as `"url"`, then **Authenticate**                                                                                                             |
-   | Any other                   | Its own way to add a remote MCP server                                                                                                                                                                                     |
+   | App                             | You                                                                                                                            | The user                                                                                                                       |
+   | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+   | Claude Code                     | Run `claude mcp add --scope user --transport http vault-cortex <address>`                                                      | Runs `claude mcp login vault-cortex` in their own terminal, or `/mcp` in a new session. The login refuses to run in your shell |
+   | Codex                           | Run `codex mcp add vault-cortex --url <address>`, which opens the approval page itself                                         | Approves                                                                                                                       |
+   | OpenCode                        | Run `opencode mcp add --global --url <address> vault-cortex`                                                                   | Runs `opencode mcp auth vault-cortex` in their own terminal and opens the address it shows                                     |
+   | claude.ai and Claude mobile     | Explain the steps. The address has to start with `https`                                                                       | Opens Settings → Connectors → **Add custom connector** on claude.ai. The phone app then has it too                             |
+   | Claude Desktop, `https` address | Explain the steps                                                                                                              | Adds it as on claude.ai                                                                                                        |
+   | Claude Desktop, this computer   | Add the [settings in the local guide](./deploy/local/README.md#claude-desktop), but leave out `--header` and the line after it | Restarts Claude Desktop and approves                                                                                           |
+   | Cline                           | Add an entry to its MCP settings with `"type": "streamableHttp"` and the address as `"url"`                                    | Clicks **Authenticate** next to it                                                                                             |
+   | Any other                       | Use its own way to add a remote MCP server                                                                                     | Approves                                                                                                                       |
 
    An app that can't open an approval page, or that runs on another computer in
    the home, sends the token as an `Authorization: Bearer` header. The user pastes
