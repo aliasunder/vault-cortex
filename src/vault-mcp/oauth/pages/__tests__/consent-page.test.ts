@@ -1,6 +1,7 @@
 import { runInNewContext } from "node:vm"
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest"
 import { renderAccessDeniedPage, renderConsentPage } from "../consent-page.js"
+import { readDeclarations } from "./helpers/read-declarations.js"
 
 const baseParams = {
   clientName: "Test Client",
@@ -279,20 +280,6 @@ const FOCUS_ATTRIBUTE_PATTERN = / (id|autofocus)\b/
 const TOKEN_FIELD_PATTERN =
   /<div class="label">([^<]*)<\/div>\s*<div class="token-input">.*?<\/div>\s*<div class="hint">(.*?)<\/div>/s
 
-/** Matches a rule of the page's style, capturing its selector and its declarations. */
-const STYLE_RULE_PATTERN = /^ {2}([^{]+)\{([^}]*)\}$/gm
-
-/** Every declaration of the page's style whose property `propertyPattern` matches, each
- *  after its rule's selector, in page order. */
-const readDeclarations = (html: string, propertyPattern: RegExp): string[] => {
-  return [...html.matchAll(STYLE_RULE_PATTERN)].flatMap(([, selector, declarations = ""]) => {
-    return declarations
-      .split(";")
-      .filter((declaration) => propertyPattern.test(declaration))
-      .map((declaration) => `${selector} ${declaration}`)
-  })
-}
-
 describe("consent page token field", () => {
   it("says which value each person uses: the one they were given, or the owner's token", () => {
     const [, caption, hint] = TOKEN_FIELD_PATTERN.exec(renderConsentPage(baseParams)) ?? []
@@ -327,7 +314,16 @@ describe("consent page token field", () => {
   it("renders the token field masked by default", () => {
     const html = renderConsentPage(baseParams)
     // The token is a credential — it must start hidden, not in plaintext.
-    expect(html).toContain('<input type="password" aria-label="Token or secret" name="token"')
+    expect(/ type="([^"]*)"[^>]* name="token"/.exec(html)?.[1]).toBe("password")
+  })
+
+  it("gives the token field its caption as the name a screen reader reads", () => {
+    const html = renderConsentPage(baseParams)
+
+    expect({
+      caption: TOKEN_FIELD_PATTERN.exec(html)?.[1],
+      ariaLabel: / aria-label="([^"]*)"[^>]* name="token"/.exec(html)?.[1],
+    }).toEqual({ caption: "Token or secret", ariaLabel: "Token or secret" })
   })
 
   // Enter in the token field approves, so only the person may put the focus there.

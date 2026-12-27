@@ -133,7 +133,16 @@ describe("/authorize parameters", () => {
     { label: "a resource that is not a URL", name: "resource", value: "mcp" },
     { label: "a redirect_uri that is not a URL", name: "redirect_uri", value: "callback" },
     { label: "an empty client_id", name: "client_id", value: "" },
-    { label: "a code_challenge that is cut short", name: "code_challenge", value: "E9Melhoa2Owv" },
+    {
+      label: "a code_challenge that lacks its last character",
+      name: "code_challenge",
+      value: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-c",
+    },
+    {
+      label: "a code_challenge with base64 padding after it",
+      name: "code_challenge",
+      value: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM=",
+    },
   ])("refuses $label", async ({ name, value }) => {
     const server = await startOAuthServer()
     const params = authorizeParams(await server.registerClient())
