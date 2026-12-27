@@ -490,9 +490,9 @@ redirects on an error:
 - **Errors never redirect** — the server itself answers a malformed authorization
   request (a wrong `response_type`, a missing PKCE challenge, a `resource` naming
   another server, parameters over the cap), a denied consent and an unusable
-  metadata document. None of them redirects to the address the client gave, so a
-  link or form on this server's domain cannot send a visitor to a site a client
-  chose
+  metadata document. None of these answers redirects to the address the client
+  gave, so a link or form on this server's domain cannot send a visitor to a site a
+  client chose
 - **Approvals name the server** — the redirect that returns the code carries the
   server's `issuer`, as its OAuth metadata states it, in `iss`
   ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)). A client that checks it

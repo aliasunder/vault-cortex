@@ -1169,9 +1169,7 @@ limit that was reached before returning the 429.
 gave, because anyone can register or publish one:
 
 - **A request with a missing or wrong part** gets a 400 from `/authorize` itself, as
-  a page when a browser asks and as JSON otherwise. The server checks every part
-  before it looks the app up, so an address copied only in part never reads as an
-  unknown app.
+  a page when a browser asks and as JSON otherwise.
 - **A denied consent** gets a page. The denial needs no token, so a link to
   `/authorize` and a click on Deny would otherwise send a visitor to any address.
 - **An unusable metadata document** gets a page that names its host. The reason
