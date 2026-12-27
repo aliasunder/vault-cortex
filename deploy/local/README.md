@@ -570,9 +570,9 @@ comes from Obsidian's Daily notes options.
 
 The server writes month and weekday names (`MMMM`, `MMM`, `dddd`, `ddd`) in
 English, and in daily notes it counts weeks (`ww`, `gggg`) as the US does, from
-Sunday. It looks for your notes under the wrong names when:
+Sunday. It looks for your notes under the wrong file names when:
 
-- your Obsidian runs in another language and a note format uses names
+- your Obsidian runs in another language and a note format uses month or weekday names
 - your weeks aren't US weeks and your daily note format uses week numbers
 
 Change that format in Obsidian to one without them, such as `YYYY-MM-DD` for
@@ -596,8 +596,9 @@ settle it for good, do one of these:
   for US weeks or `en-gb` for ISO weeks: the choice also sets the language of names
   in Obsidian, and the server writes them in English.
 - **If your weeks are ISO weeks** (they start on Monday, and week 1 is the one with
-  January 4 in it) — in Periodic Notes, write the weekly format with `GGGG` and
-  `WW`, such as `GGGG-[W]WW`. Your notes keep their names.
+  January 4 in it) — in the weekly format in Periodic Notes, change `ww` to `WW`
+  and, if it is there, `gggg` to `GGGG`, so `gggg-[W]ww` becomes `GGGG-[W]WW`. Your
+  notes keep their names.
 
 ## Configuration
 

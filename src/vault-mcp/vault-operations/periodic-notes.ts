@@ -10,8 +10,8 @@ import {
   findLocaleWeekRule,
   formatObsidianDate,
   ISO_WEEK_RULE,
-  namesMonthOrDay,
   parseFormatSetting,
+  repeatsNamesAtYearEnd,
   US_WEEK_RULE,
   usesOnlyIsoWeeks,
 } from "../obsidian-markdown/moment-format.js"
@@ -179,7 +179,7 @@ const readCalendarWeekSettings = async (
  *    alone does: where weeks start on Sunday, the plugin names such a note after
  *    the ISO week before and cannot open it a second time.
  *  - Otherwise two, because Obsidian takes the rule from the language and region
- *    of the user's system, which no file in the vault names. Both give the same
+ *    of the user's system, which no file in the vault names. Both rules give the same
  *    month, quarter or year note when its format has no week tokens. */
 const findPossibleWeekRules = (
   format: string,
@@ -216,8 +216,8 @@ const findPeriodStart = (params: {
 
   if (period !== "weekly") return date.startOf(PERIOD_DEFINITIONS[period].unit)
 
-  // Luxon's own weeks always start on Monday. It counts Sunday as 7, the week
-  // rule as 0.
+  // Luxon's own weeks always start on Monday, so the first day is counted back by
+  // hand. Luxon numbers Sunday 7, and the week rule numbers it 0.
   const weekday = date.weekday % 7
   const daysIntoWeek = (weekday - weekRule.dow + 7) % 7
   return date.startOf("day").minus({ days: daysIntoWeek })
@@ -276,13 +276,13 @@ const describeDates = ({ start, end }: DatedPeriod): PeriodDates => {
   return { period_start: start.toFormat("yyyy-MM-dd"), period_end: end.toFormat("yyyy-MM-dd") }
 }
 
-/** The paths the period's note may have, the one its first day gives first. The
+/** The paths the period's note may have, starting with the one a new note gets. The
  *  1.0 beta names a weekly note from the day the user opened it, so each day of
  *  the week can give another path:
- *  - With a month or day in the format, as in `YYYY-MM-DD-[w]ww`, every day counts.
- *  - Without one, as in `YYYY-[W]ww`, only the days in the year the week belongs to
- *    count. The last days of December 2026 are in week 1 of 2027, and their
- *    `2026-W01` is the name of a week in January 2026. */
+ *  - In most formats, such as `YYYY-MM-DD-[w]ww`, every day counts.
+ *  - Where names repeat at a year's end, as in `YYYY-[W]ww`, only the days in the
+ *    year the week belongs to count. The last days of December 2026 are in week 1
+ *    of 2027, and their `2026-W01` is the name of a week in January 2026. */
 const listNotePaths = (params: {
   settings: PeriodSettings
   period: NotePeriod
@@ -295,10 +295,14 @@ const listNotePaths = (params: {
 
   const daysOfWeek = [0, 1, 2, 3, 4, 5, 6].map((dayIndex) => start.plus({ days: dayIndex }))
   const weekYear = formatObsidianDate(start, "gggg", weekRule)
-  const namingDays = namesMonthOrDay(settings.format)
-    ? daysOfWeek
-    : daysOfWeek.filter((day) => String(day.year) === weekYear)
+  const namingDays = repeatsNamesAtYearEnd(settings.format)
+    ? daysOfWeek.filter((day) => String(day.year) === weekYear)
+    : daysOfWeek
   const paths = namingDays.map((day) => buildNotePath({ settings, day, weekRule }))
+
+  // The week's own year may hold none of its days: with weeks from Saturday and
+  // the ISO `doy`, January 2 to 8, 2027 is the last week of 2026. Its days all
+  // give the same path then.
   const [firstPath = path, ...otherPaths] = new Set(paths)
   return [firstPath, ...otherPaths]
 }
@@ -317,7 +321,7 @@ const readFirstNote = async (
 }
 
 /** The path of the period's note: the note that exists, or else the first path
- *  it may have. A period with one possible path is not read at all, because the
+ *  it may have. When the note has only one possible path, nothing is read, because the
  *  caller needs no text. */
 const findNotePath = async (
   params: {
@@ -328,8 +332,8 @@ const findNotePath = async (
   },
   logger: Logger,
 ): Promise<string> => {
-  const { vaultPath, ...noteOfPeriod } = params
-  const paths = listNotePaths(noteOfPeriod)
+  const { vaultPath, settings, period, datedPeriod } = params
+  const paths = listNotePaths({ settings, period, datedPeriod })
   const [firstPath] = paths
 
   if (paths.length === 1) return firstPath
@@ -355,20 +359,22 @@ export const getPeriodicNote = async (
     otherWeekRule && findDatedPeriod({ settings, period, date, weekRule: otherWeekRule })
   const rulesAgree =
     otherPeriod?.path === datedPeriod.path && otherPeriod.start.equals(datedPeriod.start)
-  const alternative = rulesAgree ? undefined : otherPeriod
+  const alternativePeriod = rulesAgree ? undefined : otherPeriod
 
   const paths = listNotePaths({ settings, period, datedPeriod })
   const note = await readFirstNote({ vaultPath, paths }, logger)
-  const alternativePath =
-    alternative &&
-    (await findNotePath({ vaultPath, settings, period, datedPeriod: alternative }, logger))
+  const alternative = alternativePeriod && {
+    path: await findNotePath(
+      { vaultPath, settings, period, datedPeriod: alternativePeriod },
+      logger,
+    ),
+    ...describeDates(alternativePeriod),
+  }
 
   const periodDetails = {
     ...describeDates(datedPeriod),
     ...(settings.templatePath && { template: settings.templatePath }),
-    ...(alternativePath && {
-      alternative: { path: alternativePath, ...describeDates(alternative) },
-    }),
+    ...(alternative && { alternative }),
   }
 
   if (note) return { ...note, exists: true, ...periodDetails }

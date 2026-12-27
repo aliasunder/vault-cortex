@@ -43,6 +43,13 @@ describe("readTemplateConfig", () => {
     { label: "empty settings", fileContent: '{"folder":"","dateFormat":"","timeFormat":""}' },
     { label: "settings that are not text", fileContent: '{"folder":1,"dateFormat":null}' },
     { label: "a file that holds null", fileContent: "null" },
+    {
+      label: "formats too long to be real",
+      fileContent: JSON.stringify({
+        dateFormat: "YYYY".padEnd(501, "-"),
+        timeFormat: "HH".padEnd(501, "-"),
+      }),
+    },
   ])("gives the defaults for $label", async ({ fileContent }) => {
     const vaultPath = await createVaultWithTemplatesFile(fileContent)
 

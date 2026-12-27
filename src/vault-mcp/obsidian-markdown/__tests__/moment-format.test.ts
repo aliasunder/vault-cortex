@@ -8,8 +8,8 @@ import {
   formatObsidianDate,
   ISO_WEEK_RULE,
   matchesDailyNoteName,
-  namesMonthOrDay,
   parseFormatSetting,
+  repeatsNamesAtYearEnd,
   usesOnlyIsoWeeks,
 } from "../moment-format.js"
 import { fixedRuns } from "./helpers/property-test-settings.js"
@@ -250,8 +250,14 @@ describe("findLocaleWeekRule", () => {
     expect(findLocaleWeekRule(localeName)).toBeNull()
   })
 
+  it("gives a name of 35 characters the rule of its language", () => {
+    const longestName = "de".padEnd(35, "-x")
+
+    expect(findLocaleWeekRule(longestName)).toEqual({ dow: 1, doy: 4 })
+  })
+
   it("is null for a name longer than any locale's, instead of its first part's rule", () => {
-    expect(findLocaleWeekRule(`de${"-x".repeat(20)}`)).toBeNull()
+    expect(findLocaleWeekRule("de".padEnd(36, "-x"))).toBeNull()
   })
 
   it("keeps writing dates in English after a locale is looked up", () => {
@@ -288,14 +294,20 @@ describe("usesOnlyIsoWeeks", () => {
   })
 })
 
-describe("namesMonthOrDay", () => {
+describe("repeatsNamesAtYearEnd", () => {
   it.each([
-    { format: "YYYY-MM-DD-[w]ww", expected: true },
-    { format: "gggg-MMMM-[W]ww", expected: true },
-    { format: "YYYY-[W]ww", expected: false },
-    { format: "gggg [Monday] ww", expected: false },
+    { format: "YYYY-[W]ww", expected: true },
+    { format: "YYYY-[Monday]-[W]WW", expected: true },
+    { format: "YYYY-[W]ww-ddd", expected: true },
+    { format: "YYYY-MM-[w]ww", expected: false },
+    { format: "YYYY-DDDD-[w]ww", expected: false },
+    { format: "YYYY-[Q]Q-[W]ww", expected: false },
+    { format: "gggg-[W]ww-ddd", expected: false },
+    { format: "GGGG-[W]WW", expected: false },
+    { format: "[W]ww ll", expected: false },
+    { format: "[W]ww", expected: false },
   ])("is $expected for $format", ({ format, expected }) => {
-    expect(namesMonthOrDay(format)).toBe(expected)
+    expect(repeatsNamesAtYearEnd(format)).toBe(expected)
   })
 })
 

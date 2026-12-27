@@ -259,11 +259,12 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 
 - **Placeholders:** `{{title}}`, `{{date}}` and `{{time}}` are filled in as Obsidian's Templates plugin does, in the formats `.obsidian/templates.json` sets, with month and weekday names in English.
 - **Daily notes:** a note made from the daily template in the daily notes folder is filled in as Obsidian's Daily notes plugin does it instead. `{{date}}` and `{{time}}` take Obsidian's default formats whatever `templates.json` sets, and `{{title}}` is the note's path below that folder, so a date format with folders keeps them (`2026/05/2026-05-13`).
-- **Weekly to yearly notes:** a note made from a period's template is filled in as the Periodic Notes plugin does it instead, sums (`{{date+4d}}`) and weekdays (`{{monday:…}}`) included. Dates count from the period's first day, which the call passes as `period_start`, because a week's name alone fits two different weeks
+- **Weekly to yearly notes:** a note made from a period's template is filled in as the Periodic Notes plugin does it instead, sums (`{{date+4d}}`) and weekdays (`{{monday:…}}`) included. Dates count from the period's first day, which the call passes as `period_start`, because a week's name alone fits two different weeks.
 - **Properties:** a property the call passes wins over the `AUTHOR_PROPERTY` default, which wins over the template's.
 - **Templater commands** stay as text, because the server never runs vault content, and the result says so.
 - **Refused:**
   - an existing note, even with `overwrite`
+  - a period's template without `period_start`, unless the new note is a daily one
   - a template whose filled-in properties block is not valid YAML, because the server could not read the new note's properties
   - a template with over 1,000 placeholders, and a template or a new note over 5 MB
 
@@ -357,6 +358,9 @@ Three further rules follow from the resolved folder and format:
   1. ISO week tokens only in the format (`GGGG-[W]WW`): [ISO 8601](https://en.wikipedia.org/wiki/ISO_week_date) weeks
   2. the Calendar plugin's locale, which the whole app follows
   3. US weeks, with the ISO week as `alternative`
+
+  A first weekday set in the Calendar plugin replaces that of 2 and 3.
+
 - **Template:** the result names the period's template, when one is set, and the period's first day as `period_start`. `vault_write_note` takes both to create the note ([Vault read/write](#vault-readwrite))
 
 ### Memory

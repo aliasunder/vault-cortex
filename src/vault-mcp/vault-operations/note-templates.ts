@@ -101,11 +101,20 @@ const createPlaceholderFiller = async (
   },
   logger: Logger,
 ): Promise<(templateText: string) => string> => {
-  const { periodStart, dailyNotesEnvSettings, templateFormats, ...paths } = params
-  const { vaultPath, canonicalNotePath, canonicalTemplatePath } = paths
+  const {
+    vaultPath,
+    canonicalNotePath,
+    canonicalTemplatePath,
+    periodStart,
+    dailyNotesEnvSettings,
+    templateFormats,
+  } = params
 
   if (periodStart) {
-    const periodValues = await findPeriodTemplateValues({ ...paths, periodStart }, logger)
+    const periodValues = await findPeriodTemplateValues(
+      { vaultPath, canonicalNotePath, canonicalTemplatePath, periodStart },
+      logger,
+    )
     return (templateText) => expandPeriodPlaceholders(templateText, periodValues)
   }
 

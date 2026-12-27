@@ -1,11 +1,26 @@
-/** Writes dates in Obsidian's date formats, and tells whether a note name is a
- *  date as a daily-note format writes it. A format is a Moment.js format string,
+/** Reads a date-format setting, writes dates in Obsidian's date formats, and tells
+ *  whether a note name is a date as a daily-note format writes it. A format is a Moment.js format string,
  *  so Moment itself writes and reads the dates here, and its locales say how a
  *  region numbers weeks. Every other date in the server is a Luxon DateTime. */
 
 import { isDeepStrictEqual } from "node:util"
 import type { DateTime } from "luxon"
 import moment from "moment"
+
+/** The longest format a settings file may set. The server works through the whole
+ *  format again for every link or placeholder that uses it, so a very long format
+ *  would be slow. Real formats stay below 50 characters. */
+const MAX_FORMAT_SETTING_LENGTH = 500
+
+/** The format a settings file holds, or the default when the setting is missing,
+ *  empty, not text or too long to be a real format. */
+export const parseFormatSetting = (formatSetting: unknown, defaultFormat: string): string => {
+  const isUsable =
+    typeof formatSetting === "string" &&
+    formatSetting.length > 0 &&
+    formatSetting.length <= MAX_FORMAT_SETTING_LENGTH
+  return isUsable ? formatSetting : defaultFormat
+}
 
 /** How weeks are numbered, in the two values Moment keeps for it
  *  (https://momentjs.com/docs/#/customization/dow-doy/):
@@ -19,21 +34,6 @@ export const US_WEEK_RULE: WeekRule = { dow: 0, doy: 6 }
 
 /** Weeks start on Monday, and January 4 is in the first week (ISO 8601). */
 export const ISO_WEEK_RULE: WeekRule = { dow: 1, doy: 4 }
-
-/** The longest format a settings file may set. Real ones stay below 50 characters,
- *  and work on a format grows with its length, for each link or placeholder it is
- *  used on. */
-const MAX_FORMAT_SETTING_LENGTH = 500
-
-/** The format a settings file holds, or the default when the setting is missing,
- *  empty, not text or too long to be a real format. */
-export const parseFormatSetting = (formatSetting: unknown, defaultFormat: string): string => {
-  const isUsable =
-    typeof formatSetting === "string" &&
-    formatSetting.length > 0 &&
-    formatSetting.length <= MAX_FORMAT_SETTING_LENGTH
-  return isUsable ? formatSetting : defaultFormat
-}
 
 /** Longer than every locale name Moment has. For a name it does not know, Moment
  *  looks for a file for each dash-separated part and remembers every miss, so a
@@ -181,10 +181,14 @@ export const usesOnlyIsoWeeks = (momentFormat: string): boolean => {
   return /[WG]/.test(formatOutsideLiterals) && !/[wg]/.test(formatOutsideLiterals)
 }
 
-/** Whether the format writes a month or a day, so that two days of one week can
- *  have names of their own. */
-export const namesMonthOrDay = (momentFormat: string): boolean => {
-  return /[MD]/.test(cutLiterals(momentFormat))
+/** Whether the format gives the week a year ends in the name of the week it began
+ *  with. In US weeks, `YYYY-[W]ww` names both January 1 and December 31, 2026
+ *  `2026-W01`. A month, a day of the month or year, a quarter or the week's own
+ *  year (`gggg`) tells the two apart. A weekday does not: `YYYY-[W]ww-ddd` gives
+ *  both days `2026-W01-Thu`. */
+export const repeatsNamesAtYearEnd = (momentFormat: string): boolean => {
+  const formatOutsideLiterals = cutLiterals(momentFormat)
+  return /y/i.test(formatOutsideLiterals) && !/[MDLlQgG]/.test(formatOutsideLiterals)
 }
 
 /** Whether the format's tokens fix one calendar day: a year, plus a month and a

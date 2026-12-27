@@ -324,6 +324,21 @@ describe("readDailyNotesConfig", () => {
     })
   })
 
+  it("uses the default format in place of one too long to be real", async () => {
+    const vaultDir = await createVault()
+    await writeDailyNotesConfig(vaultDir, {
+      folder: "Journal",
+      format: "YYYY".padEnd(501, "-"),
+    })
+
+    expect(await readDailyNotesConfig({ vaultPath: vaultDir }, logger)).toEqual({
+      folder: "Journal",
+      format: "YYYY-MM-DD",
+      dedicatedFolder: "Journal",
+      templatePath: null,
+    })
+  })
+
   it("follows a folder and format change between two reads", async () => {
     const vaultDir = await createVault()
     await writeDailyNotesConfig(vaultDir, { folder: "Journal", format: "YYYY-MM-DD" })
