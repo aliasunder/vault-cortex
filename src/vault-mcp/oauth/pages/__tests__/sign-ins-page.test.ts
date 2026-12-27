@@ -92,6 +92,9 @@ const runScripts = (html: string, browserGlobals: object): void => {
     history: { replaceState: () => undefined },
     isSecureContext: true,
     location: { origin: "https://vault.example", pathname: "/oauth/sign-ins" },
+    window: new EventTarget(),
+    setTimeout,
+    clearTimeout,
     ...browserGlobals,
   }
   const [, ...fromEachScript] = html.split("<script>")
@@ -337,7 +340,10 @@ describe("a pressed button", () => {
     const pageDocument = createPageDocument()
     runScripts(html, { document: pageDocument, setTimeout: vi.fn() })
     return [...html.matchAll(SUBMIT_BUTTON_PATTERN)].map(([, pressed, textContent = ""]) => {
-      const form = { classList: { add: vi.fn(), remove: vi.fn(), contains: () => false } }
+      const form = {
+        dataset: {},
+        classList: { add: vi.fn(), remove: vi.fn(), contains: () => false },
+      }
       const button = { dataset: { pressed }, textContent }
       // The event reaches the document, and its target stays the form.
       const submitEvent = Object.defineProperties(new Event("submit"), {

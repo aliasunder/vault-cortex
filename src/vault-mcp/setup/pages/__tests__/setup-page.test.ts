@@ -64,7 +64,9 @@ const runPageScript = (html: string, browserGlobals: object): void => {
     }),
     history: { replaceState: () => undefined },
     location: { origin: "https://vault.example.com", pathname: "/setup" },
+    window: new EventTarget(),
     setTimeout,
+    clearTimeout,
     ...browserGlobals,
   })
 }
@@ -544,6 +546,7 @@ describe("a pressed button", () => {
     const button = { dataset: { pressed }, textContent }
     const formClasses = new Set<string>()
     const form = {
+      dataset: {},
       classList: {
         add: (name: string) => formClasses.add(name),
         remove: (name: string) => formClasses.delete(name),

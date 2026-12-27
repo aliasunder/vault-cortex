@@ -149,7 +149,7 @@ export const renderConsentPage = ({
     <div class="label">Access</div>
     <div class="value">${escapeHtml(GRANT_DESCRIPTION)}</div>
   </div>
-  <form method="POST" action="/oauth/decide">
+  <form method="POST" action="/oauth/decide" data-feedback-reset="departure">
     <input type="hidden" name="request_id" value="${escapeHtml(requestId)}">
     <div class="field">
       <div class="label">${TOKEN_CAPTION}</div>

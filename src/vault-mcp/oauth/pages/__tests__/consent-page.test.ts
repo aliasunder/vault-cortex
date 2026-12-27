@@ -352,7 +352,7 @@ const DENY_BUTTON_PATTERN = /<button[^>]*value="deny"[^>]*>/
 const APPROVE_BUTTON_PATTERN = /<button[^>]*value="approve"[^>]*>/
 
 /** Matches the form, capturing what is inside it. */
-const FORM_PATTERN = /<form method="POST" action="\/oauth\/decide">(.*?)<\/form>/s
+const FORM_PATTERN = /<form method="POST" action="\/oauth\/decide"[^>]*>(.*?)<\/form>/s
 
 /** The type, name and value of each field and button in the form, in page order. */
 const readFormControls = (html: string) => {
@@ -407,6 +407,9 @@ describe("consent page actions", () => {
 /** Matches a button's pressed text. */
 const PRESSED_TEXT_PATTERN = /data-pressed="([^"]+)"/
 
+/** Matches the form's feedback restoration policy. */
+const FEEDBACK_RESET_PATTERN = /data-feedback-reset="([^"]+)"/
+
 /** Runs the page's script against a stand-in for its form and buttons. */
 const loadPageScript = () => {
   const html = renderConsentPage(baseParams)
@@ -415,6 +418,7 @@ const loadPageScript = () => {
   }
   const formClasses = new Set<string>()
   const form = {
+    dataset: { feedbackReset: FEEDBACK_RESET_PATTERN.exec(html)?.[1] },
     classList: {
       add: (className: string) => formClasses.add(className),
       remove: (className: string) => formClasses.delete(className),
@@ -423,7 +427,12 @@ const loadPageScript = () => {
   }
   const pageDocument = new EventTarget()
   const script = html.split("<script>")[1]?.split("</script>")[0] ?? ""
-  runInNewContext(script, { document: pageDocument, setTimeout })
+  runInNewContext(script, {
+    document: pageDocument,
+    window: new EventTarget(),
+    setTimeout,
+    clearTimeout,
+  })
   const approve = {
     value: "approve",
     textContent: "Approve",

@@ -16,10 +16,13 @@ const DEFAULT_PRESSED_STATE_MS = 10_000
  *    browser leaves a disabled button's `action` value out of the form.
  *  - The browser raises `submit` only once the form's required fields are filled
  *    in, so pressing a button before that changes nothing. A button with
- *    `formnovalidate`, such as Deny, skips that check. */
+ *    `formnovalidate`, such as Deny, skips that check.
+ *  - A form with `data-feedback-reset="departure"` also restores its feedback
+ *    when the page leaves. Other forms keep their timeout. */
 export const renderPressedButtonScript = (pressedStateMs = DEFAULT_PRESSED_STATE_MS): string => {
   return `
   document.addEventListener('submit', (event) => {
+    if (event.defaultPrevented) return;
     const form = event.target;
 
     if (form.classList.contains('sent')) {
@@ -30,10 +33,17 @@ export const renderPressedButtonScript = (pressedStateMs = DEFAULT_PRESSED_STATE
     const label = button.textContent;
     button.textContent = button.dataset.pressed;
     form.classList.add('sent');
-    setTimeout(() => {
+    const restore = () => {
+      clearTimeout(timer);
+      window.removeEventListener('pagehide', restore);
       button.textContent = label;
       form.classList.remove('sent');
-    }, ${pressedStateMs});
+    };
+    const timer = setTimeout(restore, ${pressedStateMs});
+
+    if (form.dataset.feedbackReset === 'departure') {
+      window.addEventListener('pagehide', restore, { once: true });
+    }
   });
 `
 }
