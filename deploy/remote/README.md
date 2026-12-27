@@ -848,29 +848,6 @@ too, the server can't take their folder and format from Obsidian. Set
 `YYYY/MM/DD`), or both in `.env`; a set value wins over `daily-notes.json`. The
 template of a new daily note still comes from Obsidian's Daily notes options.
 
-### Weekly, monthly, quarterly and yearly notes
-
-`vault_get_daily_note` also finds these notes, by the folder, format and template
-of each period you turn on in the Periodic Notes plugin; a change there applies
-on the next call. A note the agent starts from a period's template is filled in
-as Periodic Notes does it, `{{date+4d}}` and `{{monday:YYYY-MM-DD}}` included.
-
-A week can have one number in the US and another in most of Europe, as it does
-from December 28, 2026 to the end of 2028. Obsidian counts the way your
-computer's language and region do, which the server can't see. When the vault
-doesn't settle it, the server gives the agent both weeks, and the agent asks you.
-Either of these settles it for good:
-
-- **With the Calendar plugin** — choose your language and region under **Override
-  locale**. The server reads that setting, so if you already chose one there is
-  nothing to do. In Obsidian it also sets the language of month and weekday names,
-  which the server writes in English. If a note's format uses those names, choose
-  an English one, such as `en-gb` for ISO weeks.
-- **With ISO weeks** (they start on Monday, as in most of Europe) — in Periodic
-  Notes, write the weekly format with `GGGG` and `WW`: `GGGG-[W]WW` instead of the
-  default `gggg-[W]ww`. Your notes keep their names, because your Obsidian already
-  counts this way.
-
 ### Names and week numbers in other languages
 
 The server writes dates as an English-language Obsidian does: month and weekday
@@ -880,6 +857,21 @@ note format uses names, or your daily note format uses week numbers, the server
 looks for those notes under the wrong names. Change the format in Obsidian to one
 made of numbers, such as `YYYY-MM-DD` for daily or `YYYY-MM` for monthly notes. If
 you set `DAILY_NOTES_FORMAT`, change it to match.
+
+## Weekly, monthly, quarterly and yearly notes
+
+`vault_get_daily_note` also finds the notes of each period you turn on in the
+Periodic Notes plugin, and the agent can start a new one from the period's
+template.
+
+The number of a week can differ between the US and most of Europe, and the server
+can't see which one your Obsidian uses. When your vault doesn't settle it, the
+server gives the agent both weeks, and the agent asks you. To settle it for good,
+do one of these:
+
+- **With the Calendar plugin** — choose your region under **Override locale**.
+- **If your weeks are ISO weeks** (they start on Monday) — in Periodic Notes,
+  write the weekly format with `GGGG` and `WW`, such as `GGGG-[W]WW`.
 
 ## Configuration
 

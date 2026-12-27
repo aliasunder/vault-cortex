@@ -259,7 +259,6 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 
 - **Placeholders:** `{{title}}`, `{{date}}` and `{{time}}` are filled in as Obsidian's Templates plugin does, in the formats `.obsidian/templates.json` sets, with month and weekday names in English.
 - **Daily notes:** a note made from the daily template in the daily notes folder is filled in as Obsidian's Daily notes plugin does it instead. `{{date}}` and `{{time}}` take Obsidian's default formats whatever `templates.json` sets, and `{{title}}` is the note's path below that folder, so a date format with folders keeps them (`2026/05/2026-05-13`).
-- **Weekly to yearly notes:** a template that a period uses in the Periodic Notes plugin is filled in with that plugin's own placeholders, sums (`{{date+4d}}`) and weekdays (`{{monday:…}}`) included. Dates count from the period's first day, which the call passes as `period_start`, because a week's name alone fits two different weeks. Without it the call is refused, unless the note is a daily one that shares the template.
 - **Properties:** a property the call passes wins over the `AUTHOR_PROPERTY` default, which wins over the template's.
 - **Templater commands** stay as text, because the server never runs vault content, and the result says so.
 - **Refused:**
@@ -353,10 +352,8 @@ Three further rules follow from the resolved folder and format:
 - **Settings shapes:** the released plugin's, and the calendar sets of its 1.0 beta, where the active set counts
 - **Named from the period's first day,** as the released plugin does. The beta names a weekly note from the day the user opened it, so with its settings the week's other days are tried too
 - **No fallback:** a period that is turned off, or settings that are missing or unparseable, is an error, because a guessed folder would send the next write to the wrong place
-- **Week rule:** which day a week starts on, and which week is the year's first, follows the language and region of the user's system, which no file in the vault names:
-  - a format with ISO week tokens only (`GGGG-[W]WW`) uses [ISO 8601](https://en.wikipedia.org/wiki/ISO_week_date) weeks
-  - otherwise the locale and first weekday set in the Calendar plugin decide, because that plugin changes the rule for the whole app
-  - with no locale there, the rule is unknown: the result follows US weeks and gives the ISO week as `alternative`, and the agent asks the user
+- **Week rule:** a week's first day and the year's first week follow the user's system, which no file in the vault names. A format with ISO week tokens only (`GGGG-[W]WW`) uses [ISO 8601](https://en.wikipedia.org/wiki/ISO_week_date) weeks. Otherwise the Calendar plugin's locale decides. With neither, the result follows US weeks and gives the ISO week as `alternative`
+- **Template:** `vault_write_note` fills in the plugin's own placeholders, sums (`{{date+4d}}`) and weekdays (`{{monday:…}}`) included. Dates count from the period's first day, which the call passes as `period_start`, because a week's name alone fits two different weeks
 
 ### Memory
 
