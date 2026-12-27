@@ -1082,7 +1082,9 @@ in (an app in use does so about every 6 hours).
 ## Sharing a vault with several people
 
 Give each person their own secret for the consent page, so removing one person
-signs out only them.
+signs out only them. Keep `MCP_AUTH_TOKEN` for yourself, because it opens the
+whole vault and can also sign everyone out on the
+[Signed-in apps](#signed-in-apps) page.
 
 **Set up with the CLI?** From the folder you ran `init` in, run
 `npx vault-cortex@latest member add alex`, and
