@@ -587,7 +587,7 @@ Both tools refuse a `block_id` found at the end of more than one task line, as t
 
 Both tools parse the written line back (`diffTaskRoundTrip` in `tasks.ts`) and return an advisory, not an error, for each field that does not read back as the call intended. Description or checklist text that ends in a signifier is read back according to that field's value grammar: a trailing `🔁` reads any following words as its recurrence rule, while `📅` followed by words that are not a `YYYY-MM-DD` date stays description text.
 
-`vault_create_task` and `vault_update_task` read the Tasks plugin's format and date toggles on every write, so a change in Obsidian applies to the next write; when the plugin's settings file is absent, the format is emoji signifiers (`task-format-config.ts`). The plugin's status registry is read once at boot, so `vault_list_tasks` and the two write tools always agree on which checkboxes are tasks; a status-type change needs a restart.
+`vault_create_task` and `vault_update_task` read the Tasks plugin's format and date toggles on every write, so a change in Obsidian applies to the next write; when the plugin's settings file is absent, the format is emoji signifiers (`task-format-config.ts`). The plugin's status registry is read once at boot, so a status-type change needs a restart. The two write tools then use it at once, and `vault_list_tasks` once the re-read pass reaches the note.
 
 ## MCP Prompts
 
@@ -733,10 +733,10 @@ In the background:
 
 1. **The files read above** are embedded, their body tags are parsed in the body-tag worker thread (see **Body tags column**), and each text file larger than its search row gets its [deep parts](#files). Until a note's vectors exist, search finds it by keyword only.
 2. **Re-read pass (after the server listens)** — read every other file again and rewrite its rows, then parse its body tags and embed what changed. So a release that reads notes in a new way reaches the whole vault on its first start, with no version for a contributor to raise.
-   - Until the pass reaches a file, its tags, tasks, properties and links are the ones the previous release stored. The `vault re-read pass complete` log line marks the end.
+   - Until the pass reaches a file, its tags, tasks, properties and links are the ones the previous release stored. The `vault re-read pass complete` log line marks the end for all of them but body tags, which the last `body-tag pass complete` line follows.
    - A file that changed since the comparison is left to the watcher, and a write or a removal that lands while the pass reads a file wins.
    - An edit that kept both the size and the modified time is found here, not in the comparison.
-3. **PDF pass (after the server listens)** — read the PDFs in the PDF child (see [Files](#files)), new and changed ones first, while search answers; publish each first read when the file is still the version that was read, then embed the published PDFs while their later pages are read into [deep parts](#files). An unchanged PDF is found by its stored text meanwhile, and keeps it when it cannot be read again.
+3. **PDF pass (after the server listens)** — read the PDFs in the PDF child (see [Files](#files)), new and changed ones first, while search answers; publish each first read when the file is still the version that was read, then embed the published PDFs while their later pages are read into [deep parts](#files). An unchanged PDF is found by its stored text meanwhile, and keeps it when the new read fails, unless the server may no longer read the file.
 
 **Changing what a stored column holds:** for the first minutes after an upgrade, the new release reads rows an earlier one wrote. A release that drops a table filled from the vault, or changes what a column holds, calls `markEveryFileUnread` (`search/vault-comparison.ts`), so its first start reads every file before the server listens.
 

@@ -807,8 +807,9 @@ export const createSearchIndex = (
     fileToolsEnabled?: boolean | undefined
     /** Checkbox char → classified type from the Tasks plugin config; the
      *  built-in statuses when omitted. Captured once at boot and exposed as
-     *  `statusRegistry`, so task writes classify with the same map the index
-     *  did — a status-type change in the plugin needs a server restart. */
+     *  `statusRegistry`, so task writes classify with the map the index uses.
+     *  A status-type change in the plugin needs a server restart, and an
+     *  unchanged note's tasks take it once the re-read pass reaches the note. */
     statusRegistry?: ReadonlyMap<string, StatusClassification> | undefined
     /** Query-time overrides for hybridSearch (file-leg RRF weight, reranker
      *  kind prefix — defaults in search-retrieval.ts) plus the index-time
@@ -1306,15 +1307,12 @@ export const createSearchIndex = (
   const sourceVersions = new Map<string, symbol>()
 
   /** Whether a path still holds the version a background pass scheduled it with.
-   *  - A later write or removal of the path replaces its version, so that change wins over the pass.
-   *  - A path whose write failed was scheduled with no version, so it is never current. */
+   *  A later write or removal of the path replaces its version, so that change wins over the pass. */
   const isScheduledVersionCurrent = (params: {
     sourcePath: string
-    scheduledVersion: symbol | undefined
+    scheduledVersion: symbol
   }): boolean => {
     const { sourcePath, scheduledVersion } = params
-
-    if (!scheduledVersion) return false
     return sourceVersions.get(sourcePath) === scheduledVersion
   }
 
