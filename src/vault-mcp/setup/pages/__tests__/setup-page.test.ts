@@ -439,8 +439,6 @@ describe("the last page while the server restarts", () => {
     fullServer: () => Promise.resolve(Response.json({ ok: true })),
   }
 
-  /** Loads the page, answers one check after the other, and returns what is on screen
-   *  after each, with the number of checks made in all. */
   const watchPage = async (answers: ReadonlyArray<keyof typeof ANSWERS>) => {
     const html = renderSetupPage(RESTARTING)
     const parts = readParts(html).map((part) => ({
