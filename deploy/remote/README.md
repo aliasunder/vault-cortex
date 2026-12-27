@@ -954,6 +954,17 @@ sign-in pages are public. These optional measures add defense-in-depth:
     publishes, because Docker routes around them. Your hosting provider's
     firewall (such as AWS security groups) does close it.
 
+- **Keep browsers on HTTPS** — with a reverse proxy or a Cloudflare Tunnel, send
+  the `Strict-Transport-Security` header. A browser that has opened the server
+  once then never uses plain HTTP for its host name, on any port. Skip this if
+  another service on the same host name still needs plain HTTP.
+  - Caddy: add `header Strict-Transport-Security "max-age=31536000"` to the
+    server's site block.
+  - Cloudflare Tunnel: turn on
+    [HSTS](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/http-strict-transport-security/)
+    for the domain. It covers every host name of that domain that Cloudflare
+    proxies.
+
 - **Restrict SSH access** — limit SSH to a VPN or trusted IPs instead of the
   open internet. [Tailscale](https://tailscale.com/) (free for personal use)
   creates a private network between your devices: install it on the VPS and
