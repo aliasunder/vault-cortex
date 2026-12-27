@@ -1,11 +1,11 @@
-/** Daily notes: reads the settings Obsidian keeps for them, and finds a date's
- *  note path and content. */
+/** Daily notes: reads the settings Obsidian keeps for them, finds a date's note
+ *  path and content, and tells whether a path is a daily note's. */
 
 import { readFile } from "node:fs/promises"
 import { join, posix } from "node:path"
 import { DateTime } from "luxon"
 import type { Logger } from "../../logger.js"
-import { NoteNotFoundError, vaultFs } from "./vault-filesystem.js"
+import { vaultFs } from "./vault-filesystem.js"
 import {
   dailyNoteFormatToNameFormat,
   formatObsidianDate,
@@ -293,7 +293,8 @@ export const describeNonCalendarDate = (date: string): string => {
   return `"${date}" is not a calendar date. Pass a real date in YYYY-MM-DD format.`
 }
 
-/** The day a client's YYYY-MM-DD date names, or now without a date. */
+/** The midnight that starts a client's YYYY-MM-DD date, in the server's timezone,
+ *  or now without a date. */
 export const parseNoteDate = (date: string | undefined): DateTime => {
   if (date && !STRICT_ISO_DATE_RE.test(date)) {
     throw new Error(`invalid date "${date}" — use YYYY-MM-DD format (e.g. "2026-05-13")`)
@@ -359,8 +360,11 @@ export const findDailyNoteTitle = async (
 }
 
 /** Whether the path is a daily note's: inside the daily notes folder, with a name
- *  the date format writes. A format whose names cannot be read back as a date
- *  leaves the folder to decide. */
+ *  the date format writes.
+ *  - The name counts here, unlike in findDailyNoteTitle, because a weekly note can
+ *    sit in the same folder and start from the same template.
+ *  - When the format's names cannot be read back as a date, every note in the
+ *    folder counts. */
 export const isDailyNotePath = async (
   params: {
     vaultPath: string
@@ -381,19 +385,6 @@ export const isDailyNotePath = async (
     name: posix.basename(canonicalNotePath, ".md"),
     format: nameFormat,
   })
-}
-
-/** The note's text, or null when no note exists at the path. */
-export const readNoteOrNull = async (
-  params: { vaultPath: string; path: string },
-  logger: Logger,
-): Promise<string | null> => {
-  try {
-    return await vaultFs.readNote(params, logger)
-  } catch (error) {
-    if (error instanceof NoteNotFoundError) return null
-    throw error
-  }
 }
 
 export type DailyNoteResult =
@@ -418,7 +409,7 @@ export const getDailyNote = async (
       : await readDailyNotesConfig({ vaultPath, envSettings: settings?.envSettings }, logger)
   const path = getDailyNotePath({ config, date })
 
-  const content = await readNoteOrNull({ vaultPath, path }, logger)
+  const content = await vaultFs.readNoteOrNull({ vaultPath, path }, logger)
 
   if (content !== null) return { path, content, exists: true }
 

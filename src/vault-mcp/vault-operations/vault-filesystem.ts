@@ -782,6 +782,19 @@ const readNote = async (
   return content
 }
 
+/** The note's content, or null when no note exists at the path. */
+const readNoteOrNull = async (
+  params: { vaultPath: string; path: string },
+  logger: Logger,
+): Promise<string | null> => {
+  try {
+    return await readNote(params, logger)
+  } catch (error) {
+    if (error instanceof NoteNotFoundError) return null
+    throw error
+  }
+}
+
 /** One heading and the exact UTF-8 byte length returned by a section read. */
 type HeadingOutline = Readonly<{
   level: number
@@ -1770,6 +1783,7 @@ const statAssets = async (
 
 export const vaultFs = {
   readNote,
+  readNoteOrNull,
   readNoteOutline,
   readNoteSection,
   readNoteProperties,

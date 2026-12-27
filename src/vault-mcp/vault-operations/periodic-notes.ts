@@ -1,6 +1,6 @@
-/** Periodic notes: finds the weekly, monthly, quarterly or yearly note of a date
- *  from the settings of the Periodic Notes plugin, and the week rule from those
- *  of the Calendar plugin. */
+/** Periodic notes: finds the weekly, monthly, quarterly or yearly note of a date,
+ *  and what a period's template puts into a new one, from the settings of the
+ *  Periodic Notes plugin. The week rule comes from those of the Calendar plugin. */
 
 import { readFile } from "node:fs/promises"
 import { join, posix } from "node:path"
@@ -20,7 +20,8 @@ import { normalizePathSetting } from "../obsidian-markdown/vault-paths.js"
 import { describeError } from "../../utils/describe-error.js"
 import { isMissingPathError, readFileOrNull } from "../../utils/fs.js"
 import { isRecord } from "../../utils/is-record.js"
-import { parseNoteDate, parseTemplateSetting, readNoteOrNull } from "./daily-notes.js"
+import { parseNoteDate, parseTemplateSetting } from "./daily-notes.js"
+import { vaultFs } from "./vault-filesystem.js"
 
 const NOTE_PERIODS = ["weekly", "monthly", "quarterly", "yearly"] as const
 
@@ -83,7 +84,11 @@ const readPeriodicNotesFile = async (
   }
 }
 
-/** The settings of a period that is turned on, or null for one that is off. */
+/** The settings of a period that is turned on, or null for one that is off. The
+ *  file has one of two shapes:
+ *  - The released plugin keeps a record for each period at the top of the file.
+ *  - Its 1.0 beta keeps the records in calendar sets, of which the active one
+ *    counts. Without an active set, every period is off. */
 const findPeriodSettings = (
   file: Readonly<Record<string, unknown>>,
   period: NotePeriod,
@@ -100,6 +105,7 @@ const findPeriodSettings = (
 
   const { folder, format } = settings
   const template = isBetaFile ? settings.templatePath : settings.template
+  // The plugin trims the folder and the template path, but not the format
   return {
     folder: typeof folder === "string" ? normalizePathSetting(folder.trim()) : "",
     format: typeof format === "string" && format ? format : defaultFormat,
@@ -140,9 +146,9 @@ type CalendarWeekSettings = Readonly<{
 
 const NO_CALENDAR_SETTINGS: CalendarWeekSettings = { localeRule: null, firstWeekday: null }
 
-/** Reads the Calendar plugin's settings. A missing file says nothing about
- *  weeks. So does one that cannot be read or parsed, with a `warn`: the week rule
- *  then counts as unknown, which getPeriodicNote shows its caller. */
+/** Reads the Calendar plugin's settings. A missing file gives no locale and no
+ *  first weekday. So does one that cannot be read or parsed, with a `warn`, and
+ *  findPossibleWeekRules then gives both rules unless the format settles it. */
 const readCalendarWeekSettings = async (
   vaultPath: string,
   logger: Logger,
@@ -170,12 +176,14 @@ const readCalendarWeekSettings = async (
   }
 }
 
-/** The week rules the user's Obsidian may follow for the format, likeliest first.
+/** The week rules the user's Obsidian may follow for the format. US weeks come
+ *  first, so a result's `path` follows them and its `alternative` ISO weeks.
  *  - One rule when the vault's files settle it. A format with ISO week tokens
- *    alone does, because the plugin cannot reopen a note named by one under
- *    another rule.
+ *    alone does: where weeks start on Sunday, the plugin names such a note after
+ *    the ISO week before and cannot open it a second time.
  *  - Otherwise two, because Obsidian takes the rule from the language and region
- *    of the user's system, which no file in the vault names. */
+ *    of the user's system, which no file in the vault names. For a format without
+ *    week tokens, such as `YYYY-MM`, both give the same note. */
 const findPossibleWeekRules = (
   format: string,
   { localeRule, firstWeekday }: CalendarWeekSettings,
@@ -272,7 +280,8 @@ const describeDates = ({ start, end }: DatedPeriod): PeriodDates => {
 }
 
 /** The names the 1.0 beta may have given the week's note: one for each day the
- *  user could have opened it, without the first day's. */
+ *  user could have opened it, without the first day's. Only a format with a day
+ *  or month in it, such as `YYYY-MM-DD-[w]ww`, gives any. */
 const listOtherDayPaths = (params: {
   settings: PeriodSettings
   week: DatedPeriod
@@ -291,7 +300,7 @@ const readFirstNote = async (
   logger: Logger,
 ): Promise<{ path: string; content: string } | null> => {
   for (const path of paths) {
-    const content = await readNoteOrNull({ vaultPath, path }, logger)
+    const content = await vaultFs.readNoteOrNull({ vaultPath, path }, logger)
 
     if (content !== null) return { path, content }
   }
@@ -316,6 +325,8 @@ export const getPeriodicNote = async (
   const rulesAgree =
     otherPeriod?.path === datedPeriod.path && otherPeriod.start.equals(datedPeriod.start)
   const alternative = rulesAgree ? undefined : otherPeriod
+  // Weekly notes only: under a yearly `gggg/gggg`, a day in late December names
+  // the next year's note
   const otherDayPaths =
     settings.namedFromAnyDay && period === "weekly"
       ? listOtherDayPaths({ settings, week: datedPeriod, weekRule })
@@ -393,8 +404,9 @@ const buildPeriodNoteTitle = (canonicalNotePath: string, folder: string): string
 }
 
 /** What the placeholders stand for in a note made from a period's template.
- *  Throws when the template starts no period's note, or when the date is not the
- *  first day of such a period. */
+ *  Where the vault does not settle the week rule, the first day does, because the
+ *  client chose it with the note. Throws when the template starts no period's
+ *  note, or when the date is not the first day of such a period. */
 export const findPeriodTemplateValues = async (
   params: {
     vaultPath: string
@@ -429,7 +441,8 @@ export const findPeriodTemplateValues = async (
     return datedPeriod.start.hasSame(startDay, "day")
   })
   // The path tells apart two periods that share the template, and two week rules
-  // that start on one day. A path neither names is a note of the user's own.
+  // that start on one day. A note with a name of the user's own gets the first
+  // candidate: a week before a longer period, and US weeks before ISO weeks.
   const chosen =
     candidatesFromDay.find(({ datedPeriod }) => datedPeriod.path === canonicalNotePath) ??
     candidatesFromDay[0]
@@ -452,7 +465,8 @@ export const findPeriodTemplateValues = async (
 }
 
 /** The first period whose template this is, or null. Settings that cannot be read
- *  count as none, with a `warn`. */
+ *  count as none, with a `warn`, because every note from a template asks this, and
+ *  an error would also refuse the templates no period uses. */
 export const findPeriodUsingTemplate = async (
   params: { vaultPath: string; canonicalTemplatePath: string },
   logger: Logger,

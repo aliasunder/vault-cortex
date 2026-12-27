@@ -39,7 +39,7 @@ Returns: JSON with path (string — resolved vault-relative path), content (stri
 With period, also:
 - period_start and period_end — its first and last day.${whenToolEnabledText("vault_write_note", " Pass period_start to vault_write_note too.")}
 - template, also when the note exists.
-- alternative ({ path, period_start, period_end }), when the vault does not say how the user's weeks are counted — path is the note under US weeks, alternative under ISO 8601 weeks. Ask the user which week is theirs, or see which days a recent note covers, before you use either.`,
+- alternative ({ path, period_start, period_end }), when the vault does not say how the user's weeks are counted — path follows US week numbering, alternative ISO 8601. Ask the user which week number and days are theirs, or compare a recent note's name and days, before you use either.`,
       inputSchema: {
         date: z
           .string()

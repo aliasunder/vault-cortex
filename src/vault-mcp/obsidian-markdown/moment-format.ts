@@ -96,7 +96,8 @@ const writeTokenByToken = (date: moment.Moment, momentFormat: string): string =>
 }
 
 /** Writes a date the way Obsidian writes it for the format, with month and
- *  weekday names in English and weeks numbered by the rule. An empty format gives
+ *  weekday names in English and weeks numbered by the rule. Without a rule, weeks
+ *  are US weeks, which is how the server names daily notes. An empty format gives
  *  no text, so callers pass their default format instead. */
 export const formatObsidianDate = (
   dateTime: DateTime,

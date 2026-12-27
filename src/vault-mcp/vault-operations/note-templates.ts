@@ -59,10 +59,11 @@ const readTemplate = async (
   }
 }
 
-/** The placeholder values for a note that no period claims. A daily note made from the daily
- *  template gets the title findDailyNoteTitle builds and Obsidian's default
- *  formats, because the Daily notes plugin ignores the Templates plugin's.
- *  `{{date}}` is today in a daily note for any day, as Obsidian writes it. */
+/** The placeholder values for a note made without a period's first day. A daily
+ *  note made from the daily template gets the title findDailyNoteTitle builds and
+ *  Obsidian's default formats, because the Daily notes plugin ignores the
+ *  Templates plugin's. `{{date}}` is today in a daily note for any day, as
+ *  Obsidian writes it. */
 const resolveTemplateValues = async (
   params: {
     vaultPath: string
@@ -97,8 +98,8 @@ const resolveTemplateValues = async (
 /** Fills in the template for the new note: with `periodStart`, as the Periodic
  *  Notes plugin fills in a period's note, otherwise as Obsidian does. Throws when
  *  the template starts a period's notes and the call names no first day, because
- *  today's date would stand in for the period's. A daily note that shares such a
- *  template needs none. */
+ *  today's date would stand in for the period's. A note at a daily note's path
+ *  needs none, because daily notes can start from the same template. */
 const createPlaceholderFiller = async (
   params: {
     vaultPath: string
