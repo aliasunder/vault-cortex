@@ -3448,7 +3448,7 @@ describe("hybridSearch — vectors of a path the index has no row for", () => {
       embedPassages: vi.fn(),
     }
     const index = createSearchIndex(databasePath, embedder, undefined, { fileToolsEnabled: true })
-    const rebuild = () => {
+    const runUpdate = () => {
       return index.updateFromVault(
         {
           vaultPath,
@@ -3459,16 +3459,16 @@ describe("hybridSearch — vectors of a path the index has no row for", () => {
         logger,
       )
     }
-    return { vaultPath, databasePath, embedder, index, rebuild }
+    return { vaultPath, databasePath, embedder, index, runUpdate }
   }
 
   it("leaves out a file that has vectors but no search row", async () => {
-    const { vaultPath, databasePath, index, rebuild } = await createVaultIndex()
+    const { vaultPath, databasePath, index, runUpdate } = await createVaultIndex()
     await mkdir(join(vaultPath, "docs"))
     await writeFile(join(vaultPath, "docs/gone.txt"), "Planning text.")
     await writeFile(join(vaultPath, "docs/kept.txt"), "Planning text.")
-    const firstRebuild = await rebuild()
-    await firstRebuild.embedding
+    const firstUpdate = await runUpdate()
+    await firstUpdate.embedding
     const database = new Database(databasePath)
     onTestFinished(() => {
       database.close()
@@ -3487,11 +3487,11 @@ describe("hybridSearch — vectors of a path the index has no row for", () => {
   })
 
   it("leaves out a note that a start failed to index, though its vectors stay", async () => {
-    const { vaultPath, databasePath, index, rebuild } = await createVaultIndex()
+    const { vaultPath, databasePath, index, runUpdate } = await createVaultIndex()
     await writeFile(join(vaultPath, "failed.md"), "Planning note.")
     await writeFile(join(vaultPath, "kept.md"), "Planning note.")
-    const firstRebuild = await rebuild()
-    await firstRebuild.embedding
+    const firstUpdate = await runUpdate()
+    await firstUpdate.embedding
     const database = new Database(databasePath)
     onTestFinished(() => {
       database.close()
@@ -3504,8 +3504,8 @@ describe("hybridSearch — vectors of a path the index has no row for", () => {
       END;
     `)
     await writeFile(join(vaultPath, "failed.md"), "Planning note, edited.")
-    const secondRebuild = await rebuild()
-    await secondRebuild.embedding
+    const secondUpdate = await runUpdate()
+    await secondUpdate.embedding
 
     const { results } = await index.hybridSearch({ query: "zzqq" }, logger)
 

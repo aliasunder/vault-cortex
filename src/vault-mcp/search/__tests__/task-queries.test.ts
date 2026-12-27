@@ -308,7 +308,7 @@ describe("task indexing lifecycle", () => {
 
   it("indexes tasks from disk during updateFromVault and wipes stale rows", async () => {
     const index = createTestIndex()
-    const vaultDir = await mkdtemp(join(tmpdir(), "task-rebuild-test-"))
+    const vaultDir = await mkdtemp(join(tmpdir(), "task-update-test-"))
     onTestFinished(() => rm(vaultDir, { recursive: true, force: true }))
     await mkdir(join(vaultDir, "Projects"), { recursive: true })
     await writeFile(join(vaultDir, "Projects/board.md"), BOARD_NOTE, "utf8")

@@ -25,7 +25,7 @@ vi.mock("node:fs/promises", { spy: true })
 
 describe("readFileSearchText on an SVG", () => {
   // Test-owned copies of the limits, so a changed constant fails these tests
-  const rebuildReadBytes = 102_400
+  const startReadBytes = 102_400
   const svgSourceBytes = 4 * 1024 * 1024
 
   /** Writes the SVG to a temporary file and reads it as the start does, with its 100 KiB
@@ -40,7 +40,7 @@ describe("readFileSearchText on an SVG", () => {
       absolutePath,
       fileBytes: Buffer.byteLength(content),
       searchRowReader: "svg",
-      maxTextFileBytes: rebuildReadBytes,
+      maxTextFileBytes: startReadBytes,
     })
   }
 

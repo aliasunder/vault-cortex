@@ -4334,7 +4334,7 @@ describe("watchVaultAndUpdateIndex — startup through real chokidar", () => {
       await writeFile(deletedPath, "ghostquartz links [[modified]]\n")
       await writeFile(modifiedPath, "oldtext\n")
       await writeFile(deletedTextPath, "ghostquartz")
-      const { mtime: modifiedTimeTheRebuildSaw } = await stat(modifiedPath)
+      const { mtime: modifiedTimeTheUpdateSaw } = await stat(modifiedPath)
 
       // The update's read of modified.md is held after it read "oldtext";
       // deleted.md's read is only observed, so the test deletes the file
@@ -4416,7 +4416,7 @@ describe("watchVaultAndUpdateIndex — startup through real chokidar", () => {
       await writeFile(modifiedPath, "newopal is longer than the old text\n")
       // Sync writes with equal access and modification times; the old
       // modification time shows the outcome does not depend on it changing.
-      await utimes(modifiedPath, modifiedTimeTheRebuildSaw, modifiedTimeTheRebuildSaw)
+      await utimes(modifiedPath, modifiedTimeTheUpdateSaw, modifiedTimeTheUpdateSaw)
       await unlink(deletedPath)
       await unlink(deletedTextPath)
       await writeFile(join(testVault, "created.md"), "newjade\n")

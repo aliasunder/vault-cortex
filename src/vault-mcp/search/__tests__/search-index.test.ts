@@ -4424,8 +4424,8 @@ describe("numeric property search", () => {
 })
 
 describe("updateFromVault deferred PDF content", () => {
-  const createPdfRebuildFixture = async () => {
-    const directory = await mkdtemp(join(tmpdir(), "pdf-rebuild-state-"))
+  const createPdfUpdateFixture = async () => {
+    const directory = await mkdtemp(join(tmpdir(), "pdf-update-state-"))
     onTestFinished(() => rm(directory, { recursive: true, force: true }))
     const vaultPath = join(directory, "vault")
     await mkdir(vaultPath)
@@ -4513,7 +4513,7 @@ describe("updateFromVault deferred PDF content", () => {
       close: async () => {},
       startIndexing,
     }
-    const rebuild = (maxFileBytes = 1000) => {
+    const runUpdate = (maxFileBytes = 1000) => {
       return search.updateFromVault(
         {
           vaultPath,
@@ -4545,7 +4545,7 @@ describe("updateFromVault deferred PDF content", () => {
       embedder,
       extractForIndex,
       startIndexing,
-      rebuild,
+      runUpdate,
       fileRows,
       targetChunks,
       keywordPaths,
@@ -4554,7 +4554,7 @@ describe("updateFromVault deferred PDF content", () => {
   }
 
   it("publishes every PDF's text before embedding any of them", async () => {
-    const fixture = await createPdfRebuildFixture()
+    const fixture = await createPdfUpdateFixture()
     await writeFile(join(fixture.vaultPath, "Healthy.PDF"), "healthy disk bytes")
     fixture.extractForIndex.mockImplementation(async ({ path }) => ({
       status: "extracted",
@@ -4563,13 +4563,13 @@ describe("updateFromVault deferred PDF content", () => {
         totalPages: 1,
       },
     }))
-    const rebuilt = await fixture.rebuild()
-    await rebuilt.embedding
+    const update = await fixture.runUpdate()
+    await update.embedding
     fixture.embedder.embedPassage.mockClear()
     const heldEmbedding = Promise.withResolvers<Float32Array>()
     fixture.embedder.embedPassage.mockImplementationOnce(() => heldEmbedding.promise)
     fixture.startIndexing()
-    const pass = rebuilt.pdfPass
+    const pass = update.pdfPass
     onTestFinished(async () => {
       heldEmbedding.resolve(fixture.vectorFor("healthyamber"))
       await Promise.allSettled([pass])
@@ -4589,23 +4589,23 @@ describe("updateFromVault deferred PDF content", () => {
   })
 
   it("embeds nothing for a startup PDF whose extracted text is unchanged", async () => {
-    const fixture = await createPdfRebuildFixture()
+    const fixture = await createPdfUpdateFixture()
     const targetChunkIds = () => {
       return fixture.database
         .prepare("SELECT id FROM file_content_chunks WHERE file_path = ?")
         .all(fixture.path)
     }
-    const chunkIdsBeforeRebuild = targetChunkIds()
+    const chunkIdsBeforeUpdate = targetChunkIds()
     fixture.extractForIndex.mockResolvedValue({
       status: "extracted",
       result: { text: "Old oldquartz", totalPages: 1 },
     })
-    const rebuilt = await fixture.rebuild()
-    await rebuilt.embedding
+    const update = await fixture.runUpdate()
+    await update.embedding
     fixture.embedder.embedPassage.mockClear()
     fixture.embedder.embedPassages.mockClear()
     fixture.startIndexing()
-    await rebuilt.pdfPass
+    await update.pdfPass
 
     expect(fixture.extractForIndex).toHaveBeenCalledExactlyOnceWith(
       { path: fixture.path, firstPage: 1 },
@@ -4617,7 +4617,7 @@ describe("updateFromVault deferred PDF content", () => {
     ])
     expect(fixture.embedder.embedPassage).not.toHaveBeenCalled()
     expect(fixture.embedder.embedPassages).not.toHaveBeenCalled()
-    expect(targetChunkIds()).toEqual(chunkIdsBeforeRebuild)
+    expect(targetChunkIds()).toEqual(chunkIdsBeforeUpdate)
     expect(fixture.targetChunks()).toEqual([{ chunk_text: "Report\n\nOld oldquartz" }])
     expect(
       fixture.database.prepare("SELECT COUNT(*) AS count FROM file_content_vectors").get(),
@@ -4625,7 +4625,7 @@ describe("updateFromVault deferred PDF content", () => {
   })
 
   it("skips deferred extraction after a failed PDF placeholder write and continues other PDFs", async () => {
-    const fixture = await createPdfRebuildFixture()
+    const fixture = await createPdfUpdateFixture()
     await writeFile(join(fixture.vaultPath, "Healthy.PDF"), "healthy disk bytes")
     fixture.database.exec(`
       CREATE TRIGGER reject_pdf_placeholder BEFORE INSERT ON file_content
@@ -4641,8 +4641,8 @@ describe("updateFromVault deferred PDF content", () => {
       result: { text: "New newcobalt", totalPages: 1 },
     })
 
-    const rebuilt = await fixture.rebuild()
-    await rebuilt.embedding
+    const update = await fixture.runUpdate()
+    await update.embedding
     expect(warnSpy).toHaveBeenCalledExactlyOnceWith(
       "skipped file that failed to index during startup indexing",
       {
@@ -4651,7 +4651,7 @@ describe("updateFromVault deferred PDF content", () => {
       },
     )
     fixture.startIndexing()
-    await rebuilt.pdfPass
+    await update.pdfPass
 
     expect(fixture.extractForIndex).toHaveBeenCalledExactlyOnceWith(
       { path: "Healthy.PDF", firstPage: 1 },
@@ -4667,7 +4667,7 @@ describe("updateFromVault deferred PDF content", () => {
   })
 
   it("keeps a failed PDF publication filename-only without its vectors and indexes the remaining PDFs", async () => {
-    const fixture = await createPdfRebuildFixture()
+    const fixture = await createPdfUpdateFixture()
     await writeFile(join(fixture.vaultPath, "Survivor.PDF"), "healthy disk bytes")
     fixture.database.exec(`
       CREATE TRIGGER reject_pdf_publication BEFORE INSERT ON file_content
@@ -4682,12 +4682,12 @@ describe("updateFromVault deferred PDF content", () => {
       status: "extracted",
       result: { text: "New newcobalt", totalPages: 1 },
     })
-    const rebuilt = await fixture.rebuild()
-    await rebuilt.embedding
+    const update = await fixture.runUpdate()
+    await update.embedding
     expect(fixture.targetChunks()).toEqual([{ chunk_text: "Report\n\nOld oldquartz" }])
 
     fixture.startIndexing()
-    await rebuilt.pdfPass
+    await update.pdfPass
 
     expect(warnSpy).toHaveBeenCalledExactlyOnceWith("PDF content pass could not publish file", {
       path: fixture.path,
@@ -4727,7 +4727,7 @@ describe("updateFromVault deferred PDF content", () => {
   })
 
   it("answers from a PDF's kept vectors while its text is pending, then re-embeds its changed chunk", async () => {
-    const fixture = await createPdfRebuildFixture()
+    const fixture = await createPdfUpdateFixture()
     const extraction = Promise.withResolvers<PdfTextResult>()
     const extractionStarted = Promise.withResolvers<undefined>()
     const embedding = Promise.withResolvers<Float32Array>()
@@ -4742,8 +4742,8 @@ describe("updateFromVault deferred PDF content", () => {
       extractionStarted.resolve(undefined)
       return { status: "extracted", result: await extraction.promise }
     })
-    const rebuilt = await fixture.rebuild()
-    await rebuilt.embedding
+    const update = await fixture.runUpdate()
+    await update.embedding
     expect(fixture.extractForIndex).not.toHaveBeenCalled()
     expect(fixture.fileRows()).toEqual([
       { path: "Report.PDF", content: "", bytes: 18 },
@@ -4766,7 +4766,7 @@ describe("updateFromVault deferred PDF content", () => {
     fixture.embedder.embedPassage.mockClear()
     const completed = vi.fn()
     fixture.startIndexing()
-    const pass = rebuilt.pdfPass
+    const pass = update.pdfPass
     pendingPasses.push(pass)
     const observeCompletion = async (): Promise<void> => {
       await pass
@@ -4814,13 +4814,13 @@ describe("updateFromVault deferred PDF content", () => {
   ])(
     "keeps current filename metadata for a PDF $label the input byte limit, with vectors only when extracted",
     async ({ maxFileBytes, extracted }) => {
-      const fixture = await createPdfRebuildFixture()
+      const fixture = await createPdfUpdateFixture()
       fixture.extractForIndex.mockResolvedValue({
         status: "extracted",
         result: { text: "New newcobalt", totalPages: 1 },
       })
-      const rebuilt = await fixture.rebuild(maxFileBytes)
-      await rebuilt.embedding
+      const update = await fixture.runUpdate(maxFileBytes)
+      await update.embedding
       expect(fixture.extractForIndex).not.toHaveBeenCalled()
       // Over the cap, the PDF will never get text, so the start drops its vectors at once
       expect(fixture.targetChunks()).toEqual(
@@ -4828,7 +4828,7 @@ describe("updateFromVault deferred PDF content", () => {
       )
       expect(fixture.keywordPaths("oldquartz")).toEqual([])
       fixture.startIndexing()
-      await rebuilt.pdfPass
+      await update.pdfPass
       expect(fixture.extractForIndex).toHaveBeenCalledTimes(extracted ? 1 : 0)
       expect(fixture.fileRows()).toEqual([
         { path: fixture.path, content: extracted ? "New newcobalt" : "", bytes: 18 },
@@ -4845,14 +4845,14 @@ describe("updateFromVault deferred PDF content", () => {
   )
 
   it("keeps a startup PDF whose extraction was cancelled filename-only with its vectors, without warning", async () => {
-    const fixture = await createPdfRebuildFixture()
+    const fixture = await createPdfUpdateFixture()
     const warnSpy = vi.spyOn(logger, "warn")
     onTestFinished(() => warnSpy.mockRestore())
     fixture.extractForIndex.mockResolvedValue({ status: "cancelled" })
-    const rebuilt = await fixture.rebuild()
-    await rebuilt.embedding
+    const update = await fixture.runUpdate()
+    await update.embedding
     fixture.startIndexing()
-    await rebuilt.pdfPass
+    await update.pdfPass
 
     expect(fixture.extractForIndex).toHaveBeenCalledExactlyOnceWith(
       { path: fixture.path, firstPage: 1 },
@@ -4870,7 +4870,7 @@ describe("updateFromVault deferred PDF content", () => {
   })
 
   it("keeps a PDF's vectors while extraction is pending and removes them when it fails its resource budget", async () => {
-    const fixture = await createPdfRebuildFixture()
+    const fixture = await createPdfUpdateFixture()
     const warnSpy = vi.spyOn(logger, "warn")
     onTestFinished(() => warnSpy.mockRestore())
     const failure = Object.assign(new Error("controlled extraction budget"), {
@@ -4887,12 +4887,12 @@ describe("updateFromVault deferred PDF content", () => {
       started.resolve(undefined)
       return { status: "extracted", result: await extraction.promise }
     })
-    const rebuilt = await fixture.rebuild()
-    await rebuilt.embedding
+    const update = await fixture.runUpdate()
+    await update.embedding
     expect(fixture.keywordPaths("oldquartz")).toEqual([])
     expect(fixture.targetChunks()).toEqual([{ chunk_text: "Report\n\nOld oldquartz" }])
     fixture.startIndexing()
-    const pass = rebuilt.pdfPass
+    const pass = update.pdfPass
     pendingPasses.push(pass)
     await started.promise
     expect(fixture.keywordPaths("Report")).toEqual([{ path: fixture.path }])
@@ -4922,13 +4922,13 @@ describe("updateFromVault deferred PDF content", () => {
   it.each([{ outcome: "newer edit" }, { outcome: "unlink" }])(
     "discards a scheduled PDF extraction after a $outcome while it waited for the extractor",
     async ({ outcome }) => {
-      const fixture = await createPdfRebuildFixture()
+      const fixture = await createPdfUpdateFixture()
       fixture.extractForIndex.mockResolvedValue({
         status: "extracted",
         result: { text: "Stale delayedamber", totalPages: 1 },
       })
-      const rebuilt = await fixture.rebuild()
-      await rebuilt.embedding
+      const update = await fixture.runUpdate()
+      await update.embedding
       fixture.search.removeFileContent({ filePath: fixture.path }, logger)
       if (outcome === "newer edit") {
         const sourceVersion = fixture.search.upsertFileContent(
@@ -4945,7 +4945,7 @@ describe("updateFromVault deferred PDF content", () => {
         fixture.search.removeNonMdFile(fixture.path)
       }
       fixture.startIndexing()
-      await rebuilt.pdfPass
+      await update.pdfPass
 
       // The request was queued at the start, so the extractor serves it; the pass then drops
       // its result because the name-only row it was scheduled for is gone.
@@ -4970,7 +4970,7 @@ describe("updateFromVault deferred PDF content", () => {
   it.each([{ outcome: "newer edit" }, { outcome: "unlink" }])(
     "rejects delayed PDF publication after a $outcome",
     async ({ outcome }) => {
-      const fixture = await createPdfRebuildFixture()
+      const fixture = await createPdfUpdateFixture()
       const extraction = Promise.withResolvers<PdfTextResult>()
       const started = Promise.withResolvers<undefined>()
       const pendingPasses: Promise<unknown>[] = []
@@ -4982,10 +4982,10 @@ describe("updateFromVault deferred PDF content", () => {
         started.resolve(undefined)
         return { status: "extracted", result: await extraction.promise }
       })
-      const rebuilt = await fixture.rebuild()
-      await rebuilt.embedding
+      const update = await fixture.runUpdate()
+      await update.embedding
       fixture.startIndexing()
-      const pass = rebuilt.pdfPass
+      const pass = update.pdfPass
       pendingPasses.push(pass)
       await started.promise
       fixture.search.removeFileContent({ filePath: fixture.path }, logger)
@@ -5021,7 +5021,7 @@ describe("updateFromVault deferred PDF content", () => {
   )
 
   it("keeps a newer watcher write's vectors when extraction of the start's version fails", async () => {
-    const fixture = await createPdfRebuildFixture()
+    const fixture = await createPdfUpdateFixture()
     const warnSpy = vi.spyOn(logger, "warn")
     onTestFinished(() => warnSpy.mockRestore())
     const extraction = Promise.withResolvers<PdfTextResult>()
@@ -5035,10 +5035,10 @@ describe("updateFromVault deferred PDF content", () => {
       started.resolve(undefined)
       return { status: "extracted", result: await extraction.promise }
     })
-    const rebuilt = await fixture.rebuild()
-    await rebuilt.embedding
+    const update = await fixture.runUpdate()
+    await update.embedding
     fixture.startIndexing()
-    const pass = rebuilt.pdfPass
+    const pass = update.pdfPass
     pendingPasses.push(pass)
     await started.promise
     fixture.search.removeFileContent({ filePath: fixture.path }, logger)
@@ -5073,7 +5073,7 @@ describe("updateFromVault deferred PDF content", () => {
   })
 
   it("logs a PDF whose old chunks and vectors cannot be removed and finishes the other PDFs", async () => {
-    const fixture = await createPdfRebuildFixture()
+    const fixture = await createPdfUpdateFixture()
     await writeFile(join(fixture.vaultPath, "Healthy.PDF"), "healthy disk bytes")
     fixture.database.exec(`
       CREATE TRIGGER reject_report_chunk_delete BEFORE DELETE ON file_content_chunks
@@ -5088,10 +5088,10 @@ describe("updateFromVault deferred PDF content", () => {
       if (path === fixture.path) throw new Error("controlled extraction failure")
       return { status: "extracted", result: { text: "Second healthyamber", totalPages: 1 } }
     })
-    const rebuilt = await fixture.rebuild()
-    await rebuilt.embedding
+    const update = await fixture.runUpdate()
+    await update.embedding
     fixture.startIndexing()
-    await rebuilt.pdfPass
+    await update.pdfPass
 
     expect(warnSpy).toHaveBeenCalledTimes(2)
     expect(warnSpy).toHaveBeenCalledWith("PDF content pass could not index file", {
@@ -5126,7 +5126,7 @@ describe("updateFromVault deferred PDF content", () => {
   it.each([{ outcome: "newer edit" }, { outcome: "unlink" }])(
     "rejects a delayed PDF embedding after a $outcome",
     async ({ outcome }) => {
-      const fixture = await createPdfRebuildFixture()
+      const fixture = await createPdfUpdateFixture()
       const model = Promise.withResolvers<Float32Array>()
       const started = Promise.withResolvers<undefined>()
       const pendingPasses: Promise<unknown>[] = []
@@ -5138,14 +5138,14 @@ describe("updateFromVault deferred PDF content", () => {
         status: "extracted",
         result: { text: "Intermediate delayedamber", totalPages: 1 },
       })
-      const rebuilt = await fixture.rebuild()
-      await rebuilt.embedding
+      const update = await fixture.runUpdate()
+      await update.embedding
       fixture.embedder.embedPassage.mockImplementationOnce(async () => {
         started.resolve(undefined)
         return model.promise
       })
       fixture.startIndexing()
-      const pass = rebuilt.pdfPass
+      const pass = update.pdfPass
       pendingPasses.push(pass)
       await started.promise
       expect(fixture.keywordPaths("delayedamber")).toEqual([{ path: fixture.path }])
@@ -5203,7 +5203,7 @@ describe("a long PDF's later pages", () => {
     onTestFinished(() => {
       database.close()
     })
-    const rebuild = (pdfExtractor: PdfExtractor) => {
+    const runUpdate = (pdfExtractor: PdfExtractor) => {
       return search.updateFromVault(
         {
           vaultPath,
@@ -5223,7 +5223,7 @@ describe("a long PDF's later pages", () => {
         .all()
         .map((deepPart) => deepPart.content)
     }
-    return { vaultPath, databasePath, search, database, rebuild, searchRows, deepTexts }
+    return { vaultPath, databasePath, search, database, runUpdate, searchRows, deepTexts }
   }
 
   it(
@@ -5237,8 +5237,8 @@ describe("a long PDF's later pages", () => {
       })
       await writeFile(join(fixture.vaultPath, "Manual.pdf"), buildLongTextPdf(lastLines))
 
-      const rebuilt = await fixture.rebuild(createTestPdfExtractor(fixture.vaultPath))
-      await rebuilt.pdfPass
+      const update = await fixture.runUpdate(createTestPdfExtractor(fixture.vaultPath))
+      await update.pdfPass
 
       const [searchRow] = fixture.database
         .prepare<[], { content: string }>("SELECT content FROM file_content")
@@ -5279,12 +5279,12 @@ describe("a long PDF's later pages", () => {
     })
     const pdfExtractor = { ...unusedPdfExtractor, extractForIndex }
 
-    const firstRebuild = await fixture.rebuild(pdfExtractor)
-    await firstRebuild.pdfPass
+    const firstUpdate = await fixture.runUpdate(pdfExtractor)
+    await firstUpdate.pdfPass
     expect(embedder.embedPassage).toHaveBeenCalledExactlyOnceWith("Manual\n\nfirst pages")
     embedder.embedPassage.mockClear()
-    const secondRebuild = await fixture.rebuild(pdfExtractor)
-    await secondRebuild.pdfPass
+    const secondUpdate = await fixture.runUpdate(pdfExtractor)
+    await secondUpdate.pdfPass
 
     expect(extractForIndex.mock.calls.map(([{ firstPage }]) => firstPage)).toEqual([1, 20, 1, 20])
     expect(fixture.deepTexts()).toEqual(["later pages"])
@@ -5303,7 +5303,7 @@ describe("a long PDF's later pages", () => {
       return fixture.database.prepare("SELECT COUNT(*) AS count FROM file_content_vectors").get()
     }
 
-    const rebuilt = await fixture.rebuild({
+    const update = await fixture.runUpdate({
       ...unusedPdfExtractor,
       extractForIndex: async ({ firstPage }) => ({
         status: "extracted",
@@ -5317,7 +5317,7 @@ describe("a long PDF's later pages", () => {
     expect(storedVectors()).toEqual({ count: 0 })
 
     embeddingFinished.resolve(EMBEDDING_VECTOR)
-    await rebuilt.pdfPass
+    await update.pdfPass
     expect(storedVectors()).toEqual({ count: 1 })
   })
 
@@ -5335,7 +5335,7 @@ describe("a long PDF's later pages", () => {
       laterRead.resolve(undefined)
     })
 
-    const rebuilt = await fixture.rebuild({
+    const update = await fixture.runUpdate({
       ...unusedPdfExtractor,
       extractForIndex: async ({ firstPage }) => {
         if (firstPage === 1) {
@@ -5356,7 +5356,7 @@ describe("a long PDF's later pages", () => {
     expect(deepTextsAtCompletion).toEqual([])
 
     laterRead.resolve(undefined)
-    await rebuilt.pdfPass
+    await update.pdfPass
     expect(deepTextsAtCompletion).toEqual([["later pages"]])
   })
 
@@ -5369,8 +5369,8 @@ describe("a long PDF's later pages", () => {
       return { status: "extracted", result: { text: firstRead, totalPages: 60, nextPage: 2 } }
     })
 
-    const rebuilt = await fixture.rebuild({ ...unusedPdfExtractor, extractForIndex })
-    await rebuilt.pdfPass
+    const update = await fixture.runUpdate({ ...unusedPdfExtractor, extractForIndex })
+    await update.pdfPass
 
     expect(extractForIndex).toHaveBeenCalledExactlyOnceWith(
       { path: "Huge page.pdf", firstPage: 1 },
@@ -5459,7 +5459,7 @@ describe("a long PDF's later pages", () => {
       await writeFile(join(fixture.vaultPath, fileName), "controlled PDF bytes")
     }
     const requests: string[] = []
-    const rebuilt = await fixture.rebuild({
+    const update = await fixture.runUpdate({
       ...unusedPdfExtractor,
       extractForIndex: async ({ path, firstPage }) => {
         const publishedPaths = fixture.database
@@ -5473,7 +5473,7 @@ describe("a long PDF's later pages", () => {
         }
       },
     })
-    await rebuilt.pdfPass
+    await update.pdfPass
 
     expect(requests).toEqual([
       "a.pdf from 1, 0 published",
@@ -5498,7 +5498,7 @@ describe("a long PDF's later pages", () => {
       await writeFile(join(fixture.vaultPath, fileName), "controlled PDF bytes")
     }
     const requests: string[] = []
-    const rebuilt = await fixture.rebuild({
+    const update = await fixture.runUpdate({
       ...unusedPdfExtractor,
       extractForIndex: async ({ path, firstPage }) => {
         requests.push(`${path} from ${firstPage}`)
@@ -5518,7 +5518,7 @@ describe("a long PDF's later pages", () => {
         }
       },
     })
-    await rebuilt.pdfPass
+    await update.pdfPass
 
     expect(requests).toEqual(["a.pdf from 1", "b.pdf from 1", "b.pdf from 20"])
     expect(fixture.searchRows()).toEqual([
@@ -5574,7 +5574,7 @@ describe("a long PDF's later pages", () => {
 
 describe("updateFromVault PDF embedding completion", () => {
   it("indexes later PDFs after an embedding failure and rejects pass completion", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "pdf-rebuild-embedding-error-"))
+    const directory = await mkdtemp(join(tmpdir(), "pdf-update-embedding-error-"))
     onTestFinished(() => rm(directory, { recursive: true, force: true }))
     await writeFile(join(directory, "report.pdf"), "controlled bytes")
     await writeFile(join(directory, "survivor.pdf"), "other controlled bytes")
@@ -5612,7 +5612,7 @@ describe("updateFromVault PDF embedding completion", () => {
       close: async () => {},
       startIndexing: () => {},
     }
-    const rebuilt = await search.updateFromVault(
+    const update = await search.updateFromVault(
       {
         vaultPath: directory,
         bodyTagParser: inProcessBodyTagParser,
@@ -5621,9 +5621,9 @@ describe("updateFromVault PDF embedding completion", () => {
       },
       logger,
     )
-    await rebuilt.embedding
+    await update.embedding
 
-    await expect(rebuilt.pdfPass).rejects.toThrow(
+    await expect(update.pdfPass).rejects.toThrow(
       new AggregateError(
         [new Error("controlled PDF embedding failure")],
         "PDF embedding pass failed",
@@ -5646,7 +5646,7 @@ describe("updateFromVault PDF embedding completion", () => {
   })
 
   it("logs the pass's failure before any caller awaits it and still rejects its promise", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "pdf-rebuild-unawaited-error-"))
+    const directory = await mkdtemp(join(tmpdir(), "pdf-update-unawaited-error-"))
     onTestFinished(() => rm(directory, { recursive: true, force: true }))
     await writeFile(join(directory, "report.pdf"), "controlled bytes")
     const embeddingError = new Error("controlled PDF embedding failure")
@@ -5677,27 +5677,27 @@ describe("updateFromVault PDF embedding completion", () => {
       close: async () => {},
       startIndexing: () => {},
     }
-    const rebuildLogger = { ...logger, error: vi.fn() }
-    const rebuilt = await search.updateFromVault(
+    const updateLogger = { ...logger, error: vi.fn() }
+    const update = await search.updateFromVault(
       {
         vaultPath: directory,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor,
         maxFileBytes: 1000,
       },
-      rebuildLogger,
+      updateLogger,
     )
-    await rebuilt.embedding
+    await update.embedding
 
-    const pass = rebuilt.pdfPass
+    const pass = update.pdfPass
     await vi.waitFor(() => {
-      expect(rebuildLogger.error).toHaveBeenCalledWith("PDF content pass failed", {
+      expect(updateLogger.error).toHaveBeenCalledWith("PDF content pass failed", {
         error: "[AggregateError]: PDF embedding pass failed",
       })
     })
 
-    expect(rebuildLogger.error).toHaveBeenCalledTimes(2)
-    expect(rebuildLogger.error).toHaveBeenNthCalledWith(1, "PDF embedding failed", {
+    expect(updateLogger.error).toHaveBeenCalledTimes(2)
+    expect(updateLogger.error).toHaveBeenNthCalledWith(1, "PDF embedding failed", {
       path: "report.pdf",
       error: "[Error]: controlled PDF embedding failure",
     })
@@ -5716,16 +5716,16 @@ describe("updateFromVault bounded I/O", () => {
   ] as const)(
     "bounds the $operation pass to 16 operations and indexes its seventeenth item",
     async ({ operation, extension, table, decoyName }) => {
-      const directory = await mkdtemp(join(tmpdir(), "rebuild-bound-"))
+      const directory = await mkdtemp(join(tmpdir(), "update-bound-"))
       const vaultPath = join(directory, "vault")
       const releaseGate = Promise.withResolvers<undefined>()
       const boundReached = Promise.withResolvers<undefined>()
-      const pendingRebuilds: Promise<unknown>[] = []
+      const pendingUpdates: Promise<unknown>[] = []
       const restoreOperations: Array<() => void> = []
       const openDatabases: Database.Database[] = []
       onTestFinished(async () => {
         releaseGate.resolve(undefined)
-        await Promise.allSettled(pendingRebuilds)
+        await Promise.allSettled(pendingUpdates)
         restoreOperations.forEach((restore) => restore())
         openDatabases.forEach((database) => database.close())
         await rm(directory, { recursive: true, force: true })
@@ -5807,7 +5807,7 @@ describe("updateFromVault bounded I/O", () => {
       const search = createSearchIndex(dbPath, undefined, undefined, { fileToolsEnabled: true })
       const database = new Database(dbPath, { readonly: true })
       openDatabases.push(database)
-      const rebuilding = search.updateFromVault(
+      const pendingUpdate = search.updateFromVault(
         {
           vaultPath,
           bodyTagParser: inProcessBodyTagParser,
@@ -5816,7 +5816,7 @@ describe("updateFromVault bounded I/O", () => {
         },
         logger,
       )
-      pendingRebuilds.push(rebuilding)
+      pendingUpdates.push(pendingUpdate)
       await boundReached.promise
       await setImmediateAsync()
 
@@ -5824,9 +5824,9 @@ describe("updateFromVault bounded I/O", () => {
       expect(startedPaths.size).toBe(16)
       expect(database.prepare(`SELECT path FROM ${table}`).all()).toEqual([])
       releaseGate.resolve(undefined)
-      const rebuilt = await rebuilding
-      await rebuilt.embedding
-      await rebuilt.pdfPass
+      const update = await pendingUpdate
+      await update.embedding
+      await update.pdfPass
 
       expect(Math.max(...activeCounts)).toBe(16)
       expect(activePaths.size).toBe(0)
@@ -5848,16 +5848,16 @@ describe("updateFromVault bounded I/O", () => {
   )
 
   it("defers PDF extraction until started, then indexes five PDFs one at a time", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "rebuild-pdf-bound-"))
+    const directory = await mkdtemp(join(tmpdir(), "update-pdf-bound-"))
     const vaultPath = join(directory, "vault")
     const releaseGate = Promise.withResolvers<undefined>()
     const boundReached = Promise.withResolvers<undefined>()
-    const pendingRebuilds: Promise<unknown>[] = []
+    const pendingUpdates: Promise<unknown>[] = []
     const restoreOperations: Array<() => void> = []
     const openDatabases: Database.Database[] = []
     onTestFinished(async () => {
       releaseGate.resolve(undefined)
-      await Promise.allSettled(pendingRebuilds)
+      await Promise.allSettled(pendingUpdates)
       restoreOperations.forEach((restore) => restore())
       openDatabases.forEach((database) => database.close())
       await rm(directory, { recursive: true, force: true })
@@ -5890,7 +5890,7 @@ describe("updateFromVault bounded I/O", () => {
     const database = new Database(dbPath, { readonly: true })
     openDatabases.push(database)
     const pdfExtractor = createHeldPdfExtractor(vaultPath)
-    const rebuilding = search.updateFromVault(
+    const pendingUpdate = search.updateFromVault(
       {
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
@@ -5899,12 +5899,12 @@ describe("updateFromVault bounded I/O", () => {
       },
       logger,
     )
-    pendingRebuilds.push(rebuilding)
-    const rebuilt = await rebuilding
+    pendingUpdates.push(pendingUpdate)
+    const update = await pendingUpdate
     expect(extractSpy).not.toHaveBeenCalled()
     pdfExtractor.startIndexing()
-    const { pdfPass } = rebuilt
-    pendingRebuilds.push(pdfPass)
+    const { pdfPass } = update
+    pendingUpdates.push(pdfPass)
     await boundReached.promise
     await setImmediateAsync()
 
@@ -5912,8 +5912,8 @@ describe("updateFromVault bounded I/O", () => {
     expect(startedMarkers.size).toBe(1)
     releaseGate.resolve(undefined)
     await pdfPass
-    await rebuilt.embedding
-    await rebuilt.pdfPass
+    await update.embedding
+    await update.pdfPass
 
     expect(Math.max(...activeCounts)).toBe(1)
     expect(activeMarkers.size).toBe(0)
@@ -5940,8 +5940,8 @@ describe("updateFromVault bounded I/O", () => {
 })
 
 describe("updateFromVault filesystem failures", () => {
-  const createRebuildVault = async () => {
-    const vaultPath = await mkdtemp(join(tmpdir(), "rebuild-error-"))
+  const createVaultToIndex = async () => {
+    const vaultPath = await mkdtemp(join(tmpdir(), "update-error-"))
     onTestFinished(() => rm(vaultPath, { recursive: true, force: true }))
     const search = createSearchIndex(":memory:", undefined, undefined, { fileToolsEnabled: true })
     await writeFile(join(vaultPath, "healthy.md"), "healthyamber")
@@ -5949,7 +5949,7 @@ describe("updateFromVault filesystem failures", () => {
   }
 
   it.each(["EACCES", "EIO"])("skips a non-markdown %s stat failure and recovers", async (code) => {
-    const { vaultPath, search } = await createRebuildVault()
+    const { vaultPath, search } = await createVaultToIndex()
     const filePath = join(vaultPath, "image.png")
     await writeFile(filePath, "image data")
     const actualFs =
@@ -5965,7 +5965,7 @@ describe("updateFromVault filesystem failures", () => {
       statSpy.mockRestore()
       warnSpy.mockRestore()
     })
-    const rebuilt = await search.updateFromVault(
+    const update = await search.updateFromVault(
       {
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
@@ -5974,10 +5974,10 @@ describe("updateFromVault filesystem failures", () => {
       },
       logger,
     )
-    await rebuilt.embedding
-    await rebuilt.pdfPass
+    await update.embedding
+    await update.pdfPass
 
-    expect(rebuilt.count).toBe(1)
+    expect(update.count).toBe(1)
     expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped a file that could not be statted", {
       path: "image.png",
       error: "[Error]: controlled stat failure",
@@ -6033,7 +6033,7 @@ describe("updateFromVault filesystem failures", () => {
   })
 
   it("rejects when the vault folder is missing, instead of finishing with an empty index", async () => {
-    const { vaultPath, search } = await createRebuildVault()
+    const { vaultPath, search } = await createVaultToIndex()
     const missingVaultPath = join(vaultPath, "missing-vault")
 
     await expect(
@@ -6050,7 +6050,7 @@ describe("updateFromVault filesystem failures", () => {
   })
 
   it("warns and skips an unreadable text file while indexing healthy files", async () => {
-    const { vaultPath, search } = await createRebuildVault()
+    const { vaultPath, search } = await createVaultToIndex()
     const filePath = join(vaultPath, "broken.txt")
     await writeFile(filePath, "brokenquartz")
     const actualFsUtils =
@@ -6064,7 +6064,7 @@ describe("updateFromVault filesystem failures", () => {
       prefixReadSpy.mockRestore()
       warnSpy.mockRestore()
     })
-    const rebuilt = await search.updateFromVault(
+    const update = await search.updateFromVault(
       {
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
@@ -6073,10 +6073,10 @@ describe("updateFromVault filesystem failures", () => {
       },
       logger,
     )
-    await rebuilt.embedding
-    await rebuilt.pdfPass
+    await update.embedding
+    await update.pdfPass
 
-    expect(rebuilt.count).toBe(1)
+    expect(update.count).toBe(1)
     expect(prefixReadSpy).toHaveBeenCalledWith({ path: filePath, maxBytes: 102_400 })
     expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped unreadable file", {
       path: "broken.txt",
@@ -6105,7 +6105,7 @@ describe("updateFromVault filesystem failures", () => {
   ])(
     "warns and skips an unreadable $sourceKind while indexing healthy files",
     async ({ fileName, warning }) => {
-      const { vaultPath, search } = await createRebuildVault()
+      const { vaultPath, search } = await createVaultToIndex()
       const filePath = join(vaultPath, fileName)
       await writeFile(filePath, "brokenquartz")
       const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
@@ -6118,7 +6118,7 @@ describe("updateFromVault filesystem failures", () => {
         readSpy.mockRestore()
         warnSpy.mockRestore()
       })
-      const rebuilt = await search.updateFromVault(
+      const update = await search.updateFromVault(
         {
           vaultPath,
           bodyTagParser: inProcessBodyTagParser,
@@ -6127,10 +6127,10 @@ describe("updateFromVault filesystem failures", () => {
         },
         logger,
       )
-      await rebuilt.embedding
-      await rebuilt.pdfPass
+      await update.embedding
+      await update.pdfPass
 
-      expect(rebuilt.count).toBe(1)
+      expect(update.count).toBe(1)
       // A note is read as UTF-8 text; a canvas and a PDF are read as bytes
       expect(readSpy).toHaveBeenCalledWith(filePath, ...(fileName.endsWith(".md") ? ["utf8"] : []))
       expect(warnSpy).toHaveBeenCalledExactlyOnceWith(warning, {
@@ -6150,7 +6150,7 @@ describe("updateFromVault filesystem failures", () => {
     { label: "HTML page", fileName: "broken.html" },
     { label: "script", fileName: "broken.py" },
   ])("warns and skips an unreadable $label while indexing healthy files", async ({ fileName }) => {
-    const { vaultPath, search } = await createRebuildVault()
+    const { vaultPath, search } = await createVaultToIndex()
     const filePath = join(vaultPath, fileName)
     await writeFile(filePath, "brokenquartz")
     const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
@@ -6163,7 +6163,7 @@ describe("updateFromVault filesystem failures", () => {
       readSpy.mockRestore()
       warnSpy.mockRestore()
     })
-    const rebuilt = await search.updateFromVault(
+    const update = await search.updateFromVault(
       {
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
@@ -6172,10 +6172,10 @@ describe("updateFromVault filesystem failures", () => {
       },
       logger,
     )
-    await rebuilt.embedding
-    await rebuilt.pdfPass
+    await update.embedding
+    await update.pdfPass
 
-    expect(rebuilt.count).toBe(1)
+    expect(update.count).toBe(1)
     // Read as bytes, so the strict UTF-8 check sees them
     expect(readSpy).toHaveBeenCalledWith(filePath)
     expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped unreadable file", {
@@ -6191,7 +6191,7 @@ describe("updateFromVault filesystem failures", () => {
   })
 
   it("warns and skips a page whose text fails to decode, and indexes the other pages", async () => {
-    const { vaultPath, search } = await createRebuildVault()
+    const { vaultPath, search } = await createVaultToIndex()
     await writeFile(join(vaultPath, "huge.html"), "<p>brokenquartz</p>")
     await writeFile(join(vaultPath, "plain.html"), "<p>plainopal</p>")
     const actualDecoder = await vi.importActual<
@@ -6210,7 +6210,7 @@ describe("updateFromVault filesystem failures", () => {
       decodeSpy.mockRestore()
       warnSpy.mockRestore()
     })
-    const rebuilt = await search.updateFromVault(
+    const update = await search.updateFromVault(
       {
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
@@ -6219,8 +6219,8 @@ describe("updateFromVault filesystem failures", () => {
       },
       logger,
     )
-    await rebuilt.embedding
-    await rebuilt.pdfPass
+    await update.embedding
+    await update.pdfPass
 
     expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped unreadable file", {
       path: "huge.html",
@@ -6232,7 +6232,7 @@ describe("updateFromVault filesystem failures", () => {
   })
 
   it("contains a startup PDF extraction failure and indexes its next valid extraction", async () => {
-    const { vaultPath, search } = await createRebuildVault()
+    const { vaultPath, search } = await createVaultToIndex()
     await writeFile(join(vaultPath, "broken.pdf"), "controlled bytes")
     // A wrapped error, so the log must carry the cause as well as the wrapper
     const extractSpy = vi
@@ -6246,7 +6246,7 @@ describe("updateFromVault filesystem failures", () => {
       extractSpy.mockRestore()
       warnSpy.mockRestore()
     })
-    const rebuilt = await search.updateFromVault(
+    const update = await search.updateFromVault(
       {
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
@@ -6255,8 +6255,8 @@ describe("updateFromVault filesystem failures", () => {
       },
       logger,
     )
-    await rebuilt.embedding
-    await rebuilt.pdfPass
+    await update.embedding
+    await update.pdfPass
     expect(warnSpy).toHaveBeenCalledExactlyOnceWith("PDF content pass could not index file", {
       path: "broken.pdf",
       error: "[Error]: PDF reader could not start",
@@ -6470,7 +6470,7 @@ describe("updateFromVault", () => {
   })
 
   it("indexes nothing of a note whose links fail partway, and the other notes whole", async () => {
-    const dbDir = await mkdtemp(join(tmpdir(), "rebuild-partial-links-"))
+    const dbDir = await mkdtemp(join(tmpdir(), "update-partial-links-"))
     onTestFinished(() => rm(dbDir, { recursive: true, force: true }))
     const dbPath = join(dbDir, "index.db")
     const linkFailureIndex = createSearchIndex(dbPath)
@@ -6516,7 +6516,7 @@ describe("updateFromVault", () => {
 
   it("keeps the memory entries and vectors of a note that fails to index but is still on disk", async () => {
     const taskInsertPoison = installStatementPoison("INSERT INTO tasks")
-    const dbDir = await mkdtemp(join(tmpdir(), "rebuild-keep-failed-"))
+    const dbDir = await mkdtemp(join(tmpdir(), "update-keep-failed-"))
     onTestFinished(() => rm(dbDir, { recursive: true, force: true }))
     const dbPath = join(dbDir, "index.db")
     const embedder = {
@@ -8310,7 +8310,7 @@ describe("links table schema", () => {
     await writeFile(join(vaultPath, "B.md"), "# B\n")
 
     const reopened = createSearchIndex(dbPath)
-    const rebuilt = await reopened.updateFromVault(
+    const update = await reopened.updateFromVault(
       {
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
@@ -8319,7 +8319,7 @@ describe("links table schema", () => {
       },
       logger,
     )
-    await rebuilt.embedding
+    await update.embedding
 
     expect(readLinkRows()).toEqual([
       { source: "source.md", target: "B.md", link_text: "B", link_kind: "link", link_name: "b" },
@@ -8513,21 +8513,21 @@ describe("links after a file is added or removed", () => {
 
   /** Asserts the expected view on the incrementally updated index and on a
    *  fresh index built from a vault holding exactly `files`. */
-  const expectViewAsRebuilt = async (params: {
+  const expectViewOfFreshIndex = async (params: {
     search: SearchIndex
     files: readonly VaultFile[]
     source: string
     backlinksOf: readonly string[]
     expected: LinkView
   }): Promise<void> => {
-    const directory = await mkdtemp(join(tmpdir(), "link-repair-rebuild-"))
+    const directory = await mkdtemp(join(tmpdir(), "link-repair-update-"))
     onTestFinished(() => rm(directory, { recursive: true, force: true }))
     for (const file of params.files) {
       await mkdir(dirname(join(directory, file.path)), { recursive: true })
       await writeFile(join(directory, file.path), file.content)
     }
-    const rebuiltIndex = createSearchIndex(":memory:")
-    const rebuilt = await rebuiltIndex.updateFromVault(
+    const freshIndex = createSearchIndex(":memory:")
+    const update = await freshIndex.updateFromVault(
       {
         vaultPath: directory,
         bodyTagParser: inProcessBodyTagParser,
@@ -8536,10 +8536,10 @@ describe("links after a file is added or removed", () => {
       },
       logger,
     )
-    await rebuilt.embedding
+    await update.embedding
 
     expect(readLinkView(params.search, params)).toEqual(params.expected)
-    expect(readLinkView(rebuiltIndex, params)).toEqual(params.expected)
+    expect(readLinkView(freshIndex, params)).toEqual(params.expected)
   }
 
   const NOTE = "# Note\n"
@@ -8563,7 +8563,7 @@ describe("links after a file is added or removed", () => {
       saveLinkTestNote(search, "folder/B.md")
       search.removeNote("B.md")
 
-      await expectViewAsRebuilt({
+      await expectViewOfFreshIndex({
         search,
         files: [SOURCE_LINKING_B, { path: "folder/B.md", content: NOTE }],
         source: "source.md",
@@ -8579,7 +8579,7 @@ describe("links after a file is added or removed", () => {
       search.removeNote("B.md")
       saveLinkTestNote(search, "folder/B.md")
 
-      await expectViewAsRebuilt({
+      await expectViewOfFreshIndex({
         search,
         files: [SOURCE_LINKING_B, { path: "folder/B.md", content: NOTE }],
         source: "source.md",
@@ -8608,7 +8608,7 @@ describe("links after a file is added or removed", () => {
       saveLinkTestNote(search, "folder/ΟΔΟΣ.md")
       search.removeNote("ΟΔΟΣ.md")
 
-      await expectViewAsRebuilt({
+      await expectViewOfFreshIndex({
         search,
         files: FILES_AFTER_RENAME,
         source: "source.md",
@@ -8624,7 +8624,7 @@ describe("links after a file is added or removed", () => {
       search.removeNote("ΟΔΟΣ.md")
       saveLinkTestNote(search, "folder/ΟΔΟΣ.md")
 
-      await expectViewAsRebuilt({
+      await expectViewOfFreshIndex({
         search,
         files: FILES_AFTER_RENAME,
         source: "source.md",
@@ -8659,7 +8659,7 @@ describe("links after a file is added or removed", () => {
       saveLinkTestNote(search, "Projects/B.md")
       search.removeNote("B.md")
 
-      await expectViewAsRebuilt({
+      await expectViewOfFreshIndex({
         search,
         files: FILES_AFTER_RENAME,
         source: "source.md",
@@ -8681,7 +8681,7 @@ describe("links after a file is added or removed", () => {
       saveLinkTestNote(search, "Projects/B.md")
 
       expect(outgoingBetweenEvents).toEqual(["Zzzzzzzz-long/B.md"])
-      await expectViewAsRebuilt({
+      await expectViewOfFreshIndex({
         search,
         files: FILES_AFTER_RENAME,
         source: "source.md",
@@ -8706,7 +8706,7 @@ describe("links after a file is added or removed", () => {
       saveAttachment(search, "new/B.png")
       search.removeNonMdFile("old/B.png")
 
-      await expectViewAsRebuilt({
+      await expectViewOfFreshIndex({
         search,
         files: [SOURCE_EMBEDDING_B, { path: "new/B.png", content: "png" }],
         source: "source.md",
@@ -8722,7 +8722,7 @@ describe("links after a file is added or removed", () => {
       search.removeNonMdFile("old/B.png")
       saveAttachment(search, "new/B.png")
 
-      await expectViewAsRebuilt({
+      await expectViewOfFreshIndex({
         search,
         files: [SOURCE_EMBEDDING_B, { path: "new/B.png", content: "png" }],
         source: "source.md",
@@ -8741,7 +8741,7 @@ describe("links after a file is added or removed", () => {
     search.removeFileContent({ filePath: "boards/photo.png.canvas" }, logger)
     saveLinkTestCanvas(search, "archive/photo.png.canvas", [])
 
-    await expectViewAsRebuilt({
+    await expectViewOfFreshIndex({
       search,
       files: [source, { path: "archive/photo.png.canvas", content: linkTestCanvasJson([]) }],
       source: "source.md",
@@ -8765,7 +8765,7 @@ describe("links after a file is added or removed", () => {
       saveLinkTestNote(search, source.path, source.content)
       saveAttachment(search, attachment)
 
-      await expectViewAsRebuilt({
+      await expectViewOfFreshIndex({
         search,
         files: [source, { path: attachment, content: "png" }],
         source: "source.md",
@@ -8826,7 +8826,7 @@ describe("links after a file is added or removed", () => {
     }): Promise<void> => {
       const { search, source, target } = params
       const targetContent = target.endsWith(".canvas") ? linkTestCanvasJson([]) : "# Note\n"
-      await expectViewAsRebuilt({
+      await expectViewOfFreshIndex({
         search,
         files: [source, { path: target, content: targetContent }],
         source: source.path,
@@ -8872,7 +8872,7 @@ describe("links after a file is added or removed", () => {
     search.removeNote("B.md")
     saveLinkTestNote(search, "folder/B.md")
 
-    await expectViewAsRebuilt({
+    await expectViewOfFreshIndex({
       search,
       files: [source, { path: "folder/B.md", content: NOTE }],
       source: "sub/source.md",
@@ -8893,7 +8893,7 @@ describe("links after a file is added or removed", () => {
 
     search.removeNote("top/B.md")
     saveLinkTestNote(search, "folder/B.md")
-    await expectViewAsRebuilt({
+    await expectViewOfFreshIndex({
       search,
       files: [source, { path: "folder/B.md", content: NOTE }],
       source: "top/sub/source.md",
@@ -8910,7 +8910,7 @@ describe("links after a file is added or removed", () => {
 
     search.removeNote("folder/B.md")
     saveLinkTestNote(search, "top/B.md")
-    await expectViewAsRebuilt({
+    await expectViewOfFreshIndex({
       search,
       files: [source, { path: "top/B.md", content: NOTE }],
       source: "top/sub/source.md",
@@ -8930,7 +8930,7 @@ describe("links after a file is added or removed", () => {
     saveLinkTestNote(search, "Plan.pdf.md")
     saveAttachment(search, "Plan.pdf")
 
-    await expectViewAsRebuilt({
+    await expectViewOfFreshIndex({
       search,
       files: [
         { path: "board.canvas", content: linkTestCanvasJson(planCard) },
@@ -8957,7 +8957,7 @@ describe("links after a file is added or removed", () => {
     saveLinkTestNote(search, "Folder/Real.md")
 
     expect(outgoingBeforeAdd).toEqual([{ path: "real", exists: false }])
-    await expectViewAsRebuilt({
+    await expectViewOfFreshIndex({
       search,
       files: [source, { path: "Folder/Real.md", content: NOTE }],
       source: "source.md",
@@ -8981,7 +8981,7 @@ describe("links after a file is added or removed", () => {
     search.removeNote("B.md")
     saveLinkTestNote(search, "folder/B.md")
 
-    await expectViewAsRebuilt({
+    await expectViewOfFreshIndex({
       search,
       files: [
         { path: "board.canvas", content: linkTestCanvasJson(cards) },
@@ -9019,14 +9019,14 @@ describe("links after a file is added or removed", () => {
       { path: "x/B.md", content: NOTE },
     ]
     const orphans = ["sub/deep/lower.md", "sub/upper.md", "x/B.md"]
-    await expectViewAsRebuilt({
+    await expectViewOfFreshIndex({
       search,
       files,
       source: upperSource.path,
       backlinksOf: [],
       expected: { outgoing: [{ path: "B.md", exists: true }], backlinks: {}, orphans },
     })
-    await expectViewAsRebuilt({
+    await expectViewOfFreshIndex({
       search,
       files,
       source: deepSource.path,
@@ -9048,7 +9048,7 @@ describe("links after a file is added or removed", () => {
     // A new C.md re-resolves both links in one pass.
     saveLinkTestNote(search, "z/C.md")
 
-    await expectViewAsRebuilt({
+    await expectViewOfFreshIndex({
       search,
       files: [
         folderSource,
@@ -9074,7 +9074,7 @@ describe("links after a file is added or removed", () => {
     saveLinkTestCanvas(search, "board.canvas", planCard)
     saveLinkTestNote(search, "Projects/Plan.md", "# Plan edited\n")
 
-    await expectViewAsRebuilt({
+    await expectViewOfFreshIndex({
       search,
       files: [
         { path: "board.canvas", content: linkTestCanvasJson(planCard) },
@@ -9171,7 +9171,7 @@ describe("links after a file is added or removed", () => {
     saveLinkTestCanvas(search, "board.canvas", planCard)
     search.removeNonMdFile("Plan.pdf")
 
-    await expectViewAsRebuilt({
+    await expectViewOfFreshIndex({
       search,
       files: [
         { path: "board.canvas", content: linkTestCanvasJson(planCard) },
@@ -11016,8 +11016,8 @@ It has multiple sentences to verify chunking works correctly.
 
     it("embeds the content of the files a start read, in the background", async () => {
       const mockEmbedder = createMockEmbedder()
-      const vaultDir = await mkdtemp(join(tmpdir(), "embed-file-rebuild-"))
-      const dbDir = await mkdtemp(join(tmpdir(), "embed-file-rebuild-db-"))
+      const vaultDir = await mkdtemp(join(tmpdir(), "embed-file-update-"))
+      const dbDir = await mkdtemp(join(tmpdir(), "embed-file-update-db-"))
       onTestFinished(async () => {
         await rm(vaultDir, { recursive: true })
         await rm(dbDir, { recursive: true })
@@ -11079,7 +11079,7 @@ It has multiple sentences to verify chunking works correctly.
 
       await writeFile(join(vaultDir, "ephemeral.txt"), "Transient file body.")
 
-      const firstRebuild = await embeddingIndex.updateFromVault(
+      const firstUpdate = await embeddingIndex.updateFromVault(
         {
           vaultPath: vaultDir,
           bodyTagParser: inProcessBodyTagParser,
@@ -11088,8 +11088,8 @@ It has multiple sentences to verify chunking works correctly.
         },
         logger,
       )
-      await firstRebuild.embedding
-      await firstRebuild.pdfPass
+      await firstUpdate.embedding
+      await firstUpdate.pdfPass
 
       const inspectDb = new Database(dbPath, { readonly: true })
       sqliteVec.load(inspectDb)
@@ -11104,7 +11104,7 @@ It has multiple sentences to verify chunking works correctly.
       expect(selectChunkCountStmt.get("ephemeral.txt")?.count).toBe(1)
 
       await rm(join(vaultDir, "ephemeral.txt"))
-      const secondRebuild = await embeddingIndex.updateFromVault(
+      const secondUpdate = await embeddingIndex.updateFromVault(
         {
           vaultPath: vaultDir,
           bodyTagParser: inProcessBodyTagParser,
@@ -11113,8 +11113,8 @@ It has multiple sentences to verify chunking works correctly.
         },
         logger,
       )
-      await secondRebuild.embedding
-      await secondRebuild.pdfPass
+      await secondUpdate.embedding
+      await secondUpdate.pdfPass
 
       expect(selectChunkCountStmt.get("ephemeral.txt")?.count).toBe(0)
       const fileVectors = inspectDb
@@ -11132,7 +11132,7 @@ It has multiple sentences to verify chunking works correctly.
       })
       const dbPath = join(dbDir, "search.db")
       const embeddingIndex = createSearchIndex(dbPath, createMockEmbedder())
-      const rebuild = () => {
+      const runUpdate = () => {
         return embeddingIndex.updateFromVault(
           {
             vaultPath: vaultDir,
@@ -11144,8 +11144,8 @@ It has multiple sentences to verify chunking works correctly.
         )
       }
       await writeFile(join(vaultDir, "gone.md"), "A note deleted while the server was down.")
-      const firstRebuild = await rebuild()
-      await firstRebuild.embedding
+      const firstUpdate = await runUpdate()
+      await firstUpdate.embedding
 
       const database = new Database(dbPath)
       sqliteVec.load(database)
@@ -11173,7 +11173,7 @@ It has multiple sentences to verify chunking works correctly.
       await rm(join(vaultDir, "gone.md"))
 
       // A SqliteError also carries its stack, so only its code and message are matched
-      await expect(rebuild()).rejects.toMatchObject({
+      await expect(runUpdate()).rejects.toMatchObject({
         code: "SQLITE_CONSTRAINT_TRIGGER",
         message: "controlled note chunk delete failure",
       })
@@ -11183,8 +11183,8 @@ It has multiple sentences to verify chunking works correctly.
       expect(database.prepare("SELECT path FROM notes").all()).toEqual([{ path: "gone.md" }])
 
       database.exec("DROP TRIGGER reject_gone_chunk_delete")
-      const thirdStart = await rebuild()
-      await thirdStart.embedding
+      const thirdUpdate = await runUpdate()
+      await thirdUpdate.embedding
 
       expect(noteRowCounts()).toEqual({ chunks: 0, vectors: 0 })
       expect(database.prepare("SELECT path FROM notes").all()).toEqual([])
@@ -11682,7 +11682,7 @@ describe("canvas note catalog reuse", () => {
     for (const canvasName of canvasNames)
       await writeFile(join(directory, canvasName), canvasWithTarget("Target"))
     const search = createSearchIndex(":memory:", undefined, undefined, { fileToolsEnabled: true })
-    const rebuilt = await search.updateFromVault(
+    const update = await search.updateFromVault(
       {
         vaultPath: directory,
         bodyTagParser: inProcessBodyTagParser,
@@ -11691,9 +11691,9 @@ describe("canvas note catalog reuse", () => {
       },
       logger,
     )
-    await rebuilt.embedding
-    await rebuilt.pdfPass
-    expect(rebuilt.count).toBe(2)
+    await update.embedding
+    await update.pdfPass
+    expect(update.count).toBe(2)
     // The start resolves every link against the vault's listing
     expect(scans).not.toHaveBeenCalled()
     expect(search.getBacklinks({ path: "Target.md" }, logger).map((link) => link.path)).toEqual(
@@ -11721,11 +11721,11 @@ describe("canvas note catalog reuse", () => {
     )
     saveCanvas(search, "Existing")
     const failure = new Error("controlled late startup rollback")
-    const rebuildLogger = logger.child({ operation: "controlled-rebuild" })
-    vi.spyOn(rebuildLogger, "debug").mockImplementation((message) => {
+    const updateLogger = logger.child({ operation: "controlled-update" })
+    vi.spyOn(updateLogger, "debug").mockImplementation((message) => {
       if (message === "indexed file content") throw failure
     })
-    vi.spyOn(rebuildLogger, "warn").mockImplementation(() => {
+    vi.spyOn(updateLogger, "warn").mockImplementation(() => {
       throw failure
     })
     await expect(
@@ -11736,7 +11736,7 @@ describe("canvas note catalog reuse", () => {
           pdfExtractor: createInProcessPdfExtractor(directory),
           maxFileBytes: 10_000_000,
         },
-        rebuildLogger,
+        updateLogger,
       ),
     ).rejects.toThrow(failure)
     search.upsertNonMdFile("Target.canvas", 100)
@@ -11936,14 +11936,14 @@ describe("path lists links resolve against", () => {
 
   /** A vault holding source.md, which links to photo.png, and assets/photo.png. */
   const createPhotoVault = async (): Promise<string> => {
-    const directory = await mkdtemp(join(tmpdir(), "path-lists-rebuild-"))
+    const directory = await mkdtemp(join(tmpdir(), "path-lists-update-"))
     onTestFinished(() => rm(directory, { recursive: true, force: true }))
     await mkdir(join(directory, "assets"))
     await writeFile(join(directory, "source.md"), "![[photo.png]]")
     await writeFile(join(directory, "assets/photo.png"), "binary")
     return directory
   }
-  const rebuildParams = (vaultPath: string) => {
+  const updateParams = (vaultPath: string) => {
     return {
       vaultPath,
       bodyTagParser: inProcessBodyTagParser,
@@ -11959,9 +11959,9 @@ describe("path lists links resolve against", () => {
     saveNote(search, "source.md", "![[photo.png]]")
     expect(outgoingPaths(search, "source.md")).toEqual(["old/photo.png"])
 
-    const rebuilt = await search.updateFromVault(rebuildParams(vaultPath), logger)
-    await rebuilt.embedding
-    await rebuilt.pdfPass
+    const update = await search.updateFromVault(updateParams(vaultPath), logger)
+    await update.embedding
+    await update.pdfPass
 
     expect(outgoingPaths(search, "source.md")).toEqual(["assets/photo.png"])
   })
@@ -11972,15 +11972,15 @@ describe("path lists links resolve against", () => {
     // list, and its failure rolls the whole start back.
     await writeFile(join(vaultPath, "failed.canvas"), JSON.stringify({ nodes: [], edges: [] }))
     const search = createSearchIndex(":memory:", undefined, undefined, { fileToolsEnabled: true })
-    const rebuildLogger = logger.child({ operation: "controlled-rebuild" })
-    vi.spyOn(rebuildLogger, "debug").mockImplementation((message) => {
+    const updateLogger = logger.child({ operation: "controlled-update" })
+    vi.spyOn(updateLogger, "debug").mockImplementation((message) => {
       if (message === "indexed file content") throw new Error(INJECTED_FAILURE)
     })
-    vi.spyOn(rebuildLogger, "warn").mockImplementation(() => {
+    vi.spyOn(updateLogger, "warn").mockImplementation(() => {
       throw new Error(INJECTED_FAILURE)
     })
 
-    await expect(search.updateFromVault(rebuildParams(vaultPath), rebuildLogger)).rejects.toThrow(
+    await expect(search.updateFromVault(updateParams(vaultPath), updateLogger)).rejects.toThrow(
       new Error(INJECTED_FAILURE),
     )
     expect(indexedNotePaths(search)).toEqual([])
@@ -13134,7 +13134,7 @@ describe("canvas file content and links", () => {
       await writeFile(join(directory, "Plan.pdf"), "x".repeat(300))
       await writeFile(join(directory, "Boards/board.canvas"), PLAN_CANVAS)
       const search = createSearchIndex(":memory:")
-      const rebuilt = await search.updateFromVault(
+      const update = await search.updateFromVault(
         {
           vaultPath: directory,
           bodyTagParser: inProcessBodyTagParser,
@@ -13143,7 +13143,7 @@ describe("canvas file content and links", () => {
         },
         logger,
       )
-      await rebuilt.embedding
+      await update.embedding
 
       expect(
         search.getOutgoingLinks(
@@ -13181,7 +13181,7 @@ describe("canvas file content and links", () => {
       const search = createSearchIndex(":memory:", undefined, undefined, {
         fileToolsEnabled: true,
       })
-      const rebuilt = await search.updateFromVault(
+      const update = await search.updateFromVault(
         {
           vaultPath: directory,
           bodyTagParser: inProcessBodyTagParser,
@@ -13190,8 +13190,8 @@ describe("canvas file content and links", () => {
         },
         logger,
       )
-      await rebuilt.embedding
-      await rebuilt.pdfPass
+      await update.embedding
+      await update.pdfPass
 
       expect(
         search.getOutgoingLinks(
@@ -13591,12 +13591,12 @@ describe("files with an uppercase extension", { timeout: 15_000 }, () => {
     return vaultDir
   }
 
-  const rebuildMixedCaseIndex = async (): Promise<SearchIndex> => {
+  const indexMixedCaseVault = async (): Promise<SearchIndex> => {
     const vaultDir = await writeMixedCaseVault()
     const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
       fileToolsEnabled: true,
     })
-    const rebuilt = await fileIndex.updateFromVault(
+    const update = await fileIndex.updateFromVault(
       {
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
@@ -13605,12 +13605,12 @@ describe("files with an uppercase extension", { timeout: 15_000 }, () => {
       },
       logger,
     )
-    await rebuilt.pdfPass
+    await update.pdfPass
     return fileIndex
   }
 
   it("finds every file by its content after a start, reporting its extension lowercased", async () => {
-    const fileIndex = await rebuildMixedCaseIndex()
+    const fileIndex = await indexMixedCaseVault()
     const queries = ["crimson", "teal", "saffron", "umber", "amber", "violet", "indigo", "olive"]
 
     const searchFor = async (query: string) => {
@@ -13631,7 +13631,7 @@ describe("files with an uppercase extension", { timeout: 15_000 }, () => {
   })
 
   it("lists the file cards of a canvas with an uppercase extension as its outgoing links", async () => {
-    const fileIndex = await rebuildMixedCaseIndex()
+    const fileIndex = await indexMixedCaseVault()
 
     const outgoingLinks = fileIndex.getOutgoingLinks(
       { path: "files/Board.Canvas", dailyNotesFormat: DEFAULT_DAILY_NOTES_FORMAT },
@@ -13651,7 +13651,7 @@ describe("files with an uppercase extension", { timeout: 15_000 }, () => {
   })
 
   it("lists a canvas with an uppercase extension among a note's backlinks", async () => {
-    const fileIndex = await rebuildMixedCaseIndex()
+    const fileIndex = await indexMixedCaseVault()
 
     const backlinks = fileIndex.getBacklinks({ path: "Notes/Plan.md" }, logger)
 
@@ -13667,7 +13667,7 @@ describe("files with an uppercase extension", { timeout: 15_000 }, () => {
   })
 
   it("lists the notes linking to a canvas with an uppercase extension", async () => {
-    const fileIndex = await rebuildMixedCaseIndex()
+    const fileIndex = await indexMixedCaseVault()
 
     const backlinks = fileIndex.getBacklinks({ path: "files/Board.Canvas" }, logger)
 
@@ -13684,7 +13684,7 @@ describe("files with an uppercase extension", { timeout: 15_000 }, () => {
 describe("HTML pages", () => {
   /** Builds an index over a vault holding the given files, waiting for the
    *  embedding pass when an embedder is given. */
-  const rebuildVaultOf = async (
+  const indexVaultOf = async (
     files: ReadonlyArray<{ path: string; content: string | Buffer }>,
     embedder?: Parameters<typeof createSearchIndex>[1],
   ): Promise<{ fileIndex: SearchIndex; vaultDir: string }> => {
@@ -13697,7 +13697,7 @@ describe("HTML pages", () => {
     const fileIndex = createSearchIndex(":memory:", embedder, undefined, {
       fileToolsEnabled: true,
     })
-    const rebuilt = await fileIndex.updateFromVault(
+    const update = await fileIndex.updateFromVault(
       {
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
@@ -13706,8 +13706,8 @@ describe("HTML pages", () => {
       },
       logger,
     )
-    await rebuilt.embedding
-    await rebuilt.pdfPass
+    await update.embedding
+    await update.pdfPass
     return { fileIndex, vaultDir }
   }
 
@@ -13720,7 +13720,7 @@ describe("HTML pages", () => {
   }
 
   it("finds an .html or .htm page by its visible text, never by its script", async () => {
-    const { fileIndex } = await rebuildVaultOf([
+    const { fileIndex } = await indexVaultOf([
       { path: "runbook.html", content: "<p>visiblequartz</p><script>scriptquartz()</script>" },
       { path: "report.htm", content: "<p>visibleopal</p><script>scriptopal()</script>" },
     ])
@@ -13737,7 +13737,7 @@ describe("HTML pages", () => {
       embedPassages: vi.fn(async (texts: readonly string[]) => texts.map(() => vector)),
     }
 
-    await rebuildVaultOf(
+    await indexVaultOf(
       [{ path: "runbook.html", content: "<p>visiblequartz</p><script>scriptquartz()</script>" }],
       embedder,
     )
@@ -13750,7 +13750,7 @@ describe("HTML pages", () => {
     const styledWords = '<span style="color: red; font-weight: bold; padding: 2px">a</span>'.repeat(
       2_000,
     )
-    const { fileIndex } = await rebuildVaultOf([
+    const { fileIndex } = await indexVaultOf([
       { path: "styled.html", content: `<p>${styledWords}</p><p>closingamber</p>` },
     ])
 
@@ -13759,7 +13759,7 @@ describe("HTML pages", () => {
 
   it("finds a page over 16 MiB by its name without reading it", async () => {
     const filler = "<p>filler</p>".repeat(Math.ceil((16 * 1024 * 1024) / 13) + 1)
-    const { fileIndex, vaultDir } = await rebuildVaultOf([
+    const { fileIndex, vaultDir } = await indexVaultOf([
       { path: "giganticpage.html", content: `<p>buriedcobalt</p>${filler}` },
     ])
     const pagePath = join(vaultDir, "giganticpage.html")
@@ -13774,7 +13774,7 @@ describe("HTML pages", () => {
   })
 
   it("leaves out a page that is not UTF-8 or holds a NUL byte, and keeps the rest", async () => {
-    const { fileIndex } = await rebuildVaultOf([
+    const { fileIndex } = await indexVaultOf([
       {
         path: "latin1.html",
         // 0xE9 is "é" in Latin-1 and never a complete UTF-8 sequence
@@ -13816,7 +13816,7 @@ describe("SVG files", () => {
 
   /** Updates the index at the database path over the vault, waits for its background passes,
    *  and opens the database read-only. */
-  const rebuildSettledIndex = async (params: {
+  const updateSettledIndex = async (params: {
     vaultPath: string
     databasePath: string
     embedder?: Parameters<typeof createSearchIndex>[1]
@@ -13824,7 +13824,7 @@ describe("SVG files", () => {
     const fileIndex = createSearchIndex(params.databasePath, params.embedder, undefined, {
       fileToolsEnabled: true,
     })
-    const rebuilt = await fileIndex.updateFromVault(
+    const update = await fileIndex.updateFromVault(
       {
         vaultPath: params.vaultPath,
         bodyTagParser: inProcessBodyTagParser,
@@ -13833,9 +13833,9 @@ describe("SVG files", () => {
       },
       logger,
     )
-    await rebuilt.embedding
-    await rebuilt.pdfPass
-    await rebuilt.rereadStoredFiles()
+    await update.embedding
+    await update.pdfPass
+    await update.rereadStoredFiles()
 
     const database = new Database(params.databasePath, { readonly: true })
     sqliteVec.load(database)
@@ -13852,7 +13852,7 @@ describe("SVG files", () => {
         content: `<svg>${svgPathData(150 * 1024)}<text x="1" y="2">fusionlabel</text></svg>`,
       },
     ])
-    const { database } = await rebuildSettledIndex({
+    const { database } = await updateSettledIndex({
       ...vault,
       embedder: createSameVectorEmbedder(),
     })
@@ -13877,7 +13877,7 @@ describe("SVG files", () => {
           '<text x="48" y="72" font-family="Menlo">One search, four ranked lists</text></svg>',
       },
     ])
-    const { fileIndex } = await rebuildSettledIndex(vault)
+    const { fileIndex } = await updateSettledIndex(vault)
 
     const { results } = await fileIndex.hybridSearch({ query: "four ranked lists" }, logger)
 
@@ -13894,7 +13894,7 @@ describe("SVG files", () => {
     const vault = await createVaultWithFiles([
       { path: "labels.svg", content: `<svg>${fillerLabels}<text>deepamber</text></svg>` },
     ])
-    const { fileIndex, database } = await rebuildSettledIndex(vault)
+    const { fileIndex, database } = await updateSettledIndex(vault)
     const deepPartPathsMatching = database.prepare<[string], { path: string }>(
       "SELECT DISTINCT path FROM file_content_deep_fts WHERE file_content_deep_fts MATCH ?",
     )
@@ -13942,7 +13942,7 @@ describe("SVG files", () => {
       { file_path: "textless.svg", chunk_text: `textless\n\n${textlessSource}` },
     ])
 
-    const { database } = await rebuildSettledIndex({ ...vault, embedder })
+    const { database } = await updateSettledIndex({ ...vault, embedder })
 
     expect(
       database
@@ -13969,7 +13969,7 @@ describe("SVG files", () => {
         ]),
       },
     ])
-    const { database } = await rebuildSettledIndex(vault)
+    const { database } = await updateSettledIndex(vault)
 
     expect(fileKeywordPaths(database, "latinlabel")).toEqual(["latin1.svg"])
   })
@@ -13983,7 +13983,7 @@ describe("scripts", () => {
   ]
 
   /** Writes the files into a new vault and builds an index over it. */
-  const rebuildVaultOf = async (params: {
+  const indexVaultOf = async (params: {
     files: ReadonlyArray<{ path: string; content: string | Buffer }>
     embedder?: Parameters<typeof createSearchIndex>[1]
   }) => {
@@ -13999,7 +13999,7 @@ describe("scripts", () => {
     const fileIndex = createSearchIndex(databasePath, params.embedder, undefined, {
       fileToolsEnabled: true,
     })
-    const rebuilt = await fileIndex.updateFromVault(
+    const update = await fileIndex.updateFromVault(
       {
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
@@ -14008,8 +14008,8 @@ describe("scripts", () => {
       },
       logger,
     )
-    await rebuilt.embedding
-    await rebuilt.pdfPass
+    await update.embedding
+    await update.pdfPass
 
     const database = new Database(databasePath, { readonly: true })
     sqliteVec.load(database)
@@ -14020,7 +14020,7 @@ describe("scripts", () => {
   }
 
   it("finds .py, .sh and .ps1 scripts by keyword after a start with embedding off", async () => {
-    const { fileIndex } = await rebuildVaultOf({ files: SCRIPT_FILES })
+    const { fileIndex } = await indexVaultOf({ files: SCRIPT_FILES })
     const queries = ["get_user_name", "restart_service_now", "copy_backup_files"]
     const queryPaths = await Promise.all(
       queries.map((query) => hybridSearchPaths(fileIndex, query)),
@@ -14040,7 +14040,7 @@ describe("scripts", () => {
     onTestFinished(() => {
       infoSpy.mockRestore()
     })
-    const { database } = await rebuildVaultOf({
+    const { database } = await indexVaultOf({
       files: [...SCRIPT_FILES, { path: "notes.txt", content: "plain text control\n" }],
       embedder,
     })
@@ -14075,7 +14075,7 @@ describe("scripts", () => {
 
   it("finds a script over 16 MiB by its name without reading it", async () => {
     const filler = "# filler\n".repeat(Math.ceil((16 * 1024 * 1024) / 9) + 1)
-    const { fileIndex, vaultPath } = await rebuildVaultOf({
+    const { fileIndex, vaultPath } = await indexVaultOf({
       files: [{ path: "giganticscript.py", content: `buriedjasper = 1\n${filler}` }],
     })
     const scriptPath = join(vaultPath, "giganticscript.py")
@@ -14090,7 +14090,7 @@ describe("scripts", () => {
   it("keeps a script's leading byte-order mark in its indexed text and finds the script by its first word", async () => {
     // The indexed text keeps the mark, so the word right after it is found
     // only while the tokenizer treats the mark as a separator.
-    const { database } = await rebuildVaultOf({
+    const { database } = await indexVaultOf({
       files: [
         {
           path: "marked.py",
@@ -14109,7 +14109,7 @@ describe("scripts", () => {
   })
 
   it("indexes a script holding a NUL byte by its name only, leaving its text out of search", async () => {
-    const { database } = await rebuildVaultOf({
+    const { database } = await indexVaultOf({
       files: [
         {
           path: "binary.py",
@@ -14166,8 +14166,8 @@ describe("files indexed by name only", () => {
       fileToolsEnabled: params.fileToolsEnabled ?? true,
     })
 
-    const rebuild = async (): Promise<void> => {
-      const rebuilt = await fileIndex.updateFromVault(
+    const runUpdate = async (): Promise<void> => {
+      const update = await fileIndex.updateFromVault(
         {
           vaultPath,
           bodyTagParser: inProcessBodyTagParser,
@@ -14176,11 +14176,11 @@ describe("files indexed by name only", () => {
         },
         logger,
       )
-      await rebuilt.embedding
-      await rebuilt.pdfPass
+      await update.embedding
+      await update.pdfPass
     }
 
-    await rebuild()
+    await runUpdate()
 
     const database = new Database(databasePath, { readonly: true })
     sqliteVec.load(database)
@@ -14197,7 +14197,7 @@ describe("files indexed by name only", () => {
       fileIndex,
       database,
       databasePath,
-      rebuild,
+      runUpdate,
       writeVaultFile,
       searchPaths,
       storedChunkPaths,
@@ -14445,7 +14445,7 @@ describe("files indexed by name only", () => {
   })
 
   it("removes a page's chunks when a later start finds it no longer UTF-8 text", async () => {
-    const { database, rebuild, writeVaultFile, searchPaths, storedChunkPaths } =
+    const { database, runUpdate, writeVaultFile, searchPaths, storedChunkPaths } =
       await createVaultIndex({
         files: [{ path: "page.html", content: "<p>firstgarnet</p>" }],
         embedder: createConstantEmbedder(),
@@ -14454,7 +14454,7 @@ describe("files indexed by name only", () => {
     expect(storedChunkPaths()).toEqual([{ file_path: "page.html" }])
 
     await writeVaultFile({ path: "page.html", content: NUL_PAGE })
-    await rebuild()
+    await runUpdate()
 
     expect(storedChunkPaths()).toEqual([])
     expect(database.prepare("SELECT path, content FROM file_content").all()).toEqual([
@@ -14464,7 +14464,7 @@ describe("files indexed by name only", () => {
   })
 
   it("removes a page's chunks when a later start finds it over 16 MiB", async () => {
-    const { database, rebuild, writeVaultFile, searchPaths, storedChunkPaths } =
+    const { database, runUpdate, writeVaultFile, searchPaths, storedChunkPaths } =
       await createVaultIndex({
         files: [{ path: "page.html", content: "<p>firstjade</p>" }],
         embedder: createConstantEmbedder(),
@@ -14474,7 +14474,7 @@ describe("files indexed by name only", () => {
 
     const oversizedPage = "<p>firstjade</p>".repeat(Math.ceil((16 * 1024 * 1024) / 16) + 1)
     await writeVaultFile({ path: "page.html", content: oversizedPage })
-    await rebuild()
+    await runUpdate()
 
     expect(storedChunkPaths()).toEqual([])
     expect(database.prepare("SELECT path, content FROM file_content").all()).toEqual([
@@ -14484,7 +14484,7 @@ describe("files indexed by name only", () => {
   })
 
   it("logs a file whose name-only write fails during a start and indexes the others", async () => {
-    const { database, databasePath, rebuild, writeVaultFile } = await createVaultIndex({
+    const { database, databasePath, runUpdate, writeVaultFile } = await createVaultIndex({
       files: [],
     })
     rejectFileContentWrites({ databasePath, filePath: "broken-shot.png" })
@@ -14493,7 +14493,7 @@ describe("files indexed by name only", () => {
     const warnSpy = vi.spyOn(logger, "warn")
     onTestFinished(() => warnSpy.mockRestore())
 
-    await rebuild()
+    await runUpdate()
 
     expect(warnSpy).toHaveBeenCalledExactlyOnceWith(
       "skipped file that failed to index during startup indexing",
@@ -14608,7 +14608,7 @@ describe("text formats at a start", () => {
     return logPath
   }
 
-  const rebuildTextVault = async (fileIndex: SearchIndex, vaultDir: string) => {
+  const indexTextVault = async (fileIndex: SearchIndex, vaultDir: string) => {
     return await fileIndex.updateFromVault(
       {
         vaultPath: vaultDir,
@@ -14628,8 +14628,8 @@ describe("text formats at a start", () => {
       fileToolsEnabled: true,
     })
 
-    const rebuilt = await rebuildTextVault(fileIndex, vaultDir)
-    await rebuilt.rereadStoredFiles()
+    const update = await indexTextVault(fileIndex, vaultDir)
+    await update.rereadStoredFiles()
 
     expect(await hybridSearchPaths(fileIndex, "openingtopaz")).toEqual(["prefixread.log"])
     expect(await hybridSearchPaths(fileIndex, "middletopaz")).toEqual(["prefixread.log"])
@@ -14656,7 +14656,7 @@ describe("text formats at a start", () => {
       fileToolsEnabled: true,
     })
 
-    const rebuilt = await rebuildTextVault(fileIndex, vaultDir)
+    const update = await indexTextVault(fileIndex, vaultDir)
     // The watcher's write lands before the pass reaches the file
     const newText = `${"x ".repeat(60_000)}\nfreshtopaz\n`
     fileIndex.upsertFileContent(
@@ -14667,7 +14667,7 @@ describe("text formats at a start", () => {
     onTestFinished(() => {
       infoSpy.mockRestore()
     })
-    await rebuilt.rereadStoredFiles()
+    await update.rereadStoredFiles()
 
     expect(await hybridSearchPaths(fileIndex, "freshtopaz")).toEqual(["prefixread.log"])
     expect(await hybridSearchPaths(fileIndex, "staletopaz")).toEqual([])
@@ -14715,8 +14715,8 @@ describe("text formats at a start", () => {
       infoSpy.mockRestore()
     })
 
-    const rebuilt = await rebuildTextVault(fileIndex, vaultDir)
-    const rereadPass = rebuilt.rereadStoredFiles()
+    const update = await indexTextVault(fileIndex, vaultDir)
+    const rereadPass = update.rereadStoredFiles()
     const firstReadPath = await firstDeepRead.promise
     const [laterFileName = ""] = fileNames.filter(
       (fileName) => join(vaultDir, fileName) !== firstReadPath,
@@ -14761,8 +14761,8 @@ describe("text formats at a start", () => {
       infoSpy.mockRestore()
     })
 
-    const rebuilt = await rebuildTextVault(fileIndex, vaultDir)
-    await rebuilt.rereadStoredFiles()
+    const update = await indexTextVault(fileIndex, vaultDir)
+    await update.rereadStoredFiles()
 
     expect(await hybridSearchPaths(fileIndex, "openingtopaz")).toEqual(["prefixread.log"])
     expect(await hybridSearchPaths(fileIndex, "middletopaz")).toEqual([])
@@ -14798,7 +14798,7 @@ describe("text formats at a start", () => {
     const logPath = join(vaultDir, "large.log")
     // Both versions are larger than the 100 KiB search row
     await writeFile(logPath, "staletopaz ".repeat(12_000))
-    const firstStart = await rebuildTextVault(fileIndex, vaultDir)
+    const firstStart = await indexTextVault(fileIndex, vaultDir)
     await firstStart.rereadStoredFiles()
     await writeFile(logPath, "freshjade ".repeat(12_000))
     const actualFs =
@@ -14813,7 +14813,7 @@ describe("text formats at a start", () => {
       warnSpy.mockRestore()
     })
 
-    const secondStart = await rebuildTextVault(fileIndex, vaultDir)
+    const secondStart = await indexTextVault(fileIndex, vaultDir)
     await secondStart.rereadStoredFiles()
 
     expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped unreadable file", {
@@ -14847,9 +14847,9 @@ describe("text formats at a start", () => {
       warnSpy.mockRestore()
     })
 
-    const rebuilt = await rebuildTextVault(fileIndex, vaultDir)
+    const update = await indexTextVault(fileIndex, vaultDir)
     partInsert.arm()
-    await rebuilt.rereadStoredFiles()
+    await update.rereadStoredFiles()
 
     expect(await hybridSearchPaths(fileIndex, "openingtopaz")).toEqual(["prefixread.log"])
     expect(await hybridSearchPaths(fileIndex, "middletopaz")).toEqual([])
@@ -14859,7 +14859,7 @@ describe("text formats at a start", () => {
     })
   })
 
-  it("drops the deep parts of a file deleted from the vault when the index is rebuilt", async () => {
+  it("drops the deep parts of a file deleted from the vault at the next start", async () => {
     const vaultDir = await mkdtemp(join(tmpdir(), "text-formats-"))
     onTestFinished(() => rm(vaultDir, { recursive: true }))
     const indexDir = await mkdtemp(join(tmpdir(), "text-formats-index-"))
@@ -14877,13 +14877,13 @@ describe("text formats at a start", () => {
         .all()
         .map((deepPart) => deepPart.path)
     }
-    const firstRebuild = await rebuildTextVault(fileIndex, vaultDir)
-    await firstRebuild.rereadStoredFiles()
+    const firstUpdate = await indexTextVault(fileIndex, vaultDir)
+    await firstUpdate.rereadStoredFiles()
     expect(deepPartPaths()).toEqual(["prefixread.log"])
 
     await rm(logPath)
-    const secondRebuild = await rebuildTextVault(fileIndex, vaultDir)
-    await secondRebuild.rereadStoredFiles()
+    const secondUpdate = await indexTextVault(fileIndex, vaultDir)
+    await secondUpdate.rereadStoredFiles()
 
     expect(deepPartPaths()).toEqual([])
   })
@@ -15184,7 +15184,7 @@ describe("committed embedding source versions", () => {
 
   it("rejects a start whose group of writes rolls back after a nested upsert, launches no model, and recovers", async () => {
     const poison = installStatementPoison("INSERT OR REPLACE INTO non_md_files")
-    const dir = await mkdtemp(join(tmpdir(), "embedding-rebuild-rollback-"))
+    const dir = await mkdtemp(join(tmpdir(), "embedding-update-rollback-"))
     onTestFinished(() => rm(dir, { recursive: true, force: true }))
     const vaultPath = join(dir, "vault")
     await mkdir(vaultPath)
@@ -15346,7 +15346,7 @@ describe("committed embedding source versions", () => {
     const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
     onTestFinished(() => infoSpy.mockRestore())
 
-    const rebuilt = await index.updateFromVault(
+    const update = await index.updateFromVault(
       {
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
@@ -15355,9 +15355,9 @@ describe("committed embedding source versions", () => {
       },
       logger,
     )
-    await rebuilt.embedding
-    await rebuilt.pdfPass
-    await rebuilt.rereadStoredFiles()
+    await update.embedding
+    await update.pdfPass
+    await update.rereadStoredFiles()
     for (const store of retainedStores) {
       expect(inspect.prepare(`SELECT * FROM ${store.parentTable} ORDER BY id`).all()).toEqual(
         store.parents,
@@ -15469,9 +15469,9 @@ describe("embedding job queue", () => {
     const vaultPath = join(fixture.dir, "vault")
     await mkdir(vaultPath)
     await writeFile(join(vaultPath, "rebuilt.md"), "Rebuilt quartz note.")
-    const rebuildModel = Promise.withResolvers<Float32Array>()
-    onTestFinished(() => rebuildModel.resolve(modelVector()))
-    fixture.embedder.embedPassage.mockImplementationOnce(() => rebuildModel.promise)
+    const startModel = Promise.withResolvers<Float32Array>()
+    onTestFinished(() => startModel.resolve(modelVector()))
+    fixture.embedder.embedPassage.mockImplementationOnce(() => startModel.promise)
     const { embedding, pdfPass } = await fixture.searchIndex.updateFromVault(
       {
         vaultPath,
@@ -15495,7 +15495,7 @@ describe("embedding job queue", () => {
     await letQueuedWorkRun()
     expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(1)
 
-    rebuildModel.resolve(modelVector())
+    startModel.resolve(modelVector())
     await Promise.all([embedding, pdfPass, watchedJob])
     expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(2)
     expect(fixture.embedder.embedPassage).toHaveBeenNthCalledWith(
@@ -15966,7 +15966,7 @@ describe("file content vector embeddings", () => {
       fileToolsEnabled: false,
     })
 
-    const rebuilt = await index.updateFromVault(
+    const update = await index.updateFromVault(
       {
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
@@ -15975,9 +15975,9 @@ describe("file content vector embeddings", () => {
       },
       logger,
     )
-    await rebuilt.embedding
-    await rebuilt.pdfPass
-    await rebuilt.rereadStoredFiles()
+    await update.embedding
+    await update.pdfPass
+    await update.rereadStoredFiles()
 
     // The canvas still indexes for its links, so it reached the start's file list
     expect(
@@ -16168,7 +16168,7 @@ describe("trash entries (retention-sweep bookkeeping)", () => {
       trashPath: ".trash/survivor.md",
       fileIdentity: SAMPLE_FILE_IDENTITY,
     })
-    const emptyVault = await mkdtemp(join(tmpdir(), "trash-rebuild-"))
+    const emptyVault = await mkdtemp(join(tmpdir(), "trash-update-"))
     onTestFinished(() => rm(emptyVault, { recursive: true, force: true }))
     // A day later, so a start that re-stamped the row from the clock would
     // change trashedAt.
@@ -16546,7 +16546,7 @@ describe("body tags", () => {
 
   /** A vault folder holding the given notes, removed when the test finishes. */
   const createVaultWithNotes = async (notes: Readonly<Record<string, string>>) => {
-    const vaultDir = await mkdtemp(join(tmpdir(), "body-tags-rebuild-"))
+    const vaultDir = await mkdtemp(join(tmpdir(), "body-tags-update-"))
     onTestFinished(() => rm(vaultDir, { recursive: true }))
     for (const [fileName, content] of Object.entries(notes)) {
       await writeFile(join(vaultDir, fileName), content, "utf8")
@@ -16596,26 +16596,26 @@ describe("body tags", () => {
       },
       close: async () => undefined,
     }
-    const rebuildLogger = { ...logger, info: vi.fn() }
-    const rebuildIndex = createSearchIndex(":memory:")
+    const updateLogger = { ...logger, info: vi.fn() }
+    const updatedIndex = createSearchIndex(":memory:")
 
-    const { bodyTags } = await rebuildIndex.updateFromVault(
+    const { bodyTags } = await updatedIndex.updateFromVault(
       {
         vaultPath: vaultDir,
         bodyTagParser: stubParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
         maxFileBytes: 10_000_000,
       },
-      rebuildLogger,
+      updateLogger,
     )
     await bodyTags
 
-    expect(pathsTaggedIn(rebuildIndex, "kept")).toEqual(["parsed.md"])
-    expect(pathsTaggedIn(rebuildIndex, "lost")).toEqual([])
+    expect(pathsTaggedIn(updatedIndex, "kept")).toEqual(["parsed.md"])
+    expect(pathsTaggedIn(updatedIndex, "lost")).toEqual([])
     expect(
-      rebuildIndex.fullTextSearch({ query: "slow" }, logger).map((result) => result.path),
+      updatedIndex.fullTextSearch({ query: "slow" }, logger).map((result) => result.path),
     ).toEqual(["slow.md"])
-    expect(rebuildLogger.info).toHaveBeenCalledWith("updated index", {
+    expect(updateLogger.info).toHaveBeenCalledWith("updated index", {
       notesRead: 3,
       filesRead: 3,
       filesKept: 0,
@@ -16625,7 +16625,7 @@ describe("body tags", () => {
       orphanMemoryVectorsRemoved: 0,
     })
     // Only parsed.md's tags differ from the empty ones a first index starts with
-    expect(rebuildLogger.info).toHaveBeenCalledWith("body-tag pass complete", {
+    expect(updateLogger.info).toHaveBeenCalledWith("body-tag pass complete", {
       notes: 3,
       parsed: 1,
       withoutCandidate: 1,
@@ -16641,9 +16641,9 @@ describe("body tags", () => {
   it("returns before any note's body tags are parsed", async () => {
     const vaultDir = await createVaultWithNotes({ "waiting.md": "Waiting #held\n" })
     const { bodyTagParser, requestedPaths, answer } = createHeldParser()
-    const rebuildIndex = createSearchIndex(":memory:")
+    const updatedIndex = createSearchIndex(":memory:")
 
-    const { count, bodyTags } = await rebuildIndex.updateFromVault(
+    const { count, bodyTags } = await updatedIndex.updateFromVault(
       {
         vaultPath: vaultDir,
         bodyTagParser,
@@ -16655,16 +16655,16 @@ describe("body tags", () => {
 
     expect(count).toBe(1)
     expect(requestedPaths).toEqual(["waiting.md"])
-    expect(pathsTaggedIn(rebuildIndex, "held")).toEqual([])
+    expect(pathsTaggedIn(updatedIndex, "held")).toEqual([])
     answer("waiting.md", { outcome: "parsed", tags: ["held"] })
     await bodyTags
-    expect(pathsTaggedIn(rebuildIndex, "held")).toEqual(["waiting.md"])
+    expect(pathsTaggedIn(updatedIndex, "held")).toEqual(["waiting.md"])
   })
 
   it("keeps each note's stored body tags through a later start until the note is parsed again", async () => {
     const vaultDir = await createVaultWithNotes({ "kept.md": "Old #stored\n" })
-    const rebuildIndex = createSearchIndex(":memory:")
-    const firstRebuild = await rebuildIndex.updateFromVault(
+    const updatedIndex = createSearchIndex(":memory:")
+    const firstUpdate = await updatedIndex.updateFromVault(
       {
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
@@ -16673,11 +16673,11 @@ describe("body tags", () => {
       },
       logger,
     )
-    await firstRebuild.bodyTags
+    await firstUpdate.bodyTags
     await writeFile(join(vaultDir, "kept.md"), "New #fresh\n", "utf8")
     const { bodyTagParser, answer } = createHeldParser()
 
-    const secondRebuild = await rebuildIndex.updateFromVault(
+    const secondUpdate = await updatedIndex.updateFromVault(
       {
         vaultPath: vaultDir,
         bodyTagParser,
@@ -16687,29 +16687,29 @@ describe("body tags", () => {
       logger,
     )
 
-    expect(pathsTaggedIn(rebuildIndex, "stored")).toEqual(["kept.md"])
+    expect(pathsTaggedIn(updatedIndex, "stored")).toEqual(["kept.md"])
     answer("kept.md", { outcome: "parsed", tags: ["fresh"] })
-    await secondRebuild.bodyTags
-    expect(pathsTaggedIn(rebuildIndex, "stored")).toEqual([])
-    expect(pathsTaggedIn(rebuildIndex, "fresh")).toEqual(["kept.md"])
+    await secondUpdate.bodyTags
+    expect(pathsTaggedIn(updatedIndex, "stored")).toEqual([])
+    expect(pathsTaggedIn(updatedIndex, "fresh")).toEqual(["kept.md"])
   })
 
   it("leaves a note alone when a later write replaced it while its body tags were parsing", async () => {
     const vaultDir = await createVaultWithNotes({ "edited.md": "Before #stale\n" })
     const { bodyTagParser, answer } = createHeldParser()
-    const rebuildLogger = { ...logger, info: vi.fn() }
-    const rebuildIndex = createSearchIndex(":memory:")
-    const { bodyTags } = await rebuildIndex.updateFromVault(
+    const updateLogger = { ...logger, info: vi.fn() }
+    const updatedIndex = createSearchIndex(":memory:")
+    const { bodyTags } = await updatedIndex.updateFromVault(
       {
         vaultPath: vaultDir,
         bodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
         maxFileBytes: 10_000_000,
       },
-      rebuildLogger,
+      updateLogger,
     )
 
-    rebuildIndex.upsertNote(
+    updatedIndex.upsertNote(
       withBodyTags({
         filePath: "edited.md",
         rawContent: "After #fresh\n",
@@ -16720,9 +16720,9 @@ describe("body tags", () => {
     answer("edited.md", { outcome: "parsed", tags: ["stale"] })
     await bodyTags
 
-    expect(pathsTaggedIn(rebuildIndex, "fresh")).toEqual(["edited.md"])
-    expect(pathsTaggedIn(rebuildIndex, "stale")).toEqual([])
-    expect(rebuildLogger.info).toHaveBeenCalledWith("body-tag pass complete", {
+    expect(pathsTaggedIn(updatedIndex, "fresh")).toEqual(["edited.md"])
+    expect(pathsTaggedIn(updatedIndex, "stale")).toEqual([])
+    expect(updateLogger.info).toHaveBeenCalledWith("body-tag pass complete", {
       notes: 1,
       parsed: 0,
       withoutCandidate: 0,
@@ -16739,8 +16739,8 @@ describe("body tags", () => {
       "first.md": "One #a\n",
       "second.md": "Two #b\n",
     })
-    const rebuildIndex = createSearchIndex(":memory:")
-    const firstRebuild = await rebuildIndex.updateFromVault(
+    const updatedIndex = createSearchIndex(":memory:")
+    const firstUpdate = await updatedIndex.updateFromVault(
       {
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
@@ -16749,29 +16749,29 @@ describe("body tags", () => {
       },
       logger,
     )
-    await firstRebuild.bodyTags
+    await firstUpdate.bodyTags
     const unavailableParser: BodyTagParser = {
       parse: vi.fn(async () => ({ outcome: "unavailable" as const })),
       close: async () => undefined,
     }
-    const rebuildLogger = { ...logger, warn: vi.fn() }
+    const updateLogger = { ...logger, warn: vi.fn() }
 
-    const secondRebuild = await rebuildIndex.updateFromVault(
+    const secondUpdate = await updatedIndex.updateFromVault(
       {
         vaultPath: vaultDir,
         bodyTagParser: unavailableParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
         maxFileBytes: 10_000_000,
       },
-      rebuildLogger,
+      updateLogger,
     )
-    await secondRebuild.rereadStoredFiles()
+    await secondUpdate.rereadStoredFiles()
 
     expect(unavailableParser.parse).toHaveBeenCalledTimes(1)
-    expect(pathsTaggedIn(rebuildIndex, "a")).toEqual(["first.md"])
-    expect(pathsTaggedIn(rebuildIndex, "b")).toEqual(["second.md"])
-    expect(rebuildLogger.warn).toHaveBeenCalledTimes(1)
-    expect(rebuildLogger.warn).toHaveBeenCalledWith(
+    expect(pathsTaggedIn(updatedIndex, "a")).toEqual(["first.md"])
+    expect(pathsTaggedIn(updatedIndex, "b")).toEqual(["second.md"])
+    expect(updateLogger.warn).toHaveBeenCalledTimes(1)
+    expect(updateLogger.warn).toHaveBeenCalledWith(
       "body-tag pass stopped because the body-tag worker could not start",
       { notes: 2, notesReached: 0 },
     )
@@ -16786,26 +16786,26 @@ describe("body tags", () => {
       parse: vi.fn(async () => ({ outcome: "closed" as const })),
       close: async () => undefined,
     }
-    const rebuildLogger = { ...logger, info: vi.fn() }
-    const rebuildIndex = createSearchIndex(":memory:")
+    const updateLogger = { ...logger, info: vi.fn() }
+    const updatedIndex = createSearchIndex(":memory:")
 
-    const { bodyTags } = await rebuildIndex.updateFromVault(
+    const { bodyTags } = await updatedIndex.updateFromVault(
       {
         vaultPath: vaultDir,
         bodyTagParser: closedParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
         maxFileBytes: 10_000_000,
       },
-      rebuildLogger,
+      updateLogger,
     )
     await bodyTags
 
     expect(closedParser.parse).toHaveBeenCalledTimes(1)
-    expect(pathsTaggedIn(rebuildIndex, "a")).toEqual([])
+    expect(pathsTaggedIn(updatedIndex, "a")).toEqual([])
     // The start's own line, the stop line and the PDF pass's summary, so no body-tag "complete"
     // line.
-    expect(rebuildLogger.info).toHaveBeenCalledTimes(3)
-    expect(rebuildLogger.info).toHaveBeenCalledWith("updated index", {
+    expect(updateLogger.info).toHaveBeenCalledTimes(3)
+    expect(updateLogger.info).toHaveBeenCalledWith("updated index", {
       notesRead: 2,
       filesRead: 2,
       filesKept: 0,
@@ -16814,7 +16814,7 @@ describe("body tags", () => {
       orphanFileVectorsRemoved: 0,
       orphanMemoryVectorsRemoved: 0,
     })
-    expect(rebuildLogger.info).toHaveBeenCalledWith(
+    expect(updateLogger.info).toHaveBeenCalledWith(
       "body-tag pass stopped because the parser closed",
       { notes: 2, notesReached: 0 },
     )
@@ -16835,25 +16835,25 @@ describe("body tags", () => {
       },
       close: async () => undefined,
     }
-    const rebuildLogger = { ...logger, info: vi.fn() }
-    const rebuildIndex = createSearchIndex(":memory:")
-    const { bodyTags } = await rebuildIndex.updateFromVault(
+    const updateLogger = { ...logger, info: vi.fn() }
+    const updatedIndex = createSearchIndex(":memory:")
+    const { bodyTags } = await updatedIndex.updateFromVault(
       {
         vaultPath: vaultDir,
         bodyTagParser: gatedParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
         maxFileBytes: 10_000_000,
       },
-      rebuildLogger,
+      updateLogger,
     )
 
-    rebuildIndex.removeNote("second.md")
+    updatedIndex.removeNote("second.md")
     firstParseGate.resolve(undefined)
     await bodyTags
 
     expect(requestedPaths).toEqual(["first.md"])
-    expect(pathsTaggedIn(rebuildIndex, "a")).toEqual(["first.md"])
-    expect(rebuildLogger.info).toHaveBeenCalledWith("body-tag pass complete", {
+    expect(pathsTaggedIn(updatedIndex, "a")).toEqual(["first.md"])
+    expect(updateLogger.info).toHaveBeenCalledWith("body-tag pass complete", {
       notes: 2,
       parsed: 1,
       withoutCandidate: 0,
@@ -16873,22 +16873,22 @@ describe("body tags", () => {
       },
       close: async () => undefined,
     }
-    const rebuildLogger = { ...logger, error: vi.fn() }
-    const rebuildIndex = createSearchIndex(":memory:")
+    const updateLogger = { ...logger, error: vi.fn() }
+    const updatedIndex = createSearchIndex(":memory:")
 
-    const { count, bodyTags } = await rebuildIndex.updateFromVault(
+    const { count, bodyTags } = await updatedIndex.updateFromVault(
       {
         vaultPath: vaultDir,
         bodyTagParser: throwingParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
         maxFileBytes: 10_000_000,
       },
-      rebuildLogger,
+      updateLogger,
     )
 
     expect(count).toBe(1)
     await expect(bodyTags).rejects.toThrow(new Error("parser defect"))
-    expect(rebuildLogger.error).toHaveBeenCalledExactlyOnceWith("body-tag pass failed", {
+    expect(updateLogger.error).toHaveBeenCalledExactlyOnceWith("body-tag pass failed", {
       error: "[Error]: parser defect",
     })
   })
@@ -16931,8 +16931,8 @@ describe("body tags", () => {
       const databaseDir = await mkdtemp(join(tmpdir(), "body-tags-stored-"))
       onTestFinished(() => rm(databaseDir, { recursive: true }))
       const databasePath = join(databaseDir, "index.db")
-      const rebuildIndex = createSearchIndex(databasePath)
-      const firstRebuild = await rebuildIndex.updateFromVault(
+      const updatedIndex = createSearchIndex(databasePath)
+      const firstUpdate = await updatedIndex.updateFromVault(
         {
           vaultPath: vaultDir,
           bodyTagParser: inProcessBodyTagParser,
@@ -16941,33 +16941,33 @@ describe("body tags", () => {
         },
         logger,
       )
-      await firstRebuild.bodyTags
+      await firstUpdate.bodyTags
       const damagingConnection = new Database(databasePath)
       damagingConnection
         .prepare("UPDATE notes SET body_tags = ? WHERE path = ?")
         .run(storedValue, "kept.md")
       damagingConnection.close()
-      const rebuildLogger = { ...logger, warn: vi.fn() }
+      const updateLogger = { ...logger, warn: vi.fn() }
       // Held, so the reads below see the row the start wrote before the pass
       const { bodyTagParser, requestedPaths } = createHeldParser()
 
-      const { rereadStoredFiles } = await rebuildIndex.updateFromVault(
+      const { rereadStoredFiles } = await updatedIndex.updateFromVault(
         {
           vaultPath: vaultDir,
           bodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(vaultDir),
           maxFileBytes: 10_000_000,
         },
-        rebuildLogger,
+        updateLogger,
       )
       void rereadStoredFiles()
 
       await vi.waitFor(() => {
         expect(requestedPaths).toEqual(["kept.md"])
       })
-      expect(rebuildLogger.warn).toHaveBeenCalledExactlyOnceWith(...expectedWarning)
+      expect(updateLogger.warn).toHaveBeenCalledExactlyOnceWith(...expectedWarning)
       expect(
-        rebuildIndex
+        updatedIndex
           .fullTextSearch({ query: "kept" }, logger)
           .map(({ path, body_tags }) => ({ path, body_tags })),
       ).toEqual([{ path: "kept.md", body_tags: undefined }])
@@ -17066,7 +17066,7 @@ describe("stored vectors when the embedding settings change", () => {
   ) => {
     const { embedder, embeddedPassages } = createSettingsEmbedder(vectorSettings)
     const searchIndex = createSearchIndex(paths.dbPath, embedder, undefined, features)
-    const rebuilt = await searchIndex.updateFromVault(
+    const update = await searchIndex.updateFromVault(
       {
         vaultPath: paths.vaultPath,
         bodyTagParser: inProcessBodyTagParser,
@@ -17075,8 +17075,8 @@ describe("stored vectors when the embedding settings change", () => {
       },
       logger,
     )
-    await rebuilt.embedding
-    await rebuilt.rereadStoredFiles()
+    await update.embedding
+    await update.rereadStoredFiles()
     return { searchIndex, embeddedPassages: embeddedPassages.toSorted() }
   }
 

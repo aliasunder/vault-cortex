@@ -656,8 +656,8 @@ title: Agents
 `
 
   /** A vault on disk with two memory files, indexed via updateFromVault. */
-  const createRebuiltVault = async () => {
-    const dir = await mkdtemp(join(tmpdir(), "memory-rebuild-"))
+  const createIndexedVault = async () => {
+    const dir = await mkdtemp(join(tmpdir(), "memory-update-"))
     onTestFinished(() => rm(dir, { recursive: true, force: true }))
     const memoryDirPath = join(dir, "About Me")
     await mkdir(memoryDirPath, { recursive: true })
@@ -676,7 +676,7 @@ title: Agents
   }
 
   it("indexes and embeds entries from every memory file at a start", async () => {
-    const { dir, index, inspect } = await createRebuiltVault()
+    const { dir, index, inspect } = await createIndexedVault()
     const { embedding } = await index.updateFromVault(
       {
         vaultPath: dir,
@@ -698,7 +698,7 @@ title: Agents
   })
 
   it("removes entries for a memory file deleted while the server was down", async () => {
-    const { dir, memoryDirPath, index, inspect } = await createRebuiltVault()
+    const { dir, memoryDirPath, index, inspect } = await createIndexedVault()
     const firstBuild = await index.updateFromVault(
       {
         vaultPath: dir,
@@ -734,7 +734,7 @@ title: Agents
   // An index built before such names were left out holds their entries under
   // file "Opinions.md"; the start is what stops recall offering that name
   it("removes entries an earlier index held for a memory file whose name ends in .md twice", async () => {
-    const { dir, memoryDirPath, index, inspect } = await createRebuiltVault()
+    const { dir, memoryDirPath, index, inspect } = await createIndexedVault()
     await writeFile(join(memoryDirPath, "Opinions.md.md"), OPINIONS_V1)
     const firstBuild = await index.updateFromVault(
       {
@@ -786,7 +786,7 @@ title: Agents
   })
 
   it("re-indexes a memory note's entries from its body when its block is not valid YAML", async () => {
-    const { dir, memoryDirPath, index, inspect } = await createRebuiltVault()
+    const { dir, memoryDirPath, index, inspect } = await createIndexedVault()
     const firstBuild = await index.updateFromVault(
       {
         vaultPath: dir,
@@ -852,7 +852,7 @@ title: Agents
   })
 
   it("embeds zero entries on a second start with unchanged files", async () => {
-    const { dir, index, embedder } = await createRebuiltVault()
+    const { dir, index, embedder } = await createIndexedVault()
     const firstBuild = await index.updateFromVault(
       {
         vaultPath: dir,
