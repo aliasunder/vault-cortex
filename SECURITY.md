@@ -264,10 +264,18 @@ These effects are by design:
 The server, and the `:remote` image's setup mode, set these headers:
 
 - **Framing** — every response carries `X-Frame-Options: DENY` and
-  `Content-Security-Policy: frame-ancestors 'none'`, so no other site can
-  frame the consent, sign-ins or setup pages. The server's 404 for a request
-  no route answers is Express's built-in page, which replaces that content
-  policy with its own; `X-Frame-Options` still applies there
+  `frame-ancestors 'none'` in its `Content-Security-Policy`, so no other site
+  can frame the consent, sign-ins or setup pages
+- **Injected markup** — every response also carries `base-uri 'none'` in its
+  `Content-Security-Policy`, so an injected `<base>` element can't send a page's
+  forms to another site. The sign-ins and setup pages add `form-action 'self'`,
+  so no form on them posts to another site. Both back up the escaping under
+  [Injection](#injection)
+- **Opener** — the sign-ins and setup pages carry
+  `Cross-Origin-Opener-Policy: same-origin`, so another site that opened one in
+  a new tab can't later load a look-alike of its own in that tab. Browsers apply
+  the header only over `https` and on `localhost`
+- **Search engines** — every response carries `X-Robots-Tag: noindex`
 - **Content type and referrer** — every response carries
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`, and
   none carries `X-Powered-By`
@@ -275,6 +283,18 @@ The server, and the `:remote` image's setup mode, set these headers:
   `/revoke`, the consent form's `/oauth/decide` and the sign-ins page, the
   server's `/setup` page and every setup-mode response send
   `Cache-Control: no-store`
+
+These gaps are by design:
+
+- **The server sends no `Strict-Transport-Security`.** The header covers every port
+  of the host name, so the owner decides whether to
+  [set it at their proxy](./deploy/remote/README.md#hardening-recommended).
+- **The consent page carries neither `form-action` nor
+  `Cross-Origin-Opener-Policy`.** With either one, browsers would stop apps from
+  signing in.
+- **The 404 for an address no route answers has Express's content policy,
+  `default-src 'none'`, in place of the server's.** It is Express's built-in page,
+  and the other headers still apply there.
 
 ### Data corruption prevention
 
