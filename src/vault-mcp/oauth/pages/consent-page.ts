@@ -98,12 +98,14 @@ const STYLE = `
   .error{background:#7f1d1d;border:1px solid #991b1b;color:#fca5a5;padding:.5rem .75rem;border-radius:6px;font-size:.85rem;margin-bottom:1rem}
 `
 
-/** The two buttons, in the order a browser reads them. Enter in the token field
- *  presses the form's first submit button, so Approve comes first. The style shows
- *  them the other way round, Deny on the left. */
+/** Approve comes before Deny, because Enter in the token field presses the form's
+ *  first submit button. `row-reverse` on `.actions` then shows Deny on the left. */
 const DECISION_BUTTONS = `<button type="submit" name="action" value="approve" class="approve" data-pressed="Approving…">Approve</button>
       <button type="submit" name="action" value="deny" class="deny" data-pressed="Denying…" formnovalidate>Deny</button>`
 
+/** The page where a person approves or denies an app. The token field's caption is not
+ *  a `<label for>`, because that needs an `id`, and the field must not have one (see
+ *  renderTokenInput). */
 export const renderConsentPage = ({
   clientName,
   clientId,

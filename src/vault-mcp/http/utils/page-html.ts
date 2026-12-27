@@ -32,6 +32,7 @@ ${bodyHtml}
  *    be in a form.
  *  - Pass `id` when a `<label for>` names the field. The consent page has none, so
  *    that no link can put the focus in its field.
+ *  - `placeholder` and `id` go in as they are, so each page passes fixed text.
  *  - Each page styles its classes, `token-input` and `reveal`. */
 export const renderTokenInput = ({
   placeholder,
