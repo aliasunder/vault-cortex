@@ -79,7 +79,9 @@ describe("/authorize parameters", () => {
     const inQuery = await server.send({ path: "/authorize", method: "POST", query: params })
 
     expect(inBody.status).toBe(200)
-    expect(await readAnswer(inQuery)).toEqual(parameterRefusal("client_id"))
+    expect(await readAnswer(inQuery)).toEqual(
+      parameterRefusal("client_id, response_type, code_challenge, code_challenge_method"),
+    )
   })
 
   it.each([
@@ -149,6 +151,20 @@ describe("/authorize parameters", () => {
     })
 
     expect(await readAnswer(twoMissing)).toEqual(parameterRefusal("response_type, code_challenge"))
+  })
+
+  // A terminal shows the address over several lines, and the first often ends inside
+  // the app's ID.
+  it("reads an address cut inside a registered app's ID as incomplete, not as an unknown app", async () => {
+    const server = await startOAuthServer()
+    const { client_id: clientId } = await server.registerClient()
+
+    const cut = await server.send({
+      path: "/authorize",
+      query: { response_type: "code", client_id: clientId.slice(0, 20) },
+    })
+
+    expect(await readAnswer(cut)).toEqual(parameterRefusal("code_challenge, code_challenge_method"))
   })
 
   it("answers a failed client lookup with a 500 that says nothing about the cause", async () => {
@@ -517,6 +533,19 @@ describe("/authorize for an app with a metadata document", () => {
           "client_id can't be used as a metadata document address: it is on this server",
       },
     })
+    expect(fetchPublicJson).not.toHaveBeenCalled()
+  })
+
+  it("reads an address cut inside the document's address as incomplete, and downloads nothing", async () => {
+    vi.mocked(fetchPublicJson).mockClear()
+    const server = await startOAuthServer()
+
+    const cut = await server.send({
+      path: "/authorize",
+      query: { response_type: "code", client_id: "https://app.example/oauth/cli" },
+    })
+
+    expect(await readAnswer(cut)).toEqual(parameterRefusal("code_challenge, code_challenge_method"))
     expect(fetchPublicJson).not.toHaveBeenCalled()
   })
 

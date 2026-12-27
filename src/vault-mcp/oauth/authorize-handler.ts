@@ -116,17 +116,12 @@ const resolveRedirectUri = ({
   return onlyUri
 }
 
-// A repeated parameter reaches these schemas as an array, so every parameter
-// is listed, even `scope`, which the server ignores, and an array is refused.
-
-/** Read first: they decide who is asking and where the code would go. */
-const ClientParametersSchema = z.object({
+// A repeated parameter reaches this schema as an array, so every parameter is
+// listed, even `scope`, which the server ignores, and an array is refused.
+const AuthorizeParametersSchema = z.object({
   client_id: z.string(),
   // Not z.url(), which trims the address: it is compared and used as sent.
   redirect_uri: z.string().refine(URL.canParse).optional(),
-})
-
-const SignInParametersSchema = z.object({
   response_type: z.literal("code"),
   code_challenge: z.string(),
   // The "plain" method would send the verifier itself through the browser.
@@ -155,10 +150,17 @@ export const createAuthorizeHandler = ({
 }): RequestHandler => {
   return async (req, res) => {
     const parameters: unknown = req.method === "POST" ? req.body : req.query
-    const { client_id: clientId, redirect_uri: requestedUri } = parseParameters(
-      ClientParametersSchema,
-      parameters,
-    )
+    // Every parameter is checked before the app is looked up. An address copied
+    // only in part often ends inside client_id, and looking that up would tell the
+    // person that the server doesn't know their app, or that its document didn't
+    // load. The parameters missing after client_id show what is wrong.
+    const {
+      client_id: clientId,
+      redirect_uri: requestedUri,
+      code_challenge: codeChallenge,
+      state,
+      resource,
+    } = parseParameters(AuthorizeParametersSchema, parameters)
     const lookup =
       cimdEnabled && isDocumentUrl(clientId)
         ? await findDocumentApp(clientId, serverUrl)
@@ -181,15 +183,14 @@ export const createAuthorizeHandler = ({
       requestedUri,
       registeredUris: redirectUris,
     })
-    const signInParameters = parseParameters(SignInParametersSchema, parameters)
 
     const requestId = oauthProvider.startAuthorization({
       app,
       request: {
         redirectUri,
-        codeChallenge: signInParameters.code_challenge,
-        state: signInParameters.state,
-        resource: signInParameters.resource ? new URL(signInParameters.resource) : undefined,
+        codeChallenge,
+        state,
+        resource: resource ? new URL(resource) : undefined,
       },
     })
     res.type("html").send(

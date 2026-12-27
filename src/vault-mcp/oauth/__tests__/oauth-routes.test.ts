@@ -1104,14 +1104,20 @@ describe("OAuth endpoint rate limiting", () => {
   // status is each endpoint's own validation error.
   it("rate-limits /authorize after 5 requests from one client IP, with the OAuth 429 body and headers", async () => {
     // An unknown client gets the recovery page, which counts like any request.
+    const authorizeUrl = `${baseUrl}/authorize?${new URLSearchParams({
+      response_type: "code",
+      client_id: "unknown",
+      code_challenge: randomBytes(32).toString("base64url"),
+      code_challenge_method: "S256",
+    })}`
     for (let attempt = 0; attempt < 5; attempt++) {
-      const response = await fetch(`${baseUrl}/authorize?client_id=unknown`)
+      const response = await fetch(authorizeUrl)
       expect({ status: response.status, type: response.headers.get("content-type") }).toEqual({
         status: 400,
         type: "text/html; charset=utf-8",
       })
     }
-    const sixth = await fetch(`${baseUrl}/authorize?client_id=unknown`)
+    const sixth = await fetch(authorizeUrl)
     expect({
       status: sixth.status,
       body: await sixth.json(),
