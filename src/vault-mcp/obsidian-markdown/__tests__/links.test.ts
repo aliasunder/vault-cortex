@@ -18,13 +18,17 @@ import {
   TIMING_FLOOR_MS,
 } from "./helpers/linear-timing.js"
 import {
+  createLinkTextDocuments,
   createLinkTokenDocuments,
   createScannerDocuments,
   findExcludedConstruct,
+  findExcludedLinkTextConstruct,
+  holdsNestedLink,
   maskLikeExtraction,
+  referenceLinks,
   referenceMarkdownLinks,
   scannerCorpora,
-  legacyWiki,
+  referenceWikilinks,
 } from "./helpers/link-scanner-corpus.js"
 import { linkResolverOracle } from "./helpers/link-resolver-oracle.js"
 
@@ -65,8 +69,8 @@ describe("matchLinksInLine", () => {
     const line = '[[A]] [x](b.md "[[C]]")'
 
     expect(links.matchLinksInLine(line)).toEqual([
-      { text: '[x](b.md "[[C]]")', start: 6, end: 23, kind: "markdown" },
       { text: "[[A]]", start: 0, end: 5, kind: "wikilink" },
+      { text: '[x](b.md "[[C]]")', start: 6, end: 23, kind: "markdown" },
     ])
   })
 
@@ -117,9 +121,13 @@ describe("matchLinksInLine", () => {
     { family: "nested heading openers" },
     { family: "openers before one long rejected destination" },
     { family: "openers before one closer after an even backslash run" },
+    { family: "image openers without a closer" },
+    { family: "links around images that never close" },
+    { family: "wikilink openers before a lone bracket" },
+    { family: "wikilink openers with one closing bracket" },
     { family: "outer angle links failing after an inner link's title" },
   ])(
-    "scans markdown destinations with $family in linear time in an externally killed child",
+    "scans a line with $family in linear time in an externally killed child",
     ({ family }) => {
       const fixturePath = new URL("./helpers/link-scanner-adversary.ts", import.meta.url)
       const output = execFileSync(
@@ -146,28 +154,22 @@ describe("matchLinksInLine", () => {
 
   // Neither alphabet holds a `(`, so no markdown link forms in these documents.
   it.each(scannerCorpora.slice(0, 2))(
-    "preserves every legacy wikilink match, capture and UTF-16 offset in 10,000 $label documents",
+    "finds every wikilink the reference pattern finds, with its offsets, in 10,000 $label documents",
     ({ alphabet }) => {
       for (const document of createScannerDocuments(alphabet, 10_000)) {
-        const expected = [...document.matchAll(legacyWiki)].map((match) => ({
-          text: match[0],
-          start: match.index,
-          end: match.index + match[0].length,
-          kind: "wikilink",
-        }))
-        expect(links.matchLinksInLine(document)).toEqual(expected)
-        const expectedTargets = new Set<string>()
-
-        for (const { text, inCode } of classifyLines(document)) {
-          if (inCode) continue
-          for (const match of maskLikeExtraction(text).matchAll(legacyWiki)) {
-            // Obsidian also drops the space before an escaped pipe
-            // (`[[Note \|Alias]]` stores `Note`).
-            const target = (match[1] ?? "").trim().replace(/\\$/, "").trimEnd()
-
-            if (target) expectedTargets.add(target)
-          }
-        }
+        const expected = referenceWikilinks({ text: document, maskedText: document })
+        expect(links.matchLinksInLine(document)).toEqual(
+          expected.map(({ start, end, kind }) => {
+            return { text: document.slice(start, end), start, end, kind }
+          }),
+        )
+        const bodyLines = classifyLines(document).filter(({ inCode }) => !inCode)
+        const expectedTargets = new Set(
+          bodyLines.flatMap(({ text }) => {
+            const maskedText = maskLikeExtraction(text)
+            return referenceWikilinks({ text, maskedText }).map(({ target }) => target)
+          }),
+        )
         expect(links.extractFromBody(document)).toEqual([...expectedTargets])
       }
     },
@@ -185,10 +187,24 @@ describe("matchLinksInLine", () => {
     ])
   })
 
+  it("finds an image and the link around it, the image first", () => {
+    expect(links.matchLinksInLine("see [![a](b.png)](c.md) end")).toEqual([
+      { text: "![a](b.png)", start: 5, end: 16, kind: "markdown" },
+      { text: "[![a](b.png)](c.md)", start: 4, end: 23, kind: "markdown" },
+    ])
+  })
+
+  it("starts an image whose alt text holds a wikilink at its embed marker", () => {
+    expect(links.matchLinksInLine("![a [[w]] b](c%.png)")).toEqual([
+      { text: "[[w]]", start: 4, end: 9, kind: "wikilink" },
+      { text: "![a [[w]] b](c%.png)", start: 0, end: 20, kind: "markdown" },
+    ])
+  })
+
   it("finds both link kinds in one line", () => {
     expect(links.matchLinksInLine("[[A]] and [x](b.md)")).toEqual([
-      { text: "[x](b.md)", start: 10, end: 19, kind: "markdown" },
       { text: "[[A]]", start: 0, end: 5, kind: "wikilink" },
+      { text: "[x](b.md)", start: 10, end: 19, kind: "markdown" },
     ])
   })
 
@@ -216,6 +232,29 @@ describe("matchLinksInLine", () => {
   })
 })
 
+// ── matchWikilinks ───────────────────────────────────────────────
+
+describe("matchWikilinks", () => {
+  it("finds each wikilink with its offsets, an embed's from its marker", () => {
+    expect(links.matchWikilinks("see [[A]] and ![[b.png|x]]")).toEqual([
+      { text: "[[A]]", start: 4, end: 9, kind: "wikilink" },
+      { text: "![[b.png|x]]", start: 14, end: 26, kind: "wikilink" },
+    ])
+  })
+
+  it("finds the wikilink after a `[[` that opens none", () => {
+    expect(links.matchWikilinks("[[a and [[b]]")).toEqual([
+      { text: "[[b]]", start: 8, end: 13, kind: "wikilink" },
+    ])
+  })
+
+  it("leaves out wikilinks that name no file and finds the one after them", () => {
+    expect(links.matchWikilinks("[[ ]] [[#h]] [[b]]")).toEqual([
+      { text: "[[b]]", start: 13, end: 18, kind: "wikilink" },
+    ])
+  })
+})
+
 // ── splitWikilink ────────────────────────────────────────────────
 
 describe("splitWikilink", () => {
@@ -223,34 +262,34 @@ describe("splitWikilink", () => {
     {
       name: "splits a bare wikilink",
       input: "[[A]]",
-      expected: { embed: "", target: "A", heading: "", alias: "" },
+      expected: { embed: "", storedTarget: "A", heading: "", alias: "" },
     },
     {
       name: "splits a wikilink with an alias",
       input: "[[A|x]]",
-      expected: { embed: "", target: "A", heading: "", alias: "|x" },
+      expected: { embed: "", storedTarget: "A", heading: "", alias: "|x" },
     },
     {
       name: "splits a wikilink with a heading",
       input: "[[A#h]]",
-      expected: { embed: "", target: "A", heading: "#h", alias: "" },
+      expected: { embed: "", storedTarget: "A", heading: "#h", alias: "" },
     },
     {
       name: "splits a wikilink with a heading and an alias",
       input: "[[A#h|x]]",
-      expected: { embed: "", target: "A", heading: "#h", alias: "|x" },
+      expected: { embed: "", storedTarget: "A", heading: "#h", alias: "|x" },
     },
     {
       name: "preserves the embed marker",
       input: "![[A]]",
-      expected: { embed: "!", target: "A", heading: "", alias: "" },
+      expected: { embed: "!", storedTarget: "A", heading: "", alias: "" },
     },
     {
       name: "strips the escaped pipe backslash and shifts it into the alias",
       input: "[[sessions/log-a\\|log-a]]",
       expected: {
         embed: "",
-        target: "sessions/log-a",
+        storedTarget: "sessions/log-a",
         heading: "",
         alias: "\\|log-a",
       },
@@ -260,7 +299,7 @@ describe("splitWikilink", () => {
       input: "[[Projects/Foo\\|display]]",
       expected: {
         embed: "",
-        target: "Projects/Foo",
+        storedTarget: "Projects/Foo",
         heading: "",
         alias: "\\|display",
       },
@@ -270,7 +309,7 @@ describe("splitWikilink", () => {
       input: "![[Photo\\|thumbnail]]",
       expected: {
         embed: "!",
-        target: "Photo",
+        storedTarget: "Photo",
         heading: "",
         alias: "\\|thumbnail",
       },
@@ -278,37 +317,42 @@ describe("splitWikilink", () => {
     {
       name: "strips a trailing backslash even when there is no alias",
       input: "[[path\\]]",
-      expected: { embed: "", target: "path", heading: "", alias: "\\" },
+      expected: { embed: "", storedTarget: "path", heading: "", alias: "\\" },
     },
     {
       name: "moves a backslash and the spaces after it into the alias",
       input: "[[a\\ |b]]",
-      expected: { embed: "", target: "a", heading: "", alias: "\\ |b" },
+      expected: { embed: "", storedTarget: "a", heading: "", alias: "\\ |b" },
     },
     {
       name: "moves a trailing backslash into the heading when one follows",
       input: "[[a\\#h|x]]",
-      expected: { embed: "", target: "a", heading: "\\#h", alias: "|x" },
+      expected: { embed: "", storedTarget: "a", heading: "\\#h", alias: "|x" },
     },
     {
-      name: "keeps the spaces at the end of a target with no escape",
+      name: "leaves the spaces at the end of a target out of its stored target",
       input: "[[a |b]]",
-      expected: { embed: "", target: "a ", heading: "", alias: "|b" },
+      expected: { embed: "", storedTarget: "a", heading: "", alias: "|b" },
     },
     {
       name: "keeps a lone `]` in each part",
       input: "[[a `]` b#h `]` c|x `]` d]]",
-      expected: { embed: "", target: "a `]` b", heading: "#h `]` c", alias: "|x `]` d" },
+      expected: { embed: "", storedTarget: "a `]` b", heading: "#h `]` c", alias: "|x `]` d" },
     },
     {
       name: "keeps `#` and `|` after the first `|` in the alias",
       input: "[[a|x#y|z]]",
-      expected: { embed: "", target: "a", heading: "", alias: "|x#y|z" },
+      expected: { embed: "", storedTarget: "a", heading: "", alias: "|x#y|z" },
+    },
+    {
+      name: "splits a wikilink whose target is a lone `]`",
+      input: "[[]]]",
+      expected: { embed: "", storedTarget: "]", heading: "", alias: "" },
     },
     {
       name: "splits a link whose alias is empty",
       input: "[[a#h `|]]",
-      expected: { embed: "", target: "a", heading: "#h `", alias: "|" },
+      expected: { embed: "", storedTarget: "a", heading: "#h `", alias: "|" },
     },
   ]
 
@@ -324,6 +368,8 @@ describe("splitWikilink", () => {
     { label: "an empty target before a heading", input: "[[#h]]" },
     { label: "an empty target before an alias", input: "[[|x]]" },
     { label: "an escape alone before an alias", input: "[[\\|x]]" },
+    { label: "a blank target", input: "[[ ]]" },
+    { label: "a second `[[` before the closing pair", input: "[[a[[b]]" },
   ])("returns null for $label", ({ input }) => {
     expect(links.splitWikilink(input)).toBeNull()
   })
@@ -336,17 +382,17 @@ describe("splitWikilink", () => {
     {
       label: "target",
       input: `[[${LONG_PART}]]`,
-      expected: { embed: "", target: LONG_PART, heading: "", alias: "" },
+      expected: { embed: "", storedTarget: LONG_PART, heading: "", alias: "" },
     },
     {
       label: "heading",
       input: `[[a#${LONG_PART}]]`,
-      expected: { embed: "", target: "a", heading: `#${LONG_PART}`, alias: "" },
+      expected: { embed: "", storedTarget: "a", heading: `#${LONG_PART}`, alias: "" },
     },
     {
       label: "alias",
       input: `[[a|${LONG_PART}]]`,
-      expected: { embed: "", target: "a", heading: "", alias: `|${LONG_PART}` },
+      expected: { embed: "", storedTarget: "a", heading: "", alias: `|${LONG_PART}` },
     },
   ])("splits a link whose $label holds 8,400,000 characters", ({ input, expected }) => {
     expect(links.splitWikilink(input)).toEqual(expected)
@@ -721,6 +767,16 @@ describe("extractFromBody", () => {
     const content = "<% unclosed expression [[Real Link]]"
     const targets = links.extractFromBody(content)
     expect(targets).toEqual(["Real Link"])
+  })
+
+  it("does not close a Templater expression with the `%` of its own opener", () => {
+    const targets = links.extractFromBody("<%> [[Inside]] %> [[After]]")
+    expect(targets).toEqual(["After"])
+  })
+
+  it("skips a Templater expression after an opener that a line separator leaves unclosed", () => {
+    const targets = links.extractFromBody("<% [[Before]]\u2028<% [[Inside]] %> [[After]]")
+    expect(targets).toEqual(["Before", "After"])
   })
 
   it("extracts markdown links and embeds to non-.md assets", () => {
@@ -1182,7 +1238,7 @@ describe("extractFromBody against Obsidian 1.15.1", () => {
     {
       input: '[[Old]] and [x](b.md "[[Other]]")',
       obsidian: ["Old", "b.md"],
-      expected: ["b.md", "Old"],
+      expected: ["Old", "b.md"],
     },
   ]
 
@@ -1286,6 +1342,179 @@ describe("extractFromBody against Obsidian 1.15.1", () => {
       expect(splitMarkdownLinksIn(input)).toEqual([{ rebuilt: input, storedTarget }])
     },
   )
+})
+
+describe("extractFromBody against Obsidian 1.16.2", () => {
+  // Each `obsidian` value holds the links Obsidian 1.16.2's metadata cache
+  // stored for its input, recorded by running the app's worker as a black box.
+  const linkTextCases = [
+    {
+      input: "[![Changelog](badge.svg)](CHANGELOG.md)",
+      obsidian: ["CHANGELOG.md", "badge.svg"],
+      expected: ["badge.svg", "CHANGELOG.md"],
+    },
+    {
+      input: "[![Changelog](https://x.com/b.svg)](CHANGELOG.md)",
+      obsidian: ["CHANGELOG.md"],
+      expected: ["CHANGELOG.md"],
+    },
+    { input: "[![a](b.svg)](https://x.com)", obsidian: ["b.svg"], expected: ["b.svg"] },
+    { input: "[![a](b.svg)](#h)", obsidian: ["#h", "b.svg"], expected: ["b.svg"] },
+    { input: "[text ![a](b.svg)](c.md)", obsidian: ["c.md", "b.svg"], expected: ["b.svg", "c.md"] },
+    {
+      input: '[![a](b.svg) and ![d](e.svg) x](c.md "t")',
+      obsidian: ["c.md", "b.svg", "e.svg"],
+      expected: ["b.svg", "e.svg", "c.md"],
+    },
+    {
+      input: "[![a](<b c.svg>)](d.md)",
+      obsidian: ["d.md", "b c.svg"],
+      expected: ["b c.svg", "d.md"],
+    },
+    {
+      input: "[![a](b(1).svg)](c(2).md)",
+      obsidian: ["c(2).md", "b(1).svg"],
+      expected: ["b(1).svg", "c(2).md"],
+    },
+    { input: "[![x](a%.svg)](c.md)", obsidian: ["c.md", "a%.svg"], expected: ["a%.svg", "c.md"] },
+    { input: "[![x](a.svg)](c%.md)", obsidian: ["a.svg"], expected: ["a.svg"] },
+    { input: "[![a](b.svg)] (c.md)", obsidian: ["b.svg"], expected: ["b.svg"] },
+    { input: "[![a](b.svg)](c.md", obsidian: ["b.svg"], expected: ["b.svg"] },
+    { input: "[![x\\](a.svg)](c.md)", obsidian: ["c.md"], expected: ["c.md"] },
+    {
+      input: "- [ ] [![a](b.svg)](c.md)",
+      obsidian: ["c.md", "b.svg"],
+      expected: ["b.svg", "c.md"],
+    },
+    {
+      input: "| [![a](b.svg)](c.md) | x |",
+      obsidian: ["c.md", "b.svg"],
+      expected: ["b.svg", "c.md"],
+    },
+    { input: "[![`a`](b.svg)](c.md)", obsidian: ["c.md", "b.svg"], expected: ["b.svg", "c.md"] },
+    {
+      input: '[![a](b.svg)](c.md) [[W]] [![e](f.svg)](g.md "[[T]]")',
+      obsidian: ["c.md", "W", "g.md", "b.svg", "f.svg"],
+      expected: ["b.svg", "c.md", "W", "f.svg", "g.md"],
+    },
+    { input: "[![[a.png]]](c.md)", obsidian: ["c.md", "a.png"], expected: ["a.png", "c.md"] },
+    { input: "[![[a.png|100]]](c.md)", obsidian: ["c.md", "a.png"], expected: ["a.png", "c.md"] },
+    { input: "[see [[Old]]](b.md)", obsidian: ["b.md", "Old"], expected: ["Old", "b.md"] },
+  ]
+
+  // A wikilink ends at its first `]]`, so each of its parts can hold a lone `]`.
+  const wikilinkEndCases = [
+    { input: "[[a]b]]", obsidian: ["a]b"], expected: ["a]b"] },
+    { input: "![[x/[a] b.pdf]]", obsidian: ["x/[a] b.pdf"], expected: ["x/[a] b.pdf"] },
+    {
+      input: "[[x/[a] b.pdf#page=2|t [u]]]",
+      obsidian: ["x/[a] b.pdf#page=2"],
+      expected: ["x/[a] b.pdf"],
+    },
+    { input: "[[a|b]c]]", obsidian: ["a"], expected: ["a"] },
+    { input: "[[a#b]c]]", obsidian: ["a#b]c"], expected: ["a"] },
+    { input: "[[a]]]", obsidian: ["a"], expected: ["a"] },
+    { input: "[[a]b]]]", obsidian: ["a]b"], expected: ["a]b"] },
+    { input: "[[[a]]]", obsidian: ["[a"], expected: ["[a"] },
+    { input: "[[]a]]", obsidian: ["]a"], expected: ["]a"] },
+    { input: "[[]]", obsidian: [], expected: [] },
+    { input: "[[1],[2]]", obsidian: ["1],[2"], expected: ["1],[2"] },
+    { input: "[[a]b", obsidian: [], expected: [] },
+    { input: "[[a[[b]c]]", obsidian: ["b]c"], expected: ["b]c"] },
+    { input: "[[a] and [[b]]", obsidian: ["b"], expected: ["b"] },
+    { input: "[[a]b]][[c]]", obsidian: ["a]b", "c"], expected: ["a]b", "c"] },
+    { input: "| [[a]b\\|c]] | d |", obsidian: ["a]b"], expected: ["a]b"] },
+    { input: "[[a `x` ]b]]", obsidian: ["a `x` ]b"], expected: ["a `x` ]b"] },
+    { input: "`[[a` ]b]]", obsidian: [], expected: [] },
+    { input: "[[a](b.md) c]]", obsidian: ["a](b.md) c"], expected: ["a](b.md) c"] },
+    { input: "[[a](b.md)]", obsidian: ["b.md"], expected: ["b.md"] },
+    { input: "x ![[#a](y.md)#!]]!", obsidian: ["#a](y.md)#!"], expected: [] },
+    { input: "[[a]]](b.md)", obsidian: ["a"], expected: ["a"] },
+    { input: '[x](c.md "[[a]b]]")', obsidian: ["c.md"], expected: ["c.md"] },
+    { input: "[[a|]]", obsidian: ["a"], expected: ["a"] },
+    { input: "[[a|]b]]", obsidian: ["a"], expected: ["a"] },
+    { input: "\\[[a]b]]", obsidian: [], expected: [] },
+    { input: '[[Old|<% tp.date.now("gggg-[W]ww") %>]]', obsidian: ["Old"], expected: ["Old"] },
+  ]
+
+  it.each([...linkTextCases, ...wikilinkEndCases])(
+    "extracts $expected from $input",
+    ({ input, expected }) => {
+      expect(links.extractFromBody(input)).toEqual(expected)
+    },
+  )
+
+  it.each([...linkTextCases, ...wikilinkEndCases])(
+    "derives $expected from Obsidian's stored links for $input",
+    ({ obsidian, expected }) => {
+      expect(targetsInStoredLinks(obsidian)).toEqual(expected.toSorted())
+    },
+  )
+
+  // The first three answers differ because the scan balances no brackets inside
+  // link text. In the others, it steps over a `]` at which Obsidian stops
+  // reading the link.
+  it.each([
+    {
+      construct: "an image inside an image's alt text",
+      input: "![x ![a](b.svg) y](c.png)",
+      obsidian: ["c.png"],
+      extracted: ["b.svg"],
+    },
+    {
+      construct: "a link inside link text",
+      input: "[x [a](b.md) y](c.md)",
+      obsidian: ["c.md"],
+      extracted: ["b.md"],
+    },
+    {
+      construct: "a plain bracket pair inside link text",
+      input: "[![a](b.svg) [b] ](c.md)",
+      obsidian: ["c.md", "b.svg"],
+      extracted: ["b.svg"],
+    },
+    {
+      construct: "a wikilink with a lone `]` inside link text",
+      input: "[x [[a]b]] y](c.md)",
+      obsidian: ["a]b"],
+      extracted: ["a]b", "c.md"],
+    },
+    {
+      construct: "a `]` in a code span inside link text",
+      input: "[![a](b.svg)`]`](c.md)",
+      obsidian: ["b.svg"],
+      extracted: ["b.svg", "c.md"],
+    },
+    {
+      construct: "a `]` in a code span inside an image's alt text",
+      input: "[![`]`](b.svg)](c.md)",
+      obsidian: ["b.svg"],
+      extracted: ["b.svg", "c.md"],
+    },
+  ])(
+    "reads $construct unlike Obsidian: $extracted from $input",
+    ({ input, obsidian, extracted }) => {
+      expect(links.extractFromBody(input)).toEqual(extracted)
+      expect(targetsInStoredLinks(obsidian)).not.toEqual(extracted.toSorted())
+    },
+  )
+})
+
+describe("links inside Templater expressions", () => {
+  // Obsidian 1.16.2 stores the target of each link below. The index leaves the
+  // links out, because they are template code, and a move still rewrites them.
+  it.each([
+    { input: "<% tp.file.include('[[Old]]') %>", matched: ["[[Old]]"] },
+    { input: '<% tp.file.include("[[Old#Part]]") %>', matched: ["[[Old#Part]]"] },
+    { input: '<%* tR += "[x](Old.md)" %>', matched: ["[x](Old.md)"] },
+    {
+      input: '<% "[![a](b.svg)](Old.md)" %>',
+      matched: ["![a](b.svg)", "[![a](b.svg)](Old.md)"],
+    },
+  ])("matches $matched in $input, which extractFromBody skips", ({ input, matched }) => {
+    expect(links.matchLinksInLine(input).map(({ text }) => text)).toEqual(matched)
+    expect(links.extractFromBody(input)).toEqual([])
+  })
 })
 
 // ── Markdown link memory ─────────────────────────────────────────
@@ -1408,9 +1637,8 @@ describe("link spelling decode memory", () => {
 describe("link extraction memory", () => {
   const LINE_LENGTH = 10_000_000
 
-  /** The masked copies of the line and the line with destinations blanked
-   *  cost a few bytes per character; holding each link found on the line
-   *  until its end would cost about 60. */
+  /** The masked copies of the line cost a few bytes per character; holding each
+   *  link found on the line until its end would cost about 24. */
   const BYTES_PER_CHARACTER = 8
 
   // Each case's line yields `targets` distinct targets.
@@ -1544,6 +1772,37 @@ describe("markdown links against the remark oracle", () => {
   })
 })
 
+describe("links inside link text against the remark oracle", () => {
+  const documents = createLinkTextDocuments(10_000)
+  const keptDocuments = documents.filter((document) => !findExcludedLinkTextConstruct(document))
+
+  // The seeded generator fixes both counts, so a change to the exclusions or
+  // the generator shows in review as a changed number.
+  it("keeps 7,295 documents", () => {
+    expect(keptDocuments.length).toBe(7_295)
+  })
+
+  it("keeps 371 documents that hold a link around an image or a wikilink", () => {
+    expect(keptDocuments.filter(holdsNestedLink).length).toBe(371)
+  })
+
+  it("finds the oracle's links, spans and order in every kept document", () => {
+    const disagreements = keptDocuments.flatMap((document) => {
+      const oracle = referenceLinks(document)
+      const expectedTargets = [...new Set(oracle.map(({ target }) => target))]
+      const expectedSpans = oracle.map(({ kind, start, end }) => ({ kind, start, end }))
+      const spans = links
+        .matchLinksInLine(document)
+        .map(({ kind, start, end }) => ({ kind, start, end }))
+      const targets = links.extractFromBody(document)
+      const agrees =
+        JSON.stringify([targets, spans]) === JSON.stringify([expectedTargets, expectedSpans])
+      return agrees ? [] : [{ document, targets, spans, expectedTargets, expectedSpans }]
+    })
+    expect(disagreements).toEqual([])
+  })
+})
+
 // ── extractFromFrontmatter ───────────────────────────────────────
 
 describe("extractFromFrontmatter", () => {
@@ -1587,6 +1846,19 @@ describe("extractFromFrontmatter", () => {
         related: ["[[Note A]]"],
       }),
     ).toEqual(["Note A"])
+  })
+
+  // In a property, Obsidian 1.16.2 stores `a]b`, `a#b]c`, `a` and `x/[a] b.pdf`
+  // for `[[a]b]]`, `[[a#b]c]]`, `[[a|b]c]]` and `[[x/[a] b.pdf]]`.
+  it("extracts wikilinks whose parts hold a lone `]`", () => {
+    const data = {
+      target: "[[a]b]]",
+      heading: "[[c#b]c]]",
+      alias: "[[d|b]c]]",
+      file: "[[x/[a] b.pdf]]",
+    }
+
+    expect(links.extractFromFrontmatter(data)).toEqual(["a]b", "c", "d", "x/[a] b.pdf"])
   })
 
   it("strips the escaped pipe backslash from frontmatter wikilinks", () => {

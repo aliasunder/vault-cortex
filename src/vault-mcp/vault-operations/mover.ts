@@ -1,13 +1,15 @@
 /** Moves/renames a note or a non-markdown file and rewrites every vault-wide
  *  link that resolves to it, mirroring Obsidian's built-in rename. Reuses the
  *  link grammar, parsing, destination encoding and resolution from
- *  ../obsidian-markdown/links.ts so the rewriter and indexer read links alike
- *  except around Templater expressions, which only the indexer blanks:
- *  - the indexer skips a link inside one;
- *  - the rewriter rewrites a link inside one only in the moved note and in a
- *    note that, outside one, also links to the moved note or file or holds a
- *    link the move would redirect, because the notes to rewrite are found by
- *    reading links as the indexer does.
+ *  ../obsidian-markdown/links.ts, so the rewriter and indexer read links alike,
+ *  except inside the expressions of the Templater plugin (`<% … %>`): the
+ *  indexer skips a link in one, and a move rewrites it. The move's own scan
+ *  finds a note whose only link to the moved path is in one. Outside the moved
+ *  note, it does not look for two such links, so a move rewrites them only when
+ *  it rewrites their file for another link:
+ *  - one that would reach another file after the move, because the index
+ *    supplies those links (linksNamingDestination);
+ *  - one in a Canvas text card, where Templater does not run.
  *
  *  How it comes together — building blocks first, orchestrator last:
  *    1. Target classification — decides IF a link needs rewriting and what form
@@ -37,7 +39,6 @@ import { link, lstat, readFile, readlink, stat, symlink, unlink } from "node:fs/
 import { posix } from "node:path"
 import {
   joinNoteKeepingBlock,
-  parseNoteSkippingUnreadableBlock,
   splitNoteKeepingBlock,
   UnkeepableOpeningBlockError,
 } from "../obsidian-markdown/frontmatter.js"
@@ -104,7 +105,8 @@ type MoveResult = {
   advisories?: string[]
 }
 
-/** A link's target as the note or canvas at `source` writes it. */
+/** The target of a link in the note or canvas at `source`, as Obsidian stores
+ *  it. */
 type LinkFromSource = { source: string; rawTarget: string }
 
 /** Every note path and every file path in the vault, before the move and after
@@ -487,10 +489,11 @@ const listRedirectedSources = (
 
 type LinkMatch = ReturnType<typeof links.matchLinksInLine>[number]
 
-/** Takes a raw link target (with its grammar) and
- *  returns its replacement, or null to leave the link unchanged. readsBack
- *  says whether a spelling, written into the link's own text, reads back as
- *  that spelling. Created by binding rewriteTarget to a context. */
+/** Takes a link's target as Obsidian stores it, with its grammar, and returns
+ *  its replacement, or null to leave the link unchanged. readsBack says whether
+ *  a spelling, written into the link's own text, reads back as that spelling.
+ *  A move binds rewriteTarget to a context; its scan for notes passes one that
+ *  records each target and changes nothing (extractLinks). */
 type RewriteLink = (params: RewriteLinkParams) => string | null
 
 type RewriteLinkParams = {
@@ -500,19 +503,13 @@ type RewriteLinkParams = {
 }
 
 /** Rewrites one matched wikilink, preserving the embed marker, heading, and
- *  alias; null when the target is empty or needs no change. */
+ *  alias; null when the target needs no change. */
 const rewriteWikilinkText = (linkText: string, rewriteLink: RewriteLink): string | null => {
   const parts = links.splitWikilink(linkText)
 
   if (!parts) return null
-  const rawTarget = parts.target.trim()
-
-  // An empty target (`[[ ]]`, `[[ #h]]`) names no note, and the index skips
-  // it. Resolved from the moved note's folder, it would match a file named
-  // like that folder (`A/B.png` beside `A/B/`) and become a link to it.
-  if (!rawTarget) return null
   const newTarget = rewriteLink({
-    rawTarget,
+    rawTarget: parts.storedTarget,
     grammar: "wikilink",
     readsBack: wikilinkReadsBackAs,
   })
@@ -526,7 +523,7 @@ const rewriteWikilinkText = (linkText: string, rewriteLink: RewriteLink): string
 type DestinationCandidate = { destination: string; suffix: string }
 
 /** Whether `linkText` is one whole markdown link with this target, heading
- *  and suffix, read as links.extractFromBody reads it. */
+ *  and suffix. */
 const markdownLinkReadsBackAs = (
   linkText: string,
   expected: { target: string; heading: string; suffix: string },
@@ -634,8 +631,11 @@ const rewriteBodyLine = (
   line: string,
   rewriteLink: RewriteLink,
 ): { line: string; linksRewritten: number } => {
-  // Links are found outside inline code, as links.extractFromBody finds them,
-  // so a link opener inside a code span cannot swallow a link after it.
+  // Links are found outside inline code, so a link opener inside a code span
+  // cannot swallow a link after it. Matches can nest (`[![a](b.png)](c.md)`),
+  // but their edits never overlap, as applyTextEdits requires: the inner link
+  // sits in the outer link's text, and the outer link's edit covers only its
+  // destination.
   const edits = links
     .matchLinksInLine(line)
     .flatMap((linkMatch) => rewriteLinkMatch({ linkMatch, rewriteLink }))
@@ -1124,11 +1124,15 @@ const extractLinks = (params: {
     return { linkTargets: textCardLinks, exactPaths }
   }
 
-  // A note whose block is not valid YAML still links from its body, as the
-  // index and Obsidian's metadata cache read it
-  const parsed = parseNoteSkippingUnreadableBlock(params.content)
-  const frontmatter: Record<string, unknown> = parsed.data
-  return { linkTargets: links.extractAll(parsed.content, frontmatter), exactPaths: [] }
+  // The rewriter reads the note, so the scan finds every link a move can
+  // rewrite, the ones inside Templater expressions included. The index leaves
+  // those out, so no other step finds their note.
+  const linkTargets: string[] = []
+  rewriteNoteContent(params.content, ({ rawTarget }) => {
+    linkTargets.push(rawTarget)
+    return null
+  })
+  return { linkTargets, exactPaths: [] }
 }
 
 /** Every folded spelling that a link writing `linkableName` (one of
@@ -1451,8 +1455,9 @@ const moveNoteOrFile = async (
   }
 
   // ── Backlink verification + retry loop ──────────────────────────
-  // The backlink set from the index may be stale — a note written moments ago
-  // might not be indexed yet. From here on, a note whose link the move would
+  // The backlink set from the index can miss a note: one written moments ago,
+  // or one whose only link is inside a Templater expression, which the index
+  // skips. From here on, a note whose link the move would
   // redirect counts as a backlink source. Under the lock, the
   // filesystem is scanned to verify completeness. If new sources are found,
   // the lock releases, the set expands, and the lock reacquires — capped at

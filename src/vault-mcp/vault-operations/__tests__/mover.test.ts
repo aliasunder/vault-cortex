@@ -1107,6 +1107,37 @@ describe("moveNote — markdown link destinations", () => {
 
   const unindexedCases = [
     {
+      label: "a link around an image",
+      oldPath: "Old.md",
+      link: "[![Changelog](badge.svg)](Old.md)",
+      rewritten: "[![Changelog](badge.svg)](New.md)",
+    },
+    {
+      // The index leaves the link out, so no indexed source ever names this note.
+      label: "a wikilink inside a Templater expression",
+      oldPath: "Old.md",
+      link: '<% tp.file.include("[[Old]]") %>',
+      rewritten: '<% tp.file.include("[[New]]") %>',
+    },
+    {
+      label: "a markdown link inside a Templater expression",
+      oldPath: "Old.md",
+      link: '<%* tR += "[x](Old.md)" %>',
+      rewritten: '<%* tR += "[x](New.md)" %>',
+    },
+    {
+      label: "a name that holds a lone `]`",
+      oldPath: "[A] Title.md",
+      link: "[[[A] Title#Part [1]|see [it]]]",
+      rewritten: "[[New#Part [1]|see [it]]]",
+    },
+    {
+      label: "an empty alias",
+      oldPath: "Old.md",
+      link: "[[Old|]]",
+      rewritten: "[[New|]]",
+    },
+    {
       label: "a character reference",
       oldPath: "A&B.md",
       link: "[x](A&amp;B.md)",
@@ -1406,6 +1437,48 @@ describe("moveNote — selectivity (must-not-rewrite cases)", () => {
     })
   })
 
+  it("rewrites an image, a wikilink and the link around both in one line", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Old.md", "content\n")
+    await writeFixture("Hub.md", "See [![a](Old.md) and [[Old]]](<Old.md> 'tip').\n")
+
+    const result = await moveNote({
+      oldPath: "Old.md",
+      newPath: "A longer name.md",
+      backlinkSources: ["Hub.md"],
+    })
+
+    expect(await readNote("Hub.md")).toBe(
+      "See [![a](A%20longer%20name.md) and [[A longer name]]](<A longer name.md> 'tip').\n",
+    )
+    expect(result).toEqual({
+      moved_to: "A longer name.md",
+      links_updated: 3,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("leaves an escaped wikilink as text", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Old.md", "content\n")
+    await writeFixture("Hub.md", "Write \\[[Old]] to reach [[Old]].\n")
+
+    const result = await moveNote({
+      oldPath: "Old.md",
+      newPath: "New.md",
+      backlinkSources: ["Hub.md"],
+    })
+
+    expect(await readNote("Hub.md")).toBe("Write \\[[Old]] to reach [[New]].\n")
+    expect(result).toEqual({
+      moved_to: "New.md",
+      links_updated: 1,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
   it("rewrites a self-link inside a Templater expression in the moved note", async () => {
     const { writeFixture, moveNote, readNote } = setupVault()
     await writeFixture("Old.md", '<% tp.file.include("[[Old]]") %>\n')
@@ -1442,6 +1515,27 @@ describe("moveNote — selectivity (must-not-rewrite cases)", () => {
       moved_to: "New.md",
       links_updated: 3,
       updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("finds an unindexed note by its link inside a Templater expression, but not a Canvas text card", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    const canvas = obsidianCanvas([
+      '{"id":"t1","type":"text","text":"<% [[Old]] %>","x":0,"y":0,"width":250,"height":60}',
+    ])
+    await writeFixture("Old.md", "content\n")
+    await writeFixture("Linker.md", "<% [[Old]] %>\n")
+    await writeFixture("Board.canvas", canvas)
+
+    const result = await moveNote({ oldPath: "Old.md", newPath: "New.md", backlinkSources: [] })
+
+    expect(await readNote("Linker.md")).toBe("<% [[New]] %>\n")
+    expect(await readNote("Board.canvas")).toBe(canvas)
+    expect(result).toEqual({
+      moved_to: "New.md",
+      links_updated: 1,
+      updated_notes: ["Linker.md"],
       pruned_empty_folders: 0,
     })
   })
@@ -4101,6 +4195,43 @@ describe("moveNote — characters in the new name", () => {
     })
   })
 
+  // `[[draft]]]` would end one character early, so the link to `draft].md`
+  // keeps the extension.
+  it.each([
+    { newPath: "a]b.md", link: "[[a]b]]" },
+    { newPath: "draft].md", link: "[[draft].md]]" },
+  ])(
+    "rewrites links to the new name $newPath in a body, a property and a Canvas card",
+    async ({ newPath, link }) => {
+      const { writeFixture, moveNote, readNote } = setupVault()
+      const buildNote = (wikilink: string) => `---\nup: "${wikilink}"\n---\nLinks ${wikilink}.\n`
+      const buildCanvas = (wikilink: string) => {
+        return obsidianCanvas([
+          `{"id":"t1","type":"text","text":"See ${wikilink}","x":0,"y":0,"width":250,"height":60}`,
+        ])
+      }
+      await writeFixture("A.md", "# A\n")
+      await writeFixture("Hub.md", buildNote("[[A]]"))
+      await writeFixture("Board.canvas", buildCanvas("[[A]]"))
+
+      const result = await moveNote({
+        oldPath: "A.md",
+        newPath,
+        backlinkSources: ["Board.canvas", "Hub.md"],
+      })
+
+      expect(await readNote("Hub.md")).toBe(buildNote(link))
+      expect(await readNote("Board.canvas")).toBe(buildCanvas(link))
+      expect(result).toEqual({
+        moved_to: newPath,
+        links_updated: 3,
+        updated_notes: ["Board.canvas", "Hub.md"],
+        pruned_empty_folders: 0,
+        advisories: [linkAdvisory({ quotedCharacter: '"]"', addedPath: newPath })],
+      })
+    },
+  )
+
   it("says links may not work even when it could rewrite them", async () => {
     const { writeFixture, moveNote, readNote } = setupVault()
     await writeFixture("A.md", "# A\n")
@@ -6171,6 +6302,31 @@ describe("moveFile — link rewriting", () => {
       moved_to: "kyoto.png",
       links_updated: 1,
       updated_notes: ["Notes/Trip.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("rewrites links to a file whose name holds a lone `]` in a property and a body", async () => {
+    const { writeBytes, writeFixture, moveFile, readNote } = setupVault()
+    await writeBytes("papers/[PODC'21] (26) DAG.pdf", BINARY_BYTES)
+    await writeFixture(
+      "Trip.md",
+      "---\nsource: \"[[papers/[PODC'21] (26) DAG.pdf]]\"\n---\n![[[PODC'21] (26) DAG.pdf#page=2]]\n",
+    )
+
+    const result = await moveFile({
+      oldPath: "papers/[PODC'21] (26) DAG.pdf",
+      newPath: "papers/dag.pdf",
+      backlinkSources: ["Trip.md"],
+    })
+
+    expect(await readNote("Trip.md")).toBe(
+      '---\nsource: "[[papers/dag.pdf]]"\n---\n![[dag.pdf#page=2]]\n',
+    )
+    expect(result).toEqual({
+      moved_to: "papers/dag.pdf",
+      links_updated: 2,
+      updated_notes: ["Trip.md"],
       pruned_empty_folders: 0,
     })
   })

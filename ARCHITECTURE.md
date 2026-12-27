@@ -395,11 +395,9 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
 
 Link queries use a `links` table populated during indexing:
 
-- **Sources in a note:** `[[wikilink]]` and `[text](target)` / `![alt](target)` markdown links in the note body (links inside code blocks, inline code and Templater `<% %>` expressions are skipped), plus `[[wikilink]]`s in frontmatter property values (e.g. `related:`). Markdown links to any vault target — notes (`.md`), images, PDFs, extensionless paths — are recognized:
-  - **Forms:** a destination in angle brackets (`[x](<My Note.md>)`) or bare (`[x](My%20Note.md)`), where a bare one may hold balanced or backslash-escaped parentheses (`[x](New%20(Draft).md)`), each with an optional title (`[x](Note.md "tip")`).
-  - **Inline code:** a code span hides any link whose `[` or `](` falls inside it, but a destination and its title keep their backticks, as Obsidian reads them: ``[x](<`draft`.md>)`` names `` `draft`.md ``. A wikilink's target keeps them too.
-  - **Wikilinks inside:** Obsidian reads a wikilink in a markdown link's destination or title as part of that link, so it is not stored as a link of its own, even when the markdown link names a URL or a heading in the same note.
-  - **Stored target:** each target is read the way Obsidian stores the link. Escape backslashes are dropped, character references decoded (`&amp;`), and percent escapes decoded like `decodeURI`, so reserved escapes such as `%26` stay encoded: `[x](Q%26A.md)` does not reach `Q&A.md`. A link with a malformed escape is skipped, while an embed (`![alt](100%.png)`) keeps its text undecoded. A link holding a `:` is skipped unless it starts with `./` or `../`, because Obsidian reads it as a URL.
+- **Sources in a note:** `[[wikilink]]` and `[text](target)` / `![alt](target)` links in the body, outside code and Templater `<% %>` expressions, plus `[[wikilink]]`s in property values (e.g. `related:`). Any vault target counts: a note, an image, a PDF, an extensionless path.
+  - **Grammar:** the body is read with Obsidian's link grammar, angle-bracket destinations and titles included. An image or a wikilink in a link's text is stored as its own link, and so is the link around it (`[![Changelog](badge.svg)](CHANGELOG.md)` names both files); one in a destination or a title is part of that link. A wikilink ends at its first `]]`, so a name can hold a lone `]`. Unlike Obsidian, the scan balances no other bracket pair in link text, so it reads no link in `[a [b] c](Note.md)`.
+  - **Stored target:** a markdown link's target is decoded as Obsidian decodes it, percent escapes like `decodeURI`, so a reserved escape stays encoded: `[x](Q%26A.md)` does not reach `Q&A.md`. A link with a malformed escape is skipped, while an embed keeps its text as written (`![alt](100%.png)`). A target holding a `:` is skipped unless it starts with `./` or `../`, because Obsidian reads it as a URL.
 - **Sources in a Canvas:** two kinds of link.
   - **File cards and group backgrounds:** each one within the [link-target limit](#note-content-parsers) is stored as the exact vault path it names.
   - **Text cards:** the links typed in them are read with the note-body grammar and resolved like a note's links.
@@ -1552,14 +1550,13 @@ Docker hardening, and durability seatbelts above.
   keep a move from losing content or links:
   - **The backlink set is settled first.** Under the lock, a move scans
     notes and Canvas files for backlinks the search index missed, because
-    the index can lag a recent write. New linking files join the lock set
-    and the scan repeats; a set still growing after 3 retries
-    (`MAX_BACKLINK_VERIFY_RETRIES`) aborts the move with nothing written.
-    The scan reads what it can: a file it cannot read, or a Canvas whose
-    JSON does not parse, is skipped with a warning and aborts the move only
-    when the index lists it as a backlink or as holding a link the move would
-    redirect, and a note whose properties block is not valid YAML is scanned
-    for its body links.
+    the index can lag a recent write and leaves out links inside Templater
+    expressions, which a move still rewrites. New linking files join the
+    lock set and the scan repeats; a set that keeps growing aborts the move
+    with nothing written. An unreadable file, or a Canvas whose JSON does
+    not parse, is skipped with a warning, and aborts the move only when the
+    index lists it as a backlink or as holding a link the move would
+    redirect.
   - **Nothing is written until everything is computed.** The move reads
     every affected file and computes every rewrite first, so a failed read
     mutates no file.
