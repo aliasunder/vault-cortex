@@ -345,13 +345,14 @@ export const startServer = async (): Promise<void> => {
     //
     // Not cached, so the address shows setup mode's page again if the
     // container returns to setup mode.
-    app.get("/setup", forbidCaching, ownerPageHeaders, (_req: Request, res: Response) => {
+    app.use("/setup", forbidCaching, ownerPageHeaders)
+    app.get("/setup", (_req: Request, res: Response) => {
       res.type("html").send(renderSetupPage({ kind: "configured" }))
     })
 
     // A browser that reloads the last page of the setup can send its form here, and
     // Safari always does. The form can hold the Obsidian password, so it is never read.
-    app.post("/setup", forbidCaching, ownerPageHeaders, (_req: Request, res: Response) => {
+    app.post("/setup", (_req: Request, res: Response) => {
       res.redirect(303, "/setup")
     })
 

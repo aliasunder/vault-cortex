@@ -269,11 +269,11 @@ The server, and the `:remote` image's setup mode, set these headers:
 - **Injected markup** — if markup ever got past the escaping under
   [Injection](#injection), `base-uri 'none'` on every response keeps a `<base>`
   element from sending a page's form to another site, and `form-action 'self'`
-  on the sign-ins and setup pages does the same for a `<form>`
+  keeps any form on the sign-ins and setup pages from posting to one
 - **Opened by another page** — the sign-ins and setup pages carry
   `Cross-Origin-Opener-Policy: same-origin`, so a page that opened one in a new
-  tab can't replace it later with a copy. Browsers apply it over `https` and on
-  `localhost`
+  tab can't replace it later with a copy. Browsers apply it only over `https` and
+  on `localhost`
 - **Search engines** — every response carries `X-Robots-Tag: noindex`
 - **Content type and referrer** — every response carries
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`, and
@@ -285,15 +285,14 @@ The server, and the `:remote` image's setup mode, set these headers:
 
 By design:
 
-- **The consent page has no `form-action` and no opener policy.** Either one stops
-  apps from signing in: Chrome and Safari would block the redirect that takes the
-  browser back to the app, and a web app that opened the page in a popup would never
-  get its answer.
+- **The consent page has no `form-action` and no opener policy.** Either one would
+  make browsers stop apps from signing in.
 - **The 404 for an address no route answers has another content policy.** It is
   Express's built-in page, which sets `default-src 'none'`. The other headers still
   apply there.
-- **The server sends no `Strict-Transport-Security`.** The proxy in front of it
-  handles HTTPS, so the header is [set there](./deploy/remote/README.md#hardening-recommended).
+- **The server sends no `Strict-Transport-Security`.** The header covers every port
+  of the host name, so the owner decides whether to
+  [set it at their proxy](./deploy/remote/README.md#hardening-recommended).
 
 ### Data corruption prevention
 

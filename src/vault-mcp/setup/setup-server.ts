@@ -74,7 +74,8 @@ const startSetupServer = (): void => {
   app.disable("x-powered-by")
   // Setup mode serves sign-in forms and their results, so no response may be cached.
   app.use(forbidCaching)
-  // No app can sign in while setup mode runs, so every response can carry these.
+  // These headers would stop apps from signing in, but no app can sign in while setup
+  // mode runs, so every response can carry them.
   app.use(ownerPageHeaders)
   // Trust one hop per proxy the deployment controls, never Express's blanket
   // `true`, which would let any client claim any IP through an appended header.

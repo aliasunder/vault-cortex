@@ -1,19 +1,19 @@
-/** The security headers of every response. Each page's content policy is set here and
- *  nowhere else. */
+/** The security headers: one set for every response, and a second for the sign-ins and
+ *  setup pages. The content policy of every page this server renders is set here. */
 
 import type { RequestHandler } from "express"
 
 // - `frame-ancestors` stops other sites from showing a page in a frame.
-// - `base-uri` stops a `<base>` element that got into a page from sending the page's
-//   forms to another site. No page has one of its own.
-// - Neither policy here limits scripts or styles, because the consent, sign-ins and
-//   setup pages have theirs inline.
-const CONTENT_POLICY = "frame-ancestors 'none'; base-uri 'none'"
+// - `base-uri` stops an injected `<base>` element from sending a page's forms to another
+//   site. No page of this server uses `<base>`.
+// - Scripts and styles are not limited, because the consent, sign-ins and setup pages
+//   have inline ones.
+const SHARED_CONTENT_POLICY = "frame-ancestors 'none'; base-uri 'none'"
 
 const SECURITY_HEADERS = {
   // Browsers that predate the frame-ancestors directive read only this header.
   "X-Frame-Options": "DENY",
-  "Content-Security-Policy": CONTENT_POLICY,
+  "Content-Security-Policy": SHARED_CONTENT_POLICY,
   "X-Content-Type-Options": "nosniff",
   // Sends no referrer to other sites. no-referrer would also make the consent
   // form's post arrive with `Origin: null`, hiding which site sent it.
@@ -23,10 +23,10 @@ const SECURITY_HEADERS = {
 }
 
 const OWNER_PAGE_HEADERS = {
-  // Stops a form that got into a page from sending the typed token to another site.
-  "Content-Security-Policy": `${CONTENT_POLICY}; form-action 'self'`,
-  // Stops a page that opened this one in a new tab from replacing it later with a copy
-  // of its own. Browsers apply it only over https and on this computer's own address.
+  // Stops an injected form from sending the typed token or password to another site.
+  "Content-Security-Policy": `${SHARED_CONTENT_POLICY}; form-action 'self'`,
+  // Stops a site that opened one of these pages in a new tab from later loading a copy
+  // of its own in that tab. Browsers apply this header only over https and on localhost.
   "Cross-Origin-Opener-Policy": "same-origin",
 }
 
@@ -36,13 +36,15 @@ export const securityHeaders: RequestHandler = (_req, res, next) => {
   next()
 }
 
-/** For the pages only the owner opens, the sign-ins page and the setup page. It goes after
- *  securityHeaders. The consent page and the redirect that follows it must never get these
- *  headers, because apps could then no longer sign in:
- *  - Chrome and Safari apply `form-action` to that redirect too, and it leads to the
- *    app's own address.
+/** For the pages that no app opens, the sign-ins page and the setup page. It goes after
+ *  securityHeaders, because its content policy replaces the one set there.
+ *
+ *  The consent page (`/authorize`) and the answers to its form (`/oauth/decide`) must never
+ *  get these headers, because apps could then no longer sign in:
+ *  - Chrome and Safari apply `form-action` to the redirect after the form too, and it leads
+ *    to the app's own address.
  *  - A web app that opened the consent page in a popup would see the popup as closed and
- *    never get its answer. */
+ *    never get its authorization code. */
 export const ownerPageHeaders: RequestHandler = (_req, res, next) => {
   res.set(OWNER_PAGE_HEADERS)
   next()
