@@ -529,7 +529,8 @@ client by its /56):
 ### Sign-ins page
 
 `/oauth/sign-ins` lists the signed-in apps, signs them out, and makes
-`MEMBER_SECRETS` entries. Its protections:
+`MEMBER_SECRETS` entries. `SIGN_INS_PAGE_ENABLED=false` removes it, and its
+address answers 404. Its protections:
 
 - **Opened by `MCP_AUTH_TOKEN`, not a member secret** — compared in constant time
 - **Open for 10 minutes** — through a random ID held in memory, with no cookie. A
@@ -551,8 +552,6 @@ does not reach:
 The list holds every sign-in whose refresh token still works. An app that sends
 `MCP_AUTH_TOKEN` as its bearer token has no sign-in, so it is not on the list, and
 only changing the token stops it.
-
-`SIGN_INS_PAGE_ENABLED=false` removes the page, and its address answers 404.
 
 ### MCP endpoint
 

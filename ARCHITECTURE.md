@@ -1074,7 +1074,8 @@ token and every refresh carry the same authority as the static token.
   lists.
 
 **The sign-ins page** (`/oauth/sign-ins`, `oauth/sign-ins-page-handlers.ts`) lists
-the sign-ins, ends the ones the owner picks, and makes a member secret:
+the sign-ins, ends the ones the owner picks, and makes a member secret.
+`SIGN_INS_PAGE_ENABLED=false` leaves it out.
 
 - **It is under `/oauth/`** because the API Gateway in front of the reference
   deployment lets a browser reach only the OAuth paths without a bearer token. The
@@ -1087,11 +1088,8 @@ the sign-ins, ends the ones the owner picks, and makes a member secret:
 - **A registration from before v1.7.0** can hold several sign-ins. It is one entry
   on the list, and ending it there ends them all. A client that signs out removes
   only its own refresh token, unless it was the last one.
-- **Its steps for changing a setting fit the install.** Render and Railway are
-  recognised by variables of their own, and the compose files and the CLI set
-  `INSTALL_METHOD`. When neither is there, the page lists each way to run the
-  container. A visitor sees none of this before entering the token.
-- **`SIGN_INS_PAGE_ENABLED=false`** leaves the page out.
+- **Its steps for changing a setting fit the install.** Render and Railway set
+  variables of their own, and the compose files and the CLI set `INSTALL_METHOD`.
 
 **Ending a sign-in** happens when its client signs out or asks for a wider scope,
 the owner ends it, a used refresh token is replayed, or the member who approved it
