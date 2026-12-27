@@ -224,7 +224,7 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
     case "render":
       return {
         placeHtml: "on your service's <strong>Environment</strong> tab on Render",
-        applyHtml: "Save the change.",
+        applyHtml: "Save and deploy the change.",
       }
     case "railway":
       return {

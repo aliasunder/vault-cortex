@@ -487,7 +487,7 @@ describe("the page with a new secret", () => {
       installMethod: "render",
       place: "on your service's <strong>Environment</strong> tab on Render",
       hint: OTHER_ENTRIES_HINT,
-      apply: "Save the change.",
+      apply: "Save and deploy the change.",
     },
     {
       label: "Railway",
