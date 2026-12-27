@@ -7,7 +7,7 @@ import { ObsidianApiError, describeApiFailure, obsidianApi } from "./clients/obs
 import type { RemoteVault, VaultKeyStatus } from "./clients/obsidian-api.js"
 import { deriveVaultKeyHash } from "./utils/vault-key.js"
 
-/** A setting that keeps the sign-in from finishing. The next boot would fail on it, so
+/** What keeps the sign-in from finishing. The next boot would fail on it, so
  *  the token is not written until it is fixed. */
 export type PreflightProblem =
   | { kind: "vault-name-unset" }
@@ -28,9 +28,9 @@ export type PreflightProblem =
 
 type DerivableVaultKey = Extract<VaultKeyStatus, { kind: "derivable" }>
 
-/** Lists the account's vaults, or returns undefined when Obsidian cannot be reached.
- *  The token is still valid then, so the sign-in goes on and the boot chain reports any
- *  problem. */
+/** Lists the account's vaults, or returns undefined when the listing fails for any
+ *  reason. The token is still valid then, so the sign-in goes on and the next boot logs
+ *  any problem. */
 const listAccountVaults = async (
   { apiBaseUrl, token }: { apiBaseUrl: string; token: string },
   logger: Logger,
@@ -45,7 +45,8 @@ const listAccountVaults = async (
   }
 }
 
-/** Derives the key hash from VAULT_PASSWORD and has Obsidian validate it. */
+/** Derives the key hash from VAULT_PASSWORD and has Obsidian validate it. Returns
+ *  undefined when Obsidian accepts it, and also when Obsidian gives no answer. */
 const checkDerivableVaultKey = async (
   {
     apiBaseUrl,
@@ -86,10 +87,10 @@ const checkDerivableVaultKey = async (
   }
 }
 
-/** Runs the vault-key check that `ob sync-setup` fails on at the next boot
- *  when VAULT_PASSWORD is wrong. A key this server cannot derive blocks too — the next
- *  boot cannot derive it either. Only a check that cannot reach Obsidian
- *  is advisory, like the listing. */
+/** Makes the vault-key check that `ob sync-setup` makes at the next boot.
+ *  - A VAULT_PASSWORD that Obsidian refuses blocks the sign-in. So does a key this
+ *    server cannot derive, because the next boot cannot derive it either.
+ *  - A check that gets no answer from Obsidian does not block it. */
 const checkVaultKey = async (
   {
     apiBaseUrl,
@@ -124,7 +125,7 @@ const checkVaultKey = async (
   }
 }
 
-/** Finds the first setting the next boot would fail on, or undefined when that boot can
+/** Finds the first problem the next boot would fail on, or undefined when that boot can
  *  go ahead. The caller runs it before it writes the token. */
 export const runVaultPreflight = async (
   {

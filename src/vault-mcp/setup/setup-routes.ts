@@ -1,6 +1,7 @@
 /** The /setup routes: sign the server in to Obsidian Sync from the browser
  *  and write the token where the Sync client reads it. Served only while
- *  the container has no working token (setup mode). */
+ *  the container has no working token (setup mode), by setup-server.ts,
+ *  which forbids caching for every response. */
 
 import express, { Router } from "express"
 import type { NextFunction, Request, Response } from "express"
@@ -197,11 +198,12 @@ export const createSetupRoutes = ({
     await syncTokenStore.writeSyncToken({ tokenFilePath, token }, requestLogger)
     requestLogger.info("setup_complete")
 
-    // Wait for the response to reach the browser before exiting, so the
-    // last page, whose script polls /healthz until the full server is
-    // back, arrives before the server dies. If the browser
-    // disconnected during the token write, `close` already fired and a
-    // listener would never trigger — `res.destroyed` catches that case.
+    // The process exits once the browser has the last page, and
+    // svc-vault-mcp/finish then restarts the container.
+    // - `close` fires after the page is sent, and also when the browser
+    //   goes away first, where `finish` never fires.
+    // - A browser that went away during the token write has already fired
+    //   `close`, so `res.destroyed` covers that case.
     if (res.destroyed) {
       onSetupComplete()
       return
@@ -275,7 +277,8 @@ export const createSetupRoutes = ({
   }
 
   /** Skips the MCP token check, because only a token-checked sign-in
-   *  receives a request_id, and each one is single use. */
+   *  receives a request_id. Each one works once, and the page after a
+   *  wrong code carries a new one. */
   const handleMfaForm = async ({
     req,
     res,

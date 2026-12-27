@@ -1,16 +1,17 @@
 /** Browser code for the forms on the pages a person sees. The forms also work without
  *  it. */
 
-/** How long a press keeps the buttons off, unless the page needs longer. The next page
- *  normally replaces this one sooner. The buttons have to work again when the person
- *  stopped the loading or pressed Back, or when an app link opened the app outside the
- *  browser. A press while a slower page is still loading cancels that load. */
+/** How long a press keeps the buttons off, unless the page passes its own time.
+ *  - The next page normally replaces this one sooner.
+ *  - The buttons have to work again when the person stopped the loading or pressed
+ *    Back, or when an app link opened the app outside the browser.
+ *  - A press while a slower page is still loading cancels that load, so a page whose
+ *    answer can take longer passes a longer time. */
 const DEFAULT_PRESSED_STATE_MS = 10_000
 
 /** Browser code that shows a press registered, and stops a second press from
- *  sending a request the server has already answered. It works on every form of the
- *  page.
- *  - Each submit button names its pressed text in `data-pressed`.
+ *  sending the form again. It works on every form of the page.
+ *  - Every submit button needs its pressed text in `data-pressed`.
  *  - The buttons are dimmed by the page's `sent` style, not disabled, because a
  *    browser leaves a disabled button's `action` value out of the form.
  *  - The browser raises `submit` only once the form's required fields are filled
@@ -39,6 +40,6 @@ export const renderPressedButtonScript = (pressedStateMs = DEFAULT_PRESSED_STATE
 
 /** Browser code that makes the tab forget the form that opened this page. A reload
  *  would otherwise send that form again, with everything typed into it, however long
- *  ago. Safari still sends it on a reload, but no longer when the person comes back to
- *  the page. */
+ *  ago. Safari still sends the form on a reload. There the script helps only when the
+ *  person leaves the page and comes back to it. */
 export const FORGET_FORM_SCRIPT = `history.replaceState(null, '', location.pathname);`

@@ -333,13 +333,15 @@ export const startServer = async (): Promise<void> => {
       trustCdnClientIpHeader: config.trustCdnClientIpHeader,
     })
 
+    // The setup's last page takes an answer without a `mode` as this server being
+    // ready (setup/pages/setup-page.ts).
     app.get("/healthz", (_req: Request, res: Response) => {
       res.json({ ok: true })
     })
 
-    // The :remote image serves the Sync sign-in page here while it has no
-    // token (setup/setup-server.ts); once configured, the same address says so
-    // instead of 404ing on a link from that flow or a guide.
+    // While the :remote image has no token, setup/setup-server.ts runs in place of this
+    // server and serves the Sync sign-in page at this address. Once configured, the same
+    // address says so instead of 404ing on a link from that flow or a guide.
     //
     // Not cached, so the address shows setup mode's page again if the
     // container returns to setup mode.

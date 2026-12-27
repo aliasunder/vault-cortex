@@ -94,11 +94,13 @@ Obsidian Sync through the setup page:
 
 5. **Wait for "Your vault is ready."** The server signs in, validates your
    vault settings, writes the token, and restarts to download your vault
-   and build the search index. The page follows the progress automatically.
-   Keep it open: until the server is back, a reload shows an error, but the
-   setup goes on. If you close it, open `https://<host>/setup` later.
-   A vault of a few thousand notes takes two to three minutes; a large vault
-   can take longer.
+   and build the search index. A vault of a few thousand notes takes two to
+   three minutes; a large vault can take longer.
+
+   The page follows the progress automatically, so keep it open. Until the
+   server is back, a reload shows an error, but the setup goes on. If you
+   close the page, open `https://<host>/setup` later: it says "Already set up"
+   once the server is ready.
 
 Once the page shows your MCP URL, the server is live and ready to connect.
 

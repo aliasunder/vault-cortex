@@ -105,7 +105,8 @@ const DECISION_BUTTONS = `<button type="submit" name="action" value="approve" cl
 
 /** The page where a person approves or denies an app. The token field's caption is not
  *  a `<label for>`, because that needs an `id`, and the field must not have one (see
- *  renderTokenInput). */
+ *  renderTokenInput). The page leaves FORGET_FORM_SCRIPT out, because neither address
+ *  it appears at answers a plain GET. */
 export const renderConsentPage = ({
   clientName,
   clientId,

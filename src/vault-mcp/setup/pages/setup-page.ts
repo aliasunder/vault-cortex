@@ -54,6 +54,7 @@ export type SetupView =
       hostingPlatform?: HostingPlatform | undefined
     }
   | { kind: "rate-limited" }
+  /** The full server's answer, from server.ts. The setup server sends the others. */
   | { kind: "configured" }
 
 const STYLE = `
@@ -103,10 +104,12 @@ const shell = ({
   })
 }
 
-/** How long a pressed button stays off. A sign-in makes up to three calls to Obsidian,
- *  one after the other, and each can take the whole timeout. The fourth timeout leaves
- *  room for the work around them. A second press before the answer would show an error,
- *  although the first press goes on to finish the setup. */
+/** How long a pressed button stays off.
+ *  - One press makes up to three calls to Obsidian, one after the other: sign in, list
+ *    the vaults, check the vault's key. Each can take the whole timeout, and the fourth
+ *    timeout leaves room for the work around them.
+ *  - A second press before the answer would end on an error, although the first press
+ *    goes on to finish the setup. */
 const PRESSED_STATE_MS = 4 * REQUEST_TIMEOUT_MS
 
 const PRESSED_BUTTON_SCRIPT = renderPressedButtonScript(PRESSED_STATE_MS)
@@ -162,8 +165,9 @@ const renderSignIn = ({
 }
 
 const renderMfa = ({ pendingSignInId, error }: Extract<SetupView, { kind: "mfa" }>): string => {
-  // A reload of the first code page sends the sign-in form again, which brings the code
-  // field back. After a wrong code it would send a code page that is used up.
+  // The first code page keeps the sign-in form on purpose, because a reload sends it
+  // again and that brings the code field back. After a wrong code, a reload would send
+  // the code form again, and the server takes each code form only once.
   const scripts = error ? [FORGET_FORM_SCRIPT, PRESSED_BUTTON_SCRIPT] : [PRESSED_BUTTON_SCRIPT]
   return shell({
     title: "Two-factor code",
@@ -265,8 +269,8 @@ const renderConnectSteps = (addressHtml: string): string => {
     <p>When the app asks for approval, paste the server's <code>MCP_AUTH_TOKEN</code>.</p>`
 }
 
-/** Where the reader finds out why the server does not come up. The platform phrases use
- *  each deploy guide's names. */
+/** Where the reader finds out why the server does not come up. The names are the deploy
+ *  guides': each platform's tabs, and the container's default name. */
 const logAdvice = (hostingPlatform: HostingPlatform | undefined): string => {
   if (hostingPlatform === "render") return "Open the service's <strong>Logs</strong> tab on Render."
   if (hostingPlatform === "railway") {
@@ -278,9 +282,10 @@ const logAdvice = (hostingPlatform: HostingPlatform | undefined): string => {
 /** Browser code that asks /healthz every five seconds and shows the part of the page
  *  that fits the answer.
  *  - No answer, or an error from the host, means that the server is still starting.
- *  - An answer in setup mode means that the server has restarted and could not log in.
- *    The setup server that sent this page cannot give it, because it exits as soon as
- *    the page is delivered.
+ *  - An answer in setup mode comes from setup-server.ts. It means that the server has
+ *    restarted and could not log in. The setup server that sent this page cannot give
+ *    it, because it exits once the page is delivered, before the first check.
+ *  - An answer without a mode comes from the full server, which is ready.
  *  - The checks go on until the server is ready, because another restart can end either
  *    of these states. */
 const SERVER_STATE_SCRIPT = `
@@ -354,8 +359,8 @@ const APP_ADDRESS_SCRIPT = `
 `
 
 /** Anyone can open this page, so it is the same on every install: the visitor's own
- *  browser fills in the address. Both images serve it, so it does not mention Obsidian
- *  Sync, which the local one does without. */
+ *  browser fills in the address. The local image serves it too, and runs without
+ *  Obsidian Sync, so the page does not mention Sync. */
 const renderConfigured = (): string => {
   return shell({
     title: "Already set up",
