@@ -30,27 +30,45 @@ import { isCanvasPath } from "./file-kinds.js"
 import { applyTextEdits, type TextEdit } from "../../utils/apply-text-edits.js"
 import { toComposedUnicode } from "../../utils/to-composed-unicode.js"
 
-/** Every note path and every file path in the vault, before the move and after
- *  it. */
-export type MovePathLists = {
+/** What a move changes in the vault. Build one with createMovePlan. */
+export type MovePlan = {
+  /** Every note path and every file path in the vault, before the move and after
+   *  it. */
   allNotePaths: readonly string[]
   allNotePathsAfter: readonly string[]
   allAssetPaths: readonly string[]
   allAssetPathsAfter: readonly string[]
-}
-
-/** What a move changes in the vault. */
-export type MovePlan = MovePathLists & {
   /** The new path of each moved note and file, by its old path. One path names
    *  a note or a file, never both, so the map needs no kind. */
   newPathsByOldPath: ReadonlyMap<string, string>
+  /** The names a link has to write to be able to reach a moved note or file, at
+   *  its old path or its new one (links.pathToLinkNames). */
+  movedLinkNames: ReadonlySet<string>
+}
+
+export const createMovePlan = (params: {
+  allNotePaths: readonly string[]
+  allAssetPaths: readonly string[]
+  newPathsByOldPath: ReadonlyMap<string, string>
+}): MovePlan => {
+  const { allNotePaths, allAssetPaths, newPathsByOldPath } = params
+  const toPathAfterMove = (path: string): string => newPathsByOldPath.get(path) ?? path
+  const movedPaths = [...newPathsByOldPath].flat()
+  return {
+    allNotePaths,
+    allNotePathsAfter: allNotePaths.map(toPathAfterMove),
+    allAssetPaths,
+    allAssetPathsAfter: allAssetPaths.map(toPathAfterMove),
+    newPathsByOldPath,
+    movedLinkNames: new Set(movedPaths.flatMap(links.pathToLinkNames)),
+  }
 }
 
 /** Context for rewriting the links of one note or canvas, the source.
  *  oldSourcePath is where its links resolve from before the move, and
  *  newSourcePath is where they resolve from afterwards. The two differ only for
  *  a source that itself moves, which shifts how its relative links resolve. */
-export type RewriteContext = MovePlan & {
+type RewriteContext = MovePlan & {
   oldSourcePath: string
   newSourcePath: string
 }
@@ -252,10 +270,7 @@ const relativePathStillNamesTarget = (params: {
  *  other file is rewritten only when its source note moves, or when the moved
  *  file would take it: a `real.md` moved under the linking note's folder takes
  *  `[[real]]` from `m/real.md`. */
-export const rewriteTarget = (
-  params: RewriteLinkParams,
-  context: RewriteContext,
-): string | null => {
+const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): string | null => {
   const { rawTarget, grammar, readsBack } = params
 
   const resolvedTargetBefore = links.resolveNoteOrAsset({
@@ -375,7 +390,7 @@ type LinkMatch = ReturnType<typeof links.matchLinksInLine>[number]
  *  a spelling, written into the link's own text, reads back as that spelling.
  *  A move binds rewriteTarget to a context; its scan for notes passes one that
  *  records each target and changes nothing (extractLinks). */
-export type RewriteLink = (params: RewriteLinkParams) => string | null
+type RewriteLink = (params: RewriteLinkParams) => string | null
 
 type RewriteLinkParams = {
   rawTarget: string
@@ -574,14 +589,14 @@ const rewritePropertyLinks = (
 
 // ── Whole-note rewriting ────────────────────────────────────────
 
+/** A note or canvas with its links rewritten, and how many changed. */
+export type LinkRewrite = { content: string; linksRewritten: number }
+
 /** Rewrites all links (body + frontmatter) in a note's raw content. Returns the
  *  rewritten note only when something changed, so callers can skip no-op writes.
  *  The properties block gets LF line breaks and the body keeps its own, so a
  *  CRLF note comes back with mixed line endings. */
-export const rewriteNoteContent = (
-  rawContent: string,
-  rewriteLink: RewriteLink,
-): { content: string; linksRewritten: number } | null => {
+const rewriteNoteContent = (rawContent: string, rewriteLink: RewriteLink): LinkRewrite | null => {
   const { textBeforeBody, body } = splitNoteKeepingBlock(rawContent)
   const bodyResult = rewriteBody(body, rewriteLink)
   const propertiesResult = rewritePropertyLinks(textBeforeBody, rewriteLink)
@@ -599,11 +614,11 @@ export const rewriteNoteContent = (
  *  rewriter, and the exact paths of file cards and group backgrounds from a
  *  moved note or file's old path to its new one. Returns null when nothing
  *  changed. */
-export const rewriteCanvasContent = (params: {
+const rewriteCanvasContent = (params: {
   rawContent: string
   rewriteLink: RewriteLink
   newPathsByOldPath: ReadonlyMap<string, string>
-}): { content: string; linksRewritten: number } | null => {
+}): LinkRewrite | null => {
   return rewriteCanvasLinks({
     canvasJson: params.rawContent,
     rewriteCardText: (text) => {
@@ -615,6 +630,36 @@ export const rewriteCanvasContent = (params: {
     // file; the backlink scan matches them the same way.
     rewriteExactPath: (exactPath) => params.newPathsByOldPath.get(exactPath) ?? null,
   })
+}
+
+/** Rewrites the links in one note or canvas for a move, a moved one included.
+ *  `sourcePath` is the file's path before the move. Returns null when no link
+ *  changes. Throws on a canvas whose JSON does not parse. */
+export const rewriteLinksForMove = (
+  params: { sourcePath: string; rawContent: string },
+  movePlan: MovePlan,
+): LinkRewrite | null => {
+  const { sourcePath, rawContent } = params
+  const newSourcePath = movePlan.newPathsByOldPath.get(sourcePath)
+  const context: RewriteContext = {
+    ...movePlan,
+    oldSourcePath: sourcePath,
+    newSourcePath: newSourcePath ?? sourcePath,
+  }
+  const rewriteLink: RewriteLink = (link) => {
+    // In a file that keeps its place, the move can only affect a link that
+    // names a moved file, so any other link is left without resolving it.
+    const couldChange =
+      newSourcePath || movePlan.movedLinkNames.has(links.pathToLinkName(link.rawTarget))
+
+    return couldChange ? rewriteTarget(link, context) : null
+  }
+
+  if (isCanvasPath(sourcePath)) {
+    const { newPathsByOldPath } = movePlan
+    return rewriteCanvasContent({ rawContent, rewriteLink, newPathsByOldPath })
+  }
+  return rewriteNoteContent(rawContent, rewriteLink)
 }
 
 /** The links a file holds:

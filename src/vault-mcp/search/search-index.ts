@@ -1662,14 +1662,10 @@ export const createSearchIndex = (
     }
   }
 
-  /** The "link" rows whose text names a file, by its full name ([[photo.png]])
-   *  or without its extension ([[Trip Route]] for Trip Route.canvas). A note's
-   *  two keys differ only when its name ends in ".md" twice, such as `x.MD.md`,
-   *  which [[x.MD]] reaches. */
+  /** The "link" rows whose text names a file, with or without its extension. */
   const selectLinksNaming = (path: string): StoredLink[] => {
-    const linkNames = [path, links.stripExtension(path)].map(links.pathToLinkName)
     // The statement reads the names as one JSON array, through json_each.
-    return selectLinksByNameStmt.all(JSON.stringify(linkNames))
+    return selectLinksByNameStmt.all(JSON.stringify(links.pathToLinkNames(path)))
   }
 
   /** Re-resolves the links that name a file new to the index: those can newly
