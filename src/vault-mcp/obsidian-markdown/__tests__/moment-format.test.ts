@@ -4,8 +4,11 @@ import moment from "moment"
 import { describe, it, expect, onTestFinished, vi } from "vitest"
 import {
   dailyNoteFormatToNameFormat,
+  findLocaleWeekRule,
   formatObsidianDate,
+  ISO_WEEK_RULE,
   matchesDailyNoteName,
+  usesOnlyIsoWeeks,
 } from "../moment-format.js"
 import { fixedRuns } from "./helpers/property-test-settings.js"
 
@@ -197,6 +200,65 @@ describe("formatObsidianDate on random formats", () => {
     // Moment has 79 tokens besides the localized ones, and the 27 letters that
     // are no token count too
     expect(formatsKept.size).toBeLessThan(120)
+  })
+})
+
+describe("formatObsidianDate with a week rule", () => {
+  it("numbers weeks by the rule and writes the rest of the date in English", () => {
+    const date = DateTime.local(2026, 12, 28)
+
+    expect(formatObsidianDate(date, "gggg-[W]ww MMMM Do", ISO_WEEK_RULE)).toBe(
+      "2026-W53 December 28th",
+    )
+  })
+
+  it("leaves a later date without a rule on weeks that start on Sunday", () => {
+    // A rule with no other user in these tests, so this call defines its locale
+    formatObsidianDate(DateTime.local(2026, 12, 28), "ww", { dow: 5, doy: 9 })
+
+    expect(formatObsidianDate(DateTime.local(2026, 12, 28), "gggg-[W]ww")).toBe("2027-W01")
+    expect(moment.locale()).toBe("en")
+  })
+})
+
+describe("findLocaleWeekRule", () => {
+  it.each([
+    { localeName: "en-gb", expected: { dow: 1, doy: 4 } },
+    { localeName: "en-GB", expected: { dow: 1, doy: 4 } },
+    { localeName: "de", expected: { dow: 1, doy: 4 } },
+    { localeName: "en-au", expected: { dow: 0, doy: 4 } },
+    { localeName: "en", expected: { dow: 0, doy: 6 } },
+    { localeName: "en-us", expected: { dow: 0, doy: 6 } },
+  ])("gives the rule of $localeName", ({ localeName, expected }) => {
+    expect(findLocaleWeekRule(localeName)).toEqual(expected)
+  })
+
+  it.each([
+    { localeName: "system-default" },
+    { localeName: "xx" },
+    { localeName: "" },
+    { localeName: "../locale/de" },
+    { localeName: "__proto__" },
+  ])('is null for "$localeName", which Moment does not know', ({ localeName }) => {
+    expect(findLocaleWeekRule(localeName)).toBeNull()
+  })
+
+  it("keeps writing dates in English after a locale is looked up", () => {
+    findLocaleWeekRule("fr")
+
+    expect(formatObsidianDate(DateTime.local(2026, 12, 28), "MMMM")).toBe("December")
+  })
+})
+
+describe("usesOnlyIsoWeeks", () => {
+  it.each([
+    { format: "GGGG-[W]WW", expected: true },
+    { format: "YYYY-[w]WW", expected: true },
+    { format: "gggg-[W]ww", expected: false },
+    { format: "gggg-[W]WW", expected: false },
+    { format: "YYYY-[Week]", expected: false },
+  ])("is $expected for $format", ({ format, expected }) => {
+    expect(usesOnlyIsoWeeks(format)).toBe(expected)
   })
 })
 
