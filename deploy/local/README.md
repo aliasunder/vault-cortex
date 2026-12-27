@@ -569,16 +569,15 @@ comes from Obsidian's Daily notes options.
 ### Names and week numbers
 
 The server writes month and weekday names (`MMMM`, `MMM`, `dddd`, `ddd`) in
-English, and in daily notes it counts weeks (`ww`, `gggg`) as the US does, from
-Sunday. It looks for your notes under the wrong file names in two cases:
+English, and in daily notes it counts weeks (`ww`, `gggg`) as the US does. It
+looks for your notes under the wrong file names in two cases:
 
-- **Your Obsidian runs in another language and a note format uses month or weekday
-  names** — change the format in Obsidian to one made of numbers, such as
-  `YYYY-MM-DD` for daily or `YYYY-MM` for monthly notes.
-- **Your weeks aren't US weeks and your daily note format uses `ww` or `gggg`** — if
-  they are ISO weeks (from Monday, as in most of Europe), change `ww` to `WW` and
-  `gggg` to `GGGG`, and your notes keep their names. If they are neither, change to
-  a format without week numbers.
+- **A note format uses month or weekday names, and your Obsidian isn't in
+  English** — change the format in Obsidian to numbers, such as `YYYY-MM-DD` or
+  `YYYY-MM`.
+- **Your daily format uses `ww` or `gggg`, and your weeks aren't US weeks** — for
+  ISO weeks (from Monday, as in most of Europe), change them to `WW` and `GGGG`,
+  and your notes keep their names. Otherwise, use a format without week numbers.
 
 If you set `DAILY_NOTES_FORMAT`, change it to match.
 
