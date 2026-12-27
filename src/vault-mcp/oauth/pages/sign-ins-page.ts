@@ -114,7 +114,7 @@ ${renderMessage(error ? { tone: "problem", text: error } : undefined)}
 <p>See which apps are signed in to this server, sign them out, and add a person or device.</p>
 <form method="POST" action="${SIGN_INS_PAGE_PATH}" data-page-address="${escapeHtml(pageAddress)}">
   <label class="label" for="token">MCP token</label>
-  ${renderTokenInput("MCP_AUTH_TOKEN")}
+  ${renderTokenInput({ placeholder: "MCP_AUTH_TOKEN", id: "token" })}
   <div class="hint">The <code>MCP_AUTH_TOKEN</code> value from your <code>.env</code> file or your host's settings.</div>
   <button type="submit" class="primary" data-pressed="Opening…">Open</button>
 </form>

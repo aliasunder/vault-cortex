@@ -133,7 +133,7 @@ export const renderConsentPage = ({
     <input type="hidden" name="request_id" value="${escapeHtml(requestId)}">
     <div class="field">
       <div class="label">Server token or member secret</div>
-      ${renderTokenInput("Your token or secret")}
+      ${renderTokenInput({ placeholder: "Your token or secret" })}
     </div>
     <div class="actions">
       <button type="submit" name="action" value="deny" class="deny" data-pressed="Denying…" formnovalidate>Deny</button>

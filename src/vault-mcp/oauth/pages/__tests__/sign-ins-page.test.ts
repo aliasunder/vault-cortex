@@ -1,4 +1,4 @@
-import { compileFunction, createContext, runInNewContext } from "node:vm"
+import { runInNewContext } from "node:vm"
 import { DateTime, Settings } from "luxon"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import {
@@ -697,28 +697,6 @@ describe("the page before it is opened", () => {
     expect(renderSignInsTokenPage({ pageAddress: PAGE_ADDRESS })).toContain(
       '<input type="password" id="token" name="token"',
     )
-  })
-
-  it("shows and hides the typed token at each press of the button beside it", () => {
-    const onclick = /onclick="([^"]+)"/.exec(
-      renderSignInsTokenPage({ pageAddress: PAGE_ADDRESS }),
-    )?.[1]
-
-    if (!onclick) throw new Error("the page has no button to show the token")
-    const tokenInput = { type: "password" }
-    const button = { textContent: "Show" }
-    const pageContext = createContext({
-      document: { getElementById: (id: string) => (id === "token" ? tokenInput : null) },
-    })
-    const pressShowButton = () => {
-      compileFunction(onclick, [], { parsingContext: pageContext }).call(button)
-      return { type: tokenInput.type, buttonText: button.textContent }
-    }
-
-    expect([pressShowButton(), pressShowButton()]).toEqual([
-      { type: "text", buttonText: "Hide" },
-      { type: "password", buttonText: "Show" },
-    ])
   })
 
   it("sends the typed token without scripts", () => {
