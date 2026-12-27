@@ -11,7 +11,8 @@ const DEFAULT_PRESSED_STATE_MS = 10_000
 
 /** Browser code that shows a press registered, and stops a second press from
  *  sending the form again. It works on every form of the page.
- *  - Every submit button needs its pressed text in `data-pressed`.
+ *  - Every form submission must identify a submit button in `event.submitter`, and
+ *    that button needs its pressed text in `data-pressed`.
  *  - The buttons are dimmed by the page's `sent` style, not disabled, because a
  *    browser leaves a disabled button's `action` value out of the form.
  *  - The browser raises `submit` only once the form's required fields are filled
