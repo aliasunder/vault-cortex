@@ -3,6 +3,7 @@
 
 import { join } from "node:path"
 import type { Logger } from "../../logger.js"
+import { parseFormatSetting } from "../obsidian-markdown/moment-format.js"
 import { normalizePathSetting } from "../obsidian-markdown/vault-paths.js"
 import { describeError } from "../../utils/describe-error.js"
 import { readFileOrNull } from "../../utils/fs.js"
@@ -23,15 +24,6 @@ export const DEFAULT_TEMPLATE_FORMATS = { dateFormat: "YYYY-MM-DD", timeFormat: 
 
 const DEFAULT_SETTINGS: TemplateSettings = { folder: "", ...DEFAULT_TEMPLATE_FORMATS }
 
-/** The setting's text, or undefined when it is missing, empty or not text. */
-const readTextSetting = (
-  settings: Readonly<Record<string, unknown>>,
-  key: string,
-): string | undefined => {
-  const value = settings[key]
-  return typeof value === "string" && value ? value : undefined
-}
-
 /** Reads the Templates settings on every call, so a change in Obsidian applies
  *  to the next note. A missing file gives Obsidian's defaults. So does one that
  *  cannot be read or parsed, with a `warn`: the settings only format dates and
@@ -49,9 +41,9 @@ export const readTemplateConfig = async (
     // Valid JSON can be `null` or a bare value, which has no keys to read.
     const settings = isRecord(parsedConfig) ? parsedConfig : {}
     return {
-      folder: normalizePathSetting(readTextSetting(settings, "folder") ?? ""),
-      dateFormat: readTextSetting(settings, "dateFormat") ?? DEFAULT_SETTINGS.dateFormat,
-      timeFormat: readTextSetting(settings, "timeFormat") ?? DEFAULT_SETTINGS.timeFormat,
+      folder: typeof settings.folder === "string" ? normalizePathSetting(settings.folder) : "",
+      dateFormat: parseFormatSetting(settings.dateFormat, DEFAULT_SETTINGS.dateFormat),
+      timeFormat: parseFormatSetting(settings.timeFormat, DEFAULT_SETTINGS.timeFormat),
     }
   } catch (error) {
     logger.warn("cannot read templates config, using defaults", { error: describeError(error) })

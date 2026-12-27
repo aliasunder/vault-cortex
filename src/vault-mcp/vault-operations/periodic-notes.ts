@@ -11,6 +11,7 @@ import {
   formatObsidianDate,
   ISO_WEEK_RULE,
   namesMonthOrDay,
+  parseFormatSetting,
   US_WEEK_RULE,
   usesOnlyIsoWeeks,
 } from "../obsidian-markdown/moment-format.js"
@@ -103,7 +104,7 @@ const findPeriodSettings = (
   // The plugin trims the folder and the template path, but not the format
   return {
     folder: typeof folder === "string" ? normalizePathSetting(folder.trim()) : "",
-    format: typeof format === "string" && format ? format : defaultFormat,
+    format: parseFormatSetting(format, defaultFormat),
     templatePath: typeof template === "string" ? parseTemplateSetting(template.trim()) : null,
     namedFromAnyDay: isBetaFile,
   }

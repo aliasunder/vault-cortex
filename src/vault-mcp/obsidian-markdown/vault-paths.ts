@@ -7,6 +7,7 @@
  *   vault, so each caller keeps its own safety checks.
  */
 import { posix } from "node:path"
+import { MAX_PATH_BYTES } from "../../utils/assert-path-within-max-length.js"
 
 /** Matches every backslash, which Windows paths use as the folder separator. */
 const BACKSLASH_RE = /\\/g
@@ -59,6 +60,10 @@ export const normalizePathSetting = (pathSetting: string): string => {
   const slashesNormalized = pathSetting.replace(SLASH_RUN_RE, "/").replace(EDGE_SLASH_RE, "")
   const dotSegmentsCollapsed = toCanonicalVaultPath(slashesNormalized)
   const path = dotSegmentsCollapsed === "." ? "" : dotSegmentsCollapsed
+
+  // A longer path names nothing on disk, and normalizing a long run of accents
+  // can take seconds
+  if (Buffer.byteLength(path) > MAX_PATH_BYTES) return path
 
   return toPlainSpaces(path).normalize("NFC")
 }

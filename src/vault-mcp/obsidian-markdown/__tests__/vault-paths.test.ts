@@ -68,6 +68,15 @@ describe("normalizePathSetting", () => {
   ])("normalizes $label", ({ setting, expected }) => {
     expect(normalizePathSetting(setting)).toBe(expected)
   })
+
+  it("leaves a setting longer than any path as written", () => {
+    // Each "e" and accent would become one "é"
+    const setting = "e\u0301".repeat(1_366)
+
+    expect(Buffer.byteLength(setting)).toBe(4_098)
+    expect(normalizePathSetting(setting)).toBe(setting)
+    expect(normalizePathSetting(setting.slice(0, -2))).toBe("\u00e9".repeat(1_365))
+  })
 })
 
 describe("hasHiddenPathSegment", () => {

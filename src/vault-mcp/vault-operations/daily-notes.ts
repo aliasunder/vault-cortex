@@ -10,6 +10,7 @@ import {
   dailyNoteFormatToNameFormat,
   formatObsidianDate,
   matchesDailyNoteName,
+  parseFormatSetting,
 } from "../obsidian-markdown/moment-format.js"
 import { normalizePathSetting, parseTemplateSetting } from "../obsidian-markdown/vault-paths.js"
 import { describeError } from "../../utils/describe-error.js"
@@ -113,10 +114,7 @@ const readDailyNotesFile = async (vaultPath: string): Promise<DailyNotesFileSett
         : { kind: "blank" }
     return {
       folderSetting,
-      format:
-        typeof settings.format === "string" && settings.format.length > 0
-          ? settings.format
-          : DEFAULT_DAILY_NOTES_FORMAT,
+      format: parseFormatSetting(settings.format, DEFAULT_DAILY_NOTES_FORMAT),
       templatePath: parseTemplateSetting(settings.template),
     }
   } catch (error) {

@@ -20,9 +20,31 @@ export const US_WEEK_RULE: WeekRule = { dow: 0, doy: 6 }
 /** Weeks start on Monday, and January 4 is in the first week (ISO 8601). */
 export const ISO_WEEK_RULE: WeekRule = { dow: 1, doy: 4 }
 
+/** The longest format a settings file may set. Real ones stay below 50 characters,
+ *  and work on a format grows with its length, for each link or placeholder it is
+ *  used on. */
+const MAX_FORMAT_SETTING_LENGTH = 500
+
+/** The format a settings file holds, or the default when the setting is missing,
+ *  empty, not text or too long to be a real format. */
+export const parseFormatSetting = (formatSetting: unknown, defaultFormat: string): string => {
+  const isUsable =
+    typeof formatSetting === "string" &&
+    formatSetting.length > 0 &&
+    formatSetting.length <= MAX_FORMAT_SETTING_LENGTH
+  return isUsable ? formatSetting : defaultFormat
+}
+
+/** Longer than every locale name Moment has. For a name it does not know, Moment
+ *  looks for a file for each dash-separated part and remembers every miss, so a
+ *  long name could fill the server's memory. */
+const MAX_LOCALE_NAME_LENGTH = 35
+
 /** The week rule of a locale Moment knows, in any letter case, or null for any
  *  other name. A regional name Moment lacks gets its language's rule. */
 export const findLocaleWeekRule = (localeName: string): WeekRule | null => {
+  if (localeName.length > MAX_LOCALE_NAME_LENGTH) return null
+
   const locale = moment.localeData(localeName)
   // Moment answers a name it does not know with the locale in use, English
   const isUnknownName = locale === moment.localeData() && !/^en(?:[-_]|$)/i.test(localeName)

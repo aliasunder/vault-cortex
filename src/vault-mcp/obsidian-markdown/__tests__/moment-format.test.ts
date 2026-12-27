@@ -9,6 +9,7 @@ import {
   ISO_WEEK_RULE,
   matchesDailyNoteName,
   namesMonthOrDay,
+  parseFormatSetting,
   usesOnlyIsoWeeks,
 } from "../moment-format.js"
 import { fixedRuns } from "./helpers/property-test-settings.js"
@@ -249,10 +250,29 @@ describe("findLocaleWeekRule", () => {
     expect(findLocaleWeekRule(localeName)).toBeNull()
   })
 
+  it("is null for a name longer than any locale's, instead of its first part's rule", () => {
+    expect(findLocaleWeekRule(`de${"-x".repeat(20)}`)).toBeNull()
+  })
+
   it("keeps writing dates in English after a locale is looked up", () => {
     findLocaleWeekRule("fr")
 
     expect(formatObsidianDate(DateTime.local(2026, 12, 28), "MMMM")).toBe("December")
+  })
+})
+
+describe("parseFormatSetting", () => {
+  const longestFormat = "YYYY".padEnd(500, "-")
+
+  it.each([
+    { label: "a format", setting: "gggg-[W]ww", expected: "gggg-[W]ww" },
+    { label: "the longest format allowed", setting: longestFormat, expected: longestFormat },
+    { label: "a longer one", setting: `${longestFormat}-`, expected: "YYYY-MM-DD" },
+    { label: "an empty one", setting: "", expected: "YYYY-MM-DD" },
+    { label: "a missing one", setting: undefined, expected: "YYYY-MM-DD" },
+    { label: "one that is not text", setting: 5, expected: "YYYY-MM-DD" },
+  ])("reads $label", ({ setting, expected }) => {
+    expect(parseFormatSetting(setting, "YYYY-MM-DD")).toBe(expected)
   })
 })
 
