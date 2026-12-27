@@ -23,7 +23,7 @@ file, and a link to a folder means the `README.md` in it.
   `get-sync-token`, **Manual setup**, and any command you can't run. Ask whether
   it worked and which address it printed, never for the whole output.
 - **A step failed?** Stop and say so. Read
-  `npx -y vault-cortex@latest logs --dir <install folder>`, or ask what the host's
+  `npx -y vault-cortex@latest logs --dir "<install folder>"`, or ask what the host's
   log page shows, and use the guide's Troubleshooting section.
 
 ## 1. Ask
@@ -65,11 +65,11 @@ On Windows or in WSL, read
    `npx -y vault-cortex@latest list`. The user installs what is missing from
    [Docker](https://docs.docker.com/get-docker/) and
    [Node.js](https://nodejs.org/en/download).
-   - `list` shows an install, but not which vault it serves or whether apps may
-     change notes: ask the user both, and whether to use it. If yes, go on at step 6. The user changes its settings with
-     `npx vault-cortex@latest configure --dir <its folder>`.
-   - A second vault: add `--instance-name <new name> --port <free port>` to `init`,
-     and pick a new install folder in step 3.
+   - `list` shows an install: ask which vault it serves, whether apps may change notes,
+     and whether to use it. If yes, go on at step 6. The user sees and changes its
+     settings with `npx vault-cortex@latest configure --dir "<its folder>"`.
+   - A second vault: add `--instance-name <new name> --port <free port>` to `init` in
+     step 3.
    - This computer had Vault Cortex before: run
      `docker pull ghcr.io/aliasunder/vault-cortex:latest`, or the old image starts.
    - No Node.js: the user runs **Manual setup** in the
@@ -160,9 +160,8 @@ server that the user opened for you; otherwise give it to the user. Follow the
 1. **Get the token to the user first,** because Codex asks for it at once. On a
    host, they have it from section 4, step 3. Otherwise they copy it from the
    install's `.env` themselves. On this computer, you can offer to put it on their
-   clipboard with this command, which hides what the clipboard program prints. Use
-   this install's folder, and `pbcopy`, `clip`, `wl-copy` or
-   `xclip -selection clipboard`:
+   clipboard with this command. Use this install's folder, and `pbcopy`, `clip`,
+   `wl-copy` or `xclip -selection clipboard`:
 
    ```bash
    node -e "const [f,c]=process.argv.slice(1);require('child_process').execSync(c,{input:require('fs').readFileSync(f,'utf8').match(/^MCP_AUTH_TOKEN=(.*)/m)[1].trim(),stdio:['pipe','ignore','ignore']})" "<install folder>/.env" "pbcopy"
@@ -172,8 +171,10 @@ server that the user opened for you; otherwise give it to the user. Follow the
    opens, and the user pastes the token there.
    - A settings file can hold keys for other servers: change it with commands that
      don't show it, and keep every entry.
-   - `<name>` below is `vault-cortex`. If the app already has a server with that
-     name, use another one in both commands, because Codex replaces it without a word.
+   - `<name>` below is `vault-cortex`. If the app already has a server with that name at
+     this address, it is connected: go to section 7. At another address, use another
+     name in the commands or the settings entry, because Codex replaces the old server
+     without a word.
 
    | App                                                                        | You                                                                                                                                       | The user                                                                                                                         |
    | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
