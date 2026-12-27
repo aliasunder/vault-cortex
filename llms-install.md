@@ -16,8 +16,8 @@ its path.
   the server, send the user to pay for something, or change an app's settings or an
   existing install. One yes can cover a list of steps.
 - **Keep secrets out of the conversation:** the server's token (`MCP_AUTH_TOKEN`),
-  the Obsidian password and two-factor code, and the vault's encryption password.
-  The user types each one into the page, form or prompt that asks for it.
+  another person's secret, the Obsidian password and two-factor code, and the vault's
+  encryption password. The user types each one into the page, form or prompt that asks for it.
 - **Never run what prints a secret:** `init` without the filter in section 3,
   `docker inspect`, `docker compose config`, `printenv` in the container, a host's
   list of variables. Never open `.env`.
@@ -144,8 +144,9 @@ server that the user opened for you; otherwise give it to the user. Follow the
 1. **Prerequisites,** and Node.js for the CLI.
 2. **HTTPS access,** before the setup, because the setup asks for the address.
 3. **Setup.** The user runs this in a terminal on the server and answers its
-   questions there. Reading only and the memory folder are among its optional
-   settings:
+   questions there. Among its optional settings, they pick **Timezone**, because the
+   server uses UTC until it is set, and **Read-only mode** or **Memory layer** if their
+   answers differ from the default:
 
    ```bash
    npx vault-cortex@latest init --mode remote
@@ -206,16 +207,20 @@ server that the user opened for you; otherwise give it to the user. Follow the
    - one thing to try first, such as asking for the open tasks in their vault
 3. **Show the user what else they can set,** even if they ask nothing. Name each of
    these in a sentence, with its link, and offer to help with it:
-   - **Other people** (`#sharing-a-vault-with-several-people`): each person who shares
-     the vault signs in with their own secret.
+   - **Other people** (`#sharing-a-vault-with-several-people`): each person signs in
+     with their own secret, and each has full access to the vault.
    - **Notes in another language** (`#search-in-another-language`): search by meaning is
      made for English until they set another model.
    - **Upload links** (`#upload-links`): an agent that can run commands saves large
      images, PDFs and text files to the vault. Leave this out when the apps only read.
-   - **All settings** (`#configuration`): for example, which tools the apps get, which
-     folders are protected and where the daily notes are.
+   - **Daily notes** (`#daily-notes`), when the server runs elsewhere: it uses the
+     user's own folder and date format once **Core plugin settings** is on in Obsidian,
+     under Settings → Sync → **Vault configuration sync**.
+   - **All settings** (`#configuration`): for example, which tools the apps get, and
+     which folders nothing can be deleted or moved from.
 
    Each link is `https://github.com/aliasunder/vault-cortex/blob/main/deploy/<guide>/README.md`
    and the part in brackets. `<guide>` is the one for their setup: `local`, `remote`,
-   `railway` or `render`. On Railway and Render, another language and upload links are
-   in `remote`.
+   `railway` or `render`. The Railway and Render guides have only other people and a
+   short list of settings, so link the rest, and all settings too, in `remote`. Where
+   it says `.env`, the user sets a variable as in section 4, step 4.
