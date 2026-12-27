@@ -22,7 +22,7 @@ import type { SignInResult } from "./clients/obsidian-api.js"
 import { renderSetupPage, settingsLocation } from "./pages/setup-page.js"
 import type { HostingPlatform } from "./pages/setup-page.js"
 import { syncTokenStore } from "./sync-token-store.js"
-import { runVaultPreflight } from "./vault-preflight.js"
+import { vaultPreflight } from "./vault-preflight.js"
 
 type SetupRoutesOptions = {
   authToken: string
@@ -178,7 +178,7 @@ export const createSetupRoutes = ({
     res: Response,
     requestLogger: Logger,
   ): Promise<void> => {
-    const problem = await runVaultPreflight(
+    const problem = await vaultPreflight.findProblem(
       { apiBaseUrl: obsidianApiBaseUrl, token, vaultName, vaultPassword },
       requestLogger,
     )

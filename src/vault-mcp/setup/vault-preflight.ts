@@ -127,7 +127,7 @@ const checkVaultKey = async (
 
 /** Finds the first problem the next boot would fail on, or undefined when that boot can
  *  go ahead. The caller runs it before it writes the token. */
-export const runVaultPreflight = async (
+const findProblem = async (
   {
     apiBaseUrl,
     token,
@@ -170,3 +170,5 @@ export const runVaultPreflight = async (
     logger,
   )
 }
+
+export const vaultPreflight = { findProblem }
