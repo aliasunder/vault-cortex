@@ -119,7 +119,7 @@ const createPlaceholderFiller = async (
 
   const period = await findPeriodUsingTemplate(paths, logger)
   const needsPeriodStart =
-    period !== null &&
+    Boolean(period) &&
     !(await isDailyNotePath({ ...paths, envSettings: dailyNotesEnvSettings }, logger))
 
   if (needsPeriodStart) {

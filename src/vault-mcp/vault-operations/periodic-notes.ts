@@ -22,7 +22,9 @@ import { isMissingPathError, readFileOrNull } from "../../utils/fs.js"
 import { isRecord } from "../../utils/is-record.js"
 import { parseNoteDate, parseTemplateSetting, readNoteOrNull } from "./daily-notes.js"
 
-export type NotePeriod = "weekly" | "monthly" | "quarterly" | "yearly"
+const NOTE_PERIODS = ["weekly", "monthly", "quarterly", "yearly"] as const
+
+export type NotePeriod = (typeof NOTE_PERIODS)[number]
 
 type PeriodDefinition = Readonly<{
   /** The period's key in a calendar set, the shape of the plugin's 1.0 beta. */
@@ -32,7 +34,7 @@ type PeriodDefinition = Readonly<{
   length: DurationLikeObject
 }>
 
-const PERIODS: Readonly<Record<NotePeriod, PeriodDefinition>> = {
+const PERIOD_DEFINITIONS: Readonly<Record<NotePeriod, PeriodDefinition>> = {
   weekly: { calendarSetKey: "week", defaultFormat: "gggg-[W]ww", length: { weeks: 1 } },
   monthly: { calendarSetKey: "month", defaultFormat: "YYYY-MM", length: { months: 1 } },
   quarterly: { calendarSetKey: "quarter", defaultFormat: "YYYY-[Q]Q", length: { quarters: 1 } },
@@ -86,23 +88,23 @@ const findPeriodSettings = (
   file: Readonly<Record<string, unknown>>,
   period: NotePeriod,
 ): PeriodSettings | null => {
-  const { calendarSetKey, defaultFormat } = PERIODS[period]
+  const { calendarSetKey, defaultFormat } = PERIOD_DEFINITIONS[period]
   const calendarSets = Array.isArray(file.calendarSets) ? file.calendarSets.filter(isRecord) : []
   // The beta keeps the released version's keys beside its calendar sets, but no
   // longer reads them
-  const hasCalendarSets = calendarSets.length > 0
+  const isBetaFile = calendarSets.length > 0
   const activeSet = calendarSets.find((calendarSet) => calendarSet.id === file.activeCalendarSet)
-  const settings = hasCalendarSets ? activeSet?.[calendarSetKey] : file[period]
+  const settings = isBetaFile ? activeSet?.[calendarSetKey] : file[period]
 
   if (!isRecord(settings) || settings.enabled !== true) return null
 
   const { folder, format } = settings
-  const template = hasCalendarSets ? settings.templatePath : settings.template
+  const template = isBetaFile ? settings.templatePath : settings.template
   return {
     folder: typeof folder === "string" ? normalizePathSetting(folder.trim()) : "",
     format: typeof format === "string" && format ? format : defaultFormat,
     templatePath: typeof template === "string" ? parseTemplateSetting(template.trim()) : null,
-    namedFromAnyDay: hasCalendarSets,
+    namedFromAnyDay: isBetaFile,
   }
 }
 
@@ -204,7 +206,8 @@ const findPeriodStart = (params: {
   switch (period) {
     case "weekly": {
       // Luxon counts Sunday as 7, the week rule as 0
-      const daysIntoWeek = ((date.weekday % 7) - weekRule.dow + 7) % 7
+      const weekday = date.weekday % 7
+      const daysIntoWeek = (weekday - weekRule.dow + 7) % 7
       return date.startOf("day").minus({ days: daysIntoWeek })
     }
     case "monthly":
@@ -216,6 +219,9 @@ const findPeriodStart = (params: {
   }
 }
 
+/** The start of every path in the folder; "" for the vault root. */
+const toFolderPrefix = (folder: string): string => (folder ? `${folder}/` : "")
+
 /** The path the settings give a note named from the day. The name is not
  *  trimmed, because the plugin does not trim it. */
 const buildNotePath = (params: {
@@ -225,7 +231,7 @@ const buildNotePath = (params: {
 }): string => {
   const { settings, day, weekRule } = params
   const name = formatObsidianDate(day, settings.format, weekRule)
-  return normalizePathSetting(`${settings.folder}/${name}.md`)
+  return normalizePathSetting(`${toFolderPrefix(settings.folder)}${name}.md`)
 }
 
 const findDatedPeriod = (params: {
@@ -239,7 +245,7 @@ const findDatedPeriod = (params: {
   return {
     path: buildNotePath({ settings, day: start, weekRule }),
     start,
-    end: start.plus(PERIODS[period].length).minus({ days: 1 }),
+    end: start.plus(PERIOD_DEFINITIONS[period].length).minus({ days: 1 }),
   }
 }
 
@@ -252,13 +258,13 @@ type NoteOfPeriod = PeriodDates & { path: string }
 
 export type PeriodicNoteResult = NoteOfPeriod &
   ({ content: string; exists: true } | { content: null; exists: false }) & {
-    /** The period's template, when one is set. A note that exists has it too,
-     *  because the alternative may still have to be made. */
-    template?: string
     /** The note of the date under the other possible week rule, when the vault does
      *  not say which rule the user's Obsidian follows and the path or the days
      *  differ. */
     alternative?: NoteOfPeriod
+    /** The period's template, when one is set. A note that exists has it too,
+     *  because the alternative may still have to be made. */
+    template?: string
   }
 
 const describeDates = ({ start, end }: DatedPeriod): PeriodDates => {
@@ -307,9 +313,9 @@ export const getPeriodicNote = async (
   const datedPeriod = findDatedPeriod({ settings, period, date, weekRule })
   const otherPeriod =
     otherWeekRule && findDatedPeriod({ settings, period, date, weekRule: otherWeekRule })
-  const isAmbiguous =
-    otherPeriod !== undefined &&
-    (otherPeriod.path !== datedPeriod.path || !otherPeriod.start.equals(datedPeriod.start))
+  const rulesAgree =
+    otherPeriod?.path === datedPeriod.path && otherPeriod.start.equals(datedPeriod.start)
+  const alternative = rulesAgree ? undefined : otherPeriod
   const otherDayPaths =
     settings.namedFromAnyDay && period === "weekly"
       ? listOtherDayPaths({ settings, week: datedPeriod, weekRule })
@@ -318,8 +324,8 @@ export const getPeriodicNote = async (
   const periodDetails = {
     ...describeDates(datedPeriod),
     ...(settings.templatePath && { template: settings.templatePath }),
-    ...(isAmbiguous && {
-      alternative: { path: otherPeriod.path, ...describeDates(otherPeriod) },
+    ...(alternative && {
+      alternative: { path: alternative.path, ...describeDates(alternative) },
     }),
   }
   const note = await readFirstNote(
@@ -336,7 +342,7 @@ export const getPeriodicNote = async (
 
 // ── Notes made from a period's template ─────────────────────────
 
-type PeriodWithSettings = { period: NotePeriod; settings: PeriodSettings }
+type PeriodWithSettings = Readonly<{ period: NotePeriod; settings: PeriodSettings }>
 
 /** The periods that are turned on and start their notes from the template. More
  *  than one can, because the plugin lets periods share a template. */
@@ -344,11 +350,46 @@ const listPeriodsUsingTemplate = (
   file: Readonly<Record<string, unknown>>,
   canonicalTemplatePath: string,
 ): PeriodWithSettings[] => {
-  const periods = ["weekly", "monthly", "quarterly", "yearly"] as const
-  return periods.flatMap((period) => {
+  return NOTE_PERIODS.flatMap((period) => {
     const settings = findPeriodSettings(file, period)
     return settings?.templatePath === canonicalTemplatePath ? [{ period, settings }] : []
   })
+}
+
+/** A period that holds the date, under one of the possible week rules. */
+type PeriodCandidate = PeriodWithSettings &
+  Readonly<{ weekRule: WeekRule; datedPeriod: DatedPeriod }>
+
+const listPeriodCandidates = (params: {
+  periodsUsingTemplate: readonly PeriodWithSettings[]
+  calendarSettings: CalendarWeekSettings
+  date: DateTime
+}): PeriodCandidate[] => {
+  const { periodsUsingTemplate, calendarSettings, date } = params
+
+  return periodsUsingTemplate.flatMap(({ period, settings }) => {
+    return findPossibleWeekRules(settings.format, calendarSettings).map((weekRule) => {
+      const datedPeriod = findDatedPeriod({ settings, period, date, weekRule })
+      return { period, settings, weekRule, datedPeriod }
+    })
+  })
+}
+
+/** The candidates' first days, such as "2027-03-07 (weekly) or 2027-03-08 (weekly)". */
+const describeFirstDays = (candidates: readonly PeriodCandidate[]): string => {
+  const firstDays = candidates.map(({ period, datedPeriod }) => {
+    return `${describeDates(datedPeriod).period_start} (${period})`
+  })
+  return [...new Set(firstDays)].join(" or ")
+}
+
+const buildPeriodNoteTitle = (canonicalNotePath: string, folder: string): string => {
+  const folderPrefix = toFolderPrefix(folder)
+  // The plugin's title keeps the folders of the format
+  const titlePath = canonicalNotePath.startsWith(folderPrefix)
+    ? canonicalNotePath.slice(folderPrefix.length)
+    : posix.basename(canonicalNotePath)
+  return titlePath.slice(0, -".md".length)
 }
 
 /** What the placeholders stand for in a note made from a period's template.
@@ -379,11 +420,10 @@ export const findPeriodTemplateValues = async (
   }
 
   const calendarSettings = await readCalendarWeekSettings(vaultPath, logger)
-  const candidates = periodsUsingTemplate.flatMap(({ period, settings }) => {
-    return findPossibleWeekRules(settings.format, calendarSettings).map((weekRule) => {
-      const datedPeriod = findDatedPeriod({ settings, period, date: startDay, weekRule })
-      return { period, settings, weekRule, datedPeriod }
-    })
+  const candidates = listPeriodCandidates({
+    periodsUsingTemplate,
+    calendarSettings,
+    date: startDay,
   })
   const candidatesFromDay = candidates.filter(({ datedPeriod }) => {
     return datedPeriod.start.hasSame(startDay, "day")
@@ -395,25 +435,15 @@ export const findPeriodTemplateValues = async (
     candidatesFromDay[0]
 
   if (!chosen) {
-    const possibleStarts = new Set(
-      candidates.map(
-        ({ period, datedPeriod }) => `${describeDates(datedPeriod).period_start} (${period})`,
-      ),
-    )
     throw new Error(
-      `${periodStart} is not the first day of a period that uses "${canonicalTemplatePath}"; the first day is ${[...possibleStarts].join(" or ")}`,
+      `${periodStart} is not the first day of a period that uses "${canonicalTemplatePath}"; the first day is ${describeFirstDays(candidates)}`,
     )
   }
 
   const { period, settings, weekRule } = chosen
   const now = DateTime.now()
-  const folderPrefix = settings.folder ? `${settings.folder}/` : ""
-  // The plugin's title keeps the folders of the format
-  const titlePath = canonicalNotePath.startsWith(folderPrefix)
-    ? canonicalNotePath.slice(folderPrefix.length)
-    : posix.basename(canonicalNotePath)
   return {
-    title: titlePath.slice(0, -".md".length),
+    title: buildPeriodNoteTitle(canonicalNotePath, settings.folder),
     start: startDay.set({ hour: now.hour, minute: now.minute, second: now.second }),
     dateFormat: settings.format,
     weekRule,

@@ -79,6 +79,18 @@ export type PeriodTemplateValues = Readonly<{
   isWeek: boolean
 }>
 
+/** The weekday names in Luxon's order, which counts Monday as 1. */
+const WEEKDAY_NAMES = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+// The parts of PERIOD_PLACEHOLDER_RE. Its comment gives the reason for the limits.
+const SPACES = String.raw`\s{0,10}`
+/** A sum, such as `+4d`. */
+const SUM = String.raw`(?<amount>[+-]\d{1,9})(?<unit>[yqmwdhs])`
+/** `date` or `time`, with a sum, a format, both or neither. */
+const DATE_OR_TIME = String.raw`(?<dateOrTime>date|time)(?:${SPACES}${SUM})?${SPACES}(?::(?<ownFormat>.{0,100}?))?`
+/** A weekday with a format that is not empty, such as `monday:YYYY-MM-DD`. */
+const WEEKDAY = String.raw`(?<weekday>${WEEKDAY_NAMES.join("|")})${SPACES}:(?!\}\})(?<weekdayFormat>.{1,100}?)`
+
 /** Matches the placeholders of the Periodic Notes plugin, in any letter case:
  *  - `{{title}}`
  *  - `{{date}}` and `{{time}}`, with a sum (`{{date+4d}}`), a format
@@ -88,44 +100,44 @@ export type PeriodTemplateValues = Readonly<{
  *  The plugin allows any number of spaces between the parts. This allows 10,
  *  which with the 100 characters of a format keeps the search linear. The spaces
  *  after a format are part of it, so that each run of spaces matches in one way. */
-const PERIOD_PLACEHOLDER_RE =
-  /\{\{\s{0,10}(?:title\s{0,10}|(?<dateOrTime>date|time)(?:\s{0,10}(?<amount>[+-]\d{1,9})(?<unit>[yqmwdhs]))?\s{0,10}(?::(?<dateFormat>.{0,100}?))?|(?<weekday>sunday|monday|tuesday|wednesday|thursday|friday|saturday)\s{0,10}:(?!\}\})(?<weekdayFormat>.{1,100}?))\}\}/gi
+const PERIOD_PLACEHOLDER_RE = new RegExp(
+  String.raw`\{\{${SPACES}(?:title${SPACES}|${DATE_OR_TIME}|${WEEKDAY})\}\}`,
+  "gi",
+)
 
 type PeriodPlaceholderParts = Partial<
-  Record<"dateOrTime" | "amount" | "unit" | "dateFormat" | "weekday" | "weekdayFormat", string>
+  Record<"dateOrTime" | "amount" | "unit" | "ownFormat" | "weekday" | "weekdayFormat", string>
 >
 
-/** The units of a sum. `M` is a month and `m` a minute, as in Moment. */
+/** The units of a sum, in the letter cases Moment reads. `M` is a month and `m` a
+ *  minute. */
 const SUM_UNITS: Readonly<Record<string, DurationUnit>> = {
   y: "years",
+  Y: "years",
   Q: "quarters",
   M: "months",
   w: "weeks",
+  W: "weeks",
   d: "days",
   h: "hours",
+  H: "hours",
   m: "minutes",
   s: "seconds",
-}
-
-/** The weekday names of Luxon, which counts Monday as 1. */
-const WEEKDAY_NUMBERS: Readonly<Record<string, number>> = {
-  monday: 1,
-  tuesday: 2,
-  wednesday: 3,
-  thursday: 4,
-  friday: 5,
-  saturday: 6,
-  sunday: 7,
+  S: "seconds",
 }
 
 /** The date a sum gives. As in the plugin, two units add nothing: `q`, which
  *  Moment lacks, and `D`, which it reads as the day of the month. */
 const addToDate = (date: DateTime, amount: string, unit: string): DateTime => {
-  const durationUnit = SUM_UNITS[unit] ?? SUM_UNITS[unit.toLowerCase()]
+  const durationUnit = SUM_UNITS[unit]
 
-  if (!durationUnit || unit === "D") return date
+  if (!durationUnit) return date
   return date.plus({ [durationUnit]: Number(amount) })
 }
+
+/** The format of a `{{time}}` that names none, the default in Obsidian's
+ *  Templates options. */
+const DEFAULT_TIME_FORMAT = "HH:mm"
 
 /** Replaces every placeholder as the Periodic Notes plugin does when it makes a
  *  period's note, in one pass. Dates count from the period's first day. Throws
@@ -144,7 +156,8 @@ export const expandPeriodPlaceholders = (
   assertPlaceholderCount(templateText, PERIOD_PLACEHOLDER_RE)
 
   const expandWeekday = (weekday: string, format: string): string => {
-    const daysFromStart = ((WEEKDAY_NUMBERS[weekday.toLowerCase()] ?? 0) - start.weekday + 7) % 7
+    const weekdayNumber = WEEKDAY_NAMES.indexOf(weekday.toLowerCase()) + 1
+    const daysFromStart = (weekdayNumber - start.weekday + 7) % 7
     return formatObsidianDate(start.plus({ days: daysFromStart }), format, weekRule)
   }
 
@@ -163,8 +176,8 @@ export const expandPeriodPlaceholders = (
     // A sum can leave the range of dates that exist
     if (!date.isValid) return placeholder
 
-    const defaultFormat = dateOrTime.toLowerCase() === "date" ? dateFormat : "HH:mm"
-    return formatObsidianDate(date, parts.dateFormat?.trim() || defaultFormat, weekRule)
+    const defaultFormat = dateOrTime.toLowerCase() === "date" ? dateFormat : DEFAULT_TIME_FORMAT
+    return formatObsidianDate(date, parts.ownFormat?.trim() || defaultFormat, weekRule)
   }
 
   return templateText.replace(PERIOD_PLACEHOLDER_RE, (placeholder: string, ...matchDetails) => {
