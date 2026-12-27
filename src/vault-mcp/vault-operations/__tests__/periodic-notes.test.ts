@@ -1,3 +1,4 @@
+import { join } from "node:path"
 import { DateTime } from "luxon"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { jsonParseFailureMessage } from "../../../__tests__/helpers/json-parse-failure-message.js"
@@ -5,6 +6,7 @@ import { logger } from "../../../logger.js"
 import { getPeriodicNote } from "../periodic-notes.js"
 import type { PeriodicNoteResult } from "../periodic-notes.js"
 import { createVaultWithFiles } from "./helpers/create-vault-with-files.js"
+import { folderReadFailureMessage } from "./helpers/folder-read-failure-message.js"
 
 const PERIODIC_NOTES_FILE = ".obsidian/plugins/periodic-notes/data.json"
 const CALENDAR_FILE = ".obsidian/plugins/calendar/data.json"
@@ -118,7 +120,7 @@ describe("getPeriodicNote", () => {
   })
 
   it("takes today without a date", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], now: DateTime.local(2026, 5, 20, 23, 30).toJSDate() })
+    vi.useFakeTimers({ toFake: ["Date"], now: DateTime.local(2026, 6, 30, 23, 30).toJSDate() })
     onTestFinished(() => {
       vi.useRealTimers()
     })
@@ -406,6 +408,17 @@ describe("getPeriodicNote", () => {
       )
     })
 
+    it("counts every period as off when no calendar set is the active one", async () => {
+      const settings = JSON.stringify({
+        activeCalendarSet: "Deleted",
+        calendarSets: [{ id: "Default", week: { enabled: true, format: "", folder: "Home" } }],
+      })
+
+      await expect(
+        readWeeklyNote({ [PERIODIC_NOTES_FILE]: settings }, "2026-05-20"),
+      ).rejects.toThrow(new Error("weekly notes are not turned on in the Periodic Notes plugin"))
+    })
+
     it("finds a weekly note named from the day the user opened it", async () => {
       const result = await readWeeklyNote(
         {
@@ -428,6 +441,44 @@ describe("getPeriodicNote", () => {
           period_start: "2026-05-18",
           period_end: "2026-05-24",
         },
+      })
+    })
+
+    it("reads the note named from the week's first day when another day's exists too", async () => {
+      const result = await readWeeklyNote(
+        {
+          [PERIODIC_NOTES_FILE]: betaSettings("YYYY-MM-DD-[w]ww"),
+          "Work/2026-05-17-w21.md": "Opened on Sunday",
+          "Work/2026-05-19-w21.md": "Opened on Tuesday",
+        },
+        "2026-05-19",
+      )
+
+      expect([result.path, result.content]).toEqual(["Work/2026-05-17-w21.md", "Opened on Sunday"])
+    })
+
+    it("does not take a daily note for a month's note that is named by its first day", async () => {
+      const vaultPath = await createVaultWithFiles({
+        [PERIODIC_NOTES_FILE]: JSON.stringify({
+          activeCalendarSet: "Default",
+          calendarSets: [
+            { id: "Default", month: { enabled: true, format: "YYYY-MM-DD", folder: "Journal" } },
+          ],
+        }),
+        "Journal/2026-05-03.md": "The third of May",
+      })
+
+      const result = await getPeriodicNote(
+        { vaultPath, period: "monthly", date: "2026-05-20" },
+        logger,
+      )
+
+      expect(result).toEqual({
+        path: "Journal/2026-05-01.md",
+        content: null,
+        exists: false,
+        period_start: "2026-05-01",
+        period_end: "2026-05-31",
       })
     })
   })
@@ -529,17 +580,43 @@ describe("getPeriodicNote", () => {
     })
   })
 
+  it("refuses a folder in the place of the settings file, instead of counting the plugin as absent", async () => {
+    const requestLogger = logger.child({ requestId: "request-1" })
+    const warnSpy = vi.spyOn(requestLogger, "warn")
+    const vaultPath = await createVaultWithFiles({ [`${PERIODIC_NOTES_FILE}/note.md`]: "" })
+    const readFailureMessage = await folderReadFailureMessage(join(vaultPath, PERIODIC_NOTES_FILE))
+
+    await expect(getPeriodicNote({ vaultPath, period: "weekly" }, requestLogger)).rejects.toThrow(
+      new Error(
+        "cannot read periodic notes settings from .obsidian/plugins/periodic-notes/data.json",
+        { cause: expect.any(Error) },
+      ),
+    )
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+    expect(warnSpy).toHaveBeenCalledWith("cannot read periodic notes settings", {
+      error: `[Error]: ${readFailureMessage}`,
+    })
+  })
+
   it.each([
-    { label: "outside the vault", folder: "../Journal" },
-    { label: "that is hidden", folder: ".journal" },
-  ])("refuses a period's folder $label", async ({ folder }) => {
+    {
+      label: "outside the vault",
+      folder: "../Journal",
+      message: 'path traversal blocked: "../Journal/2026.md" escapes vault root',
+    },
+    {
+      label: "that is hidden",
+      folder: ".journal",
+      message: 'hidden path blocked: ".journal/2026.md" targets a hidden file or folder',
+    },
+  ])("refuses a period's folder $label", async ({ folder, message }) => {
     const vaultPath = await createVaultWithFiles({
       [PERIODIC_NOTES_FILE]: JSON.stringify({ yearly: { enabled: true, folder } }),
     })
 
     await expect(
       getPeriodicNote({ vaultPath, period: "yearly", date: "2026-05-20" }, logger),
-    ).rejects.toThrow(/blocked/)
+    ).rejects.toThrow(new Error(message))
   })
 
   it("refuses a day the calendar lacks", async () => {

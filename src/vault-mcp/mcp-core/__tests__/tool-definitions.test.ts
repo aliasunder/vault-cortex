@@ -1314,6 +1314,7 @@ describe("optional selector params reject an empty string", () => {
     { tool: TOOL_NAMES.VAULT_LIST_NOTES, field: "glob", validValue: "*.md" },
     { tool: TOOL_NAMES.VAULT_LIST_FILES, field: "glob", validValue: "*.png" },
     { tool: TOOL_NAMES.VAULT_GET_DAILY_NOTE, field: "date", validValue: "2026-05-13" },
+    { tool: TOOL_NAMES.VAULT_WRITE_NOTE, field: "period_start", validValue: "2027-03-08" },
   ])("$tool $field rejects an empty string and accepts a value", ({ tool, field, validValue }) => {
     const [, config] = requireCall(tool)
     const fieldSchema = config.inputSchema.shape[field]

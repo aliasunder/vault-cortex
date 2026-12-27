@@ -653,6 +653,16 @@ describe("noteTemplates.createNote", () => {
           '2027-03-10 is not the first day of a period that uses "Templates/Weekly.md"; the first day is 2027-03-07 (weekly) or 2027-03-08 (weekly)',
       },
       {
+        label: "for a day in the middle of a quarter, naming the quarter's one first day",
+        params: {
+          path: "Journal/2027/Q2.md",
+          template: "Templates/Quarterly.md",
+          periodStart: "2027-05-01",
+        },
+        message:
+          '2027-05-01 is not the first day of a period that uses "Templates/Quarterly.md"; the first day is 2027-04-01 (quarterly)',
+      },
+      {
         label: "when the first day comes with a template no period uses",
         params: { path: "Plain.md", template: "Templates/Plain.md", periodStart: "2027-03-07" },
         message:
@@ -720,13 +730,22 @@ describe("noteTemplates.createNote", () => {
         )
       })
 
-      it("fills the template in as an ordinary one without a first day", async () => {
+      it("fills the template in as an ordinary one without a first day, and logs why", async () => {
         stopClock()
+        const warnSpy = vi.spyOn(logger, "warn")
+        onTestFinished(() => warnSpy.mockRestore())
         const vaultPath = await createVaultWithFiles(BROKEN_FILES)
 
         await createNote({ vaultPath, path: "Note.md", template: "Templates/Weekly.md" })
 
         expect(await readVaultFile(vaultPath, "Note.md")).toBe("2026-12-26 {{monday:DD}}\n")
+        expect(warnSpy).toHaveBeenCalledWith(
+          "cannot tell whether the template belongs to a period",
+          {
+            error:
+              "[Error]: cannot read periodic notes settings from .obsidian/plugins/periodic-notes/data.json",
+          },
+        )
       })
     })
 

@@ -207,6 +207,24 @@ describe("expandPeriodPlaceholders", () => {
     expect(expandPeriodPlaceholders("{{date+4D:YYYY-MM-DD}}", WEEK)).toBe("2026-12-20")
   })
 
+  // Every expected text is what Moment itself gives for the sum
+  it.each([
+    { unit: "d", expected: "2026-12-22 13:45:30" },
+    { unit: "w", expected: "2027-01-03 13:45:30" },
+    { unit: "W", expected: "2027-01-03 13:45:30" },
+    { unit: "M", expected: "2027-02-20 13:45:30" },
+    { unit: "Q", expected: "2027-06-20 13:45:30" },
+    { unit: "y", expected: "2028-12-20 13:45:30" },
+    { unit: "Y", expected: "2028-12-20 13:45:30" },
+    { unit: "h", expected: "2026-12-20 15:45:30" },
+    { unit: "H", expected: "2026-12-20 15:45:30" },
+    { unit: "m", expected: "2026-12-20 13:47:30" },
+    { unit: "s", expected: "2026-12-20 13:45:32" },
+    { unit: "S", expected: "2026-12-20 13:45:32" },
+  ])("adds two of the unit $unit", ({ unit, expected }) => {
+    expect(expandPeriodPlaceholders(`{{date+2${unit}:YYYY-MM-DD HH:mm:ss}}`, WEEK)).toBe(expected)
+  })
+
   it("counts weekdays and week numbers by the week rule", () => {
     const isoWeek = {
       ...WEEK,
@@ -270,7 +288,27 @@ describe("expandPeriodPlaceholders", () => {
     )
   })
 
-  it("refuses more than 1,000 placeholders", () => {
+  it("fills in ten spaces between the parts and leaves eleven as written", () => {
+    const spaced = (spaces: string): string => {
+      return `{{${spaces}date${spaces}+1d${spaces}:YYYY-MM-DD}} {{${spaces}monday${spaces}:DD}}`
+    }
+
+    expect(expandPeriodPlaceholders(spaced(" ".repeat(10)), WEEK)).toBe("2026-12-21 21")
+    expect(expandPeriodPlaceholders(spaced(" ".repeat(11)), WEEK)).toBe(spaced(" ".repeat(11)))
+  })
+
+  it("fills in a format of 100 characters and leaves a longer one as written", () => {
+    const longestFormat = `[${"x".repeat(94)}]YYYY`
+    const tooLong = `{{date:[${"x".repeat(95)}]YYYY}} {{monday:[${"x".repeat(95)}]YYYY}}`
+
+    expect(
+      expandPeriodPlaceholders(`{{date:${longestFormat}}} {{monday:${longestFormat}}}`, WEEK),
+    ).toBe(`${"x".repeat(94)}2026 ${"x".repeat(94)}2026`)
+    expect(expandPeriodPlaceholders(tooLong, WEEK)).toBe(tooLong)
+  })
+
+  it("fills in 1,000 placeholders and refuses one more", () => {
+    expect(expandPeriodPlaceholders("{{title}}".repeat(1_000), WEEK)).toBe("2026-W52".repeat(1_000))
     expect(() => expandPeriodPlaceholders("{{title}}".repeat(1_001), WEEK)).toThrow(
       new TooManyPlaceholdersError("more than 1000 placeholders"),
     )
@@ -295,6 +333,32 @@ describe("expandPeriodPlaceholders", () => {
     })
 
     assertLinearGrowth({ label, sizes, medians, floorMs: TIMING_FLOOR_MS })
+  })
+
+  it("fills in a template as quickly with ten spaces before each colon as with one", () => {
+    // Both templates have this length, so only the spaces can cost time
+    const templateLength = 500_000
+    const medians = measureCpuMedians({
+      sizes: [1, 10],
+      prepareRun: (spaceCount) => {
+        const unclosedDate = `{{date${" ".repeat(spaceCount)}:`
+        const unclosedText = unclosedDate
+          .repeat(Math.ceil(templateLength / unclosedDate.length))
+          .slice(0, templateLength)
+        const template = `{{title}}\n${unclosedText}`
+        const expected = `2026-W52\n${unclosedText}`
+        return () => {
+          expect(expandPeriodPlaceholders(template, WEEK) === expected).toBe(true)
+        }
+      },
+    })
+
+    assertLinearGrowth({
+      label: "spaces before a colon",
+      sizes: [templateLength, templateLength],
+      medians,
+      floorMs: TIMING_FLOOR_MS,
+    })
   })
 })
 

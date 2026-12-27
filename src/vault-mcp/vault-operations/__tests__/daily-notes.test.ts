@@ -8,6 +8,7 @@ import {
   readProtectedDailyNotesFolder,
   getDailyNotePath,
   getDailyNote,
+  isDailyNotePath,
 } from "../daily-notes.js"
 import { createTempVault } from "./helpers/create-temp-vault.js"
 import { folderReadFailureMessage } from "./helpers/folder-read-failure-message.js"
@@ -683,6 +684,71 @@ describe("getDailyNotePath", () => {
     const config = { ...JOURNAL_CONFIG, format }
 
     expect(getDailyNotePath({ config, date: "2026-05-13" })).toBe(expected)
+  })
+})
+
+// ── isDailyNotePath ──────────────────────────────────────────────
+
+describe("isDailyNotePath", () => {
+  it.each([
+    {
+      label: "a date in the daily notes folder",
+      settings: { folder: "Journal", format: "YYYY-MM-DD" },
+      path: "Journal/2026-05-13.md",
+      expected: true,
+    },
+    {
+      label: "a date in a folder of the format",
+      settings: { folder: "Journal", format: "YYYY/MM/YYYY-MM-DD" },
+      path: "Journal/2026/05/2026-05-13.md",
+      expected: true,
+    },
+    {
+      label: "a date in the vault root, when daily notes are there",
+      settings: { folder: "", format: "YYYY-MM-DD" },
+      path: "2026-05-13.md",
+      expected: true,
+    },
+    {
+      label: "a name that is no date, in the daily notes folder",
+      settings: { folder: "Journal", format: "YYYY-MM-DD" },
+      path: "Journal/2026-W20.md",
+      expected: false,
+    },
+    {
+      label: "a date outside the daily notes folder",
+      settings: { folder: "Journal", format: "YYYY-MM-DD" },
+      path: "Projects/2026-05-13.md",
+      expected: false,
+    },
+    {
+      label: "a date in a folder whose name only starts like the daily notes folder's",
+      settings: { folder: "Journal", format: "YYYY-MM-DD" },
+      path: "Journal Archive/2026-05-13.md",
+      expected: false,
+    },
+    {
+      label: "any name in the folder, when the format's names hold no whole date",
+      settings: { folder: "Journal", format: "YYYY/MM/DD" },
+      path: "Journal/2026-W20.md",
+      expected: true,
+    },
+    {
+      label: "a name outside the folder, when the format's names hold no whole date",
+      settings: { folder: "Journal", format: "YYYY/MM/DD" },
+      path: "Projects/13.md",
+      expected: false,
+    },
+  ])("is $expected for $label", async ({ settings, path, expected }) => {
+    const vaultDir = await createVault()
+    await writeDailyNotesConfig(vaultDir, settings)
+
+    expect(
+      await isDailyNotePath(
+        { vaultPath: vaultDir, canonicalNotePath: path, envSettings: {} },
+        logger,
+      ),
+    ).toBe(expected)
   })
 })
 

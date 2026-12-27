@@ -233,6 +233,11 @@ describe("findLocaleWeekRule", () => {
     expect(findLocaleWeekRule(localeName)).toEqual(expected)
   })
 
+  it("gives a region that Moment lacks the rule of its language", () => {
+    expect(moment.localeData("de-lu")).toBe(moment.localeData("de"))
+    expect(findLocaleWeekRule("de-lu")).toEqual({ dow: 1, doy: 4 })
+  })
+
   it.each([
     { localeName: "system-default" },
     { localeName: "xx" },
