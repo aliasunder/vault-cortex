@@ -339,9 +339,9 @@ export const startServer = async (): Promise<void> => {
       res.json({ ok: true })
     })
 
-    // While the :remote image has no token, setup/setup-server.ts runs in place of this
-    // server and serves the Sync sign-in page at this address. Once configured, the same
-    // address says so instead of 404ing on a link from that flow or a guide.
+    // While the :remote image has no working token, setup/setup-server.ts runs in place
+    // of this server and serves the Sync sign-in page at this address. Once configured,
+    // the same address says so instead of 404ing on a link from that flow or a guide.
     //
     // Not cached, so the address shows setup mode's page again if the
     // container returns to setup mode.

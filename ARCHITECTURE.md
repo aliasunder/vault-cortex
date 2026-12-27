@@ -1392,7 +1392,7 @@ token, so the script retries both. After the fifth failure:
   var overrides.
 - **Token from the file** — the script keeps the file and publishes
   `SETUP_MODE=1` and `SETUP_REASON=login-failed`, and the sign-in page
-  tells the owner their saved login stopped working. The owner signs in
+  tells the owner that the server could not log in with it. The owner signs in
   again, which overwrites the file, or restarts the container to retry
   the kept token.
 
