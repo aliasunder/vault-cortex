@@ -6,25 +6,7 @@
 import { escapeHtml } from "../../../utils/escape-html.js"
 import { renderPageShell, renderTokenInput } from "../../http/utils/page-html.js"
 import { NEWEST_SUPPORTED_ENCRYPTION_VERSION } from "../utils/vault-key.js"
-
-/** Why sign-in cannot finish: the deployment's own settings would make the
- *  next boot fail, so the token is not written until they are fixed. */
-export type PreflightProblem =
-  | { kind: "vault-name-unset" }
-  | { kind: "vault-not-found"; vaultName: string; vaultNames: string[] }
-  | { kind: "vault-name-ambiguous"; vaultName: string }
-  | { kind: "password-missing"; vaultName: string }
-  /** Obsidian refused the key derived from VAULT_PASSWORD; `apiMessage` is
-   *  the API's own text, the same line `ob sync-setup` would print. */
-  | { kind: "vault-access-rejected"; vaultName: string; apiMessage: string }
-  /** This server cannot derive the vault's key: the Sync client the image
-   *  ships does not support the vault's encryption version, or the listing
-   *  entry lacks a field the check needs (`encryptionVersion` undefined). */
-  | {
-      kind: "vault-key-underivable"
-      vaultName: string
-      encryptionVersion: number | undefined
-    }
+import type { PreflightProblem } from "../vault-preflight.js"
 
 /** The container hosting platforms whose dashboards the page can name.
  *  Undefined means unknown, and the copy falls back to "your deployment's

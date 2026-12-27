@@ -12,17 +12,16 @@ import type { ClientIpResolver } from "../http/client-ip.js"
 import type { Logger } from "../../logger.js"
 import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
 import {
-  ObsidianApiError,
   describeApiFailure,
   isMfaCodeError,
   isMfaRequiredError,
   obsidianApi,
 } from "./clients/obsidian-api.js"
-import type { RemoteVault, SignInResult, VaultKeyStatus } from "./clients/obsidian-api.js"
-import { deriveVaultKeyHash } from "./utils/vault-key.js"
+import type { SignInResult } from "./clients/obsidian-api.js"
 import { renderSetupPage, settingsLocation } from "./pages/setup-page.js"
-import type { HostingPlatform, PreflightProblem } from "./pages/setup-page.js"
+import type { HostingPlatform } from "./pages/setup-page.js"
 import { syncTokenStore } from "./sync-token-store.js"
+import { runVaultPreflight } from "./vault-preflight.js"
 
 type SetupRoutesOptions = {
   authToken: string
@@ -49,8 +48,6 @@ type SetupRoutesOptions = {
 
 /** How long a sign-in that is waiting for its 2FA code stays valid. */
 const PENDING_SIGN_IN_TTL_MINUTES = 5
-
-type DerivableVaultKey = Extract<VaultKeyStatus, { kind: "derivable" }>
 
 type PendingSignIn = {
   email: string
@@ -171,145 +168,15 @@ export const createSetupRoutes = ({
       )
   }
 
-  // The listing is advisory: if it cannot be fetched the token is still
-  // valid, so sign-in proceeds and the boot chain reports any problem.
-  const listAccountVaults = async (
-    token: string,
-    requestLogger: Logger,
-  ): Promise<RemoteVault[] | undefined> => {
-    try {
-      return await obsidianApi.listVaults({
-        apiBaseUrl: obsidianApiBaseUrl,
-        token,
-      })
-    } catch (error) {
-      requestLogger.warn("setup_vault_check_skipped", {
-        error: describeApiFailure(error),
-      })
-      return undefined
-    }
-  }
-
-  /** Derives the key hash from VAULT_PASSWORD and has Obsidian validate it. */
-  const checkDerivableVaultKey = async (
-    {
-      token,
-      password,
-      key,
-      encryptedVaultName,
-    }: {
-      token: string
-      password: string
-      key: DerivableVaultKey
-      encryptedVaultName: string
-    },
-    requestLogger: Logger,
-  ): Promise<PreflightProblem | undefined> => {
-    const keyMaterial = key.material
-    const keyHash = await deriveVaultKeyHash({
-      password,
-      salt: keyMaterial.salt,
-      encryptionVersion: keyMaterial.encryptionVersion,
-    })
-    try {
-      await obsidianApi.validateVaultKey({
-        apiBaseUrl: obsidianApiBaseUrl,
-        token,
-        keyMaterial,
-        keyHash,
-      })
-      return undefined
-    } catch (error) {
-      if (error instanceof ObsidianApiError) {
-        return {
-          kind: "vault-access-rejected",
-          vaultName: encryptedVaultName,
-          apiMessage: error.message,
-        }
-      }
-      requestLogger.warn("setup_vault_key_check_skipped", {
-        reason: describeApiFailure(error),
-      })
-      return undefined
-    }
-  }
-
-  /** Runs the vault-key check that `ob sync-setup` fails on at the next boot
-   *  when VAULT_PASSWORD is wrong. A key this server cannot derive blocks too — the next
-   *  boot cannot derive it either. Only a check that cannot reach Obsidian
-   *  is advisory, like the listing. */
-  const checkVaultKey = async (
-    {
-      token,
-      password,
-      key,
-      encryptedVaultName,
-    }: {
-      token: string
-      password: string
-      key: VaultKeyStatus
-      encryptedVaultName: string
-    },
-    requestLogger: Logger,
-  ): Promise<PreflightProblem | undefined> => {
-    switch (key.kind) {
-      case "unsupported-version":
-        return {
-          kind: "vault-key-underivable",
-          vaultName: encryptedVaultName,
-          encryptionVersion: key.encryptionVersion,
-        }
-      case "incomplete-listing":
-        return {
-          kind: "vault-key-underivable",
-          vaultName: encryptedVaultName,
-          encryptionVersion: undefined,
-        }
-      case "derivable":
-        return checkDerivableVaultKey({ token, password, key, encryptedVaultName }, requestLogger)
-    }
-  }
-
-  /** The deployment settings the next boot would fail on — checked before
-   *  the token is written, so the user fixes them from this page instead
-   *  of from a crash-looping container's logs. */
-  const runVaultPreflight = async (
-    token: string,
-    requestLogger: Logger,
-  ): Promise<PreflightProblem | undefined> => {
-    if (!vaultName) return { kind: "vault-name-unset" }
-    const vaults = await listAccountVaults(token, requestLogger)
-
-    if (!vaults) return undefined
-    const [vault, secondMatch] = vaults.filter((listedVault) => listedVault.name === vaultName)
-
-    if (!vault) {
-      return {
-        kind: "vault-not-found",
-        vaultName,
-        vaultNames: vaults.map((listedVault) => listedVault.name),
-      }
-    }
-    if (secondMatch) return { kind: "vault-name-ambiguous", vaultName }
-    if (!vault.encrypted) return undefined
-    if (!vaultPassword) return { kind: "password-missing", vaultName }
-    return checkVaultKey(
-      {
-        token,
-        password: vaultPassword,
-        key: vault.key,
-        encryptedVaultName: vaultName,
-      },
-      requestLogger,
-    )
-  }
-
   const completeSetup = async (
     { token, accountEmail }: SignInResult,
     res: Response,
     requestLogger: Logger,
   ): Promise<void> => {
-    const problem = await runVaultPreflight(token, requestLogger)
+    const problem = await runVaultPreflight(
+      { apiBaseUrl: obsidianApiBaseUrl, token, vaultName, vaultPassword },
+      requestLogger,
+    )
 
     if (problem) {
       requestLogger.warn("setup_blocked", { problem: problem.kind })
