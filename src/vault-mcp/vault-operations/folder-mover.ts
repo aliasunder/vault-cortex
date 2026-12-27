@@ -49,7 +49,7 @@ import {
 } from "./vault-filesystem.js"
 import { caseFoldPath, foldPathAsMacDisk } from "../../utils/case-fold-path.js"
 import { describeError } from "../../utils/describe-error.js"
-import { withExclusiveMultiFileLock } from "../../utils/file-write-lock.js"
+import { isOtherWriteBelow, withExclusiveMultiFileLock } from "../../utils/file-write-lock.js"
 import {
   isMissingPathError,
   lstatOrNull,
@@ -513,10 +513,11 @@ const commitFolderMove = async (
     movePlan: MovePlan
     pathsToRewrite: readonly string[]
     uncheckedPaths: readonly string[]
+    lockedPaths: readonly string[]
   },
   logger: Logger,
 ): Promise<FolderMoveResult> => {
-  const { move, paths, movePlan, pathsToRewrite, uncheckedPaths } = params
+  const { move, paths, movePlan, pathsToRewrite, uncheckedPaths, lockedPaths } = params
   const { vaultPath } = move
   const { oldPath, newPath } = paths
   const nameAdvisories = await checkNewNamesAndPlaceFolder({
@@ -524,14 +525,21 @@ const commitFolderMove = async (
     fullPath: paths.newFullPath,
     sourcePath: oldPath,
     assertNothingChanged: async () => {
-      // While the move scanned, another call could empty and remove the folder, or
-      // create one at the new path by writing a note below it.
+      // While the move scanned, another call could remove the folder if it was
+      // empty, or create one at the new path by writing a note below it.
       await assertFolderMovesToFreePath(paths)
+
+      // A new note holds its own lock from before its name check until it is saved,
+      // so this finds one that is not on disk yet. It comes before the listing: a
+      // note that lands while the listing runs could be missing from both.
+      if (isOtherWriteBelow({ folderPath: paths.oldFullPath, heldPaths: lockedPaths })) {
+        throw new Error("concurrent write in progress")
+      }
       await assertFolderUnchanged({ vaultPath, paths, movePlan }, logger)
     },
     placeFolder: async () => {
       // Logged first: if the server stops before the last save, this line is the
-      // only record of which files still link to the old path.
+      // only record of which files the move had to rewrite.
       logger.info("renaming a folder, then rewriting links", {
         from: oldPath,
         to: newPath,
@@ -601,8 +609,8 @@ const moveFolder = async (params: FolderMoveParams, logger: Logger): Promise<Fol
     // A lock covers one path and nothing below it, so each note and file has its
     // own. The two on the folder's paths keep a write from putting a file there.
     // Without the lock on the old path, an empty folder could be removed and a note
-    // saved as "Old.md" in its place, and the rename would turn that note into
-    // "New.js".
+    // saved as "Old.md" in its place after the last look at both paths, and the
+    // rename would turn that note into "New.js".
     const folderLockPaths = [
       paths.oldFullPath,
       paths.newFullPath,
@@ -623,7 +631,14 @@ const moveFolder = async (params: FolderMoveParams, logger: Logger): Promise<Fol
 
       return withExclusiveMultiFileLock(unlockedPaths, () => {
         return commitFolderMove(
-          { move: params, paths, movePlan, pathsToRewrite, uncheckedPaths },
+          {
+            move: params,
+            paths,
+            movePlan,
+            pathsToRewrite,
+            uncheckedPaths,
+            lockedPaths: [...folderLockPaths, ...unlockedPaths],
+          },
           logger,
         )
       })

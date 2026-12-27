@@ -24,7 +24,7 @@
  *  so two spellings of the same file mutually exclude on the filesystems
  *  where they ARE the same file (macOS/Windows bind mounts). */
 
-import { resolve } from "node:path"
+import { resolve, sep } from "node:path"
 import { caseFoldPath } from "./case-fold-path.js"
 
 // The map holds one promise per file path — that file's most recent write.
@@ -100,6 +100,20 @@ export const withExclusiveMultiFileLock = <T>(
     cleanupAfterWrite(key, thisWrite)
   }
   return thisWrite
+}
+
+/** Whether a write is in progress on a path below the folder, apart from the
+ *  ones the caller holds itself. For an operation on a whole folder, because a
+ *  lock covers one path and nothing below it. */
+export const isOtherWriteBelow = (params: {
+  folderPath: string
+  heldPaths: readonly string[]
+}): boolean => {
+  const folderPrefix = `${lockKeyForPath(params.folderPath)}${sep}`
+  const heldKeys = new Set(params.heldPaths.map(lockKeyForPath))
+  return [...fileWriteLocks.keys()].some((key) => {
+    return key.startsWith(folderPrefix) && !heldKeys.has(key)
+  })
 }
 
 /** Fail-fast lock — rejects immediately when a write is already in progress

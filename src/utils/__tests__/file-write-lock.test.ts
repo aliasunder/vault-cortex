@@ -1,9 +1,10 @@
 import { describe, it, expect, onTestFinished } from "vitest"
 import { readFile, writeFile, mkdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { randomUUID } from "node:crypto"
 import {
+  isOtherWriteBelow,
   withFileLock,
   withExclusiveFileLock,
   withExclusiveMultiFileLock,
@@ -544,6 +545,53 @@ describe("case- and normalization-folded lock keys", () => {
     )
 
     expect(await multiWrite).toBe("moved")
+  })
+})
+
+describe("isOtherWriteBelow", () => {
+  const folderPath = join(tmpdir(), `other-write-${randomUUID()}`, "Old")
+
+  it.each([
+    { label: "a file in the folder", lockedPath: join(folderPath, "a.md"), expected: true },
+    { label: "a file in a subfolder", lockedPath: join(folderPath, "Sub", "a.md"), expected: true },
+    {
+      label: "a file in another casing of the folder",
+      lockedPath: join(dirname(folderPath), "OLD", "a.md"),
+      expected: true,
+    },
+    { label: "the folder's own path", lockedPath: folderPath, expected: false },
+    {
+      label: "a file in a folder whose name starts the same way",
+      lockedPath: join(`${folderPath}er`, "a.md"),
+      expected: false,
+    },
+  ])("answers $expected while $label is locked", async ({ lockedPath, expected }) => {
+    const answer = await withExclusiveFileLock(lockedPath, async () => {
+      return isOtherWriteBelow({ folderPath, heldPaths: [] })
+    })
+
+    expect(answer).toBe(expected)
+  })
+
+  it("leaves out the paths the caller holds, and finds another one beside them", async () => {
+    const heldPath = join(folderPath, "Held.md")
+
+    const answers = await withExclusiveFileLock(heldPath, async () => {
+      const heldPaths = [join(folderPath, "held.md")]
+      const whileOnlyHeld = isOtherWriteBelow({ folderPath, heldPaths })
+      const whileOtherLocked = await withFileLock(join(folderPath, "other.md"), async () => {
+        return isOtherWriteBelow({ folderPath, heldPaths })
+      })
+      return { whileOnlyHeld, whileOtherLocked }
+    })
+
+    expect(answers).toEqual({ whileOnlyHeld: false, whileOtherLocked: true })
+  })
+
+  it("forgets a write once it has settled", async () => {
+    await withExclusiveFileLock(join(folderPath, "a.md"), async () => "saved")
+
+    expect(isOtherWriteBelow({ folderPath, heldPaths: [] })).toBe(false)
   })
 })
 

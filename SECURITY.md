@@ -215,7 +215,8 @@ These effects are by design:
   anything, and check existence inside a lock on every file the move
   touches, so no other tool call can change those files in between
 - `moveFolder` renames the folder in one step after planning every rewrite. It
-  refuses when the folder's files are no longer the ones it listed
+  refuses when the folder's files are no longer the ones it listed, when a write
+  into the folder is in progress, or when something is at the new path by then
 - `deleteCanonicalPath` (behind `deleteNote` and `deleteAsset`) checks
   existence inside the lock — prevents racing with a concurrent patch that
   could recreate the file after unlink

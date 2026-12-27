@@ -900,6 +900,46 @@ describe("moveFolder — changes while the move prepares", () => {
     expect(await readTree()).toEqual({ "Hub.md": "hub\n" })
   })
 
+  it("refuses while a new note is on its way into the folder", async () => {
+    const { vaultPath, logger, moveFolder, readTree } = await setupVault({
+      "Old/a.md": "a\n",
+      "Hub.md": "[[Old/a]]\n",
+    })
+    const { promise: moveHasAnswered, resolve: letNoteLand } = Promise.withResolvers<true>()
+    const { promise: noteIsPastItsChecks, resolve: markPastChecks } = Promise.withResolvers<true>()
+    // The write stages the note in a temporary file after its name check, so a
+    // pause there holds a note that is checked and not saved yet.
+    vi.mocked(writeFile).mockImplementation(async (path, ...rest) => {
+      if (dirname(String(path)) === join(vaultPath, "Old")) {
+        markPastChecks(true)
+        await moveHasAnswered
+      }
+      return actualFs.writeFile(path, ...rest)
+    })
+    onTestFinished(() => vi.mocked(writeFile).mockRestore())
+    // Mutable: started during the scan, awaited after the move.
+    let noteWrite: Promise<unknown> = Promise.resolve()
+    changeAfterScanReads(join(vaultPath, "Hub.md"), async () => {
+      noteWrite = vaultFs.writeNote(
+        { vaultPath, path: "Old/late.md", body: "[[Old/a]]\n", windowsBindMount: false },
+        logger,
+      )
+      await noteIsPastItsChecks
+    })
+
+    await expect(moveFolder({ oldPath: "Old", newPath: "New" })).rejects.toThrow(
+      new Error("concurrent write in progress"),
+    )
+    letNoteLand(true)
+    await noteWrite
+
+    expect(await readTree()).toEqual({
+      "Old/a.md": "a\n",
+      "Old/late.md": "[[Old/a]]\n",
+      "Hub.md": "[[Old/a]]\n",
+    })
+  })
+
   it.each([
     {
       label: "an empty folder appears at the new path",
