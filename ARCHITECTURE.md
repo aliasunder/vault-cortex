@@ -261,7 +261,7 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 `vault_move_note` moves or renames a note and rewrites every link across the vault that resolves to it, with the link-graph tools' own resolution, mirroring Obsidian's built-in rename. `vault_move_file` does the same for a non-markdown file, with the differences listed under [Files](#files). The two share one core in `vault-operations/mover.ts`. `vault_move_folder` (see [Files](#files)) shares the link rewriter, `obsidian-markdown/link-rewriter.ts`, and the checks in `move-guards.ts`. All three follow these rules:
 
 - **Canvas files:** links in text cards are rewritten like note links. A file card or a group background that holds the moved path gets its new path. Obsidian opens a file card, and draws a background, by its exact path, so one that names the path any other way is left as it is. An edited Canvas is saved in Obsidian's own `.canvas` layout
-- **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, leave a `./` or `../` path that names no file, send it to another file, or keep the file's old letter case or extension. For example, `[[real]]` in `p/s.md` reaches `m/real.md`, and moving `archive/real.md` to `p/x/real.md` would take that link, so it becomes `[[m/real]]`. A note the search index has not read yet keeps such a link. When a rename changes or adds an extension, a link that wrote the whole file name gets the new one, and any other link stays extensionless while it reaches the file
+- **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, leave a `./` or `../` path that names no file, send it to another file, or keep the file's old letter case or extension. For example, `[[real]]` in `p/s.md` reaches `m/real.md`, and moving `archive/real.md` to `p/x/real.md` would take that link, so it becomes `[[m/real]]`. A note or file move leaves such a link in a note the search index has not read yet. When a rename changes or adds an extension, a link that wrote the whole file name gets the new one, and any other link stays extensionless while it reaches the file
 - **Stored spellings:** a move refuses a source or a destination folder that isn't spelled as the filesystem lists it, because the rewritten links would carry the wrong spelling. Only the letter case of a source note or file may differ (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement))
 - **Letter case:** a move can change the letter case of a file name, but never that of a folder (see **Names that differ only in letter case** under [Data Integrity](#data-integrity))
 - **Markdown link spellings:** a rewritten markdown link replaces only its target, along with any spaces between the target and its heading, so its link text, heading and title stay as written. Its new destination must read back as the new path. A bare destination that cannot is written in angle brackets, and a link no spelling can carry (a name holding `#`) is left as it is. In a folder no link can name, such as `C#`, a file is written by its name alone
@@ -1558,8 +1558,8 @@ Docker hardening, and durability seatbelts above.
     only while it is still the unchanged one the server trashed, so a file
     Obsidian later trashed under the same name is left alone.
 - **Verify-then-preflight-then-commit move** (`mover.ts`): three rules
-  keep a note or file move from losing content or links. A folder move keeps
-  the second and replaces the other two (see [Files](#files)):
+  keep a note or file move from losing content or links. [Files](#files) says
+  where a folder move differs:
   - **The backlink set is settled first.** Under the lock, a move scans
     notes and Canvas files for backlinks the search index missed, because
     the index can lag a recent write and leaves out links inside Templater

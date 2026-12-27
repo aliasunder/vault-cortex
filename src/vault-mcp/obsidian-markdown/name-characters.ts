@@ -8,7 +8,7 @@ import { posix } from "node:path"
 type NewNames = Readonly<{
   /** The part of the path that doesn't exist yet, or "" when all of it does. */
   addedPath: string
-  /** For a move, the path the note or file leaves. */
+  /** For a move, the path the note, file or folder leaves. */
   sourcePath?: string | undefined
 }>
 
