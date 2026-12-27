@@ -864,6 +864,11 @@ class ObsidianParser extends RemarkParser {
   constructor(doc: string, file: ParserFile, needsInlineParse: InlineParseTest) {
     super(doc, file)
 
+    // remark reads past a byte-order mark but does not count it as text cut from
+    // line 1, so the positions in a quote, list or footnote definition that opens
+    // that line would come out one character too early
+    if (doc.startsWith("\uFEFF")) this.offset[1] = 1
+
     this.setOptions({ commonmark: true, gfm: true })
     this.tokenizeBlock = createTokenizer("block")
     this.tokenizeInline = createInlineTokenizer(needsInlineParse)

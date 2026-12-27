@@ -8,6 +8,8 @@ type BodyTagVector = { label: string; input: string; expected: string[] }
 
 const { vectors }: { vectors: BodyTagVector[] } = vectorFile
 
+const BYTE_ORDER_MARK = "\uFEFF"
+
 /** The body tags of a whole note, split the way the indexer splits it. */
 const parseNoteBodyTags = (noteText: string): string[] => {
   return parseBodyTags(parseNoteSkippingUnreadableBlock(noteText).content)
@@ -138,6 +140,10 @@ describe("locateBodyTags", () => {
     { label: "a list on the line that closes a comment block", body: "%%\na%%- b #tag" },
     { label: "a footnote on the line that closes a comment block", body: "%%\na%%[^1]: b #tag" },
     { label: "a quoted comment block's closing line", body: "> %%\n> a%%> b #tag" },
+    { label: "a paragraph after a byte-order mark", body: `${BYTE_ORDER_MARK}a #tag` },
+    { label: "a quote after a byte-order mark", body: `${BYTE_ORDER_MARK}> a #tag` },
+    { label: "a list after a byte-order mark", body: `${BYTE_ORDER_MARK}- a #tag` },
+    { label: "a footnote after a byte-order mark", body: `${BYTE_ORDER_MARK}[^1]: a #tag` },
   ])("gives the place of the name in $label", ({ body }) => {
     expect(locateBodyTags(body)).toEqual([{ name: "tag", start: body.indexOf("tag") }])
   })
