@@ -11,7 +11,7 @@ import { renderSignInProblemPage } from "./sign-in-problem-page.js"
 
 export const renderUnknownClientPage = (): string => {
   return renderSignInProblemPage({
-    bodyHtml: `<p>The server no longer has this app's registration. That happens when the server's data was reset, or when a sign-in was started but never finished.</p>
+    bodyHtml: `<p>The server doesn't have this app's registration. That usually means that the server's data was reset, or that a sign-in was started but never finished.</p>
   <p>To reconnect, remove the server from your app and add it again, so the app registers afresh. How to do that in some apps:</p>
   <ul>
     <li><strong>Claude Code:</strong> <code>claude mcp remove &lt;name&gt;</code>, then <code>claude mcp add</code> with the same address.</li>

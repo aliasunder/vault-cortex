@@ -31,11 +31,11 @@ describe("unknown client page", () => {
     })
   })
 
-  it("explains why the registration is gone and that the app must register again", () => {
+  it("explains why there is no registration and that the app must register again", () => {
     const html = renderUnknownClientPage()
 
     expect([...html.matchAll(PARAGRAPH_PATTERN)].map((match) => match[1])).toEqual([
-      "The server no longer has this app's registration. That happens when the server's data was reset, or when a sign-in was started but never finished.",
+      "The server doesn't have this app's registration. That usually means that the server's data was reset, or that a sign-in was started but never finished.",
       "To reconnect, remove the server from your app and add it again, so the app registers afresh. How to do that in some apps:",
     ])
   })

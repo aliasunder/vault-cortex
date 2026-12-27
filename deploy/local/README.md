@@ -785,7 +785,7 @@ What the names do and don't do:
 
 ## Troubleshooting
 
-**"This sign-in can't continue", and the page says the server no longer has the
+**"This sign-in can't continue", and the page says the server doesn't have the
 app's registration.** Your MCP client saved login details the server no
 longer has. Deleting the server's volumes (the **Stop and delete all volumes**
 commands under [Stop](#stop)) or starting a fresh install under a new name

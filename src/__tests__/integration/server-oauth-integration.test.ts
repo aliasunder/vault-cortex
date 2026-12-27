@@ -636,7 +636,7 @@ describe("authorization errors answered directly", () => {
       contentType: "text/html; charset=utf-8",
       location: null,
       cacheControl: "no-store",
-      firstSentence: "The server no longer has this app's registration.",
+      firstSentence: "The server doesn't have this app's registration.",
     })
     expect(readSecurityHeaders(response)).toEqual(EXPECTED_SECURITY_HEADERS)
   })
@@ -1308,7 +1308,7 @@ describe("an app with a metadata document", () => {
       authMethods: metadataWithoutDocuments?.token_endpoint_auth_methods_supported,
     }).toEqual({ supported: undefined, authMethods: ["client_secret_post"] })
     expect(refusal.status).toBe(400)
-    expect(await refusal.text()).toContain("The server no longer has this app's registration.")
+    expect(await refusal.text()).toContain("The server doesn't have this app's registration.")
   }, 60_000)
 })
 
