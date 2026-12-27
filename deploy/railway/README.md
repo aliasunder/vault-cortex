@@ -345,9 +345,9 @@ in (an app in use does so about every 6 hours).
 - **Not on the list:** an app that sends `MCP_AUTH_TOKEN` as a bearer token.
   Only changing the token stops it.
 - **To turn the page off,** set `SIGN_INS_PAGE_ENABLED` to `false` under
-  **Variables** and apply the staged change. Turn it on again to add a person, or
-  if you lose a device, because nothing else lists the signed-in apps or signs one
-  out.
+  **Variables** and apply the staged change. Turn it on again to add a person,
+  or if you lose a device, because nothing else lists the signed-in apps or
+  signs one out.
 
 ## Sharing a vault with several people
 

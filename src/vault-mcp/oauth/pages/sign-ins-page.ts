@@ -217,7 +217,8 @@ const ROTATE_TOKEN_GUIDE_URL =
 
 /** Without `--dir`, every CLI command changes the install in ./vault-cortex, which on
  *  a computer with several installs can be another server. */
-const CLI_DIR_NOTE = "If you gave <code>init</code> a <code>--dir</code>, add the same one."
+const CLI_DIR_NOTE =
+  "If <code>init</code> put its files in a folder other than <code>./vault-cortex</code>, add <code>--dir</code> with that folder."
 
 const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): SettingSteps => {
   switch (installMethod) {

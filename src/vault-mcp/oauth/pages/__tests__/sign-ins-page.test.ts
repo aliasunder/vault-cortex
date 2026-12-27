@@ -382,26 +382,22 @@ describe("the parts of the list page that depend on the install", () => {
 
   it("says to enter the whole list again only where the saved one can be hidden", () => {
     const installMethods = ["render", "railway", "aws", "cli", "compose", undefined] as const
-    const replacingAnEntry = installMethods.map((installMethod) => {
+    const advice = installMethods.map((installMethod) => {
       const html = renderSignInsPage({ ...LIST, signIns: [], installMethod })
-      const [, fromAdvice = ""] = html.split("an app can sign in with that secret again.")
-      const [listNote = ""] = fromAdvice.split("</li>")
-      return { installMethod, listNote: listNote.trim() }
+      return html.split("\n").filter((line) => line.includes("replace that entry"))
     })
 
-    expect(replacingAnEntry).toEqual([
-      { installMethod: "render", listNote: "" },
-      {
-        installMethod: "railway",
-        listNote: "Railway doesn't show a sealed variable, so enter its whole list again.",
-      },
-      {
-        installMethod: "aws",
-        listNote: "GitHub doesn't show a saved secret, so enter its whole list again.",
-      },
-      { installMethod: "cli", listNote: "" },
-      { installMethod: "compose", listNote: "" },
-      { installMethod: undefined, listNote: "" },
+    const replaceEntry =
+      "    <li>If it may have a secret from <code>MEMBER_SECRETS</code>, its own or another person's, replace that entry. Until then, an app can sign in with that secret again."
+    expect(advice).toEqual([
+      [`${replaceEntry}</li>`],
+      [
+        `${replaceEntry} Railway doesn't show a sealed variable, so enter its whole list again.</li>`,
+      ],
+      [`${replaceEntry} GitHub doesn't show a saved secret, so enter its whole list again.</li>`],
+      [`${replaceEntry}</li>`],
+      [`${replaceEntry}</li>`],
+      [`${replaceEntry}</li>`],
     ])
   })
 
@@ -422,7 +418,7 @@ describe("the parts of the list page that depend on the install", () => {
     })
 
     const cliLine =
-      '<p class="muted">You can also use the CLI: in the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest member add alex-laptop</code>. If you gave <code>init</code> a <code>--dir</code>, add the same one. The command saves the entry, restarts the server and shows the secret.</p>'
+      '<p class="muted">You can also use the CLI: in the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest member add alex-laptop</code>. If <code>init</code> put its files in a folder other than <code>./vault-cortex</code>, add <code>--dir</code> with that folder. The command saves the entry, restarts the server and shows the secret.</p>'
     expect(commandLines).toEqual([
       { installMethod: "render", lines: [] },
       { installMethod: "railway", lines: [] },
@@ -511,7 +507,7 @@ describe("the page with a new secret", () => {
       place: "in the <code>.env</code> file that <code>init</code> made",
       hint: OTHER_ENTRIES_HINT,
       apply:
-        "In the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest restart</code>. If you gave <code>init</code> a <code>--dir</code>, add the same one.",
+        "In the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest restart</code>. If <code>init</code> put its files in a folder other than <code>./vault-cortex</code>, add <code>--dir</code> with that folder.",
     },
     {
       label: "Docker Compose",
@@ -525,7 +521,7 @@ describe("the page with a new secret", () => {
       place: "in the place where you keep <code>MCP_AUTH_TOKEN</code>",
       hint: OTHER_ENTRIES_HINT,
       apply:
-        'Apply the change: <ul class="plain"> <li>Docker Compose: run <code>docker compose up -d</code>.</li> <li>The CLI: run <code>npx vault-cortex@latest restart</code>. If you gave <code>init</code> a <code>--dir</code>, add the same one.</li> <li><code>docker run</code>: remove the container and run your command again.</li> </ul>',
+        'Apply the change: <ul class="plain"> <li>Docker Compose: run <code>docker compose up -d</code>.</li> <li>The CLI: run <code>npx vault-cortex@latest restart</code>. If <code>init</code> put its files in a folder other than <code>./vault-cortex</code>, add <code>--dir</code> with that folder.</li> <li><code>docker run</code>: remove the container and run your command again.</li> </ul>',
     },
   ])("gives the steps of $label", ({ installMethod, place, hint, apply }) => {
     const html = renderFor([], installMethod)

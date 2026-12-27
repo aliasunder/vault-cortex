@@ -316,7 +316,7 @@ in (an app in use does so about every 6 hours).
   Claude Desktop and Claude Mobile share one sign-in, so they sign out together.
 - **Lost a device?** Sign its apps out, then follow the **Lost a device?** help
   on the page. A token or secret saved on the device still lets an app in until
-  you change it under **Environment** and save.
+  you change it under **Environment** and deploy the change.
 - **To tell your own devices apart,** give each an entry in `MEMBER_SECRETS`,
   such as `alex-laptop`, and sign in on that device with its secret. The list
   then shows that name, and removing the entry signs out only that device.
