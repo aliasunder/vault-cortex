@@ -279,6 +279,20 @@ const FOCUS_ATTRIBUTE_PATTERN = / (id|autofocus)\b/
 const TOKEN_FIELD_PATTERN =
   /<div class="label">([^<]*)<\/div>\s*<div class="token-input">.*?<\/div>\s*<div class="hint">(.*?)<\/div>/s
 
+/** Matches a rule of the page's style, capturing its selector and its declarations. */
+const STYLE_RULE_PATTERN = /^ {2}([^{]+)\{([^}]*)\}$/gm
+
+/** Every declaration of the page's style whose property `propertyPattern` matches, each
+ *  after its rule's selector, in page order. */
+const readDeclarations = (html: string, propertyPattern: RegExp): string[] => {
+  return [...html.matchAll(STYLE_RULE_PATTERN)].flatMap(([, selector, declarations = ""]) => {
+    return declarations
+      .split(";")
+      .filter((declaration) => propertyPattern.test(declaration))
+      .map((declaration) => `${selector} ${declaration}`)
+  })
+}
+
 describe("consent page token field", () => {
   it("names both values that approve, and says that one is enough", () => {
     const [, caption, hint] = TOKEN_FIELD_PATTERN.exec(renderConsentPage(baseParams)) ?? []
@@ -290,18 +304,23 @@ describe("consent page token field", () => {
   })
 
   // A finger needs 44 pixels, and Safari on a phone zooms the page in on a field whose
-  // text is under 16.
+  // text is under 16. Every height on the page is listed, because a height on one button's
+  // own rule would replace the 44 pixels.
   it("makes the field and every button big enough for a phone", () => {
     const html = renderConsentPage(baseParams)
 
     expect({
-      field: /^ {2}\.token-input input\{.*$/m.exec(html)?.[0],
-      buttons: /^ {2}button\{.*$/m.exec(html)?.[0],
+      heights: readDeclarations(html, /^(min-|max-)?height:/),
+      fieldTextSizes: readDeclarations(html, /^font-size:/).filter((textSize) => {
+        return textSize.startsWith(".token-input input")
+      }),
     }).toEqual({
-      field:
-        "  .token-input input{flex:1;min-width:0;min-height:44px;padding:.6rem .75rem;background:#0f1117;border:1px solid #2e2e38;border-radius:6px;color:#fafafa;font-size:1rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}",
-      buttons:
-        "  button{flex:1;min-height:44px;padding:.6rem 1rem;border:none;border-radius:6px;font-size:.9rem;cursor:pointer;font-weight:500}",
+      heights: [
+        "body min-height:100vh",
+        ".token-input input min-height:44px",
+        "button min-height:44px",
+      ],
+      fieldTextSizes: [".token-input input font-size:1rem"],
     })
   })
 
