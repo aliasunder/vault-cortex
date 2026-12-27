@@ -883,26 +883,18 @@ the description and each parameter's Zod `.describe()` text.
    lock (`utils/file-write-lock.ts`) for a write, check the names its
    entries are stored under:
    - a note read: `readExistingNote`;
-   - any other read or write: `readVisibleStoredPath` (`stored-path.ts`),
-     which refuses hidden entries, or `assertVisibleStoredPath` when the
-     names aren't needed;
+   - any other read or write: `readVisibleStoredPath` (`stored-path.ts`), or
+     `assertVisibleStoredPath` when the names aren't needed;
    - a file tool: also `assertNotMarkdownNote` on the stored names,
      lowercased unless the tool only reads;
-   - a delete: also `isInsideProtectedFolderEntry` (the `PROTECTED_PATHS`
-     folders);
-   - a move: `readGuardedStoredPaths` (`move-guards.ts`) in place of
-     `readVisibleStoredPath`. It checks both paths for hidden entries and
-     protected folders;
+   - a delete: also `isInsideProtectedFolderEntry`;
+   - a move: `readGuardedStoredPaths` (`move-guards.ts`), which makes the
+     hidden and protected checks for both paths;
    - a delete or move of a whole folder: also `folderEntryMoveTakesProtected`,
-     because the checks above never count the folder itself;
-   - a write that can create a note or file: last,
-     `checkNewNamesAndCreateParents` (`vault-filesystem.ts`) in place of
-     `mkdir`. When the new entry is itself a folder, call
-     `checkNewNamesAndPlaceFolder` and put the folder in place in its
-     `placeFolder`. Both refuse a new name that differs from an existing one
-     only in letter case, or that holds a colon or a control character, and
-     both create the parent folders. Add the advisories they return to the
-     tool's result.
+     because the other checks never count the folder itself;
+   - a new name: last, `checkNewNamesAndCreateParents` in place of `mkdir`, or
+     `checkNewNamesAndPlaceFolder` when the new entry is a folder. Add the
+     advisories they return to the tool's result.
 4. **Tests** — unit tests for the data-layer function beside its module,
    handler tests in `mcp-core/__tests__/tool-definitions.test.ts`, and a
    happy-path case in `server-integration.test.ts` (see "Integration tests —
