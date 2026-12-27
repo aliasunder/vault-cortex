@@ -11,6 +11,7 @@ import { recordingLogger, type LogCall } from "../../../__tests__/helpers/record
 import { UUID_PATTERN } from "../../../__tests__/helpers/uuid-pattern.js"
 import { createClientIpResolver } from "../../http/client-ip.js"
 import { createSetupRoutes } from "../setup-routes.js"
+import { renderSetupPage } from "../pages/setup-page.js"
 import type { HostingPlatform } from "../pages/setup-page.js"
 import { syncTokenStore } from "../sync-token-store.js"
 import { startFakeObsidianApi } from "./fake-obsidian-api.js"
@@ -289,7 +290,7 @@ describe("POST /setup — MCP token gate", () => {
     })
 
     expect(response.status).toBe(200)
-    expect(await response.text()).toContain("<h1>Setup complete</h1>")
+    expect(await response.text()).toContain("<h1>Starting your server</h1>")
   })
 
   it("answers a JSON body with the missing-fields page before checking the token", async () => {
@@ -317,21 +318,25 @@ describe("POST /setup — MCP token gate", () => {
     expect(harness.apiRequests).toEqual([])
   })
 
-  it("answers 429 on the sixth attempt within a minute", async () => {
+  it("answers the sixth attempt within a minute with a 429 page that names the next step", async () => {
     const harness = await startHarness()
 
     const statuses: number[] = []
-    for (let attempt = 0; attempt < 6; attempt += 1) {
-      const response = await harness.postForm({
-        ...CREDENTIALS,
-        token: "wrong",
-      })
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const response = await harness.postForm({ ...CREDENTIALS, token: "wrong" })
       await response.text()
       statuses.push(response.status)
     }
+    const sixth = await harness.postForm({ ...CREDENTIALS, token: "wrong" })
 
-    expect(statuses).toEqual([401, 401, 401, 401, 401, 429])
-    expect(harness.logs.at(-1)?.message).toBe("setup_rate_limited")
+    expect([...statuses, sixth.status]).toEqual([401, 401, 401, 401, 401, 429])
+    expect(sixth.headers.get("content-type")).toBe("text/html; charset=utf-8")
+    expect(await sixth.text()).toBe(renderSetupPage({ kind: "rate-limited" }))
+    expect(harness.logs.at(-1)).toEqual({
+      level: "warn",
+      message: "setup_rate_limited",
+      data: { component: "setup-routes", clientIp: "127.0.0.1" },
+    })
   })
 
   it("logs the forwarded client IP in sign-in and rate-limit logs", async () => {
@@ -437,9 +442,12 @@ describe("POST /setup — sign-in outcomes", () => {
     const html = await response.text()
 
     expect(response.status).toBe(200)
-    expect(html).toContain("Signed in as <strong>user@example.com</strong>.")
-    expect(html).toContain(
-      'Connect your MCP client to <a href="https://vault.example.com/mcp"><code>https://vault.example.com/mcp</code></a>',
+    expect(html).toBe(
+      renderSetupPage({
+        kind: "complete",
+        accountEmail: "user@example.com",
+        publicUrl: new URL("https://vault.example.com"),
+      }),
     )
     expect(await readFile(harness.tokenFilePath, "utf8")).toBe("sync-tok")
     expect((await stat(harness.tokenFilePath)).mode & 0o777).toBe(0o600)
@@ -594,8 +602,25 @@ describe("POST /setup — two-factor round trip", () => {
     const completeHtml = await secondResponse.text()
 
     expect(secondResponse.status).toBe(200)
-    expect(completeHtml).toContain("<h1>Setup complete</h1>")
+    expect(completeHtml).toContain("<h1>Starting your server</h1>")
     expect(await readFile(harness.tokenFilePath, "utf8")).toBe("sync-tok")
+    expect(
+      harness.apiRequests
+        .filter((request) => request.path === "/user/signin")
+        .map((request) => request.body.mfa),
+    ).toEqual(["", "123456"])
+  })
+
+  it("sends a code typed with a space, as an authenticator app shows it, without the space", async () => {
+    const harness = await startHarness({ api: mfaApi() })
+    const mfaHtml = await (await harness.postForm(CREDENTIALS)).text()
+    const requestId = REQUEST_ID_PATTERN.exec(mfaHtml)?.[1]
+
+    if (!requestId) throw new Error("no request_id in the MFA page")
+
+    const html = await (await harness.postForm({ request_id: requestId, mfa: " 123 456 " })).text()
+
+    expect(html).toContain("<h1>Starting your server</h1>")
     expect(
       harness.apiRequests
         .filter((request) => request.path === "/user/signin")
@@ -726,7 +751,7 @@ describe("POST /setup — vault pre-flight", () => {
 
     const html = await (await harness.postForm(CREDENTIALS)).text()
 
-    expect(html).toContain("<h1>Setup complete</h1>")
+    expect(html).toContain("<h1>Starting your server</h1>")
     expect(await readFile(harness.tokenFilePath, "utf8")).toBe("sync-tok")
     expect(harness.apiRequests.map((request) => request.path)).toEqual([
       "/user/signin",
@@ -789,7 +814,7 @@ describe("POST /setup — vault pre-flight", () => {
 
     const html = await (await harness.postForm(CREDENTIALS)).text()
 
-    expect(html).toContain("<h1>Setup complete</h1>")
+    expect(html).toContain("<h1>Starting your server</h1>")
     expect(await readFile(harness.tokenFilePath, "utf8")).toBe("sync-tok")
     expect(harness.logs.filter((call) => call.message === "setup_vault_key_check_skipped")).toEqual(
       [
@@ -919,14 +944,15 @@ describe("POST /setup — vault pre-flight", () => {
 
     const html = await (await harness.postForm(CREDENTIALS)).text()
 
-    expect(html).toContain("<h1>Setup complete</h1>")
+    expect(html).toContain("<h1>Starting your server</h1>")
     expect(await readFile(harness.tokenFilePath, "utf8")).toBe("sync-tok")
     expect(harness.logs.map((call) => call.message)).toContain("setup_vault_check_skipped")
   })
 
-  it("omits the MCP URL from the completion page without a public URL", async () => {
+  it("sends a last page that fits a server on Railway without PUBLIC_URL", async () => {
     const harness = await startHarness({
       publicUrlUnset: true,
+      hostingPlatform: "railway",
       api: {
         signIn: () => ({ body: SIGNED_IN }),
         listVaults: () => ({ body: { vaults: [plainVault("Notes")] } }),
@@ -935,6 +961,13 @@ describe("POST /setup — vault pre-flight", () => {
 
     const html = await (await harness.postForm(CREDENTIALS)).text()
 
-    expect(html).toContain("Connect your MCP client to this server's <code>/mcp</code> address")
+    expect(html).toBe(
+      renderSetupPage({
+        kind: "complete",
+        accountEmail: "user@example.com",
+        publicUrl: undefined,
+        hostingPlatform: "railway",
+      }),
+    )
   })
 })

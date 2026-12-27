@@ -286,7 +286,7 @@ describe("setup-server entry point", () => {
     const html = await response.text()
     const exitCode = await server.exited
 
-    expect(html).toContain("<h1>Setup complete</h1>")
+    expect(html).toContain("<h1>Starting your server</h1>")
     expect(exitCode).toBe(0)
     await expect(
       readFile(join(home, ".config", "obsidian-headless", "auth_token"), "utf8"),
@@ -344,7 +344,7 @@ describe("setup-server entry point", () => {
 
     // Read before waiting for the exit: a name that matched no vault leaves
     // the server running.
-    expect(await response.text()).toContain("<h1>Setup complete</h1>")
+    expect(await response.text()).toContain("<h1>Starting your server</h1>")
     expect(await server.exited).toBe(0)
     await expect(
       readFile(join(home, ".config", "obsidian-headless", "auth_token"), "utf8"),

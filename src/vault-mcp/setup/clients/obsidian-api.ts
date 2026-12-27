@@ -14,7 +14,8 @@ import {
 import type { SupportedEncryptionVersion } from "../utils/vault-key.js"
 import { isRecord } from "../../../utils/is-record.js"
 
-const REQUEST_TIMEOUT_MS = 30_000
+/** How long each call waits for Obsidian. */
+export const REQUEST_TIMEOUT_MS = 30_000
 
 /** An error the API returned in its response body (HTTP 200 with an
  *  `error` field): a rejected password, a missing or wrong 2FA code. */

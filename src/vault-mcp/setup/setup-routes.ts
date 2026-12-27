@@ -25,7 +25,7 @@ import { runVaultPreflight } from "./vault-preflight.js"
 
 type SetupRoutesOptions = {
   authToken: string
-  /** Where MCP clients connect once the server is up; undefined when
+  /** The server's own address, which the last page shows; undefined when
    *  PUBLIC_URL is not set (a plain `docker run` without it). */
   publicUrl: URL | undefined
   vaultName: string | undefined
@@ -135,12 +135,15 @@ export const createSetupRoutes = ({
       req: Request,
       res: Response,
       _next: NextFunction,
-      options: { statusCode: number; message: unknown },
+      options: { statusCode: number },
     ) => {
       routeLogger.warn("setup_rate_limited", {
         clientIp: resolveClientIp(req),
       })
-      res.status(options.statusCode).send(options.message)
+      res
+        .status(options.statusCode)
+        .type("html")
+        .send(renderSetupPage({ kind: "rate-limited" }))
     },
   })
 
@@ -206,7 +209,8 @@ export const createSetupRoutes = ({
       renderSetupPage({
         kind: "complete",
         accountEmail,
-        mcpUrl: publicUrl ? new URL("/mcp", publicUrl).href : undefined,
+        publicUrl,
+        hostingPlatform,
       }),
     )
   }
@@ -288,7 +292,8 @@ export const createSetupRoutes = ({
       })
       return
     }
-    const mfa = formField(body, "mfa").trim()
+    // An authenticator app shows its code in two halves, as in 123 456.
+    const mfa = removeTypedTokenWhitespace(formField(body, "mfa"))
     // Scoped to the API call — same reason as handleSignInForm.
     let result: SignInResult
     try {
