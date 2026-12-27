@@ -23,8 +23,7 @@ const FOLDERS = ["", "Old/", "Old/Sub/", "Area/", "Area/Sub/", "Side/"]
 
 /** No note shares a name with a file, with or without its extension. A link that
  *  leaves the extension out then has no spelling for the file, and the rewriter
- *  leaves it to the note, which folder-mover.test.ts and link-rewriter.test.ts
- *  cover by example. */
+ *  leaves it to the note, which mover.test.ts covers by example. */
 const FILE_NAMES = ["Plan.md", "Log.md", "Name.MD.md", "photo.png", "archive.tar.gz"]
 
 const VAULT_PATHS = FOLDERS.flatMap((folder) => FILE_NAMES.map((name) => `${folder}${name}`))

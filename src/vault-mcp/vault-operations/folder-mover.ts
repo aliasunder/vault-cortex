@@ -302,7 +302,6 @@ const assertFolderCanMove = async (params: {
   const sourceStats = await lstatOrNull(oldFullPath)
 
   if (!sourceStats?.isDirectory()) throw new Error(`folder not found: "${oldPath}"`)
-  // lstat, so a broken symlink counts as taken.
   if (await lstatOrNull(newFullPath)) throw new Error(`destination exists: "${newPath}"`)
   await assertSymlinksKeepTheirTargets(paths)
 }
