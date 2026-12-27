@@ -82,7 +82,9 @@ These change only in a major release:
   emoji and Dataview fields, Kanban boards with lanes as headings,
   `^block-id` references, the Obsidian link forms the server resolves, and
   the settings it reads in `.obsidian/`: daily notes, templates, the trash
-  setting, and the Tasks plugin's format, statuses and date stamping
+  setting, the Tasks plugin's format, statuses and date stamping, the Periodic
+  Notes plugin's folders, formats and templates, and the Calendar plugin's
+  locale and first weekday
 
 ## Not covered
 
