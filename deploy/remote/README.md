@@ -1222,10 +1222,10 @@ the name. Remove it with `docker rm -f vault-cortex` (your data stays in its
 volumes), then run your command again. Setting up a second vault? Give it its
 own name instead — see [Run more than one vault](#run-more-than-one-vault).
 
-**`invalid_target` / "The resource parameter is not this server" in the
-browser when connecting.** Your MCP client is connecting through an address
-other than `PUBLIC_URL`, so the server refuses to issue it a token for that
-address. Set `PUBLIC_URL` to the `https` address clients use (the tunnel,
+**"This sign-in can't continue", and the page ends with "invalid_target: The
+resource parameter is not this server".** Your MCP client is connecting through
+an address other than `PUBLIC_URL`, so the server refuses to issue it a token
+for that address. Set `PUBLIC_URL` to the `https` address clients use (the tunnel,
 gateway or proxy URL), re-create the container, and connect again. The
 **Changed `.env`?** note under [Restart](#restart) gives the command for each
 setup method. With [direct access](#direct-access-testing-only), send your

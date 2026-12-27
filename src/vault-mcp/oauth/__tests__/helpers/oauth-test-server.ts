@@ -26,6 +26,9 @@ const LOCAL_SERVER_URL = new URL("http://localhost:8000")
 
 export const REDIRECT_URI = "http://localhost:9999/callback"
 
+/** What Firefox and Safari ask for when they open an address. */
+export const BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+
 /** Pulls the hidden request_id out of the rendered consent HTML. */
 const REQUEST_ID_PATTERN = /name="request_id"\s+value="([^"]+)"/
 

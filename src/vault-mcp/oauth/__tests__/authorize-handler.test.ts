@@ -4,10 +4,12 @@ import {
   renderDocumentNotLoadedPage,
   renderDocumentNotValidPage,
 } from "../pages/unusable-document-page.js"
+import { renderRefusedRequestPage } from "../pages/refused-request-page.js"
 import { renderUnknownClientPage } from "../pages/unknown-client-page.js"
 import { fetchPublicJson } from "../utils/fetch-public-json.js"
 import {
   authorizeParams,
+  BROWSER_ACCEPT,
   DOCUMENT_APP,
   DOCUMENT_URL,
   omitField,
@@ -179,6 +181,77 @@ describe("/authorize parameters", () => {
       body: { error: "internal server error" },
     })
   })
+})
+
+describe("/authorize refusals in a browser", () => {
+  it.each([
+    {
+      label: "an address cut inside the app's ID",
+      changeParams: ({ client_id: clientId = "" }: Record<string, string>) => ({
+        response_type: "code",
+        client_id: clientId.slice(0, 20),
+      }),
+      reason:
+        "invalid_request: Invalid or missing parameter: code_challenge, code_challenge_method",
+    },
+    {
+      label: "an address cut inside the redirect address",
+      changeParams: (params: Record<string, string>) => ({
+        ...params,
+        redirect_uri: "http://localhost:9999/call",
+      }),
+      reason: "invalid_request: Unregistered redirect_uri",
+    },
+    {
+      label: "a resource that is another server",
+      changeParams: (params: Record<string, string>) => ({
+        ...params,
+        resource: "https://other.example/mcp",
+      }),
+      reason: "invalid_target: The resource parameter is not this server",
+    },
+  ])("shows the page for a refused request on $label", async ({ changeParams, reason }) => {
+    const server = await startOAuthServer()
+    const params = authorizeParams(await server.registerClient())
+
+    const response = await server.send({
+      path: "/authorize",
+      query: changeParams(params),
+      headers: { accept: BROWSER_ACCEPT },
+    })
+
+    expect({
+      status: response.status,
+      contentType: response.headers.get("content-type"),
+      cacheControl: response.headers.get("cache-control"),
+      location: response.headers.get("location"),
+      page: await response.text(),
+    }).toEqual({
+      status: 400,
+      contentType: "text/html; charset=utf-8",
+      cacheControl: "no-store",
+      location: null,
+      page: renderRefusedRequestPage(reason),
+    })
+  })
+
+  it.each([{ path: "/token" }, { path: "/register" }, { path: "/revoke" }])(
+    "leaves $path to answer a browser as JSON",
+    async ({ path }) => {
+      const server = await startOAuthServer()
+
+      const response = await server.send({
+        path,
+        ...(path === "/register" ? { json: {} } : { form: {} }),
+        headers: { accept: BROWSER_ACCEPT },
+      })
+
+      expect({
+        status: response.status,
+        contentType: response.headers.get("content-type"),
+      }).toEqual({ status: 400, contentType: "application/json; charset=utf-8" })
+    },
+  )
 })
 
 describe("/authorize redirect addresses", () => {

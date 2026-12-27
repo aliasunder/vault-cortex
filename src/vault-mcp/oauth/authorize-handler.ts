@@ -166,10 +166,9 @@ export const createAuthorizeHandler = ({
         ? await findDocumentApp(clientId, serverUrl)
         : findRegisteredApp(oauthProvider, clientId)
 
-    // Only these refusals get a page, because the person can act on them or
-    // needs to know the app is at fault. Every other refusal is an OAuthError
-    // for a request the client built wrongly, which
-    // oauth/middleware/oauth-error-handler.ts answers as JSON.
+    // These refusals always get their own page, because the person can act on them
+    // or needs to know the app is at fault. Every other refusal is an OAuthError,
+    // which oauth/middleware/oauth-error-handler.ts answers.
     if (lookup.status === "refused") {
       logger.warn("oauth_authorize_rejected", {
         clientIp: resolveClientIp(req),

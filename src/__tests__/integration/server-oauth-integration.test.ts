@@ -586,6 +586,29 @@ describe("authorization errors answered directly", () => {
     },
   )
 
+  it("shows a browser a page for an address copied only in part", async () => {
+    const port = await freePort()
+    const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
+    onTestFinished(() => server.cleanup())
+
+    const response = await fetch(
+      `http://127.0.0.1:${port}/authorize?response_type=code&client_id=0a1b2c3d-11`,
+      { headers: { accept: "text/html,*/*;q=0.8" }, redirect: "manual" },
+    )
+
+    expect({
+      status: response.status,
+      contentType: response.headers.get("content-type"),
+      reason: /<code>([^<]*)<\/code>/.exec(await response.text())?.[1],
+    }).toEqual({
+      status: 400,
+      contentType: "text/html; charset=utf-8",
+      reason:
+        "invalid_request: Invalid or missing parameter: code_challenge, code_challenge_method",
+    })
+    expect(readSecurityHeaders(response)).toEqual(EXPECTED_SECURITY_HEADERS)
+  })
+
   it("shows the recovery page when the app's registration is gone", async () => {
     const port = await freePort()
     const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })

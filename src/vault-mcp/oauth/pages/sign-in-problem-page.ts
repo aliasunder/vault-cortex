@@ -1,7 +1,7 @@
 /** The page a browser gets when a sign-in request ends without going on to the
- *  app: refused, denied or no longer open. unknown-client-page.ts,
- *  unusable-document-page.ts, closed-request-page.ts and consent-page.ts write
- *  its text. */
+ *  app: refused, denied or no longer open. refused-request-page.ts,
+ *  unknown-client-page.ts, unusable-document-page.ts, closed-request-page.ts and
+ *  consent-page.ts write its text. */
 
 import { renderPageShell } from "../../http/utils/page-html.js"
 
