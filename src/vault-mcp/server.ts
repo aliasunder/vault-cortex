@@ -40,7 +40,7 @@ import { createErrorHandler } from "./http/middleware/error-handler.js"
 import { forbidCaching } from "./http/middleware/forbid-caching.js"
 import { describeError, describeErrorForLog } from "../utils/describe-error.js"
 import { statOrNull } from "../utils/fs.js"
-import { securityHeaders } from "./http/middleware/security-headers.js"
+import { ownerPageHeaders, securityHeaders } from "./http/middleware/security-headers.js"
 import env from "env-var"
 
 type ShutdownResources = {
@@ -345,13 +345,13 @@ export const startServer = async (): Promise<void> => {
     //
     // Not cached, so the address shows setup mode's page again if the
     // container returns to setup mode.
-    app.get("/setup", forbidCaching, (_req: Request, res: Response) => {
+    app.get("/setup", forbidCaching, ownerPageHeaders, (_req: Request, res: Response) => {
       res.type("html").send(renderSetupPage({ kind: "configured" }))
     })
 
     // A browser that reloads the last page of the setup can send its form here, and
     // Safari always does. The form can hold the Obsidian password, so it is never read.
-    app.post("/setup", forbidCaching, (_req: Request, res: Response) => {
+    app.post("/setup", forbidCaching, ownerPageHeaders, (_req: Request, res: Response) => {
       res.redirect(303, "/setup")
     })
 

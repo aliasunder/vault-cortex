@@ -40,6 +40,7 @@ import {
   callTool,
   textContent,
   readSecurityHeaders,
+  EXPECTED_OWNER_PAGE_HEADERS,
   EXPECTED_SECURITY_HEADERS,
 } from "./test-harness.js"
 import type { TestProtocolVersion } from "./test-harness.js"
@@ -2184,7 +2185,13 @@ describe.each([
     })
 
     it.each([
-      { label: "/healthz", path: "/healthz", init: {}, expectedStatus: 200 },
+      {
+        label: "/healthz",
+        path: "/healthz",
+        init: {},
+        expectedStatus: 200,
+        expectedHeaders: EXPECTED_SECURITY_HEADERS,
+      },
       {
         label: "an unauthenticated /mcp request",
         path: "/mcp",
@@ -2194,14 +2201,34 @@ describe.each([
           body: JSON.stringify({ jsonrpc: "2.0", method: "initialize", id: 1, params: {} }),
         },
         expectedStatus: 401,
+        expectedHeaders: EXPECTED_SECURITY_HEADERS,
       },
-      { label: "/setup", path: "/setup", init: {}, expectedStatus: 200 },
-    ])("sets them on $label, without X-Powered-By", async ({ path, init, expectedStatus }) => {
-      const response = await fetch(`http://127.0.0.1:${port}${path}`, init)
+      {
+        label: "the setup page",
+        path: "/setup",
+        init: {},
+        expectedStatus: 200,
+        expectedHeaders: EXPECTED_OWNER_PAGE_HEADERS,
+      },
+      {
+        label: "the redirect after a setup form",
+        path: "/setup",
+        init: { method: "POST", body: new URLSearchParams({ token: "a token" }) },
+        expectedStatus: 303,
+        expectedHeaders: EXPECTED_OWNER_PAGE_HEADERS,
+      },
+    ])(
+      "sets them on $label, without X-Powered-By",
+      async ({ path, init, expectedStatus, expectedHeaders }) => {
+        const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+          ...init,
+          redirect: "manual",
+        })
 
-      expect(response.status).toBe(expectedStatus)
-      expect(readSecurityHeaders(response)).toEqual(EXPECTED_SECURITY_HEADERS)
-    })
+        expect(response.status).toBe(expectedStatus)
+        expect(readSecurityHeaders(response)).toEqual(expectedHeaders)
+      },
+    )
   })
 
   // Node writes the header from the server's keepAliveTimeout setting.

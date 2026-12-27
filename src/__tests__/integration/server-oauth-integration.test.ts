@@ -15,6 +15,7 @@ import {
   startServer,
   freePort,
   readSecurityHeaders,
+  EXPECTED_OWNER_PAGE_HEADERS,
   EXPECTED_SECURITY_HEADERS,
   createTestClient,
   callTool,
@@ -482,6 +483,40 @@ describe("consent page response headers", () => {
     expect(await response.text()).toContain("<h1>Authorize access</h1>")
     expect(readSecurityHeaders(response)).toEqual(EXPECTED_SECURITY_HEADERS)
     expect(response.headers.get("cache-control")).toBe("no-store")
+  })
+
+  // The page comes again after a wrong token, and the next form is sent from there. An
+  // opener policy on the redirect alone would already cut an app's popup off from the app.
+  it("keeps the headers that stop a sign-in off the page after a wrong token and off the redirect to the app", async () => {
+    const port = await freePort()
+    const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
+    onTestFinished(() => server.cleanup())
+    const client = await registerClient(port)
+    const challenge = base64Url(createHash("sha256").update("header-check").digest())
+    const consentPage = await fetch(buildAuthorizeUrl({ port, client, challenge, scope: "vault" }))
+    const requestId = /name="request_id"\s+value="([^"]+)"/.exec(await consentPage.text())?.[1]
+    const sendApproval = (token: string): Promise<Response> => {
+      return fetch(`http://127.0.0.1:${port}/oauth/decide`, {
+        method: "POST",
+        body: new URLSearchParams({ request_id: requestId ?? "", token, action: "approve" }),
+        redirect: "manual",
+      })
+    }
+
+    const pageAfterWrongToken = await sendApproval("wrong")
+    const redirectToApp = await sendApproval(TOKEN_A)
+
+    const { origin, pathname } = new URL(redirectToApp.headers.get("location") ?? "")
+    expect({
+      status: pageAfterWrongToken.status,
+      heading: /<h1>([^<]*)<\/h1>/.exec(await pageAfterWrongToken.text())?.[1],
+      headers: readSecurityHeaders(pageAfterWrongToken),
+    }).toEqual({ status: 200, heading: "Authorize access", headers: EXPECTED_SECURITY_HEADERS })
+    expect({
+      status: redirectToApp.status,
+      address: `${origin}${pathname}`,
+      headers: readSecurityHeaders(redirectToApp),
+    }).toEqual({ status: 302, address: REDIRECT_URI, headers: EXPECTED_SECURITY_HEADERS })
   })
 
   it("answers an oversized consent form with a 413 that is not cacheable", async () => {
@@ -1420,7 +1455,7 @@ describe("the sign-ins page", () => {
         { status: 200, isOpenPage: true },
       ].map((answer) => ({
         ...answer,
-        headers: EXPECTED_SECURITY_HEADERS,
+        headers: EXPECTED_OWNER_PAGE_HEADERS,
         cacheControl: "no-store",
       })),
     )

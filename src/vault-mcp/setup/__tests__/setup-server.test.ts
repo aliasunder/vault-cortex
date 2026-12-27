@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import {
-  EXPECTED_SECURITY_HEADERS,
+  EXPECTED_OWNER_PAGE_HEADERS,
   freePort,
   readSecurityHeaders,
   stopChild,
@@ -533,9 +533,9 @@ describe("setup-server entry point", () => {
     })
 
     expect(signInPage.status).toBe(200)
-    expect(readSecurityHeaders(signInPage)).toEqual(EXPECTED_SECURITY_HEADERS)
+    expect(readSecurityHeaders(signInPage)).toEqual(EXPECTED_OWNER_PAGE_HEADERS)
     expect(browserRedirect.status).toBe(302)
-    expect(readSecurityHeaders(browserRedirect)).toEqual(EXPECTED_SECURITY_HEADERS)
+    expect(readSecurityHeaders(browserRedirect)).toEqual(EXPECTED_OWNER_PAGE_HEADERS)
   })
 
   it("marks the sign-in page and the browser redirect as not cacheable", async () => {

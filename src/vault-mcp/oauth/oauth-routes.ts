@@ -8,6 +8,7 @@ import type { InstallMethod } from "../config.js"
 import type { ClientIpResolver } from "../http/client-ip.js"
 import { allowMethods } from "../http/middleware/allow-methods.js"
 import { forbidCaching } from "../http/middleware/forbid-caching.js"
+import { ownerPageHeaders } from "../http/middleware/security-headers.js"
 import { isOtherSiteRequest } from "../http/utils/is-other-site-request.js"
 import { createAuthorizeHandler } from "./authorize-handler.js"
 import { createConsentDecisionHandler } from "./consent-decision-handler.js"
@@ -298,7 +299,7 @@ export const createOAuthRoutes = ({
       message: signInsPage.tooManyWrongTokensPage,
     })
 
-    router.use(SIGN_INS_PAGE_PATH, forbidCaching)
+    router.use(SIGN_INS_PAGE_PATH, forbidCaching, ownerPageHeaders)
     // Not limited, so the token field always loads.
     router.get(SIGN_INS_PAGE_PATH, signInsPage.showTokenForm)
     router.post(
