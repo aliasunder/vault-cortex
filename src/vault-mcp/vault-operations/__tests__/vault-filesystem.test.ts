@@ -123,6 +123,14 @@ const UNMERGEABLE_BLOCK_CASES = [
   },
 ]
 
+const TWO_SPELLINGS_NOTE = "---\nTags: [rules]\ntags: [stray]\n---\nold body\n"
+
+const TWO_SPELLINGS_REFUSAL = {
+  kind: "two-spellings",
+  message:
+    'note spells one property in more than one way ("Tags", "tags"), and only "Tags" is read',
+}
+
 /** A block that dumping its parsed values would change on every line. */
 const HAND_WRITTEN_BLOCK =
   "---\n# review states\nstatus: draft  # draft | done\nid: 12345678901234567890\nlead: 007\nver: 1.0\ntags: [a, b]\nwhen: !!timestamp 2024-01-01\n---\n"
@@ -1529,6 +1537,46 @@ describe("writeNote new-note properties", () => {
 })
 
 describe("writeNote", () => {
+  it("overwrites the tags of a note whose property is spelled Tags under that key", async () => {
+    await writeFile(join(vault, "rules.md"), "---\nTags: [rules]\nid: 007\n---\nold body\n", "utf8")
+
+    await writeNote(
+      {
+        vaultPath: vault,
+        path: "rules.md",
+        body: "new body\n",
+        properties: { tags: ["rules", "new"] },
+        windowsBindMount: false,
+        overwrite: true,
+      },
+      logger,
+    )
+
+    expect(await readFile(join(vault, "rules.md"), "utf8")).toBe(
+      "---\nTags:\n  - rules\n  - new\nid: 007\n---\nnew body\n",
+    )
+  })
+
+  it("refuses an overwrite whose tags are unclear on a note with Tags and tags, and leaves the note", async () => {
+    await writeFile(join(vault, "rules.md"), TWO_SPELLINGS_NOTE, "utf8")
+
+    const thrown = await writeNote(
+      {
+        vaultPath: vault,
+        path: "rules.md",
+        body: "new body\n",
+        properties: { tags: ["rules", "new"] },
+        windowsBindMount: false,
+        overwrite: true,
+      },
+      logger,
+    ).catch((error: unknown) => error)
+
+    expect(thrown).toBeInstanceOf(OverwriteBlockedError)
+    expect(describeRefusal(thrown)).toEqual(TWO_SPELLINGS_REFUSAL)
+    expect(await readFile(join(vault, "rules.md"), "utf8")).toBe(TWO_SPELLINGS_NOTE)
+  })
+
   it("creates a note whose body opens with Multi Column plugin syntax", async () => {
     const pluginBody = "--- start-multi-column: ExampleRegion1\ncolumn text\n--- end-multi-column\n"
     await writeNote(
@@ -4177,8 +4225,7 @@ describe("readNoteProperties", () => {
       "utf8",
     )
     const properties = await readNoteProperties({ vaultPath: vault, path: "stamped.md" }, logger)
-    expect(properties.created).toBe("2026-05-13T20:00:00-04:00")
-    expect(properties.date).toBe("2026-05-13")
+    expect(properties).toEqual({ date: "2026-05-13", created: "2026-05-13T20:00:00-04:00" })
   })
 
   it("parses YAML arrays and nested values", async () => {
@@ -4188,8 +4235,7 @@ describe("readNoteProperties", () => {
       "utf8",
     )
     const properties = await readNoteProperties({ vaultPath: vault, path: "nested.md" }, logger)
-    expect(properties.tags).toEqual(["one", "two"])
-    expect(properties.related).toEqual(["[[Note A]]"])
+    expect(properties).toEqual({ tags: ["one", "two"], related: ["[[Note A]]"] })
   })
 
   it("returns an empty object for a note whose properties block holds a list", async () => {
@@ -4251,6 +4297,31 @@ describe("updateProperties", () => {
     expect(written).toBe("---\ntitle: C\ntype: x\nstatus: active\n---\nbody\r\n")
   })
 
+  it("changes the tags of a note whose property is spelled Tags under that key", async () => {
+    await writeFile(join(vault, "rules.md"), "---\nTags: [rules]\nid: 007\n---\nbody\n", "utf8")
+
+    await updateProperties(
+      { vaultPath: vault, path: "rules.md", properties: { tags: ["rules", "new"] } },
+      logger,
+    )
+
+    expect(await readFile(join(vault, "rules.md"), "utf8")).toBe(
+      "---\nTags:\n  - rules\n  - new\nid: 007\n---\nbody\n",
+    )
+  })
+
+  it("refuses null for tags on a note with Tags and tags, and leaves the note", async () => {
+    await writeFile(join(vault, "rules.md"), TWO_SPELLINGS_NOTE, "utf8")
+
+    const thrown = await updateProperties(
+      { vaultPath: vault, path: "rules.md", properties: { tags: null } },
+      logger,
+    ).catch((error: unknown) => error)
+
+    expect(describeRefusal(thrown)).toEqual(TWO_SPELLINGS_REFUSAL)
+    expect(await readFile(join(vault, "rules.md"), "utf8")).toBe(TWO_SPELLINGS_NOTE)
+  })
+
   it("merges new keys without changing body", async () => {
     await writeFile(join(vault, "test.md"), "---\ntitle: Original\n---\nBody content\n", "utf8")
     await updateProperties(
@@ -4262,10 +4333,7 @@ describe("updateProperties", () => {
       logger,
     )
     const content = await readFile(join(vault, "test.md"), "utf8")
-    const parsed = parseNote(content)
-    expect(parsed.content.trim()).toBe("Body content")
-    expect(parsed.data.status).toBe("active")
-    expect(parsed.data.title).toBe("Original")
+    expect(content).toBe("---\ntitle: Original\nstatus: active\n---\nBody content\n")
   })
 
   it("overwrites existing key values", async () => {
@@ -4293,10 +4361,7 @@ describe("updateProperties", () => {
       logger,
     )
     const content = await readFile(join(vault, "test.md"), "utf8")
-    const parsed = parseNote(content)
-    expect(parsed.data.title).toBe("Keep")
-    expect(parsed.data.tags).toEqual(["a", "b"])
-    expect(parsed.data.status).toBe("active")
+    expect(content).toBe("---\ntitle: Keep\ntags: [a, b]\nstatus: active\n---\nbody\n")
   })
 
   it("keeps an untouched local-offset created datetime byte-identical", async () => {

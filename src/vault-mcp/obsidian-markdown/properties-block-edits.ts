@@ -19,6 +19,7 @@ import {
 } from "yaml"
 import type { Document, Node, Pair, YAMLMap } from "yaml"
 import { applyTextEdits, type TextEdit } from "../../utils/apply-text-edits.js"
+import { findAliasesKey } from "./aliases.js"
 import {
   mergeFrontmatter,
   readPropertiesBlock,
@@ -26,12 +27,14 @@ import {
   UnsupportedPropertiesBlockError,
   YAML_DUMP_OPTIONS,
 } from "./frontmatter.js"
+import { findTagsKey } from "./tags.js"
 
 const FENCE = "---"
 
 /**
  * Splits the text `splitNoteKeepingBlock` returns before a body, which always
- * holds a closer unless it is empty:
+ * holds a closer unless it is empty. `---\na: 1\n---\n` gives `\na: 1\n` and
+ * `---\n`:
  * - `blockLines`: the line break that ends the opener, then the block's lines,
  *   each with its own line break, so line N of it is line N of the note. A read
  *   of the note leaves out the last of those line breaks;
@@ -85,7 +88,10 @@ const findContentEnd = (node: unknown): number | undefined => {
     const lastItem: unknown = node.items.at(-1)
     return findContentEnd(isPair(lastItem) ? (lastItem.value ?? lastItem.key) : lastItem)
   }
-  return isNode(node) ? node.range?.[1] : undefined
+
+  if (!isNode(node) || !node.range) return undefined
+  const [, valueEnd] = node.range
+  return valueEnd
 }
 
 /** A property's lines in the block, and where its colon is. */
@@ -142,6 +148,69 @@ const findOwnComment = (pair: Pair, ownLines: OwnLines): string => {
 
 // ── Merging properties ──────────────────────────────────────────
 
+type Properties = Readonly<Record<string, unknown>>
+
+/** One function for each property the server reads in any letter case. It returns
+ *  the first key so spelled, the only one the server reads. */
+const ANY_CASE_KEY_FINDERS = [findTagsKey, findAliasesKey]
+
+type SpellingParams = {
+  currentData: Properties
+  updates: Properties
+  findKey: (properties: Properties) => string | undefined
+}
+
+/**
+ * Refuses an update of a property the note spells in two or more ways, unless it
+ * does one of these:
+ * - it sets a value for the first spelling, the one the server reads;
+ * - it names every spelling the note has, so the caller knows of all of them.
+ *
+ * Without the refusal:
+ * - an update that leaves out the first spelling would be given its name
+ *   (renameUpdateToNoteKey), and so change a value the call does not name;
+ * - a null for the first spelling alone would remove it, and the same call sent
+ *   again would match the next spelling and remove that too.
+ */
+const assertSpellingIsClear = (params: SpellingParams): void => {
+  const { currentData, updates, findKey } = params
+  const isSpelling = (name: string): boolean => Boolean(findKey({ [name]: null }))
+  const noteSpellings = Object.keys(currentData).filter(isSpelling)
+  const [firstSpelling, ...otherSpellings] = noteSpellings
+  const namesProperty = Object.keys(updates).some(isSpelling)
+
+  if (!firstSpelling || otherSpellings.length === 0 || !namesProperty) return
+
+  const setsFirstSpelling = Object.hasOwn(updates, firstSpelling) && updates[firstSpelling] !== null
+  const namesEverySpelling = noteSpellings.every((name) => Object.hasOwn(updates, name))
+
+  if (setsFirstSpelling || namesEverySpelling) return
+
+  const quotedSpellings = noteSpellings.map((name) => `"${name}"`).join(", ")
+  throw new UnsupportedPropertiesBlockError({
+    kind: "two-spellings",
+    message: `note spells one property in more than one way (${quotedSpellings}), and only "${firstSpelling}" is read`,
+  })
+}
+
+/**
+ * Gives an update the name the note has for that property (`tags` becomes
+ * `Tags`). Under its own name, a new value would go to a second key that the
+ * server does not read, and a null would remove nothing. The updates stay as
+ * given when they name the note's own key too, as `{ Tags: null, tags: ["a"] }`
+ * does to rename `Tags`.
+ */
+const renameUpdateToNoteKey = (params: SpellingParams): Properties => {
+  const { currentData, updates, findKey } = params
+  const noteKey = findKey(currentData)
+  const updateKey = findKey(updates)
+
+  if (!noteKey || !updateKey || Object.hasOwn(updates, noteKey)) return updates
+
+  const { [updateKey]: newValue, ...otherUpdates } = updates
+  return { ...otherUpdates, [noteKey]: newValue }
+}
+
 /** The properties a merge changes, by name: a new value, or null to remove it. */
 type PropertyChanges = ReadonlyMap<string, unknown>
 
@@ -152,8 +221,8 @@ type PropertyChanges = ReadonlyMap<string, unknown>
  * comes back rounded) leaves its text alone.
  */
 const findPropertyChanges = (params: {
-  currentData: Readonly<Record<string, unknown>>
-  updates: Readonly<Record<string, unknown>>
+  currentData: Properties
+  updates: Properties
 }): PropertyChanges => {
   const { currentData, updates } = params
   const changedEntries = Object.entries(updates).filter(([name, value]) => {
@@ -171,6 +240,8 @@ const findPropertyName = (pair: Pair): string | undefined => {
   const key: unknown = isScalar(pair.key) ? pair.key.value : pair.key
 
   if (typeof key === "object" && key !== null) return undefined
+
+  // An empty key (`: 1`) reads as a property named `""`
   return String(key ?? "")
 }
 
@@ -198,6 +269,10 @@ const LEADING_COMMENT_LINES = /^(?:[ \t]*(?:#.*)?\n)+/
  *  of its own. */
 const BLANK_OR_COMMENT_INDENT = /^[ \t]+(?=#|$)/gm
 
+/** Matches a line break with text on the line after it, so an empty line and the
+ *  end of a text are left without an indent. */
+const LINE_BREAK_BEFORE_TEXT = /\n(?=.)/g
+
 /** Dumps one property, with every line after its first indented by `blockIndent`. */
 const dumpProperty = (params: {
   name: string
@@ -206,7 +281,8 @@ const dumpProperty = (params: {
   blockIndent: string
 }): string => {
   const { name, value, valueStyle, blockIndent } = params
-  return stringifyYaml({ [name]: value }, valueStyle).replaceAll(/\n(?=.)/g, `\n${blockIndent}`)
+  const dumpedProperty = stringifyYaml({ [name]: value }, valueStyle)
+  return dumpedProperty.replaceAll(LINE_BREAK_BEFORE_TEXT, `\n${blockIndent}`)
 }
 
 const buildRemovalEdit = (params: {
@@ -235,6 +311,7 @@ const buildReplacementEdit = (params: {
   const { start, end, colonOffset } = ownLines
   const keyText = blockLines.slice(start, colonOffset)
   const comment = findOwnComment(pair, ownLines)
+  // Dumped text always ends in a line break, so this finds one
   const firstLineEnd = newColonAndValue.indexOf("\n")
   const firstLine = newColonAndValue.slice(0, firstLineEnd)
   const laterLines = newColonAndValue.slice(firstLineEnd)
@@ -247,7 +324,7 @@ const buildReplacementEdit = (params: {
 const editPropertyLines = (params: {
   blockLines: string
   document: Document
-  currentData: Readonly<Record<string, unknown>>
+  currentData: Properties
   changes: PropertyChanges
   valueStyle: ValueStyle
 }): string | undefined => {
@@ -326,7 +403,7 @@ const splitJsonIntoLines = (map: YAMLMap, blockLines: string): string | undefine
 const findEditThatReadsBack = (params: {
   blockLines: string
   changes: PropertyChanges
-  mergedData: Readonly<Record<string, unknown>>
+  mergedData: Properties
 }): string | undefined => {
   const { blockLines, changes, mergedData } = params
 
@@ -345,6 +422,8 @@ const findEditThatReadsBack = (params: {
       valueStyle,
     })
 
+    // The cause is the changed property's key or lines, so the next style would
+    // fail too
     if (editedLines === undefined) return undefined
     const editedReading = readPropertiesBlock(editedLines)
     const readsBack =
@@ -398,11 +477,14 @@ const readDataWithAllDigits = (blockLines: string): Record<string, unknown> => {
  * Merges `updates` into the block in the text before a note's body, as
  * `splitNoteKeepingBlock` returns it, and returns that text for
  * `joinNoteKeepingBlock`. A null removes the property. The lines of every
- * property the merge does not change stay as written.
+ * property the merge does not change stay as written. An update of `tags` or
+ * `aliases` changes the note's own key for it in any letter case
+ * (renameUpdateToNoteKey). Every other name is matched exactly.
  *
  * Throws `UnsupportedPropertiesBlockError` for a block that is not valid YAML
- * or not key-value properties, and when the merge would replace a value that
- * has an explicit YAML tag.
+ * or not key-value properties, when the merge would replace a value that has an
+ * explicit YAML tag, and for an unclear update of a property the note spells in
+ * two ways (assertSpellingIsClear).
  *
  * A few blocks cannot be edited in their text. Those are written again from
  * their merged values, which loses their comments and number forms (`007`
@@ -415,7 +497,7 @@ const readDataWithAllDigits = (blockLines: string): Record<string, unknown> => {
  */
 export const mergePropertiesIntoBlock = (params: {
   textBeforeBody: string
-  updates: Readonly<Record<string, unknown>>
+  updates: Properties
 }): string => {
   const { textBeforeBody, updates } = params
 
@@ -428,31 +510,42 @@ export const mergePropertiesIntoBlock = (params: {
   const noteReading = readPropertiesBlock(blockLines.slice(0, -1))
 
   if (noteReading.status !== "properties") throw noteReading.error
-  const changes = findPropertyChanges({ currentData: noteReading.data, updates })
+  const { data: currentData } = noteReading
+
+  for (const findKey of ANY_CASE_KEY_FINDERS) {
+    assertSpellingIsClear({ currentData, updates, findKey })
+  }
+
+  const renamedUpdates = ANY_CASE_KEY_FINDERS.reduce((updatesSoFar, findKey) => {
+    return renameUpdateToNoteKey({ currentData, updates: updatesSoFar, findKey })
+  }, updates)
+  const changes = findPropertyChanges({ currentData, updates: renamedUpdates })
 
   if (changes.size === 0) return textBeforeBody
 
   // With that line break, a text that keeps its trailing blank lines (`|+`)
   // reads the same whether or not another property follows it, so the edited
   // block can be compared with this reading
-  const baselineReading = readPropertiesBlock(blockLines)
+  const fullBlockReading = readPropertiesBlock(blockLines)
 
-  if (baselineReading.status !== "properties") throw baselineReading.error
-  const { document } = baselineReading
+  if (fullBlockReading.status !== "properties") throw fullBlockReading.error
+  const { document } = fullBlockReading
   const map = isMap(document.contents) ? document.contents : undefined
-
-  for (const pair of map?.items ?? []) {
-    const name = findPropertyName(pair)
-    const isReplaced = name !== undefined && changes.has(name) && changes.get(name) !== null
-
-    if (isReplaced && isNode(pair.value)) assertNoExplicitTag(pair.value)
-  }
 
   const isRemoved = (pair: Pair): boolean => {
     const name = findPropertyName(pair)
     return name !== undefined && changes.get(name) === null
   }
-  const mergedData = mergeFrontmatter(baselineReading.data, Object.fromEntries(changes))
+  const isReplaced = (pair: Pair): boolean => {
+    const name = findPropertyName(pair)
+    return name !== undefined && changes.has(name) && changes.get(name) !== null
+  }
+
+  for (const pair of map?.items ?? []) {
+    if (isReplaced(pair) && isNode(pair.value)) assertNoExplicitTag(pair.value)
+  }
+
+  const mergedData = mergeFrontmatter(fullBlockReading.data, Object.fromEntries(changes))
   const linesToEdit = map?.flow ? splitJsonIntoLines(map, blockLines) : blockLines
   const editedLines =
     linesToEdit === undefined
@@ -463,8 +556,8 @@ export const mergePropertiesIntoBlock = (params: {
     // A removed property is not written again, so its own tag is no reason to
     // refuse. Removing it is also the repair that a refused tag asks for.
     if (map) map.items = map.items.filter((pair) => !isRemoved(pair))
-
     assertNoExplicitTag(document)
+
     return serializePropertiesBlock(
       mergeFrontmatter(readDataWithAllDigits(blockLines), Object.fromEntries(changes)),
     )
@@ -478,8 +571,9 @@ export const mergePropertiesIntoBlock = (params: {
 // ── Rewriting text values ───────────────────────────────────────
 
 /**
- * Whether a block text the library wrote reads as `expectedText` above the
- * block's next lines. It reads as another text when:
+ * Whether a block text that the `yaml` library wrote still reads as
+ * `expectedText` with the block's next lines (`textBelow`) below it. It reads as
+ * another text when:
  * - the note had indented the text deeper than the library does, and a blank or
  *   comment line below now reaches the text's indentation;
  * - the library wrote `|+`, which takes the blank lines below into the text;

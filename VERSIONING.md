@@ -41,6 +41,9 @@ breaking:
 - A new refusal to give a note, file or folder a name that holds a control
   character, or a name that Obsidian refuses on every platform, such as one
   holding `:`
+- A new refusal of a property update on a note that spells that property in more
+  than one way, such as `tags` on a note with `Tags` and `tags`, when the server
+  can't tell which one the call means
 - A change to anything listed under "Not covered" below
 
 ## Covered
