@@ -627,9 +627,9 @@ a real fixture vault on disk. Security-relevant coverage:
   before any MCP handshake
 - **Config-gated surfaces** — `READONLY_MODE` hides every vault-writing tool
   at registration (verified by asserting each write tool is absent and reads
-  still work); `DISABLED_TOOLS` removes the named tools, and folder moves with
-  either other move tool (verified by asserting survivors by name, not just
-  count); unknown names reject the boot
+  still work); `DISABLED_TOOLS` removes the named tools, and
+  `vault_move_folder` too when it names `vault_move_note` or `vault_move_file`
+  (verified by asserting survivors by name, not just count); unknown names reject the boot
 - **Write mutation integrity** — each write tool (patch, replace, delete,
   move, update properties) is read back after the call to prove the mutation
   happened; a silent no-op fails the test

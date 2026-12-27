@@ -264,7 +264,7 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 - **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, leave a `./` or `../` path that names no file, send it to another file, or keep the file's old letter case or extension. For example, `[[real]]` in `p/s.md` reaches `m/real.md`, and moving `archive/real.md` to `p/x/real.md` would take that link, so it becomes `[[m/real]]`. A note or file move leaves such a link in a note the search index has not read yet. When a rename changes or adds an extension, a link that wrote the whole file name gets the new one, and any other link stays extensionless while it reaches the file
 - **Stored spellings:** a move refuses a source or a destination folder that isn't spelled as the filesystem lists it, because the rewritten links would carry the wrong spelling. Only the letter case of a source note or file may differ (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement))
 - **Letter case:** a move can change the letter case of a file name, but never that of a folder (see **Names that differ only in letter case** under [Data Integrity](#data-integrity))
-- **Markdown link spellings:** a rewritten markdown link replaces only its target, along with any spaces between the target and its heading, so its link text, heading and title stay as written. Its new destination must read back as the new path. A bare destination that cannot is written in angle brackets, and a link no spelling can carry (a name holding `#`) is left as it is.
+- **Markdown link spellings:** a rewritten markdown link replaces only its target, along with any spaces between the target and its heading, so its link text, heading and title stay as written. Its new destination must read back as the new path. A bare destination that cannot is written in angle brackets, and a link no spelling can carry (a name holding `#`) is left as it is
 - **Folders no link can name:** a wikilink or a markdown link to something in a folder such as `C#` gets the file's name alone, when that name reaches it
 
 ### Search
@@ -501,7 +501,7 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Before
 `vault_move_folder` moves or renames a folder with everything in it (`vault-operations/folder-mover.ts`). It renames the folder on disk in one step, as Obsidian does, so nothing is copied, and hidden files and empty subfolders come along. It differs from a note or file move in five ways:
 
 - **One scan finds every link.** It reads each note and canvas in the vault, instead of asking the index per file. A file it cannot read is named in the result, because one damaged canvas would otherwise stop every folder move.
-- **The rename comes before the link saves.** A save that fails is named in the error, and the others go on. If the server stops in between, the log lists the files still to rewrite.
+- **The rename comes before the link saves.** A save that fails is named in the error, and the others go on. If the server stops before the last save, the log lists every file the move had to rewrite.
 - **A moved canvas gets its own links rewritten,** because it often shows other files of the same folder.
 - **It runs alone.** Another move at the same time is refused.
 - **Some folders are refused:** one that gained or lost a file after the move listed it, one that holds a protected folder, and one reached through a symlink.

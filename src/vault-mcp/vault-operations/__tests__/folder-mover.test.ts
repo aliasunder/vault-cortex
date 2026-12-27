@@ -884,19 +884,61 @@ describe("moveFolder — changes while the move prepares", () => {
         logger,
       )
     }
+    // Mutable: set during the scan and asserted after the move, because the scan
+    // catches what a read throws, a failed assertion included.
+    let noteWriteError: unknown
     changeAfterScanReads(join(vaultPath, "Hub.md"), async () => {
       await rm(join(vaultPath, "Old.md"), { recursive: true })
-      await expect(writeNoteAtOldPath()).rejects.toThrow(new Error("concurrent write in progress"))
+      noteWriteError = await captureRejection(writeNoteAtOldPath())
     })
-    onTestFinished(() => vi.mocked(readFile).mockRestore())
 
     await expect(moveFolder({ oldPath: "Old.md", newPath: "New.js" })).rejects.toThrow(
-      new Error(
-        'move aborted: the disk could not rename "Old.md" to "New.js" (ENOENT). Nothing was moved.',
-      ),
+      new Error('folder not found: "Old.md"'),
     )
 
+    expect(noteWriteError).toEqual(new Error("concurrent write in progress"))
     expect(await readTree()).toEqual({ "Hub.md": "hub\n" })
+  })
+
+  it.each([
+    {
+      label: "an empty folder appears at the new path",
+      change: async (vaultPath: string) => {
+        await mkdir(join(vaultPath, "New.js"))
+      },
+      message: 'destination exists: "New.js"',
+      treeAfter: { "Hub.md": "hub\n", "Old.md/": "", "New.js/": "" },
+    },
+    {
+      label: "the folder goes and another one appears at the new path",
+      change: async (vaultPath: string) => {
+        await rm(join(vaultPath, "Old.md"), { recursive: true })
+        await mkdir(join(vaultPath, "New.js"))
+      },
+      message: 'folder not found: "Old.md"',
+      treeAfter: { "Hub.md": "hub\n", "New.js/": "" },
+    },
+    {
+      label: "another program puts a note in the folder's place",
+      change: async (vaultPath: string) => {
+        await rm(join(vaultPath, "Old.md"), { recursive: true })
+        await writeFile(join(vaultPath, "Old.md"), "a note\n")
+      },
+      message: 'folder not found: "Old.md"',
+      treeAfter: { "Hub.md": "hub\n", "Old.md": "a note\n" },
+    },
+  ])("moves nothing when $label during the scan", async ({ change, message, treeAfter }) => {
+    const { vaultPath, moveFolder, readTree } = await setupVault({
+      "Old.md/": "",
+      "Hub.md": "hub\n",
+    })
+    changeAfterScanReads(join(vaultPath, "Hub.md"), () => change(vaultPath))
+
+    await expect(moveFolder({ oldPath: "Old.md", newPath: "New.js" })).rejects.toThrow(
+      new Error(message),
+    )
+
+    expect(await readTree()).toEqual(treeAfter)
   })
 
   it.skipIf(tempDiskIgnoresLetterCase)(

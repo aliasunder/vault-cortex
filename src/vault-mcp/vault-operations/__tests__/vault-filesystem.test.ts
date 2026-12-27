@@ -2178,7 +2178,7 @@ describe("checkNewNamesAndPlaceFolder", () => {
     await checkNewNamesAndPlaceFolder({
       vaultPath: vault,
       fullPath: join(vault, "New"),
-      assertSourceUnchanged: async () => {
+      assertNothingChanged: async () => {
         otherCheck = checkNewNamesAndCreateParents({
           vaultPath: vault,
           fullPath: join(vault, "Other/a.md"),
@@ -2205,7 +2205,7 @@ describe("checkNewNamesAndPlaceFolder", () => {
       checkNewNamesAndPlaceFolder({
         vaultPath: vault,
         fullPath: join(vault, "Area/New"),
-        assertSourceUnchanged: async () => {
+        assertNothingChanged: async () => {
           throw new Error("the source changed")
         },
         placeFolder,

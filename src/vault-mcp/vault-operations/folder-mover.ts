@@ -262,6 +262,17 @@ const assertSymlinksKeepTheirTargets = async (paths: FolderPaths): Promise<void>
   }
 }
 
+/** Refuses a move whose source is no folder, or whose new path is taken, by an
+ *  empty folder too. */
+const assertFolderMovesToFreePath = async (paths: FolderPaths): Promise<void> => {
+  const sourceStats = await lstatOrNull(paths.oldFullPath)
+
+  if (!sourceStats?.isDirectory()) throw new Error(`folder not found: "${paths.oldPath}"`)
+  if (await lstatOrNull(paths.newFullPath)) {
+    throw new Error(`destination exists: "${paths.newPath}"`)
+  }
+}
+
 /** Refuses a move whose entries on disk rule it out. Runs inside the lock. */
 const assertFolderCanMove = async (params: {
   vaultPath: string
@@ -299,10 +310,7 @@ const assertFolderCanMove = async (params: {
   })
   await assertNoSymlinkedFolder({ vaultPath, paths, oldStoredPath, newStoredPath })
 
-  const sourceStats = await lstatOrNull(oldFullPath)
-
-  if (!sourceStats?.isDirectory()) throw new Error(`folder not found: "${oldPath}"`)
-  if (await lstatOrNull(newFullPath)) throw new Error(`destination exists: "${newPath}"`)
+  await assertFolderMovesToFreePath(paths)
   await assertSymlinksKeepTheirTargets(paths)
 }
 
@@ -417,8 +425,8 @@ const renameFolder = async (paths: FolderPaths, logger: Logger): Promise<void> =
       error: describeError(error),
     })
 
-    // Something was put at the new path after it was found free: a note this server
-    // wrote below it during the scan, or a folder another program created.
+    // Another program put a folder with something in it at the new path since it was
+    // last found free.
     if (isErrnoException(error, "ENOTEMPTY") || isErrnoException(error, "EEXIST")) {
       throw new Error(`destination exists: "${newPath}"`, { cause: error })
     }
@@ -521,7 +529,12 @@ const commitFolderMove = async (
     vaultPath,
     fullPath: paths.newFullPath,
     sourcePath: oldPath,
-    assertSourceUnchanged: () => assertFolderUnchanged({ vaultPath, paths, movePlan }, logger),
+    assertNothingChanged: async () => {
+      // While the move scanned, another call could empty and remove the folder, or
+      // create one at the new path by writing a note below it.
+      await assertFolderMovesToFreePath(paths)
+      await assertFolderUnchanged({ vaultPath, paths, movePlan }, logger)
+    },
     placeFolder: async () => {
       // Logged first: if the server stops before the last save, this line is the
       // only record of which files still link to the old path.
@@ -579,9 +592,9 @@ const commitFolderMove = async (
  *  redirect, in the folder and outside it.
  *  - Both paths name the folder itself; the last name of newPath is the folder's
  *    new name.
- *  - The folder's own notes and files are locked for the whole move, and the
- *    other files to rewrite from the end of the scan. Either lock is refused
- *    when one of its files is being written.
+ *  - The folder's two paths and its own notes and files are locked for the whole
+ *    move, and the other files to rewrite from the end of the scan. Either lock is
+ *    refused when one of its paths is being written.
  *  - No other move runs meanwhile (runUnlessMovesOverlap). */
 const moveFolder = async (params: FolderMoveParams, logger: Logger): Promise<FolderMoveResult> => {
   const { vaultPath, protectedPaths } = params
@@ -593,8 +606,9 @@ const moveFolder = async (params: FolderMoveParams, logger: Logger): Promise<Fol
     const toFullPath = (path: string): string => resolveStoredPath(vaultPath, path)
     // A lock covers one path and nothing below it, so each note and file has its
     // own. The two on the folder's paths keep a write from putting a file there.
-    // An empty folder can be removed during the scan, and the rename would then
-    // give a file in its place the new name, whatever its extension.
+    // Without the lock on the old path, an empty folder could be removed and a note
+    // saved as "Old.md" in its place, and the rename would turn that note into
+    // "New.js".
     const folderLockPaths = [
       paths.oldFullPath,
       paths.newFullPath,
