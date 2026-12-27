@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.11.0] — 2026-12-27
+
+### Features
+
+- **oauth:** Four more protective response headers for the sign-in and setup pages (#1028)
+- **oauth:** Page that lists signed-in apps, signs them out and makes a secret for a new person (#1012)
+
+### Bug Fixes
+
+- **oauth:** A brief wait for approval buttons (#1027)
+- **oauth:** Phone-sized controls and clearer words on the approval page, and a page for a sign-in address copied only in part (#1024)
+- **setup:** No false error on the browser setup page after a setup that worked (#1022)
+- **oauth:** Sign-in approval with the Enter key on the consent page (#1019)
+
+### Documentation
+
+- Note on who can sign everyone out, in the deploy guides and SECURITY.md (#1026)
+
 ## [1.10.1] — 2026-12-27
 
 ### Features
