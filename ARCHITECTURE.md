@@ -53,7 +53,7 @@ walkthrough in [`DEPLOY.md`](./DEPLOY.md)):
 The MCP surface is **tools + prompts** — model-driven tools plus user-initiated prompt workflows (see [MCP Prompts](#mcp-prompts)). Behind it, capabilities fall into three groups with different availability semantics:
 
 - **Base surface — always on:** vault CRUD (read/write, heading-targeted patching, note moving with link rewriting), FTS5 keyword search, property discovery, daily notes, task queries and mutations, and the link graph.
-- **Toggleable feature groups:** the About Me/ memory layer for AI personalization (`MEMORY_ENABLED`) and non-markdown file reading, writing, deleting and moving (`FILE_TOOLS_ENABLED`) — images, canvases, PDFs and data files, each in the form most useful to an agent. Each is an independent opt-out. `READONLY_MODE` and `DISABLED_TOOLS` are not group toggles; they remove tools from every group, the always-on base included, as **Tool gating** under [MCP Tools](#mcp-tools) describes.
+- **Toggleable feature groups:** the About Me/ memory layer for AI personalization (`MEMORY_ENABLED`) and non-markdown file reading, writing, deleting and moving, plus folder moves (`FILE_TOOLS_ENABLED`) — images, canvases, PDFs and data files, each in the form most useful to an agent. Each is an independent opt-out. `READONLY_MODE` and `DISABLED_TOOLS` are not group toggles; they remove tools from every group, the always-on base included, as **Tool gating** under [MCP Tools](#mcp-tools) describes.
 - **Search enhancement ladder:** unlike the toggles above, each rung builds on the previous. Keyword search → sqlite-vec vector similarity fused via RRF (`EMBEDDING_ENABLED`; local ONNX embeddings, no external API) → cross-encoder reranking with position-aware score blending for intent-heavy queries where keywords and vectors both miss (`RERANK_MODE`). Each step is opt-out with graceful fallback to the one below.
 
 ## Design Constraints
@@ -1504,10 +1504,11 @@ Docker hardening, and durability seatbelts above.
   moved file): uses `link()` for POSIX no-clobber semantics — fails
   atomically with `EEXIST` if the target already exists, closing the TOCTOU
   race on a moved note's or file's destination and on a new note or file
-  (`vault_write_note`, `vault_write_file`). Without hard links (`WINDOWS_MODE`, or a disk such as
-  FAT or exFAT that refuses `link()`), it reserves the target with a `'wx'`
-  create, then renames the staged temp file over that empty placeholder, so
-  only a newly created file can be seen empty, for an instant.
+  (`vault_write_note`, `vault_write_file`). Without hard links
+  (`WINDOWS_MODE`, or a disk such as FAT or exFAT that refuses `link()`), it
+  reserves the target with a `'wx'` create, then renames the staged temp file
+  over that empty placeholder, so only a newly created file can be seen empty,
+  for an instant.
 - **Graceful shutdown** (`server.ts`): the SIGTERM handler drains in-flight
   requests with a 10-second force-exit fallback, so a write is never
   interrupted mid-rename.
@@ -1701,10 +1702,10 @@ Docker hardening, and durability seatbelts above.
   - a hidden one; a name whose stored name is hidden gets the same refusal
     (see Stored-entry checks)
   - one ending in `.md` in any letter case, which the tools add themselves
-- **Protected paths** (`isProtectedPath()`, shared by delete and move)
-  block deleting or moving a note or file in the configured folders, moving
-  one of those folders or a folder that holds one, and moving anything into
-  them:
+- **Protected paths** (`isProtectedPath()`, shared by delete and move, and
+  `folderMoveTakesProtected()` for a whole folder) block deleting or moving a
+  note or file in the configured folders, moving one of those folders or a
+  folder that holds one, and moving anything into them:
   - The folders are `PROTECTED_PATHS`, or by default `MEMORY_DIR` plus the
     daily notes folder (`DAILY_NOTES_FOLDER`, then
     `.obsidian/daily-notes.json`, then `Daily Notes`). A vault-root or blank

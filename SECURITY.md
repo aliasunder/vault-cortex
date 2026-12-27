@@ -188,13 +188,13 @@ These effects are by design:
   index, OAuth database) remain.
 - `DISABLED_TOOLS` narrows the surface tool-by-tool — e.g. keep writes
   on but remove the delete tools. Same registration-time guarantee.
+- `vault_move_folder` moves notes and files, so it is served only while
+  `vault_move_note` and `vault_move_file` both are.
 - The file tools that write, delete or move refuse a markdown note in any
   letter case, judged by the name it is stored under as well as the spelling
   sent. Disabling a note tool therefore can't be bypassed through its file
-  counterpart. `vault_move_folder` moves notes and files, so it is served only
-  while `vault_move_note` and `vault_move_file` both are. `vault_read_file`
-  refuses only an exact `.md` name, so a file stored as `Plan.MD` reads as
-  text.
+  counterpart. `vault_read_file` refuses only an exact `.md` name, so a file
+  stored as `Plan.MD` reads as text.
 - Cross-references in surviving descriptions and prompts are
   availability-keyed and disappear with their target. A test disables
   each tool in turn and checks that no served tool's description or
@@ -214,9 +214,10 @@ These effects are by design:
 - `moveNote` and `moveFile` read and plan every rewrite before writing
   anything, and check existence inside a lock on every file the move
   touches, so no other tool call can change those files in between
-- `moveFolder` renames the folder in one step after planning every rewrite. It
-  refuses when the folder's files are no longer the ones it listed, when a write
-  into the folder is in progress, or when something is at the new path by then
+- `moveFolder` renames the folder in one step after planning every rewrite.
+  Right before the rename, it refuses when the folder's files are no longer the
+  ones it listed, when a write into the folder is in progress, or when something
+  is at the new path
 - `deleteCanonicalPath` (behind `deleteNote` and `deleteAsset`) checks
   existence inside the lock — prevents racing with a concurrent patch that
   could recreate the file after unlink
@@ -630,7 +631,8 @@ a real fixture vault on disk. Security-relevant coverage:
   at registration (verified by asserting each write tool is absent and reads
   still work); `DISABLED_TOOLS` removes the named tools, and
   `vault_move_folder` too when it names `vault_move_note` or `vault_move_file`
-  (verified by asserting survivors by name, not just count); unknown names reject the boot
+  (verified by asserting survivors by name, not just count); unknown names
+  reject the boot
 - **Write mutation integrity** — each write tool (patch, replace, delete,
   move, update properties) is read back after the call to prove the mutation
   happened; a silent no-op fails the test
