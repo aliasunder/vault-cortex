@@ -128,32 +128,42 @@ export const differOnlyInLetterCase = (params: { oldPath: string; newPath: strin
 }
 
 /** The moves running now, each from before it lists the vault to its last save. */
-const runningMoves = new Set<{ vaultPath: string; isLetterCaseRename: boolean }>()
+const runningMoves = new Set<{ vaultPath: string; runsAlone: boolean }>()
 
-/** Runs a whole move, its listing of the vault included, unless it would overlap a
- *  letter-case rename in the same vault. Both paths are canonical.
- *  - Such a rename takes its note or file out of the vault for seconds
- *    (letter-case-renamer.ts). A move that lists and scans the vault meanwhile
- *    would miss it, and leave the links in a missed note or Canvas broken.
+/** Runs a whole move, its listing of the vault included, unless it would overlap
+ *  a move that runs alone in the same vault, or runs alone itself while another
+ *  move is running.
  *  - The later call is refused, as it is when a file lock is taken.
- *  - Ordinary moves can overlap, because nothing is missing while they run. */
-export const runUnlessLetterCaseRenameOverlaps = async <T>(
-  params: { vaultPath: string; oldPath: string; newPath: string },
+ *  - A move that runs alone takes notes away from the paths another move listed,
+ *    so that move would miss them and leave their links broken.
+ *  - Other moves can overlap, because nothing is missing while they run. */
+export const runUnlessMovesOverlap = async <T>(
+  params: { vaultPath: string; runsAlone: boolean },
   listVaultAndMove: () => Promise<T>,
 ): Promise<T> => {
-  const { vaultPath } = params
-  const isLetterCaseRename = differOnlyInLetterCase(params)
-  const overlapsLetterCaseRename = [...runningMoves].some((running) => {
-    return running.vaultPath === vaultPath && (running.isLetterCaseRename || isLetterCaseRename)
+  const { vaultPath, runsAlone } = params
+  const overlaps = [...runningMoves].some((running) => {
+    return running.vaultPath === vaultPath && (running.runsAlone || runsAlone)
   })
 
-  if (overlapsLetterCaseRename) throw new Error("concurrent write in progress")
+  if (overlaps) throw new Error("concurrent write in progress")
 
-  const move = { vaultPath, isLetterCaseRename }
+  const move = { vaultPath, runsAlone }
   runningMoves.add(move)
   try {
     return await listVaultAndMove()
   } finally {
     runningMoves.delete(move)
   }
+}
+
+/** runUnlessMovesOverlap for the move of one note or file. Both paths are
+ *  canonical. Only a letter-case rename runs alone, because it takes its note or
+ *  file out of the vault for seconds (letter-case-renamer.ts). */
+export const runUnlessLetterCaseRenameOverlaps = async <T>(
+  params: { vaultPath: string; oldPath: string; newPath: string },
+  listVaultAndMove: () => Promise<T>,
+): Promise<T> => {
+  const runsAlone = differOnlyInLetterCase(params)
+  return runUnlessMovesOverlap({ vaultPath: params.vaultPath, runsAlone }, listVaultAndMove)
 }
