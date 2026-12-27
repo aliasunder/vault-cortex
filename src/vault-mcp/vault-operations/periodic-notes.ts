@@ -97,10 +97,11 @@ const findPeriodSettings = (
   if (!isRecord(settings) || settings.enabled !== true) return null
 
   const { folder, format } = settings
+  const template = hasCalendarSets ? settings.templatePath : settings.template
   return {
     folder: typeof folder === "string" ? normalizePathSetting(folder.trim()) : "",
     format: typeof format === "string" && format ? format : defaultFormat,
-    templatePath: parseTemplateSetting(hasCalendarSets ? settings.templatePath : settings.template),
+    templatePath: typeof template === "string" ? parseTemplateSetting(template.trim()) : null,
     namedFromAnyDay: hasCalendarSets,
   }
 }

@@ -203,6 +203,10 @@ describe("expandPeriodPlaceholders", () => {
     expect(expandPeriodPlaceholders(template, WEEK)).toBe(expected)
   })
 
+  it("adds nothing for D, which Moment reads as the day of the month", () => {
+    expect(expandPeriodPlaceholders("{{date+4D:YYYY-MM-DD}}", WEEK)).toBe("2026-12-20")
+  })
+
   it("counts weekdays and week numbers by the week rule", () => {
     const isoWeek = {
       ...WEEK,
@@ -250,6 +254,10 @@ describe("expandPeriodPlaceholders", () => {
     { label: "a title with a format", template: "{{title:x}}" },
     { label: "a sum that leaves the range of dates", template: "{{date+999999999y:YYYY}}" },
     { label: "a format that runs over two lines", template: "{{date:YYYY\nMM}}" },
+    {
+      label: "a format with a line break before the closing braces",
+      template: "{{date:YYYY\n}} {{sunday:DD\n}}",
+    },
     { label: "more than ten spaces in one place", template: `{{${" ".repeat(11)}date}}` },
     { label: "a Templater command", template: "<% tp.file.title %>" },
   ])("leaves $label as written", ({ template }) => {

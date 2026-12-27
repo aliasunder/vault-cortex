@@ -477,6 +477,26 @@ describe("getPeriodicNote", () => {
   })
 
   it.each([
+    {
+      label: "drops the spaces around a template path",
+      template: " Meta/Month ",
+      expected: "Meta/Month.md",
+    },
+    { label: "names no template for a path of spaces alone", template: "  ", expected: undefined },
+  ])("$label, as the plugin does", async ({ template, expected }) => {
+    const vaultPath = await createVaultWithFiles({
+      [PERIODIC_NOTES_FILE]: JSON.stringify({ monthly: { enabled: true, template } }),
+    })
+
+    const result = await getPeriodicNote(
+      { vaultPath, period: "monthly", date: "2026-05-20" },
+      logger,
+    )
+
+    expect(result.template).toBe(expected)
+  })
+
+  it.each([
     { label: "is turned off", file: '{"weekly":{"enabled":false,"folder":"P"}}' },
     { label: "is missing from the settings", file: '{"monthly":{"enabled":true}}' },
     { label: "is in a file that holds no settings", file: "null" },

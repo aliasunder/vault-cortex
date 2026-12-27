@@ -86,9 +86,10 @@ export type PeriodTemplateValues = Readonly<{
  *  - a weekday with a format (`{{monday:YYYY-MM-DD}}`)
  *
  *  The plugin allows any number of spaces between the parts. This allows 10,
- *  which with the 100 characters of a format keeps the search linear. */
+ *  which with the 100 characters of a format keeps the search linear. The spaces
+ *  after a format are part of it, so that each run of spaces matches in one way. */
 const PERIOD_PLACEHOLDER_RE =
-  /\{\{\s{0,10}(?:title|(?<dateOrTime>date|time)\s{0,10}(?:(?<amount>[+-]\d{1,9})(?<unit>[yqmwdhs]))?\s{0,10}(?::(?<dateFormat>.{0,100}?))?|(?<weekday>sunday|monday|tuesday|wednesday|thursday|friday|saturday)\s{0,10}:(?!\}\})(?<weekdayFormat>.{1,100}?))\s{0,10}\}\}/gi
+  /\{\{\s{0,10}(?:title\s{0,10}|(?<dateOrTime>date|time)(?:\s{0,10}(?<amount>[+-]\d{1,9})(?<unit>[yqmwdhs]))?\s{0,10}(?::(?<dateFormat>.{0,100}?))?|(?<weekday>sunday|monday|tuesday|wednesday|thursday|friday|saturday)\s{0,10}:(?!\}\})(?<weekdayFormat>.{1,100}?))\}\}/gi
 
 type PeriodPlaceholderParts = Partial<
   Record<"dateOrTime" | "amount" | "unit" | "dateFormat" | "weekday" | "weekdayFormat", string>
@@ -117,10 +118,13 @@ const WEEKDAY_NUMBERS: Readonly<Record<string, number>> = {
   sunday: 7,
 }
 
-/** The date a sum gives. A unit Moment lacks (`q`) adds nothing, as in the plugin. */
+/** The date a sum gives. As in the plugin, two units add nothing: `q`, which
+ *  Moment lacks, and `D`, which it reads as the day of the month. */
 const addToDate = (date: DateTime, amount: string, unit: string): DateTime => {
   const durationUnit = SUM_UNITS[unit] ?? SUM_UNITS[unit.toLowerCase()]
-  return durationUnit ? date.plus({ [durationUnit]: Number(amount) }) : date
+
+  if (!durationUnit || unit === "D") return date
+  return date.plus({ [durationUnit]: Number(amount) })
 }
 
 /** Replaces every placeholder as the Periodic Notes plugin does when it makes a
