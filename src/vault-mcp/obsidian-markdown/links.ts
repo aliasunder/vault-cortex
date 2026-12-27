@@ -1,8 +1,9 @@
 /** The Obsidian/Markdown link domain: recognizing links in text, parsing them
  *  into parts, extracting their targets from a note, resolving a target to a
- *  vault path, and writing a path as a markdown link destination. Both the indexer (search/search-index.ts) and the link rewriter
- *  (vault-operations/mover.ts) depend on this module as a peer, so the two
- *  read links with one grammar and resolve them by one set of rules.
+ *  vault path, and writing a path as a markdown link destination. Both the
+ *  indexer (search/search-index.ts) and the link rewriter (link-rewriter.ts)
+ *  depend on this module, so the two read links with one grammar and resolve
+ *  them by one set of rules.
  *
  *  Recognition stays private so callers share the grammar and receive
  *  position-safe matches through the methods on `links`. */

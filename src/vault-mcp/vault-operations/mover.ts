@@ -23,7 +23,7 @@
  *
  *  A caller lists the vault and moves inside runUnlessLetterCaseRenameOverlaps,
  *  because moveNote and moveFile do not check for a running letter-case rename
- *  themselves. */
+ *  or folder move themselves. */
 
 import { link, lstat, readFile, readlink, stat, symlink, unlink } from "node:fs/promises"
 import { posix } from "node:path"

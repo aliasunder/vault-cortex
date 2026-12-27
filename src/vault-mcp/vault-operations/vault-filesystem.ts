@@ -1747,7 +1747,7 @@ const listNotes = async (
 }
 
 /** Lists non-.md files (assets — images, canvases, PDFs, …) under a folder
- *  (or the vault root). Same walk as listNotes, without its glob; both move
+ *  (or the vault root). Same walk as listNotes, without its glob; the move
  *  tools resolve file links against the vault-wide result. */
 const listAssets = async (
   params: { vaultPath: string; folder?: string | undefined },
