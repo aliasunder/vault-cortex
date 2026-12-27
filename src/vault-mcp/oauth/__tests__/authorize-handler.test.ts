@@ -143,6 +143,11 @@ describe("/authorize parameters", () => {
       name: "code_challenge",
       value: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM=",
     },
+    {
+      label: "a code_challenge in base64 in place of base64url",
+      name: "code_challenge",
+      value: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw+cM",
+    },
   ])("refuses $label", async ({ name, value }) => {
     const server = await startOAuthServer()
     const params = authorizeParams(await server.registerClient())

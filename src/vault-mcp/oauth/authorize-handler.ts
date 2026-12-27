@@ -116,6 +116,11 @@ const resolveRedirectUri = ({
   return onlyUri
 }
 
+/** Matches an S256 challenge, a SHA-256 hash in base64url without padding. A sign-in with
+ *  any other challenge could be approved and never finish.
+ *  https://www.rfc-editor.org/rfc/rfc7636#section-4.2 */
+const S256_CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/
+
 // A repeated parameter reaches this schema as an array, so every parameter is
 // listed, even `scope`, which the server ignores, and an array is refused.
 const AuthorizeParametersSchema = z.object({
@@ -123,10 +128,7 @@ const AuthorizeParametersSchema = z.object({
   // Not z.url(), which trims the address: it is compared and used as sent.
   redirect_uri: z.string().refine(URL.canParse).optional(),
   response_type: z.literal("code"),
-  // An S256 challenge is a SHA-256 hash in base64url, which always has 43 characters.
-  // A sign-in with a challenge of another length could be approved and never finish.
-  // https://www.rfc-editor.org/rfc/rfc7636#section-4.2
-  code_challenge: z.string().length(43),
+  code_challenge: z.string().regex(S256_CHALLENGE_RE),
   // The "plain" method would send the verifier itself through the browser.
   code_challenge_method: z.literal("S256"),
   scope: z.string().optional(),
