@@ -36,6 +36,8 @@ services:
       # Sign-in with the details a client's maker publishes (see .env.example).
       # "false" makes a new sign-in register the client with the server instead.
       CIMD_ENABLED: ${CIMD_ENABLED:-true}
+      # The page that lists the signed-in apps (see .env.example). "false" turns it off.
+      SIGN_INS_PAGE_ENABLED: ${SIGN_INS_PAGE_ENABLED:-true}
       LOG_LEVEL: debug
       EMBEDDING_ENABLED: ${EMBEDDING_ENABLED:-true}
       # Left empty, the four EMBEDDING_ settings below take the server's defaults

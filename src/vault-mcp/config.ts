@@ -1,5 +1,5 @@
-/** The settings the tool surface and data layer read, validated and typed
- *  once by loadConfig, and the MEMBER_SECRETS and PUBLIC_URL parsers. The entry
+/** The settings the rest of the server reads, validated and typed once by
+ *  loadConfig, and the MEMBER_SECRETS and PUBLIC_URL parsers. The entry
  *  points, server.ts and setup-server.ts, read their own connection settings
  *  and apply those parsers to them. */
 
@@ -24,6 +24,7 @@ import type { EmbedderSettings } from "./search/embedder.js"
 import type { ModelSource } from "./search/model-loader.js"
 import { DEFAULT_RERANKER_SETTINGS, RERANKER_DTYPES } from "./search/reranker.js"
 import type { RerankerSettings } from "./search/reranker.js"
+import type { HostingPlatform } from "./setup/pages/setup-page.js"
 
 // ── Validation ─────────────────────────────────────────────────
 
@@ -226,6 +227,32 @@ const isOneWaySync = (syncMode: SyncMode | undefined): boolean => {
 // stands in for randomness, which the server cannot measure.
 export const MIN_UNGUESSABLE_TOKEN_LENGTH = 32
 
+/** Whether MCP_AUTH_TOKEN is short enough to guess. */
+export const isGuessableToken = (authToken: string): boolean => {
+  return authToken.length < MIN_UNGUESSABLE_TOKEN_LENGTH
+}
+
+/** What starts a container outside a hosting platform. Each one names itself in
+ *  INSTALL_METHOD: the reference deployment's compose file, the CLI, and the compose
+ *  files in deploy/. */
+const SELF_HOSTED_INSTALL_METHODS = ["aws", "cli", "compose"] as const
+
+export type InstallMethod = HostingPlatform | (typeof SELF_HOSTED_INSTALL_METHODS)[number]
+
+/** How the server was installed, which decides the steps its pages give for changing
+ *  a setting. Undefined when nothing says so: a `docker run` command, or a compose
+ *  file or CLI from before INSTALL_METHOD. */
+const readInstallMethod = (env: Record<string, string | undefined>): InstallMethod | undefined => {
+  // Each hosting platform sets one of these variables on its services. The order matches
+  // the PUBLIC_URL derivation in rootfs/etc/s6-overlay/scripts/print-derived-env, so a
+  // page never names a different platform than the one the URL came from.
+  if (env.RENDER_EXTERNAL_URL?.trim()) return "render"
+  if (env.RAILWAY_PUBLIC_DOMAIN?.trim()) return "railway"
+
+  // An unknown value counts as unset, so a newer CLI can start an older server.
+  return SELF_HOSTED_INSTALL_METHODS.find((method) => method === env.INSTALL_METHOD)
+}
+
 /** One member's entry in MEMBER_SECRETS: the label the server records for
  *  their sign-ins, and the secret that approves their consent. */
 export type MemberSecret = Readonly<{ name: string; secret: string }>
@@ -304,8 +331,7 @@ export const parseMemberSecrets = ({
     return parseMemberSecretEntry(entry, index + 1)
   })
 
-  const authTokenTooShortForMembers =
-    memberSecrets.length > 0 && authToken.length < MIN_UNGUESSABLE_TOKEN_LENGTH
+  const authTokenTooShortForMembers = memberSecrets.length > 0 && isGuessableToken(authToken)
 
   if (authTokenTooShortForMembers) {
     throw new Error(
@@ -448,6 +474,11 @@ export type VaultConfig = Readonly<{
    *  the app sends. When false, a new sign-in registers the app. Sign-ins
    *  already made keep working either way. Set via CIMD_ENABLED. */
   cimdEnabled: boolean
+  /** When false, /oauth/sign-ins answers 404, so nobody can list the signed-in apps,
+   *  sign one out or make a member secret in a browser. Signing in works the same
+   *  either way. Set via SIGN_INS_PAGE_ENABLED. */
+  signInsPageEnabled: boolean
+  installMethod: InstallMethod | undefined
   /** Number of proxy hops trusted when deriving the client IP from
    *  X-Forwarded-For (Express `trust proxy`). With 0 — the default — req.ip
    *  is the socket peer and injected forwarding headers are ignored. Set to
@@ -604,6 +635,8 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
 
   const cimdEnabled = envVar.from(env).get("CIMD_ENABLED").default("true").asBool()
 
+  const signInsPageEnabled = envVar.from(env).get("SIGN_INS_PAGE_ENABLED").default("true").asBool()
+
   const uploadLinksEnabled = envVar.from(env).get("UPLOAD_LINKS_ENABLED").default("false").asBool()
 
   // Unknown names are rejected at boot: a typo that silently disabled
@@ -711,6 +744,8 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     disabledTools,
     uploadLinksEnabled,
     cimdEnabled,
+    signInsPageEnabled,
+    installMethod: readInstallMethod(env),
     trustProxyHops,
     trustForwardedHops,
     trustCdnClientIpHeader,

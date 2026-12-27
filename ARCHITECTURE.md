@@ -1061,7 +1061,9 @@ token and every refresh carry the same authority as the static token.
 - **A registration** holds a client's ID, secret and redirect addresses.
 - **A sign-in** is one approval of one client. Its random ID is the access
   token's `sub`. Several people or computers can use the same `client_id`, so
-  this row is what lets one sign-in end while the others stay connected.
+  this row is what lets one sign-in end while the others stay connected. It also
+  keeps the client's name and the time of the approval, which the sign-ins page
+  shows.
 
 **Tokens and codes:**
 
@@ -1079,14 +1081,30 @@ token and every refresh carry the same authority as the static token.
   [SECURITY.md → OAuth consent requests](./SECURITY.md#oauth-consent-requests)
   lists.
 
-**Ending a sign-in** happens when its client signs out, a used refresh token is
-replayed, or the member who approved it is removed:
+**The sign-ins page** (`/oauth/sign-ins`, `oauth/sign-ins-page-handlers.ts`) lists
+the sign-ins, ends the ones the owner picks, and makes a member secret.
+`SIGN_INS_PAGE_ENABLED=false` leaves it out.
+
+- **It is under `/oauth/`** because the reference deployment's API Gateway lets a
+  browser reach only those paths without a bearer token. The page asks for
+  `MCP_AUTH_TOKEN` itself
+  ([SECURITY.md → Sign-ins page](./SECURITY.md#sign-ins-page)).
+- **The list is read from the refresh tokens,** because a sign-in's row stays after
+  it ends. Each refresh token saved under an `MCP_AUTH_TOKEN` of 32 characters or
+  more stores a fingerprint of that value. The list leaves out tokens with an
+  earlier value's fingerprint, because they can never renew.
+- **Its steps for changing a setting fit the install.** Render and Railway set
+  variables of their own, and the compose files and the CLI set `INSTALL_METHOD`.
+
+**Ending a sign-in** happens when its client signs out or asks for a wider scope,
+the owner ends it, a used refresh token is replayed, or the member who approved it
+is removed:
 
 - Its refresh tokens are deleted, and a cutoff stored under its ID rejects every
   access token issued for it.
 - At `/revoke`, a client can end only its own sign-ins. A refresh token ends the
-  whole sign-in, even a used one, because someone else may have used it first.
-  An access token is revoked by itself.
+  whole sign-in, even a used one, because someone else may have used it first. An
+  access token is revoked by itself.
 - Revoked tokens and cutoffs are deleted once they are older than an access
   token can live, at boot and before each new one.
 
@@ -1100,10 +1118,15 @@ Expired rows are removed two ways:
   issued, so rows left by dormant clients or by an `MCP_AUTH_TOKEN`
   rotation never accumulate.
 
-**Rate limiting:** OAuth endpoints (`/token`, `/register`, `/authorize`,
-`/revoke`, `/oauth/decide`) each allow 5 requests a minute per client IP, an
-IPv6 client keyed by its /56; the setup page's own 5-per-minute limiter keys the
-same way.
+**Rate limiting:** every limit is kept per client IP, an IPv6 client keyed by its
+/56:
+
+- **The OAuth endpoints** (`/token`, `/register`, `/authorize`, `/revoke`,
+  `/oauth/decide`) each allow 5 requests a minute.
+- **The setup page** has a limiter of its own, also 5 a minute.
+- **The sign-ins page** counts wrong tokens and posts from a page that has
+  closed, 5 a minute, and lets the owner past the limit unless `MCP_AUTH_TOKEN`
+  is under 32 characters.
 
 A page on another site sends its requests from the address of the person who
 has it open, so it gets only a share of that person's limit:
@@ -1111,9 +1134,10 @@ has it open, so it gets only a share of that person's limit:
 - `/token`, `/register`, `/authorize` and `/revoke` let such requests take 2 of
   the 5. A limiter of their own counts them, so the ones it refuses use up none
   of the person's limit.
-- `/oauth/decide` refuses them, because only the server's own page posts there.
-- `http/utils/is-other-site-request.ts` tells them from the person's own by the
-  headers browsers add. [SECURITY.md → OAuth rate
+- `/oauth/decide` and `/oauth/sign-ins` refuse posts from such a page, because
+  only the server's own pages post there.
+- `http/utils/is-other-site-request.ts` tells such a page's requests from the
+  person's own by the headers browsers add. [SECURITY.md → OAuth rate
   limits](./SECURITY.md#oauth-rate-limits) says when such a page can still block
   a sign-in.
 

@@ -7,7 +7,7 @@ import { isLoopbackHostname } from "../../../utils/is-loopback-hostname.js"
  *    computer's network address and a container's name are other names too.
  *  - Other servers are not checked, because a proxy in front may rewrite `Host`.
  *  - Browsers always send `Host`, so a request without it is not from a page. */
-const reachedLocalServerByAnotherName = (
+export const reachedLocalServerByAnotherName = (
   hostHeader: string | undefined,
   serverUrl: URL,
 ): boolean => {

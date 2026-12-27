@@ -73,8 +73,8 @@ These change only in a major release:
   `STORAGE_ROOT` volume), the `PUID`/`PGID` settings of the `:remote`
   image, and the HTTP routes: `/mcp`, `/healthz`, `/setup`, `/upload` (with
   `UPLOAD_LINKS_ENABLED`), and the OAuth
-  routes `/authorize`, `/token`, `/register`, `/revoke`, `/oauth/decide`
-  and the `/.well-known/` discovery documents
+  routes `/authorize`, `/token`, `/register`, `/revoke`, `/oauth/decide`,
+  `/oauth/sign-ins` and the `/.well-known/` discovery documents
 - **CLI** — command names, flags, the files `init` writes and where it
   writes them, and the minimum Node.js version
 - **Vault conventions the server reads and writes** — memory files (dated

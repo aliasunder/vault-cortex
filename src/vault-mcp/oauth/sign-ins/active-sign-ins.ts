@@ -6,8 +6,9 @@ import { createHmac, randomBytes } from "node:crypto"
 import { DateTime } from "luxon"
 import type { OAuthTokens } from "@modelcontextprotocol/server"
 import type { Logger } from "../../../logger.js"
+import { isGuessableToken } from "../../config.js"
 import { REFRESH_TOKEN_KEY_PREFIX, type RefreshTokensStore } from "../db/refresh-tokens-store.js"
-import type { SignInApproval, SignInsStore } from "../db/sign-ins-store.js"
+import type { SignInApproval, SignInDate, SignInsStore } from "../db/sign-ins-store.js"
 import { OAuthError } from "../utils/oauth-error.js"
 import { ACCESS_TOKEN_TTL_S, type AccessTokens } from "./access-tokens.js"
 
@@ -15,12 +16,18 @@ import { ACCESS_TOKEN_TTL_S, type AccessTokens } from "./access-tokens.js"
 // AND resets the countdown, so a daily user never sees it and a
 // dormant client re-auths after 60 days. Bounds the blast radius of
 // a leaked refresh token without inconveniencing active sessions.
+// listSignIns works out the last renewal from this value, so changing it
+// misdates sign-ins until their next renewal.
 const REFRESH_TOKEN_TTL_S = 60 * 24 * 60 * 60
 // Prepended to the token before hashing. Access-token JWTs are signed with
 // HMAC-SHA256 under the same key, MCP_AUTH_TOKEN (see jwt.ts), and the label
 // keeps the two uses apart: no refresh-token storage key is ever computed over
 // a JWT's signing input.
 const REFRESH_TOKEN_KEY_LABEL = "refresh-token:"
+// The text hashed under MCP_AUTH_TOKEN to make that token's fingerprint. It equals
+// no labelled refresh token, no labelled member secret (member-approvals.ts) and no
+// JWT's signing input, the other values hashed under the same key.
+const SERVER_TOKEN_FINGERPRINT_LABEL = "server-token"
 // A consumed refresh token shown again gets the same message as an unknown one,
 // because a different one would tell an attacker the replay was noticed.
 const INVALID_REFRESH_TOKEN_MESSAGE = "Refresh token expired or invalid"
@@ -31,6 +38,21 @@ export type ApprovedSignIn = {
   appName: string | undefined
   scopes: string[]
   approval: SignInApproval
+}
+
+/** A sign-in as the owner sees it on the sign-ins page. */
+export type ListedSignIn = {
+  id: string
+  /** The ID the app registered with, or its metadata document's address. */
+  appId: string
+  appName: string | undefined
+  date: SignInDate | undefined
+  /** The member who approved it, or undefined for MCP_AUTH_TOKEN. */
+  approvedBy: string | undefined
+  lastRenewedAt: DateTime
+  /** How many sign-ins end with this one. An app's registration from an earlier
+   *  version can hold several. */
+  signInCount: number
 }
 
 type ConsumeRefreshTokenResult =
@@ -56,6 +78,8 @@ export type ActiveSignIns = {
   }) => OAuthTokens
   revokeToken: (params: { appId: string; token: string }) => void
   endSignIn: (signInId: string) => void
+  listSignIns: () => ReadonlyArray<ListedSignIn>
+  signOut: (signInIds: ReadonlyArray<string>, logger: Logger) => ReadonlyArray<ListedSignIn>
 }
 
 const buildTokenResponse = ({
@@ -93,6 +117,14 @@ export const createActiveSignIns = ({
   accessTokens: AccessTokens
   oauthLogger: Logger
 }): ActiveSignIns => {
+  /** Marks a refresh token with the MCP_AUTH_TOKEN it was saved under. After that
+   *  token changes, the row stays until it expires and nothing else tells it from
+   *  one that still works. A token short enough to guess gets no fingerprint,
+   *  because anyone with a copy of the database could test guesses against it. */
+  const serverTokenFingerprint = isGuessableToken(authToken)
+    ? undefined
+    : createHmac("sha256", authToken).update(SERVER_TOKEN_FINGERPRINT_LABEL).digest("hex")
+
   /** Storage key for a refresh token: an HMAC of the token under the
    *  auth token. Rows are only reachable under the secret that wrote
    *  them, so rotating MCP_AUTH_TOKEN ends every sign-in, and a copied
@@ -121,6 +153,7 @@ export const createActiveSignIns = ({
         signInId,
         scopes: scopes.join(" "),
         expiresAt: now.plus({ seconds: REFRESH_TOKEN_TTL_S }).toUnixInteger(),
+        serverTokenFingerprint,
       })
       const signInRowExists = signIns.stampSignedInIfStored(signInId)
 
@@ -140,26 +173,17 @@ export const createActiveSignIns = ({
    *  token, or a token without the sign-in that names its approver.
    *  better-sqlite3 runs a transaction called inside another as a savepoint. */
   const saveSignIn = db.transaction(
-    ({
-      appId,
-      refreshToken,
-      scopes,
-      approval,
-    }: {
-      appId: string
-      refreshToken: string
-      scopes: string[]
-      approval: SignInApproval
-    }): string => {
-      const signInId = signIns.addSignIn({ appId, approval })
+    ({ appId, appName, scopes, approval }: ApprovedSignIn, refreshToken: string): string => {
+      const signInId = signIns.addSignIn({ appId, appName, approval })
       saveRefreshToken({ token: refreshToken, signInId, scopes })
       return signInId
     },
   )
 
-  const startSignIn: ActiveSignIns["startSignIn"] = ({ appId, appName, scopes, approval }) => {
+  const startSignIn: ActiveSignIns["startSignIn"] = (approvedSignIn) => {
+    const { appId, appName, scopes } = approvedSignIn
     const refreshToken = randomBytes(32).toString("hex")
-    const signInId = saveSignIn({ appId, refreshToken, scopes, approval })
+    const signInId = saveSignIn(approvedSignIn, refreshToken)
     const accessToken = accessTokens.issueAccessToken(signInId, scopes)
 
     oauthLogger.info("oauth_code_exchanged", {
@@ -175,9 +199,9 @@ export const createActiveSignIns = ({
    *  revokes every access token issued for it.
    *  - One transaction, because a partial write would leave the refresh tokens
    *    deleted and the access tokens still valid.
-   *  - The row stays, so its approval is cleared. Otherwise every later boot
-   *    would find the removed member's approval on the row and end the sign-in
-   *    again.
+   *  - The row stays, so its approval is cleared. Otherwise
+   *    endSignInsOfUnlistedMemberSecrets would find the removed member's approval
+   *    at every later boot and end the sign-in again.
    *  - Given the ID of a registration from an earlier version, it ends every
    *    sign-in kept under that registration. */
   const endSignIn = db.transaction((signInId: string): void => {
@@ -186,6 +210,55 @@ export const createActiveSignIns = ({
     accessTokens.revokeAccessTokensOfSignIn(signInId)
     signIns.clearApproval(signInId)
   })
+
+  /** Ends sign-ins after removing the expired revocations. Each ending adds one,
+   *  and without this the old ones would stay until the next boot. */
+  const purgeAndEndSignIns = (signInIds: ReadonlyArray<string>): void => {
+    accessTokens.purgeExpiredRevocations()
+
+    for (const signInId of signInIds) {
+      endSignIn(signInId)
+    }
+  }
+
+  const listRenewableSignIns = () => {
+    return signIns.listRenewableSignIns({
+      nowSeconds: DateTime.now().toUnixInteger(),
+      serverTokenFingerprint,
+    })
+  }
+
+  /** Removes a refresh token of a registration from an earlier version, used or not,
+   *  and ends the registration when none of its sign-ins can renew.
+   *  - While another sign-in can renew, the registration stays on the owner's list,
+   *    and signing it out there refuses every access token issued for it.
+   *  - With none left it is off the list, and an access token issued before would
+   *    work on for hours with nothing to end it.
+   *  - One transaction, because a partial write would leave exactly that. */
+  const removeTokenOfRegistration = db.transaction(
+    ({ registrationId, storageKey }: { registrationId: string; storageKey: string }): void => {
+      refreshTokens.deleteToken(storageKey)
+      refreshTokens.deleteConsumedToken(storageKey)
+      const canRenew = listRenewableSignIns().some(({ ownerId }) => ownerId === registrationId)
+
+      if (!canRenew) purgeAndEndSignIns([registrationId])
+    },
+  )
+
+  /** Ends a sign-in whose app asked to renew with a wider scope. Its refresh token
+   *  is used up already, so the app has to sign in again, and its access token
+   *  would otherwise work on for hours with nothing left to list or renew.
+   *
+   *  A registration from an earlier version may hold other sign-ins, which have to
+   *  stay connected. There the record of the used token goes too, because with it a
+   *  retry would count as a replay and end them all. */
+  const endRefusedSignIn = (signInId: string, storageKey: string): void => {
+    if (signIns.findTokenOwner(signInId)?.mayHoldSeveralSignIns) {
+      removeTokenOfRegistration({ registrationId: signInId, storageKey })
+      return
+    }
+    purgeAndEndSignIns([signInId])
+  }
 
   /** Deletes a live refresh row and records its key as consumed in one
    *  transaction — a crash between the two would silently drop reuse
@@ -222,9 +295,9 @@ export const createActiveSignIns = ({
     const nowSeconds = DateTime.now().toUnixInteger()
 
     const row = refreshTokens.findToken(storageKey)
-    const isLiveTokenOfThisApp = row && signIns.findTokenOwner(row.signInId)?.appId === appId
+    const isUnusedTokenOfThisApp = row && signIns.findTokenOwner(row.signInId)?.appId === appId
 
-    if (isLiveTokenOfThisApp) {
+    if (isUnusedTokenOfThisApp) {
       if (row.expiresAt < nowSeconds) {
         // An expired token was never presentable again, so its deletion
         // needs no consumed record — a later replay is a plain miss.
@@ -276,8 +349,7 @@ export const createActiveSignIns = ({
       // OAuth 2.1 rotation replay: the server cannot tell which presenter
       // is the attacker, so the whole sign-in ends — its person approves the
       // app once more.
-      accessTokens.purgeExpiredRevocations()
-      endSignIn(consumed.signInId)
+      purgeAndEndSignIns([consumed.signInId])
 
       // Only the log needs the owner. It is looked up last, because reading a
       // damaged row can throw, and the sign-in has to end either way.
@@ -305,10 +377,7 @@ export const createActiveSignIns = ({
     const requestedScopeWidens = grantedScopes.some((scope) => !consumed.scopes.includes(scope))
 
     if (requestedScopeWidens) {
-      // consumeRefreshToken has already consumed the token, so an app that asks
-      // for a wider scope (a misbehaving client) has to sign in again. Deleting
-      // the consumed record makes a retry a plain miss, not a reuse signal.
-      refreshTokens.deleteConsumedToken(consumed.storageKey)
+      endRefusedSignIn(consumed.signInId, consumed.storageKey)
       oauthLogger.warn("oauth_token_refresh_failed", {
         reason: "scope_exceeds_grant",
         clientId: appId,
@@ -386,15 +455,17 @@ export const createActiveSignIns = ({
 
     // Only an app's registration from an earlier version may hold several sign-ins.
     if (!owner.mayHoldSeveralSignIns) {
-      accessTokens.purgeExpiredRevocations()
-      endSignIn(presented.signInId)
+      purgeAndEndSignIns([presented.signInId])
       return presented
     }
 
-    // The registration's other sign-ins have to stay connected, so a live token
-    // ends by itself. A consumed one doesn't say which of them it came from.
+    // The registration's other sign-ins have to stay connected, so only the live
+    // token shown is removed. A consumed one doesn't say which of them it came from.
     if (presented.type === "consumed_refresh_token") return { type: "unknown" }
-    refreshTokens.deleteToken(presented.storageKey)
+    removeTokenOfRegistration({
+      registrationId: presented.signInId,
+      storageKey: presented.storageKey,
+    })
     return presented
   }
 
@@ -410,5 +481,36 @@ export const createActiveSignIns = ({
     })
   }
 
-  return { startSignIn, exchangeRefreshToken, revokeToken, endSignIn }
+  const listSignIns: ActiveSignIns["listSignIns"] = () => {
+    return listRenewableSignIns().map((signIn) => ({
+      id: signIn.ownerId,
+      appId: signIn.appId,
+      appName: signIn.appName,
+      date: signIn.date,
+      approvedBy: signIn.approvedBy,
+      // The signed_in_at column of a registration also moves when its app signs in
+      // anew, so the date comes from the token itself.
+      lastRenewedAt: DateTime.fromSeconds(signIn.newestExpiresAt).minus({
+        seconds: REFRESH_TOKEN_TTL_S,
+      }),
+      // Each renewal replaces a sign-in's refresh token, so every unused token is
+      // one sign-in.
+      signInCount: signIn.refreshTokenCount,
+    }))
+  }
+
+  /** Ends the sign-ins the owner chose and returns the ones it ended. An ID that
+   *  listSignIns does not return changes nothing: it already ended, or it names no
+   *  sign-in. */
+  const signOut: ActiveSignIns["signOut"] = (signInIds, logger) => {
+    const chosenSignIns = listSignIns().filter(({ id }) => signInIds.includes(id))
+
+    if (chosenSignIns.length === 0) return []
+    const chosenSignInIds = chosenSignIns.map(({ id }) => id)
+    purgeAndEndSignIns(chosenSignInIds)
+    logger.info("oauth_signed_out_by_owner", { signInIds: chosenSignInIds })
+    return chosenSignIns
+  }
+
+  return { startSignIn, exchangeRefreshToken, revokeToken, endSignIn, listSignIns, signOut }
 }

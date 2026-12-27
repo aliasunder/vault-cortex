@@ -3,7 +3,7 @@
   "name": "io.github.aliasunder/vault-cortex",
   "title": "Vault Cortex",
   "description": "Standalone MCP server for Obsidian vaults — hybrid search, notes & files, memory, tasks, OAuth 2.1",
-  "version": "1.10.0",
+  "version": "1.10.1",
   "websiteUrl": "https://github.com/aliasunder/vault-cortex",
   "repository": {
     "url": "https://github.com/aliasunder/vault-cortex",
@@ -13,7 +13,7 @@
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/aliasunder/vault-cortex:1.10.0",
+      "identifier": "ghcr.io/aliasunder/vault-cortex:1.10.1",
       "runtimeHint": "docker",
       "runtimeArguments": [
         {
@@ -215,6 +215,11 @@
         {
           "name": "CIMD_ENABLED",
           "description": "Let an MCP client sign in with the details its maker publishes at an https address (a Client ID Metadata Document), which the server downloads at each new sign-in. Set to false when the server can't reach the internet; new sign-ins then register the client.",
+          "default": "true"
+        },
+        {
+          "name": "SIGN_INS_PAGE_ENABLED",
+          "description": "Serve the page at /oauth/sign-ins, which opens with MCP_AUTH_TOKEN, lists the signed-in apps, signs them out and makes MEMBER_SECRETS entries. Set to false to turn it off.",
           "default": "true"
         },
         {

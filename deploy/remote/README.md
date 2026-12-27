@@ -16,7 +16,7 @@ Docker. A hosting platform that allows only one volume runs the same image with
 everything on that volume, as **Single persistent volume** under
 [Setup](#setup) describes.
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -791,7 +791,14 @@ and `mirror-remote` (see [Configuration](#configuration)), even with
 `READONLY_MODE=false`. Nothing uploads in those modes, so Obsidian Sync could
 overwrite an agent's edits and keep no copy of them.
 
-Need finer control? `DISABLED_TOOLS` hides exactly the tools you name,
+**Want one agent to only read while others write?** Set up a second install of
+the same vault, as [Run more than one vault](#run-more-than-one-vault)
+describes, with its own volumes, the same `VAULT_NAME`, and
+`READONLY_MODE=true` in its `.env`. If `init` asks what the install should do,
+choose **Give this install its own name**. Connect that agent to the second
+install only.
+
+**Need finer control?** `DISABLED_TOOLS` hides exactly the tools you name,
 comma-separated — e.g. `DISABLED_TOOLS=vault_delete_note,vault_move_note`
 keeps writes on but removes deleting and moving notes. Names match the Tool
 column in the [README tools table](https://github.com/aliasunder/vault-cortex#tools).
@@ -881,6 +888,7 @@ documents each one except `STORAGE_ROOT`. Apply `.env` edits as the
 | `MEMBER_SECRETS`            | none                                                        | Consent-page secrets for other people who share the vault, as `name:secret` entries separated by commas; each person types their own secret on the consent page (see [Sharing a vault with several people](#sharing-a-vault-with-several-people)). The server refuses to start on a repeated name or secret, a secret equal to `MCP_AUTH_TOKEN`, a secret shorter than 32 characters, or an `MCP_AUTH_TOKEN` shorter than 32 characters                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `AUTHOR_PROPERTY`           | none                                                        | Property set to a person's name when they create a note while signed in with their member secret and leave the property out                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `CIMD_ENABLED`              | `true`                                                      | Lets an MCP client sign in with the details its maker publishes at an `https` address (a [Client ID Metadata Document](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration)) instead of registering. Clients already signed in stay connected whether this is `true` or `false`. Set `false` when a sign-in keeps ending on a page that says the app's details couldn't be loaded, so that new sign-ins register the client instead                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `SIGN_INS_PAGE_ENABLED`     | `true`                                                      | Serves the page that lists the signed-in apps and signs them out. Set `false` to turn it off (see [Signed-in apps](#signed-in-apps))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `EMBEDDING_ENABLED`         | `true`                                                      | Set `false` for keyword-only search: no model download (~59MB), no vector index, and less memory                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `EMBEDDING_MODEL`           | `Xenova/bge-small-en-v1.5`                                  | The embedding model semantic search runs, as a Hugging Face id (`owner/name`, or `owner/name@commit` for one version). The default is trained on English (see [Search in another language](#search-in-another-language)). Changing it embeds the whole vault again                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `EMBEDDING_DIMENSIONS`      | `384`                                                       | How many dimensions the model's vectors have, from the model's page. With a wrong number, search falls back to keywords. Changing it embeds the whole vault again                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -947,6 +955,10 @@ sign-in pages are public. These optional measures add defense-in-depth:
   creates a private network between your devices: install it on the VPS and
   your laptop, verify SSH works through the Tailscale hostname, then close
   port 22 in your firewall.
+
+- **Give each device its own secret** — removing a lost device's secret then
+  signs out only that device, and [Signed-in apps](#signed-in-apps) shows which
+  device approved each app.
 
 - **Add a second auth layer** — the reference [AWS deployment](../../DEPLOY.md)
   validates tokens once at the network edge (API Gateway + Lambda authorizer)
@@ -1038,6 +1050,31 @@ With another reranker, `vault_memory_recall` can return more or fewer entries,
 because its cutoff is fixed for the default one's scores. It scores up to 200
 entries, so with a slow model it can take longer than your MCP client waits.
 
+## Signed-in apps
+
+To see which apps are signed in to your server, open
+`<PUBLIC_URL>/oauth/sign-ins` in a browser and enter your `MCP_AUTH_TOKEN`.
+The page shows who approved each app, when it signed in and when it last checked
+in (an app in use does so about every 6 hours).
+
+- **To sign an app out,** tick it and press **Sign out selected**. It loses
+  access at once, and the others stay connected. The connectors in claude.ai,
+  Claude Desktop and Claude Mobile share one sign-in, so they sign out together.
+- **Lost a device?** Sign its apps out, then follow the **Lost a device?** help
+  on the page. A token or secret saved on the device still lets an app in until
+  you change it in your `.env` and apply the edit: see **Changed `.env`?** under
+  [Restart](#restart).
+- **To tell your own devices apart,** give each an entry in `MEMBER_SECRETS`,
+  such as `alex-laptop`, and sign in on that device with its secret. The list
+  then shows that name, and removing the entry signs out only that device.
+  [Sharing a vault with several people](#sharing-a-vault-with-several-people)
+  has the steps.
+- **Not on the list:** an app that sends `MCP_AUTH_TOKEN` as a bearer token.
+  Only changing the token stops it.
+- **To turn the page off,** set `SIGN_INS_PAGE_ENABLED=false` in your `.env` and
+  apply the edit. No CLI command lists the signed-in apps or signs one out, so
+  turn the page on again if you lose a device.
+
 ## Sharing a vault with several people
 
 Give each person their own secret for the consent page, so removing one person
@@ -1045,20 +1082,20 @@ signs out only them.
 
 **Set up with the CLI?** From the folder you ran `init` in, run
 `npx vault-cortex@latest member add alex`, and
-`npx vault-cortex@latest member remove alex` to sign them out; see
-[`member`](../../cli/#member).
+`npx vault-cortex@latest member remove alex` to sign them out. Both restart a
+running server; see [`member`](../../cli/#member).
 
 **Set up with Docker Compose or `docker run`?**
 
-1. Make a secret with `openssl rand -hex 32`, or, with Compose, run
-   `npx vault-cortex@latest member add alex --dir .` from the Compose folder,
-   which shows the entry to paste.
-2. List everyone on one line in your `.env`:
-   `MEMBER_SECRETS=alex:<secret>,sam:<secret>`. A name can't hold a comma or a
-   colon.
+1. On the [Signed-in apps](#signed-in-apps) page, type a name and press **Create
+   secret**. With the page off, make a secret the way you made `MCP_AUTH_TOKEN`.
+2. List everyone's entry on one line in your `.env`:
+   `MEMBER_SECRETS=alex:<secret>,sam:<secret>`.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).
 
-To remove a person, delete their entry and apply the edit the same way.
+To remove a person without the CLI, delete their entry and apply the edit the
+same way. Signing their apps out on the [Signed-in apps](#signed-in-apps) page
+isn't enough, because their secret still works.
 
 Send each person their secret and `<PUBLIC_URL>/mcp` by copy and paste. The
 address must be an [`https` address](#https-access) for them to sign in. They
@@ -1071,9 +1108,9 @@ What the names do and don't do:
 - Each person connects from their own AI account. Two people on one account
   share one sign-in under the name of whoever approved it last, so removing the
   other person leaves it signed in.
-- With `AUTHOR_PROPERTY=author`, a note a person's agent creates records their
-  name. Give yourself an entry too and sign your own clients in again with its
-  secret, so your notes get yours.
+- With `AUTHOR_PROPERTY=author`, a note a person's agent creates records the
+  name of the entry they signed in with. To get a name on your own notes too,
+  give yourself an entry and sign your own clients in again with its secret.
 
 ## Troubleshooting
 
