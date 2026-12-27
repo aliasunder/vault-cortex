@@ -2,7 +2,17 @@
  *  it keeps, and what the re-read pass makes of the kept files. */
 
 import { createHash } from "node:crypto"
-import { mkdir, mkdtemp, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises"
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import Database from "better-sqlite3"
@@ -10,6 +20,7 @@ import * as fc from "fast-check"
 import * as sqliteVec from "sqlite-vec"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { unusedPdfExtractor } from "../../../__tests__/helpers/pdf-extractor.js"
+import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import { logger } from "../../../logger.js"
 import type { PdfExtractor } from "../../vault-operations/pdf-extractor.js"
 import type { Embedder } from "../embedder.js"
@@ -503,6 +514,30 @@ describe("the re-read pass", () => {
     expect(searchPaths(index, "keptamber")).toEqual(["note.md"])
   })
 
+  it.skipIf(runsAsRoot)(
+    "drops the text of a kept note and file it may no longer read",
+    async () => {
+      const vault = await createVault({ "note.md": "keptamber", "data.txt": "keptamber" })
+      await startAndFinish(vault)
+      const { index, finishPasses } = await startServer(vault)
+      const storedFilePaths = () => {
+        return openDatabase(vault.dbPath).prepare("SELECT path FROM file_content").pluck().all()
+      }
+      expect(searchPaths(index, "keptamber")).toEqual(["note.md"])
+      expect(storedFilePaths()).toEqual(["data.txt"])
+      await chmod(join(vault.vaultPath, "note.md"), 0o000)
+      await chmod(join(vault.vaultPath, "data.txt"), 0o000)
+
+      await finishPasses()
+      expect(searchPaths(index, "keptamber")).toEqual([])
+      expect(storedFilePaths()).toEqual([])
+
+      const { index: nextIndex } = await startServer(vault)
+      expect(searchPaths(nextIndex, "keptamber")).toEqual([])
+      expect(storedFilePaths()).toEqual([])
+    },
+  )
+
   it("keeps a large text file's text past its search row", async () => {
     // The search row holds the first 100 KiB
     const vault = await createVault({ "log.txt": `${"filler ".repeat(20_000)}lateopal` })
@@ -541,9 +576,10 @@ describe("the re-read pass", () => {
     const vault = await createVault({ "a.md": "one", "b.md": "two" })
     await startAndFinish(vault)
     const { index, update } = await startServer(vault)
-    // Each reading of the clock is two seconds on, so the pass is due to wait after every file
-    let clockMs = 0
-    const clockSpy = vi.spyOn(performance, "now").mockImplementation(() => (clockMs += 2000))
+    // Each read takes two seconds on this clock, so the pass is due to wait after every file
+    const clockSpy = vi
+      .spyOn(performance, "now")
+      .mockImplementation(() => vi.mocked(readFile).mock.calls.length * 2000)
     onTestFinished(() => clockSpy.mockRestore())
     const toolCall = Promise.withResolvers<undefined>()
     const trackedCall = index.trackForegroundWork(() => toolCall.promise)
@@ -560,6 +596,30 @@ describe("the re-read pass", () => {
     await trackedCall
     await pass
     expect(readPathsSinceLastCall(vault.vaultPath).toSorted()).toContain("b.md")
+  })
+
+  it("lets a running tool call finish before it reads a large text file", async () => {
+    const vault = await createVault({ "log.txt": "filler ".repeat(20_000) })
+    await startAndFinish(vault)
+    const { index, update } = await startServer(vault)
+    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
+    onTestFinished(() => infoSpy.mockRestore())
+    const toolCall = Promise.withResolvers<undefined>()
+    const trackedCall = index.trackForegroundWork(() => toolCall.promise)
+
+    const pass = update.rereadKeptFiles()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(infoSpy).not.toHaveBeenCalledWith("vault re-read pass complete", expect.anything())
+
+    toolCall.resolve(undefined)
+    await trackedCall
+    await pass
+    expect(infoSpy).toHaveBeenCalledWith("vault re-read pass complete", {
+      files: 1,
+      leftToWatcher: 0,
+      failed: 0,
+      durationMs: expect.any(Number),
+    })
   })
 })
 

@@ -98,7 +98,7 @@ export type VaultComparison = Readonly<{
   keptFiles: readonly VaultFile[]
   /** New and changed files, read before the server listens. */
   filesToRead: readonly VaultFile[]
-  /** Paths no table held, which can claim links that name them. */
+  /** Paths that no list links resolve against held, which can claim links that name them. */
   addedPaths: readonly string[]
   /** Paths a table holds and the vault does not. */
   removedPaths: readonly string[]
@@ -198,16 +198,14 @@ export const compareVaultWithIndex = (params: {
     return isKept(file) ? "keptFiles" : "filesToRead"
   })
   const vaultPaths = new Set(vaultFiles.map((file) => file.relativePath))
-  const storedPaths = new Set([
-    ...stored.notes.keys(),
-    ...stored.assetSizes.keys(),
-    ...stored.fileContent.keys(),
-  ])
+  // Links resolve against these two lists. A file can have a search row and be in neither.
+  const linkablePaths = new Set([...stored.notes.keys(), ...stored.assetSizes.keys()])
+  const storedPaths = new Set([...linkablePaths, ...stored.fileContent.keys()])
 
   return {
     keptFiles,
     filesToRead,
-    addedPaths: [...vaultPaths].filter((path) => !storedPaths.has(path)),
+    addedPaths: [...vaultPaths].filter((path) => !linkablePaths.has(path)),
     removedPaths: [...storedPaths].filter((path) => !vaultPaths.has(path)),
   }
 }

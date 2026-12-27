@@ -26,6 +26,7 @@ import type { Reranker } from "./reranker.js"
 import { buildChunkMetadataPrefix, chunkContent, memoryEntryModelText } from "./chunker.js"
 import type { PdfExtractor, PdfIndexExtraction } from "../vault-operations/pdf-extractor.js"
 import { caseFoldPath } from "../../utils/case-fold-path.js"
+import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { describeError, describeErrorForLog } from "../../utils/describe-error.js"
 import { readFileTextPrefix } from "../../utils/fs.js"
 import { getUtf8BytePrefix } from "../../utils/get-utf8-byte-prefix.js"
@@ -739,8 +740,13 @@ type FileReading =
   | { status: "pdf-awaiting-text" }
   // File tools are off, so the file gets no search row
   | { status: "no-search-row" }
-  // The read failed, which is already logged
-  | { status: "unreadable" }
+  // The read failed, which is already logged. `accessDenied` tells a file the server may not read
+  // from a read that can succeed next time.
+  | { status: "unreadable"; accessDenied: boolean }
+
+const isAccessDenied = (error: unknown): boolean => {
+  return isErrnoException(error, "EACCES") || isErrnoException(error, "EPERM")
+}
 
 /** Reads a text file to MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES for the deep-part pass. A failed
  *  read is logged and returns null. */
@@ -3083,6 +3089,12 @@ export const createSearchIndex = (
 
   // ── Startup update ─────────────────────────────────────────────
 
+  /** Whether the file is plain text longer than its search row, so its text also has deep parts. */
+  const hasDeepParts = (file: VaultFile): boolean => {
+    const isTextFile = getSearchRowReader(file.relativePath) === "text"
+    return isTextFile && file.sizeBytes > MAX_SEARCH_ROW_TEXT_BYTES
+  }
+
   /** Reads one file for a start or the re-read pass. `maxTextFileBytes` limits a text file only: a
    *  start reads its search row, and the re-read pass all the text search keeps. A failed read is
    *  logged. */
@@ -3100,7 +3112,7 @@ export const createSearchIndex = (
           path: file.relativePath,
           error: describeError(error),
         })
-        return { status: "unreadable" }
+        return { status: "unreadable", accessDenied: isAccessDenied(error) }
       }
     }
 
@@ -3139,7 +3151,7 @@ export const createSearchIndex = (
             path: file.relativePath,
             error: describeError(error),
           })
-          return { status: "unreadable" }
+          return { status: "unreadable", accessDenied: isAccessDenied(error) }
         }
       }
     }
@@ -3559,7 +3571,7 @@ export const createSearchIndex = (
     // The file changed or went, or a later write or removal replaced its version: the watcher's
     // event for it decides what the index holds
     | { status: "left-to-watcher" }
-    // Already logged; the stored rows stay
+    // Already logged; the stored rows stay, unless the server may no longer read the file
     | { status: "failed" }
 
   /** Reads one kept file again and rewrites its rows from what the current code makes of it.
@@ -3614,7 +3626,13 @@ export const createSearchIndex = (
         case "name-only":
           upsertFileNameOnly({ filePath, fileStat }, logger)
           return { status: "written" }
+        // Search must not go on showing the text of a file the server may no longer read. Any other
+        // failure can pass, and dropping the rows would embed the file again after it.
         case "unreadable":
+          if (reading.accessDenied) {
+            if (filePath.endsWith(".md")) removeNote(filePath)
+            else removeFileContent({ filePath }, logger)
+          }
           return { status: "failed" }
         // The PDF pass reads kept PDFs, and a file with no search row has no text to read again
         case "pdf-awaiting-text":
@@ -3632,9 +3650,9 @@ export const createSearchIndex = (
 
   /** Reads every kept file again after the server listens, so a change to the parsers or to a
    *  setting they read reaches files that did not change, and a row that drifted is right again.
-   *  - It yields after each file. After REREAD_WORK_BETWEEN_WAITS_MS of its own work it waits while
-   *    a tool call or prompt runs, as the embedding passes do before each model call. Waiting before
-   *    every file would let a busy server stretch the pass to hours.
+   *  - It yields after each file. After REREAD_WORK_BETWEEN_WAITS_MS of its own work, and before a
+   *    file with deep parts, whose one write is long, it waits while a tool call or prompt runs.
+   *    Waiting before every file would let a busy server stretch the pass to hours.
    *  - Once every row is written, the notes' body tags are parsed and the files are embedded; a chunk
    *    whose text did not change makes no model call. */
   const rereadKeptFiles = async (
@@ -3657,6 +3675,12 @@ export const createSearchIndex = (
     let workStart = performance.now()
 
     for (const [file, keptVersion] of keptVersions) {
+      const hasWorkedLongEnough = performance.now() - workStart >= REREAD_WORK_BETWEEN_WAITS_MS
+
+      if (hasWorkedLongEnough || hasDeepParts(file)) {
+        await waitForForegroundWork()
+        workStart = performance.now()
+      }
       const result = await rereadKeptFile({ file, keptVersion, maxFileBytes }, logger)
 
       switch (result.status) {
@@ -3676,10 +3700,6 @@ export const createSearchIndex = (
           break
       }
       await setImmediateAsync()
-
-      if (performance.now() - workStart < REREAD_WORK_BETWEEN_WAITS_MS) continue
-      await waitForForegroundWork()
-      workStart = performance.now()
     }
 
     // It reads every note's and task's row, which the pass has just brought into the disk cache
@@ -3861,9 +3881,11 @@ export const createSearchIndex = (
       return taskTagTexts.embedMissingTexts(logger)
     })
 
-    const keptPdfVersions = [...keptVersions].filter(([file]) => {
+    const isReadByPdfPass = (file: VaultFile): boolean => {
       return getSearchRowReader(file.relativePath) === "pdf" && file.sizeBytes <= maxFileBytes
-    })
+    }
+    const keptPdfVersions = [...keptVersions].filter(([file]) => isReadByPdfPass(file))
+    const versionsToReread = [...keptVersions].filter(([file]) => !isReadByPdfPass(file))
     const pdfPass = runPdfPass(
       {
         pdfExtractor,
@@ -3878,8 +3900,7 @@ export const createSearchIndex = (
     })
 
     const largeTextFileVersions = [...writes.textFileVersions].filter(([file]) => {
-      const isTextFile = getSearchRowReader(file.relativePath) === "text"
-      return isTextFile && file.sizeBytes > MAX_SEARCH_ROW_TEXT_BYTES
+      return hasDeepParts(file)
     })
     const deepPartPass = fillDeepParts(new Map(largeTextFileVersions), logger)
     // fillDeepParts handles each file's failures, so only a fault in the pass itself lands here
@@ -3896,7 +3917,12 @@ export const createSearchIndex = (
       rereadKeptFiles: async () => {
         try {
           await rereadKeptFiles(
-            { keptVersions, startEmbedding: embeddingPromise, bodyTagParser, maxFileBytes },
+            {
+              keptVersions: new Map(versionsToReread),
+              startEmbedding: embeddingPromise,
+              bodyTagParser,
+              maxFileBytes,
+            },
             logger,
           )
         } catch (error) {

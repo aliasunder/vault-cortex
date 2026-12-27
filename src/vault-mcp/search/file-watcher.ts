@@ -1250,8 +1250,8 @@ export const watchVaultAndBuildIndex = async (
   }
 
   // Startup's PDF work is updateFromVault's PDFs and the first reads of the held ones; a held PDF's
-  // later pages and later live watcher events finish on their own. It rejects only when one of the first
-  // PDF's embedding failed, since the held PDFs log their own failures.
+  // later pages and later live watcher events finish on their own. It rejects only when the embedding of
+  // one of updateFromVault's PDFs failed, since the held PDFs log their own failures.
   const startupPdfWork = Promise.all([updateResult.pdfPass, heldPdfsIndexed]).then(() => undefined)
 
   // Logged here so a caller may leave the pass unawaited; updateFromVault's own pass logs its

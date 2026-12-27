@@ -87,6 +87,23 @@ describe("compareVaultWithIndex", () => {
     expect(compare({ vaultFiles, stored, hasSearchRow: () => false }).kept).toEqual(["photo.png"])
   })
 
+  it("counts a file with only a search row as added, since links resolve without it", () => {
+    const comparison = compare({
+      vaultFiles: [vaultFile("photo.png")],
+      stored: {
+        ...NOTHING_STORED,
+        fileContent: new Map([["photo.png", { mtime: 1000, bytes: 10 }]]),
+      },
+    })
+
+    expect(comparison).toEqual({
+      kept: [],
+      read: ["photo.png"],
+      addedPaths: ["photo.png"],
+      removedPaths: [],
+    })
+  })
+
   it("reads a file that is always read, whatever is stored for it", () => {
     const comparison = compare({
       vaultFiles: [vaultFile("About Me/Me.md"), vaultFile("note.md")],
