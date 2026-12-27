@@ -673,11 +673,10 @@ Example: vault_move_folder({ old_path: "Projects/Acme", new_path: "Projects/Acme
 When to use: Moving or renaming a whole folder in one call. For one note use vault_move_note; for one file, vault_move_file.
 
 Parameters:
-- new_path ends in the folder's own name; it is not the folder to put it in.
+- new_path is the folder's whole new path, not the folder to put it in.
 - ${PRUNE_KEEPS_FOLDER_SENTENCE}
 
 Behavior:
-- Links are rewritten in the moved notes and canvases and across the vault. One that still reaches its file, such as a bare [[Note]], is left alone.
 - Text that names the folder without being a link stays: a Base's folder filter, a Dataview FROM, a plugin's folder setting.
 - Protected paths can be neither moved nor moved into, and a folder holding one can't be moved: ${protectedPathsText}.
 - A call that timed out may still have moved the folder; look at new_path before retrying.
@@ -700,7 +699,7 @@ ${FILESYSTEM_ERROR_ENTRY}; nothing was moved.
 
 Obsidian syntax: Link rewrites keep each link's form — embed marker (!), heading anchor (#…), alias (|…) and link text.
 
-Returns: JSON with moved_to, notes_moved and files_moved (counts), links_updated (count of link occurrences rewritten), updated_notes (sorted paths, after the move, of the notes and Canvas files edited, moved ones included), pruned_empty_folders (count of empty parent folders removed), and sometimes advisories (a limit of the new name, or files whose links could not be checked).`,
+Returns: JSON with moved_to (the new path), notes_moved and files_moved (counts), links_updated (count of link occurrences rewritten), updated_notes (sorted paths, after the move, of the notes and Canvas files edited, moved ones included), pruned_empty_folders (count of empty parent folders removed), and sometimes advisories (characters in the new name that some devices or links can't use, or files whose links could not be checked).`,
       inputSchema: {
         old_path: z
           .string()
