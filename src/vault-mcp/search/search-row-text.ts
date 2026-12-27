@@ -15,7 +15,7 @@ import { readFileTextPrefix } from "../../utils/fs.js"
 export const MAX_SEARCH_ROW_TEXT_BYTES = 102_400
 
 /** How much of a file's text keyword search reaches. It covers the large CSV and HTML exports
- *  seen in real vaults whole, and bounds the text the deep-part pass and the watcher hold, and
+ *  seen in real vaults whole, and bounds the text the re-read pass and the watcher hold, and
  *  every write inserts, per file. */
 export const MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES = 4 * 1024 * 1024
 
@@ -122,8 +122,7 @@ export const readFileSearchText = async (params: {
   fileBytes: number
   searchRowReader: SearchRowTextReader
   /** How much of a text file to read, the "text" reader only: a start reads only the
-   *  search row, and fills the deep parts file by file after its write; the watcher reads the
-   *  keyword limit. */
+   *  search row; the re-read pass and the watcher read the keyword limit. */
   maxTextFileBytes: number
 }): Promise<FileSearchText> => {
   const { absolutePath } = params

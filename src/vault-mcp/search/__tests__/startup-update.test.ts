@@ -104,7 +104,7 @@ const startServer = async (
     logger,
   )
   const finishPasses = async (): Promise<void> => {
-    await Promise.all([update.embedding, update.bodyTags, update.deepPartPass, update.pdfPass])
+    await Promise.all([update.embedding, update.bodyTags, update.pdfPass])
     await update.rereadKeptFiles()
   }
   return { index, update, finishPasses }
@@ -526,24 +526,6 @@ describe("a start on a stored index", () => {
     expect(linkSources()).toEqual([])
   })
 
-  it("reads every canvas while file tools are off, so an edit that kept its size is found", async () => {
-    const features: Features = { memoryDir: undefined, fileToolsEnabled: false }
-    const vault = await createVault({
-      "a.md": "keptamber",
-      "b.md": "keptopal",
-      "board.canvas": canvasLinkingTo("a"),
-    })
-    await startAndFinish(vault, { features })
-    await vault.write("board.canvas", canvasLinkingTo("b"))
-
-    const { index } = await startServer(vault, { features })
-
-    expect(index.getBacklinks({ path: "a.md" }, logger)).toEqual([])
-    expect(index.getBacklinks({ path: "b.md" }, logger).map(({ path }) => path)).toEqual([
-      "board.canvas",
-    ])
-  })
-
   it("writes one group of files before it reads the next", async () => {
     // A group holds at most 256 files
     const notes = Array.from({ length: 257 }, (_unused, noteIndex) => [`${noteIndex}.md`, "text"])
@@ -829,48 +811,7 @@ describe("the re-read pass", () => {
     expect(searchPaths(index, "keptamber")).toEqual(["note.md"])
   })
 
-  it("keeps a kept note's body tags when its text cannot be read for them", async () => {
-    const vault = await createVault({ "note.md": "Kept #garden" })
-    await startAndFinish(vault)
-    const { index, update } = await startServer(vault, { embedder: "off" })
-    const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
-    // The first read rewrites the note's rows, and the second is the body-tag pass's
-    vi.mocked(readFile)
-      .mockImplementationOnce(actualFs.readFile)
-      .mockRejectedValueOnce(new Error("controlled read failure"))
-    onTestFinished(() => {
-      vi.mocked(readFile).mockRestore()
-    })
-    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
-    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
-    onTestFinished(() => {
-      warnSpy.mockRestore()
-      infoSpy.mockRestore()
-    })
-
-    await update.rereadKeptFiles()
-
-    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped unreadable note", {
-      path: "note.md",
-      error: "[Error]: controlled read failure",
-    })
-    expect(infoSpy).toHaveBeenCalledWith("body-tag pass complete", {
-      notes: 1,
-      parsed: 0,
-      withoutCandidate: 0,
-      overLimit: 0,
-      failed: 0,
-      superseded: 0,
-      unread: 1,
-      updated: 0,
-      durationMs: expect.any(Number),
-    })
-    expect(index.searchByTag({ tag: "garden" }, logger).map(({ path }) => path)).toEqual([
-      "note.md",
-    ])
-  })
-
-  it("logs a failure instead of rejecting, and still embeds the task texts it stored", async () => {
+  it("logs a failure, and still embeds the task texts it stored", async () => {
     const vault = await createVault({ "note.md": "- [ ] Water plants" })
     await startAndFinish(vault, { embedder: "off" })
     // As an index holds them that a release without task texts filled
@@ -888,7 +829,7 @@ describe("the re-read pass", () => {
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
     onTestFinished(() => errorSpy.mockRestore())
 
-    await expect(update.rereadKeptFiles()).resolves.toBeUndefined()
+    await expect(update.rereadKeptFiles()).rejects.toThrow(new Error("controlled parser failure"))
 
     expect(errorSpy).toHaveBeenCalledExactlyOnceWith("vault re-read pass failed", {
       error: "[Error]: controlled parser failure",
@@ -999,16 +940,8 @@ describe("the re-read pass", () => {
     toolCall.resolve(undefined)
     await trackedCall
     await pass
-    // The body-tag and embedding passes each read both notes again
     const readsAfterCall = readPathsSinceLastCall(vault.vaultPath)
-    expect([...readsDuringCall, ...readsAfterCall].toSorted()).toEqual([
-      "a.md",
-      "a.md",
-      "a.md",
-      "b.md",
-      "b.md",
-      "b.md",
-    ])
+    expect([...readsDuringCall, ...readsAfterCall].toSorted()).toEqual(["a.md", "b.md"])
   })
 
   it.each([
@@ -1271,7 +1204,7 @@ describe("random changes across restarts", () => {
         withBodyTags({ filePath: path, rawContent: content, fileStat }),
         logger,
       )
-      await index.embedNote({ notePath: path, rawContent: content, sourceVersion }, logger)
+      await index.embedNote({ notePath: path, sourceVersion }, logger)
       return
     }
     index.upsertNonMdFile(path, size)

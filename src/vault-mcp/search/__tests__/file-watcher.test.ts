@@ -94,7 +94,6 @@ const startWatcherWithoutRebuild = async (
     embedding: Promise.resolve(NOTHING_EMBEDDED),
     bodyTags: Promise.resolve(),
     pdfPass: Promise.resolve(),
-    deepPartPass: Promise.resolve(),
     rereadKeptFiles: () => Promise.resolve(),
   })
   const startup = await watchVaultAndUpdateIndex(
@@ -441,7 +440,6 @@ describe("file-watcher", () => {
     expect(embedNoteSpy).toHaveBeenCalledExactlyOnceWith(
       {
         notePath: "embed-test.md",
-        rawContent: "---\ntitle: Embed\n---\n\nEmbed this content\n",
         sourceVersion,
       },
       logger,
@@ -2188,17 +2186,12 @@ describe("file watcher — obsolete events and embedding queues", () => {
       }),
       embedPassages: vi.fn(async (texts: readonly string[]) => texts.map(() => vector)),
     }
-    const { testVault, search, fire } = await createControlledWatcher(embedder)
-    const newestEmbedFinished = Promise.withResolvers<undefined>()
-    const laterEditEmbedFinished = Promise.withResolvers<undefined>()
-    const realNoteEmbed = search.embedNote
-    const embedNoteSpy = vi
-      .spyOn(search, "embedNote")
-      .mockImplementation(async (params, requestLogger) => {
-        await realNoteEmbed(params, requestLogger)
-        if (params.rawContent === "thirdedit") newestEmbedFinished.resolve(undefined)
-        if (params.rawContent === "fourthedit") laterEditEmbedFinished.resolve(undefined)
-      })
+    const { testVault, database, fire } = await createControlledWatcher(embedder)
+    const readNoteChunks = () => {
+      return database
+        .prepare("SELECT chunk_text FROM note_chunks WHERE note_path = 'note.md'")
+        .all()
+    }
     const errorSpy = vi.spyOn(logger, "error")
     onTestFinished(() => errorSpy.mockRestore())
 
@@ -2213,39 +2206,23 @@ describe("file watcher — obsolete events and embedding queues", () => {
       await fire("change", "note.md")
     }
     releaseBlocker.resolve(vector)
-    await newestEmbedFinished.promise
+    await vi.waitFor(() => {
+      expect(readNoteChunks()).toEqual([{ chunk_text: "note\n\nthirdedit" }])
+    })
 
-    // The second edit's job embedded the third edit's content. The third
-    // edit's job runs as soon as the second's settles, so it has found nothing
-    // left to embed before a later edit's embedding can finish
     await writeFile(join(testVault, "note.md"), "fourthedit")
     await fire("change", "note.md")
-    await laterEditEmbedFinished.promise
+    await vi.waitFor(() => {
+      expect(readNoteChunks()).toEqual([{ chunk_text: "note\n\nfourthedit" }])
+    })
 
-    // Source versions are symbols the index mints, so only their type is known
-    expect(embedNoteSpy).toHaveBeenCalledTimes(4)
-    expect(embedNoteSpy).toHaveBeenNthCalledWith(
-      2,
-      { notePath: "note.md", rawContent: "firstedit", sourceVersion: expect.any(Symbol) },
-      logger,
-    )
-    expect(embedNoteSpy).toHaveBeenNthCalledWith(
-      3,
-      { notePath: "note.md", rawContent: "thirdedit", sourceVersion: expect.any(Symbol) },
-      logger,
-    )
-    expect(embedNoteSpy).toHaveBeenNthCalledWith(
-      4,
-      { notePath: "note.md", rawContent: "fourthedit", sourceVersion: expect.any(Symbol) },
-      logger,
-    )
     expect(embedder.embedPassage).toHaveBeenCalledTimes(3)
     expect(embedder.embedPassage).toHaveBeenNthCalledWith(2, "note\n\nthirdedit")
     expect(embedder.embedPassage).toHaveBeenNthCalledWith(3, "note\n\nfourthedit")
     expect(errorSpy).not.toHaveBeenCalled()
   })
 
-  it("drops a deleted note's waiting content without embedding it", async () => {
+  it("embeds nothing of a deleted note whose edits wait for their turn", async () => {
     const vector = new Float32Array(384).fill(0.1)
     const blockerEntered = Promise.withResolvers<undefined>()
     const releaseBlocker = Promise.withResolvers<Float32Array>()
@@ -2262,29 +2239,15 @@ describe("file watcher — obsolete events and embedding queues", () => {
       embedPassages: vi.fn(async (texts: readonly string[]) => texts.map(() => vector)),
     }
     const { testVault, database, search, fire } = await createControlledWatcher(embedder)
-    const firstEditEmbedFinished = Promise.withResolvers<undefined>()
-    const recreatedEmbedFinished = Promise.withResolvers<undefined>()
-    const realNoteEmbed = search.embedNote
-    const embedNoteSpy = vi
-      .spyOn(search, "embedNote")
-      .mockImplementation(async (params, requestLogger) => {
-        await realNoteEmbed(params, requestLogger)
-        if (params.rawContent === "firstedit") firstEditEmbedFinished.resolve(undefined)
-        if (params.rawContent === "recreated") recreatedEmbedFinished.resolve(undefined)
-      })
-
     await writeFile(join(testVault, "blocker.md"), "heldtopaz")
     await fire("change", "blocker.md")
     await blockerEntered.promise
 
-    // The first edit's job takes its content at once and waits behind the
-    // held job; the second edit's content waits in the watcher for its turn
+    // The first edit's job waits behind the held job, and the second edit's behind the first's
     for (const editContent of ["firstedit", "secondedit"]) {
       await writeFile(join(testVault, "note.md"), editContent)
       await fire("change", "note.md")
     }
-    // The watcher stores an edit's waiting content as it indexes the edit, so
-    // a keyword hit shows the second edit's content is waiting
     expect(
       search.fullTextSearch({ query: "secondedit" }, logger).map((result) => result.path),
     ).toEqual(["note.md"])
@@ -2292,27 +2255,17 @@ describe("file watcher — obsolete events and embedding queues", () => {
     await fire("unlink", "note.md")
     expect(search.fullTextSearch({ query: "secondedit" }, logger)).toEqual([])
     releaseBlocker.resolve(vector)
-    await firstEditEmbedFinished.promise
 
-    // Re-creating the note queues a job behind the second edit's, so once the
-    // new job's embedding finishes, the second edit's job has run and found
-    // its content gone
+    // Re-creating the note queues a job behind the second edit's, so once the new job has embedded,
+    // both edits' jobs have run
     await writeFile(join(testVault, "note.md"), "recreated")
     await fire("add", "note.md")
-    await recreatedEmbedFinished.promise
+    await vi.waitFor(() => {
+      expect(
+        database.prepare("SELECT chunk_text FROM note_chunks WHERE note_path = 'note.md'").all(),
+      ).toEqual([{ chunk_text: "note\n\nrecreated" }])
+    })
 
-    // Source versions are symbols the index mints, so only their type is known
-    expect(embedNoteSpy).toHaveBeenCalledTimes(3)
-    expect(embedNoteSpy).toHaveBeenNthCalledWith(
-      2,
-      { notePath: "note.md", rawContent: "firstedit", sourceVersion: expect.any(Symbol) },
-      logger,
-    )
-    expect(embedNoteSpy).toHaveBeenNthCalledWith(
-      3,
-      { notePath: "note.md", rawContent: "recreated", sourceVersion: expect.any(Symbol) },
-      logger,
-    )
     expect(embedder.embedPassage).toHaveBeenCalledTimes(2)
     expect(embedder.embedPassage).toHaveBeenNthCalledWith(1, "blocker\n\nheldtopaz")
     expect(embedder.embedPassage).toHaveBeenNthCalledWith(2, "note\n\nrecreated")
@@ -2862,7 +2815,8 @@ describe("file watcher — obsolete events and embedding queues", () => {
     vi.spyOn(search, "embedNote").mockImplementation(async (params, requestLogger) => {
       await realEmbed(params, requestLogger)
       if (params.notePath === "other.md") independentEmbedFinished.resolve(undefined)
-      if (params.rawContent === "newopal") recoveredEmbedFinished.resolve(undefined)
+      // The first edit's job rejects above, so this is the second edit's
+      if (params.notePath === "note.md") recoveredEmbedFinished.resolve(undefined)
     })
     const errorSpy = vi.spyOn(logger, "error").mockImplementation((message) => {
       if (message === "failed to process file change") failureLogged.resolve(undefined)
@@ -3018,7 +2972,6 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
           embedding: Promise.resolve(NOTHING_EMBEDDED),
           bodyTags: Promise.resolve(),
           pdfPass: Promise.resolve(),
-          deepPartPass: Promise.resolve(),
           rereadKeptFiles: () => Promise.resolve(),
         }
       })
@@ -3453,7 +3406,6 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
       embedding: expect.any(Promise),
       bodyTags: expect.any(Promise),
       pdfPass: expect.any(Promise),
-      deepPartPass: expect.any(Promise),
       rereadKeptFiles: expect.any(Function),
     })
 
@@ -3513,7 +3465,6 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
       embedding: expect.any(Promise),
       bodyTags: expect.any(Promise),
       pdfPass: expect.any(Promise),
-      deepPartPass: expect.any(Promise),
       rereadKeptFiles: expect.any(Function),
     })
     expect(errorSpy).toHaveBeenCalledExactlyOnceWith(
@@ -4643,7 +4594,6 @@ describe("file watcher — new-directory rescan", () => {
           embedding: Promise.resolve(NOTHING_EMBEDDED),
           bodyTags: Promise.resolve(),
           pdfPass: Promise.resolve(),
-          deepPartPass: Promise.resolve(),
           rereadKeptFiles: () => Promise.resolve(),
         }
       })
@@ -4923,7 +4873,6 @@ describe("file watcher — new-directory rescan", () => {
         1,
         {
           notePath: "new-folder/linked-dir/inside.md",
-          rawContent: "inside symlinkedgamma note\n",
           sourceVersion: expect.any(Symbol),
         },
         logger,

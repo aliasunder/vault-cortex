@@ -174,12 +174,6 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
   //   current one.
   const pendingEmbeds = new Map<string, Promise<void>>()
 
-  // Each note path's newest content that no embedding job has taken yet. A
-  // job takes the entry when it starts, so edits that land while the path's
-  // earlier job is queued or running keep one waiting copy of the note, not
-  // one per edit.
-  const pendingNoteEmbedRequests = new Map<string, { content: string; sourceVersion: symbol }>()
-
   /**
    * Each path's event token, which guards the path's read; source versions
    * guard the embedding that runs after it. The index mints a source version
@@ -513,8 +507,6 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
         logger,
       )
 
-      pendingNoteEmbedRequests.set(relativePath, { content, sourceVersion })
-
       // Each path queues model work; recovering a rejected predecessor
       // allows later jobs to run after a transient failure.
       const previousEmbed = pendingEmbeds.get(relativePath) ?? Promise.resolve()
@@ -525,21 +517,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
             error: describeError(previousError),
           })
         })
-        .then(() => {
-          const embedRequest = pendingNoteEmbedRequests.get(relativePath)
-
-          // An earlier job already took the newest content, or the note was deleted
-          if (!embedRequest) return
-          pendingNoteEmbedRequests.delete(relativePath)
-          return search.embedNote(
-            {
-              notePath: relativePath,
-              rawContent: embedRequest.content,
-              sourceVersion: embedRequest.sourceVersion,
-            },
-            logger,
-          )
-        })
+        .then(() => search.embedNote({ notePath: relativePath, sourceVersion }, logger))
       pendingEmbeds.set(relativePath, currentEmbed)
 
       // Nobody awaits the embedding, so its failure is logged here under the same
@@ -631,10 +609,6 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
     // "superseded", so that read cannot re-add the file removed here.
     currentEvents.delete(relativePath)
     abortPendingBodyTagParse(relativePath)
-
-    // A deleted note's waiting content is released now, so it does not stay in
-    // memory until its job's turn comes
-    pendingNoteEmbedRequests.delete(relativePath)
 
     if (!filePath.endsWith(".md")) {
       const removeAssetRow = (): boolean => {

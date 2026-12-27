@@ -136,7 +136,7 @@ export const parseStringArray = (json: string): string[] => {
 
 /** Parses a JSON column that must contain a record (properties).
  *  Throws on corruption — the indexer stores JSON.stringify(frontmatter). */
-const parseRecord = (json: string): Record<string, unknown> => {
+export const parseRecord = (json: string): Record<string, unknown> => {
   const parsed = parseJsonColumn(json)
 
   if (!isRecord(parsed)) {

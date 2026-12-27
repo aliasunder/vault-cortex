@@ -174,7 +174,7 @@ const createEmbeddingRaceIndex = async (
   }
   const embed = (content: string, sourceVersion: symbol): Promise<void> => {
     return sourceKind === "note"
-      ? searchIndex.embedNote({ notePath: path, rawContent: content, sourceVersion }, logger)
+      ? searchIndex.embedNote({ notePath: path, sourceVersion }, logger)
       : searchIndex.embedFileContent({ filePath: path, sourceVersion }, logger)
   }
   const remove = (): void => {
@@ -656,10 +656,7 @@ describe("equal-score tie-breaking in retrieval legs", () => {
         }),
         logger,
       )
-      await tieIndex.embedNote(
-        { sourceVersion: sourceVersion, notePath, rawContent: IDENTICAL_NOTE },
-        logger,
-      )
+      await tieIndex.embedNote({ sourceVersion: sourceVersion, notePath }, logger)
     }
 
     // "orca" shares no stems with the note content, so the FTS leg is empty
@@ -711,10 +708,7 @@ describe("equal-score tie-breaking in retrieval legs", () => {
         }),
         logger,
       )
-      await tieIndex.embedNote(
-        { sourceVersion: sourceVersion, notePath, rawContent: IDENTICAL_NOTE },
-        logger,
-      )
+      await tieIndex.embedNote({ sourceVersion: sourceVersion, notePath }, logger)
     }
 
     const { results } = await tieIndex.hybridSearch(
@@ -777,10 +771,7 @@ describe("equal-score tie-breaking in retrieval legs", () => {
         }),
         logger,
       )
-      await tieIndex.embedNote(
-        { sourceVersion: sourceVersion, notePath, rawContent: IDENTICAL_NOTE },
-        logger,
-      )
+      await tieIndex.embedNote({ sourceVersion: sourceVersion, notePath }, logger)
     }
 
     const { results } = await tieIndex.hybridSearch({ query: "orca", limit: 2 }, logger)
@@ -827,10 +818,7 @@ describe("equal-score tie-breaking in retrieval legs", () => {
         }),
         logger,
       )
-      await tieIndex.embedNote(
-        { sourceVersion: sourceVersion, notePath, rawContent: IDENTICAL_NOTE },
-        logger,
-      )
+      await tieIndex.embedNote({ sourceVersion: sourceVersion, notePath }, logger)
     }
 
     const { results } = await tieIndex.hybridSearch(
@@ -6481,7 +6469,7 @@ describe("updateFromVault", () => {
     )
   })
 
-  it("keeps none of the links of a note whose link pass fails partway", async () => {
+  it("indexes nothing of a note whose links fail partway, and the other notes whole", async () => {
     const dbDir = await mkdtemp(join(tmpdir(), "rebuild-partial-links-"))
     onTestFinished(() => rm(dbDir, { recursive: true, force: true }))
     const dbPath = join(dbDir, "index.db")
@@ -6506,15 +6494,12 @@ describe("updateFromVault", () => {
       logger,
     )
 
-    // The note's Pass 1 rows are committed, so it counts as indexed and stays searchable
-    expect(count).toBe(3)
+    expect(count).toBe(2)
     expect(warnSpy).toHaveBeenCalledExactlyOnceWith(
-      "indexed a note without its links, which could not be stored",
+      "skipped note that failed to index during startup indexing",
       { path: "linker.md", error: "[SqliteError]: injected link failure" },
     )
-    expect(
-      linkFailureIndex.fullTextSearch({ query: "alpha" }, logger).map((result) => result.path),
-    ).toEqual(["linker.md"])
+    expect(linkFailureIndex.fullTextSearch({ query: "alpha" }, logger)).toEqual([])
     expect(
       linkFailureIndex.getOutgoingLinks(
         { path: "linker.md", dailyNotesFormat: DEFAULT_DAILY_NOTES_FORMAT },
@@ -10695,10 +10680,7 @@ It has multiple sentences to verify chunking works correctly.
         rawContent: NOTE_FOR_EMBEDDING,
       })
 
-      await embeddingIndex.embedNote(
-        { sourceVersion: sourceVersion, notePath: "test.md", rawContent: NOTE_FOR_EMBEDDING },
-        logger,
-      )
+      await embeddingIndex.embedNote({ sourceVersion: sourceVersion, notePath: "test.md" }, logger)
 
       expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(1)
     })
@@ -10719,8 +10701,6 @@ It has multiple sentences to verify chunking works correctly.
         {
           sourceVersion: sourceVersion,
           notePath: "typed.md",
-          rawContent:
-            "---\ntitle: Typed Note\ntype: reference\ntags: [search, ranking]\n---\n\nBody content for enrichment.\n",
         },
         logger,
       )
@@ -10743,7 +10723,7 @@ It has multiple sentences to verify chunking works correctly.
         notePath: "tagged.md",
         rawContent,
       })
-      await enrichedIndex.embedNote({ sourceVersion, notePath: "tagged.md", rawContent }, logger)
+      await enrichedIndex.embedNote({ sourceVersion, notePath: "tagged.md" }, logger)
 
       expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(1)
       expect(mockEmbedder.embedPassage).toHaveBeenCalledWith(
@@ -10766,7 +10746,6 @@ It has multiple sentences to verify chunking works correctly.
         {
           sourceVersion: sourceVersion,
           notePath: "bare.md",
-          rawContent: "---\ntitle: Bare Note\n---\n\nBody without metadata.\n",
         },
         logger,
       )
@@ -10791,8 +10770,6 @@ It has multiple sentences to verify chunking works correctly.
         {
           sourceVersion: sourceVersion,
           notePath: "typed.md",
-          rawContent:
-            "---\ntitle: Typed Note\ntype: reference\ntags: [search, ranking]\n---\n\nBody content for enrichment.\n",
         },
         logger,
       )
@@ -10813,10 +10790,7 @@ It has multiple sentences to verify chunking works correctly.
         notePath: "People/Avery Quinn.md",
         rawContent,
       })
-      await aliasIndex.embedNote(
-        { sourceVersion, notePath: "People/Avery Quinn.md", rawContent },
-        logger,
-      )
+      await aliasIndex.embedNote({ sourceVersion, notePath: "People/Avery Quinn.md" }, logger)
 
       expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(1)
       expect(mockEmbedder.embedPassage).toHaveBeenCalledWith(
@@ -10834,17 +10808,11 @@ It has multiple sentences to verify chunking works correctly.
         rawContent: NOTE_FOR_EMBEDDING,
       })
 
-      await embeddingIndex.embedNote(
-        { sourceVersion: sourceVersion, notePath: "test.md", rawContent: NOTE_FOR_EMBEDDING },
-        logger,
-      )
+      await embeddingIndex.embedNote({ sourceVersion: sourceVersion, notePath: "test.md" }, logger)
       expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(1)
 
       // Second embed with same content — should skip (hash match)
-      await embeddingIndex.embedNote(
-        { sourceVersion: sourceVersion, notePath: "test.md", rawContent: NOTE_FOR_EMBEDDING },
-        logger,
-      )
+      await embeddingIndex.embedNote({ sourceVersion: sourceVersion, notePath: "test.md" }, logger)
       expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(1)
     })
 
@@ -10861,7 +10829,6 @@ It has multiple sentences to verify chunking works correctly.
         {
           sourceVersion: originalSourceVersion,
           notePath: "test.md",
-          rawContent: NOTE_FOR_EMBEDDING,
         },
         logger,
       )
@@ -10877,7 +10844,7 @@ It has multiple sentences to verify chunking works correctly.
       })
 
       await embeddingIndex.embedNote(
-        { sourceVersion: updatedSourceVersion, notePath: "test.md", rawContent: updatedNote },
+        { sourceVersion: updatedSourceVersion, notePath: "test.md" },
         logger,
       )
       expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(2)
@@ -10912,10 +10879,7 @@ It has multiple sentences to verify chunking works correctly.
         rawContent: "",
       })
 
-      await embeddingIndex.embedNote(
-        { sourceVersion: sourceVersion, notePath: "empty.md", rawContent: "" },
-        logger,
-      )
+      await embeddingIndex.embedNote({ sourceVersion: sourceVersion, notePath: "empty.md" }, logger)
 
       // chunker returns at least one chunk (the title-only fallback), so
       // embedPassage is called even for empty content
@@ -10933,10 +10897,7 @@ It has multiple sentences to verify chunking works correctly.
       })
 
       await expect(
-        embeddingIndex.embedNote(
-          { sourceVersion: sourceVersion, notePath: "test.md", rawContent: NOTE_FOR_EMBEDDING },
-          logger,
-        ),
+        embeddingIndex.embedNote({ sourceVersion: sourceVersion, notePath: "test.md" }, logger),
       ).rejects.toThrow(new Error("embedding failed"))
     })
   })
@@ -10951,10 +10912,7 @@ It has multiple sentences to verify chunking works correctly.
       })
 
       await expect(
-        noEmbedIndex.embedNote(
-          { sourceVersion: sourceVersion, notePath: "test.md", rawContent: NOTE_FOR_EMBEDDING },
-          logger,
-        ),
+        noEmbedIndex.embedNote({ sourceVersion: sourceVersion, notePath: "test.md" }, logger),
       ).resolves.toBeUndefined()
     })
 
@@ -11159,7 +11117,7 @@ It has multiple sentences to verify chunking works correctly.
       expect(fileVectors?.count).toBe(0)
     })
 
-    it("keeps all of a deleted note's rows when one delete fails, starts anyway, and removes them at the next start", async () => {
+    it("keeps all of a deleted note's rows when one delete fails the start, and removes them at the next one", async () => {
       const vaultDir = await mkdtemp(join(tmpdir(), "embed-note-deleted-"))
       const dbDir = await mkdtemp(join(tmpdir(), "embed-note-deleted-db-"))
       onTestFinished(async () => {
@@ -11208,18 +11166,12 @@ It has multiple sentences to verify chunking works correctly.
       `)
       await rm(join(vaultDir, "gone.md"))
 
-      const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
-      onTestFinished(() => warnSpy.mockRestore())
+      // A SqliteError also carries its stack, so only its code and message are matched
+      await expect(rebuild()).rejects.toMatchObject({
+        code: "SQLITE_CONSTRAINT_TRIGGER",
+        message: "controlled note chunk delete failure",
+      })
 
-      const secondStart = await rebuild()
-      await secondStart.embedding
-
-      expect(warnSpy.mock.calls).toEqual([
-        [
-          "could not remove what the index holds for a file that is gone",
-          { path: "gone.md", error: "[SqliteError]: controlled note chunk delete failure" },
-        ],
-      ])
       // The other deletes rolled back with the failed one
       expect(noteRowCounts()).toEqual({ chunks: 1, vectors: 1 })
       expect(database.prepare("SELECT path FROM notes").all()).toEqual([{ path: "gone.md" }])
@@ -12329,9 +12281,9 @@ describe("background embedding waits for foreground work", () => {
     // The first pass stores the note's chunks but no entry vectors, so the
     // second pass has work for the memory loop alone
     embedder.embedPassages.mockRejectedValueOnce(new Error("model unavailable"))
-    await expect(
-      searchIndex.embedNote({ notePath, rawContent: MEMORY_FILE_CONTENT, sourceVersion }, logger),
-    ).rejects.toThrow(new Error("model unavailable"))
+    await expect(searchIndex.embedNote({ notePath, sourceVersion }, logger)).rejects.toThrow(
+      new Error("model unavailable"),
+    )
     embedder.embedPassages.mockClear()
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     onTestFinished(() => {
@@ -12344,10 +12296,7 @@ describe("background embedding waits for foreground work", () => {
       await trackedCall
     })
 
-    const embedding = searchIndex.embedNote(
-      { notePath, rawContent: MEMORY_FILE_CONTENT, sourceVersion },
-      logger,
-    )
+    const embedding = searchIndex.embedNote({ notePath, sourceVersion }, logger)
     await vi.advanceTimersByTimeAsync(4999)
 
     expect(embedder.embedPassages).not.toHaveBeenCalled()
@@ -12371,17 +12320,14 @@ describe("background embedding waits for foreground work", () => {
     // The first pass stores the note's chunks but no entry vectors, so the
     // second pass has work for the memory loop alone
     embedder.embedPassages.mockRejectedValueOnce(new Error("model unavailable"))
-    await expect(
-      searchIndex.embedNote({ notePath, rawContent: MEMORY_FILE_CONTENT, sourceVersion }, logger),
-    ).rejects.toThrow(new Error("model unavailable"))
+    await expect(searchIndex.embedNote({ notePath, sourceVersion }, logger)).rejects.toThrow(
+      new Error("model unavailable"),
+    )
     embedder.embedPassage.mockClear()
     embedder.embedPassages.mockClear()
     const releaseCall = holdForegroundCall(searchIndex)
 
-    const embedding = searchIndex.embedNote(
-      { notePath, rawContent: MEMORY_FILE_CONTENT, sourceVersion },
-      logger,
-    )
+    const embedding = searchIndex.embedNote({ notePath, sourceVersion }, logger)
     await letQueuedWorkRun()
 
     expect(embedder.embedPassage).not.toHaveBeenCalled()
@@ -13883,7 +13829,7 @@ describe("SVG files", () => {
     )
     await rebuilt.embedding
     await rebuilt.pdfPass
-    await rebuilt.deepPartPass
+    await rebuilt.rereadKeptFiles()
 
     const database = new Database(params.databasePath, { readonly: true })
     sqliteVec.load(database)
@@ -14677,7 +14623,7 @@ describe("text formats in a rebuild", () => {
     })
 
     const rebuilt = await rebuildTextVault(fileIndex, vaultDir)
-    await rebuilt.deepPartPass
+    await rebuilt.rereadKeptFiles()
 
     expect(await hybridSearchPaths(fileIndex, "openingtopaz")).toEqual(["prefixread.log"])
     expect(await hybridSearchPaths(fileIndex, "middletopaz")).toEqual(["prefixread.log"])
@@ -14705,7 +14651,7 @@ describe("text formats in a rebuild", () => {
     })
 
     const rebuilt = await rebuildTextVault(fileIndex, vaultDir)
-    // The watcher's write lands while the pass reads the file from disk
+    // The watcher's write lands before the pass reaches the file
     const newText = `${"x ".repeat(60_000)}\nfreshtopaz\n`
     fileIndex.upsertFileContent(
       { filePath: "prefixread.log", rawContent: newText, fileStat: testStat(2000, newText.length) },
@@ -14715,14 +14661,15 @@ describe("text formats in a rebuild", () => {
     onTestFinished(() => {
       infoSpy.mockRestore()
     })
-    await rebuilt.deepPartPass
+    await rebuilt.rereadKeptFiles()
 
     expect(await hybridSearchPaths(fileIndex, "freshtopaz")).toEqual(["prefixread.log"])
     expect(await hybridSearchPaths(fileIndex, "staletopaz")).toEqual([])
-    // The pass reached the file and wrote none of its parts
-    expect(infoSpy).toHaveBeenCalledWith("deep part pass complete", {
-      scheduledFiles: 1,
-      filledFiles: 0,
+    // The pass reached the file and wrote nothing
+    expect(infoSpy).toHaveBeenCalledWith("vault re-read pass complete", {
+      files: 1,
+      leftToWatcher: 1,
+      failed: 0,
       durationMs: expect.any(Number),
     })
   })
@@ -14763,6 +14710,7 @@ describe("text formats in a rebuild", () => {
     })
 
     const rebuilt = await rebuildTextVault(fileIndex, vaultDir)
+    const rereadPass = rebuilt.rereadKeptFiles()
     const firstReadPath = await firstDeepRead.promise
     const [laterFileName = ""] = fileNames.filter(
       (fileName) => join(vaultDir, fileName) !== firstReadPath,
@@ -14774,18 +14722,19 @@ describe("text formats in a rebuild", () => {
       logger,
     )
     releaseFirstDeepRead.resolve(undefined)
-    await rebuilt.deepPartPass
+    await rereadPass
 
     expect(deepReadPaths).toEqual([firstReadPath])
     expect(await hybridSearchPaths(fileIndex, "freshtopaz")).toEqual([laterFileName])
-    expect(infoSpy).toHaveBeenCalledWith("deep part pass complete", {
-      scheduledFiles: 2,
-      filledFiles: 1,
+    expect(infoSpy).toHaveBeenCalledWith("vault re-read pass complete", {
+      files: 2,
+      leftToWatcher: 1,
+      failed: 0,
       durationMs: expect.any(Number),
     })
   })
 
-  it("keeps a file's search row and logs a warning when the deep-part pass cannot read it", async () => {
+  it("keeps a file's search row and logs a warning when the rest of it cannot be read", async () => {
     const vaultDir = await mkdtemp(join(tmpdir(), "text-formats-"))
     onTestFinished(() => rm(vaultDir, { recursive: true }))
     await writeLargeLog(vaultDir, "middletopaz")
@@ -14805,17 +14754,17 @@ describe("text formats in a rebuild", () => {
     })
 
     const rebuilt = await rebuildTextVault(fileIndex, vaultDir)
-    await rebuilt.deepPartPass
+    await rebuilt.rereadKeptFiles()
 
     expect(await hybridSearchPaths(fileIndex, "openingtopaz")).toEqual(["prefixread.log"])
     expect(await hybridSearchPaths(fileIndex, "middletopaz")).toEqual([])
-    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("deep part pass could not read a file", {
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped unreadable file", {
       path: "prefixread.log",
       error: "[Error]: controlled read failure",
     })
   })
 
-  it("keeps a file's search row and logs a warning when the deep-part pass cannot write its parts", async () => {
+  it("keeps a file's search row and logs a warning when its deep parts cannot be written", async () => {
     const vaultDir = await mkdtemp(join(tmpdir(), "text-formats-"))
     onTestFinished(() => rm(vaultDir, { recursive: true }))
     await writeLargeLog(vaultDir, "middletopaz")
@@ -14830,56 +14779,14 @@ describe("text formats in a rebuild", () => {
 
     const rebuilt = await rebuildTextVault(fileIndex, vaultDir)
     partInsert.arm()
-    await rebuilt.deepPartPass
+    await rebuilt.rereadKeptFiles()
 
     expect(await hybridSearchPaths(fileIndex, "openingtopaz")).toEqual(["prefixread.log"])
     expect(await hybridSearchPaths(fileIndex, "middletopaz")).toEqual([])
-    expect(warnSpy).toHaveBeenCalledExactlyOnceWith(
-      "deep part pass could not write a file's parts",
-      {
-        path: "prefixread.log",
-        error: `[Error]: ${partInsert.message}`,
-      },
-    )
-  })
-
-  it("writes a file's deep parts only after a running tool call returns", async () => {
-    const vaultDir = await mkdtemp(join(tmpdir(), "text-formats-"))
-    onTestFinished(() => rm(vaultDir, { recursive: true }))
-    await writeLargeLog(vaultDir, "middletopaz")
-    const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
-      fileToolsEnabled: true,
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("vault re-read pass could not index a file", {
+      path: "prefixread.log",
+      error: `[Error]: ${partInsert.message}`,
     })
-    const actualFs =
-      await vi.importActual<typeof import("../../../utils/fs.js")>("../../../utils/fs.js")
-    const deepPartRead = Promise.withResolvers<undefined>()
-    const prefixReadSpy = vi.mocked(readFileTextPrefix).mockImplementation(async (params) => {
-      const textPrefix = await actualFs.readFileTextPrefix(params)
-
-      if (params.maxBytes === 4_194_304) deepPartRead.resolve(undefined)
-      return textPrefix
-    })
-    onTestFinished(() => {
-      prefixReadSpy.mockRestore()
-    })
-    const call = Promise.withResolvers<undefined>()
-    const trackedCall = fileIndex.trackForegroundWork(() => call.promise)
-    onTestFinished(async () => {
-      call.resolve(undefined)
-      await trackedCall
-    })
-
-    const rebuilt = await rebuildTextVault(fileIndex, vaultDir)
-    await deepPartRead.promise
-    await letQueuedWorkRun()
-
-    expect(await hybridSearchPaths(fileIndex, "middletopaz")).toEqual([])
-
-    call.resolve(undefined)
-    await trackedCall
-    await rebuilt.deepPartPass
-
-    expect(await hybridSearchPaths(fileIndex, "middletopaz")).toEqual(["prefixread.log"])
   })
 
   it("drops the deep parts of a file deleted from the vault when the index is rebuilt", async () => {
@@ -14901,12 +14808,12 @@ describe("text formats in a rebuild", () => {
         .map((deepPart) => deepPart.path)
     }
     const firstRebuild = await rebuildTextVault(fileIndex, vaultDir)
-    await firstRebuild.deepPartPass
+    await firstRebuild.rereadKeptFiles()
     expect(deepPartPaths()).toEqual(["prefixread.log"])
 
     await rm(logPath)
     const secondRebuild = await rebuildTextVault(fileIndex, vaultDir)
-    await secondRebuild.deepPartPass
+    await secondRebuild.rereadKeptFiles()
 
     expect(deepPartPaths()).toEqual([])
   })
@@ -15177,10 +15084,7 @@ describe("committed embedding source versions", () => {
     // Embedding jobs take turns, so these two wait behind the rebuild's held
     // job and finish after the release below
     const watcherJobs = Promise.all([
-      fixture.searchIndex.embedNote(
-        { notePath: "b.md", rawContent: "New current note.", sourceVersion: noteVersion },
-        logger,
-      ),
+      fixture.searchIndex.embedNote({ notePath: "b.md", sourceVersion: noteVersion }, logger),
       fixture.searchIndex.embedFileContent(
         { filePath: "queued.txt", sourceVersion: fileVersion },
         logger,
@@ -15472,11 +15376,11 @@ describe("embedding job queue", () => {
     })
 
     const firstJob = fixture.searchIndex.embedNote(
-      { notePath: "first.md", rawContent: "First quartz note.", sourceVersion: firstVersion },
+      { notePath: "first.md", sourceVersion: firstVersion },
       logger,
     )
     const secondJob = fixture.searchIndex.embedNote(
-      { notePath: "second.md", rawContent: "Second cobalt note.", sourceVersion: secondVersion },
+      { notePath: "second.md", sourceVersion: secondVersion },
       logger,
     )
     await letQueuedWorkRun()
@@ -15515,7 +15419,7 @@ describe("embedding job queue", () => {
       rawContent: "Watched cobalt note.",
     })
     const watchedJob = fixture.searchIndex.embedNote(
-      { notePath: "watched.md", rawContent: "Watched cobalt note.", sourceVersion: watchedVersion },
+      { notePath: "watched.md", sourceVersion: watchedVersion },
       logger,
     )
     await letQueuedWorkRun()
@@ -15549,7 +15453,7 @@ describe("embedding job queue", () => {
     )
 
     const noteJob = fixture.searchIndex.embedNote(
-      { notePath: "held.md", rawContent: "Held quartz note.", sourceVersion: noteVersion },
+      { notePath: "held.md", sourceVersion: noteVersion },
       logger,
     )
     const fileJob = fixture.searchIndex.embedFileContent(
@@ -15584,11 +15488,11 @@ describe("embedding job queue", () => {
     })
 
     const failedJob = fixture.searchIndex.embedNote(
-      { notePath: "failed.md", rawContent: "Failed quartz note.", sourceVersion: failedVersion },
+      { notePath: "failed.md", sourceVersion: failedVersion },
       logger,
     )
     const nextJob = fixture.searchIndex.embedNote(
-      { notePath: "next.md", rawContent: "Next cobalt note.", sourceVersion: nextVersion },
+      { notePath: "next.md", sourceVersion: nextVersion },
       logger,
     )
     await expect(failedJob).rejects.toThrow(new Error("model crashed"))
@@ -15660,7 +15564,7 @@ describe("embedding a source stored past the chunk count cap", () => {
     })
     expect(fixture.chunks()).toHaveLength(20_000)
 
-    await fixture.searchIndex.embedNote({ notePath: "big.md", rawContent, sourceVersion }, logger)
+    await fixture.searchIndex.embedNote({ notePath: "big.md", sourceVersion }, logger)
 
     // Only index 16,384 changed, from a section to the table of contents
     expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(1)
@@ -16323,7 +16227,6 @@ describe("TOC source-path forwarding at the embed call sites", () => {
       {
         sourceVersion: originalSourceVersion,
         notePath: "Folder Alpha/Sub/TASKS.md",
-        rawContent: noteContent,
       },
       logger,
     )
@@ -16829,9 +16732,9 @@ describe("body tags", () => {
 
     expect(closedParser.parse).toHaveBeenCalledTimes(1)
     expect(pathsTaggedIn(rebuildIndex, "a")).toEqual([])
-    // The rebuild's own line, the stop line and the PDF and deep-part passes' summaries, so no
-    // body-tag "complete" line.
-    expect(rebuildLogger.info).toHaveBeenCalledTimes(4)
+    // The start's own line, the stop line and the PDF pass's summary, so no body-tag "complete"
+    // line.
+    expect(rebuildLogger.info).toHaveBeenCalledTimes(3)
     expect(rebuildLogger.info).toHaveBeenCalledWith("updated index", {
       notesRead: 2,
       filesRead: 2,

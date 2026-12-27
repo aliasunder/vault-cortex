@@ -511,7 +511,7 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content and gives every ot
 | Scripts (`.py`/`.sh`/`.ps1`) | The file's source; a script over 16 MiB, or one that is not UTF-8 text, is found by file name only                                                                                                                       | No       |
 | Images and other extensions  | None: a name-only row                                                                                                                                                                                                    | No       |
 
-- **Deep parts** (`file_content_deep_fts`, `search/search-row-text.ts`) are at most 100 KiB each and have their own FTS table, because BM25 takes its statistics from the whole table and parts beside the search rows would change the rank of every search-row match. They are searched only when no file's search row matches, and a part matches only when every query term falls within 30 words of the others. A file's parts are written with its search row. Two kinds come later: a PDF's later pages, and at startup the large files in the other text formats ([Indexing](#indexing) items 5 and 6). The reranker scores a deep-only file on its title and a 64-word snippet of its best part.
+- **Deep parts** (`file_content_deep_fts`, `search/search-row-text.ts`) are at most 100 KiB each and have their own FTS table, because BM25 takes its statistics from the whole table and parts beside the search rows would change the rank of every search-row match. They are searched only when no file's search row matches, and a part matches only when every query term falls within 30 words of the others. A file's parts are written with its search row. Two kinds come later: a PDF's later pages, and at startup the large files in the other text formats (the background passes under [Indexing](#indexing)). The reranker scores a deep-only file on its title and a 64-word snippet of its best part.
 - **HTML extraction** (`obsidian-markdown/html.ts`) runs htmlparser2's tokenizer without an element stack, so unclosed tags cost no more than closed ones, and a hidden element ends only at a closing tag with its own name, so a stray closing tag never shows hidden text. Extraction stops at 4 MiB of visible text, runs on the main thread, and the 16 MiB page limit keeps its measured worst case under 2 seconds.
 - **SVG extraction** (`extractSvgText`, the same module) reads an SVG file as SVG rather than HTML, so a self-closing element closes and CDATA is text. It keeps the file's titles and descriptions, the names its author gave the image, which HTML extraction drops inside an inline `<svg>`. `readFileSearchText` (`search/search-row-text.ts`) extracts an SVG's text as it reads the file, so a start holds only the text.
 - **HTML pages and scripts are read as bytes** and indexed only when `utils/decode-text-buffer.ts` accepts them, the test `vault_read_file` applies, so search never holds text a read refuses as binary or as not UTF-8. That test needs the whole file, so indexing reads a page or script whole and skips one over 16 MiB, which bounds one read's memory. Search finds such a file by name, even when `vault_read_file` would refuse it.
@@ -731,14 +731,12 @@ Before the server listens:
 
 In the background:
 
-1. **The files read above** are embedded, their body tags are parsed in the body-tag worker thread (see **Body tags column**), and each text file larger than its search row gets its [deep parts](#files). Until a note's vectors exist, search finds it by keyword only.
-2. **Re-read pass (after the server listens)** — read every other file again and rewrite its rows, then parse its body tags and embed what changed. So a release that reads notes in a new way reaches the whole vault on its first start, with no version for a contributor to raise.
+1. **The files read above** are embedded, and their body tags are parsed in the body-tag worker thread (see **Body tags column**). Until a note's vectors exist, search finds it by keyword only.
+2. **Re-read pass (after the server listens)** — read the rest of each new or changed text file larger than its search row into [deep parts](#files). Then read every other file again and rewrite its rows, parse its body tags and embed what changed. So a release that reads notes in a new way reaches the whole vault on its first start, with no version for a contributor to raise.
    - Until the pass reaches a file, its tags, tasks, properties and links are the ones the previous release stored. The `vault re-read pass complete` log line marks the end for all of them but body tags, which the last `body-tag pass complete` line follows.
    - A file that changed since the comparison is left to the watcher, and a write or a removal that lands while the pass reads a file wins.
    - An edit that kept both the size and the modified time is found here, not in the comparison.
 3. **PDF pass (after the server listens)** — read the PDFs in the PDF child (see [Files](#files)), new and changed ones first, while search answers; publish each first read when the file is still the version that was read, then embed the published PDFs while their later pages are read into [deep parts](#files). An unchanged PDF is found by its stored text meanwhile, and keeps it when the new read fails, unless the server may no longer read the file.
-
-**Changing what a stored column holds:** for the first minutes after an upgrade, the new release reads rows an earlier one wrote. A release that drops a table filled from the vault, or changes what a column holds, calls `markEveryFileUnread` (`search/vault-comparison.ts`), so its first start reads every file before the server listens.
 
 **Startup order:** `watchVaultAndUpdateIndex` (`search/file-watcher.ts`) starts the file watcher before `updateFromVault` reads the vault, so a change that lands meanwhile is neither missed nor replaced by an older read:
 
@@ -800,9 +798,8 @@ flowchart TD
     CMP --> |new or changed| RD[Read in groups\nFTS5 + metadata + links]
     RD --> P3[Embed Notes and Files\nchunk → hash → embed → store]
     RD --> BTP[Body-Tag Pass\nparse in worker → write changed tags]
-    RD --> DPP[Deep-Part Pass\nread other text formats to 4 MiB\none at a time → deep parts]
     CMP --> PG[After HTTP Listen]
-    PG --> RRP[Re-read Pass\nevery unchanged file, one at a time]
+    PG --> RRP[Re-read Pass\nrest of large text files, then\nevery unchanged file, one at a time]
     RRP --> P3
     RRP --> BTP
     PG --> PX[Shared PDF Text Child\nsequential bounded extraction]

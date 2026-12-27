@@ -170,10 +170,11 @@ export const readStoredFiles = (
 export const compareVaultWithIndex = (params: {
   vaultFiles: readonly VaultFile[]
   stored: StoredFiles
-  hasSearchRow: (relativePath: string) => boolean
+  /** While file tools are on, every non-markdown file has a search row, which holds its time. */
+  fileToolsEnabled: boolean
   needsReading: (relativePath: string) => boolean
 }): VaultComparison => {
-  const { vaultFiles, stored, hasSearchRow, needsReading } = params
+  const { vaultFiles, stored, fileToolsEnabled, needsReading } = params
 
   const matchesStoredNote = (file: VaultFile): boolean => {
     const storedNote = stored.notes.get(file.relativePath)
@@ -182,7 +183,7 @@ export const compareVaultWithIndex = (params: {
 
   const matchesStoredAsset = (file: VaultFile): boolean => {
     if (stored.assetSizes.get(file.relativePath) !== file.sizeBytes) return false
-    if (!hasSearchRow(file.relativePath)) return true
+    if (!fileToolsEnabled) return true
 
     // file_content stores the time rounded to a whole millisecond; notes stores it unrounded
     const storedContent = stored.fileContent.get(file.relativePath)

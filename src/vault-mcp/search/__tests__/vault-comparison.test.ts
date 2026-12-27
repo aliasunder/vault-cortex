@@ -19,7 +19,7 @@ const compare = (
     Partial<Parameters<typeof compareVaultWithIndex>[0]>,
 ) => {
   const { keptFiles, filesToRead, addedPaths, removedPaths } = compareVaultWithIndex({
-    hasSearchRow: () => true,
+    fileToolsEnabled: true,
     needsReading: () => false,
     ...params,
   })
@@ -107,7 +107,7 @@ describe("compareVaultWithIndex", () => {
     const stored = { ...NOTHING_STORED, assetSizes: new Map([["photo.png", 10]]) }
 
     expect(compare({ vaultFiles, stored }).read).toEqual(["photo.png"])
-    expect(compare({ vaultFiles, stored, hasSearchRow: () => false }).kept).toEqual(["photo.png"])
+    expect(compare({ vaultFiles, stored, fileToolsEnabled: false }).kept).toEqual(["photo.png"])
   })
 
   it("counts a file with only a search row as added, since links resolve without it", () => {

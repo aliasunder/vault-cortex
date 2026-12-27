@@ -427,7 +427,7 @@ export const startServer = async (): Promise<void> => {
       // this call, so it never delays listening.
       pdfExtractor.startIndexing()
       // Reads the files that did not change since the last start, so what this release makes of
-      // them replaces what an earlier one stored. It never rejects.
+      // them replaces what an earlier one stored. A failure is already logged.
       void rereadKeptFiles()
     })
     listeningServer.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS

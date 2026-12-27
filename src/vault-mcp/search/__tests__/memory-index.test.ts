@@ -197,7 +197,7 @@ describe("memory entry indexing", () => {
       logger,
     )
     await index.embedNote(
-      { sourceVersion: sourceVersion, notePath: "About Me/Opinions.md", rawContent: OPINIONS_V1 },
+      { sourceVersion: sourceVersion, notePath: "About Me/Opinions.md" },
       logger,
     )
     expect(embedder.embedPassages).toHaveBeenCalledExactlyOnceWith([
@@ -223,7 +223,6 @@ describe("memory entry indexing", () => {
       {
         sourceVersion: originalSourceVersion,
         notePath: "About Me/Opinions.md",
-        rawContent: OPINIONS_V1,
       },
       logger,
     )
@@ -247,7 +246,6 @@ describe("memory entry indexing", () => {
       {
         sourceVersion: updatedSourceVersion,
         notePath: "About Me/Opinions.md",
-        rawContent: withTopAppend,
       },
       logger,
     )
@@ -276,7 +274,6 @@ describe("memory entry indexing", () => {
       {
         sourceVersion: originalSourceVersion,
         notePath: "About Me/Opinions.md",
-        rawContent: OPINIONS_V1,
       },
       logger,
     )
@@ -298,7 +295,6 @@ describe("memory entry indexing", () => {
       {
         sourceVersion: updatedSourceVersion,
         notePath: "About Me/Opinions.md",
-        rawContent: withEdit,
       },
       logger,
     )
@@ -329,7 +325,7 @@ describe("memory entry indexing", () => {
       logger,
     )
     await index.embedNote(
-      { sourceVersion: sourceVersion, notePath: "About Me/Routines.md", rawContent: OPINIONS_V1 },
+      { sourceVersion: sourceVersion, notePath: "About Me/Routines.md" },
       logger,
     )
     // The prune target was present before (the trigger state is real).
@@ -362,7 +358,7 @@ describe("memory entry indexing", () => {
       logger,
     )
     await index.embedNote(
-      { sourceVersion: sourceVersion, notePath: "About Me/Opinions.md", rawContent: OPINIONS_V1 },
+      { sourceVersion: sourceVersion, notePath: "About Me/Opinions.md" },
       logger,
     )
     expect(selectEntryRows(inspect)).toHaveLength(3)
@@ -392,7 +388,6 @@ describe("memory entry indexing", () => {
       {
         sourceVersion: originalSourceVersion,
         notePath: "About Me/Opinions.md",
-        rawContent: OPINIONS_V1,
       },
       logger,
     )
@@ -412,7 +407,6 @@ describe("memory entry indexing", () => {
       {
         sourceVersion: updatedSourceVersion,
         notePath: "About Me/Beliefs.md",
-        rawContent: OPINIONS_V1,
       },
       logger,
     )
@@ -497,7 +491,7 @@ describe("memory embedding source versions", () => {
       logger,
     )
     const staleJob = index.embedNote(
-      { notePath: "About Me/Opinions.md", rawContent: content, sourceVersion: originalVersion },
+      { notePath: "About Me/Opinions.md", sourceVersion: originalVersion },
       logger,
     )
     await secondBatchStarted.promise
@@ -536,7 +530,6 @@ describe("memory embedding source versions", () => {
     await index.embedNote(
       {
         notePath: "About Me/Opinions.md",
-        rawContent: replacementContent,
         sourceVersion: replacementVersion,
       },
       logger,
@@ -588,7 +581,7 @@ describe("memory embedding source versions", () => {
         .map((row) => row.id)
       expect(originalIds).toHaveLength(17)
       const staleJob = index.embedNote(
-        { notePath: "About Me/Opinions.md", rawContent: content, sourceVersion: originalVersion },
+        { notePath: "About Me/Opinions.md", sourceVersion: originalVersion },
         logger,
       )
       await firstBatchStarted.promise
@@ -632,7 +625,6 @@ describe("memory embedding source versions", () => {
       await index.embedNote(
         {
           notePath: "About Me/Opinions.md",
-          rawContent: replacementContent,
           sourceVersion: replacementVersion,
         },
         logger,

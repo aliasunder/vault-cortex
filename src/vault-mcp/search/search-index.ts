@@ -29,7 +29,6 @@ import { caseFoldPath } from "../../utils/case-fold-path.js"
 import { groupBySize } from "../../utils/group-by-size.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { describeError, describeErrorForLog } from "../../utils/describe-error.js"
-import { readFileTextPrefix } from "../../utils/fs.js"
 import { getUtf8BytePrefix } from "../../utils/get-utf8-byte-prefix.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
 import { createActivityTracker } from "../../utils/activity-tracker.js"
@@ -39,12 +38,10 @@ import {
   buildChunkTitleLine,
   buildFtsMetadataText,
   buildFtsNameText,
+  parseRecord,
   parseStringArray,
 } from "./search-helpers.js"
-import {
-  parseNoteSkippingUnreadableBlock,
-  splitPropertiesBlock,
-} from "../obsidian-markdown/frontmatter.js"
+import { parseNoteSkippingUnreadableBlock } from "../obsidian-markdown/frontmatter.js"
 import {
   bodyTagsFromParseResult,
   type BodyTagParser,
@@ -407,14 +404,10 @@ export type UpdateResult = {
    *  The extractor holds the extractions until `pdfExtractor.startIndexing()`, which server.ts
    *  calls once it listens. */
   pdfPass: Promise<void>
-  /** Resolves once each of those text files that is larger than its search row has its deep parts.
-   *  The pass reads and writes one file at a time and rejects only on a fault in the pass itself: a file it
-   *  cannot read or write is logged and keeps its search row only. */
-  deepPartPass: Promise<void>
-  /** Reads every file the start kept again, then embeds what changed, and logs "embedding pass
-   *  complete" once the files behind `embedding` are done too. Call it on every start, once the
-   *  server listens: until it reaches a file, search answers from what an earlier start or an
-   *  earlier release made of it. Never rejects. */
+  /** Reads the rest of each large text file whose search row the start wrote, then every file the
+   *  start kept, embeds what changed, and logs "embedding pass complete" once the files behind
+   *  `embedding` are done too. Call it on every start, once the server listens: until it reaches a
+   *  kept file, search answers from what an earlier start or an earlier release made of it. */
   rereadKeptFiles: () => Promise<void>
 }
 
@@ -746,25 +739,6 @@ type FileReading =
 
 const isAccessDenied = (error: unknown): boolean => {
   return isErrnoException(error, "EACCES") || isErrnoException(error, "EPERM")
-}
-
-/** Reads a text file to MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES for the deep-part pass. A failed
- *  read is logged and returns null. */
-const readDeepPartFileText = async (file: VaultFile, logger: Logger): Promise<string | null> => {
-  try {
-    // readFileSearchText reads a text file the same way, so a watcher write and this pass give a
-    // file the same parts
-    return await readFileTextPrefix({
-      path: file.absolutePath,
-      maxBytes: MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
-    })
-  } catch (error) {
-    logger.warn("deep part pass could not read a file", {
-      path: file.relativePath,
-      ...describeErrorForLog(error),
-    })
-    return null
-  }
 }
 
 // ── Search reads ────────────────────────────────────────────────
@@ -1225,6 +1199,12 @@ export const createSearchIndex = (
   const selectNotePathStmt = db.prepare<[string], { path: string }>(
     `SELECT path FROM notes WHERE path = ?`,
   )
+  /** What the passes after a note's write need of its text: the title, the parsed properties and the
+   *  text below the properties block. */
+  const selectNoteTextStmt = db.prepare<
+    [string],
+    { title: string; properties: string; content: string }
+  >(`SELECT title, properties, content FROM notes WHERE path = ?`)
   const updateBodyTagsStmt = db.prepare(`UPDATE notes SET body_tags = ? WHERE path = ?`)
   const selectBodyTagsStmt = db.prepare<[string], { body_tags: string }>(
     `SELECT body_tags FROM notes WHERE path = ?`,
@@ -2143,28 +2123,6 @@ export const createSearchIndex = (
     const extractedTasks = tasks.extractTasks(rawContent, statusRegistry)
     const memoryFile = memoryFileNameFromPath(filePath)
 
-    /** Replaces the note's links. While a start writes files, a failure leaves the note without links
-     *  and is logged, so its text is still searchable; at any other time it undoes the whole write,
-     *  and the note's earlier rows stay. The inner transaction is a savepoint, which drops the links
-     *  inserted before the failure. */
-    const replaceNoteLinks = (): void => {
-      deleteLinksStmt.run(note.path)
-      try {
-        db.transaction(() => {
-          insertTypedLinks({
-            source: note.path,
-            linkTexts: links.extractAll(noteBody, frontmatter),
-          })
-        })()
-      } catch (error) {
-        if (!startupLinkPaths) throw error
-        logger.warn("indexed a note without its links, which could not be stored", {
-          path: note.path,
-          error: describeError(error),
-        })
-      }
-    }
-
     // All index writes commit or roll back together — a mid-sequence throw
     // must not leave notes/FTS/tasks mutually inconsistent. The wrap is
     // immediate because it reads whether the note is new before its first write.
@@ -2247,7 +2205,11 @@ export const createSearchIndex = (
         upsertMemoryEntries({ memoryFile, noteBody }, logger)
       }
 
-      replaceNoteLinks()
+      deleteLinksStmt.run(note.path)
+      insertTypedLinks({
+        source: note.path,
+        linkTexts: links.extractAll(noteBody, frontmatter),
+      })
 
       // An edit leaves the set of paths, and so every other link's answer,
       // unchanged; a new path can claim the links that name it. While a start
@@ -2362,17 +2324,17 @@ export const createSearchIndex = (
   })
 
   /** Embeds a note's chunks.
-   *  - `rawContent` is the content upsertNote indexed under `sourceVersion`, so upsertNote
-   *    has already warned about an unreadable properties block in it.
+   *  - It reads the text from the note's row, which holds what upsertNote indexed while
+   *    `sourceVersion` is current.
    *  - The return counts changed chunks committed before completion or obsolescence.
    *    Zero covers disabled, cached and obsolete calls.
    *  - It runs in its turn through runEmbeddingJob (embedAndStoreChunks). */
   const embedAndStoreChunksNow = async (
-    params: { notePath: string; rawContent: string; sourceVersion: symbol },
+    params: { notePath: string; sourceVersion: symbol },
     logger: Logger,
     // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
   ): Promise<number> => {
-    const { notePath, rawContent, sourceVersion } = params
+    const { notePath, sourceVersion } = params
 
     if (
       !embedder ||
@@ -2389,11 +2351,12 @@ export const createSearchIndex = (
 
     if (!isCurrentSourceVersion({ sourcePath: notePath, sourceVersion }, logger)) return 0
 
-    // Re-parsing is pure, so this reads what upsertNote read; the unreadable-block
-    // error is ignored because upsertNote already logged it
-    const { data: frontmatter, content: noteBody } = parseNoteSkippingUnreadableBlock(rawContent)
+    const noteRow = selectNoteTextStmt.get(notePath)
+
+    if (!noteRow) return 0
+    const frontmatter = parseRecord(noteRow.properties)
     const chunkTitleLine = buildChunkTitleLine({
-      title: resolveNoteTitle({ frontmatter, notePath }),
+      title: noteRow.title,
       aliases: parseFrontmatterAliases(frontmatter),
     })
 
@@ -2408,7 +2371,7 @@ export const createSearchIndex = (
       : null
     const chunks = chunkContent({
       noteTitle: chunkTitleLine,
-      bodyContent: noteBody,
+      bodyContent: noteRow.content,
       metadataPrefix,
       sourcePath: notePath,
     })
@@ -2509,7 +2472,7 @@ export const createSearchIndex = (
 
   /** embedAndStoreChunksNow in its turn among the embedding jobs. */
   const embedAndStoreChunks = (
-    params: { notePath: string; rawContent: string; sourceVersion: symbol },
+    params: { notePath: string; sourceVersion: symbol },
     logger: Logger,
   ): Promise<number> => {
     return runEmbeddingJob(() => embedAndStoreChunksNow(params, logger))
@@ -2599,7 +2562,7 @@ export const createSearchIndex = (
    *  No-op when the embedding pipeline is disabled (no embedder provided).
    *  Safe to call unconditionally. */
   const embedNote = async (
-    params: { notePath: string; rawContent: string; sourceVersion: symbol },
+    params: { notePath: string; sourceVersion: symbol },
     logger: Logger,
   ): Promise<void> => {
     const { notePath, sourceVersion } = params
@@ -2821,28 +2784,11 @@ export const createSearchIndex = (
     )
   }
 
-  /** Writes a file's deep parts from its text, in one transaction.
-   *  - Throws when the file has no search row, which means the index is inconsistent:
-   *    fillDeepParts checks the row's source version first, and every removal of a search row
-   *    also removes its version. */
-  const writeDeepParts = (params: { filePath: string; indexedText: string }): void => {
-    db.transaction(() => {
-      const searchRow = fileContentStatements?.selectRowid.get(params.filePath)
-
-      if (!searchRow) throw new Error("the file has no search row to attach deep parts to")
-
-      replaceDeepParts({
-        fileRowid: searchRow.rowid,
-        filePath: params.filePath,
-        indexedText: params.indexedText,
-      })
-    })()
-  }
-
   /** Appends text to a file's deep parts, after the parts already stored, in one transaction. The
    *  search row, its version and its vectors stay as they are.
    *  - Throws when the file has no search row, which means the index is inconsistent: the caller
-   *    checks the row's source version first, as fillDeepParts does. */
+   *    checks the row's source version first, and every removal of a search row also removes its
+   *    version. */
   const appendDeepParts = (params: { filePath: string; text: string }): void => {
     db.transaction(() => {
       const searchRow = fileContentStatements?.selectRowid.get(params.filePath)
@@ -2869,53 +2815,6 @@ export const createSearchIndex = (
     isScheduledVersionCurrent,
     appendDeepText: ({ path, text }) => appendDeepParts({ filePath: path, text }),
   })
-
-  /** Fills the deep parts of each large text file a start read, after the start's write, reading and
-   *  writing one file at a time. The start then holds only search rows and does not wait for the
-   *  parts.
-   *  - A file whose search row a later write replaced is skipped, because that write filled its
-   *    parts itself.
-   *  - Each write waits while a tool call or prompt runs, as background embedding does.
-   *  - A file it cannot read or write keeps its search row only, and the failure is logged. */
-  const fillDeepParts = async (
-    largeTextFileVersions: ReadonlyMap<VaultFile, symbol>,
-    logger: Logger,
-  ): Promise<void> => {
-    const passStart = performance.now()
-    // Counts the files whose parts were written, for the summary line
-    let filledFiles = 0
-
-    for (const [file, scheduledVersion] of largeTextFileVersions) {
-      const scheduledSearchRow = { sourcePath: file.relativePath, scheduledVersion }
-
-      if (!isScheduledVersionCurrent(scheduledSearchRow)) continue
-
-      const fileText = await readDeepPartFileText(file, logger)
-
-      if (fileText === null) continue
-
-      await waitForForegroundWork()
-
-      // No await separates this check from the write, so a newer watcher write keeps its parts
-      if (!isScheduledVersionCurrent(scheduledSearchRow)) continue
-
-      try {
-        writeDeepParts({ filePath: file.relativePath, indexedText: fileText })
-        filledFiles++
-      } catch (error) {
-        logger.warn("deep part pass could not write a file's parts", {
-          path: file.relativePath,
-          ...describeErrorForLog(error),
-        })
-      }
-    }
-
-    logger.info("deep part pass complete", {
-      scheduledFiles: largeTextFileVersions.size,
-      filledFiles,
-      durationMs: Math.round(performance.now() - passStart),
-    })
-  }
 
   /** Publishes each PDF's first read in turn, then embeds the published PDFs while the later pages
    *  of the long ones are read. The first extraction waits inside the extractor until the server has
@@ -3204,78 +3103,34 @@ export const createSearchIndex = (
     removeFileContent({ filePath: path }, logger)
   }
 
-  /** Removes what is stored for each given path. A path whose removal fails keeps its rows and is
-   *  logged, so it never keeps the server from starting; the next start tries again. */
-  const removeEachPath = (
-    params: { paths: readonly string[]; remove: (path: string) => void },
-    logger: Logger,
-  ): void => {
-    const removeOnePath = db.transaction(params.remove)
-
-    for (const path of params.paths) {
-      try {
-        removeOnePath(path)
-      } catch (error) {
-        logger.warn("could not remove what the index holds for a file that is gone", {
-          path,
-          error: describeError(error),
-        })
-      }
-    }
+  /** The vault paths that only links or chunks still name, such as those of a note deleted while
+   *  embeddings were off, after its row went. */
+  const listLeftoverPaths = (vaultPaths: ReadonlySet<string>): string[] => {
+    const storedSources = [
+      ...selectLinkSourcesStmt.all().map((link) => link.source),
+      ...(selectAllNoteChunkPathsStmt?.all() ?? []).map((chunk) => chunk.note_path),
+      ...(selectAllFileChunkPathsStmt?.all() ?? []).map((chunk) => chunk.file_path),
+    ]
+    return storedSources.filter((path) => !vaultPaths.has(path))
   }
 
-  /** Removes the links, chunks, vectors and memory entries whose source is neither in the vault nor
-   *  among `removedPaths`. removeStoredPath handles those with the source's own row, and a failure
-   *  there keeps all of them, so this finds only what outlived its row, such as the chunks of a
-   *  note deleted while embeddings were off. */
-  const removeRowsWithoutSource = (
-    params: { vaultPaths: ReadonlySet<string>; removedPaths: readonly string[] },
-    logger: Logger,
-  ): void => {
-    const { vaultPaths } = params
-    const pathsToLeave = new Set([...vaultPaths, ...params.removedPaths])
-    const isOrphan = (path: string): boolean => !pathsToLeave.has(path)
-    const linkSources = selectLinkSourcesStmt.all().map((link) => link.source)
-    const chunkNotes = (selectAllNoteChunkPathsStmt?.all() ?? []).map((chunk) => chunk.note_path)
-    const chunkFiles = (selectAllFileChunkPathsStmt?.all() ?? []).map((chunk) => chunk.file_path)
-
-    removeEachPath(
-      { paths: linkSources.filter(isOrphan), remove: (path) => deleteLinksStmt.run(path) },
-      logger,
-    )
-    removeEachPath(
-      { paths: chunkNotes.filter(isOrphan), remove: removeNoteChunksAndVectors },
-      logger,
-    )
-    removeEachPath(
-      { paths: chunkFiles.filter(isOrphan), remove: removeFileChunksAndVectors },
-      logger,
-    )
-
-    // Built from the vault's listing, so a memory file that fails to index, or to read for any
-    // reason but denied access, keeps its entries: they are stored apart from its note row and would
-    // have to be embedded again
+  /** The memory files with stored entries that the vault no longer holds in the memory folder. The
+   *  vault's listing decides, so a memory file that fails to index, or to read for any reason but
+   *  denied access, keeps its entries: they are stored apart from its note row and would have to be
+   *  embedded again. */
+  const listGoneMemoryFiles = (vaultPaths: ReadonlySet<string>): string[] => {
     const memoryFilesInVault = new Set([...vaultPaths].map(memoryFileNameFromPath))
-    const orphanMemoryFiles = (selectDistinctMemoryFilesStmt?.all() ?? [])
+    return (selectDistinctMemoryFilesStmt?.all() ?? [])
       .map((memoryFile) => memoryFile.file)
       .filter((fileName) => !memoryFilesInVault.has(fileName))
-    removeEachPath({ paths: orphanMemoryFiles, remove: removeMemoryEntriesForFile }, logger)
   }
 
   /** A note this process wrote to the index, for the passes that follow the write. */
   type IndexedNote = { file: VaultFile; sourceVersion: symbol }
 
-  /** Notes for a background pass, which takes each note's text when its turn comes. `readContent`
-   *  returns null for a note to leave out. */
-  type NotesForPass<PassNote extends IndexedNote> = {
-    notes: readonly PassNote[]
-    readContent: (note: PassNote) => Promise<string | null>
-  }
-
   /** What a start wrote before the server listens, for its background passes. */
   type StartWrites = {
-    /** Each note's text is held until its passes end. */
-    notes: Array<IndexedNote & { content: string }>
+    notes: IndexedNote[]
     failedNotePaths: Set<string>
     /** The version of each file row that holds text. */
     textFileVersions: Map<VaultFile, symbol>
@@ -3382,7 +3237,7 @@ export const createSearchIndex = (
             {
               file,
               maxFileBytes: params.maxFileBytes,
-              // The deep-part pass reads the rest once this group is written, one file at a time
+              // The re-read pass reads the rest once the server listens
               maxTextFileBytes: MAX_SEARCH_ROW_TEXT_BYTES,
             },
             logger,
@@ -3394,10 +3249,9 @@ export const createSearchIndex = (
       db.transaction(() => {
         for (const { file, reading } of readings) {
           if (reading.status === "note") {
-            const { content } = reading
-            const sourceVersion = writeStartNote({ file, content }, logger)
+            const sourceVersion = writeStartNote({ file, content: reading.content }, logger)
 
-            if (sourceVersion) writes.notes.push({ file, content, sourceVersion })
+            if (sourceVersion) writes.notes.push({ file, sourceVersion })
             else writes.failedNotePaths.add(file.relativePath)
             continue
           }
@@ -3431,8 +3285,8 @@ export const createSearchIndex = (
 
   /** Embeds notes in turn, and the entries of those that are memory files. A note's failure is
    *  logged. */
-  const embedIndexedNotes = async <PassNote extends IndexedNote>(
-    params: NotesForPass<PassNote>,
+  const embedIndexedNotes = async (
+    notes: readonly IndexedNote[],
     logger: Logger,
   ): Promise<EmbeddingTotals> => {
     // Running totals accumulated across the sequential embedding loop
@@ -3440,18 +3294,13 @@ export const createSearchIndex = (
     let entriesEmbedded = 0
     let embedErrors = 0
 
-    for (const note of params.notes) {
-      const notePath = note.file.relativePath
-      const { sourceVersion } = note
+    for (const { file, sourceVersion } of notes) {
+      const notePath = file.relativePath
 
       if (!isCurrentSourceVersion({ sourcePath: notePath, sourceVersion }, logger)) continue
 
       try {
-        const rawContent = await params.readContent(note)
-
-        if (rawContent === null) continue
-
-        chunksEmbedded += await embedAndStoreChunks({ notePath, rawContent, sourceVersion }, logger)
+        chunksEmbedded += await embedAndStoreChunks({ notePath, sourceVersion }, logger)
         const memoryFile = memoryFileNameFromPath(notePath)
 
         // Checked again after the await above: a newer write to the note during the chunk
@@ -3473,7 +3322,7 @@ export const createSearchIndex = (
       // the wait can see it.
       await setImmediateAsync()
     }
-    return { notes: params.notes.length, chunksEmbedded, entriesEmbedded, embedErrors }
+    return { notes: notes.length, chunksEmbedded, entriesEmbedded, embedErrors }
   }
 
   /** Embeds the indexed text of each given file whose kind is embedded. A file's failure is logged. */
@@ -3516,36 +3365,30 @@ export const createSearchIndex = (
   /** Parses the body tags of notes whose rows are written and stores those that changed. It awaits
    *  each note's parse before queuing the next, and the parser takes queued notes in order, so a
    *  note the file watcher parses waits behind at most one note of this pass. */
-  const runBodyTagPass = async <PassNote extends IndexedNote>(
-    params: NotesForPass<PassNote> & { bodyTagParser: BodyTagParser },
+  const runBodyTagPass = async (
+    params: { notes: readonly IndexedNote[]; bodyTagParser: BodyTagParser },
     logger: Logger,
   ): Promise<void> => {
-    const { notes, readContent, bodyTagParser } = params
+    const { notes, bodyTagParser } = params
     const passStart = performance.now()
-    // Each note's parse outcome, "superseded" when a later write replaced the version it was queued
-    // with, or "unread" when its text could not be read
-    const noteResults: Array<BodyTagParseResult["outcome"] | "superseded" | "unread"> = []
+    // Each note's parse outcome, or "superseded" when a later write replaced the version it was
+    // queued with
+    const noteResults: Array<BodyTagParseResult["outcome"] | "superseded"> = []
     const updatedPaths: string[] = []
 
-    for (const note of notes) {
-      const { sourceVersion } = note
-      const notePath = note.file.relativePath
+    for (const { file, sourceVersion } of notes) {
+      const notePath = file.relativePath
       const scheduledNoteRow = { sourcePath: notePath, scheduledVersion: sourceVersion }
+      const noteRow = isScheduledVersionCurrent(scheduledNoteRow)
+        ? selectNoteTextStmt.get(notePath)
+        : undefined
 
-      if (!isScheduledVersionCurrent(scheduledNoteRow)) {
+      if (!noteRow) {
         noteResults.push("superseded")
         continue
       }
 
-      const content = await readContent(note)
-
-      if (content === null) {
-        noteResults.push("unread")
-        continue
-      }
-
-      const { body } = splitPropertiesBlock(content)
-      const parseResult = await bodyTagParser.parse({ notePath, body }, logger)
+      const parseResult = await bodyTagParser.parse({ notePath, body: noteRow.content }, logger)
 
       // The server's shutdown handler closes the parser, and the pass stops with it
       if (parseResult.outcome === "closed") {
@@ -3595,13 +3438,12 @@ export const createSearchIndex = (
       overLimit: countNoteResults("over-limit"),
       failed: countNoteResults("failed"),
       superseded: countNoteResults("superseded"),
-      ...(noteResults.includes("unread") ? { unread: countNoteResults("unread") } : {}),
       updated: updatedPaths.length,
       durationMs: Math.round(performance.now() - passStart),
     })
   }
 
-  /** What the re-read pass did with one kept file. */
+  /** What the re-read pass did with one file. */
   type RereadResult =
     | { status: "note-written"; sourceVersion: symbol }
     | { status: "text-written"; sourceVersion: symbol }
@@ -3612,24 +3454,24 @@ export const createSearchIndex = (
     // Already logged; the stored rows stay, unless the server may no longer read the file
     | { status: "failed" }
 
-  /** Reads one kept file again and rewrites its rows from what the current code makes of it.
+  /** Reads one stored file again and rewrites its rows from what the current code makes of it.
    *  - A file whose size or modified time is no longer the compared one is left to the watcher.
    *    Without the check, the pass could store newer text that a watcher read already under way then
    *    replaces with older text. A write that lands after the check sends an event of its own, and
    *    the watcher indexes the file again.
-   *  - `keptVersion` is the version the path had when the start kept it. No await separates its
-   *    last check from the write, so a later write or a removal always wins. */
-  const rereadKeptFile = async (
-    params: { file: VaultFile; keptVersion: symbol; maxFileBytes: number },
+   *  - `storedVersion` is the version the path had when the start ended. No await separates its last
+   *    check from the write, so a later write or a removal always wins. */
+  const rereadStoredFile = async (
+    params: { file: VaultFile; storedVersion: symbol; maxFileBytes: number },
     logger: Logger,
   ): Promise<RereadResult> => {
-    const { file, keptVersion, maxFileBytes } = params
+    const { file, storedVersion, maxFileBytes } = params
     const filePath = file.relativePath
-    const isStillKept = (): boolean => {
-      return isScheduledVersionCurrent({ sourcePath: filePath, scheduledVersion: keptVersion })
+    const isStillStored = (): boolean => {
+      return isScheduledVersionCurrent({ sourcePath: filePath, scheduledVersion: storedVersion })
     }
 
-    if (!isStillKept()) return { status: "left-to-watcher" }
+    if (!isStillStored()) return { status: "left-to-watcher" }
 
     const currentStat = await statVaultFile(file, logger)
     const isUnchanged =
@@ -3643,7 +3485,7 @@ export const createSearchIndex = (
     )
     const fileStat = { mtimeMs: file.modifiedAtMs, size: file.sizeBytes }
 
-    if (!isStillKept()) return { status: "left-to-watcher" }
+    if (!isStillStored()) return { status: "left-to-watcher" }
 
     try {
       switch (reading.status) {
@@ -3687,7 +3529,7 @@ export const createSearchIndex = (
     }
   }
 
-  /** Reads every kept file again after the server listens, so a change to the parsers or to a
+  /** Reads the given files again after the server listens, so a change to the parsers or to a
    *  setting they read reaches files that did not change, and a row that drifted is right again.
    *  - It yields after each file. After REREAD_WORK_BETWEEN_WAITS_MS of its own work, and before a
    *    file with deep parts, whose one write is long, it waits while a tool call or prompt runs.
@@ -3696,14 +3538,14 @@ export const createSearchIndex = (
    *    whose text did not change makes no model call. */
   const runRereadPass = async (
     params: {
-      keptVersions: ReadonlyMap<VaultFile, symbol>
+      fileVersions: ReadonlyMap<VaultFile, symbol>
       startEmbedding: Promise<EmbeddingTotals>
       bodyTagParser: BodyTagParser
       maxFileBytes: number
     },
     logger: Logger,
   ): Promise<void> => {
-    const { keptVersions, startEmbedding, bodyTagParser, maxFileBytes } = params
+    const { fileVersions, startEmbedding, bodyTagParser, maxFileBytes } = params
     const passStart = performance.now()
     const rereadNotes: IndexedNote[] = []
     const rereadTextFiles = new Map<VaultFile, symbol>()
@@ -3713,14 +3555,14 @@ export const createSearchIndex = (
     // When the pass last let a running tool call finish; moves on with each wait
     let workStart = performance.now()
 
-    for (const [file, keptVersion] of keptVersions) {
+    for (const [file, storedVersion] of fileVersions) {
       const hasWorkedLongEnough = performance.now() - workStart >= REREAD_WORK_BETWEEN_WAITS_MS
 
       if (hasWorkedLongEnough || canFillDeepParts(file)) {
         await waitForForegroundWork()
         workStart = performance.now()
       }
-      const result = await rereadKeptFile({ file, keptVersion, maxFileBytes }, logger)
+      const result = await rereadStoredFile({ file, storedVersion, maxFileBytes }, logger)
 
       switch (result.status) {
         case "note-written":
@@ -3745,25 +3587,15 @@ export const createSearchIndex = (
     // into the disk cache
     taskTagTexts.deleteUnusedTexts()
     logger.info("vault re-read pass complete", {
-      files: keptVersions.size,
+      files: fileVersions.size,
       leftToWatcher,
       failed,
       durationMs: Math.round(performance.now() - passStart),
     })
 
-    // Reads a note again when its turn comes, so the pass never holds the whole vault's text. The text
-    // can be newer than the note's row; the watcher's event for that change indexes the note again.
-    const readContent = async ({ file }: IndexedNote): Promise<string | null> => {
-      const reading = await readVaultFile(
-        { file, maxFileBytes, maxTextFileBytes: MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES },
-        logger,
-      )
-      return reading.status === "note" ? reading.content : null
-    }
-
     const embedRereadFiles = async (): Promise<void> => {
       if (!embedder) return
-      const rereadTotals = await embedIndexedNotes({ notes: rereadNotes, readContent }, logger)
+      const rereadTotals = await embedIndexedNotes(rereadNotes, logger)
       await embedIndexedFiles(rereadTextFiles, logger)
 
       // The line below says that search by meaning covers every file but the PDFs, so it waits for the
@@ -3783,7 +3615,7 @@ export const createSearchIndex = (
     }
 
     const passOutcomes = await Promise.allSettled([
-      runBodyTagPass({ notes: rereadNotes, readContent, bodyTagParser }, logger),
+      runBodyTagPass({ notes: rereadNotes, bodyTagParser }, logger),
       embedRereadFiles(),
     ])
     // Also after a failed pass: the other one can have stored new tags
@@ -3806,14 +3638,16 @@ export const createSearchIndex = (
     logger: Logger,
   ): UpdateResult => {
     const { writes, keptVersions, bodyTagParser, pdfExtractor, maxFileBytes } = params
-    const notesReadAtStart = {
-      notes: writes.notes,
-      readContent: async (note: StartWrites["notes"][number]) => note.content,
-    }
+    // The start read only the search row of a large text file. The re-read pass takes these first and
+    // embeds them, because its write gives them a new version.
+    const { largeTextFiles = [], wholeTextFiles = [] } = Object.groupBy(
+      writes.textFileVersions,
+      ([file]) => (hasDeepParts(file) ? "largeTextFiles" : "wholeTextFiles"),
+    )
     const embedFilesReadAtStart = async (): Promise<EmbeddingTotals> => {
       if (!embedder) return { notes: 0, chunksEmbedded: 0, entriesEmbedded: 0, embedErrors: 0 }
-      const totals = await embedIndexedNotes(notesReadAtStart, logger)
-      await embedIndexedFiles(writes.textFileVersions, logger)
+      const totals = await embedIndexedNotes(writes.notes, logger)
+      await embedIndexedFiles(new Map(wholeTextFiles), logger)
       return totals
     }
     const embeddingPromise = embedFilesReadAtStart()
@@ -3823,7 +3657,7 @@ export const createSearchIndex = (
       logger.error("embedding pass failed", { error: describeError(error) })
     })
 
-    const bodyTagPromise = runBodyTagPass({ ...notesReadAtStart, bodyTagParser }, logger)
+    const bodyTagPromise = runBodyTagPass({ notes: writes.notes, bodyTagParser }, logger)
 
     bodyTagPromise.catch((error: unknown) => {
       logger.error("body-tag pass failed", { error: describeError(error) })
@@ -3854,35 +3688,25 @@ export const createSearchIndex = (
       logger.error("PDF content pass failed", { error: describeError(error) })
     })
 
-    const largeTextFileVersions = [...writes.textFileVersions].filter(([file]) => {
-      return hasDeepParts(file)
-    })
-    const deepPartPass = fillDeepParts(new Map(largeTextFileVersions), logger)
-    // fillDeepParts handles each file's failures, so only a fault in the pass itself lands here
-    deepPartPass.catch((error: unknown) => {
-      logger.error("deep part pass failed", { error: describeError(error) })
-    })
-
     return {
       count: writes.notes.length,
       embedding: embeddingPromise,
       bodyTags: bodyTagPromise,
       pdfPass,
-      deepPartPass,
-      rereadKeptFiles: async () => {
-        try {
-          await runRereadPass(
-            {
-              keptVersions: new Map(versionsToReread),
-              startEmbedding: embeddingPromise,
-              bodyTagParser,
-              maxFileBytes,
-            },
-            logger,
-          )
-        } catch (error) {
+      rereadKeptFiles: () => {
+        const rereadPass = runRereadPass(
+          {
+            fileVersions: new Map([...largeTextFiles, ...versionsToReread]),
+            startEmbedding: embeddingPromise,
+            bodyTagParser,
+            maxFileBytes,
+          },
+          logger,
+        )
+        rereadPass.catch((error: unknown) => {
           logger.error("vault re-read pass failed", { error: describeError(error) })
-        }
+        })
+        return rereadPass
       },
     }
   }
@@ -3923,13 +3747,10 @@ export const createSearchIndex = (
     const { keptFiles, filesToRead, addedPaths, removedPaths } = compareVaultWithIndex({
       vaultFiles,
       stored: readStoredFiles(db, { fileToolsEnabled }),
-      hasSearchRow: (path) => fileToolsEnabled && Boolean(getSearchRowReader(path)),
-      needsReading: (path) => {
-        // - Memory entries are stored under the file's bare name, so after MEMORY_DIR changes, the
-        //   entries of a file with the same name in the old folder would pass for this file's.
-        // - With file tools off, no row holds a canvas's time, and its links are still indexed.
-        return memoryFileNameFromPath(path) !== null || (!fileToolsEnabled && isCanvasPath(path))
-      },
+      fileToolsEnabled,
+      // Memory entries are stored under the file's bare name, so after MEMORY_DIR changes, the entries
+      // of a file with the same name in the old folder would pass for this file's
+      needsReading: (path) => memoryFileNameFromPath(path) !== null,
     })
 
     sourceVersions.clear()
@@ -3953,11 +3774,11 @@ export const createSearchIndex = (
           nonMarkdownPaths: [...vaultPaths].filter((path) => !path.endsWith(".md")),
         }
         db.transaction(() => {
-          removeEachPath(
-            { paths: removedPaths, remove: (path) => removeStoredPath(path, logger) },
-            logger,
-          )
-          removeRowsWithoutSource({ vaultPaths, removedPaths }, logger)
+          for (const path of new Set([...removedPaths, ...listLeftoverPaths(vaultPaths)])) {
+            removeStoredPath(path, logger)
+          }
+          for (const fileName of listGoneMemoryFiles(vaultPaths))
+            removeMemoryEntriesForFile(fileName)
           // An asset row holds only what the file's path and size say, and the background passes do
           // not write it, so a kept file's row is written here without reading the file
           for (const { relativePath, sizeBytes } of keptFiles) {

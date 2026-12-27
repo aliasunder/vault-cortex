@@ -93,7 +93,7 @@ const createRecallIndex = async (options?: {
       withBodyTags({ filePath, rawContent: content, fileStat: { mtimeMs: 1000, size: 100 } }),
       logger,
     )
-    await index.embedNote({ sourceVersion, notePath: filePath, rawContent: content }, logger)
+    await index.embedNote({ sourceVersion, notePath: filePath }, logger)
   }
   return index
 }
@@ -297,7 +297,7 @@ describe("memoryRecall", () => {
       }),
       logger,
     )
-    await index.embedNote({ sourceVersion, notePath: "About Me/Opinions.md", rawContent }, logger)
+    await index.embedNote({ sourceVersion, notePath: "About Me/Opinions.md" }, logger)
 
     const { entries } = await index.memoryRecall({ query: "pacing recovery" }, logger)
 
@@ -381,7 +381,7 @@ describe("memoryRecall", () => {
         withBodyTags({ filePath, rawContent: content, fileStat: { mtimeMs: 1000, size: 100 } }),
         logger,
       )
-      await index.embedNote({ sourceVersion, notePath: filePath, rawContent: content }, logger)
+      await index.embedNote({ sourceVersion, notePath: filePath }, logger)
     }
 
     const lexicalOnlyIndex = await createRecallIndex({ withEmbedder: false, files })
@@ -574,7 +574,7 @@ describe("memoryRecall", () => {
         }),
         logger,
       )
-      await index.embedNote({ sourceVersion, notePath: filePath, rawContent: content }, logger)
+      await index.embedNote({ sourceVersion, notePath: filePath }, logger)
     }
 
     // Break the embedder for the recall query — embedQueryForKnn catches the
@@ -609,7 +609,7 @@ describe("memoryRecall", () => {
         withBodyTags({ filePath, rawContent: content, fileStat: { mtimeMs: 1000, size: 100 } }),
         logger,
       )
-      await index.embedNote({ sourceVersion, notePath: filePath, rawContent: content }, logger)
+      await index.embedNote({ sourceVersion, notePath: filePath }, logger)
     }
     // The query embeds, but with 8 dimensions against the index's 384, so sqlite-vec rejects
     // the KNN read.
@@ -845,7 +845,7 @@ describe("memoryRecall", () => {
         }),
         logger,
       )
-      await index.embedNote({ sourceVersion, notePath: filePath, rawContent: content }, logger)
+      await index.embedNote({ sourceVersion, notePath: filePath }, logger)
     }
 
     const result = await index.memoryRecall({ query: "pacing crunch", limit: 1 }, logger)
@@ -902,7 +902,6 @@ describe("memoryRecall", () => {
       {
         sourceVersion: ledgerNoteSourceVersion,
         notePath: "About Me/Ledger.md",
-        rawContent: content,
       },
       logger,
     )
