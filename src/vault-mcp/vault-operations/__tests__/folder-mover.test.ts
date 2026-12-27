@@ -1129,10 +1129,12 @@ describe("moveFolder — failures", () => {
       "Hub.md": "[[Old/a]]\n",
     })
     const treeBefore = await readTree()
-    // The rename itself is real, so the disk gives its own error.
+    // The error is thrown here, because disks differ: ext4 answers ENOTEMPTY and
+    // XFS EEXIST.
     changeBeforeFolderRename(vaultPath, async () => {
       await mkdir(join(vaultPath, "New"))
       await writeFile(join(vaultPath, "New/other.md"), "other\n")
+      throw Object.assign(new Error("ENOTEMPTY: directory not empty"), { code: "ENOTEMPTY" })
     })
 
     await expect(moveFolder({ oldPath: "Old", newPath: "New" })).rejects.toThrow(
