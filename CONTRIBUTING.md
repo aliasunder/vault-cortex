@@ -635,7 +635,7 @@ When adding, removing, or changing an env var that the server or a `:remote`
 init script reads, update every downstream surface, with existing entries as a
 pattern. Not every var goes in every file:
 
-- Container-internal vars (`HOST`, `INDEX_DB_PATH`) are hardcoded in compose and
+- Container-internal vars (`HOST`, `INDEX_DB_PATH`, `INSTALL_METHOD`) are hardcoded in compose and
   skip `.env.example` and the guides' Configuration tables.
 - A value one deployment's platform fixes is hardcoded in that deployment's
   compose file and skips its `.env.example` and workflows: the root

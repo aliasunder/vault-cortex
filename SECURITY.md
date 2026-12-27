@@ -552,6 +552,8 @@ The list holds every sign-in whose refresh token still works. An app that sends
 `MCP_AUTH_TOKEN` as its bearer token has no sign-in, so it is not on the list, and
 only changing the token stops it.
 
+`SIGN_INS_PAGE_ENABLED=false` removes the page, and its address answers 404.
+
 ### MCP endpoint
 
 - **Origin is checked** — a `/mcp` request that carries an `Origin` header
