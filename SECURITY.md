@@ -214,10 +214,10 @@ These effects are by design:
 - `moveNote` and `moveFile` read and plan every rewrite before writing
   anything, and check existence inside a lock on every file the move
   touches, so no other tool call can change those files in between
-- `moveFolder` renames the folder in one step after planning every rewrite.
-  Right before the rename, it refuses when the folder's files are no longer the
-  ones it listed, when a write into the folder is in progress, or when something
-  is at the new path
+- `moveFolder` finds the links to rewrite first, then renames the folder in one
+  step. Right before the rename, it refuses when the folder's files are no
+  longer the ones it listed, when a write into the folder is in progress, or
+  when something is at the new path
 - `deleteCanonicalPath` (behind `deleteNote` and `deleteAsset`) checks
   existence inside the lock — prevents racing with a concurrent patch that
   could recreate the file after unlink
