@@ -796,15 +796,15 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 ```mermaid
 flowchart TD
     VF[Vault Files] --> CMP[updateFromVault\ncompare times and sizes]
-    CMP --> |gone| RM[Remove stored rows]
+    CMP --> |gone| RSR[Remove stored rows]
     CMP --> |new or changed| RD[Read in groups\nFTS5 + metadata + links]
     RD --> P3[Embed Notes and Files\nchunk → hash → embed → store]
     RD --> BTP[Body-Tag Pass\nparse in worker → write changed tags]
     RD --> DPP[Deep-Part Pass\nread other text formats to 4 MiB\none at a time → deep parts]
     CMP --> PG[After HTTP Listen]
-    PG --> RR[Re-read Pass\nevery unchanged file, one at a time]
-    RR --> P3
-    RR --> BTP
+    PG --> RRP[Re-read Pass\nevery unchanged file, one at a time]
+    RRP --> P3
+    RRP --> BTP
     PG --> PX[Shared PDF Text Child\nsequential bounded extraction]
     PX --> PP[Publish Every PDF's First Read]
     PP --> PLP[Read Later Pages\nlong PDFs in turn → deep parts]

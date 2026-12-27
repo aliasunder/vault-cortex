@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { compareVaultWithIndex, groupFilesBySize, type VaultFile } from "../vault-comparison.js"
+import { compareVaultWithIndex, type VaultFile } from "../vault-comparison.js"
 
 const vaultFile = (relativePath: string, modifiedAtMs = 1000, sizeBytes = 10): VaultFile => ({
   relativePath,
@@ -139,32 +139,5 @@ describe("compareVaultWithIndex", () => {
     })
 
     expect(comparison.removedPaths).toEqual(["gone.md", "gone.png", "row-only.txt"])
-  })
-})
-
-describe("groupFilesBySize", () => {
-  const groupSizes = (sizes: readonly number[], maxGroupFiles = 10): number[][] => {
-    return groupFilesBySize({
-      files: sizes,
-      bytesToRead: (size) => size,
-      maxGroupBytes: 10,
-      maxGroupFiles,
-    })
-  }
-
-  it("fills each group up to the byte limit, in order", () => {
-    expect(groupSizes([4, 6, 1, 9, 2])).toEqual([[4, 6], [1, 9], [2]])
-  })
-
-  it("gives a file over the byte limit a group of its own", () => {
-    expect(groupSizes([1, 25, 1])).toEqual([[1], [25], [1]])
-  })
-
-  it("starts a new group at the file limit", () => {
-    expect(groupSizes([0, 0, 0], 2)).toEqual([[0, 0], [0]])
-  })
-
-  it("makes no group from no files", () => {
-    expect(groupSizes([])).toEqual([])
   })
 })

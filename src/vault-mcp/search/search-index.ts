@@ -26,6 +26,7 @@ import type { Reranker } from "./reranker.js"
 import { buildChunkMetadataPrefix, chunkContent, memoryEntryModelText } from "./chunker.js"
 import type { PdfExtractor, PdfIndexExtraction } from "../vault-operations/pdf-extractor.js"
 import { caseFoldPath } from "../../utils/case-fold-path.js"
+import { groupBySize } from "../../utils/group-by-size.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { describeError, describeErrorForLog } from "../../utils/describe-error.js"
 import { readFileTextPrefix } from "../../utils/fs.js"
@@ -73,7 +74,6 @@ import {
 import {
   compareVaultWithIndex,
   createStoredFileIndexes,
-  groupFilesBySize,
   listVaultFiles,
   markEveryFileUnread,
   readStoredFiles,
@@ -407,8 +407,8 @@ export type UpdateResult = {
    *  The extractor holds the extractions until `pdfExtractor.startIndexing()`, which server.ts
    *  calls once it listens. */
   pdfPass: Promise<void>
-  /** Resolves once every text file larger than its search row has its deep parts. The pass
-   *  reads and writes one file at a time and rejects only on a fault in the pass itself: a file it
+  /** Resolves once each of those text files that is larger than its search row has its deep parts.
+   *  The pass reads and writes one file at a time and rejects only on a fault in the pass itself: a file it
    *  cannot read or write is logged and keeps its search row only. */
   deepPartPass: Promise<void>
   /** Reads every file the start kept again, then embeds what changed, and logs "embedding pass
@@ -854,8 +854,8 @@ export const createSearchIndex = (
 
   // FTS5 doesn't support ALTER TABLE ADD COLUMN. When opening a warm database
   // that lacks the names column, which every older schema lacks, drop the table
-  // so the CREATE below rebuilds it with the new schema. The next start then has
-  // to read every file.
+  // so the CREATE below rebuilds it with the new schema. This start then reads
+  // every file before the server listens.
   // - Some of those releases gave a file's row in file_content_fts another rowid
   //   than its file_content row, so no write would ever find the old row. That
   //   table is dropped too.
@@ -871,8 +871,8 @@ export const createSearchIndex = (
 
   // The links primary key gained columns, which ALTER TABLE cannot add to a key.
   // A warm database whose links table lacks link_kind drops it, and the CREATE
-  // below rebuilds it with idx_links_target and idx_links_name. The next start
-  // then has to read every file.
+  // below rebuilds it with idx_links_target and idx_links_name. This start
+  // then reads every file before the server listens.
   const linkColumns = db.prepare<unknown[], { name: string }>("PRAGMA table_info(links)").all()
 
   if (linkColumns.length > 0 && !linkColumns.some((column) => column.name === "link_kind")) {
@@ -1112,8 +1112,8 @@ export const createSearchIndex = (
 
   // Same idempotent migration for non_md_files.bytes: a warm database from
   // before the column existed would fail the upsert. Nullable — NULL means
-  // "not yet statted", which no file's size matches, so the next start reads
-  // the file and fills it.
+  // "not yet statted", which no file's size matches, so this start reads the
+  // file and fills it.
   const nonMdColumns = db
     .prepare<unknown[], { name: string }>(`PRAGMA table_info(non_md_files)`)
     .all()
@@ -3341,7 +3341,8 @@ export const createSearchIndex = (
   }
 
   /** Reads the given files and writes their rows, one group after the other. No file is read inside
-   *  a transaction, and the paths links resolve against stay fixed throughout. */
+   *  a transaction. Call it while startupLinkPaths is set, so a link to a file of a later group
+   *  resolves too. */
   const readAndWriteFiles = async (
     params: { files: readonly VaultFile[]; maxFileBytes: number },
     logger: Logger,
@@ -3352,11 +3353,11 @@ export const createSearchIndex = (
       textFileVersions: new Map(),
       awaitingPdfVersions: new Map(),
     }
-    const fileGroups = groupFilesBySize({
-      files: params.files,
-      bytesToRead: countBytesToHold,
-      maxGroupBytes: MAX_START_GROUP_BYTES,
-      maxGroupFiles: MAX_START_GROUP_FILES,
+    const fileGroups = groupBySize({
+      items: params.files,
+      measureItem: countBytesToHold,
+      maxGroupSize: MAX_START_GROUP_BYTES,
+      maxGroupItems: MAX_START_GROUP_FILES,
     })
 
     for (const fileGroup of fileGroups) {
@@ -3388,6 +3389,8 @@ export const createSearchIndex = (
             continue
           }
 
+          // The note is new or changed, so what is stored for it answers for text it no longer has. The
+          // re-read pass keeps such a note's rows, because its file did not change.
           if (file.relativePath.endsWith(".md")) {
             removeNoteRows(file.relativePath)
             removeNoteChunksAndVectors(file.relativePath)
@@ -3592,9 +3595,10 @@ export const createSearchIndex = (
     | { status: "failed" }
 
   /** Reads one kept file again and rewrites its rows from what the current code makes of it.
-   *  - A file whose size or modified time is no longer the compared one is left to the watcher. The
-   *    pass then never stores text newer than the row's, so a watcher read already under way
-   *    cannot put older text over it.
+   *  - A file whose size or modified time is no longer the compared one is left to the watcher.
+   *    Without the check, the pass could store newer text that a watcher read already under way then
+   *    replaces with older text. A write that lands after the check sends an event of its own, and
+   *    the watcher indexes the file again.
    *  - `keptVersion` is the version the path had when the start kept it. No await separates its
    *    last check from the write, so a later write or a removal always wins. */
   const rereadKeptFile = async (
@@ -3719,7 +3723,8 @@ export const createSearchIndex = (
       await setImmediateAsync()
     }
 
-    // It reads every note's and task's row, which the pass has just brought into the disk cache
+    // Finding the unused texts reads every note's and task's row, which the pass has just brought
+    // into the disk cache
     taskTagTexts.deleteUnusedTexts()
     logger.info("vault re-read pass complete", {
       files: keptVersions.size,
@@ -3728,6 +3733,8 @@ export const createSearchIndex = (
       durationMs: Math.round(performance.now() - passStart),
     })
 
+    // Reads a note again when its turn comes, so the pass never holds the whole vault's text. The text
+    // can be newer than the note's row; the watcher's event for that change indexes the note again.
     const readContent = async ({ file }: IndexedNote): Promise<string | null> => {
       const reading = await readVaultFile(
         { file, maxFileBytes, maxTextFileBytes: MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES },
@@ -3741,8 +3748,8 @@ export const createSearchIndex = (
       const rereadTotals = await embedIndexedNotes({ notes: rereadNotes, readContent }, logger)
       await embedIndexedFiles(rereadTextFiles, logger)
 
-      // The line below says that search by meaning covers the vault, so it waits for the files read
-      // before the server listened. updateFromVault logs a failure of theirs.
+      // The line below says that search by meaning covers every file but the PDFs, so it waits for the
+      // files read before the server listened. A failure of theirs is logged where they are embedded.
       const [startOutcome] = await Promise.allSettled([startEmbedding])
 
       if (startOutcome.status === "rejected") return
@@ -3757,11 +3764,109 @@ export const createSearchIndex = (
       })
     }
 
-    await Promise.all([
+    const passOutcomes = await Promise.allSettled([
       runBodyTagPass({ notes: rereadNotes, readContent, bodyTagParser }, logger),
       embedRereadFiles(),
     ])
+    // Also after a failed pass: the other one can have stored new tags
     void taskTagTexts.embedMissingTexts(logger)
+    const failure = passOutcomes.find((outcome) => outcome.status === "rejected")
+
+    if (failure) throw failure.reason
+  }
+
+  /** Starts the passes over the files a start read, which run at once and log their own failures, and
+   *  prepares the pass over the kept files, which the caller starts once the server listens. */
+  const startBackgroundPasses = (
+    params: {
+      writes: StartWrites
+      keptVersions: ReadonlyMap<VaultFile, symbol>
+      bodyTagParser: BodyTagParser
+      pdfExtractor: PdfExtractor
+      maxFileBytes: number
+    },
+    logger: Logger,
+  ): UpdateResult => {
+    const { writes, keptVersions, bodyTagParser, pdfExtractor, maxFileBytes } = params
+    const notesReadAtStart = {
+      notes: writes.notes,
+      readContent: async (note: StartWrites["notes"][number]) => note.content,
+    }
+    const embedFilesReadAtStart = async (): Promise<EmbeddingTotals> => {
+      if (!embedder) return { notes: 0, chunksEmbedded: 0, entriesEmbedded: 0, embedErrors: 0 }
+      const totals = await embedIndexedNotes(notesReadAtStart, logger)
+      await embedIndexedFiles(writes.textFileVersions, logger)
+      return totals
+    }
+    const embeddingPromise = embedFilesReadAtStart()
+
+    // Log but don't crash on unhandled embedding errors
+    embeddingPromise.catch((error: unknown) => {
+      logger.error("embedding pass failed", { error: describeError(error) })
+    })
+
+    const bodyTagPromise = runBodyTagPass({ ...notesReadAtStart, bodyTagParser }, logger)
+
+    bodyTagPromise.catch((error: unknown) => {
+      logger.error("body-tag pass failed", { error: describeError(error) })
+    })
+
+    // After both passes, so notes are embedded first and the body-tag pass has stored its new tags.
+    // allSettled, because either pass can fail.
+    void Promise.allSettled([embeddingPromise, bodyTagPromise]).then(() => {
+      return taskTagTexts.embedMissingTexts(logger)
+    })
+
+    const keptPdfVersions = [...keptVersions].filter(([file]) => {
+      return isReadByPdfPass({ file, maxFileBytes })
+    })
+    const versionsToReread = [...keptVersions].filter(([file]) => {
+      return !isReadByPdfPass({ file, maxFileBytes })
+    })
+    const pdfPass = runPdfPass(
+      {
+        pdfExtractor,
+        // New and changed PDFs first, since search finds those by name only until they are read
+        pdfVersions: new Map([...writes.awaitingPdfVersions, ...keptPdfVersions]),
+      },
+      logger,
+    )
+    // Logged here like the sibling passes, so a caller may leave the pass unawaited.
+    pdfPass.catch((error: unknown) => {
+      logger.error("PDF content pass failed", { error: describeError(error) })
+    })
+
+    const largeTextFileVersions = [...writes.textFileVersions].filter(([file]) => {
+      return hasDeepParts(file)
+    })
+    const deepPartPass = fillDeepParts(new Map(largeTextFileVersions), logger)
+    // fillDeepParts handles each file's failures, so only a fault in the pass itself lands here
+    deepPartPass.catch((error: unknown) => {
+      logger.error("deep part pass failed", { error: describeError(error) })
+    })
+
+    return {
+      count: writes.notes.length,
+      embedding: embeddingPromise,
+      bodyTags: bodyTagPromise,
+      pdfPass,
+      deepPartPass,
+      rereadKeptFiles: async () => {
+        try {
+          await runRereadPass(
+            {
+              keptVersions: new Map(versionsToReread),
+              startEmbedding: embeddingPromise,
+              bodyTagParser,
+              maxFileBytes,
+            },
+            logger,
+          )
+        } catch (error) {
+          logger.error("vault re-read pass failed", { error: describeError(error) })
+        }
+      },
+    }
   }
 
   /** Brings the index up to date with the vault, and returns once every file that is new, changed or
@@ -3774,8 +3879,8 @@ export const createSearchIndex = (
    *  - The file watcher is the only other caller that makes source writes at runtime, and
    *    watchVaultAndUpdateIndex holds it until this returns; a new runtime caller must go through
    *    that hold.
-   *  - Each returned pass promise rejects if its pass fails. This function already logs that
-   *    failure, so a caller may leave the promises unawaited. */
+   *  - Each returned pass promise rejects if its pass fails. The failure is already logged, so a
+   *    caller may leave the promises unawaited. */
   const updateFromVault = async (
     params: {
       vaultPath: string
@@ -3862,88 +3967,10 @@ export const createSearchIndex = (
       ...(writes.failedNotePaths.size > 0 ? { skipped: writes.failedNotePaths.size } : {}),
     })
 
-    // The background passes below go over the files read above and start at once; the kept files
-    // have their own pass, which the caller starts.
-
-    const notesReadAtStart = {
-      notes: writes.notes,
-      readContent: async (note: StartWrites["notes"][number]) => note.content,
-    }
-    const embedFilesReadAtStart = async (): Promise<EmbeddingTotals> => {
-      if (!embedder) return { notes: 0, chunksEmbedded: 0, entriesEmbedded: 0, embedErrors: 0 }
-      const totals = await embedIndexedNotes(notesReadAtStart, logger)
-      await embedIndexedFiles(writes.textFileVersions, logger)
-      return totals
-    }
-    const embeddingPromise = embedFilesReadAtStart()
-
-    // Log but don't crash on unhandled embedding errors
-    embeddingPromise.catch((error: unknown) => {
-      logger.error("embedding pass failed", { error: describeError(error) })
-    })
-
-    const bodyTagPromise = runBodyTagPass({ ...notesReadAtStart, bodyTagParser }, logger)
-
-    bodyTagPromise.catch((error: unknown) => {
-      logger.error("body-tag pass failed", { error: describeError(error) })
-    })
-
-    // After both passes, so notes are embedded first and the body-tag pass has stored its new tags.
-    // allSettled, because either pass can fail.
-    void Promise.allSettled([embeddingPromise, bodyTagPromise]).then(() => {
-      return taskTagTexts.embedMissingTexts(logger)
-    })
-
-    const keptPdfVersions = [...keptVersions].filter(([file]) => {
-      return isReadByPdfPass({ file, maxFileBytes })
-    })
-    const versionsToReread = [...keptVersions].filter(([file]) => {
-      return !isReadByPdfPass({ file, maxFileBytes })
-    })
-    const pdfPass = runPdfPass(
-      {
-        pdfExtractor,
-        // New and changed PDFs first, since search finds those by name only until they are read
-        pdfVersions: new Map([...writes.awaitingPdfVersions, ...keptPdfVersions]),
-      },
+    return startBackgroundPasses(
+      { writes, keptVersions, bodyTagParser, pdfExtractor, maxFileBytes },
       logger,
     )
-    // Logged here like the sibling passes, so a caller may leave the pass unawaited.
-    pdfPass.catch((error: unknown) => {
-      logger.error("PDF content pass failed", { error: describeError(error) })
-    })
-
-    const largeTextFileVersions = [...writes.textFileVersions].filter(([file]) => {
-      return hasDeepParts(file)
-    })
-    const deepPartPass = fillDeepParts(new Map(largeTextFileVersions), logger)
-    // fillDeepParts handles each file's failures, so only a fault in the pass itself lands here
-    deepPartPass.catch((error: unknown) => {
-      logger.error("deep part pass failed", { error: describeError(error) })
-    })
-
-    return {
-      count: writes.notes.length,
-      embedding: embeddingPromise,
-      bodyTags: bodyTagPromise,
-      pdfPass,
-      deepPartPass,
-      rereadKeptFiles: async () => {
-        try {
-          await runRereadPass(
-            {
-              keptVersions: new Map(versionsToReread),
-              startEmbedding: embeddingPromise,
-              bodyTagParser,
-              maxFileBytes,
-            },
-            logger,
-          )
-        } catch (error) {
-          logger.error("vault re-read pass failed", { error: describeError(error) })
-        }
-      },
-    }
   }
 
   // ── Trash entries (retention-sweep bookkeeping) ──────────────

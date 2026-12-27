@@ -288,8 +288,8 @@ export const startServer = async (): Promise<void> => {
   )
 
   try {
-    // Startup leaves the embedding, body-tag and PDF passes running, so the server takes requests
-    // while they run; each pass logs its own failure.
+    // Startup leaves its background passes running, so the server takes requests while they run;
+    // each pass logs its own failure.
     const { count, rereadKeptFiles } = await watchVaultAndUpdateIndex(
       {
         vaultPath,
@@ -301,7 +301,7 @@ export const startServer = async (): Promise<void> => {
       },
       logger,
     )
-    logger.info("initial index built", { notesReadAtStartup: count })
+    logger.info("index updated at startup", { notesReadAtStartup: count })
 
     const oauthProvider = createOAuthProvider({
       authToken,

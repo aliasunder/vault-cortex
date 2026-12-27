@@ -46,7 +46,8 @@ export const statVaultFile = async (
   }
 }
 
-/** Lists the vault's visible files, notes first. A file that cannot be statted is left out, so the
+/** Lists the vault's visible files, notes first, so the re-read pass reaches every note before the
+ *  other files. A file that cannot be statted is left out, so the
  *  index treats it as gone. Throws when the vault folder is missing or cannot be listed. */
 export const listVaultFiles = async (vaultPath: string, logger: Logger): Promise<VaultFile[]> => {
   const allEntries = await readDescendantEntriesOrNull(vaultPath)
@@ -98,7 +99,8 @@ export type VaultComparison = Readonly<{
   keptFiles: readonly VaultFile[]
   /** New and changed files, read before the server listens. */
   filesToRead: readonly VaultFile[]
-  /** Paths that no list links resolve against held, which can claim links that name them. */
+  /** Vault paths missing from both lists links resolve against, the notes and the non-markdown
+   *  files. A stored link that names one may now reach it. */
   addedPaths: readonly string[]
   /** Paths a table holds and the vault does not. */
   removedPaths: readonly string[]
@@ -123,8 +125,9 @@ export const markEveryFileUnread = (db: Database.Database): void => {
   }
 }
 
-/** Creates the indexes readStoredFiles reads. The text sits before the time and size in each row, so
- *  without them the read goes through every note's text. */
+/** Creates the covering indexes readStoredFiles reads
+ *  (https://www.sqlite.org/queryplanner.html#_covering_indexes). Each holds the path, time and size,
+ *  so SQLite never reads the rows, where the text sits before the time and size. */
 export const createStoredFileIndexes = (
   db: Database.Database,
   params: { fileToolsEnabled: boolean },
@@ -181,7 +184,7 @@ export const compareVaultWithIndex = (params: {
     if (stored.assetSizes.get(file.relativePath) !== file.sizeBytes) return false
     if (!hasSearchRow(file.relativePath)) return true
 
-    // file_content stores the time rounded to a whole millisecond
+    // file_content stores the time rounded to a whole millisecond; notes stores it unrounded
     const storedContent = stored.fileContent.get(file.relativePath)
     return (
       storedContent?.mtime === Math.round(file.modifiedAtMs) &&
@@ -198,7 +201,8 @@ export const compareVaultWithIndex = (params: {
     return isKept(file) ? "keptFiles" : "filesToRead"
   })
   const vaultPaths = new Set(vaultFiles.map((file) => file.relativePath))
-  // Links resolve against these two lists. A file can have a search row and be in neither.
+  // Links resolve against these two lists. A file deleted while file tools are off leaves its search
+  // row behind, so a path can have a search row and be in neither.
   const linkablePaths = new Set([...stored.notes.keys(), ...stored.assetSizes.keys()])
   const storedPaths = new Set([...linkablePaths, ...stored.fileContent.keys()])
 
@@ -208,34 +212,4 @@ export const compareVaultWithIndex = (params: {
     addedPaths: [...vaultPaths].filter((path) => !linkablePaths.has(path)),
     removedPaths: [...storedPaths].filter((path) => !vaultPaths.has(path)),
   }
-}
-
-/** Splits files into groups that are read and written one after the other, so a start never holds
- *  more text than one group's. A file larger than the limit makes a group of its own. */
-export const groupFilesBySize = <GroupedFile>(params: {
-  files: readonly GroupedFile[]
-  bytesToRead: (file: GroupedFile) => number
-  maxGroupBytes: number
-  maxGroupFiles: number
-}): GroupedFile[][] => {
-  const { files, bytesToRead, maxGroupBytes, maxGroupFiles } = params
-  const groups: GroupedFile[][] = []
-  // The bytes of the group being filled, the last one; each file goes in after the ones before it
-  let groupBytes = 0
-
-  for (const file of files) {
-    const fileBytes = bytesToRead(file)
-    const currentGroup = groups.at(-1)
-    const fitsCurrentGroup =
-      currentGroup && currentGroup.length < maxGroupFiles && groupBytes + fileBytes <= maxGroupBytes
-
-    if (fitsCurrentGroup) {
-      currentGroup.push(file)
-      groupBytes += fileBytes
-      continue
-    }
-    groups.push([file])
-    groupBytes = fileBytes
-  }
-  return groups
 }

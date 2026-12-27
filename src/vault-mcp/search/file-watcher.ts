@@ -1198,16 +1198,14 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
   return { ready, applyHeldChanges, close }
 }
 
-/**
- * Starts the watcher, builds the search index from disk, then applies the
- * changes the watcher saw meanwhile. The watcher is ready before updateFromVault
- * reads anything and holds every change until it returns, so a change landing
- * in between is applied after it instead of being missed or replaced by its
- * older read. Resolves with its result (the note
- * count and its background passes) once the non-PDF held changes commit their
- * index writes, or at heldChangesDeadline if they take longer. PDF text is
- * extracted once the caller releases the extractor after listening.
- */
+/** Starts the watcher, brings the search index up to date with the vault, then applies the changes the
+ *  watcher saw meanwhile.
+ *  - The watcher is ready before updateFromVault reads anything and holds every change until
+ *    updateFromVault returns, so a change landing in between is applied afterwards instead of being
+ *    missed or replaced by an older read.
+ *  - Resolves with updateFromVault's result (the note count and the background passes) once the
+ *    non-PDF held changes commit their index writes, or at heldChangesDeadline if they take longer.
+ *  - PDF text is extracted once the caller releases the extractor after listening. */
 export const watchVaultAndUpdateIndex = async (
   params: WatchVaultParams,
   logger: Logger,
