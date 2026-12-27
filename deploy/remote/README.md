@@ -1232,7 +1232,7 @@ setup method. With [direct access](#direct-access-testing-only), send your
 `MCP_AUTH_TOKEN` in a header instead of signing in.
 
 **"This sign-in can't continue", and the page says the server no longer has the
-client's registration.** Your MCP client saved login details the server no
+app's registration.** Your MCP client saved login details the server no
 longer has. That happens when the server's volumes were deleted, or when a
 sign-in was started more than an hour ago and never approved. That page lists
 these steps too. Clear the client's stored authorization for this server and
