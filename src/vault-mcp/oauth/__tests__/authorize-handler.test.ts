@@ -133,7 +133,7 @@ describe("/authorize parameters", () => {
     { label: "a resource that is not a URL", name: "resource", value: "mcp" },
     { label: "a redirect_uri that is not a URL", name: "redirect_uri", value: "callback" },
     { label: "an empty client_id", name: "client_id", value: "" },
-    { label: "an empty code_challenge", name: "code_challenge", value: "" },
+    { label: "a code_challenge that is cut short", name: "code_challenge", value: "E9Melhoa2Owv" },
   ])("refuses $label", async ({ name, value }) => {
     const server = await startOAuthServer()
     const params = authorizeParams(await server.registerClient())
