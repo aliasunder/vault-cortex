@@ -1,6 +1,7 @@
 import { runInNewContext } from "node:vm"
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest"
 import { renderAccessDeniedPage, renderConsentPage } from "../consent-page.js"
+import { readDeclarations } from "./helpers/read-declarations.js"
 
 const baseParams = {
   clientName: "Test Client",
@@ -274,11 +275,55 @@ const CONTROL_PATTERN = /<(input|button)([^>]*)>/g
  *  an element. */
 const FOCUS_ATTRIBUTE_PATTERN = / (id|autofocus)\b/
 
+/** Matches the token field's caption, the field with its Show button, and the line below,
+ *  capturing the two texts. */
+const TOKEN_FIELD_PATTERN =
+  /<div class="label">([^<]*)<\/div>\s*<div class="token-input">.*?<\/div>\s*<div class="hint">(.*?)<\/div>/s
+
 describe("consent page token field", () => {
+  it("says which value each person uses: the one they were given, or the owner's token", () => {
+    const [, caption, hint] = TOKEN_FIELD_PATTERN.exec(renderConsentPage(baseParams)) ?? []
+
+    expect({ caption, hint }).toEqual({
+      caption: "Token or secret",
+      hint: "Use the secret this server's owner gave you. If you're the owner, use its <code>MCP_AUTH_TOKEN</code>.",
+    })
+  })
+
+  // A finger needs 44 pixels, and Safari on a phone zooms the page in on a field whose
+  // text is under 16. Every height on the page is listed, because a height on one button's
+  // own rule would replace the 44 pixels.
+  it("makes the field and every button big enough for a phone", () => {
+    const html = renderConsentPage(baseParams)
+
+    expect({
+      heights: readDeclarations(html, /^(min-|max-)?height:/),
+      fieldTextSizes: readDeclarations(html, /^font-size:/).filter((textSize) => {
+        return textSize.startsWith(".token-input input")
+      }),
+    }).toEqual({
+      heights: [
+        "body min-height:100vh",
+        ".token-input input min-height:44px",
+        "button min-height:44px",
+      ],
+      fieldTextSizes: [".token-input input font-size:1rem"],
+    })
+  })
+
   it("renders the token field masked by default", () => {
     const html = renderConsentPage(baseParams)
     // The token is a credential — it must start hidden, not in plaintext.
-    expect(html).toContain('<input type="password" name="token"')
+    expect(/ type="([^"]*)"[^>]* name="token"/.exec(html)?.[1]).toBe("password")
+  })
+
+  it("gives the token field its caption as the name a screen reader reads", () => {
+    const html = renderConsentPage(baseParams)
+
+    expect({
+      caption: TOKEN_FIELD_PATTERN.exec(html)?.[1],
+      ariaLabel: / aria-label="([^"]*)"[^>]* name="token"/.exec(html)?.[1],
+    }).toEqual({ caption: "Token or secret", ariaLabel: "Token or secret" })
   })
 
   // Enter in the token field approves, so only the person may put the focus there.
@@ -346,7 +391,7 @@ describe("consent page actions", () => {
     // The token field is required, so the browser blocks a submit button that
     // does not skip validation. A person must be able to deny without the token.
     expect({
-      tokenRequired: html.includes('name="token" placeholder="Your token or secret" required'),
+      tokenRequired: html.includes('name="token" placeholder="Paste it here" required'),
       denyButton: DENY_BUTTON_PATTERN.exec(html)?.[0],
       approveButton: APPROVE_BUTTON_PATTERN.exec(html)?.[0],
     }).toEqual({
@@ -487,7 +532,7 @@ describe("access-denied page", () => {
   const HEADING_PATTERN = /<h1>([^<]*)<\/h1>/
   const PARAGRAPH_PATTERN = /<p>([^<]*)<\/p>/g
 
-  it("tells the person the sign-in was denied and that the window can close", () => {
+  it("tells the person what they did, that the window can close, and how to connect after all", () => {
     const html = renderAccessDeniedPage()
 
     expect({
@@ -497,10 +542,11 @@ describe("access-denied page", () => {
       hasForm: html.includes("<form"),
       hasLink: html.includes("<a "),
     }).toEqual({
-      title: "Access denied — Vault Cortex",
-      heading: "Access denied",
+      title: "You denied access — Vault Cortex",
+      heading: "You denied access",
       paragraphs: [
-        "This sign-in was denied and the application was not given access. You can close this window.",
+        "The app was not given access. You can close this window.",
+        "To connect after all, start the sign-in again from the app.",
       ],
       hasForm: false,
       hasLink: false,

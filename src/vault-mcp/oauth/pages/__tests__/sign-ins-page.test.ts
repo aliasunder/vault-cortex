@@ -7,6 +7,7 @@ import {
   renderSignInsTokenPage,
   signedOutMessage,
 } from "../sign-ins-page.js"
+import { readDeclarations } from "./helpers/read-declarations.js"
 
 type ListedSignIn = Parameters<typeof signedOutMessage>[0][number]
 type InstallMethod = NonNullable<Parameters<typeof renderNewSecretPage>[0]["installMethod"]>
@@ -226,6 +227,20 @@ describe("the list of signed-in apps", () => {
         ],
       },
       { action: "/oauth/sign-ins", fields: ["page_id=page-1", "name", "action=create_secret"] },
+    ])
+  })
+
+  // A finger needs 44 pixels. Every height is listed, because a height on a rule for one
+  // field or button would replace the 44 pixels.
+  it("makes every text field and button big enough for a phone", () => {
+    const html = renderSignInsPage({ ...LIST, signIns: [] })
+
+    expect(readDeclarations(html, /^(min-|max-)?height:/)).toEqual([
+      "body min-height:100vh",
+      "input[type=text],input[type=password] min-height:44px",
+      ".primary min-height:44px",
+      ".secondary,.reveal min-height:44px",
+      ".app input height:1.35rem",
     ])
   })
 

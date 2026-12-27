@@ -1,10 +1,11 @@
 /** The page a browser gets when a sign-in request ends without going on to the
- *  app: refused, denied or no longer open. unknown-client-page.ts,
- *  unusable-document-page.ts, closed-request-page.ts and consent-page.ts write
- *  its text. */
+ *  app: refused, denied or no longer open. refused-request-page.ts,
+ *  unknown-client-page.ts, unusable-document-page.ts, closed-request-page.ts and
+ *  consent-page.ts write its text. */
 
 import { renderPageShell } from "../../http/utils/page-html.js"
 
+/** `.reason` is the error code and message on refused-request-page.ts. */
 const STYLE = `
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:system-ui,-apple-system,sans-serif;background:#0f1117;color:#e4e4e7;display:flex;justify-content:center;align-items:center;min-height:100vh;padding:1rem}
@@ -14,6 +15,7 @@ const STYLE = `
   ul{font-size:.9rem;line-height:1.5;padding-left:1.25rem}
   li{margin-bottom:.5rem}
   code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.85rem;background:#0f1117;border:1px solid #2e2e38;border-radius:4px;padding:0 .3rem;overflow-wrap:anywhere}
+  .reason{display:block;padding:.5rem .75rem;line-height:1.5}
 `
 
 /** `title` and `bodyHtml` go into the page as they are, so the caller escapes

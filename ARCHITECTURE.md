@@ -1168,7 +1168,8 @@ limit that was reached before returning the 429.
 **Authorization errors:** an error never redirects to the address the client
 gave, because anyone can register or publish one:
 
-- **A malformed request** gets a 400 from `/authorize` itself.
+- **A request with a missing or wrong parameter** gets a 400 from `/authorize`
+  itself, as a page when a browser asks and as JSON otherwise.
 - **A denied consent** gets a page. The denial needs no token, so a link to
   `/authorize` and a click on Deny would otherwise send a visitor to any address.
 - **An unusable metadata document** gets a page that names its host. The reason

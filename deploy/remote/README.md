@@ -1222,17 +1222,17 @@ the name. Remove it with `docker rm -f vault-cortex` (your data stays in its
 volumes), then run your command again. Setting up a second vault? Give it its
 own name instead — see [Run more than one vault](#run-more-than-one-vault).
 
-**`invalid_target` / "The resource parameter is not this server" in the
-browser when connecting.** Your MCP client is connecting through an address
-other than `PUBLIC_URL`, so the server refuses to issue it a token for that
-address. Set `PUBLIC_URL` to the `https` address clients use (the tunnel,
+**"This sign-in can't continue", and the page ends with "invalid_target: The
+resource parameter is not this server".** Your MCP client is connecting through
+an address other than `PUBLIC_URL`, so the server refuses to issue it a token
+for that address. Set `PUBLIC_URL` to the `https` address clients use (the tunnel,
 gateway or proxy URL), re-create the container, and connect again. The
 **Changed `.env`?** note under [Restart](#restart) gives the command for each
 setup method. With [direct access](#direct-access-testing-only), send your
 `MCP_AUTH_TOKEN` in a header instead of signing in.
 
-**"This sign-in can't continue", and the page says the server no longer has the
-client's registration.** Your MCP client saved login details the server no
+**"This sign-in can't continue", and the page says the server doesn't have the
+app's registration.** Your MCP client saved login details the server no
 longer has. That happens when the server's volumes were deleted, or when a
 sign-in was started more than an hour ago and never approved. That page lists
 these steps too. Clear the client's stored authorization for this server and
@@ -1259,15 +1259,14 @@ register the client instead:
 2. Remove the server from the client that can't sign in and add it again, with
    the steps in the entry above.
 
-**"Invalid token" on the consent page even with the correct token.** The
+**"Invalid token or secret" on the consent page even with the correct one.** The
 consent form removes every space and line break from what you paste before
-checking it, so a token that wrapped across lines in a terminal still works. If
-you still see this error, check that the whole secret was copied, because a
-missing or extra character is the usual cause:
+checking it, so a token or secret that wrapped across lines in a terminal still
+works. A missing or extra character is the usual cause, so copy it again:
 
 - your own sign-in: `MCP_AUTH_TOKEN` from your `.env`;
-- a person who shares the vault: their secret, the part after the colon in their
-  `MEMBER_SECRETS` entry.
+- a person or device with its own `MEMBER_SECRETS` entry: the part after the
+  colon in that entry.
 
 **"Too many requests, please try again later", or `too_many_requests`, while
 signing in.** The server accepts five sign-in requests a minute from one address.

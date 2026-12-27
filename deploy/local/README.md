@@ -785,8 +785,8 @@ What the names do and don't do:
 
 ## Troubleshooting
 
-**"This sign-in can't continue", and the page says the server no longer has the
-client's registration.** Your MCP client saved login details the server no
+**"This sign-in can't continue", and the page says the server doesn't have the
+app's registration.** Your MCP client saved login details the server no
 longer has. Deleting the server's volumes (the **Stop and delete all volumes**
 commands under [Stop](#stop)) or starting a fresh install under a new name
 leaves the server without its record of connected clients, so the client's
@@ -813,15 +813,14 @@ make new sign-ins register the client instead:
 2. Remove the server from the client that can't sign in and add it again, with
    the steps in the entry above.
 
-**"Invalid token" on the consent page even with the correct token.** The
+**"Invalid token or secret" on the consent page even with the correct one.** The
 consent form removes every space and line break from what you paste before
-checking it, so a token that wrapped across lines in a terminal still works. If
-you still see this error, check that the whole secret was copied, because a
-missing or extra character is the usual cause:
+checking it, so a token or secret that wrapped across lines in a terminal still
+works. A missing or extra character is the usual cause, so copy it again:
 
 - your own sign-in: `MCP_AUTH_TOKEN` from your `.env`;
-- a person who shares the vault: their secret, the part after the colon in their
-  `MEMBER_SECRETS` entry.
+- a person or device with its own `MEMBER_SECRETS` entry: the part after the
+  colon in that entry.
 
 **"VAULT_PATH can't be used", "bind source path does not exist", or the server
 isn't running after a reboot.** One of two things stops the server:

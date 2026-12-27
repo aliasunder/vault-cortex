@@ -489,10 +489,10 @@ redirects on an error:
   sign-in. The person whose request was dropped starts again from their app
 - **Errors never redirect** — a malformed authorization request (a wrong
   `response_type`, a missing PKCE challenge, a `resource` naming another
-  server, parameters over the cap) is answered with a 400 on the server,
-  and a denied consent or an unusable metadata document with a page, never
-  with a redirect to the address the client gave, so a link or form on this
-  server's domain cannot send a visitor to a site a client chose
+  server, parameters over the cap), a denied consent and an unusable metadata
+  document are each answered by this server, never with a redirect to the
+  address the client gave, so a link or form on this server's domain cannot
+  send a visitor to a site a client chose
 - **Approvals name the server** — the redirect that returns the code carries the
   server's `issuer`, as its OAuth metadata states it, in `iss`
   ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)). A client that checks it

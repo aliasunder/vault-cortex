@@ -72,6 +72,10 @@ const renderDocumentAppParts = ({
   }
 }
 
+/** Two sizes are for a phone:
+ *  - The token field and the buttons are at least 44px high, so a finger hits them.
+ *  - The token field's text is 1rem (16px), because Safari on an iPhone zooms in on a
+ *    field with smaller text. */
 const STYLE = `
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:system-ui,-apple-system,sans-serif;background:#0f1117;color:#e4e4e7;display:flex;justify-content:center;align-items:center;min-height:100vh;padding:1rem}
@@ -82,14 +86,15 @@ const STYLE = `
   .value{font-size:.9rem;color:#e4e4e7;word-break:break-all}
   .app-name .value{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .access .value{word-break:normal}
-  .note{font-size:.85rem;color:#a1a1aa;line-height:1.4;margin-top:.25rem}
+  .note,.hint{font-size:.85rem;color:#a1a1aa;line-height:1.4;margin-top:.25rem}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8rem;color:#e4e4e7}
   .token-input{display:flex;gap:.5rem;margin-top:.25rem}
-  .token-input input{flex:1;min-width:0;padding:.6rem .75rem;background:#0f1117;border:1px solid #2e2e38;border-radius:6px;color:#fafafa;font-size:.9rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .token-input input{flex:1;min-width:0;min-height:44px;padding:.6rem .75rem;background:#0f1117;border:1px solid #2e2e38;border-radius:6px;color:#fafafa;font-size:1rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
   .token-input input:focus{outline:none;border-color:#6366f1}
   .reveal{flex:0 0 auto;padding:0 .75rem;background:#27272a;border:1px solid #2e2e38;border-radius:6px;color:#a1a1aa;font-size:.8rem;cursor:pointer}
   .reveal:hover{background:#2e2e38;color:#e4e4e7}
   .actions{display:flex;flex-direction:row-reverse;gap:.75rem;margin-top:1.5rem}
-  button{flex:1;padding:.6rem 1rem;border:none;border-radius:6px;font-size:.9rem;cursor:pointer;font-weight:500}
+  button{flex:1;min-height:44px;padding:.6rem 1rem;border:none;border-radius:6px;font-size:.9rem;cursor:pointer;font-weight:500}
   .approve{background:#6366f1;color:#fff}
   .approve:hover{background:#4f46e5}
   .deny{background:#27272a;color:#a1a1aa;border:1px solid #2e2e38}
@@ -98,6 +103,11 @@ const STYLE = `
   .error{background:#7f1d1d;border:1px solid #991b1b;color:#fca5a5;padding:.5rem .75rem;border-radius:6px;font-size:.85rem;margin-bottom:1rem}
 `
 
+// The caption and the hint are the same on every server, so the page never shows
+// whether this one has member secrets.
+const TOKEN_CAPTION = "Token or secret"
+const TOKEN_HINT = `<div class="hint">Use the secret this server's owner gave you. If you're the owner, use its <code>MCP_AUTH_TOKEN</code>.</div>`
+
 /** Approve comes before Deny, because Enter in the token field presses the form's
  *  first submit button. `row-reverse` on `.actions` then shows Deny on the left. */
 const DECISION_BUTTONS = `<button type="submit" name="action" value="approve" class="approve" data-pressed="Approving…">Approve</button>
@@ -105,8 +115,9 @@ const DECISION_BUTTONS = `<button type="submit" name="action" value="approve" cl
 
 /** The page where a person approves or denies an app. The token field's caption is not
  *  a `<label for>`, because that needs an `id`, and the field must not have one (see
- *  renderTokenInput). The page leaves FORGET_FORM_SCRIPT out, because neither address
- *  it appears at answers a plain GET. */
+ *  renderTokenInput). The page leaves FORGET_FORM_SCRIPT out, because a reload would
+ *  then open /authorize without its parameters, or /oauth/decide, which answers only a
+ *  POST. */
 export const renderConsentPage = ({
   clientName,
   clientId,
@@ -141,8 +152,9 @@ export const renderConsentPage = ({
   <form method="POST" action="/oauth/decide">
     <input type="hidden" name="request_id" value="${escapeHtml(requestId)}">
     <div class="field">
-      <div class="label">Server token or member secret</div>
-      ${renderTokenInput({ placeholder: "Your token or secret" })}
+      <div class="label">${TOKEN_CAPTION}</div>
+      ${renderTokenInput({ placeholder: "Paste it here", ariaLabel: TOKEN_CAPTION })}
+      ${TOKEN_HINT}
     </div>
     <div class="actions">
       ${DECISION_BUTTONS}
@@ -152,12 +164,10 @@ export const renderConsentPage = ({
   })
 }
 
-/** Shown after Deny. The denial is answered here, never by a redirect to
- *  the client's registered address, for the same reason /authorize answers
- *  its errors here: anyone can register an address. */
 export const renderAccessDeniedPage = (): string => {
   return renderSignInProblemPage({
-    title: "Access denied",
-    bodyHtml: `<p>This sign-in was denied and the application was not given access. You can close this window.</p>`,
+    title: "You denied access",
+    bodyHtml: `<p>The app was not given access. You can close this window.</p>
+  <p>To connect after all, start the sign-in again from the app.</p>`,
   })
 }

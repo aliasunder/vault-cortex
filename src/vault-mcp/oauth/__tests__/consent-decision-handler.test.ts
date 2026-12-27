@@ -49,10 +49,13 @@ describe("the redirect after an approval", () => {
     ])
   })
 
-  it("carries no state when the client sent none", async () => {
+  it.each([
+    { label: "none", extraParams: {} },
+    { label: "an empty one", extraParams: { state: "" } },
+  ])("carries no state when the client sent $label", async ({ extraParams }) => {
     const server = await startOAuthServer()
 
-    const redirect = await approveSignIn(server)
+    const redirect = await approveSignIn(server, { extraParams })
 
     expect([...redirect.searchParams]).toEqual([
       ["code", AUTHORIZATION_CODE],
@@ -170,7 +173,8 @@ describe("the approval page after a wrong token", () => {
       },
     })
 
-    const ERROR_LINE = '<div class="error">Invalid token. Please try again.</div>'
+    const ERROR_LINE =
+      '<div class="error">Invalid token or secret. Check that you copied all of it and nothing extra, then try again.</div>'
     const secondPage = await response.text()
     expect(secondPage).toContain(ERROR_LINE)
     expect(secondPage.replace(ERROR_LINE, "")).toBe(firstPage)

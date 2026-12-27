@@ -586,12 +586,40 @@ describe("authorization errors answered directly", () => {
     },
   )
 
-  it("shows the recovery page when the client's registration is gone", async () => {
+  it("shows a browser a page for an address copied only in part", async () => {
+    const port = await freePort()
+    const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
+    onTestFinished(() => server.cleanup())
+
+    const response = await fetch(
+      `http://127.0.0.1:${port}/authorize?response_type=code&client_id=0a1b2c3d-11`,
+      { headers: { accept: "text/html,*/*;q=0.8" }, redirect: "manual" },
+    )
+
+    expect({
+      status: response.status,
+      contentType: response.headers.get("content-type"),
+      reason: /<code class="reason">([^<]*)<\/code>/.exec(await response.text())?.[1],
+    }).toEqual({
+      status: 400,
+      contentType: "text/html; charset=utf-8",
+      reason:
+        "invalid_request: Invalid or missing parameter: code_challenge, code_challenge_method",
+    })
+    expect(readSecurityHeaders(response)).toEqual(EXPECTED_SECURITY_HEADERS)
+  })
+
+  it("shows the recovery page when the app's registration is gone", async () => {
     const port = await freePort()
     const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
     onTestFinished(() => server.cleanup())
     const authorizeUrl = new URL(`http://127.0.0.1:${port}/authorize`)
-    authorizeUrl.search = new URLSearchParams({ client_id: "registration-swept" }).toString()
+    authorizeUrl.search = new URLSearchParams({
+      response_type: "code",
+      client_id: "registration-swept",
+      code_challenge: base64Url(randomBytes(32)),
+      code_challenge_method: "S256",
+    }).toString()
 
     const response = await fetch(authorizeUrl, { redirect: "manual" })
 
@@ -600,13 +628,15 @@ describe("authorization errors answered directly", () => {
       contentType: response.headers.get("content-type"),
       location: response.headers.get("location"),
       cacheControl: response.headers.get("cache-control"),
-      heading: /<h1>([^<]*)<\/h1>/.exec(await response.text())?.[1],
+      // The page for a refused request has the same heading, so the first sentence
+      // tells the two apart.
+      firstSentence: /<p>([^.]*\.)/.exec(await response.text())?.[1],
     }).toEqual({
       status: 400,
       contentType: "text/html; charset=utf-8",
       location: null,
       cacheControl: "no-store",
-      heading: "This sign-in can't continue",
+      firstSentence: "The server doesn't have this app's registration.",
     })
     expect(readSecurityHeaders(response)).toEqual(EXPECTED_SECURITY_HEADERS)
   })
@@ -1278,7 +1308,7 @@ describe("an app with a metadata document", () => {
       authMethods: metadataWithoutDocuments?.token_endpoint_auth_methods_supported,
     }).toEqual({ supported: undefined, authMethods: ["client_secret_post"] })
     expect(refusal.status).toBe(400)
-    expect(await refusal.text()).toContain("The server no longer has this client's registration.")
+    expect(await refusal.text()).toContain("The server doesn't have this app's registration.")
   }, 60_000)
 })
 
