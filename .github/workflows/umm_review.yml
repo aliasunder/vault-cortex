@@ -70,9 +70,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Empty for pull_request events (gate skipped) and fork PRs —
-          # checkout then uses its default ref
-          ref: ${{ steps.review-ref.outputs.ref }}
+          # The PR's own head commit, so that line numbers match the PR
+          # - a pull_request event would otherwise check out GitHub's merge
+          #   with the base branch
+          # - empty only for a comment on a fork PR, which keeps the default
+          #   branch
+          ref: ${{ github.event.pull_request.head.sha || steps.review-ref.outputs.ref }}
 
       - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: app-token
@@ -90,18 +93,19 @@ jobs:
       # needs no `|| '<value>'` fallback here. The existing fallbacks stay;
       # priority_docs needs its README.md fallback, because an empty value
       # disables priority docs.
-      - uses: aliasunder/umm-actually@c1c859abe3cfd3cd8e0ff18cb675221cbd595b2d # v0.5.2
+      - uses: aliasunder/umm-actually@2627db0f0be20fa75a48e563de09ebc2cffbe24f # v1.0.0
         with:
           github_token: ${{ steps.app-token.outputs.token }}
           openrouter_api_key: ${{ secrets.OPENROUTER_KEY }}
           # Full OpenRouter slug as listed on openrouter.ai/models — no
           # "openrouter/" prefix, e.g. deepseek/deepseek-v4-pro
-          model: ${{ vars.OPENROUTER_MODEL || 'anthropic/claude-sonnet-4-6' }}
+          model: ${{ vars.OPENROUTER_MODEL || 'z-ai/glm-5.3-flash' }}
           # Same slug format; tried after the primary model's attempts fail
-          # (never on an auth or credit error). Empty = no fallback
+          # (never on an auth or credit error). none = no fallback. Empty =
+          # a DeepSeek model when model is the default one, otherwise no fallback
           fallback_model: ${{ vars.UMM_FALLBACK_MODEL }}
           # Per-attempt cap on a single model request; a timed-out attempt
-          # moves to fallback_model if one is set. Empty = 900
+          # moves to the fallback model if there is one. Empty = 900
           request_timeout_seconds: ${{ vars.UMM_REQUEST_TIMEOUT_SECONDS }}
           # Shared cap across review work. Empty = 1500. Use 1500 or less
           # to leave publication headroom before the 30-minute job timeout.
@@ -127,7 +131,9 @@ jobs:
           priority_docs: ${{ vars.UMM_PRIORITY_DOCS || 'README.md' }}
           # How the review dimensions are dispatched: combined (one model
           # call carrying every dimension) | parallel (three focused calls
-          # at once — deeper reads, roughly triple the prompt tokens) |
+          # side by side — deeper reads, roughly triple the prompt tokens,
+          # the repeated part cheaper where the provider caches prompts
+          # automatically) |
           # sequential (the same three calls in order, each seeing the
           # earlier findings). Empty = combined
           phases: ${{ vars.UMM_PHASES }}
