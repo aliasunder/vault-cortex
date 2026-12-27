@@ -717,9 +717,8 @@ const createVectorTables = (
 // ── Startup reads ───────────────────────────────────────────────
 
 /** The most file bytes, and the most files, a start reads and writes as one group. It holds one
- *  group's text at a time, apart from the notes' text its background passes keep. 32 MiB is twice
- *  the largest HTML page or script the index reads, and the file count keeps a group of files with
- *  little or no text from growing without end. */
+ *  group's text at a time. 32 MiB is twice the largest HTML page or script the index reads, and the
+ *  file count keeps a group of files with little or no text from growing without end. */
 const MAX_START_GROUP_BYTES = 32 * 1024 * 1024
 const MAX_START_GROUP_FILES = 256
 
