@@ -855,6 +855,7 @@ describe("moveFolder — changes while the move prepares", () => {
     { label: "a note in the folder", lockedPath: "Old/a.md" },
     { label: "a linking note outside it", lockedPath: "Hub.md" },
     { label: "the new path of a note in the folder", lockedPath: "New/a.md" },
+    { label: "a file at the folder's old path", lockedPath: "Old" },
     { label: "a file at the folder's new path", lockedPath: "New" },
   ])("refuses while $label is being written", async ({ lockedPath }) => {
     const { vaultPath, moveFolder, readTree } = await setupVault({
@@ -870,6 +871,32 @@ describe("moveFolder — changes while the move prepares", () => {
     })
 
     expect(await readTree()).toEqual(treeBefore)
+  })
+
+  it("moves no note that takes the place of an empty folder during the scan", async () => {
+    const { vaultPath, logger, moveFolder, readTree } = await setupVault({
+      "Old.md/": "",
+      "Hub.md": "hub\n",
+    })
+    const writeNoteAtOldPath = () => {
+      return vaultFs.writeNote(
+        { vaultPath, path: "Old.md", body: "a note", windowsBindMount: false },
+        logger,
+      )
+    }
+    changeAfterScanReads(join(vaultPath, "Hub.md"), async () => {
+      await rm(join(vaultPath, "Old.md"), { recursive: true })
+      await expect(writeNoteAtOldPath()).rejects.toThrow(new Error("concurrent write in progress"))
+    })
+    onTestFinished(() => vi.mocked(readFile).mockRestore())
+
+    await expect(moveFolder({ oldPath: "Old.md", newPath: "New.js" })).rejects.toThrow(
+      new Error(
+        'move aborted: the disk could not rename "Old.md" to "New.js" (ENOENT). Nothing was moved.',
+      ),
+    )
+
+    expect(await readTree()).toEqual({ "Hub.md": "hub\n" })
   })
 
   it.skipIf(tempDiskIgnoresLetterCase)(

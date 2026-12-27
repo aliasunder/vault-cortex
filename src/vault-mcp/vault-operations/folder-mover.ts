@@ -592,9 +592,11 @@ const moveFolder = async (params: FolderMoveParams, logger: Logger): Promise<Fol
     const { newPathsByOldPath } = movePlan
     const toFullPath = (path: string): string => resolveStoredPath(vaultPath, path)
     // A lock covers one path and nothing below it, so each note and file has its
-    // own. The one on the folder's new path stops a write from creating a file
-    // there.
+    // own. The two on the folder's paths keep a write from putting a file there.
+    // An empty folder can be removed during the scan, and the rename would then
+    // give a file in its place the new name, whatever its extension.
     const folderLockPaths = [
+      paths.oldFullPath,
       paths.newFullPath,
       ...[...newPathsByOldPath.keys(), ...newPathsByOldPath.values()].map(toFullPath),
     ]
