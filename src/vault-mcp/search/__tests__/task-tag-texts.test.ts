@@ -99,8 +99,8 @@ const startRebuild = (
 }
 
 const rebuild = async (index: SearchIndex, vaultPath: string): Promise<void> => {
-  const { embedding, bodyTags, rereadKeptFiles } = await startRebuild(index, { vaultPath })
-  await Promise.all([embedding, bodyTags, rereadKeptFiles()])
+  const { embedding, bodyTags, rereadStoredFiles } = await startRebuild(index, { vaultPath })
+  await Promise.all([embedding, bodyTags, rereadStoredFiles()])
 }
 
 describe("saved texts", () => {
@@ -311,8 +311,8 @@ describe("background embedding", () => {
     })
 
     // The pass after the start deletes the old text, and the new one never takes its id
-    const { embedding, bodyTags, rereadKeptFiles } = await startRebuild(index, { vaultPath })
-    void rereadKeptFiles()
+    const { embedding, bodyTags, rereadStoredFiles } = await startRebuild(index, { vaultPath })
+    void rereadStoredFiles()
     storeNote(index, { notePath: "b.md", rawContent: "- [ ] New wording\n" })
     const newTextUnembedded = [{ id: 2, text: "New wording", embedded: 0 }]
     expect(openStoredTexts(dbPath).texts()).toEqual(newTextUnembedded)
@@ -325,7 +325,7 @@ describe("background embedding", () => {
     expect(embedder.embedPassage).toHaveBeenCalledWith("New wording")
   })
 
-  it("embeds tasks after every note of a startup rebuild", async () => {
+  it("embeds tasks after every note of a startup update", async () => {
     const folder = await createTempFolder()
     const vaultPath = join(folder, "vault")
     await mkdir(vaultPath)
@@ -423,7 +423,7 @@ describe("background embedding", () => {
   })
 })
 
-describe("startup rebuild", () => {
+describe("startup update", () => {
   it("keeps every text and vector of an unchanged vault and embeds none again", async () => {
     const folder = await createTempFolder()
     const dbPath = join(folder, "index.db")
@@ -574,7 +574,7 @@ describe("startup rebuild", () => {
       expect(openStoredTexts(dbPath).vectorTextIds()).toEqual([1])
     })
 
-    // Embeddings off: the first rebuild deletes the old text, the second stores a new one
+    // Embeddings off: the first start deletes the old text, the second stores a new one
     await writeFile(join(vaultPath, "a.md"), "No tasks now.\n")
     await rebuild(createSearchIndex(dbPath), vaultPath)
     await writeFile(join(vaultPath, "a.md"), "- [ ] New wording\n")

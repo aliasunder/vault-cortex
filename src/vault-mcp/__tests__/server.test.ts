@@ -42,7 +42,7 @@ describe("startServer", () => {
     return vaultPath
   }
 
-  it("installs the SIGTERM handler before the index rebuild, and a SIGTERM then closes the child and exits 0", async () => {
+  it("installs the SIGTERM handler before the index is updated, and a SIGTERM then closes the child and exits 0", async () => {
     await stubStartupEnvironment()
     const pdfClose = vi.fn(async () => undefined)
     const parserClose = vi.fn(async () => undefined)

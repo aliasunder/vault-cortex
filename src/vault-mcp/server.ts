@@ -290,7 +290,7 @@ export const startServer = async (): Promise<void> => {
   try {
     // Startup leaves its background passes running, so the server takes requests while they run;
     // each pass logs its own failure.
-    const { count, rereadKeptFiles } = await watchVaultAndUpdateIndex(
+    const { count, rereadStoredFiles } = await watchVaultAndUpdateIndex(
       {
         vaultPath,
         search,
@@ -427,8 +427,9 @@ export const startServer = async (): Promise<void> => {
       // this call, so it never delays listening.
       pdfExtractor.startIndexing()
       // Reads the rest of the large text files this start indexed, then the files that did not change
-      // since the last start, so what this release makes of them replaces what an earlier one stored. A failure is already logged.
-      void rereadKeptFiles()
+      // since the last start, so what this release makes of them replaces what an earlier one stored.
+      // A failure is already logged.
+      void rereadStoredFiles()
     })
     listeningServer.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS
 

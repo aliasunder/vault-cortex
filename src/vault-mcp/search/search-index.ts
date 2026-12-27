@@ -394,7 +394,8 @@ export type UpdateResult = {
   /** The notes read and indexed before the server listens. */
   count: number
   /** Resolves once those notes, their memory entries and those files other than PDFs are embedded,
-   *  apart from the large text files, which `rereadKeptFiles` embeds after reading the rest of them.
+   *  apart from a large text file that `rereadStoredFiles` has already written again, which that
+   *  pass embeds.
    *  Tasks and tags are embedded apart from it: once this and `bodyTags` settle, or earlier when a
    *  note is saved. Nothing awaits them. */
   embedding: Promise<EmbeddingTotals>
@@ -405,11 +406,12 @@ export type UpdateResult = {
    *  The extractor holds the extractions until `pdfExtractor.startIndexing()`, which server.ts
    *  calls once it listens. */
   pdfPass: Promise<void>
-  /** Reads the rest of each large text file whose search row the start wrote, then every file the
-   *  start kept, embeds what changed, and logs "embedding pass complete" once the files behind
-   *  `embedding` are done too. Call it on every start, once the server listens: until it reaches a
-   *  kept file, search answers from what an earlier start or an earlier release made of it. */
-  rereadKeptFiles: () => Promise<void>
+  /** Reads the rest of each large text file whose search row the start wrote, then every kept file
+   *  except the PDFs that `pdfPass` reads. It embeds what changed, and logs "embedding pass complete"
+   *  once the files behind `embedding` are done too. Call it on every start, once the server listens:
+   *  until it reaches a kept file, search answers from what an earlier start or an earlier release
+   *  made of it. */
+  rereadStoredFiles: () => Promise<void>
 }
 
 /** A note's stored body tags, or none when the stored value is damaged: the
@@ -1613,20 +1615,22 @@ export const createSearchIndex = (
     }
   }
 
-  /** The "link" rows whose text names a file, by its full name ([[photo.png]])
+  /** The "link" rows whose text names one of the files, by its full name ([[photo.png]])
    *  or without its extension ([[Trip Route]] for Trip Route.canvas). A note's
    *  two keys differ only when its name ends in ".md" twice, such as `x.MD.md`,
    *  which [[x.MD]] reaches. */
-  const selectLinksNaming = (path: string): StoredLink[] => {
-    const linkNames = [path, links.stripExtension(path)].map(links.pathToLinkName)
+  const selectLinksNaming = (paths: readonly string[]): StoredLink[] => {
+    const linkNames = paths
+      .flatMap((path) => [path, links.stripExtension(path)])
+      .map(links.pathToLinkName)
     // The statement reads the names as one JSON array, through json_each.
     return selectLinksByNameStmt.all(JSON.stringify(linkNames))
   }
 
-  /** Re-resolves the links that name a file new to the index: those can newly
-   *  resolve to it, or move to it from another file with the same name. */
-  const reResolveLinksNaming = (newPath: string): void => {
-    reResolveLinks(selectLinksNaming(newPath))
+  /** Re-resolves the links that name files new to the index: those can newly
+   *  resolve to one, or move to it from another file with the same name. */
+  const reResolveLinksNaming = (newPaths: readonly string[]): void => {
+    reResolveLinks(selectLinksNaming(newPaths))
   }
 
   /** The links typed in notes and canvases that write a path's file name,
@@ -1636,7 +1640,7 @@ export const createSearchIndex = (
     params: { path: string },
     logger: Logger,
   ): { source: string; rawTarget: string }[] => {
-    const linksNamingPath = selectLinksNaming(params.path).map(({ source, linkText }) => {
+    const linksNamingPath = selectLinksNaming([params.path]).map(({ source, linkText }) => {
       return { source, rawTarget: linkText }
     })
     logger.info("read links by file name", { path: params.path, count: linksNamingPath.length })
@@ -1668,7 +1672,7 @@ export const createSearchIndex = (
       if (!isNewFile) return
 
       cachedNonMarkdownPaths = undefined
-      reResolveLinksNaming(filePath)
+      reResolveLinksNaming([filePath])
     }).immediate
 
     runListChangingWrite(upsertNonMdFileRow)
@@ -2214,7 +2218,7 @@ export const createSearchIndex = (
       // An edit leaves the set of paths, and so every other link's answer,
       // unchanged; a new path can claim the links that name it. While a start
       // writes files, the startup lists hold every path already.
-      if (isNewNote && !startupLinkPaths) reResolveLinksNaming(note.path)
+      if (isNewNote && !startupLinkPaths) reResolveLinksNaming([note.path])
     }).immediate
 
     runListChangingWrite(upsertNoteRows)
@@ -2323,6 +2327,33 @@ export const createSearchIndex = (
     waitForForegroundWork,
   })
 
+  /** Cuts a note's chunks from its stored row, and none when the note has no row. */
+  const buildStoredNoteChunks = (notePath: string): ReturnType<typeof chunkContent> => {
+    const noteRow = selectNoteTextStmt.get(notePath)
+
+    if (!noteRow) return []
+
+    const frontmatter = parseRecord(noteRow.properties)
+    // Metadata enrichment changes chunk text, so every note re-embeds once
+    // (content-hash gated) after the option flips — kept off until the
+    // search-eval measurements justify it.
+    const metadataPrefix = options?.ranking?.enrichChunkMetadata
+      ? buildChunkMetadataPrefix({
+          type: resolveNoteType(frontmatter),
+          tags: parseFrontmatterTags(frontmatter),
+        })
+      : null
+    return chunkContent({
+      noteTitle: buildChunkTitleLine({
+        title: noteRow.title,
+        aliases: parseFrontmatterAliases(frontmatter),
+      }),
+      bodyContent: noteRow.content,
+      metadataPrefix,
+      sourcePath: notePath,
+    })
+  }
+
   /** Embeds a note's chunks.
    *  - It reads the text from the note's row, which holds what upsertNote indexed while
    *    `sourceVersion` is current.
@@ -2332,7 +2363,6 @@ export const createSearchIndex = (
   const embedAndStoreChunksNow = async (
     params: { notePath: string; sourceVersion: symbol },
     logger: Logger,
-    // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
   ): Promise<number> => {
     const { notePath, sourceVersion } = params
 
@@ -2351,30 +2381,7 @@ export const createSearchIndex = (
 
     if (!isCurrentSourceVersion({ sourcePath: notePath, sourceVersion }, logger)) return 0
 
-    const noteRow = selectNoteTextStmt.get(notePath)
-
-    if (!noteRow) return 0
-    const frontmatter = parseRecord(noteRow.properties)
-    const chunkTitleLine = buildChunkTitleLine({
-      title: noteRow.title,
-      aliases: parseFrontmatterAliases(frontmatter),
-    })
-
-    // Metadata enrichment changes chunk text, so every note re-embeds once
-    // (content-hash gated) after the option flips — kept off until the
-    // search-eval measurements justify it.
-    const metadataPrefix = options?.ranking?.enrichChunkMetadata
-      ? buildChunkMetadataPrefix({
-          type: resolveNoteType(frontmatter),
-          tags: parseFrontmatterTags(frontmatter),
-        })
-      : null
-    const chunks = chunkContent({
-      noteTitle: chunkTitleLine,
-      bodyContent: noteRow.content,
-      metadataPrefix,
-      sourcePath: notePath,
-    })
+    const chunks = buildStoredNoteChunks(notePath)
 
     // Load existing hashes for content-hash gating
     const existingHashes = new Map(
@@ -3467,11 +3474,11 @@ export const createSearchIndex = (
   ): Promise<RereadResult> => {
     const { file, storedVersion, maxFileBytes } = params
     const filePath = file.relativePath
-    const isStillStored = (): boolean => {
+    const hasStoredVersion = (): boolean => {
       return isScheduledVersionCurrent({ sourcePath: filePath, scheduledVersion: storedVersion })
     }
 
-    if (!isStillStored()) return { status: "left-to-watcher" }
+    if (!hasStoredVersion()) return { status: "left-to-watcher" }
 
     const currentStat = await statVaultFile(file, logger)
     const isUnchanged =
@@ -3485,7 +3492,7 @@ export const createSearchIndex = (
     )
     const fileStat = { mtimeMs: file.modifiedAtMs, size: file.sizeBytes }
 
-    if (!isStillStored()) return { status: "left-to-watcher" }
+    if (!hasStoredVersion()) return { status: "left-to-watcher" }
 
     try {
       switch (reading.status) {
@@ -3529,8 +3536,9 @@ export const createSearchIndex = (
     }
   }
 
-  /** Reads the given files again after the server listens, so a change to the parsers or to a
-   *  setting they read reaches files that did not change, and a row that drifted is right again.
+  /** Reads the given files again after the server listens. A large text file gets the text its start
+   *  did not read. For a kept file, a change to the parsers or to a setting they read takes effect,
+   *  and a row that drifted is right again.
    *  - It yields after each file. After REREAD_WORK_BETWEEN_WAITS_MS of its own work, and before a
    *    file with deep parts, whose one write is long, it waits while a tool call or prompt runs.
    *    Waiting before every file would let a busy server stretch the pass to hours.
@@ -3625,8 +3633,9 @@ export const createSearchIndex = (
     if (failure) throw failure.reason
   }
 
-  /** Starts the passes over the files a start read, which run at once and log their own failures, and
-   *  prepares the pass over the kept files, which the caller starts once the server listens. */
+  /** Starts the passes over the files a start read, which run at once and log their own failures. It
+   *  also prepares the re-read pass over the large text files among them and the kept files, which
+   *  the caller starts once the server listens. */
   const startBackgroundPasses = (
     params: {
       writes: StartWrites
@@ -3639,7 +3648,9 @@ export const createSearchIndex = (
   ): UpdateResult => {
     const { writes, keptVersions, bodyTagParser, pdfExtractor, maxFileBytes } = params
     // The start read only the search row of a large text file, so the re-read pass takes these first
-    const largeTextFiles = [...writes.textFileVersions].filter(([file]) => hasDeepParts(file))
+    const largeTextFileVersions = [...writes.textFileVersions].filter(([file]) =>
+      hasDeepParts(file),
+    )
     const embedFilesReadAtStart = async (): Promise<EmbeddingTotals> => {
       if (!embedder) return { notes: 0, chunksEmbedded: 0, entriesEmbedded: 0, embedErrors: 0 }
       const totals = await embedIndexedNotes(writes.notes, logger)
@@ -3668,7 +3679,7 @@ export const createSearchIndex = (
     const keptPdfVersions = [...keptVersions].filter(([file]) => {
       return isReadByPdfPass({ file, maxFileBytes })
     })
-    const versionsToReread = [...keptVersions].filter(([file]) => {
+    const keptVersionsToReread = [...keptVersions].filter(([file]) => {
       return !isReadByPdfPass({ file, maxFileBytes })
     })
     const pdfPass = runPdfPass(
@@ -3689,10 +3700,10 @@ export const createSearchIndex = (
       embedding: embeddingPromise,
       bodyTags: bodyTagPromise,
       pdfPass,
-      rereadKeptFiles: () => {
+      rereadStoredFiles: () => {
         const rereadPass = runRereadPass(
           {
-            fileVersions: new Map([...largeTextFiles, ...versionsToReread]),
+            fileVersions: new Map([...largeTextFileVersions, ...keptVersionsToReread]),
             startEmbedding: embeddingPromise,
             bodyTagParser,
             maxFileBytes,
@@ -3710,7 +3721,7 @@ export const createSearchIndex = (
   /** Brings the index up to date with the vault, and returns once every file that is new, changed or
    *  gone is handled.
    *  - Rows of files with the stored size and modified time are kept. The caller starts
-   *    `rereadKeptFiles` once the server listens, which reads those files again.
+   *    `rereadStoredFiles` once the server listens, which reads those files again.
    *  - No source write may run while it does. A source write is an upsert or remove call that
    *    changes the tables this writes; one that lands during its reads is replaced by the older
    *    content it read.
@@ -3773,19 +3784,15 @@ export const createSearchIndex = (
           for (const path of new Set([...removedPaths, ...listLeftoverPaths(vaultPaths)])) {
             removeStoredPath(path, logger)
           }
-          for (const fileName of listGoneMemoryFiles(vaultPaths))
+          for (const fileName of listGoneMemoryFiles(vaultPaths)) {
             removeMemoryEntriesForFile(fileName)
+          }
           // An asset row holds only what the file's path and size say, and the background passes do
           // not write it, so a kept file's row is written here without reading the file
           for (const { relativePath, sizeBytes } of keptFiles) {
             if (!relativePath.endsWith(".md")) writeNonMdFileRow(relativePath, sizeBytes)
           }
-          // Links resolve against the whole listing already, so one path stands for every added path with
-          // its file name
-          const addedPathsByName = new Map(
-            addedPaths.map((path) => [links.pathToLinkName(path), path]),
-          )
-          for (const path of addedPathsByName.values()) reResolveLinksNaming(path)
+          reResolveLinksNaming(addedPaths)
         })()
         return await readAndWriteFiles({ files: filesToRead, maxFileBytes }, logger)
       } finally {

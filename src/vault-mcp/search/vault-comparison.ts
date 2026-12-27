@@ -95,7 +95,7 @@ type StoredFiles = Readonly<{
 }>
 
 export type VaultComparison = Readonly<{
-  /** Files whose stored rows match them; the re-read pass reads them once the server listens. */
+  /** Files whose stored rows match them; they are read again once the server listens. */
   keptFiles: readonly VaultFile[]
   /** New and changed files, read before the server listens. */
   filesToRead: readonly VaultFile[]
@@ -179,7 +179,8 @@ export const readStoredFiles = (
 export const compareVaultWithIndex = (params: {
   vaultFiles: readonly VaultFile[]
   stored: StoredFiles
-  /** While file tools are on, every non-markdown file has a search row, which holds its time. */
+  /** While file tools are on, a non-markdown file is kept only when its search row holds its time and
+   *  size. */
   fileToolsEnabled: boolean
   needsReading: (relativePath: string) => boolean
 }): VaultComparison => {

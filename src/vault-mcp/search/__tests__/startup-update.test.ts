@@ -106,7 +106,7 @@ const startServer = async (
   )
   const finishPasses = async (): Promise<void> => {
     await Promise.all([update.embedding, update.bodyTags, update.pdfPass])
-    await update.rereadKeptFiles()
+    await update.rereadStoredFiles()
   }
   return { index, update, finishPasses }
 }
@@ -468,7 +468,9 @@ describe("a start on a stored index", () => {
   it("resolves a link once, however many added files have the name it writes", async () => {
     const vault = await createVault({ "linker.md": "See [[Plan]]." })
     await startAndFinish(vault)
-    for (const folder of ["a", "b", "c"]) await vault.write(`${folder}/Plan.md`, "text")
+    for (const path of ["a/Plan.md", "b/Plan.md", "b/Plan.canvas", "c/Plan.txt"]) {
+      await vault.write(path, "{}")
+    }
     const resolveSpy = vi.spyOn(links, "resolveNoteOrAsset")
     onTestFinished(() => resolveSpy.mockRestore())
 
@@ -476,6 +478,21 @@ describe("a start on a stored index", () => {
 
     expect(resolveSpy.mock.calls.filter(([params]) => params.target === "Plan")).toHaveLength(1)
     expect(index.getBacklinks({ path: "a/Plan.md" }, logger).map(({ path }) => path)).toEqual([
+      "linker.md",
+    ])
+  })
+
+  it("points a link at an added canvas when another added file has the canvas's whole name", async () => {
+    const vault = await createVault({ "linker.md": "See [[Trip]]." })
+    await startAndFinish(vault)
+    await vault.write("Trip.canvas", canvasLinkingTo("linker"))
+    // An ".md" in any letter case is no part of the name a link is matched by, so both files match
+    // [[Trip.canvas]] and only the canvas matches [[Trip]]
+    await vault.write("Trip.canvas.MD", "text")
+
+    const { index } = await startServer(vault)
+
+    expect(index.getBacklinks({ path: "Trip.canvas" }, logger).map(({ path }) => path)).toEqual([
       "linker.md",
     ])
   })
@@ -488,6 +505,31 @@ describe("a start on a stored index", () => {
     })
     await startAndFinish(vault, { features })
     restoreOldLinksTable(vault.dbPath)
+
+    const { index } = await startServer(vault, { features })
+
+    expect(index.getBacklinks({ path: "note.md" }, logger).map(({ path }) => path)).toEqual([
+      "board.canvas",
+    ])
+  })
+
+  it("links a canvas again after an upgrade from a release that stored no file sizes, with file tools off", async () => {
+    const features: Features = { memoryDir: undefined, fileToolsEnabled: false }
+    const vault = await createVault({
+      "note.md": "keptamber",
+      "board.canvas": canvasLinkingTo("note"),
+    })
+    await startAndFinish(vault, { features })
+    restoreOldLinksTable(vault.dbPath)
+    const oldDatabase = new Database(vault.dbPath)
+    oldDatabase.exec(`
+      DROP TABLE non_md_files;
+      CREATE TABLE non_md_files (
+        path TEXT PRIMARY KEY, base_path TEXT NOT NULL, basename TEXT NOT NULL
+      );
+      INSERT INTO non_md_files VALUES ('board.canvas', 'board', 'board');
+    `)
+    oldDatabase.close()
 
     const { index } = await startServer(vault, { features })
 
@@ -659,6 +701,44 @@ describe("the re-read pass", () => {
     expect(readAllRows(vault.dbPath)).toEqual(readAllRows(freshDbPath))
   })
 
+  it("finds a canvas edit that kept its size, with file tools off", async () => {
+    const features: Features = { memoryDir: undefined, fileToolsEnabled: false }
+    const vault = await createVault({
+      "a.md": "keptamber",
+      "b.md": "keptopal",
+      "board.canvas": canvasLinkingTo("a"),
+    })
+    await startAndFinish(vault, { features })
+    await vault.write("board.canvas", canvasLinkingTo("b"))
+    const { index, finishPasses } = await startServer(vault, { features })
+    const backlinkPaths = (path: string): string[] => {
+      return index.getBacklinks({ path }, logger).map((backlink) => backlink.path)
+    }
+    // No row holds the canvas's time, so the start keeps its stored links
+    expect(backlinkPaths("a.md")).toEqual(["board.canvas"])
+
+    await finishPasses()
+
+    expect(backlinkPaths("a.md")).toEqual([])
+    expect(backlinkPaths("b.md")).toEqual(["board.canvas"])
+  })
+
+  it("reads the rest of a large text file the start indexed before any kept file", async () => {
+    const vault = await createVault({ "kept.md": "keptamber" })
+    await startAndFinish(vault)
+    // Larger than the 100 KiB the start reads of it
+    await vault.write("log.txt", "filler ".repeat(20_000))
+    const { update } = await startServer(vault)
+    vi.mocked(stat).mockClear()
+
+    await update.rereadStoredFiles()
+
+    // The pass checks a file's size and time just before it reads it
+    expect(vi.mocked(stat)).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(stat)).toHaveBeenNthCalledWith(1, join(vault.vaultPath, "log.txt"))
+    expect(vi.mocked(stat)).toHaveBeenNthCalledWith(2, join(vault.vaultPath, "kept.md"))
+  })
+
   it.each([
     { label: "on", fileToolsEnabled: true },
     { label: "off", fileToolsEnabled: false },
@@ -739,7 +819,7 @@ describe("the re-read pass", () => {
       }
       const { update } = await startServer(vault, { embedder: heldEmbedder })
 
-      const pass = update.rereadKeptFiles()
+      const pass = update.rereadStoredFiles()
       await vi.waitFor(() => {
         expect(infoSpy).toHaveBeenCalledWith("vault re-read pass complete", expect.anything())
       })
@@ -861,7 +941,7 @@ describe("the re-read pass", () => {
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
     onTestFinished(() => errorSpy.mockRestore())
 
-    await expect(update.rereadKeptFiles()).rejects.toThrow(new Error("controlled parser failure"))
+    await expect(update.rereadStoredFiles()).rejects.toThrow(new Error("controlled parser failure"))
 
     expect(errorSpy).toHaveBeenCalledExactlyOnceWith("vault re-read pass failed", {
       error: "[Error]: controlled parser failure",
@@ -871,9 +951,40 @@ describe("the re-read pass", () => {
     })
   })
 
-  it.each(["EACCES", "EPERM"])(
-    "drops the text of a kept note whose read is refused with %s",
-    async (code) => {
+  it("raises no unhandled rejection when it fails and its caller does not await it", async () => {
+    const vault = await createVault({ "note.md": "keptamber" })
+    await startAndFinish(vault)
+    const { update } = await startServer(vault, {
+      bodyTagParser: {
+        parse: async () => {
+          throw new Error("controlled parser failure")
+        },
+        close: async () => undefined,
+      },
+    })
+    const failureLogged = Promise.withResolvers<undefined>()
+    const errorSpy = vi.spyOn(logger, "error").mockImplementation((message) => {
+      if (message === "vault re-read pass failed") failureLogged.resolve(undefined)
+    })
+    const onUnhandledRejection = vi.fn()
+    process.on("unhandledRejection", onUnhandledRejection)
+    onTestFinished(() => {
+      process.off("unhandledRejection", onUnhandledRejection)
+      errorSpy.mockRestore()
+    })
+
+    // As server.ts calls it; an unhandled rejection would stop the server
+    void update.rereadStoredFiles()
+    await failureLogged.promise
+    // Node reports an unhandled rejection once the current turn's promise callbacks have run
+    await new Promise((resolve) => setImmediate(resolve))
+
+    expect(onUnhandledRejection).not.toHaveBeenCalled()
+  })
+
+  it.each([{ code: "EACCES" }, { code: "EPERM" }])(
+    "drops the text of a kept note whose read is refused with $code",
+    async ({ code }) => {
       const vault = await createVault({ "note.md": "keptamber" })
       await startAndFinish(vault)
       const { index, finishPasses } = await startServer(vault)
@@ -936,7 +1047,7 @@ describe("the re-read pass", () => {
     await vault.write("changed.md", "New text #fresh")
     const { index, update } = await startServer(vault)
     const heldRead = await holdReadOf(join(vault.vaultPath, "kept.md"))
-    void update.rereadKeptFiles()
+    void update.rereadStoredFiles()
     await heldRead.readStarted
 
     await update.bodyTags
@@ -961,7 +1072,7 @@ describe("the re-read pass", () => {
     const trackedCall = index.trackForegroundWork(() => toolCall.promise)
     readPathsSinceLastCall(vault.vaultPath)
 
-    const pass = update.rereadKeptFiles()
+    const pass = update.rereadStoredFiles()
     await vi.waitFor(() => {
       expect(vi.mocked(readFile)).toHaveBeenCalledTimes(1)
     })
@@ -990,7 +1101,7 @@ describe("the re-read pass", () => {
     const trackedCall = index.trackForegroundWork(() => toolCall.promise)
     vi.mocked(stat).mockClear()
 
-    const pass = update.rereadKeptFiles()
+    const pass = update.rereadStoredFiles()
     await new Promise((resolve) => setTimeout(resolve, 100))
     // The pass checks a file's size and time just before it reads it
     expect(vi.mocked(stat)).not.toHaveBeenCalled()

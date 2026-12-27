@@ -28,7 +28,7 @@ describe("readFileSearchText on an SVG", () => {
   const rebuildReadBytes = 102_400
   const svgSourceBytes = 4 * 1024 * 1024
 
-  /** Writes the SVG to a temporary file and reads it as the rebuild does, with its 100 KiB
+  /** Writes the SVG to a temporary file and reads it as the start does, with its 100 KiB
    *  read limit for text files. */
   const readSvgSearchText = async (content: string | Buffer) => {
     const folder = await mkdtemp(join(tmpdir(), "svg-reader-"))

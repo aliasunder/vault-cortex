@@ -731,9 +731,9 @@ Before the server listens:
 
 In the background:
 
-1. **The files read above** are embedded (a large text file by the re-read pass), and their body tags are parsed in the body-tag worker thread (see **Body tags column**). Until a note's vectors exist, search finds it by keyword only.
-2. **Re-read pass (after the server listens)** — read the rest of each large text file into [deep parts](#files), then read every unchanged file but the PDFs again and rewrite its rows, body tags and vectors.
-   - A release that reads notes in a new way reaches an unchanged file only here. `vault re-read pass complete` marks the end for tasks, properties and links, and the last `body-tag pass complete` for body tags.
+1. **The files read above** are embedded, and their body tags are parsed in the body-tag worker thread (see **Body tags column**). Until a note's vectors exist, search finds it by keyword only.
+2. **Re-read pass (after the server listens)** — read the rest of each large text file among the files above into [deep parts](#files), then read every unchanged file but the PDFs again and rewrite its rows, body tags and vectors.
+   - A release that reads notes in a new way reaches an unchanged file only here. The log line `vault re-read pass complete` marks the end for tasks, properties and links, and the last `body-tag pass complete` line for body tags.
    - An edit that kept both the size and the modified time is found here, not in the comparison.
 3. **PDF pass (after the server listens)** — read the PDFs in the PDF child (see [Files](#files)), new and changed ones first, while search answers; publish each first read when the file is still the version that was read, then embed the published PDFs while their later pages are read into [deep parts](#files). An unchanged PDF is found by its stored text meanwhile.
 

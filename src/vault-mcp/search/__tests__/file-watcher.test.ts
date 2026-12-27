@@ -76,10 +76,10 @@ const DEFAULT_DAILY_NOTES_FORMAT = "YYYY-MM-DD"
 /** The totals of a start that embeds no file. */
 const NOTHING_EMBEDDED = { notes: 0, chunksEmbedded: 0, entriesEmbedded: 0, embedErrors: 0 }
 
-/** Starts the watcher with the startup rebuild stubbed to find nothing, so the
+/** Starts the watcher with the startup update stubbed to find nothing, so the
  *  only indexing a test sees comes from the watcher's own events and rescans,
  *  including for files the test wrote before starting it. */
-const startWatcherWithoutRebuild = async (
+const startWatcherWithStubbedUpdate = async (
   target: Readonly<{
     vaultPath: string
     search: SearchIndex
@@ -94,7 +94,7 @@ const startWatcherWithoutRebuild = async (
     embedding: Promise.resolve(NOTHING_EMBEDDED),
     bodyTags: Promise.resolve(),
     pdfPass: Promise.resolve(),
-    rereadKeptFiles: () => Promise.resolve(),
+    rereadStoredFiles: () => Promise.resolve(),
   })
   const startup = await watchVaultAndUpdateIndex(
     { ...target, ...(watcherOptions ? { watcherOptions } : {}), bodyTagParser },
@@ -193,7 +193,7 @@ describe("file-watcher", () => {
   registerSharedVaultHooks()
 
   it("indexes a new .md file", { timeout: 15000 }, async () => {
-    await startWatcherWithoutRebuild({ vaultPath: vault, search: index }, REAL_WATCHER_OPTIONS)
+    await startWatcherWithStubbedUpdate({ vaultPath: vault, search: index }, REAL_WATCHER_OPTIONS)
 
     await writeFile(join(vault, "test.md"), "---\ntitle: Test\n---\n\nHello watcher\n", "utf8")
 
@@ -208,7 +208,7 @@ describe("file-watcher", () => {
     "indexes a note the server saves through its hidden temp file",
     { timeout: 15000 },
     async () => {
-      await startWatcherWithoutRebuild({ vaultPath: vault, search: index }, REAL_WATCHER_OPTIONS)
+      await startWatcherWithStubbedUpdate({ vaultPath: vault, search: index }, REAL_WATCHER_OPTIONS)
 
       await atomicWriteFile({ filePath: join(vault, "saved.md"), content: "savedopal\n" }, logger)
 
@@ -224,7 +224,7 @@ describe("file-watcher", () => {
     async () => {
       const { bodyTagParser, releaseFirstParse, firstParseSignal } =
         createParserHoldingFirstRequest()
-      await startWatcherWithoutRebuild(
+      await startWatcherWithStubbedUpdate(
         { vaultPath: vault, search: index },
         REAL_WATCHER_OPTIONS,
         bodyTagParser,
@@ -250,7 +250,7 @@ describe("file-watcher", () => {
     async () => {
       const { bodyTagParser, releaseFirstParse, firstParseSignal } =
         createParserHoldingFirstRequest()
-      await startWatcherWithoutRebuild(
+      await startWatcherWithStubbedUpdate(
         { vaultPath: vault, search: index },
         REAL_WATCHER_OPTIONS,
         bodyTagParser,
@@ -289,7 +289,7 @@ describe("file-watcher", () => {
         },
         close: async () => undefined,
       }
-      await startWatcherWithoutRebuild(
+      await startWatcherWithStubbedUpdate(
         { vaultPath: vault, search: index },
         REAL_WATCHER_OPTIONS,
         bodyTagParser,
@@ -312,7 +312,7 @@ describe("file-watcher", () => {
   )
 
   it("re-indexes a modified file", { timeout: 15000 }, async () => {
-    await startWatcherWithoutRebuild({ vaultPath: vault, search: index }, REAL_WATCHER_OPTIONS)
+    await startWatcherWithStubbedUpdate({ vaultPath: vault, search: index }, REAL_WATCHER_OPTIONS)
 
     await writeFile(join(vault, "modify.md"), "original content\n", "utf8")
     await waitFor(() => index.fullTextSearch({ query: "original" }, logger).length > 0)
@@ -325,7 +325,7 @@ describe("file-watcher", () => {
   })
 
   it("removes a deleted file from index", { timeout: 15000 }, async () => {
-    await startWatcherWithoutRebuild({ vaultPath: vault, search: index }, REAL_WATCHER_OPTIONS)
+    await startWatcherWithStubbedUpdate({ vaultPath: vault, search: index }, REAL_WATCHER_OPTIONS)
 
     await writeFile(join(vault, "delete-me.md"), "ephemeral\n", "utf8")
     await waitFor(() => index.fullTextSearch({ query: "ephemeral" }, logger).length > 0)
@@ -338,7 +338,7 @@ describe("file-watcher", () => {
   })
 
   it("ignores non-.md files", { timeout: 15000 }, async () => {
-    await startWatcherWithoutRebuild({ vaultPath: vault, search: index }, REAL_WATCHER_OPTIONS)
+    await startWatcherWithStubbedUpdate({ vaultPath: vault, search: index }, REAL_WATCHER_OPTIONS)
 
     await writeFile(join(vault, "data.json"), '{"key": "value"}', "utf8")
     await writeFile(join(vault, "check.md"), "check file\n", "utf8")
@@ -362,7 +362,7 @@ describe("file-watcher", () => {
       vi.mocked(statOrNull).mockRestore()
     })
 
-    await startWatcherWithoutRebuild({ vaultPath: vault, search: index }, REAL_WATCHER_OPTIONS)
+    await startWatcherWithStubbedUpdate({ vaultPath: vault, search: index }, REAL_WATCHER_OPTIONS)
 
     await writeFile(join(vault, "vanished.png"), "gone", "utf8")
     await writeFile(join(vault, "kept.png"), "here", "utf8")
@@ -387,7 +387,7 @@ describe("file-watcher", () => {
   it("ignores hidden directories", { timeout: 15000 }, async () => {
     await mkdir(join(vault, ".obsidian"), { recursive: true })
 
-    await startWatcherWithoutRebuild({ vaultPath: vault, search: index }, REAL_WATCHER_OPTIONS)
+    await startWatcherWithStubbedUpdate({ vaultPath: vault, search: index }, REAL_WATCHER_OPTIONS)
 
     await writeFile(join(vault, ".obsidian/workspace.md"), "hidden content\n", "utf8")
     await writeFile(join(vault, "visible.md"), "visible content\n", "utf8")
@@ -401,7 +401,7 @@ describe("file-watcher", () => {
   it("indexes a symlinked .md file", { timeout: 15000 }, async () => {
     await writeFile(join(vault, "real.md"), "symlink watcher target\n", "utf8")
 
-    await startWatcherWithoutRebuild({ vaultPath: vault, search: index }, REAL_WATCHER_OPTIONS)
+    await startWatcherWithStubbedUpdate({ vaultPath: vault, search: index }, REAL_WATCHER_OPTIONS)
 
     await symlink("real.md", join(vault, "linked.md"))
 
@@ -413,7 +413,7 @@ describe("file-watcher", () => {
     const paths = index
       .fullTextSearch({ query: "symlink watcher" }, logger)
       .map((result) => result.path)
-    // real.md was written before the watcher started and the rebuild is
+    // real.md was written before the watcher started and the update is
     // stubbed, so only the link's own event can index anything
     expect(paths).toEqual(["linked.md"])
   })
@@ -427,7 +427,7 @@ describe("file-watcher", () => {
       capturedVersion.resolve(sourceVersion)
       return sourceVersion
     })
-    await startWatcherWithoutRebuild({ vaultPath: vault, search: index }, REAL_WATCHER_OPTIONS)
+    await startWatcherWithStubbedUpdate({ vaultPath: vault, search: index }, REAL_WATCHER_OPTIONS)
 
     await writeFile(
       join(vault, "embed-test.md"),
@@ -450,7 +450,7 @@ describe("file-watcher", () => {
     "indexes a note atomically written into a brand-new directory",
     { timeout: 15000 },
     async () => {
-      await startWatcherWithoutRebuild(
+      await startWatcherWithStubbedUpdate(
         { vaultPath: vault, search: index },
         {
           ...REAL_WATCHER_OPTIONS,
@@ -477,7 +477,7 @@ describe("file-watcher", () => {
   // is the one test that indexes through chokidar's polling backend. The
   // "chokidar watch options" tests check that usePolling reaches chokidar.
   it("indexes a new .md file when polling", { timeout: 15000 }, async () => {
-    await startWatcherWithoutRebuild(
+    await startWatcherWithStubbedUpdate(
       { vaultPath: vault, search: index },
       {
         stabilityThreshold: 200,
@@ -503,7 +503,10 @@ describe("file-watcher — file content indexing", () => {
     })
     const upsertSpy = vi.spyOn(fileIndex, "upsertFileContent")
 
-    await startWatcherWithoutRebuild({ vaultPath: vault, search: fileIndex }, REAL_WATCHER_OPTIONS)
+    await startWatcherWithStubbedUpdate(
+      { vaultPath: vault, search: fileIndex },
+      REAL_WATCHER_OPTIONS,
+    )
 
     await writeFile(join(vault, "notes.txt"), "deployment checklist for production release", "utf8")
 
@@ -522,7 +525,10 @@ describe("file-watcher — file content indexing", () => {
     const upsertSpy = vi.spyOn(fileIndex, "upsertFileContent")
     const removeSpy = vi.spyOn(fileIndex, "removeFileContent")
 
-    await startWatcherWithoutRebuild({ vaultPath: vault, search: fileIndex }, REAL_WATCHER_OPTIONS)
+    await startWatcherWithStubbedUpdate(
+      { vaultPath: vault, search: fileIndex },
+      REAL_WATCHER_OPTIONS,
+    )
 
     await writeFile(join(vault, "temp.csv"), "id,name\n1,ephemeral-data-row", "utf8")
     await waitFor(() => upsertSpy.mock.calls.length > 0)
@@ -544,7 +550,7 @@ describe("file-watcher — file content indexing", () => {
       const upsertSpy = vi.spyOn(fileIndex, "upsertFileContent")
       const svgPath = join(vault, "diagram.svg")
 
-      await startWatcherWithoutRebuild(
+      await startWatcherWithStubbedUpdate(
         { vaultPath: vault, search: fileIndex },
         REAL_WATCHER_OPTIONS,
       )
@@ -572,7 +578,10 @@ describe("file-watcher — file content indexing", () => {
     })
     const upsertSpy = vi.spyOn(fileIndex, "upsertFileContent")
 
-    await startWatcherWithoutRebuild({ vaultPath: vault, search: fileIndex }, REAL_WATCHER_OPTIONS)
+    await startWatcherWithStubbedUpdate(
+      { vaultPath: vault, search: fileIndex },
+      REAL_WATCHER_OPTIONS,
+    )
 
     await writeFile(join(vault, "doc.pdf"), buildMinimalPdf())
     await vi.waitFor(() => expect(upsertSpy).toHaveBeenCalledTimes(1), { timeout: 8000 })
@@ -608,7 +617,7 @@ describe("file-watcher — file content indexing", () => {
       const upsertSpy = vi.spyOn(fileIndex, "upsertFileContent")
       const removeSpy = vi.spyOn(fileIndex, "removeFileContent")
 
-      await startWatcherWithoutRebuild(
+      await startWatcherWithStubbedUpdate(
         { vaultPath: vault, search: fileIndex },
         REAL_WATCHER_OPTIONS,
       )
@@ -639,7 +648,7 @@ describe("file-watcher — file content indexing", () => {
       const upsertSpy = vi.spyOn(fileIndex, "upsertFileContent")
       const removeSpy = vi.spyOn(fileIndex, "removeFileContent")
 
-      await startWatcherWithoutRebuild(
+      await startWatcherWithStubbedUpdate(
         { vaultPath: vault, search: fileIndex },
         REAL_WATCHER_OPTIONS,
       )
@@ -673,7 +682,7 @@ describe("file-watcher — file content indexing", () => {
         edges: [],
       })
 
-      await startWatcherWithoutRebuild(
+      await startWatcherWithStubbedUpdate(
         { vaultPath: vault, search: fileIndex },
         REAL_WATCHER_OPTIONS,
       )
@@ -722,7 +731,10 @@ describe("file-watcher — file content indexing", () => {
       return sourceVersion
     })
 
-    await startWatcherWithoutRebuild({ vaultPath: vault, search: fileIndex }, REAL_WATCHER_OPTIONS)
+    await startWatcherWithStubbedUpdate(
+      { vaultPath: vault, search: fileIndex },
+      REAL_WATCHER_OPTIONS,
+    )
 
     await writeFile(join(vault, "data.csv"), "id,name,value\n1,deploy,active\n", "utf8")
 
@@ -751,7 +763,7 @@ describe("file watcher — obsolete events and embedding queues", () => {
       database.close()
     })
     const watcher = installIdleChokidar()
-    await startWatcherWithoutRebuild({ vaultPath: testVault, search, ...watchOptions })
+    await startWatcherWithStubbedUpdate({ vaultPath: testVault, search, ...watchOptions })
 
     const fire = async (event: "add" | "change" | "unlink", fileName: string): Promise<void> => {
       const handler = watcher.listeners(event)[0]
@@ -2921,17 +2933,17 @@ const gateRootListing = async (testVault: string) => {
 const HELD_BATCH_TIMEOUT = { timeout: 15000 }
 
 describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEOUT, () => {
-  /** A controlled watcher whose startup rebuild waits for finishRebuild, unless
-   *  realRebuild is set. The database lives outside the vault, so its own files
+  /** A controlled watcher whose startup update waits for finishUpdate, unless
+   *  update is "real". The database lives outside the vault, so its own files
    *  never appear among the held changes. */
   const createControlledStartup = async (setup?: {
     embedder?: Parameters<typeof createSearchIndex>[1]
     heldChangesDeadline?: number
     newDirectoryRescanDelay?: number
-    rebuild?: "stubbed" | "real"
+    update?: "stubbed" | "real"
     seedNotes?: Readonly<Record<string, string>>
     /** Runs against the empty vault before the watcher starts, e.g. to write
-     *  files the real rebuild reads or to gate one of those reads. */
+     *  files the real update reads or to gate one of those reads. */
     beforeStart?: (testVault: string) => Promise<void>
     /** "held" gives the in-process extractor the real one's hold, so index requests wait
      *  for `pdfExtractor.startIndexing()`; by default they are served at once. */
@@ -2962,17 +2974,17 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
         logger,
       )
     }
-    const rebuildGate = Promise.withResolvers<undefined>()
+    const updateGate = Promise.withResolvers<undefined>()
 
-    if (setup?.rebuild !== "real") {
+    if (setup?.update !== "real") {
       vi.spyOn(search, "updateFromVault").mockImplementation(async () => {
-        await rebuildGate.promise
+        await updateGate.promise
         return {
           count: 0,
           embedding: Promise.resolve(NOTHING_EMBEDDED),
           bodyTags: Promise.resolve(),
           pdfPass: Promise.resolve(),
-          rereadKeptFiles: () => Promise.resolve(),
+          rereadStoredFiles: () => Promise.resolve(),
         }
       })
     }
@@ -2998,7 +3010,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
       },
       logger,
     )
-    // The rebuild starts on ready, so a test's first event must land while it runs.
+    // The update starts on ready, so a test's first event must land while it runs.
     await once(watcher, "ready")
 
     const fire = async (
@@ -3022,8 +3034,8 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
       fire,
       notePaths,
       startup,
-      finishRebuild: () => rebuildGate.resolve(undefined),
-      failRebuild: (error: Error) => rebuildGate.reject(error),
+      finishUpdate: () => updateGate.resolve(undefined),
+      failUpdate: (error: Error) => updateGate.reject(error),
     }
   }
 
@@ -3033,8 +3045,8 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     return levelSpy
   }
 
-  it("indexes a change held during the rebuild once the rebuild returns", async () => {
-    const { testVault, search, fire, startup, finishRebuild } = await createControlledStartup()
+  it("indexes a change held during the startup update once the update returns", async () => {
+    const { testVault, search, fire, startup, finishUpdate } = await createControlledStartup()
     const debugSpy = spyOnLogger("debug")
     const infoSpy = spyOnLogger("info")
     await writeFile(join(testVault, "note.md"), "heldamber text\n")
@@ -3045,7 +3057,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
       path: "note.md",
     })
     expect(search.fullTextSearch({ query: "heldamber" }, logger)).toEqual([])
-    finishRebuild()
+    finishUpdate()
     await startup
     expect(search.fullTextSearch({ query: "heldamber" }, logger).map((hit) => hit.path)).toEqual([
       "note.md",
@@ -3055,21 +3067,21 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     })
   })
 
-  it("indexes an image held during the rebuild by its name once the rebuild returns", async () => {
-    const { testVault, database, fire, startup, finishRebuild } = await createControlledStartup()
+  it("indexes an image held during the startup update by its name once the update returns", async () => {
+    const { testVault, database, fire, startup, finishUpdate } = await createControlledStartup()
     const storedRows = () => database.prepare("SELECT path, content FROM file_content").all()
     await writeFile(join(testVault, "held-shot.png"), "png")
 
     await fire("add", "held-shot.png")
 
     expect(storedRows()).toEqual([])
-    finishRebuild()
+    finishUpdate()
     await startup
     expect(storedRows()).toEqual([{ path: "held-shot.png", content: "" }])
   })
 
   it("removes a held deletion's rows even when a change for the path arrives after it", async () => {
-    const { search, database, fire, startup, finishRebuild } = await createControlledStartup({
+    const { search, database, fire, startup, finishUpdate } = await createControlledStartup({
       seedNotes: { "gone.md": "ghostquartz text links [[other]]\n\n- [ ] ghost task\n" },
     })
     const debugSpy = spyOnLogger("debug")
@@ -3092,7 +3104,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     expect(search.fullTextSearch({ query: "ghostquartz" }, logger).map((hit) => hit.path)).toEqual([
       "gone.md",
     ])
-    finishRebuild()
+    finishUpdate()
     await startup
     expect(search.fullTextSearch({ query: "ghostquartz" }, logger)).toEqual([])
     expect(database.prepare("SELECT path FROM notes").all()).toEqual([])
@@ -3101,7 +3113,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   })
 
   it("reads a held path whose last event was an unlink but which exists again", async () => {
-    const { testVault, search, fire, startup, finishRebuild } = await createControlledStartup({
+    const { testVault, search, fire, startup, finishUpdate } = await createControlledStartup({
       seedNotes: { "back.md": "oldtext\n" },
     })
     await writeFile(join(testVault, "back.md"), "returnedopal\n")
@@ -3111,7 +3123,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
 
     await fire("change", "back.md")
     await fire("unlink", "back.md")
-    finishRebuild()
+    finishUpdate()
     await startup
 
     expect(search.fullTextSearch({ query: "returnedopal" }, logger).map((hit) => hit.path)).toEqual(
@@ -3123,7 +3135,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   // chokidar sends an unlink for every file it tracks, so the batch leaves a
   // path that vanished by its read to that live event.
   it("removes a held path deleted between its check and its read when its unlink arrives during the read", async () => {
-    const { testVault, notePaths, fire, startup, finishRebuild } = await createControlledStartup({
+    const { testVault, notePaths, fire, startup, finishUpdate } = await createControlledStartup({
       seedNotes: { "late.md": "oldtext\n" },
     })
     const notePath = join(testVault, "late.md")
@@ -3132,7 +3144,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     expect(notePaths()).toEqual([{ path: "late.md" }])
 
     await fire("change", "late.md")
-    finishRebuild()
+    finishUpdate()
     await readGate.reached
     await unlink(notePath)
     await fire("unlink", "late.md")
@@ -3143,7 +3155,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   })
 
   it("leaves a held path deleted between its check and its read to its unlink after startup", async () => {
-    const { testVault, notePaths, fire, startup, finishRebuild } = await createControlledStartup({
+    const { testVault, notePaths, fire, startup, finishUpdate } = await createControlledStartup({
       seedNotes: { "late.md": "oldtext\n" },
     })
     const notePath = join(testVault, "late.md")
@@ -3153,7 +3165,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     expect(notePaths()).toEqual([{ path: "late.md" }])
 
     await fire("change", "late.md")
-    finishRebuild()
+    finishUpdate()
     await readGate.reached
     await unlink(notePath)
     readGate.release()
@@ -3170,7 +3182,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   })
 
   it("points incoming links at a renamed note whose add and deletion were held", async () => {
-    const { testVault, search, fire, startup, finishRebuild } = await createControlledStartup({
+    const { testVault, search, fire, startup, finishUpdate } = await createControlledStartup({
       seedNotes: { "B.md": "old home\n", "source.md": "points at [[B]]\n" },
     })
     await mkdir(join(testVault, "folder"))
@@ -3187,14 +3199,14 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
 
     await fire("add", "folder/B.md")
     await fire("unlink", "B.md")
-    finishRebuild()
+    finishUpdate()
     await startup
 
     expect(linkFromSource()).toEqual([{ path: "folder/B.md", exists: true }])
   })
 
   it("removes a renamed note's old path whose latest held event is a change, so incoming links follow", async () => {
-    const { testVault, search, fire, startup, finishRebuild } = await createControlledStartup({
+    const { testVault, search, fire, startup, finishUpdate } = await createControlledStartup({
       seedNotes: { "B.md": "old home\n", "source.md": "points at [[B]]\n" },
     })
     await mkdir(join(testVault, "folder"))
@@ -3214,7 +3226,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     await fire("unlink", "B.md")
     await fire("change", "B.md")
     await fire("add", "folder/B.md")
-    finishRebuild()
+    finishUpdate()
     await startup
 
     expect(linkFromSource()).toEqual([{ path: "folder/B.md", exists: true }])
@@ -3228,7 +3240,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   ] as const)(
     "points incoming links at a renamed note whose new path arrives live during the batch, after $label was held",
     async ({ heldEvents }) => {
-      const { testVault, search, fire, startup, finishRebuild } = await createControlledStartup({
+      const { testVault, search, fire, startup, finishUpdate } = await createControlledStartup({
         seedNotes: { "B.md": "old home\n", "source.md": "points at [[B]]\n" },
       })
       await writeFile(join(testVault, "source.md"), "points at [[B]]\n")
@@ -3245,7 +3257,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
       for (const heldEvent of heldEvents) {
         await fire(heldEvent, "B.md")
       }
-      finishRebuild()
+      finishUpdate()
       await listingGate.reached
       await mkdir(join(testVault, "folder"))
       await writeFile(join(testVault, "folder", "B.md"), "new home\n")
@@ -3258,7 +3270,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   )
 
   it("keeps a note that a live add indexed while the batch checked its held deletion", async () => {
-    const { testVault, search, fire, startup, finishRebuild } = await createControlledStartup({
+    const { testVault, search, fire, startup, finishUpdate } = await createControlledStartup({
       seedNotes: { "P.md": "oldtext\n" },
     })
     const listingGate = await gateRootListing(testVault)
@@ -3268,7 +3280,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     expect(pathsFor("oldtext")).toEqual(["P.md"])
 
     await fire("unlink", "P.md")
-    finishRebuild()
+    finishUpdate()
     // The root listing was read before P.md came back, so P.md's check finds it missing.
     await listingGate.reached
     await writeFile(join(testVault, "P.md"), "liveopal\n")
@@ -3281,7 +3293,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   })
 
   it("keeps a live add for a held path whose check waits behind 16 others", async () => {
-    const { testVault, search, fire, startup, finishRebuild } = await createControlledStartup({
+    const { testVault, search, fire, startup, finishUpdate } = await createControlledStartup({
       seedNotes: { "P.md": "oldtext\n" },
     })
     const blockerNames = Array.from(
@@ -3315,7 +3327,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     }
     await fire("unlink", "P.md")
 
-    finishRebuild()
+    finishUpdate()
     await vi.waitFor(() => {
       expect(blockerStats.started).toBe(16)
     })
@@ -3330,14 +3342,14 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   })
 
   it("removes a held deletion of a re-created note when going live, then reads it again", async () => {
-    const { testVault, search, fire, startup, finishRebuild } = await createControlledStartup({
+    const { testVault, search, fire, startup, finishUpdate } = await createControlledStartup({
       seedNotes: { "back.md": "oldtext\n" },
     })
     const debugSpy = spyOnLogger("debug")
     await writeFile(join(testVault, "back.md"), "returnedopal\n")
 
     await fire("unlink", "back.md")
-    finishRebuild()
+    finishUpdate()
     await startup
 
     expect(debugSpy).toHaveBeenCalledWith("removed from index", { path: "back.md" })
@@ -3348,7 +3360,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   })
 
   it("applies live events from during the batch, so the latest state on disk wins", async () => {
-    const { testVault, search, fire, startup, finishRebuild } = await createControlledStartup({
+    const { testVault, search, fire, startup, finishUpdate } = await createControlledStartup({
       seedNotes: { "P.md": "oldamber\n", "Q.md": "quartzrow\n" },
     })
     const infoSpy = spyOnLogger("info")
@@ -3363,7 +3375,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     expect(pathsFor("quartzrow")).toEqual(["Q.md"])
 
     await fire("change", "P.md")
-    finishRebuild()
+    finishUpdate()
     await readGate.reached
     await writeFile(pPath, "newopal\n")
     await fire("change", "P.md")
@@ -3385,7 +3397,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   })
 
   it("contains a failed read and keeps applying the other held paths", async () => {
-    const { testVault, search, fire, startup, finishRebuild } = await createControlledStartup()
+    const { testVault, search, fire, startup, finishUpdate } = await createControlledStartup()
     const errorSpy = spyOnLogger("error")
     const failingPath = join(testVault, "locked.md")
     await writeFile(failingPath, "lockedtext\n")
@@ -3400,13 +3412,13 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
 
     await fire("change", "locked.md")
     await fire("change", "fine.md")
-    finishRebuild()
+    finishUpdate()
     await expect(startup).resolves.toEqual({
       count: 0,
       embedding: expect.any(Promise),
       bodyTags: expect.any(Promise),
       pdfPass: expect.any(Promise),
-      rereadKeptFiles: expect.any(Function),
+      rereadStoredFiles: expect.any(Function),
     })
 
     expect(errorSpy).toHaveBeenCalledExactlyOnceWith("failed to process file change", {
@@ -3419,7 +3431,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   })
 
   it("leaves a path whose check fails to its read, which reports the failure", async () => {
-    const { testVault, search, fire, startup, finishRebuild } = await createControlledStartup()
+    const { testVault, search, fire, startup, finishUpdate } = await createControlledStartup()
     const errorSpy = spyOnLogger("error")
     const failingPath = join(testVault, "locked.md")
     await writeFile(failingPath, "lockedtext\n")
@@ -3434,7 +3446,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
 
     await fire("change", "locked.md")
     await fire("change", "fine.md")
-    finishRebuild()
+    finishUpdate()
     await startup
 
     expect(errorSpy).toHaveBeenCalledExactlyOnceWith("failed to process file change", {
@@ -3447,7 +3459,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   })
 
   it("goes live and resolves startup when the batch throws unexpectedly", async () => {
-    const { testVault, search, fire, startup, finishRebuild } = await createControlledStartup({
+    const { testVault, search, fire, startup, finishUpdate } = await createControlledStartup({
       seedNotes: { "gone.md": "ghostquartz text\n" },
     })
     const errorSpy = spyOnLogger("error")
@@ -3459,13 +3471,13 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     })
 
     await fire("unlink", "gone.md")
-    finishRebuild()
+    finishUpdate()
     await expect(startup).resolves.toEqual({
       count: 0,
       embedding: expect.any(Promise),
       bodyTags: expect.any(Promise),
       pdfPass: expect.any(Promise),
-      rereadKeptFiles: expect.any(Function),
+      rereadStoredFiles: expect.any(Function),
     })
     expect(errorSpy).toHaveBeenCalledExactlyOnceWith(
       "failed to apply the changes held during startup",
@@ -3489,7 +3501,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
       }),
       embedPassages: vi.fn(async (texts: readonly string[]) => texts.map(() => vector)),
     }
-    const { testVault, search, fire, startup, finishRebuild } = await createControlledStartup({
+    const { testVault, search, fire, startup, finishUpdate } = await createControlledStartup({
       embedder,
     })
     const errorSpy = spyOnLogger("error")
@@ -3500,7 +3512,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
 
     await fire("change", "failing.md")
     await fire("change", "slow.md")
-    finishRebuild()
+    finishUpdate()
     await readGate.reached
     await vi.waitFor(() => {
       expect(embedder.embedPassage).toHaveBeenCalledWith("failing\n\nfailingtext")
@@ -3534,14 +3546,14 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
         return texts.map(() => vector)
       }),
     }
-    const { testVault, search, database, fire, startup, finishRebuild } =
+    const { testVault, search, database, fire, startup, finishUpdate } =
       await createControlledStartup({ embedder })
     await writeFile(join(testVault, "note.md"), "pendingopal\n")
     await writeFile(join(testVault, "content.txt"), "pendingjade")
 
     await fire("change", "note.md")
     await fire("change", "content.txt")
-    finishRebuild()
+    finishUpdate()
     const waitForStartup = async (): Promise<string> => {
       await startup
       return "resolved"
@@ -3568,7 +3580,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   })
 
   it("reads at most 16 held files at once", async () => {
-    const { testVault, search, fire, startup, finishRebuild } = await createControlledStartup()
+    const { testVault, search, fire, startup, finishUpdate } = await createControlledStartup()
     const fileNames = Array.from({ length: 40 }, (_unused, noteIndex) => `bulk-${noteIndex}.md`)
     for (const fileName of fileNames) {
       await writeFile(join(testVault, fileName), "bulktopaz\n")
@@ -3590,7 +3602,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     for (const fileName of fileNames) {
       await fire("add", fileName)
     }
-    finishRebuild()
+    finishUpdate()
     await startup
 
     expect(readCounts.peak).toBe(16)
@@ -3601,7 +3613,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   })
 
   it("indexes a change that follows a deletion of the same path during the batch", async () => {
-    const { testVault, search, fire, startup, finishRebuild } = await createControlledStartup({
+    const { testVault, search, fire, startup, finishUpdate } = await createControlledStartup({
       seedNotes: { "note.md": "oldtext\n" },
     })
     const batchPath = join(testVault, "batch.md")
@@ -3612,7 +3624,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     }
 
     await fire("add", "batch.md")
-    finishRebuild()
+    finishUpdate()
     await readGate.reached
     await writeFile(join(testVault, "note.md"), "newopal\n")
     await fire("unlink", "note.md")
@@ -3625,7 +3637,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   })
 
   it("drops a queued read of the old spelling when a case-only rename lands during the batch", async () => {
-    const { testVault, notePaths, fire, startup, finishRebuild } = await createControlledStartup({
+    const { testVault, notePaths, fire, startup, finishUpdate } = await createControlledStartup({
       seedNotes: { "note.md": "caseopal\n" },
     })
     const oldPath = join(testVault, "note.md")
@@ -3672,7 +3684,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     }
     await fire("change", "note.md")
 
-    finishRebuild()
+    finishUpdate()
     await vi.waitFor(() => {
       expect(blockerReads.started).toBe(16)
     })
@@ -3687,8 +3699,8 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     expect(notePaths()).toEqual(expectedPaths.map((path) => ({ path })))
   })
 
-  it("skips a folder rescan that was scheduled before a failed rebuild closed the watcher", async () => {
-    const { testVault, watcher, fire, startup, failRebuild } = await createControlledStartup({
+  it("skips a folder rescan that was scheduled before a failed update closed the watcher", async () => {
+    const { testVault, watcher, fire, startup, failUpdate } = await createControlledStartup({
       newDirectoryRescanDelay: 50,
     })
     const debugSpy = spyOnLogger("debug")
@@ -3698,8 +3710,8 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     const addSpy = vi.spyOn(watcher, "add")
 
     await fire("addDir", "fresh")
-    failRebuild(new Error("controlled rebuild failure"))
-    await expect(startup).rejects.toThrow(new Error("controlled rebuild failure"))
+    failUpdate(new Error("controlled update failure"))
+    await expect(startup).rejects.toThrow(new Error("controlled update failure"))
     await vi.waitFor(() => {
       expect(debugSpy).toHaveBeenCalledWith("rescan skipped, watcher closed", { path: "fresh" })
     })
@@ -3710,7 +3722,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   })
 
   it("indexes and watches nothing from a rescan that was running when the watcher closed", async () => {
-    const { testVault, watcher, fire, startup, failRebuild } = await createControlledStartup({
+    const { testVault, watcher, fire, startup, failUpdate } = await createControlledStartup({
       newDirectoryRescanDelay: 20,
     })
     const debugSpy = spyOnLogger("debug")
@@ -3736,8 +3748,8 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
 
     await fire("addDir", "fresh")
     await statReached.promise
-    failRebuild(new Error("controlled rebuild failure"))
-    await expect(startup).rejects.toThrow(new Error("controlled rebuild failure"))
+    failUpdate(new Error("controlled update failure"))
+    await expect(startup).rejects.toThrow(new Error("controlled update failure"))
     statRelease.resolve(undefined)
     await vi.waitFor(() => {
       expect(debugSpy).toHaveBeenCalledWith("rescan indexing missed file", {
@@ -3752,8 +3764,8 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     expect(watcher.closed).toBe(true)
   })
 
-  it("returns 10 seconds after the rebuild by default while held changes are still applied", async () => {
-    const { testVault, fire, startup, finishRebuild } = await createControlledStartup()
+  it("returns 10 seconds after the update by default while held changes are still applied", async () => {
+    const { testVault, fire, startup, finishUpdate } = await createControlledStartup()
     const infoSpy = spyOnLogger("info")
     const slowPath = join(testVault, "slow.md")
     await writeFile(slowPath, "slowtext\n")
@@ -3766,7 +3778,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     })
 
     await fire("change", "slow.md")
-    finishRebuild()
+    finishUpdate()
     await readGate.reached
     await vi.advanceTimersByTimeAsync(9_999)
 
@@ -3782,7 +3794,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     await startup
   })
 
-  it("logs the rebuild pass failure and the startup PDF failure once each when a rebuild PDF embedding rejects", async () => {
+  it("logs the PDF pass failure and the startup PDF failure once each when a startup PDF's embedding rejects", async () => {
     const embeddingError = new Error("controlled PDF embedding failure")
     const embedder = {
       ...DEFAULT_MODEL_STUB,
@@ -3797,16 +3809,16 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
       .mockResolvedValue({ text: "pdftopaz", totalPages: 1 })
     onTestFinished(() => extractionSpy.mockRestore())
     const { startup } = await createControlledStartup({
-      rebuild: "real",
+      update: "real",
       embedder,
       beforeStart: async (testVault) => {
         await writeFile(join(testVault, "report.pdf"), "controlled PDF bytes")
       },
     })
-    const rebuilding = await startup
-    await rebuilding.embedding
+    const update = await startup
+    await update.embedding
     const failure = new AggregateError([embeddingError], "PDF embedding pass failed")
-    await expect(rebuilding.pdfPass).rejects.toThrow(failure)
+    await expect(update.pdfPass).rejects.toThrow(failure)
 
     expect(extractionSpy).toHaveBeenCalledExactlyOnceWith(
       new Uint8Array(Buffer.from("controlled PDF bytes")),
@@ -3826,7 +3838,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   })
 
   it("defers held PDF extraction until the extractor starts indexing", async () => {
-    const { testVault, database, fire, startup, finishRebuild, pdfExtractor } =
+    const { testVault, database, fire, startup, finishUpdate, pdfExtractor } =
       await createControlledStartup({ pdfExtractor: "held" })
     const fileNames = Array.from({ length: 10 }, (_unused, pdfIndex) => `doc-${pdfIndex}.pdf`)
     // Extraction is stubbed, so the bytes only need to exist.
@@ -3841,11 +3853,11 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     for (const fileName of fileNames) {
       await fire("add", fileName)
     }
-    finishRebuild()
-    const rebuilding = await startup
+    finishUpdate()
+    const update = await startup
     expect(extractionSpy).not.toHaveBeenCalled()
     pdfExtractor.startIndexing()
-    await rebuilding.pdfPass
+    await update.pdfPass
 
     expect(extractionSpy).toHaveBeenCalledTimes(10)
     expect(database.prepare("SELECT path, content FROM file_content ORDER BY path").all()).toEqual(
@@ -3854,7 +3866,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   })
 
   it("keeps held and pre-listen live PDFs name-only and dispatches only the latest surviving event", async () => {
-    const { testVault, database, fire, startup, finishRebuild, pdfExtractor } =
+    const { testVault, database, fire, startup, finishUpdate, pdfExtractor } =
       await createControlledStartup({ pdfExtractor: "held" })
     const extractionSpy = vi
       .mocked(extractPdfText)
@@ -3864,8 +3876,8 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     await writeFile(join(testVault, "deleted.pdf"), "held deletion")
     await fire("add", "changed.PDF")
     await fire("add", "deleted.pdf")
-    finishRebuild()
-    const rebuilding = await startup
+    finishUpdate()
+    const update = await startup
     await vi.waitFor(() => {
       expect(
         database.prepare("SELECT path, content FROM file_content ORDER BY path").all(),
@@ -3887,7 +3899,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     })
     expect(extractionSpy).not.toHaveBeenCalled()
     pdfExtractor.startIndexing()
-    await rebuilding.pdfPass
+    await update.pdfPass
     await latestChange
 
     expect(extractionSpy).toHaveBeenCalledExactlyOnceWith(
@@ -3910,7 +3922,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
       }),
       embedPassages: vi.fn(async (texts: readonly string[]) => texts.map(() => vector)),
     }
-    const { testVault, database, fire, startup, finishRebuild } = await createControlledStartup({
+    const { testVault, database, fire, startup, finishUpdate } = await createControlledStartup({
       embedder,
     })
     const extractionSpy = vi
@@ -3922,10 +3934,10 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     })
     await writeFile(join(testVault, "model.pdf"), "controlled PDF bytes")
     await fire("add", "model.pdf")
-    finishRebuild()
-    const rebuilding = await startup
+    finishUpdate()
+    const update = await startup
     const finished = vi.fn()
-    const pdfs = rebuilding.pdfPass
+    const pdfs = update.pdfPass
     // The completion observer distinguishes extraction from the later model commit.
     void pdfs.then(finished)
     await modelEntered.promise
@@ -3946,7 +3958,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   })
 
   it("returns at the deadline and finishes the held changes in the background", async () => {
-    const { testVault, search, fire, startup, finishRebuild } = await createControlledStartup({
+    const { testVault, search, fire, startup, finishUpdate } = await createControlledStartup({
       heldChangesDeadline: 50,
     })
     const infoSpy = spyOnLogger("info")
@@ -3959,7 +3971,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     }
 
     await fire("change", "slow.md")
-    finishRebuild()
+    finishUpdate()
     const waitForStartup = async (): Promise<string> => {
       await startup
       return "resolved"
@@ -3990,7 +4002,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   })
 
   it("keeps the startup PDF pass pending until a held PDF queued after the deadline is indexed", async () => {
-    const { testVault, database, fire, startup, finishRebuild } = await createControlledStartup({
+    const { testVault, database, fire, startup, finishUpdate } = await createControlledStartup({
       heldChangesDeadline: 50,
     })
     const infoSpy = spyOnLogger("info")
@@ -4008,8 +4020,8 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
 
     await fire("change", "slow.md")
     await fire("add", "late.pdf")
-    finishRebuild()
-    const rebuilding = await startup
+    finishUpdate()
+    const update = await startup
     await readGate.reached
     expect(infoSpy).toHaveBeenCalledWith(
       "startup continues while the changes held during it are still applied",
@@ -4017,7 +4029,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     )
     expect(database.prepare("SELECT path FROM file_content").all()).toEqual([])
     readGate.release()
-    await rebuilding.pdfPass
+    await update.pdfPass
 
     expect(database.prepare("SELECT path, content FROM file_content").all()).toEqual([
       { path: "late.pdf", content: "lateopal" },
@@ -4025,7 +4037,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   })
 
   it("does not index the old name again after a case-only rename", async () => {
-    const { testVault, notePaths, fire, startup, finishRebuild } = await createControlledStartup({
+    const { testVault, notePaths, fire, startup, finishUpdate } = await createControlledStartup({
       seedNotes: { "note.md": "caseopal\n" },
     })
     const renamedPath = join(testVault, "Note.md")
@@ -4050,14 +4062,14 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
 
     await fire("unlink", "note.md")
     await fire("add", "Note.md")
-    finishRebuild()
+    finishUpdate()
     await startup
 
     expect(notePaths()).toEqual([{ path: "Note.md" }])
   })
 
   it("does not index the old path again after a case-only rename of its folder", async () => {
-    const { testVault, notePaths, fire, startup, finishRebuild } = await createControlledStartup({
+    const { testVault, notePaths, fire, startup, finishUpdate } = await createControlledStartup({
       seedNotes: { "notes/x.md": "folderjade\n" },
     })
     const oldFolder = join(testVault, "notes")
@@ -4094,14 +4106,14 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     // old path, never an unlink.
     await fire("change", "notes/x.md")
     await fire("add", "Notes/x.md")
-    finishRebuild()
+    finishUpdate()
     await startup
 
     expect(notePaths()).toEqual([{ path: "Notes/x.md" }])
   })
 
   it("removes a held note whose path is now a folder", async () => {
-    const { testVault, notePaths, fire, startup, finishRebuild } = await createControlledStartup({
+    const { testVault, notePaths, fire, startup, finishUpdate } = await createControlledStartup({
       seedNotes: { "shape.md": "shapeopal\n" },
     })
     const errorSpy = spyOnLogger("error")
@@ -4109,7 +4121,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     expect(notePaths()).toEqual([{ path: "shape.md" }])
 
     await fire("change", "shape.md")
-    finishRebuild()
+    finishUpdate()
     await startup
 
     expect(notePaths()).toEqual([])
@@ -4117,14 +4129,14 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   })
 
   it("removes a held note whose folder is gone, with no listing warning", async () => {
-    const { notePaths, fire, startup, finishRebuild } = await createControlledStartup({
+    const { notePaths, fire, startup, finishUpdate } = await createControlledStartup({
       seedNotes: { "gone-folder/note.md": "folderopal\n" },
     })
     const warnSpy = spyOnLogger("warn")
     expect(notePaths()).toEqual([{ path: "gone-folder/note.md" }])
 
     await fire("unlink", "gone-folder/note.md")
-    finishRebuild()
+    finishUpdate()
     await startup
 
     expect(notePaths()).toEqual([])
@@ -4132,7 +4144,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   })
 
   it("reads a held note whose folder cannot be listed", async () => {
-    const { testVault, search, fire, startup, finishRebuild } = await createControlledStartup()
+    const { testVault, search, fire, startup, finishUpdate } = await createControlledStartup()
     const warnSpy = spyOnLogger("warn")
     const lockedFolder = join(testVault, "locked")
     await mkdir(lockedFolder)
@@ -4148,7 +4160,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     onTestFinished(() => vi.mocked(readdir).mockRestore())
 
     await fire("change", "locked/note.md")
-    finishRebuild()
+    finishUpdate()
     await startup
 
     expect(warnSpy).toHaveBeenCalledExactlyOnceWith(
@@ -4161,7 +4173,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   })
 
   it("keeps a held file's rows when its stat fails during the batch", async () => {
-    const { testVault, search, database, fire, startup, finishRebuild } =
+    const { testVault, search, database, fire, startup, finishUpdate } =
       await createControlledStartup()
     const errorSpy = spyOnLogger("error")
     const imagePath = join(testVault, "image.png")
@@ -4181,7 +4193,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
 
     await fire("change", "image.png")
     await fire("change", "fine.md")
-    finishRebuild()
+    finishUpdate()
     await startup
 
     expect(errorSpy).toHaveBeenCalledExactlyOnceWith("failed to stat non-md file", {
@@ -4195,7 +4207,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
   })
 
   it("removes a held file's rows when it is deleted between its check and its read and its unlink arrives", async () => {
-    const { testVault, search, database, fire, startup, finishRebuild } =
+    const { testVault, search, database, fire, startup, finishUpdate } =
       await createControlledStartup()
     const contentPath = join(testVault, "content.txt")
     await writeFile(contentPath, "vanishjade")
@@ -4230,7 +4242,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     const infoSpy = spyOnLogger("info")
 
     await fire("change", "content.txt")
-    finishRebuild()
+    finishUpdate()
     await startup
     // The batch's read finds the file gone and leaves it to the unlink
     // chokidar sends for it, and the batch still completes.
@@ -4247,33 +4259,33 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     expect(fileRows()).toEqual({ assets: [], contents: [] })
   })
 
-  it("closes the watcher and rejects with the rebuild's error when the rebuild fails", async () => {
-    const { watcher, startup, failRebuild } = await createControlledStartup()
+  it("closes the watcher and rejects with the update's error when the update fails", async () => {
+    const { watcher, startup, failUpdate } = await createControlledStartup()
     expect(watcher.closed).toBe(false)
 
-    failRebuild(new Error("controlled rebuild failure"))
+    failUpdate(new Error("controlled update failure"))
 
-    await expect(startup).rejects.toThrow(new Error("controlled rebuild failure"))
+    await expect(startup).rejects.toThrow(new Error("controlled update failure"))
     expect(watcher.closed).toBe(true)
   })
 
-  it("keeps the rebuild's error when closing the watcher also fails", async () => {
-    const { watcher, startup, failRebuild } = await createControlledStartup()
+  it("keeps the update's error when closing the watcher also fails", async () => {
+    const { watcher, startup, failUpdate } = await createControlledStartup()
     const errorSpy = spyOnLogger("error")
     vi.spyOn(watcher, "close").mockRejectedValueOnce(new Error("controlled close failure"))
 
-    failRebuild(new Error("controlled rebuild failure"))
+    failUpdate(new Error("controlled update failure"))
 
-    await expect(startup).rejects.toThrow(new Error("controlled rebuild failure"))
+    await expect(startup).rejects.toThrow(new Error("controlled update failure"))
     expect(errorSpy).toHaveBeenCalledWith("failed to close the file watcher", {
       error: "[Error]: controlled close failure",
     })
   })
 
-  it("lets a held change win over the rebuild's older read of the same note", async () => {
+  it("lets a held change win over the update's older read of the same note", async () => {
     const readGates: Array<Awaited<ReturnType<typeof gateFirstRead>>> = []
     const { testVault, search, fire, startup } = await createControlledStartup({
-      rebuild: "real",
+      update: "real",
       beforeStart: async (emptyVault) => {
         await writeFile(join(emptyVault, "note.md"), "oldquartz\n")
         readGates.push(await gateFirstRead(join(emptyVault, "note.md"), "after-disk"))
@@ -4285,7 +4297,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
       return search.fullTextSearch({ query }, logger).map((hit) => hit.path)
     }
 
-    if (!readGate) throw new Error("the rebuild's read gate was not installed")
+    if (!readGate) throw new Error("the update's read gate was not installed")
     await readGate.reached
     await writeFile(notePath, "newopal\n")
     await fire("change", "note.md")
@@ -4299,7 +4311,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
 
 describe("watchVaultAndUpdateIndex — startup through real chokidar", () => {
   it(
-    "indexes edits, creations and deletions that land while the rebuild reads the vault",
+    "indexes edits, creations and deletions that land while the update reads the vault",
     { timeout: 20000 },
     async () => {
       const testVault = await mkdtemp(join(tmpdir(), "watcher-startup-real-"))
@@ -4324,9 +4336,9 @@ describe("watchVaultAndUpdateIndex — startup through real chokidar", () => {
       await writeFile(deletedTextPath, "ghostquartz")
       const { mtime: modifiedTimeTheRebuildSaw } = await stat(modifiedPath)
 
-      // The rebuild's read of modified.md is held after it read "oldtext";
+      // The update's read of modified.md is held after it read "oldtext";
       // deleted.md's read is only observed, so the test deletes the file
-      // after the rebuild has read it.
+      // after the update has read it.
       const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
       const modifiedReadReached = Promise.withResolvers<undefined>()
       const releaseModifiedRead = Promise.withResolvers<undefined>()
@@ -4450,7 +4462,7 @@ describe("file watcher — chokidar watch options", () => {
     watcherOptions?: WatcherOptions,
   ): Promise<void> => {
     installIdleChokidar()
-    await startWatcherWithoutRebuild({ vaultPath: "/vault", search: index }, watcherOptions)
+    await startWatcherWithStubbedUpdate({ vaultPath: "/vault", search: index }, watcherOptions)
   }
 
   // The options every watcher passes chokidar. The whole object is asserted,
@@ -4548,7 +4560,7 @@ describe("file watcher — new-directory rescan", () => {
     watcherOptions: WatcherOptions,
   ): Promise<RescanFakeWatcher> => {
     const fakeChokidar = installFakeChokidar(watchedChildren)
-    await startWatcherWithoutRebuild({ vaultPath: vault, search: index }, watcherOptions)
+    await startWatcherWithStubbedUpdate({ vaultPath: vault, search: index }, watcherOptions)
     return fakeChokidar
   }
 
@@ -4577,75 +4589,71 @@ describe("file watcher — new-directory rescan", () => {
     expect(addedPaths).toEqual([missedPath])
   })
 
-  it(
-    "holds a rescan's indexing until the startup rebuild returns",
-    { timeout: 15000 },
-    async () => {
-      const newDirectory = join(vault, "new-folder")
-      await mkdir(newDirectory)
-      const missedPath = join(newDirectory, "missed.md")
-      await writeFile(missedPath, "missed during startup\n", "utf8")
-      await backdateMtime(missedPath)
-      const rebuildGate = Promise.withResolvers<undefined>()
-      vi.spyOn(index, "updateFromVault").mockImplementation(async () => {
-        await rebuildGate.promise
-        return {
-          count: 0,
-          embedding: Promise.resolve(NOTHING_EMBEDDED),
-          bodyTags: Promise.resolve(),
-          pdfPass: Promise.resolve(),
-          rereadKeptFiles: () => Promise.resolve(),
-        }
-      })
-      // Resolves when the rescan reaches the missed file, whether it holds the
-      // change (the intended path) or indexes it at once (a broken hold), so the
-      // state assertion below decides which happened.
-      const missedFileReached = Promise.withResolvers<undefined>()
-      const debugSpy = vi.spyOn(logger, "debug").mockImplementation((message, fields) => {
-        const isMissedFileHeld =
-          message === "held a change until startup indexing ends" &&
-          fields?.path === "new-folder/missed.md"
+  it("holds a rescan's indexing until the startup update returns", { timeout: 15000 }, async () => {
+    const newDirectory = join(vault, "new-folder")
+    await mkdir(newDirectory)
+    const missedPath = join(newDirectory, "missed.md")
+    await writeFile(missedPath, "missed during startup\n", "utf8")
+    await backdateMtime(missedPath)
+    const updateGate = Promise.withResolvers<undefined>()
+    vi.spyOn(index, "updateFromVault").mockImplementation(async () => {
+      await updateGate.promise
+      return {
+        count: 0,
+        embedding: Promise.resolve(NOTHING_EMBEDDED),
+        bodyTags: Promise.resolve(),
+        pdfPass: Promise.resolve(),
+        rereadStoredFiles: () => Promise.resolve(),
+      }
+    })
+    // Resolves when the rescan reaches the missed file, whether it holds the
+    // change (the intended path) or indexes it at once (a broken hold), so the
+    // state assertion below decides which happened.
+    const missedFileReached = Promise.withResolvers<undefined>()
+    const debugSpy = vi.spyOn(logger, "debug").mockImplementation((message, fields) => {
+      const isMissedFileHeld =
+        message === "held a change until startup indexing ends" &&
+        fields?.path === "new-folder/missed.md"
 
-        if (isMissedFileHeld) missedFileReached.resolve(undefined)
-      })
-      const realUpsertNote = index.upsertNote
-      vi.spyOn(index, "upsertNote").mockImplementation((params, requestLogger) => {
-        missedFileReached.resolve(undefined)
-        return realUpsertNote(params, requestLogger)
-      })
-      const infoSpy = vi.spyOn(logger, "info")
-      onTestFinished(() => {
-        debugSpy.mockRestore()
-        infoSpy.mockRestore()
-      })
-      const { fireAddDir } = installFakeChokidar({})
-      const startup = watchVaultAndUpdateIndex(
-        {
-          vaultPath: vault,
-          search: index,
-          watcherOptions: RESCAN_TEST_OPTIONS,
-          bodyTagParser: inProcessBodyTagParser,
-        },
-        logger,
-      )
-      await vi.waitFor(() => {
-        expect(index.updateFromVault).toHaveBeenCalledTimes(1)
-      })
+      if (isMissedFileHeld) missedFileReached.resolve(undefined)
+    })
+    const realUpsertNote = index.upsertNote
+    vi.spyOn(index, "upsertNote").mockImplementation((params, requestLogger) => {
+      missedFileReached.resolve(undefined)
+      return realUpsertNote(params, requestLogger)
+    })
+    const infoSpy = vi.spyOn(logger, "info")
+    onTestFinished(() => {
+      debugSpy.mockRestore()
+      infoSpy.mockRestore()
+    })
+    const { fireAddDir } = installFakeChokidar({})
+    const startup = watchVaultAndUpdateIndex(
+      {
+        vaultPath: vault,
+        search: index,
+        watcherOptions: RESCAN_TEST_OPTIONS,
+        bodyTagParser: inProcessBodyTagParser,
+      },
+      logger,
+    )
+    await vi.waitFor(() => {
+      expect(index.updateFromVault).toHaveBeenCalledTimes(1)
+    })
 
-      fireAddDir(newDirectory)
-      await missedFileReached.promise
+    fireAddDir(newDirectory)
+    await missedFileReached.promise
 
-      expect(index.fullTextSearch({ query: "missed" }, logger)).toEqual([])
-      rebuildGate.resolve(undefined)
-      await startup
-      expect(index.fullTextSearch({ query: "missed" }, logger).map((hit) => hit.path)).toEqual([
-        "new-folder/missed.md",
-      ])
-      expect(infoSpy).toHaveBeenCalledWith("applied the changes held during startup indexing", {
-        heldPaths: 1,
-      })
-    },
-  )
+    expect(index.fullTextSearch({ query: "missed" }, logger)).toEqual([])
+    updateGate.resolve(undefined)
+    await startup
+    expect(index.fullTextSearch({ query: "missed" }, logger).map((hit) => hit.path)).toEqual([
+      "new-folder/missed.md",
+    ])
+    expect(infoSpy).toHaveBeenCalledWith("applied the changes held during startup indexing", {
+      heldPaths: 1,
+    })
+  })
 
   it(
     "indexes every missed note's keywords while an earlier note's embedding is still running",

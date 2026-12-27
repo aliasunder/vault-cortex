@@ -314,8 +314,8 @@ describe("task indexing lifecycle", () => {
     await writeFile(join(vaultDir, "Projects/board.md"), BOARD_NOTE, "utf8")
 
     // A stale row from a note that no longer exists on disk must not
-    // survive the rebuild. Confirm it was actually indexed first, so the
-    // post-rebuild assertion can't pass by the row never existing.
+    // survive the start. Confirm it was actually indexed first, so the
+    // assertion after the start can't pass by the row never existing.
     index.upsertNote(
       withBodyTags({
         filePath: "ghost.md",

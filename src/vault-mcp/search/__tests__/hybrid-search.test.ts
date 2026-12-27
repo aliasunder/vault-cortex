@@ -3486,7 +3486,7 @@ describe("hybridSearch — vectors of a path the index has no row for", () => {
     ])
   })
 
-  it("leaves out a note that a rebuild failed to index, though its vectors stay", async () => {
+  it("leaves out a note that a start failed to index, though its vectors stay", async () => {
     const { vaultPath, databasePath, index, rebuild } = await createVaultIndex()
     await writeFile(join(vaultPath, "failed.md"), "Planning note.")
     await writeFile(join(vaultPath, "kept.md"), "Planning note.")

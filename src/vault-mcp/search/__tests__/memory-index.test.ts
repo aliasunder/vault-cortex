@@ -643,7 +643,7 @@ describe("memory embedding source versions", () => {
   )
 })
 
-describe("memory entry rebuild reconciliation", () => {
+describe("memory entries at a start", () => {
   const AGENTS_MD = `---
 title: Agents
 ---
@@ -675,7 +675,7 @@ title: Agents
     return { dir, memoryDirPath, index, embedder, inspect }
   }
 
-  it("indexes and embeds entries from every memory file during rebuild", async () => {
+  it("indexes and embeds entries from every memory file at a start", async () => {
     const { dir, index, inspect } = await createRebuiltVault()
     const { embedding } = await index.updateFromVault(
       {
@@ -709,7 +709,7 @@ title: Agents
       logger,
     )
     await firstBuild.embedding
-    // The deleted file's entries were present after the first rebuild —
+    // The deleted file's entries were present after the first start —
     // the cleanup below has something real to remove.
     expect(selectEntryRows(inspect).some((row) => row.file === "Agents")).toBe(true)
 
@@ -732,7 +732,7 @@ title: Agents
   })
 
   // An index built before such names were left out holds their entries under
-  // file "Opinions.md"; the rebuild is what stops recall offering that name
+  // file "Opinions.md"; the start is what stops recall offering that name
   it("removes entries an earlier index held for a memory file whose name ends in .md twice", async () => {
     const { dir, memoryDirPath, index, inspect } = await createRebuiltVault()
     await writeFile(join(memoryDirPath, "Opinions.md.md"), OPINIONS_V1)
@@ -757,7 +757,7 @@ title: Agents
                  '- **2026-06-25**: Sequential over parallel review.', 0, 'stale')`,
       )
       .run()
-    // The stale row is in place, so the rebuild below has something to remove
+    // The stale row is in place, so the start below has something to remove
     expect(selectEntryRows(inspect).map((row) => row.file)).toEqual([
       "Agents",
       "Opinions",
@@ -851,7 +851,7 @@ title: Agents
     )
   })
 
-  it("embeds zero entries on a second rebuild with unchanged files", async () => {
+  it("embeds zero entries on a second start with unchanged files", async () => {
     const { dir, index, embedder } = await createRebuiltVault()
     const firstBuild = await index.updateFromVault(
       {

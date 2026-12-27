@@ -109,8 +109,8 @@ export const createPdfLaterPagesReader = (params: {
       const read = await readFromPage({ pdf, firstPage: nextPage }, logger)
 
       // No await separates this check from the write, so text of a replaced PDF is never stored.
-      // The write does not wait for running tool calls as the re-read pass does before a large file, because one read
-      // holds about 100 KiB of text, not up to 4 MiB.
+      // The write does not wait for running tool calls as the re-read pass does before a large file,
+      // because one read holds about 100 KiB of text, not up to 4 MiB.
       if (!read || !isRowCurrent(pdf)) return
 
       const keptText = getUtf8BytePrefix(read.text, MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES - textBytes)

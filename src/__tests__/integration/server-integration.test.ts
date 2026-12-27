@@ -433,7 +433,7 @@ describe.each([
       expect(textContent(result)).toContain("Projects/alpha.md")
     })
 
-    // The startup rebuild fills body tags in the background, so the two tests
+    // The startup update fills body tags in the background, so the two tests
     // below retry until that pass has reached the fixture note
 
     it("vault_search_by_tag finds a tag written in a note's body and returns it in body_tags", async () => {
@@ -2391,7 +2391,10 @@ describe("a restart on the same index", () => {
         .find((line) => line.message === message)
     }
     await vi.waitFor(() => {
-      expect(readLogLine("vault re-read pass complete")).toBeDefined()
+      expect(readLogLine("vault re-read pass complete")).toMatchObject({
+        leftToWatcher: 0,
+        failed: 0,
+      })
     }, SPAWNED_SERVER_WAIT)
     const vaultEntries = await readdir(firstServer.vaultPath, {
       recursive: true,

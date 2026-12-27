@@ -265,10 +265,11 @@ const main = async (): Promise<void> => {
     // makes once it is listening. The eval serves no clients, so it starts now.
     pdfExtractor.startIndexing()
     try {
-      const { count, embedding, bodyTags, pdfPass, rereadKeptFiles } = await search.updateFromVault(
-        { vaultPath: snapshotDir, bodyTagParser, pdfExtractor, maxFileBytes },
-        logger,
-      )
+      const { count, embedding, bodyTags, pdfPass, rereadStoredFiles } =
+        await search.updateFromVault(
+          { vaultPath: snapshotDir, bodyTagParser, pdfExtractor, maxFileBytes },
+          logger,
+        )
 
       // Closing the parser settles every pending and later parse as "closed", so this body-tag pass
       // and the re-read pass's end without parsing the remaining notes. Tag filters therefore match frontmatter tags only.
@@ -277,7 +278,7 @@ const main = async (): Promise<void> => {
 
       // Scoring against a partially embedded or partly filled index measures indexing order,
       // not ranking — wait for the background passes and fail on any error.
-      await Promise.all([embedding, pdfPass, rereadKeptFiles()])
+      await Promise.all([embedding, pdfPass, rereadStoredFiles()])
 
       // A failed embedding skews every rank, so the embedding pass's warn and
       // error lines fail the run, while a real vault's other warnings do not.
