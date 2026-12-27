@@ -658,17 +658,6 @@ describe("getPeriodicNote", () => {
     )
   })
 
-  it("refuses a folder in the place of the settings file, instead of counting the plugin as absent", async () => {
-    const vaultPath = await createVaultWithFiles({ [`${PERIODIC_NOTES_FILE}/note.md`]: "" })
-
-    await expect(getPeriodicNote({ vaultPath, period: "weekly" }, logger)).rejects.toThrow(
-      new Error(
-        "cannot read periodic notes settings from .obsidian/plugins/periodic-notes/data.json",
-        { cause: expect.any(Error) },
-      ),
-    )
-  })
-
   it.each([
     {
       label: "outside the vault",

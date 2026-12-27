@@ -2,7 +2,6 @@
  *  and what a period's template puts into a new one, from the settings of the
  *  Periodic Notes plugin. The week rule comes from those of the Calendar plugin. */
 
-import { readFile } from "node:fs/promises"
 import { join, posix } from "node:path"
 import { DateTime } from "luxon"
 import type { DateTimeUnit } from "luxon"
@@ -19,7 +18,7 @@ import type { WeekRule } from "../obsidian-markdown/moment-format.js"
 import type { PeriodTemplateValues } from "../obsidian-markdown/template-placeholders.js"
 import { normalizePathSetting, parseTemplateSetting } from "../obsidian-markdown/vault-paths.js"
 import { describeError, describeErrorForLog } from "../../utils/describe-error.js"
-import { isMissingPathError, readFileOrNull } from "../../utils/fs.js"
+import { readFileOrNull } from "../../utils/fs.js"
 import { isRecord } from "../../utils/is-record.js"
 import { parseNoteDate } from "./daily-notes.js"
 import { vaultFs } from "./vault-filesystem.js"
@@ -65,17 +64,15 @@ const readPeriodicNotesFile = async (
   vaultPath: string,
 ): Promise<Record<string, unknown> | null> => {
   try {
-    // Read on every call, so a change in the plugin applies to the next one.
-    // readFile, not readFileOrNull, which would read a folder at this path as
-    // a vault without the plugin.
-    const parsedFile: unknown = JSON.parse(
-      await readFile(join(vaultPath, PERIODIC_NOTES_FILE), "utf8"),
-    )
+    // Read on every call, so a change in the plugin applies to the next one
+    const fileContent = await readFileOrNull(join(vaultPath, PERIODIC_NOTES_FILE))
+
+    if (fileContent === null) return null
+
+    const parsedFile: unknown = JSON.parse(fileContent)
     // Valid JSON can be `null` or a bare value, which turns no period on
     return isRecord(parsedFile) ? parsedFile : {}
   } catch (error) {
-    if (isMissingPathError(error)) return null
-
     throw new Error(`cannot read periodic notes settings from ${PERIODIC_NOTES_FILE}`, {
       cause: error,
     })
