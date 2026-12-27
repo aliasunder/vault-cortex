@@ -580,8 +580,8 @@ Sunday. It looks for the wrong file names in two cases:
   of Europe), change them to `WW` and `GGGG`, and your notes keep their names.
   Otherwise, use a format without week numbers.
 
-If you set `DAILY_NOTES_FORMAT`, change it to match. Older notes keep their old
-names, so rename the ones the agent should find by date.
+If you set `DAILY_NOTES_FORMAT`, change it too. Then rename older notes
+the agent should find by date.
 
 ## Weekly, monthly, quarterly and yearly notes
 
