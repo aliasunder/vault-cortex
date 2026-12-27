@@ -17,6 +17,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Agent as HttpAgent, request as httpRequest } from "node:http"
+import type { IncomingMessage } from "node:http"
 import { connect as connectTcp } from "node:net"
 import Database from "better-sqlite3"
 import { z } from "zod"
@@ -47,6 +48,7 @@ import { MINIMAL_PDF_TEXT, ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-f
 import { ISO_TIMESTAMP_PATTERN } from "../helpers/iso-timestamp-pattern.js"
 import { deviceAdvisory, linkAdvisory } from "../helpers/new-name-messages.js"
 import { buildMinimalPdf } from "../../vault-mcp/obsidian-markdown/__tests__/pdf-fixture.js"
+import { renderSetupPage } from "../../vault-mcp/setup/pages/setup-page.js"
 import { SLOW_NOTE, SLOW_SEARCH } from "../../vault-mcp/search/__tests__/helpers/slow-search.js"
 import packageJson from "../../../package.json" with { type: "json" }
 
@@ -2102,16 +2104,51 @@ describe.each([
   })
 
   describe("/setup route", () => {
-    it("serves the already-configured page so setup-guide links do not 404", async () => {
+    // The page's own test reads its text. Here it has to arrive as it is for every
+    // install, because anyone can open it.
+    it("serves the already-configured page, which names nothing of this server", async () => {
       const response = await fetch(`http://127.0.0.1:${port}/setup`)
 
       expect(response.status).toBe(200)
-      expect(response.headers.get("content-type")).toContain("text/html")
-      const html = await response.text()
-      expect(html).toContain("<h1>Already set up</h1>")
-      expect(html).toContain(
-        "This server is set up and running — there is nothing to do on this page.",
-      )
+      expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8")
+      expect(await response.text()).toBe(renderSetupPage({ kind: "configured" }))
+    })
+
+    // Safari sends the setup's last form again on a reload, and that form can hold the
+    // Obsidian password. The rest of this form never arrives, so an answer means that
+    // the server does not wait for it.
+    it("leads a sign-in form to that page without reading the form", async () => {
+      const response = await new Promise<IncomingMessage>((resolve, reject) => {
+        const request = httpRequest(`http://127.0.0.1:${port}/setup`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/x-www-form-urlencoded",
+            "content-length": "1000",
+          },
+        })
+        onTestFinished(() => {
+          request.destroy()
+        })
+        request.on("response", resolve)
+        request.on("error", reject)
+        request.write("password=")
+      })
+
+      expect({
+        status: response.statusCode,
+        location: response.headers.location,
+        cacheControl: response.headers["cache-control"],
+      }).toEqual({ status: 303, location: "/setup", cacheControl: "no-store" })
+    })
+
+    it("opens that page in a browser that sends the form again", async () => {
+      const response = await fetch(`http://127.0.0.1:${port}/setup`, {
+        method: "POST",
+        body: new URLSearchParams({ token: "a token", email: "a@example.com", password: "pw" }),
+      })
+
+      expect([response.status, response.url]).toEqual([200, `http://127.0.0.1:${port}/setup`])
+      expect(await response.text()).toBe(renderSetupPage({ kind: "configured" }))
     })
 
     it("marks the already-configured page as not cacheable", async () => {

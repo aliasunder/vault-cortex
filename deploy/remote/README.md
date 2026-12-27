@@ -388,12 +388,16 @@ your password would cross the network unencrypted. Get a token as step 3 of
 
 4. **Wait for "Your vault is ready."** The server signs in, validates your
    vault settings, writes the token, and restarts to download your vault
-   and build the search index. The page follows the progress automatically.
-   A vault of a few thousand notes takes two to three minutes; a large
-   vault can take longer.
+   and build the search index. A vault of a few thousand notes takes two to
+   three minutes; a large vault can take longer.
 
-If the page shows an error instead, see **The `/setup` page shows an error**
-under [Troubleshooting](#troubleshooting).
+   Keep the page open. It updates by itself when the server is ready. Until
+   then, a reload shows an error, but the setup goes on. If you close the
+   page, open `<PUBLIC_URL>/setup` later: it says "Already set up" once the
+   server is ready.
+
+If the sign-in fails, see **The `/setup` page shows an error after signing
+in** under [Troubleshooting](#troubleshooting).
 
 Once the page shows your MCP URL, the server is live and ready to connect.
 

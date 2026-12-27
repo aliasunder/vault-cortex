@@ -3,9 +3,9 @@
 
 import { escapeHtml } from "../../../utils/escape-html.js"
 import { isLoopbackHostname } from "../../../utils/is-loopback-hostname.js"
+import { renderPressedButtonScript } from "../../http/utils/form-scripts.js"
 import { renderPageShell, renderTokenInput } from "../../http/utils/page-html.js"
 import { appNameToDisplayName } from "../utils/app-display-name.js"
-import { PRESSED_BUTTON_SCRIPT } from "../utils/pressed-button-script.js"
 import { renderSignInProblemPage } from "./sign-in-problem-page.js"
 
 type ConsentPageParams = {
@@ -105,7 +105,8 @@ const DECISION_BUTTONS = `<button type="submit" name="action" value="approve" cl
 
 /** The page where a person approves or denies an app. The token field's caption is not
  *  a `<label for>`, because that needs an `id`, and the field must not have one (see
- *  renderTokenInput). */
+ *  renderTokenInput). The page leaves FORGET_FORM_SCRIPT out, because neither address
+ *  it appears at answers a plain GET. */
 export const renderConsentPage = ({
   clientName,
   clientId,
@@ -147,7 +148,7 @@ export const renderConsentPage = ({
       ${DECISION_BUTTONS}
     </div>
   </form>
-  <script>${PRESSED_BUTTON_SCRIPT}</script>`,
+  <script>${renderPressedButtonScript()}</script>`,
   })
 }
 

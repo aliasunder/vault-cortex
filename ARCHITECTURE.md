@@ -1368,7 +1368,7 @@ piece of the boot has one job in it:
 - **The sign-in** (`setup-routes.ts`) checks `MCP_AUTH_TOKEN` before
   anything else, so only the owner can sign the server in to an Obsidian
   account, then makes the same account API request `ob login` makes.
-- **`runVaultPreflight`** checks `VAULT_NAME` and `VAULT_PASSWORD` against
+- **`vault-preflight.ts`** checks `VAULT_NAME` and `VAULT_PASSWORD` against
   the account before the token is written, so the owner fixes a wrong value
   from the page rather than from a crash-looping container's log. A check
   that cannot reach Obsidian does not block the sign-in.
@@ -1378,6 +1378,9 @@ piece of the boot has one job in it:
   runs a normal boot with the token on the volume. The exit code is 1,
   because Railway's default policy treats 0 as finished and leaves the
   container down.
+- **The last page** (`setup-page.ts`) waits in the browser through the
+  restart. It asks `/healthz` until the full server answers, and offers the
+  sign-in again when the server comes back in setup mode.
 
 **When login keeps failing.** `init-obsidian-login` tries `ob login` five
 times over about 75 seconds, so a short Obsidian outage does not fail the
@@ -1389,11 +1392,13 @@ token, so the script retries both. After the fifth failure:
   var overrides.
 - **Token from the file** — the script keeps the file and publishes
   `SETUP_MODE=1` and `SETUP_REASON=login-failed`, and the sign-in page
-  tells the owner their saved login stopped working. The owner signs in
-  again, which overwrites the file, or restarts the container to retry
-  the kept token.
+  tells the owner that the server could not log in with the saved token.
+  The owner signs in again, which overwrites the file, or restarts the
+  container to retry the kept token.
 
-The full server answers `/setup` with a static "already set up" page.
+The full server answers `/setup` with a static "already set up" page. When a
+reload of the last page sends the sign-in form again, the server redirects the
+browser to `/setup`.
 Switching accounts requires setting `OBSIDIAN_AUTH_TOKEN`, which always
 wins over the file.
 
