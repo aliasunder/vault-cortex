@@ -6,7 +6,9 @@ apps connect to its web address. Nothing is installed in Obsidian.
 
 Work through the sections in order: ask, choose, install, connect, check. Read
 a linked section in full before you follow its steps. Links are relative to this
-file, and a link to a folder means the `README.md` in it.
+file, and a link to a folder means the `README.md` in it. The user can't open a
+relative link: put `https://github.com/aliasunder/vault-cortex/blob/main/` in front of
+its path.
 
 ## Rules for the whole install
 
@@ -20,8 +22,8 @@ file, and a link to a folder means the `README.md` in it.
   `docker inspect`, `docker compose config`, `printenv` in the container, a host's
   list of variables. Never open `.env`.
 - **The user runs these in their own terminal:** `init --mode remote`,
-  `get-sync-token`, **Manual setup**, and any command you can't run. Ask whether
-  it worked and which address it printed, never for the whole output.
+  `get-sync-token`, `member add`, **Manual setup**, and any command you can't run.
+  Ask whether it worked and which address it printed, never for the whole output.
 - **A step failed?** Stop and say so. Read
   `npx -y vault-cortex@latest logs --dir "<install folder>"`, or ask what the host's
   log page shows, and use the guide's Troubleshooting section.
@@ -202,3 +204,18 @@ server that the user opened for you; otherwise give it to the user. Follow the
    - how to update, stop and change it: the
      [CLI commands](./cli/README.md#commands), or the guide of their host
    - one thing to try first, such as asking for the open tasks in their vault
+3. **Show the user what else they can set,** even if they ask nothing. Name each of
+   these in a sentence, with its link, and offer to help with it:
+   - **Other people** (`#sharing-a-vault-with-several-people`): each person who shares
+     the vault signs in with their own secret.
+   - **Notes in another language** (`#search-in-another-language`): search by meaning is
+     made for English until they set another model.
+   - **Upload links** (`#upload-links`): an agent that can run commands saves large
+     images, PDFs and text files to the vault. Leave this out when the apps only read.
+   - **All settings** (`#configuration`): for example, which tools the apps get, which
+     folders are protected and where the daily notes are.
+
+   Each link is `https://github.com/aliasunder/vault-cortex/blob/main/deploy/<guide>/README.md`
+   and the part in brackets. `<guide>` is the one for their setup: `local`, `remote`,
+   `railway` or `render`. On Railway and Render, another language and upload links are
+   in `remote`.
