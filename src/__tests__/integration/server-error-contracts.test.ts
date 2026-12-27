@@ -1005,6 +1005,12 @@ describe("periodic notes", () => {
         '[Error]: 2027-03-10 is not the first day of a period that uses "weekly-template.md"; the first day is 2027-03-07 (weekly) or 2027-03-08 (weekly)',
     },
     {
+      label: "with a first day not in YYYY-MM-DD form",
+      settingsFile: WEEKLY_SETTINGS,
+      periodStart: "March 7",
+      expected: '[Error]: invalid date "March 7" — use YYYY-MM-DD format (e.g. "2026-05-13")',
+    },
+    {
       label: "that belongs to no period, with a first day",
       settingsFile: "{}",
       periodStart: "2027-03-07",

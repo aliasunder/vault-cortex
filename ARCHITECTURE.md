@@ -206,7 +206,7 @@ Two more rules hold around the predicate chain:
 | Tool                      | Input                                                                                                              | Annotation       |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------- |
 | `vault_read_note`         | `path, properties_only?, outline?, heading_depth?, heading_prefix?, heading?, heading_level?, start_line?, limit?` | readOnlyHint     |
-| `vault_write_note`        | `path, body, properties?, overwrite?, template?`                                                                   | destructiveHint  |
+| `vault_write_note`        | `path, body, properties?, overwrite?, template?, period_start?`                                                    | destructiveHint  |
 | `vault_patch_note`        | `path, operation, content, heading?, heading_level?, include_children?`                                            | destructiveHint  |
 | `vault_replace_in_note`   | `path, old_text, new_text, replace_all_occurrences?`                                                               | destructiveHint  |
 | `vault_delete_span`       | `path, start_anchor, end_anchor?, first_match?`                                                                    | destructiveHint  |
@@ -306,7 +306,7 @@ Tag inputs share these rules:
 
 | Tool                         | Input                         | Annotation   |
 | ---------------------------- | ----------------------------- | ------------ |
-| `vault_get_daily_note`       | `date?`                       | readOnlyHint |
+| `vault_get_daily_note`       | `date?, period?`              | readOnlyHint |
 | `vault_list_property_keys`   | `folder?`                     | readOnlyHint |
 | `vault_list_property_values` | `key, folder?, limit?`        | readOnlyHint |
 | `vault_search_by_property`   | `key, value, folder?, limit?` | readOnlyHint |

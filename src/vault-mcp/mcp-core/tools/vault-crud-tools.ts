@@ -548,8 +548,9 @@ Errors:
 - note already exists — set overwrite: true to replace it; with template, add to the existing note instead
 - template not found — ${templateNotFoundRemedy}
 - template cannot start a note — write the note with body and properties instead
-- template needs the first day of the note's period, or not the first day of a period — pass period_start${whenToolEnabledText("vault_get_daily_note", " as vault_get_daily_note returned it")}
-- not the template of a period, or periodic notes settings not found or cannot be read — leave period_start out
+- template needs the first day of the note's period, not the first day of a period, or invalid date — pass period_start${whenToolEnabledText("vault_get_daily_note", " as vault_get_daily_note returned it")}
+- not the template of a period, or periodic notes settings not found — leave period_start out
+- cannot read periodic notes settings — ask the vault's owner to save the Periodic Notes plugin's settings again in Obsidian
 - path must end in .md — add the extension to a note's path${whenToolEnabledText("vault_write_file", "; write other files (.canvas, .base, .json) with vault_write_file")}
 - cannot write note, that path is not a file — a folder or a broken symlink has this name; choose another path
 ${PATH_SAFETY_ERROR_ENTRY}
