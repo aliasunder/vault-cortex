@@ -11,8 +11,8 @@ file, and a link to a folder means the `README.md` in it.
 ## Rules for the whole install
 
 - **Say what you will do and wait for a yes** before you install software, start
-  the server, or change an app's settings or an existing install. One yes can
-  cover a list of steps.
+  the server, send the user to pay for something, or change an app's settings or an
+  existing install. One yes can cover a list of steps.
 - **Keep secrets out of the conversation:** the server's token (`MCP_AUTH_TOKEN`),
   the Obsidian password and two-factor code, and the vault's encryption password.
   The user types each one into the page, form or prompt that asks for it.
@@ -20,8 +20,8 @@ file, and a link to a folder means the `README.md` in it.
   `docker inspect`, `docker compose config`, `printenv` in the container, a host's
   list of variables. Never open `.env`.
 - **The user runs these in their own terminal:** `init --mode remote`,
-  `get-sync-token`, **Manual setup**, and any command you can't run. Ask what the
-  command printed, without any token.
+  `get-sync-token`, **Manual setup**, and any command you can't run. Ask whether
+  it worked and which address it printed, never for the whole output.
 - **A step failed?** Stop and say so. Read
   `npx -y vault-cortex@latest logs --dir <install folder>`, or ask what the host's
   log page shows, and use the guide's Troubleshooting section.
@@ -65,35 +65,38 @@ On Windows or in WSL, read
    `npx -y vault-cortex@latest list`. The user installs what is missing from
    [Docker](https://docs.docker.com/get-docker/) and
    [Node.js](https://nodejs.org/en/download).
-   - `list` shows an install: ask whether to use it. If yes, go on at step 6. The
-     user changes its settings with
+   - `list` shows an install, but not which vault it serves or whether apps may
+     change notes: ask the user both, and whether to use it. If yes, go on at step 6. The user changes its settings with
      `npx vault-cortex@latest configure --dir <its folder>`.
    - A second vault: add `--instance-name <new name> --port <free port>` to `init`,
-     and use another `--dir` from step 3 on.
+     and pick a new install folder in step 3.
    - This computer had Vault Cortex before: run
      `docker pull ghcr.io/aliasunder/vault-cortex:latest`, or the old image starts.
    - No Node.js: the user runs **Manual setup** in the
      [local guide](./deploy/local/README.md#setup) with step 4's settings, in place
      of steps 3 to 5.
-2. **Find the vault:** ask, or offer to look for folders that hold `.obsidian`.
-3. **Write the settings,** in a folder outside the vault and any code project. It
+2. **Find the vault:** ask, or offer to look for folders that hold `.obsidian`. The
+   user confirms the folder.
+3. **Write the settings.** Pick a new `<install folder>`, outside the vault and any code
+   project, such as `$HOME/vault-cortex`, and put its full path in every command. It
    worked when the output says `Generated MCP auth token (saved to .env)`:
 
    ```bash
-   npx -y vault-cortex@latest init --yes --vault-path "/path/to/vault" --dir "$HOME/vault-cortex" 2>&1 | node -e "console.log(require('fs').readFileSync(0,'utf8').replace(/[0-9a-f]{64}/g,'(token hidden)'))"
+   npx -y vault-cortex@latest init --yes --vault-path "/path/to/vault" --dir "<install folder>" 2>&1 | node -e "console.log(require('fs').readFileSync(0,'utf8').replace(/[0-9a-f]{64}/g,'(token hidden)'))"
    ```
 
 4. **Apply the answers,** in the install you just made only. Set the user's own
-   timezone, and leave out each other `.replace(…)` they didn't ask for:
+   timezone, and leave out each other `.replace(…)` they didn't ask for. The command
+   prints the settings as they are now. Go on only when they match the answers:
 
    ```bash
-   node -e "const fs=require('fs'),f=process.argv[1];fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace(/^#? ?TZ=.*/m,'TZ=America/Toronto').replace(/^READONLY_MODE=.*/m,'READONLY_MODE=true').replace(/^MEMORY_ENABLED=.*/m,'MEMORY_ENABLED=false'))" "$HOME/vault-cortex/.env"
+   node -e "const fs=require('fs'),f=process.argv[1],s=fs.readFileSync(f,'utf8').replace(/^#? ?TZ=.*/m,'TZ=America/Toronto').replace(/^READONLY_MODE=.*/m,'READONLY_MODE=true').replace(/^MEMORY_ENABLED=.*/m,'MEMORY_ENABLED=false');fs.writeFileSync(f,s);console.log(s.match(/^(TZ|READONLY_MODE|MEMORY_ENABLED|PORT|PUBLIC_URL)=.*/gm))" "<install folder>/.env"
    ```
 
 5. **Start the server.** Allow ten minutes for the first download:
 
    ```bash
-   npx -y vault-cortex@latest start --dir "$HOME/vault-cortex"
+   npx -y vault-cortex@latest start --dir "<install folder>"
    ```
 
    If the port is in use, set `PORT=8001` and `PUBLIC_URL=http://localhost:8001` as
@@ -114,10 +117,11 @@ The user does the clicking, because the account, the payment and the passwords
 are theirs. Lead them through the [Railway guide](./deploy/railway/README.md) or
 the [Render guide](./deploy/render/README.md) in this order:
 
-1. **Prerequisites.** On Railway, the paid plan has to be active before the
-   deploy.
+1. **Prerequisites,** once the user agrees to the cost. On Railway, the paid plan
+   has to be active before the deploy.
 2. **Deploy.** Give the user the button's link and explain each field of the form.
-   They need the vault's exact name from Obsidian.
+   They need the vault's exact name from Obsidian, and leave `OBSIDIAN_AUTH_TOKEN`
+   empty, so that step 4 applies before the vault is downloaded.
 3. **Your URL and token.** Ask the user for the address. They copy the token and
    keep it to themselves, because the setup page and each app ask for it.
 4. **Reading only, or no memory folder?** The user sets `READONLY_MODE` to `true` or
@@ -156,25 +160,26 @@ server that the user opened for you; otherwise give it to the user. Follow the
 1. **Get the token to the user first,** because Codex asks for it at once. On a
    host, they have it from section 4, step 3. Otherwise they copy it from the
    install's `.env` themselves. On this computer, you can offer to put it on their
-   clipboard with this command and `pbcopy`, `clip`, `wl-copy` or
-   `xclip -selection clipboard`. Use this install's folder:
+   clipboard with this command, which hides what the clipboard program prints. Use
+   this install's folder, and `pbcopy`, `clip`, `wl-copy` or
+   `xclip -selection clipboard`:
 
    ```bash
-   node -e "process.stdout.write(require('fs').readFileSync(process.argv[1],'utf8').match(/^MCP_AUTH_TOKEN=(.*)/m)[1].trim())" "$HOME/vault-cortex/.env" | pbcopy
+   node -e "const [f,c]=process.argv.slice(1);require('child_process').execSync(c,{input:require('fs').readFileSync(f,'utf8').match(/^MCP_AUTH_TOKEN=(.*)/m)[1].trim(),stdio:['pipe','ignore','ignore']})" "<install folder>/.env" "pbcopy"
    ```
 
 2. **Add the address to each app** as a remote (HTTP) MCP server. A consent page
    opens, and the user pastes the token there.
    - A settings file can hold keys for other servers: change it with commands that
      don't show it, and keep every entry.
-   - If the app already has a server called `vault-cortex`, use another name or ask.
-     Codex replaces it without a word.
+   - `<name>` below is `vault-cortex`. If the app already has a server with that
+     name, use another one in both commands, because Codex replaces it without a word.
 
    | App                                                                        | You                                                                                                                                       | The user                                                                                                                         |
    | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-   | Claude Code                                                                | `claude mcp add --scope user --transport http vault-cortex <address>`                                                                     | `claude mcp login vault-cortex` in their own terminal, or `/mcp` in a new session                                                |
-   | Codex                                                                      | `codex mcp add vault-cortex --url <address>`                                                                                              | Approves                                                                                                                         |
-   | OpenCode                                                                   | `opencode mcp add --global --url <address> vault-cortex`                                                                                  | `opencode mcp auth vault-cortex` in their own terminal                                                                           |
+   | Claude Code                                                                | `claude mcp add --scope user --transport http <name> <address>`                                                                           | `claude mcp login <name>` in their own terminal, or `/mcp` in a new session                                                      |
+   | Codex                                                                      | `codex mcp add <name> --url <address>`                                                                                                    | Approves                                                                                                                         |
+   | OpenCode                                                                   | `opencode mcp add --global --url <address> <name>`                                                                                        | `opencode mcp auth <name>` in their own terminal                                                                                 |
    | claude.ai, Claude mobile, Claude Desktop                                   | Explain the steps                                                                                                                         | On claude.ai or in Claude Desktop: Settings → Connectors → **Add custom connector**, `https` only. The phone app then has it too |
    | Claude Desktop on this computer, or an app that only starts local programs | The first settings block in the [local guide](./deploy/local/README.md#claude-desktop), with `args` ending at the address, on Windows too | Restarts it and approves                                                                                                         |
    | Cline                                                                      | An entry with `"type": "streamableHttp"` and `"url"`                                                                                      | **Authenticate**                                                                                                                 |
