@@ -628,6 +628,23 @@ describe("POST /setup — two-factor round trip", () => {
     ).toEqual(["", "123456"])
   })
 
+  it("asks for the code again when only spaces were typed, and the next code completes", async () => {
+    const harness = await startHarness({ api: mfaApi() })
+    const firstId = REQUEST_ID_PATTERN.exec(await (await harness.postForm(CREDENTIALS)).text())?.[1]
+
+    if (!firstId) throw new Error("no request_id in the MFA page")
+
+    const retryHtml = await (await harness.postForm({ request_id: firstId, mfa: "  " })).text()
+    const secondId = REQUEST_ID_PATTERN.exec(retryHtml)?.[1]
+
+    if (!secondId) throw new Error("no request_id in the retry page")
+    expect(retryHtml).toBe(
+      renderSetupPage({ kind: "mfa", pendingSignInId: secondId, error: "2FA code required" }),
+    )
+    await (await harness.postForm({ request_id: secondId, mfa: "123456" })).text()
+    expect(await readFile(harness.tokenFilePath, "utf8")).toBe("sync-tok")
+  })
+
   it("re-asks for the code with a fresh id when it is wrong, retiring the old id", async () => {
     const harness = await startHarness({ api: mfaApi() })
     const firstId = REQUEST_ID_PATTERN.exec(await (await harness.postForm(CREDENTIALS)).text())?.[1]

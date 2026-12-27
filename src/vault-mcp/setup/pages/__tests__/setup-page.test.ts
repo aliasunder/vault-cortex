@@ -10,7 +10,9 @@ const SIGN_IN = {
   insecureTransport: false,
 }
 
-const ACCOUNT_EMAIL = "user@example.com"
+// Both hold a character that HTML escapes, so a page that shows one as it is fails.
+const ACCOUNT_EMAIL = "r&d@example.com"
+const VAULT_NAME = "R&D"
 
 const RESTARTING = {
   kind: "restarting" as const,
@@ -164,15 +166,15 @@ describe("the page about a setting that has to change", () => {
     explanation: string[]
   }>([
     {
-      label: "VAULT_NAME that no vault has, with the account's vaults",
+      label: "a VAULT_NAME that no vault has",
       problem: {
         kind: "vault-not-found",
-        vaultName: "Notes",
+        vaultName: VAULT_NAME,
         vaultNames: ["Work <2026>", "Personal"],
       },
       hostingPlatform: "railway",
       explanation: [
-        "There is no vault named Notes in this Obsidian account (names are case-sensitive).",
+        "There is no vault named R&amp;D in this Obsidian account (names are case-sensitive).",
         "Your account's vaults:",
         "Work &lt;2026&gt;",
         "Personal",
@@ -180,10 +182,10 @@ describe("the page about a setting that has to change", () => {
       ],
     },
     {
-      label: "VAULT_NAME for an account without vaults",
-      problem: { kind: "vault-not-found", vaultName: "Notes", vaultNames: [] },
+      label: "a VAULT_NAME when there are no vaults",
+      problem: { kind: "vault-not-found", vaultName: VAULT_NAME, vaultNames: [] },
       explanation: [
-        "There is no vault named Notes in this Obsidian account (names are case-sensitive).",
+        "There is no vault named R&amp;D in this Obsidian account (names are case-sensitive).",
         "Your account has no vaults in Obsidian Sync yet.",
         "Fix VAULT_NAME in your deployment's settings, redeploy, then sign in here again.",
       ],
@@ -198,55 +200,59 @@ describe("the page about a setting that has to change", () => {
     },
     {
       label: "a VAULT_NAME that two vaults share",
-      problem: { kind: "vault-name-ambiguous", vaultName: "Notes" },
+      problem: { kind: "vault-name-ambiguous", vaultName: VAULT_NAME },
       explanation: [
-        "This Obsidian account has more than one vault named Notes, so the server cannot tell which one to sync.",
+        "This Obsidian account has more than one vault named R&amp;D, so the server cannot tell which one to sync.",
         "Rename one of them in Obsidian, then sign in here again.",
       ],
     },
     {
       label: "a missing VAULT_PASSWORD",
-      problem: { kind: "password-missing", vaultName: "Notes" },
+      problem: { kind: "password-missing", vaultName: VAULT_NAME },
       hostingPlatform: "render",
       explanation: [
-        "The vault Notes is end-to-end encrypted, and VAULT_PASSWORD is not set.",
+        "The vault R&amp;D is end-to-end encrypted, and VAULT_PASSWORD is not set.",
         `Add VAULT_PASSWORD — the vault's encryption password — to ${RENDER_SETTINGS}, redeploy, then sign in here again.`,
       ],
     },
     {
-      label: "a VAULT_PASSWORD that Obsidian refuses, with its words",
+      label: "a VAULT_PASSWORD that Obsidian refuses",
       problem: {
         kind: "vault-access-rejected",
-        vaultName: "Notes",
+        vaultName: VAULT_NAME,
         apiMessage: "Wrong vault key, <try> again.",
       },
       explanation: [
-        "Obsidian did not accept VAULT_PASSWORD for the vault Notes: Wrong vault key, &lt;try&gt; again.",
+        "Obsidian did not accept VAULT_PASSWORD for the vault R&amp;D: Wrong vault key, &lt;try&gt; again.",
         "Fix VAULT_PASSWORD — the vault's encryption password — in your deployment's settings, redeploy, then sign in here again.",
       ],
     },
     {
-      label: "an encryption version above the Sync client's newest",
-      problem: { kind: "vault-key-underivable", vaultName: "Notes", encryptionVersion: 4 },
+      label: "an encryption version that is too new",
+      problem: { kind: "vault-key-underivable", vaultName: VAULT_NAME, encryptionVersion: 4 },
       explanation: [
-        "The vault Notes uses encryption version 4, which the Obsidian Sync client this server ships does not support, so syncing it would fail on the next start.",
+        "The vault R&amp;D uses encryption version 4, which the Obsidian Sync client this server ships does not support, so syncing it would fail on the next start.",
         "Update the server to a newer release, redeploy, then sign in here again.",
       ],
     },
     {
       // A newer server doesn't help here, so the page must not advise an update.
-      label: "an encryption version too old for the Sync client",
-      problem: { kind: "vault-key-underivable", vaultName: "Notes", encryptionVersion: 1 },
+      label: "an encryption version that is too old",
+      problem: { kind: "vault-key-underivable", vaultName: VAULT_NAME, encryptionVersion: 1 },
       explanation: [
-        "The vault Notes uses encryption version 1, which the Obsidian Sync client this server ships does not support, so syncing it would fail on the next start.",
+        "The vault R&amp;D uses encryption version 1, which the Obsidian Sync client this server ships does not support, so syncing it would fail on the next start.",
         "Report it with the vault's Obsidian Sync settings.",
       ],
     },
     {
-      label: "a vault listing without what the check needs",
-      problem: { kind: "vault-key-underivable", vaultName: "Notes", encryptionVersion: undefined },
+      label: "a vault listing that lacks key details",
+      problem: {
+        kind: "vault-key-underivable",
+        vaultName: VAULT_NAME,
+        encryptionVersion: undefined,
+      },
       explanation: [
-        "Obsidian's vault listing did not include what this server needs to check the password for Notes, so syncing it would fail on the next start.",
+        "Obsidian's vault listing did not include what this server needs to check the password for R&amp;D, so syncing it would fail on the next start.",
         "Try again in a few minutes. If it keeps happening, report it with the vault's Obsidian Sync settings.",
       ],
     },
@@ -262,7 +268,7 @@ describe("the page about a setting that has to change", () => {
 
       expect(readTextBlocks(html)).toEqual([
         "One more setting",
-        "Signed in as user@example.com.",
+        "Signed in as r&amp;d@example.com.",
         ...explanation,
         "Nothing was saved this time; the sign-in only takes a moment to repeat.",
         "Back to the sign-in",
@@ -317,7 +323,7 @@ describe("the last page", () => {
           hidden: false,
           text: [
             "Starting your server",
-            "Signed in as user@example.com. The server is restarting to download your vault and build its search index. That takes a few minutes, or about 15 for a large vault.",
+            "Signed in as r&amp;d@example.com. The server is restarting to download your vault and build its search index. That takes a few minutes, or about 15 for a large vault.",
             "This page updates by itself when the server is ready.",
             "Keep this page open. Until the server is ready, a reload shows an error, but the setup goes on. If you close it, open this address later:",
             "https://vault.example.com/setup",
@@ -337,7 +343,7 @@ describe("the last page", () => {
         hidden: true,
         text: [
           "Setup complete",
-          "Signed in as user@example.com. Your vault is ready.",
+          "Signed in as r&amp;d@example.com. Your vault is ready.",
           "To connect your AI app, add this address in the app:",
           "https://vault.example.com/mcp",
           "When the app asks for approval, paste the server's MCP_AUTH_TOKEN.",
@@ -353,6 +359,15 @@ describe("the last page", () => {
         ],
       },
     ])
+  })
+
+  it("has every part in the region whose changes a screen reader announces", () => {
+    const [, liveRegionHtml = ""] =
+      /<div aria-live="polite">(.*)<\/div>/s.exec(renderSetupPage(RESTARTING)) ?? []
+
+    const announcedStates = readParts(liveRegionHtml).map((part) => part.dataset.state)
+
+    expect(announcedStates).toEqual(["starting", "ready", "signed-out"])
   })
 
   it.each([

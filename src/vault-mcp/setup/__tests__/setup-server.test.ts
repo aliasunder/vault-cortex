@@ -12,6 +12,7 @@ import {
   stopChild,
 } from "../../../__tests__/integration/test-harness.js"
 import { ISO_TIMESTAMP_PATTERN } from "../../../__tests__/helpers/iso-timestamp-pattern.js"
+import { renderSetupPage } from "../pages/setup-page.js"
 import { startFakeObsidianApi } from "./fake-obsidian-api.js"
 
 // The entry point starts through tsx; the 15 s start timeout inside the tests
@@ -321,6 +322,35 @@ describe("setup-server entry point", () => {
     await expect(
       readFile(join(home, ".config", "obsidian-headless", "auth_token"), "utf8"),
     ).rejects.toThrow("ENOENT")
+  })
+
+  it("sends a last page with the addresses from PUBLIC_URL", async () => {
+    const api = await startFakeObsidianApi((request) => {
+      return request.path === "/user/signin"
+        ? { body: { token: "sync-tok" } }
+        : { body: plainVaultListing }
+    })
+    onTestFinished(api.close)
+    const home = await mkdtemp(join(tmpdir(), "setup-server-home-"))
+    onTestFinished(() => rm(home, { recursive: true, force: true }))
+    const server = await spawnSetupServer({
+      HOME: home,
+      MCP_AUTH_TOKEN: AUTH_TOKEN,
+      VAULT_NAME: "Notes",
+      OBSIDIAN_API_URL: api.baseUrl,
+      PUBLIC_URL: "https://vault.example.com",
+    })
+    await waitForStart(server)
+
+    const response = await signInThroughBrowser(server.port)
+
+    expect(await response.text()).toBe(
+      renderSetupPage({
+        kind: "restarting",
+        accountEmail: "user@example.com",
+        publicUrl: new URL("https://vault.example.com"),
+      }),
+    )
   })
 
   it("trims VAULT_NAME before matching it to a vault in the account", async () => {
