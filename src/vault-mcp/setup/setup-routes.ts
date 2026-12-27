@@ -277,7 +277,7 @@ export const createSetupRoutes = ({
   }
 
   /** Skips the MCP token check, because only a token-checked sign-in
-   *  receives a request_id. Each one works once, and the page after a
+   *  receives a `pendingSignInId`. Each one works once, and the page after a
    *  wrong code carries a new one. */
   const handleMfaForm = async ({
     req,
@@ -322,7 +322,7 @@ export const createSetupRoutes = ({
       // A wrong or missing code keeps the sign-in alive for another try;
       // anything else (a timeout, a rejected password) starts over.
       if (isMfaCodeError(error)) {
-        const pendingSignInId = storePendingSignIn({
+        const nextPendingSignInId = storePendingSignIn({
           email: pending.email,
           password: pending.password,
           inheritedExpiresAt: pending.expiresAt,
@@ -330,7 +330,7 @@ export const createSetupRoutes = ({
         res.type("html").send(
           renderSetupPage({
             kind: "mfa",
-            pendingSignInId,
+            pendingSignInId: nextPendingSignInId,
             error: describeApiFailure(error),
           }),
         )

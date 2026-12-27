@@ -295,6 +295,8 @@ describe("the page after too many tries", () => {
   })
 })
 
+const readHeading = (html: string): string | undefined => /<h1>([^<]*)<\/h1>/.exec(html)?.[1]
+
 /** Matches one part of the last page, capturing its state, whether it starts hidden, and
  *  what is inside it. */
 const PART_PATTERN = /<section data-state="([^"]+)"( hidden)?>(.*?)<\/section>/gs
@@ -303,6 +305,7 @@ const readParts = (html: string) => {
   return [...html.matchAll(PART_PATTERN)].map(([, state = "", hidden, partHtml = ""]) => ({
     dataset: { state },
     hidden: Boolean(hidden),
+    heading: readHeading(partHtml),
     text: readTextBlocks(partHtml),
   }))
 }
@@ -319,6 +322,7 @@ describe("the last page", () => {
         {
           dataset: { state: "starting" },
           hidden: false,
+          heading: "Starting your server",
           text: [
             "Starting your server",
             "Signed in as r&amp;d@example.com. The server is restarting to download your vault and build its search index. That takes a few minutes, or about 15 for a large vault.",
@@ -339,6 +343,7 @@ describe("the last page", () => {
       {
         dataset: { state: "ready" },
         hidden: true,
+        heading: "Setup complete",
         text: [
           "Setup complete",
           "Signed in as r&amp;d@example.com. Your vault is ready.",
@@ -351,6 +356,7 @@ describe("the last page", () => {
       {
         dataset: { state: "signed-out" },
         hidden: true,
+        heading: "Sign in again",
         text: [
           "Sign in again",
           "The server has restarted, but it could not log in to Obsidian. That happens when Obsidian's servers don't answer. Wait a few minutes, then sign in again.",
@@ -437,7 +443,7 @@ describe("the last page while the server restarts", () => {
     const parts = readParts(html).map((part) => ({
       ...part,
       querySelector: (selector: string) =>
-        selector === "h1" ? { textContent: part.text[0] } : null,
+        selector === "h1" && part.heading ? { textContent: part.heading } : null,
     }))
     const pageDocument = {
       title: readTitle(html),
@@ -445,7 +451,7 @@ describe("the last page while the server restarts", () => {
     }
     const readScreen = () => ({
       title: pageDocument.title,
-      headings: parts.filter((part) => !part.hidden).map((part) => part.text[0]),
+      headings: parts.filter((part) => !part.hidden).map((part) => part.heading),
     })
     const fetchHealth = vi.fn()
     for (const answer of answers) fetchHealth.mockImplementationOnce(ANSWERS[answer])
