@@ -7,9 +7,6 @@ const SIGN_IN = {
   insecureTransport: false,
 }
 
-/** Matches the reveal button, capturing its onclick handler. */
-const REVEAL_ONCLICK_PATTERN = /class="reveal"[^>]*onclick="([^"]+)"/
-
 describe("renderSetupPage — sign-in", () => {
   it("asks for the MCP token (masked) and the Obsidian email and password", () => {
     const html = renderSetupPage(SIGN_IN)
@@ -22,12 +19,12 @@ describe("renderSetupPage — sign-in", () => {
     expect(html).not.toContain("not using HTTPS")
   })
 
-  it("wires the reveal button to show and hide the token input", () => {
-    const html = renderSetupPage(SIGN_IN)
+  it("keeps the token field in the form, where its Show button finds it", () => {
+    const formBody = /<form method="POST" action="\/setup">(.*?)<\/form>/s.exec(
+      renderSetupPage(SIGN_IN),
+    )?.[1]
 
-    expect(REVEAL_ONCLICK_PATTERN.exec(html)?.[1]).toBe(
-      "var tokenInput=document.getElementById('token');var hidden=tokenInput.type==='password';tokenInput.type=hidden?'text':'password';this.textContent=hidden?'Hide':'Show'",
-    )
+    expect(formBody).toContain('<input type="password" id="token" name="token"')
   })
 
   it("explains a failed saved login above the form", () => {

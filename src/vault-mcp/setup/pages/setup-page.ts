@@ -103,7 +103,7 @@ const errorBox = (error: string | undefined): string =>
 const tokenField = (settingsLocationPhrase: string): string => {
   return `<div class="field">
     <label class="label" for="token">MCP token</label>
-    ${renderTokenInput("MCP_AUTH_TOKEN")}
+    ${renderTokenInput({ placeholder: "MCP_AUTH_TOKEN", id: "token" })}
     <div class="hint">The <code>MCP_AUTH_TOKEN</code> value from ${settingsLocationPhrase} — it proves this is your server.</div>
   </div>`
 }

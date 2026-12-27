@@ -15,12 +15,6 @@ const GRANT_TEXT = "Everything this server's tools can do in your vault"
 /** Matches a field's label div followed by its value div, capturing both texts. */
 const FIELD_ROW_PATTERN = /<div class="label">([^<]*)<\/div>\s*<div class="value">([^<]*)<\/div>/g
 
-/** Matches the masked token input, capturing its id. */
-const TOKEN_INPUT_ID_PATTERN = /<input type="password" id="([^"]+)" name="token"/
-
-/** Matches the reveal button, capturing its onclick handler. */
-const REVEAL_ONCLICK_PATTERN = /class="reveal"[^>]*onclick="([^"]+)"/
-
 /** Every label and value row on the page, in page order. */
 const readFieldRows = (html: string) => {
   return [...html.matchAll(FIELD_ROW_PATTERN)].map((match) => ({
@@ -273,23 +267,36 @@ describe("consent page for an app with a metadata document", () => {
   })
 })
 
-describe("consent page reveal toggle", () => {
+/** Matches a field or a button, capturing its kind and its attributes. */
+const CONTROL_PATTERN = /<(input|button)([^>]*)>/g
+
+/** Matches an attribute that lets the page's address or its loading move the focus to
+ *  an element. */
+const FOCUS_ATTRIBUTE_PATTERN = / (id|autofocus)\b/
+
+describe("consent page token field", () => {
   it("renders the token field masked by default", () => {
     const html = renderConsentPage(baseParams)
     // The token is a credential — it must start hidden, not in plaintext.
-    expect(html).toContain('<input type="password" id="token" name="token"')
+    expect(html).toContain('<input type="password" name="token"')
   })
 
-  it("wires the reveal button to the token input's id", () => {
+  // Enter in the token field approves, so only the person may put the focus there.
+  it("gives no field or button an id or autofocus, so that opening the page focuses none", () => {
     const html = renderConsentPage(baseParams)
-    const tokenId = TOKEN_INPUT_ID_PATTERN.exec(html)?.[1]
-    const onclick = REVEAL_ONCLICK_PATTERN.exec(html)?.[1]
-    expect(tokenId).toBe("token")
-    // The toggle must target the input by its id and flip it to a visible
-    // type — otherwise "Show" silently does nothing.
-    expect(onclick).toBe(
-      "var tokenInput=document.getElementById('token');var hidden=tokenInput.type==='password';tokenInput.type=hidden?'text':'password';this.textContent=hidden?'Hide':'Show'",
-    )
+
+    const controls = [...html.matchAll(CONTROL_PATTERN)].map(([, kind, attributes = ""]) => ({
+      kind,
+      focusAttribute: FOCUS_ATTRIBUTE_PATTERN.exec(attributes)?.[1] ?? "none",
+    }))
+
+    expect(controls).toEqual([
+      { kind: "input", focusAttribute: "none" },
+      { kind: "input", focusAttribute: "none" },
+      { kind: "button", focusAttribute: "none" },
+      { kind: "button", focusAttribute: "none" },
+      { kind: "button", focusAttribute: "none" },
+    ])
   })
 })
 
@@ -299,7 +306,40 @@ const DENY_BUTTON_PATTERN = /<button[^>]*value="deny"[^>]*>/
 /** Matches the opening tag of the Approve submit button. */
 const APPROVE_BUTTON_PATTERN = /<button[^>]*value="approve"[^>]*>/
 
+/** Matches the form, capturing what is inside it. */
+const FORM_PATTERN = /<form method="POST" action="\/oauth\/decide">(.*?)<\/form>/s
+
+/** The type, name and value of each field and button in the form, in page order. */
+const readFormControls = (html: string) => {
+  const formBody = FORM_PATTERN.exec(html)?.[1] ?? ""
+  return [...formBody.matchAll(CONTROL_PATTERN)].map(([, , attributes = ""]) => ({
+    type: / type="([^"]+)"/.exec(attributes)?.[1],
+    name: / name="([^"]+)"/.exec(attributes)?.[1],
+    value: / value="([^"]+)"/.exec(attributes)?.[1],
+  }))
+}
+
 describe("consent page actions", () => {
+  // Enter in the token field presses the first submit button of the field's form. A
+  // button with no type is a submit button too, so the Show button's type counts.
+  it("makes Approve the first submit button in the token field's form, so that Enter approves", () => {
+    expect(readFormControls(renderConsentPage(baseParams))).toEqual([
+      { type: "hidden", name: "request_id", value: "req-abc" },
+      { type: "password", name: "token" },
+      { type: "button" },
+      { type: "submit", name: "action", value: "approve" },
+      { type: "submit", name: "action", value: "deny" },
+    ])
+  })
+
+  it("shows the buttons the other way round, with Deny on the left", () => {
+    const html = renderConsentPage(baseParams)
+
+    expect(html).toContain(".actions{display:flex;flex-direction:row-reverse;")
+    expect(html).toContain(`<div class="actions">
+      <button type="submit" name="action" value="approve"`)
+  })
+
   it("lets Deny submit without a token while Approve requires one", () => {
     const html = renderConsentPage(baseParams)
 
