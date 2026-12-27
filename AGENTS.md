@@ -1555,7 +1555,7 @@ By file:
 - `render.yaml` + `deploy/render/` + `deploy/railway/`: A variable the image needs at boot is added or renamed, a shipped default changes (plan, disk size, hop count, health path, port), or the image tag changes. `templates.test.ts` pins `render.yaml`. No test checks the live Railway template, so a PR that edits either of its tables in [CONTRIBUTING.md → Railway template](./CONTRIBUTING.md#railway-template) (a variable description included) says so in its description and lists the re-publish as the maintainer's merge-time step
 - `.env.example` (root): New env var or changed default for the Lightsail reference deployment
 - `cli/README.md`: Feature description or search capability changes — this is the npmjs.com landing page
-- `llms-install.md`: A setup path is added or removed, a CLI command it runs (`list`, `init`, `configure`, `start`, `restart`, `logs`) or `.env` changes in a way its steps rely on, or a client signs in differently. An AI agent follows it to install the server for a user. It links the README, the deploy guides and `cli/README.md` for steps, costs and settings. Link a file, never a folder: the agent reads raw files, where a folder link answers 404
+- `llms-install.md`: A setup path, a CLI command it runs, `.env`, or a client's sign-in changes. Link files there, never folders, because an agent reads raw files
 - `cli/src/rules/env-templates.ts`: Auto-synced optional blocks from `deploy/*/.env.example` via `npm run sync:cli-env-blocks` — run the script after editing deploy/ env files
 - `CONTRIBUTING.md`: CI pipeline, repo settings, or release conventions change
 - `DEPLOY.md`: Infrastructure, env vars, or deployment procedure changes
