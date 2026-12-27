@@ -117,6 +117,20 @@ const lastLogRecord = (output: string): Record<string, unknown> => {
   return Object.fromEntries(Object.entries(parsed))
 }
 
+// The page's own test reads its words. The tests here compare what the server sends with
+// the page for the settings it got.
+const SIGN_IN = {
+  kind: "sign-in" as const,
+  savedLoginFailed: false,
+  insecureTransport: false,
+}
+
+const LAST_PAGE_WITHOUT_PUBLIC_URL = renderSetupPage({
+  kind: "restarting",
+  accountEmail: "user@example.com",
+  publicUrl: undefined,
+})
+
 const plainVaultListing = {
   vaults: [{ id: "n", name: "Notes", password: "srv" }],
 }
@@ -287,7 +301,7 @@ describe("setup-server entry point", () => {
     const html = await response.text()
     const exitCode = await server.exited
 
-    expect(html).toContain("<h1>Starting your server</h1>")
+    expect(html).toBe(LAST_PAGE_WITHOUT_PUBLIC_URL)
     expect(exitCode).toBe(0)
     await expect(
       readFile(join(home, ".config", "obsidian-headless", "auth_token"), "utf8"),
@@ -374,7 +388,7 @@ describe("setup-server entry point", () => {
 
     // Read before waiting for the exit: a name that matched no vault leaves
     // the server running.
-    expect(await response.text()).toContain("<h1>Starting your server</h1>")
+    expect(await response.text()).toBe(LAST_PAGE_WITHOUT_PUBLIC_URL)
     expect(await server.exited).toBe(0)
     await expect(
       readFile(join(home, ".config", "obsidian-headless", "auth_token"), "utf8"),
@@ -415,8 +429,14 @@ describe("setup-server entry point", () => {
       error: "setup required",
       setup_url: "/setup",
     })
-    expect(lastLogRecord(server.stdout())).toMatchObject({
+    expect(lastLogRecord(server.stdout())).toEqual({
+      timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
+      source: expect.stringMatching(/^setup-server\.ts:\d+$/),
+      level: "info",
+      name: "vault-cortex",
       message: "setup server started",
+      host: "127.0.0.1",
+      port: server.port,
       setupUrl: "/setup",
     })
 
@@ -548,9 +568,7 @@ describe("setup-server entry point", () => {
 
     const html = await (await fetch(`http://127.0.0.1:${server.port}/setup`)).text()
 
-    expect(html).toContain(
-      "Your saved Obsidian login stopped working. Sign in again to replace it.",
-    )
+    expect(html).toBe(renderSetupPage({ ...SIGN_IN, savedLoginFailed: true }))
   })
 
   describe("hosting platform detection", () => {
@@ -564,16 +582,12 @@ describe("setup-server entry point", () => {
       return (await fetch(`http://127.0.0.1:${server.port}/setup`)).text()
     }
 
-    const RENDER_HINT = `<div class="hint">The <code>MCP_AUTH_TOKEN</code> value from the service's Environment tab on Render — it proves this is your server.</div>`
-    const RAILWAY_HINT = `<div class="hint">The <code>MCP_AUTH_TOKEN</code> value from the service's Variables tab on Railway — it proves this is your server.</div>`
-    const GENERIC_HINT = `<div class="hint">The <code>MCP_AUTH_TOKEN</code> value from your deployment's settings — it proves this is your server.</div>`
-
     it("names Render's Environment tab when RENDER_EXTERNAL_URL is set", async () => {
       const html = await signInPage({
         RENDER_EXTERNAL_URL: "https://x.onrender.com",
       })
 
-      expect(html).toContain(RENDER_HINT)
+      expect(html).toBe(renderSetupPage({ ...SIGN_IN, hostingPlatform: "render" }))
     })
 
     it("names Railway's Variables tab when RAILWAY_PUBLIC_DOMAIN is set", async () => {
@@ -581,7 +595,7 @@ describe("setup-server entry point", () => {
         RAILWAY_PUBLIC_DOMAIN: "x.up.railway.app",
       })
 
-      expect(html).toContain(RAILWAY_HINT)
+      expect(html).toBe(renderSetupPage({ ...SIGN_IN, hostingPlatform: "railway" }))
     })
 
     it("prefers Render when both platform variables are set, like the PUBLIC_URL derivation", async () => {
@@ -590,7 +604,7 @@ describe("setup-server entry point", () => {
         RAILWAY_PUBLIC_DOMAIN: "x.up.railway.app",
       })
 
-      expect(html).toContain(RENDER_HINT)
+      expect(html).toBe(renderSetupPage({ ...SIGN_IN, hostingPlatform: "render" }))
     })
 
     it("treats a blank RENDER_EXTERNAL_URL as unset", async () => {
@@ -599,13 +613,13 @@ describe("setup-server entry point", () => {
         RAILWAY_PUBLIC_DOMAIN: "x.up.railway.app",
       })
 
-      expect(html).toContain(RAILWAY_HINT)
+      expect(html).toBe(renderSetupPage({ ...SIGN_IN, hostingPlatform: "railway" }))
     })
 
     it("keeps the generic hint when neither platform variable is set", async () => {
       const html = await signInPage({})
 
-      expect(html).toContain(GENERIC_HINT)
+      expect(html).toBe(renderSetupPage(SIGN_IN))
     })
   })
 
@@ -615,8 +629,11 @@ describe("setup-server entry point", () => {
     const exitCode = await server.exited
 
     expect(exitCode).toBe(1)
-    expect(lastLogRecord(server.stderr())).toMatchObject({
+    expect(lastLogRecord(server.stderr())).toEqual({
+      timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
+      source: expect.stringMatching(/^setup-server\.ts:\d+$/),
       level: "error",
+      name: "vault-cortex",
       message: "failed to start setup server",
       error: '[EnvVarError]: env-var: "MCP_AUTH_TOKEN" is a required variable, but it was not set',
     })
@@ -632,8 +649,11 @@ describe("setup-server entry point", () => {
     const exitCode = await server.exited
 
     expect(exitCode).toBe(1)
-    expect(lastLogRecord(server.stderr())).toMatchObject({
+    expect(lastLogRecord(server.stderr())).toEqual({
+      timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
+      source: expect.stringMatching(/^setup-server\.ts:\d+$/),
       level: "error",
+      name: "vault-cortex",
       message: "failed to start setup server",
       error: '[Error]: env-var: "MEMBER_SECRETS" entry 1 has a secret shorter than 32 characters',
     })
@@ -649,8 +669,11 @@ describe("setup-server entry point", () => {
     const exitCode = await server.exited
 
     expect(exitCode).toBe(1)
-    expect(lastLogRecord(server.stderr())).toMatchObject({
+    expect(lastLogRecord(server.stderr())).toEqual({
+      timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
+      source: expect.stringMatching(/^setup-server\.ts:\d+$/),
       level: "error",
+      name: "vault-cortex",
       message: "failed to start setup server",
       error:
         "[Error]: PUBLIC_URL must be https, or http://localhost with your port (e.g. http://localhost:8000), because MCP clients refuse to sign in over http at any other address. To connect from other computers without https, set PUBLIC_URL to that localhost address, point clients at the server's own address and send MCP_AUTH_TOKEN as a bearer token.",
