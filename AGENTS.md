@@ -947,8 +947,8 @@ the description and each parameter's Zod `.describe()` text.
    regenerated `__snapshots__/tool-surface/` files (prompts are part of
    the captured surface).
 6. **Feature-surface docs** — update the prompt tables in `README.md` and
-   `ARCHITECTURE.md`, the "Prompt Reference" page in `.devin/wiki.json` and
-   the prompt list in `llms-install.md`, and regenerate `DOCKERHUB.md`.
+   `ARCHITECTURE.md` and the "Prompt Reference" page in `.devin/wiki.json`, and
+   regenerate `DOCKERHUB.md`.
 
 ### MCP prompt conventions
 
@@ -1555,7 +1555,7 @@ By file:
 - `render.yaml` + `deploy/render/` + `deploy/railway/`: A variable the image needs at boot is added or renamed, a shipped default changes (plan, disk size, hop count, health path, port), or the image tag changes. `templates.test.ts` pins `render.yaml`. No test checks the live Railway template, so a PR that edits either of its tables in [CONTRIBUTING.md → Railway template](./CONTRIBUTING.md#railway-template) (a variable description included) says so in its description and lists the re-publish as the maintainer's merge-time step
 - `.env.example` (root): New env var or changed default for the Lightsail reference deployment
 - `cli/README.md`: Feature description or search capability changes — this is the npmjs.com landing page
-- `llms-install.md`: New tool category or prompt — its connection check names both
+- `llms-install.md`: The guide an AI agent follows to install the server for a user. Update it when a setup path is added or removed, when `init`, `start` or `.env` changes in a way its commands rely on, or when a client signs in differently. Steps, costs and settings stay in the deploy guides and `cli/README.md`, which it links by file, because an agent reads the raw files and a folder link answers 404 there
 - `cli/src/rules/env-templates.ts`: Auto-synced optional blocks from `deploy/*/.env.example` via `npm run sync:cli-env-blocks` — run the script after editing deploy/ env files
 - `CONTRIBUTING.md`: CI pipeline, repo settings, or release conventions change
 - `DEPLOY.md`: Infrastructure, env vars, or deployment procedure changes

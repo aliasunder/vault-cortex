@@ -53,6 +53,14 @@
 
 ## Quick Start
 
+**Let your AI agent set it up.** Paste this into Claude Code, Cursor, or any agent that can run commands on your computer:
+
+```text
+Install Vault Cortex for me. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
+```
+
+The agent asks which apps and devices you want to use, suggests the setup that fits, and leads it to a working connection. Your passwords and the server's token stay out of the chat. To set it up yourself, pick a section below.
+
 ### Local (2 minutes — Docker + your vault folder)
 
 **Prerequisites:** [Docker](https://docs.docker.com/get-docker/) (or a Docker-compatible runtime, e.g. OrbStack, Colima, Podman), [Node.js](https://nodejs.org/en/download) >= 22.12 (only for the CLI — the server itself runs in Docker), and an Obsidian vault (or any folder of `.md` files).
