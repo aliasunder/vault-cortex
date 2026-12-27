@@ -59,7 +59,7 @@
 Install Vault Cortex for me. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
 ```
 
-The agent asks which apps and devices you want to use, suggests the setup that fits, and leads it to a working connection. Your passwords and the server's token stay out of the chat. To set it up yourself, pick a section below.
+The agent asks which apps and devices you want to use, suggests the setup that fits, and leads it to a working connection. You type your passwords and the server's token yourself, never in the chat. To set it up yourself, pick a section below.
 
 ### Local (2 minutes — Docker + your vault folder)
 
