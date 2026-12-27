@@ -18,6 +18,7 @@ export const SIGN_INS_PAGE_PATH = "/oauth/sign-ins"
 
 const TITLE = "Signed-in apps"
 
+/** The text fields and the buttons are at least 44px high, so a finger hits them. */
 const STYLE = `
   *{box-sizing:border-box;margin:0;padding:0}
   :root{color-scheme:dark}

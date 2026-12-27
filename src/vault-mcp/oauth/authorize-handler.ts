@@ -123,8 +123,8 @@ const AuthorizeParametersSchema = z.object({
   // Not z.url(), which trims the address: it is compared and used as sent.
   redirect_uri: z.string().refine(URL.canParse).optional(),
   response_type: z.literal("code"),
-  // An S256 challenge always has 43 characters, so a sign-in with another length could
-  // be approved and never finish.
+  // An S256 challenge is a SHA-256 hash in base64url, which always has 43 characters.
+  // A sign-in with a challenge of another length could be approved and never finish.
   // https://www.rfc-editor.org/rfc/rfc7636#section-4.2
   code_challenge: z.string().length(43),
   // The "plain" method would send the verifier itself through the browser.

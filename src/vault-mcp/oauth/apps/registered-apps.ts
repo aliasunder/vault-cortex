@@ -37,10 +37,8 @@ import { OAuthError } from "../utils/oauth-error.js"
 export const findRegisteredApp = (oauthProvider: OAuthProvider, clientId: string): AppLookup => {
   const client = oauthProvider.getClient(clientId)
 
-  // A browser reaches this page when the MCP client that opened it holds a
-  // client_id the server no longer stores: the server's data was reset, or
-  // the registration never signed in and was deleted. The person can recover
-  // by reconnecting.
+  // pages/unknown-client-page.ts lists the cases that end here. In each, the
+  // person recovers by removing the server from the app and adding it again.
   if (!client) {
     return {
       status: "refused",
