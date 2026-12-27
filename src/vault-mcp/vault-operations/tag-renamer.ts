@@ -27,6 +27,7 @@ import {
   type TagRename,
 } from "../obsidian-markdown/tag-renames.js"
 import { foldTag, parseFrontmatterTags } from "../obsidian-markdown/tags.js"
+import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { describeError } from "../../utils/describe-error.js"
 import { withExclusiveMultiFileLock } from "../../utils/file-write-lock.js"
 import { isMissingPathError } from "../../utils/fs.js"
@@ -38,6 +39,13 @@ import { atomicWriteFile, resolveStoredPath, vaultFs } from "./vault-filesystem.
  *  one rename that wait for the body-tag parser, which the file watcher also
  *  uses. */
 const NOTE_CONCURRENCY = 10
+
+/** The most characters of note text a rename holds between its plan and its
+ *  writes, the old and the new text of each note counted. It covers a tag on
+ *  thousands of ordinary notes and takes at most 100 MB, because a character
+ *  takes one or two bytes in memory. The notes past it are worked out again when
+ *  they are written, which costs a second parse of each. */
+const MAX_HELD_TEXT_CHARACTERS = 50_000_000
 
 /** The most notes or tags an error lists, because a problem can be in every
  *  note of a vault. */
@@ -64,6 +72,10 @@ type NoteFailure = { status: "failed"; path: string; reason: string }
 
 /** A note's new text, and the text it was worked out from. */
 type NoteChange = { path: string; sourceText: string; newText: string; occurrences: number }
+
+/** A change in the plan. `heldChange` is left out for a note past
+ *  MAX_HELD_TEXT_CHARACTERS. */
+type PlannedChange = { path: string; occurrences: number; heldChange?: NoteChange }
 
 /** What a rename needs from one note. `change` is there when the note has the old
  *  tag. */
@@ -171,6 +183,21 @@ const readNoteText = async (
   }
 }
 
+/** Turns each change into its part of the plan, and stops holding the texts once
+ *  MAX_HELD_TEXT_CHARACTERS is reached. */
+const createChangeHolder = (): ((change: NoteChange) => PlannedChange) => {
+  // Grows with each held change, across the notes of one rename
+  let heldCharacters = 0
+  return (change) => {
+    const { path, occurrences, sourceText, newText } = change
+    const characters = sourceText.length + newText.length
+
+    if (heldCharacters + characters > MAX_HELD_TEXT_CHARACTERS) return { path, occurrences }
+    heldCharacters += characters
+    return { path, occurrences, heldChange: change }
+  }
+}
+
 /** Finds the tags in a note's text and works out its new text. A note whose text
  *  cannot hold a searched tag is not parsed, and its reading lists no tags. */
 const planNote = async (
@@ -207,9 +234,12 @@ const planNote = async (
     }
   }
 
+  const tags = [...parseFrontmatterTags(properties), ...bodyTags.map(({ name }) => name)]
   return {
     status: "read",
-    tags: [...parseFrontmatterTags(properties), ...bodyTags.map(({ name }) => name)],
+    // Copies, because V8 keeps a name cut from the note's text as a reference to
+    // that text, and the plan would then hold every note whole
+    tags: structuredClone(tags),
     change: occurrences > 0 ? { path, sourceText, newText, occurrences } : undefined,
   }
 }
@@ -277,7 +307,7 @@ const formatTags = (tags: ReadonlyArray<string>): string => {
 // ── Planning the rename ─────────────────────────────────────────
 
 type RenamePlan = {
-  changes: ReadonlyArray<NoteChange>
+  changes: ReadonlyArray<PlannedChange>
   renamedTags: TagRenameResult["renamed_tags"]
   /** Empty with `merge`, because the new name is then not looked for. */
   tagsInUse: string[]
@@ -287,6 +317,7 @@ type RenamePlan = {
  *  note cannot be handled, and when no note has the tag. */
 const planRename = async (context: RenameContext, logger: Logger): Promise<RenamePlan> => {
   const { vaultPath, rename, merge } = context
+  const holdChange = createChangeHolder()
 
   const readings = await mapWithConcurrency({
     items: await vaultFs.listNotes({ vaultPath }, logger),
@@ -297,7 +328,11 @@ const planRename = async (context: RenameContext, logger: Logger): Promise<Renam
       if (reading.status === "failed") return reading
       // The note was deleted after the vault was listed
       if (!reading.noteText) return null
-      return planNote({ path, noteText: reading.noteText, context }, logger)
+      const plannedNote = await planNote({ path, noteText: reading.noteText, context }, logger)
+
+      if (plannedNote.status === "failed") return plannedNote
+      const { status, tags, change } = plannedNote
+      return { status, tags, change: change && holdChange(change) }
     },
   })
   const failures = readings.filter((reading) => reading?.status === "failed")
@@ -337,10 +372,10 @@ type NoteWrite = { status: "written"; path: string; occurrences: number } | Note
  *  - a note with another text gets the rename in the text it has now;
  *  - a note that is gone, or no longer has the old tag, is left alone (null). */
 const writeNoteChange = async (
-  { plannedChange, context }: { plannedChange: NoteChange; context: RenameContext },
+  { plannedChange, context }: { plannedChange: PlannedChange; context: RenameContext },
   logger: Logger,
 ): Promise<NoteWrite | null> => {
-  const { path } = plannedChange
+  const { path, heldChange } = plannedChange
   const { vaultPath } = context
   const currentReading = await readNoteText({ path, vaultPath }, logger)
 
@@ -349,9 +384,9 @@ const writeNoteChange = async (
 
   if (!noteText) return null
 
-  const isUnchanged = noteText.text === plannedChange.sourceText
-  const reading = isUnchanged
-    ? { status: "read" as const, change: plannedChange }
+  const isHeldText = heldChange?.sourceText === noteText.text
+  const reading = isHeldText
+    ? { status: "read" as const, change: heldChange }
     : await planNote({ path, noteText, context }, logger)
 
   if (reading.status === "failed") return reading
@@ -426,6 +461,9 @@ const renameTag = async (
   logger: Logger,
 ): Promise<TagRenameResult> => {
   const { vaultPath, merge, dryRun, bodyTagParser } = params
+  // Obsidian reads a tag that holds a control character, so parseTagRename
+  // accepts one
+  assertNoControlCharacters(params.to, "to")
   const rename = parseTagRename(params)
   const { from, to } = rename
   // With `merge`, it does not matter whether other notes use the new name, so

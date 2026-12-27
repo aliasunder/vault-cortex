@@ -3021,6 +3021,14 @@ describe("vault_rename_tag refusals", () => {
     )
   })
 
+  it("a new name with a control character", async () => {
+    expect(await renameTag({ from: "renameold", to: "new\u0001name" })).toEqual(
+      toolErrorResult(
+        "[Error]: to contains a control character (U+0001 at position 3) — control characters other than tab, LF, and CR are not allowed",
+      ),
+    )
+  })
+
   it("a new name nested under the old one", async () => {
     expect(await renameTag({ from: "renameold", to: "renameold/new" })).toEqual(
       toolErrorResult('[Error]: cannot move tag "renameold" inside itself: "renameold/new"'),

@@ -690,4 +690,45 @@ describe("renameTag", () => {
     )
     expect(await readVault(vaultPath)).toEqual({ "a.md": "#project/x\n", "b.md": "#project/x\n" })
   })
+
+  it("refuses a new name with a control character, and writes nothing", async () => {
+    const vaultPath = await createVault({ "a.md": "#project\n" })
+
+    await expect(renameTag({ vaultPath, to: "wo\u0001rk" })).rejects.toThrow(
+      new Error(
+        "to contains a control character (U+0001 at position 2) — control characters other than tab, LF, and CR are not allowed",
+      ),
+    )
+    expect(await readVault(vaultPath)).toEqual({ "a.md": "#project\n" })
+  })
+
+  // The old and new text of the long note are over 50 million characters together
+  it("works a note out again at its write when its text is too long to hold", async () => {
+    const longText = "x".repeat(26_000_000)
+    const vaultPath = await createVault({
+      "long.md": `#project ${longText}`,
+      "short.md": "#project\n",
+    })
+    const parse = vi.fn<RenameParams["bodyTagParser"]["parse"]>(async () => {
+      return { outcome: "parsed", tags: [{ name: "project", start: 1 }] }
+    })
+
+    const result = await renameTag({ vaultPath, bodyTagParser: { parse } })
+
+    expect(result).toEqual({
+      notes_changed: 2,
+      occurrences: 2,
+      renamed_tags: [{ from: "project", to: "work" }],
+      notes: ["long.md", "short.md"],
+    })
+    expect(parse.mock.calls.map(([{ notePath }]) => notePath).toSorted()).toEqual([
+      "long.md",
+      "long.md",
+      "short.md",
+    ])
+    const { "long.md": renamedLongText, ...otherFiles } = await readVault(vaultPath)
+    // Compared as a boolean, because a failed match would print the whole text
+    expect(renamedLongText === `#work ${longText}`).toBe(true)
+    expect(otherFiles).toEqual({ "short.md": "#work\n" })
+  })
 })
