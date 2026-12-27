@@ -5,6 +5,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { createClientIpResolver } from "../../../http/client-ip.js"
 import { logger } from "../../../../logger.js"
 import { OAuthError } from "../../utils/oauth-error.js"
+import { BROWSER_ACCEPT } from "../../__tests__/helpers/oauth-test-server.js"
 import { createOAuthErrorHandler } from "../oauth-error-handler.js"
 
 type Answer = {
@@ -127,7 +128,7 @@ describe("createOAuthErrorHandler", () => {
     },
     {
       label: "Firefox and Safari",
-      accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      accept: BROWSER_ACCEPT,
     },
   ])("shows $label the endpoint's page with the code and message", async ({ accept }) => {
     const answer = await answerTo(REFUSAL, { accept, renderRefusalPage })
