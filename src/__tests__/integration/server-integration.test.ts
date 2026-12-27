@@ -2225,8 +2225,10 @@ describe.each([
           redirect: "manual",
         })
 
-        expect(response.status).toBe(expectedStatus)
-        expect(readSecurityHeaders(response)).toEqual(expectedHeaders)
+        expect({
+          status: response.status,
+          headers: readSecurityHeaders(response),
+        }).toEqual({ status: expectedStatus, headers: expectedHeaders })
       },
     )
   })

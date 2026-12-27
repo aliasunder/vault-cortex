@@ -470,20 +470,40 @@ describe("JSON parser placement", () => {
 // ── Consent page response headers ──────────────────────────────
 
 describe("consent page response headers", () => {
-  it("serves the consent page with the security headers, not cacheable and without X-Powered-By", async () => {
-    const port = await freePort()
-    const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
-    onTestFinished(() => server.cleanup())
-    const client = await registerClient(port)
-    const challenge = base64Url(createHash("sha256").update("header-check").digest())
+  it.each([
+    { label: "a link", method: "GET" },
+    { label: "a posted form", method: "POST" },
+  ])(
+    "serves the consent page that $label opens with the security headers, not cacheable and without X-Powered-By",
+    async ({ method }) => {
+      const port = await freePort()
+      const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
+      onTestFinished(() => server.cleanup())
+      const client = await registerClient(port)
+      const challenge = base64Url(createHash("sha256").update("header-check").digest())
+      const authorizeUrl = buildAuthorizeUrl({ port, client, challenge, scope: "vault" })
 
-    const response = await fetch(buildAuthorizeUrl({ port, client, challenge, scope: "vault" }))
+      const response =
+        method === "GET"
+          ? await fetch(authorizeUrl)
+          : await fetch(new URL("/authorize", authorizeUrl), {
+              method,
+              body: authorizeUrl.searchParams,
+            })
 
-    expect(response.status).toBe(200)
-    expect(await response.text()).toContain("<h1>Authorize access</h1>")
-    expect(readSecurityHeaders(response)).toEqual(EXPECTED_SECURITY_HEADERS)
-    expect(response.headers.get("cache-control")).toBe("no-store")
-  })
+      expect({
+        status: response.status,
+        heading: /<h1>([^<]*)<\/h1>/.exec(await response.text())?.[1],
+        headers: readSecurityHeaders(response),
+        cacheControl: response.headers.get("cache-control"),
+      }).toEqual({
+        status: 200,
+        heading: "Authorize access",
+        headers: EXPECTED_SECURITY_HEADERS,
+        cacheControl: "no-store",
+      })
+    },
+  )
 
   // The page comes again after a wrong token, and the next form is sent from there. An
   // opener policy on the redirect alone would already cut an app's popup off from the app.
@@ -506,17 +526,30 @@ describe("consent page response headers", () => {
     const pageAfterWrongToken = await sendApproval("wrong")
     const redirectToApp = await sendApproval(TOKEN_A)
 
-    const { origin, pathname } = new URL(redirectToApp.headers.get("location") ?? "")
+    const appAddress = URL.parse(redirectToApp.headers.get("location") ?? "")
     expect({
-      status: pageAfterWrongToken.status,
-      heading: /<h1>([^<]*)<\/h1>/.exec(await pageAfterWrongToken.text())?.[1],
-      headers: readSecurityHeaders(pageAfterWrongToken),
-    }).toEqual({ status: 200, heading: "Authorize access", headers: EXPECTED_SECURITY_HEADERS })
-    expect({
-      status: redirectToApp.status,
-      address: `${origin}${pathname}`,
-      headers: readSecurityHeaders(redirectToApp),
-    }).toEqual({ status: 302, address: REDIRECT_URI, headers: EXPECTED_SECURITY_HEADERS })
+      pageAfterWrongToken: {
+        status: pageAfterWrongToken.status,
+        heading: /<h1>([^<]*)<\/h1>/.exec(await pageAfterWrongToken.text())?.[1],
+        headers: readSecurityHeaders(pageAfterWrongToken),
+      },
+      redirectToApp: {
+        status: redirectToApp.status,
+        address: `${appAddress?.origin}${appAddress?.pathname}`,
+        headers: readSecurityHeaders(redirectToApp),
+      },
+    }).toEqual({
+      pageAfterWrongToken: {
+        status: 200,
+        heading: "Authorize access",
+        headers: EXPECTED_SECURITY_HEADERS,
+      },
+      redirectToApp: {
+        status: 302,
+        address: REDIRECT_URI,
+        headers: EXPECTED_SECURITY_HEADERS,
+      },
+    })
   })
 
   it("answers an oversized consent form with a 413 that is not cacheable", async () => {

@@ -518,7 +518,7 @@ describe("setup-server entry point", () => {
     })
   })
 
-  it("sets the security headers on the sign-in page and the browser redirect, without X-Powered-By", async () => {
+  it("sets the security headers on the sign-in page, the answer to its form and the browser redirect, without X-Powered-By", async () => {
     const server = await spawnSetupServer({
       HOME: tmpdir(),
       MCP_AUTH_TOKEN: AUTH_TOKEN,
@@ -531,11 +531,20 @@ describe("setup-server entry point", () => {
       headers: { Accept: "text/html" },
       redirect: "manual",
     })
+    const answerToForm = await fetch(`http://127.0.0.1:${server.port}/setup`, {
+      method: "POST",
+      body: new URLSearchParams({ token: "wrong" }),
+    })
 
-    expect(signInPage.status).toBe(200)
-    expect(readSecurityHeaders(signInPage)).toEqual(EXPECTED_OWNER_PAGE_HEADERS)
-    expect(browserRedirect.status).toBe(302)
-    expect(readSecurityHeaders(browserRedirect)).toEqual(EXPECTED_OWNER_PAGE_HEADERS)
+    const answers = [signInPage, answerToForm, browserRedirect].map((response) => ({
+      status: response.status,
+      headers: readSecurityHeaders(response),
+    }))
+    expect(answers).toEqual([
+      { status: 200, headers: EXPECTED_OWNER_PAGE_HEADERS },
+      { status: 401, headers: EXPECTED_OWNER_PAGE_HEADERS },
+      { status: 302, headers: EXPECTED_OWNER_PAGE_HEADERS },
+    ])
   })
 
   it("marks the sign-in page and the browser redirect as not cacheable", async () => {
