@@ -240,14 +240,12 @@ downtime.
 ## Auth implications after any restore
 
 - **Existing JWTs (6h)** keep working until they expire. Clients hold these
-  silently. Signing an app out on the
-  [Signed-in apps page](./deploy/remote/README.md#signed-in-apps) stops its JWT
-  sooner. An app that signed in after the snapshot is not listed there, so only
-  a new `MCP_AUTH_TOKEN` stops its JWT.
-- **Sign-ins you ended since the snapshot** come back. So do the old
-  `MCP_AUTH_TOKEN` and `MEMBER_SECRETS`, if you changed either since then. Deploy
-  again to write the current values, then sign out on that page any app that is
-  still listed and should not be.
+  silently. An app that signed in after the snapshot is not on the
+  [Signed-in apps page](./deploy/remote/README.md#signed-in-apps), so only a new
+  `MCP_AUTH_TOKEN` stops its JWT sooner.
+- **What you ended or changed since the snapshot** comes back: apps you signed
+  out, and the old `MCP_AUTH_TOKEN` and `MEMBER_SECRETS`. Deploy again to write
+  the current values, then sign those apps out again.
 - **Refresh tokens** are in `oauth.db`. What happens next depends on the
   snapshot:
   - Recent snapshot (Scenario B), `MCP_AUTH_TOKEN` unchanged: an app that has
@@ -265,14 +263,9 @@ downtime.
     lists the steps for each client.
 - **`MCP_AUTH_TOKEN`** signs access JWTs and keys the lookup of stored
   refresh tokens. It's in SST secrets and gets redeployed to
-  `/opt/vault-cortex/.env` on any fresh boot. If you also rotated it during
-  the outage, the rotation rules apply on top of the restore:
-  - Existing access JWTs are rejected on their next request — their
-    signatures were made with the old secret. Without a rotation they stay
-    valid until they expire.
-  - Stored refresh tokens can no longer be found.
-  - You approve each client again on the consent page the next time it
-    connects.
+  `/opt/vault-cortex/.env` on any fresh boot. If you rotated it during the
+  outage, every client signs in again, as
+  [Rotating `MCP_AUTH_TOKEN`](./DEPLOY.md#rotating-mcp_auth_token) says.
 
 ## Verifying the seatbelts work
 
