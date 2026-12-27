@@ -1523,7 +1523,7 @@ Example: vault_rename_tag({ from: "todo", to: "task", merge: true }) — joins t
 When to use: Changing a tag in every note that has it, or giving its spellings one letter case (from: "Project", to: "project").${renameTagRoutingLine}
 
 Parameters:
-- merge: afterwards nothing tells the notes of the two tags apart, so a merge cannot be undone.
+- merge: a merge cannot be undone.
 
 Behavior:
 - Notes in every folder change, protected folders included.
