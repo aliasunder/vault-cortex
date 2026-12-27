@@ -396,8 +396,8 @@ your password would cross the network unencrypted. Get a token as step 3 of
    close the page, open `<PUBLIC_URL>/setup` later: it says "Already set up"
    once the server is ready.
 
-If the page shows an error instead, see **The `/setup` page shows an error**
-under [Troubleshooting](#troubleshooting).
+If the sign-in fails, see **The `/setup` page shows an error** under
+[Troubleshooting](#troubleshooting).
 
 Once the page shows your MCP URL, the server is live and ready to connect.
 

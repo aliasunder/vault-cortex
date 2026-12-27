@@ -460,10 +460,8 @@ other client with 503. The page has these protections:
 - **No re-entry while the full server runs** — the full server answers
   `/setup` with a page that is the same on every install, and never reads
   a form sent there. The sign-in form returns only on a later boot that
-  meets the conditions above, whether Obsidian rejected the saved token or
-  could not be reached. With
-  `OBSIDIAN_AUTH_TOKEN` set, a failed login stops the container and no
-  form is served; changing accounts goes through the same setting
+  meets the conditions above. With `OBSIDIAN_AUTH_TOKEN` set, a failed
+  login stops the container and no form is served
 - **Plain-HTTP warning** — the page tells the owner when it was served
   without HTTPS from a non-local address, since the form carries a password
 

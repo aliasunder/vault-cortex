@@ -1392,9 +1392,9 @@ token, so the script retries both. After the fifth failure:
   var overrides.
 - **Token from the file** — the script keeps the file and publishes
   `SETUP_MODE=1` and `SETUP_REASON=login-failed`, and the sign-in page
-  tells the owner that the server could not log in with it. The owner signs in
-  again, which overwrites the file, or restarts the container to retry
-  the kept token.
+  tells the owner that the server could not log in with the saved token.
+  The owner signs in again, which overwrites the file, or restarts the
+  container to retry the kept token.
 
 The full server answers `/setup` with a static "already set up" page. When a
 browser sends the sign-in form again, the server redirects it to that page.
