@@ -196,6 +196,19 @@ describe("the list of signed-in apps", () => {
     )
   })
 
+  it.each([
+    { tone: "done", className: "notice" },
+    { tone: "problem", className: "error" },
+  ] as const)("shows a $tone message in the $className style", ({ tone, className }) => {
+    const html = renderSignInsPage({
+      ...LIST,
+      signIns: [],
+      message: { tone, text: "What happened." },
+    })
+
+    expect(html).toContain(`<div class="${className}" role="status">What happened.</div>`)
+  })
+
   it("has forms that work without scripts", () => {
     const html = renderSignInsPage({
       ...LIST,
