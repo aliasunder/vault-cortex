@@ -76,7 +76,7 @@ export const createConsentDecisionHandler = ({
           publishedBy: pendingRequest.app.publishedBy,
           redirectUri: pendingRequest.params.redirectUri,
           requestId,
-          error: "Invalid token. Please try again.",
+          error: "Invalid token or secret. Check that you copied all of it, then try again.",
         }),
       )
       return

@@ -37,6 +37,9 @@ const REDIRECT_URI = "http://localhost:9999/callback"
 // What the consent page shows for REDIRECT_URI and for the grant
 const REDIRECT_DESTINATION = "http://localhost:9999"
 const GRANT_TEXT = "Everything this server's tools can do in your vault"
+// What the page says after a wrong token or secret
+const WRONG_TOKEN_ERROR =
+  "Invalid token or secret. Check that you copied all of it, then try again."
 // A test request's peer address is loopback, in a form that varies by
 // platform (127.0.0.1, ::1, or IPv4-mapped).
 const LOOPBACK_ADDRESSES = ["127.0.0.1", "::1", "::ffff:127.0.0.1"]
@@ -209,7 +212,7 @@ describe("OAuth consent token submission", () => {
       expect(response.status).toBe(200)
       expect(response.headers.get("location")).toBeNull()
       expect(readConsentPage(await response.text())).toEqual({
-        error: "Invalid token. Please try again.",
+        error: WRONG_TOKEN_ERROR,
         values: ["Test Client", clientId, REDIRECT_DESTINATION, GRANT_TEXT],
         requestId,
       })
@@ -222,7 +225,7 @@ describe("OAuth consent token submission", () => {
     for (let attempt = 0; attempt < 5; attempt++) {
       const response = await submitToken({ requestId, token: "wrong-token" })
       expect(response.status).toBe(200)
-      expect(readConsentPage(await response.text()).error).toBe("Invalid token. Please try again.")
+      expect(readConsentPage(await response.text()).error).toBe(WRONG_TOKEN_ERROR)
     }
     const sixth = await submitToken({ requestId, token: AUTH_TOKEN })
 
@@ -283,7 +286,7 @@ describe("OAuth consent token submission", () => {
     const html = await response.text()
 
     expect(readConsentPage(html)).toEqual({
-      error: "Invalid token. Please try again.",
+      error: WRONG_TOKEN_ERROR,
       values: ["Test Client", clientId, REDIRECT_DESTINATION, GRANT_TEXT],
       requestId,
     })
@@ -431,7 +434,7 @@ describe("OAuth member secret submission", () => {
       values: [...html.matchAll(/<div class="value">([^<]*)<\/div>/g)].map((match) => match[1]),
       requestId: REQUEST_ID_PATTERN.exec(html)?.[1],
     }).toEqual({
-      error: "Invalid token. Please try again.",
+      error: WRONG_TOKEN_ERROR,
       values: ["Near", clientId, REDIRECT_DESTINATION, GRANT_TEXT],
       requestId,
     })

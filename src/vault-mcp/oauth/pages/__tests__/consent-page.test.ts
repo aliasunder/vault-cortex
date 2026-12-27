@@ -274,7 +274,37 @@ const CONTROL_PATTERN = /<(input|button)([^>]*)>/g
  *  an element. */
 const FOCUS_ATTRIBUTE_PATTERN = / (id|autofocus)\b/
 
+/** Matches the token field's caption, the field with its Show button, and the line below,
+ *  capturing the two texts. */
+const TOKEN_FIELD_PATTERN =
+  /<div class="label">([^<]*)<\/div>\s*<div class="token-input">.*?<\/div>\s*<div class="hint">(.*?)<\/div>/s
+
 describe("consent page token field", () => {
+  it("names both values that approve, and says that one is enough", () => {
+    const [, caption, hint] = TOKEN_FIELD_PATTERN.exec(renderConsentPage(baseParams)) ?? []
+
+    expect({ caption, hint }).toEqual({
+      caption: "MCP token or member secret",
+      hint: "One is enough: this server's <code>MCP_AUTH_TOKEN</code>, or the secret its owner gave you.",
+    })
+  })
+
+  // A finger needs 44 pixels, and Safari on a phone zooms the page in on a field whose
+  // text is under 16.
+  it("makes the field and every button big enough for a phone", () => {
+    const html = renderConsentPage(baseParams)
+
+    expect({
+      field: /^ {2}\.token-input input\{.*$/m.exec(html)?.[0],
+      buttons: /^ {2}button\{.*$/m.exec(html)?.[0],
+    }).toEqual({
+      field:
+        "  .token-input input{flex:1;min-width:0;min-height:44px;padding:.6rem .75rem;background:#0f1117;border:1px solid #2e2e38;border-radius:6px;color:#fafafa;font-size:1rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}",
+      buttons:
+        "  button{flex:1;min-height:44px;padding:.6rem 1rem;border:none;border-radius:6px;font-size:.9rem;cursor:pointer;font-weight:500}",
+    })
+  })
+
   it("renders the token field masked by default", () => {
     const html = renderConsentPage(baseParams)
     // The token is a credential — it must start hidden, not in plaintext.
@@ -346,7 +376,7 @@ describe("consent page actions", () => {
     // The token field is required, so the browser blocks a submit button that
     // does not skip validation. A person must be able to deny without the token.
     expect({
-      tokenRequired: html.includes('name="token" placeholder="Your token or secret" required'),
+      tokenRequired: html.includes('name="token" placeholder="Token or secret" required'),
       denyButton: DENY_BUTTON_PATTERN.exec(html)?.[0],
       approveButton: APPROVE_BUTTON_PATTERN.exec(html)?.[0],
     }).toEqual({
