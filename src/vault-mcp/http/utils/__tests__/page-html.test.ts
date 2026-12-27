@@ -29,6 +29,9 @@ describe("token field", () => {
   /** Matches the field's whole tag. */
   const FIELD_PATTERN = /<input[^>]*>/
 
+  /** Matches the whole button beside the field. */
+  const BUTTON_PATTERN = /<button[^>]*>[^<]*<\/button>/
+
   /** Matches the Show button, capturing the code a press runs. */
   const SHOW_BUTTON_PATTERN = /class="reveal"[^>]*onclick="([^"]+)"/
 
@@ -42,6 +45,17 @@ describe("token field", () => {
       '<input type="password" name="token" placeholder="Your token" required autocomplete="off">',
       '<input type="password" id="token" name="token" placeholder="Your token" required autocomplete="off">',
     ])
+  })
+
+  it("has a button beside it that reads Show and does not submit the form", () => {
+    const html = renderTokenInput({ placeholder: "Your token" })
+
+    const button = BUTTON_PATTERN.exec(html)?.[0].replace(/ onclick="[^"]*"/, "")
+
+    // A button with no type submits its form.
+    expect(button).toBe(
+      '<button type="button" class="reveal" aria-label="Show or hide token">Show</button>',
+    )
   })
 
   it("shows and hides the typed token at each press of the button beside it", () => {

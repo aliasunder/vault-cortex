@@ -306,23 +306,38 @@ const DENY_BUTTON_PATTERN = /<button[^>]*value="deny"[^>]*>/
 /** Matches the opening tag of the Approve submit button. */
 const APPROVE_BUTTON_PATTERN = /<button[^>]*value="approve"[^>]*>/
 
-/** Matches a submit button, capturing the decision it sends. */
-const SUBMIT_BUTTON_PATTERN = /<button type="submit" name="action" value="([^"]+)"/g
+/** Matches the form, capturing what is inside it. */
+const FORM_PATTERN = /<form method="POST" action="\/oauth\/decide">(.*?)<\/form>/s
+
+/** The type, name and value of each field and button in the form, in page order. */
+const readFormControls = (html: string) => {
+  const formBody = FORM_PATTERN.exec(html)?.[1] ?? ""
+  return [...formBody.matchAll(CONTROL_PATTERN)].map(([, , attributes = ""]) => ({
+    type: / type="([^"]+)"/.exec(attributes)?.[1],
+    name: / name="([^"]+)"/.exec(attributes)?.[1],
+    value: / value="([^"]+)"/.exec(attributes)?.[1],
+  }))
+}
 
 describe("consent page actions", () => {
-  // Enter in the token field presses the form's first submit button.
-  it("puts Approve before Deny, so that Enter approves", () => {
-    const html = renderConsentPage(baseParams)
-
-    const decisions = [...html.matchAll(SUBMIT_BUTTON_PATTERN)].map((match) => match[1])
-
-    expect(decisions).toEqual(["approve", "deny"])
+  // Enter in the token field presses the first submit button of the field's form. A
+  // button with no type is a submit button too, so the Show button's type counts.
+  it("makes Approve the first submit button in the token field's form, so that Enter approves", () => {
+    expect(readFormControls(renderConsentPage(baseParams))).toEqual([
+      { type: "hidden", name: "request_id", value: "req-abc" },
+      { type: "password", name: "token" },
+      { type: "button" },
+      { type: "submit", name: "action", value: "approve" },
+      { type: "submit", name: "action", value: "deny" },
+    ])
   })
 
   it("shows the buttons the other way round, with Deny on the left", () => {
-    expect(renderConsentPage(baseParams)).toContain(
-      ".actions{display:flex;flex-direction:row-reverse;",
-    )
+    const html = renderConsentPage(baseParams)
+
+    expect(html).toContain(".actions{display:flex;flex-direction:row-reverse;")
+    expect(html).toContain(`<div class="actions">
+      <button type="submit" name="action" value="approve"`)
   })
 
   it("lets Deny submit without a token while Approve requires one", () => {
