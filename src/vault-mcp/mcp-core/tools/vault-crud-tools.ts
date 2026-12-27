@@ -1537,7 +1537,7 @@ Example: vault_rename_tag({ from: "todo", to: "task", merge: true }) — joins t
 When to use: Changing a tag in every note that has it, or giving its spellings one letter case (from: "Project", to: "project").${renameTagRoutingLine}
 
 Parameters:
-- merge: a merge cannot be undone.
+- merge: a merge cannot be undone. A change of letter case alone does not need it.
 
 Behavior:
 - Notes in every folder change, protected folders included.
@@ -1557,7 +1557,7 @@ ${FILESYSTEM_ERROR_ENTRY}
 
 Obsidian syntax: A tag name holds letters, digits, emoji, _, - and /, and at least one character that is not a digit.
 
-Returns: JSON with notes_changed, occurrences (tags changed in all notes), renamed_tags (each { from, to }) and notes (their paths). A dry run adds dry_run: true and, when to is in use and merge is false, already_in_use (the tags it would merge with). Each list holds at most ${MAX_LISTED_RENAME_ENTRIES} entries; a field such as notes_not_listed counts the rest.`,
+Returns: JSON with notes_changed, occurrences (tags changed in all notes), renamed_tags (each { from, to }) and notes (their paths). A dry run adds dry_run: true and, when to is in use and merge is false, already_in_use (the tags it would merge with). Each list holds at most ${MAX_LISTED_RENAME_ENTRIES} entries; <list>_not_listed, such as notes_not_listed, counts the rest.`,
       inputSchema: {
         from: z
           .string()

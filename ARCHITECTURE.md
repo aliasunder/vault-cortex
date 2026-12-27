@@ -267,7 +267,7 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 - **Letter case:** a move can change the letter case of a file name, but never that of a folder (see **Names that differ only in letter case** under [Data Integrity](#data-integrity))
 - **Markdown link spellings:** a rewritten markdown link replaces only its target, along with any spaces between the target and its heading, so its link text, heading and title stay as written. Its new destination must read back as the new path. A bare destination that cannot is written in angle brackets, and a link no spelling can carry (a name holding `#`) is left as it is
 
-`vault_rename_tag` renames a tag and the tags nested under it in every note, by the rules of Rename in Obsidian's Tags view (`obsidian-markdown/tag-renames.ts`). **Plan-then-write tag rename** under [Data Integrity](#data-integrity) describes the writes. The rename follows these rules:
+`vault_rename_tag` renames a tag and the tags nested under it in every note, by the rules of Rename in Obsidian's Tags view (`obsidian-markdown/tag-renames.ts`). **Plan-then-write tag rename** under [Data Integrity](#data-integrity) describes the writes. These choices are the server's own:
 
 - **Finding the notes:** it reads the files, because the search index can lag a recent write
 - **A new name already in use** is refused unless the call asks for a merge, because no later rename can take the merged tags apart
