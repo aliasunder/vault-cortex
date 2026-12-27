@@ -86,8 +86,9 @@ On Windows or in WSL, read
      they start the server. Go on at step 6.
    - `list` shows an install: ask whether to use it. If yes, change none of its
      settings yourself. For reading only or no memory folder, the user runs
-     `npx vault-cortex@latest configure --dir <its folder>`, or edits its `.env`
-     when `list` says that `compose` manages it. Go on at step 6.
+     `npx vault-cortex@latest configure --dir <its folder>`. When `list` says that
+     `compose` manages it, they edit its `.env` and run `docker compose up -d` in
+     its folder instead. Go on at step 6.
    - The user wants a second vault: add
      `--instance-name <name> --port <free port>` before `2>&1` in step 3, and use
      another `--dir`. Pick a name and a port that `list` doesn't show, because a
@@ -130,7 +131,7 @@ On Windows or in WSL, read
 
 6. **Check it.** `start` prints the address for the apps after `MCP address:`, such
    as `http://localhost:8000/mcp`. For an install you didn't start, use the port
-   that `list` shows. The same address with `/healthz` in place of `/mcp` answers
+   that `list` shows, or ask the user for it. The same address with `/healthz` in place of `/mcp` answers
    `{"ok":true}` to `curl`.
 7. **For an `https` address,** first lead the user through one option under
    [HTTPS access](./deploy/remote/README.md#https-access), because the account or
