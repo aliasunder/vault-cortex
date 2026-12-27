@@ -171,6 +171,7 @@ const DEFAULT_TOOL_NAMES = [
   "vault_list_tasks",
   "vault_memory_recall",
   "vault_move_file",
+  "vault_move_folder",
   "vault_move_note",
   "vault_patch_note",
   "vault_read_file",
@@ -223,7 +224,7 @@ const SERVER_INFO_META = {
   },
 }
 
-// ── Default config (36 tools, 3 prompts), on both protocols ───
+// ── Default config (37 tools, 3 prompts), on both protocols ───
 
 describe.each([
   { protocolVersion: "2025-11-25", resultMeta: {} },
@@ -251,7 +252,7 @@ describe.each([
   })
 
   describe("surface", () => {
-    it("lists 36 tools", async () => {
+    it("lists 37 tools", async () => {
       const names = await toolNames(client)
       expect(names).toEqual(DEFAULT_TOOL_NAMES)
     })
@@ -2038,6 +2039,62 @@ describe.each([
       expect(textContent(planAfter)).toBe(`See [[${folder}/m/agenda]].\n`)
     })
 
+    it("vault_move_folder — moves notes and a file, rewrites links on both sides, and search follows", async () => {
+      const folder = "Folder Move"
+      onTestFinished(() => rm(join(vaultPath, folder), { recursive: true, force: true }))
+      const notes = [
+        { path: `${folder}/Old/Plan.md`, body: "foldermovequartz [[Sub/Log]] ![[pic.png]]" },
+        { path: `${folder}/Old/Sub/Log.md`, body: `[p](../Plan.md) [h](../../Hub.md)` },
+        { path: `${folder}/Hub.md`, body: `See [[${folder}/Old/Plan|the plan]].` },
+      ]
+      for (const { path, body } of notes) {
+        await callTool({ client, name: "vault_write_note", args: { path, body } })
+      }
+      await callTool({
+        client,
+        name: "vault_write_file",
+        args: { path: `${folder}/Old/data.csv`, content: "a,b\n" },
+      })
+      const searchPaths = async (): Promise<string[]> => {
+        const found = await callTool({
+          client,
+          name: "vault_search",
+          args: { query: "foldermovequartz" },
+        })
+        return JSON.parse(textContent(found)).results.map((entry: { path: string }) => entry.path)
+      }
+      // The note is indexed at its old path first, so the search below shows that
+      // the index followed the move.
+      await expect.poll(searchPaths, { timeout: 15_000 }).toEqual([`${folder}/Old/Plan.md`])
+
+      const moved = await callTool({
+        client,
+        name: "vault_move_folder",
+        args: { old_path: `${folder}/Old`, new_path: `${folder}/Area/New` },
+      })
+
+      expect(JSON.parse(textContent(moved))).toEqual({
+        moved_to: `${folder}/Area/New`,
+        notes_moved: 2,
+        files_moved: 1,
+        links_updated: 2,
+        updated_notes: [`${folder}/Area/New/Sub/Log.md`, `${folder}/Hub.md`],
+        pruned_empty_folders: 0,
+      })
+      const readFromDisk = (path: string): Promise<string> => {
+        return readFile(join(vaultPath, folder, path), "utf8")
+      }
+      await expect(readFromDisk("Hub.md")).resolves.toBe(
+        `See [[${folder}/Area/New/Plan|the plan]].\n`,
+      )
+      await expect(readFromDisk("Area/New/Sub/Log.md")).resolves.toBe(
+        "[p](../Plan.md) [h](../../../Hub.md)\n",
+      )
+      await expect(readFromDisk("Area/New/data.csv")).resolves.toBe("a,b\n")
+      await expect(statOrNull(join(vaultPath, folder, "Old"))).resolves.toBeNull()
+      await expect.poll(searchPaths, { timeout: 15_000 }).toEqual([`${folder}/Area/New/Plan.md`])
+    })
+
     it("vault_read_file — text with line paging", async () => {
       const result = await callTool({
         client,
@@ -2913,9 +2970,14 @@ describe("DISABLED_TOOLS=vault_delete_note,vault_move_note,vault_delete_memory",
     }
   })
 
-  it("lists 33 tools with expected survivors", async () => {
+  it("lists 33 tools, without the folder move that needs vault_move_note", async () => {
     expect(await toolNames(client)).toEqual(
-      defaultToolNamesWithout(["vault_delete_note", "vault_move_note", "vault_delete_memory"]),
+      defaultToolNamesWithout([
+        "vault_delete_note",
+        "vault_move_note",
+        "vault_move_folder",
+        "vault_delete_memory",
+      ]),
     )
   })
 
@@ -2975,7 +3037,7 @@ describe("DISABLED_TOOLS=vault_update_memory", () => {
     }
   })
 
-  it("lists 35 tools", async () => {
+  it("lists 36 tools", async () => {
     expect(await toolNames(client)).toEqual(defaultToolNamesWithout(["vault_update_memory"]))
   })
 
@@ -2985,7 +3047,7 @@ describe("DISABLED_TOOLS=vault_update_memory", () => {
   })
 })
 
-// ── MEMBER_SECRETS + AUTHOR_PROPERTY (36 tools, no gating) ──
+// ── MEMBER_SECRETS + AUTHOR_PROPERTY (37 tools, no gating) ──
 
 describe("MEMBER_SECRETS and AUTHOR_PROPERTY", () => {
   // One server for the combo, booted once and shared by its tests.
@@ -3012,7 +3074,7 @@ describe("MEMBER_SECRETS and AUTHOR_PROPERTY", () => {
     }
   })
 
-  it("lists the default config's 36 tools, since neither setting gates a tool", async () => {
+  it("lists the default config's 37 tools, since neither setting gates a tool", async () => {
     expect(await toolNames(client)).toEqual(DEFAULT_TOOL_NAMES)
   })
 
@@ -3030,7 +3092,7 @@ describe("MEMBER_SECRETS and AUTHOR_PROPERTY", () => {
   })
 })
 
-// ── MEMORY_ENABLED=false (31 tools, 2 prompts) ───────────────
+// ── MEMORY_ENABLED=false (32 tools, 2 prompts) ───────────────
 
 describe("MEMORY_ENABLED=false", () => {
   let client: Client
@@ -3052,7 +3114,7 @@ describe("MEMORY_ENABLED=false", () => {
     }
   })
 
-  it("lists 31 tools — no memory group", async () => {
+  it("lists 32 tools — no memory group", async () => {
     expect(await toolNames(client)).toEqual(
       defaultToolNamesWithout([
         "vault_get_memory",
@@ -3100,6 +3162,7 @@ describe("FILE_TOOLS_ENABLED=false", () => {
         "vault_write_file",
         "vault_delete_file",
         "vault_move_file",
+        "vault_move_folder",
       ]),
     )
   })

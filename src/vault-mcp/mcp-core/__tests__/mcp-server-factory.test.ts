@@ -33,7 +33,7 @@ describe("createMcpServerFactory", () => {
     createMcpServer({ logger: recordingLogger(logCalls), approvedBy: undefined })
 
     expect(logCalls).toEqual([
-      { level: "debug", message: "registered tools", data: { count: 36 } },
+      { level: "debug", message: "registered tools", data: { count: 37 } },
       { level: "debug", message: "registered prompts", data: { count: 3 } },
     ])
   })

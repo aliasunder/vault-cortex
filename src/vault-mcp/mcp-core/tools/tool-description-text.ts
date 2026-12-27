@@ -77,7 +77,7 @@ export const NOTE_EXTENSION_ERROR_ENTRY = "- path must end in .md — add the ex
  *  queueing it. */
 export const CONCURRENT_WRITE_RETRY_ERROR_ENTRY = "- concurrent write in progress — retry"
 
-/** The Errors entry of both move tools for a move that changes nothing. */
+/** The Errors entry of the move tools for a move that changes nothing. */
 export const SAME_PATH_MOVE_ERROR_ENTRY =
   "- source and destination are the same path — pass a different new_path"
 
@@ -96,7 +96,7 @@ export const TRASH_COLLISION_ERROR_ENTRY = `- cannot move to trash, ${TRASH_NAME
 export const MOVE_INDEX_ERROR_ENTRY =
   "- SqliteError — the search index failed and nothing was written; the message says what to do"
 
-/** What both delete tools and both move tools say about the folders pruning keeps. */
+/** What both delete tools and the move tools say about the folders pruning keeps. */
 export const PRUNE_KEEPS_FOLDER_SENTENCE =
   "prune_empty_folders keeps a folder that holds any file, even a hidden .DS_Store."
 
@@ -130,7 +130,7 @@ export const INDEX_ERROR_ENTRY =
 export const INDEX_ENGINE_ERROR_ENTRY =
   "- SqliteError — the index failed, not the call; the message says what to do"
 
-/** The Errors entry of both move tools for a new_path that respells a folder. */
+/** The Errors entry of the move tools for a new_path that respells a folder. */
 export const FOLDER_LETTER_CASE_ERROR_ENTRY =
   "- cannot change only the letter case of the folder — the message says what to do."
 

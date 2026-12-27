@@ -19,6 +19,7 @@ import { isRegistrationCall, type RegistrationCall } from "./helpers/registratio
 import { stubSearchIndex } from "./helpers/stub-search-index.js"
 import { recordingLogger, type LogCall } from "../prompts/__tests__/prompt-test-harness.js"
 import { assetOperations } from "../../vault-operations/asset-operations.js"
+import { folderMover } from "../../vault-operations/folder-mover.js"
 import { mover } from "../../vault-operations/mover.js"
 import { vaultFs } from "../../vault-operations/vault-filesystem.js"
 import { logger, type Logger } from "../../../logger.js"
@@ -61,6 +62,7 @@ const WRITE_TOOLS = [
   TOOL_NAMES.VAULT_INSERT_AT_ANCHOR,
   TOOL_NAMES.VAULT_MOVE_NOTE,
   TOOL_NAMES.VAULT_MOVE_FILE,
+  TOOL_NAMES.VAULT_MOVE_FOLDER,
   TOOL_NAMES.VAULT_UPDATE_MEMORY,
   TOOL_NAMES.VAULT_UPDATE_PROPERTIES,
   TOOL_NAMES.VAULT_CREATE_TASK,
@@ -776,6 +778,7 @@ describe("sentences shared across sibling tools", () => {
         TOOL_NAMES.VAULT_MOVE_NOTE,
         TOOL_NAMES.VAULT_DELETE_FILE,
         TOOL_NAMES.VAULT_MOVE_FILE,
+        TOOL_NAMES.VAULT_MOVE_FOLDER,
       ],
     },
     {
@@ -787,6 +790,7 @@ describe("sentences shared across sibling tools", () => {
         TOOL_NAMES.VAULT_MOVE_NOTE,
         TOOL_NAMES.VAULT_DELETE_FILE,
         TOOL_NAMES.VAULT_MOVE_FILE,
+        TOOL_NAMES.VAULT_MOVE_FOLDER,
       ],
     },
     {
@@ -2046,6 +2050,7 @@ describe("FILE_TOOLS_ENABLED=false", () => {
     TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
     TOOL_NAMES.VAULT_DELETE_FILE,
     TOOL_NAMES.VAULT_MOVE_FILE,
+    TOOL_NAMES.VAULT_MOVE_FOLDER,
     TOOL_NAMES.VAULT_LIST_FILES,
   ] as const
 
@@ -2076,6 +2081,28 @@ describe("FILE_TOOLS_ENABLED=false", () => {
         expect(description).not.toContain(fileToolName)
       }
     }
+  })
+})
+
+describe("vault_move_folder needs both other move tools", () => {
+  const DEFAULT_TOOL_NAMES = ALL_TOOL_NAMES.filter(
+    (toolName) => toolName !== TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
+  )
+
+  it.each([
+    { disabledTool: TOOL_NAMES.VAULT_MOVE_NOTE },
+    { disabledTool: TOOL_NAMES.VAULT_MOVE_FILE },
+  ])("is not served while $disabledTool is disabled", ({ disabledTool }) => {
+    const registeredNames = registerWithConfig({
+      DISABLED_TOOLS: disabledTool,
+      UPLOAD_LINKS_ENABLED: "false",
+    }).map(([toolName]) => toolName)
+
+    expect(registeredNames.toSorted()).toEqual(
+      DEFAULT_TOOL_NAMES.filter((toolName) => {
+        return toolName !== disabledTool && toolName !== TOOL_NAMES.VAULT_MOVE_FOLDER
+      }).toSorted(),
+    )
   })
 })
 
@@ -4285,6 +4312,46 @@ describe("vault_move_file handler", () => {
         pruneEmptyFolders: false,
         windowsBindMount: false,
         syncClient: { kind: "unknown" },
+      },
+      // The request logger is a child the handler builds, which the test cannot construct.
+      expect.anything(),
+    )
+  })
+})
+
+describe("vault_move_folder handler", () => {
+  it("hands the move the paths as sent and the protected folders, and returns its result", async () => {
+    const moveResult = {
+      moved_to: "Travel/Trip",
+      notes_moved: 2,
+      files_moved: 1,
+      links_updated: 3,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 1,
+    }
+    const moveSpy = vi.spyOn(folderMover, "moveFolder").mockResolvedValueOnce(moveResult)
+    onTestFinished(() => moveSpy.mockRestore())
+    const moveCall = registerWithConfig({ DAILY_NOTES_FOLDER: "Journal" }).find(([toolName]) => {
+      return toolName === TOOL_NAMES.VAULT_MOVE_FOLDER
+    })
+
+    if (!moveCall) throw new Error("vault_move_folder was not registered")
+    const [, , moveHandler] = moveCall
+
+    const result = await moveHandler(
+      { old_path: "Inbox/../Inbox/Trip", new_path: "Travel/Trip", prune_empty_folders: true },
+      { mcpReq: { id: "test-1" }, sessionId: "session-1" },
+    )
+
+    expect(result).toEqual({ content: [{ type: "text", text: JSON.stringify(moveResult) }] })
+    expect(moveSpy).toHaveBeenCalledTimes(1)
+    expect(moveSpy).toHaveBeenCalledWith(
+      {
+        vaultPath: "/test-vault",
+        oldPath: "Inbox/../Inbox/Trip",
+        newPath: "Travel/Trip",
+        protectedPaths: ["About Me", "Journal"],
+        pruneEmptyFolders: true,
       },
       // The request logger is a child the handler builds, which the test cannot construct.
       expect.anything(),
