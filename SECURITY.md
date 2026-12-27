@@ -168,7 +168,8 @@ These effects are by design:
   version history is the recovery path.
 - A move also rewrites links in other notes and canvases, those in protected
   folders included: links to what moved, and links to other files that would
-  otherwise start reaching it.
+  otherwise start reaching it. Moving a folder takes the hidden files in it
+  along, and they stay hidden.
 - A client approved with a member secret has the same access as
   one approved with `MCP_AUTH_TOKEN`: member secrets tell sign-ins apart but
   do not narrow them. A member secret approves the consent page only and is
@@ -191,8 +192,9 @@ These effects are by design:
   letter case, judged by the name it is stored under as well as the spelling
   sent. Disabling a note tool therefore can't be bypassed through its file
   counterpart. `vault_move_folder` moves notes and files, so it is served only
-  while `vault_move_note` and `vault_move_file` both are. `vault_read_file` refuses only an exact `.md` name, so a file
-  stored as `Plan.MD` reads as text.
+  while `vault_move_note` and `vault_move_file` both are. `vault_read_file`
+  refuses only an exact `.md` name, so a file stored as `Plan.MD` reads as
+  text.
 - Cross-references in surviving descriptions and prompts are
   availability-keyed and disappear with their target. A test disables
   each tool in turn and checks that no served tool's description or
@@ -625,8 +627,9 @@ a real fixture vault on disk. Security-relevant coverage:
   before any MCP handshake
 - **Config-gated surfaces** — `READONLY_MODE` hides every vault-writing tool
   at registration (verified by asserting each write tool is absent and reads
-  still work); `DISABLED_TOOLS` removes exactly the named tools (verified by
-  asserting survivors by name, not just count); unknown names reject the boot
+  still work); `DISABLED_TOOLS` removes the named tools, and folder moves with
+  either other move tool (verified by asserting survivors by name, not just
+  count); unknown names reject the boot
 - **Write mutation integrity** — each write tool (patch, replace, delete,
   move, update properties) is read back after the call to prove the mutation
   happened; a silent no-op fails the test

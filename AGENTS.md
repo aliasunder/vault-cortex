@@ -147,9 +147,9 @@ A module's folder is decided by **what it depends on**, not just its topic:
     tests read it without loading the tool layer.
   - **`tool-definitions.ts`** computes the enabled tool set by filtering the
     registry through one AND-chain of predicates: group flags
-    (`MEMORY_ENABLED`, `FILE_TOOLS_ENABLED`), `UPLOAD_LINKS_ENABLED`, the need of
-    `vault_move_folder` for both other move tools, read-only mode via each tool's
-    own `readOnlyHint`, and the subtractive
+    (`MEMORY_ENABLED`, `FILE_TOOLS_ENABLED`), `UPLOAD_LINKS_ENABLED`, the rule
+    that serves `vault_move_folder` only while both other move tools are served,
+    read-only mode via each tool's own `readOnlyHint`, and the subtractive
     `DISABLED_TOOLS` list. Each group registers through its gated
     `registerTool`, which skips disabled names and injects the annotations. A
     new gating axis is one new predicate, never new branching in group modules.
@@ -888,15 +888,21 @@ the description and each parameter's Zod `.describe()` text.
      names aren't needed;
    - a file tool: also `assertNotMarkdownNote` on the stored names,
      lowercased unless the tool only reads;
-   - a delete or move: also `isInsideProtectedFolderEntry` (the
-     `PROTECTED_PATHS` folders);
-   - a write that can create a note, file or folder: last,
+   - a delete: also `isInsideProtectedFolderEntry` (the `PROTECTED_PATHS`
+     folders);
+   - a move: `readGuardedStoredPaths` (`move-guards.ts`) in place of
+     `readVisibleStoredPath`. It checks both paths for hidden entries and
+     protected folders;
+   - a delete or move of a whole folder: also `folderEntryMoveTakesProtected`,
+     because the checks above never count the folder itself;
+   - a write that can create a note or file: last,
      `checkNewNamesAndCreateParents` (`vault-filesystem.ts`) in place of
-     `mkdir`. It refuses a new name that differs from an existing one only in
-     letter case, or that holds a colon or a control character, and creates
-     the parent folders. Add the advisories it returns to the tool's result. A
-     new folder that appears in one step goes through
-     `checkNewNamesAndPlaceFolder` instead.
+     `mkdir`. When the new entry is itself a folder, call
+     `checkNewNamesAndPlaceFolder` and put the folder in place in its
+     `placeFolder`. Both refuse a new name that differs from an existing one
+     only in letter case, or that holds a colon or a control character, and
+     both create the parent folders. Add the advisories they return to the
+     tool's result.
 4. **Tests** — unit tests for the data-layer function beside its module,
    handler tests in `mcp-core/__tests__/tool-definitions.test.ts`, and a
    happy-path case in `server-integration.test.ts` (see "Integration tests —
@@ -906,8 +912,9 @@ the description and each parameter's Zod `.describe()` text.
      (`stubLstatAliases` in
      `vault-operations/__tests__/helpers/stub-entry-identity.ts`) and asserts
      the refusal and that the operation never ran.
-   - For `checkNewNamesAndCreateParents`, in the same test file, two tests
-     that call the data-layer function and assert the refusal:
+   - For `checkNewNamesAndCreateParents` or `checkNewNamesAndPlaceFolder`, in
+     the same test file, two tests that call the data-layer function and assert
+     the refusal:
      - Create one name, then call the function with that name in another
        letter case. Mark this test `it.skipIf(tempDiskIgnoresLetterCase)`
        (`src/__tests__/helpers/temp-disk-ignores-letter-case.ts`), because a

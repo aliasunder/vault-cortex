@@ -792,10 +792,11 @@ and `mirror-remote` (see [Configuration](#configuration)), even with
 `READONLY_MODE=false`. Nothing uploads in those modes, so Obsidian Sync could
 overwrite an agent's edits and keep no copy of them.
 
-Need finer control? `DISABLED_TOOLS` hides exactly the tools you name,
+Need finer control? `DISABLED_TOOLS` hides the tools you name,
 comma-separated — e.g. `DISABLED_TOOLS=vault_delete_note,vault_move_note`
-keeps writes on but removes deleting and moving notes. Names match the Tool
-column in the [README tools table](https://github.com/aliasunder/vault-cortex#tools).
+keeps writes on but removes deleting notes and moving notes or folders. Names
+match the Tool column in the
+[README tools table](https://github.com/aliasunder/vault-cortex#tools).
 It only ever takes tools away: it can't bring back one that read-only mode
 or another setting has already hidden.
 
