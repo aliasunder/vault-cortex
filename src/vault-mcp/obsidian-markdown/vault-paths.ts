@@ -52,18 +52,19 @@ const EDGE_SLASH_RE = /^\/|\/$/g
  *  - `.` and `..` segments collapse, so `./Journal` and `Journal/.` name
  *    `Journal`; a setting that collapses to `.` is the vault root too. A `..`
  *    with no folder before it to cancel stays (`../Journal`).
- *  - No-break spaces become plain spaces, and the result is NFC-normalized. */
+ *  - No-break spaces become plain spaces, and the result is NFC-normalized.
+ *  A setting longer than any path comes back as written. */
 export const normalizePathSetting = (pathSetting: string): string => {
+  // A longer path names nothing on disk, and the steps below can take seconds on
+  // a long run of accents or of ".." segments
+  if (Buffer.byteLength(pathSetting) > MAX_PATH_BYTES) return pathSetting
+
   // The edge slashes go before toCanonicalVaultPath, because posix.normalize
   // reads a leading "/" as the root and drops a ".." after it. "/../Journal"
   // would then name Journal instead of a folder above the vault.
   const slashesNormalized = pathSetting.replace(SLASH_RUN_RE, "/").replace(EDGE_SLASH_RE, "")
   const dotSegmentsCollapsed = toCanonicalVaultPath(slashesNormalized)
   const path = dotSegmentsCollapsed === "." ? "" : dotSegmentsCollapsed
-
-  // A longer path names nothing on disk, and normalizing a long run of accents
-  // can take seconds
-  if (Buffer.byteLength(path) > MAX_PATH_BYTES) return path
 
   return toPlainSpaces(path).normalize("NFC")
 }
