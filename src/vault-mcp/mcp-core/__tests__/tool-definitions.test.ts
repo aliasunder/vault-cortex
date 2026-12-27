@@ -4068,6 +4068,7 @@ describe("file tool handlers", () => {
         body: "Agenda",
         properties: { status: "new" },
         template: "Templates/Meeting.md",
+        period_start: "2027-03-08",
         overwrite: true,
       },
       requestContext,
@@ -4087,7 +4088,8 @@ describe("file tool handlers", () => {
         newNoteProperties: { author: "alice" },
         windowsBindMount: false,
         template: "Templates/Meeting.md",
-        dailyNotesFolder: "Journal",
+        periodStart: "2027-03-08",
+        dailyNotesEnvSettings: { folder: "Journal", format: "DD-MM-YYYY" },
       },
       // The handler builds its request logger inside the call, so the test
       // cannot hold that object to compare
@@ -6038,7 +6040,8 @@ describe("vault_write_note author property", () => {
   const BEHAVIOR_WITHOUT_AUTHOR = `Behavior:
 - Properties merge with any existing properties when overwriting (new keys added, matching keys overwritten, keys set to null removed, unmentioned keys preserved); overwriting without properties keeps the properties block.
 - A new note leaves out keys set to null.
-- With template, the new note is the template's text with Obsidian's {{title}}, {{date}} and {{time}} filled in (now, in the server's timezone), properties merged in and body below. Templater commands (<% %>) stay as written.`
+- With template, the new note is the template's text with Obsidian's {{title}}, {{date}} and {{time}} filled in (now, in the server's timezone), properties merged in and body below. Templater commands (<% %>) stay as written.
+- With the template of a weekly, monthly, quarterly or yearly note, period_start is required, and dates count from it instead of now.`
 
   it("describes no author default when AUTHOR_PROPERTY is unset", () => {
     expect(writeNoteBehaviorSection({})).toBe(BEHAVIOR_WITHOUT_AUTHOR)

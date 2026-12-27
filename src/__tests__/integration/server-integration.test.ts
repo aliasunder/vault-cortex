@@ -3716,6 +3716,74 @@ describe("notes from the vault's templates", () => {
     )
   }, 30_000)
 
+  it("creates a week's note from the template the daily-note tool names", async () => {
+    const server = await startServer(await freePort())
+    onTestFinished(() => server.cleanup())
+    const client = await createTestClient(server.port)
+    onTestFinished(() => client.close())
+    const pluginFolder = join(server.vaultPath, ".obsidian", "plugins", "periodic-notes")
+    await mkdir(pluginFolder, { recursive: true })
+    await writeFile(
+      join(pluginFolder, "data.json"),
+      JSON.stringify({
+        weekly: { enabled: true, format: "", folder: "Weekly", template: "Meta/Weekly" },
+      }),
+      "utf8",
+    )
+    await mkdir(join(server.vaultPath, "Meta"))
+    await writeFile(
+      join(server.vaultPath, "Meta", "Weekly.md"),
+      "# {{title}}\n{{date:YYYY-MM-DD}} to {{sunday:YYYY-MM-DD}}\n",
+      "utf8",
+    )
+    const readWeek = async (): Promise<unknown> => {
+      const result = await callTool({
+        client,
+        name: "vault_get_daily_note",
+        args: { date: "2027-03-10", period: "weekly" },
+      })
+      return JSON.parse(textContent(result))
+    }
+    const usWeek = {
+      path: "Weekly/2027-W11.md",
+      period_start: "2027-03-07",
+      period_end: "2027-03-13",
+    }
+    const isoWeek = {
+      path: "Weekly/2027-W10.md",
+      period_start: "2027-03-08",
+      period_end: "2027-03-14",
+    }
+
+    expect(await readWeek()).toEqual({
+      ...usWeek,
+      content: null,
+      exists: false,
+      template: "Meta/Weekly.md",
+      alternative: isoWeek,
+    })
+
+    for (const { path, period_start } of [usWeek, isoWeek]) {
+      const written = await callTool({
+        client,
+        name: "vault_write_note",
+        args: { path, template: "Meta/Weekly.md", period_start, body: "" },
+      })
+      expect(textContent(written)).toBe(`Wrote ${path}`)
+    }
+
+    expect(await readWeek()).toEqual({
+      ...usWeek,
+      content: "# 2027-W11\n2027-03-07 to 2027-03-07\n",
+      exists: true,
+      template: "Meta/Weekly.md",
+      alternative: isoWeek,
+    })
+    expect(await readFile(join(server.vaultPath, isoWeek.path), "utf8")).toBe(
+      "# 2027-W10\n2027-03-08 to 2027-03-14\n",
+    )
+  }, 30_000)
+
   it("says that Templater commands were written as they are", async () => {
     const server = await startServer(await freePort())
     onTestFinished(() => server.cleanup())
