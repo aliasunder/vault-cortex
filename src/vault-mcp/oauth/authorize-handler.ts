@@ -119,11 +119,11 @@ const resolveRedirectUri = ({
 // A repeated parameter reaches this schema as an array, so every parameter is
 // listed, even `scope`, which the server ignores, and an array is refused.
 const AuthorizeParametersSchema = z.object({
-  client_id: z.string(),
+  client_id: z.string().min(1),
   // Not z.url(), which trims the address: it is compared and used as sent.
   redirect_uri: z.string().refine(URL.canParse).optional(),
   response_type: z.literal("code"),
-  code_challenge: z.string(),
+  code_challenge: z.string().min(1),
   // The "plain" method would send the verifier itself through the browser.
   code_challenge_method: z.literal("S256"),
   scope: z.string().optional(),
