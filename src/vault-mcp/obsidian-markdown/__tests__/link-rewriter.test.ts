@@ -123,6 +123,20 @@ describe("rewriteLinksForMove with several moved paths", () => {
     ).toEqual({ content: "take [[Side/Take]]\n", linksRewritten: 1 })
   })
 
+  it("keeps a link without an extension on its moved file when a moved note would take it", () => {
+    const plan = planFolderMove({
+      oldFolder: "Old",
+      newFolder: "Area/Sub",
+      notePaths: ["Hub.md", "Old/photo.md"],
+      assetPaths: ["Old/Sub/photo.png"],
+    })
+
+    // After the move, [[Sub/photo]] would reach the note Area/Sub/photo.md.
+    expect(
+      rewriteLinksForMove({ sourcePath: "Hub.md", rawContent: "[[Sub/photo]]\n" }, plan),
+    ).toEqual({ content: "[[Area/Sub/Sub/photo]]\n", linksRewritten: 1 })
+  })
+
   it("rewrites a moved canvas's cards, backgrounds and card links, and leaves a bare-name card", () => {
     const plan = planFolderMove({
       oldFolder: "Old",

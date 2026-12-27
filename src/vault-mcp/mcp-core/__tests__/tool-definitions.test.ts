@@ -5822,6 +5822,34 @@ describe("DISABLED_TOOLS", () => {
 
   it.each([
     {
+      label: "names both listing tools while both are served",
+      disabledTools: "",
+      expectedEntry:
+        "- folder not found at old_path (a note or file is not a folder) — find the path with vault_list_notes or vault_list_files.",
+    },
+    {
+      label: "names only vault_list_files when vault_list_notes is disabled",
+      disabledTools: "vault_list_notes",
+      expectedEntry:
+        "- folder not found at old_path (a note or file is not a folder) — find the path with vault_list_files.",
+    },
+    {
+      label: "keeps a remedy when both listing tools are disabled",
+      disabledTools: "vault_list_notes,vault_list_files",
+      expectedEntry:
+        "- folder not found at old_path (a note or file is not a folder) — check the path.",
+    },
+  ])("vault_move_folder's folder-not-found entry $label", ({ disabledTools, expectedEntry }) => {
+    const folderNotFoundEntry = findDescriptionLine({
+      registeredCalls: registerWithConfig({ DISABLED_TOOLS: disabledTools }),
+      toolName: TOOL_NAMES.VAULT_MOVE_FOLDER,
+      linePrefix: "- folder not found",
+    })
+    expect(folderNotFoundEntry).toBe(expectedEntry)
+  })
+
+  it.each([
+    {
       label: "sends the caller to vault_write_note while it is served",
       disabledTools: "",
       expectedEntry:

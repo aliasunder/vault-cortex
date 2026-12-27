@@ -86,6 +86,16 @@ const changeAfterScanReads = (fullPath: string, change: () => Promise<void>): vo
   onTestFinished(() => vi.mocked(readFile).mockRestore())
 }
 
+/** Runs `change` right before the disk is asked to rename the folder "Old". An
+ *  error `change` throws is what the rename reports. */
+const changeBeforeFolderRename = (vaultPath: string, change: () => Promise<void>): void => {
+  vi.mocked(rename).mockImplementation(async (from, to) => {
+    if (String(from) === join(vaultPath, "Old")) await change()
+    return actualFs.rename(from, to)
+  })
+  onTestFinished(() => vi.mocked(rename).mockRestore())
+}
+
 const CANVAS_BOX = '"x":0,"y":0,"width":200,"height":100'
 
 /** A canvas in the layout Obsidian saves, from each node's own fields. */
@@ -492,6 +502,18 @@ describe("moveFolder — refusals, each leaving the vault as it was", () => {
       message: 'folder not found: "Life/Missing"',
     },
     {
+      label: "the vault itself",
+      oldPath: ".",
+      newPath: "New",
+      message: 'path traversal blocked: "." resolves to the vault root',
+    },
+    {
+      label: "a hidden folder",
+      oldPath: ".obsidian",
+      newPath: "New",
+      message: 'hidden path blocked: ".obsidian" targets a hidden file or folder',
+    },
+    {
       label: "a note as the source",
       oldPath: "Old/a.md",
       newPath: "New",
@@ -510,7 +532,11 @@ describe("moveFolder — refusals, each leaving the vault as it was", () => {
       message: 'hidden path blocked: ".archive/Old" targets a hidden file or folder',
     },
   ])("refuses $label", async ({ oldPath, newPath, message }) => {
-    const { moveFolder, readTree } = await setupVault({ ...PROTECTED_FILES, "Taken/": "" })
+    const { moveFolder, readTree } = await setupVault({
+      ...PROTECTED_FILES,
+      ".obsidian/app.json": "{}",
+      "Taken/": "",
+    })
     const treeBefore = await readTree()
 
     await expect(
@@ -739,6 +765,25 @@ describe("moveFolder — changes while the move prepares", () => {
     expect(await readTree()).toEqual({ "Old/b.png": "a", "Hub.md": "hub\n" })
   })
 
+  it("refuses when a note was deleted from the folder", async () => {
+    const { vaultPath, moveFolder, readTree } = await setupVault({
+      "Old/a.md": "a\n",
+      "Old/b.md": "b\n",
+      "Hub.md": "[[Old/a]]\n",
+    })
+    changeAfterScanReads(join(vaultPath, "Hub.md"), async () => {
+      await rm(join(vaultPath, "Old/b.md"))
+    })
+
+    await expect(moveFolder({ oldPath: "Old", newPath: "New" })).rejects.toThrow(
+      new Error(
+        'move aborted: a note or file was added to or removed from "Old" while the move prepared. Nothing was moved.',
+      ),
+    )
+
+    expect(await readTree()).toEqual({ "Old/a.md": "a\n", "Hub.md": "[[Old/a]]\n" })
+  })
+
   it("keeps what another program saved in a linking note, and rewrites its links", async () => {
     const { vaultPath, moveFolder, readTree } = await setupVault({
       "Old/a.md": "a\n",
@@ -779,10 +824,39 @@ describe("moveFolder — changes while the move prepares", () => {
     expect(await readTree()).toEqual({ "New/a.md": "a\n" })
   })
 
+  it("passes over a note that was deleted after the vault was listed, before the scan read it", async () => {
+    const { vaultPath, moveFolder, readTree } = await setupVault({
+      "Old/a.md": "a\n",
+      "Gone.md": "[[Old/a]]\n",
+      "Hub.md": "[[Old/a]]\n",
+    })
+    const gonePath = join(vaultPath, "Gone.md")
+    vi.mocked(readFile).mockImplementation(async (path, options) => {
+      if (String(path) === gonePath) await rm(gonePath)
+      return actualFs.readFile(path, options)
+    })
+    onTestFinished(() => vi.mocked(readFile).mockRestore())
+
+    const result = await moveFolder({ oldPath: "Old", newPath: "New" })
+
+    // No advisories: a deleted note has no links left to check.
+    expect(result).toEqual({
+      moved_to: "New",
+      notes_moved: 1,
+      files_moved: 0,
+      links_updated: 1,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+    })
+    expect(await readTree()).toEqual({ "New/a.md": "a\n", "Hub.md": "[[New/a]]\n" })
+  })
+
   it.each([
     { label: "a note in the folder", lockedPath: "Old/a.md" },
     { label: "a linking note outside it", lockedPath: "Hub.md" },
     { label: "the new path of a note in the folder", lockedPath: "New/a.md" },
+    { label: "a file at the folder's own path", lockedPath: "Old" },
+    { label: "a file at the folder's new path", lockedPath: "New" },
   ])("refuses while $label is being written", async ({ lockedPath }) => {
     const { vaultPath, moveFolder, readTree } = await setupVault({
       "Old/a.md": "a\n",
@@ -819,16 +893,21 @@ describe("moveFolder — changes while the move prepares", () => {
     },
   )
 
-  it("refuses to start while another move runs, and another move to start while it runs", async () => {
+  it("refuses to start while another move runs", async () => {
     const { vaultPath, moveFolder, readTree } = await setupVault({ "Old/a.md": "a\n" })
-    const otherMove = { vaultPath, runsAlone: false }
 
-    await runUnlessMovesOverlap(otherMove, async () => {
+    await runUnlessMovesOverlap({ vaultPath, runsAlone: false }, async () => {
       await expect(moveFolder({ oldPath: "Old", newPath: "New" })).rejects.toThrow(
         new Error("concurrent write in progress"),
       )
     })
+
     expect(await readTree()).toEqual({ "Old/a.md": "a\n" })
+  })
+
+  it("keeps another move from starting until it ends", async () => {
+    const { vaultPath, moveFolder, readTree } = await setupVault({ "Old/a.md": "a\n" })
+    const otherMove = { vaultPath, runsAlone: false }
 
     const runningMove = moveFolder({ oldPath: "Old", newPath: "New" })
     await expect(runUnlessMovesOverlap(otherMove, async () => "moved")).rejects.toThrow(
@@ -883,23 +962,73 @@ describe("moveFolder — failures", () => {
     onTestFinished(() => vi.mocked(rename).mockRestore())
   }
 
-  it.each([
-    {
-      code: "EXDEV",
-      message: 'move aborted: the disk could not rename "Old" to "New" (EXDEV). Nothing was moved.',
-    },
-    { code: "ENOTEMPTY", message: 'destination exists: "New"' },
-  ])("changes nothing when the rename fails with $code", async ({ code, message }) => {
+  it("changes nothing and names the disk's error code when the rename fails", async () => {
     const { vaultPath, moveFolder, readTree } = await setupVault({
       "Old/a.md": "[[Old/a]]\n",
       "Hub.md": "[[Old/a]]\n",
     })
     const treeBefore = await readTree()
-    failRename({ vaultPath, code, carriesOut: false })
+    failRename({ vaultPath, code: "EXDEV", carriesOut: false })
 
-    await expect(moveFolder({ oldPath: "Old", newPath: "New" })).rejects.toThrow(new Error(message))
+    await expect(moveFolder({ oldPath: "Old", newPath: "New" })).rejects.toThrow(
+      new Error(
+        'move aborted: the disk could not rename "Old" to "New" (EXDEV). Nothing was moved.',
+      ),
+    )
 
     expect(await readTree()).toEqual(treeBefore)
+  })
+
+  it("changes nothing when another program creates the destination right before the rename", async () => {
+    const { vaultPath, moveFolder, readTree } = await setupVault({
+      "Old/a.md": "[[Old/a]]\n",
+      "Hub.md": "[[Old/a]]\n",
+    })
+    const treeBefore = await readTree()
+    // The rename itself is real, so the disk gives its own error.
+    changeBeforeFolderRename(vaultPath, async () => {
+      await mkdir(join(vaultPath, "New"))
+      await writeFile(join(vaultPath, "New/other.md"), "other\n")
+    })
+
+    await expect(moveFolder({ oldPath: "Old", newPath: "New" })).rejects.toThrow(
+      new Error('destination exists: "New"'),
+    )
+
+    expect(await readTree()).toEqual({ ...treeBefore, "New/other.md": "other\n" })
+  })
+
+  it("reports a taken destination on a disk that answers EEXIST for one", async () => {
+    const { vaultPath, moveFolder, readTree } = await setupVault({ "Old/a.md": "a\n" })
+    changeBeforeFolderRename(vaultPath, async () => {
+      await mkdir(join(vaultPath, "New"))
+      await writeFile(join(vaultPath, "New/other.md"), "other\n")
+      throw Object.assign(new Error("EEXIST: file already exists"), { code: "EEXIST" })
+    })
+
+    await expect(moveFolder({ oldPath: "Old", newPath: "New" })).rejects.toThrow(
+      new Error('destination exists: "New"'),
+    )
+
+    expect(await readTree()).toEqual({ "Old/a.md": "a\n", "New/other.md": "other\n" })
+  })
+
+  it("rewrites no link when another program takes the folder away right before the rename", async () => {
+    const { vaultPath, moveFolder, readTree } = await setupVault({
+      "Old/a.md": "a\n",
+      "Hub.md": "[[Old/a]]\n",
+    })
+    changeBeforeFolderRename(vaultPath, async () => {
+      await actualFs.rename(join(vaultPath, "Old"), join(vaultPath, "Elsewhere"))
+    })
+
+    await expect(moveFolder({ oldPath: "Old", newPath: "New" })).rejects.toThrow(
+      new Error(
+        'move aborted: the disk could not rename "Old" to "New" (ENOENT). Nothing was moved.',
+      ),
+    )
+
+    expect(await readTree()).toEqual({ "Elsewhere/a.md": "a\n", "Hub.md": "[[Old/a]]\n" })
   })
 
   it("finishes the move when the disk reports a failure for a rename it carried out", async () => {
@@ -946,13 +1075,46 @@ describe("moveFolder — failures", () => {
     })
   })
 
+  it("removes no emptied parent folder when a file's links could not be saved", async () => {
+    const { vaultPath, moveFolder, readTree } = await setupVault({
+      "Top/Old/a.md": "a\n",
+      "Hub.md": "[[Top/Old/a]]\n",
+    })
+    vi.mocked(rename).mockImplementation(async (from, to) => {
+      if (String(to) === join(vaultPath, "Hub.md")) throw new Error("disk full")
+      return actualFs.rename(from, to)
+    })
+    onTestFinished(() => vi.mocked(rename).mockRestore())
+
+    await expect(
+      moveFolder({ oldPath: "Top/Old", newPath: "New", pruneEmptyFolders: true }),
+    ).rejects.toThrow(
+      new Error(
+        'move incomplete: the folder is now at "New", but the links in 1 of 1 files could not be updated: "Hub.md". Update the links in those files directly.',
+      ),
+    )
+
+    expect(await readTree()).toEqual({
+      "New/a.md": "a\n",
+      "Top/": "",
+      "Hub.md": "[[Top/Old/a]]\n",
+    })
+  })
+
   it("logs the files to rewrite before it renames the folder", async () => {
-    const { moveFolder, logCalls } = await setupVault({
+    const { vaultPath, moveFolder, logCalls } = await setupVault({
       "Old/a.md": "[[Old/a]]\n",
       "Hub.md": "[[Old/a]]\n",
     })
+    // Mutable: set when the disk is asked to rename the folder.
+    let lastLineBeforeRename: LogCall | undefined
+    changeBeforeFolderRename(vaultPath, async () => {
+      lastLineBeforeRename = logCalls.at(-1)
+    })
 
     await moveFolder({ oldPath: "Old", newPath: "New" })
+
+    expect(lastLineBeforeRename?.message).toBe("renaming a folder, then rewriting links")
 
     const moveLogCalls = logCalls.filter(({ message }) => /renam|folder move/.test(message))
     expect(moveLogCalls).toEqual([
@@ -1018,6 +1180,17 @@ describe("moveFolder — files the scan cannot read", () => {
       'These files could not be read, so their links were not checked: "New/Broken.canvas".',
     ])
     expect(await readTree()).toEqual({ "New/Broken.canvas": "{" })
+  })
+
+  it("gives the advisory on the new name before the one on unread files", async () => {
+    const { moveFolder } = await setupVault({ "CSharp/a.md": "a\n", "Broken.canvas": "{" })
+
+    const result = await moveFolder({ oldPath: "CSharp", newPath: "C#" })
+
+    expect(result.advisories).toEqual([
+      linkAdvisory({ quotedCharacter: '"#"', addedPath: "C#" }),
+      'These files could not be read, so their links were not checked: "Broken.canvas".',
+    ])
   })
 
   it.skipIf(runsAsRoot)("names a note the server may not read", async () => {
