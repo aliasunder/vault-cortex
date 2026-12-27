@@ -144,9 +144,7 @@ server that the user opened for you; otherwise give it to the user. Follow the
 1. **Prerequisites,** and Node.js for the CLI.
 2. **HTTPS access,** before the setup, because the setup asks for the address.
 3. **Setup.** The user runs this in a terminal on the server and answers its
-   questions there. Among its optional settings, they pick **Timezone**, because the
-   server uses UTC until it is set, and **Read-only mode** or **Memory layer** if their
-   answers differ from the default:
+   questions there, with the timezone among them.
 
    ```bash
    npx vault-cortex@latest init --mode remote
@@ -205,22 +203,7 @@ server that the user opened for you; otherwise give it to the user. Follow the
    - how to update, stop and change it: the
      [CLI commands](./cli/README.md#commands), or the guide of their host
    - one thing to try first, such as asking for the open tasks in their vault
-3. **Show the user what else they can set,** even if they ask nothing. Name each of
-   these in a sentence, with its link, and offer to help with it:
-   - **Other people** (`#sharing-a-vault-with-several-people`): each person signs in
-     with their own secret, and each has full access to the vault.
-   - **Notes in another language** (`#search-in-another-language`): search by meaning is
-     made for English until they set another model.
-   - **Upload links** (`#upload-links`): an agent that can run commands saves large
-     images, PDFs and text files to the vault. Leave this out when the apps only read.
-   - **Daily notes** (`#daily-notes`), when the server runs elsewhere: it uses the
-     user's own folder and date format once **Core plugin settings** is on in Obsidian,
-     under Settings → Sync → **Vault configuration sync**.
-   - **All settings** (`#configuration`): for example, which tools the apps get, and
-     which folders nothing can be deleted or moved from.
-
-   Each link is `https://github.com/aliasunder/vault-cortex/blob/main/deploy/<guide>/README.md`
-   and the part in brackets. `<guide>` is the one for their setup: `local`, `remote`,
-   `railway` or `render`. The Railway and Render guides have only other people and a
-   short list of settings, so link the rest, and all settings too, in `remote`. Where
-   it says `.env`, the user sets a variable as in section 4, step 4.
+3. **Show the user what else they can set:** other people, search in another language,
+   upload links, daily notes and all settings. Link those sections of
+   `https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md`, or of
+   `remote/README.md` for a server elsewhere, and offer to help.
