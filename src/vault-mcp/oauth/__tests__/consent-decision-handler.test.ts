@@ -49,10 +49,13 @@ describe("the redirect after an approval", () => {
     ])
   })
 
-  it("carries no state when the client sent none", async () => {
+  it.each([
+    { label: "none", extraParams: {} },
+    { label: "an empty one", extraParams: { state: "" } },
+  ])("carries no state when the client sent $label", async ({ extraParams }) => {
     const server = await startOAuthServer()
 
-    const redirect = await approveSignIn(server)
+    const redirect = await approveSignIn(server, { extraParams })
 
     expect([...redirect.searchParams]).toEqual([
       ["code", AUTHORIZATION_CODE],
