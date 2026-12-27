@@ -281,6 +281,7 @@ describe("consent page token field", () => {
     expect(html).toContain('<input type="password" name="token"')
   })
 
+  // Enter in the token field approves, so only the person may put the focus there.
   it("gives no field or button an id or autofocus, so that opening the page focuses none", () => {
     const html = renderConsentPage(baseParams)
 
@@ -305,7 +306,25 @@ const DENY_BUTTON_PATTERN = /<button[^>]*value="deny"[^>]*>/
 /** Matches the opening tag of the Approve submit button. */
 const APPROVE_BUTTON_PATTERN = /<button[^>]*value="approve"[^>]*>/
 
+/** Matches a submit button, capturing the decision it sends. */
+const SUBMIT_BUTTON_PATTERN = /<button type="submit" name="action" value="([^"]+)"/g
+
 describe("consent page actions", () => {
+  // Enter in the token field presses the form's first submit button.
+  it("puts Approve before Deny, so that Enter approves", () => {
+    const html = renderConsentPage(baseParams)
+
+    const decisions = [...html.matchAll(SUBMIT_BUTTON_PATTERN)].map((match) => match[1])
+
+    expect(decisions).toEqual(["approve", "deny"])
+  })
+
+  it("shows the buttons the other way round, with Deny on the left", () => {
+    expect(renderConsentPage(baseParams)).toContain(
+      ".actions{display:flex;flex-direction:row-reverse;",
+    )
+  })
+
   it("lets Deny submit without a token while Approve requires one", () => {
     const html = renderConsentPage(baseParams)
 

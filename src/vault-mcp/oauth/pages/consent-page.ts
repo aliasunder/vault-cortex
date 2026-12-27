@@ -88,7 +88,7 @@ const STYLE = `
   .token-input input:focus{outline:none;border-color:#6366f1}
   .reveal{flex:0 0 auto;padding:0 .75rem;background:#27272a;border:1px solid #2e2e38;border-radius:6px;color:#a1a1aa;font-size:.8rem;cursor:pointer}
   .reveal:hover{background:#2e2e38;color:#e4e4e7}
-  .actions{display:flex;gap:.75rem;margin-top:1.5rem}
+  .actions{display:flex;flex-direction:row-reverse;gap:.75rem;margin-top:1.5rem}
   button{flex:1;padding:.6rem 1rem;border:none;border-radius:6px;font-size:.9rem;cursor:pointer;font-weight:500}
   .approve{background:#6366f1;color:#fff}
   .approve:hover{background:#4f46e5}
@@ -97,6 +97,12 @@ const STYLE = `
   .sent .actions button{opacity:.6;cursor:default}
   .error{background:#7f1d1d;border:1px solid #991b1b;color:#fca5a5;padding:.5rem .75rem;border-radius:6px;font-size:.85rem;margin-bottom:1rem}
 `
+
+/** The two buttons, in the order a browser reads them. Enter in the token field
+ *  presses the form's first submit button, so Approve comes first. The style shows
+ *  them the other way round, Deny on the left. */
+const DECISION_BUTTONS = `<button type="submit" name="action" value="approve" class="approve" data-pressed="Approving…">Approve</button>
+      <button type="submit" name="action" value="deny" class="deny" data-pressed="Denying…" formnovalidate>Deny</button>`
 
 export const renderConsentPage = ({
   clientName,
@@ -136,8 +142,7 @@ export const renderConsentPage = ({
       ${renderTokenInput({ placeholder: "Your token or secret" })}
     </div>
     <div class="actions">
-      <button type="submit" name="action" value="deny" class="deny" data-pressed="Denying…" formnovalidate>Deny</button>
-      <button type="submit" name="action" value="approve" class="approve" data-pressed="Approving…">Approve</button>
+      ${DECISION_BUTTONS}
     </div>
   </form>
   <script>${PRESSED_BUTTON_SCRIPT}</script>`,
