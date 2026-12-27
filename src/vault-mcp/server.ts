@@ -347,6 +347,12 @@ export const startServer = async (): Promise<void> => {
       res.type("html").send(renderSetupPage({ kind: "configured" }))
     })
 
+    // A browser that reloads the last page of the setup can send its form here, and
+    // Safari always does. The form can hold the Obsidian password, so it is never read.
+    app.post("/setup", forbidCaching, (_req: Request, res: Response) => {
+      res.redirect(303, "/setup")
+    })
+
     app.use(
       createOAuthRoutes({
         serverUrl,
