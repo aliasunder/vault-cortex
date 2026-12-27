@@ -1,8 +1,7 @@
 import Database from "better-sqlite3"
 import { DateTime } from "luxon"
-import { readFile, stat } from "node:fs/promises"
-import type { Dirent } from "node:fs"
-import { join, basename, posix, relative, resolve } from "node:path"
+import { readFile } from "node:fs/promises"
+import { basename, posix } from "node:path"
 import { setImmediate as setImmediateAsync } from "node:timers/promises"
 import type { Logger } from "../../logger.js"
 import { parseLeadingCallout } from "../obsidian-markdown/callouts.js"
@@ -28,9 +27,7 @@ import { buildChunkMetadataPrefix, chunkContent, memoryEntryModelText } from "./
 import type { PdfExtractor, PdfIndexExtraction } from "../vault-operations/pdf-extractor.js"
 import { caseFoldPath } from "../../utils/case-fold-path.js"
 import { describeError, describeErrorForLog } from "../../utils/describe-error.js"
-import { filterValidSymlinks } from "../../utils/filter-valid-symlinks.js"
-import { readDescendantEntriesOrNull, readFileTextPrefix, statOrNull } from "../../utils/fs.js"
-import { hasHiddenPathSegment } from "../obsidian-markdown/vault-paths.js"
+import { readFileTextPrefix } from "../../utils/fs.js"
 import { getUtf8BytePrefix } from "../../utils/get-utf8-byte-prefix.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
 import { createActivityTracker } from "../../utils/activity-tracker.js"
@@ -71,13 +68,21 @@ import {
   splitDeepTextParts,
   splitFollowingTextParts,
   type SearchRowReader,
-  type FileSearchText,
-  type SearchRowTextReader,
 } from "./search-row-text.js"
+import {
+  compareVaultWithIndex,
+  createStoredFileIndexes,
+  groupFilesBySize,
+  listVaultFiles,
+  readEveryFileAtNextStart,
+  readStoredFiles,
+  statVaultFile,
+  type VaultFile,
+} from "./vault-comparison.js"
 
 // ── File content indexing constants ─────────────────────────────
 
-/** Files read at once while indexing from disk, by the startup rebuild and by
+/** Files read at once while indexing from disk, by a start and by
  *  the file watcher's startup batch, so a large vault cannot open every file
  *  at once. */
 export const INDEXING_FILE_READ_CONCURRENCY = 16
@@ -363,11 +368,10 @@ export type OutgoingLinkEntry = {
 //        matches it, covering Obsidian's "link first, create later" workflow
 //        and a file that now ranks before the one a link reached;
 //      - removing a file re-resolves the links that pointed at it.
-//      A rename therefore ends where a rebuild would put each link, whichever
+//      A rename therefore ends where a first index would put each link, whichever
 //      of its two events arrives first.
-//   5. rebuildFromVault uses a two-pass approach: Pass 1 indexes all
-//      notes without links (skipLinks), Pass 2 extracts links with the
-//      complete path list so all targets can resolve.
+//   5. updateFromVault fixes the list of paths links resolve against to the vault's
+//      listing while it writes, so a link to a file it has not written yet resolves too.
 
 /** "link" is typed in a note or a Canvas text card and resolves like one;
  *  "exact-path" is a Canvas file card or group background, stored as the exact
@@ -377,17 +381,20 @@ type LinkKind = "link" | "exact-path"
 /** A "link" row's key without its link_kind, which re-resolution reads and updates. */
 type StoredLink = { source: string; target: string; linkText: string }
 
-/** Each background pass logs its own failure, so a caller may leave its promise unawaited. */
-export type RebuildResult = {
+/** Each background pass logs its own failure, so a caller may leave its promise unawaited. The passes
+ *  behind the promises go over the files read before the server listens, which are the new and
+ *  changed ones, and the PDF pass also over the kept PDFs. */
+export type UpdateResult = {
+  /** The notes read and indexed before the server listens. */
   count: number
-  /** Resolves once the notes, memory entries and files other than PDFs are embedded. Tasks and tags
-   *  are embedded apart from it: once this and `bodyTags` settle, or earlier when a note is saved.
-   *  Nothing awaits them. */
+  /** Resolves once those notes, their memory entries and those files other than PDFs are embedded.
+   *  Tasks and tags are embedded apart from it: once this and `bodyTags` settle, or earlier when a
+   *  note is saved. Nothing awaits them. */
   embedding: Promise<void>
   bodyTags: Promise<void>
-  /** Resolves once each PDF the rebuild listed has its text, later pages included, and its
-   *  vectors. Rejects only when a PDF's embedding failed; an extraction or publish failure is the
-   *  PDF's own and is logged per file.
+  /** Resolves once each PDF has its text, later pages included, and its vectors. Rejects only when
+   *  a PDF's embedding failed; an extraction or publish failure is the PDF's own and is logged per
+   *  file.
    *  The extractor holds the extractions until `pdfExtractor.startIndexing()`, which server.ts
    *  calls once it listens. */
   pdfPass: Promise<void>
@@ -395,6 +402,10 @@ export type RebuildResult = {
    *  reads and writes one file at a time and rejects only on a fault in the pass itself: a file it
    *  cannot read or write is logged and keeps its search row only. */
   deepPartPass: Promise<void>
+  /** Reads every file the start kept again, then embeds what changed. Call it once, when the server
+   *  listens: until it reaches a file, search answers from what an earlier start or an earlier
+   *  release made of it. Never rejects. */
+  rereadKeptFiles: () => Promise<void>
 }
 
 /** A note's stored body tags, or none when the stored value is damaged: the
@@ -432,6 +443,11 @@ const BACKGROUND_EMBED_MAX_WAIT_MS = 5000
  *  such chunk costs up to about a tenth of a millisecond, so a run this long
  *  holds the thread for a few tens of milliseconds at most. */
 const CHUNKS_PER_EVENT_LOOP_YIELD = 256
+
+/** How long the re-read pass works before it waits for running tool calls. The wait ends after
+ *  BACKGROUND_EMBED_MAX_WAIT_MS, so a tool call that never ends gives the pass about a sixth of the
+ *  time, and the pass still finishes within minutes on a server that is never idle. */
+const REREAD_WORK_BETWEEN_WAITS_MS = 1000
 
 /** A stored chunk's content hash and the raw bytes of its vector. */
 type StoredVectorRow = { content_hash: string; embedding: Buffer }
@@ -695,123 +711,41 @@ const createVectorTables = (
   createTables.immediate()
 }
 
-// ── Startup rebuild reads ───────────────────────────────────────
+// ── Startup reads ───────────────────────────────────────────────
 
-/** A file the rebuild listed, by its vault-relative and absolute paths. */
-type RebuildFilePaths = { relativePath: string; absolutePath: string }
+/** The most file bytes, and the most files, a start reads and writes as one group. It holds one
+ *  group's text at a time, apart from the notes' text its background passes keep. 32 MiB is twice
+ *  the largest HTML page or script the index reads, and the file count keeps a group of files with
+ *  little or no text from growing without end. */
+const MAX_START_GROUP_BYTES = 32 * 1024 * 1024
+const MAX_START_GROUP_FILES = 256
 
-/** A file's size and modified time, as the rebuild statted them. */
-type RebuildFileStat = { relativePath: string; modifiedAtMs: number; sizeBytes: number }
-
-/** A file's text, with the size and modified time the rebuild statted as it read it. */
-type RebuildFileContent = RebuildFileStat & { content: string }
-
-/** A file whose text the rebuild reads, with the reader for its kind. */
-type RebuildFileToRead = { file: RebuildFilePaths; searchRowReader: SearchRowTextReader }
-
-/** Stats a file for the rebuild, or returns null for a file that vanished after the listing (a
- *  sync race) or failed to stat. Either way, the file's own watcher event indexes it. */
-const readRebuildFileStat = async (
-  file: RebuildFilePaths,
-  logger: Logger,
-): Promise<RebuildFileStat | null> => {
-  try {
-    const fileStat = await statOrNull(file.absolutePath)
-
-    if (!fileStat) return null
-    return {
-      relativePath: file.relativePath,
-      modifiedAtMs: fileStat.mtimeMs,
-      sizeBytes: fileStat.size,
-    }
-  } catch (error) {
-    logger.warn("skipped unstattable file during rebuild", {
-      path: file.relativePath,
-      error: describeError(error),
-    })
-    return null
-  }
-}
-
-/** Reads a canvas, text file, SVG, HTML page or script for the rebuild with readFileSearchText,
- *  with the size and modified time statted as it read. A file whose stat or read fails is skipped with
- *  a warning and gets no search row. */
-const readRebuildFileText = async (
-  fileToRead: RebuildFileToRead,
-  logger: Logger,
-): Promise<{ fileStat: RebuildFileStat; searchRowText: FileSearchText } | null> => {
-  const { file, searchRowReader } = fileToRead
-
-  // Decoding throws on text longer than V8's string limit, so it shares the read's try, and one
-  // such file is skipped rather than failing the rebuild.
-  try {
-    const { mtimeMs, size } = await stat(file.absolutePath)
-    // A text file is read only to its search row here, and the deep-part pass reads the rest after
-    // the rebuild's write, one file at a time, so the rebuild never holds 4 MiB of each large text
-    // file at once. The other readers ignore this limit, so an SVG's extracted text, from up to
-    // 4 MiB of source, is held whole
-    const searchRowText = await readFileSearchText({
-      absolutePath: file.absolutePath,
-      fileBytes: size,
-      searchRowReader,
-      maxTextFileBytes: MAX_SEARCH_ROW_TEXT_BYTES,
-    })
-
-    return {
-      fileStat: { relativePath: file.relativePath, modifiedAtMs: mtimeMs, sizeBytes: size },
-      searchRowText,
-    }
-  } catch (error) {
-    logger.warn("skipped unreadable file during rebuild", {
-      path: file.relativePath,
-      error: describeError(error),
-    })
-    return null
-  }
-}
-
-/** Reads a note whole for the rebuild. A note whose stat or read fails is skipped with a warning. */
-const readRebuildNote = async (
-  file: RebuildFilePaths,
-  logger: Logger,
-): Promise<RebuildFileContent | null> => {
-  try {
-    const [content, fileStat] = await Promise.all([
-      readFile(file.absolutePath, "utf8"),
-      stat(file.absolutePath),
-    ])
-
-    return {
-      relativePath: file.relativePath,
-      content,
-      modifiedAtMs: fileStat.mtimeMs,
-      sizeBytes: fileStat.size,
-    }
-  } catch (error) {
-    logger.warn("skipped unreadable note during rebuild", {
-      path: file.relativePath,
-      error: describeError(error),
-    })
-    return null
-  }
-}
+/** What a start or the re-read pass found in a file. */
+type FileReading =
+  | { status: "note"; content: string }
+  | { status: "text"; text: string }
+  // Search keeps none of the file's text, so its row holds the name only
+  | { status: "name-only" }
+  // The PDF pass reads the text once the server listens
+  | { status: "pdf-awaiting-text" }
+  // File tools are off, so the file gets no search row
+  | { status: "no-search-row" }
+  // The read failed, which is already logged
+  | { status: "unreadable" }
 
 /** Reads a text file to MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES for the deep-part pass. A failed
  *  read is logged and returns null. */
-const readDeepPartFileText = async (
-  params: { vaultPath: string; file: RebuildFileStat },
-  logger: Logger,
-): Promise<string | null> => {
+const readDeepPartFileText = async (file: VaultFile, logger: Logger): Promise<string | null> => {
   try {
     // readFileSearchText reads a text file the same way, so a watcher write and this pass give a
     // file the same parts
     return await readFileTextPrefix({
-      path: join(params.vaultPath, params.file.relativePath),
+      path: file.absolutePath,
       maxBytes: MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
     })
   } catch (error) {
     logger.warn("deep part pass could not read a file", {
-      path: params.file.relativePath,
+      path: file.relativePath,
       ...describeErrorForLog(error),
     })
     return null
@@ -842,7 +776,7 @@ const createOwnConnectionRetrieve = (
 /** All of the search index's tables live in one SQLite database file.
  *  - Opening the database creates the schema, or migrates an older one.
  *  - The returned write methods keep the rows for notes, files, deep parts and vectors
- *    current, and rebuildFromVault fills them at startup.
+ *    current, and updateFromVault brings them up to date at startup.
  *  - The returned read methods bind the queries in search-queries.ts, task-queries.ts,
  *    tag-queries.ts, hybrid-search.ts and memory-recall.ts to this database. */
 export const createSearchIndex = (
@@ -905,22 +839,24 @@ export const createSearchIndex = (
 
   // FTS5 doesn't support ALTER TABLE ADD COLUMN. When opening a warm database
   // that lacks the names column, which every older schema lacks, drop the table
-  // so the CREATE below rebuilds it with the new schema. rebuildFromVault
-  // repopulates on every startup.
+  // so the CREATE below rebuilds it with the new schema. The next start then has
+  // to read every file.
   const ftsColumns = db.prepare<unknown[], { name: string }>("PRAGMA table_info(notes_fts)").all()
 
   if (ftsColumns.length > 0 && !ftsColumns.some((column) => column.name === "names")) {
     db.exec("DROP TABLE notes_fts")
+    readEveryFileAtNextStart(db)
   }
 
   // The links primary key gained columns, which ALTER TABLE cannot add to a key.
   // A warm database whose links table lacks link_kind drops it, and the CREATE
-  // below rebuilds it with idx_links_target and idx_links_name; rebuildFromVault
-  // refills it at startup.
+  // below rebuilds it with idx_links_target and idx_links_name. The next start
+  // then has to read every file.
   const linkColumns = db.prepare<unknown[], { name: string }>("PRAGMA table_info(links)").all()
 
   if (linkColumns.length > 0 && !linkColumns.some((column) => column.name === "link_kind")) {
     db.exec("DROP TABLE links")
+    readEveryFileAtNextStart(db)
   }
 
   db.exec(`
@@ -960,8 +896,8 @@ export const createSearchIndex = (
     -- - link_name is links.pathToLinkName(link_text) ('Folder/Real' gives
     --   'real'), the key an added file's names are looked up by.
     -- The defaults let an earlier release's (source, target) inserts succeed
-    -- after a downgrade, each row keeping a distinct key. rebuildFromVault
-    -- clears those rows when this release starts again.
+    -- after a downgrade, each row keeping a distinct key. The re-read pass
+    -- replaces those rows once this release starts again.
     CREATE TABLE IF NOT EXISTS links (
       source    TEXT NOT NULL,
       target    TEXT NOT NULL,
@@ -1155,7 +1091,8 @@ export const createSearchIndex = (
 
   // Same idempotent migration for non_md_files.bytes: a warm database from
   // before the column existed would fail the upsert. Nullable — NULL means
-  // "not yet statted"; the startup rebuild backfills every row.
+  // "not yet statted", which no file's size matches, so the next start reads
+  // the file and fills it.
   const nonMdColumns = db
     .prepare<unknown[], { name: string }>(`PRAGMA table_info(non_md_files)`)
     .all()
@@ -1175,6 +1112,8 @@ export const createSearchIndex = (
     db.exec(`ALTER TABLE trash_entries ADD COLUMN file_identity TEXT`)
   }
 
+  createStoredFileIndexes(db, { fileToolsEnabled })
+
   // Prepared statements are compiled once here and reused across all calls.
   // Each returned statement retains its compiled SQL; preparing inside an
   // operation would compile it again on every invocation.
@@ -1182,10 +1121,10 @@ export const createSearchIndex = (
   // Each notes_fts row has its notes row's rowid, so a write finds the FTS row
   // by rowid. The file_content tables below are paired the same way.
   // - FTS5 cannot index path. Finding the row by path scans the whole table, so
-  //   a rebuild over thousands of notes or files would take time quadratic in
+  //   indexing thousands of notes or files would take time quadratic in
   //   their count.
-  // - The rowids stay paired because the rebuild empties each pair of tables
-  //   together and every other write goes through these statements.
+  // - The rowids stay paired because every write goes through these statements,
+  //   and no code empties one table of a pair.
   // - The upsert updates a row in place. INSERT OR REPLACE would give it a new
   //   rowid.
   const upsertNotesStmt = db.prepare<unknown[], { rowid: number }>(`
@@ -1226,6 +1165,9 @@ export const createSearchIndex = (
       @blockId, @heading, @folder, @depth, @parentLine, @parentBlockId)
   `)
   const deleteLinksStmt = db.prepare(`DELETE FROM links WHERE source = ?`)
+  const selectLinkSourcesStmt = db.prepare<[], { source: string }>(
+    `SELECT DISTINCT source FROM links`,
+  )
   // OR IGNORE keeps one row when a source writes the same link twice.
   const insertLinkStmt = db.prepare<{
     source: string
@@ -1261,9 +1203,6 @@ export const createSearchIndex = (
   const selectNotePathStmt = db.prepare<[string], { path: string }>(
     `SELECT path FROM notes WHERE path = ?`,
   )
-  const selectAllBodyTagsStmt = db.prepare<[], { path: string; body_tags: string }>(
-    `SELECT path, body_tags FROM notes`,
-  )
   const updateBodyTagsStmt = db.prepare(`UPDATE notes SET body_tags = ? WHERE path = ?`)
   const selectBodyTagsStmt = db.prepare<[string], { body_tags: string }>(
     `SELECT body_tags FROM notes WHERE path = ?`,
@@ -1276,7 +1215,14 @@ export const createSearchIndex = (
    *    anything resolves against it; an edit of an existing note keeps it.
    *  - A failed write that could have changed either list clears both (runListChangingWrite). */
   let cachedNotePaths: readonly string[] | undefined
+
+  /** While a start writes files, the vault's listing, which every link resolves against in place of
+   *  the rows written so far; undefined at any other time. */
+  let fixedLinkPaths:
+    { notePaths: readonly string[]; nonMarkdownPaths: readonly string[] } | undefined
+
   const getNotePaths = (): readonly string[] => {
+    if (fixedLinkPaths) return fixedLinkPaths.notePaths
     cachedNotePaths ??= selectAllNotePathsStmt.all().map((note) => note.path)
     return cachedNotePaths
   }
@@ -1287,7 +1233,7 @@ export const createSearchIndex = (
   // files, not just .md, although Obsidian leaves one that names no note
   // broken. The non_md_files table tracks non-markdown
   // file paths so unresolved link targets can be checked against it before
-  // being counted as broken. Populated during rebuildFromVault, maintained
+  // being counted as broken. Populated by updateFromVault, maintained
   // incrementally by the file watcher.
 
   const upsertNonMdFileStmt = db.prepare(
@@ -1305,11 +1251,12 @@ export const createSearchIndex = (
    *  getNotePaths' list is, by the writes that add or remove a file. */
   let cachedNonMarkdownPaths: readonly string[] | undefined
   const getNonMarkdownPaths = (): readonly string[] => {
+    if (fixedLinkPaths) return fixedLinkPaths.nonMarkdownPaths
     cachedNonMarkdownPaths ??= selectAllNonMdPathsStmt.all().map((file) => file.path)
     return cachedNonMarkdownPaths
   }
 
-  /** Clears both path lists, for a rebuild reset and for a write that failed. */
+  /** Clears both path lists, for a start and for a write that failed. */
   const clearPathListCaches = (): void => {
     cachedNotePaths = undefined
     cachedNonMarkdownPaths = undefined
@@ -1334,7 +1281,7 @@ export const createSearchIndex = (
   /** Pending embeddings retain their source write's symbol because content and mtime can repeat.
    *  - upsertNote and upsertFileContent replace the path's symbol after successful writes.
    *  - removeNote and removeFileContent remove it after successful deletes.
-   *  - rebuildFromVault clears every symbol before rebuilding and on transaction rollback. */
+   *  - updateFromVault clears every symbol, then gives each path it keeps a new one. */
   const sourceVersions = new Map<string, symbol>()
 
   /** Whether a path still holds the version a background pass scheduled it with.
@@ -1527,12 +1474,18 @@ export const createSearchIndex = (
           `DELETE FROM memory_entry_vectors WHERE entry_id IN (SELECT id FROM memory_entries WHERE file = ?)`,
         )
       : null
+  // The _rowids tables are sqlite-vec's own lists of its row numbers. Reading a vector table for them
+  // reads every vector, which takes seconds when the index file is not in the disk cache.
   const deleteOrphanNoteVectorsStmt = embedder
-    ? db.prepare("DELETE FROM note_vectors WHERE chunk_id NOT IN (SELECT id FROM note_chunks)")
+    ? db.prepare(
+        `DELETE FROM note_vectors WHERE chunk_id IN (
+           SELECT rowid FROM note_vectors_rowids EXCEPT SELECT id FROM note_chunks)`,
+      )
     : null
   const deleteOrphanFileVectorsStmt = fileContentVectorEnabled
     ? db.prepare(
-        "DELETE FROM file_content_vectors WHERE chunk_id NOT IN (SELECT id FROM file_content_chunks)",
+        `DELETE FROM file_content_vectors WHERE chunk_id IN (
+           SELECT rowid FROM file_content_vectors_rowids EXCEPT SELECT id FROM file_content_chunks)`,
       )
     : null
   const deleteOrphanMemoryVectorsStmt =
@@ -1544,9 +1497,6 @@ export const createSearchIndex = (
 
   const selectAllNoteChunkPathsStmt = embedder
     ? db.prepare<[], { note_path: string }>("SELECT DISTINCT note_path FROM note_chunks")
-    : null
-  const selectAllFileContentPathsStmt = fileContentVectorEnabled
-    ? db.prepare<[], { path: string }>("SELECT path FROM file_content")
     : null
   const selectAllFileChunkPathsStmt = fileContentVectorEnabled
     ? db.prepare<[], { file_path: string }>("SELECT DISTINCT file_path FROM file_content_chunks")
@@ -1700,35 +1650,21 @@ export const createSearchIndex = (
     reResolveLinks(selectLinksToTargetStmt.all(removedPath))
   }
 
-  /** Indexes pre-statted non-markdown files into the non_md_files table.
-   *  - The caller owns entry filtering and stat (fs work stays out of the
-   *    write transaction); this just writes the rows.
-   *  - rebuildFromVault calls it after clearing the links table, so no stored
-   *    link needs re-resolving.
-   *  - It runs inside rebuildFromVault's transaction, whose catch clears both
-   *    path lists when the transaction rolls back. */
-  const indexNonMarkdownFiles = (
-    files: ReadonlyArray<{ relativePath: string; sizeBytes: number }>,
-  ): void => {
-    for (const file of files) {
-      const basePath = links.stripExtension(file.relativePath)
-      const baseFilename = links.stripExtension(basename(file.relativePath))
-      upsertNonMdFileStmt.run(file.relativePath, basePath, baseFilename, file.sizeBytes)
-    }
-    cachedNonMarkdownPaths = undefined
+  /** Writes a non-markdown file's row in the asset table. */
+  const writeNonMdFileRow = (filePath: string, bytes: number): void => {
+    const basePath = links.stripExtension(filePath)
+    const baseFilename = links.stripExtension(basename(filePath))
+    upsertNonMdFileStmt.run(filePath, basePath, baseFilename, bytes)
   }
 
   /** Adds or updates one non-markdown file. Called by the file watcher on add
    *  and change. A path new to the index re-resolves the links that name it. */
   const upsertNonMdFile = (filePath: string, bytes: number): void => {
-    const basePath = links.stripExtension(filePath)
-    const baseFilename = links.stripExtension(basename(filePath))
-
     // The wrap is immediate because it reads whether the path is new before
     // its first write (see the busy_timeout comment where the database opens).
     const upsertNonMdFileRow = db.transaction(() => {
       const isNewFile = !selectNonMdPathStmt.get(filePath)
-      upsertNonMdFileStmt.run(filePath, basePath, baseFilename, bytes)
+      writeNonMdFileRow(filePath, bytes)
 
       if (!isNewFile) return
 
@@ -1755,7 +1691,7 @@ export const createSearchIndex = (
   // ── File content indexing ─────────────────────────────────────
 
   /** Which reader fills a non-markdown file's search row, or null when the file gets no row. The
-   *  startup rebuild and the file watcher both route each file by it, and the switch names every
+   *  startup code and the file watcher both route each file by it, and the switch names every
    *  kind, so a new kind does not compile until this decides how it is read.
    *  - A canvas is read for its links whether or not file content indexing is on.
    *  - Every other kind gets a row only while file content indexing is on.
@@ -1935,8 +1871,8 @@ export const createSearchIndex = (
 
   /** Indexes a file by its name only: an empty-content row with the file's size and modified
    *  time, and no chunks or vectors. upsertFileContent gives the row a new source version, so an
-   *  embed queued or running for earlier content writes nothing. Not for a PDF the rebuild's PDF
-   *  pass extracts, whose empty-text row keeps its chunks until the pass publishes its text. */
+   *  embed queued or running for earlier content writes nothing. Not for a PDF whose text the PDF
+   *  pass will read: its empty-text row keeps its chunks until the pass publishes the text. */
   const upsertFileNameOnly = (
     params: { filePath: string; fileStat: { mtimeMs: number; size: number } },
     logger: Logger,
@@ -2109,12 +2045,10 @@ export const createSearchIndex = (
       rawContent: string
       fileStat: { mtimeMs: number; size: number }
       bodyTags: ReadonlyArray<string> | "keep-stored"
-      skipLinks?: boolean
     },
     logger: Logger,
   ): symbol => {
     const { filePath, rawContent, fileStat, bodyTags } = params
-    const skipLinks = params.skipLinks ?? false
     const {
       data: frontmatter,
       content: noteBody,
@@ -2190,12 +2124,31 @@ export const createSearchIndex = (
     const extractedTasks = tasks.extractTasks(rawContent, statusRegistry)
     const memoryFile = memoryFileNameFromPath(filePath)
 
+    /** Replaces the note's links. While a start writes files, a failure leaves the note without links
+     *  and is logged, so its text is still searchable; at any other time it undoes the whole write,
+     *  and the note's earlier rows stay. The inner transaction is a savepoint, which drops the links
+     *  inserted before the failure. */
+    const replaceNoteLinks = (): void => {
+      deleteLinksStmt.run(note.path)
+      try {
+        db.transaction(() => {
+          insertTypedLinks({
+            source: note.path,
+            linkTexts: links.extractAll(noteBody, frontmatter),
+          })
+        })()
+      } catch (error) {
+        if (!fixedLinkPaths) throw error
+        logger.warn("indexed a note without its links, which could not be stored", {
+          path: note.path,
+          error: describeError(error),
+        })
+      }
+    }
+
     // All index writes commit or roll back together — a mid-sequence throw
-    // must not leave notes/FTS/tasks/links mutually inconsistent. The
-    // `skipLinks` return exits the transaction callback (return commits,
-    // throw rolls back), so code after the wrap runs on both paths
-    // — no link-phase work may live there. The wrap is immediate because it
-    // reads whether the note is new before its first write.
+    // must not leave notes/FTS/tasks mutually inconsistent. The wrap is
+    // immediate because it reads whether the note is new before its first write.
     const upsertNoteRows = db.transaction(() => {
       const isNewNote = !selectNotePathStmt.get(note.path)
       const upsertedNoteRow = upsertNotesStmt.get(
@@ -2267,24 +2220,20 @@ export const createSearchIndex = (
         })
       }
 
-      // Reads the note and task rows written above. Before the skipLinks return, so rebuild
-      // Pass 1 covers it.
+      // Reads the note and task rows written above
       taskTagTexts.saveNoteTexts(note.path)
 
-      // Memory files additionally maintain their entry-granular index. Placed
-      // before the skipLinks return so rebuild Pass 1 covers it.
+      // Memory files additionally maintain their entry-granular index
       if (memoryFile) {
         upsertMemoryEntries({ memoryFile, noteBody }, logger)
       }
 
-      if (skipLinks) return
-
-      deleteLinksStmt.run(note.path)
-      insertTypedLinks({ source: note.path, linkTexts: links.extractAll(noteBody, frontmatter) })
+      replaceNoteLinks()
 
       // An edit leaves the set of paths, and so every other link's answer,
-      // unchanged; a new path can claim the links that name it.
-      if (isNewNote) reResolveLinksNaming(note.path)
+      // unchanged; a new path can claim the links that name it. While a start
+      // writes files, the fixed lists hold every path already.
+      if (isNewNote && !fixedLinkPaths) reResolveLinksNaming(note.path)
     }).immediate
 
     runListChangingWrite(upsertNoteRows)
@@ -2815,14 +2764,9 @@ export const createSearchIndex = (
     })()
   }
 
-  /** Removes a note from the notes table, FTS index, links, tasks, vectors,
-   *  and — for memory files — the entry-granular index. Links that resolved
-   *  to the note re-resolve, to another file or to their text. A watcher rename
-   *  arrives as unlink+add, so a renamed memory file behaves as delete+create:
-   *  its entries re-enter as new rows and re-embed once in the background. */
-  const removeNote = (filePath: string): void => {
-    const memoryFile = memoryFileNameFromPath(filePath)
-
+  /** Removes a note's row, keyword row, links and tasks. Links that resolved to the note re-resolve,
+   *  to another file or to their text. Its vectors and memory entries stay. */
+  const removeNoteRows = (filePath: string): void => {
     // All deletes commit or roll back together — a mid-sequence throw must
     // not leave the note half-removed across notes/FTS/tasks/links.
     runListChangingWrite(
@@ -2836,109 +2780,26 @@ export const createSearchIndex = (
         deleteLinksStmt.run(filePath)
         reResolveLinksTo(filePath)
         deleteTasksStmt.run(filePath)
+      }),
+    )
+    sourceVersions.delete(filePath)
+  }
+
+  /** Removes everything stored for a note: its rows, its vectors and, for a memory file, its
+   *  entries. A watcher rename arrives as unlink+add, so a renamed memory file behaves as
+   *  delete+create: its entries re-enter as new rows and re-embed once in the background. */
+  const removeNote = (filePath: string): void => {
+    const memoryFile = memoryFileNameFromPath(filePath)
+
+    runListChangingWrite(
+      db.transaction(() => {
+        removeNoteRows(filePath)
         removeNoteChunksAndVectors(filePath)
         if (memoryFile) {
           removeMemoryEntriesForFile(memoryFile)
         }
       }),
     )
-    sourceVersions.delete(filePath)
-  }
-
-  /** Reads the vault's non-markdown files for the startup rebuild, which calls it before its write
-   *  transaction so that no file read runs inside it. A file that fails to stat is left out, and
-   *  one that fails to read gets no search row; both failures are logged. Returns:
-   *  - nonMarkdownFileStats: every file's size and modified time, for the asset table;
-   *  - fileContents: the text search keeps for each canvas, text file, SVG, HTML page and script;
-   *  - pdfsAwaitingText: each PDF the PDF pass extracts once the server listens;
-   *  - nameOnlyFiles: every file search finds by its name only. */
-  const readNonMarkdownFilesForRebuild = async (
-    params: { files: ReadonlyArray<RebuildFilePaths>; maxFileBytes: number },
-    logger: Logger,
-  ): Promise<{
-    nonMarkdownFileStats: RebuildFileStat[]
-    fileContents: RebuildFileContent[]
-    pdfsAwaitingText: RebuildFileStat[]
-    nameOnlyFiles: RebuildFileStat[]
-  }> => {
-    const { files, maxFileBytes } = params
-
-    const fileStatResults = await mapWithConcurrency({
-      items: files,
-      concurrency: INDEXING_FILE_READ_CONCURRENCY,
-      mapper: (file) => readRebuildFileStat(file, logger),
-    })
-    const nonMarkdownFileStats = fileStatResults.filter((fileStat) => fileStat !== null)
-
-    // PDFs, images and files of unmapped extensions take their size and modified time from the
-    // stat pass above; each file whose text is read below is statted as it is read.
-    const fileStatsByReader = Map.groupBy(nonMarkdownFileStats, (fileStat) => {
-      return getSearchRowReader(fileStat.relativePath)
-    })
-    const pdfStats = fileStatsByReader.get("pdf") ?? []
-    const imageAndOtherFileStats = fileStatsByReader.get("nameOnly") ?? []
-
-    // The PDF pass never extracts a PDF over the byte cap, so such a PDF is indexed by its name only.
-    const isPdfTooLargeToExtract = (pdf: RebuildFileStat): boolean => {
-      return pdf.sizeBytes > maxFileBytes
-    }
-    const pdfsTooLargeToExtract = pdfStats.filter(isPdfTooLargeToExtract)
-    const pdfsAwaitingText = pdfStats.filter((pdf) => !isPdfTooLargeToExtract(pdf))
-
-    /** The file with the reader for its text, or null for a file whose text is not read here. */
-    const toFileToRead = (file: RebuildFilePaths): RebuildFileToRead | null => {
-      const searchRowReader = getSearchRowReader(file.relativePath)
-
-      switch (searchRowReader) {
-        case "canvas":
-        case "text":
-        case "svg":
-        case "htmlOrScript":
-          return { file, searchRowReader }
-        case "pdf":
-        case "nameOnly":
-        case null:
-          return null
-      }
-    }
-
-    const filesToRead = files.map(toFileToRead).filter((fileToRead) => fileToRead !== null)
-    const fileTextResults = await mapWithConcurrency({
-      items: filesToRead,
-      concurrency: INDEXING_FILE_READ_CONCURRENCY,
-      mapper: (fileToRead) => readRebuildFileText(fileToRead, logger),
-    })
-
-    // A file whose text search keeps gets a content row, and a file read here whose text it does
-    // not keep (a page or script, or a canvas over its limit) gets a name-only row.
-    const fileContents: RebuildFileContent[] = []
-    const filesWithoutText: RebuildFileStat[] = []
-
-    for (const fileText of fileTextResults) {
-      if (!fileText) continue
-
-      const { fileStat, searchRowText } = fileText
-
-      switch (searchRowText.status) {
-        case "text":
-          fileContents.push({ ...fileStat, content: searchRowText.text })
-          break
-        case "name-only":
-          logger.debug("indexed a file by its name only", {
-            path: fileStat.relativePath,
-            reason: searchRowText.reason,
-          })
-          filesWithoutText.push(fileStat)
-          break
-      }
-    }
-
-    return {
-      nonMarkdownFileStats,
-      fileContents,
-      pdfsAwaitingText,
-      nameOnlyFiles: [...imageAndOtherFileStats, ...pdfsTooLargeToExtract, ...filesWithoutText],
-    }
   }
 
   /** Writes a file's deep parts from its text, in one transaction.
@@ -2990,34 +2851,27 @@ export const createSearchIndex = (
     appendDeepText: ({ path, text }) => appendDeepParts({ filePath: path, text }),
   })
 
-  /** Fills the deep parts of each text file larger than its search row, after the rebuild's
-   *  write, reading and writing one file at a time. The rebuild then holds only search rows, and
-   *  startup does not wait for the parts.
+  /** Fills the deep parts of each large text file a start read, after the start's write, reading and
+   *  writing one file at a time. The start then holds only search rows and does not wait for the
+   *  parts.
    *  - A file whose search row a later write replaced is skipped, because that write filled its
    *    parts itself.
    *  - Each write waits while a tool call or prompt runs, as background embedding does.
    *  - A file it cannot read or write keeps its search row only, and the failure is logged. */
   const fillDeepParts = async (
-    params: {
-      vaultPath: string
-      largeTextFiles: ReadonlyArray<RebuildFileStat>
-      searchRowVersions: ReadonlyMap<string, symbol>
-    },
+    largeTextFileVersions: ReadonlyMap<VaultFile, symbol>,
     logger: Logger,
   ): Promise<void> => {
     const passStart = performance.now()
     // Counts the files whose parts were written, for the summary line
     let filledFiles = 0
 
-    for (const file of params.largeTextFiles) {
-      const scheduledSearchRow = {
-        sourcePath: file.relativePath,
-        scheduledVersion: params.searchRowVersions.get(file.relativePath),
-      }
+    for (const [file, scheduledVersion] of largeTextFileVersions) {
+      const scheduledSearchRow = { sourcePath: file.relativePath, scheduledVersion }
 
       if (!isScheduledVersionCurrent(scheduledSearchRow)) continue
 
-      const fileText = await readDeepPartFileText({ vaultPath: params.vaultPath, file }, logger)
+      const fileText = await readDeepPartFileText(file, logger)
 
       if (fileText === null) continue
 
@@ -3038,7 +2892,7 @@ export const createSearchIndex = (
     }
 
     logger.info("deep part pass complete", {
-      scheduledFiles: params.largeTextFiles.length,
+      scheduledFiles: largeTextFileVersions.size,
       filledFiles,
       durationMs: Math.round(performance.now() - passStart),
     })
@@ -3050,14 +2904,16 @@ export const createSearchIndex = (
   const runPdfPass = async (
     params: {
       pdfExtractor: PdfExtractor
-      pdfsAwaitingText: ReadonlyArray<RebuildFileStat>
-      fileNameRowVersions: ReadonlyMap<string, symbol>
+      /** Each PDF to read, in order, with the version of its stored row. */
+      pdfVersions: ReadonlyMap<VaultFile, symbol>
+      /** The PDFs whose rows a start kept, which hold the text of an earlier read. */
+      keptPdfs: ReadonlySet<VaultFile>
     },
     logger: Logger,
   ): Promise<void> => {
     /** The extractor's outcome, or "failed" when extraction threw, which is logged. */
     const extractPdfTextForIndex = async (
-      file: RebuildFileStat,
+      file: VaultFile,
     ): Promise<PdfIndexExtraction | { status: "failed" }> => {
       try {
         return await params.pdfExtractor.extractForIndex(
@@ -3075,7 +2931,7 @@ export const createSearchIndex = (
     }
 
     /** The published row's version, or undefined when the write failed; the failure is logged. */
-    const publishPdfText = (file: RebuildFileStat, text: string): symbol | undefined => {
+    const publishPdfText = (file: VaultFile, text: string): symbol | undefined => {
       try {
         return upsertFileContent(
           {
@@ -3094,9 +2950,12 @@ export const createSearchIndex = (
       }
     }
 
-    /** Removes the kept chunks and vectors of a PDF the pass leaves name-only. A failure is
-     *  logged like a failed publish, so one PDF's failed delete never stops the pass. */
-    const removeUnpublishedPdfChunksAndVectors = (file: RebuildFileStat): void => {
+    /** Removes the chunks and vectors of a PDF the pass leaves name-only. A kept PDF still has the
+     *  text they were made from, so it keeps them. A failure is logged like a failed publish, so
+     *  one PDF's failed delete never stops the pass. */
+    const removeUnpublishedPdfChunksAndVectors = (file: VaultFile): void => {
+      if (params.keptPdfs.has(file)) return
+
       try {
         removeFileChunksAndVectors(file.relativePath)
       } catch (error) {
@@ -3112,11 +2971,8 @@ export const createSearchIndex = (
     const publishFirstReads = async (): Promise<PublishedPdf[]> => {
       const publishedPdfs: PublishedPdf[] = []
 
-      for (const file of params.pdfsAwaitingText) {
-        const scheduledFileNameRow = {
-          sourcePath: file.relativePath,
-          scheduledVersion: params.fileNameRowVersions.get(file.relativePath),
-        }
+      for (const [file, scheduledVersion] of params.pdfVersions) {
+        const scheduledFileNameRow = { sourcePath: file.relativePath, scheduledVersion }
 
         if (!isScheduledVersionCurrent(scheduledFileNameRow)) continue
 
@@ -3198,7 +3054,7 @@ export const createSearchIndex = (
     await Promise.all(laterPageReads)
 
     logger.info("PDF content pass complete", {
-      scheduledFiles: params.pdfsAwaitingText.length,
+      scheduledFiles: params.pdfVersions.size,
       // Files whose text reached the index, so the summary reports coverage
       // rather than the schedule
       publishedFiles: publishedPdfs.length,
@@ -3210,18 +3066,657 @@ export const createSearchIndex = (
     }
   }
 
-  /** Rebuilds note, task, file and graph indexes; reconciles retained memory rows and vectors.
-   * Returns the note count, the background embedding, body-tag and deep-part passes, and a
-   * deferred PDF pass.
-   * - No source write may run while it does. A source write is an upsert or remove call
-   *   that changes the tables this clears; one that lands during its reads is replaced by
-   *   the older content it read.
-   * - The file watcher is the only caller that makes source writes at runtime, and
-   *   watchVaultAndBuildIndex holds it until this returns; a new runtime caller must go
-   *   through that hold.
-   * - Each returned pass promise rejects if its pass fails. This function already logs
-   *   that failure, so a caller may leave the promises unawaited. */
-  const rebuildFromVault = async (
+  // ── Startup update ─────────────────────────────────────────────
+
+  /** Reads one file for a start or the re-read pass. `maxTextFileBytes` limits a text file only: a
+   *  start reads its search row, and the re-read pass all the text search keeps. A failed read is
+   *  logged. */
+  const readVaultFile = async (
+    params: { file: VaultFile; maxFileBytes: number; maxTextFileBytes: number },
+    logger: Logger,
+  ): Promise<FileReading> => {
+    const { file, maxFileBytes, maxTextFileBytes } = params
+
+    if (file.relativePath.endsWith(".md")) {
+      try {
+        return { status: "note", content: await readFile(file.absolutePath, "utf8") }
+      } catch (error) {
+        logger.warn("skipped unreadable note", {
+          path: file.relativePath,
+          error: describeError(error),
+        })
+        return { status: "unreadable" }
+      }
+    }
+
+    const searchRowReader = getSearchRowReader(file.relativePath)
+
+    switch (searchRowReader) {
+      case null:
+        return { status: "no-search-row" }
+      case "nameOnly":
+        return { status: "name-only" }
+      // The PDF pass never extracts a PDF over the byte cap
+      case "pdf":
+        return { status: file.sizeBytes > maxFileBytes ? "name-only" : "pdf-awaiting-text" }
+      case "canvas":
+      case "text":
+      case "svg":
+      case "htmlOrScript": {
+        // Decoding throws on text longer than V8's string limit, so it shares the read's try, and
+        // one such file is skipped rather than failing the start
+        try {
+          const searchText = await readFileSearchText({
+            absolutePath: file.absolutePath,
+            fileBytes: file.sizeBytes,
+            searchRowReader,
+            maxTextFileBytes,
+          })
+
+          if (searchText.status === "text") return { status: "text", text: searchText.text }
+          logger.debug("indexed a file by its name only", {
+            path: file.relativePath,
+            reason: searchText.reason,
+          })
+          return { status: "name-only" }
+        } catch (error) {
+          logger.warn("skipped unreadable file", {
+            path: file.relativePath,
+            error: describeError(error),
+          })
+          return { status: "unreadable" }
+        }
+      }
+    }
+  }
+
+  /** How many bytes of a file a start holds as text, for grouping the reads. */
+  const countBytesToHold = (file: VaultFile): number => {
+    if (file.relativePath.endsWith(".md")) return file.sizeBytes
+
+    switch (getSearchRowReader(file.relativePath)) {
+      case "text":
+        return Math.min(file.sizeBytes, MAX_SEARCH_ROW_TEXT_BYTES)
+      case "canvas":
+      case "svg":
+      case "htmlOrScript":
+        return file.sizeBytes
+      case "pdf":
+      case "nameOnly":
+      case null:
+        return 0
+    }
+  }
+
+  /** Removes everything stored for a path the vault no longer holds. */
+  const removeStoredPath = (path: string, logger: Logger): void => {
+    if (path.endsWith(".md")) {
+      removeNote(path)
+      return
+    }
+    removeNonMdFile(path)
+    removeFileContent({ filePath: path }, logger)
+  }
+
+  /** Removes what is stored for each given path. A path whose removal fails keeps its rows and is
+   *  logged, so it never keeps the server from starting; the next start tries again. */
+  const removeEachPath = (
+    params: { paths: readonly string[]; remove: (path: string) => void },
+    logger: Logger,
+  ): void => {
+    const removeOnePath = db.transaction(params.remove)
+
+    for (const path of params.paths) {
+      try {
+        removeOnePath(path)
+      } catch (error) {
+        logger.warn("could not remove what the index holds for a file that is gone", {
+          path,
+          error: describeError(error),
+        })
+      }
+    }
+  }
+
+  /** Removes the links, chunks, vectors and memory entries whose source is neither in the vault nor
+   *  among `removedPaths`. removeStoredPath handles those with the source's own row, and a failure
+   *  there keeps all of them, so this finds only what outlived its row, such as the chunks of a
+   *  note deleted while embeddings were off. */
+  const removeRowsWithoutSource = (
+    params: { vaultPaths: ReadonlySet<string>; removedPaths: readonly string[] },
+    logger: Logger,
+  ): void => {
+    const { vaultPaths } = params
+    const pathsWithSource = new Set([...vaultPaths, ...params.removedPaths])
+    const isGone = (path: string): boolean => !pathsWithSource.has(path)
+    const linkSources = selectLinkSourcesStmt.all().map((link) => link.source)
+    const chunkNotes = (selectAllNoteChunkPathsStmt?.all() ?? []).map((chunk) => chunk.note_path)
+    const chunkFiles = (selectAllFileChunkPathsStmt?.all() ?? []).map((chunk) => chunk.file_path)
+
+    removeEachPath(
+      { paths: linkSources.filter(isGone), remove: (path) => deleteLinksStmt.run(path) },
+      logger,
+    )
+    removeEachPath({ paths: chunkNotes.filter(isGone), remove: removeNoteChunksAndVectors }, logger)
+    removeEachPath({ paths: chunkFiles.filter(isGone), remove: removeFileChunksAndVectors }, logger)
+
+    // Built from the vault's listing, so a memory file that fails to read or index keeps its
+    // entries: they are stored apart from its note row and would have to be embedded again
+    const memoryFilesInVault = new Set([...vaultPaths].map(memoryFileNameFromPath))
+    const goneMemoryFiles = (selectDistinctMemoryFilesStmt?.all() ?? [])
+      .map((memoryFile) => memoryFile.file)
+      .filter((fileName) => !memoryFilesInVault.has(fileName))
+    removeEachPath({ paths: goneMemoryFiles, remove: removeMemoryEntriesForFile }, logger)
+  }
+
+  /** A note this process wrote to the index, for the passes that follow the write. */
+  type IndexedNote = { file: VaultFile; sourceVersion: symbol }
+
+  /** Notes for a background pass, which takes each note's text when its turn comes. `readContent`
+   *  returns null for a note to leave out. */
+  type NotesForPass<PassNote extends IndexedNote> = {
+    notes: readonly PassNote[]
+    readContent: (note: PassNote) => Promise<string | null>
+  }
+
+  /** What a start wrote before the server listens, for its background passes. */
+  type StartWrites = {
+    /** Each note's text is held until its passes end. */
+    notes: Array<IndexedNote & { content: string }>
+    failedNotePaths: Set<string>
+    /** The version of each file row that holds text. */
+    textFileVersions: Map<VaultFile, symbol>
+    /** The version of each PDF's file-name row. */
+    awaitingPdfVersions: Map<VaultFile, symbol>
+  }
+
+  /** Writes one note a start read. A failure is logged and leaves no row, so one note never keeps
+   *  the server from starting; its vectors and memory entries stay, because they are stored by
+   *  content and the next successful write reuses them. */
+  const writeStartNote = (
+    params: { file: VaultFile; content: string; writes: StartWrites },
+    logger: Logger,
+  ): void => {
+    const { file, content, writes } = params
+
+    try {
+      const sourceVersion = upsertNote(
+        {
+          filePath: file.relativePath,
+          rawContent: content,
+          fileStat: { mtimeMs: file.modifiedAtMs, size: file.sizeBytes },
+          bodyTags: "keep-stored",
+        },
+        logger,
+      )
+      writes.notes.push({ file, content, sourceVersion })
+    } catch (error) {
+      logger.warn("skipped note that failed to index during startup indexing", {
+        path: file.relativePath,
+        error: describeError(error),
+      })
+      removeNoteRows(file.relativePath)
+      writes.failedNotePaths.add(file.relativePath)
+    }
+  }
+
+  /** Writes one non-markdown file a start read. A failure is logged and leaves the file's asset
+   *  row, so links to it still resolve. */
+  const writeStartFile = (
+    params: { file: VaultFile; reading: FileReading; writes: StartWrites },
+    logger: Logger,
+  ): void => {
+    const { file, reading, writes } = params
+    const filePath = file.relativePath
+    const fileStat = { mtimeMs: file.modifiedAtMs, size: file.sizeBytes }
+    writeNonMdFileRow(filePath, file.sizeBytes)
+
+    try {
+      switch (reading.status) {
+        case "text":
+          writes.textFileVersions.set(
+            file,
+            upsertFileContent({ filePath, rawContent: reading.text, fileStat }, logger),
+          )
+          return
+        // Search finds the PDF by its name from here on. Its chunks and vectors stay until the PDF
+        // pass publishes its text, so semantic search answers from them meanwhile.
+        case "pdf-awaiting-text":
+          writes.awaitingPdfVersions.set(
+            file,
+            upsertFileContent({ filePath, rawContent: "", fileStat }, logger),
+          )
+          return
+        case "name-only":
+          upsertFileNameOnly({ filePath, fileStat }, logger)
+          return
+        case "no-search-row":
+          return
+        // The rows of the file's earlier version would answer for text it no longer has
+        case "note":
+        case "unreadable":
+          removeFileContent({ filePath }, logger)
+          return
+      }
+    } catch (error) {
+      logger.warn("skipped file that failed to index during startup indexing", {
+        path: filePath,
+        error: describeError(error),
+      })
+      removeFileContent({ filePath }, logger)
+    }
+  }
+
+  /** Reads the given files and writes their rows, one group after the other. No file is read inside
+   *  a transaction, and the paths links resolve against stay fixed throughout. */
+  const readAndWriteFiles = async (
+    params: { files: readonly VaultFile[]; maxFileBytes: number },
+    logger: Logger,
+  ): Promise<StartWrites> => {
+    const writes: StartWrites = {
+      notes: [],
+      failedNotePaths: new Set(),
+      textFileVersions: new Map(),
+      awaitingPdfVersions: new Map(),
+    }
+    const fileGroups = groupFilesBySize({
+      files: params.files,
+      bytesToRead: countBytesToHold,
+      maxGroupBytes: MAX_START_GROUP_BYTES,
+      maxGroupFiles: MAX_START_GROUP_FILES,
+    })
+
+    for (const fileGroup of fileGroups) {
+      const readings = await mapWithConcurrency({
+        items: fileGroup,
+        concurrency: INDEXING_FILE_READ_CONCURRENCY,
+        mapper: async (file) => {
+          const reading = await readVaultFile(
+            {
+              file,
+              maxFileBytes: params.maxFileBytes,
+              // The deep-part pass reads the rest once this group is written, one file at a time
+              maxTextFileBytes: MAX_SEARCH_ROW_TEXT_BYTES,
+            },
+            logger,
+          )
+          return { file, reading }
+        },
+      })
+
+      db.transaction(() => {
+        for (const { file, reading } of readings) {
+          if (!file.relativePath.endsWith(".md")) {
+            writeStartFile({ file, reading, writes }, logger)
+            continue
+          }
+          if (reading.status === "note") {
+            writeStartNote({ file, content: reading.content, writes }, logger)
+            continue
+          }
+          removeNoteRows(file.relativePath)
+          removeNoteChunksAndVectors(file.relativePath)
+          writes.failedNotePaths.add(file.relativePath)
+        }
+      })()
+    }
+    return writes
+  }
+
+  /** Embeds notes in turn, and the entries of those that are memory files. A note's failure is
+   *  logged. */
+  const embedIndexedNotes = async <PassNote extends IndexedNote>(
+    params: NotesForPass<PassNote>,
+    logger: Logger,
+  ): Promise<{ chunksEmbedded: number; entriesEmbedded: number; embedErrors: number }> => {
+    // Running totals accumulated across the sequential embedding loop
+    let chunksEmbedded = 0
+    let entriesEmbedded = 0
+    let embedErrors = 0
+
+    for (const note of params.notes) {
+      const notePath = note.file.relativePath
+      const { sourceVersion } = note
+
+      if (!isCurrentSourceVersion({ sourcePath: notePath, sourceVersion }, logger)) continue
+
+      try {
+        const rawContent = await params.readContent(note)
+
+        if (rawContent === null) continue
+
+        chunksEmbedded += await embedAndStoreChunks({ notePath, rawContent, sourceVersion }, logger)
+        const memoryFile = memoryFileNameFromPath(notePath)
+
+        // Checked again after the await above: a newer write to the note during the chunk
+        // embedding makes this entry pass obsolete.
+        if (memoryFile && isCurrentSourceVersion({ sourcePath: notePath, sourceVersion }, logger)) {
+          entriesEmbedded += await embedMemoryEntriesForFile(
+            { memoryFile, notePath, sourceVersion },
+            logger,
+          )
+        }
+      } catch (error) {
+        embedErrors++
+        logger.warn("failed to embed note", { path: notePath, error: describeError(error) })
+      }
+
+      // Yield to the event loop between notes so pending I/O callbacks (Express healthz, MCP tool
+      // handlers) can drain. The foreground wait before each model call does not replace this: a
+      // run of unchanged notes makes no model call, and a request's handler has to start before
+      // the wait can see it.
+      await setImmediateAsync()
+    }
+    return { chunksEmbedded, entriesEmbedded, embedErrors }
+  }
+
+  /** Embeds the indexed text of each given file whose kind is embedded. A file's failure is logged. */
+  const embedIndexedFiles = async (
+    fileVersions: ReadonlyMap<VaultFile, symbol>,
+    logger: Logger,
+  ): Promise<void> => {
+    const filesToEmbed = fileContentVectorEnabled
+      ? [...fileVersions].filter(([file]) =>
+          EMBEDDED_FILE_KINDS.has(getFileKind(file.relativePath)),
+        )
+      : []
+
+    if (filesToEmbed.length === 0) return
+
+    // Running totals accumulated across the sequential file embedding loop
+    let fileChunksEmbedded = 0
+    let fileEmbedErrors = 0
+
+    for (const [file, sourceVersion] of filesToEmbed) {
+      const filePath = file.relativePath
+
+      if (!isCurrentSourceVersion({ sourcePath: filePath, sourceVersion }, logger)) continue
+
+      try {
+        fileChunksEmbedded += await embedAndStoreFileChunks({ filePath, sourceVersion }, logger)
+      } catch (error) {
+        fileEmbedErrors++
+        logger.warn("failed to embed file content", { path: filePath, error: describeError(error) })
+      }
+      await setImmediateAsync()
+    }
+    logger.info("file content embedding pass complete", {
+      files: filesToEmbed.length,
+      fileChunksEmbedded,
+      ...(fileEmbedErrors > 0 ? { fileEmbedErrors } : {}),
+    })
+  }
+
+  /** Parses the body tags of notes whose rows are written and stores those that changed. It awaits
+   *  each note's parse before queuing the next, and the parser takes queued notes in order, so a
+   *  note the file watcher parses waits behind at most one note of this pass. */
+  const runBodyTagPass = async <PassNote extends IndexedNote>(
+    params: NotesForPass<PassNote> & { bodyTagParser: BodyTagParser },
+    logger: Logger,
+  ): Promise<void> => {
+    const { notes, readContent, bodyTagParser } = params
+    const passStart = performance.now()
+    // Each note's parse outcome, "superseded" when a later write replaced the version it was queued
+    // with, or "unread" when its text could not be read
+    const noteResults: Array<BodyTagParseResult["outcome"] | "superseded" | "unread"> = []
+    const updatedPaths: string[] = []
+
+    for (const note of notes) {
+      const { sourceVersion } = note
+      const notePath = note.file.relativePath
+      const scheduledNoteRow = { sourcePath: notePath, scheduledVersion: sourceVersion }
+
+      if (!isScheduledVersionCurrent(scheduledNoteRow)) {
+        noteResults.push("superseded")
+        continue
+      }
+
+      const content = await readContent(note)
+
+      if (content === null) {
+        noteResults.push("unread")
+        continue
+      }
+
+      const { body } = splitPropertiesBlock(content)
+      const parseResult = await bodyTagParser.parse({ notePath, body }, logger)
+
+      // The server's shutdown handler closes the parser, and the pass stops with it
+      if (parseResult.outcome === "closed") {
+        logger.info("body-tag pass stopped because the parser closed", {
+          notes: notes.length,
+          notesReached: noteResults.length,
+        })
+        return
+      }
+
+      // A worker that cannot start says nothing about the notes, so the pass stops, and every note
+      // it has not reached keeps the tags stored before the restart. The parser has already logged
+      // why.
+      if (parseResult.outcome === "unavailable") {
+        logger.warn("body-tag pass stopped because the body-tag worker could not start", {
+          notes: notes.length,
+          notesReached: noteResults.length,
+        })
+        return
+      }
+
+      // Checked again after the parse, with no await before the write, so a write or removal during
+      // the parse wins
+      if (!isScheduledVersionCurrent(scheduledNoteRow)) {
+        noteResults.push("superseded")
+        continue
+      }
+
+      noteResults.push(parseResult.outcome)
+      const bodyTagsJson = JSON.stringify(bodyTagsFromParseResult(parseResult))
+
+      // The note's row still holds the tags stored before this start, so only a change needs a write
+      if (bodyTagsJson !== selectBodyTagsStmt.get(notePath)?.body_tags) {
+        updateBodyTags({ notePath, bodyTagsJson })
+        updatedPaths.push(notePath)
+      }
+      await setImmediateAsync()
+    }
+
+    const countNoteResults = (result: (typeof noteResults)[number]): number => {
+      return noteResults.filter((noteResult) => noteResult === result).length
+    }
+    logger.info("body-tag pass complete", {
+      notes: notes.length,
+      parsed: countNoteResults("parsed"),
+      withoutCandidate: countNoteResults("no-candidate"),
+      overLimit: countNoteResults("over-limit"),
+      failed: countNoteResults("failed"),
+      superseded: countNoteResults("superseded"),
+      ...(noteResults.includes("unread") ? { unread: countNoteResults("unread") } : {}),
+      updated: updatedPaths.length,
+      durationMs: Math.round(performance.now() - passStart),
+    })
+  }
+
+  /** What the re-read pass did with one kept file. */
+  type RereadResult =
+    | { status: "note-written"; sourceVersion: symbol }
+    | { status: "text-written"; sourceVersion: symbol }
+    // Written, with nothing to embed
+    | { status: "written" }
+    // The file changed or went, or a later write or removal replaced its version: the watcher's
+    // event for it decides what the index holds
+    | { status: "left-to-watcher" }
+    // Already logged; the stored rows stay
+    | { status: "failed" }
+
+  /** Reads one kept file again and rewrites its rows from what the current code makes of it.
+   *  - A file whose size or modified time is no longer the compared one is left to the watcher. The
+   *    pass then never stores text newer than the row's, so a watcher read already under way
+   *    cannot put older text over it.
+   *  - `keptVersion` is the version the path had when the start kept it. No await separates its
+   *    last check from the write, so a later write or a removal always wins. */
+  const rereadKeptFile = async (
+    params: { file: VaultFile; keptVersion: symbol; maxFileBytes: number },
+    logger: Logger,
+  ): Promise<RereadResult> => {
+    const { file, keptVersion, maxFileBytes } = params
+    const filePath = file.relativePath
+    const isStillKept = (): boolean => {
+      return isScheduledVersionCurrent({ sourcePath: filePath, scheduledVersion: keptVersion })
+    }
+
+    if (!isStillKept()) return { status: "left-to-watcher" }
+
+    const currentStat = await statVaultFile(file, logger)
+    const isUnchanged =
+      currentStat?.modifiedAtMs === file.modifiedAtMs && currentStat.sizeBytes === file.sizeBytes
+
+    if (!isUnchanged) return { status: "left-to-watcher" }
+
+    const reading = await readVaultFile(
+      { file, maxFileBytes, maxTextFileBytes: MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES },
+      logger,
+    )
+    const fileStat = { mtimeMs: file.modifiedAtMs, size: file.sizeBytes }
+
+    if (!isStillKept()) return { status: "left-to-watcher" }
+
+    try {
+      switch (reading.status) {
+        // The body-tag pass follows once every row is written, because parsing takes longer than
+        // writing and would leave the other rows of later notes as an earlier release made them
+        case "note": {
+          const { content: rawContent } = reading
+          const sourceVersion = upsertNote(
+            { filePath, rawContent, fileStat, bodyTags: "keep-stored" },
+            logger,
+          )
+          return { status: "note-written", sourceVersion }
+        }
+        case "text": {
+          const { text: rawContent } = reading
+          const sourceVersion = upsertFileContent({ filePath, rawContent, fileStat }, logger)
+          return { status: "text-written", sourceVersion }
+        }
+        case "name-only":
+          upsertFileNameOnly({ filePath, fileStat }, logger)
+          return { status: "written" }
+        case "unreadable":
+          return { status: "failed" }
+        // The PDF pass reads kept PDFs, and a file with no search row has no text to read again
+        case "pdf-awaiting-text":
+        case "no-search-row":
+          return { status: "written" }
+      }
+    } catch (error) {
+      logger.warn("vault re-read pass could not index a file", {
+        path: filePath,
+        error: describeError(error),
+      })
+      return { status: "failed" }
+    }
+  }
+
+  /** Reads every kept file again after the server listens, so a change to the parsers or to a
+   *  setting they read reaches files that did not change, and a row that drifted is right again.
+   *  - It yields after each file. After REREAD_WORK_BETWEEN_WAITS_MS of its own work it waits while
+   *    a tool call or prompt runs, as the embedding passes do before each model call. Waiting before
+   *    every file would let a busy server stretch the pass to hours.
+   *  - Once every row is written, the notes' body tags are parsed and the files are embedded; a chunk
+   *    whose text did not change makes no model call. */
+  const rereadKeptFiles = async (
+    params: {
+      keptVersions: ReadonlyMap<VaultFile, symbol>
+      bodyTagParser: BodyTagParser
+      maxFileBytes: number
+    },
+    logger: Logger,
+  ): Promise<void> => {
+    const { keptVersions, bodyTagParser, maxFileBytes } = params
+    const passStart = performance.now()
+    const rereadNotes: IndexedNote[] = []
+    const rereadTextFiles = new Map<VaultFile, symbol>()
+    // Counted across the loop for the summary line
+    let leftToWatcher = 0
+    let failed = 0
+    // When the pass last let a running tool call finish; moves on with each wait
+    let workStart = performance.now()
+
+    for (const [file, keptVersion] of keptVersions) {
+      const result = await rereadKeptFile({ file, keptVersion, maxFileBytes }, logger)
+
+      switch (result.status) {
+        case "note-written":
+          rereadNotes.push({ file, sourceVersion: result.sourceVersion })
+          break
+        case "text-written":
+          rereadTextFiles.set(file, result.sourceVersion)
+          break
+        case "written":
+          break
+        case "left-to-watcher":
+          leftToWatcher++
+          break
+        case "failed":
+          failed++
+          break
+      }
+      await setImmediateAsync()
+
+      if (performance.now() - workStart < REREAD_WORK_BETWEEN_WAITS_MS) continue
+      await waitForForegroundWork()
+      workStart = performance.now()
+    }
+
+    // It reads every note's and task's row, which the pass has just brought into the disk cache
+    taskTagTexts.deleteUnusedTexts()
+    logger.info("vault re-read pass complete", {
+      files: keptVersions.size,
+      leftToWatcher,
+      failed,
+      durationMs: Math.round(performance.now() - passStart),
+    })
+
+    const readContent = async ({ file }: IndexedNote): Promise<string | null> => {
+      const reading = await readVaultFile(
+        { file, maxFileBytes, maxTextFileBytes: MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES },
+        logger,
+      )
+      return reading.status === "note" ? reading.content : null
+    }
+
+    const embedRereadFiles = async (): Promise<void> => {
+      if (!embedder) return
+      const { chunksEmbedded, embedErrors } = await embedIndexedNotes(
+        { notes: rereadNotes, readContent },
+        logger,
+      )
+      await embedIndexedFiles(rereadTextFiles, logger)
+      logger.info("embedding pass complete", {
+        notes: rereadNotes.length,
+        chunksEmbedded,
+        ...(embedErrors > 0 ? { embedErrors } : {}),
+      })
+    }
+
+    await Promise.all([
+      runBodyTagPass({ notes: rereadNotes, readContent, bodyTagParser }, logger),
+      embedRereadFiles(),
+    ])
+    void taskTagTexts.embedMissingTexts(logger)
+  }
+
+  /** Brings the index up to date with the vault, and returns once every file that is new, changed or
+   *  gone is handled.
+   *  - Rows of files with the stored size and modified time are kept. The caller starts
+   *    `rereadKeptFiles` once the server listens, which reads those files again.
+   *  - No source write may run while it does. A source write is an upsert or remove call that
+   *    changes the tables this writes; one that lands during its reads is replaced by the older
+   *    content it read.
+   *  - The file watcher is the only other caller that makes source writes at runtime, and
+   *    watchVaultAndBuildIndex holds it until this returns; a new runtime caller must go through
+   *    that hold.
+   *  - Each returned pass promise rejects if its pass fails. This function already logs that
+   *    failure, so a caller may leave the promises unawaited. */
+  const updateFromVault = async (
     params: {
       vaultPath: string
       bodyTagParser: BodyTagParser
@@ -3229,7 +3724,7 @@ export const createSearchIndex = (
       maxFileBytes: number
     },
     logger: Logger,
-  ): Promise<RebuildResult> => {
+  ): Promise<UpdateResult> => {
     const { vaultPath, bodyTagParser, pdfExtractor, maxFileBytes } = params
 
     // Embedding work that outlived its source can leave vectors whose chunk or
@@ -3239,555 +3734,113 @@ export const createSearchIndex = (
     const orphanFileVectorsRemoved = deleteOrphanFileVectorsStmt?.run().changes ?? 0
     const orphanMemoryVectorsRemoved = deleteOrphanMemoryVectorsStmt?.run().changes ?? 0
 
-    // Each note keeps the body tags stored before this rebuild until the
-    // background pass parses it again, so a tag search right after a restart
-    // still finds them
-    const storedBodyTags = new Map(
-      selectAllBodyTagsStmt
-        .all()
-        .map((note) => [
-          note.path,
-          readStoredBodyTags({ bodyTagsJson: note.body_tags, path: note.path }, logger),
-        ]),
-    )
+    // A failed listing throws here, before anything stored changes
+    const vaultFiles = await listVaultFiles(vaultPath, logger)
+    const vaultPaths = new Set(vaultFiles.map((file) => file.relativePath))
+    const { keptFiles, filesToRead, addedPaths, removedPaths } = compareVaultWithIndex({
+      vaultFiles,
+      stored: readStoredFiles(db, { fileToolsEnabled }),
+      hasSearchRow: (path) => fileToolsEnabled && getSearchRowReader(path) !== null,
+      needsReading: (path) => {
+        // - Memory entries are stored under the file's bare name, so after MEMORY_DIR changes, the
+        //   entries of a file with the same name in the old folder would pass for this file's.
+        // - With file tools off, no row holds a canvas's time, and its links are still indexed.
+        return memoryFileNameFromPath(path) !== null || (!fileToolsEnabled && isCanvasPath(path))
+      },
+    })
 
     sourceVersions.clear()
     clearPathListCaches()
 
-    // If directory listing fails after this reset, source tables stay empty until the next rebuild.
-    db.exec("DELETE FROM notes_fts")
-    db.exec("DELETE FROM notes")
-    db.exec("DELETE FROM links")
-    db.exec("DELETE FROM non_md_files")
-    db.exec("DELETE FROM tasks")
-    if (fileToolsEnabled) {
-      db.exec("DELETE FROM file_content_fts")
-      db.exec("DELETE FROM file_content_deep_fts")
-      db.exec("DELETE FROM file_content")
-    }
-    // Chunk and vector tables are NOT wiped.
-    // - Embedding skips a chunk whose content hash is unchanged, so only new or
-    //   changed notes and files re-embed.
-    // - Pass 3, the background embedding pass after the two indexing passes below,
-    //   removes deleted notes' chunks and vectors before it embeds notes, and
-    //   deleted files' before it embeds files.
-
-    const allEntries = await readDescendantEntriesOrNull(vaultPath)
-
-    // Startup stops here instead of serving an empty index
-    if (!allEntries) throw new Error(`vault folder not found: ${vaultPath}`)
-
-    const normalizedVault = resolve(vaultPath)
-
-    // Symlinks may point outside the vault (e.g. ARCHITECTURE.md →
-    // ~/Code/repo/ARCHITECTURE.md) — Obsidian supports this natively, so we
-    // follow suit. Only broken symlinks and non-file targets are excluded.
-    const entries = await filterValidSymlinks({
-      entries: allEntries,
-      normalizedRoot: normalizedVault,
-      logger,
-    })
-
-    // Filter directory entries to visible files of one kind (.md notes or
-    // non-md files) — shared by the notes pass and the non-md stat pass.
-    // Named stages keep each pass O(n) (a spread-accumulating reduce would
-    // re-copy the array per entry) and let the chain read top-to-bottom.
-    const visibleFilesOfKind = (fileKind: "note" | "file"): RebuildFilePaths[] => {
-      const matchesKind = (directoryEntry: Dirent): boolean => {
-        if (!directoryEntry.isFile() && !directoryEntry.isSymbolicLink()) return false
-        const isNoteFile = directoryEntry.name.endsWith(".md")
-        return fileKind === "note" ? isNoteFile : !isNoteFile
-      }
-      const toFilePaths = (directoryEntry: Dirent): RebuildFilePaths => {
-        const absolutePath = join(directoryEntry.parentPath, directoryEntry.name)
-        return {
-          relativePath: relative(normalizedVault, absolutePath),
-          absolutePath,
-        }
-      }
-      const isVisiblePath = (file: { relativePath: string }): boolean =>
-        !hasHiddenPathSegment(file.relativePath)
-
-      return entries.filter(matchesKind).map(toFilePaths).filter(isVisiblePath)
+    // Every kept path gets a version, so the re-read pass can tell a path removed meanwhile from
+    // one nothing has written
+    const keptVersions = new Map<VaultFile, symbol>()
+    for (const file of keptFiles) {
+      const keptVersion = Symbol()
+      sourceVersions.set(file.relativePath, keptVersion)
+      keptVersions.set(file, keptVersion)
     }
 
-    const markdownFiles = visibleFilesOfKind("note")
-
-    const { nonMarkdownFileStats, fileContents, pdfsAwaitingText, nameOnlyFiles } =
-      await readNonMarkdownFilesForRebuild(
-        { files: visibleFilesOfKind("file"), maxFileBytes },
-        logger,
-      )
-    // The rebuild read only the search row of each text file; the deep-part pass reads the rest
-    const largeTextFiles = fileContents.filter((file) => {
-      const isTextFile = getSearchRowReader(file.relativePath) === "text"
-
-      return isTextFile && file.sizeBytes > MAX_SEARCH_ROW_TEXT_BYTES
-    })
-
-    const noteContentResults = await mapWithConcurrency({
-      items: markdownFiles,
-      concurrency: INDEXING_FILE_READ_CONCURRENCY,
-      mapper: (file) => readRebuildNote(file, logger),
-    })
-    const noteContents = noteContentResults.filter((note) => note !== null)
-
-    // The source version of each PDF's file-name row: the symbol upsertFileContent returned for
-    // it, which a later write or removal of the path replaces in sourceVersions. The PDF pass
-    // checks it before it writes, so a watcher change to the PDF wins over the pass.
-    const pdfFileNameRowVersions = new Map<string, symbol>()
-
-    // Notes whose Pass 1 index write throws are skipped with a warning instead
-    // of aborting the rebuild — one note must never prevent the server from
-    // starting. An unreadable properties block is not such a failure,
-    // because parseNoteSkippingUnreadableBlock reads the body without it.
-    const skippedNotePaths = new Set<string>()
-
-    // The note versions this rebuild wrote, for the background embedding and
-    // body-tag passes; each pass skips a note a later write replaced
-    const indexedNoteSources: Array<{
-      relativePath: string
-      content: string
-      sourceVersion: symbol
-    }> = []
-
-    // The non-PDF file versions this rebuild wrote, for the embedding and deep-part passes
-    const searchRowVersions = new Map<string, symbol>()
-
-    /** Writes one file's row and returns its source version, or undefined when the write failed.
-     *  The failure is logged, so one malformed file never stops the rebuild. */
-    const upsertRebuildFileContent = (
-      file: RebuildFileStat,
-      content: string,
-    ): symbol | undefined => {
+    /** The files' writes, with links resolved against the vault's listing instead of the rows
+     *  written so far, so each link resolves once whatever order the files are written in. */
+    const writeFilesWithFixedPaths = async (): Promise<StartWrites> => {
       try {
-        return upsertFileContent(
-          {
-            filePath: file.relativePath,
-            rawContent: content,
-            fileStat: { mtimeMs: file.modifiedAtMs, size: file.sizeBytes },
-          },
-          logger,
-        )
+        fixedLinkPaths = {
+          notePaths: [...vaultPaths].filter((path) => path.endsWith(".md")),
+          nonMarkdownPaths: [...vaultPaths].filter((path) => !path.endsWith(".md")),
+        }
+        db.transaction(() => {
+          removeEachPath(
+            { paths: removedPaths, remove: (path) => removeStoredPath(path, logger) },
+            logger,
+          )
+          removeRowsWithoutSource({ vaultPaths, removedPaths }, logger)
+          for (const path of addedPaths) reResolveLinksNaming(path)
+        })()
+        return await readAndWriteFiles({ files: filesToRead, maxFileBytes }, logger)
       } catch (error) {
-        logger.warn("skipped malformed file during rebuild", {
-          path: file.relativePath,
-          error: describeError(error),
-        })
-        return undefined
+        // An embed must not run against rows a rollback removed
+        sourceVersions.clear()
+        throw error
+      } finally {
+        fixedLinkPaths = undefined
+        clearPathListCaches()
       }
     }
+    const writes = await writeFilesWithFixedPaths()
 
-    // If this transaction rolls back, the catch clears the source versions its upserts
-    // recorded, so no embed runs against rows the rollback removed.
-    try {
-      db.transaction(() => {
-        // Index non-markdown files so extensionless wikilinks to .canvas, .base,
-        // etc. are recognized as file references rather than broken note links.
-        indexNonMarkdownFiles(nonMarkdownFileStats)
-        logger.debug("indexed non-md files", { count: nonMarkdownFileStats.length })
+    // A note that could not be indexed was in the listing the links resolved against, so its links
+    // resolve again, now against the paths the index holds
+    db.transaction(() => {
+      for (const path of writes.failedNotePaths) reResolveLinksTo(path)
+    })()
 
-        // Pass 1 indexes note content before links can resolve against the complete path list.
-        // Queue every successful upsert for embedding, even if its later link pass fails.
-        for (const note of noteContents) {
-          try {
-            const sourceVersion = upsertNote(
-              {
-                filePath: note.relativePath,
-                rawContent: note.content,
-                fileStat: { mtimeMs: note.modifiedAtMs, size: note.sizeBytes },
-                bodyTags: storedBodyTags.get(note.relativePath) ?? [],
-                skipLinks: true,
-              },
-              logger,
-            )
-
-            indexedNoteSources.push({
-              relativePath: note.relativePath,
-              content: note.content,
-              sourceVersion,
-            })
-          } catch (error) {
-            skippedNotePaths.add(note.relativePath)
-            logger.warn("skipped note that failed to index during rebuild", {
-              path: note.relativePath,
-              error: describeError(error),
-            })
-          }
-        }
-
-        // Entry-index reconciliation for memory files deleted while the server
-        // was down: memory_entries is not wiped above (like the vector tables,
-        // its rows survive on content-hash identity), so files that vanished
-        // from disk leave orphaned entries the per-file upsert never touches.
-        if (selectDistinctMemoryFilesStmt) {
-          // Built from the disk listing (markdownFiles) on purpose: a note
-          // that failed to read or index still exists on disk, and treating
-          // it as deleted here would permanently remove its memory_entries
-          // rows (the table survives rebuilds on content-hash identity).
-          const memoryFilesOnDisk = new Set(
-            markdownFiles
-              .map((file) => memoryFileNameFromPath(file.relativePath))
-              .filter((fileName) => fileName !== null),
-          )
-          const deletedMemoryFiles = selectDistinctMemoryFilesStmt
-            .all()
-            .map((memoryFile) => memoryFile.file)
-            .filter((fileName) => !memoryFilesOnDisk.has(fileName))
-          for (const deletedFile of deletedMemoryFiles) {
-            removeMemoryEntriesForFile(deletedFile)
-          }
-          if (deletedMemoryFiles.length > 0) {
-            logger.info("cleaned up entries for deleted memory files", {
-              count: deletedMemoryFiles.length,
-            })
-          }
-        }
-
-        // Pass 2: re-extract links now that all paths are in the notes table,
-        // resolving targets that the per-note upsertNote pass may have missed
-        // (e.g. Note A links to Note B, but Note B was indexed after Note A).
-        // Each link resolves as in upsertNote's link step.
-
-        // No source write may run during a rebuild, so this second clear
-        // normally finds nothing. It stays so that a link written during the
-        // file reads above, against that rule, cannot outlive the rebuild.
-        db.exec("DELETE FROM links")
-        for (const note of noteContents) {
-          if (skippedNotePaths.has(note.relativePath)) continue
-          try {
-            // Each note gets its own savepoint, so a note whose links fail
-            // partway keeps none of the links it inserted. Its Pass 1 rows
-            // stay committed, so it is still counted as indexed.
-            db.transaction(() => {
-              // Re-parsing is pure, so this reads what Pass 1 read; Pass 1 already
-              // warned about an unreadable block for this note
-              const parsed = parseNoteSkippingUnreadableBlock(note.content)
-              insertTypedLinks({
-                source: note.relativePath,
-                linkTexts: links.extractAll(parsed.content, parsed.data),
-              })
-            })()
-          } catch (error) {
-            logger.warn("skipped the links of a note whose link pass failed during rebuild", {
-              path: note.relativePath,
-              error: describeError(error),
-            })
-          }
-        }
-
-        // Canvas content is indexed with its links, and text, SVG, HTML and script content for
-        // search only. upsertFileContent deletes old canvas links before inserting, so canvas
-        // links append cleanly after the note link pass.
-        for (const file of fileContents) {
-          const sourceVersion = upsertRebuildFileContent(file, file.content)
-
-          if (sourceVersion) searchRowVersions.set(file.relativePath, sourceVersion)
-        }
-
-        // Each PDF awaiting text gets a file-name row now, which is a file_content row with
-        // empty text.
-        // - Search finds the PDF by name from this write on, and keyword search finds its text
-        //   again once the PDF pass publishes it.
-        // - Its chunks and vectors are kept, so semantic search answers from them meanwhile, and
-        //   the pass re-embeds only chunks whose text changed.
-        // - Embedding its empty text would replace those chunks, so the PDF pass embeds the PDF
-        //   once it publishes the text.
-        for (const pdf of pdfsAwaitingText) {
-          const sourceVersion = upsertRebuildFileContent(pdf, "")
-
-          if (sourceVersion) pdfFileNameRowVersions.set(pdf.relativePath, sourceVersion)
-        }
-
-        // A file indexed by its name only also loses any chunks an earlier rebuild
-        // embedded, such as a page that was UTF-8 text then, and is never embedded
-        for (const nameOnlyFile of nameOnlyFiles) {
-          try {
-            upsertFileNameOnly(
-              {
-                filePath: nameOnlyFile.relativePath,
-                fileStat: { mtimeMs: nameOnlyFile.modifiedAtMs, size: nameOnlyFile.sizeBytes },
-              },
-              logger,
-            )
-          } catch (error) {
-            logger.warn("skipped file that failed to index by name during rebuild", {
-              path: nameOnlyFile.relativePath,
-              error: describeError(error),
-            })
-          }
-        }
-      })()
-    } catch (error) {
-      sourceVersions.clear()
-      clearPathListCaches()
-      throw error
-    }
-
-    // Runs after the write transaction, unlike the cleanups at the start, because it compares with
-    // the tasks and notes rows written there
-    taskTagTexts.deleteUnusedTexts()
-
-    /** The rebuild count excludes notes whose Pass 1 index write failed; embedding uses the same set. */
-    const indexedNotes = noteContents.filter((note) => !skippedNotePaths.has(note.relativePath))
-    const totalBytes = indexedNotes.reduce((sum, note) => sum + note.sizeBytes, 0)
-    logger.info("rebuilt index", {
-      count: indexedNotes.length,
-      totalBytes,
+    logger.info("updated index", {
+      notesRead: writes.notes.length,
+      filesRead: filesToRead.length,
+      filesKept: keptFiles.length,
+      pathsRemoved: removedPaths.length,
       orphanNoteVectorsRemoved,
       orphanFileVectorsRemoved,
       orphanMemoryVectorsRemoved,
-      ...(skippedNotePaths.size > 0 ? { skipped: skippedNotePaths.size } : {}),
+      ...(writes.failedNotePaths.size > 0 ? { skipped: writes.failedNotePaths.size } : {}),
     })
 
-    // Files of an embedded kind whose text this rebuild indexed. Each file's
-    // text loads from file_content only when the embedding pass reaches it,
-    // so the pass holds one file's text at a time.
-    const filesForEmbedding = fileContentVectorEnabled
-      ? [...searchRowVersions]
-          .map(([path, sourceVersion]) => ({ path, sourceVersion }))
-          .filter((file) => EMBEDDED_FILE_KINDS.has(getFileKind(file.path)))
-      : []
-    // Every note read from disk, including notes that failed to index, unlike indexedNotes
-    const readableNotePaths = new Set(noteContents.map((note) => note.relativePath))
+    // The background passes below go over the files read above and start at once; the kept files
+    // have their own pass, which the caller starts.
 
-    // Pass 3 runs in the background, so startup does not wait for it. Until a
-    // note's vectors exist, search finds that note by keyword only.
-    const embeddingPromise =
-      embedder && selectAllNoteChunkPathsStmt
-        ? (async () => {
-            /** Keep chunks only for notes read into this rebuild's snapshot.
-             *  Notes missing from disk or that failed to read lose their vectors;
-             *  notes that failed to index keep them. */
-            const indexedChunkPaths = selectAllNoteChunkPathsStmt
-              .all()
-              .map((chunkPath) => chunkPath.note_path)
+    const notesReadAtStart = {
+      notes: writes.notes,
+      readContent: async (note: StartWrites["notes"][number]) => note.content,
+    }
+    const embeddingPromise = embedder
+      ? (async () => {
+          const { chunksEmbedded, entriesEmbedded, embedErrors } = await embedIndexedNotes(
+            notesReadAtStart,
+            logger,
+          )
+          await embedIndexedFiles(writes.textFileVersions, logger)
 
-            const deletedPaths = indexedChunkPaths.filter((path) => !readableNotePaths.has(path))
-
-            if (deletedPaths.length > 0) {
-              for (const path of deletedPaths) {
-                removeNoteChunksAndVectors(path)
-              }
-              logger.info("cleaned up vectors for deleted notes", {
-                count: deletedPaths.length,
-              })
-            }
-
-            // Running totals accumulated across the sequential embedding loop
-            let chunksEmbedded = 0
-            let entriesEmbedded = 0
-            let embedErrors = 0
-            for (const note of indexedNoteSources) {
-              const noteVersionIsCurrent = isCurrentSourceVersion(
-                { sourcePath: note.relativePath, sourceVersion: note.sourceVersion },
-                logger,
-              )
-
-              if (!noteVersionIsCurrent) continue
-
-              try {
-                chunksEmbedded += await embedAndStoreChunks(
-                  {
-                    notePath: note.relativePath,
-                    rawContent: note.content,
-                    sourceVersion: note.sourceVersion,
-                  },
-                  logger,
-                )
-                const memoryFile = memoryFileNameFromPath(note.relativePath)
-
-                // Checked again after the await above: a newer write to the
-                // note during the chunk embedding makes this entry pass obsolete.
-                if (
-                  memoryFile &&
-                  isCurrentSourceVersion(
-                    { sourcePath: note.relativePath, sourceVersion: note.sourceVersion },
-                    logger,
-                  )
-                ) {
-                  entriesEmbedded += await embedMemoryEntriesForFile(
-                    { memoryFile, notePath: note.relativePath, sourceVersion: note.sourceVersion },
-                    logger,
-                  )
-                }
-              } catch (err) {
-                embedErrors++
-                logger.warn("failed to embed note", {
-                  path: note.relativePath,
-                  error: describeError(err),
-                })
-              }
-
-              // Yield to the event loop between notes so pending I/O callbacks
-              // (Express healthz, MCP tool handlers) can drain. The foreground
-              // wait before each model call does not replace this: a run of
-              // unchanged notes makes no model call, and a request's handler has
-              // to start before the wait can see it.
-              await setImmediateAsync()
-            }
-            // ── File content embedding ──────────────────────────────
-            // Clean up vectors for files that no longer exist — runs
-            // unconditionally so deletions while the server was down are caught
-            // even when filesForEmbedding is empty (mirroring the note-side cleanup).
-            const canCleanUpFileVectors =
-              fileContentVectorEnabled &&
-              selectAllFileContentPathsStmt &&
-              selectAllFileChunkPathsStmt
-
-            if (canCleanUpFileVectors) {
-              // Query the live table instead of the pre-loop snapshot — files
-              // the watcher indexed during the note embedding loop are in the
-              // table but absent from the snapshot.
-              const fileContentPaths = selectAllFileContentPathsStmt.all().map((file) => file.path)
-              const currentFilePaths = new Set(fileContentPaths)
-              const indexedFileChunkPaths = selectAllFileChunkPathsStmt
-                .all()
-                .map((chunkPath) => chunkPath.file_path)
-
-              // A file counts as gone when it has no file_content row, so a PDF keeps
-              // its chunks through its file-name row until the PDF pass embeds it.
-              const deletedFilePaths = indexedFileChunkPaths.filter(
-                (path) => !currentFilePaths.has(path),
-              )
-
-              if (deletedFilePaths.length > 0) {
-                for (const path of deletedFilePaths) {
-                  removeFileChunksAndVectors(path)
-                }
-                logger.info("cleaned up vectors for deleted files", {
-                  count: deletedFilePaths.length,
-                })
-              }
-            }
-
-            if (filesForEmbedding.length > 0) {
-              // Running totals accumulated across the sequential file embedding loop
-              let fileChunksEmbedded = 0
-              let fileEmbedErrors = 0
-              for (const file of filesForEmbedding) {
-                const fileVersionIsCurrent = isCurrentSourceVersion(
-                  { sourcePath: file.path, sourceVersion: file.sourceVersion },
-                  logger,
-                )
-
-                if (!fileVersionIsCurrent) continue
-
-                try {
-                  fileChunksEmbedded += await embedAndStoreFileChunks(
-                    { filePath: file.path, sourceVersion: file.sourceVersion },
-                    logger,
-                  )
-                } catch (err) {
-                  fileEmbedErrors++
-                  logger.warn("failed to embed file content", {
-                    path: file.path,
-                    error: describeError(err),
-                  })
-                }
-
-                await setImmediateAsync()
-              }
-              logger.info("file content embedding pass complete", {
-                files: filesForEmbedding.length,
-                fileChunksEmbedded,
-                ...(fileEmbedErrors > 0 ? { fileEmbedErrors } : {}),
-              })
-            }
-
-            logger.info("embedding pass complete", {
-              notes: indexedNoteSources.length,
-              chunksEmbedded,
-              ...(entriesEmbedded > 0 ? { entriesEmbedded } : {}),
-              ...(embedErrors > 0 ? { embedErrors } : {}),
-            })
-          })()
-        : Promise.resolve()
+          // With kept files, rereadKeptFiles logs this line once they are embedded too
+          const passName =
+            keptFiles.length === 0
+              ? "embedding pass complete"
+              : "embedded the files read at startup"
+          logger.info(passName, {
+            notes: writes.notes.length,
+            chunksEmbedded,
+            ...(entriesEmbedded > 0 ? { entriesEmbedded } : {}),
+            ...(embedErrors > 0 ? { embedErrors } : {}),
+          })
+        })()
+      : Promise.resolve()
 
     // Log but don't crash on unhandled embedding errors
     embeddingPromise.catch((err) => {
       logger.error("embedding pass failed", { error: describeError(err) })
     })
 
-    // The body-tag pass also runs in the background, so startup never waits on
-    // the parser. It awaits each note's parse before queuing the next, and the
-    // parser takes queued notes in order, so a note the file watcher parses
-    // waits behind at most one note of this pass.
-    const bodyTagPromise = (async () => {
-      const passStart = performance.now()
-      // Each note's parse outcome, or "superseded" when a later write replaced
-      // the version this rebuild wrote
-      const noteResults: Array<BodyTagParseResult["outcome"] | "superseded"> = []
-      const updatedPaths: string[] = []
-
-      for (const note of indexedNoteSources) {
-        const scheduledNoteRow = {
-          sourcePath: note.relativePath,
-          scheduledVersion: note.sourceVersion,
-        }
-
-        if (!isScheduledVersionCurrent(scheduledNoteRow)) {
-          noteResults.push("superseded")
-          continue
-        }
-
-        const { body } = splitPropertiesBlock(note.content)
-        const parseResult = await bodyTagParser.parse({ notePath: note.relativePath, body }, logger)
-
-        // The server's shutdown handler closes the parser, and the pass stops with it
-        if (parseResult.outcome === "closed") {
-          logger.info("body-tag pass stopped because the parser closed", {
-            notes: indexedNoteSources.length,
-            notesReached: noteResults.length,
-          })
-          return
-        }
-
-        // A worker that cannot start says nothing about the notes, so the pass
-        // stops, and every note it has not reached keeps the tags stored before
-        // the restart. The parser has already logged why.
-        if (parseResult.outcome === "unavailable") {
-          logger.warn("body-tag pass stopped because the body-tag worker could not start", {
-            notes: indexedNoteSources.length,
-            notesReached: noteResults.length,
-          })
-          return
-        }
-
-        // Checked again after the parse, with no await before the write, so a
-        // write or removal during the parse wins
-        if (!isScheduledVersionCurrent(scheduledNoteRow)) {
-          noteResults.push("superseded")
-          continue
-        }
-
-        noteResults.push(parseResult.outcome)
-        const bodyTagsJson = JSON.stringify(bodyTagsFromParseResult(parseResult))
-        const storedBodyTagsJson = JSON.stringify(storedBodyTags.get(note.relativePath) ?? [])
-
-        // Pass 1 wrote the stored tags into this note's row, so only a change
-        // needs a write
-        if (bodyTagsJson !== storedBodyTagsJson) {
-          updateBodyTags({ notePath: note.relativePath, bodyTagsJson })
-          updatedPaths.push(note.relativePath)
-        }
-        await setImmediateAsync()
-      }
-
-      const countNoteResults = (result: (typeof noteResults)[number]): number => {
-        return noteResults.filter((noteResult) => noteResult === result).length
-      }
-      logger.info("body-tag pass complete", {
-        notes: indexedNoteSources.length,
-        parsed: countNoteResults("parsed"),
-        withoutCandidate: countNoteResults("no-candidate"),
-        overLimit: countNoteResults("over-limit"),
-        failed: countNoteResults("failed"),
-        superseded: countNoteResults("superseded"),
-        updated: updatedPaths.length,
-        durationMs: Math.round(performance.now() - passStart),
-      })
-    })()
+    const bodyTagPromise = runBodyTagPass({ ...notesReadAtStart, bodyTagParser }, logger)
 
     bodyTagPromise.catch((error) => {
       logger.error("body-tag pass failed", { error: describeError(error) })
@@ -3799,8 +3852,16 @@ export const createSearchIndex = (
       return taskTagTexts.embedMissingTexts(logger)
     })
 
+    const keptPdfVersions = [...keptVersions].filter(([file]) => {
+      return getSearchRowReader(file.relativePath) === "pdf" && file.sizeBytes <= maxFileBytes
+    })
     const pdfPass = runPdfPass(
-      { pdfExtractor, pdfsAwaitingText, fileNameRowVersions: pdfFileNameRowVersions },
+      {
+        pdfExtractor,
+        // New and changed PDFs first, since search finds those by name only until they are read
+        pdfVersions: new Map([...writes.awaitingPdfVersions, ...keptPdfVersions]),
+        keptPdfs: new Set(keptPdfVersions.map(([file]) => file)),
+      },
       logger,
     )
     // Logged here like the sibling passes, so a caller may leave the pass unawaited.
@@ -3808,17 +3869,29 @@ export const createSearchIndex = (
       logger.error("PDF content pass failed", { error: describeError(error) })
     })
 
-    const deepPartPass = fillDeepParts({ vaultPath, largeTextFiles, searchRowVersions }, logger)
+    const largeTextFileVersions = [...writes.textFileVersions].filter(([file]) => {
+      const isTextFile = getSearchRowReader(file.relativePath) === "text"
+      return isTextFile && file.sizeBytes > MAX_SEARCH_ROW_TEXT_BYTES
+    })
+    const deepPartPass = fillDeepParts(new Map(largeTextFileVersions), logger)
     // fillDeepParts handles each file's failures, so only a fault in the pass itself lands here
     deepPartPass.catch((error: unknown) => {
       logger.error("deep part pass failed", { error: describeError(error) })
     })
+
     return {
-      count: indexedNotes.length,
+      count: writes.notes.length,
       embedding: embeddingPromise,
       bodyTags: bodyTagPromise,
       pdfPass,
       deepPartPass,
+      rereadKeptFiles: async () => {
+        try {
+          await rereadKeptFiles({ keptVersions, bodyTagParser, maxFileBytes }, logger)
+        } catch (error) {
+          logger.error("vault re-read pass failed", { error: describeError(error) })
+        }
+      },
     }
   }
 
@@ -3920,7 +3993,7 @@ export const createSearchIndex = (
     upsertNote,
     embedNote,
     removeNote,
-    rebuildFromVault,
+    updateFromVault,
     upsertNonMdFile,
     removeNonMdFile,
     upsertFileContent,

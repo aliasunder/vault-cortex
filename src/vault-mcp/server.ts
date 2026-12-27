@@ -288,10 +288,9 @@ export const startServer = async (): Promise<void> => {
   )
 
   try {
-    // Startup takes only the note count and leaves the rebuild's embedding, body-tag and PDF
-    // passes running, so the server takes requests while they run; each pass logs its own
-    // failure.
-    const { count } = await watchVaultAndBuildIndex(
+    // Startup leaves the embedding, body-tag and PDF passes running, so the server takes requests
+    // while they run; each pass logs its own failure.
+    const { count, rereadKeptFiles } = await watchVaultAndBuildIndex(
       {
         vaultPath,
         search,
@@ -302,7 +301,7 @@ export const startServer = async (): Promise<void> => {
       },
       logger,
     )
-    logger.info("initial index built", { notesIndexedByRebuild: count })
+    logger.info("initial index built", { notesReadAtStartup: count })
 
     const oauthProvider = createOAuthProvider({
       authToken,
@@ -424,9 +423,12 @@ export const startServer = async (): Promise<void> => {
         return
       }
       logger.info("server started", { host, port })
-      // PDF text extraction for the rebuild and for held and live watcher changes waits for
+      // PDF text extraction for startup and for held and live watcher changes waits for
       // this call, so it never delays listening.
       pdfExtractor.startIndexing()
+      // Reads the files that did not change since the last start, so what this release makes of
+      // them replaces what an earlier one stored. It never rejects.
+      void rereadKeptFiles()
     })
     listeningServer.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS
 

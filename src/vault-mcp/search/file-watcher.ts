@@ -10,7 +10,7 @@ import type { Stats } from "node:fs"
 import { join, relative, resolve as resolvePath, sep } from "node:path"
 import {
   INDEXING_FILE_READ_CONCURRENCY,
-  type RebuildResult,
+  type UpdateResult,
   type SearchIndex,
 } from "./search-index.js"
 import {
@@ -76,7 +76,7 @@ type FileWatcherOptions = Readonly<{
    *  past the awaitWriteFinish window lets in-flight writes settle before the
    *  rescan reads them. */
   newDirectoryRescanDelay?: number
-  /** ms startup waits after the rebuild for the changes chokidar reported
+  /** ms startup waits after updateFromVault for the changes chokidar reported
    *  meanwhile to be indexed, before returning anyway (default 10000); the
    *  rest are applied in the background. */
   heldChangesDeadline?: number
@@ -85,7 +85,7 @@ type FileWatcherOptions = Readonly<{
 type WatchVaultParams = Readonly<{
   vaultPath: string
   search: SearchIndex
-  /** Finds each note's body tags off the main thread, for the rebuild and for
+  /** Finds each note's body tags off the main thread, for the startup passes and for
    *  every changed note. */
   bodyTagParser: BodyTagParser
   pdfExtractor: PdfExtractor
@@ -183,7 +183,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
   /**
    * Each path's event token, which guards the path's read; source versions
    * guard the embedding that runs after it. The index mints a source version
-   * for every writer, the rebuild included, so it cannot check this token.
+   * for every writer, the startup code included, so it cannot check this token.
    * - indexChangedFile stores a fresh token before it reads the file, and drops
    *   what it read if a newer event or a removal replaced the token meanwhile.
    * - applyHeldChanges reserves one for each held path as the watcher goes
@@ -447,11 +447,10 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
     try {
       const readNoteSource = async (): Promise<{ content: string; fileStat: Stats } | null> => {
         try {
-          const [content, fileStat] = await Promise.all([
-            readFile(filePath, "utf8"),
-            stat(filePath),
-          ])
-          return { content, fileStat }
+          // The stat comes first, so a write during the read leaves a stored time that the next
+          // start sees as different from the file's
+          const fileStat = await stat(filePath)
+          return { content: await readFile(filePath, "utf8"), fileStat }
         } catch (error) {
           if (!isErrnoException(error, "ENOENT")) throw error
 
@@ -1022,7 +1021,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
   }
 
   /**
-   * Reads held paths again within the concurrency limits the rebuild also uses.
+   * Reads held paths again within the concurrency limits updateFromVault also uses.
    * Other files keep the file-read bound. Held PDFs are queued all at once,
    * since the extractor serves them one at a time anyway, and are not awaited:
    * their extraction waits for `pdfExtractor.startIndexing()`, which the server
@@ -1127,7 +1126,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
     heldPdfsIndexed: Promise<void>
   } => {
     // Unreachable today, because applyHeldChanges runs once per startup and the
-    // watcher closes only when the rebuild fails, before that call.
+    // watcher closes only when updateFromVault fails, before that call.
     if (watcherState.mode !== "holding") {
       return { heldPathCount: 0, applied: Promise.resolve(), heldPdfsIndexed: Promise.resolve() }
     }
@@ -1201,10 +1200,10 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
 
 /**
  * Starts the watcher, builds the search index from disk, then applies the
- * changes the watcher saw meanwhile. The watcher is ready before the rebuild
- * reads anything and holds every change until the rebuild returns, so a change
- * landing mid-rebuild is applied after it instead of being missed or replaced
- * by the rebuild's older read. Resolves with the rebuild's result (the note
+ * changes the watcher saw meanwhile. The watcher is ready before updateFromVault
+ * reads anything and holds every change until it returns, so a change landing
+ * in between is applied after it instead of being missed or replaced by its
+ * older read. Resolves with its result (the note
  * count and its background passes) once the non-PDF held changes commit their
  * index writes, or at heldChangesDeadline if they take longer. PDF text is
  * extracted once the caller releases the extractor after listening.
@@ -1212,16 +1211,16 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
 export const watchVaultAndBuildIndex = async (
   params: WatchVaultParams,
   logger: Logger,
-): Promise<RebuildResult> => {
+): Promise<UpdateResult> => {
   const { vaultPath, search, bodyTagParser, pdfExtractor, maxFileBytes, watcherOptions } = params
   const holdingWatcher = startHoldingWatcher(params, logger)
   await holdingWatcher.ready
 
-  // A failed rebuild closes the watcher rather than leave it holding every
-  // later change; the caller sees the rebuild's error.
-  const rebuildIndexOrCloseWatcher = async (): Promise<RebuildResult> => {
+  // A failed update closes the watcher rather than leave it holding every
+  // later change; the caller sees the update's error.
+  const updateIndexOrCloseWatcher = async (): Promise<UpdateResult> => {
     try {
-      return await search.rebuildFromVault(
+      return await search.updateFromVault(
         { vaultPath, bodyTagParser, pdfExtractor, maxFileBytes },
         logger,
       )
@@ -1230,7 +1229,7 @@ export const watchVaultAndBuildIndex = async (
       throw error
     }
   }
-  const rebuildResult = await rebuildIndexOrCloseWatcher()
+  const updateResult = await updateIndexOrCloseWatcher()
 
   // `applied` never rejects, so past the deadline it can finish unawaited.
   const { heldPathCount, applied, heldPdfsIndexed } = holdingWatcher.applyHeldChanges()
@@ -1250,15 +1249,15 @@ export const watchVaultAndBuildIndex = async (
     })
   }
 
-  // Startup's PDF work is the rebuild's PDFs and the first reads of the held ones; a held PDF's
-  // later pages and later live watcher events finish on their own. It rejects only when a rebuild
+  // Startup's PDF work is updateFromVault's PDFs and the first reads of the held ones; a held PDF's
+  // later pages and later live watcher events finish on their own. It rejects only when one of the first
   // PDF's embedding failed, since the held PDFs log their own failures.
-  const startupPdfWork = Promise.all([rebuildResult.pdfPass, heldPdfsIndexed]).then(() => undefined)
+  const startupPdfWork = Promise.all([updateResult.pdfPass, heldPdfsIndexed]).then(() => undefined)
 
-  // Logged here so a caller may leave the pass unawaited; the rebuild's own pass logs its
+  // Logged here so a caller may leave the pass unawaited; updateFromVault's own pass logs its
   // failure too, under its own message.
   startupPdfWork.catch((error: unknown) => {
     logger.error("startup PDF work failed", { error: describeError(error) })
   })
-  return { ...rebuildResult, pdfPass: startupPdfWork }
+  return { ...updateResult, pdfPass: startupPdfWork }
 }

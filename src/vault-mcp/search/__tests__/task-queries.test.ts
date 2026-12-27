@@ -306,7 +306,7 @@ describe("task indexing lifecycle", () => {
     expect(result.tasks.map((entry) => entry.path)).toEqual(["kept.md"])
   })
 
-  it("indexes tasks from disk during rebuildFromVault and wipes stale rows", async () => {
+  it("indexes tasks from disk during updateFromVault and wipes stale rows", async () => {
     const index = createTestIndex()
     const vaultDir = await mkdtemp(join(tmpdir(), "task-rebuild-test-"))
     onTestFinished(() => rm(vaultDir, { recursive: true, force: true }))
@@ -326,7 +326,7 @@ describe("task indexing lifecycle", () => {
     )
     expect(index.listTasks({}, logger).tasks.map((entry) => entry.path)).toEqual(["ghost.md"])
 
-    const { embedding } = await index.rebuildFromVault(
+    const { embedding } = await index.updateFromVault(
       {
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,

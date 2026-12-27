@@ -82,8 +82,7 @@ planned for the 1.x releases:
 - Graph queries over the vault's wikilink graph (multi-hop paths,
   neighborhoods)
 - MCP resources as a third primitive alongside tools and prompts
-- Large-vault performance: result pagination, incremental startup
-  indexing
+- Large-vault performance: result pagination
 
 ## Not planned
 

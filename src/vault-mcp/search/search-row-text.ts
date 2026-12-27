@@ -1,6 +1,6 @@
 /** The text a non-markdown file contributes to search: which reader fills its search row, how
  *  much of the file the row keeps, and the parts of the rest that the deep table stores. The
- *  startup rebuild and the file watcher both read through it. */
+ *  startup code and the file watcher both read through it. */
 
 import { readFile } from "node:fs/promises"
 import { linearizeCanvas } from "../obsidian-markdown/canvas.js"
@@ -45,8 +45,8 @@ export const isCanvasTooLargeToIndex = (fileBytes: number): boolean => {
 
 /** How much of an SVG file's source search reads, the same 4 MiB keyword search reaches in a
  *  text file:
- *  - the SVG's text is extracted as the file is read, so the rebuild, which holds every file's
- *    read text until its write (readNonMarkdownFilesForRebuild in search-index.ts), holds an
+ *  - the SVG's text is extracted as the file is read, so a start, which holds a group of files'
+ *    read text until its write (readAndWriteFiles in search-index.ts), holds an
  *    SVG's text and never its source;
  *  - one extraction blocks the main thread for at most a few hundred milliseconds;
  *  - text after the first 4 MiB of source is not searched. */
@@ -115,13 +115,13 @@ const readHtmlOrScriptText = async (params: {
   return { status: "text", text: decodedSource.text }
 }
 
-/** Reads a file's text for search. The startup rebuild and the file watcher both read through
+/** Reads a file's text for search. The startup code and the file watcher both read through
  *  it. A failed read throws, and so does decoding text longer than V8's string limit. */
 export const readFileSearchText = async (params: {
   absolutePath: string
   fileBytes: number
   searchRowReader: SearchRowTextReader
-  /** How much of a text file to read, the "text" reader only: the rebuild reads only the
+  /** How much of a text file to read, the "text" reader only: a start reads only the
    *  search row, and fills the deep parts file by file after its write; the watcher reads the
    *  keyword limit. */
   maxTextFileBytes: number

@@ -31,6 +31,7 @@ import type { CallToolResult, Client } from "@modelcontextprotocol/client"
 import {
   startServer,
   startServerExpectingFailure,
+  stopChild,
   createTestClient,
   toolNames,
   promptNames,
@@ -2360,6 +2361,53 @@ describe("SIGTERM during a request", () => {
 })
 
 // ── Searches in the search worker ──────────────────────────────
+
+describe("a restart on the same index", () => {
+  it("keeps the stored rows, then reads the unchanged notes again once it listens", async () => {
+    const firstServer = await startServer(await freePort())
+    onTestFinished(firstServer.cleanup)
+    await stopChild(firstServer.child)
+    const indexDbPath = join(firstServer.dataDir, "search.db")
+    // A row that no longer matches its unchanged note, as after an upgrade that reads notes in
+    // another way
+    const database = new Database(indexDbPath)
+    database
+      .prepare("UPDATE notes SET title = ? WHERE path = ?")
+      .run("Old reading", "Orphan Note.md")
+    database.close()
+
+    const secondServer = await startServer(await freePort(), {
+      VAULT_PATH: firstServer.vaultPath,
+      INDEX_DB_PATH: indexDbPath,
+    })
+    onTestFinished(secondServer.cleanup)
+    const client = await createTestClient(secondServer.port)
+    onTestFinished(() => client.close())
+
+    const readLogLine = (message: string): Record<string, unknown> | undefined => {
+      const completeLines = secondServer.stdout().split("\n").slice(0, -1)
+      return completeLines
+        .map((line) => z.record(z.string(), z.unknown()).parse(JSON.parse(line)))
+        .find((line) => line.message === message)
+    }
+    await vi.waitFor(() => {
+      expect(readLogLine("vault re-read pass complete")).toBeDefined()
+    }, SPAWNED_SERVER_WAIT)
+    const update = readLogLine("updated index")
+    // Only the memory folder's notes are read before the server listens
+    expect(update?.filesRead).toBe(update?.notesRead)
+    expect(update?.filesKept).toBeGreaterThan(0)
+    const result = await callTool({
+      client,
+      name: "vault_recent_notes",
+      args: { limit: 100 },
+    })
+    const titles = z
+      .array(z.object({ path: z.string(), title: z.string() }))
+      .parse(JSON.parse(textContent(result)))
+    expect(titles.find((note) => note.path === "Orphan Note.md")?.title).toBe("Orphan Note")
+  }, 30_000)
+})
 
 describe("a slow search", () => {
   /** A server over a vault that holds SLOW_NOTE, whose search worker has already started, so a slow

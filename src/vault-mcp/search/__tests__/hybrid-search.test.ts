@@ -3556,7 +3556,7 @@ describe("hybridSearch — vectors of a path the index has no row for", () => {
     }
     const index = createSearchIndex(databasePath, embedder, undefined, { fileToolsEnabled: true })
     const rebuild = () => {
-      return index.rebuildFromVault(
+      return index.updateFromVault(
         {
           vaultPath,
           bodyTagParser: inProcessBodyTagParser,
@@ -3569,26 +3569,18 @@ describe("hybridSearch — vectors of a path the index has no row for", () => {
     return { vaultPath, databasePath, embedder, index, rebuild }
   }
 
-  it("leaves out a deleted file whose vectors the embedding pass has not removed yet", async () => {
-    const { vaultPath, embedder, index, rebuild } = await createVaultIndex()
+  it("leaves out a file that has vectors but no search row", async () => {
+    const { vaultPath, databasePath, index, rebuild } = await createVaultIndex()
     await mkdir(join(vaultPath, "docs"))
     await writeFile(join(vaultPath, "docs/gone.txt"), "Planning text.")
     await writeFile(join(vaultPath, "docs/kept.txt"), "Planning text.")
-    await writeFile(join(vaultPath, "note.md"), "First version.")
     const firstRebuild = await rebuild()
     await firstRebuild.embedding
-    await rm(join(vaultPath, "docs/gone.txt"))
-    await writeFile(join(vaultPath, "note.md"), "Second version.")
-
-    // The pass removes deleted files' vectors after it embeds the notes, so holding the changed
-    // note's vector keeps gone.txt's
-    const heldVector = Promise.withResolvers<Float32Array>()
-    embedder.embedPassage.mockReturnValueOnce(heldVector.promise)
-    const secondRebuild = await rebuild()
-    onTestFinished(async () => {
-      heldVector.resolve(new Float32Array(384).fill(0.1))
-      await secondRebuild.embedding
+    const database = new Database(databasePath)
+    onTestFinished(() => {
+      database.close()
     })
+    database.prepare("DELETE FROM file_content WHERE path = ?").run("docs/gone.txt")
 
     const { results } = await index.hybridSearch(
       { query: "zzqq", filters: { folder: "docs" } },
@@ -3618,6 +3610,7 @@ describe("hybridSearch — vectors of a path the index has no row for", () => {
         SELECT RAISE(ABORT, 'controlled note write failure');
       END;
     `)
+    await writeFile(join(vaultPath, "failed.md"), "Planning note, edited.")
     const secondRebuild = await rebuild()
     await secondRebuild.embedding
 

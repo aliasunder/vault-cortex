@@ -86,12 +86,13 @@ const startWatcherWithoutRebuild = async (
   watcherOptions?: WatcherOptions,
   bodyTagParser: BodyTagParser = inProcessBodyTagParser,
 ): Promise<void> => {
-  vi.spyOn(target.search, "rebuildFromVault").mockResolvedValue({
+  vi.spyOn(target.search, "updateFromVault").mockResolvedValue({
     count: 0,
     embedding: Promise.resolve(),
     bodyTags: Promise.resolve(),
     pdfPass: Promise.resolve(),
     deepPartPass: Promise.resolve(),
+    rereadKeptFiles: () => Promise.resolve(),
   })
   const startup = await watchVaultAndBuildIndex(
     { ...target, ...(watcherOptions ? { watcherOptions } : {}), bodyTagParser },
@@ -2978,7 +2979,7 @@ describe("watchVaultAndBuildIndex — changes during startup", HELD_BATCH_TIMEOU
     const rebuildGate = Promise.withResolvers<undefined>()
 
     if (setup?.rebuild !== "real") {
-      vi.spyOn(search, "rebuildFromVault").mockImplementation(async () => {
+      vi.spyOn(search, "updateFromVault").mockImplementation(async () => {
         await rebuildGate.promise
         return {
           count: 0,
@@ -2986,6 +2987,7 @@ describe("watchVaultAndBuildIndex — changes during startup", HELD_BATCH_TIMEOU
           bodyTags: Promise.resolve(),
           pdfPass: Promise.resolve(),
           deepPartPass: Promise.resolve(),
+          rereadKeptFiles: () => Promise.resolve(),
         }
       })
     }
@@ -3420,6 +3422,7 @@ describe("watchVaultAndBuildIndex — changes during startup", HELD_BATCH_TIMEOU
       bodyTags: expect.any(Promise),
       pdfPass: expect.any(Promise),
       deepPartPass: expect.any(Promise),
+      rereadKeptFiles: expect.any(Function),
     })
 
     expect(errorSpy).toHaveBeenCalledExactlyOnceWith("failed to process file change", {
@@ -3479,6 +3482,7 @@ describe("watchVaultAndBuildIndex — changes during startup", HELD_BATCH_TIMEOU
       bodyTags: expect.any(Promise),
       pdfPass: expect.any(Promise),
       deepPartPass: expect.any(Promise),
+      rereadKeptFiles: expect.any(Function),
     })
     expect(errorSpy).toHaveBeenCalledExactlyOnceWith(
       "failed to apply the changes held during startup",
@@ -4600,7 +4604,7 @@ describe("file watcher — new-directory rescan", () => {
       await writeFile(missedPath, "missed during startup\n", "utf8")
       await backdateMtime(missedPath)
       const rebuildGate = Promise.withResolvers<undefined>()
-      vi.spyOn(index, "rebuildFromVault").mockImplementation(async () => {
+      vi.spyOn(index, "updateFromVault").mockImplementation(async () => {
         await rebuildGate.promise
         return {
           count: 0,
@@ -4608,6 +4612,7 @@ describe("file watcher — new-directory rescan", () => {
           bodyTags: Promise.resolve(),
           pdfPass: Promise.resolve(),
           deepPartPass: Promise.resolve(),
+          rereadKeptFiles: () => Promise.resolve(),
         }
       })
       // Resolves when the rescan reaches the missed file, whether it holds the
@@ -4642,7 +4647,7 @@ describe("file watcher — new-directory rescan", () => {
         logger,
       )
       await vi.waitFor(() => {
-        expect(index.rebuildFromVault).toHaveBeenCalledTimes(1)
+        expect(index.updateFromVault).toHaveBeenCalledTimes(1)
       })
 
       fireAddDir(newDirectory)

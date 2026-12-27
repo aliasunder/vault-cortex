@@ -83,7 +83,7 @@ src/
       tools/ # One <domain>-tools module per data-layer domain (vault-crud, search, task, memory, daily-note, asset), plus tool-helpers (registration plumbing and per-call result text) and tool-description-text (text two or more tool groups share)
       prompts/ # One <name>-prompt module per prompt (vault-orientation, memory-review, daily-review), plus prompt-helpers
       utils/ # Supporting files for the modules above: describe-mcp-request (a request's log fields, for both handlers), tool-availability, coded-error-remedy, write-result-text
-    search/ # SQLite FTS5, hybrid search, file watching, embedding: search-index, search-row-text (a file's search row and deep parts), pdf-later-pages, search-queries, task-queries, tag-queries, task-tag-texts (the stored text of tasks and tags, and their ranking), fts-query, hybrid-search, search-retrieval (a hybrid search's database reads) + search-statements, search-retrieval-host + search-retrieval-worker, memory-recall, search-helpers, rrf, embedder, reranker, model-loader, search-models, chunker, file-watcher, body-tag-parser + body-tag-worker
+    search/ # SQLite FTS5, hybrid search, file watching, embedding: search-index, vault-comparison (which files a start reads before the server listens), search-row-text (a file's search row and deep parts), pdf-later-pages, search-queries, task-queries, tag-queries, task-tag-texts (the stored text of tasks and tags, and their ranking), fts-query, hybrid-search, search-retrieval (a hybrid search's database reads) + search-statements, search-retrieval-host + search-retrieval-worker, memory-recall, search-helpers, rrf, embedder, reranker, model-loader, search-models, chunker, file-watcher, body-tag-parser + body-tag-worker
     oauth/ # OAuth 2.1: oauth-provider, the route modules and the endpoint handlers; apps/ holds who is asking, sign-ins/ a sign-in from request to tokens, db/ the SQL stores, pages/ the pages a person sees, middleware/ the error handler, utils/ the guarded download, the public-address check and the errors
     setup/ # Setup mode (browser sign-in to Obsidian Sync while the :remote image has no working token): setup-server (entry), setup-routes, sync-token-store; clients/obsidian-api, pages/setup-page, utils/vault-key
     uploads/ # Upload links: upload-links, upload-routes
@@ -412,10 +412,10 @@ search.hybridSearch({ query, filters }, reqLogger) // search: the SearchIndex on
 | `debug` | Verbose tracing (file watcher, dev only)      | No            |
 
 **info vs debug boundary:** `info` is for **per-request summaries** —
-one log per tool call or lifecycle event (startup, shutdown, rebuild).
+one log per tool call or lifecycle event (startup, shutdown, startup indexing).
 `debug` is for **per-file background events** — fired by the file
 watcher or during bulk indexing, with no user-initiated action. If the
-log would produce N lines during a vault rebuild (one per note), it's
+log would produce N lines while a start indexes the vault (one per note), it's
 `debug`; if it produces one summary line, it's `info`.
 
 **Log content and security:**
@@ -742,6 +742,11 @@ The rest are the author's responsibility at write time.
   "Module layering" above; genericize to decouple
   (`assertPathHasExtension(path, ".md")`) rather than moving domain
   policy into `src/utils/`.
+- The index survives upgrades, so new code reads rows an earlier release wrote
+  until the re-read pass has gone over the vault. In `src/vault-mcp/search/`,
+  a change that drops a table filled from the vault, or changes what a stored
+  column holds, calls `readEveryFileAtNextStart` (`vault-comparison.ts`), and a
+  new column's default means "not known yet". A parser change needs nothing.
 - Prepared statements at factory scope, compiled once; filter inside the
   query before any `LIMIT`/`k` window.
 - SQL with branching logic (CASE, EXISTS subqueries) gets a comment

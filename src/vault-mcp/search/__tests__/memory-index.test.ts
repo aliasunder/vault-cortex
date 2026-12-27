@@ -663,7 +663,7 @@ title: Agents
 - **2026-07-09**: Answer every question explicitly.
 `
 
-  /** A vault on disk with two memory files, indexed via rebuildFromVault. */
+  /** A vault on disk with two memory files, indexed via updateFromVault. */
   const createRebuiltVault = async () => {
     const dir = await mkdtemp(join(tmpdir(), "memory-rebuild-"))
     onTestFinished(() => rm(dir, { recursive: true, force: true }))
@@ -685,7 +685,7 @@ title: Agents
 
   it("indexes and embeds entries from every memory file during rebuild", async () => {
     const { dir, index, inspect } = await createRebuiltVault()
-    const { embedding } = await index.rebuildFromVault(
+    const { embedding } = await index.updateFromVault(
       {
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
@@ -707,7 +707,7 @@ title: Agents
 
   it("removes entries for a memory file deleted while the server was down", async () => {
     const { dir, memoryDirPath, index, inspect } = await createRebuiltVault()
-    const firstBuild = await index.rebuildFromVault(
+    const firstBuild = await index.updateFromVault(
       {
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
@@ -722,7 +722,7 @@ title: Agents
     expect(selectEntryRows(inspect).some((row) => row.file === "Agents")).toBe(true)
 
     await unlink(join(memoryDirPath, "Agents.md"))
-    const secondBuild = await index.rebuildFromVault(
+    const secondBuild = await index.updateFromVault(
       {
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
@@ -744,7 +744,7 @@ title: Agents
   it("removes entries an earlier index held for a memory file whose name ends in .md twice", async () => {
     const { dir, memoryDirPath, index, inspect } = await createRebuiltVault()
     await writeFile(join(memoryDirPath, "Opinions.md.md"), OPINIONS_V1)
-    const firstBuild = await index.rebuildFromVault(
+    const firstBuild = await index.updateFromVault(
       {
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
@@ -774,7 +774,7 @@ title: Agents
       "Opinions.md",
     ])
 
-    const secondBuild = await index.rebuildFromVault(
+    const secondBuild = await index.updateFromVault(
       {
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
@@ -795,7 +795,7 @@ title: Agents
 
   it("re-indexes a memory note's entries from its body when its block is not valid YAML", async () => {
     const { dir, memoryDirPath, index, inspect } = await createRebuiltVault()
-    const firstBuild = await index.rebuildFromVault(
+    const firstBuild = await index.updateFromVault(
       {
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
@@ -813,7 +813,7 @@ title: Agents
       join(memoryDirPath, "Opinions.md"),
       "---\ntitle: [unclosed\n---\n# Opinions\n\n## Code patterns (newest first)\n\n- **2026-08-01**: Named over positional.\n",
     )
-    const secondBuild = await index.rebuildFromVault(
+    const secondBuild = await index.updateFromVault(
       {
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
@@ -861,7 +861,7 @@ title: Agents
 
   it("embeds zero entries on a second rebuild with unchanged files", async () => {
     const { dir, index, embedder } = await createRebuiltVault()
-    const firstBuild = await index.rebuildFromVault(
+    const firstBuild = await index.updateFromVault(
       {
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
@@ -873,7 +873,7 @@ title: Agents
     await firstBuild.embedding
     embedder.embedPassages.mockClear()
 
-    const secondBuild = await index.rebuildFromVault(
+    const secondBuild = await index.updateFromVault(
       {
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,

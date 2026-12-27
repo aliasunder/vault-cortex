@@ -92,15 +92,15 @@ const startRebuild = (
   params: { vaultPath: string; bodyTagParser?: BodyTagParser },
 ) => {
   const { vaultPath, bodyTagParser = inProcessBodyTagParser } = params
-  return index.rebuildFromVault(
+  return index.updateFromVault(
     { vaultPath, bodyTagParser, pdfExtractor: unusedPdfExtractor, maxFileBytes: 1_000_000 },
     logger,
   )
 }
 
 const rebuild = async (index: SearchIndex, vaultPath: string): Promise<void> => {
-  const { embedding, bodyTags } = await startRebuild(index, { vaultPath })
-  await Promise.all([embedding, bodyTags])
+  const { embedding, bodyTags, rereadKeptFiles } = await startRebuild(index, { vaultPath })
+  await Promise.all([embedding, bodyTags, rereadKeptFiles()])
 }
 
 describe("saved texts", () => {
@@ -310,8 +310,9 @@ describe("background embedding", () => {
       expect(embedder.embedPassage).toHaveBeenCalledWith("Old wording")
     })
 
-    // The rebuild deletes the old text, and the new one never takes its id
-    const { embedding, bodyTags } = await startRebuild(index, { vaultPath })
+    // The pass after the start deletes the old text, and the new one never takes its id
+    const { embedding, bodyTags, rereadKeptFiles } = await startRebuild(index, { vaultPath })
+    void rereadKeptFiles()
     storeNote(index, { notePath: "b.md", rawContent: "- [ ] New wording\n" })
     const newTextUnembedded = [{ id: 2, text: "New wording", embedded: 0 }]
     expect(openStoredTexts(dbPath).texts()).toEqual(newTextUnembedded)

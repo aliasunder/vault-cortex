@@ -423,7 +423,7 @@ const fuseLegResults = (
     if (noteVectorHit) {
       const noteRow = context.statements.selectNoteMetadata.get(path)
 
-      // A hit can have vectors and no metadata: a note the last rebuild failed to index, or a
+      // A hit can have vectors and no metadata: a note the last start failed to index, or a
       // deleted file until the embedding pass removes its vectors. It is dropped.
       if (!noteRow) return null
       return noteRowToSearchResult({
