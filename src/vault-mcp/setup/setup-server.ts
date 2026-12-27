@@ -84,7 +84,7 @@ const startSetupServer = (): void => {
   })
 
   // Healthy on purpose: the platform's health check must pass for the
-  // setup page to be reachable at all. `mode` tells the completion page's
+  // setup page to be reachable at all. `mode` tells the last page's
   // poll — and any curious client — that this is not the full server yet.
   app.get("/healthz", (_req: Request, res: Response) => {
     res.json({ ok: true, mode: "setup" })

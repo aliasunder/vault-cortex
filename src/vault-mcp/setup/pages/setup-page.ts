@@ -47,7 +47,7 @@ export type SetupView =
       hostingPlatform?: HostingPlatform | undefined
     }
   | {
-      kind: "complete"
+      kind: "restarting"
       accountEmail: string
       /** The server's own address; undefined when PUBLIC_URL is not set. */
       publicUrl: URL | undefined
@@ -190,6 +190,7 @@ const underivableKeyCopy = ({
     return `<p>Obsidian's vault listing did not include what this server needs to check the password for <code>${escapeHtml(vaultName)}</code>, so syncing it would fail on the next start.</p>
   <p>Try again in a few minutes. If it keeps happening, report it with the vault's Obsidian Sync settings.</p>`
   }
+
   // A newer server helps only with a version above the newest the Sync client
   // supports. An older unsupported version, such as 1, needs no newer client,
   // so the person reports it.
@@ -308,19 +309,19 @@ const SERVER_STATE_SCRIPT = `
   setTimeout(checkServer, CHECK_INTERVAL_MS);
 `
 
-const renderComplete = ({
+const renderRestarting = ({
   accountEmail,
   publicUrl,
   hostingPlatform,
-}: Extract<SetupView, { kind: "complete" }>): string => {
+}: Extract<SetupView, { kind: "restarting" }>): string => {
   const signedInAs = `Signed in as <strong>${escapeHtml(accountEmail)}</strong>.`
-  const addressHtml = (path: string): string | undefined => {
+  const renderServerAddress = (path: string): string | undefined => {
     if (!publicUrl) return undefined
     return `<code class="address">${escapeHtml(new URL(path, publicUrl).href)}</code>`
   }
   const appAddressHtml =
-    addressHtml("/mcp") ?? "This server's address, with <code>/mcp</code> at the end."
-  const setupAddressHtml = addressHtml("/setup") ?? "The address of this page."
+    renderServerAddress("/mcp") ?? "This server's address, with <code>/mcp</code> at the end."
+  const setupAddressHtml = renderServerAddress("/setup") ?? "The address of this page."
   return shell({
     title: "Starting your server",
     bodyHtml: `<div aria-live="polite">
@@ -348,7 +349,7 @@ const renderComplete = ({
 }
 
 /** Browser code that writes the address for apps, from the address the visitor used. */
-const OWN_ADDRESS_SCRIPT = `
+const APP_ADDRESS_SCRIPT = `
   document.getElementById('app-address').textContent = location.origin + '/mcp';
 `
 
@@ -361,7 +362,7 @@ const renderConfigured = (): string => {
     bodyHtml: `<h1>Already set up</h1>
   <p>This server is set up and running.</p>
   ${renderConnectSteps(`<code class="address" id="app-address">this page's address, with /mcp in place of /setup</code>`)}`,
-    scripts: [OWN_ADDRESS_SCRIPT],
+    scripts: [APP_ADDRESS_SCRIPT],
   })
 }
 
@@ -373,8 +374,8 @@ export const renderSetupPage = (view: SetupView): string => {
       return renderMfa(view)
     case "blocked":
       return renderBlocked(view)
-    case "complete":
-      return renderComplete(view)
+    case "restarting":
+      return renderRestarting(view)
     case "rate-limited":
       return renderRateLimited()
     case "configured":

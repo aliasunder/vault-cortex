@@ -12,8 +12,8 @@ const SIGN_IN = {
 
 const ACCOUNT_EMAIL = "user@example.com"
 
-const COMPLETE = {
-  kind: "complete" as const,
+const RESTARTING = {
+  kind: "restarting" as const,
   accountEmail: ACCOUNT_EMAIL,
   publicUrl: new URL("https://vault.example.com"),
 }
@@ -305,7 +305,7 @@ const readParts = (html: string) => {
 
 describe("the last page", () => {
   it("opens on the part that waits for the server, under that part's title", () => {
-    const html = renderSetupPage(COMPLETE)
+    const html = renderSetupPage(RESTARTING)
 
     const visibleParts = readParts(html).filter((part) => !part.hidden)
 
@@ -329,7 +329,7 @@ describe("the last page", () => {
   })
 
   it("holds the parts for a server that is ready and for one that could not log in", () => {
-    const hiddenParts = readParts(renderSetupPage(COMPLETE)).filter((part) => part.hidden)
+    const hiddenParts = readParts(renderSetupPage(RESTARTING)).filter((part) => part.hidden)
 
     expect(hiddenParts).toEqual([
       {
@@ -362,7 +362,7 @@ describe("the last page", () => {
       advice: "Open the service's Deployments → View logs on Railway.",
     },
   ] as const)("says where the log is on $hostingPlatform", ({ hostingPlatform, advice }) => {
-    const [startingPart] = readParts(renderSetupPage({ ...COMPLETE, hostingPlatform }))
+    const [startingPart] = readParts(renderSetupPage({ ...RESTARTING, hostingPlatform }))
 
     expect(startingPart?.text.at(-1)).toBe(
       `Still waiting after 15 minutes? The server's log says why. ${advice}`,
@@ -371,7 +371,7 @@ describe("the last page", () => {
 
   it("describes both addresses in words when PUBLIC_URL is not set", () => {
     const [startingPart, readyPart] = readParts(
-      renderSetupPage({ ...COMPLETE, publicUrl: undefined }),
+      renderSetupPage({ ...RESTARTING, publicUrl: undefined }),
     )
 
     expect([startingPart?.text[4], readyPart?.text[3]]).toEqual([
@@ -402,7 +402,7 @@ describe("the last page while the server restarts", () => {
   /** Loads the page, answers one check after the other, and returns what is on screen
    *  after each, with the number of checks made in all. */
   const watchPage = async (answers: ReadonlyArray<keyof typeof ANSWERS>) => {
-    const html = renderSetupPage(COMPLETE)
+    const html = renderSetupPage(RESTARTING)
     const parts = readParts(html)
     const pageDocument = {
       title: readTitle(html),
@@ -575,7 +575,7 @@ describe("a reload", () => {
       }),
     },
     { label: "the page after too many tries", html: renderSetupPage({ kind: "rate-limited" }) },
-    { label: "the last page", html: renderSetupPage(COMPLETE) },
+    { label: "the last page", html: renderSetupPage(RESTARTING) },
   ])("of $label opens /setup anew instead of sending the form again", ({ html }) => {
     // A browser forgets the form of an entry that is replaced, address unchanged.
     expect(readReplacedEntries(html)).toEqual([[null, "", "/setup"]])

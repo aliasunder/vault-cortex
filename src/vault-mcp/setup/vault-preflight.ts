@@ -52,13 +52,13 @@ const checkDerivableVaultKey = async (
     token,
     password,
     key,
-    encryptedVaultName,
+    vaultName,
   }: {
     apiBaseUrl: string
     token: string
     password: string
     key: DerivableVaultKey
-    encryptedVaultName: string
+    vaultName: string
   },
   logger: Logger,
 ): Promise<PreflightProblem | undefined> => {
@@ -75,7 +75,7 @@ const checkDerivableVaultKey = async (
     if (error instanceof ObsidianApiError) {
       return {
         kind: "vault-access-rejected",
-        vaultName: encryptedVaultName,
+        vaultName,
         apiMessage: error.message,
       }
     }
@@ -96,13 +96,13 @@ const checkVaultKey = async (
     token,
     password,
     key,
-    encryptedVaultName,
+    vaultName,
   }: {
     apiBaseUrl: string
     token: string
     password: string
     key: VaultKeyStatus
-    encryptedVaultName: string
+    vaultName: string
   },
   logger: Logger,
 ): Promise<PreflightProblem | undefined> => {
@@ -110,20 +110,17 @@ const checkVaultKey = async (
     case "unsupported-version":
       return {
         kind: "vault-key-underivable",
-        vaultName: encryptedVaultName,
+        vaultName,
         encryptionVersion: key.encryptionVersion,
       }
     case "incomplete-listing":
       return {
         kind: "vault-key-underivable",
-        vaultName: encryptedVaultName,
+        vaultName,
         encryptionVersion: undefined,
       }
     case "derivable":
-      return checkDerivableVaultKey(
-        { apiBaseUrl, token, password, key, encryptedVaultName },
-        logger,
-      )
+      return checkDerivableVaultKey({ apiBaseUrl, token, password, key, vaultName }, logger)
   }
 }
 
@@ -167,7 +164,7 @@ export const runVaultPreflight = async (
       token,
       password: vaultPassword,
       key: vault.key,
-      encryptedVaultName: vaultName,
+      vaultName,
     },
     logger,
   )

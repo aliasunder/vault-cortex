@@ -40,7 +40,7 @@ type SetupRoutesOptions = {
    *  generic wording. */
   hostingPlatform: HostingPlatform | undefined
   resolveClientIp: ClientIpResolver
-  /** Runs once the completion page has been delivered — the wiring exits
+  /** Runs once the last page has been delivered — the wiring exits
    *  the process so the container can restart into a normal boot. */
   onSetupComplete: () => void
   logger: Logger
@@ -101,6 +101,7 @@ export const createSetupRoutes = ({
     // submission shows the expired-sign-in page.
     if (remainingMs <= 0) return pendingSignInId
     pendingSignIns.set(pendingSignInId, { email, password, expiresAt })
+
     // Drop the credentials at the expiry even when no further request arrives;
     // `expiresAt` stays the check for a code that comes in late. unref so an
     // abandoned sign-in cannot hold the process open.
@@ -195,8 +196,9 @@ export const createSetupRoutes = ({
     }
     await syncTokenStore.writeSyncToken({ tokenFilePath, token }, requestLogger)
     requestLogger.info("setup_complete")
+
     // Wait for the response to reach the browser before exiting, so the
-    // completion page, whose script polls /healthz until the full server is
+    // last page, whose script polls /healthz until the full server is
     // back, arrives before the server dies. If the browser
     // disconnected during the token write, `close` already fired and a
     // listener would never trigger — `res.destroyed` catches that case.
@@ -207,7 +209,7 @@ export const createSetupRoutes = ({
     res.once("close", onSetupComplete)
     res.type("html").send(
       renderSetupPage({
-        kind: "complete",
+        kind: "restarting",
         accountEmail,
         publicUrl,
         hostingPlatform,
@@ -246,6 +248,7 @@ export const createSetupRoutes = ({
       })
       return
     }
+
     // The try/catch covers the API call only — a filesystem error from
     // completeSetup must not be formatted as an API failure.
     let result: SignInResult
@@ -292,8 +295,10 @@ export const createSetupRoutes = ({
       })
       return
     }
+
     // An authenticator app shows its code in two halves, as in 123 456.
     const mfa = removeTypedTokenWhitespace(formField(body, "mfa"))
+
     // Scoped to the API call — same reason as handleSignInForm.
     let result: SignInResult
     try {
@@ -308,6 +313,7 @@ export const createSetupRoutes = ({
         error: describeApiFailure(error),
         mfaAttempt: true,
       })
+
       // A wrong or missing code keeps the sign-in alive for another try;
       // anything else (a timeout, a rejected password) starts over.
       if (isMfaCodeError(error)) {
@@ -354,7 +360,8 @@ export const createSetupRoutes = ({
         clientIp: resolveClientIp(req),
       })
 
-      const isMfaCodeForm = Boolean(formField(body, "request_id"))
+      const pendingSignInId = formField(body, "request_id")
+      const isMfaCodeForm = Boolean(pendingSignInId)
 
       if (isMfaCodeForm) {
         await handleMfaForm({ req, res, body, requestLogger })

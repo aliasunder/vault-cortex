@@ -430,7 +430,7 @@ describe("POST /setup — MCP token gate", () => {
 })
 
 describe("POST /setup — sign-in outcomes", () => {
-  it("writes the token 0600, shows the completion page, then signals completion", async () => {
+  it("writes the token 0600, shows the last page, then signals completion", async () => {
     const harness = await startHarness({
       api: {
         signIn: () => ({ body: SIGNED_IN }),
@@ -444,7 +444,7 @@ describe("POST /setup — sign-in outcomes", () => {
     expect(response.status).toBe(200)
     expect(html).toBe(
       renderSetupPage({
-        kind: "complete",
+        kind: "restarting",
         accountEmail: "user@example.com",
         publicUrl: new URL("https://vault.example.com"),
       }),
@@ -475,7 +475,7 @@ describe("POST /setup — sign-in outcomes", () => {
     // a fetch does not promise to close the connection.
     let clientRequest: ReturnType<typeof httpRequest> | undefined
     // Hold the token write until the browser's connection is gone, so the
-    // completion page can only ever be sent to a closed connection.
+    // last page can only ever be sent to a closed connection.
     const writeSpy = vi
       .spyOn(syncTokenStore, "writeSyncToken")
       .mockImplementation(async (params, logger) => {
@@ -963,7 +963,7 @@ describe("POST /setup — vault pre-flight", () => {
 
     expect(html).toBe(
       renderSetupPage({
-        kind: "complete",
+        kind: "restarting",
         accountEmail: "user@example.com",
         publicUrl: undefined,
         hostingPlatform: "railway",

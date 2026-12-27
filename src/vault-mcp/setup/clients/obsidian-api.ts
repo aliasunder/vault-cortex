@@ -151,6 +151,7 @@ const remoteVaultsOf = (entries: unknown): RemoteVault[] => {
   if (!Array.isArray(entries)) return []
   return entries.filter(isRecord).flatMap((entry): RemoteVault[] => {
     if (typeof entry.name !== "string") return []
+
     // Same test as `ob sync-setup`. The API sends `password: ""` for an
     // end-to-end encrypted vault, and a missing field reads as encrypted too.
     const endToEndEncrypted = !entry.password
@@ -218,6 +219,7 @@ export const describeApiFailure = (error: unknown): string => {
   if (error instanceof Error && error.name === "TimeoutError") {
     return "Obsidian's servers did not answer in time — try again."
   }
+
   // The bare message, not the "[Name]: message" form that utils' describeError gives log lines — this string is shown on the page.
   const reason = error instanceof Error ? error.message : String(error)
   return `Could not reach Obsidian's servers (${reason}).`
