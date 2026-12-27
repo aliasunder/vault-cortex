@@ -753,7 +753,7 @@ describe("getPeriodicNote", () => {
     await expect(getPeriodicNote({ vaultPath, period: "weekly" }, logger)).rejects.toThrow(
       new Error(
         "cannot read periodic notes settings from .obsidian/plugins/periodic-notes/data.json",
-        { cause: expect.any(SyntaxError) },
+        { cause: new SyntaxError(jsonParseFailureMessage("{broken")) },
       ),
     )
   })
