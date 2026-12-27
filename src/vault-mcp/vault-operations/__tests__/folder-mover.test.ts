@@ -8,6 +8,7 @@ import { colonNameMessage, linkAdvisory } from "../../../__tests__/helpers/new-n
 import { tempDiskIgnoresLetterCase } from "../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
+import { formatCanvas } from "../../obsidian-markdown/__tests__/helpers/canvas-text.js"
 import { UnkeepableOpeningBlockError } from "../../obsidian-markdown/frontmatter.js"
 import { folderMover } from "../folder-mover.js"
 import { runUnlessMovesOverlap } from "../move-guards.js"
@@ -94,16 +95,6 @@ const changeBeforeFolderRename = (vaultPath: string, change: () => Promise<void>
     return actualFs.rename(from, to)
   })
   onTestFinished(() => vi.mocked(rename).mockRestore())
-}
-
-const CANVAS_BOX = '"x":0,"y":0,"width":200,"height":100'
-
-/** A canvas in the layout Obsidian saves, from each node's own fields. */
-const canvasOf = (nodeFields: string[]): string => {
-  const nodeLines = nodeFields.map((fields, index) => {
-    return `\t\t{"id":"n${index}",${CANVAS_BOX},${fields}}`
-  })
-  return `{\n\t"nodes":[\n${nodeLines.join(",\n")}\n\t],\n\t"edges":[]\n}`
 }
 
 describe("moveFolder — what moves", () => {
@@ -243,7 +234,7 @@ describe("moveFolder — links, on the vault recorded from Obsidian", () => {
     ].join("\n")
   }
   const boardWith = (folder: string, up: string): string => {
-    return canvasOf([
+    return formatCanvas([
       `"type":"file","file":"${folder}/Beta.md"`,
       '"type":"file","file":"Outside.md"',
       `"type":"file","file":"${folder}/img/pic.png"`,
@@ -253,7 +244,7 @@ describe("moveFolder — links, on the vault recorded from Obsidian", () => {
     ])
   }
   const outsideCanvasWith = (folder: string): string => {
-    return canvasOf([
+    return formatCanvas([
       `"type":"file","file":"${folder}/Alpha.md"`,
       '"type":"file","file":"Alpha.md"',
       `"type":"text","text":"[[${folder}/Alpha]] [[Alpha]] ![](${folder}/img/pic.png)"`,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { createMovePlan, extractLinks, rewriteLinksForMove } from "../link-rewriter.js"
 import type { MovePlan } from "../link-rewriter.js"
+import { formatCanvas } from "./helpers/canvas-text.js"
 
 // One moved path at a time, and every form a link can take, are covered through
 // the note and file moves in vault-operations/__tests__/mover.test.ts.
@@ -24,9 +25,6 @@ const planFolderMove = (params: {
     ),
   })
 }
-
-/** The place and size every canvas node needs to be read as one. */
-const NODE_BOX = '"x":0,"y":0,"width":200,"height":100'
 
 describe("createMovePlan", () => {
   it("lists every path after the move and the names a link to a moved path can write", () => {
@@ -145,18 +143,13 @@ describe("rewriteLinksForMove with several moved paths", () => {
       assetPaths: ["Old/Board.canvas", "Old/pic.png"],
     })
     const canvasWith = (values: { note: string; background: string; text: string }): string => {
-      return [
-        "{",
-        '\t"nodes":[',
-        `\t\t{"id":"a",${NODE_BOX},"type":"file","file":"${values.note}"},`,
-        `\t\t{"id":"b",${NODE_BOX},"type":"file","file":"Outside.md"},`,
-        `\t\t{"id":"c",${NODE_BOX},"type":"file","file":"Beta.md"},`,
-        `\t\t{"id":"d",${NODE_BOX},"type":"group","background":"${values.background}"},`,
-        `\t\t{"id":"e",${NODE_BOX},"type":"text","text":"${values.text}"}`,
-        "\t],",
-        '\t"edges":[]',
-        "}",
-      ].join("\n")
+      return formatCanvas([
+        `"type":"file","file":"${values.note}"`,
+        '"type":"file","file":"Outside.md"',
+        '"type":"file","file":"Beta.md"',
+        `"type":"group","background":"${values.background}"`,
+        `"type":"text","text":"${values.text}"`,
+      ])
     }
 
     expect(
@@ -242,10 +235,10 @@ describe("extractLinks", () => {
   })
 
   it("lists a canvas's card links apart from the exact paths it names", () => {
-    const content = `{"nodes":[
-      {"id":"a",${NODE_BOX},"type":"text","text":"[[A]]"},
-      {"id":"b",${NODE_BOX},"type":"file","file":"Folder/B.md"}
-    ]}`
+    const content = formatCanvas([
+      '"type":"text","text":"[[A]]"',
+      '"type":"file","file":"Folder/B.md"',
+    ])
 
     expect(extractLinks({ path: "Board.canvas", content })).toEqual({
       linkTargets: ["A"],
