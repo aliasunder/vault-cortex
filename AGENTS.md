@@ -290,7 +290,7 @@ goes in `obsidian-markdown/`, never `src/utils/`.
   `createMemoryStore`), so prepared statements / caches live in the closure.
 - **Parser, small-helper, and config-reader modules** — the
   `obsidian-markdown/` parsers (`frontmatter`, `headings`, `callouts`,
-  `lines`), `utils/`, and the config readers (`daily-notes`,
+  `lines`), `utils/`, and the config readers (`daily-notes`, `periodic-notes`,
   `task-format-config`, `template-config`, `trash-config`) — export
   **named functions**. The shape tracks whether a module _performs
   operations_ (→ namespace) or _parses/reads configuration_ (→ named),
