@@ -587,7 +587,7 @@ Both tools refuse a `block_id` found at the end of more than one task line, as t
 
 Both tools parse the written line back (`diffTaskRoundTrip` in `tasks.ts`) and return an advisory, not an error, for each field that does not read back as the call intended. Description or checklist text that ends in a signifier is read back according to that field's value grammar: a trailing `🔁` reads any following words as its recurrence rule, while `📅` followed by words that are not a `YYYY-MM-DD` date stays description text.
 
-`vault_create_task` and `vault_update_task` read the Tasks plugin's format and date toggles on every write, so a change in Obsidian applies to the next write; when the plugin's settings file is absent, the format is emoji signifiers (`task-format-config.ts`). The plugin's status registry is read once at boot, so a status-type change needs a restart. The two write tools then use it at once, and `vault_list_tasks` once the re-read pass reaches the note.
+`vault_create_task` and `vault_update_task` read the Tasks plugin's format and date toggles on every write, so a change in Obsidian applies to the next write; when the plugin's settings file is absent, the format is emoji signifiers (`task-format-config.ts`). The plugin's status registry is read once at boot, so a status-type change needs a restart. The two write tools then use it at once, and `vault_list_tasks` once the re-read pass (under [Indexing](#indexing)) reaches the note.
 
 ## MCP Prompts
 
@@ -727,16 +727,15 @@ Before the server listens:
 
 1. **Compare** — list the vault and compare each file's modified time and size with the stored ones. The memory folder's notes always count as changed. A failed listing stops the start with the index untouched.
 2. **Remove** — delete everything stored for files that are gone.
-3. **Read what differs** — read the new and changed files in groups with a size limit and write their rows. Every link resolves against the vault's listing, so the order of the files does not matter. A PDF gets its file-name row now and its text in the PDF pass.
+3. **Read what differs** — read the new and changed files and write their rows, with every link resolved against the vault's listing. A PDF gets its file-name row now and its text in the PDF pass.
 
 In the background:
 
 1. **The files read above** are embedded, and their body tags are parsed in the body-tag worker thread (see **Body tags column**). Until a note's vectors exist, search finds it by keyword only.
-2. **Re-read pass (after the server listens)** — read the rest of each new or changed text file larger than its search row into [deep parts](#files). Then read every other file again and rewrite its rows, parse its body tags and embed what changed. So a release that reads notes in a new way reaches the whole vault on its first start, with no version for a contributor to raise.
-   - Until the pass reaches a file, its tags, tasks, properties and links are the ones the previous release stored. The `vault re-read pass complete` log line marks the end for all of them but body tags, which the last `body-tag pass complete` line follows.
-   - A file that changed since the comparison is left to the watcher, and a write or a removal that lands while the pass reads a file wins.
+2. **Re-read pass (after the server listens)** — read the rest of each new or changed text file larger than its search row into [deep parts](#files). Then read every unchanged file but the PDFs again, rewrite its rows, parse its body tags and embed what changed. So a release that reads notes in a new way reaches the whole vault on its first start.
+   - Until the pass reaches a file, its tags, tasks, properties and links are the ones the previous release stored. The `vault re-read pass complete` log line marks the end for tasks, properties and links, and the last `body-tag pass complete` line marks it for body tags.
    - An edit that kept both the size and the modified time is found here, not in the comparison.
-3. **PDF pass (after the server listens)** — read the PDFs in the PDF child (see [Files](#files)), new and changed ones first, while search answers; publish each first read when the file is still the version that was read, then embed the published PDFs while their later pages are read into [deep parts](#files). An unchanged PDF is found by its stored text meanwhile, and keeps it when the new read fails, unless the server may no longer read the file.
+3. **PDF pass (after the server listens)** — read the PDFs in the PDF child (see [Files](#files)), new and changed ones first, while search answers; publish each first read when the file is still the version that was read, then embed the published PDFs while their later pages are read into [deep parts](#files). An unchanged PDF is found by its stored text meanwhile.
 
 **Startup order:** `watchVaultAndUpdateIndex` (`search/file-watcher.ts`) starts the file watcher before `updateFromVault` reads the vault, so a change that lands meanwhile is neither missed nor replaced by an older read:
 
@@ -749,10 +748,10 @@ The server accepts requests once the batch has written its non-PDF files, or aft
 
 A file that is created after the watcher starts and deleted within chokidar's 2 s write-stability window emits no event, so if `updateFromVault` read it, it stays searchable until the next restart.
 
-**Vector persistence:** embedding stores a vector only for chunks whose content hash (SHA-256 of the chunk text) has no stored vector in the same note or file, so an edit near the top of a long note re-embeds only the chunks whose text changed. An embedding failure deletes no vectors: chunks embedded before it keep their new vectors and the rest keep their old ones until the next successful indexing.
+**Vector persistence:** embedding calls the model only for chunks whose content hash (SHA-256 of the chunk text) has no stored vector in the same note or file, so an edit near the top of a long note re-embeds only the chunks whose text changed. An embedding failure deletes no vectors: chunks embedded before it keep their new vectors and the rest keep their old ones until the next successful indexing.
 
 - **Changed embedding settings:** vectors made with different settings can't be compared, so the index records the model (with its commit, when the setting names one), width and passage prefix its vectors were made with. A start with different ones clears every stored vector and chunk, those of tasks and tags included, and the background passes embed the whole vault again.
-- **PDFs:** the PDF pass re-embeds only the chunks whose text changed. A PDF that changes while the server runs loses them until it is embedded again. One over `MAX_FILE_BYTES`, or a new or changed one whose first read or publication fails, is found by file name only.
+- **PDFs:** the PDF pass re-embeds only the chunks whose text changed. A PDF that changes while the server runs loses its chunks and vectors until it is embedded again. One over `MAX_FILE_BYTES`, or a new or changed one whose first read or publication fails, is found by file name only.
 
 **Embedding freshness:** a background job that outlived its source writes nothing:
 
@@ -798,7 +797,7 @@ flowchart TD
     CMP --> |new or changed| RD[Read in groups\nFTS5 + metadata + links]
     RD --> P3[Embed Notes and Files\nchunk → hash → embed → store]
     RD --> BTP[Body-Tag Pass\nparse in worker → write changed tags]
-    CMP --> PG[After HTTP Listen]
+    RD --> PG[After HTTP Listen]
     PG --> RRP[Re-read Pass\nrest of large text files, then\nevery unchanged file, one at a time]
     RRP --> P3
     RRP --> BTP

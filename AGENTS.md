@@ -742,11 +742,11 @@ The rest are the author's responsibility at write time.
   "Module layering" above; genericize to decouple
   (`assertPathHasExtension(path, ".md")`) rather than moving domain
   policy into `src/utils/`.
-- The index survives upgrades, so new code reads rows an earlier release wrote
-  until the re-read pass has gone over the vault. In `src/vault-mcp/search/`,
-  a change that drops a table filled from the vault, or changes what a stored
-  column holds, calls `markEveryFileUnread` (`vault-comparison.ts`), and a
-  new column's default means "not known yet". A parser change needs nothing.
+- The index survives upgrades. A migration that drops a table filled from the
+  vault, or changes a stored column's format, calls `markEveryFileUnread`
+  (`vault-comparison.ts`), and a new column's default means "not known yet". A
+  parser change needs nothing, because the re-read pass reaches every file
+  ([Indexing](./ARCHITECTURE.md#indexing)).
 - Prepared statements at factory scope, compiled once; filter inside the
   query before any `LIMIT`/`k` window.
 - SQL with branching logic (CASE, EXISTS subqueries) gets a comment
