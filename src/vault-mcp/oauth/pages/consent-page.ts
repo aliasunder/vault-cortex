@@ -105,7 +105,7 @@ const STYLE = `
 
 /** The same on every server, so the page never shows whether this one has member
  *  secrets. */
-const TOKEN_HINT = `<div class="hint">One is enough: this server's <code>MCP_AUTH_TOKEN</code>, or the secret its owner gave you.</div>`
+const TOKEN_HINT = `<div class="hint">Use the secret this server's owner gave you. If you're the owner, use its <code>MCP_AUTH_TOKEN</code>.</div>`
 
 /** Approve comes before Deny, because Enter in the token field presses the form's
  *  first submit button. `row-reverse` on `.actions` then shows Deny on the left. */
@@ -151,8 +151,8 @@ export const renderConsentPage = ({
   <form method="POST" action="/oauth/decide">
     <input type="hidden" name="request_id" value="${escapeHtml(requestId)}">
     <div class="field">
-      <div class="label">MCP token or member secret</div>
-      ${renderTokenInput({ placeholder: "Token or secret" })}
+      <div class="label">Token or secret</div>
+      ${renderTokenInput({ placeholder: "Paste it here" })}
       ${TOKEN_HINT}
     </div>
     <div class="actions">

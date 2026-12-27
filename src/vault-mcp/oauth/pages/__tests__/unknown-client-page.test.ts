@@ -36,11 +36,11 @@ describe("unknown client page", () => {
 
     expect([...html.matchAll(PARAGRAPH_PATTERN)].map((match) => match[1])).toEqual([
       "The server no longer has this app's registration. That happens when the server's data was reset, or when a sign-in was started but never finished.",
-      "To reconnect, remove the server from your app and add it again, so the app registers afresh:",
+      "To reconnect, remove the server from your app and add it again, so the app registers afresh. How to do that in some apps:",
     ])
   })
 
-  it("names the recovery step for each supported app, in order", () => {
+  it("names the recovery step for the apps that need their own, in order", () => {
     expect(readAppSteps(renderUnknownClientPage())).toEqual([
       {
         app: "Claude Code:",
@@ -53,10 +53,6 @@ describe("unknown client page", () => {
       {
         app: "An app set up through mcp-remote, such as Claude Desktop on a local server:",
         step: "delete <code>~/.mcp-auth</code> and restart the app.",
-      },
-      {
-        app: "Other apps:",
-        step: "remove the server and add it again.",
       },
     ])
   })

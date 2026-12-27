@@ -174,7 +174,7 @@ describe("the approval page after a wrong token", () => {
     })
 
     const ERROR_LINE =
-      '<div class="error">Invalid token or secret. Check that you copied all of it, then try again.</div>'
+      '<div class="error">Invalid token or secret. Check that you copied all of it and nothing extra, then try again.</div>'
     const secondPage = await response.text()
     expect(secondPage).toContain(ERROR_LINE)
     expect(secondPage.replace(ERROR_LINE, "")).toBe(firstPage)

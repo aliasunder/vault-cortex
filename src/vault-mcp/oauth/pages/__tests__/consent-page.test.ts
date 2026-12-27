@@ -294,12 +294,12 @@ const readDeclarations = (html: string, propertyPattern: RegExp): string[] => {
 }
 
 describe("consent page token field", () => {
-  it("names both values that approve, and says that one is enough", () => {
+  it("says which value each person uses: the one they were given, or the owner's token", () => {
     const [, caption, hint] = TOKEN_FIELD_PATTERN.exec(renderConsentPage(baseParams)) ?? []
 
     expect({ caption, hint }).toEqual({
-      caption: "MCP token or member secret",
-      hint: "One is enough: this server's <code>MCP_AUTH_TOKEN</code>, or the secret its owner gave you.",
+      caption: "Token or secret",
+      hint: "Use the secret this server's owner gave you. If you're the owner, use its <code>MCP_AUTH_TOKEN</code>.",
     })
   })
 
@@ -395,7 +395,7 @@ describe("consent page actions", () => {
     // The token field is required, so the browser blocks a submit button that
     // does not skip validation. A person must be able to deny without the token.
     expect({
-      tokenRequired: html.includes('name="token" placeholder="Token or secret" required'),
+      tokenRequired: html.includes('name="token" placeholder="Paste it here" required'),
       denyButton: DENY_BUTTON_PATTERN.exec(html)?.[0],
       approveButton: APPROVE_BUTTON_PATTERN.exec(html)?.[0],
     }).toEqual({

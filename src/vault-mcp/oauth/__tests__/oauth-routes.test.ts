@@ -39,7 +39,7 @@ const REDIRECT_DESTINATION = "http://localhost:9999"
 const GRANT_TEXT = "Everything this server's tools can do in your vault"
 // What the page says after a wrong token or secret
 const WRONG_TOKEN_ERROR =
-  "Invalid token or secret. Check that you copied all of it, then try again."
+  "Invalid token or secret. Check that you copied all of it and nothing extra, then try again."
 // A test request's peer address is loopback, in a form that varies by
 // platform (127.0.0.1, ::1, or IPv4-mapped).
 const LOOPBACK_ADDRESSES = ["127.0.0.1", "::1", "::ffff:127.0.0.1"]
