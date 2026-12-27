@@ -35,20 +35,20 @@ describe("token field", () => {
   /** Matches the Show button, capturing the code a press runs. */
   const SHOW_BUTTON_PATTERN = /class="reveal"[^>]*onclick="([^"]+)"/
 
-  it("is masked, and has an id only when the page gives one", () => {
+  it("is masked, and has either a name a screen reader reads or an id for the page's label", () => {
     const fields = [
-      renderTokenInput({ placeholder: "Your token" }),
+      renderTokenInput({ placeholder: "Paste it here", ariaLabel: "Your token" }),
       renderTokenInput({ placeholder: "Your token", id: "token" }),
     ].map((html) => FIELD_PATTERN.exec(html)?.[0])
 
     expect(fields).toEqual([
-      '<input type="password" name="token" placeholder="Your token" required autocomplete="off">',
+      '<input type="password" aria-label="Your token" name="token" placeholder="Paste it here" required autocomplete="off">',
       '<input type="password" id="token" name="token" placeholder="Your token" required autocomplete="off">',
     ])
   })
 
   it("has a button beside it that reads Show and does not submit the form", () => {
-    const html = renderTokenInput({ placeholder: "Your token" })
+    const html = renderTokenInput({ placeholder: "Your token", id: "token" })
 
     const button = BUTTON_PATTERN.exec(html)?.[0].replace(/ onclick="[^"]*"/, "")
 
@@ -59,7 +59,9 @@ describe("token field", () => {
   })
 
   it("shows and hides the typed token at each press of the button beside it", () => {
-    const onclick = SHOW_BUTTON_PATTERN.exec(renderTokenInput({ placeholder: "Your token" }))?.[1]
+    const onclick = SHOW_BUTTON_PATTERN.exec(
+      renderTokenInput({ placeholder: "Your token", id: "token" }),
+    )?.[1]
 
     if (!onclick) throw new Error("the field has no button to show the token")
     const tokenInput = { type: "password" }

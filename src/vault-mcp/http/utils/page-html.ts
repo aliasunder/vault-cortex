@@ -30,20 +30,19 @@ ${bodyHtml}
 /** A masked field for a token, with a button that shows what was typed.
  *  - Its form name is `token`. The button finds it by that name, so the field has to
  *    be in a form.
- *  - Pass `id` when a `<label for>` names the field. The consent page has none, so
- *    that no link can put the focus in its field.
- *  - `placeholder` and `id` go in as they are, so each page passes fixed text.
+ *  - A screen reader needs a name for the field. Pass `id` when a `<label for>` gives
+ *    it, and `ariaLabel` when none does. The consent page has no such label, so that no
+ *    link can put the focus in its field.
+ *  - The parameters go in as they are, so each page passes fixed text.
  *  - Each page styles its classes, `token-input` and `reveal`. */
 export const renderTokenInput = ({
   placeholder,
-  id,
-}: {
-  placeholder: string
-  id?: string
-}): string => {
-  const idAttribute = id ? ` id="${id}"` : ""
+  ...fieldName
+}: { placeholder: string } & ({ id: string } | { ariaLabel: string })): string => {
+  const nameAttribute =
+    "id" in fieldName ? `id="${fieldName.id}"` : `aria-label="${fieldName.ariaLabel}"`
   return `<div class="token-input">
-    <input type="password"${idAttribute} name="token" placeholder="${placeholder}" required autocomplete="off">
+    <input type="password" ${nameAttribute} name="token" placeholder="${placeholder}" required autocomplete="off">
     <button type="button" class="reveal" aria-label="Show or hide token" onclick="var tokenInput=this.form.elements.token;var hidden=tokenInput.type==='password';tokenInput.type=hidden?'text':'password';this.textContent=hidden?'Hide':'Show'">Show</button>
   </div>`
 }

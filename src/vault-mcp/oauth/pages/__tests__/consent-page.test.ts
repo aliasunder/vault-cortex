@@ -327,7 +327,7 @@ describe("consent page token field", () => {
   it("renders the token field masked by default", () => {
     const html = renderConsentPage(baseParams)
     // The token is a credential — it must start hidden, not in plaintext.
-    expect(html).toContain('<input type="password" name="token"')
+    expect(html).toContain('<input type="password" aria-label="Token or secret" name="token"')
   })
 
   // Enter in the token field approves, so only the person may put the focus there.

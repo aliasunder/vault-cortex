@@ -103,8 +103,9 @@ const STYLE = `
   .error{background:#7f1d1d;border:1px solid #991b1b;color:#fca5a5;padding:.5rem .75rem;border-radius:6px;font-size:.85rem;margin-bottom:1rem}
 `
 
-/** The same on every server, so the page never shows whether this one has member
- *  secrets. */
+// The caption and the hint are the same on every server, so the page never shows
+// whether this one has member secrets.
+const TOKEN_CAPTION = "Token or secret"
 const TOKEN_HINT = `<div class="hint">Use the secret this server's owner gave you. If you're the owner, use its <code>MCP_AUTH_TOKEN</code>.</div>`
 
 /** Approve comes before Deny, because Enter in the token field presses the form's
@@ -151,8 +152,8 @@ export const renderConsentPage = ({
   <form method="POST" action="/oauth/decide">
     <input type="hidden" name="request_id" value="${escapeHtml(requestId)}">
     <div class="field">
-      <div class="label">Token or secret</div>
-      ${renderTokenInput({ placeholder: "Paste it here" })}
+      <div class="label">${TOKEN_CAPTION}</div>
+      ${renderTokenInput({ placeholder: "Paste it here", ariaLabel: TOKEN_CAPTION })}
       ${TOKEN_HINT}
     </div>
     <div class="actions">
