@@ -284,8 +284,9 @@ const main = async (): Promise<void> => {
       // error lines fail the run, while a real vault's other warnings do not.
       // The lines are found by their wording, so a message renamed without
       // "embed" in it would slip past the check.
+      // rereadKeptFiles never rejects, so its failure shows only in the log too.
       const embedProblems = loggedProblems.filter((problem) => {
-        return problem.message.includes("embed")
+        return problem.message.includes("embed") || problem.message === "vault re-read pass failed"
       })
 
       if (embedProblems.length > 0) {

@@ -3189,6 +3189,13 @@ export const createSearchIndex = (
     }
   }
 
+  /** Whether the re-read pass's one write of the file can fill deep parts, as a large script, HTML
+   *  page, SVG or canvas can too. */
+  const canFillDeepParts = (file: VaultFile): boolean => {
+    const isNote = file.relativePath.endsWith(".md")
+    return hasDeepParts(file) || (!isNote && countBytesToHold(file) > MAX_SEARCH_ROW_TEXT_BYTES)
+  }
+
   /** Removes everything stored for a path the vault no longer holds. */
   const removeStoredPath = (path: string, logger: Logger): void => {
     if (path.endsWith(".md")) {
@@ -3247,8 +3254,9 @@ export const createSearchIndex = (
       logger,
     )
 
-    // Built from the vault's listing, so a memory file that fails to read or index keeps its
-    // entries: they are stored apart from its note row and would have to be embedded again
+    // Built from the vault's listing, so a memory file that fails to index, or to read for any
+    // reason but denied access, keeps its entries: they are stored apart from its note row and would
+    // have to be embedded again
     const memoryFilesInVault = new Set([...vaultPaths].map(memoryFileNameFromPath))
     const orphanMemoryFiles = (selectDistinctMemoryFilesStmt?.all() ?? [])
       .map((memoryFile) => memoryFile.file)
@@ -3399,8 +3407,13 @@ export const createSearchIndex = (
           // The note is new or changed, so what is stored for it answers for text it no longer has. The
           // re-read pass keeps such a note's rows, because its file did not change.
           if (file.relativePath.endsWith(".md")) {
-            removeNoteRows(file.relativePath)
-            removeNoteChunksAndVectors(file.relativePath)
+            // A memory file's entries stay after any other failed read, which can pass
+            if (reading.status === "unreadable" && reading.accessDenied) {
+              removeNote(file.relativePath)
+            } else {
+              removeNoteRows(file.relativePath)
+              removeNoteChunksAndVectors(file.relativePath)
+            }
             writes.failedNotePaths.add(file.relativePath)
             continue
           }
@@ -3705,7 +3718,7 @@ export const createSearchIndex = (
     for (const [file, keptVersion] of keptVersions) {
       const hasWorkedLongEnough = performance.now() - workStart >= REREAD_WORK_BETWEEN_WAITS_MS
 
-      if (hasWorkedLongEnough || hasDeepParts(file)) {
+      if (hasWorkedLongEnough || canFillDeepParts(file)) {
         await waitForForegroundWork()
         workStart = performance.now()
       }
@@ -3947,6 +3960,11 @@ export const createSearchIndex = (
             logger,
           )
           removeRowsWithoutSource({ vaultPaths, removedPaths }, logger)
+          // An asset row holds only what the file's path and size say, and the background passes do
+          // not write it, so a kept file's row is written here without reading the file
+          for (const { relativePath, sizeBytes } of keptFiles) {
+            if (!relativePath.endsWith(".md")) writeNonMdFileRow(relativePath, sizeBytes)
+          }
           for (const path of addedPaths) reResolveLinksNaming(path)
         })()
         return await readAndWriteFiles({ files: filesToRead, maxFileBytes }, logger)

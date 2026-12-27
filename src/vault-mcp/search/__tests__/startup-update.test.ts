@@ -311,6 +311,29 @@ describe("a start on a stored index", () => {
     ])
   })
 
+  it.each([
+    { label: "drops", code: "EACCES", recalledTexts: [] },
+    { label: "keeps", code: "EIO", recalledTexts: ["- **2026-01-05**: Likes keptamber."] },
+  ])(
+    "$label the entries of a memory file whose read fails with $code",
+    async ({ code, recalledTexts }) => {
+      const vault = await createVault({
+        "About Me/Me.md": "## Facts\n\n- **2026-01-05**: Likes keptamber.\n",
+      })
+      await startAndFinish(vault)
+      const failure = Object.assign(new Error("controlled failure"), { code })
+      vi.mocked(readFile).mockRejectedValue(failure)
+      onTestFinished(() => {
+        vi.mocked(readFile).mockRestore()
+      })
+
+      const { index } = await startServer(vault)
+
+      const { entries } = await index.memoryRecall({ query: "keptamber" }, logger)
+      expect(entries.map(({ text }) => text)).toEqual(recalledTexts)
+    },
+  )
+
   it("counts a note it cannot read as skipped in its log line", async () => {
     const vault = await createVault({ "kept.md": "keptamber", "broken.md": "brokenopal" })
     await failReadsOf(join(vault.vaultPath, "broken.md"))
@@ -621,6 +644,29 @@ describe("the re-read pass", () => {
     await startAndFinish({ vaultPath: vault.vaultPath, dbPath: freshDbPath })
     expect(readAllRows(vault.dbPath)).toEqual(readAllRows(freshDbPath))
   })
+
+  it.each([
+    { label: "on", fileToolsEnabled: true },
+    { label: "off", fileToolsEnabled: false },
+  ])(
+    "gives a kept file the asset row of the current code, with file tools $label",
+    async ({ fileToolsEnabled }) => {
+      const vault = await createVault({ "photo.png": "image data", "data.txt": "keptopal" })
+      const features = { memoryDir: "About Me", fileToolsEnabled }
+      await startAndFinish(vault, { features })
+      openDatabase(vault.dbPath).exec("UPDATE non_md_files SET base_path = 'x', basename = 'x'")
+
+      await startAndFinish(vault, { features })
+
+      const assetRows = openDatabase(vault.dbPath)
+        .prepare("SELECT * FROM non_md_files ORDER BY path")
+        .all()
+      expect(assetRows).toEqual([
+        { path: "data.txt", base_path: "data", basename: "data", bytes: 8 },
+        { path: "photo.png", base_path: "photo", basename: "photo", bytes: 10 },
+      ])
+    },
+  )
 
   it("embeds nothing again when nothing changed", async () => {
     const vault = await createVault({ "note.md": "keptamber", "data.txt": "keptopal" })
@@ -965,8 +1011,12 @@ describe("the re-read pass", () => {
     ])
   })
 
-  it("lets a running tool call finish before it reads a large text file", async () => {
-    const vault = await createVault({ "log.txt": "filler ".repeat(20_000) })
+  it.each([
+    { label: "text file", path: "log.txt" },
+    { label: "script", path: "tool.py" },
+    { label: "HTML page", path: "page.html" },
+  ])("lets a running tool call finish before it reads a large $label", async ({ path }) => {
+    const vault = await createVault({ [path]: "filler ".repeat(20_000) })
     await startAndFinish(vault)
     const { index, update } = await startServer(vault)
     const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
@@ -983,7 +1033,7 @@ describe("the re-read pass", () => {
     toolCall.resolve(undefined)
     await trackedCall
     await pass
-    expect(vi.mocked(stat)).toHaveBeenCalledExactlyOnceWith(join(vault.vaultPath, "log.txt"))
+    expect(vi.mocked(stat)).toHaveBeenCalledExactlyOnceWith(join(vault.vaultPath, path))
     expect(infoSpy).toHaveBeenCalledWith("vault re-read pass complete", {
       files: 1,
       leftToWatcher: 0,
