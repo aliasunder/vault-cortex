@@ -8,12 +8,14 @@ export const applyTextEdits = (text: string, edits: readonly TextEdit[]): string
   const orderedEdits = edits.toSorted((left, right) => left.start - right.start)
 
   // Splice replacements left-to-right; the cursor state is sequential, so a
-  // plain loop.
-  let result = ""
+  // plain loop. The pieces are joined once at the end, because V8 keeps a text
+  // built with `+=` as a chain of its pieces, which takes many times the memory
+  // of the text when there are many edits.
+  const pieces: string[] = []
   let cursor = 0
   for (const edit of orderedEdits) {
-    result += text.slice(cursor, edit.start) + edit.replacement
+    pieces.push(text.slice(cursor, edit.start), edit.replacement)
     cursor = edit.end
   }
-  return result + text.slice(cursor)
+  return [...pieces, text.slice(cursor)].join("")
 }
