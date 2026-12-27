@@ -94,6 +94,8 @@ through the setup page:
 5. **Wait for "Your vault is ready."** The server signs in, validates your
    vault settings, writes the token, and restarts to download your vault
    and build the search index. The page follows the progress automatically.
+   Keep it open: until the server is back, a reload shows an error, but the
+   setup goes on.
    A vault of a few thousand notes takes two to three minutes; a large vault
    can take longer.
 

@@ -447,9 +447,9 @@ other client with 503. The page has these protections:
   by its /56), the same limit as each OAuth endpoint
 - **Credentials are never stored or logged** — the Obsidian email and
   password go to Obsidian's API once; for a two-factor account they wait
-  in memory for the code (5-minute expiry, single use) and are never
-  rendered into a page. Log lines carry the error class and the API's
-  error text only
+  in memory for the code (5-minute expiry, single use). No page contains
+  the password, and the email appears only in the answer to a successful
+  sign-in. Log lines carry the error class and the API's error text only
 - **`VAULT_PASSWORD` leaves the server only as a key hash** — the page
   checks the password by sending Obsidian the same derived hash the Sync
   client sends (scrypt + HKDF over the vault's salt); the password, salt,
@@ -458,7 +458,8 @@ other client with 503. The page has these protections:
   copy (`<config home>/obsidian-headless/auth_token`, directory 0700,
   file 0600, owned by UID 1000) — the same file `ob login` writes
 - **No re-entry while the full server runs** — the full server answers
-  `/setup` with a static page. The form returns only on a later boot that
+  `/setup` with a page that is the same on every install, and never reads
+  a form sent there. The form returns only on a later boot that
   meets the conditions above, whether Obsidian rejected the saved token or
   could not be reached. With
   `OBSIDIAN_AUTH_TOKEN` set, a failed login stops the container and no
