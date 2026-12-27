@@ -267,12 +267,7 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 - **Letter case:** a move can change the letter case of a file name, but never that of a folder (see **Names that differ only in letter case** under [Data Integrity](#data-integrity))
 - **Markdown link spellings:** a rewritten markdown link replaces only its target, along with any spaces between the target and its heading, so its link text, heading and title stay as written. Its new destination must read back as the new path. A bare destination that cannot is written in angle brackets, and a link no spelling can carry (a name holding `#`) is left as it is
 
-`vault_rename_tag` renames a tag and the tags nested under it in every note, in the `tags` property and in the body, by the rules of Rename in Obsidian's Tags view. The rules for one note are in `obsidian-markdown/tag-renames.ts`, and `vault-operations/tag-renamer.ts` runs them over the vault:
-
-- **Finding the notes:** it reads the files, because the search index can lag a recent write. Only a note whose text can hold the tag is parsed, its body in the body-tag worker (see **Body tags column** under [Property discovery + daily notes](#property-discovery--daily-notes))
-- **A new name already in use** is refused unless the call asks for a merge, as Obsidian asks first, because no later rename can take the merged tags apart
-- **Protected folders** are included, because their protection covers only deletes and moves
-- **Writing:** see **Plan-then-write tag rename** under [Data Integrity](#data-integrity)
+`vault_rename_tag` renames a tag and the tags nested under it in every note, by the rules of Rename in Obsidian's Tags view (`obsidian-markdown/tag-renames.ts`). It finds the notes by reading the files, because the search index can lag a recent write. A new name already in use is refused unless the call asks for a merge, because no later rename can take the merged tags apart. Protected folders are included, because their protection covers only deletes and moves. **Plan-then-write tag rename** under [Data Integrity](#data-integrity) describes the writes.
 
 ### Search
 
