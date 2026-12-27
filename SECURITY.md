@@ -266,14 +266,15 @@ The server, and the `:remote` image's setup mode, set these headers:
 - **Framing** — every response carries `X-Frame-Options: DENY` and
   `frame-ancestors 'none'` in its `Content-Security-Policy`, so no other site
   can frame the consent, sign-ins or setup pages
-- **Injected markup** — if markup ever got past the escaping under
-  [Injection](#injection), `base-uri 'none'` on every response keeps a `<base>`
-  element from sending a page's form to another site, and `form-action 'self'`
-  keeps any form on the sign-ins and setup pages from posting to one
-- **Opened by another page** — the sign-ins and setup pages carry
-  `Cross-Origin-Opener-Policy: same-origin`, so a page that opened one in a new
-  tab can't replace it later with a copy. Browsers apply it only over `https` and
-  on `localhost`
+- **Injected markup** — every response also carries `base-uri 'none'` in its
+  `Content-Security-Policy`, so an injected `<base>` element can't send a page's
+  forms to another site. The sign-ins and setup pages add `form-action 'self'`,
+  so no form on them posts to another site. Both back up the escaping under
+  [Injection](#injection)
+- **Opener** — the sign-ins and setup pages carry
+  `Cross-Origin-Opener-Policy: same-origin`, so another site that opened one in
+  a new tab can't later load a look-alike of its own in that tab. Browsers apply
+  the header only over `https` and on `localhost`
 - **Search engines** — every response carries `X-Robots-Tag: noindex`
 - **Content type and referrer** — every response carries
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`, and
@@ -283,16 +284,17 @@ The server, and the `:remote` image's setup mode, set these headers:
   server's `/setup` page and every setup-mode response send
   `Cache-Control: no-store`
 
-By design:
+These gaps are by design:
 
-- **The consent page has no `form-action` and no opener policy.** Either one would
-  make browsers stop apps from signing in.
-- **The 404 for an address no route answers has another content policy.** It is
-  Express's built-in page, which sets `default-src 'none'`. The other headers still
-  apply there.
 - **The server sends no `Strict-Transport-Security`.** The header covers every port
   of the host name, so the owner decides whether to
   [set it at their proxy](./deploy/remote/README.md#hardening-recommended).
+- **The consent page carries neither `form-action` nor
+  `Cross-Origin-Opener-Policy`.** With either one, browsers would stop apps from
+  signing in.
+- **The 404 for an address no route answers has Express's content policy,
+  `default-src 'none'`, in place of the server's.** It is Express's built-in page,
+  and the other headers still apply there.
 
 ### Data corruption prevention
 

@@ -955,20 +955,20 @@ sign-in pages are public. These optional measures add defense-in-depth:
     firewall (such as AWS security groups) does close it.
 
 - **Keep browsers on HTTPS** — with a Cloudflare Tunnel or a reverse proxy, send
-  the `Strict-Transport-Security` header. A browser that has opened the server
-  once then refuses plain HTTP for its host name, on every port, until the
-  header's `max-age` runs out (31,536,000 seconds is a year). Skip this if
-  another service on the same host name still needs plain HTTP. To undo it
-  sooner, send the header with `max-age=0` while HTTPS still works.
+  the `Strict-Transport-Security` header (HSTS). After one visit, a browser
+  refuses plain HTTP for that host name, on every port, until the header's
+  `max-age` runs out, so skip this if another service on the same host name
+  still needs plain HTTP.
   - Cloudflare Tunnel: turn on
     [HSTS](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/http-strict-transport-security/)
     for the domain. It covers every host name of that domain that Cloudflare
     proxies.
-  - Caddy: add `header Strict-Transport-Security "max-age=31536000"` to the
-    server's site block.
+  - Caddy: add `header Strict-Transport-Security "max-age=31536000"` (a year, in
+    seconds) to the server's site block.
   - nginx: add
     `add_header Strict-Transport-Security "max-age=31536000" always;` to the
-    server's `server` block.
+    HTTPS `server` block.
+  - To undo it sooner: send the header with `max-age=0` while HTTPS still works.
 
 - **Restrict SSH access** — limit SSH to a VPN or trusted IPs instead of the
   open internet. [Tailscale](https://tailscale.com/) (free for personal use)
