@@ -144,8 +144,8 @@ server that the user opened for you; otherwise give it to the user. Follow the
 1. **Prerequisites,** and Node.js for the CLI.
 2. **HTTPS access,** before the setup, because the setup asks for the address.
 3. **Setup.** The user runs this in a terminal on the server and answers its
-   questions there. They pick **Timezone** among the optional settings, or the
-   server uses UTC, and **Read-only mode** or **Memory layer** if they asked for that:
+   questions. Among the optional settings they pick **Timezone**, and **Read-only
+   mode** or **Memory layer** if their answers in section 1 call for it:
 
    ```bash
    npx vault-cortex@latest init --mode remote
@@ -204,20 +204,18 @@ server that the user opened for you; otherwise give it to the user. Follow the
    - how to update, stop and change it: the
      [CLI commands](./cli/README.md#commands), or the guide of their host
    - one thing to try first, such as asking for the open tasks in their vault
-3. **Show the user what else they can set,** even if they ask nothing. Give each a
-   sentence and its link, and offer to help:
-   - **Other people** sign in with their own secret and get full access to the vault:
+3. **Show the user what else they can set,** each in one sentence with its link, and
+   offer to help:
+   - other people, each with their own secret and access to the whole vault:
      `#sharing-a-vault-with-several-people`
-   - **Another language:** search by meaning is made for English until they change the
-     model: `#search-in-another-language`
-   - **Upload links,** unless the apps only read: an agent that runs commands can save
-     large images, PDFs and text files: `#upload-links`
-   - **Daily notes,** on a server elsewhere: it finds the user's own folder once
-     **Core plugin settings** is on in Obsidian, under Settings → Sync → **Vault
-     configuration sync**: `#daily-notes`
-   - **All settings,** such as which tools the apps get: `#configuration`
+   - notes in another language, because search by meaning is made for English:
+     `#search-in-another-language`
+   - upload links, unless the apps only read: an agent that runs commands can save
+     large images and PDFs: `#upload-links`
+   - on a server elsewhere, the Sync setting in Obsidian that shows it the user's
+     daily notes folder: `#daily-notes`
+   - all settings: `#configuration`
 
-   The links start with `https://github.com/aliasunder/vault-cortex/blob/main/deploy/`,
-   then `local/README.md` for this computer and `remote/README.md` for a server
-   elsewhere. Only **Other people** has its own page on Railway and Render:
-   `railway/README.md` or `render/README.md`.
+   Each link is `https://github.com/aliasunder/vault-cortex/blob/main/deploy/<guide>/README.md`
+   plus the `#` part. `<guide>` is `local` for this computer and `remote` for a server
+   elsewhere, but on Railway or Render the first and last use `railway` or `render`.
