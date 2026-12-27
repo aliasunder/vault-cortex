@@ -710,7 +710,7 @@ const publishStagedFileExclusive = async (
 
 /** Thrown when no note exists at the path, so a caller can tell a missing note
  *  from one that cannot be read. */
-export class NoteNotFoundError extends Error {}
+class NoteNotFoundError extends Error {}
 
 /** A missing note throws NoteNotFoundError with the vault-relative path the
  *  caller passed. A path that opens a hidden entry is refused before the

@@ -53,17 +53,22 @@ export const findLocaleWeekRule = (localeName: string): WeekRule | null => {
   return { dow: locale.firstDayOfWeek(), doy: locale.firstDayOfYear() }
 }
 
+/** The locales getWeekRuleLocale has defined. Moment's own list also holds every
+ *  name it was asked for and did not know, and a settings file can hold any name. */
+const definedWeekRuleLocales = new Set<string>()
+
 /** The name of an English locale that numbers weeks by the rule. Each rule's
  *  locale is defined once and kept, and there are only a few rules. */
 const getWeekRuleLocale = ({ dow, doy }: WeekRule): string => {
   const localeName = `en-week-${dow}-${doy}`
 
-  if (moment.locales().includes(localeName)) return localeName
+  if (definedWeekRuleLocales.has(localeName)) return localeName
 
   const localeInUse = moment.locale()
   moment.defineLocale(localeName, { parentLocale: "en", week: { dow, doy } })
   // defineLocale also switches every later date to the new locale
   moment.locale(localeInUse)
+  definedWeekRuleLocales.add(localeName)
   return localeName
 }
 
@@ -181,11 +186,12 @@ export const usesOnlyIsoWeeks = (momentFormat: string): boolean => {
   return /[WG]/.test(formatOutsideLiterals) && !/[wg]/.test(formatOutsideLiterals)
 }
 
-/** Whether the format gives the week a year ends in the name of the week it began
- *  with. In US weeks, `YYYY-[W]ww` names both January 1 and December 31, 2026
- *  `2026-W01`. A month, a day of the month or year, a quarter or the week's own
- *  year (`gggg`) tells the two apart. A weekday does not: `YYYY-[W]ww-ddd` gives
- *  both days `2026-W01-Thu`. */
+/** Whether the format can give the last days of a year the name of its first week.
+ *  In US weeks, `YYYY-[W]ww` names both January 1 and December 31, 2026 `2026-W01`.
+ *  - A month, a day of the month or year, a quarter or the week's own year (`gggg`)
+ *    tells the two apart. A weekday does not: `YYYY-[W]ww-ddd` gives both days
+ *    `2026-W01-Thu`.
+ *  - A format without a year counts as false, because its names repeat every year. */
 export const repeatsNamesAtYearEnd = (momentFormat: string): boolean => {
   const formatOutsideLiterals = cutLiterals(momentFormat)
   return /y/i.test(formatOutsideLiterals) && !/[MDLlQgG]/.test(formatOutsideLiterals)

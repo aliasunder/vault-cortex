@@ -10,6 +10,7 @@ import {
   getDailyNote,
   isDailyNotePath,
 } from "../daily-notes.js"
+import { PathTooLongError } from "../../../utils/assert-path-within-max-length.js"
 import { createTempVault } from "./helpers/create-temp-vault.js"
 import { folderReadFailureMessage } from "./helpers/folder-read-failure-message.js"
 
@@ -558,6 +559,17 @@ describe("readProtectedDailyNotesFolder", () => {
     const folder = await readProtectedDailyNotesFolder(vaultDir, logger)
 
     expect(folder).toBe("Daily Notes")
+  })
+
+  it("refuses a folder longer than any path, which it could not compare", async () => {
+    const vaultDir = await createVault()
+    await writeDailyNotesConfig(vaultDir, { folder: "a".repeat(4_096) })
+
+    await expect(readProtectedDailyNotesFolder(vaultDir, logger)).rejects.toThrow(
+      new Error("cannot read daily notes config from .obsidian/daily-notes.json", {
+        cause: new PathTooLongError(`ENAMETOOLONG: name too long, '${"a".repeat(4_096)}'`),
+      }),
+    )
   })
 
   it.each([

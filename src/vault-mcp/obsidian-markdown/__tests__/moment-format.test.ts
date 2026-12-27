@@ -260,6 +260,15 @@ describe("findLocaleWeekRule", () => {
     expect(findLocaleWeekRule("de".padEnd(36, "-x"))).toBeNull()
   })
 
+  it("leaves a week rule working after its locale's own name is looked up", () => {
+    // No other test uses this rule, so its locale is not defined yet. Weeks start on
+    // Wednesday and January 4 is in week 1, so week 1 of 2027 ends on January 5.
+    const weekRule = { dow: 3, doy: 6 }
+
+    expect(findLocaleWeekRule("en-week-3-6")).toEqual({ dow: 0, doy: 6 })
+    expect(formatObsidianDate(DateTime.local(2027, 1, 5), "gggg-[W]ww", weekRule)).toBe("2027-W01")
+  })
+
   it("keeps writing dates in English after a locale is looked up", () => {
     findLocaleWeekRule("fr")
 
@@ -297,14 +306,15 @@ describe("usesOnlyIsoWeeks", () => {
 describe("repeatsNamesAtYearEnd", () => {
   it.each([
     { format: "YYYY-[W]ww", expected: true },
+    { format: "yyyy-[W]ww", expected: true },
     { format: "YYYY-[Monday]-[W]WW", expected: true },
     { format: "YYYY-[W]ww-ddd", expected: true },
     { format: "YYYY-MM-[w]ww", expected: false },
     { format: "YYYY-DDDD-[w]ww", expected: false },
     { format: "YYYY-[Q]Q-[W]ww", expected: false },
-    { format: "gggg-[W]ww-ddd", expected: false },
-    { format: "GGGG-[W]WW", expected: false },
-    { format: "[W]ww ll", expected: false },
+    { format: "YYYY/gggg-[W]ww", expected: false },
+    { format: "YYYY/GGGG-[W]WW", expected: false },
+    { format: "YYYY/[W]ww ll", expected: false },
     { format: "[W]ww", expected: false },
   ])("is $expected for $format", ({ format, expected }) => {
     expect(repeatsNamesAtYearEnd(format)).toBe(expected)

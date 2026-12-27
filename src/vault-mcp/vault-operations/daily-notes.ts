@@ -13,6 +13,7 @@ import {
   parseFormatSetting,
 } from "../obsidian-markdown/moment-format.js"
 import { normalizePathSetting, parseTemplateSetting } from "../obsidian-markdown/vault-paths.js"
+import { assertPathWithinMaxLength } from "../../utils/assert-path-within-max-length.js"
 import { describeError } from "../../utils/describe-error.js"
 import { isMissingPathError, readFileOrNull } from "../../utils/fs.js"
 import { isRecord } from "../../utils/is-record.js"
@@ -191,14 +192,20 @@ const resolveDedicatedFolder = (folderSetting: DailyNotesFolderSetting): string 
  *  .obsidian/daily-notes.json.
  *  - Returns "Daily Notes" when the file is missing, and null when its
  *    folder is the vault root or blank.
- *  - Throws when the file exists but cannot be read or parsed. */
+ *  - Throws when the file exists but cannot be read or parsed, or names a folder
+ *    longer than any path. */
 export const readProtectedDailyNotesFolder = async (
   vaultPath: string,
   logger: Logger,
 ): Promise<string | null> => {
   try {
     const { folderSetting } = await readDailyNotesFile(vaultPath)
-    return resolveDedicatedFolder(folderSetting)
+    const dedicatedFolder = resolveDedicatedFolder(folderSetting)
+
+    // The guard folds the folder's name, which takes seconds on a long run of
+    // accents. No folder on disk has a path this long.
+    if (dedicatedFolder) assertPathWithinMaxLength(dedicatedFolder)
+    return dedicatedFolder
   } catch (error) {
     // A fallback here would protect "Daily Notes" while the user's folder is
     // whatever the broken file says. The warn carries the raw cause; only the

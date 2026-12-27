@@ -857,9 +857,10 @@ looks for your notes under the wrong file names in two cases:
 - **A note format uses month or weekday names, and your Obsidian isn't in
   English** — change the format in Obsidian to numbers, such as `YYYY-MM-DD` or
   `YYYY-MM`.
-- **Your daily format uses `ww` or `gggg`, and your weeks aren't US weeks** — for
-  ISO weeks (from Monday, as in most of Europe), change them to `WW` and `GGGG`,
-  and your notes keep their names. Otherwise, use a format without week numbers.
+- **Your daily format uses `ww` or `gggg`, and your weeks aren't US weeks** — if
+  your Obsidian counts ISO weeks (from Monday, with January 4 in week 1, as in most
+  of Europe), change them to `WW` and `GGGG`, and your notes keep their names.
+  Otherwise, use a format without week numbers.
 
 If you set `DAILY_NOTES_FORMAT`, change it to match.
 
@@ -882,10 +883,10 @@ these:
   a note's format uses month or weekday names, choose an English one, such as `en`
   for US weeks or `en-gb` for ISO weeks: the choice also sets the language of names
   in Obsidian, and the server writes them in English.
-- **If your weeks are ISO weeks** (they start on Monday, and week 1 is the one with
-  January 4 in it) — in Periodic Notes, change `ww` to `WW` in the weekly format,
-  and `gggg`, if it is there, to `GGGG`: `gggg-[W]ww` becomes `GGGG-[W]WW`. Your
-  notes keep their names.
+- **If your Obsidian counts ISO weeks** (they start on Monday, and week 1 is the one
+  with January 4 in it) — in Periodic Notes, change `ww` to `WW` in the weekly
+  format, and `gggg`, if it is there, to `GGGG`. The default, `gggg-[W]ww`, becomes
+  `GGGG-[W]WW`. Your notes keep their names.
 
 ## Configuration
 
