@@ -14,7 +14,8 @@ const inlineTextToHashSource = (text: string): string => {
  *  and every frame and image, so injected code can't read a typed token.
  *  - The policy is in the page, not in a response header, because its hashes come from
  *    the page's own text. With a header, every handler that sends a page would have to
- *    pass them on. The browser also applies the header's policy (security-headers.ts).
+ *    set it from that page's hashes. The browser also applies the header's policy
+ *    (security-headers.ts).
  *  - The policy covers only what stands after it in the document, so its tag goes above
  *    the title and the style. */
 const renderContentPolicy = ({ style, script }: { style: string; script: string }): string => {
@@ -35,7 +36,8 @@ const renderContentPolicy = ({ style, script }: { style: string; script: string 
  *  - `style` and `scripts` must be fixed text. The page's content policy allows whatever
  *    they hold, so a request's value in one of them would be allowed too.
  *  - `scripts` is browser code in the order it runs. All of it goes into one `<script>`,
- *    so each script ends with a semicolon, and no two declare the same top-level name.
+ *    so each script must end with a semicolon, and no two may declare the same top-level
+ *    name.
  *  - The browser refuses a `<script>`, a `<style>`, a `style` attribute and a handler such
  *    as `onclick` in `bodyHtml`. */
 export const renderPageShell = ({

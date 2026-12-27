@@ -51,8 +51,8 @@ export const renderPressedButtonScript = (pressedStateMs = DEFAULT_PRESSED_STATE
 
 /** Browser code for the button of renderTokenInput, which shows and hides the typed
  *  token. A browser that translates the page puts the button's text in elements of its
- *  own, and a press then lands on one of those, so the script looks for the button around
- *  the pressed element. */
+ *  own, and a press then lands on one of those, so the script accepts a press on the
+ *  button or on anything inside it. */
 export const SHOW_TOKEN_SCRIPT = `
   document.addEventListener('click', (event) => {
     const showButton = event.target.closest('.reveal');

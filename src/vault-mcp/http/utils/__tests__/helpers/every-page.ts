@@ -1,5 +1,6 @@
-/** Every page the server sends, once for each branch that adds markup, for the tests that
- *  hold for all of them. A new page or a new branch of one goes in here. */
+/** Every page the server sends, rendered once for each branch that adds markup. The tests
+ *  of what must hold for every page run over these lists. A new page, or a new branch of
+ *  one, goes in here. */
 
 import { DateTime } from "luxon"
 import type { InstallMethod } from "../../../../config.js"
@@ -109,7 +110,8 @@ const CONSENT_PAGES: ReadonlyArray<PageWithValues> = [
         clientName: text,
         clientId: text,
         publishedBy: undefined,
-        // An app link shows whole on the page, the rest of it included.
+        // An app link has no host, so the page shows the whole address, the part after the
+        // scheme included.
         redirectUri: `com.example.app:${text}`,
         requestId: text,
       })

@@ -86,7 +86,7 @@ const htmlToExpectedPolicy = (html: string): string => {
 }
 
 /** Matches a tag that carries code of its own in an attribute: a handler such as
- *  `onclick`, or a `style`. No policy with hashes allows either. */
+ *  `onclick`, or a `style`. The page's policy refuses both. */
 const TAG_WITH_CODE_PATTERN = /<[^>]*\s(?:on[a-z]+|style)\s*=[^>]*>/gi
 
 /** Matches what the policy's `default-src 'none'` refuses: a tag that loads a file, and a
