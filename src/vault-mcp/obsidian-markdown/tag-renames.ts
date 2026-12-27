@@ -19,7 +19,9 @@ export type TagRename = Readonly<{ from: string; to: string }>
 
 /** The most characters a rename takes in either name. The new name is written once
  *  for each occurrence, so without a limit one call could make a note of any
- *  size. No tag someone types comes near it. */
+ *  size. A tag someone chose is far shorter. Only text typed right after a `#`
+ *  with no space in it, such as a Chinese paragraph, makes a longer one, and that
+ *  tag can be changed in its own note. */
 const MAX_TAG_NAME_LENGTH = 200
 
 const removeLeadingHash = (text: string): string => {
@@ -34,8 +36,8 @@ export const isSameOrNestedTag = (params: { tag: string; parentTag: string }): b
   return foldedTag === foldedParentTag || foldedTag.startsWith(`${foldedParentTag}/`)
 }
 
-/** Reads the two names a caller gives, with or without the `#`, and refuses the
- *  names Obsidian refuses. */
+/** Reads the two names a caller gives, with or without the `#`. Refuses the names
+ *  Obsidian refuses, and any longer than MAX_TAG_NAME_LENGTH. */
 export const parseTagRename = (names: { from: string; to: string }): TagRename => {
   const from = removeLeadingHash(names.from)
   const to = removeLeadingHash(names.to)
