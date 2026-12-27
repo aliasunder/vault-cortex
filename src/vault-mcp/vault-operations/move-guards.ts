@@ -2,6 +2,7 @@
  *  paths open, the spellings they are stored under, what counts as a letter-case
  *  rename, and which moves may run at the same time. */
 
+import { posix } from "node:path"
 import { isInsideProtectedFolderEntry } from "./vault-filesystem.js"
 import { readVisibleStoredPath } from "./stored-path.js"
 import type { StoredPath } from "./stored-path.js"
@@ -105,17 +106,12 @@ export const assertMoveWorksWithStoredSpellings = (params: {
     )
   }
 
-  const { names, identities } = params.newStoredPath
-  const existingSegmentCount = identities.length
-  const parentCount = names.length - 1
-  const existingParentCount = Math.min(existingSegmentCount, parentCount)
-  const requestedNames = params.newPath.split("/")
-  const requestedParents = requestedNames.slice(0, existingParentCount)
-  const storedParents = names.slice(0, existingParentCount)
-  const parentsMatch = requestedParents.every((name, index) => name === storedParents[index])
+  // A parent that does not exist yet keeps the requested name, so only an
+  // existing one can differ here.
+  const storedParents = params.newStoredPath.names.slice(0, -1)
+  const storedNewPath = [...storedParents, posix.basename(params.newPath)].join("/")
 
-  if (parentsMatch) return
-  const storedNewPath = [...storedParents, ...requestedNames.slice(existingParentCount)].join("/")
+  if (storedNewPath === params.newPath) return
   throw new Error(
     storedUnderAnotherNameMessage({ path: params.newPath, storedPath: storedNewPath }),
   )
@@ -160,7 +156,7 @@ export const runUnlessMovesOverlap = async <T>(
 /** runUnlessMovesOverlap for the move of one note or file. Both paths are
  *  canonical. Only a letter-case rename runs alone, because it takes its note or
  *  file out of the vault for seconds (letter-case-renamer.ts). */
-export const runUnlessLetterCaseRenameOverlaps = async <T>(
+export const runNoteOrFileMoveUnlessOverlap = async <T>(
   params: { vaultPath: string; oldPath: string; newPath: string },
   listVaultAndMove: () => Promise<T>,
 ): Promise<T> => {

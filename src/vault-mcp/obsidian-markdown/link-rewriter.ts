@@ -42,7 +42,7 @@ export type MovePlan = {
    *  a note or a file, never both, so the map needs no kind. */
   newPathsByOldPath: ReadonlyMap<string, string>
   /** The names a link has to write to be able to reach a moved note or file, at
-   *  its old path or its new one (links.pathToLinkNames). */
+   *  its old path or its new one (links.listLinkNamesReaching). */
   movedLinkNames: ReadonlySet<string>
 }
 
@@ -53,14 +53,14 @@ export const createMovePlan = (params: {
 }): MovePlan => {
   const { allNotePaths, allAssetPaths, newPathsByOldPath } = params
   const toPathAfterMove = (path: string): string => newPathsByOldPath.get(path) ?? path
-  const movedPaths = [...newPathsByOldPath].flat()
+  const oldAndNewPaths = [...newPathsByOldPath.keys(), ...newPathsByOldPath.values()]
   return {
     allNotePaths,
     allNotePathsAfter: allNotePaths.map(toPathAfterMove),
     allAssetPaths,
     allAssetPathsAfter: allAssetPaths.map(toPathAfterMove),
     newPathsByOldPath,
-    movedLinkNames: new Set(movedPaths.flatMap(links.pathToLinkNames)),
+    movedLinkNames: new Set(oldAndNewPaths.flatMap(links.listLinkNamesReaching)),
   }
 }
 
@@ -89,7 +89,7 @@ type LinkGrammar = "wikilink" | "markdown"
 /** Whether a link writes the whole name of the file it reaches, extension
  *  included, in any letter case and accent form. `[[photo.png]]` does not when
  *  it reaches `photo.png.webp`. */
-const carriesExtension = (params: { rawTarget: string; resolvedPath: string }): boolean => {
+const writesWholeFileName = (params: { rawTarget: string; resolvedPath: string }): boolean => {
   const { rawTarget, resolvedPath } = params
   const writtenName = links.foldLinkText(posix.basename(rawTarget))
   return writtenName === links.foldLinkText(posix.basename(resolvedPath))
@@ -122,7 +122,7 @@ const classifyLinkForm = (params: {
   // the asset's own otherwise — so one rule covers both kinds (a stem-form
   // asset link gets its extension appended, exactly like an extensionless
   // wikilink to a note).
-  const targetWithExtension = carriesExtension({ rawTarget, resolvedPath: resolvedTarget })
+  const targetWithExtension = writesWholeFileName({ rawTarget, resolvedPath: resolvedTarget })
     ? foldedPath
     : `${foldedPath}${posix.extname(foldedResolvedTarget)}`
 
@@ -314,8 +314,8 @@ const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): stri
   // Obsidian reads `[[photo]]` for photo.png as broken, so once a note becomes
   // photo.md, that note is what the link means there. The moved note's own
   // links still keep their files.
-  const carriesResolvedExtension = carriesExtension({ rawTarget, resolvedPath: resolvedBefore })
-  const reachesFileWithoutExtension = targetKind === "asset" && !carriesResolvedExtension
+  const writesResolvedName = writesWholeFileName({ rawTarget, resolvedPath: resolvedBefore })
+  const reachesFileWithoutExtension = targetKind === "asset" && !writesResolvedName
   const sourceStays = context.oldSourcePath === context.newSourcePath
   const isOtherFile = sourceStays && !movedTargetPath
   const givesWayToNote =
@@ -339,7 +339,7 @@ const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): stri
   //   except a wikilink whose extensionless spelling does not reach its
   //   target, which buildReplacementTarget writes with the extension.
   const grammarWritesExtension = targetKind === "asset" || grammar === "markdown"
-  const keepExtension = grammarWritesExtension && carriesResolvedExtension
+  const keepExtension = grammarWritesExtension && writesResolvedName
 
   // A link that already resolves correctly from the new location is left
   // alone. When the move changes the file name, even only in letter case, a
@@ -348,21 +348,23 @@ const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): stri
   // yet it is rewritten to [[foo]]. A move that keeps the file name leaves
   // [[real]] alone while it still reaches the note, as Obsidian does on a
   // folder move.
-  const mustWriteNewName = posix.basename(resolvedBefore) !== posix.basename(desiredTarget)
+  const keepsFileName = posix.basename(resolvedBefore) === posix.basename(desiredTarget)
+  const writtenNameIsCurrent =
+    keepsFileName ||
+    linkWritesNewNameExactly({
+      rawTarget,
+      newTargetPath: desiredTarget,
+      keepsExtension: keepExtension,
+    })
   const staysAsWritten =
     resolveFromNewSource(rawTarget) === desiredTarget &&
+    writtenNameIsCurrent &&
     relativePathStillNamesTarget({
       rawTarget,
       formBeforeMove: form,
       newSourcePath: context.newSourcePath,
       desiredTarget,
-    }) &&
-    (!mustWriteNewName ||
-      linkWritesNewNameExactly({
-        rawTarget,
-        newTargetPath: desiredTarget,
-        keepsExtension: keepExtension,
-      }))
+    })
 
   if (staysAsWritten) return null
 
@@ -644,23 +646,23 @@ export const rewriteLinksForMove = (
   movePlan: MovePlan,
 ): LinkRewrite | null => {
   const { sourcePath, rawContent } = params
-  const newSourcePath = movePlan.newPathsByOldPath.get(sourcePath)
+  const { newPathsByOldPath } = movePlan
+  const sourceMoves = newPathsByOldPath.has(sourcePath)
   const context: RewriteContext = {
     ...movePlan,
     oldSourcePath: sourcePath,
-    newSourcePath: newSourcePath ?? sourcePath,
+    newSourcePath: newPathsByOldPath.get(sourcePath) ?? sourcePath,
   }
   const rewriteLink: RewriteLink = (link) => {
     // In a file that keeps its place, the move can only affect a link that
     // names a moved file, so any other link is left without resolving it.
     const couldChange =
-      newSourcePath || movePlan.movedLinkNames.has(links.pathToLinkName(link.rawTarget))
+      sourceMoves || movePlan.movedLinkNames.has(links.pathToLinkName(link.rawTarget))
 
     return couldChange ? rewriteTarget(link, context) : null
   }
 
   if (isCanvasPath(sourcePath)) {
-    const { newPathsByOldPath } = movePlan
     return rewriteCanvasContent({ rawContent, rewriteLink, newPathsByOldPath })
   }
   return rewriteNoteContent(rawContent, rewriteLink)

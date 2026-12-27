@@ -284,8 +284,8 @@ export const isProtectedPath = (params: {
   protectedPaths: readonly string[]
 }): boolean => {
   const pathNames = foldNamesForProtectedCheck(params.path)
-  return listProtectedFolderNames(params.protectedPaths).some((folderNames) => {
-    return isInsideFolderNames({ pathNames, folderNames })
+  return listProtectedFolderNames(params.protectedPaths).some((protectedNames) => {
+    return isInsideFolderNames({ pathNames, folderNames: protectedNames })
   })
 }
 
@@ -306,9 +306,9 @@ const holdsProtectedFolder = (params: {
   folder: string
   protectedPaths: readonly string[]
 }): boolean => {
-  const folderNames = foldNamesForProtectedCheck(params.folder)
+  const outerFolderNames = foldNamesForProtectedCheck(params.folder)
   return listProtectedFolderNames(params.protectedPaths).some((protectedNames) => {
-    return isInsideFolderNames({ pathNames: protectedNames, folderNames })
+    return isInsideFolderNames({ pathNames: protectedNames, folderNames: outerFolderNames })
   })
 }
 
@@ -336,6 +336,13 @@ const toTrimmedFolderName = (name: string): string => {
  *  `Journal/ ` to the folder this returns, `Journal`. */
 const toTrimmedFolderSetting = (folder: string): string => {
   return folder.split("/").map(toTrimmedFolderName).filter(Boolean).join("/")
+}
+
+/** The protected folder settings to look up on disk, each as written and as
+ *  toTrimmedFolderSetting spells it, without those at the vault root or above. */
+const listProtectedFolderSpellings = (protectedPaths: readonly string[]): string[] => {
+  const spellings = protectedPaths.flatMap((folder) => [folder, toTrimmedFolderSetting(folder)])
+  return [...new Set(spellings)].filter((folder) => !namesRootOrAbove(folder))
 }
 
 /** True when the stored path sits in a protected folder, judged by the
@@ -373,12 +380,7 @@ export const isInsideProtectedFolderEntry = async (params: {
   if (existingFolderIdentities.length === 0) return false
 
   const vaultRoot = resolve(params.vaultPath)
-  const settingSpellings = params.protectedPaths.flatMap((folder) => {
-    return [folder, toTrimmedFolderSetting(folder)]
-  })
-  const protectedFolders = [...new Set(settingSpellings)].filter((folder) => {
-    return !namesRootOrAbove(folder)
-  })
+  const protectedFolders = listProtectedFolderSpellings(params.protectedPaths)
   const protectedIdentitiesOrNull = await Promise.all(
     protectedFolders.map((folder) => readIdentityOrNull(join(vaultRoot, folder))),
   )
@@ -420,13 +422,10 @@ export const folderEntryMoveTakesProtected = async (params: {
   const vaultRoot = resolve(vaultPath)
   // Every folder on the way to each protected one: `Life` and `Life/Journal`
   // for `Life/Journal`.
-  const pathsToProtected = protectedPaths
-    .flatMap((folder) => [folder, toTrimmedFolderSetting(folder)])
-    .filter((folder) => !namesRootOrAbove(folder))
-    .flatMap((folder) => {
-      const folderNames = folder.split("/")
-      return folderNames.map((_name, index) => folderNames.slice(0, index + 1).join("/"))
-    })
+  const pathsToProtected = listProtectedFolderSpellings(protectedPaths).flatMap((folder) => {
+    const folderNames = folder.split("/")
+    return folderNames.map((_name, index) => folderNames.slice(0, index + 1).join("/"))
+  })
   const identitiesOrNull = await Promise.all(
     [...new Set(pathsToProtected)].map((path) => readIdentityOrNull(join(vaultRoot, path))),
   )
@@ -497,7 +496,7 @@ type NewEntry = {
 }
 
 /** The work of checkNewNamesAndCreateParents, for a caller that holds its lock. */
-const checkNamesAndCreateParents = async (params: NewEntry): Promise<string[]> => {
+const checkAndCreateParentsInsideLock = async (params: NewEntry): Promise<string[]> => {
   const { vaultPath, fullPath, sourcePath } = params
   const storedPath = await readStoredPath({ rootPath: vaultPath, fullPath })
   const collision = await findNewNameCollision({
@@ -534,31 +533,33 @@ const checkNamesAndCreateParents = async (params: NewEntry): Promise<string[]> =
  *  - The caller must hold the file lock on `fullPath`. That lock's key is
  *    case-folded, so two spellings of one whole path are never checked at once,
  *    and this lock can end before the file is created. A new folder has no such
- *    lock and goes through checkNewNamesAndCreateFolder.
+ *    lock and goes through checkNewNamesAndPlaceFolder.
  *  - The messages start with an error code, as a Node filesystem error's do, so
  *    the tools' FILESYSTEM_ERROR_ENTRY covers them. The errors carry no `code`,
  *    so a caller that catches EEXIST from the folder creation lets them through. */
 export const checkNewNamesAndCreateParents = async (params: NewEntry): Promise<string[]> => {
-  return withFileLock(newEntryLockKey(params.vaultPath), () => checkNamesAndCreateParents(params))
+  return withFileLock(newEntryLockKey(params.vaultPath), () => {
+    return checkAndCreateParentsInsideLock(params)
+  })
 }
 
-/** checkNewNamesAndCreateParents for a new folder, which `createFolder` creates
+/** checkNewNamesAndCreateParents for a new folder, which `placeFolder` creates
  *  under the same lock.
  *  - A folder needs this, because no file lock covers its name. A note written
  *    to "notes/b.md" between the check of a new "Notes" and its creation would
  *    leave the vault with both spellings.
- *  - `beforeCheck` runs first under the lock, so no other call of this server can
- *    check a new name between it and the creation. */
-export const checkNewNamesAndCreateFolder = async (
+ *  - `assertSourceUnchanged` runs first under the lock, so no other call of this
+ *    server can check a new name between it and the creation. */
+export const checkNewNamesAndPlaceFolder = async (
   params: NewEntry & {
-    beforeCheck: () => Promise<void>
-    createFolder: () => Promise<void>
+    assertSourceUnchanged: () => Promise<void>
+    placeFolder: () => Promise<void>
   },
 ): Promise<string[]> => {
   return withFileLock(newEntryLockKey(params.vaultPath), async () => {
-    await params.beforeCheck()
-    const advisories = await checkNamesAndCreateParents(params)
-    await params.createFolder()
+    await params.assertSourceUnchanged()
+    const advisories = await checkAndCreateParentsInsideLock(params)
+    await params.placeFolder()
     return advisories
   })
 }

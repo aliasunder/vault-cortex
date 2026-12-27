@@ -11871,14 +11871,16 @@ describe("path lists links resolve against", () => {
     saveNote(search, "source.md", "[[Ghost]]")
     saveNote(search, "other.md", "# Other")
     // Only the step that re-resolves links to the new note calls
-    // pathToLinkNames. It runs after the link step refilled the note list.
-    const pathToLinkNamesSpy = vi.spyOn(links, "pathToLinkNames").mockImplementation(() => {
-      throw new Error(INJECTED_FAILURE)
-    })
-    onTestFinished(() => pathToLinkNamesSpy.mockRestore())
+    // listLinkNamesReaching. It runs after the link step refilled the note list.
+    const listLinkNamesReachingSpy = vi
+      .spyOn(links, "listLinkNamesReaching")
+      .mockImplementation(() => {
+        throw new Error(INJECTED_FAILURE)
+      })
+    onTestFinished(() => listLinkNamesReachingSpy.mockRestore())
 
     expect(() => saveNote(search, "Ghost.md", "[[other]]")).toThrow(new Error(INJECTED_FAILURE))
-    pathToLinkNamesSpy.mockRestore()
+    listLinkNamesReachingSpy.mockRestore()
     expect(indexedNotePaths(search)).toEqual(["other.md", "source.md"])
 
     saveNote(search, "source.md", "[[Ghost]] edited")

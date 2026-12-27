@@ -618,7 +618,7 @@ Returns: JSON with moved_to (the file's new vault-relative path), links_updated 
           const canonicalOldPath = resolveVaultRelativePath({ vaultPath, notePath: oldPath })
           const canonicalNewPath = resolveVaultRelativePath({ vaultPath, notePath: newPath })
 
-          return mover.runUnlessLetterCaseRenameOverlaps(
+          return mover.runNoteOrFileMoveUnlessOverlap(
             { vaultPath, oldPath: canonicalOldPath, newPath: canonicalNewPath },
             async () => {
               const moveInputs = await readMoveInputs(

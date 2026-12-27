@@ -36,7 +36,7 @@ import {
 import type { StoredPath } from "./stored-path.js"
 import {
   atomicWriteFile,
-  checkNewNamesAndCreateFolder,
+  checkNewNamesAndPlaceFolder,
   folderEntryMoveTakesProtected,
   folderMoveTakesProtected,
   isProtectedFolder,
@@ -426,7 +426,7 @@ type SaveOutcome =
   /** The file is gone, or another program removed its last affected link. */
   | { status: "nothing-to-save" }
 
-const saveRewrite = async (
+const rewriteFile = async (
   params: { vaultPath: string; pathBeforeMove: string; movePlan: MovePlan },
   logger: Logger,
 ): Promise<SaveOutcome> => {
@@ -456,7 +456,7 @@ const quotePaths = (paths: readonly string[]): string => {
 }
 
 /** Rewrites every file the scan found, once the folder is at its new path. */
-const saveRewrites = async (
+const rewriteFilesFoundByScan = async (
   params: {
     vaultPath: string
     paths: FolderPaths
@@ -469,7 +469,7 @@ const saveRewrites = async (
   const outcomes = await mapWithConcurrency({
     items: pathsToRewrite,
     concurrency: FILE_CONCURRENCY,
-    mapper: (pathBeforeMove) => saveRewrite({ vaultPath, pathBeforeMove, movePlan }, logger),
+    mapper: (pathBeforeMove) => rewriteFile({ vaultPath, pathBeforeMove, movePlan }, logger),
   })
   const failedPaths = outcomes.flatMap((outcome) => {
     return outcome.status === "failed" ? [outcome.path] : []
@@ -505,12 +505,12 @@ const commitFolderMove = async (
   const { move, paths, movePlan, pathsToRewrite, uncheckedPaths } = params
   const { vaultPath } = move
   const { oldPath, newPath } = paths
-  const nameAdvisories = await checkNewNamesAndCreateFolder({
+  const nameAdvisories = await checkNewNamesAndPlaceFolder({
     vaultPath,
     fullPath: paths.newFullPath,
     sourcePath: oldPath,
-    beforeCheck: () => assertFolderUnchanged({ vaultPath, paths, movePlan }, logger),
-    createFolder: async () => {
+    assertSourceUnchanged: () => assertFolderUnchanged({ vaultPath, paths, movePlan }, logger),
+    placeFolder: async () => {
       // Logged first: if the server stops before the last save, this line is the
       // only record of which files still link to the old path.
       logger.info("renaming a folder, then rewriting links", {
@@ -521,7 +521,7 @@ const commitFolderMove = async (
       await renameFolder(paths, logger)
     },
   })
-  const { linksUpdated, updatedPaths } = await saveRewrites(
+  const { linksUpdated, updatedPaths } = await rewriteFilesFoundByScan(
     { vaultPath, paths, pathsToRewrite, movePlan },
     logger,
   )
@@ -582,20 +582,20 @@ const moveFolder = async (params: FolderMoveParams, logger: Logger): Promise<Fol
     const folderLockPaths = [
       paths.oldFullPath,
       paths.newFullPath,
-      ...[...newPathsByOldPath].flat().map(toFullPath),
+      ...[...newPathsByOldPath.keys(), ...newPathsByOldPath.values()].map(toFullPath),
     ]
 
     // Folded as the locks fold their keys. A file outside the folder can share a
     // key with one in it, as "old/a.md" does with "Old/a.md", and a second lock on
     // that key would refuse the move every time.
-    const lockedPaths = new Set(folderLockPaths.map(caseFoldPath))
+    const foldedLockedPaths = new Set(folderLockPaths.map(caseFoldPath))
 
     return withExclusiveMultiFileLock(folderLockPaths, async () => {
       await assertFolderCanMove({ vaultPath, paths, protectedPaths })
       const { pathsToRewrite, uncheckedPaths } = await scanVault({ vaultPath, movePlan }, logger)
       const unlockedPaths = pathsToRewrite
         .map(toFullPath)
-        .filter((fullPath) => !lockedPaths.has(caseFoldPath(fullPath)))
+        .filter((fullPath) => !foldedLockedPaths.has(caseFoldPath(fullPath)))
 
       return withExclusiveMultiFileLock(unlockedPaths, () => {
         return commitFolderMove(

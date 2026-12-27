@@ -21,7 +21,7 @@
  *  are unchanged. A rename that changes only letter case goes through
  *  letter-case-renamer.ts.
  *
- *  A caller lists the vault and moves inside runUnlessLetterCaseRenameOverlaps,
+ *  A caller lists the vault and moves inside runNoteOrFileMoveUnlessOverlap,
  *  because moveNote and moveFile do not check for a running letter-case rename
  *  or folder move themselves. */
 
@@ -51,7 +51,7 @@ import {
   buildMoveAbortError,
   differOnlyInLetterCase,
   readGuardedStoredPaths,
-  runUnlessLetterCaseRenameOverlaps,
+  runNoteOrFileMoveUnlessOverlap,
 } from "./move-guards.js"
 import {
   createMovePlan,
@@ -682,7 +682,7 @@ const resolveMovePaths = (params: {
     oldPath: listedOldPath,
     newPath,
     oldFullPath: resolveStoredPath(vaultPath, listedOldPath),
-    newFullPath: resolveSafePath(vaultPath, newPath),
+    newFullPath: resolveStoredPath(vaultPath, newPath),
     isLetterCaseRename,
   }
 }
@@ -911,7 +911,7 @@ const deleteOriginal = async (
 }
 
 /** Carries out a planned move. The vault changes from here on. */
-const commitRewrites = async (
+const commitMove = async (
   params: { operation: MoveOperation; plannedMove: PlannedMove },
   logger: Logger,
 ): Promise<MoveResult> => {
@@ -1035,7 +1035,7 @@ const attemptMove = (
 
     await assertSourceMovesToFreeDestination(operation, storedPaths.newStoredPath)
     const plannedMove = await planRewrites({ operation, backlinkSources }, logger)
-    const result = await commitRewrites({ operation, plannedMove }, logger)
+    const result = await commitMove({ operation, plannedMove }, logger)
     return { status: "moved", result }
   })
 }
@@ -1197,5 +1197,5 @@ const moveFile = async (
 export const mover = {
   moveNote,
   moveFile,
-  runUnlessLetterCaseRenameOverlaps,
+  runNoteOrFileMoveUnlessOverlap,
 }

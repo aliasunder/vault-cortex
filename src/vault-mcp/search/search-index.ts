@@ -1665,7 +1665,7 @@ export const createSearchIndex = (
   /** The "link" rows whose text names a file, with or without its extension. */
   const selectLinksNaming = (path: string): StoredLink[] => {
     // The statement reads the names as one JSON array, through json_each.
-    return selectLinksByNameStmt.all(JSON.stringify(links.pathToLinkNames(path)))
+    return selectLinksByNameStmt.all(JSON.stringify(links.listLinkNamesReaching(path)))
   }
 
   /** Re-resolves the links that name a file new to the index: those can newly

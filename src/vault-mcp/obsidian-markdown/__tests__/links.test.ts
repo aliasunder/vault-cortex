@@ -2486,22 +2486,22 @@ describe("pathToLinkName", () => {
   })
 })
 
-// ── pathToLinkNames ──────────────────────────────────────────────
+// ── listLinkNamesReaching ──────────────────────────────────────────────
 
-describe("pathToLinkNames", () => {
+describe("listLinkNamesReaching", () => {
   it("gives a file's full name and its name without the extension", () => {
-    expect(links.pathToLinkNames("Maps/Trip Route.canvas")).toEqual([
+    expect(links.listLinkNamesReaching("Maps/Trip Route.canvas")).toEqual([
       "trip route.canvas",
       "trip route",
     ])
   })
 
   it("drops only the last of two extensions", () => {
-    expect(links.pathToLinkNames("archive.tar.gz")).toEqual(["archive.tar.gz", "archive.tar"])
+    expect(links.listLinkNamesReaching("archive.tar.gz")).toEqual(["archive.tar.gz", "archive.tar"])
   })
 
   it("gives a note whose name ends in .md twice the name each spelling writes", () => {
-    expect(links.pathToLinkNames("x.MD.md")).toEqual(["x.md", "x"])
+    expect(links.listLinkNamesReaching("x.MD.md")).toEqual(["x.md", "x"])
   })
 })
 

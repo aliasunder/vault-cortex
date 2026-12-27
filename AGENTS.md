@@ -895,7 +895,7 @@ the description and each parameter's Zod `.describe()` text.
      letter case, or that holds a colon or a control character, and creates
      the parent folders. Add the advisories it returns to the tool's result. A
      new folder that appears in one step goes through
-     `checkNewNamesAndCreateFolder` instead.
+     `checkNewNamesAndPlaceFolder` instead.
 4. **Tests** — unit tests for the data-layer function beside its module,
    handler tests in `mcp-core/__tests__/tool-definitions.test.ts`, and a
    happy-path case in `server-integration.test.ts` (see "Integration tests —

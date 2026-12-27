@@ -1225,7 +1225,7 @@ const pathToLinkName = (path: string): string => {
  *  its name without the extension ([[Trip Route]] for Trip Route.canvas), each as
  *  pathToLinkName gives it. A note's two differ only when its name ends in ".md"
  *  twice, such as `x.MD.md`, which [[x.MD]] reaches. */
-const pathToLinkNames = (path: string): string[] => {
+const listLinkNamesReaching = (path: string): string[] => {
   return [path, stripExtension(path)].map(pathToLinkName)
 }
 
@@ -1594,7 +1594,7 @@ export const links = {
   resolve,
   stripExtension,
   pathToLinkName,
-  pathToLinkNames,
+  listLinkNamesReaching,
   foldLinkText,
   resolveAsset,
   resolveNoteOrAsset,
