@@ -72,7 +72,7 @@ const renderDocumentAppParts = ({
   }
 }
 
-/** Two sizes are for a phone:
+/** These sizes keep the page usable on a phone:
  *  - The token field and the buttons are at least 44px high, so a finger hits them.
  *  - The token field's text is 1rem (16px), because Safari on an iPhone zooms in on a
  *    field with smaller text.
