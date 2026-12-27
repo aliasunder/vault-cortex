@@ -1261,9 +1261,8 @@ register the client instead:
 
 **"Invalid token or secret" on the consent page even with the correct one.** The
 consent form removes every space and line break from what you paste before
-checking it, so a token that wrapped across lines in a terminal still works. If
-you still see this error, check that the whole secret was copied, because a
-missing or extra character is the usual cause:
+checking it, so a token or secret that wrapped across lines in a terminal still
+works. A missing or extra character is the usual cause, so copy it again:
 
 - your own sign-in: `MCP_AUTH_TOKEN` from your `.env`;
 - a person who shares the vault: their secret, the part after the colon in their
