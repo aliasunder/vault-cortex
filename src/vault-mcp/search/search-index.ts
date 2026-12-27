@@ -2933,7 +2933,7 @@ export const createSearchIndex = (
     /** The extractor's outcome, or "failed" when extraction threw, which is logged. */
     const extractPdfTextForIndex = async (
       file: VaultFile,
-    ): Promise<PdfIndexExtraction | { status: "failed" }> => {
+    ): Promise<PdfIndexExtraction | { status: "failed"; accessDenied: boolean }> => {
       try {
         return await params.pdfExtractor.extractForIndex(
           { path: file.relativePath, firstPage: 1 },
@@ -2945,7 +2945,7 @@ export const createSearchIndex = (
           path: file.relativePath,
           ...describeErrorForLog(error),
         })
-        return { status: "failed" }
+        return { status: "failed", accessDenied: isAccessDenied(error) }
       }
     }
 
@@ -2969,18 +2969,25 @@ export const createSearchIndex = (
       }
     }
 
-    /** Removes the chunks and vectors of a PDF the pass leaves name-only. A PDF whose row still
-     *  holds the text of an earlier read keeps them, because they were made from that text. A
-     *  failure is logged like a failed publish, so one PDF's failed delete never stops the pass. */
-    const removeUnpublishedPdfChunksAndVectors = (file: VaultFile): void => {
-      const storedText = selectFileContentForEmbeddingStmt?.get(file.relativePath)?.content
-
-      if (storedText) return
+    /** Removes what search must not keep of a PDF the pass did not publish. A PDF whose row still
+     *  holds the text of an earlier read keeps it, with the chunks and vectors made from it, unless
+     *  the server may no longer read the file. A failure is logged like a failed publish, so one
+     *  PDF's failed delete never stops the pass. */
+    const removeUnpublishedPdfText = (params: { file: VaultFile; accessDenied: boolean }): void => {
+      const { file, accessDenied } = params
 
       try {
+        if (accessDenied) {
+          const fileStat = { mtimeMs: file.modifiedAtMs, size: file.sizeBytes }
+          upsertFileNameOnly({ filePath: file.relativePath, fileStat }, logger)
+          return
+        }
+        const storedText = selectFileContentForEmbeddingStmt?.get(file.relativePath)?.content
+
+        if (storedText) return
         removeFileChunksAndVectors(file.relativePath)
       } catch (error) {
-        logger.warn("PDF content pass could not remove old chunks and vectors", {
+        logger.warn("PDF content pass could not remove old text, chunks and vectors", {
           path: file.relativePath,
           ...describeErrorForLog(error),
         })
@@ -3012,7 +3019,7 @@ export const createSearchIndex = (
           // The PDF stays name-only, so its kept chunks and vectors would answer for text that
           // search no longer has.
           case "failed":
-            removeUnpublishedPdfChunksAndVectors(file)
+            removeUnpublishedPdfText({ file, accessDenied: extraction.accessDenied })
             continue
           case "extracted": {
             const { text, nextPage } = extraction.result
@@ -3021,7 +3028,7 @@ export const createSearchIndex = (
             // A failed write leaves the file-name row, so its kept chunks go, as after a
             // failed extraction.
             if (!publishedVersion) {
-              removeUnpublishedPdfChunksAndVectors(file)
+              removeUnpublishedPdfText({ file, accessDenied: false })
               continue
             }
 

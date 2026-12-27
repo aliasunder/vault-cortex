@@ -19,7 +19,10 @@ import Database from "better-sqlite3"
 import * as fc from "fast-check"
 import * as sqliteVec from "sqlite-vec"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
-import { unusedPdfExtractor } from "../../../__tests__/helpers/pdf-extractor.js"
+import {
+  createTestPdfExtractor,
+  unusedPdfExtractor,
+} from "../../../__tests__/helpers/pdf-extractor.js"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import { logger } from "../../../logger.js"
 import type { PdfExtractor } from "../../vault-operations/pdf-extractor.js"
@@ -1045,6 +1048,29 @@ describe("a kept PDF", () => {
 
     expect(firstPageReads).toEqual(["new.pdf", "paper.pdf"])
   })
+
+  it.skipIf(runsAsRoot)(
+    "is found by its name only once the server may no longer read it",
+    async () => {
+      const vault = await createPdfVault()
+      await startAndFinish(vault, { pdfExtractor: extractAmber })
+      await chmod(join(vault.vaultPath, "paper.pdf"), 0o000)
+
+      // The real extractor, whose child process reports why a read failed
+      const { index } = await startAndFinish(vault, {
+        pdfExtractor: createTestPdfExtractor(vault.vaultPath),
+      })
+
+      const { files, fileChunks, deepParts } = readAllRows(vault.dbPath)
+      expect({ files, fileChunks, deepParts }).toEqual({
+        files: [expect.objectContaining({ path: "paper.pdf", content: "" })],
+        fileChunks: [],
+        deepParts: [],
+      })
+      const byName = await index.hybridSearch({ query: "paper" }, logger)
+      expect(byName.results.map(({ path }) => path)).toEqual(["paper.pdf"])
+    },
+  )
 
   it("keeps its text, chunks and vectors when it cannot be read again", async () => {
     const vault = await createPdfVault()

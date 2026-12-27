@@ -55,7 +55,7 @@ describe("startServer", () => {
       startIndexing: vi.fn(),
     })
     vi.mocked(createBodyTagParser).mockReturnValue({ close: parserClose, parse: vi.fn() })
-    // The rebuild never finishes, so the signal arrives before any HTTP server exists.
+    // The startup update never finishes, so the signal arrives before any HTTP server exists.
     vi.mocked(watchVaultAndUpdateIndex).mockReturnValue(new Promise(() => undefined))
     const sigtermHandler = Promise.withResolvers<() => void>()
     const onceSpy = vi.spyOn(process, "once").mockImplementation((event, handler) => {
