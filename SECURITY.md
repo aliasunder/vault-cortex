@@ -536,8 +536,7 @@ address answers 404. Its protections:
 - **Open for 10 minutes** — through a random ID held in memory, with no cookie. A
   reload asks for the token again, except in Safari
 - **Wrong tokens are limited** — 5 per minute per client IP. A right token of 32
-  characters or more is never refused, so nobody at the owner's IP can lock them
-  out
+  characters or more is never refused
 - **A new secret is shown once** — neither saved nor logged
 
 Signing an app out refuses its access and refresh tokens at once. By design it

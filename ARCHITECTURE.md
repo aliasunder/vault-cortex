@@ -1077,17 +1077,16 @@ token and every refresh carry the same authority as the static token.
 the sign-ins, ends the ones the owner picks, and makes a member secret.
 `SIGN_INS_PAGE_ENABLED=false` leaves it out.
 
-- **It is under `/oauth/`** because the API Gateway in front of the reference
-  deployment lets a browser reach only the OAuth paths without a bearer token. The
-  page asks for `MCP_AUTH_TOKEN` itself
+- **It is under `/oauth/`** because the reference deployment's API Gateway lets a
+  browser reach only those paths without a bearer token. The page asks for
+  `MCP_AUTH_TOKEN` itself
   ([SECURITY.md → Sign-ins page](./SECURITY.md#sign-ins-page)).
 - **The list is read from the refresh tokens,** because a sign-in's row stays after
   it ends. Each refresh token saved under an `MCP_AUTH_TOKEN` of 32 characters or
-  more stores a fingerprint of that value. The list leaves out a refresh token
-  with an earlier value's fingerprint, because it can never renew.
-- **A registration from before v1.7.0** can hold several sign-ins. It is one entry
-  on the list, and ending it there ends them all. A client that signs out removes
-  only its own refresh token, unless it was the last one.
+  more stores a fingerprint of that value. The list leaves out tokens with an
+  earlier value's fingerprint, because they can never renew.
+- **A registration from before v1.7.0** can hold several sign-ins. The list shows
+  it once, and ending it there ends them all.
 - **Its steps for changing a setting fit the install.** Render and Railway set
   variables of their own, and the compose files and the CLI set `INSTALL_METHOD`.
 
@@ -1098,7 +1097,8 @@ is removed:
 - Its refresh tokens are deleted, and a cutoff stored under its ID rejects every
   access token issued for it.
 - At `/revoke`, a client can end only its own sign-ins. A refresh token ends the
-  whole sign-in, even a used one, because someone else may have used it first.
+  whole sign-in, even a used one, because someone else may have used it first. In
+  a registration from before v1.7.0, it ends only itself, unless it was the last.
   An access token is revoked by itself.
 - Revoked tokens and cutoffs are deleted once they are older than an access
   token can live, at boot and before each new one.
