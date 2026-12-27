@@ -168,8 +168,8 @@ export const createOAuthRoutes = ({
     methods: ReadonlyArray<"GET" | "POST">
     /** What the 429 says there were too many of. */
     limitedRequests: string
-    /** The page a browser gets for a request the endpoint refuses. Left out where
-     *  only apps send requests. */
+    /** The page a browser gets when `handle` refuses a request with an OAuthError. A
+     *  405 or a 429 comes earlier, as JSON. Left out where only apps send requests. */
     renderRefusalPage?: (reason: string) => string
     parseBody: RequestHandler
     handle: RequestHandler
@@ -257,7 +257,8 @@ export const createOAuthRoutes = ({
   // The consent form posts here without a sign-in, because the form itself
   // carries the token that approves the request.
   // - Only the server's own page posts here, so it is not built with mountEndpoint,
-  //   which answers an app with OAuth JSON.
+  //   which lets other sites' pages send a few requests and answers a 429 with
+  //   OAuth JSON.
   // - The limiter runs before the form parser, so a refused token guess needs
   //   no parsing.
   // - Another site's page never posts this form, so its request is refused

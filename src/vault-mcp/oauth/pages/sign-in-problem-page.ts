@@ -5,6 +5,7 @@
 
 import { renderPageShell } from "../../http/utils/page-html.js"
 
+/** `.reason` is the error code and message on refused-request-page.ts. */
 const STYLE = `
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:system-ui,-apple-system,sans-serif;background:#0f1117;color:#e4e4e7;display:flex;justify-content:center;align-items:center;min-height:100vh;padding:1rem}

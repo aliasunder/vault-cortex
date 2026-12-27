@@ -1,5 +1,10 @@
-/** The page a browser gets at /authorize when the app's registration is gone. It
- *  names the recovery for each supported app and echoes nothing from the request,
+/** The page a browser gets at /authorize when the server has no registration for the
+ *  app:
+ *  - The server's data was reset, or the server deleted a registration that never
+ *    signed in.
+ *  - The app sent the address of a metadata document, and CIMD_ENABLED is false.
+ *
+ *  It names the recovery for each supported app and echoes nothing from the request,
  *  because the request came from a link anyone could have written. */
 
 import { renderSignInProblemPage } from "./sign-in-problem-page.js"

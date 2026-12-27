@@ -1,6 +1,6 @@
-/** The page a browser gets at /authorize for a sign-in request the server refuses.
- *  Its text has to hold for every such refusal, because the server can't tell an
- *  address copied only in part from one the app wrote wrongly. */
+/** The page a browser gets at /authorize for a refusal without a page of its own. Its
+ *  text has to hold for every such refusal, because the server can't tell an address
+ *  copied only in part from one the app wrote wrongly. */
 
 import { escapeHtml } from "../../../utils/escape-html.js"
 import { renderSignInProblemPage } from "./sign-in-problem-page.js"

@@ -27,7 +27,7 @@
 
 /** /authorize: checks a sign-in request and shows the consent page.
  *
- *  Every refusal is answered here and never by a redirect to the client's
+ *  This server answers every refusal itself, never with a redirect to the client's
  *  registered address. Anyone can register an address, so such a redirect
  *  would send a visitor from this server's domain to any site. RFC 9700
  *  §4.11.2 permits refusing to redirect. */
@@ -150,10 +150,12 @@ export const createAuthorizeHandler = ({
 }): RequestHandler => {
   return async (req, res) => {
     const parameters: unknown = req.method === "POST" ? req.body : req.query
-    // Every parameter is checked before the app is looked up. An address copied
-    // only in part often ends inside client_id, and looking that up would tell the
-    // person that the server doesn't know their app, or that its document didn't
-    // load. The parameters missing after client_id show what is wrong.
+    // Every parameter is checked before the app is looked up, because an address
+    // copied only in part often ends inside client_id:
+    // - Looking that up would tell the person that the server doesn't know their
+    //   app, or that its document didn't load.
+    // - The cut also drops the parameters after client_id, so parseParameters
+    //   refuses the address first.
     const {
       client_id: clientId,
       redirect_uri: requestedUri,
@@ -166,9 +168,11 @@ export const createAuthorizeHandler = ({
         ? await findDocumentApp(clientId, serverUrl)
         : findRegisteredApp(oauthProvider, clientId)
 
-    // These refusals always get their own page, because the person can act on them
-    // or needs to know the app is at fault. Every other refusal is an OAuthError,
-    // which oauth/middleware/oauth-error-handler.ts answers.
+    // - A lookup is refused for an app the server doesn't know and for a metadata
+    //   document it can't load or use. Each has its own page, because the person can
+    //   act on it or needs to know the app is at fault.
+    // - Every other refusal, startAuthorization's included, is an OAuthError, which
+    //   oauth/middleware/oauth-error-handler.ts answers.
     if (lookup.status === "refused") {
       logger.warn("oauth_authorize_rejected", {
         clientIp: resolveClientIp(req),

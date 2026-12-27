@@ -68,6 +68,7 @@ export const createConsentDecisionHandler = ({
     const outcome = oauthProvider.approveRequest({ requestId, submittedToken }, consentLogger)
 
     if (outcome.status === "wrong_token") {
+      // The request stays open, so the person can try again from the page sent here.
       consentLogger.warn("oauth_consent_bad_token")
       res.type("html").send(
         renderConsentPage({
@@ -85,6 +86,8 @@ export const createConsentDecisionHandler = ({
     const redirectUrl = new URL(pendingRequest.params.redirectUri)
     redirectUrl.searchParams.set("code", outcome.code)
 
+    // An empty `state` counts as one the app left out.
+    // https://www.rfc-editor.org/rfc/rfc6749#section-3.1
     if (pendingRequest.params.state) {
       redirectUrl.searchParams.set("state", pendingRequest.params.state)
     }

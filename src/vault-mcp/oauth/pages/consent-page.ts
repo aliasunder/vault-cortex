@@ -72,6 +72,10 @@ const renderDocumentAppParts = ({
   }
 }
 
+/** Two sizes are for a phone:
+ *  - The token field and the buttons are at least 44px high, so a finger hits them.
+ *  - The token field's text is 1rem (16px), because Safari on an iPhone zooms in on a
+ *    field with smaller text. */
 const STYLE = `
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:system-ui,-apple-system,sans-serif;background:#0f1117;color:#e4e4e7;display:flex;justify-content:center;align-items:center;min-height:100vh;padding:1rem}
@@ -110,8 +114,9 @@ const DECISION_BUTTONS = `<button type="submit" name="action" value="approve" cl
 
 /** The page where a person approves or denies an app. The token field's caption is not
  *  a `<label for>`, because that needs an `id`, and the field must not have one (see
- *  renderTokenInput). The page leaves FORGET_FORM_SCRIPT out, because neither address
- *  it appears at answers a plain GET. */
+ *  renderTokenInput). The page leaves FORGET_FORM_SCRIPT out, because a reload would
+ *  then open /authorize without its parameters, or /oauth/decide, which answers only a
+ *  POST. */
 export const renderConsentPage = ({
   clientName,
   clientId,
