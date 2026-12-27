@@ -3,9 +3,9 @@
 
 import { escapeHtml } from "../../../utils/escape-html.js"
 import { isLoopbackHostname } from "../../../utils/is-loopback-hostname.js"
+import { renderPressedButtonScript } from "../../http/utils/form-scripts.js"
 import { renderPageShell, renderTokenInput } from "../../http/utils/page-html.js"
 import { appNameToDisplayName } from "../utils/app-display-name.js"
-import { PRESSED_BUTTON_SCRIPT } from "../utils/pressed-button-script.js"
 import { renderSignInProblemPage } from "./sign-in-problem-page.js"
 
 type ConsentPageParams = {
@@ -147,7 +147,7 @@ export const renderConsentPage = ({
       ${DECISION_BUTTONS}
     </div>
   </form>
-  <script>${PRESSED_BUTTON_SCRIPT}</script>`,
+  <script>${renderPressedButtonScript()}</script>`,
   })
 }
 

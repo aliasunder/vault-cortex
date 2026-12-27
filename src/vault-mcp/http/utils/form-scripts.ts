@@ -1,0 +1,44 @@
+/** Browser code for the forms on the pages a person sees. The forms also work without
+ *  it. */
+
+/** How long a press keeps the buttons off, unless the page needs longer. The next page
+ *  normally replaces this one sooner. The buttons have to work again when the person
+ *  stopped the loading or pressed Back, or when an app link opened the app outside the
+ *  browser. A press while a slower page is still loading cancels that load. */
+const DEFAULT_PRESSED_STATE_MS = 10_000
+
+/** Browser code that shows a press registered, and stops a second press from
+ *  sending a request the server has already answered. It works on every form of the
+ *  page.
+ *  - Each submit button names its pressed text in `data-pressed`.
+ *  - The buttons are dimmed by the page's `sent` style, not disabled, because a
+ *    browser leaves a disabled button's `action` value out of the form.
+ *  - The browser raises `submit` only once the form's required fields are filled
+ *    in, so pressing a button before that changes nothing. A button with
+ *    `formnovalidate`, such as Deny, skips that check. */
+export const renderPressedButtonScript = (pressedStateMs = DEFAULT_PRESSED_STATE_MS): string => {
+  return `
+  document.addEventListener('submit', (event) => {
+    const form = event.target;
+
+    if (form.classList.contains('sent')) {
+      event.preventDefault();
+      return;
+    }
+    const button = event.submitter;
+    const label = button.textContent;
+    button.textContent = button.dataset.pressed;
+    form.classList.add('sent');
+    setTimeout(() => {
+      button.textContent = label;
+      form.classList.remove('sent');
+    }, ${pressedStateMs});
+  });
+`
+}
+
+/** Browser code that makes the tab forget the form that opened this page. A reload
+ *  would otherwise send that form again, with everything typed into it, however long
+ *  ago. Safari still sends it on a reload, but no longer when the person comes back to
+ *  the page. */
+export const FORGET_FORM_SCRIPT = `history.replaceState(null, '', location.pathname);`

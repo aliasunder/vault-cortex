@@ -7,8 +7,8 @@ import { ObsidianApiError, describeApiFailure, obsidianApi } from "./clients/obs
 import type { RemoteVault, VaultKeyStatus } from "./clients/obsidian-api.js"
 import { deriveVaultKeyHash } from "./utils/vault-key.js"
 
-/** Why sign-in cannot finish: the deployment's own settings would make the
- *  next boot fail, so the token is not written until they are fixed. */
+/** A setting that keeps the sign-in from finishing. The next boot would fail on it, so
+ *  the token is not written until it is fixed. */
 export type PreflightProblem =
   | { kind: "vault-name-unset" }
   | { kind: "vault-not-found"; vaultName: string; vaultNames: string[] }
@@ -28,8 +28,9 @@ export type PreflightProblem =
 
 type DerivableVaultKey = Extract<VaultKeyStatus, { kind: "derivable" }>
 
-// The listing is advisory: if it cannot be fetched the token is still
-// valid, so sign-in proceeds and the boot chain reports any problem.
+/** Lists the account's vaults, or returns undefined when Obsidian cannot be reached.
+ *  The token is still valid then, so the sign-in goes on and the boot chain reports any
+ *  problem. */
 const listAccountVaults = async (
   { apiBaseUrl, token }: { apiBaseUrl: string; token: string },
   logger: Logger,

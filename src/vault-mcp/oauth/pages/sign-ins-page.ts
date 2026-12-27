@@ -6,12 +6,12 @@ import { DateTime, Duration } from "luxon"
 import { escapeHtml } from "../../../utils/escape-html.js"
 import { MIN_UNGUESSABLE_TOKEN_LENGTH } from "../../config.js"
 import type { InstallMethod } from "../../config.js"
+import { FORGET_FORM_SCRIPT, renderPressedButtonScript } from "../../http/utils/form-scripts.js"
 import { renderPageShell, renderTokenInput } from "../../http/utils/page-html.js"
 import type { SignInDate } from "../db/sign-ins-store.js"
 import { ACCESS_TOKEN_TTL_S } from "../sign-ins/access-tokens.js"
 import type { ListedSignIn } from "../sign-ins/active-sign-ins.js"
 import { appNameToDisplayName } from "../utils/app-display-name.js"
-import { PRESSED_BUTTON_SCRIPT } from "../utils/pressed-button-script.js"
 
 /** Where the page is, and where every form on it posts to. */
 export const SIGN_INS_PAGE_PATH = "/oauth/sign-ins"
@@ -64,12 +64,8 @@ const STYLE = `
   details ul,details ol{margin-top:.5rem}
 `
 
-/** Browser code that makes the tab forget the form that opened this page. A reload
- *  would otherwise send that form again: it would open the page with the token typed
- *  earlier, however long ago, or make another secret. Safari still sends it on a
- *  reload, but no longer when the person comes back to the page. */
-const FORGET_FORM_SCRIPT = `history.replaceState(null, '', location.pathname);`
-
+/** A reload must not send the form that opened the page. It would open the list with a
+ *  token typed earlier, or make another secret. */
 const renderShell = (bodyHtml: string): string => {
   return renderPageShell({
     title: TITLE,
@@ -118,7 +114,7 @@ ${renderMessage(error ? { tone: "problem", text: error } : undefined)}
   <div class="hint">The <code>MCP_AUTH_TOKEN</code> value from your <code>.env</code> file or your host's settings.</div>
   <button type="submit" class="primary" data-pressed="Opening…">Open</button>
 </form>
-<script>${OWN_ADDRESS_SCRIPT}${PRESSED_BUTTON_SCRIPT}</script>`)
+<script>${OWN_ADDRESS_SCRIPT}${renderPressedButtonScript()}</script>`)
 }
 
 /** Shown in place of the token field when a local server is opened under another
@@ -458,5 +454,5 @@ ${renderMessage(message)}
 ${renderLostDeviceHelp(installMethodToSettingSteps(installMethod))}
 ${renderSignIns(signIns, pageId)}
 ${renderAddMember({ pageId, installMethod, ...addMemberParams })}
-<script>${LOCAL_TIMES_SCRIPT}${PRESSED_BUTTON_SCRIPT}</script>`)
+<script>${LOCAL_TIMES_SCRIPT}${renderPressedButtonScript()}</script>`)
 }
