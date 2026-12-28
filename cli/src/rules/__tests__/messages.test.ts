@@ -1306,7 +1306,7 @@ describe("buildServerAddressMessage", () => {
     )
   })
 
-  it("names only the MCP address after a copy, because the notice says the rest", () => {
+  it("names only the MCP address after a copy, because the notice gives the copy command", () => {
     expect(
       buildServerAddressMessage({
         mode: "local",
