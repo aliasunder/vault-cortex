@@ -506,8 +506,9 @@ redirects on an error:
   a metadata document it also names the document's host, and says when access
   goes to an app on the owner's own computer
 - **Approval buttons** — wait a moment after the page appears, and again after a
-  press that came too early. While the page's script has not run, the browser
-  sends Approve only together with a number that the page shows
+  press that came too early. Where the browser does not run the page's script, it
+  sends Approve only after the person types a number that the page shows. The
+  server never gets the number
 - **Expire** — after 10 minutes; each new request first removes the
   expired ones
 - **Size-capped** — a request that would take over 8 KB of JSON to hold is

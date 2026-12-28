@@ -354,7 +354,7 @@ const NUMBER_FIELD_PATTERN =
   /<\/div>\s*<\/div>\s*<div class="field number-field">\s*<div class="label">([^<]*)<\/div>\s*<input ([^>]*)>\s*<div class="hint">([^<]*)<\/div>\s*<\/div>\s*<div class="actions">/
 
 describe("consent page number field", () => {
-  it("asks for the number it shows, and says why", () => {
+  it("asks for the number it shows, and says what to do", () => {
     const [, caption, attributes, hint] =
       NUMBER_FIELD_PATTERN.exec(renderConsentPage(baseParams)) ?? []
 
@@ -362,7 +362,7 @@ describe("consent page number field", () => {
       caption: "Type 8255 to approve",
       attributes:
         'type="text" aria-label="Type 8255 to approve" title="Type 8255 to approve" pattern="\\s*8255\\s*" required inputmode="numeric" autocomplete="off"',
-      hint: "Your browser has not run this page's script. That's fine: type the number above, then press Approve.",
+      hint: "Check the app's name and address above. Then type the number and press Approve.",
     })
   })
 
@@ -376,7 +376,7 @@ describe("consent page number field", () => {
     expect(pageAfterWrongToken).toBe(firstPage)
   })
 
-  it("shows a number of its own for each request", () => {
+  it("shows a different number for a different request ID", () => {
     const html = renderConsentPage({ ...baseParams, requestId: "req-xyz" })
 
     expect(NUMBER_FIELD_PATTERN.exec(html)?.[1]).toBe("Type 3928 to approve")
@@ -607,7 +607,7 @@ const isFirstPressSent = ({
   return page.press(page[button])
 }
 
-const EARLY_PRESS_MESSAGE = "Check the app's name above, wait a moment, then press again."
+const EARLY_PRESS_MESSAGE = "Check the app's name and address, wait, then press again."
 
 describe("consent page interactions", () => {
   beforeEach(() => {
@@ -763,6 +763,8 @@ describe("consent page interactions", () => {
   it("takes the message away when the page is left", () => {
     const page = loadPageScript()
     page.press(page.approve)
+
+    expect(page.readReadiness().message).toBe(EARLY_PRESS_MESSAGE)
     page.activity.focused = false
     page.pageWindow.dispatchEvent(new Event("blur"))
 
@@ -788,7 +790,8 @@ describe("consent page interactions", () => {
     ])
   })
 
-  // The browser submits no form while a required field is empty.
+  // On Approve, the browser submits no form while a required field is empty. The click alone
+  // has to start the wait again, on either button.
   it.each([{ button: "approve" }, { button: "deny" }] as const)(
     "starts the wait again when a press on $button submits no form",
     ({ button }) => {

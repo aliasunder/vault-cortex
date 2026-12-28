@@ -124,10 +124,12 @@ const requestIdToShownNumber = (requestId: string): string => {
   return String(1000 + (hashNumber % 9000))
 }
 
-/** The field that stands in for the wait of DECISION_READY_SCRIPT until that script has run.
+/** The field for the number a person types before Approve where DECISION_READY_SCRIPT has not
+ *  run. It takes the place of that script's wait.
  *  - The browser sends Approve only when the typed number matches `pattern`, which allows
- *    spaces around it. The browser's message about a wrong number shows `title`.
- *  - The field has no name, so the browser leaves the number out of the form.
+ *    spaces around the number. The browser's message about a wrong number shows `title`.
+ *  - The field has no name, so the browser does not send the number, and the server never
+ *    checks it.
  *  - The script takes the field away. Where the browser does not run the script, the field
  *    stays. */
 const renderNumberField = (shownNumber: string): string => {
@@ -135,7 +137,7 @@ const renderNumberField = (shownNumber: string): string => {
   return `<div class="field number-field">
       <div class="label">${caption}</div>
       <input type="text" aria-label="${caption}" title="${caption}" pattern="\\s*${shownNumber}\\s*" required inputmode="numeric" autocomplete="off">
-      <div class="hint">Your browser has not run this page's script. That's fine: type the number above, then press Approve.</div>
+      <div class="hint">Check the app's name and address above. Then type the number and press Approve.</div>
     </div>`
 }
 
@@ -143,9 +145,9 @@ const renderNumberField = (shownNumber: string): string => {
 const APPEARANCE_WAIT_MS = 600
 
 /** Browser code for the short wait before Approve and Deny.
- *  - The page refuses both until it has been in view for APPEARANCE_WAIT_MS, counted again
- *    after every press that comes too early.
- *  - Once the wait has started, the code takes the number field away.
+ *  - The page refuses Approve and Deny until it has been visible and focused for
+ *    APPEARANCE_WAIT_MS. A press that comes too early starts that time again.
+ *  - The last step takes the number field away. By then the page refuses early presses.
  *  - Only this page waits, so the code is not in renderPressedButtonScript, which other
  *    forms use too. */
 const DECISION_READY_SCRIPT = `
@@ -192,14 +194,15 @@ const DECISION_READY_SCRIPT = `
   window.addEventListener('pageshow', restartWait);
   document.addEventListener('visibilitychange', restartWait);
   // A press before the buttons are ready starts the wait again, so a button works only after
-  // a full pause. The browser raises the click before it checks the required fields, so a
-  // press with an empty token field starts the wait again too.
+  // a whole wait with no press in it. The browser raises the click before it checks the
+  // required fields, so a press with an empty token field starts the wait again too.
   for (const button of buttons) {
     button.addEventListener('click', () => {
       if (readiness !== 'ready') restartWait();
     });
   }
-  // A held Enter repeats by itself, and only its first press counts.
+  // A held Enter repeats by itself, and its first repeat can come after the wait is over.
+  // Only the first press counts.
   form.addEventListener('keydown', (event) => {
     if (event.repeat && event.key === 'Enter') event.preventDefault();
   });
@@ -219,10 +222,10 @@ const DECISION_READY_SCRIPT = `
       return;
     }
     event.preventDefault();
-    message.textContent = "Check the app's name above, wait a moment, then press again.";
+    message.textContent = "Check the app's name and address, wait, then press again.";
   });
   restartWait();
-  // Last, so the number field stays when anything above fails.
+  // This step is last, so the number field stays when a step above fails.
   form.querySelector('.number-field').remove();
 })();
 `

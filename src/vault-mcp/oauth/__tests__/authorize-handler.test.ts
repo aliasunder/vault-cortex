@@ -433,7 +433,8 @@ describe("/authorize redirect addresses", () => {
 })
 
 describe("/authorize consent page", () => {
-  /** Matches the number the page shows for its request, in its texts and in the field. */
+  /** Matches the request's number wherever the page writes it: after `Type ` in the caption
+   *  and in the field's `aria-label` and `title`, and in the field's `pattern`. */
   const SHOWN_NUMBER_PATTERN = /(?<=Type |pattern="\\s\*)\d{4}/g
 
   const GRANT_ROW = '<div class="value">Everything this server\'s tools can do in your vault</div>'
