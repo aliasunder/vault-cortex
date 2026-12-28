@@ -105,7 +105,7 @@ npx vault-cortex@latest get-sync-token --dir .
 If `init` set up your install, give its folder in place of `.`; it is
 `./vault-cortex` by default.
 
-Otherwise, run the helper in a throwaway container — it prints the token
+Without Node.js, run the helper in a throwaway container — it prints the token
 for you to paste into `.env` and exits; nothing stays running:
 
 ```bash
