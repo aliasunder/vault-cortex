@@ -594,7 +594,7 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
       publicUrl: effectivePublicUrl,
       startStatus,
       // From the file, like PUBLIC_URL: a token captured this run is not in a kept .env.
-      obsidianTokenMissing: !readTargetObsidianToken(targetDir),
+      hasObsidianToken: Boolean(readTargetObsidianToken(targetDir)),
     }),
   )
   return 0

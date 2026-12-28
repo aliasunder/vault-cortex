@@ -701,10 +701,7 @@ const syncSignInLines = (params: { publicUrl: string; targetDir: string }): stri
  * decides it; where nothing was detected (a start that did not run or did
  * not finish), the .env's missing Sync token does.
  */
-const needsSignInLines = (
-  startStatus: StartOfferStatus,
-  obsidianTokenMissing: boolean,
-): boolean => {
+const needsSignInLines = (startStatus: StartOfferStatus, hasObsidianToken: boolean): boolean => {
   switch (startStatus) {
     case "setup":
       return true
@@ -714,7 +711,7 @@ const needsSignInLines = (
     case "starting":
     case "not-started":
     case "refused":
-      return obsidianTokenMissing
+      return !hasObsidianToken
   }
 }
 
@@ -724,12 +721,12 @@ const remoteStartLine = (params: {
   instanceName: string
   publicUrl: string
   startStatus: StartOfferStatus
-  obsidianTokenMissing: boolean
+  hasObsidianToken: boolean
 }): string => {
-  const { targetDir, instanceName, publicUrl, startStatus, obsidianTokenMissing } = params
+  const { targetDir, instanceName, publicUrl, startStatus, hasObsidianToken } = params
   const statusLine = startStatusLine({ startStatus, instanceName, targetDir })
 
-  if (!needsSignInLines(startStatus, obsidianTokenMissing)) return statusLine
+  if (!needsSignInLines(startStatus, hasObsidianToken)) return statusLine
   return `${statusLine}\n${syncSignInLines({ publicUrl, targetDir })}`
 }
 
@@ -1020,17 +1017,16 @@ export const buildRemoteConnectMessage = (params: {
   authToken: AuthTokenDisplay
   publicUrl: string
   startStatus: StartOfferStatus
-  obsidianTokenMissing: boolean
+  hasObsidianToken: boolean
 }): string => {
-  const { targetDir, instanceName, authToken, publicUrl, startStatus, obsidianTokenMissing } =
-    params
+  const { targetDir, instanceName, authToken, publicUrl, startStatus, hasObsidianToken } = params
 
   const startLine = remoteStartLine({
     targetDir,
     instanceName,
     publicUrl,
     startStatus,
-    obsidianTokenMissing,
+    hasObsidianToken,
   })
 
   const tokenLine = tokenBlock({ targetDir, authToken })

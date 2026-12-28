@@ -131,7 +131,7 @@ describe("setup guide links", () => {
     authToken: { kind: "shown", token: "abc123deadbeef" },
     publicUrl: "http://203.0.113.10:8000",
     startStatus: "running",
-    obsidianTokenMissing: false,
+    hasObsidianToken: true,
   })
 
   /** The member messages that link a guide: the Compose refusal, the loopback note and the start lines. */
@@ -372,7 +372,7 @@ const remoteDefaults = {
   authToken: { kind: "shown" as const, token: "abc123deadbeef" },
   publicUrl: "https://vault.example.com",
   startStatus: "not-started" as const,
-  obsidianTokenMissing: false,
+  hasObsidianToken: true,
 }
 
 // ── buildLocalConnectMessage ───────────────────────────────────────────────────
@@ -727,7 +727,7 @@ describe("buildRemoteConnectMessage", () => {
       authToken: { kind: "shown", token: "abc123deadbeef" },
       publicUrl: "https://vault.example.com",
       startStatus: "not-started",
-      obsidianTokenMissing: true,
+      hasObsidianToken: false,
     })
 
     expect(message).toBe(`${expectedTopRule("Connect")}
@@ -866,7 +866,7 @@ ${expectedBottomRule()}`)
       ...remoteDefaults,
       publicUrl: "https://vault.example.com",
       startStatus: "not-started",
-      obsidianTokenMissing: true,
+      hasObsidianToken: false,
     })
 
     expect(message).toContain(
@@ -886,7 +886,7 @@ ${expectedBottomRule()}`)
       ...remoteDefaults,
       publicUrl: "https://vault.example.com",
       startStatus: "setup",
-      obsidianTokenMissing: false,
+      hasObsidianToken: true,
     })
 
     expect(message).toContain(
@@ -909,7 +909,7 @@ ${expectedBottomRule()}`)
       ...remoteDefaults,
       publicUrl: "https://vault.example.com",
       startStatus: "running",
-      obsidianTokenMissing: true,
+      hasObsidianToken: false,
     })
 
     // A container signed in through the page answers as the full server
@@ -922,7 +922,7 @@ ${expectedBottomRule()}`)
     const message = buildRemoteConnectMessage({
       ...remoteDefaults,
       startStatus: "restarting",
-      obsidianTokenMissing: false,
+      hasObsidianToken: true,
     })
 
     expect(message).toContain("The container keeps exiting — the lines above say why.\n\n")
@@ -935,7 +935,7 @@ ${expectedBottomRule()}`)
       ...remoteDefaults,
       publicUrl: "https://vault.example.com",
       startStatus: "restarting",
-      obsidianTokenMissing: true,
+      hasObsidianToken: false,
     })
 
     expect(message).toContain("The container keeps exiting — the lines above say why.\n\n")
@@ -947,7 +947,7 @@ ${expectedBottomRule()}`)
       ...remoteDefaults,
       publicUrl: "http://localhost:8000",
       startStatus: "setup",
-      obsidianTokenMissing: true,
+      hasObsidianToken: false,
     })
 
     expect(message).toContain(
@@ -961,7 +961,7 @@ ${expectedBottomRule()}`)
     const message = buildRemoteConnectMessage({
       ...remoteDefaults,
       startStatus: "not-started",
-      obsidianTokenMissing: false,
+      hasObsidianToken: true,
     })
 
     // Bound to the start line specifically — the update-guidance block also
