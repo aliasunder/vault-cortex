@@ -548,7 +548,11 @@ command instead.
 - **Daily notes:** the server can't read Obsidian's settings from inside the
   folder. If your daily notes are in it, set
   [`DAILY_NOTES_FOLDER`](#daily-notes) to their path inside the folder (`Daily`,
-  not `Work/Daily`).
+  not `Work/Daily`), and `DAILY_NOTES_FORMAT` if their names don't follow
+  `YYYY-MM-DD`.
+- **Deletes:** whatever Obsidian is set to, a deleted note or file goes to
+  `.trash` inside the folder and is removed after 30 days. To keep it, set
+  [`TRASH_RETENTION_DAYS=none`](#deleting-notes-and-files).
 
 ## Deleting notes and files
 

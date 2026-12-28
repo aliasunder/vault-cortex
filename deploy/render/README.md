@@ -123,7 +123,8 @@ Once the page shows your MCP URL, the server is live and ready to connect.
 If you already have an Obsidian Sync token (from a previous deploy, from the
 CLI, or from a manual login), paste it into the `OBSIDIAN_AUTH_TOKEN` field
 on the Blueprint form — the container skips the setup page and starts
-syncing immediately.
+syncing immediately. The form has no field for `SYNC_EXCLUDED_FOLDERS`, so to
+keep folders off the server, leave the token empty and use the setup page.
 
 To generate a token from the command line:
 
