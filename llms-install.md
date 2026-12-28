@@ -151,13 +151,21 @@ first.
    asks for the token, and wait for a yes. The user sets up one of these on this
    computer:
    - Without a domain: [Tailscale Funnel](https://tailscale.com/kb/1223/funnel), which
-     is free. The user installs Tailscale, signs in with a free account, and runs
-     `tailscale funnel --bg 8000`, with the server's own port if it isn't 8000. On
-     Linux, `tailscale` needs `sudo` in front. On Windows, it needs a terminal opened as
-     administrator. On a Mac, read that page and
+     is free. The user installs Tailscale and signs in with a free account. On a Mac,
+     read that page and
      [Tailscale's versions for the Mac](https://tailscale.com/kb/1065/macos-variants)
-     first, because not every version has Funnel. The command prints the address, which
-     can take ten minutes to work.
+     first, because not every version has Funnel. Then the user runs these commands,
+     with `sudo` in front on Linux, and in a terminal opened as administrator on
+     Windows:
+     1. `tailscale funnel status`. If it lists an `https` address with no port number,
+        and that address leads to something other than this server, tell the user what
+        is listed. The next command would replace it or make it public. Go on only after
+        the user has stopped sharing it there. If they want to keep it, offer the way
+        with a domain below, or section 4. Another port doesn't help, because Claude
+        can't connect to an address with a port number.
+     2. `tailscale funnel --bg 8000`, with the server's own port if it isn't 8000. The
+        command prints the address, which can take ten minutes to work.
+
    - With a domain: a Cloudflare Tunnel or a reverse proxy, as
      [HTTPS access](./deploy/remote/README.md#https-access) shows.
 
@@ -222,7 +230,7 @@ the local guide, in this order:
    the token.
 4. The user runs `docker compose pull` and then `docker compose up -d` in that folder.
    `<address>` is `http://localhost:8000/mcp`, or has their own port. Check the server
-   as in step 6 above.
+   as in step 6 above. It can take a few seconds to answer.
 
 Where step 7 or 8 above uses the settings command or `restart`, the user edits `.env`
 and runs `docker compose up -d` again instead. The log is `docker compose logs`.
