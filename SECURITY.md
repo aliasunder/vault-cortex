@@ -187,12 +187,14 @@ These effects are by design:
 - `vault_write_file` lets any signed-in client create or replace a visible
   non-markdown file, as `vault_write_note` does a note. That includes an
   image or PDF whose bytes the client chooses, and a script a plugin runs
-  (Templater's user scripts, Dataview's `dv.view()`), just as a note's
-  `dataviewjs` block runs. A write checks only that an image's or PDF's
-  bytes match the extension's format. `vault_move_file` can rename a file to
-  any non-markdown extension with no format check; while
-  [upload links](#upload-links) are on, a large image or PDF keeps an image
-  or PDF extension.
+  ([Templater](https://community.obsidian.md/plugins/templater-obsidian)'s
+  user scripts,
+  [Dataview](https://blacksmithgu.github.io/obsidian-dataview/)'s
+  `dv.view()`), just as a note's `dataviewjs` block runs. A write checks only
+  that an image's or PDF's bytes match the extension's format.
+  `vault_move_file` can rename a file to any non-markdown extension with no
+  format check; while [upload links](#upload-links) are on, a large image or
+  PDF keeps an image or PDF extension.
 - A delete follows the vault's "Deleted files" setting, for notes and files
   alike. Under Obsidian Sync it is permanent on the server, and Sync's
   version history is the recovery path.
@@ -281,6 +283,9 @@ page adds a content policy in its HTML:
   `Cross-Origin-Opener-Policy: same-origin`, so another site that opened one in
   a new tab can't later load a look-alike of its own in that tab. Browsers apply
   the header only over `https` and on `localhost`
+- **Top of the page** — every response carries
+  `Document-Policy: force-load-at-top`, so the consent page opens at its top,
+  where the app's name is. Safari ignores the header
 - **Search engines** — every response carries `X-Robots-Tag: noindex`
 - **Content type and referrer** — every response carries
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`, and
@@ -505,7 +510,10 @@ redirects on an error:
   owner approves a named destination, never a bare client ID. For a client with
   a metadata document it also names the document's host, and says when access
   goes to an app on the owner's own computer
-- **Approval buttons** — wait a moment after the page appears
+- **Approval buttons** — wait a moment after the page appears, and again after a
+  press that came too early. Where the browser does not run the page's script, it
+  sends Approve only after the person types a number that the page shows. The
+  server never gets the number
 - **Expire** — after 10 minutes; each new request first removes the
   expired ones
 - **Size-capped** — a request that would take over 8 KB of JSON to hold is

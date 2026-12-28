@@ -14,6 +14,7 @@ import {
   getDailyNote,
   readDailyNotesConfig,
 } from "../../vault-operations/daily-notes.js"
+import type { DailyNoteResult } from "../../vault-operations/daily-notes.js"
 import { describeErrorForLog } from "../../../utils/describe-error.js"
 import type { OutgoingLinkEntry, TaskEntry } from "../../search/search-index.js"
 import {
@@ -48,6 +49,24 @@ const formatOutgoingLink = (link: OutgoingLinkEntry): string => {
 
   const titleSuffix = link.title ? ` — ${link.title}` : ""
   return `- ${link.path}${titleSuffix}`
+}
+
+/** The review's first line: the note under review, or how to create the
+ *  missing one. */
+const formatDailyNoteLine = (params: {
+  dailyNote: DailyNoteResult
+  canWriteNotes: boolean
+}): string => {
+  const { dailyNote, canWriteNotes } = params
+
+  if (dailyNote.exists) return `Daily note: \`${dailyNote.path}\``
+
+  const missingNoteSentence = `No daily note found at \`${dailyNote.path}\`.`
+
+  if (!canWriteNotes) return missingNoteSentence
+
+  const templateClause = dailyNote.template ? `, from the template \`${dailyNote.template}\`` : ""
+  return `${missingNoteSentence} If you'd like one, create it at that path with vault_write_note${templateClause}.`
 }
 
 /** Assembles the outgoing links section with a broken-link summary. */
@@ -372,13 +391,13 @@ export const registerDailyReviewPrompt = ({
           .map((step, index) => `${index + 1}. ${step}`)
           .join("\n")
 
-        const noNoteMessage = isToolEnabled("vault_write_note")
-          ? `No daily note found at \`${dailyNote.path}\`. If you'd like one, create it at that path with vault_write_note.`
-          : `No daily note found at \`${dailyNote.path}\`.`
         const dailyReview = [
           "# Daily review",
           "",
-          dailyNote.exists ? `Daily note: \`${dailyNote.path}\`` : noNoteMessage,
+          formatDailyNoteLine({
+            dailyNote,
+            canWriteNotes: isToolEnabled("vault_write_note"),
+          }),
           "",
           "## Daily note",
           "",

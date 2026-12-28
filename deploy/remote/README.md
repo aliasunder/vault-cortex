@@ -23,7 +23,7 @@ commands on your computer:
 Install Vault Cortex for me on my own server. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
 ```
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Keep folders off](#keep-folders-off-the-server) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -823,6 +823,26 @@ column in the [README tools table](https://github.com/aliasunder/vault-cortex#to
 It only ever takes tools away: it can't bring back one that read-only mode
 or another setting has already hidden.
 
+## Keep folders off the server
+
+List the folders the agent must not see, separated by commas:
+`SYNC_EXCLUDED_FOLDERS=Journal,Work/Clients`. The server never downloads them,
+and your other devices keep syncing them. Spell each one exactly as in Obsidian,
+with no slash at the start or end, because a misspelled folder is downloaded
+without a warning.
+
+- **Set it before the first start,** because a folder already on the server
+  stays there until you delete all volumes and start again (see [Stop](#stop)).
+  The CLI's `init` doesn't ask for it, so answer no to **Start the server
+  now?**, edit `.env`, then run `npx vault-cortex@latest start`.
+- **To show the agent only one folder,** keep it in a vault of its own, because
+  every folder you don't list syncs, new ones included. A second synced vault
+  needs [Sync Plus](https://obsidian.md/help/sync/plans).
+- **Links:** a move or rename doesn't update links in the folders you list.
+- **Notes the agent puts there:** a new note never reaches your other devices,
+  and a moved one disappears from them. Restore the moved note in Obsidian under
+  Settings → Sync → **Deleted files**.
+
 ## Deleting notes and files
 
 A delete skips the vault's trash, and it syncs to your other devices like a
@@ -837,54 +857,49 @@ through your AI agent unless the server is [read-only](#read-only-mode).
 
 ## Daily notes
 
-`vault_get_daily_note` uses the folder and date format set in Obsidian's
-Daily notes options. Obsidian keeps them in `.obsidian/daily-notes.json`,
-which reaches the server only when settings sync is on at both ends:
+`vault_get_daily_note` uses the folder, date format and template set in
+Obsidian's Daily notes options. Obsidian keeps them in
+`.obsidian/daily-notes.json`, which reaches the server only when settings sync
+is on at both ends:
 
 - **Server side** — `SYNC_CONFIGS` defaults to
-  `core-plugin-data,community-plugin-data,app`: the Daily notes options
-  (Obsidian's **Core plugin settings**), community plugin settings such as
-  the Tasks plugin's format (**Installed community plugins**), and the
-  new-note location (**Main settings**); the
+  `core-plugin-data,community-plugin-data,app`: the Daily notes and
+  Templates options (Obsidian's **Core plugin settings**), community plugin
+  settings such as the [Tasks plugin](https://publish.obsidian.md/tasks/)'s
+  format (**Installed community plugins**), and the new-note location (**Main
+  settings**); the
   [Configuration](#configuration) row lists the other categories.
 - **Desktop side** — Obsidian Settings → Sync → **Vault configuration sync**,
   per device; Obsidian pushes only the categories you turn on there.
 
-The server itself opens only three of the synced files (`daily-notes.json`,
-the Tasks plugin's settings and `app.json`), and no tool can read
-`.obsidian/`, so a community plugin's API keys sit unread on the server. A
+The server itself opens only four of the synced files (`daily-notes.json`,
+`templates.json`, the Tasks plugin's settings and `app.json`), and no tool can
+read `.obsidian/`, so a community plugin's API keys sit unread on the server. A
 change in Obsidian applies on the next call once it syncs, with no restart.
 
 Until `daily-notes.json` reaches the server, it uses `Daily Notes` and
-`YYYY-MM-DD`. When **New file location** is empty, the server uses Obsidian's
-**Default location for new notes**, read once **Main settings** has synced
-and the vault root until then. Daily notes kept there or in the vault root
-are not protected by default
+`YYYY-MM-DD`. Until `templates.json` does, a note made from a
+[template](../../README.md#templates) gets Obsidian's default date and time
+formats, `YYYY-MM-DD` and `HH:mm`. When **New file location** is empty, the
+server uses Obsidian's **Default location for new notes**, read once **Main
+settings** has synced and the vault root until then. Daily notes kept there or
+in the vault root are not protected by default
 ([Data Integrity](../../README.md#data-integrity) says why).
 
-If the settings can't sync, or you use the Periodic Notes plugin, whose
+If the settings can't sync, or you use the
+[Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugin, whose
 settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`,
 `Planner/Daily`, or `/` for the vault root), `DAILY_NOTES_FORMAT` (Obsidian's
 date format tokens, such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in
 `.env`; a set value wins over `daily-notes.json`.
 
-`vault_get_daily_note` returns an error when the date format uses one of the
-unsupported tokens below. Change the format in Obsidian to one without them. If
-you set `DAILY_NOTES_FORMAT`, change it to match.
-
-- Ordinals: `Do`, `Mo`, `DDDo`, `wo`
-- Two-letter weekday names and weekday numbers: `dd`, `d`, `e`
-- Weeks and week years: `w`/`ww`, `gg`/`gggg`, `GG`/`GGGG`
-- Quarter: `Q`
-- Hours from 1 to 24: `k`/`kk`
-- Time zone offset: `Z`/`ZZ`
-- Localized formats: `L`–`LLLL`, `LT`, `LTS`
-
-The server knows month and weekday names (`MMMM`, `MMM`, `dddd`, `ddd`) in
-English only, so it can't find daily notes whose names Obsidian wrote in another
-language. If your Obsidian runs in another language, change the format in
-Obsidian to one made of numbers, such as `YYYY-MM-DD`. If you set
-`DAILY_NOTES_FORMAT`, change it to match.
+The server writes dates as an English-language Obsidian does: month and weekday
+names (`MMMM`, `MMM`, `dddd`, `ddd`) in English, and weeks that start on Sunday
+(`ww`, `gggg`). If your Obsidian runs in another language and your daily note
+format uses names or week numbers, the server looks for your daily notes under
+the wrong names. Change the format in Obsidian to one made of the year, month and
+day numbers, such as `YYYY-MM-DD`. If you set `DAILY_NOTES_FORMAT`, change it to
+match.
 
 ## Configuration
 
@@ -900,7 +915,7 @@ documents each one except `STORAGE_ROOT`. Apply `.env` edits as the
 | `PORT`                      | `8000`                                                      | Host port the CLI and Compose publish the server on. The `docker run` commands keep it at `8000` (see [Run more than one vault](#run-more-than-one-vault))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `BIND_ADDRESS`              | every address                                               | The address on this server that the server's port (`PORT`, 8000 by default) is published on. Set `127.0.0.1` once a tunnel or reverse proxy on this server fronts it (see **Close port 8000** under [Hardening](#hardening-recommended)). The CLI and Compose read it; the `docker run` commands ignore it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `INSTANCE_NAME`             | `vault-cortex`                                              | Names this install's container, Compose project and volumes. Set it before the first start to run another vault on the same server (see [Run more than one vault](#run-more-than-one-vault)). **Valid values:** two or more lowercase letters, digits, hyphens or underscores, starting with a letter or digit. The CLI and Compose read it; the `docker run` commands set their own with `--name` and the volume names                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `TZ`                        | `UTC`                                                       | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates and timestamps                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `TZ`                        | `UTC`                                                       | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates, timestamps, and the `{{date}}` and `{{time}}` of a note made from a [template](../../README.md#templates)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `OBSIDIAN_AUTH_TOKEN`       | —                                                           | Your Obsidian Sync token (Setup step 4). Left empty, the server uses the login saved on the volume. If no login is saved, or the server keeps failing to log in with the saved one, it starts on the `/setup` page so you can sign in. A set token that keeps failing to log in stops the container instead, because a `/setup` sign-in cannot replace it. The restart policy retries; when the log says Obsidian rejected the token, fix or clear the value and re-create the container. To sign in with a different account, set a new token and re-create the container; a set value always overrides the saved login                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `VAULT_PASSWORD`            | —                                                           | Set this if your vault has end-to-end encryption enabled                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `MEMBER_SECRETS`            | none                                                        | Consent-page secrets for other people who share the vault, as `name:secret` entries separated by commas; each person types their own secret on the consent page (see [Sharing a vault with several people](#sharing-a-vault-with-several-people)). The server refuses to start on a repeated name or secret, a secret equal to `MCP_AUTH_TOKEN`, a secret shorter than 32 characters, or an `MCP_AUTH_TOKEN` shorter than 32 characters                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -928,7 +943,7 @@ documents each one except `STORAGE_ROOT`. Apply `.env` edits as the
 | `SYNC_CONFIGS`              | `core-plugin-data,community-plugin-data,app`                | Obsidian settings categories synced to the server, comma-separated (see [Daily notes](#daily-notes)). **Valid values:** `app`, `appearance`, `appearance-data`, `hotkey`, `core-plugin`, `core-plugin-data`, `community-plugin`, `community-plugin-data`; `none` syncs none                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `SYNC_MODE`                 | `bidirectional`                                             | Sync direction: `bidirectional`, `pull-only` (the server receives changes and never uploads any), or `mirror-remote` (the same, and Obsidian Sync also undoes any change made to the server's copy by hand). In both one-way modes, every tool that changes the vault is hidden, whatever `READONLY_MODE` says. An invalid value stops the container at boot                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `CONFLICT_STRATEGY`         | `merge`                                                     | Obsidian Sync conflict resolution: `merge` integrates changes automatically; `conflict` writes a separate conflict file. In two-way sync, a device holding an older copy of a note can still replace what the server just wrote. To get the server's version back, open the note's menu in Obsidian and choose **Open version history**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `SYNC_EXCLUDED_FOLDERS`     | _(empty)_                                                   | Folders to leave out of sync, comma-separated — the same list as Obsidian's Sync → Excluded folders. Empty excludes nothing                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `SYNC_EXCLUDED_FOLDERS`     | _(empty)_                                                   | Folders to leave out of sync, comma-separated — the same list as Obsidian's Sync → Excluded folders (see [Keep folders off the server](#keep-folders-off-the-server)). Empty excludes nothing                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `SYNC_FILE_TYPES`           | _(empty)_                                                   | Attachment types to sync, comma-separated — the same toggles as Obsidian's Sync → Selective sync. **Valid values:** `image`, `audio`, `video`, `pdf`, `unsupported`. **Empty (default):** `image,audio,video,pdf,unsupported`; a set value replaces the whole list. `unsupported` is Obsidian Sync's **Sync all other types**: the CSV, JSON, TXT, HTML, script and other UTF-8 files Vault Cortex reads and writes, plus archives and office files it stores but can't read; SVG syncs as `image`, and notes, canvases, and bases always sync. While this list includes `unsupported`, the server uploads these files in two-way sync, the ones an agent writes included. Other devices send and receive them only with **Sync all other types** turned on in their own Sync settings, so turn it on for every device that holds or should receive them. To stop syncing them, set `image,audio,video,pdf`; the copies already on the server stay. A value with an invalid entry is skipped whole, with a warning in the logs, and only `image,audio,video,pdf` sync |
 | `DEVICE_NAME`               | `vault-cortex`                                              | The device name that labels this container's changes in Obsidian's sync log                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `PUID`, `PGID`              | `1000`                                                      | User and group IDs the server and Obsidian Sync run as; at startup the container makes them the owner of the vault, search index and config folders                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |

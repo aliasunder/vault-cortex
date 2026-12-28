@@ -81,8 +81,8 @@ These change only in a major release:
   entries under headings in the `About Me/` folder), the Tasks plugin's
   emoji and Dataview fields, Kanban boards with lanes as headings,
   `^block-id` references, the Obsidian link forms the server resolves, and
-  the settings it reads in `.obsidian/`: daily notes, the trash setting,
-  and the Tasks plugin's format, statuses and date stamping
+  the settings it reads in `.obsidian/`: daily notes, templates, the trash
+  setting, and the Tasks plugin's format, statuses and date stamping
 
 ## Not covered
 

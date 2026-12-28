@@ -48,6 +48,7 @@ const EXCLUDED_H2 = new Set([
   "Memory",
   "Tasks",
   "Files",
+  "Templates",
   "Data Integrity",
   "Authentication",
   "Development",
@@ -86,6 +87,8 @@ const DIRECTORY_PATHS = [
 ]
 
 const rewriteUrls = (line: string): string => {
+  // Reassigned by each rewrite in turn, because a later one must not see the links
+  // an earlier one handled
   let result = line
 
   result = result.replace(/src="\.\/assets\//g, `src="${GITHUB_RAW}/assets/`)
@@ -227,6 +230,7 @@ const buildPage = (readme: string): string => {
 
   // Collapse runs of 3+ blank lines to 2
   const collapsed: string[] = []
+  // Blank lines in a row so far, carried from one line to the next
   let blankRun = 0
   for (const line of output) {
     if (line.trim() === "") {

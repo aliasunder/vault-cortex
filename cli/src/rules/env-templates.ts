@@ -102,7 +102,8 @@ MAX_PDF_RENDER_PAGES=5
 # empty .trash by hand to remove them.
 TRASH_RETENTION_DAYS=30
 
-# Your IANA timezone — affects daily note resolution and memory timestamps.
+# Your IANA timezone — affects daily note dates, timestamps, and the {{date}} and
+# {{time}} of a note made from a template.
 # TZ=America/New_York
 
 # Enable or disable the embedding pipeline (default: true).
@@ -362,7 +363,8 @@ CIMD_ENABLED=true
 # signs one out.
 SIGN_INS_PAGE_ENABLED=true
 
-# Your IANA timezone — affects daily note resolution and memory timestamps.
+# Your IANA timezone — affects daily note dates, timestamps, and the {{date}} and
+# {{time}} of a note made from a template.
 # TZ=America/New_York
 
 # Enable or disable the embedding pipeline (default: true).
@@ -634,8 +636,9 @@ SYNC_EXCLUDED_FOLDERS=
 SYNC_FILE_TYPES=
 
 # Obsidian settings categories to sync into the server's .obsidian/ folder
-# (default: daily notes settings, community plugin settings such as the
-# Tasks plugin's format, and app for the new-note location; "none" disables).
+# (default: daily notes and templates settings, community plugin settings such
+# as the Tasks plugin's format, and app for the new-note location; "none"
+# disables).
 # A category only syncs after your desktop pushes it: Obsidian Settings →
 # Sync → "Vault configuration sync" (per device). Some community plugins
 # keep API keys in their settings — server tools never read .obsidian/,

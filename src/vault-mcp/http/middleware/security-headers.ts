@@ -20,6 +20,9 @@ const SECURITY_HEADERS = {
   "Referrer-Policy": "same-origin",
   // Keeps search engines from listing the servers people run.
   "X-Robots-Tag": "noindex",
+  // Opens a page at its top, where the consent page has the app's name. Safari ignores this
+  // header.
+  "Document-Policy": "force-load-at-top",
 }
 
 const OWNER_PAGE_HEADERS = {
