@@ -146,6 +146,16 @@ Left `OBSIDIAN_AUTH_TOKEN` empty? The sign-in form sends your Obsidian password 
 
 **Used the manual setup?** Stick with Compose for updates too (`docker compose pull && docker compose up -d`) — the CLI and Compose manage the container independently.
 
+### Let your AI agent set it up
+
+Paste this into Claude Code, Cursor, or any agent that can run commands on your computer:
+
+```text
+Install Vault Cortex for me. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
+```
+
+The agent asks which apps and devices you want to use, suggests the setup that fits, and leads it to a working connection. You type your passwords and the MCP token yourself, never in the chat.
+
 ### Connect your MCP client
 
 | Setup                    | Server URL                                                                                |
