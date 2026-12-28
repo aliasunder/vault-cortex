@@ -3,7 +3,7 @@
 
 import { escapeHtml } from "../../../utils/escape-html.js"
 import { isLoopbackHostname } from "../../../utils/is-loopback-hostname.js"
-import { renderPressedButtonScript } from "../../http/utils/form-scripts.js"
+import { renderPressedButtonScript, SHOW_TOKEN_SCRIPT } from "../../http/utils/form-scripts.js"
 import { renderPageShell, renderTokenInput } from "../../http/utils/page-html.js"
 import { appNameToDisplayName } from "../utils/app-display-name.js"
 import { renderSignInProblemPage } from "./sign-in-problem-page.js"
@@ -230,8 +230,8 @@ export const renderConsentPage = ({
       ${DECISION_BUTTONS}
     </div>
     <p class="decision-status" role="status"></p>
-  </form>
-  <script>${DECISION_READY_SCRIPT}${renderPressedButtonScript()}</script>`,
+  </form>`,
+    scripts: [DECISION_READY_SCRIPT, renderPressedButtonScript(), SHOW_TOKEN_SCRIPT],
   })
 }
 

@@ -98,7 +98,7 @@ describe("/token and /revoke methods, origins and limits", () => {
       allowOrigin: "*",
       allowMethods: "GET,HEAD,PUT,PATCH,POST,DELETE",
       allowHeaders: "mcp-protocol-version",
-      cache: "no-store",
+      cache: "no-store, no-transform",
     })
   })
 
@@ -522,7 +522,7 @@ describe("/token grants", () => {
       status: response.status,
       allowOrigin: response.headers.get("access-control-allow-origin"),
       cache: response.headers.get("cache-control"),
-    }).toEqual({ status: 200, allowOrigin: "*", cache: "no-store" })
+    }).toEqual({ status: 200, allowOrigin: "*", cache: "no-store, no-transform" })
   })
 
   it("issues tokens at /token/ and answers /token/x with a 404 that leaves the code unused", async () => {
@@ -552,7 +552,7 @@ describe("/revoke", () => {
     })
     const refresh = await server.send({ path: "/token", form: grant })
 
-    expect(revoked.headers.get("cache-control")).toBe("no-store")
+    expect(revoked.headers.get("cache-control")).toBe("no-store, no-transform")
     expect(await readAnswer(revoked)).toEqual({ status: 200, body: {} })
     expect(await readAnswer(refresh)).toEqual({
       status: 400,

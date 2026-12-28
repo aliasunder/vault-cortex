@@ -1,18 +1,54 @@
-import { compileFunction } from "node:vm"
+import { createHash } from "node:crypto"
 import { describe, expect, it } from "vitest"
+import { SHOW_TOKEN_SCRIPT } from "../form-scripts.js"
 import { renderPageShell, renderTokenInput } from "../page-html.js"
+import { EVERY_PAGE, PAGES_WITH_VALUES } from "./helpers/every-page.js"
 
-it("puts a page's title, style and body in a document that fits a phone's screen", () => {
-  const html = renderPageShell({
-    title: "Page title",
-    style: "p{margin:0}",
-    bodyHtml: "<p>Page body</p>",
-  })
+const toHashSource = (text: string): string => {
+  return `'sha256-${createHash("sha256").update(text).digest("base64")}'`
+}
 
-  expect(html).toBe(`<!DOCTYPE html>
+describe("page document", () => {
+  it("holds the title, the style, the body and the scripts, with the policy before them all", () => {
+    const html = renderPageShell({
+      title: "Page title",
+      style: "p{margin:0}",
+      bodyHtml: "<p>Page body</p>",
+      scripts: ["first();", "second();"],
+    })
+
+    expect(html).toBe(`<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${toHashSource("first();\nsecond();")}; style-src ${toHashSource("p{margin:0}")}; connect-src 'self'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Page title — Vault Cortex</title>
+<style>p{margin:0}</style>
+</head>
+<body>
+<main class="card">
+<p>Page body</p>
+</main>
+<script>first();
+second();</script>
+</body>
+</html>`)
+  })
+
+  it("allows no script on a page that has none", () => {
+    const html = renderPageShell({
+      title: "Page title",
+      style: "p{margin:0}",
+      bodyHtml: "<p>Page body</p>",
+      scripts: [],
+    })
+
+    expect(html).toBe(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src ${toHashSource("p{margin:0}")}; connect-src 'self'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Page title — Vault Cortex</title>
 <style>p{margin:0}</style>
@@ -23,6 +59,75 @@ it("puts a page's title, style and body in a document that fits a phone's screen
 </main>
 </body>
 </html>`)
+  })
+})
+
+/** Matches the page's content policy, capturing its text. */
+const POLICY_PATTERN = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/
+
+const readPolicy = (html: string): string | undefined => POLICY_PATTERN.exec(html)?.[1]
+
+/** Matches a script or a style with its tags, capturing the kind and the text. */
+const CODE_BLOCK_PATTERN = /<(script|style)\b[^>]*>(.*?)<\/\1>/gs
+
+const readCodeBlocks = (html: string, kind: "script" | "style"): string[] => {
+  return [...html.matchAll(CODE_BLOCK_PATTERN)]
+    .filter(([, blockKind]) => blockKind === kind)
+    .map(([, , text = ""]) => text)
+}
+
+const readHashSources = (html: string, kind: "script" | "style"): string => {
+  return readCodeBlocks(html, kind).map(toHashSource).join(" ") || "'none'"
+}
+
+/** The policy that allows every script and style the page holds. */
+const htmlToExpectedPolicy = (html: string): string => {
+  return `default-src 'none'; script-src ${readHashSources(html, "script")}; style-src ${readHashSources(html, "style")}; connect-src 'self'`
+}
+
+/** Matches a tag that carries code of its own in an attribute: a handler such as
+ *  `onclick`, or a `style`. The page's policy refuses both. */
+const TAG_WITH_CODE_PATTERN = /<[^>]*\s(?:on[a-z]+|style)\s*=[^>]*>/gi
+
+/** Matches what the policy's `default-src 'none'` refuses: a tag that loads a file, and a
+ *  file named in a style. */
+const LOADED_FILE_PATTERN =
+  /<(?:audio|embed|iframe|img|link|object|source|track|video)\b[^>]*>|\burl\(|@import\b/g
+
+describe("every page", () => {
+  it.each(EVERY_PAGE)("allows exactly the script and the style it holds: $label", ({ html }) => {
+    expect(readPolicy(html)).toBe(htmlToExpectedPolicy(html))
+  })
+
+  it.each(EVERY_PAGE)("has no code in a tag's attributes: $label", ({ html }) => {
+    // A line break in place of each block keeps the text around it apart.
+    const htmlOutsideCode = html.replace(CODE_BLOCK_PATTERN, "\n")
+
+    expect(htmlOutsideCode.match(TAG_WITH_CODE_PATTERN)).toBeNull()
+  })
+
+  it.each(EVERY_PAGE)("loads no image, frame, font or other file: $label", ({ html }) => {
+    expect(html.match(LOADED_FILE_PATTERN)).toBeNull()
+  })
+
+  it.each(EVERY_PAGE)("brings the Show button's script when it has the button: $label", (page) => {
+    const [script = ""] = readCodeBlocks(page.html, "script")
+
+    expect(script.includes(SHOW_TOKEN_SCRIPT)).toBe(page.html.includes('class="reveal"'))
+  })
+
+  // The policy allows whatever a page's script and style hold, so a value written into
+  // one of them would be allowed with it.
+  it.each(PAGES_WITH_VALUES)("lets no value add or change a script or a style: $label", (page) => {
+    const [plainHtml, hostileHtml] = [
+      page.render("a value"),
+      page.render(`"'</style></script><script>run()</script>`),
+    ]
+
+    expect(hostileHtml).not.toBe(plainHtml)
+    expect(readPolicy(hostileHtml)).toBe(readPolicy(plainHtml))
+    expect(readPolicy(hostileHtml)).toBe(htmlToExpectedPolicy(hostileHtml))
+  })
 })
 
 describe("token field", () => {
@@ -31,9 +136,6 @@ describe("token field", () => {
 
   /** Matches the whole button beside the field. */
   const BUTTON_PATTERN = /<button[^>]*>[^<]*<\/button>/
-
-  /** Matches the Show button, capturing the code a press runs. */
-  const SHOW_BUTTON_PATTERN = /class="reveal"[^>]*onclick="([^"]+)"/
 
   it("is masked, and has either a name a screen reader reads or an id for the page's label", () => {
     const fields = [
@@ -50,31 +152,9 @@ describe("token field", () => {
   it("has a button beside it that reads Show and does not submit the form", () => {
     const html = renderTokenInput({ placeholder: "Your token", id: "token" })
 
-    const button = BUTTON_PATTERN.exec(html)?.[0].replace(/ onclick="[^"]*"/, "")
-
     // A button with no type submits its form.
-    expect(button).toBe(
+    expect(BUTTON_PATTERN.exec(html)?.[0]).toBe(
       '<button type="button" class="reveal" aria-label="Show or hide token">Show</button>',
     )
-  })
-
-  it("shows and hides the typed token at each press of the button beside it", () => {
-    const onclick = SHOW_BUTTON_PATTERN.exec(
-      renderTokenInput({ placeholder: "Your token", id: "token" }),
-    )?.[1]
-
-    if (!onclick) throw new Error("the field has no button to show the token")
-    const tokenInput = { type: "password" }
-    // Holds only what a browser finds by the field's form name.
-    const button = { textContent: "Show", form: { elements: { token: tokenInput } } }
-    const pressShowButton = () => {
-      compileFunction(onclick).call(button)
-      return { type: tokenInput.type, buttonText: button.textContent }
-    }
-
-    expect([pressShowButton(), pressShowButton()]).toEqual([
-      { type: "text", buttonText: "Hide" },
-      { type: "password", buttonText: "Show" },
-    ])
   })
 })

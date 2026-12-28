@@ -172,7 +172,7 @@ describe("setup-server entry point", () => {
     }).toEqual({
       status: 413,
       body: { error: "request body too large" },
-      cacheControl: "no-store",
+      cacheControl: "no-store, no-transform",
     })
     await vi.waitFor(() => expect(server.stdout()).toContain('"message":"request_body_rejected"'))
     await stopChild(server.child)
@@ -562,9 +562,9 @@ describe("setup-server entry point", () => {
     })
 
     expect(signInPage.status).toBe(200)
-    expect(signInPage.headers.get("cache-control")).toBe("no-store")
+    expect(signInPage.headers.get("cache-control")).toBe("no-store, no-transform")
     expect(browserRedirect.status).toBe(302)
-    expect(browserRedirect.headers.get("cache-control")).toBe("no-store")
+    expect(browserRedirect.headers.get("cache-control")).toBe("no-store, no-transform")
   })
 
   it("shows the saved-login notice when SETUP_REASON is login-failed", async () => {

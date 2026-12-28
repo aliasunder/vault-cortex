@@ -6,7 +6,11 @@ import { DateTime, Duration } from "luxon"
 import { escapeHtml } from "../../../utils/escape-html.js"
 import { MIN_UNGUESSABLE_TOKEN_LENGTH } from "../../config.js"
 import type { InstallMethod } from "../../config.js"
-import { FORGET_FORM_SCRIPT, renderPressedButtonScript } from "../../http/utils/form-scripts.js"
+import {
+  FORGET_FORM_SCRIPT,
+  renderPressedButtonScript,
+  SHOW_TOKEN_SCRIPT,
+} from "../../http/utils/form-scripts.js"
 import { renderPageShell, renderTokenInput } from "../../http/utils/page-html.js"
 import type { SignInDate } from "../db/sign-ins-store.js"
 import { ACCESS_TOKEN_TTL_S } from "../sign-ins/access-tokens.js"
@@ -67,12 +71,19 @@ const STYLE = `
 
 /** A reload must not send the form that opened the page. It would open the list with a
  *  token typed earlier, or make another secret. */
-const renderShell = (bodyHtml: string): string => {
+const renderShell = ({
+  bodyHtml,
+  scripts,
+}: {
+  bodyHtml: string
+  /** Browser code, in the order it runs. */
+  scripts: ReadonlyArray<string>
+}): string => {
   return renderPageShell({
     title: TITLE,
     style: STYLE,
-    bodyHtml: `${bodyHtml}
-<script>${FORGET_FORM_SCRIPT}</script>`,
+    bodyHtml,
+    scripts: [FORGET_FORM_SCRIPT, ...scripts],
   })
 }
 
@@ -106,7 +117,8 @@ export const renderSignInsTokenPage = ({
   pageAddress: string
   error?: string
 }): string => {
-  return renderShell(`<h1>${TITLE}</h1>
+  return renderShell({
+    bodyHtml: `<h1>${TITLE}</h1>
 ${renderMessage(error ? { tone: "problem", text: error } : undefined)}
 <p>See which apps are signed in to this server, sign them out, and add a person or device.</p>
 <form method="POST" action="${SIGN_INS_PAGE_PATH}" data-page-address="${escapeHtml(pageAddress)}">
@@ -114,16 +126,20 @@ ${renderMessage(error ? { tone: "problem", text: error } : undefined)}
   ${renderTokenInput({ placeholder: "MCP_AUTH_TOKEN", id: "token" })}
   <div class="hint">The <code>MCP_AUTH_TOKEN</code> value from your <code>.env</code> file or your host's settings.</div>
   <button type="submit" class="primary" data-pressed="Opening…">Open</button>
-</form>
-<script>${OWN_ADDRESS_SCRIPT}${renderPressedButtonScript()}</script>`)
+</form>`,
+    scripts: [OWN_ADDRESS_SCRIPT, renderPressedButtonScript(), SHOW_TOKEN_SCRIPT],
+  })
 }
 
 /** Shown in place of the token field when a local server is opened under another
  *  host name. The server would refuse a form sent from there. */
 export const renderWrongAddressPage = (pageAddress: string): string => {
   const safeAddress = escapeHtml(pageAddress)
-  return renderShell(`<h1>Open this page at its own address</h1>
-<p>This server answers this page only at <a href="${safeAddress}">${safeAddress}</a>, on the computer it runs on.</p>`)
+  return renderShell({
+    bodyHtml: `<h1>Open this page at its own address</h1>
+<p>This server answers this page only at <a href="${safeAddress}">${safeAddress}</a>, on the computer it runs on.</p>`,
+    scripts: [],
+  })
 }
 
 /** The name to show for an app whose own name is missing or has no visible
@@ -355,7 +371,8 @@ export const renderNewSecretPage = ({
     memberNames.length > 0
       ? `Keep the entries already there (${escapeHtml(formatNames(memberNames))}, and any you haven't applied yet), with a comma between entries. Leaving one out signs that person out.`
       : `If the setting already has entries, keep them, with a comma between entries.`
-  return renderShell(`<h1>Secret for ${escapeHtml(name)}</h1>
+  return renderShell({
+    bodyHtml: `<h1>Secret for ${escapeHtml(name)}</h1>
 <p>You see it only now, because the server doesn't save it. If you lose it, make another.</p>
 <ol>
   <li>Add this to <code>MEMBER_SECRETS</code> ${placeHtml}.
@@ -373,8 +390,9 @@ export const renderNewSecretPage = ({
 <form method="POST" action="${SIGN_INS_PAGE_PATH}">
   ${renderPageIdField(pageId)}
   <button type="submit" name="action" value="show_list" class="primary">Done, back to the apps</button>
-</form>
-<script>${COPY_SCRIPT}</script>`)
+</form>`,
+    scripts: [COPY_SCRIPT],
+  })
 }
 
 type AddMemberParams = {
@@ -449,11 +467,13 @@ export const renderSignInsPage = ({
   installMethod,
   ...addMemberParams
 }: SignInsPageParams): string => {
-  return renderShell(`<h1>${TITLE}</h1>
+  return renderShell({
+    bodyHtml: `<h1>${TITLE}</h1>
 ${renderMessage(message)}
 <p><a href="#add">Add a person or device</a></p>
 ${renderLostDeviceHelp(installMethodToSettingSteps(installMethod))}
 ${renderSignIns(signIns, pageId)}
-${renderAddMember({ pageId, installMethod, ...addMemberParams })}
-<script>${LOCAL_TIMES_SCRIPT}${renderPressedButtonScript()}</script>`)
+${renderAddMember({ pageId, installMethod, ...addMemberParams })}`,
+    scripts: [LOCAL_TIMES_SCRIPT, renderPressedButtonScript()],
+  })
 }

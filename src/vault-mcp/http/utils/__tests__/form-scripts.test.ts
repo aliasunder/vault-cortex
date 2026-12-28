@@ -1,6 +1,6 @@
 import { runInNewContext } from "node:vm"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { renderPressedButtonScript } from "../form-scripts.js"
+import { renderPressedButtonScript, SHOW_TOKEN_SCRIPT } from "../form-scripts.js"
 import { createFormScriptHarness } from "./helpers/form-script-harness.js"
 
 const loadFormScript = ({
@@ -99,5 +99,54 @@ describe("form submission feedback", () => {
 
     expect(page.press()).toBe(false)
     expect(page.readState()).toEqual({ text: "Continuing…", classes: ["sent"] })
+  })
+})
+
+describe("Show button of a token field", () => {
+  const loadShowScript = () => {
+    const pageDocument = new EventTarget()
+    runInNewContext(SHOW_TOKEN_SCRIPT, { document: pageDocument })
+    const tokenInput = { type: "password" }
+    // Holds only what a browser finds by the field's form name.
+    const form = { elements: { token: tokenInput } }
+    const showButton = {
+      textContent: "Show",
+      form,
+      closest: (selector: string) => (selector === ".reveal" ? showButton : null),
+    }
+    const translatedText = { closest: showButton.closest }
+    const otherButton = { form, closest: () => null }
+    const press = (button: object) => {
+      pageDocument.dispatchEvent(
+        Object.defineProperty(new Event("click"), "target", { value: button }),
+      )
+      return { fieldType: tokenInput.type, buttonText: showButton.textContent }
+    }
+    return { showButton, translatedText, otherButton, press }
+  }
+
+  it("shows the token at the first press and hides it at the next", () => {
+    const { showButton, press } = loadShowScript()
+
+    expect([press(showButton), press(showButton)]).toEqual([
+      { fieldType: "text", buttonText: "Hide" },
+      { fieldType: "password", buttonText: "Show" },
+    ])
+  })
+
+  it("shows the token at a press of the text a translation put inside the button", () => {
+    const { translatedText, press } = loadShowScript()
+
+    expect(press(translatedText)).toEqual({ fieldType: "text", buttonText: "Hide" })
+  })
+
+  it("leaves the token masked at a press of anything else", () => {
+    const { showButton, otherButton, press } = loadShowScript()
+
+    // The press of the Show button proves that the script was listening.
+    expect([press(otherButton), press(showButton)]).toEqual([
+      { fieldType: "password", buttonText: "Show" },
+      { fieldType: "text", buttonText: "Hide" },
+    ])
   })
 })

@@ -1,13 +1,13 @@
 /** The security headers: one set for every response, and a second for the sign-ins and
- *  setup pages. The content policy of every page this server renders is set here. */
+ *  setup pages. A page's scripts, styles and other content have a policy of their own, in
+ *  the page itself (page-html.ts). The browser applies that policy and the one in the
+ *  headers. */
 
 import type { RequestHandler } from "express"
 
 // - `frame-ancestors` stops other sites from showing a page in a frame.
 // - `base-uri` stops an injected `<base>` element from sending a page's forms to another
 //   site. No page of this server uses `<base>`.
-// - Scripts and styles are not limited, because the consent, sign-ins and setup pages
-//   have inline ones.
 const SHARED_CONTENT_POLICY = "frame-ancestors 'none'; base-uri 'none'"
 
 const SECURITY_HEADERS = {

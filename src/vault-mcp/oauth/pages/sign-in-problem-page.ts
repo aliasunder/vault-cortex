@@ -32,5 +32,6 @@ export const renderSignInProblemPage = ({
     style: STYLE,
     bodyHtml: `<h1>${title}</h1>
   ${bodyHtml}`,
+    scripts: [],
   })
 }

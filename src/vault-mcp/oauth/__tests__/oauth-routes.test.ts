@@ -302,7 +302,7 @@ describe("OAuth consent token submission", () => {
     const response = await submitToken({ requestId, token })
 
     expect(response.status).toBe(expectedStatus)
-    expect(response.headers.get("cache-control")).toBe("no-store")
+    expect(response.headers.get("cache-control")).toBe("no-store, no-transform")
   })
 })
 
@@ -550,7 +550,7 @@ describe("OAuth consent body validation", () => {
 
     expect(response.status).toBe(400)
     expect(await response.text()).toBe("Invalid form submission.")
-    expect(response.headers.get("cache-control")).toBe("no-store")
+    expect(response.headers.get("cache-control")).toBe("no-store, no-transform")
     expect(response.headers.get("ratelimit-remaining")).toBe("4")
   })
 
@@ -591,7 +591,7 @@ describe("OAuth consent body validation", () => {
     })
 
     expect(response.status).toBe(expectedStatus)
-    expect(response.headers.get("cache-control")).toBe("no-store")
+    expect(response.headers.get("cache-control")).toBe("no-store, no-transform")
   })
 })
 
@@ -725,7 +725,7 @@ describe("OAuth consent audit logging", () => {
     }).toEqual({
       status: 200,
       location: null,
-      cache: "no-store",
+      cache: "no-store, no-transform",
       contentType: "text/html; charset=utf-8",
       html: renderAccessDeniedPage(),
     })
@@ -996,7 +996,7 @@ describe("OAuth endpoint rate limiting", () => {
       )
     }
     expect(Object.fromEntries([...sixth.headers].filter(isLimitHeader))).toEqual({
-      "cache-control": "no-store",
+      "cache-control": "no-store, no-transform",
       "retry-after": retryAfter,
       "ratelimit-limit": "5",
       "ratelimit-remaining": "0",
@@ -1754,7 +1754,7 @@ describe("OAuth refresh over HTTP", () => {
         status: 400,
         body: { error, error_description: description },
         location: null,
-        cache: "no-store",
+        cache: "no-store, no-transform",
       })
     })
 
@@ -1776,7 +1776,7 @@ describe("OAuth refresh over HTTP", () => {
           error_description: "Invalid or missing parameter: state",
         },
         location: null,
-        cache: "no-store",
+        cache: "no-store, no-transform",
       })
     })
 
@@ -1800,7 +1800,7 @@ describe("OAuth refresh over HTTP", () => {
           error_description: "Authorization request parameters are too large",
         },
         location: null,
-        cache: "no-store",
+        cache: "no-store, no-transform",
       })
     })
 
@@ -1825,7 +1825,7 @@ describe("OAuth refresh over HTTP", () => {
           error_description: "Invalid or missing parameter: response_type",
         },
         location: null,
-        cache: "no-store",
+        cache: "no-store, no-transform",
       })
     })
 
@@ -1879,7 +1879,7 @@ describe("OAuth refresh over HTTP", () => {
         status: 500,
         body: { error: "internal server error" },
         location: null,
-        cache: "no-store",
+        cache: "no-store, no-transform",
       })
       expect(logs.filter((log) => log.message === "unhandled_error")).toEqual([
         {
@@ -1930,7 +1930,7 @@ describe("OAuth refresh over HTTP", () => {
         }).toEqual({
           status: 400,
           contentType: "text/html; charset=utf-8",
-          cache: "no-store",
+          cache: "no-store, no-transform",
           location: null,
           html: renderUnknownClientPage(),
         })
@@ -1958,7 +1958,7 @@ describe("OAuth refresh over HTTP", () => {
           error_description: "Invalid or missing parameter: client_id",
         },
         location: null,
-        cache: "no-store",
+        cache: "no-store, no-transform",
       })
     })
 
@@ -2528,7 +2528,7 @@ describe("OAuth requests from other sites' pages", () => {
           error: "too_many_requests",
           error_description: `You have exceeded the rate limit for ${limitedRequests}`,
         },
-        cache: "no-store",
+        cache: "no-store, no-transform",
         allowOrigin,
       })
       expect(logs).toEqual([
@@ -2569,7 +2569,7 @@ describe("OAuth requests from other sites' pages", () => {
     }).toEqual({
       status: 403,
       location: null,
-      cache: "no-store",
+      cache: "no-store, no-transform",
       body: "This form can only be sent from this server's own page.",
     })
     expect(logs).toEqual([
@@ -2694,9 +2694,9 @@ describe("sign-in endpoint order", () => {
         cache: response.headers.get("cache-control"),
       })),
     ).toEqual([
-      { status: 405, cache: "no-store" },
-      { status: 400, cache: "no-store" },
-      { status: 429, cache: "no-store" },
+      { status: 405, cache: "no-store, no-transform" },
+      { status: 400, cache: "no-store, no-transform" },
+      { status: 429, cache: "no-store, no-transform" },
     ])
   })
 

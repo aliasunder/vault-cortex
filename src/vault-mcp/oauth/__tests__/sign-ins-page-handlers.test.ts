@@ -89,7 +89,7 @@ describe("opening the sign-ins page", () => {
 
     const response = await server.send({ path: PAGE_PATH })
 
-    expect(response.headers.get("cache-control")).toBe("no-store")
+    expect(response.headers.get("cache-control")).toBe("no-store, no-transform")
     const html = await response.text()
     expect(html).toContain('name="token"')
     expect(
@@ -211,7 +211,7 @@ describe("opening the sign-ins page", () => {
     ])
   })
 
-  it("sends every answer with no-store", async () => {
+  it("keeps every answer out of caches and unchanged by proxies", async () => {
     const { post, pageId } = await openPage()
 
     const responses = await Promise.all([
@@ -225,9 +225,9 @@ describe("opening the sign-ins page", () => {
       cacheControl: headers.get("cache-control"),
     }))
     expect(answers).toEqual([
-      { status: 200, cacheControl: "no-store" },
-      { status: 403, cacheControl: "no-store" },
-      { status: 200, cacheControl: "no-store" },
+      { status: 200, cacheControl: "no-store, no-transform" },
+      { status: 403, cacheControl: "no-store, no-transform" },
+      { status: 200, cacheControl: "no-store, no-transform" },
     ])
   })
 

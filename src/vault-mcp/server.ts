@@ -37,7 +37,7 @@ import { logger } from "../logger.js"
 import { createClientIpResolver } from "./http/client-ip.js"
 import { KEEP_ALIVE_TIMEOUT_MS } from "./http/keep-alive.js"
 import { createErrorHandler } from "./http/middleware/error-handler.js"
-import { forbidCaching } from "./http/middleware/forbid-caching.js"
+import { forbidCachingAndRewriting } from "./http/middleware/forbid-caching-and-rewriting.js"
 import { describeError, describeErrorForLog } from "../utils/describe-error.js"
 import { statOrNull } from "../utils/fs.js"
 import { ownerPageHeaders, securityHeaders } from "./http/middleware/security-headers.js"
@@ -345,7 +345,7 @@ export const startServer = async (): Promise<void> => {
     //
     // Not cached, so the address shows setup mode's page again if the
     // container returns to setup mode.
-    app.use("/setup", forbidCaching, ownerPageHeaders)
+    app.use("/setup", forbidCachingAndRewriting, ownerPageHeaders)
     app.get("/setup", (_req: Request, res: Response) => {
       res.type("html").send(renderSetupPage({ kind: "configured" }))
     })
