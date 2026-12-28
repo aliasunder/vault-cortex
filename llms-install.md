@@ -190,11 +190,11 @@ writes `/Applications/Tailscale.app/Contents/MacOS/Tailscale` in its place.
    make it public. The user chooses one:
    - Stop sharing what is there, or move it to another port with
      [Tailscale Serve](https://tailscale.com/kb/1242/tailscale-serve), which shares it
-     only with the user's own devices. Then do step 1 again. Vault Cortex itself can't
-     use another port, because claude.ai can't connect to one.
-   - Keep the entry. Then the user needs a domain for Vault Cortex, or goes to section
-     4, which needs Obsidian Sync and costs money every month. If they pick section 4,
-     offer to stop this install.
+     only with the user's own devices. Then do step 1 again. Vault Cortex can't be the
+     one that moves, because claude.ai can't connect to an address with a port number.
+   - Keep the entry. Vault Cortex then needs a domain, or the setup in section 4. That
+     setup needs Obsidian Sync and costs money every month. If the user picks it, offer
+     to stop this install.
 2. `tailscale funnel --bg 8000`, with the server's own port if it isn't 8000. The first
    time, it prints a link and waits until the user opens the link and approves Funnel
    for their Tailscale account. Then it prints the address. The address can take ten
@@ -245,9 +245,9 @@ the local guide, in this order:
    - Any other: leave it as it is. In step 3 of this list, the user also sets
      `INSTANCE_NAME` to a new name, `PORT` to a free port, and `PUBLIC_URL` to
      `http://localhost:` with that port.
-2. Into a new folder outside the vault, the user downloads the two files that Manual
-   setup names, and makes `.env` as Manual setup shows. On Windows, the download command
-   is `curl.exe`, not `curl`.
+2. The user makes a new folder outside the vault. In it, they download the two files
+   that Manual setup names, and make `.env` as Manual setup shows. On Windows, the
+   download command is `curl.exe`, not `curl`.
 3. In `.env`, the user sets `MCP_AUTH_TOKEN` and `VAULT_PATH`, and sets `TZ` to their
    timezone. They also set `READONLY_MODE=true` if the apps only read,
    `MEMORY_ENABLED=false` for no memory folder, and `WINDOWS_MODE=true` on Windows. A
@@ -279,10 +279,10 @@ below. Steps 1, 2, 3 and 5 are named after the sections of that guide:
    below. The user saves the token, `MCP_AUTH_TOKEN`, in a safe place such as a password
    manager, because the setup page and each app ask for it.
 4. **Read only, or no memory folder.** Skip this step if the apps may change notes and
-   keep the memory folder. In the same place as the token, the user sets `READONLY_MODE`
-   to `true` for read only, or `MEMORY_ENABLED` to `false` for no memory folder. They
-   deploy the change. Wait until it is live before step 5, because the server creates
-   the memory folder once the user has signed in to Obsidian.
+   the user wants the memory folder. In the same place as the token, the user sets
+   `READONLY_MODE` to `true` for read only, or `MEMORY_ENABLED` to `false` for no memory
+   folder. They deploy the change. Wait until it is live before step 5, because the
+   server creates the memory folder once the user has signed in to Obsidian.
 5. **Sign in to Obsidian Sync.** The user opens the server's setup page,
    `https://<host>/setup`, and keeps it open until it says that the vault is ready.
 6. **Check the server.** `curl https://<host>/healthz` answers `{"ok":true}` once the
@@ -322,8 +322,8 @@ command to the user. Steps 1 to 3 are named after the sections of the
      [Set up Tailscale Funnel](#set-up-tailscale-funnel) on the server.
 
    If **HTTPS access** tells the user to change `.env`, leave that for steps 3 and 4.
-   From here on, `<https address>` stands for the address that the user gets. It works
-   only once the server is running.
+   Ask the user for the `https` address that they get. From here on, it is
+   `<https address>`. It works only once the server is running.
 
 3. **Setup.** The user runs this command in a terminal on the server:
 
