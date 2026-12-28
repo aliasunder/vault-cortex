@@ -237,10 +237,9 @@ below. Steps 1, 2, 3 and 5 carry the names of that guide's sections:
    manager, because the setup page and each app ask for it.
 4. **Read only, or no memory folder.** Skip this step if the user wants neither. In the
    place where the token is, the user sets `READONLY_MODE` to `true` for read only, or
-   `MEMORY_ENABLED` to `false` for no memory folder. They add the setting if it isn't
-   there. Then they deploy the change and wait until it is live. Do this before step 5,
-   because the server creates the memory folder as soon as the user has signed in to
-   Obsidian there.
+   `MEMORY_ENABLED` to `false` for no memory folder, and adds the setting if it isn't
+   there. They deploy the change. Wait until it is live before step 5, because the
+   server creates the memory folder once the user has signed in there.
 5. **Sign in to Obsidian Sync.** The user opens the server's setup page,
    `https://<host>/setup`, and keeps it open until it says that the vault is ready.
 6. **Check the server.** `curl https://<host>/healthz` answers `{"ok":true}` once the
