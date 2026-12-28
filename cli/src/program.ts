@@ -5,18 +5,22 @@ import type { CopyAuthTokenFlags } from "./commands/copy-auth-token.js"
 import type { GetSyncTokenFlags } from "./commands/get-sync-token.js"
 import type { InitFlags } from "./commands/init.js"
 import type { MemberFlags } from "./commands/member.js"
-import type { DownFlags, LogsFlags, RecreateFlags } from "./commands/lifecycle.js"
+import type { DownFlags, LogsFlags, RecreateFlags, StartFlags } from "./commands/lifecycle.js"
 import type { UpgradeFlags } from "./commands/upgrade.js"
 
 /** The --dir description of each command that works on an install's existing .env and defaults to ./vault-cortex. */
 const INSTALL_DIR_DESCRIPTION = "directory containing .env (default: ./vault-cortex)"
+
+/** The --no-clipboard description of the commands that copy the auth token by themselves. */
+const NO_CLIPBOARD_DESCRIPTION =
+  "don't copy the auth token to the clipboard when the server has started"
 
 export type ProgramOptions = {
   version: string
   runInit: (flags: InitFlags) => Promise<number>
   runConfigure: (flags: ConfigureFlags) => Promise<number>
   runUpgrade: (flags: UpgradeFlags) => Promise<number>
-  runStart: (flags: RecreateFlags) => Promise<number>
+  runStart: (flags: StartFlags) => Promise<number>
   runRestart: (flags: RecreateFlags) => Promise<number>
   runLogs: (flags: LogsFlags) => Promise<number>
   runDown: (flags: DownFlags) => Promise<number>
@@ -50,6 +54,7 @@ export const buildProgram = (options: ProgramOptions): Command => {
     )
     .option("--port <port>", "host port for this install (default: 8000)")
     .option("--yes", "non-interactive local setup with defaults; requires --vault-path")
+    .option("--no-clipboard", NO_CLIPBOARD_DESCRIPTION)
     .action(async (flags: InitFlags) => {
       process.exitCode = await options.runInit(flags)
     })
@@ -76,7 +81,8 @@ export const buildProgram = (options: ProgramOptions): Command => {
       "Start the server with the saved settings and verify health (same cycle as restart)",
     )
     .option("--dir <path>", INSTALL_DIR_DESCRIPTION)
-    .action(async (flags: RecreateFlags) => {
+    .option("--no-clipboard", NO_CLIPBOARD_DESCRIPTION)
+    .action(async (flags: StartFlags) => {
       process.exitCode = await options.runStart(flags)
     })
 

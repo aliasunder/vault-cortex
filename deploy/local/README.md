@@ -32,8 +32,8 @@ npx vault-cortex@latest init
 ```
 
 The CLI asks for your vault path, writes the config files and the MCP token
-(`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server, and
-prints the connection details for your MCP client
+(`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server, copies the
+token to your clipboard, and prints the connection details for your MCP client
 ([CLI reference →](../../cli/)). At the vault path prompt, type the path with
 or without quotes, or drag the folder into the terminal.
 
@@ -125,8 +125,9 @@ The server listens at `http://localhost:8000/mcp`.
   [Other computers on your network](#other-computers-on-your-network).
 
 Each app needs the server's token, `MCP_AUTH_TOKEN` in `.env`. If you set up
-with the CLI, copy it to your clipboard with this command, run from the folder
-you ran `init` in:
+with the CLI, `init` and `start` copy it to your clipboard. Copying anything
+else, such as a command from this page, replaces it. To copy it again, run this
+from the folder you ran `init` in:
 
 ```bash
 npx vault-cortex@latest copy-auth-token
@@ -143,8 +144,13 @@ npx vault-cortex@latest copy-auth-token
    `--scope user` registers it for every project; drop it to scope the server
    to the current directory only.
 
-2. Approve the consent page with your `MCP_AUTH_TOKEN` (a browser tab opens
-   automatically).
+2. Sign in. This opens the consent page in your browser, where you approve with
+   your `MCP_AUTH_TOKEN`:
+
+   ```bash
+   claude mcp login vault-cortex
+   ```
+
 3. Done. The client receives auto-refreshing access tokens, so the token
    itself never sits in client config.
 
@@ -813,7 +819,8 @@ fresh:
 
 - **Claude Code:** `claude mcp remove vault-cortex`, then
   `claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp`
-  (use your own name and port if you changed them).
+  and `claude mcp login vault-cortex` (use your own name and port if you changed
+  them).
 - **mcp-remote without a `--header`:** delete the `.mcp-auth` folder in your
   home folder (`%USERPROFILE%\.mcp-auth` on Windows) and restart the client.
 - **Other clients:** remove and re-add the server.

@@ -216,19 +216,35 @@ export const quoteForShell = (params: {
 }
 
 /**
- * The command line a message tells the user to run, pinned to the latest
- * release. These lines are meant to be copy-pasted into a shell, so targetDir
- * is quoted for it.
+ * What npx runs for a printed command, pinned to the latest release. These
+ * lines are meant to be copy-pasted into a shell, so targetDir is quoted for it.
  */
+const latestCliCall = (
+  command: CliCommand,
+  targetDir: string | undefined,
+  platform: NodeJS.Platform,
+): string => {
+  const dirOption = targetDir
+    ? ` --dir ${quoteForShell({ text: targetDir, placeholder: INSTALL_FOLDER_PLACEHOLDER, platform })}`
+    : ""
+  return `vault-cortex@latest ${command}${dirOption}`
+}
+
+/** The command line a message tells the user to run. */
 export const vaultCortexCommand = (
   command: CliCommand,
   targetDir?: string,
   platform: NodeJS.Platform = process.platform,
 ): string => {
-  const dirOption = targetDir
-    ? ` --dir ${quoteForShell({ text: targetDir, placeholder: INSTALL_FOLDER_PLACEHOLDER, platform })}`
-    : ""
-  return `npx vault-cortex@latest ${command}${dirOption}`
+  return `npx ${latestCliCall(command, targetDir, platform)}`
+}
+
+/**
+ * A command line that is pasted together with the line after it. Without -y,
+ * npx can ask whether to install the package and take that line as the answer.
+ */
+const vaultCortexCommandInBlock = (command: CliCommand, targetDir: string): string => {
+  return `npx -y ${latestCliCall(command, targetDir, process.platform)}`
 }
 
 /** Each mode's setup guide, which covers both CLI and Compose installs. */
@@ -766,26 +782,39 @@ export const mcpUrlFor = (params: { mode: Mode; publicUrl: string }): string => 
  *   runs on a server with no clipboard.
  * - It does not depend on a clipboard program being found, because
  *   copy-auth-token says where the token is when it can't copy.
+ * - After a copy only the address is left, because
+ *   describeAuthTokenCopiedForServer says the rest.
  */
 export const buildServerAddressMessage = (params: {
   mode: Mode
   publicUrl: string
   targetDir: string
+  tokenCopied: boolean
 }): string => {
-  const { mode, targetDir } = params
+  const { mode, targetDir, tokenCopied } = params
+  const addressLine = `MCP address: ${mcpUrlFor(params)}`
+
+  if (tokenCopied) return addressLine
   const copyLine =
     mode === "local" ? `\nCopy it:     ${vaultCortexCommand("copy-auth-token", targetDir)}` : ""
-  return (
-    `MCP address: ${mcpUrlFor(params)}\n` +
-    `Auth token:  MCP_AUTH_TOKEN in ${targetDir}/.env${copyLine}`
-  )
+  return `${addressLine}\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env${copyLine}`
 }
 
 /** Said by copy-auth-token when the clipboard took the token. */
-export const describeAuthTokenCopied = (targetDir: string): string => {
+export const AUTH_TOKEN_COPIED =
+  "Auth token copied to your clipboard.\n" +
+  "Paste it on the consent page that opens when you connect an app."
+
+/**
+ * Said by init and start when they copied the token of the server they
+ * started. The user often copies the server's address or a command next,
+ * which replaces the token.
+ */
+export const describeAuthTokenCopiedForServer = (targetDir: string): string => {
   return (
-    `Copied the auth token (MCP_AUTH_TOKEN in ${targetDir}/.env) to this computer's clipboard.\n` +
-    "Paste it on the consent page that opens when you connect an app."
+    `${AUTH_TOKEN_COPIED}\n` +
+    "If you copy something else first, copy it again with:\n" +
+    `  ${vaultCortexCommand("copy-auth-token", targetDir)}`
   )
 }
 
@@ -816,24 +845,33 @@ export const describeAuthTokenNotCopied = (params: {
  * - "saved": where this run saved it;
  * - "kept": where it is in an existing .env that this run left as it was. This
  *   run's own token was never saved, so signing in with it would fail.
- * The last two add the copy command when init found a clipboard program to try.
+ * The last two say what init knows of the clipboard: it found no program for
+ * it, it found one to try, or it copied the token.
  */
 export type AuthTokenDisplay =
-  { kind: "shown"; token: string } | { kind: "saved" | "kept"; clipboardFound: boolean }
+  | { kind: "shown"; token: string }
+  | { kind: "saved" | "kept"; clipboard: "not-found" | "found" | "token-copied" }
+
+/** Whether copy-auth-token has a clipboard program to try where init runs. */
+const canCopyAuthToken = (authToken: AuthTokenDisplay): boolean => {
+  return authToken.kind !== "shown" && authToken.clipboard !== "not-found"
+}
 
 /**
  * Auth-token block shared by both modes. A shown token goes alone on its own
  * line so selecting that line copies just the token — no "Auth token: " prefix
- * to trim.
+ * to trim. After a copy the block leaves the copy command out, because
+ * describeAuthTokenCopiedForServer gives it below the message.
  */
 const tokenBlock = (params: { targetDir: string; authToken: AuthTokenDisplay }): string => {
   const { targetDir, authToken } = params
   const label = paint("dim", "Auth token:")
 
   if (authToken.kind === "shown") return `${label}\n  ${paint("cyan", authToken.token)}`
-  const copyLines = authToken.clipboardFound
-    ? `\n  To copy it when an app asks for it, run:\n    ${vaultCortexCommand("copy-auth-token", targetDir)}`
-    : ""
+  const copyLines =
+    authToken.clipboard === "found"
+      ? `\n  To copy it when an app asks for it, run:\n    ${vaultCortexCommand("copy-auth-token", targetDir)}`
+      : ""
 
   switch (authToken.kind) {
     case "saved":
@@ -862,13 +900,29 @@ const connectUrlBlock = (mcpUrl: string, authTokenBlock: string): string => {
 // example. The per-mode caveats (which clients need https, the localhost
 // bridge) are appended by the builders. The connector is named after the
 // instance, so a second instance gets its own entry instead of replacing the first.
-const connectGuidance = (mcpUrl: string, instanceName: string): string => {
+const connectGuidance = (params: {
+  mcpUrl: string
+  instanceName: string
+  targetDir: string
+  authToken: AuthTokenDisplay
+}): string => {
+  const { mcpUrl, instanceName, targetDir, authToken } = params
+  const signInCommand = `claude mcp login ${instanceName}`
+  // Copying step 1's command replaces the token on the clipboard, so step 2
+  // puts it back before the page opens. Step 1 stays a paste of its own:
+  // claude mcp add can read the lines pasted after it as its input.
+  const signInStep = canCopyAuthToken(authToken)
+    ? `copy the auth token and open the consent page (paste both lines at once):
+     ${vaultCortexCommandInBlock("copy-auth-token", targetDir)}
+     ${signInCommand}`
+    : signInCommand
+
   return `Add the URL above as a remote MCP server (leave Client ID/Secret empty),
 then approve the consent page with the token. For example, Claude Code:
   1. claude mcp add --scope user --transport http ${instanceName} ${mcpUrl}
-  2. approve the browser consent page with the auth token
-  3. done — the client holds auto-refreshing access tokens; the token
-     never sits in client config`
+  2. ${signInStep}
+  3. paste the auth token on the page and approve — the client holds
+     auto-refreshing access tokens; the token never sits in client config`
 }
 
 const curlGuidance = (mcpUrl: string): string => {
@@ -998,7 +1052,7 @@ ${sectionRule("MCP client")}
 
 ${connectUrlBlock(mcpUrl, authTokenBlock)}
 
-${connectGuidance(mcpUrl, instanceName)}
+${connectGuidance({ mcpUrl, instanceName, targetDir, authToken })}
 
 ${clientCaveat}
 
@@ -1063,7 +1117,7 @@ ${sectionRule("MCP client")}
 
 ${connectUrlBlock(mcpUrl, authTokenBlock)}
 
-${connectGuidance(mcpUrl, instanceName)}
+${connectGuidance({ mcpUrl, instanceName, targetDir, authToken })}
 
 ${clientCaveat}
 

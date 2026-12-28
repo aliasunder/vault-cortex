@@ -61,7 +61,7 @@
 npx vault-cortex@latest init
 ```
 
-That's it — the CLI asks for your vault path, writes the config files and the MCP token (`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server, and prints the connection details for your MCP client ([CLI reference →](./cli/)). When an app asks for the token, `npx vault-cortex@latest copy-auth-token` puts it on your clipboard.
+That's it — the CLI asks for your vault path, writes the config files and the MCP token (`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server, copies the token to your clipboard, and prints the connection details for your MCP client ([CLI reference →](./cli/)). To copy the token again later, run `npx vault-cortex@latest copy-auth-token`.
 
 <p align="center"><img src="./assets/demo-cli-init.gif" width="720" alt="npx vault-cortex@latest init — the interactive setup wizard picks a mode, finds your vault, offers the optional settings, generates the config, and starts the server"></p>
 
@@ -166,10 +166,14 @@ The agent asks which apps and devices you want to use, suggests the setup that f
 
 Add the server URL in any MCP client — Claude Code, Claude Desktop, Cursor, OpenCode, or any other. OAuth clients open a consent page in your browser — approve with your `MCP_AUTH_TOKEN`, and the client handles token renewal from then on. Clients without OAuth (MCP Inspector, scripts) send the token directly as an `Authorization: Bearer` header.
 
-**Claude Code:**
+**Claude Code:** add the server, with your setup's URL from the table, then sign in:
 
 ```bash
-claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp   # local (or <PUBLIC_URL>/mcp)
+claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp
+```
+
+```bash
+claude mcp login vault-cortex
 ```
 
 `--scope user` registers the server for every project; omit it to scope it to the current directory only.

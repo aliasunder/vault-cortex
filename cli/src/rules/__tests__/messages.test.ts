@@ -384,7 +384,7 @@ const authTokenCases = [
   },
   {
     label: "a saved token's place and copy command",
-    authToken: { kind: "saved" as const, clipboardFound: true },
+    authToken: { kind: "saved" as const, clipboard: "found" as const },
     tokenLines:
       "  Auth token: MCP_AUTH_TOKEN in /home/user/vault-cortex/.env\n" +
       "  To copy it when an app asks for it, run:\n" +
@@ -392,12 +392,12 @@ const authTokenCases = [
   },
   {
     label: "a saved token's place, no copy command",
-    authToken: { kind: "saved" as const, clipboardFound: false },
+    authToken: { kind: "saved" as const, clipboard: "not-found" as const },
     tokenLines: "  Auth token: MCP_AUTH_TOKEN in /home/user/vault-cortex/.env",
   },
   {
     label: "a kept token's place and copy command",
-    authToken: { kind: "kept" as const, clipboardFound: true },
+    authToken: { kind: "kept" as const, clipboard: "found" as const },
     tokenLines:
       "  Auth token: use the existing MCP_AUTH_TOKEN in /home/user/vault-cortex/.env\n" +
       "  To copy it when an app asks for it, run:\n" +
@@ -405,8 +405,43 @@ const authTokenCases = [
   },
   {
     label: "a kept token's place, no copy command",
-    authToken: { kind: "kept" as const, clipboardFound: false },
+    authToken: { kind: "kept" as const, clipboard: "not-found" as const },
     tokenLines: "  Auth token: use the existing MCP_AUTH_TOKEN in /home/user/vault-cortex/.env",
+  },
+  {
+    label: "a copied token's place, with the copy command left to the notice below",
+    authToken: { kind: "saved" as const, clipboard: "token-copied" as const },
+    tokenLines: "  Auth token: MCP_AUTH_TOKEN in /home/user/vault-cortex/.env",
+  },
+]
+
+/** Claude Code's second step for each way a connect message gives the token. */
+const signInStepCases = [
+  {
+    label: "copies the token again before the page opens when a clipboard program is found",
+    authToken: { kind: "saved" as const, clipboard: "found" as const },
+    signInStep:
+      "  2. copy the auth token and open the consent page (paste both lines at once):\n" +
+      "     npx -y vault-cortex@latest copy-auth-token --dir '/home/user/vault-cortex'\n" +
+      "     claude mcp login vault-cortex\n",
+  },
+  {
+    label: "copies the token again after a copy, which step 1's command replaces",
+    authToken: { kind: "kept" as const, clipboard: "token-copied" as const },
+    signInStep:
+      "  2. copy the auth token and open the consent page (paste both lines at once):\n" +
+      "     npx -y vault-cortex@latest copy-auth-token --dir '/home/user/vault-cortex'\n" +
+      "     claude mcp login vault-cortex\n",
+  },
+  {
+    label: "only opens the page when no clipboard program is found",
+    authToken: { kind: "saved" as const, clipboard: "not-found" as const },
+    signInStep: "  2. claude mcp login vault-cortex\n",
+  },
+  {
+    label: "only opens the page when the token is shown",
+    authToken: { kind: "shown" as const, token: "abc123deadbeef" },
+    signInStep: "  2. claude mcp login vault-cortex\n",
   },
 ]
 
@@ -437,9 +472,9 @@ Connect your MCP client:
 Add the URL above as a remote MCP server (leave Client ID/Secret empty),
 then approve the consent page with the token. For example, Claude Code:
   1. claude mcp add --scope user --transport http vault-cortex http://localhost:8123/mcp
-  2. approve the browser consent page with the auth token
-  3. done — the client holds auto-refreshing access tokens; the token
-     never sits in client config
+  2. claude mcp login vault-cortex
+  3. paste the auth token on the page and approve — the client holds
+     auto-refreshing access tokens; the token never sits in client config
 
 Other clients (opencode, Cursor, …) take the URL above too. claude.ai
 and Claude Mobile can't reach a localhost address.
@@ -562,8 +597,8 @@ ${expectedBottomRule()}`)
     })
 
     expect(message).toContain(
-      "  3. done — the client holds auto-refreshing access tokens; the token\n" +
-        "     never sits in client config\n" +
+      "  3. paste the auth token on the page and approve — the client holds\n" +
+        "     auto-refreshing access tokens; the token never sits in client config\n" +
         "\n" +
         "Reachable over https from any MCP client — Claude Desktop, claude.ai (web\n" +
         "and mobile), opencode, Cursor — from any device.\n" +
@@ -617,6 +652,14 @@ ${expectedBottomRule()}`)
     )
   })
 
+  it.each(signInStepCases)("$label", ({ authToken, signInStep }) => {
+    const message = buildLocalConnectMessage({ ...localDefaults, authToken })
+
+    expect(message).toContain(
+      `  1. claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp\n${signInStep}  3. paste the auth token`,
+    )
+  })
+
   it("includes the targetDir in the settings paragraph", () => {
     const message = buildLocalConnectMessage(localDefaults)
 
@@ -649,7 +692,7 @@ ${expectedBottomRule()}`)
     const message = buildLocalConnectMessage(localDefaults)
 
     expect(message).toContain("claude mcp add")
-    expect(message).toContain("approve the browser consent page")
+    expect(message).toContain("approve the consent page")
   })
 
   it("includes the curl guidance for non-OAuth clients", () => {
@@ -755,9 +798,9 @@ Connect your MCP client:
 Add the URL above as a remote MCP server (leave Client ID/Secret empty),
 then approve the consent page with the token. For example, Claude Code:
   1. claude mcp add --scope user --transport http vault-cortex https://vault.example.com/mcp
-  2. approve the browser consent page with the auth token
-  3. done — the client holds auto-refreshing access tokens; the token
-     never sits in client config
+  2. claude mcp login vault-cortex
+  3. paste the auth token on the page and approve — the client holds
+     auto-refreshing access tokens; the token never sits in client config
 
 Reachable over https from any MCP client — Claude Desktop, claude.ai (web
 and mobile), opencode, Cursor — from any device.
@@ -1019,6 +1062,14 @@ ${expectedBottomRule()}`)
     )
   })
 
+  it.each(signInStepCases)("$label", ({ authToken, signInStep }) => {
+    const message = buildRemoteConnectMessage({ ...remoteDefaults, authToken })
+
+    expect(message).toContain(
+      `  1. claude mcp add --scope user --transport http vault-cortex https://vault.example.com/mcp\n${signInStep}  3. paste the auth token`,
+    )
+  })
+
   it("includes the image update command with the targetDir", () => {
     const message = buildRemoteConnectMessage(remoteDefaults)
 
@@ -1044,7 +1095,7 @@ ${expectedBottomRule()}`)
     const message = buildRemoteConnectMessage(remoteDefaults)
 
     expect(message).toContain("claude mcp add")
-    expect(message).toContain("approve the browser consent page")
+    expect(message).toContain("approve the consent page")
   })
 
   it("includes the curl guidance for non-OAuth clients", () => {
@@ -1230,6 +1281,7 @@ describe("buildServerAddressMessage", () => {
         mode: "local",
         publicUrl: "http://localhost:8000",
         targetDir: "/srv/vault-cortex",
+        tokenCopied: false,
       }),
     ).toBe(
       "MCP address: http://localhost:8000/mcp\n" +
@@ -1244,11 +1296,23 @@ describe("buildServerAddressMessage", () => {
         mode: "remote",
         publicUrl: "https://vault.example.com",
         targetDir: "/srv/vault-cortex",
+        tokenCopied: false,
       }),
     ).toBe(
       "MCP address: https://vault.example.com/mcp\n" +
         "Auth token:  MCP_AUTH_TOKEN in /srv/vault-cortex/.env",
     )
+  })
+
+  it("names only the MCP address after a copy, because the notice says the rest", () => {
+    expect(
+      buildServerAddressMessage({
+        mode: "local",
+        publicUrl: "http://localhost:8000",
+        targetDir: "/srv/vault-cortex",
+        tokenCopied: true,
+      }),
+    ).toBe("MCP address: http://localhost:8000/mcp")
   })
 })
 

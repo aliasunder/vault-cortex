@@ -1,6 +1,5 @@
 import { join } from "node:path"
 
-import type { Clipboard } from "../adapters/clipboard.js"
 import type { DockerRunner, Mode } from "../adapters/docker.js"
 import { envFile, type EnvWriteStatus } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
@@ -19,12 +18,14 @@ import {
   buildDaemonUnavailableMessage,
   buildLocalConnectMessage,
   buildRemoteConnectMessage,
+  describeAuthTokenCopiedForServer,
   describeComposeFileStart,
   describeUncheckedNameStart,
   vaultCortexCommand,
   type AuthTokenDisplay,
   type StartOfferStatus,
 } from "../rules/messages.js"
+import { authTokenCopy, type AutoCopyDeps, type AutoCopyFlags } from "../steps/auth-token-copy.js"
 import { containerStart } from "../steps/container-start.js"
 import {
   DEFAULT_TARGET_DIR,
@@ -38,7 +39,7 @@ import { captureObsidianToken } from "../steps/obsidian-sign-in.js"
 import { askOptionalSettings } from "../steps/optional-settings.js"
 import { chooseVault } from "../steps/vault-choice.js"
 
-export type InitFlags = {
+export type InitFlags = AutoCopyFlags & {
   mode?: string
   vaultPath?: string
   dir?: string
@@ -49,13 +50,10 @@ export type InitFlags = {
   yes?: boolean
 }
 
-export type InitDeps = {
+export type InitDeps = AutoCopyDeps & {
   prompts: Prompts
   docker: DockerRunner
   fetchFn: typeof fetch
-  clipboard: Clipboard
-  /** Whether standard output is a terminal. Redirected output never gets the token. */
-  outputIsTerminal: boolean
   /** The platform init runs on. Defaults to this process's platform. */
   platform?: NodeJS.Platform
 }
@@ -387,17 +385,45 @@ const offerDockerRun = async (
  *   or reads the output from a pipe.
  */
 const chooseAuthTokenDisplay = (
-  params: { token: string; envWritten: boolean; flags: InitFlags },
+  params: { token: string; envWritten: boolean; tokenCopied: boolean; flags: InitFlags },
   deps: InitDeps,
 ): AuthTokenDisplay => {
-  const { token, envWritten, flags } = params
-  const clipboardFound = deps.clipboard.hasProgram()
+  const { token, envWritten, tokenCopied, flags } = params
+  const kind = envWritten ? "saved" : "kept"
 
-  if (!envWritten) return { kind: "kept", clipboardFound }
+  if (tokenCopied) return { kind, clipboard: "token-copied" }
+  if (deps.clipboard.hasProgram()) return { kind, clipboard: "found" }
   const answeredAtTerminal = deps.outputIsTerminal && !flags.yes
 
-  if (clipboardFound || !answeredAtTerminal) return { kind: "saved", clipboardFound }
-  return { kind: "shown", token }
+  if (envWritten && answeredAtTerminal) return { kind: "shown", token }
+  return { kind, clipboard: "not-found" }
+}
+
+/**
+ * Ends either flow: copies the auth token when the server is running, prints
+ * the connect message, and says last that the token was copied, so the user
+ * sees it below the long message.
+ */
+const finishWithConnectMessage = (
+  params: {
+    targetDir: string
+    startStatus: StartOfferStatus
+    token: string
+    envWritten: boolean
+    flags: InitFlags
+    buildMessage: (authToken: AuthTokenDisplay) => string
+  },
+  deps: InitDeps,
+): void => {
+  const { targetDir, startStatus, token, envWritten, flags, buildMessage } = params
+  const { prompts } = deps
+  const tokenCopied =
+    startStatus === "running" && authTokenCopy.copyForNewServer({ targetDir, flags }, deps)
+  prompts.print(
+    buildMessage(chooseAuthTokenDisplay({ token, envWritten, tokenCopied, flags }, deps)),
+  )
+
+  if (tokenCopied) prompts.success(describeAuthTokenCopiedForServer(targetDir))
 }
 
 // Local flow: resolve vault path → resolve target dir → generate token →
@@ -485,14 +511,17 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
   const startStatus: StartOfferStatus = flags.yes
     ? "not-started"
     : await offerDockerRun({ deployment, nameChecked: identityResult.nameChecked }, deps)
-  prompts.print(
-    buildLocalConnectMessage({
+  finishWithConnectMessage(
+    {
       targetDir,
-      instanceName,
-      authToken: chooseAuthTokenDisplay({ token: mcpAuthToken, envWritten, flags }, deps),
       startStatus,
-      publicUrl,
-    }),
+      token: mcpAuthToken,
+      envWritten,
+      flags,
+      buildMessage: (authToken) =>
+        buildLocalConnectMessage({ targetDir, instanceName, authToken, startStatus, publicUrl }),
+    },
+    deps,
   )
   return 0
 }
@@ -589,16 +618,26 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
     { deployment, nameChecked: identityResult.nameChecked },
     deps,
   )
-  prompts.print(
-    buildRemoteConnectMessage({
+  // From the file, like PUBLIC_URL: a token captured this run is not in a kept .env.
+  const hasObsidianToken = Boolean(readTargetObsidianToken(targetDir))
+  finishWithConnectMessage(
+    {
       targetDir,
-      instanceName,
-      authToken: chooseAuthTokenDisplay({ token: mcpAuthToken, envWritten, flags }, deps),
-      publicUrl: effectivePublicUrl,
       startStatus,
-      // From the file, like PUBLIC_URL: a token captured this run is not in a kept .env.
-      hasObsidianToken: Boolean(readTargetObsidianToken(targetDir)),
-    }),
+      token: mcpAuthToken,
+      envWritten,
+      flags,
+      buildMessage: (authToken) =>
+        buildRemoteConnectMessage({
+          targetDir,
+          instanceName,
+          authToken,
+          publicUrl: effectivePublicUrl,
+          startStatus,
+          hasObsidianToken,
+        }),
+    },
+    deps,
   )
   return 0
 }

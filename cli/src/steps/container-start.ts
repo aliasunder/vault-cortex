@@ -29,6 +29,7 @@ import {
   buildPortTakenMessage,
   buildServerAddressMessage,
   buildSetupModeMessage,
+  describeAuthTokenCopiedForServer,
   describeComposeFileStart,
   describeComposeInstallRefusal,
   describeOtherStorageRefusal,
@@ -496,7 +497,8 @@ const SETUP_MODE_OUTRO = "Started — waiting for Obsidian Sync sign-in."
  * Re-creates the install's container without asking: checks that the CLI may
  * re-create it, then runs the start sequence, then what the user does next. Returns a
  * process exit code:
- * - running: the server's address, then completionWhenRunning's lines; 0;
+ * - running: the server's address, completionWhenRunning's log, a notice when
+ *   copyAuthToken put the token on the clipboard, then the outro; 0;
  * - setup: the sign-in steps and a setup outro; 0, since the next step is the
  *   user's sign-in, not a fix;
  * - any other outcome: only what the start sequence printed; 1.
@@ -506,10 +508,12 @@ const recreate = async (
   params: {
     deployment: Deployment
     completionWhenRunning: { log: string; outro: string }
+    /** Runs once the server is up, and returns whether the clipboard took the token. */
+    copyAuthToken?: () => boolean
   },
   deps: ContainerStartDeps,
 ): Promise<number> => {
-  const { deployment, completionWhenRunning } = params
+  const { deployment, completionWhenRunning, copyAuthToken } = params
   const { prompts } = deps
   const { mode, publicUrl, targetDir } = deployment
   const manager = resolveStartableManager(deployment, deps)
@@ -519,11 +523,15 @@ const recreate = async (
   const startStatus = await start({ deployment, container: manager.container }, deps)
 
   switch (startStatus) {
-    case "running":
-      prompts.log(buildServerAddressMessage({ mode, publicUrl, targetDir }))
+    case "running": {
+      const tokenCopied = Boolean(copyAuthToken?.())
+      prompts.log(buildServerAddressMessage({ mode, publicUrl, targetDir, tokenCopied }))
       prompts.log(completionWhenRunning.log)
+
+      if (tokenCopied) prompts.success(describeAuthTokenCopiedForServer(targetDir))
       prompts.outro(completionWhenRunning.outro)
       return 0
+    }
     case "setup":
       prompts.warn(buildSetupModeMessage({ publicUrl, targetDir }))
       prompts.outro(SETUP_MODE_OUTRO)

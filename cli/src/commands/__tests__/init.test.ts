@@ -31,6 +31,7 @@ import {
   dockerDown,
   dockerNotInstalled,
   dockerReadyEmptyHost,
+  failingClipboard,
   fetchNever,
   fetchOk,
   jsonResponse,
@@ -649,7 +650,7 @@ describe("runInit auth token display", () => {
         `    npx vault-cortex@latest copy-auth-token --dir '${targetDir}'\n\nAdd the URL above`,
     )
     expect(output).not.toContain(token)
-    // init never replaces what the user has copied.
+    // The server isn't running, so no app asks for the token yet.
     expect(copiedTexts).toEqual([])
   })
 
@@ -726,6 +727,158 @@ describe("runInit auth token display", () => {
       `  Auth token: MCP_AUTH_TOKEN in ${targetDir}/.env\n\nAdd the URL above`,
     )
     expect(output).not.toContain(token)
+  })
+})
+
+describe("the copy of the auth token when init has started the server", () => {
+  /** Answers local init's questions with the defaults, up to the start offer. */
+  const startOfferAnswers = (startNow: boolean): ScriptedAnswer[] => [[], startNow]
+
+  /** Runs local init into a fresh folder with a running Docker, and returns what was copied and printed. */
+  const initWithDocker = async (params: {
+    startNow: boolean
+    flags?: InitFlags
+    outputIsTerminal?: boolean
+    fetchFn?: typeof fetch
+  }) => {
+    const { startNow, flags = {}, outputIsTerminal = true, fetchFn = fetchOk } = params
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts(startOfferAnswers(startNow))
+    const { clipboard, copiedTexts } = createRecordingClipboard()
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: targetDir, ...flags },
+      {
+        prompts: scripted.prompts,
+        clipboard,
+        outputIsTerminal,
+        docker: dockerReadyEmptyHost,
+        fetchFn,
+      },
+    )
+    return { exitCode, targetDir, copiedTexts, scripted }
+  }
+
+  it("copies the saved token and says so below the connect message", async () => {
+    const { exitCode, targetDir, copiedTexts, scripted } = await initWithDocker({ startNow: true })
+
+    expect(exitCode).toBe(0)
+    const savedToken = readActiveLines(targetDir, "MCP_AUTH_TOKEN")[0]?.split("=")[1]
+    expect(savedToken).toMatch(/^[0-9a-f]{64}$/)
+    expect(copiedTexts).toEqual([savedToken])
+    expect(scripted.successes).toEqual([
+      "Auth token copied to your clipboard.\n" +
+        "Paste it on the consent page that opens when you connect an app.\n" +
+        "If you copy something else first, copy it again with:\n" +
+        `  npx vault-cortex@latest copy-auth-token --dir '${targetDir}'`,
+    ])
+    expect(scripted.prints).toEqual([
+      expect.stringContaining(
+        `  Auth token: MCP_AUTH_TOKEN in ${targetDir}/.env\n\nAdd the URL above`,
+      ),
+    ])
+    expect(scripted.prints[0]).not.toContain(savedToken)
+  })
+
+  it("copies the token of a kept .env, not the one this run generated", async () => {
+    const vaultDir = makeVault()
+    const targetDir = makeTargetDir()
+    mkdirSync(targetDir, { recursive: true })
+    writeFileSync(
+      join(targetDir, ".env"),
+      `MCP_AUTH_TOKEN=existing\nVAULT_PATH=${vaultDir}\nPUBLIC_URL=http://localhost:8000\n`,
+    )
+    const scripted = createScriptedPrompts([
+      true, // re-run setup anyway
+      [], // no optional settings
+      false, // keep the existing file
+      true, // start the server now
+    ])
+    const { clipboard, copiedTexts } = createRecordingClipboard()
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: vaultDir, dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        clipboard,
+        outputIsTerminal: true,
+        docker: dockerReadyEmptyHost,
+        fetchFn: fetchOk,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(copiedTexts).toEqual(["existing"])
+  })
+
+  it.each([
+    { label: "when the start is declined", startNow: false },
+    { label: "with --no-clipboard", startNow: true, flags: { clipboard: false } },
+    { label: "when the output is not a terminal", startNow: true, outputIsTerminal: false },
+  ])("leaves the clipboard alone $label", async (initCase) => {
+    const { exitCode, targetDir, copiedTexts, scripted } = await initWithDocker(initCase)
+
+    expect(exitCode).toBe(0)
+    expect(copiedTexts).toEqual([])
+    expect(scripted.successes).toEqual([])
+    expect(scripted.prints).toEqual([
+      expect.stringContaining(
+        `  Auth token: MCP_AUTH_TOKEN in ${targetDir}/.env\n` +
+          "  To copy it when an app asks for it, run:\n" +
+          `    npx vault-cortex@latest copy-auth-token --dir '${targetDir}'\n\nAdd the URL above`,
+      ),
+    ])
+  })
+
+  it("gives the copy command, not the token, when the clipboard takes nothing", async () => {
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts(startOfferAnswers(true))
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        clipboard: failingClipboard,
+        outputIsTerminal: true,
+        docker: dockerReadyEmptyHost,
+        fetchFn: fetchOk,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.successes).toEqual([])
+    expect(scripted.prints).toEqual([
+      expect.stringContaining("  To copy it when an app asks for it, run:\n"),
+    ])
+    expect(scripted.prints[0]).not.toMatch(/[0-9a-f]{64}/)
+  })
+
+  it("copies nothing while a remote server waits at its Obsidian Sync sign-in page", async () => {
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts([
+      "https://vault.example.com", // public URL
+      false, // don't generate the token now
+      "MyVault", // vault name
+      false, // no end-to-end encryption
+      [], // no optional settings
+      true, // start the server now
+    ])
+    const { clipboard, copiedTexts } = createRecordingClipboard()
+
+    const exitCode = await runInit(
+      { mode: "remote", dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        clipboard,
+        outputIsTerminal: true,
+        docker: dockerReadyEmptyHost,
+        fetchFn: async () => Response.json({ ok: true, mode: "setup" }),
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.prints[0]).toContain("waiting at its Obsidian Sync sign-in page")
+    expect(copiedTexts).toEqual([])
+    expect(scripted.successes).toEqual([])
   })
 })
 

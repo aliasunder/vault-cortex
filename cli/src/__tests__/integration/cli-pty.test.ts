@@ -105,6 +105,43 @@ describe("init local", () => {
     },
   )
 
+  it.runIf(process.platform === "linux")(
+    "puts the token on the clipboard once the server is up, and says so below the connect message",
+    async () => {
+      const { vaultDir, configDir } = createPtyWorkDir()
+      const pidFile = join(configDir, "health-server.pid")
+      onTestFinished(() => killHealthServer(pidFile))
+      const port = await findFreePort()
+      const clipboardFile = join(vaultDir, "clipboard.txt")
+
+      const result = await drivePty({
+        args: [
+          ...["init", "--mode", "local", "--vault-path", vaultDir, "--dir", configDir],
+          ...["--port", String(port)],
+        ],
+        workDir: vaultDir,
+        prompts: [
+          { match: "Any optional settings", send: "\r", label: "optional settings → skip" },
+          { match: "Start the server now", send: "\r", label: "start → yes" },
+        ],
+        env: {
+          DISPLAY: ":0",
+          XCLIP_SHIM_FILE: clipboardFile,
+          DOCKER_SHIM_PID_FILE: pidFile,
+          DOCKER_SHIM_HEALTH_PORT: String(port),
+        },
+      })
+
+      expect(result.exitCode).toBe(0)
+      expect(result.promptsAnswered).toBe(result.totalPrompts)
+      const token = readAuthToken(configDir)
+      expect(readFileSync(clipboardFile, "utf8")).toBe(token)
+      expect(result.transcript).not.toContain(token)
+      const [, belowConnectMessage] = result.transcript.split("Full docs:")
+      expect(belowConnectMessage).toContain("Auth token copied to your clipboard.")
+    },
+  )
+
   it("starts nothing beside a Compose file when enter answers the start offer", async () => {
     const { vaultDir, configDir } = createPtyWorkDir()
     const pidFile = join(configDir, "health-server.pid")
@@ -511,7 +548,7 @@ describe("copy-auth-token", () => {
       })
 
       expect(result.exitCode).toBe(0)
-      expect(result.transcript).toContain("Copied the auth token")
+      expect(result.transcript).toContain("Auth token copied to your clipboard.")
       // seedEnv's token. The stand-in xclip prints it too, so this also shows that its output stays hidden.
       expect(result.transcript).not.toContain("test-token")
       expect(readFileSync(clipboardFile, "utf8")).toBe("test-token")
@@ -680,6 +717,45 @@ describe("non-interactive commands", () => {
     expect(result.exitCode).toBe(0)
     expect(result.transcript).toContain(`MCP address: http://localhost:${port}/mcp`)
     expect(result.transcript).toContain("Restart complete")
+  })
+
+  it.runIf(process.platform === "linux").each([
+    { label: "puts the token on the clipboard and says so", flags: [], copiedToken: "test-token" },
+    {
+      label: "leaves the clipboard alone with --no-clipboard",
+      flags: ["--no-clipboard"],
+      copiedToken: undefined,
+    },
+  ])("start $label", async ({ flags, copiedToken }) => {
+    const { vaultDir, configDir } = createPtyWorkDir()
+    const pidFile = join(configDir, "health-server.pid")
+    onTestFinished(() => killHealthServer(pidFile))
+    const port = await findFreePort()
+    seedEnv({ configDir, vaultDir, port })
+    const clipboardFile = join(vaultDir, "clipboard.txt")
+
+    const result = await drivePty({
+      args: ["start", "--dir", configDir, ...flags],
+      workDir: vaultDir,
+      prompts: [],
+      env: {
+        DISPLAY: ":0",
+        XCLIP_SHIM_FILE: clipboardFile,
+        DOCKER_SHIM_PID_FILE: pidFile,
+        DOCKER_SHIM_HEALTH_PORT: String(port),
+      },
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.transcript).toContain("Start complete.")
+    const clipboardText = existsSync(clipboardFile)
+      ? readFileSync(clipboardFile, "utf8")
+      : undefined
+    expect(clipboardText).toBe(copiedToken)
+    expect(result.transcript.includes("Auth token copied to your clipboard.")).toBe(
+      Boolean(copiedToken),
+    )
+    expect(result.transcript).not.toContain("test-token")
   })
 
   it("start reports a server waiting at its Obsidian Sync sign-in page", async () => {

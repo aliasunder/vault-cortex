@@ -63,10 +63,11 @@ What it does:
    keep the defaults, or pick the ones you want to change
 3. Generates a `.env` file with a securely generated `MCP_AUTH_TOKEN`
 4. Optionally starts the container and waits for the health check
-5. Prints your connection details — the MCP URL, how to connect your client,
-   and the command that copies your auth token
-   ([`copy-auth-token`](#copy-auth-token)). Where init finds no clipboard, such
-   as on a server over SSH, it shows the token itself, except with `--yes`
+5. Prints your connection details — the MCP URL and how to connect your client
+6. Copies your auth token to the clipboard once the server is running, ready to
+   paste on the consent page. [`copy-auth-token`](#copy-auth-token) copies it
+   again. Where init finds no clipboard, such as on a server over SSH, it shows
+   the token instead, except with `--yes`
 
 **Remote setups:** init offers to sign in to your Obsidian account and
 generate your [Obsidian Sync token](#get-sync-token) during the flow.
@@ -126,6 +127,9 @@ Flags:
 - `--yes` — non-interactive local setup with defaults; requires `--vault-path`,
   and `--instance-name` when the name is already in use. It never shows the
   auth token, which is `MCP_AUTH_TOKEN` in the folder's `.env`
+- `--no-clipboard` — leave your clipboard as it is. The token gives full access
+  to the server, and a clipboard history or a clipboard shared between your
+  devices can keep a copy of it
 
 Non-interactive example:
 
@@ -225,8 +229,11 @@ This is the command the CLI's own guidance points to whenever the server
 isn't running — after [`down`](#down), or an `init` where the server wasn't
 started. It's the same cycle as [`restart`](#restart) under the name you'd
 look for: the install's existing container is replaced, and Docker pulls the
-server image automatically on a first start. `start` stops with an error, and
-leaves a running server alone, when:
+server image automatically on a first start. In a terminal, `start` also copies
+your auth token to the clipboard once the server is running. To leave your
+clipboard as it is, add `--no-clipboard`.
+
+`start` stops with an error, and leaves a running server alone, when:
 
 - Docker Compose runs the install (see [Compose installs](#compose-installs))
 - the container keeps its data outside the CLI's volumes, as the remote guide's

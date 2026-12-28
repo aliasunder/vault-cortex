@@ -422,10 +422,14 @@ access token (6h) with automatic refresh (60-day sliding window). On
 claude.ai, add the server under Settings → Connectors → **Add custom
 connector**; the connector then works in the Claude mobile app too.
 
-For Claude Code:
+For Claude Code, add the server, then sign in, which opens the consent page:
 
 ```bash
 claude mcp add --scope user --transport http vault-cortex <PUBLIC_URL>/mcp
+```
+
+```bash
+claude mcp login vault-cortex
 ```
 
 `--scope user` registers the server for every project; omit it to scope it to the current directory only.

@@ -30,8 +30,8 @@ const copyFrom = async (targetDir: string) => {
     { dir: targetDir },
     { prompts: scripted.prompts, clipboard },
   )
-  const { logs, warnings, errors, prints, outros, spinnerMessages } = scripted
-  const output = { logs, warnings, errors, prints, outros, spinnerMessages }
+  const { logs, successes, warnings, errors, prints, outros, spinnerMessages } = scripted
+  const output = { logs, successes, warnings, errors, prints, outros, spinnerMessages }
   return { exitCode, copiedTexts, output }
 }
 
@@ -46,9 +46,9 @@ describe("runCopyAuthToken", () => {
     expect(exitCode).toBe(0)
     expect(copiedTexts).toEqual(["abc123deadbeef"])
     expect(output).toEqual({
-      logs: [
-        `Copied the auth token (MCP_AUTH_TOKEN in ${targetDir}/.env) to this computer's clipboard.\n` +
-          "Paste it on the consent page that opens when you connect an app.",
+      logs: [],
+      successes: [
+        "Auth token copied to your clipboard.\nPaste it on the consent page that opens when you connect an app.",
       ],
       warnings: [],
       errors: [],
@@ -85,9 +85,10 @@ describe("runCopyAuthToken", () => {
     )
 
     expect(exitCode).toBe(1)
-    const { logs, warnings, errors, prints, outros, spinnerMessages } = scripted
-    expect({ logs, warnings, errors, prints, outros, spinnerMessages }).toEqual({
+    const { logs, successes, warnings, errors, prints, outros, spinnerMessages } = scripted
+    expect({ logs, successes, warnings, errors, prints, outros, spinnerMessages }).toEqual({
       logs: [],
+      successes: [],
       warnings: [],
       errors: [
         "No clipboard could be used from here, so nothing was copied.\n" +
@@ -111,6 +112,7 @@ describe("runCopyAuthToken", () => {
     expect(copiedTexts).toEqual([])
     expect(output).toEqual({
       logs: [],
+      successes: [],
       warnings: [],
       errors: [
         `MCP_AUTH_TOKEN is empty or missing — the server requires it. Fix it in ${targetDir}/.env.`,
@@ -130,6 +132,7 @@ describe("runCopyAuthToken", () => {
     expect(copiedTexts).toEqual([])
     expect(output).toEqual({
       logs: [],
+      successes: [],
       warnings: [],
       errors: [noEnvFoundMessage(targetDir)],
       prints: [],

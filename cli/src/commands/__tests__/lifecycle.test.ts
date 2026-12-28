@@ -17,6 +17,7 @@ import { runDown, runLogs, runRestart, runStart } from "../lifecycle.js"
 
 import {
   cliContainer,
+  createRecordingClipboard,
   createRecordingDocker,
   createRecordingDockerHolding,
   mountedVaultPath,
@@ -24,12 +25,14 @@ import {
   dockerDown,
   dockerNotInstalled,
   dockerReady,
+  failingClipboard,
   fetchNever,
   fetchOk,
   NO_RUNTIME_GUIDANCE,
   notRunningGuidance,
   permissionDeniedGuidance,
   runOnFakeTimers,
+  terminalWithoutClipboard,
   noEnvFoundMessage,
 } from "../../__tests__/command-stubs.js"
 
@@ -411,7 +414,12 @@ describe("runStart", () => {
 
     const exitCode = await runStart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchOk },
+      {
+        prompts: scripted.prompts,
+        ...terminalWithoutClipboard,
+        docker: dockerReady,
+        fetchFn: fetchOk,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -436,7 +444,12 @@ describe("runStart", () => {
 
     const exitCode = await runStart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        ...terminalWithoutClipboard,
+        docker: dockerDown,
+        fetchFn: fetchNever,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -459,7 +472,12 @@ describe("runStart", () => {
 
     const exitCode = await runStart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerRefusing, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        ...terminalWithoutClipboard,
+        docker: dockerRefusing,
+        fetchFn: fetchNever,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -473,11 +491,200 @@ describe("runStart", () => {
 
     const exitCode = await runStart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        ...terminalWithoutClipboard,
+        docker: dockerReady,
+        fetchFn: fetchNever,
+      },
     )
 
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([noEnvFoundMessage(targetDir)])
+  })
+})
+
+/** The notice below the server's address when start has copied the token. */
+const tokenCopiedNotice = (targetDir: string): string => {
+  return (
+    "Auth token copied to your clipboard.\n" +
+    "Paste it on the consent page that opens when you connect an app.\n" +
+    "If you copy something else first, copy it again with:\n" +
+    `  npx vault-cortex@latest copy-auth-token --dir '${targetDir}'`
+  )
+}
+
+describe("the copy of the auth token when start has the server up", () => {
+  it("copies the token and says so without showing it", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-start-")
+    writeLocalEnv(targetDir)
+    const scripted = createScriptedPrompts()
+    const { clipboard, copiedTexts } = createRecordingClipboard()
+
+    const exitCode = await runStart(
+      { dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        clipboard,
+        outputIsTerminal: true,
+        docker: dockerReady,
+        fetchFn: fetchOk,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(copiedTexts).toEqual(["abc123"])
+    expect(scripted.logs).toEqual([
+      "Starting container...",
+      "MCP address: http://localhost:8000/mcp",
+      "Started with the settings from .env.",
+    ])
+    expect(scripted.successes).toEqual([tokenCopiedNotice(targetDir)])
+    expect(scripted.outros).toEqual(["Start complete."])
+  })
+
+  it.each([
+    {
+      label: "with --no-clipboard",
+      run: runStart,
+      flags: { clipboard: false },
+      outputIsTerminal: true,
+    },
+    {
+      label: "when its output is not a terminal, where nobody would see the notice",
+      run: runStart,
+      flags: { clipboard: true },
+      outputIsTerminal: false,
+    },
+    {
+      label: "on restart, whose apps are signed in already",
+      run: runRestart,
+      flags: { clipboard: true },
+      outputIsTerminal: true,
+    },
+  ])("leaves the clipboard alone $label", async ({ run, flags, outputIsTerminal }) => {
+    const targetDir = makeTempTargetDir("vault-cli-start-")
+    writeLocalEnv(targetDir)
+    const scripted = createScriptedPrompts()
+    const { clipboard, copiedTexts } = createRecordingClipboard()
+
+    const exitCode = await run(
+      { dir: targetDir, ...flags },
+      {
+        prompts: scripted.prompts,
+        clipboard,
+        outputIsTerminal,
+        docker: dockerReady,
+        fetchFn: fetchOk,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(copiedTexts).toEqual([])
+    expect(scripted.successes).toEqual([])
+    expect(scripted.logs).toContain(
+      `MCP address: http://localhost:8000/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env\nCopy it:     npx vault-cortex@latest copy-auth-token --dir '${targetDir}'`,
+    )
+  })
+
+  it("says where the token is, not that it was copied, when the clipboard takes nothing", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-start-")
+    writeLocalEnv(targetDir)
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runStart(
+      { dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        clipboard: failingClipboard,
+        outputIsTerminal: true,
+        docker: dockerReady,
+        fetchFn: fetchOk,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.successes).toEqual([])
+    expect(scripted.logs).toContain(
+      `MCP address: http://localhost:8000/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env\nCopy it:     npx vault-cortex@latest copy-auth-token --dir '${targetDir}'`,
+    )
+  })
+
+  it("copies nothing from a .env without a token", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-start-")
+    writeFileSync(
+      join(targetDir, ".env"),
+      `VAULT_PATH=${makeVaultDir(targetDir)}\nPUBLIC_URL=http://localhost:8000\n`,
+    )
+    const scripted = createScriptedPrompts()
+    const { clipboard, copiedTexts } = createRecordingClipboard()
+
+    const exitCode = await runStart(
+      { dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        clipboard,
+        outputIsTerminal: true,
+        docker: dockerReady,
+        fetchFn: fetchOk,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(copiedTexts).toEqual([])
+    expect(scripted.successes).toEqual([])
+  })
+
+  it("copies nothing while the server waits at its Obsidian Sync sign-in page", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-start-")
+    writeRemoteEnv(targetDir)
+    const scripted = createScriptedPrompts()
+    const { clipboard, copiedTexts } = createRecordingClipboard()
+
+    const exitCode = await runStart(
+      { dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        clipboard,
+        outputIsTerminal: true,
+        docker: dockerReady,
+        fetchFn: async () => Response.json({ ok: true, mode: "setup" }),
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.outros).toEqual(["Started — waiting for Obsidian Sync sign-in."])
+    expect(copiedTexts).toEqual([])
+    expect(scripted.successes).toEqual([])
+  })
+
+  it("copies nothing when the server does not answer", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-start-")
+    writeLocalEnv(targetDir)
+    const scripted = createScriptedPrompts()
+    const { clipboard, copiedTexts } = createRecordingClipboard()
+
+    const exitCode = await runOnFakeTimers(() => {
+      return runStart(
+        { dir: targetDir },
+        {
+          prompts: scripted.prompts,
+          clipboard,
+          outputIsTerminal: true,
+          docker: dockerReady,
+          fetchFn: async () => {
+            throw new Error("connection refused")
+          },
+        },
+      )
+    })
+
+    expect(exitCode).toBe(1)
+    expect(scripted.spinnerMessages).toContain(
+      "stop: Server did not respond within 2 minutes — check: docker logs vault-cortex",
+    )
+    expect(copiedTexts).toEqual([])
+    expect(scripted.successes).toEqual([])
   })
 })
 
@@ -1407,7 +1614,12 @@ describe("commands on an install with a custom INSTANCE_NAME", () => {
 
     const exitCode = await run(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchOk },
+      {
+        prompts: scripted.prompts,
+        ...terminalWithoutClipboard,
+        docker: recording.docker,
+        fetchFn: fetchOk,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -1461,7 +1673,12 @@ describe("commands on an install with a custom INSTANCE_NAME", () => {
 
     const exitCode = await run(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchOk },
+      {
+        prompts: scripted.prompts,
+        ...terminalWithoutClipboard,
+        docker: recording.docker,
+        fetchFn: fetchOk,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -1566,7 +1783,12 @@ describe("commands on a local install whose VAULT_PATH names no folder", () => {
 
     const exitCode = await runStart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchOk },
+      {
+        prompts: scripted.prompts,
+        ...terminalWithoutClipboard,
+        docker: recording.docker,
+        fetchFn: fetchOk,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -1641,7 +1863,12 @@ describe("the vault folder a local start mounts", () => {
 
     const exitCode = await runStart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchOk },
+      {
+        prompts: scripted.prompts,
+        ...terminalWithoutClipboard,
+        docker: recording.docker,
+        fetchFn: fetchOk,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -1731,7 +1958,7 @@ describe("start and restart on an install the CLI does not run", () => {
 
       const exitCode = await run(
         { dir: targetDir },
-        { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+        { prompts: scripted.prompts, ...terminalWithoutClipboard, docker, fetchFn: fetchNever },
       )
 
       expect(exitCode).toBe(1)
@@ -1788,6 +2015,7 @@ describe("start and restart on an install the CLI does not run", () => {
       { dir: targetDir },
       {
         prompts: scripted.prompts,
+        ...terminalWithoutClipboard,
         docker: {
           ...docker,
           dockerRun: (params) => {
@@ -1845,6 +2073,7 @@ describe("start and restart on an install the CLI does not run", () => {
       { dir: targetDir },
       {
         prompts: scripted.prompts,
+        ...terminalWithoutClipboard,
         docker: { ...recording.docker, lookUpInstallContainer: () => ({ kind: "unknown" }) },
         fetchFn: fetchNever,
       },

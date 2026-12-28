@@ -7,6 +7,7 @@ import {
   describeComposeInstallRefusal,
   vaultCortexCommand,
 } from "../rules/messages.js"
+import { authTokenCopy, type AutoCopyDeps, type AutoCopyFlags } from "../steps/auth-token-copy.js"
 import { containerStart } from "../steps/container-start.js"
 import {
   requireInitializedDir,
@@ -29,6 +30,8 @@ export type RecreateFlags = {
   dir?: string
 }
 
+export type StartFlags = RecreateFlags & AutoCopyFlags
+
 export type DownDeps = {
   prompts: Prompts
   docker: DockerRunner
@@ -44,6 +47,8 @@ export type RecreateDeps = {
   docker: DockerRunner
   fetchFn: typeof fetch
 }
+
+export type StartDeps = RecreateDeps & AutoCopyDeps
 
 /** The answers down and logs act on; the others end the command. */
 type StoppableManager = Exclude<
@@ -169,16 +174,22 @@ export const runLogs = async (flags: LogsFlags, deps: LogsDeps): Promise<number>
 
 /**
  * Shared start/restart cycle: re-create the container from the .env on disk
- * and verify health. One implementation, two command names: they differ only
- * in their labels, phrased for the intent each name serves.
+ * and verify health. One implementation, two command names: they differ in
+ * their labels, phrased for the intent each name serves, and in that only
+ * start copies the auth token.
  */
 const runRecreateFromEnv = async (
   flags: RecreateFlags,
   deps: RecreateDeps,
-  variant: { command: "start" | "restart"; successLog: string; outroMessage: string },
+  variant: {
+    command: "start" | "restart"
+    successLog: string
+    outroMessage: string
+    copyAuthToken?: (targetDir: string) => boolean
+  },
 ): Promise<number> => {
   const { prompts } = deps
-  const { command, successLog, outroMessage } = variant
+  const { command, successLog, outroMessage, copyAuthToken } = variant
 
   prompts.intro(`vault-cortex ${command}`)
 
@@ -190,6 +201,7 @@ const runRecreateFromEnv = async (
     {
       deployment,
       completionWhenRunning: { log: successLog, outro: outroMessage },
+      copyAuthToken: copyAuthToken && (() => copyAuthToken(deployment.targetDir)),
     },
     deps,
   )
@@ -200,12 +212,14 @@ const runRecreateFromEnv = async (
  * when nothing is running yet (after `down`, or an init that skipped the
  * start offer). Same cycle as restart: if a container is already running it
  * is safely replaced, and `docker run` pulls the image when it's missing.
+ * It copies the auth token, because the first app is often connected next.
  */
-export const runStart = async (flags: RecreateFlags, deps: RecreateDeps): Promise<number> => {
+export const runStart = async (flags: StartFlags, deps: StartDeps): Promise<number> => {
   return runRecreateFromEnv(flags, deps, {
     command: "start",
     successLog: "Started with the settings from .env.",
     outroMessage: "Start complete.",
+    copyAuthToken: (targetDir) => authTokenCopy.copyForNewServer({ targetDir, flags }, deps),
   })
 }
 

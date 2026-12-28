@@ -27,6 +27,8 @@ export type Prompts = {
    */
   print: (message: string) => void
   log: (message: string) => void
+  /** Like log, with a green mark that makes the line stand out. */
+  success: (message: string) => void
   warn: (message: string) => void
   error: (message: string) => void
   /** Resolves to one of the options' values, typed as their union. */
@@ -75,6 +77,7 @@ export const createPrompts = (): Prompts => ({
   // output without a box around it.
   print: (message) => process.stdout.write(`\n${message}\n`),
   log: (message) => clack.log.info(message),
+  success: (message) => clack.log.success(message),
   warn: (message) => clack.log.warn(message),
   error: (message) => clack.log.error(message),
   // clack types an option by a conditional type a generic value cannot pass,

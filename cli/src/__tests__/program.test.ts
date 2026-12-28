@@ -239,6 +239,7 @@ describe("buildProgram init", () => {
         "--port",
         "8001",
         "--yes",
+        "--no-clipboard",
       ],
       {
         from: "user",
@@ -253,16 +254,17 @@ describe("buildProgram init", () => {
         instanceName: "work",
         port: "8001",
         yes: true,
+        clipboard: false,
       },
     ])
   })
 
-  it("invokes init with no flags when none are given", async () => {
+  it("invokes init with only the clipboard default when no flags are given", async () => {
     const { program, initCalls } = buildCapturingProgram()
 
     await program.parseAsync(["init"], { from: "user" })
 
-    expect(initCalls).toEqual([{}])
+    expect(initCalls).toEqual([{ clipboard: true }])
   })
 
   it("rejects unknown options instead of passing them through", async () => {
@@ -329,8 +331,16 @@ describe("buildProgram start", () => {
       from: "user",
     })
 
-    expect(startCalls).toEqual([{ dir: "/opt/vault-cortex" }])
+    expect(startCalls).toEqual([{ dir: "/opt/vault-cortex", clipboard: true }])
     expect(restartCalls).toEqual([])
+  })
+
+  it("passes --no-clipboard through to runStart", async () => {
+    const { program, startCalls } = buildCapturingProgram()
+
+    await program.parseAsync(["start", "--no-clipboard"], { from: "user" })
+
+    expect(startCalls).toEqual([{ clipboard: false }])
   })
 })
 

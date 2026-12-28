@@ -1,11 +1,7 @@
 import type { Clipboard } from "../adapters/clipboard.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { readEnvAuthToken } from "../rules/env-values.js"
-import {
-  describeAuthTokenCopied,
-  describeAuthTokenNotCopied,
-  describeEnvFix,
-} from "../rules/messages.js"
+import { AUTH_TOKEN_COPIED, describeAuthTokenNotCopied, describeEnvFix } from "../rules/messages.js"
 import { requireInitializedDir } from "../steps/deployment.js"
 
 export type CopyAuthTokenFlags = {
@@ -48,7 +44,7 @@ export const runCopyAuthToken = async (
     prompts.error(describeAuthTokenNotCopied({ targetDir, platform }))
     return 1
   }
-  prompts.log(describeAuthTokenCopied(targetDir))
+  prompts.success(AUTH_TOKEN_COPIED)
   prompts.outro("Done.")
   return 0
 }

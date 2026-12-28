@@ -2,11 +2,18 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { runCopyAuthToken } from "../commands/copy-auth-token.js"
 import { runInit } from "../commands/init.js"
+import { runStart } from "../commands/lifecycle.js"
 import { runMemberAdd } from "../commands/member.js"
 import { run } from "../main.js"
 
 // Each command's own test file covers what it does with its deps; these mocks only record what the entry point passes.
 vi.mock("../commands/init.js", () => ({ runInit: vi.fn(async () => 0) }))
+vi.mock("../commands/lifecycle.js", () => ({
+  runStart: vi.fn(async () => 0),
+  runRestart: vi.fn(async () => 0),
+  runLogs: vi.fn(async () => 0),
+  runDown: vi.fn(async () => 0),
+}))
 vi.mock("../commands/copy-auth-token.js", () => ({ runCopyAuthToken: vi.fn(async () => 0) }))
 vi.mock("../commands/member.js", () => ({
   runMemberAdd: vi.fn(async () => 0),
@@ -86,21 +93,26 @@ describe("run", () => {
       isTTY: undefined,
       outputIsTerminal: false,
     },
-  ])("tells init that stdout is $label, and gives it the clipboard", async (stdoutCase) => {
-    await runCliWithStdout(["init", "--dir", "/srv/vc"], stdoutCase.isTTY)
+  ])(
+    "tells init and start that stdout is $label, and gives them the clipboard",
+    async (stdoutCase) => {
+      await runCliWithStdout(["init", "--dir", "/srv/vc"], stdoutCase.isTTY)
+      await runCliWithStdout(["start", "--dir", "/srv/vc"], stdoutCase.isTTY)
 
-    expect(runInit).toHaveBeenCalledTimes(1)
-    expect(runInit).toHaveBeenCalledWith(
-      { dir: "/srv/vc" },
-      {
+      const flags = { dir: "/srv/vc", clipboard: true }
+      const deps = {
         prompts: expect.any(Object),
         docker: expect.any(Object),
         fetchFn: fetch,
         clipboard: clipboardShape,
         outputIsTerminal: stdoutCase.outputIsTerminal,
-      },
-    )
-  })
+      }
+      expect(runInit).toHaveBeenCalledTimes(1)
+      expect(runInit).toHaveBeenCalledWith(flags, deps)
+      expect(runStart).toHaveBeenCalledTimes(1)
+      expect(runStart).toHaveBeenCalledWith(flags, deps)
+    },
+  )
 
   it("gives copy-auth-token the clipboard", async () => {
     await runCliWithStdout(["copy-auth-token", "--dir", "/srv/vc"], true)

@@ -14,14 +14,15 @@ import { buildProgram } from "./program.js"
 export const run = async (version: string): Promise<void> => {
   const deps = { prompts: createPrompts(), docker: createDockerRunner(), fetchFn: fetch }
   const clipboard = createClipboard()
-  // init and member add print a new secret only to a terminal, never to redirected output.
+  // Only at a terminal do init and member add print a new secret, and init and
+  // start change the user's clipboard.
   const outputIsTerminal = process.stdout.isTTY === true
   const program = buildProgram({
     version,
     runInit: (flags) => runInit(flags, { ...deps, clipboard, outputIsTerminal }),
     runConfigure: (flags) => runConfigure(flags, deps),
     runUpgrade: (flags) => runUpgrade(flags, deps),
-    runStart: (flags) => runStart(flags, deps),
+    runStart: (flags) => runStart(flags, { ...deps, clipboard, outputIsTerminal }),
     runRestart: (flags) => runRestart(flags, deps),
     runLogs: (flags) => runLogs(flags, deps),
     runDown: (flags) => runDown(flags, deps),

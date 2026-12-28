@@ -34,6 +34,7 @@ export type ScriptedPrompts = {
   errors: string[]
   warnings: string[]
   logs: string[]
+  successes: string[]
   prints: string[]
   outros: string[]
   spinnerMessages: string[]
@@ -57,6 +58,7 @@ export const createScriptedPrompts = (answers: ScriptedAnswer[] = []): ScriptedP
   const errors: string[] = []
   const warnings: string[] = []
   const logs: string[] = []
+  const successes: string[] = []
   const prints: string[] = []
   const outros: string[] = []
   const spinnerMessages: string[] = []
@@ -100,6 +102,9 @@ export const createScriptedPrompts = (answers: ScriptedAnswer[] = []): ScriptedP
     },
     log: (message) => {
       logs.push(message)
+    },
+    success: (message) => {
+      successes.push(message)
     },
     warn: (message) => {
       warnings.push(message)
@@ -159,6 +164,7 @@ export const createScriptedPrompts = (answers: ScriptedAnswer[] = []): ScriptedP
     errors,
     warnings,
     logs,
+    successes,
     prints,
     outros,
     spinnerMessages,
@@ -181,6 +187,9 @@ export const createRecordingClipboard = (): { clipboard: Clipboard; copiedTexts:
   }
   return { clipboard, copiedTexts }
 }
+
+/** A computer whose clipboard program is found but takes nothing, as inside an agent's sandbox. */
+export const failingClipboard: Clipboard = { hasProgram: () => true, write: () => false }
 
 /** A computer where no clipboard program is found, such as a server over SSH. */
 export const noClipboard: Clipboard = { hasProgram: () => false, write: () => false }

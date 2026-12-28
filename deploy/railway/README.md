@@ -230,11 +230,15 @@ The same three steps in every app:
 
 **Other clients:**
 
-- **Claude Code** — one command instead of a settings screen; the same
-  consent page opens:
+- **Claude Code** — two commands instead of a settings screen; the second
+  opens the same consent page:
 
   ```bash
   claude mcp add --scope user --transport http vault-cortex https://<host>/mcp
+  ```
+
+  ```bash
+  claude mcp login vault-cortex
   ```
 
 - **Scripts and MCP Inspector** — send `MCP_AUTH_TOKEN` as an
