@@ -428,11 +428,12 @@ For Claude Code, add the server, then sign in, which opens the consent page:
 claude mcp add --scope user --transport http vault-cortex <PUBLIC_URL>/mcp
 ```
 
+`--scope user` registers the server for every project; omit it to scope it to the
+current directory only.
+
 ```bash
 claude mcp login vault-cortex
 ```
-
-`--scope user` registers the server for every project; omit it to scope it to the current directory only.
 
 ### Static bearer token (CLI tools, curl)
 
@@ -1261,11 +1262,10 @@ setup method. With [direct access](#direct-access-testing-only), send your
 `MCP_AUTH_TOKEN` in a header instead of signing in.
 
 **"This sign-in can't continue", and the page says the server doesn't have the
-app's registration.** Your MCP client saved login details the server no
-longer has. That happens when the server's volumes were deleted, or when a
-sign-in was started more than an hour ago and never approved. That page lists
-these steps too. Clear the client's stored authorization for this server and
-reconnect so it registers fresh:
+app's registration.** Your MCP client saved login details the server no longer
+has. That happens when the server's volumes were deleted, or when a sign-in was
+started more than an hour ago and never approved. Clear the client's stored
+authorization for this server and reconnect so it registers fresh:
 
 - **Claude Code:** `claude mcp remove vault-cortex`, then run both Claude Code
   commands under [Connect your MCP client](#connect-your-mcp-client) again.

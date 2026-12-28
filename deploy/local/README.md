@@ -34,8 +34,9 @@ npx vault-cortex@latest init
 The CLI asks for your vault path, writes the config files and the MCP token
 (`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server, copies the
 token to your clipboard, and prints the connection details for your MCP client
-([CLI reference →](../../cli/)). At the vault path prompt, type the path with
-or without quotes, or drag the folder into the terminal.
+([CLI reference →](../../cli/)). To keep the token off your clipboard, add
+`--no-clipboard`. At the vault path prompt, type the path with or without quotes,
+or drag the folder into the terminal.
 
 What happens on first start:
 
@@ -148,6 +149,14 @@ npx vault-cortex@latest copy-auth-token
    your `MCP_AUTH_TOKEN`:
 
    ```bash
+   claude mcp login vault-cortex
+   ```
+
+   Set up with the CLI? Paste these two lines at once instead, from the folder you
+   ran `init` in. The token is then on your clipboard when the page opens:
+
+   ```bash
+   npx -y vault-cortex@latest copy-auth-token
    claude mcp login vault-cortex
    ```
 
@@ -809,14 +818,13 @@ What the names do and don't do:
 ## Troubleshooting
 
 **"This sign-in can't continue", and the page says the server doesn't have the
-app's registration.** Your MCP client saved login details the server no
-longer has. Deleting the server's volumes (the **Stop and delete all volumes**
-commands under [Stop](#stop)) or starting a fresh install under a new name
-leaves the server without its record of connected clients, so the client's
-saved login no longer matches. The same happens when a sign-in was started more
-than an hour ago and never approved. That page lists these steps too. Clear the
-client's stored authorization for this server and reconnect so it registers
-fresh:
+app's registration.** Your MCP client saved login details the server no longer
+has. Deleting the server's volumes (the **Stop and delete all volumes** commands
+under [Stop](#stop)) or starting a fresh install under a new name leaves the
+server without its record of connected clients, so the client's saved login no
+longer matches. The same happens when a sign-in was started more than an hour
+ago and never approved. Clear the client's stored authorization for this server
+and reconnect so it registers fresh:
 
 - **Claude Code:** `claude mcp remove vault-cortex`, then
   `claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp`

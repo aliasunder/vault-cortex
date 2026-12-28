@@ -172,11 +172,11 @@ Add the server URL in any MCP client — Claude Code, Claude Desktop, Cursor, Op
 claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp
 ```
 
+`--scope user` registers the server for every project; omit it to scope it to the current directory only.
+
 ```bash
 claude mcp login vault-cortex
 ```
-
-`--scope user` registers the server for every project; omit it to scope it to the current directory only.
 
 <details>
 <summary><strong>Claude Desktop</strong> (http URLs require the mcp-remote bridge)</summary>
