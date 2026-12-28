@@ -95,7 +95,7 @@ first.
    - **Node.js:** run `node --version`. If Node.js is missing or older than 22.12, the
      user installs it from [Node.js](https://nodejs.org/en/download). Claude Desktop
      needs it too. If they don't want to install it, do step 2, then follow
-     [Without Node.js](#without-nodejs) in place of steps 3 to 6.
+     [Without Node.js](#without-nodejs) in place of steps 3 to 6, then go on at step 7.
    - **Other installs:** run `npx -y vault-cortex@latest list`. If it shows an install,
      ask the user whose it is and which vault it serves:
      - **The user's own, for this vault:** use it. Follow
@@ -146,34 +146,14 @@ first.
 6. **Check the server.** `start` prints the server's address, such as
    `http://localhost:8000/mcp`. Section 6 calls this address `<address>`. Run `curl` on
    the address with `/healthz` in place of `/mcp`. The answer must be `{"ok":true}`.
-7. **Only for claude.ai, a phone or computers elsewhere: get an `https` address.** Tell
-   the user that anyone on the internet can then open the server's consent page, which
-   asks for the token, and wait for a yes. The user sets up one of these on this
-   computer:
+   After `docker compose up -d`, it can take a few seconds to come.
+
+7. **Only for claude.ai, a phone or computers elsewhere: get an `https` address.** Skip
+   this step if `<address>` already starts with `https`. Tell the user that anyone on
+   the internet can then open the server's consent page, which asks for the token, and
+   wait for a yes. The user sets up one of these on this computer:
    - Without a domain: [Tailscale Funnel](https://tailscale.com/kb/1223/funnel), which
-     is free. The user installs Tailscale and signs in with a free account. Then they
-     run these commands, with `sudo` in front on Linux, and in a terminal opened as
-     administrator on Windows. If a Mac's terminal doesn't find `tailscale`, they write
-     `/Applications/Tailscale.app/Contents/MacOS/Tailscale` in its place:
-     1. `tailscale funnel status`. If it lists an `https` address with no port number,
-        and that address leads to something other than this server, stop. The next
-        command would replace it or make it public. Tell the user what is listed, and
-        let them choose:
-        - Free the address: they stop sharing the other thing, or share it at another
-          port with [Tailscale Serve](https://tailscale.com/kb/1242/tailscale-serve).
-          Vault Cortex can't take the other port, because Claude can't connect to an
-          address with a port number.
-        - Leave it as it is, and use a domain or section 4 for Vault Cortex.
-     2. `tailscale funnel --bg 8000`, with the server's own port if it isn't 8000. The
-        first time, it prints a link and waits. The user opens the link and approves,
-        which turns Funnel on for their whole Tailscale account. Then the command prints
-        the address, which can take ten minutes to work.
-
-     If one of these commands fails, offer to
-     [update Tailscale](https://tailscale.com/kb/1067/update), because an old version
-     may not have Funnel. If it still fails on a Mac, see
-     [Tailscale's versions for the Mac](https://tailscale.com/kb/1065/macos-variants).
-
+     is free. Follow [Set up Tailscale Funnel](#set-up-tailscale-funnel).
    - With a domain: a Cloudflare Tunnel or a reverse proxy, as
      [HTTPS access](./deploy/remote/README.md#https-access) shows.
 
@@ -193,6 +173,30 @@ first.
    isn't 8000. The user first opens that address there with `/healthz` in place of
    `/mcp`.
 
+### Set up Tailscale Funnel
+
+The user installs Tailscale, signs in with a free account, and runs two commands. On
+Linux, both need `sudo` in front. On Windows, both need a terminal opened as
+administrator. If a Mac's terminal doesn't find `tailscale`, the user writes
+`/Applications/Tailscale.app/Contents/MacOS/Tailscale` in its place.
+
+1. `tailscale funnel status`. The user reads you what it prints, which holds no secret.
+   If an `https` address with no port number leads to anything but Vault Cortex's port,
+   don't go on to step 2, which would replace that entry or make it public. The user
+   chooses one:
+   - Stop sharing the other thing, or move it to another port with
+     [Tailscale Serve](https://tailscale.com/kb/1242/tailscale-serve). Then do step 2.
+     Vault Cortex can't take the other port, because claude.ai can't connect to it.
+   - Keep the entry, and use a domain or section 4 for Vault Cortex.
+2. `tailscale funnel --bg 8000`, with the server's own port if it isn't 8000. The first
+   time, it prints a link and waits until the user opens the link and approves Funnel
+   for their Tailscale account. Then it prints the address, which can take ten minutes
+   to work.
+
+If a command fails, offer to [update Tailscale](https://tailscale.com/kb/1067/update),
+because an old version may not have Funnel. If it still fails on a Mac, read
+[Tailscale's versions for the Mac](https://tailscale.com/kb/1065/macos-variants).
+
 ### An install that is already here
 
 For an install on the user's own server (section 5), the user runs these commands there
@@ -211,7 +215,7 @@ and reads you what they print. None of them prints a secret.
    run `npx -y vault-cortex@latest restart --dir "<install folder>"`. If the
    `MANAGED BY` column of `list` says `compose`, or a `data only` install has a
    `docker-compose.yml` in its folder, run `docker compose up -d` in that folder
-   instead.
+   instead. Do the same wherever section 3, step 7 or 8 says `restart`.
 4. `<address>` is the `PUBLIC_URL` that the settings command printed, with `/mcp` at its
    end. Check the server as in section 3, step 6.
 
@@ -238,7 +242,7 @@ the local guide, in this order:
    the token.
 4. The user runs `docker compose pull` and then `docker compose up -d` in that folder.
    `<address>` is `http://localhost:8000/mcp`, or has their own port. Check the server
-   as in step 6 above. It can take a few seconds to answer.
+   as in step 6 above.
 
 Where step 7 or 8 above uses the settings command or `restart`, the user edits `.env`
 and runs `docker compose up -d` again instead. The log is `docker compose logs`.
@@ -294,8 +298,8 @@ command to the user. Steps 1 to 3 carry the names of sections in the
 2. **HTTPS access.** The user sets up one of these for port 8000, and none of the
    section's other options:
    - With a domain: a Cloudflare Tunnel or a reverse proxy.
-   - Without a domain: Tailscale Funnel. Section 3, step 7 says how, and the user does
-     it on the server.
+   - Without a domain: Tailscale Funnel. The user follows
+     [Set up Tailscale Funnel](#set-up-tailscale-funnel) on the server.
 
    If the section tells the user to change `.env`, leave it for steps 3 and 4. Note the
    `https` address that the option gives, which is `<https address>` below. It works
@@ -333,9 +337,9 @@ command to the user. Steps 1 to 3 carry the names of sections in the
    - Otherwise the user opens `<install folder>/.env` themselves and copies what follows
      `MCP_AUTH_TOKEN=`. Most file managers hide a file with this name.
    - For an install on this computer, if it has Node.js, you can offer to put the token
-     on the user's clipboard with the command below. It prints nothing. Its last word is
-     `pbcopy`, for macOS. Put `clip` there on Windows, and `wl-copy` or
-     `xclip -selection clipboard` on Linux.
+     on the user's clipboard with the command below, right before they paste it. It
+     prints nothing. Its last word is `pbcopy`, for macOS. Put `clip` there on Windows,
+     and `wl-copy` or `xclip -selection clipboard` on Linux.
 
    ```bash
    node -e "const [f,c]=process.argv.slice(1);require('child_process').execSync(c,{input:require('fs').readFileSync(f,'utf8').match(/^MCP_AUTH_TOKEN=(.*)/m)[1].trim(),stdio:['pipe','ignore','ignore']})" "<install folder>/.env" "pbcopy"
@@ -346,10 +350,11 @@ command to the user. Steps 1 to 3 carry the names of sections in the
    and approve.
    - `<name>` is `vault-cortex`. First look at the servers that the app has, with a
      command such as `claude mcp list` or `codex mcp list`:
-     - One with that name at `<address>`: keep it, and go on to the next app.
+     - One at `<address>`, under any name: keep it, and go on to the next app.
      - One at the address that this server had before its `PUBLIC_URL` changed: remove
-       it, because the app can no longer sign in there.
-     - Another server with that name: use another name.
+       it, because the app can no longer sign in there. Then add the server at
+       `<address>`.
+     - Another server with the name `<name>`: use another name.
    - An app's settings file can hold keys for other servers, so never print the file.
      Change it with a script that prints only the names and addresses of its servers and
      keeps every other entry.
