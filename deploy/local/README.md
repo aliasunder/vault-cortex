@@ -783,9 +783,9 @@ A person on another computer needs an `https` address. Get one from a
 connect only while this computer is on.
 
 **Set up with the CLI?** From the folder you ran `init` in, run
-`npx vault-cortex@latest member add alex`, and
-`npx vault-cortex@latest member remove alex` to sign them out. Both restart a
-running server; see [`member`](../../cli/#member).
+`npx vault-cortex@latest member add alex`. It restarts a running server and copies
+alex's secret to your clipboard. `member get-secret alex` copies the secret
+again, and `member remove alex` signs them out; see [`member`](../../cli/#member).
 
 **Set up with Docker Compose or `docker run`?**
 
@@ -799,7 +799,7 @@ To remove a person without the CLI, delete their entry and apply the edit the
 same way. Signing their apps out on the [Signed-in apps](#signed-in-apps) page
 isn't enough, because their secret still works.
 
-Send each person their secret and `<PUBLIC_URL>/mcp` by copy and paste. They
+Send each person their secret, then `<PUBLIC_URL>/mcp`, by copy and paste. They
 connect as the remote guide's
 [Connect your MCP client](../remote/#connect-your-mcp-client) says and paste
 the secret on the consent page.

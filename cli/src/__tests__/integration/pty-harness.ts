@@ -213,12 +213,18 @@ const createPtyWorkDir = (): { vaultDir: string; configDir: string } => {
  * Simulate an already-initialized deployment for lifecycle commands. The
  * vault folder must exist, because start refuses a VAULT_PATH that names none.
  */
-const seedEnv = (params: { configDir: string; vaultDir: string; port?: number }): void => {
-  const { configDir, vaultDir, port = 8000 } = params
+const seedEnv = (params: {
+  configDir: string
+  vaultDir: string
+  port?: number
+  /** A member's secret needs one of 32 characters or more. */
+  authToken?: string
+}): void => {
+  const { configDir, vaultDir, port = 8000, authToken = "test-token" } = params
   mkdirSync(configDir, { recursive: true })
   writeFileSync(
     join(configDir, ".env"),
-    `MCP_AUTH_TOKEN=test-token\nVAULT_PATH=${vaultDir}\nPORT=${port}\nPUBLIC_URL=http://localhost:${port}\n`,
+    `MCP_AUTH_TOKEN=${authToken}\nVAULT_PATH=${vaultDir}\nPORT=${port}\nPUBLIC_URL=http://localhost:${port}\n`,
   )
 }
 

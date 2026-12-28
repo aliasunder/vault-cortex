@@ -29,7 +29,7 @@ type TextStyle = Parameters<typeof styleText>[0]
 // is set (any value, including empty — per the NO_COLOR spec) so
 // captured/redirected output stays plain — no stray escape codes in copied
 // commands or logs.
-export const paint = (style: TextStyle, text: string): string => {
+const paint = (style: TextStyle, text: string): string => {
   return process.stdout.isTTY && !("NO_COLOR" in process.env) ? styleText(style, text) : text
 }
 
@@ -173,10 +173,12 @@ type CliCommand =
   | "logs"
   | "list"
   | "get-sync-token"
+  | "get-sync-token --show"
   | "get-auth-token"
   | "get-auth-token --show"
   | `member add ${string}`
   | `member remove ${string}`
+  | `member get-secret ${string}`
 
 /**
  * Matches a folder path or a member's name that stays literal inside quotes in
@@ -778,9 +780,14 @@ export const mcpUrlFor = (params: { mode: Mode; publicUrl: string }): string => 
   return `${publicUrlToOrigin(publicUrl)}/mcp`
 }
 
-/** The first line of every text that says the auth token was copied. */
-export const describeAuthTokenCopied = (): string => {
-  return paint("green", "Your auth token is on your clipboard.")
+/** A secret's label at the start of a sentence. A label that opens with a member's name keeps the name as typed. */
+const startSentenceWith = (secretLabel: string): string => {
+  return secretLabel.replace(/^your /, "Your ")
+}
+
+/** The first line of every text that says a secret was copied. */
+export const describeSecretCopied = (secretLabel: string): string => {
+  return paint("green", `${startSentenceWith(secretLabel)} is on your clipboard.`)
 }
 
 /** The refusal of --show where the secret would land in a file or in an AI agent's chat. */
@@ -788,15 +795,46 @@ export const SHOW_NEEDS_TERMINAL =
   "--show puts a secret on the screen, so it needs a terminal. Nothing copied or shown."
 
 /**
- * What a command that starts the server did with the auth token:
+ * How a command's copy of a secret ended:
  * - "copied": it is on the clipboard;
  * - "not-copied": the command chose not to, and a clipboard program is there;
- * - "not-running": the server has to be started first;
- * - "no-clipboard": no clipboard program was found, or none took the token;
+ * - "no-clipboard": no clipboard program was found, or none took the secret;
  * - "not-a-terminal": nobody would see that the clipboard changed.
  */
-export type AuthTokenHandOver =
-  "copied" | "not-copied" | "not-running" | "no-clipboard" | "not-a-terminal"
+export type SecretCopyOutcome = "copied" | "not-copied" | "no-clipboard" | "not-a-terminal"
+
+/** Says that a secret was not copied, then gives the command that gets it. */
+export const describeSecretNotCopied = (
+  params:
+    | { outcome: "not-copied" | "not-a-terminal"; secretLabel: string; copyCommand: string }
+    | { outcome: "no-clipboard"; secretLabel: string; showCommand: string },
+): string => {
+  const { secretLabel } = params
+
+  switch (params.outcome) {
+    case "not-copied":
+      return `Nothing copied. To copy ${secretLabel}:\n  ${params.copyCommand}`
+    case "not-a-terminal":
+      return `Nothing copied: not a terminal. To copy ${secretLabel}:\n  ${params.copyCommand}`
+    case "no-clipboard":
+      return `Nothing copied: no clipboard here. To see ${secretLabel}, run this in your own terminal:\n  ${params.showCommand}`
+  }
+}
+
+/** A secret for --show, alone on its line, so selecting the line copies just the secret. */
+export const describeShownSecret = (params: { secretLabel: string; secret: string }): string => {
+  return `Nothing copied. ${startSentenceWith(params.secretLabel)}:\n  ${paint("cyan", params.secret)}`
+}
+
+export const AUTH_TOKEN_LABEL = "your auth token"
+
+/**
+ * What a command that starts the server did with the auth token: how its copy
+ * ended, or why it didn't try:
+ * - "not-running": the server has to be started first;
+ * - "members-listed": the owner may be about to send a member's secret.
+ */
+export type AuthTokenHandOver = SecretCopyOutcome | "not-running" | "members-listed"
 
 /**
  * One line on what happened to the auth token, then the command for the user's
@@ -808,25 +846,29 @@ export const describeAuthTokenHandOver = (params: {
   targetDir: string
 }): string => {
   const { handOver, targetDir } = params
-  const getCommand = `  ${vaultCortexCommand("get-auth-token", targetDir)}`
+  const secretLabel = AUTH_TOKEN_LABEL
+  const copyCommand = vaultCortexCommand("get-auth-token", targetDir)
 
   switch (handOver) {
     case "copied":
-      return `${describeAuthTokenCopied()}\nPaste it on the consent page when you connect an app. To copy it again:\n${getCommand}`
+      return `${describeSecretCopied(secretLabel)}\nPaste it on the consent page when you connect an app. To copy it again:\n  ${copyCommand}`
     case "not-copied":
-      return `Nothing copied. To copy your auth token:\n${getCommand}`
+    case "not-a-terminal":
+      return describeSecretNotCopied({ outcome: handOver, secretLabel, copyCommand })
+    case "no-clipboard":
+      return describeSecretNotCopied({
+        outcome: handOver,
+        secretLabel,
+        showCommand: vaultCortexCommand("get-auth-token --show", targetDir),
+      })
+    case "members-listed":
+      return (
+        `${describeSecretNotCopied({ outcome: "not-copied", secretLabel, copyCommand })}\n` +
+        `To copy a member's secret:\n  ${vaultCortexCommand("member get-secret <name>", targetDir)}`
+      )
     case "not-running":
       return `Nothing copied: the server isn't running. To start it:\n  ${vaultCortexCommand("start", targetDir)}`
-    case "no-clipboard":
-      return `Nothing copied: no clipboard here. To see your auth token, run this in your own terminal:\n  ${vaultCortexCommand("get-auth-token --show", targetDir)}`
-    case "not-a-terminal":
-      return `Nothing copied: not a terminal. To copy your auth token:\n${getCommand}`
   }
-}
-
-/** The auth token for --show, alone on its line, so selecting the line copies just the token. */
-export const describeShownAuthToken = (authToken: string): string => {
-  return `Nothing copied. Your auth token:\n  ${paint("cyan", authToken)}`
 }
 
 // ── Shared connect-message blocks ───────────────────────────────────────────

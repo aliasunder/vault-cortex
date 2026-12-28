@@ -68,6 +68,10 @@ const buildCapturingProgram = () => {
       memberCalls.push(`add ${JSON.stringify({ name, flags })}`)
       return 0
     },
+    runMemberGetSecret: async (name: string, flags: MemberFlags) => {
+      memberCalls.push(`get-secret ${JSON.stringify({ name, flags })}`)
+      return 0
+    },
     runMemberRemove: async (name: string, flags: MemberFlags) => {
       memberCalls.push(`remove ${JSON.stringify({ name, flags })}`)
       return 0
@@ -104,13 +108,37 @@ const buildCapturingProgram = () => {
 }
 
 describe("buildProgram member", () => {
-  it("runs member add with the name and --dir", async () => {
+  it("runs member add with the name and its flags", async () => {
     const { program, memberCalls } = buildCapturingProgram()
 
     await program.parseAsync(["member", "add", "Sam Lee", "--dir", "/opt/work"], { from: "user" })
+    await program.parseAsync(["member", "add", "alex", "--show"], { from: "user" })
 
     expect(memberCalls).toEqual([
-      `add ${JSON.stringify({ name: "Sam Lee", flags: { dir: "/opt/work" } })}`,
+      `add ${JSON.stringify({ name: "Sam Lee", flags: { clipboard: true, dir: "/opt/work" } })}`,
+      `add ${JSON.stringify({ name: "alex", flags: { clipboard: true, show: true } })}`,
+    ])
+  })
+
+  it("passes --no-clipboard through to runMemberAdd", async () => {
+    const { program, memberCalls } = buildCapturingProgram()
+
+    await program.parseAsync(["member", "add", "alex", "--no-clipboard"], { from: "user" })
+
+    expect(memberCalls).toEqual([
+      `add ${JSON.stringify({ name: "alex", flags: { clipboard: false } })}`,
+    ])
+  })
+
+  it("runs member get-secret with the name and its flags", async () => {
+    const { program, memberCalls } = buildCapturingProgram()
+
+    await program.parseAsync(["member", "get-secret", "alex", "--dir", "/opt/work", "--show"], {
+      from: "user",
+    })
+
+    expect(memberCalls).toEqual([
+      `get-secret ${JSON.stringify({ name: "alex", flags: { dir: "/opt/work", show: true } })}`,
     ])
   })
 
@@ -213,6 +241,7 @@ describe("buildProgram --dir help", () => {
       logs: installDirDescription,
       down: installDirDescription,
       "member add": installDirDescription,
+      "member get-secret": installDirDescription,
       "member remove": installDirDescription,
       "member list": installDirDescription,
       "get-sync-token": "directory containing .env to update with the token",
@@ -415,6 +444,14 @@ describe("buildProgram get-sync-token", () => {
     })
 
     expect(getSyncTokenCalls).toEqual([{ dir: "/opt/vault-cortex" }])
+  })
+
+  it("passes --show through to runGetSyncToken", async () => {
+    const { program, getSyncTokenCalls } = buildCapturingProgram()
+
+    await program.parseAsync(["get-sync-token", "--show"], { from: "user" })
+
+    expect(getSyncTokenCalls).toEqual([{ show: true }])
   })
 
   it("invokes get-sync-token with no flags when none are given", async () => {

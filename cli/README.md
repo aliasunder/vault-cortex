@@ -28,7 +28,7 @@ manages the container so you don't have to.
 - [`configure`](#configure) — change optional settings interactively and
   restart to apply them
 - [`member`](#member) — add, remove or list the people who share your vault,
-  each with their own secret
+  and get the secret each of them signs in with
 - [`upgrade`](#upgrade) — pull the latest image and re-create the container;
   your data stays
 - [`start`](#start) — start the server with your saved settings, e.g. after
@@ -40,10 +40,15 @@ manages the container so you don't have to.
 - [`list`](#list) — show every install on this machine, with its folder
 - [`get-auth-token`](#get-auth-token) — put the token your apps ask for on
   your clipboard
-- [`get-sync-token`](#get-sync-token) — generate an Obsidian Sync auth token
+- [`get-sync-token`](#get-sync-token) — generate an Obsidian Sync token
   for remote setups
 
 Run `npx vault-cortex@latest <command> --help` for all flags.
+
+**Tokens and secrets:** the CLI copies a secret to your clipboard and never shows
+it, unless you add `--show` or say yes when it asks. Each command says what it
+copied, or that it copied nothing. So an AI agent can run these commands for you
+without a secret ending up in your chat, as long as it leaves `--show` out.
 
 ## init
 
@@ -125,8 +130,7 @@ Flags:
   another container already publishes is refused
 - `--yes` — non-interactive local setup with defaults; requires `--vault-path`,
   and `--instance-name` when the name is already in use
-- `--show` — show the auth token in the terminal instead of copying it. Leave it
-  out when an AI agent runs the command, or the token ends up in your chat
+- `--show` — show the auth token in the terminal instead of copying it
 - `--no-clipboard` — leave your clipboard as it is. The token gives full access
   to the server, and a clipboard history or a clipboard shared between your
   devices can keep a copy of it
@@ -163,14 +167,20 @@ Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
 Give each person who shares your vault their own secret for the consent page;
 removing one signs out only them. Every person has full access to the vault.
-`member add` makes the secret and shows it for you to send. Adding or removing a
-person restarts a running server.
+Adding or removing a person restarts a running server.
 
 ```bash
 npx vault-cortex@latest member add alex
+npx vault-cortex@latest member get-secret alex
 npx vault-cortex@latest member remove alex
 npx vault-cortex@latest member list
 ```
+
+- `member add` makes the secret, and copies it to your clipboard once the server
+  runs with it. Send it to the person before you copy anything else.
+- `member get-secret` copies it again at any time.
+- `--show` on either shows the secret in the terminal instead of copying it.
+- `--no-clipboard` on `member add` leaves your clipboard as it is.
 
 A person on another computer needs an `https` address. The setup guide's
 "Sharing a vault with several people"
@@ -184,7 +194,7 @@ apps page
 [remote](https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#signed-in-apps)).
 
 On a [Compose install](#compose-installs), `member add <name> --dir .` saves
-nothing: it shows the `MEMBER_SECRETS` entry to paste into your `.env`. To
+nothing: it copies the `MEMBER_SECRETS` entry for you to add to your `.env`. To
 remove a person there, delete their entry by hand, as the guide shows.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
@@ -324,9 +334,6 @@ paste on the consent page:
 npx vault-cortex@latest get-auth-token
 ```
 
-The command doesn't show the token, so an AI agent can run it for you without
-the token ending up in your chat.
-
 Where there is no clipboard, such as over SSH, add `--show` to see the token in
 your terminal instead. A Linux desktop has one when `xclip` or `xsel` is
 installed, or on Wayland `wl-copy` (from the `wl-clipboard` package).
@@ -335,7 +342,7 @@ Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
 ## get-sync-token
 
-Generate an [Obsidian Sync](https://obsidian.md/sync) auth token — needed for
+Generate an [Obsidian Sync](https://obsidian.md/sync) token — needed for
 remote setups — without leaving the CLI:
 
 ```bash
@@ -343,8 +350,10 @@ npx vault-cortex@latest get-sync-token
 ```
 
 The command prompts for your Obsidian account email, password, and two-factor code
-(if enabled), signs in via the Obsidian API, and prints the token. Use
-`--dir <path>` to write the token straight into an existing `.env` instead:
+(if enabled), signs in via the Obsidian API, and copies the token to your
+clipboard. Where there is no clipboard, it asks before it shows the token, and
+`--show` skips that question. Use `--dir <path>` to write the token straight into
+an existing `.env` instead, without showing it:
 
 ```bash
 npx vault-cortex@latest get-sync-token --dir ./vault-cortex

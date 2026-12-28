@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { runGetAuthToken } from "../commands/get-auth-token.js"
+import { runGetSyncToken } from "../commands/get-sync-token.js"
 import { runInit } from "../commands/init.js"
 import { runStart } from "../commands/lifecycle.js"
-import { runMemberAdd } from "../commands/member.js"
+import { runMemberAdd, runMemberGetSecret } from "../commands/member.js"
 import { run } from "../main.js"
 
 // Each command's own test file covers what it does with its deps; these mocks only record what the entry point passes.
@@ -15,8 +16,10 @@ vi.mock("../commands/lifecycle.js", () => ({
   runDown: vi.fn(async () => 0),
 }))
 vi.mock("../commands/get-auth-token.js", () => ({ runGetAuthToken: vi.fn(async () => 0) }))
+vi.mock("../commands/get-sync-token.js", () => ({ runGetSyncToken: vi.fn(async () => 0) }))
 vi.mock("../commands/member.js", () => ({
   runMemberAdd: vi.fn(async () => 0),
+  runMemberGetSecret: vi.fn(async () => 0),
   runMemberRemove: vi.fn(async () => 0),
   runMemberList: vi.fn(async () => 0),
 }))
@@ -53,34 +56,36 @@ const MEMBER_ADD_ARGUMENTS = ["member", "add", "alex", "--dir", "/srv/vc"]
 const clipboardShape = { hasProgram: expect.any(Function), write: expect.any(Function) }
 
 describe("run", () => {
-  it("lets member add print the secret when stdout is a terminal", async () => {
+  it("tells member add that stdout is a terminal, and gives it the clipboard", async () => {
     await runCliWithStdout(MEMBER_ADD_ARGUMENTS, true)
 
     expect(runMemberAdd).toHaveBeenCalledTimes(1)
     expect(runMemberAdd).toHaveBeenCalledWith(
       "alex",
-      { dir: "/srv/vc" },
+      { dir: "/srv/vc", clipboard: true },
       {
         prompts: expect.any(Object),
         docker: expect.any(Object),
         fetchFn: fetch,
+        clipboard: clipboardShape,
         outputIsTerminal: true,
       },
     )
   })
 
-  // Node leaves isTTY undefined on a pipe or a file, so a check for "not false" would print the secret there.
-  it("keeps member add's secret off stdout when isTTY is undefined, as on redirected output", async () => {
+  // Node leaves isTTY undefined on a pipe or a file, so a check for "not false" would let --show print the secret there.
+  it("tells member add that stdout is not a terminal when isTTY is undefined, as on redirected output", async () => {
     await runCliWithStdout(MEMBER_ADD_ARGUMENTS, undefined)
 
     expect(runMemberAdd).toHaveBeenCalledTimes(1)
     expect(runMemberAdd).toHaveBeenCalledWith(
       "alex",
-      { dir: "/srv/vc" },
+      { dir: "/srv/vc", clipboard: true },
       {
         prompts: expect.any(Object),
         docker: expect.any(Object),
         fetchFn: fetch,
+        clipboard: clipboardShape,
         outputIsTerminal: false,
       },
     )
@@ -114,19 +119,23 @@ describe("run", () => {
     },
   )
 
-  it("gives get-auth-token the clipboard and tells it that stdout is a terminal", async () => {
+  it("gives each get command the clipboard and tells it that stdout is a terminal", async () => {
     await runCliWithStdout(["get-auth-token", "--dir", "/srv/vc"], true)
+    await runCliWithStdout(["get-sync-token"], true)
+    await runCliWithStdout(["member", "get-secret", "alex", "--dir", "/srv/vc"], true)
 
+    const deps = {
+      prompts: expect.any(Object),
+      docker: expect.any(Object),
+      fetchFn: fetch,
+      clipboard: clipboardShape,
+      outputIsTerminal: true,
+    }
     expect(runGetAuthToken).toHaveBeenCalledTimes(1)
-    expect(runGetAuthToken).toHaveBeenCalledWith(
-      { dir: "/srv/vc" },
-      {
-        prompts: expect.any(Object),
-        docker: expect.any(Object),
-        fetchFn: fetch,
-        clipboard: clipboardShape,
-        outputIsTerminal: true,
-      },
-    )
+    expect(runGetAuthToken).toHaveBeenCalledWith({ dir: "/srv/vc" }, deps)
+    expect(runGetSyncToken).toHaveBeenCalledTimes(1)
+    expect(runGetSyncToken).toHaveBeenCalledWith({}, deps)
+    expect(runMemberGetSecret).toHaveBeenCalledTimes(1)
+    expect(runMemberGetSecret).toHaveBeenCalledWith("alex", { dir: "/srv/vc" }, deps)
   })
 })

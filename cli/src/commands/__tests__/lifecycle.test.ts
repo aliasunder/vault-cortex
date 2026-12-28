@@ -572,14 +572,14 @@ describe("the copy of the auth token when start has the server up", () => {
       run: runStart,
       envLine: `MEMBER_SECRETS=alex:${"0123456789abcdef".repeat(4)}\n`,
       successLog: "Started with the settings from .env.",
-      says: "notCopied" as const,
+      says: "membersListed" as const,
     },
     {
       label: "on a first start with a member list the CLI can't read",
       run: runStart,
       envLine: "MEMBER_SECRETS=alex\n",
       successLog: "Started with the settings from .env.",
-      says: "notCopied" as const,
+      says: "membersListed" as const,
     },
     {
       label: "on restart",

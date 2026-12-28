@@ -2,10 +2,11 @@ import type { Clipboard } from "../adapters/clipboard.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { readEnvAuthToken } from "../rules/env-values.js"
 import {
-  describeAuthTokenCopied,
+  AUTH_TOKEN_LABEL,
   describeAuthTokenHandOver,
   describeEnvFix,
-  describeShownAuthToken,
+  describeSecretCopied,
+  describeShownSecret,
   SHOW_NEEDS_TERMINAL,
 } from "../rules/messages.js"
 import { requireInitializedDir } from "../steps/deployment.js"
@@ -50,7 +51,7 @@ export const runGetAuthToken = async (
     return 1
   }
   if (flags.show) {
-    prompts.print(describeShownAuthToken(authToken))
+    prompts.print(describeShownSecret({ secretLabel: AUTH_TOKEN_LABEL, secret: authToken }))
     prompts.outro("Done.")
     return 0
   }
@@ -60,7 +61,7 @@ export const runGetAuthToken = async (
     prompts.error(describeAuthTokenHandOver({ handOver: "no-clipboard", targetDir }))
     return 1
   }
-  prompts.success(describeAuthTokenCopied())
+  prompts.success(describeSecretCopied(AUTH_TOKEN_LABEL))
   prompts.outro("Done.")
   return 0
 }

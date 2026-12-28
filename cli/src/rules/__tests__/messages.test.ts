@@ -8,12 +8,8 @@ import {
   REMOTE_GUIDE_LINE,
 } from "../../__tests__/command-stubs.js"
 import {
-  buildComposeEntryInstructions,
   buildLoopbackMemberNote,
-  describeAdditionOutcome,
-  describeAdditionWithoutDocker,
   describeComposeFormRefusal,
-  describeComposeMemberNeedsTerminal,
   describeComposeMemberRemoval,
 } from "../member-messages.js"
 import {
@@ -133,18 +129,10 @@ describe("setup guide links", () => {
     hasObsidianToken: true,
   })
 
-  /** The member messages that link a guide: the Compose refusal, the loopback note and the start lines. */
+  /** The member messages that link a guide: the two refusals and the loopback note. */
   const memberGuideMessages = (mode: "local" | "remote"): ReadonlyArray<string> => {
     const targetDir = "/srv/vault-cortex"
     return [
-      describeComposeMemberNeedsTerminal({ evidence: "container", targetDir, mode }),
-      buildComposeEntryInstructions({
-        entry: "alex:secret",
-        addressShown: true,
-        evidence: "container",
-        targetDir,
-        mode,
-      }),
       describeComposeMemberRemoval({ evidence: "container", targetDir, mode }),
       describeComposeFormRefusal({
         problem: { kind: "special-character", entryName: "alex" },
@@ -152,30 +140,14 @@ describe("setup guide links", () => {
         targetDir,
         mode,
       }),
-      describeAdditionWithoutDocker({
-        shownName: "alex",
-        targetDir,
-        mode,
-        daemonStatus: "not-running",
-      }),
       buildLoopbackMemberNote({ mcpUrl: "http://localhost:8000/mcp", mode }),
-      describeAdditionOutcome({
-        outcome: { kind: "no-container" },
-        shownName: "alex",
-        targetDir,
-        mode,
-      }),
     ]
   }
 
   const memberAnchors = [
-    "sharing-a-vault-with-several-people",
-    "restart",
     "restart",
     "sharing-a-vault-with-several-people",
-    "restart",
     "sharing-a-vault-with-several-people",
-    "restart",
   ]
 
   /** The refusals of an install the CLI does not run that link a guide's section. */

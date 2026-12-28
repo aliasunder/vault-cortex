@@ -8,11 +8,7 @@ import {
   vaultCortexCommand,
   type AuthTokenHandOver,
 } from "../rules/messages.js"
-import {
-  authTokenHandOver,
-  type AutoCopyFlags,
-  type HandOverDeps,
-} from "../steps/auth-token-hand-over.js"
+import { authTokenHandOver } from "../steps/auth-token-hand-over.js"
 import { containerStart } from "../steps/container-start.js"
 import {
   requireInitializedDir,
@@ -21,6 +17,7 @@ import {
   type InitializedDir,
 } from "../steps/deployment.js"
 import { resolveInstallManager, type InstallManagerAnswer } from "../steps/install-manager.js"
+import type { AutoCopyFlags, SecretCopyDeps } from "../steps/secret-copy.js"
 
 export type DownFlags = {
   dir?: string
@@ -54,7 +51,7 @@ export type RecreateDeps = {
   fetchFn: typeof fetch
 }
 
-export type StartDeps = RecreateDeps & HandOverDeps
+export type StartDeps = RecreateDeps & SecretCopyDeps
 
 /** The answers down and logs act on; the others end the command. */
 type StoppableManager = Exclude<
@@ -227,12 +224,9 @@ export const runStart = async (flags: StartFlags, deps: StartDeps): Promise<numb
     successLog: "Started with the settings from .env.",
     outroMessage: "Start complete.",
     planHandOver: (deployment) => {
-      const mayCopy = authTokenHandOver.mayStartCopy(deployment, deps.docker)
+      const obstacle = authTokenHandOver.findStartObstacle(deployment, deps)
       const { targetDir } = deployment
-      return () => {
-        if (!mayCopy) return authTokenHandOver.leaveClipboardAlone(deps.clipboard)
-        return authTokenHandOver.copyAfterStart({ targetDir, flags }, deps)
-      }
+      return () => obstacle ?? authTokenHandOver.copyAfterStart({ targetDir, flags }, deps)
     },
   })
 }

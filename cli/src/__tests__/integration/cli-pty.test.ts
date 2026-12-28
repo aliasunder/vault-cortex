@@ -576,33 +576,64 @@ describe("get-auth-token", () => {
 })
 
 describe("get-sync-token", () => {
-  it("signs in and prints the token", async () => {
+  const signInPrompts: PtyPrompt[] = [
+    { match: "Obsidian account email", send: "user@example.com\r", label: "email" },
+    { match: "Password", send: "secret123\r", label: "password" },
+  ]
+
+  it.runIf(process.platform === "linux")(
+    "signs in and puts the token on the clipboard without showing it",
+    async () => {
+      const { vaultDir } = createPtyWorkDir()
+      const { url, server } = await startObsidianApiServer("pty-test-token")
+      onTestFinished(() => {
+        server.close()
+      })
+      const clipboardFile = join(vaultDir, "clipboard.txt")
+
+      const result = await drivePty({
+        args: ["get-sync-token"],
+        workDir: vaultDir,
+        prompts: signInPrompts,
+        env: { OBSIDIAN_API_URL: url, DISPLAY: ":0", XCLIP_SHIM_FILE: clipboardFile },
+      })
+
+      expect(result.exitCode).toBe(0)
+      expect(result.promptsAnswered).toBe(result.totalPrompts)
+      expect(readFileSync(clipboardFile, "utf8")).toBe("pty-test-token")
+      expect(result.transcript).toContain("Your Sync token is on your clipboard.")
+      expect(result.transcript).not.toContain("pty-test-token")
+    },
+  )
+
+  it("asks before it shows the token when no clipboard program is found", async () => {
     const { vaultDir } = createPtyWorkDir()
     const { url, server } = await startObsidianApiServer("pty-test-token")
     onTestFinished(() => {
       server.close()
     })
+    const question = "No clipboard here. Show your Sync token on this screen?"
 
-    const prompts: PtyPrompt[] = [
-      {
-        match: "Obsidian account email",
-        send: "user@example.com\r",
-        label: "email",
-      },
-      { match: "Password", send: "secret123\r", label: "password" },
-    ]
-
-    const result = await drivePty({
+    const accepted = await drivePty({
       args: ["get-sync-token"],
       workDir: vaultDir,
-      prompts,
+      prompts: [{ match: question, send: "y", label: "show → yes" }, ...signInPrompts],
+      env: { OBSIDIAN_API_URL: url },
+    })
+    const declined = await drivePty({
+      args: ["get-sync-token"],
+      workDir: vaultDir,
+      prompts: [{ match: question, send: "\r", label: "show → enter keeps no" }],
       env: { OBSIDIAN_API_URL: url },
     })
 
-    expect(result.exitCode).toBe(0)
-    expect(result.promptsAnswered).toBe(result.totalPrompts)
-    expect(result.transcript).toContain("pty-test-token")
-    expect(result.transcript).toContain("Done.")
+    expect(accepted.exitCode).toBe(0)
+    expect(accepted.promptsAnswered).toBe(accepted.totalPrompts)
+    expect(accepted.transcript).toContain("pty-test-token")
+    expect(declined.exitCode).toBe(1)
+    expect(declined.promptsAnswered).toBe(declined.totalPrompts)
+    expect(declined.transcript).toContain("Nothing copied or shown.")
+    expect(declined.transcript).not.toContain("Obsidian account email")
   })
 
   it("writes the token to .env with --dir", async () => {
@@ -618,31 +649,77 @@ describe("get-sync-token", () => {
       "MCP_AUTH_TOKEN=test-token\nOBSIDIAN_AUTH_TOKEN=\nVAULT_NAME=TestVault\nPUBLIC_URL=http://localhost:8000\n",
     )
 
-    const prompts: PtyPrompt[] = [
-      {
-        match: "Obsidian account email",
-        send: "user@example.com\r",
-        label: "email",
-      },
-      { match: "Password", send: "secret123\r", label: "password" },
-    ]
-
     const result = await drivePty({
       args: ["get-sync-token", "--dir", configDir],
       workDir: vaultDir,
-      prompts,
+      prompts: signInPrompts,
       env: { OBSIDIAN_API_URL: url },
     })
 
     expect(result.exitCode).toBe(0)
     expect(result.promptsAnswered).toBe(result.totalPrompts)
-    expect(result.transcript).toContain("Token written to")
+    expect(result.transcript).toContain("Sync token written to")
     expect(result.transcript).toContain("npx vault-cortex@latest start")
     expect(result.transcript).toContain("Done.")
 
     const envContent = readFileSync(join(configDir, ".env"), "utf8")
     expect(envContent).toMatch(/^OBSIDIAN_AUTH_TOKEN=pty-dir-token$/m)
   })
+})
+
+describe("member secrets", () => {
+  /** The secret after `alex:` in the install's .env. */
+  const readMemberSecret = (configDir: string): string => {
+    const envContent = readFileSync(join(configDir, ".env"), "utf8")
+    const secret = /^MEMBER_SECRETS=alex:([0-9a-f]{64})$/m.exec(envContent)?.[1]
+
+    if (!secret) throw new Error("the .env lists no member named alex")
+    return secret
+  }
+
+  it.runIf(process.platform === "linux")(
+    "member add restarts the server and copies the secret, and member get-secret copies it again",
+    async () => {
+      const { vaultDir, configDir } = createPtyWorkDir()
+      const pidFile = join(configDir, "health-server.pid")
+      onTestFinished(() => killHealthServer(pidFile))
+      const port = await findFreePort()
+      seedEnv({ configDir, vaultDir, port, authToken: "f".repeat(64) })
+      const clipboardFile = join(vaultDir, "clipboard.txt")
+      const env = {
+        DISPLAY: ":0",
+        XCLIP_SHIM_FILE: clipboardFile,
+        DOCKER_SHIM_PID_FILE: pidFile,
+        DOCKER_SHIM_HEALTH_PORT: String(port),
+        DOCKER_SHIM_PRESENT: "vault-cortex",
+      }
+
+      const added = await drivePty({
+        args: ["member", "add", "alex", "--dir", configDir],
+        workDir: vaultDir,
+        prompts: [],
+        env,
+      })
+
+      expect(added.exitCode).toBe(0)
+      const secret = readMemberSecret(configDir)
+      expect(readFileSync(clipboardFile, "utf8")).toBe(secret)
+      expect(added.transcript).toContain("alex's secret is on your clipboard.")
+      expect(added.transcript).not.toContain(secret)
+
+      writeFileSync(clipboardFile, "something else")
+      const got = await drivePty({
+        args: ["member", "get-secret", "alex", "--dir", configDir],
+        workDir: vaultDir,
+        prompts: [],
+        env,
+      })
+
+      expect(got.exitCode).toBe(0)
+      expect(readFileSync(clipboardFile, "utf8")).toBe(secret)
+      expect(got.transcript).not.toContain(secret)
+    },
+  )
 })
 
 describe("non-interactive commands", () => {

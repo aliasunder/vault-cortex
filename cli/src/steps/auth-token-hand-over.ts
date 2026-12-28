@@ -1,6 +1,5 @@
 import { join } from "node:path"
 
-import type { Clipboard } from "../adapters/clipboard.js"
 import { instanceVolumeMounts, type DockerRunner } from "../adapters/docker.js"
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
@@ -8,18 +7,7 @@ import { parseEnvValues, readEnvAuthToken, type EnvValues } from "../rules/env-v
 import { parseMemberSecrets, readMemberSecretInputs } from "../rules/member-secrets.js"
 import { describeAuthTokenHandOver, type AuthTokenHandOver } from "../rules/messages.js"
 import type { Deployment } from "./deployment.js"
-
-/** The flag of the commands that copy the auth token by themselves. */
-export type AutoCopyFlags = {
-  /** False with --no-clipboard, which leaves the clipboard as it is. */
-  clipboard?: boolean
-}
-
-export type HandOverDeps = {
-  clipboard: Clipboard
-  /** Whether standard output is a terminal, where the user sees what happened to the token. */
-  outputIsTerminal: boolean
-}
+import { secretCopy, type AutoCopyFlags, type SecretCopyDeps } from "./secret-copy.js"
 
 /** Where the server keeps its data, the apps' sign-ins included, in either mode's container. */
 const SERVER_DATA_PATH = "/data"
@@ -36,49 +24,45 @@ const readSavedAuthToken = (targetDir: string): string | undefined => {
   return readEnvAuthToken(readEnvValuesOnDisk(targetDir))
 }
 
-/** Why nothing was copied when the command chose not to: the way to get the token depends on a clipboard. */
-const leaveClipboardAlone = (clipboard: Clipboard): AuthTokenHandOver => {
-  return clipboard.hasProgram() ? "not-copied" : "no-clipboard"
-}
-
 /** Copies the auth token once init or start has the server up, and says how that ended. */
 const copyAfterStart = (
   params: { targetDir: string; flags: AutoCopyFlags },
-  deps: HandOverDeps,
+  deps: SecretCopyDeps,
 ): AuthTokenHandOver => {
   const { targetDir, flags } = params
-  const { clipboard, outputIsTerminal } = deps
+  const secret = readSavedAuthToken(targetDir)
 
-  if (flags.clipboard === false) return leaveClipboardAlone(clipboard)
-  if (!outputIsTerminal) return "not-a-terminal"
-  const authToken = readSavedAuthToken(targetDir)
-
-  if (!authToken) return leaveClipboardAlone(clipboard)
-  return clipboard.write(authToken) ? "copied" : "no-clipboard"
+  if (!secret) return secretCopy.leaveClipboardAlone(deps.clipboard)
+  return secretCopy.copyAtEnd({ secret, flags }, deps)
 }
 
 /**
- * Whether start may put the owner's token on the clipboard. Ask before the
- * container starts, because the start creates the volume.
+ * Why start must not put the owner's token on the clipboard, or undefined when
+ * it may. Ask before the container starts, because the start creates the volume.
+ * - .env must list no member, in a list the server accepts. The owner may have
+ *   a member's secret on the clipboard to send, and would send their own token
+ *   in its place.
  * - The data volume must not exist yet. It holds the apps' sign-ins, so without
- *   it an app is connected next. When Docker can't list its volumes, the answer
- *   is no.
- * - .env must list no member, in a list the server accepts. The owner may have a member's secret on the
- *   clipboard to send, and would send their own token in its place.
+ *   it an app is connected next. When Docker can't list its volumes, nothing is
+ *   copied.
  */
-const mayStartCopy = (deployment: Deployment, docker: DockerRunner): boolean => {
+const findStartObstacle = (
+  deployment: Deployment,
+  deps: SecretCopyDeps & { docker: DockerRunner },
+): AuthTokenHandOver | undefined => {
   const { mode, instanceName, targetDir } = deployment
   const members = parseMemberSecrets(readMemberSecretInputs(readEnvValuesOnDisk(targetDir)))
   const listsNoMember = members.kind === "ok" && members.memberSecrets.length === 0
 
-  if (!listsNoMember) return false
-  const volumeNames = docker.listVolumeNames()
-
-  if (!volumeNames) return false
+  if (!listsNoMember) return "members-listed"
+  const volumeNames = deps.docker.listVolumeNames()
   const dataVolume = instanceVolumeMounts({ mode, instanceName }).find(
     (volumeMount) => volumeMount.mountPath === SERVER_DATA_PATH,
   )
-  return dataVolume !== undefined && !volumeNames.includes(dataVolume.name)
+  const isFirstStart = volumeNames && dataVolume && !volumeNames.includes(dataVolume.name)
+
+  if (isFirstStart) return undefined
+  return secretCopy.leaveClipboardAlone(deps.clipboard)
 }
 
 /** Says what happened to the auth token, with the green mark when it was copied. */
@@ -97,8 +81,7 @@ const print = (
 
 export const authTokenHandOver = {
   readSavedAuthToken,
-  leaveClipboardAlone,
   copyAfterStart,
-  mayStartCopy,
+  findStartObstacle,
   print,
 }

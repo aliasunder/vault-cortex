@@ -7,7 +7,12 @@ import { runGetSyncToken } from "./commands/get-sync-token.js"
 import { runInit } from "./commands/init.js"
 import { runDown, runLogs, runRestart, runStart } from "./commands/lifecycle.js"
 import { runList } from "./commands/list.js"
-import { runMemberAdd, runMemberList, runMemberRemove } from "./commands/member.js"
+import {
+  runMemberAdd,
+  runMemberGetSecret,
+  runMemberList,
+  runMemberRemove,
+} from "./commands/member.js"
 import { runUpgrade } from "./commands/upgrade.js"
 import { buildProgram } from "./program.js"
 
@@ -27,10 +32,13 @@ export const run = async (version: string): Promise<void> => {
     runLogs: (flags) => runLogs(flags, deps),
     runDown: (flags) => runDown(flags, deps),
     runList: () => runList(deps),
-    runMemberAdd: (name, flags) => runMemberAdd(name, flags, { ...deps, outputIsTerminal }),
+    runMemberAdd: (name, flags) =>
+      runMemberAdd(name, flags, { ...deps, clipboard, outputIsTerminal }),
+    runMemberGetSecret: (name, flags) =>
+      runMemberGetSecret(name, flags, { ...deps, clipboard, outputIsTerminal }),
     runMemberRemove: (name, flags) => runMemberRemove(name, flags, deps),
     runMemberList: (flags) => runMemberList(flags, deps),
-    runGetSyncToken: (flags) => runGetSyncToken(flags, deps),
+    runGetSyncToken: (flags) => runGetSyncToken(flags, { ...deps, clipboard, outputIsTerminal }),
     runGetAuthToken: (flags) => runGetAuthToken(flags, { ...deps, clipboard, outputIsTerminal }),
   })
   await program.parseAsync()

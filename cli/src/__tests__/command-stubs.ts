@@ -507,6 +507,11 @@ export const authTokenTexts = (targetDir: string) => ({
   notCopied:
     "Nothing copied. To copy your auth token:\n" +
     `  npx vault-cortex@latest get-auth-token --dir '${targetDir}'`,
+  membersListed:
+    "Nothing copied. To copy your auth token:\n" +
+    `  npx vault-cortex@latest get-auth-token --dir '${targetDir}'\n` +
+    "To copy a member's secret:\n" +
+    `  npx vault-cortex@latest member get-secret <name> --dir '${targetDir}'`,
   notRunning:
     "Nothing copied: the server isn't running. To start it:\n" +
     `  npx vault-cortex@latest start --dir '${targetDir}'`,

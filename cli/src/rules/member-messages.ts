@@ -1,19 +1,44 @@
 /** Text only the member commands print (their refusals, the Docker Compose
- *  instructions, the hand-off a new member is sent and each command's
- *  outcome), and the outcome type whose kind decides the exit code. */
+ *  steps, what happened to a member's secret and each command's outcome), and the outcome type whose kind decides the exit code. */
 
 import type { DaemonStatus, Mode } from "../adapters/docker.js"
 import type { ComposeFormProblem } from "./compose-env-form.js"
 import {
   SETUP_GUIDE_URLS,
   buildContainerRemovalFailedMessage,
-  paint,
+  describeSecretCopied,
+  describeSecretNotCopied,
+  describeShownSecret,
   quoteForShell,
   vaultCortexCommand,
+  type SecretCopyOutcome,
 } from "./messages.js"
 
 /** Printed in place of a member's name that no single quoting keeps literal in every shell. */
 const MEMBER_NAME_PLACEHOLDER = "<name>"
+
+const quoteMemberName = (
+  shownName: string,
+  platform: NodeJS.Platform = process.platform,
+): string => {
+  return quoteForShell({ text: shownName, placeholder: MEMBER_NAME_PLACEHOLDER, platform })
+}
+
+/** The command that copies a member's saved secret. */
+const memberSecretCommand = (params: {
+  shownName: string
+  targetDir: string
+  platform?: NodeJS.Platform
+}): string => {
+  const { shownName, targetDir, platform } = params
+  return vaultCortexCommand(
+    `member get-secret ${quoteMemberName(shownName, platform)}`,
+    targetDir,
+    platform,
+  )
+}
+
+const memberSecretLabel = (shownName: string): string => `${shownName}'s secret`
 
 /** The guides' Restart section, whose note says how a Compose install applies a changed .env. */
 const RESTART_SECTION = "#restart"
@@ -33,7 +58,8 @@ export type OldContainerState = "running" | "stopped" | "gone" | "unknown"
  * - "no-container": no container held the install's name.
  */
 export type MemberOutcome =
-  | { kind: "running" | "setup" | "starting" | "restarting" }
+  | { kind: "running" }
+  | { kind: "setup" | "starting" | "restarting" }
   | { kind: "not-started"; oldContainer: OldContainerState }
   | { kind: "start-failed"; errorMessage: string }
   | { kind: "stopped" | "no-container" }
@@ -120,41 +146,44 @@ export const describeComposeMemberAlreadyListed = (params: {
   )
 }
 
-/** The refusal of `member add` on a Compose install when output isn't a terminal, before any secret is made. */
-export const describeComposeMemberNeedsTerminal = (params: {
-  evidence: ComposeEvidence
+/** What the Compose texts call the MEMBER_SECRETS entry, which holds the name and the secret. */
+export const describeEntryLabel = (shownName: string): string => `${shownName}'s entry`
+
+/** The refusal of --no-clipboard on a Compose install, before any secret is made. */
+export const describeComposeNeedsShow = (params: {
+  shownName: string
   targetDir: string
-  mode: Mode
 }): string => {
-  const { evidence, targetDir, mode } = params
   return (
-    "This install is managed by Docker Compose, so member add saves nothing and shows the new secret for you to paste into its .env. It shows a secret only on a terminal, so run it again in one. The setup guide shows the steps:\n" +
-    `  ${SETUP_GUIDE_URLS[mode]}${SHARING_SECTION}` +
-    describeCliStartBeforeMemberChange({ evidence, targetDir })
+    "This install is managed by Docker Compose, so member add saves nothing. To see the new entry instead of copying it, run:\n" +
+    `  ${composeEntryShowCommand(params)}`
   )
 }
 
+/** The command that shows a new entry on a Compose install. */
+export const composeEntryShowCommand = (params: {
+  shownName: string
+  targetDir: string
+}): string => {
+  const { shownName, targetDir } = params
+  return vaultCortexCommand(`member add ${quoteMemberName(shownName)} --show`, targetDir)
+}
+
 /**
- * What `member add` prints on a Compose install after the hand-off: the
- * entry to paste, alone on its own line, and how to apply it. Nothing is
- * saved, because Compose may read another .env, and reads some text
+ * What `member add` prints on a Compose install once the user has the entry.
+ * Nothing is saved, because Compose may read another .env, and reads some text
  * differently from the CLI.
  */
-export const buildComposeEntryInstructions = (params: {
-  entry: string
-  /** Whether the hand-off above printed an address, which came from this folder's .env. */
-  addressShown: boolean
+export const describeComposeEntrySteps = (params: {
+  shownName: string
   evidence: ComposeEvidence
   targetDir: string
-  mode: Mode
 }): string => {
-  const { entry, addressShown, evidence, targetDir, mode } = params
-  const addressSource = addressShown ? ` The address above is PUBLIC_URL in ${targetDir}/.env.` : ""
+  const { shownName, evidence, targetDir } = params
   return (
-    `Nothing was saved: this install is managed by Docker Compose.${addressSource} Add this entry to MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), with a comma before it when the list has entries:\n` +
-    `    ${paint("cyan", entry)}\n` +
-    "Then apply it with docker compose up -d, run with the same files and options you start it with, as its setup guide shows:\n" +
-    `  ${SETUP_GUIDE_URLS[mode]}${RESTART_SECTION}` +
+    "Add it to MEMBER_SECRETS in the .env your Compose project reads, after a comma if others are listed. Then:\n" +
+    "  docker compose up -d\n" +
+    `  ${memberSecretCommand({ shownName, targetDir })}` +
     describeCliStartBeforeMemberChange({ evidence, targetDir })
   )
 }
@@ -282,16 +311,44 @@ const describeUnavailableDocker = (daemonStatus: Exclude<DaemonStatus, "running"
 export const describeAdditionWithoutDocker = (params: {
   shownName: string
   targetDir: string
-  mode: Mode
   daemonStatus: Exclude<DaemonStatus, "running">
+  secretShown: boolean
 }): string => {
-  const { shownName, targetDir, mode, daemonStatus } = params
-  return (
-    `Added ${shownName} to ${targetDir}/.env, but ${describeUnavailableDocker(daemonStatus)}, so the CLI couldn't check the server. It takes effect when the server is next re-created from .env; a container Docker resumes keeps the old settings, without ${shownName}. Once Docker answers, apply it:\n` +
-    `  CLI install:     ${vaultCortexCommand("restart", targetDir)}\n` +
-    "                   (or upgrade, when its server is older than 1.5.0)\n" +
-    describeComposeApplyLine(mode)
-  )
+  const { shownName, targetDir, daemonStatus, secretShown } = params
+  return describeSavedNotReady({
+    shownName,
+    targetDir,
+    secretShown,
+    reason: describeUnavailableDocker(daemonStatus),
+    fix: "Once Docker answers, restart the server (upgrade one older than 1.5.0; with Docker Compose, docker compose up -d)",
+    fixCommands: [vaultCortexCommand("restart", targetDir)],
+  })
+}
+
+/**
+ * `member add` saved the member, but the server doesn't run with them yet: why,
+ * then what makes it run, then the command for the secret, unless --show
+ * prints the secret below.
+ */
+const describeSavedNotReady = (params: {
+  shownName: string
+  targetDir: string
+  secretShown: boolean
+  reason: string
+  fix: string
+  fixCommands: ReadonlyArray<string>
+}): string => {
+  const { shownName, targetDir, secretShown, reason, fix, fixCommands } = params
+  const status = secretShown
+    ? `${shownName} is saved, but`
+    : `${shownName} is saved. Nothing copied:`
+  const lead = secretShown
+    ? `${fix}. The secret works after that.`
+    : `${fix}, then copy ${memberSecretLabel(shownName)}:`
+  const commands = secretShown
+    ? fixCommands
+    : [...fixCommands, memberSecretCommand({ shownName, targetDir })]
+  return [`${status} ${reason}.`, lead, ...commands.map((command) => `  ${command}`)].join("\n")
 }
 
 /** The refusal of `member add` on a server image older than member secrets. */
@@ -316,20 +373,18 @@ export const describeMemberAlreadyListed = (params: {
   platform?: NodeJS.Platform
 }): string => {
   const { shownName, targetDir, platform = process.platform } = params
-  const nameArgument = quoteForShell({
-    text: shownName,
-    placeholder: MEMBER_NAME_PLACEHOLDER,
-    platform,
-  })
+  const nameArgument = quoteMemberName(shownName, platform)
   return (
-    `"${shownName}" already has a member secret in ${targetDir}/.env. To give them a new one, remove them, then add them again:\n` +
+    `"${shownName}" already has a member secret in ${targetDir}/.env. To copy it:\n` +
+    `  ${memberSecretCommand({ shownName, targetDir, platform })}\n` +
+    "To give them a new one:\n" +
     `  ${vaultCortexCommand(`member remove ${nameArgument}`, targetDir, platform)}\n` +
     `  ${vaultCortexCommand(`member add ${nameArgument}`, targetDir, platform)}`
   )
 }
 
-/** The refusal of `member remove` for a name not listed. */
-export const describeMemberNotListed = (params: {
+/** The refusal of a name that is not listed, with the names that are. */
+export const describeNoSuchMember = (params: {
   shownName: string
   shownListedNames: ReadonlyArray<string>
   targetDir: string
@@ -339,10 +394,19 @@ export const describeMemberNotListed = (params: {
     shownListedNames.length > 0
       ? `Members: ${shownListedNames.join(", ")}.`
       : `No members are saved in ${targetDir}/.env.`
+  return `No member named "${shownName}" in ${targetDir}/.env. ${listedLine}`
+}
+
+/** The refusal of `member remove` for a name not listed. */
+export const describeMemberNotListed = (params: {
+  shownName: string
+  shownListedNames: ReadonlyArray<string>
+  targetDir: string
+}): string => {
   return (
-    `No member named "${shownName}" in ${targetDir}/.env. ${listedLine}\n` +
+    `${describeNoSuchMember(params)}\n` +
     `If an earlier member remove saved this removal but the server wasn't re-created, apply it with:\n` +
-    `  ${vaultCortexCommand("restart", targetDir)}`
+    `  ${vaultCortexCommand("restart", params.targetDir)}`
   )
 }
 
@@ -363,62 +427,77 @@ export const describeStoppedContainerRemovalFailed = (instanceName: string): str
   return `${buildContainerRemovalFailedMessage(instanceName)}\nNothing was written, so the member is still listed.`
 }
 
-/**
- * The hand-off tells the owner to send it at one of two points:
- * - "once-applied": after the owner applies the Compose entry printed below it;
- * - "once-restarted": once the server runs with the saved entry. A CLI
- *   install's hand-off prints before the restart, so it gets this timing even
- *   when its container was already running.
- */
-export type HandOffTiming = "once-applied" | "once-restarted"
-
-/** The hand-off's opening words, which say when to send. */
-const describeSendLead = (shownName: string, sendWhen: HandOffTiming): string => {
-  switch (sendWhen) {
-    case "once-applied":
-      return `Once the entry below is applied, send ${shownName}`
-    case "once-restarted":
-      return `Once the server runs with the new entry (the lines after the secret say when), send ${shownName}`
-  }
+/** What the owner sends with the secret. Without a PUBLIC_URL the server accepts, there is no address to print. */
+const describeServerAddress = (params: {
+  mcpUrl: string | undefined
+  targetDir: string
+}): string => {
+  const { mcpUrl, targetDir } = params
+  return mcpUrl ?? `PUBLIC_URL in ${targetDir}/.env, with /mcp at its end`
 }
 
 /**
- * What `member add` prints for the owner to send, right after the write or,
- * on a Compose install, before the entry to paste:
- * - on a terminal, the address, when there is one, and the secret, alone on
- *   its own line so selecting the line copies only the secret;
- * - otherwise where the secret is saved, so redirected output never holds
- *   it. The Compose path refuses that case first, since it saves nothing.
+ * A member's secret on the clipboard, and what to send. The secret goes first,
+ * because copying the address replaces it.
  */
-export const buildMemberHandOff = (params: {
+export const describeMemberSecretCopied = (params: {
+  shownName: string
+  mcpUrl: string | undefined
+  targetDir: string
+}): string => {
+  return (
+    `${describeSecretCopied(memberSecretLabel(params.shownName))}\n` +
+    `Send it to ${params.shownName} first, then this address: ${describeServerAddress(params)}`
+  )
+}
+
+/** What `member add` did with the secret once the server ran with it. */
+export const describeMemberSecretHandOver = (params: {
+  outcome: SecretCopyOutcome
+  shownName: string
+  mcpUrl: string | undefined
+  targetDir: string
+}): string => {
+  const { outcome, shownName, targetDir } = params
+  const secretLabel = memberSecretLabel(shownName)
+  const copyCommand = memberSecretCommand({ shownName, targetDir })
+
+  switch (outcome) {
+    case "copied":
+      return `${describeMemberSecretCopied(params)}\nTo copy the secret again:\n  ${copyCommand}`
+    case "not-copied":
+    case "not-a-terminal":
+      return describeSecretNotCopied({ outcome, secretLabel, copyCommand })
+    case "no-clipboard":
+      return describeSecretNotCopied({
+        outcome,
+        secretLabel,
+        showCommand: vaultCortexCommand(
+          `member get-secret ${quoteMemberName(shownName)} --show`,
+          targetDir,
+        ),
+      })
+  }
+}
+
+/** A member's secret for --show, with the address to send. */
+export const describeShownMemberSecret = (params: {
   shownName: string
   secret: string
   mcpUrl: string | undefined
   targetDir: string
-  outputIsTerminal: boolean
-  sendWhen: HandOffTiming
 }): string => {
-  const { shownName, secret, mcpUrl, targetDir, outputIsTerminal, sendWhen } = params
-
-  if (!outputIsTerminal) {
-    return `${shownName}'s secret is saved on the MEMBER_SECRETS line of ${targetDir}/.env. It isn't shown here because this output isn't a terminal.`
-  }
-  const addressLine = mcpUrl ? `\n  ${paint("dim", "Address:")} ${paint("cyan", mcpUrl)}` : ""
-  // Without a PUBLIC_URL the server accepts, there is no address to print, so
-  // the lead says where the address comes from.
-  const whatToSend = mcpUrl
-    ? "the address and secret below"
-    : `the secret below, and the server's address (PUBLIC_URL in ${targetDir}/.env, then /mcp),`
+  const { shownName, secret } = params
   return (
-    `${describeSendLead(shownName, sendWhen)} ${whatToSend} by copy and paste: a retyped ${secret.length}-character secret is easy to get wrong. They paste the secret on the consent page in place of MCP_AUTH_TOKEN.` +
-    `${addressLine}\n  ${paint("dim", "Secret:")}\n    ${paint("cyan", secret)}`
+    `${describeShownSecret({ secretLabel: memberSecretLabel(shownName), secret })}\n` +
+    `Send it to ${shownName} with this address: ${describeServerAddress(params)}`
   )
 }
 
 /** The note when the hand-off's address names this computer. */
 export const buildLoopbackMemberNote = (params: { mcpUrl: string; mode: Mode }): string => {
   const { mcpUrl, mode } = params
-  return `${mcpUrl} works only on this computer. For a member on another computer, give the server an https address that computer can reach, as the setup guide shows: ${SETUP_GUIDE_URLS[mode]}${SHARING_SECTION}`
+  return `${mcpUrl} works only on this computer. For another computer, give the server an https address:\n  ${SETUP_GUIDE_URLS[mode]}${SHARING_SECTION}`
 }
 
 /**
@@ -451,59 +530,78 @@ const appendMemberNextStep = (params: {
   }
 }
 
-/** What happened to the old container, for `member add`'s not-started line. */
-const describeOldContainerAfterAddition = (oldContainer: OldContainerState): string => {
-  switch (oldContainer) {
-    case "running":
-      return "The old container still runs with the old settings."
+/** How a start that did not end in a running server is told to the owner of a new member. */
+type NotReadyOutcome = Exclude<MemberOutcome, { kind: "running" }>
+
+/** Why the server doesn't run with the new member yet. */
+const describeNotReadyReason = (outcome: NotReadyOutcome): string => {
+  switch (outcome.kind) {
+    case "setup":
+      return "the server waits for your Obsidian sign-in"
+    case "starting":
+      return "the server is still starting"
+    case "restarting":
+      return "the server keeps restarting"
+    case "not-started":
+      return outcome.oldContainer === "running"
+        ? "the restart failed, so the server still runs without them"
+        : "the restart failed"
+    case "start-failed":
+      return `the restart failed: ${outcome.errorMessage}`
     case "stopped":
-      return "The old container is stopped with the old settings."
-    case "gone":
-      return "No server is running."
-    case "unknown":
-      return "Docker did not say whether the old container is still there."
+    case "no-container":
+      return "the server isn't running"
   }
 }
 
-/** The first line of `member add`'s outcome: what was saved and how the start ended. */
-const describeAdditionLead = (params: { outcome: MemberOutcome; shownName: string }): string => {
-  const { outcome, shownName } = params
-  const saved = `Added ${shownName} to .env`
-
+/** What makes the server run with the new member, and the commands for it. */
+const chooseNotReadyFix = (
+  outcome: NotReadyOutcome,
+  targetDir: string,
+): { fix: string; fixCommands: ReadonlyArray<string> } => {
   switch (outcome.kind) {
-    case "running":
-      return `${saved}, and the server restarted from it with their secret.`
     case "setup":
-      return `${saved}. Their secret works once the Obsidian Sync sign-in above is done and the server starts.`
+      return { fix: "Sign in", fixCommands: [] }
     case "starting":
-      return `${saved}, but the health wait ran out; the server may still be starting from it.`
+      return {
+        fix: "Wait until it runs",
+        fixCommands: [`${vaultCortexCommand("logs", targetDir)} --follow`],
+      }
     case "restarting":
-      return `${saved}, but the new container kept restarting (see the error above).`
     case "not-started":
-      return `${saved}, but the server was not re-created. ${describeOldContainerAfterAddition(outcome.oldContainer)}`
     case "start-failed":
-      return `${saved}, but the start did not complete: ${outcome.errorMessage}`
+      return {
+        fix: "Fix the problem above and restart",
+        fixCommands: [vaultCortexCommand("restart", targetDir)],
+      }
     case "stopped":
-      return `${saved}. The server's container is stopped: Docker's own start (docker start, docker unpause or Docker Desktop's Start) resumes it with the old settings, without ${shownName}. Start it with the CLI so it reads .env`
+      return { fix: "Start it", fixCommands: [vaultCortexCommand("start", targetDir)] }
     case "no-container":
-      return `${saved}. It applies when you start the server`
+      return {
+        fix: "Start it (with Docker Compose, docker compose up -d)",
+        fixCommands: [vaultCortexCommand("start", targetDir)],
+      }
   }
 }
 
 /**
- * What `member add` prints after applying its change: the lead, then the
- * command that applies or retries it when one is needed. It prints after
- * start's own output, which "the sign-in above" and "the error above" mean.
+ * What `member add` prints when the server doesn't run with the new member
+ * yet. It prints after start's own output, which "the problem above" means.
  */
-export const describeAdditionOutcome = (params: {
-  outcome: MemberOutcome
+export const describeAdditionNotReady = (params: {
+  outcome: NotReadyOutcome
   shownName: string
   targetDir: string
-  mode: Mode
+  secretShown: boolean
 }): string => {
-  const { outcome, shownName, targetDir, mode } = params
-  const lead = describeAdditionLead({ outcome, shownName })
-  return appendMemberNextStep({ lead, outcome, targetDir, mode })
+  const { outcome, shownName, targetDir, secretShown } = params
+  return describeSavedNotReady({
+    shownName,
+    targetDir,
+    secretShown,
+    reason: describeNotReadyReason(outcome),
+    ...chooseNotReadyFix(outcome, targetDir),
+  })
 }
 
 /**

@@ -4,6 +4,7 @@ import {
   type InstallContainer,
   type Mode,
 } from "../adapters/docker.js"
+import type { Clipboard } from "../adapters/clipboard.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { generateToken } from "../adapters/token.js"
 import { urlNamesLoopbackHost } from "../rules/bind-address.js"
@@ -24,46 +25,69 @@ import {
   showMemberName,
 } from "../rules/member-secrets.js"
 import {
-  buildComposeEntryInstructions,
   buildLoopbackMemberNote,
-  buildMemberHandOff,
-  describeAdditionOutcome,
+  composeEntryShowCommand,
+  describeAdditionNotReady,
   describeAdditionWithoutDocker,
+  describeComposeEntrySteps,
   describeComposeFormRefusal,
   describeComposeMemberAlreadyListed,
-  describeComposeMemberNeedsTerminal,
   describeComposeMemberRemoval,
+  describeComposeNeedsShow,
   describeComposeSpecialMemberName,
+  describeEntryLabel,
   describeImageBeforeMemberSecrets,
   describeMemberAlreadyListed,
   describeMemberNotListed,
+  describeMemberSecretCopied,
+  describeMemberSecretHandOver,
+  describeNoSuchMember,
   describeRemovalOutcome,
+  describeShownMemberSecret,
   describeUnreadMemberLine,
   memberOutcomeSucceeded,
   type ComposeEvidence,
   type MemberOutcome,
-  type HandOffTiming,
 } from "../rules/member-messages.js"
 import {
   buildDaemonUnavailableMessage,
   describeEnvFix,
   describeOtherStorageRefusal,
+  describeSecretCopied,
+  describeShownSecret,
   mcpUrlFor,
+  SHOW_NEEDS_TERMINAL,
 } from "../rules/messages.js"
 import { requireInitializedDir, type InitializedDir } from "../steps/deployment.js"
 import { resolveInstallManager } from "../steps/install-manager.js"
 import { memberChange, type MemberChangeDeps } from "../steps/member-change.js"
+import { secretCopy, type AutoCopyFlags, type SecretCopyDeps } from "../steps/secret-copy.js"
+import { unsavedSecret } from "../steps/unsaved-secret.js"
 
 export type MemberFlags = {
   dir?: string
+}
+
+export type MemberAddFlags = MemberFlags &
+  AutoCopyFlags & {
+    /** Prints the secret in place of copying it. */
+    show?: boolean
+  }
+
+export type MemberGetSecretFlags = MemberFlags & {
+  /** Prints the secret in place of copying it. */
+  show?: boolean
 }
 
 export type MemberListDeps = {
   prompts: Prompts
 }
 
-export type MemberAddDeps = MemberChangeDeps & {
-  /** Whether standard output is a terminal; the secret is printed only to one. */
+export type MemberAddDeps = MemberChangeDeps & SecretCopyDeps
+
+export type MemberGetSecretDeps = {
+  prompts: Prompts
+  clipboard: Clipboard
   outputIsTerminal: boolean
 }
 
@@ -193,33 +217,15 @@ const readMemberMcpUrl = (envValues: EnvValues, mode: Mode): string | undefined 
   return mcpUrlFor({ mode, publicUrl })
 }
 
-/** Prints what the owner sends a new member: right after the write, or, on a Compose install, before the entry to paste. */
-const printHandOff = (
-  params: {
-    shownName: string
-    secret: string
-    install: InitializedDir
-    sendWhen: HandOffTiming
-  },
-  deps: MemberAddDeps,
+/** Warns that the address to send works only on this computer, when it does. */
+const warnAboutLoopbackAddress = (
+  params: { mcpUrl: string | undefined; mode: Mode },
+  prompts: Prompts,
 ): void => {
-  const { shownName, secret, install, sendWhen } = params
-  const { prompts, outputIsTerminal } = deps
-  const mcpUrl = readMemberMcpUrl(install.envValues, install.mode)
-
-  prompts.print(
-    buildMemberHandOff({
-      shownName,
-      secret,
-      mcpUrl,
-      targetDir: install.targetDir,
-      outputIsTerminal,
-      sendWhen,
-    }),
-  )
+  const { mcpUrl, mode } = params
 
   if (mcpUrl && urlNamesLoopbackHost(mcpUrl)) {
-    prompts.warn(buildLoopbackMemberNote({ mcpUrl, mode: install.mode }))
+    prompts.warn(buildLoopbackMemberNote({ mcpUrl, mode }))
   }
 }
 
@@ -261,17 +267,18 @@ const prepareAddition = (
 }
 
 /**
- * `member add` on a Docker Compose install: makes the secret and prints it
- * with the entry to paste, and saves nothing. Compose may read its list from
- * another .env, and reads some text differently from the CLI, so the owner
- * adds the entry where their project reads it.
+ * `member add` on a Docker Compose install: makes the entry, copies or shows
+ * it, and saves nothing. Compose may read its list from another .env, and
+ * reads some text differently from the CLI, so the owner adds the entry where
+ * their project reads it.
  */
-const showComposeMemberEntry = (
-  params: { memberName: string; install: ComposeInstall },
+const handOverComposeEntry = async (
+  params: { memberName: string; install: ComposeInstall; flags: MemberAddFlags },
   deps: MemberAddDeps,
-): number => {
-  const { memberName, install } = params
-  const { prompts, outputIsTerminal } = deps
+): Promise<number> => {
+  const { memberName, install, flags } = params
+  const { prompts } = deps
+  const { evidence, targetDir } = install
 
   const currentRead = parseMemberSecrets(readMemberSecretInputs(install.envValues))
   const listedNames =
@@ -304,34 +311,123 @@ const showComposeMemberEntry = (
     )
     return 1
   }
-  // Nothing is saved, so redirected output would leave the secret nowhere.
-  if (!outputIsTerminal) {
-    prompts.error(
-      describeComposeMemberNeedsTerminal({
-        evidence: install.evidence,
-        targetDir: install.targetDir,
-        mode: install.mode,
-      }),
-    )
+  const show = Boolean(flags.show)
+
+  if (flags.clipboard === false && !show) {
+    prompts.error(describeComposeNeedsShow({ shownName: memberName, targetDir }))
     return 1
   }
+  const labels = {
+    secretLabel: describeEntryLabel(memberName),
+    showCommand: composeEntryShowCommand({ shownName: memberName, targetDir }),
+  }
+  const delivery = await unsavedSecret.chooseDelivery({ ...labels, show }, deps)
+
+  if (delivery === "none") return 1
   const addition = prepareAddition({ memberName, install }, prompts)
 
   if (!addition) return 1
-  printHandOff(
-    { shownName: memberName, secret: addition.secret, install, sendWhen: "once-applied" },
-    deps,
-  )
+  const entry = formatMemberSecrets([{ name: memberName, secret: addition.secret }])
+  const delivered = await unsavedSecret.deliver({ ...labels, delivery, secret: entry }, deps)
+
+  switch (delivered) {
+    case "none":
+      return 1
+    case "copied":
+      prompts.success(`${describeSecretCopied(labels.secretLabel)} It isn't saved anywhere.`)
+      break
+    case "show":
+      prompts.print(describeShownSecret({ secretLabel: labels.secretLabel, secret: entry }))
+      break
+  }
+  prompts.log(describeComposeEntrySteps({ shownName: memberName, evidence, targetDir }))
+  prompts.outro("Nothing saved.")
+  return 0
+}
+
+/** Prints a member's secret for --show, with the address to send. */
+const showMemberSecret = (
+  params: { memberName: string; secret: string; install: InitializedDir },
+  prompts: Prompts,
+): void => {
+  const { memberName, secret, install } = params
+  const { mode, targetDir } = install
+  const mcpUrl = readMemberMcpUrl(install.envValues, mode)
+
   prompts.print(
-    buildComposeEntryInstructions({
-      entry: formatMemberSecrets([{ name: memberName, secret: addition.secret }]),
-      addressShown: Boolean(readMemberMcpUrl(install.envValues, install.mode)),
-      evidence: install.evidence,
-      targetDir: install.targetDir,
-      mode: install.mode,
+    describeShownMemberSecret({
+      shownName: showMemberName(memberName),
+      secret,
+      mcpUrl,
+      targetDir,
     }),
   )
-  prompts.outro("Nothing saved.")
+  warnAboutLoopbackAddress({ mcpUrl, mode }, prompts)
+}
+
+/** Copies a new member's secret once the server runs with it, and says how that ended. */
+const copyNewMemberSecret = (
+  params: { memberName: string; secret: string; install: InitializedDir; flags: MemberAddFlags },
+  deps: MemberAddDeps,
+): void => {
+  const { memberName, secret, install, flags } = params
+  const { prompts } = deps
+  const { mode, targetDir } = install
+  const mcpUrl = readMemberMcpUrl(install.envValues, mode)
+  const outcome = secretCopy.copyAtEnd({ secret, flags }, deps)
+  const message = describeMemberSecretHandOver({
+    outcome,
+    shownName: memberName,
+    mcpUrl,
+    targetDir,
+  })
+
+  if (outcome !== "copied") {
+    prompts.log(message)
+    return
+  }
+  prompts.success(message)
+  warnAboutLoopbackAddress({ mcpUrl, mode }, prompts)
+}
+
+/**
+ * Ends `member add` on a CLI install: what is left to do when the server
+ * doesn't run with the new member yet, then the secret with --show, or its copy
+ * once the server runs. Returns the exit code of the restart, because the
+ * member is saved however the secret reaches the owner.
+ */
+const finishAddition = (
+  params: {
+    outcome: MemberOutcome
+    memberName: string
+    secret: string
+    install: InitializedDir
+    flags: MemberAddFlags
+  },
+  deps: MemberAddDeps,
+): number => {
+  const { outcome, memberName, secret, install, flags } = params
+  const { prompts } = deps
+  const secretShown = Boolean(flags.show)
+  const succeeded = memberOutcomeSucceeded(outcome)
+
+  if (outcome.kind !== "running") {
+    const notReady = describeAdditionNotReady({
+      outcome,
+      shownName: memberName,
+      targetDir: install.targetDir,
+      secretShown,
+    })
+
+    if (succeeded) prompts.log(notReady)
+    else prompts.warn(notReady)
+  }
+  if (secretShown) showMemberSecret({ memberName, secret, install }, prompts)
+  else if (outcome.kind === "running") {
+    copyNewMemberSecret({ memberName, secret, install, flags }, deps)
+  }
+  if (!succeeded) return 1
+  prompts.outro("Member added.")
   return 0
 }
 
@@ -341,10 +437,10 @@ const showComposeMemberEntry = (
  * its settings with Docker stopped.
  */
 const addMemberWithoutDocker = (
-  params: { memberName: string; install: DockerUnavailableInstall },
+  params: { memberName: string; install: DockerUnavailableInstall; flags: MemberAddFlags },
   deps: MemberAddDeps,
 ): number => {
-  const { memberName, install } = params
+  const { memberName, install, flags } = params
   const { prompts } = deps
   const addition = prepareAddition({ memberName, install }, prompts)
 
@@ -361,18 +457,16 @@ const addMemberWithoutDocker = (
   )
 
   if (!changeWritten) return 1
-  printHandOff(
-    { shownName: memberName, secret: addition.secret, install, sendWhen: "once-restarted" },
-    deps,
-  )
   prompts.warn(
     describeAdditionWithoutDocker({
       shownName: memberName,
       targetDir: install.targetDir,
-      mode: install.mode,
       daemonStatus: install.daemonStatus,
+      secretShown: Boolean(flags.show),
     }),
   )
+
+  if (flags.show) showMemberSecret({ memberName, secret: addition.secret, install }, prompts)
   prompts.outro("Member added.")
   return 0
 }
@@ -383,10 +477,10 @@ const addMemberWithoutDocker = (
  * warning that Docker would resume it with the old settings.
  */
 const addMemberToCliInstall = async (
-  params: { memberName: string; install: CliInstall },
+  params: { memberName: string; install: CliInstall; flags: MemberAddFlags },
   deps: MemberAddDeps,
 ): Promise<number> => {
-  const { memberName, install } = params
+  const { memberName, install, flags } = params
   const { prompts, docker } = deps
   // Every start re-creates the container from the mode's tag, so that image's
   // server is the one that reads the new entry.
@@ -414,39 +508,31 @@ const addMemberToCliInstall = async (
   )
 
   if (!changeWritten) return 1
-  printHandOff(
-    {
-      shownName: memberName,
-      secret: addition.secret,
-      install,
-      // The restart runs after this, and can end with the server not running.
-      sendWhen: "once-restarted",
-    },
-    deps,
-  )
+  // The secret works only once the server runs with it, so it is handed over
+  // after the restart.
   const outcome = await memberChange.apply(containerPlan, deps)
-  const outcomeMessage = describeAdditionOutcome({
-    outcome,
-    shownName: memberName,
-    targetDir: install.targetDir,
-    mode: install.mode,
-  })
-  return finishMemberChange({ outcome, outcomeMessage, successOutro: "Member added." }, prompts)
+
+  return finishAddition({ outcome, memberName, secret: addition.secret, install, flags }, deps)
 }
 
 /**
- * Adds a member. It generates their secret, then saves it to MEMBER_SECRETS
- * in the install's .env and prints it for the owner to send, or, on a Docker
- * Compose install, prints the entry to paste and saves nothing.
+ * Adds a member. It generates their secret, saves it to MEMBER_SECRETS in the
+ * install's .env and copies it for the owner to send once the server runs with
+ * it, or, on a Docker Compose install, copies the entry to paste and saves
+ * nothing. --show prints the secret or the entry instead.
  */
 export const runMemberAdd = async (
   name: string,
-  flags: MemberFlags,
+  flags: MemberAddFlags,
   deps: MemberAddDeps,
 ): Promise<number> => {
-  const { prompts } = deps
+  const { prompts, outputIsTerminal } = deps
 
   prompts.intro("vault-cortex member add")
+  if (flags.show && !outputIsTerminal) {
+    prompts.error(SHOW_NEEDS_TERMINAL)
+    return 1
+  }
   const memberName = name.trim()
   const nameProblem = describeInvalidMemberName(memberName)
 
@@ -460,11 +546,11 @@ export const runMemberAdd = async (
 
   switch (install.kind) {
     case "compose":
-      return showComposeMemberEntry({ memberName, install }, deps)
+      return handOverComposeEntry({ memberName, install, flags }, deps)
     case "docker-unavailable":
-      return addMemberWithoutDocker({ memberName, install }, deps)
+      return addMemberWithoutDocker({ memberName, install, flags }, deps)
     case "cli":
-      return addMemberToCliInstall({ memberName, install }, deps)
+      return addMemberToCliInstall({ memberName, install, flags }, deps)
   }
 }
 
@@ -620,5 +706,76 @@ export const runMemberList = async (flags: MemberFlags, deps: MemberListDeps): P
   // print, not log: log puts clack's "│" border before each line, which a copied name would carry.
   prompts.print(memberSecrets.map(({ name }) => showMemberName(name)).join("\n"))
   prompts.outro(memberSecrets.length === 1 ? "1 member." : `${memberSecrets.length} members.`)
+  return 0
+}
+
+/**
+ * Copies a member's saved secret, or prints it with --show, with the address to
+ * send. Without the flag it never prints the secret, so an AI agent can run it
+ * for the owner. It reads only the file, so it needs no Docker.
+ */
+export const runMemberGetSecret = async (
+  name: string,
+  flags: MemberGetSecretFlags,
+  deps: MemberGetSecretDeps,
+): Promise<number> => {
+  const { prompts, clipboard, outputIsTerminal } = deps
+
+  prompts.intro("vault-cortex member get-secret")
+  if (flags.show && !outputIsTerminal) {
+    prompts.error(SHOW_NEEDS_TERMINAL)
+    return 1
+  }
+  const memberName = name.trim()
+
+  if (!memberName) {
+    prompts.error(EMPTY_MEMBER_NAME_MESSAGE)
+    return 1
+  }
+  const initialized = requireInitializedDir(flags.dir, prompts)
+
+  if (!initialized) return 1
+  const { targetDir, envContent, envValues, mode } = initialized
+  const memberSecretsRead = parseMemberSecrets(readMemberSecretInputs(envValues))
+
+  if (memberSecretsRead.kind === "invalid") {
+    prompts.error(describeMemberSecretsFix({ problem: memberSecretsRead.message, targetDir }))
+    return 1
+  }
+  const { memberSecrets } = memberSecretsRead
+  const shownName = showMemberName(memberName)
+  // A name with an invisible character can be typed only as it is shown.
+  const member = memberSecrets.find((entry) => {
+    return entry.name === memberName || showMemberName(entry.name) === memberName
+  })
+
+  if (!member) {
+    if (holdsUnreadMemberLine(envContent)) prompts.warn(describeUnreadMemberLine(targetDir))
+    prompts.error(
+      describeNoSuchMember({
+        shownName,
+        shownListedNames: memberSecrets.map((entry) => showMemberName(entry.name)),
+        targetDir,
+      }),
+    )
+    return 1
+  }
+  if (flags.show) {
+    showMemberSecret({ memberName, secret: member.secret, install: initialized }, prompts)
+    prompts.outro("Done.")
+    return 0
+  }
+  const mcpUrl = readMemberMcpUrl(envValues, mode)
+  const copied = clipboard.write(member.secret)
+
+  if (!copied) {
+    prompts.error(
+      describeMemberSecretHandOver({ outcome: "no-clipboard", shownName, mcpUrl, targetDir }),
+    )
+    return 1
+  }
+  prompts.success(describeMemberSecretCopied({ shownName, mcpUrl, targetDir }))
+  warnAboutLoopbackAddress({ mcpUrl, mode }, prompts)
+  prompts.outro("Done.")
   return 0
 }

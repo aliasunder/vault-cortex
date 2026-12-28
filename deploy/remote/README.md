@@ -87,17 +87,23 @@ curl -O https://raw.githubusercontent.com/aliasunder/vault-cortex/main/deploy/re
 
 Or clone the repo and `cd deploy/remote`.
 
-**3. Generate your Obsidian Sync auth token** (one-time):
-
-If you have Node.js >= 22.12 on this machine, the CLI signs in to your
-Obsidian account and captures the token:
+**3. Create your `.env` file:**
 
 ```bash
-npx vault-cortex@latest get-sync-token
+cp .env.example .env
+```
+
+**4. Generate your Obsidian Sync token** (one-time):
+
+If you have Node.js >= 22.12 on this machine, the CLI signs in to your
+Obsidian account and saves the token as `OBSIDIAN_AUTH_TOKEN` in that `.env`:
+
+```bash
+npx vault-cortex@latest get-sync-token --dir .
 ```
 
 Otherwise, run the helper in a throwaway container — it prints the token
-and exits; nothing stays running:
+for you to paste into `.env` and exits; nothing stays running:
 
 ```bash
 docker run --rm -it --entrypoint get-sync-token \
@@ -111,19 +117,13 @@ to Obsidian and keeps only the Sync token Obsidian returns
 Configure [HTTPS access](#https-access) first, since the sign-in form
 sends your Obsidian password to the server.
 
-**4. Create your `.env` file:**
-
-```bash
-cp .env.example .env
-```
-
 **5. Fill in these values:**
 
 | Variable              | Value                                                                                                                                                                                                    |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `MCP_AUTH_TOKEN`      | Generate with `openssl rand -hex 32`                                                                                                                                                                     |
 | `PUBLIC_URL`          | Your server's public base URL, e.g. `https://vault.example.com` — no `/mcp` at the end; it's appended automatically, and clients connect at `<PUBLIC_URL>/mcp` (see [HTTPS access](#https-access) below) |
-| `OBSIDIAN_AUTH_TOKEN` | Output from step 3, or empty to sign in through the `/setup` page after starting                                                                                                                         |
+| `OBSIDIAN_AUTH_TOKEN` | From step 4, or empty to sign in through the `/setup` page after starting                                                                                                                                |
 | `VAULT_NAME`          | Your exact Obsidian vault name (case-sensitive)                                                                                                                                                          |
 
 **6. Start the server:**
@@ -1116,9 +1116,9 @@ signs out only them. Keep `MCP_AUTH_TOKEN` for yourself, because it can also sig
 everyone out on the [Signed-in apps](#signed-in-apps) page.
 
 **Set up with the CLI?** From the folder you ran `init` in, run
-`npx vault-cortex@latest member add alex`, and
-`npx vault-cortex@latest member remove alex` to sign them out. Both restart a
-running server; see [`member`](../../cli/#member).
+`npx vault-cortex@latest member add alex`. It restarts a running server and copies
+alex's secret to your clipboard. Over SSH, add `--show` to see it. `member get-secret alex` copies the secret
+again, and `member remove alex` signs them out; see [`member`](../../cli/#member).
 
 **Set up with Docker Compose or `docker run`?**
 
@@ -1132,7 +1132,7 @@ To remove a person without the CLI, delete their entry and apply the edit the
 same way. Signing their apps out on the [Signed-in apps](#signed-in-apps) page
 isn't enough, because their secret still works.
 
-Send each person their secret and `<PUBLIC_URL>/mcp` by copy and paste. The
+Send each person their secret, then `<PUBLIC_URL>/mcp`, by copy and paste. The
 address must be an [`https` address](#https-access) for them to sign in. They
 connect as [Connect your MCP client](#connect-your-mcp-client) says and paste
 the secret on the consent page.

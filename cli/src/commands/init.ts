@@ -15,22 +15,19 @@ import {
   type EnvValues,
 } from "../rules/env-values.js"
 import {
+  AUTH_TOKEN_LABEL,
   buildDaemonUnavailableMessage,
   buildLocalConnectMessage,
   buildRemoteConnectMessage,
   describeComposeFileStart,
-  describeShownAuthToken,
+  describeShownSecret,
   describeUncheckedNameStart,
   SHOW_NEEDS_TERMINAL,
   vaultCortexCommand,
   type AuthTokenHandOver,
   type StartOfferStatus,
 } from "../rules/messages.js"
-import {
-  authTokenHandOver,
-  type AutoCopyFlags,
-  type HandOverDeps,
-} from "../steps/auth-token-hand-over.js"
+import { authTokenHandOver } from "../steps/auth-token-hand-over.js"
 import { containerStart } from "../steps/container-start.js"
 import {
   DEFAULT_TARGET_DIR,
@@ -42,6 +39,7 @@ import {
 import { resolveInstanceIdentity } from "../steps/instance-identity.js"
 import { captureObsidianToken } from "../steps/obsidian-sign-in.js"
 import { askOptionalSettings } from "../steps/optional-settings.js"
+import { secretCopy, type AutoCopyFlags, type SecretCopyDeps } from "../steps/secret-copy.js"
 import { chooseVault } from "../steps/vault-choice.js"
 
 export type InitFlags = AutoCopyFlags & {
@@ -57,7 +55,7 @@ export type InitFlags = AutoCopyFlags & {
   show?: boolean
 }
 
-export type InitDeps = HandOverDeps & {
+export type InitDeps = SecretCopyDeps & {
   prompts: Prompts
   docker: DockerRunner
   fetchFn: typeof fetch
@@ -397,7 +395,7 @@ const handOverAuthToken = (
     case "starting":
     case "restarting":
     case "refused":
-      return authTokenHandOver.leaveClipboardAlone(deps.clipboard)
+      return secretCopy.leaveClipboardAlone(deps.clipboard)
   }
 }
 
@@ -415,7 +413,7 @@ const finishWithAuthToken = (
   const shownToken = flags.show ? authTokenHandOver.readSavedAuthToken(targetDir) : undefined
 
   if (shownToken) {
-    prompts.print(describeShownAuthToken(shownToken))
+    prompts.print(describeShownSecret({ secretLabel: AUTH_TOKEN_LABEL, secret: shownToken }))
     return
   }
   authTokenHandOver.print({ handOver: handOverAuthToken(params, deps), targetDir }, prompts)
