@@ -712,6 +712,18 @@ describe("noteTemplates.createNote", () => {
       expect((await readdir(vaultPath)).toSorted()).toEqual([".obsidian", "Templates"])
     })
 
+    it("fills in a template no period uses as an ordinary one, without a first day", async () => {
+      stopClock()
+      const vaultPath = await createVaultWithFiles({
+        ...PERIODIC_FILES,
+        ".obsidian/templates.json": '{"dateFormat":"DD.MM.YYYY"}',
+      })
+
+      await createNote({ vaultPath, path: "Note.md", templatePath: "Templates/Plain.md" })
+
+      expect(await readVaultFile({ vaultPath, path: "Note.md" })).toBe("26.12.2026\n")
+    })
+
     it("refuses a first day in a vault without the plugin's settings", async () => {
       const vaultPath = await createVaultWithFiles({ "Templates/Weekly.md": WEEKLY_TEMPLATE })
 
