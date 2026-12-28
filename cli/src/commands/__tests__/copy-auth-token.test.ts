@@ -30,8 +30,9 @@ const copyFrom = async (targetDir: string) => {
     { dir: targetDir },
     { prompts: scripted.prompts, clipboard },
   )
-  const { logs, warnings, errors, prints, outros } = scripted
-  return { exitCode, copiedTexts, output: { logs, warnings, errors, prints, outros } }
+  const { logs, warnings, errors, prints, outros, spinnerMessages } = scripted
+  const output = { logs, warnings, errors, prints, outros, spinnerMessages }
+  return { exitCode, copiedTexts, output }
 }
 
 describe("runCopyAuthToken", () => {
@@ -53,6 +54,7 @@ describe("runCopyAuthToken", () => {
       errors: [],
       prints: [],
       outros: ["Done."],
+      spinnerMessages: [],
     })
   })
 
@@ -83,8 +85,8 @@ describe("runCopyAuthToken", () => {
     )
 
     expect(exitCode).toBe(1)
-    const { logs, warnings, errors, prints, outros } = scripted
-    expect({ logs, warnings, errors, prints, outros }).toEqual({
+    const { logs, warnings, errors, prints, outros, spinnerMessages } = scripted
+    expect({ logs, warnings, errors, prints, outros, spinnerMessages }).toEqual({
       logs: [],
       warnings: [],
       errors: [
@@ -93,6 +95,7 @@ describe("runCopyAuthToken", () => {
       ],
       prints: [],
       outros: [],
+      spinnerMessages: [],
     })
   })
 
@@ -106,9 +109,16 @@ describe("runCopyAuthToken", () => {
 
     expect(exitCode).toBe(1)
     expect(copiedTexts).toEqual([])
-    expect(output.errors).toEqual([
-      `MCP_AUTH_TOKEN is empty or missing — the server requires it. Fix it in ${targetDir}/.env.`,
-    ])
+    expect(output).toEqual({
+      logs: [],
+      warnings: [],
+      errors: [
+        `MCP_AUTH_TOKEN is empty or missing — the server requires it. Fix it in ${targetDir}/.env.`,
+      ],
+      prints: [],
+      outros: [],
+      spinnerMessages: [],
+    })
   })
 
   it("copies nothing from a folder without a .env", async () => {
@@ -118,6 +128,13 @@ describe("runCopyAuthToken", () => {
 
     expect(exitCode).toBe(1)
     expect(copiedTexts).toEqual([])
-    expect(output.errors).toEqual([noEnvFoundMessage(targetDir)])
+    expect(output).toEqual({
+      logs: [],
+      warnings: [],
+      errors: [noEnvFoundMessage(targetDir)],
+      prints: [],
+      outros: [],
+      spinnerMessages: [],
+    })
   })
 })

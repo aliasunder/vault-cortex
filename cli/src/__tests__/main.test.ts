@@ -78,10 +78,11 @@ describe("run", () => {
       },
     )
   })
+
   it.each([
     { label: "a terminal", isTTY: true, outputIsTerminal: true },
     {
-      label: "a pipe or a file, where isTTY is undefined",
+      label: "a pipe or a file (isTTY undefined)",
       isTTY: undefined,
       outputIsTerminal: false,
     },

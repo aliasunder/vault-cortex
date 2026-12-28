@@ -50,21 +50,21 @@ describe("clipboard on each system", () => {
       args: [],
     },
     {
-      label: "clip.exe from the system folder on Windows",
+      label: "the system folder's clip.exe on Windows",
       platform: "win32" as const,
       env: { SystemRoot: "C:\\Windows" },
       command: "C:\\Windows\\System32\\clip.exe",
       args: [],
     },
     {
-      label: "clip.exe in WSL, before the Linux programs",
+      label: "clip.exe in WSL, before Linux programs",
       platform: "linux" as const,
       env: { WSL_DISTRO_NAME: "Ubuntu", WAYLAND_DISPLAY: "wayland-0", DISPLAY: ":0" },
       command: "clip.exe",
       args: [],
     },
     {
-      label: "wl-copy on a Wayland screen, before the X programs",
+      label: "wl-copy on Wayland, before X programs",
       platform: "linux" as const,
       env: { WAYLAND_DISPLAY: "wayland-0", DISPLAY: ":0" },
       command: "wl-copy",
@@ -78,7 +78,7 @@ describe("clipboard on each system", () => {
       args: ["-selection", "clipboard"],
     },
     {
-      label: "xclip over SSH with X forwarding, not the other computer's Wayland screen",
+      label: "xclip, not wl-copy, over SSH",
       platform: "linux" as const,
       env: {
         SSH_CONNECTION: "203.0.113.7 50000 203.0.113.8 22",

@@ -530,6 +530,7 @@ describe("copy-auth-token", () => {
 
     expect(result.exitCode).toBe(1)
     expect(result.transcript).toContain("No clipboard could be used from here")
+    expect(result.transcript).toContain(`MCP_AUTH_TOKEN= in ${configDir}/.env.`)
     expect(result.transcript).not.toContain("test-token")
   })
 })

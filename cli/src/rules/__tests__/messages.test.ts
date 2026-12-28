@@ -375,6 +375,41 @@ const remoteDefaults = {
   hasObsidianToken: true,
 }
 
+/** Every way a connect message gives the token, with the lines it prints. The folder is the one both defaults name. */
+const authTokenCases = [
+  {
+    label: "a shown token alone on its own line",
+    authToken: { kind: "shown" as const, token: "abc123deadbeef" },
+    tokenLines: "  Auth token:\n  abc123deadbeef",
+  },
+  {
+    label: "a saved token's place and copy command",
+    authToken: { kind: "saved" as const, clipboardFound: true },
+    tokenLines:
+      "  Auth token: MCP_AUTH_TOKEN in /home/user/vault-cortex/.env\n" +
+      "  To copy it when an app asks for it, run:\n" +
+      "    npx vault-cortex@latest copy-auth-token --dir '/home/user/vault-cortex'",
+  },
+  {
+    label: "a saved token's place, no copy command",
+    authToken: { kind: "saved" as const, clipboardFound: false },
+    tokenLines: "  Auth token: MCP_AUTH_TOKEN in /home/user/vault-cortex/.env",
+  },
+  {
+    label: "a kept token's place and copy command",
+    authToken: { kind: "kept" as const, clipboardFound: true },
+    tokenLines:
+      "  Auth token: use the existing MCP_AUTH_TOKEN in /home/user/vault-cortex/.env\n" +
+      "  To copy it when an app asks for it, run:\n" +
+      "    npx vault-cortex@latest copy-auth-token --dir '/home/user/vault-cortex'",
+  },
+  {
+    label: "a kept token's place, no copy command",
+    authToken: { kind: "kept" as const, clipboardFound: false },
+    tokenLines: "  Auth token: use the existing MCP_AUTH_TOKEN in /home/user/vault-cortex/.env",
+  },
+]
+
 // ── buildLocalConnectMessage ───────────────────────────────────────────────────
 
 describe("buildLocalConnectMessage", () => {
@@ -574,39 +609,7 @@ ${expectedBottomRule()}`)
     )
   })
 
-  it.each([
-    {
-      label: "the token alone on its own line when it is shown",
-      authToken: { kind: "shown" as const, token: "abc123deadbeef" },
-      tokenLines: "  Auth token:\n  abc123deadbeef",
-    },
-    {
-      label: "where a saved token is, with the copy command",
-      authToken: { kind: "saved" as const, clipboardFound: true },
-      tokenLines:
-        "  Auth token: MCP_AUTH_TOKEN in /home/user/vault-cortex/.env\n" +
-        "  To copy it when an app asks for it, run:\n" +
-        "    npx vault-cortex@latest copy-auth-token --dir '/home/user/vault-cortex'",
-    },
-    {
-      label: "only where a saved token is when no clipboard program is found",
-      authToken: { kind: "saved" as const, clipboardFound: false },
-      tokenLines: "  Auth token: MCP_AUTH_TOKEN in /home/user/vault-cortex/.env",
-    },
-    {
-      label: "the token of a kept .env, with the copy command",
-      authToken: { kind: "kept" as const, clipboardFound: true },
-      tokenLines:
-        "  Auth token: use the existing MCP_AUTH_TOKEN in /home/user/vault-cortex/.env\n" +
-        "  To copy it when an app asks for it, run:\n" +
-        "    npx vault-cortex@latest copy-auth-token --dir '/home/user/vault-cortex'",
-    },
-    {
-      label: "only where the token of a kept .env is when no clipboard program is found",
-      authToken: { kind: "kept" as const, clipboardFound: false },
-      tokenLines: "  Auth token: use the existing MCP_AUTH_TOKEN in /home/user/vault-cortex/.env",
-    },
-  ])("gives $label", ({ authToken, tokenLines }) => {
+  it.each(authTokenCases)("gives $label", ({ authToken, tokenLines }) => {
     const message = buildLocalConnectMessage({ ...localDefaults, authToken })
 
     expect(message).toContain(
@@ -1008,39 +1011,7 @@ ${expectedBottomRule()}`)
     expect(message).toContain("Reachable over https from any MCP client")
   })
 
-  it.each([
-    {
-      label: "the token alone on its own line when it is shown",
-      authToken: { kind: "shown" as const, token: "abc123deadbeef" },
-      tokenLines: "  Auth token:\n  abc123deadbeef",
-    },
-    {
-      label: "where a saved token is, with the copy command",
-      authToken: { kind: "saved" as const, clipboardFound: true },
-      tokenLines:
-        "  Auth token: MCP_AUTH_TOKEN in /home/user/vault-cortex/.env\n" +
-        "  To copy it when an app asks for it, run:\n" +
-        "    npx vault-cortex@latest copy-auth-token --dir '/home/user/vault-cortex'",
-    },
-    {
-      label: "only where a saved token is when no clipboard program is found",
-      authToken: { kind: "saved" as const, clipboardFound: false },
-      tokenLines: "  Auth token: MCP_AUTH_TOKEN in /home/user/vault-cortex/.env",
-    },
-    {
-      label: "the token of a kept .env, with the copy command",
-      authToken: { kind: "kept" as const, clipboardFound: true },
-      tokenLines:
-        "  Auth token: use the existing MCP_AUTH_TOKEN in /home/user/vault-cortex/.env\n" +
-        "  To copy it when an app asks for it, run:\n" +
-        "    npx vault-cortex@latest copy-auth-token --dir '/home/user/vault-cortex'",
-    },
-    {
-      label: "only where the token of a kept .env is when no clipboard program is found",
-      authToken: { kind: "kept" as const, clipboardFound: false },
-      tokenLines: "  Auth token: use the existing MCP_AUTH_TOKEN in /home/user/vault-cortex/.env",
-    },
-  ])("gives $label", ({ authToken, tokenLines }) => {
+  it.each(authTokenCases)("gives $label", ({ authToken, tokenLines }) => {
     const message = buildRemoteConnectMessage({ ...remoteDefaults, authToken })
 
     expect(message).toContain(
