@@ -257,7 +257,7 @@ Task metadata lives in plain markdown — scattered across files, encoded in emo
 
 The task layer handles this so agents don't have to:
 
-- **Find** — search by topic, matched by keyword and by meaning, or filter by status, any of the Tasks plugin's date fields, priority, folder, or Kanban lane. Each result says which note and line holds the task and the heading or lane it sits under, so no follow-up read is needed to locate it
+- **Find** — search by topic, matched by keyword and by meaning, or filter by status, any of the [Tasks plugin](https://publish.obsidian.md/tasks/)'s date fields, priority, folder, or Kanban lane. Each result says which note and line holds the task and the heading or lane it sits under, so no follow-up read is needed to locate it
 - **Create** — add a correctly-formatted task in one step, with description, priority, dates, recurrence, "On completion" action, dependencies, block ID (`^id`) and checklist items, under a heading at a chosen position or nested under a parent task as a sub-task. On a Kanban board, a sub-task takes no block ID
 - **Update** — reprioritize, edit the text, set or clear dates, recurrence, and the "On completion" action, add checklist items, move tasks between headings, and reorder within a lane in a single call
 - **Complete** — marking a task done stamps the completion date when the Tasks plugin's "Set done date" setting is on, and on a Kanban board moves the card to the done lane; marking it not done removes the date. Completion also runs the plugin's own behaviors:
@@ -407,7 +407,7 @@ Settings are environment variables, set in `.env`, or in the service's **Variabl
 
 ### Daily notes
 
-The server finds your daily notes the way Obsidian does, by the folder and filename date format set in Obsidian's Daily notes options, and treats them as their own kind of note:
+The server finds your daily notes the way Obsidian does, by the folder and filename date format set in Obsidian's [Daily notes](https://obsidian.md/help/plugins/daily-notes) options, and treats them as their own kind of note:
 
 - **Read any day** — `vault_get_daily_note` returns today's note or any date's, past or future, with its path, so an agent can append to a section of it. When that day's note doesn't exist yet, the path is where to create it.
 - **Review a day** — the `daily-review` prompt pulls any day's note together with its tasks, edits and links into one pass over what happened and what's open ([Prompts](#prompts) lists what it gathers).
@@ -521,7 +521,7 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md) for the full development setup.
 
 ## Companion: obsidian-vault skill
 
-The MCP server works on its own with any client. For agents that support [skills](https://github.com/vercel-labs/skills) (Claude Code, Cursor, Windsurf, Cline, and [70+ others](https://github.com/vercel-labs/skills#supported-agents)), the **obsidian-vault** skill adds deeper knowledge of Obsidian-flavored markdown — frontmatter conventions, callout syntax, and plugin-specific formats like Dataview, Tasks, and Kanban.
+The MCP server works on its own with any client. For agents that support [skills](https://github.com/vercel-labs/skills) (Claude Code, Cursor, Windsurf, Cline, and [70+ others](https://github.com/vercel-labs/skills#supported-agents)), the **obsidian-vault** skill adds deeper knowledge of Obsidian-flavored markdown — frontmatter conventions, callout syntax, and plugin-specific formats like [Dataview](https://blacksmithgu.github.io/obsidian-dataview/), [Tasks](https://publish.obsidian.md/tasks/), and [Kanban](https://community.obsidian.md/plugins/obsidian-kanban).
 
 ```bash
 npx skills add aliasunder/agent-skills --skill obsidian-vault

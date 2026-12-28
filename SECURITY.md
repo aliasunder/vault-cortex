@@ -187,8 +187,10 @@ These effects are by design:
 - `vault_write_file` lets any signed-in client create or replace a visible
   non-markdown file, as `vault_write_note` does a note. That includes an
   image or PDF whose bytes the client chooses, and a script a plugin runs
-  (Templater's user scripts, Dataview's `dv.view()`), just as a note's
-  `dataviewjs` block runs. A write checks only that an image's or PDF's
+  ([Templater](https://community.obsidian.md/plugins/templater-obsidian)'s
+  user scripts,
+  [Dataview](https://blacksmithgu.github.io/obsidian-dataview/)'s
+  `dv.view()`), just as a note's `dataviewjs` block runs. A write checks only that an image's or PDF's
   bytes match the extension's format. `vault_move_file` can rename a file to
   any non-markdown extension with no format check; while
   [upload links](#upload-links) are on, a large image or PDF keeps an image

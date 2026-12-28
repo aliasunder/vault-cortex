@@ -4,7 +4,7 @@ Where vault-cortex is heading over roughly the next year — and what it
 deliberately won't do. Priorities shift with real-world usage, and this
 document is updated when they do.
 
-_Last updated: 2026-12-23._
+_Last updated: 2026-12-27._
 
 ## Direction
 
@@ -14,9 +14,8 @@ top of an Obsidian vault they own. A vault holds years of accumulated
 knowledge — knowledge that should be reachable from
 wherever the person works, in a shape AI tools can navigate, and
 findable by meaning as well as by exact keywords. The planned work
-clusters around those goals: making setup accessible, deepening the task
-layer, matching what Obsidian itself can do, and hardening the project
-for long-term use.
+clusters around those goals: making setup accessible, matching what
+Obsidian itself can do, and hardening the project for long-term use.
 
 ## Delivered
 
@@ -26,7 +25,8 @@ The foundations the planned work builds on:
   semantic + cross-encoder reranking) and a memory layer of dated entries
   in an About Me/ folder, recalled entry by entry
 - A vault-wide task layer — structured queries and one-call updates in
-  both Tasks-plugin formats (emoji and Dataview)
+  both [Tasks plugin](https://publish.obsidian.md/tasks/) formats (emoji and
+  [Dataview](https://blacksmithgu.github.io/obsidian-dataview/))
 - OAuth 2.1 alongside static token auth
 - One self-contained image for every deployment path — the MCP server
   and Obsidian Sync in a single container, runnable by any OCI runtime
@@ -53,18 +53,14 @@ per-client instructions for Claude Code, Cursor, Perplexity, Copilot, and
 others. Expect the two projects to pair more tightly: a scaffolded vault
 that vault-cortex can use as it is, on day one.
 
-### Deeper task management
-
-Finding a task by its subject without listing the whole board: a text
-query on task listings, and the same for tags by meaning.
-
 ### Obsidian parity after 1.0
 
 Features Obsidian users reach for that the server does not offer yet,
 planned for the 1.x releases:
 
 - Folder create, rename and move, with links rewritten
-- Periodic notes (weekly, monthly, quarterly, yearly) beside daily notes
+- [Periodic Notes](https://community.obsidian.md/plugins/periodic-notes)
+  (weekly, monthly, quarterly, yearly) beside daily notes
 - Creating today's daily note from the vault's template
 - Vault-wide tag rename
 - Templates on note creation, with the core plugin's date, time and
