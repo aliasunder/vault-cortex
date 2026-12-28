@@ -550,6 +550,9 @@ and the agent can't read, search or change anything outside it. With
   [`DAILY_NOTES_FOLDER`](#daily-notes) to their path inside the folder (`Daily`,
   not `Work/Daily`), and `DAILY_NOTES_FORMAT` if their names don't follow
   `YYYY-MM-DD`.
+- **Templates:** a template has to be in the folder too. Ask for your daily
+  template by name, because the server can't see which one is set in Obsidian.
+  Dates are written as `YYYY-MM-DD` unless the template sets a format.
 - **Deletes:** whatever Obsidian is set to, a deleted note or file goes to
   `.trash` inside the folder and is removed after 30 days. To keep it, set
   [`TRASH_RETENTION_DAYS=none`](#deleting-notes-and-files).
