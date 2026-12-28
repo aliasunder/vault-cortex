@@ -91,9 +91,9 @@ const STYLE = `
   .note,.hint{font-size:.85rem;color:#a1a1aa;line-height:1.4;margin-top:.25rem}
   code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8rem;color:#e4e4e7}
   .token-input{display:flex;gap:.5rem;margin-top:.25rem}
-  .token-input input,.typed-number input{flex:1;min-width:0;min-height:44px;padding:.6rem .75rem;background:#0f1117;border:1px solid #2e2e38;border-radius:6px;color:#fafafa;font-size:1rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-  .token-input input:focus,.typed-number input:focus{outline:none;border-color:#6366f1}
-  .typed-number input{width:100%;margin-top:.25rem}
+  .token-input input,.number-field input{flex:1;min-width:0;min-height:44px;padding:.6rem .75rem;background:#0f1117;border:1px solid #2e2e38;border-radius:6px;color:#fafafa;font-size:1rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .token-input input:focus,.number-field input:focus{outline:none;border-color:#6366f1}
+  .number-field input{width:100%;margin-top:.25rem}
   .reveal{flex:0 0 auto;padding:0 .75rem;background:#27272a;border:1px solid #2e2e38;border-radius:6px;color:#a1a1aa;font-size:.8rem;cursor:pointer}
   .reveal:hover{background:#2e2e38;color:#e4e4e7}
   .actions{display:flex;flex-direction:row-reverse;gap:.75rem;margin-top:1.5rem}
@@ -120,27 +120,34 @@ const DECISION_BUTTONS = `<button type="submit" name="action" value="approve" cl
 /** The number a request's approval page asks for, from 1000 to 9999. It comes from the
  *  request's ID, so the page shown again after a wrong token has the same number. */
 const requestIdToShownNumber = (requestId: string): string => {
-  const hashStart = hash("sha256", requestId).slice(0, 8)
-  return String(1000 + (Number.parseInt(hashStart, 16) % 9000))
+  const hashNumber = hash("sha256", requestId, "buffer").readUInt32BE()
+  return String(1000 + (hashNumber % 9000))
 }
 
 /** The field that stands in for the wait of DECISION_READY_SCRIPT until that script has run.
- *  - The browser compares the number before it sends Approve. The field has no name, so
- *    the server never gets it.
- *  - The script takes the field away. It stays where the browser does not run the script. */
+ *  - The browser sends Approve only when the typed number matches `pattern`, which allows
+ *    spaces around it. The browser's message about a wrong number shows `title`.
+ *  - The field has no name, so the browser leaves the number out of the form.
+ *  - The script takes the field away. Where the browser does not run the script, the field
+ *    stays. */
 const renderNumberField = (shownNumber: string): string => {
   const caption = `Type ${shownNumber} to approve`
-  return `<div class="field typed-number">
+  return `<div class="field number-field">
       <div class="label">${caption}</div>
-      <input type="text" aria-label="${caption}" title="${caption}" pattern="${shownNumber}" required inputmode="numeric" autocomplete="off">
-      <div class="hint">This page's script has not run in your browser, so Approve needs this number too.</div>
+      <input type="text" aria-label="${caption}" title="${caption}" pattern="\\s*${shownNumber}\\s*" required inputmode="numeric" autocomplete="off">
+      <div class="hint">Your browser has not run this page's script. That's fine: type the number above, then press Approve.</div>
     </div>`
 }
 
 // A sub-second pause gives the person a moment to see the page.
 const APPEARANCE_WAIT_MS = 600
 
-/** Readiness belongs to the approval page; the shared feedback script serves other forms. */
+/** Browser code for the short wait before Approve and Deny.
+ *  - The page refuses both until it has been in view for APPEARANCE_WAIT_MS, counted again
+ *    after every press that comes too early.
+ *  - Once the wait has started, the code takes the number field away.
+ *  - Only this page waits, so the code is not in renderPressedButtonScript, which other
+ *    forms use too. */
 const DECISION_READY_SCRIPT = `
 (() => {
   const form = document.querySelector('form');
@@ -157,7 +164,7 @@ const DECISION_READY_SCRIPT = `
     const available = readiness === 'ready';
     form.classList.toggle('waiting', !available);
     for (const button of buttons) button.setAttribute('aria-disabled', String(!available));
-    if (readiness !== 'waiting') message.textContent = '';
+    if (readiness === 'inactive') message.textContent = '';
   };
   const deactivate = () => {
     clearTimeout(timer);
@@ -184,11 +191,12 @@ const DECISION_READY_SCRIPT = `
   window.addEventListener('focus', restartWait);
   window.addEventListener('pageshow', restartWait);
   document.addEventListener('visibilitychange', restartWait);
-  // A press during the wait starts it again. The browser raises the click before it checks
-  // the required fields, so a press counts here while the token field is still empty.
+  // A press before the buttons are ready starts the wait again, so a button works only after
+  // a full pause. The browser raises the click before it checks the required fields, so a
+  // press with an empty token field starts the wait again too.
   for (const button of buttons) {
     button.addEventListener('click', () => {
-      if (readiness === 'waiting') restartWait();
+      if (readiness !== 'ready') restartWait();
     });
   }
   form.addEventListener('submit', (event) => {
@@ -202,20 +210,21 @@ const DECISION_READY_SCRIPT = `
       event.preventDefault();
       return;
     }
-    if (readiness === 'ready') return;
+    if (readiness === 'ready') {
+      message.textContent = '';
+      return;
+    }
     event.preventDefault();
-
-    if (readiness === 'inactive') restartWait();
-    message.textContent = 'Check the app, wait a moment, then choose again.';
+    message.textContent = "Check the app's name above, wait a moment, then press again.";
   });
   restartWait();
   // Last, so the number field stays when anything above fails.
-  form.querySelector('.typed-number').remove();
+  form.querySelector('.number-field').remove();
 })();
 `
 
-/** The page where a person approves or denies an app. The token field's caption is not
- *  a `<label for>`, because that needs an `id`, and the field must not have one (see
+/** The page where a person approves or denies an app. A field's caption is not a
+ *  `<label for>`, because that needs an `id`, and no field on this page may have one (see
  *  renderTokenInput). The page leaves FORGET_FORM_SCRIPT out, because a reload would
  *  then open /authorize without its parameters, or /oauth/decide, which answers only a
  *  POST. */

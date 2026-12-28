@@ -300,16 +300,16 @@ describe("consent page token field", () => {
     expect({
       heights: readDeclarations(html, /^(min-|max-)?height:/),
       fieldTextSizes: readDeclarations(html, /^font-size:/).filter((textSize) => {
-        return textSize.startsWith(".token-input input")
+        return textSize.includes(" input")
       }),
     }).toEqual({
       heights: [
         "body min-height:100vh",
-        ".token-input input,.typed-number input min-height:44px",
+        ".token-input input,.number-field input min-height:44px",
         "button min-height:44px",
         ".decision-status min-height:2.8em",
       ],
-      fieldTextSizes: [".token-input input,.typed-number input font-size:1rem"],
+      fieldTextSizes: [".token-input input,.number-field input font-size:1rem"],
     })
   })
 
@@ -348,10 +348,10 @@ describe("consent page token field", () => {
   })
 })
 
-/** Matches the number field with its caption and the line below, capturing the caption, the
- *  field's attributes and the line. */
+/** Matches the number field in its place between the token field and the buttons, capturing
+ *  its caption, its attributes and the line below. */
 const NUMBER_FIELD_PATTERN =
-  /<div class="field typed-number">\s*<div class="label">([^<]*)<\/div>\s*<input ([^>]*)>\s*<div class="hint">([^<]*)<\/div>/
+  /<\/div>\s*<\/div>\s*<div class="field number-field">\s*<div class="label">([^<]*)<\/div>\s*<input ([^>]*)>\s*<div class="hint">([^<]*)<\/div>\s*<\/div>\s*<div class="actions">/
 
 describe("consent page number field", () => {
   it("asks for the number it shows, and says why", () => {
@@ -361,8 +361,8 @@ describe("consent page number field", () => {
     expect({ caption, attributes, hint }).toEqual({
       caption: "Type 8255 to approve",
       attributes:
-        'type="text" aria-label="Type 8255 to approve" title="Type 8255 to approve" pattern="8255" required inputmode="numeric" autocomplete="off"',
-      hint: "This page's script has not run in your browser, so Approve needs this number too.",
+        'type="text" aria-label="Type 8255 to approve" title="Type 8255 to approve" pattern="\\s*8255\\s*" required inputmode="numeric" autocomplete="off"',
+      hint: "Your browser has not run this page's script. That's fine: type the number above, then press Approve.",
     })
   })
 
@@ -517,12 +517,20 @@ const loadPageScript = ({
     feedbackReset: FEEDBACK_RESET_PATTERN.exec(html)?.[1],
   })
   const { form, formClasses, pageWindow } = harness
-  // The form's classes each time the script takes the number field away.
-  const numberFieldRemovals: string[][] = []
-  const numberField = { remove: () => numberFieldRemovals.push([...formClasses]) }
+  const addFormListener = vi.spyOn(form, "addEventListener")
+  // What the script had set up each time it took the number field away.
+  const numberFieldRemovals: Array<{ formClasses: string[]; listensForSubmit: boolean }> = []
+  const numberField = {
+    remove: () => {
+      numberFieldRemovals.push({
+        formClasses: [...formClasses],
+        listensForSubmit: addFormListener.mock.calls.some(([eventType]) => eventType === "submit"),
+      })
+    },
+  }
   const formParts = new Map<string, object>([['[role="status"]', message]])
 
-  if (NUMBER_FIELD_PATTERN.test(html)) formParts.set(".typed-number", numberField)
+  if (NUMBER_FIELD_PATTERN.test(html)) formParts.set(".number-field", numberField)
   Object.assign(form, {
     querySelectorAll: (selector: string) => (selector === ".actions button" ? [approve, deny] : []),
     querySelector: (selector: string) => formParts.get(selector) ?? null,
@@ -577,23 +585,23 @@ const loadReadyPageScript = () => {
   return page
 }
 
-/** Whether the first press after `startWait` is sent when it comes `delayMs` later. Every
+/** Whether the first press after `loadWaitingPage` is sent when it comes `delayMs` later. Every
  *  call needs a page of its own, because a press during the wait starts the wait again. */
 const isFirstPressSent = ({
-  startWait,
+  loadWaitingPage,
   delayMs,
   button = "approve",
 }: {
-  startWait: () => ReturnType<typeof loadPageScript>
+  loadWaitingPage: () => ReturnType<typeof loadPageScript>
   delayMs: number
   button?: "approve" | "deny"
 }): boolean => {
-  const page = startWait()
+  const page = loadWaitingPage()
   vi.advanceTimersByTime(delayMs)
   return page.press(page[button])
 }
 
-const EARLY_PRESS_MESSAGE = "Check the app, wait a moment, then choose again."
+const EARLY_PRESS_MESSAGE = "Check the app's name above, wait a moment, then press again."
 
 describe("consent page interactions", () => {
   beforeEach(() => {
@@ -603,11 +611,20 @@ describe("consent page interactions", () => {
     vi.useRealTimers()
   })
 
-  it("takes the number field away once the wait has started", () => {
-    const page = loadPageScript()
+  it.each([
+    { label: "in view", initial: { focused: true, visibility: "visible" } },
+    { label: "unfocused", initial: { focused: false, visibility: "visible" } },
+    { label: "hidden", initial: { focused: true, visibility: "hidden" } },
+  ] as const)(
+    "takes the number field away from a page that opens $label, once it refuses early presses",
+    ({ initial }) => {
+      const page = loadPageScript(initial)
 
-    expect(page.numberFieldRemovals).toEqual([["waiting"]])
-  })
+      expect(page.numberFieldRemovals).toEqual([
+        { formClasses: ["waiting"], listensForSubmit: true },
+      ])
+    },
+  )
 
   it.each([
     { button: "approve", approveText: "Approving…", denyText: "Deny" },
@@ -699,7 +716,7 @@ describe("consent page interactions", () => {
   )
 
   it.each([{ button: "approve" }, { button: "deny" }] as const)(
-    "refuses $button a millisecond earlier and says what to do",
+    "refuses $button after 599 milliseconds and says what to do",
     ({ button }) => {
       const page = loadPageScript()
       vi.advanceTimersByTime(599)
@@ -719,30 +736,65 @@ describe("consent page interactions", () => {
     },
   )
 
-  it("starts the wait again at every press that comes too early", () => {
+  it("keeps the message until the next press", () => {
+    const page = loadPageScript()
+    page.press(page.approve)
+    vi.advanceTimersByTime(600)
+    const afterTheWait = page.readReadiness()
+
+    page.press(page.approve)
+    const afterTheNextPress = page.readReadiness()
+
+    expect(afterTheWait).toEqual({
+      waiting: false,
+      approveUnavailable: "false",
+      denyUnavailable: "false",
+      message: EARLY_PRESS_MESSAGE,
+    })
+    expect(afterTheNextPress).toEqual({ ...afterTheWait, message: "" })
+  })
+
+  it("takes the message away when the page is left", () => {
+    const page = loadPageScript()
+    page.press(page.approve)
+    page.activity.focused = false
+    page.pageWindow.dispatchEvent(new Event("blur"))
+
+    expect(page.readReadiness().message).toBe("")
+  })
+
+  it("starts the wait again, and says what to do, at every press that comes too early", () => {
     const page = loadPageScript()
 
-    const arePressesSent = [0, 150, 250, 599, 599, 600].map((delayMs) => {
+    const presses = [0, 150, 250, 599, 599, 600].map((delayMs) => {
       vi.advanceTimersByTime(delayMs)
-      return page.press(page.approve)
+      const isSent = page.press(page.approve)
+      return { isSent, message: page.readReadiness().message }
     })
 
-    expect(arePressesSent).toEqual([false, false, false, false, false, true])
+    expect(presses).toEqual([
+      { isSent: false, message: EARLY_PRESS_MESSAGE },
+      { isSent: false, message: EARLY_PRESS_MESSAGE },
+      { isSent: false, message: EARLY_PRESS_MESSAGE },
+      { isSent: false, message: EARLY_PRESS_MESSAGE },
+      { isSent: false, message: EARLY_PRESS_MESSAGE },
+      { isSent: true, message: "" },
+    ])
   })
 
   // The browser submits no form while a required field is empty.
   it.each([{ button: "approve" }, { button: "deny" }] as const)(
     "starts the wait again when a press on $button submits no form",
     ({ button }) => {
-      const startWait = () => {
+      const loadWaitingPage = () => {
         const page = loadPageScript()
         vi.advanceTimersByTime(400)
         page[button].dispatchEvent(new Event("click"))
         return page
       }
 
-      expect(isFirstPressSent({ startWait, delayMs: 599 })).toBe(false)
-      expect(isFirstPressSent({ startWait, delayMs: 600 })).toBe(true)
+      expect(isFirstPressSent({ loadWaitingPage, delayMs: 599 })).toBe(false)
+      expect(isFirstPressSent({ loadWaitingPage, delayMs: 600 })).toBe(true)
     },
   )
 
@@ -760,7 +812,7 @@ describe("consent page interactions", () => {
       event: "visibilitychange",
     },
   ] as const)("does not count time while initially $label", ({ initial, target, event }) => {
-    const startWait = () => {
+    const loadWaitingPage = () => {
       const page = loadPageScript(initial)
       vi.advanceTimersByTime(5_000)
 
@@ -777,8 +829,8 @@ describe("consent page interactions", () => {
       return page
     }
 
-    expect(isFirstPressSent({ startWait, delayMs: 599 })).toBe(false)
-    expect(isFirstPressSent({ startWait, delayMs: 600 })).toBe(true)
+    expect(isFirstPressSent({ loadWaitingPage, delayMs: 599 })).toBe(false)
+    expect(isFirstPressSent({ loadWaitingPage, delayMs: 600 })).toBe(true)
   })
 
   it.each([
@@ -804,7 +856,7 @@ describe("consent page interactions", () => {
       returnEvent: "pageshow",
     },
   ] as const)("starts a new wait when $label", ({ inactive, target, leaveEvent, returnEvent }) => {
-    const startWait = () => {
+    const loadWaitingPage = () => {
       const page = loadReadyPageScript()
       Object.assign(page.activity, inactive)
       page[target].dispatchEvent(new Event(leaveEvent))
@@ -822,8 +874,8 @@ describe("consent page interactions", () => {
       return page
     }
 
-    expect(isFirstPressSent({ startWait, delayMs: 599, button: "deny" })).toBe(false)
-    expect(isFirstPressSent({ startWait, delayMs: 600, button: "deny" })).toBe(true)
+    expect(isFirstPressSent({ loadWaitingPage, delayMs: 599, button: "deny" })).toBe(false)
+    expect(isFirstPressSent({ loadWaitingPage, delayMs: 600, button: "deny" })).toBe(true)
   })
 
   it.each([
@@ -851,7 +903,7 @@ describe("consent page interactions", () => {
   ] as const)(
     "replaces a pending wait when $label",
     ({ inactive, target, leaveEvent, returnEvent }) => {
-      const startWait = () => {
+      const loadWaitingPage = () => {
         const page = loadPageScript()
         vi.advanceTimersByTime(400)
         Object.assign(page.activity, inactive)
@@ -864,9 +916,9 @@ describe("consent page interactions", () => {
       }
 
       // The first wait would end 100 milliseconds after the return.
-      expect(isFirstPressSent({ startWait, delayMs: 100 })).toBe(false)
-      expect(isFirstPressSent({ startWait, delayMs: 599 })).toBe(false)
-      expect(isFirstPressSent({ startWait, delayMs: 600 })).toBe(true)
+      expect(isFirstPressSent({ loadWaitingPage, delayMs: 100 })).toBe(false)
+      expect(isFirstPressSent({ loadWaitingPage, delayMs: 599 })).toBe(false)
+      expect(isFirstPressSent({ loadWaitingPage, delayMs: 600 })).toBe(true)
     },
   )
 
@@ -881,18 +933,19 @@ describe("consent page interactions", () => {
   })
 
   it("recovers when the expiry recheck sees an inactive page", () => {
-    const startWait = () => {
+    const loadWaitingPage = () => {
       const page = loadPageScript()
       page.activity.focused = false
       vi.advanceTimersByTime(600)
       page.activity.focused = true
 
       expect(page.press(page.approve)).toBe(false)
+      expect(page.readReadiness().message).toBe(EARLY_PRESS_MESSAGE)
       return page
     }
 
-    expect(isFirstPressSent({ startWait, delayMs: 599 })).toBe(false)
-    expect(isFirstPressSent({ startWait, delayMs: 600 })).toBe(true)
+    expect(isFirstPressSent({ loadWaitingPage, delayMs: 599 })).toBe(false)
+    expect(isFirstPressSent({ loadWaitingPage, delayMs: 600 })).toBe(true)
   })
 
   it("loses readiness when a submit recheck sees an inactive page", () => {
@@ -943,7 +996,7 @@ describe("consent page interactions", () => {
   })
 
   it("restores feedback on departure and waits again on return", () => {
-    const startWait = () => {
+    const loadWaitingPage = () => {
       const page = loadReadyPageScript()
 
       expect(page.press(page.approve)).toBe(true)
@@ -958,8 +1011,8 @@ describe("consent page interactions", () => {
       return page
     }
 
-    expect(isFirstPressSent({ startWait, delayMs: 599, button: "deny" })).toBe(false)
-    expect(isFirstPressSent({ startWait, delayMs: 600, button: "deny" })).toBe(true)
+    expect(isFirstPressSent({ loadWaitingPage, delayMs: 599, button: "deny" })).toBe(false)
+    expect(isFirstPressSent({ loadWaitingPage, delayMs: 600, button: "deny" })).toBe(true)
   })
 })
 

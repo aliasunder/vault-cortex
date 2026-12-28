@@ -433,11 +433,8 @@ describe("/authorize redirect addresses", () => {
 })
 
 describe("/authorize consent page", () => {
-  /** Matches the ID of the page's request, without the attribute around it. */
-  const REQUEST_ID_PATTERN = /(?<=name="request_id" value=")[^"]+/
-
   /** Matches the number the page shows for its request, in its texts and in the field. */
-  const SHOWN_NUMBER_PATTERN = /(?<=Type |pattern=")\d{4}/g
+  const SHOWN_NUMBER_PATTERN = /(?<=Type |pattern="\\s\*)\d{4}/g
 
   const GRANT_ROW = '<div class="value">Everything this server\'s tools can do in your vault</div>'
 
@@ -506,14 +503,14 @@ describe("/authorize consent page", () => {
       const response = await server.send({ path: "/authorize", query: authorizeParams(client) })
       return (await response.text())
         .replaceAll(client.client_id, "CLIENT_ID")
-        .replace(REQUEST_ID_PATTERN, "REQUEST_ID")
+        .replace(/name="request_id" value="[^"]+"/, 'name="request_id" value=""')
         .replaceAll(SHOWN_NUMBER_PATTERN, "NUMBER")
     }
 
     const pageWithoutMembers = await renderPage([])
     const pageWithMember = await renderPage([{ name: "alice", secret: "alice".repeat(8) }])
 
-    expect(pageWithoutMembers).toContain('name="request_id" value="REQUEST_ID"')
+    expect(pageWithoutMembers).toContain('name="request_id" value=""')
     expect(pageWithMember).toBe(pageWithoutMembers)
   })
 })
