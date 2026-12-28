@@ -225,6 +225,8 @@ Hybrid search fuses the keyword and vector rankings via Reciprocal Rank Fusion, 
 - **Vectors** (sqlite-vec) bridge the vocabulary gap by matching on meaning
 - **Reranker** (cross-encoder) reads the query and each top fused result together and reorders them, so a note that matches the intent rather than the words rises
 
+Tasks and tags can be found by keyword and by meaning too ([Tasks](#tasks), [Properties](#properties)).
+
 All models run locally (~59MB total, no external API). Set `EMBEDDING_ENABLED=false` for keyword-only search, or `RERANK_MODE=none` to skip reranking for lower latency.
 
 The default embedding model and reranker are trained on English. For a vault in another language, choose another embedding model with `EMBEDDING_MODEL`, then either another reranker with `RERANKER_MODEL` or no reranking with `RERANK_MODE=none`; the [local](./deploy/local/README.md#search-in-another-language) and [remote](./deploy/remote/README.md#search-in-another-language) guides have the steps.
@@ -336,8 +338,8 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 |                 | `vault_list_property_values` | Distinct values for a property key                                                                                             |
 |                 | `vault_search_by_property`   | Find notes by property key-value                                                                                               |
 |                 | `vault_update_properties`    | Add, update, or replace properties without touching the body                                                                   |
-| **Links**       | `vault_get_backlinks`        | Notes linking to a given path                                                                                                  |
-|                 | `vault_get_outgoing_links`   | Links from a given note                                                                                                        |
+| **Links**       | `vault_get_backlinks`        | Notes and canvases that link to a given note or file                                                                           |
+|                 | `vault_get_outgoing_links`   | Links from a given note or canvas                                                                                              |
 |                 | `vault_find_orphans`         | Notes with no incoming links                                                                                                   |
 | **Files**       | `vault_read_file`            | Read a non-markdown file — images delivered as images, canvases as readable outlines                                           |
 |                 | `vault_write_file`           | Create or replace a canvas, Base or other text file (JSON and YAML checked first), or a small image or PDF                     |
@@ -371,13 +373,13 @@ Prompts work for any vault out of the box. `max_chars` caps the daily-note or me
 
 Vault Cortex indexes every [property](https://help.obsidian.md/Editing+and+formatting/Properties) in your notes, but five get **promoted** treatment — they filter faster than the rest and appear as top-level fields in every search and discovery result:
 
-| Property  | What you can do                                                                                              |
-| --------- | ------------------------------------------------------------------------------------------------------------ |
-| `title`   | Display name in search results; falls back to the filename when missing                                      |
-| `tags`    | Search and filter by tag, in the property or written as `#tag` in a note (`project` matches `project/a`)     |
-| `type`    | Filter by note type — `meeting`, `person`, `session-log`, or any value your vault uses                       |
-| `created` | Sort by creation date and see when each note was created alongside every search result                       |
-| `related` | Filter for notes that cross-reference a specific link — surfaces connections invisible without a graph query |
+| Property  | What you can do                                                                                                                                                       |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `title`   | Display name in search results; falls back to the filename when missing                                                                                               |
+| `tags`    | Search and filter by tag, in the property or written as `#tag` in a note (`project` matches `project/a`), or find a tag by meaning ("job hunting" finds `job-search`) |
+| `type`    | Filter by note type — `meeting`, `person`, `session-log`, or any value your vault uses                                                                                |
+| `created` | Sort by creation date and see when each note was created alongside every search result                                                                                |
+| `related` | Filter for notes that cross-reference a specific link — surfaces connections invisible without a graph query                                                          |
 
 **All other properties** are fully queryable too, on their own or combined with a text search, and the property tools list which keys and values your vault uses. The five promoted names are conventions, not requirements, so Vault Cortex works with any property schema.
 
