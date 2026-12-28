@@ -707,6 +707,28 @@ describe("getDailyNotePath", () => {
       ),
     )
   })
+
+  it("rejects a format with week tokens in its folder part (gggg, ww)", async () => {
+    const vaultDir = await createVault()
+    await writeDailyNotesConfig(vaultDir, { folder: "Journal", format: "gggg/[W]ww/YYYY-MM-DD" })
+
+    await expect(
+      getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger),
+    ).rejects.toThrow(
+      new Error(
+        "daily note format contains unsupported token(s): ww, gggg — the server cannot reproduce the filenames Obsidian creates with these tokens; change the format in Obsidian or set DAILY_NOTES_FORMAT to a supported format",
+      ),
+    )
+  })
+
+  it("builds the path of a format with an ISO week folder (WW)", async () => {
+    const vaultDir = await createVault()
+    await writeDailyNotesConfig(vaultDir, { folder: "Journal", format: "YYYY/[W]WW/YYYY-MM-DD" })
+
+    expect(await getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger)).toBe(
+      "Journal/2026/W20/2026-05-13.md",
+    )
+  })
 })
 
 // ── getDailyNote ─────────────────────────────────────────────────

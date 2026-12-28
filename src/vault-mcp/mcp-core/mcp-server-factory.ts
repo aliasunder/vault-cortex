@@ -3,6 +3,10 @@
  *  session gets its own. */
 
 import { McpServer } from "@modelcontextprotocol/server"
+// The `imports` entry in package.json defines `#package.json`. A relative path
+// would stop the server from starting in the Docker image: from the compiled
+// file it leads to dist/package.json, which the image does not hold.
+import packageJson from "#package.json" with { type: "json" }
 import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
 import type { UploadLinks } from "../uploads/upload-links.js"
 import type { BodyTagParser } from "../search/body-tag-parser.js"
@@ -75,7 +79,7 @@ export const createMcpServerFactory = ({
       {
         name: "vault-cortex",
         title: "Vault Cortex",
-        version: "1.0.0",
+        version: packageJson.version,
         description,
         icons: SERVER_ICONS,
         websiteUrl: SERVER_WEBSITE_URL,

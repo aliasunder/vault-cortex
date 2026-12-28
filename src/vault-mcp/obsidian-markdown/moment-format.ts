@@ -49,10 +49,10 @@ const convertMomentTokens = (formatSpan: string): string => {
 /** Converts a Moment.js format string to Luxon format tokens. [literal]
  *  escapes become Luxon 'literal' quotes (single quotes doubled), and token
  *  replacement runs only OUTSIDE literals so literal text containing token
- *  letters ("[Week A]") is preserved verbatim. Moment tokens with no Luxon
- *  equivalent are not refused here. The converted format then renders different
- *  text than Obsidian does, so a caller that builds or matches note names with
- *  it must check findUnsupportedTokens first. */
+ *  letters ("[Week A]") is preserved verbatim. Unsupported Moment tokens are
+ *  not refused here. The converted format then renders different text than
+ *  Obsidian does, so a caller that builds or matches note names with it must
+ *  check findUnsupportedTokens first. */
 export const momentToLuxonFormat = (momentFormat: string): string => {
   return momentFormat
     .split(MOMENT_ESCAPE_RE)
@@ -68,9 +68,9 @@ export const momentToLuxonFormat = (momentFormat: string): string => {
     .join("")
 }
 
-/** Moment tokens with no Luxon equivalent. Each entry is a standalone
- *  regex pattern with boundary guards so it doesn't false-positive inside
- *  a supported token (e.g. dd inside ddd, D inside DD, L inside LL).
+/** Moment tokens the server doesn't render as Obsidian does. Each entry is a
+ *  standalone regex pattern with boundary guards so it doesn't false-positive
+ *  inside a supported token (e.g. dd inside ddd, D inside DD, L inside LL).
  *  Most boundary guards look only for the token's own letter family; the
  *  guards on e, Q and w refuse any adjacent letter. */
 const UNSUPPORTED_PATTERNS: ReadonlyArray<{ pattern: RegExp; token: string }> = [
@@ -93,6 +93,14 @@ const UNSUPPORTED_PATTERNS: ReadonlyArray<{ pattern: RegExp; token: string }> = 
   { pattern: /(?<!Z)Z(?!Z)/, token: "Z" },
   { pattern: /(?<![A-Za-z])Q(?![A-Za-z])/, token: "Q" },
   { pattern: /(?<![A-Za-z])w(?![A-Za-z])/, token: "w" },
+  // Luxon has its own local week tokens, but in many years their week numbers
+  // differ from Moment's even in English, so ww, gg and gggg must not be
+  // mapped to them.
+  { pattern: /ww/, token: "ww" },
+  { pattern: /(?<!g)gg(?!gg)/, token: "gg" },
+  { pattern: /gggg/, token: "gggg" },
+  { pattern: /(?<!G)GG(?!GG)/, token: "GG" },
+  { pattern: /GGGG/, token: "GGGG" },
 ]
 
 /** The format's text outside [literal] escapes, each span joined by \0 so a

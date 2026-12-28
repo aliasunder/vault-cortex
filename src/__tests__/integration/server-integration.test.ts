@@ -48,6 +48,7 @@ import { ISO_TIMESTAMP_PATTERN } from "../helpers/iso-timestamp-pattern.js"
 import { deviceAdvisory, linkAdvisory } from "../helpers/new-name-messages.js"
 import { buildMinimalPdf } from "../../vault-mcp/obsidian-markdown/__tests__/pdf-fixture.js"
 import { SLOW_NOTE, SLOW_SEARCH } from "../../vault-mcp/search/__tests__/helpers/slow-search.js"
+import packageJson from "../../../package.json" with { type: "json" }
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -208,7 +209,7 @@ const SERVER_INFO_META = {
     "io.modelcontextprotocol/serverInfo": {
       name: "vault-cortex",
       title: "Vault Cortex",
-      version: "1.0.0",
+      version: packageJson.version,
       description:
         "Read, write, and search an Obsidian vault. Provides full-text search, tag queries, and a structured memory layer (About Me/) for personalization across conversations.",
       icons: [

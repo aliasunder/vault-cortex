@@ -107,7 +107,7 @@ const prefixedLine = (text: fc.Arbitrary<string>): fc.Arbitrary<string> => {
 }
 
 /** One line of a note, without its line break. */
-const markdownLine = fc.oneof(
+export const markdownLine = fc.oneof(
   { weight: 3, arbitrary: prefixedLine(fc.constantFrom(...BLOCK_MARKERS)) },
   { weight: 2, arbitrary: prefixedLine(inlineText) },
   { weight: 1, arbitrary: plainWords },

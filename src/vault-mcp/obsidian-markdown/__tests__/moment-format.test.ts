@@ -168,6 +168,34 @@ describe("findUnsupportedTokens", () => {
   it("detects e (locale weekday number)", () => {
     expect(findUnsupportedTokens("YYYY e")).toEqual(["e"])
   })
+
+  it.each([
+    { label: "ww (local week)", momentFormat: "YYYY-[W]ww", expected: ["ww"] },
+    { label: "gg (2-digit local week year)", momentFormat: "gg-MM-DD", expected: ["gg"] },
+    { label: "gggg (local week year)", momentFormat: "gggg-MM-DD", expected: ["gggg"] },
+    { label: "GG (2-digit ISO week year)", momentFormat: "GG-[W]WW", expected: ["GG"] },
+    { label: "GGGG (ISO week year)", momentFormat: "GGGG-[W]WW", expected: ["GGGG"] },
+    {
+      label: "a week year and week with no separator",
+      momentFormat: "ggggww",
+      expected: ["ww", "gggg"],
+    },
+    // Moment reads three letters as the two-letter token and one plain letter.
+    { label: "ww in www", momentFormat: "YYYY-www", expected: ["ww"] },
+    { label: "gg in ggg", momentFormat: "ggg-MM-DD", expected: ["gg"] },
+    { label: "GG in GGG", momentFormat: "GGG-MM-DD", expected: ["GG"] },
+  ])("detects $label", ({ momentFormat, expected }) => {
+    expect(findUnsupportedTokens(momentFormat)).toEqual(expected)
+  })
+
+  it("accepts the ISO week tokens W and WW, which Luxon renders as Moment does", () => {
+    expect(findUnsupportedTokens("YYYY-MM-DD W")).toEqual([])
+    expect(findUnsupportedTokens("YYYY/[W]WW/YYYY-MM-DD")).toEqual([])
+  })
+
+  it("ignores week letters inside [literal] escapes", () => {
+    expect(findUnsupportedTokens("[ww gg GGGG] YYYY-MM-DD")).toEqual([])
+  })
 })
 
 describe("dailyNoteFormatToNameFormat", () => {
