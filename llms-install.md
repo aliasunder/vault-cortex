@@ -151,20 +151,22 @@ first.
    asks for the token, and wait for a yes. The user sets up one of these on this
    computer:
    - Without a domain: [Tailscale Funnel](https://tailscale.com/kb/1223/funnel), which
-     is free. The user installs Tailscale and signs in with a free account. On a Mac,
-     read that page and
-     [Tailscale's versions for the Mac](https://tailscale.com/kb/1065/macos-variants)
-     first, because not every version has Funnel. Then the user runs these commands,
-     with `sudo` in front on Linux, and in a terminal opened as administrator on
-     Windows:
+     is free. The user installs Tailscale and signs in with a free account. Then they
+     run these commands, with `sudo` in front on Linux, and in a terminal opened as
+     administrator on Windows:
      1. `tailscale funnel status`. If it lists an `https` address with no port number,
-        and that address leads to something other than this server, tell the user what
-        is listed. The next command would replace it or make it public. Go on only after
-        the user has stopped sharing it there. If they want to keep it, offer the way
-        with a domain below, or section 4. Another port doesn't help, because Claude
-        can't connect to an address with a port number.
+        and that address leads to something other than this server, stop. The next
+        command would replace it or make it public. Tell the user what is listed, and
+        let them choose:
+        - Free the address: they stop sharing the other thing, or share it at another
+          port. Vault Cortex can't take the other port, because Claude can't connect to
+          an address with a port number.
+        - Leave it as it is, and use a domain or section 4 for Vault Cortex.
      2. `tailscale funnel --bg 8000`, with the server's own port if it isn't 8000. The
-        command prints the address, which can take ten minutes to work.
+        command prints the address, which can take ten minutes to work. On a Mac,
+        Tailscale's pages disagree on which versions have Funnel. If the command is
+        refused there, see
+        [Tailscale's versions for the Mac](https://tailscale.com/kb/1065/macos-variants).
 
    - With a domain: a Cloudflare Tunnel or a reverse proxy, as
      [HTTPS access](./deploy/remote/README.md#https-access) shows.
@@ -337,9 +339,11 @@ command to the user. Steps 1 to 3 carry the names of sections in the
    the app, the server's consent page opens in their browser. There they paste the token
    and approve.
    - `<name>` is `vault-cortex`. First look at the servers that the app has, with a
-     command such as `claude mcp list` or `codex mcp list`. If one has that name at
-     `<address>`, keep it, and go on to the next app. If it has that name at another
-     address, use another name.
+     command such as `claude mcp list` or `codex mcp list`:
+     - One with that name at `<address>`: keep it, and go on to the next app.
+     - One at the address that this server had before its `PUBLIC_URL` changed: remove
+       it, because the app can no longer sign in there.
+     - Another server with that name: use another name.
    - An app's settings file can hold keys for other servers, so never print the file.
      Change it with a script that prints only the names and addresses of its servers and
      keeps every other entry.
