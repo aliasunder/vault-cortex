@@ -371,8 +371,13 @@ command to the user. Steps 1 to 3 carry the names of sections in the
    - how to update, stop and change the install:
      - for an install made with `npx vault-cortex`: the
        [CLI commands](./cli/README.md#commands), each with `--dir "<install folder>"`
-     - after Manual setup: **Updating**, **Restart** and **Stop** in the local guide
+     - after Manual setup: **Updating**, **Restart** and **Stop** in the guide for that
+       setup
      - on Railway or Render: the Railway or Render guide
+   - after Tailscale Funnel: Tailscale makes a new account's computers sign in again
+     after 180 days. If nobody does, the `https` address stops working. The user can
+     [switch that off](https://tailscale.com/kb/1028/key-expiry) for the computer that
+     runs the server
    - one thing to try first, such as asking for the open tasks in their vault
 4. **Show the user what else they can set.** Give each setting one sentence and its
    link, and offer to help. The link is the cell in the column of the user's setup, with
