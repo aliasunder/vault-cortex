@@ -68,7 +68,7 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 | Category | Tool | Description |
 | --------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | **Vault CRUD** | `vault_read_note` | Read a note — full body, properties, outline, or a section |
-|  | `vault_write_note` | Create a note (fails if it already exists; set `overwrite` to replace) |
+|  | `vault_write_note` | Create a note, from scratch or from a template (fails if the note already exists; set `overwrite` to replace it) |
 |  | `vault_patch_note` | Heading-targeted edit (append, prepend, insert, or replace, which refuses a section with child headings unless told otherwise) |
 |  | `vault_replace_in_note` | Find-and-replace text in a note (first match or `replace_all_occurrences`) |
 |  | `vault_delete_span` | Delete a block of lines by short anchors, no full re-quote |
@@ -103,7 +103,7 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 |  | `vault_delete_file` | Delete a non-markdown file — trashed per Obsidian's "Deleted files" setting, permanent under Sync (protected paths enforced) |
 |  | `vault_move_file` | Move or rename a non-markdown file, rewriting links across the vault |
 |  | `vault_list_files` | Browse the vault's non-markdown files with sizes and per-extension counts, filtered by folder, extension or glob |
-| **Daily Notes** | `vault_get_daily_note` | Today's (or any date's) daily note |
+| **Daily Notes** | `vault_get_daily_note` | Today's (or any date's) daily note, or the path and template for a day with no note yet |
 
 ---
 
@@ -154,7 +154,7 @@ Settings are environment variables, set in `.env`, or in the service's **Variabl
 | `READONLY_MODE` | — | `false` | Set `true` to hide every tool that changes the vault and skip memory folder auto-creation — connected clients can read and search but never edit. |
 | `DISABLED_TOOLS` | — | — | Hide individual tools by name, comma-separated (e.g. `vault_delete_note,vault_move_note`); names match the Tool column in the [tools table](https://github.com/aliasunder/vault-cortex#tools). It cannot re-enable a tool another setting hides, and an unknown name stops the server at startup. |
 | `PROTECTED_PATHS` | — | the memory folder (`MEMORY_DIR`) and the daily notes folder | Comma-separated folders whose notes and files can't be deleted or moved, and that no note or file can be moved into; their notes stay editable. A value you set replaces both default folders, so list them too to keep them protected. |
-| `TZ` | — | `UTC` | IANA timezone for timestamps and daily note resolution |
+| `TZ` | — | `UTC` | IANA timezone for timestamps, daily note resolution and template dates |
 | `TRASH_RETENTION_DAYS` | — | `30` | Days a note or file the agent deletes under Obsidian's default "Move to system trash" setting stays in `.trash/` before the server cleans it up; `none` keeps it forever. Only what the server moved there is cleaned up. Unused with Obsidian Sync, whose deletes are permanent. |
 
 

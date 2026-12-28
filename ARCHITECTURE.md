@@ -206,7 +206,7 @@ Two more rules hold around the predicate chain:
 | Tool                      | Input                                                                                                              | Annotation       |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------- |
 | `vault_read_note`         | `path, properties_only?, outline?, heading_depth?, heading_prefix?, heading?, heading_level?, start_line?, limit?` | readOnlyHint     |
-| `vault_write_note`        | `path, body, properties?, overwrite?`                                                                              | destructiveHint  |
+| `vault_write_note`        | `path, body, properties?, overwrite?, template?`                                                                   | destructiveHint  |
 | `vault_patch_note`        | `path, operation, content, heading?, heading_level?, include_children?`                                            | destructiveHint  |
 | `vault_replace_in_note`   | `path, old_text, new_text, replace_all_occurrences?`                                                               | destructiveHint  |
 | `vault_delete_span`       | `path, start_anchor, end_anchor?, first_match?`                                                                    | destructiveHint  |
@@ -254,6 +254,17 @@ Every tool handles a note's properties block by the same rules, so a write never
 - **Refusals** carry the server's own message, with the YAML parser's line and column when it reports a position, plus the repair steps for that kind of refusal (`describeToolErrorRemedy` in `mcp-core/tools/tool-helpers.ts`). When those steps need a tool the server does not serve, the refusal points at Obsidian instead. `vault_update_properties` with `replace: true` writes the whole block without parsing the old one, so it repairs any block a merge refuses. The old block's comments are lost.
 
 Unlike a read that parses the block, such as `vault_read_note` with `properties_only`, the search index accepts a block that is not valid YAML: it reads the note as its body with no properties, as Obsidian's metadata cache does. The note stays in search, tasks and the link graph, titled by its file name; the tags and links in its properties are not indexed, and a warning in the server log names the note as needing repair.
+
+`vault_write_note` with `template` starts a new note from a template note (`vault-operations/note-templates.ts`):
+
+- **Placeholders:** `{{title}}`, `{{date}}` and `{{time}}` are filled in as Obsidian's Templates plugin does, in the formats `.obsidian/templates.json` sets, with month and weekday names in English.
+- **Daily notes:** a note made from the daily template in the daily notes folder is filled in as Obsidian's Daily notes plugin does it instead. `{{date}}` and `{{time}}` take Obsidian's default formats whatever `templates.json` sets, and `{{title}}` is the note's path below that folder, so a date format with folders keeps them (`2026/05/2026-05-13`).
+- **Properties:** a property the call passes wins over the `AUTHOR_PROPERTY` default, which wins over the template's.
+- **Templater commands** stay as text, because the server never runs vault content, and the result says so.
+- **Refused:**
+  - an existing note, even with `overwrite`
+  - a template whose filled-in properties block is not valid YAML, because the server could not read the new note's properties
+  - a template with over 1,000 placeholders, and a template or a new note over 5 MB
 
 `vault_delete_note`, `vault_delete_file`, `vault_move_note` and `vault_move_file` refuse paths under the protected folders (**Protected paths** under [Data Integrity](#data-integrity) states the set and its defaults). A `daily-notes.json` that exists but cannot be read or parsed refuses the delete or move, because the folder to protect is unknown. With `DAILY_NOTES_FOLDER` set, the guard does not read the file.
 
@@ -326,10 +337,11 @@ Property queries count and match values by these rules:
 - **Blank folder in the file:** Obsidian's new-note location (`newFileLocation: "folder"` plus `newFileFolderPath` in `.obsidian/app.json`), otherwise the vault root
 - **Missing file:** takes the fallbacks
 - **Unparseable file:** takes the fallbacks and logs a `warn`
+- **Template:** for a day with no note, the result names the daily template `daily-notes.json` sets, and a `vault_write_note` call creates the note from it. The read never creates the note, so this tool stays read-only
 
 Three further rules follow from the resolved folder and format:
 
-- **Month and weekday names:** a format with `MMMM` or `dddd` writes and matches them in English, whatever Obsidian's app language is
+- **Date formats:** [Moment.js](https://momentjs.com/docs/#/displaying/format/), the library Obsidian uses, writes each daily note's name, so every format token works. It writes in English whatever Obsidian's app language is, so month and weekday names are English and the weeks of `ww` and `gggg` start on Sunday
 - **Forward references:** a broken link to a daily note not yet created is flagged `daily_note_forward_ref` by `vault_get_outgoing_links` and left out of `vault-orientation`'s broken-link count. Two rules find one:
   - **Into the daily folder:** the target starts with the daily folder, in any letter case, as a link resolves once its note exists
   - **Bare date:** the target has no folder, and its name, less a trailing `.md`, is a date written exactly as the format's file-name part writes it, ignoring letter case; that part must hold a year plus a month and day, or a day of the year
@@ -1651,9 +1663,9 @@ Docker hardening, and durability seatbelts above.
     file watcher, and index rebuild, so one definition of "hidden" holds in
     every layer, as `assertPathHasExtension` does for extensions.
   - The internal `.obsidian/` config readers (`daily-notes.ts`,
-    `task-format-config.ts`, `trash-config.ts`) read fixed paths the server
-    composes itself, never a caller's path, so they call `readFile` directly
-    without this guard.
+    `task-format-config.ts`, `template-config.ts`, `trash-config.ts`) read
+    fixed paths the server composes itself, never a caller's path, so they
+    call `readFile` directly without this guard.
 - **`resolveStoredPath()`** (`vault-filesystem.ts`): the same checks with
   `\` kept as a character, for names read from the vault: listing stats,
   backlink scans and sources, a move's source in its listed spelling, folder
@@ -1729,7 +1741,7 @@ Docker hardening, and durability seatbelts above.
     cannot fire.
   - The canonical vault-relative path is compared against folder settings
     that are canonical as well (`vaultFolderName` for the environment
-    settings, `normalizeFolderSetting` in `vault-paths.ts` for
+    settings, `normalizePathSetting` in `vault-paths.ts` for
     `daily-notes.json`), so a folder configured as `./About Me` protects
     `About Me`. Both sides are folded the same way first:
     - letter case, so a case-variant path on a case-insensitive filesystem

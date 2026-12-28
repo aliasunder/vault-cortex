@@ -3347,9 +3347,9 @@ describe("PROXY_MAX_BODY_BYTES with upload links on", () => {
   })
 })
 
-// ── Boot rejection ───────────────────────────────────────────
+// ── Daily-note formats ───────────────────────────────────────
 
-describe("DAILY_NOTES_FORMAT with unsupported token", () => {
+describe("DAILY_NOTES_FORMAT with an ordinal day", () => {
   let client: Client
   let cleanup: (() => Promise<void>) | undefined
 
@@ -3370,21 +3370,22 @@ describe("DAILY_NOTES_FORMAT with unsupported token", () => {
     }
   })
 
-  it("server starts despite unsupported token in format", async () => {
-    const names = await toolNames(client)
-    expect(names).toContain("vault_get_daily_note")
-  })
-
-  it("vault_get_daily_note returns a tool error for unsupported Do token", async () => {
+  it("vault_get_daily_note finds the path Obsidian gives the day", async () => {
     const result = await callTool({
       client,
       name: "vault_get_daily_note",
       args: { date: "2026-01-15" },
     })
-    expect(result.isError).toBe(true)
-    expect(textContent(result)).toContain("unsupported token(s): Do")
+    expect(result.isError).toBeFalsy()
+    expect(JSON.parse(textContent(result))).toEqual({
+      path: "Daily Notes/January 15th, 2026.md",
+      content: null,
+      exists: false,
+    })
   })
 })
+
+// ── Boot rejection ───────────────────────────────────────────
 
 describe("boot rejection", () => {
   it("unknown DISABLED_TOOLS name exits with error", async () => {
@@ -3717,6 +3718,95 @@ describe("case-only renames", () => {
 /** The startup sweep's completion log, as it appears in the server's
  *  structured stdout stream. */
 const SWEEP_LOG_MARKER = '"message":"trash retention sweep complete"'
+
+// ── Notes from the vault's templates ─────────────────────────
+
+describe("notes from the vault's templates", () => {
+  it("creates a day's daily note from the template the daily-note tool names", async () => {
+    const server = await startServer(await freePort())
+    onTestFinished(() => server.cleanup())
+    const client = await createTestClient(server.port)
+    onTestFinished(() => client.close())
+    // The Templates plugin's own format must not reach a daily note
+    const obsidianFiles = {
+      "daily-notes.json": { folder: "Journal", format: "YYYY/MMMM Do", template: "Meta/Daily" },
+      "templates.json": { folder: "Meta", dateFormat: "DD.MM.YYYY" },
+    }
+    for (const [fileName, settings] of Object.entries(obsidianFiles)) {
+      await writeFile(
+        join(server.vaultPath, ".obsidian", fileName),
+        JSON.stringify(settings),
+        "utf8",
+      )
+    }
+    await mkdir(join(server.vaultPath, "Meta"))
+    await writeFile(
+      join(server.vaultPath, "Meta", "Daily.md"),
+      "---\ntags: [daily]\n---\n# {{title}}\nWritten {{date}}",
+      "utf8",
+    )
+    // The server's own clock decides the date in the note, so the test reads the
+    // date once before the write and once after it
+    const dateBeforeWrite = DateTime.now().toISODate()
+    const dailyNoteResult = await callTool({
+      client,
+      name: "vault_get_daily_note",
+      args: { date: "2026-03-05" },
+    })
+    const missingDailyNote = JSON.parse(textContent(dailyNoteResult))
+    expect(missingDailyNote).toEqual({
+      path: "Journal/2026/March 5th.md",
+      content: null,
+      exists: false,
+      template: "Meta/Daily.md",
+    })
+
+    const written = await callTool({
+      client,
+      name: "vault_write_note",
+      args: {
+        path: missingDailyNote.path,
+        template: missingDailyNote.template,
+        body: "- first entry\n",
+        properties: { mood: "calm" },
+      },
+    })
+    const dateAfterWrite = DateTime.now().toISODate()
+
+    expect(textContent(written)).toBe("Wrote Journal/2026/March 5th.md")
+    const expectedNotes = [dateBeforeWrite, dateAfterWrite].map((date) => {
+      return `---\ntags: [daily]\nmood: calm\n---\n# 2026/March 5th\nWritten ${date}\n- first entry\n`
+    })
+    expect(expectedNotes).toContain(
+      await readFile(join(server.vaultPath, "Journal/2026/March 5th.md"), "utf8"),
+    )
+  }, 30_000)
+
+  it("says that Templater commands were written as they are", async () => {
+    const server = await startServer(await freePort())
+    onTestFinished(() => server.cleanup())
+    const client = await createTestClient(server.port)
+    onTestFinished(() => client.close())
+    await callTool({
+      client,
+      name: "vault_write_note",
+      args: { path: "Templates/Meeting.md", body: "# {{title}}\n<% tp.date.now() %>\n" },
+    })
+
+    const written = await callTool({
+      client,
+      name: "vault_write_note",
+      args: { path: "Work/Kickoff.md", template: "Templates/Meeting.md", body: "" },
+    })
+
+    expect(textContent(written)).toBe(
+      "Wrote Work/Kickoff.md. The template's Templater commands (<% %>) were written as they are, because the server does not run them. Replace them in the new note.",
+    )
+    expect(await readFile(join(server.vaultPath, "Work/Kickoff.md"), "utf8")).toBe(
+      "# Kickoff\n<% tp.date.now() %>\n",
+    )
+  }, 30_000)
+})
 
 // ── Settings read on every call ───────────────────────────────
 //

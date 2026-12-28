@@ -850,30 +850,33 @@ through your AI agent unless the server is [read-only](#read-only-mode).
 
 ## Daily notes
 
-`vault_get_daily_note` uses the folder and date format set in Obsidian's
-Daily notes options. Obsidian keeps them in `.obsidian/daily-notes.json`,
-which reaches the server only when settings sync is on at both ends:
+`vault_get_daily_note` uses the folder, date format and template set in
+Obsidian's Daily notes options. Obsidian keeps them in
+`.obsidian/daily-notes.json`, which reaches the server only when settings sync
+is on at both ends:
 
 - **Server side** — `SYNC_CONFIGS` defaults to
-  `core-plugin-data,community-plugin-data,app`: the Daily notes options
-  (Obsidian's **Core plugin settings**), community plugin settings such as
-  the [Tasks plugin](https://publish.obsidian.md/tasks/)'s format (**Installed
-  community plugins**), and the
-  new-note location (**Main settings**); the
+  `core-plugin-data,community-plugin-data,app`: the Daily notes and
+  Templates options (Obsidian's **Core plugin settings**), community plugin
+  settings such as the [Tasks plugin](https://publish.obsidian.md/tasks/)'s
+  format (**Installed community plugins**), and the new-note location (**Main
+  settings**); the
   [Configuration](#configuration) row lists the other categories.
 - **Desktop side** — Obsidian Settings → Sync → **Vault configuration sync**,
   per device; Obsidian pushes only the categories you turn on there.
 
-The server itself opens only three of the synced files (`daily-notes.json`,
-the Tasks plugin's settings and `app.json`), and no tool can read
-`.obsidian/`, so a community plugin's API keys sit unread on the server. A
+The server itself opens only four of the synced files (`daily-notes.json`,
+`templates.json`, the Tasks plugin's settings and `app.json`), and no tool can
+read `.obsidian/`, so a community plugin's API keys sit unread on the server. A
 change in Obsidian applies on the next call once it syncs, with no restart.
 
 Until `daily-notes.json` reaches the server, it uses `Daily Notes` and
-`YYYY-MM-DD`. When **New file location** is empty, the server uses Obsidian's
-**Default location for new notes**, read once **Main settings** has synced
-and the vault root until then. Daily notes kept there or in the vault root
-are not protected by default
+`YYYY-MM-DD`. Until `templates.json` does, a note made from a
+[template](../../README.md#templates) gets Obsidian's default date and time
+formats, `YYYY-MM-DD` and `HH:mm`. When **New file location** is empty, the
+server uses Obsidian's **Default location for new notes**, read once **Main
+settings** has synced and the vault root until then. Daily notes kept there or
+in the vault root are not protected by default
 ([Data Integrity](../../README.md#data-integrity) says why).
 
 If the settings can't sync, or you use the
@@ -883,23 +886,13 @@ settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`,
 date format tokens, such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in
 `.env`; a set value wins over `daily-notes.json`.
 
-`vault_get_daily_note` returns an error when the date format uses one of the
-unsupported tokens below. Change the format in Obsidian to one without them. If
-you set `DAILY_NOTES_FORMAT`, change it to match.
-
-- Ordinals: `Do`, `Mo`, `DDDo`, `wo`
-- Two-letter weekday names and weekday numbers: `dd`, `d`, `e`
-- Weeks and week years: `w`/`ww`, `gg`/`gggg`, `GG`/`GGGG`
-- Quarter: `Q`
-- Hours from 1 to 24: `k`/`kk`
-- Time zone offset: `Z`/`ZZ`
-- Localized formats: `L`–`LLLL`, `LT`, `LTS`
-
-The server knows month and weekday names (`MMMM`, `MMM`, `dddd`, `ddd`) in
-English only, so it can't find daily notes whose names Obsidian wrote in another
-language. If your Obsidian runs in another language, change the format in
-Obsidian to one made of numbers, such as `YYYY-MM-DD`. If you set
-`DAILY_NOTES_FORMAT`, change it to match.
+The server writes dates as an English-language Obsidian does: month and weekday
+names (`MMMM`, `MMM`, `dddd`, `ddd`) in English, and weeks that start on Sunday
+(`ww`, `gggg`). If your Obsidian runs in another language and your daily note
+format uses names or week numbers, the server looks for your daily notes under
+the wrong names. Change the format in Obsidian to one made of the year, month and
+day numbers, such as `YYYY-MM-DD`. If you set `DAILY_NOTES_FORMAT`, change it to
+match.
 
 ## Configuration
 
@@ -915,7 +908,7 @@ documents each one except `STORAGE_ROOT`. Apply `.env` edits as the
 | `PORT`                      | `8000`                                                      | Host port the CLI and Compose publish the server on. The `docker run` commands keep it at `8000` (see [Run more than one vault](#run-more-than-one-vault))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `BIND_ADDRESS`              | every address                                               | The address on this server that the server's port (`PORT`, 8000 by default) is published on. Set `127.0.0.1` once a tunnel or reverse proxy on this server fronts it (see **Close port 8000** under [Hardening](#hardening-recommended)). The CLI and Compose read it; the `docker run` commands ignore it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `INSTANCE_NAME`             | `vault-cortex`                                              | Names this install's container, Compose project and volumes. Set it before the first start to run another vault on the same server (see [Run more than one vault](#run-more-than-one-vault)). **Valid values:** two or more lowercase letters, digits, hyphens or underscores, starting with a letter or digit. The CLI and Compose read it; the `docker run` commands set their own with `--name` and the volume names                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `TZ`                        | `UTC`                                                       | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates and timestamps                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `TZ`                        | `UTC`                                                       | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates, timestamps, and the `{{date}}` and `{{time}}` of a note made from a [template](../../README.md#templates)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `OBSIDIAN_AUTH_TOKEN`       | —                                                           | Your Obsidian Sync token (Setup step 3). Left empty, the server uses the login saved on the volume. If no login is saved, or the server keeps failing to log in with the saved one, it starts on the `/setup` page so you can sign in. A set token that keeps failing to log in stops the container instead, because a `/setup` sign-in cannot replace it. The restart policy retries; when the log says Obsidian rejected the token, fix or clear the value and re-create the container. To sign in with a different account, set a new token and re-create the container; a set value always overrides the saved login                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `VAULT_PASSWORD`            | —                                                           | Set this if your vault has end-to-end encryption enabled                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `MEMBER_SECRETS`            | none                                                        | Consent-page secrets for other people who share the vault, as `name:secret` entries separated by commas; each person types their own secret on the consent page (see [Sharing a vault with several people](#sharing-a-vault-with-several-people)). The server refuses to start on a repeated name or secret, a secret equal to `MCP_AUTH_TOKEN`, a secret shorter than 32 characters, or an `MCP_AUTH_TOKEN` shorter than 32 characters                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |

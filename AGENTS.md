@@ -75,8 +75,8 @@ src/
   __tests__/embedding/ # Embedding tests; see "Embedding tests — when to add"
   vault-mcp/
     server.ts, config.ts # Entry point and env-var loader
-    obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, properties-block-edits, callouts, headings, links + path-lookup, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, memory-sections, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, vault-paths, name-characters, text-file-syntax
-    vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), vault-patcher, mover, letter-case-renamer, sync-client-record (the Sync client's list of files), memory-store, daily-notes, delete-options, vault-folder-config, task-mutations, task-format-config, trash-config, trash-sweeper, asset-operations, asset-text
+    obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, properties-block-edits, callouts, headings, links + path-lookup, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, memory-sections, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, template-placeholders, vault-paths, name-characters, text-file-syntax
+    vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), vault-patcher, mover, letter-case-renamer, sync-client-record (the Sync client's list of files), memory-store, daily-notes, note-templates, delete-options, vault-folder-config, task-mutations, task-format-config, template-config, trash-config, trash-sweeper, asset-operations, asset-text
       pdf-extractor.ts, pdf-extraction-child.ts, pdf-extraction-requests.ts, pdf-extraction-protocol.ts, pdf-page-images.ts # One shared child parses PDFs and images: PDF text reads, raw page images, image fits and deferred indexing
     http/ # HTTP code any route or entry point can use: client-ip, keep-alive; middleware/ error-handler, security-headers, allow-methods, forbid-caching-and-rewriting; utils/ header-as-string, is-other-site-request, page-html (the document that pages share, with its content policy, and their token field), form-scripts (the browser code their forms share)
     mcp-core/ # MCP protocol surface: mcp-routes (the guards and the choice of handler), session-handler (the 2025 protocol's sessions), sessionless-handler (protocol 2026-07-28), mcp-server-factory (each client's server), server-metadata (the instructions and description every client gets), tool-registry, tool-definitions, prompt-definitions
@@ -291,11 +291,12 @@ goes in `obsidian-markdown/`, never `src/utils/`.
 - **Parser, small-helper, and config-reader modules** — the
   `obsidian-markdown/` parsers (`frontmatter`, `headings`, `callouts`,
   `lines`), `utils/`, and the config readers (`daily-notes`,
-  `task-format-config`, `trash-config`) — export **named functions**. The shape tracks whether
-  a module _performs operations_ (→ namespace) or _parses/reads
-  configuration_ (→ named), **not** whether it does I/O: the parsers are pure,
-  while the config readers do light I/O, yet both use named exports because
-  neither is an operation surface.
+  `task-format-config`, `template-config`, `trash-config`) — export
+  **named functions**. The shape tracks whether a module _performs
+  operations_ (→ namespace) or _parses/reads configuration_ (→ named),
+  **not** whether it does I/O: the parsers are pure, while the config
+  readers do light I/O, yet both use named exports because neither is an
+  operation surface.
 - **`links.ts` is the deliberate edge case** — a pure parser that nonetheless
   exports a single `links` namespace to keep link recognition private behind
   position-safe methods.
@@ -519,7 +520,9 @@ The rest are the author's responsibility at write time.
   export style is under "Module layering" above.
 - Luxon `DateTime` over the native `Date` API (`DateTime.now()`,
   `.toISO()`, `.toISODate()`, `.toUnixInteger()`); no manual millisecond
-  arithmetic or `setDate()` mutation.
+  arithmetic or `setDate()` mutation. A date in a format the user set in
+  Obsidian goes through `formatObsidianDate` (`moment-format.ts`), the one
+  module that imports `moment`.
 - Standalone scripts are TypeScript (`.ts`, tsx-compatible), never
   `.mjs`/`.js`; `scripts/` meets the same bar as `src/`.
 - Default-on features get an explicit sentinel off switch

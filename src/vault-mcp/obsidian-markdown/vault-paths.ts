@@ -34,31 +34,32 @@ const NO_BREAK_SPACE_RE = /[\u00A0\u202F]/g
  *  so a name matches the folder or file Obsidian created. */
 export const toPlainSpaces = (name: string): string => name.replace(NO_BREAK_SPACE_RE, " ")
 
-/** Matches each run of forward or back slashes in a folder setting. */
+/** Matches each run of forward or back slashes in a path setting. */
 const SLASH_RUN_RE = /[\\/]+/g
 
-/** Matches a slash at the start or the end of a folder setting whose slash
+/** Matches a slash at the start or the end of a path setting whose slash
  *  runs are already one slash each. */
 const EDGE_SLASH_RE = /^\/|\/$/g
 
-/** Normalizes a folder setting Obsidian saved (the daily notes folder, the
- *  new-note folder) to the spelling the delete and move guard compares
- *  against. The first and last steps match Obsidian's normalizePath:
+/** Normalizes a path setting Obsidian saved (the daily notes folder, the
+ *  new-note folder, a template) to the spelling two comparisons need: the
+ *  delete and move guard's, and the daily template's in findDailyNoteTitle.
+ *  The first and last steps match Obsidian's normalizePath:
  *  - Slash runs (either direction) become one "/", and leading and trailing
  *    slashes are dropped. Obsidian saves the vault root as "/", which becomes "".
  *  - `.` and `..` segments collapse, so `./Journal` and `Journal/.` name
  *    `Journal`; a setting that collapses to `.` is the vault root too. A `..`
  *    with no folder before it to cancel stays (`../Journal`).
  *  - No-break spaces become plain spaces, and the result is NFC-normalized. */
-export const normalizeFolderSetting = (folderSetting: string): string => {
+export const normalizePathSetting = (pathSetting: string): string => {
   // The edge slashes go before toCanonicalVaultPath, because posix.normalize
   // reads a leading "/" as the root and drops a ".." after it. "/../Journal"
   // would then name Journal instead of a folder above the vault.
-  const slashesNormalized = folderSetting.replace(SLASH_RUN_RE, "/").replace(EDGE_SLASH_RE, "")
+  const slashesNormalized = pathSetting.replace(SLASH_RUN_RE, "/").replace(EDGE_SLASH_RE, "")
   const dotSegmentsCollapsed = toCanonicalVaultPath(slashesNormalized)
-  const folder = dotSegmentsCollapsed === "." ? "" : dotSegmentsCollapsed
+  const path = dotSegmentsCollapsed === "." ? "" : dotSegmentsCollapsed
 
-  return toPlainSpaces(folder).normalize("NFC")
+  return toPlainSpaces(path).normalize("NFC")
 }
 
 /** Matches a name whose first character outside the Unicode

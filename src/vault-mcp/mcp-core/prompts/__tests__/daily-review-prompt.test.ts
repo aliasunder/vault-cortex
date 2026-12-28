@@ -252,6 +252,22 @@ describe("daily-review handler", () => {
     )
   })
 
+  it("names the vault's daily template in the offer to create a missing note", async () => {
+    const { calls, vault } = await setupVault()
+    await mkdir(join(vault, ".obsidian"), { recursive: true })
+    await writeFile(
+      join(vault, ".obsidian", "daily-notes.json"),
+      JSON.stringify({ folder: "Journal", template: "Templates/Daily" }),
+      "utf8",
+    )
+    const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
+    const text = textOf(await handler({ date: "2020-01-01" }, fakeRequestContext))
+
+    expect(reviewLeadLine(text)).toBe(
+      "No daily note found at `Journal/2020-01-01.md`. If you'd like one, create it at that path with vault_write_note, from the template `Templates/Daily.md`.",
+    )
+  })
+
   it("says an existing whitespace-only daily note is empty rather than missing", async () => {
     const { calls } = await setupDailyReviewVault({
       date: "2026-06-16",

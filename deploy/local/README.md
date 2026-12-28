@@ -550,6 +550,9 @@ and the agent can't read, search or change anything outside it. With
   [`DAILY_NOTES_FOLDER`](#daily-notes) to their path inside the folder (`Daily`,
   not `Work/Daily`), and `DAILY_NOTES_FORMAT` if their names don't follow
   `YYYY-MM-DD`.
+- **Templates:** a template has to be in the folder too. Ask for your daily
+  template by name, because the server can't see which one is set in Obsidian.
+  Dates are written as `YYYY-MM-DD` unless the template sets a format.
 - **Deletes:** whatever Obsidian is set to, a deleted note or file goes to
   `.trash` inside the folder and is removed after 30 days. To keep it, set
   [`TRASH_RETENTION_DAYS=none`](#deleting-notes-and-files).
@@ -578,12 +581,16 @@ To restore a trashed note or file, move it out of `.trash` by hand.
 
 ## Daily notes
 
-`vault_get_daily_note` uses the folder and date format set in Obsidian's
-Daily notes options, read from `.obsidian/daily-notes.json` in your vault, so
-there is nothing to set up; a change in Obsidian applies on the next call. When
-**New file location** is empty, the server uses Obsidian's **Default location
-for new notes**. Daily notes kept there or in the vault root are not protected
-by default ([Data Integrity](../../README.md#data-integrity) says why).
+`vault_get_daily_note` uses the folder, date format and template set in
+Obsidian's Daily notes options, read from `.obsidian/daily-notes.json` in your
+vault, so there is nothing to set up; a change in Obsidian applies on the next
+call. When **New file location** is empty, the server uses Obsidian's **Default
+location for new notes**. Daily notes kept there or in the vault root are not
+protected by default ([Data Integrity](../../README.md#data-integrity) says why).
+
+For any other note made from a [template](../../README.md#templates), the
+server reads the date and time formats in Obsidian's Templates options the same
+way, from `.obsidian/templates.json`.
 
 If you use the
 [Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugin,
@@ -592,23 +599,13 @@ whose settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER`
 (Obsidian's date format tokens, such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or
 both in `.env`; a set value wins over `daily-notes.json`.
 
-`vault_get_daily_note` returns an error when the date format uses one of the
-unsupported tokens below. Change the format in Obsidian to one without them. If
-you set `DAILY_NOTES_FORMAT`, change it to match.
-
-- Ordinals: `Do`, `Mo`, `DDDo`, `wo`
-- Two-letter weekday names and weekday numbers: `dd`, `d`, `e`
-- Weeks and week years: `w`/`ww`, `gg`/`gggg`, `GG`/`GGGG`
-- Quarter: `Q`
-- Hours from 1 to 24: `k`/`kk`
-- Time zone offset: `Z`/`ZZ`
-- Localized formats: `L`–`LLLL`, `LT`, `LTS`
-
-The server knows month and weekday names (`MMMM`, `MMM`, `dddd`, `ddd`) in
-English only, so it can't find daily notes whose names Obsidian wrote in another
-language. If your Obsidian runs in another language, change the format in
-Obsidian to one made of numbers, such as `YYYY-MM-DD`. If you set
-`DAILY_NOTES_FORMAT`, change it to match.
+The server writes dates as an English-language Obsidian does: month and weekday
+names (`MMMM`, `MMM`, `dddd`, `ddd`) in English, and weeks that start on Sunday
+(`ww`, `gggg`). If your Obsidian runs in another language and your daily note
+format uses names or week numbers, the server looks for your daily notes under
+the wrong names. Change the format in Obsidian to one made of the year, month and
+day numbers, such as `YYYY-MM-DD`. If you set `DAILY_NOTES_FORMAT`, change it to
+match.
 
 ## Configuration
 
@@ -622,7 +619,7 @@ the **Changed `.env`?** note under [Restart](#restart) says.
 | `PORT`                      | `8000`                                        | Host port the CLI and Compose publish the server on. The `docker run` command sets its own with `-p`                                                                                                                                                                                                                                                                                                                                    |
 | `BIND_ADDRESS`              | `127.0.0.1`                                   | Address on this computer the port is published on. `127.0.0.1` keeps the server reachable from this machine only; `0.0.0.0` lets other devices on your network reach it (see [Other computers on your network](#other-computers-on-your-network)). The CLI and Compose read it; the `docker run` command sets its own with `-p`                                                                                                         |
 | `INSTANCE_NAME`             | `vault-cortex`                                | Names this install's container, Compose project and search-index volume. Set it before the first start to run another vault on this machine (see [Run more than one vault](#run-more-than-one-vault)). **Valid values:** two or more lowercase letters, digits, hyphens or underscores, starting with a letter or digit. The CLI and Compose read it; the `docker run` command sets its own with `--name` and the volume name           |
-| `TZ`                        | `UTC`                                         | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates and timestamps                                                                                                                                                                                                                                                                                                                                                  |
+| `TZ`                        | `UTC`                                         | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates, timestamps, and the `{{date}}` and `{{time}}` of a note made from a [template](../../README.md#templates)                                                                                                                                                                                                                                                      |
 | `MEMBER_SECRETS`            | none                                          | Consent-page secrets for other people who share the vault, as `name:secret` entries separated by commas; each person types their own secret on the consent page (see [Sharing a vault with several people](#sharing-a-vault-with-several-people)). The server refuses to start on a repeated name or secret, a secret equal to `MCP_AUTH_TOKEN`, a secret shorter than 32 characters, or an `MCP_AUTH_TOKEN` shorter than 32 characters |
 | `AUTHOR_PROPERTY`           | none                                          | Property set to a person's name when they create a note while signed in with their member secret and leave the property out                                                                                                                                                                                                                                                                                                             |
 | `CIMD_ENABLED`              | `true`                                        | Lets an MCP client sign in with the details its maker publishes at an `https` address (a [Client ID Metadata Document](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration)) instead of registering. Clients already signed in stay connected whether this is `true` or `false`. Set `false` when the server can't reach the internet, so that new sign-ins register the client instead    |

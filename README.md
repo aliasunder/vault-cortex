@@ -18,7 +18,7 @@
 
 **Vault Cortex** is a standalone MCP server that gives any AI agent **hybrid search, task management, structured memory, and read/write access** to your [Obsidian](https://obsidian.md) vault, from your laptop or your phone. Your vault becomes a persistent workspace where agents search your notes, reason over them, and write back what they learn. No plugins, no running Obsidian, no separate bridge. Run it on a remote server with Obsidian Sync, and the same vault is accessible from your phone, claude.ai, or any remote MCP client, secured with OAuth 2.1. Deploy it with one click or self-host it; either way, the vault is always yours.
 
-**Contents** — [What you get](#what-you-get) · [Quick Start](#quick-start) · [One-click Deploy](#remote-access-from-anywhere) · [How It Works](#how-it-works) · [Hybrid Search](#hybrid-search) · [Memory](#memory) · [Tasks](#tasks) · [Files](#files) · [Tools](#tools) · [Prompts](#prompts) · [Properties](#properties) · [Configuration](#configuration) · [Daily Notes](#daily-notes) · [Data Integrity](#data-integrity) · [Authentication](#authentication) · [Deployment Options](#deployment-options) · [Community Deployments](#community-deployments)
+**Contents** — [What you get](#what-you-get) · [Quick Start](#quick-start) · [One-click Deploy](#remote-access-from-anywhere) · [How It Works](#how-it-works) · [Hybrid Search](#hybrid-search) · [Memory](#memory) · [Tasks](#tasks) · [Files](#files) · [Templates](#templates) · [Tools](#tools) · [Prompts](#prompts) · [Properties](#properties) · [Configuration](#configuration) · [Daily Notes](#daily-notes) · [Data Integrity](#data-integrity) · [Authentication](#authentication) · [Deployment Options](#deployment-options) · [Community Deployments](#community-deployments)
 
 ## What you get
 
@@ -309,6 +309,20 @@ See [ARCHITECTURE.md → Files](./ARCHITECTURE.md#files) for the image pipeline,
 
 ---
 
+## Templates
+
+Ask for a note "from my meeting template" and `vault_write_note` fills the template in as Obsidian's [Templates](https://obsidian.md/help/plugins/templates) plugin does:
+
+- **Title, date and time** — `{{title}}`, `{{date}}` and `{{time}}`, in the formats your Templates options or the template itself set
+- **Properties** — the template's are kept, and the agent can add its own or change them
+- **[Templater](https://community.obsidian.md/plugins/templater-obsidian) commands stay as text** — the server never runs `<% %>` scripts. It tells the agent they are there, so the agent can replace them
+
+A template only ever starts a new note; it never replaces one. In remote mode, your Templates options reach the server once **Vault configuration sync** is on ([Daily notes](#daily-notes) has the step).
+
+See [ARCHITECTURE.md → Vault read/write](./ARCHITECTURE.md#vault-readwrite) for the placeholder rules and the templates the server refuses.
+
+---
+
 ## Tools
 
 Reads and edits can work on part of a note, so a long note doesn't fill the agent's context window. `vault_read_note` can return just a note's properties, its heading outline, one section, or a window of lines. `vault_replace_span` and `vault_delete_span` find a block by a short fragment of its first and last lines, and `vault_insert_at_anchor` places new lines beside a line found the same way, so the agent edits a block without reproducing it.
@@ -316,7 +330,7 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 | Category        | Tool                         | Description                                                                                                                    |
 | --------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | **Vault CRUD**  | `vault_read_note`            | Read a note — full body, properties, outline, or a section                                                                     |
-|                 | `vault_write_note`           | Create a note (fails if it already exists; set `overwrite` to replace)                                                         |
+|                 | `vault_write_note`           | Create a note, from scratch or from a template (fails if the note already exists; set `overwrite` to replace it)               |
 |                 | `vault_patch_note`           | Heading-targeted edit (append, prepend, insert, or replace, which refuses a section with child headings unless told otherwise) |
 |                 | `vault_replace_in_note`      | Find-and-replace text in a note (first match or `replace_all_occurrences`)                                                     |
 |                 | `vault_delete_span`          | Delete a block of lines by short anchors, no full re-quote                                                                     |
@@ -351,7 +365,7 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 |                 | `vault_delete_file`          | Delete a non-markdown file — trashed per Obsidian's "Deleted files" setting, permanent under Sync (protected paths enforced)   |
 |                 | `vault_move_file`            | Move or rename a non-markdown file, rewriting links across the vault                                                           |
 |                 | `vault_list_files`           | Browse the vault's non-markdown files with sizes and per-extension counts, filtered by folder, extension or glob               |
-| **Daily Notes** | `vault_get_daily_note`       | Today's (or any date's) daily note                                                                                             |
+| **Daily Notes** | `vault_get_daily_note`       | Today's (or any date's) daily note, or the path and template for a day with no note yet                                        |
 
 ---
 
@@ -408,19 +422,20 @@ Settings are environment variables, set in `.env`, or in the service's **Variabl
 | `READONLY_MODE`        | —            | `false`                                                     | Set `true` to hide every tool that changes the vault and skip memory folder auto-creation — connected clients can read and search but never edit.                                                                                                                                 |
 | `DISABLED_TOOLS`       | —            | —                                                           | Hide individual tools by name, comma-separated (e.g. `vault_delete_note,vault_move_note`); names match the Tool column in the [tools table](#tools). It cannot re-enable a tool another setting hides, and an unknown name stops the server at startup.                           |
 | `PROTECTED_PATHS`      | —            | the memory folder (`MEMORY_DIR`) and the daily notes folder | Comma-separated folders whose notes and files can't be deleted or moved, and that no note or file can be moved into; their notes stay editable. A value you set replaces both default folders, so list them too to keep them protected.                                           |
-| `TZ`                   | —            | `UTC`                                                       | IANA timezone for timestamps and daily note resolution                                                                                                                                                                                                                            |
+| `TZ`                   | —            | `UTC`                                                       | IANA timezone for timestamps, daily note resolution and template dates                                                                                                                                                                                                            |
 | `TRASH_RETENTION_DAYS` | —            | `30`                                                        | Days a note or file the agent deletes under Obsidian's default "Move to system trash" setting stays in `.trash/` before the server cleans it up; `none` keeps it forever. Only what the server moved there is cleaned up. Unused with Obsidian Sync, whose deletes are permanent. |
 
 ### Daily notes
 
 The server finds your daily notes the way Obsidian does, by the folder and filename date format set in Obsidian's [Daily notes](https://obsidian.md/help/plugins/daily-notes) options, and treats them as their own kind of note:
 
-- **Read any day** — `vault_get_daily_note` returns today's note or any date's, past or future, with its path, so an agent can append to a section of it. When that day's note doesn't exist yet, the path is where to create it.
+- **Read any day** — `vault_get_daily_note` returns today's note or any date's, past or future, with its path, so an agent can append to a section of it.
+- **Start a day** — when a day has no note yet, the agent can create it where Obsidian would, from the template set in your Daily notes options if you have one ([Templates](#templates)).
 - **Review a day** — the `daily-review` prompt pulls any day's note together with its tasks, edits and links into one pass over what happened and what's open ([Prompts](#prompts) lists what it gathers).
 - **Links to days not yet written** — a link to next week's daily note, or any day's that doesn't exist yet, is flagged as a daily note not created yet rather than counted as a broken link.
 - **Protected by default** — the daily notes folder is protected (no deletes, no moves in or out) and left out of orphan detection, except when your daily notes sit in the vault root or the **Default location for new notes** folder ([Data Integrity](#data-integrity) says why).
 
-In remote mode, turn on Obsidian Settings → Sync → **Vault configuration sync** on each device so the Daily notes settings reach the server. The [local](./deploy/local/README.md#daily-notes) and [remote](./deploy/remote/README.md#daily-notes) guides' Daily notes sections cover the [Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugin, the `DAILY_NOTES_FOLDER` and `DAILY_NOTES_FORMAT` overrides, and the date format tokens the server can't reproduce.
+In remote mode, turn on Obsidian Settings → Sync → **Vault configuration sync** on each device so the Daily notes and Templates settings reach the server. The [local](./deploy/local/README.md#daily-notes) and [remote](./deploy/remote/README.md#daily-notes) guides' Daily notes sections cover the [Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugin, the `DAILY_NOTES_FOLDER` and `DAILY_NOTES_FORMAT` overrides, and what to change when Obsidian runs in another language.
 
 ---
 
