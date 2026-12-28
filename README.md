@@ -44,7 +44,7 @@
 - **[Tasks](#tasks)** — [Kanban](https://community.obsidian.md/plugins/obsidian-kanban)-aware task queries and updates: triage by topic, status, dates, or priority, then complete, reprioritize, or move tasks between lanes in one call. Completing a recurring task spawns its next occurrence. Parses both [Tasks plugin](https://publish.obsidian.md/tasks/) emoji and [Dataview](https://blacksmithgu.github.io/obsidian-dataview/) inline-field formats.
 - **[Obsidian-native](#properties)** — understands frontmatter, wikilinks, tags, headings, and [daily notes](#daily-notes). The agent can [read just one section](#tools) of a long note, edit a single line or property in place, and move notes and files without breaking the links to them, even while Obsidian is closed. The link graph is there too: backlinks, outgoing links, and orphan detection across the vault.
 - **[Files](#files)** — read the vault's non-markdown files too: images arrive as actual images (shrunk to fit when needed), PDFs as structured text or rendered pages, canvases as readable outlines, data files, HTML pages, and scripts as text. Canvases, Bases, and other text files can be written back, and small images and PDFs can be saved; with upload links on, an agent that can run `curl` saves larger ones. Any non-markdown file can be deleted or moved.
-- **[On your terms](#configuration)** — swap the search models for ones [trained on your vault's language](#hybrid-search), switch off any tool, protect folders, or make the whole server read-only.
+- **[On your terms](#configuration)** — make the whole server read-only, [give the agent only part of your vault](#data-integrity), switch off any tool, or protect folders from deletes and moves. For a vault that isn't in English, you can [swap the search models](#search-in-another-language).
 - **[Guided workflows](#prompts)** — built-in prompts for vault health, memory review, and daily reconciliation — assembled from live vault data each time.
 
 **Tested across a 15-day trip through Europe.** 30+ sessions from a phone, 216 tool calls, zero laptop access needed. Writes in one session were immediately available in the next, across cities and days.
@@ -229,9 +229,11 @@ Hybrid search fuses the keyword and vector rankings via Reciprocal Rank Fusion, 
 
 All models run locally (~59MB total, no external API). Set `EMBEDDING_ENABLED=false` for keyword-only search, or `RERANK_MODE=none` to skip reranking for lower latency.
 
-The default embedding model and reranker are trained on English. For a vault in another language, choose another embedding model with `EMBEDDING_MODEL`, then either another reranker with `RERANKER_MODEL` or no reranking with `RERANK_MODE=none`; the [local](./deploy/local/README.md#search-in-another-language) and [remote](./deploy/remote/README.md#search-in-another-language) guides have the steps.
-
 See [ARCHITECTURE.md → Hybrid Search](./ARCHITECTURE.md#hybrid-search) for model details, blend weights, and the full pipeline breakdown.
+
+### Search in another language
+
+The default embedding model and reranker are trained on English. For a vault in another language, choose another embedding model with `EMBEDDING_MODEL`, then either another reranker with `RERANKER_MODEL` or no reranking with `RERANK_MODE=none`; the [local](./deploy/local/README.md#search-in-another-language) and [remote](./deploy/remote/README.md#search-in-another-language) guides have the steps.
 
 ---
 
@@ -422,9 +424,10 @@ In remote mode, turn on Obsidian Settings → Sync → **Vault configuration syn
 
 ## Data Integrity
 
-Vault Cortex writes to personal notes. You decide what it may change, and the file safety layer is built to prevent corruption, not just errors.
+Vault Cortex writes to personal notes. You decide what the agent may see and change, and the file safety layer is built to prevent corruption, not just errors.
 
 - **Read-only mode** — `READONLY_MODE=true` hides every tool that changes the vault, so a connected client can read and search but never change a note or file.
+- **Only part of the vault** — a local server can be [pointed at one folder](./deploy/local/README.md#point-the-server-at-one-folder), and the agent can't reach anything outside it. A remote server syncs the whole vault except the [folders you keep off it](./deploy/remote/README.md#keep-folders-off-the-server) with `SYNC_EXCLUDED_FOLDERS`, set before its first start, and the agent can't read or search those.
 - **Protected folders** — notes and files in `PROTECTED_PATHS`, by default the memory folder and the daily notes folder, can't be deleted, and no note or file moves out of or into them. The default does not protect daily notes kept in the vault root, or in the **Default location for new notes** folder when the Daily notes **New file location** is empty, because protecting that folder would protect every other note in it.
 - **Deletes are recoverable by default** — without Obsidian Sync, the default "Deleted files" setting keeps a note or file the agent deletes restorable from the vault's `.trash/` folder for `TRASH_RETENTION_DAYS`; with Sync a delete is permanent on every device, and recovery is Sync's version history ([Files → Delete](#files) has both cases).
 - **Hidden paths are off-limits** — hidden files and folders (`.obsidian/`, `.trash/`) never appear in listings or search and can't be targeted, matching Obsidian, so plugin configs and their API keys stay out of reach unless a visible symlink in the vault leads to them.
@@ -455,9 +458,11 @@ Access tokens are bound to your server's URL, so a token minted for one `PUBLIC_
 
 To sign out one app and keep the others connected, open `/oauth/sign-ins` on your server with your `MCP_AUTH_TOKEN`. When a laptop goes missing, the page says what else to change. `SIGN_INS_PAGE_ENABLED=false` turns the page off.
 
-Several people can share one server, each with their own consent-page secret: removing one person signs out only them, and the notes a person's agent creates can record their name. On a CLI install, `npx vault-cortex@latest member add <name>` makes and saves a person's secret, and `member remove <name>` signs them out. The [local](./deploy/local/README.md#sharing-a-vault-with-several-people), [remote](./deploy/remote/README.md#sharing-a-vault-with-several-people), [Render](./deploy/render/README.md#sharing-a-vault-with-several-people) and [Railway](./deploy/railway/README.md#sharing-a-vault-with-several-people) guides have the steps.
-
 See [ARCHITECTURE.md → Auth](./ARCHITECTURE.md#auth-oauth-21--defense-in-depth) for the full flow diagram.
+
+### Sharing a vault with several people
+
+Several people can share one server, each with their own consent-page secret: removing one person signs out only them, and the notes a person's agent creates can record their name. On a CLI install, `npx vault-cortex@latest member add <name>` makes and saves a person's secret, and `member remove <name>` signs them out. The [local](./deploy/local/README.md#sharing-a-vault-with-several-people), [remote](./deploy/remote/README.md#sharing-a-vault-with-several-people), [Render](./deploy/render/README.md#sharing-a-vault-with-several-people) and [Railway](./deploy/railway/README.md#sharing-a-vault-with-several-people) guides have the steps.
 
 ---
 

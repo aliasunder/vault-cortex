@@ -10,7 +10,7 @@ commands on your computer:
 Install Vault Cortex for me on this computer. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
 ```
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [One folder](#point-the-server-at-one-folder) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -535,6 +535,25 @@ keeps writes on but removes deleting and moving notes. Names match the Tool
 column in the [README tools table](https://github.com/aliasunder/vault-cortex#tools).
 It only ever takes tools away: it can't bring back one that read-only mode
 or another setting has already hidden.
+
+## Point the server at one folder
+
+To give the agent one folder instead of the whole vault, set `VAULT_PATH` in your
+`.env` to that folder. The agent can't read, search or change anything outside it.
+`init` accepts the folder too: it says that the folder has no `.obsidian` folder
+and asks whether to use it anyway.
+
+The server no longer sees the rest of your vault, so three things change:
+
+- **Links:** a link to a note outside the folder counts as broken. When the
+  agent moves or renames a note, notes outside the folder keep linking to its
+  old path.
+- **Obsidian's settings:** the server can't read them, so it uses its defaults
+  for daily notes, tasks and deleted files. If your daily notes are in the
+  folder, set `DAILY_NOTES_FOLDER`, as a path inside it, and
+  `DAILY_NOTES_FORMAT` (see [Daily notes](#daily-notes)).
+- **Memory:** the server creates the memory folder inside that folder. To
+  prevent that, turn memory off (see [Memory](#memory)).
 
 ## Deleting notes and files
 
