@@ -822,15 +822,13 @@ List the folders the agent must not see, spelled exactly as in Obsidian, with no
 slash at the start or end: `SYNC_EXCLUDED_FOLDERS=Journal,Work/Clients`. The
 server never downloads them, and your other devices keep syncing them.
 
-**Set it before the first start.** With the CLI, answer no to **Start the server
-now?**, edit `.env`, then run `npx vault-cortex@latest start`. A folder already
-on the server stays there until you delete all volumes and start again (see
-[Stop](#stop)).
-
-**Want the agent to see only one folder?** Keep it in a vault of its own, because
-every folder you don't list syncs, new ones included. A second synced vault needs
-[Sync Plus](https://obsidian.md/help/sync/plans).
-
+- **Set it before the first start.** With the CLI, answer no to **Start the server
+  now?**, edit `.env`, then run `npx vault-cortex@latest start`. A folder already
+  on the server stays there until you delete all volumes and start again (see
+  [Stop](#stop)).
+- **To show the agent only one folder,** keep it in a vault of its own, because
+  every folder you don't list syncs, new ones included. A second synced vault
+  needs [Sync Plus](https://obsidian.md/help/sync/plans).
 - **Links:** a move or rename doesn't update links in the folders you list.
 - **Notes the agent puts there:** a new note never reaches your other devices,
   and a moved one disappears from them. Restore it in Obsidian under Settings →
