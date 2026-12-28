@@ -72,7 +72,7 @@ describe("runCopyAuthToken", () => {
       label: "with what the command needs on Linux",
       platform: "linux" as const,
       advice:
-        "\nOn Linux, this command needs a desktop session and one of these programs:\nwl-copy (package wl-clipboard), xclip or xsel.",
+        "\nOn Linux, this command needs a desktop session and one of these programs:\nxclip or xsel, or on Wayland wl-copy (package wl-clipboard).",
     },
     { label: "and nothing more on macOS", platform: "darwin" as const, advice: "" },
   ])("says where the token is when no clipboard takes it, $label", async ({ platform, advice }) => {

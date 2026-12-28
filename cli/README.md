@@ -317,9 +317,9 @@ npx vault-cortex@latest copy-auth-token
 The command never shows the token, so an AI agent can run it for you without
 the token ending up in your chat.
 
-On a Linux desktop, it needs `wl-copy` (from the `wl-clipboard` package),
-`xclip` or `xsel`. Where it can't reach a clipboard, such as over SSH, it
-copies nothing and tells you where the token is.
+On a Linux desktop, it needs `xclip` or `xsel`, or on Wayland `wl-copy` (from
+the `wl-clipboard` package). Where it can't reach a clipboard, such as over SSH,
+it copies nothing and tells you where the token is.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 

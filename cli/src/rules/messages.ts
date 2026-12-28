@@ -802,7 +802,7 @@ export const describeAuthTokenNotCopied = (params: {
   const { targetDir, platform = process.platform } = params
   const linuxAdvice =
     platform === "linux"
-      ? "\nOn Linux, this command needs a desktop session and one of these programs:\nwl-copy (package wl-clipboard), xclip or xsel."
+      ? "\nOn Linux, this command needs a desktop session and one of these programs:\nxclip or xsel, or on Wayland wl-copy (package wl-clipboard)."
       : ""
   return (
     "No clipboard could be used from here, so nothing was copied.\n" +
