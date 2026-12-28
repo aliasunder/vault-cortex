@@ -56,50 +56,59 @@ describe("clipboard on each system", () => {
       command: "C:\\Windows\\System32\\clip.exe",
       args: [],
     },
+  ])("copies with $label", ({ platform, env, command, args }) => {
+    vi.mocked(spawnSync).mockReturnValue(programExit(0))
+    const clipboard = createClipboard({ platform, env })
+
+    expect(clipboard.hasProgram()).toBe(true)
+    expect(clipboard.write("token-text")).toBe(true)
+    expect(spawnSync).toHaveBeenCalledTimes(1)
+    expect(spawnSync).toHaveBeenCalledWith(command, args, expectedOptions("token-text"))
+  })
+
+  it.each([
     {
       label: "clip.exe in WSL, before Linux programs",
-      platform: "linux" as const,
       env: { WSL_DISTRO_NAME: "Ubuntu", WAYLAND_DISPLAY: "wayland-0", DISPLAY: ":0" },
-      command: "clip.exe",
+      programName: "clip.exe",
       args: [],
     },
     {
       label: "wl-copy on Wayland, before X programs",
-      platform: "linux" as const,
       env: { WAYLAND_DISPLAY: "wayland-0", DISPLAY: ":0" },
-      command: "wl-copy",
+      programName: "wl-copy",
       args: [],
     },
     {
       label: "xclip on an X screen",
-      platform: "linux" as const,
       env: { DISPLAY: ":0" },
-      command: "xclip",
+      programName: "xclip",
       args: ["-selection", "clipboard"],
     },
     {
       label: "xclip, not wl-copy, over SSH",
-      platform: "linux" as const,
       env: {
         SSH_CONNECTION: "203.0.113.7 50000 203.0.113.8 22",
         WSL_DISTRO_NAME: "Ubuntu",
         WAYLAND_DISPLAY: "wayland-0",
         DISPLAY: "localhost:10.0",
       },
-      command: "xclip",
+      programName: "xclip",
       args: ["-selection", "clipboard"],
     },
-  ])("copies with $label", ({ platform, env, command, args }) => {
+  ])("copies with $label", ({ env, programName, args }) => {
     vi.mocked(spawnSync).mockReturnValue(programExit(0))
-    const clipboard = createClipboard({
-      platform,
-      env: { PATH: makePathFolder(ALL_LINUX_PROGRAMS), ...env },
-    })
+    const pathFolder = makePathFolder(ALL_LINUX_PROGRAMS)
+    const clipboard = createClipboard({ platform: "linux", env: { PATH: pathFolder, ...env } })
 
     expect(clipboard.hasProgram()).toBe(true)
     expect(clipboard.write("token-text")).toBe(true)
     expect(spawnSync).toHaveBeenCalledTimes(1)
-    expect(spawnSync).toHaveBeenCalledWith(command, args, expectedOptions("token-text"))
+    expect(spawnSync).toHaveBeenCalledWith(
+      join(pathFolder, programName),
+      args,
+      expectedOptions("token-text"),
+    )
   })
 
   it.each([
@@ -132,7 +141,8 @@ describe("clipboard on each system", () => {
 describe("clipboard programs on a Linux PATH", () => {
   it("finds a program in a later folder of PATH", () => {
     vi.mocked(spawnSync).mockReturnValue(programExit(0))
-    const searchPath = [makePathFolder([]), makePathFolder(["xsel"])].join(delimiter)
+    const xselFolder = makePathFolder(["xsel"])
+    const searchPath = [makePathFolder([]), xselFolder].join(delimiter)
     const clipboard = createClipboard({
       platform: "linux",
       env: { PATH: searchPath, DISPLAY: ":0" },
@@ -142,7 +152,7 @@ describe("clipboard programs on a Linux PATH", () => {
     expect(clipboard.write("token-text")).toBe(true)
     expect(spawnSync).toHaveBeenCalledTimes(1)
     expect(spawnSync).toHaveBeenCalledWith(
-      "xsel",
+      join(xselFolder, "xsel"),
       ["--clipboard", "--input"],
       expectedOptions("token-text"),
     )
@@ -170,23 +180,25 @@ describe("clipboard programs on a Linux PATH", () => {
 })
 
 describe("clipboard after a program fails", () => {
-  const xEnvironment = () => ({ PATH: makePathFolder(ALL_LINUX_PROGRAMS), DISPLAY: ":0" })
-
   it("tries the next program", () => {
     vi.mocked(spawnSync).mockReturnValueOnce(programExit(1)).mockReturnValueOnce(programExit(0))
-    const clipboard = createClipboard({ platform: "linux", env: xEnvironment() })
+    const pathFolder = makePathFolder(ALL_LINUX_PROGRAMS)
+    const clipboard = createClipboard({
+      platform: "linux",
+      env: { PATH: pathFolder, DISPLAY: ":0" },
+    })
 
     expect(clipboard.write("token-text")).toBe(true)
     expect(spawnSync).toHaveBeenCalledTimes(2)
     expect(spawnSync).toHaveBeenNthCalledWith(
       1,
-      "xclip",
+      join(pathFolder, "xclip"),
       ["-selection", "clipboard"],
       expectedOptions("token-text"),
     )
     expect(spawnSync).toHaveBeenNthCalledWith(
       2,
-      "xsel",
+      join(pathFolder, "xsel"),
       ["--clipboard", "--input"],
       expectedOptions("token-text"),
     )
@@ -202,7 +214,10 @@ describe("clipboard after a program fails", () => {
     { label: "an error comes with exit code 0", exit: programExit(0, new Error("ETIMEDOUT")) },
   ])("reports that nothing was copied when $label", ({ exit }) => {
     vi.mocked(spawnSync).mockReturnValue(exit)
-    const clipboard = createClipboard({ platform: "linux", env: xEnvironment() })
+    const clipboard = createClipboard({
+      platform: "linux",
+      env: { PATH: makePathFolder(ALL_LINUX_PROGRAMS), DISPLAY: ":0" },
+    })
 
     expect(clipboard.write("token-text")).toBe(false)
     expect(spawnSync).toHaveBeenCalledTimes(2)

@@ -21,18 +21,23 @@ type Environment = Readonly<Record<string, string | undefined>>
 /** Long enough for a slow X or Wayland display. Without a limit, a display that never answers would hang the command. */
 const PROGRAM_TIMEOUT_MS = 5000
 
-/** Whether a PATH folder holds the program. Running it would also tell, but would change the clipboard. */
-const isOnPath = (programName: string, env: Environment): boolean => {
+const isExecutable = (filePath: string): boolean => {
+  try {
+    accessSync(filePath, constants.X_OK)
+    return true
+  } catch {
+    // Most folders on PATH don't hold the program, which is no error.
+    return false
+  }
+}
+
+/**
+ * The path of a program on PATH. Running the program would also tell whether it
+ * is there, but would change the clipboard.
+ */
+const findOnPath = (programName: string, env: Environment): string | undefined => {
   const pathFolders = (env.PATH ?? "").split(delimiter).filter(Boolean)
-  return pathFolders.some((folder) => {
-    try {
-      accessSync(join(folder, programName), constants.X_OK)
-      return true
-    } catch {
-      // Most folders on PATH don't hold the program, which is no error.
-      return false
-    }
-  })
+  return pathFolders.map((folder) => join(folder, programName)).find(isExecutable)
 }
 
 /**
@@ -47,12 +52,15 @@ const isOnPath = (programName: string, env: Environment): boolean => {
 const listLinuxPrograms = (env: Environment): ClipboardProgram[] => {
   const overSsh = Boolean(env.SSH_CONNECTION)
   const candidates = [
-    { usable: Boolean(env.WSL_DISTRO_NAME) && !overSsh, command: "clip.exe", args: [] },
-    { usable: Boolean(env.WAYLAND_DISPLAY) && !overSsh, command: "wl-copy", args: [] },
-    { usable: Boolean(env.DISPLAY), command: "xclip", args: ["-selection", "clipboard"] },
-    { usable: Boolean(env.DISPLAY), command: "xsel", args: ["--clipboard", "--input"] },
+    { usable: Boolean(env.WSL_DISTRO_NAME) && !overSsh, name: "clip.exe", args: [] },
+    { usable: Boolean(env.WAYLAND_DISPLAY) && !overSsh, name: "wl-copy", args: [] },
+    { usable: Boolean(env.DISPLAY), name: "xclip", args: ["-selection", "clipboard"] },
+    { usable: Boolean(env.DISPLAY), name: "xsel", args: ["--clipboard", "--input"] },
   ]
-  return candidates.filter(({ usable, command }) => usable && isOnPath(command, env))
+  return candidates.flatMap(({ usable, name, args }) => {
+    const command = usable ? findOnPath(name, env) : undefined
+    return command ? [{ command, args }] : []
+  })
 }
 
 /**
@@ -60,9 +68,10 @@ const listLinuxPrograms = (env: Environment): ClipboardProgram[] => {
  * clip.exe come with macOS and Windows, so only a Linux program is looked up.
  * - Over SSH, pbcopy and clip.exe would write the clipboard of a computer the
  *   user isn't sitting at, so neither is tried.
- * - Both get their full path, because Windows looks for a bare name in the
- *   current folder first, and a planted program there would receive the text.
- *   Without SystemRoot, which that path starts from, Windows gets no program.
+ * - Every program gets its full path, because a bare name can be looked up in
+ *   the current folder (always on Windows, with an empty PATH entry on Linux),
+ *   and a planted program there would receive the text. Without SystemRoot,
+ *   which clip.exe's path starts from, Windows gets no program.
  */
 const listPrograms = (platform: NodeJS.Platform, env: Environment): ClipboardProgram[] => {
   if (platform === "linux") return listLinuxPrograms(env)

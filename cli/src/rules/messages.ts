@@ -664,7 +664,7 @@ const startStatusLine = (params: {
   }
 }
 
-const isHttpsUrl = (url: string): boolean => url.toLowerCase().startsWith("https://")
+const isHttpsUrl = (url: string): boolean => URL.parse(url)?.protocol === "https:"
 
 /**
  * The two ways to sign a container in to Obsidian Sync:
@@ -802,7 +802,7 @@ export const describeAuthTokenNotCopied = (params: {
   const { targetDir, platform = process.platform } = params
   const linuxAdvice =
     platform === "linux"
-      ? "\nOn Linux, this command needs a desktop session and one of these programs: wl-copy (package wl-clipboard), xclip or xsel."
+      ? "\nOn Linux, this command needs a desktop session and one of these programs:\nwl-copy (package wl-clipboard), xclip or xsel."
       : ""
   return (
     "No clipboard could be used from here, so nothing was copied.\n" +
@@ -962,10 +962,9 @@ export const buildLocalConnectMessage = (params: {
   // bridge.
   // Flush-left on purpose: this is printed as plain text (see paint), so
   // leading whitespace would render as literal indentation.
-  const clientCaveat =
-    URL.parse(publicUrl)?.protocol === "https:"
-      ? HTTPS_CLIENTS_CAVEAT
-      : `Other clients (opencode, Cursor, …) take the URL above too. claude.ai
+  const clientCaveat = isHttpsUrl(publicUrl)
+    ? HTTPS_CLIENTS_CAVEAT
+    : `Other clients (opencode, Cursor, …) take the URL above too. claude.ai
 and Claude Mobile can't reach a localhost address.
 Claude Desktop only accepts https URLs in its connector dialog, so bridge
 it with mcp-remote:
@@ -1044,8 +1043,6 @@ export const buildRemoteConnectMessage = (params: {
   // apps' connector dialog needs TLS, and other clients can sign in only on
   // the machine the server runs on. We already know which case it is, so the
   // http branch states it rather than asking.
-  // Case-insensitive: askPublicUrl stores the scheme as typed, so an HTTPS://
-  // input is valid and must still route to the https branch.
   const clientCaveat = isHttpsUrl(publicUrl)
     ? HTTPS_CLIENTS_CAVEAT
     : `Over http, these steps work only on the machine the server runs on,
