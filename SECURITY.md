@@ -281,6 +281,9 @@ page adds a content policy in its HTML:
   `Cross-Origin-Opener-Policy: same-origin`, so another site that opened one in
   a new tab can't later load a look-alike of its own in that tab. Browsers apply
   the header only over `https` and on `localhost`
+- **Top of the page** — every response carries
+  `Document-Policy: force-load-at-top`, so the consent page opens at its top,
+  where the app's name is. Safari ignores the header
 - **Search engines** — every response carries `X-Robots-Tag: noindex`
 - **Content type and referrer** — every response carries
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`, and
