@@ -164,7 +164,8 @@ first.
    `<https address>/healthz` as in step 6. From now on, `<address>` is
    `<https address>/mcp` for every app.
 
-8. **Only for other computers in the same home, if you didn't do step 7.** Read
+8. **Only for other computers in the same home, if `<address>` doesn't start with
+   `https`.** Read
    [Other computers on your network](./deploy/local/README.md#other-computers-on-your-network).
    Tell the user that section's warning about the network, and wait for a yes. Run the
    settings command with `"BIND_ADDRESS=0.0.0.0"`, then run `restart` as in step 7. On
@@ -194,8 +195,8 @@ administrator. If a Mac's terminal doesn't find `tailscale`, the user writes
    to work.
 
 If a command fails, offer to [update Tailscale](https://tailscale.com/kb/1067/update),
-because an old version may not have Funnel. If it still fails on a Mac, read
-[Tailscale's versions for the Mac](https://tailscale.com/kb/1065/macos-variants).
+because an old version may not have Funnel. Some of Tailscale's pages say that its Mac
+apps have no Funnel, but the app from Tailscale's website has it.
 
 ### An install that is already here
 
@@ -241,8 +242,9 @@ the local guide, in this order:
    off, so they also delete that `#`. Ask them to read these settings to you, all but
    the token.
 4. The user runs `docker compose pull` and then `docker compose up -d` in that folder.
-   `<address>` is `http://localhost:8000/mcp`, or has their own port. Check the server
-   as in step 6 above.
+   `<address>` is `http://localhost:8000/mcp`, or has their own port. For an install
+   that was already here, ask the user for its `PUBLIC_URL`. `<address>` is that address
+   with `/mcp` at its end. Check the server as in step 6 above.
 
 Where step 7 or 8 above uses the settings command or `restart`, the user edits `.env`
 and runs `docker compose up -d` again instead. The log is `docker compose logs`.
