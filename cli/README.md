@@ -64,8 +64,9 @@ What it does:
 3. Generates a `.env` file with a securely generated `MCP_AUTH_TOKEN`
 4. Optionally starts the container and waits for the health check
 5. Prints your connection details — the MCP URL and how to connect your client
-6. Copies your auth token to the clipboard once the server is running, or shows
-   it where there is no clipboard, such as over SSH
+6. Copies your auth token to the clipboard once the server is running. Where there
+   is no clipboard, such as over SSH, it shows the token instead, except with
+   `--yes`
 
 **Remote setups:** init offers to sign in to your Obsidian account and
 generate your [Obsidian Sync token](#get-sync-token) during the flow.
