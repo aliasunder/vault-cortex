@@ -1,6 +1,7 @@
 /** Minimal HTML consent page for OAuth authorization flow, and the page a
  *  denied sign-in ends on. */
 
+import { hash } from "node:crypto"
 import { escapeHtml } from "../../../utils/escape-html.js"
 import { isLoopbackHostname } from "../../../utils/is-loopback-hostname.js"
 import { renderPressedButtonScript, SHOW_TOKEN_SCRIPT } from "../../http/utils/form-scripts.js"
@@ -73,9 +74,9 @@ const renderDocumentAppParts = ({
 }
 
 /** These sizes keep the page usable on a phone:
- *  - The token field and the buttons are at least 44px high, so a finger hits them.
- *  - The token field's text is 1rem (16px), because Safari on an iPhone zooms in on a
- *    field with smaller text.
+ *  - The fields and the buttons are at least 44px high, so a finger hits them.
+ *  - The fields' text is 1rem (16px), because Safari on an iPhone zooms in on a field
+ *    with smaller text.
  *  - The status row reserves two lines, so its message does not move the buttons. */
 const STYLE = `
   *{box-sizing:border-box;margin:0;padding:0}
@@ -90,8 +91,9 @@ const STYLE = `
   .note,.hint{font-size:.85rem;color:#a1a1aa;line-height:1.4;margin-top:.25rem}
   code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8rem;color:#e4e4e7}
   .token-input{display:flex;gap:.5rem;margin-top:.25rem}
-  .token-input input{flex:1;min-width:0;min-height:44px;padding:.6rem .75rem;background:#0f1117;border:1px solid #2e2e38;border-radius:6px;color:#fafafa;font-size:1rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-  .token-input input:focus{outline:none;border-color:#6366f1}
+  .token-input input,.number-field input{flex:1;min-width:0;min-height:44px;padding:.6rem .75rem;background:#0f1117;border:1px solid #2e2e38;border-radius:6px;color:#fafafa;font-size:1rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .token-input input:focus,.number-field input:focus{outline:none;border-color:#6366f1}
+  .number-field input{width:100%;margin-top:.25rem}
   .reveal{flex:0 0 auto;padding:0 .75rem;background:#27272a;border:1px solid #2e2e38;border-radius:6px;color:#a1a1aa;font-size:.8rem;cursor:pointer}
   .reveal:hover{background:#2e2e38;color:#e4e4e7}
   .actions{display:flex;flex-direction:row-reverse;gap:.75rem;margin-top:1.5rem}
@@ -115,10 +117,39 @@ const TOKEN_HINT = `<div class="hint">Use the secret this server's owner gave yo
 const DECISION_BUTTONS = `<button type="submit" name="action" value="approve" class="approve" data-pressed="Approving…">Approve</button>
       <button type="submit" name="action" value="deny" class="deny" data-pressed="Denying…" formnovalidate>Deny</button>`
 
+/** The number a request's approval page asks for, from 1000 to 9999. It comes from the
+ *  request's ID, so the page shown again after a wrong token has the same number. */
+const requestIdToShownNumber = (requestId: string): string => {
+  const hashNumber = hash("sha256", requestId, "buffer").readUInt32BE()
+  return String(1000 + (hashNumber % 9000))
+}
+
+/** The field for the number a person types before Approve where DECISION_READY_SCRIPT has not
+ *  run. It takes the place of that script's wait.
+ *  - The browser sends Approve only when the typed number matches `pattern`, which allows
+ *    spaces around the number. The browser's message about a wrong number shows `title`.
+ *  - The field has no name, so the browser does not send the number, and the server never
+ *    checks it.
+ *  - The script takes the field away. Where the browser does not run the script, the field
+ *    stays. */
+const renderNumberField = (shownNumber: string): string => {
+  const caption = `Type ${shownNumber} to approve`
+  return `<div class="field number-field">
+      <div class="label">${caption}</div>
+      <input type="text" aria-label="${caption}" title="${caption}" pattern="\\s*${shownNumber}\\s*" required inputmode="numeric" autocomplete="off">
+      <div class="hint">Check the app's name and address above. Then type the number and press Approve.</div>
+    </div>`
+}
+
 // A sub-second pause gives the person a moment to see the page.
 const APPEARANCE_WAIT_MS = 600
 
-/** Readiness belongs to the approval page; the shared feedback script serves other forms. */
+/** Browser code for the short wait before Approve and Deny.
+ *  - The page refuses Approve and Deny until it has been visible and focused for
+ *    APPEARANCE_WAIT_MS. A press that comes too early starts that time again.
+ *  - The last step takes the number field away. By then the page refuses early presses.
+ *  - Only this page waits, so the code is not in renderPressedButtonScript, which other
+ *    forms use too. */
 const DECISION_READY_SCRIPT = `
 (() => {
   const form = document.querySelector('form');
@@ -126,7 +157,7 @@ const DECISION_READY_SCRIPT = `
   const message = form.querySelector('[role="status"]');
   // The page can become inactive between user actions.
   let readiness = 'inactive';
-  // Each activation replaces the pending wait.
+  // Each activation and each early press replaces the pending wait.
   let timer;
 
   const isActive = () => document.visibilityState === 'visible' && document.hasFocus();
@@ -135,7 +166,7 @@ const DECISION_READY_SCRIPT = `
     const available = readiness === 'ready';
     form.classList.toggle('waiting', !available);
     for (const button of buttons) button.setAttribute('aria-disabled', String(!available));
-    if (readiness !== 'waiting') message.textContent = '';
+    if (readiness === 'inactive') message.textContent = '';
   };
   const deactivate = () => {
     clearTimeout(timer);
@@ -162,6 +193,19 @@ const DECISION_READY_SCRIPT = `
   window.addEventListener('focus', restartWait);
   window.addEventListener('pageshow', restartWait);
   document.addEventListener('visibilitychange', restartWait);
+  // A press before the buttons are ready starts the wait again, so a button works only after
+  // a whole wait with no press in it. The browser raises the click before it checks the
+  // required fields, so a press with an empty token field starts the wait again too.
+  for (const button of buttons) {
+    button.addEventListener('click', () => {
+      if (readiness !== 'ready') restartWait();
+    });
+  }
+  // A held Enter repeats by itself, and its first repeat can come after the wait is over.
+  // Only the first press counts.
+  form.addEventListener('keydown', (event) => {
+    if (event.repeat && event.key === 'Enter') event.preventDefault();
+  });
   form.addEventListener('submit', (event) => {
     if (form.classList.contains('sent')) {
       event.preventDefault();
@@ -173,18 +217,21 @@ const DECISION_READY_SCRIPT = `
       event.preventDefault();
       return;
     }
-    if (readiness === 'ready') return;
+    if (readiness === 'ready') {
+      message.textContent = '';
+      return;
+    }
     event.preventDefault();
-
-    if (readiness === 'inactive') restartWait();
-    message.textContent = 'Please wait a moment. Check the app, then choose again.';
+    message.textContent = "Check the app's name and address, wait, then press again.";
   });
   restartWait();
+  // This step is last, so the number field stays when a step above fails.
+  form.querySelector('.number-field').remove();
 })();
 `
 
-/** The page where a person approves or denies an app. The token field's caption is not
- *  a `<label for>`, because that needs an `id`, and the field must not have one (see
+/** The page where a person approves or denies an app. A field's caption is not a
+ *  `<label for>`, because that needs an `id`, and no field on this page may have one (see
  *  renderTokenInput). The page leaves FORGET_FORM_SCRIPT out, because a reload would
  *  then open /authorize without its parameters, or /oauth/decide, which answers only a
  *  POST. */
@@ -226,6 +273,7 @@ export const renderConsentPage = ({
       ${renderTokenInput({ placeholder: "Paste it here", ariaLabel: TOKEN_CAPTION })}
       ${TOKEN_HINT}
     </div>
+    ${renderNumberField(requestIdToShownNumber(requestId))}
     <div class="actions">
       ${DECISION_BUTTONS}
     </div>
