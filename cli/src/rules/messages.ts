@@ -732,7 +732,7 @@ const remoteStartLine = (params: {
 
 /**
  * What start, restart, upgrade and configure print when the server came up
- * in setup mode: the sign-in steps, with the auth token found in the .env.
+ * in setup mode: the sign-in steps, which say that the auth token is in .env.
  */
 export const buildSetupModeMessage = (params: { publicUrl: string; targetDir: string }): string => {
   const { publicUrl, targetDir } = params
@@ -761,8 +761,10 @@ export const mcpUrlFor = (params: { mode: Mode; publicUrl: string }): string => 
 
 /**
  * What start, restart, upgrade and configure print once the server answers.
- * Only a local install gets the copy command, because a remote one normally
- * runs on a server with no clipboard.
+ * - Only a local install gets the copy command, because a remote one normally
+ *   runs on a server with no clipboard.
+ * - It does not depend on a clipboard program being found, because
+ *   copy-auth-token says where the token is when it can't copy.
  */
 export const buildServerAddressMessage = (params: {
   mode: Mode
@@ -787,8 +789,10 @@ export const describeAuthTokenCopied = (targetDir: string): string => {
 }
 
 /**
- * The error of copy-auth-token when no clipboard took the token. platform is a
- * defaulted param so the Linux advice is testable.
+ * The error of copy-auth-token when no clipboard took the token.
+ * - The Linux advice names the programs adapters/clipboard.ts tries, so a
+ *   change to that list changes this text too.
+ * - platform is a defaulted param so the Linux advice is testable.
  */
 export const describeAuthTokenNotCopied = (params: {
   targetDir: string
@@ -811,7 +815,7 @@ export const describeAuthTokenNotCopied = (params: {
  * - "saved": where this run saved it;
  * - "kept": where it is in an existing .env that this run left as it was. This
  *   run's own token was never saved, so signing in with it would fail.
- * The last two add the copy command when this computer has a clipboard program.
+ * The last two add the copy command when init found a clipboard program to try.
  */
 export type AuthTokenDisplay =
   { kind: "shown"; token: string } | { kind: "saved" | "kept"; clipboardFound: boolean }

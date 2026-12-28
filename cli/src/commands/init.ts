@@ -54,7 +54,7 @@ export type InitDeps = {
   docker: DockerRunner
   fetchFn: typeof fetch
   clipboard: Clipboard
-  /** Whether standard output is a terminal; the token is printed only to one. */
+  /** Whether standard output is a terminal. Redirected output never gets the token. */
   outputIsTerminal: boolean
   /** The platform init runs on. Defaults to this process's platform. */
   platform?: NodeJS.Platform
@@ -378,10 +378,13 @@ const offerDockerRun = async (
 
 /**
  * How the connect message gives the user the auth token. An AI agent that runs
- * init keeps what it prints, so the token itself is shown only when both hold:
- * - no clipboard program is found, so the copy command has nothing to try;
- * - someone answered the questions at a terminal. An agent runs --yes, or
- *   reads the output from a pipe.
+ * init keeps what it prints, so the token itself is shown only when all three
+ * hold:
+ * - this run saved the token; a kept .env holds a different one;
+ * - no clipboard program is found, as on a server over SSH, so copy-auth-token
+ *   would have nothing to try;
+ * - someone answered the questions at a terminal. An agent usually runs --yes
+ *   or reads the output from a pipe.
  */
 const chooseAuthTokenDisplay = (
   params: { token: string; envWritten: boolean; flags: InitFlags },

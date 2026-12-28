@@ -18,9 +18,10 @@ type ClipboardProgram = { command: string; args: ReadonlyArray<string> }
 
 type Environment = Readonly<Record<string, string | undefined>>
 
-/** Long enough for a slow screen; without a limit, one that never answers would hang the command. */
+/** Long enough for a slow X or Wayland display. Without a limit, a display that never answers would hang the command. */
 const PROGRAM_TIMEOUT_MS = 5000
 
+/** Whether a PATH folder holds the program. Running it would also tell, but would change the clipboard. */
 const isOnPath = (programName: string, env: Environment): boolean => {
   const pathFolders = (env.PATH ?? "").split(delimiter).filter(Boolean)
   return pathFolders.some((folder) => {
@@ -36,10 +37,12 @@ const isOnPath = (programName: string, env: Environment): boolean => {
 
 /**
  * The programs a Linux computer can copy with, best first:
- * - in WSL, clip.exe reaches the Windows clipboard, where the user's browser is;
- * - wl-copy and xclip or xsel each need the variable that names their screen.
- *   Over SSH with X forwarding, DISPLAY names the user's own screen, so the X
- *   programs stay. WAYLAND_DISPLAY then names the screen of the other computer.
+ * - clip.exe, in WSL, writes the Windows clipboard, where the user's browser is;
+ * - wl-copy needs WAYLAND_DISPLAY, which names a Wayland display;
+ * - xclip and xsel need DISPLAY, which names an X display.
+ * Over SSH, clip.exe and wl-copy are left out, because they would copy on the
+ * computer the user connected to. xclip and xsel stay, because with X
+ * forwarding DISPLAY names the display the user sits at.
  */
 const listLinuxPrograms = (env: Environment): ClipboardProgram[] => {
   const overSsh = Boolean(env.SSH_CONNECTION)
@@ -53,11 +56,13 @@ const listLinuxPrograms = (env: Environment): ClipboardProgram[] => {
 }
 
 /**
- * The clipboard programs to try on this computer, in order. macOS and Windows
- * programs write the clipboard of the computer they run on, so over SSH they
- * would copy to a screen the user isn't sitting at. Both get their full path:
- * Windows looks for a bare name in the current folder first, and a planted
- * program there would receive the text.
+ * The clipboard programs to try on this computer, in order. pbcopy and
+ * clip.exe come with macOS and Windows, so only a Linux program is looked up.
+ * - Over SSH, pbcopy and clip.exe would write the clipboard of a computer the
+ *   user isn't sitting at, so neither is tried.
+ * - Both get their full path, because Windows looks for a bare name in the
+ *   current folder first, and a planted program there would receive the text.
+ *   Without SystemRoot, which that path starts from, Windows gets no program.
  */
 const listPrograms = (platform: NodeJS.Platform, env: Environment): ClipboardProgram[] => {
   if (platform === "linux") return listLinuxPrograms(env)
@@ -72,8 +77,10 @@ const listPrograms = (platform: NodeJS.Platform, env: Environment): ClipboardPro
 /**
  * Runs one program with the text on its standard input, because other users
  * can read a program's arguments. Its output is ignored for two reasons:
- * - some clipboard programs print the text, in an encoded form, for the terminal to copy;
- * - xclip and wl-copy leave a process running that would hold a pipe open.
+ * - some computers replace xclip or wl-copy with a script that prints the text,
+ *   base64-encoded, for the terminal to copy, which would show the token;
+ * - xclip and wl-copy leave a process running that would hold an output pipe
+ *   open, and spawnSync would wait for it until the time limit.
  */
 const copyWith = (program: ClipboardProgram, text: string): boolean => {
   const result = spawnSync(program.command, program.args, {
