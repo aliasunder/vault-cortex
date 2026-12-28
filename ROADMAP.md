@@ -59,8 +59,9 @@ Features Obsidian users reach for that the server does not offer yet,
 planned for the 1.x releases:
 
 - Folder create, rename and move, with links rewritten
-- [Periodic Notes](https://community.obsidian.md/plugins/periodic-notes)
-  (weekly, monthly, quarterly, yearly) beside daily notes
+- Weekly, monthly, quarterly and yearly notes from the
+  [Periodic Notes](https://community.obsidian.md/plugins/periodic-notes)
+  plugin, beside daily notes
 - Creating today's daily note from the vault's template
 - Vault-wide tag rename
 - Templates on note creation, with the core plugin's date, time and
