@@ -13,7 +13,7 @@ const PERIODIC_NOTES_FILE = ".obsidian/plugins/periodic-notes/data.json"
 const CALENDAR_FILE = ".obsidian/plugins/calendar/data.json"
 
 /** The settings file of a vault that keeps weekly notes in P. */
-const weeklySettings = (format: string): string => {
+const weeklySettings = ({ format }: { format: string }): string => {
   return JSON.stringify({ weekly: { enabled: true, format, folder: "P", template: "" } })
 }
 
@@ -206,7 +206,7 @@ describe("getPeriodicNote", () => {
           DAYS.map((day) => {
             return readWeeklyNote(
               {
-                [PERIODIC_NOTES_FILE]: weeklySettings(format),
+                [PERIODIC_NOTES_FILE]: weeklySettings({ format }),
                 ...(calendar && { [CALENDAR_FILE]: calendar }),
               },
               day,
@@ -259,7 +259,7 @@ describe("getPeriodicNote", () => {
   })
 
   it("gives the other possible note with its days, whether or not the first one exists", async () => {
-    const files = { [PERIODIC_NOTES_FILE]: weeklySettings("") }
+    const files = { [PERIODIC_NOTES_FILE]: weeklySettings({ format: "" }) }
     const days = { period_start: "2027-03-07", period_end: "2027-03-13" }
     const alternative = {
       path: "P/2027-W10.md",
@@ -285,7 +285,7 @@ describe("getPeriodicNote", () => {
   it("gives no other note when Calendar's locale settles how weeks are counted", async () => {
     const result = await readWeeklyNote(
       {
-        [PERIODIC_NOTES_FILE]: weeklySettings(""),
+        [PERIODIC_NOTES_FILE]: weeklySettings({ format: "" }),
         [CALENDAR_FILE]: calendarSettings({ localeOverride: "en-gb" }),
       },
       "2026-05-20",
@@ -330,7 +330,7 @@ describe("getPeriodicNote", () => {
   ])("follows ISO weeks for a format of ISO week tokens, with $label", async ({ calendar }) => {
     const result = await readWeeklyNote(
       {
-        [PERIODIC_NOTES_FILE]: weeklySettings("GGGG-[W]WW"),
+        [PERIODIC_NOTES_FILE]: weeklySettings({ format: "GGGG-[W]WW" }),
         ...(calendar && { [CALENDAR_FILE]: calendar }),
       },
       "2026-12-27",
@@ -349,7 +349,7 @@ describe("getPeriodicNote", () => {
     const requestLogger = logger.child({ requestId: "request-1" })
     const warnSpy = vi.spyOn(requestLogger, "warn")
     const vaultPath = await createVaultWithFiles({
-      [PERIODIC_NOTES_FILE]: weeklySettings(""),
+      [PERIODIC_NOTES_FILE]: weeklySettings({ format: "" }),
       [CALENDAR_FILE]: "{broken",
     })
 
@@ -366,7 +366,7 @@ describe("getPeriodicNote", () => {
   })
 
   describe("with the settings of the plugin's 1.0 beta", () => {
-    const betaSettings = (weekFormat: string): string => {
+    const betaSettings = ({ weekFormat }: { weekFormat: string }): string => {
       return JSON.stringify({
         // Older keys the beta keeps in the file and no longer reads
         weekly: { enabled: true, format: "", folder: "Old", template: "Old" },
@@ -385,7 +385,10 @@ describe("getPeriodicNote", () => {
 
     it("reads the active calendar set", async () => {
       expect(
-        await readWeeklyNote({ [PERIODIC_NOTES_FILE]: betaSettings("") }, "2026-05-20"),
+        await readWeeklyNote(
+          { [PERIODIC_NOTES_FILE]: betaSettings({ weekFormat: "" }) },
+          "2026-05-20",
+        ),
       ).toEqual({
         path: "Work/2026-W21.md",
         content: null,
@@ -402,7 +405,9 @@ describe("getPeriodicNote", () => {
     })
 
     it("counts a period that is off there as off, although the older key is on", async () => {
-      const vaultPath = await createVaultWithFiles({ [PERIODIC_NOTES_FILE]: betaSettings("") })
+      const vaultPath = await createVaultWithFiles({
+        [PERIODIC_NOTES_FILE]: betaSettings({ weekFormat: "" }),
+      })
 
       await expect(getPeriodicNote({ vaultPath, period: "yearly" }, logger)).rejects.toThrow(
         new Error("yearly notes are not turned on in the Periodic Notes plugin"),
@@ -423,7 +428,7 @@ describe("getPeriodicNote", () => {
     it("finds such a note for the other possible week, when weeks are counted another way", async () => {
       const result = await readWeeklyNote(
         {
-          [PERIODIC_NOTES_FILE]: betaSettings("YYYY-MM-DD-[w]ww"),
+          [PERIODIC_NOTES_FILE]: betaSettings({ weekFormat: "YYYY-MM-DD-[w]ww" }),
           "Work/2026-12-30-w53.md": "Opened on Wednesday",
         },
         "2026-12-30",
@@ -452,7 +457,7 @@ describe("getPeriodicNote", () => {
       async ({ format, name }) => {
         const result = await readWeeklyNote(
           {
-            [PERIODIC_NOTES_FILE]: betaSettings(format),
+            [PERIODIC_NOTES_FILE]: betaSettings({ weekFormat: format }),
             [CALENDAR_FILE]: calendarSettings({ localeOverride: "en" }),
             [`Work/${name}.md`]: "The week",
           },
@@ -472,7 +477,7 @@ describe("getPeriodicNote", () => {
 
     it("does not take last January's note for the week a year ends in", async () => {
       const files = {
-        [PERIODIC_NOTES_FILE]: betaSettings("YYYY-[W]ww"),
+        [PERIODIC_NOTES_FILE]: betaSettings({ weekFormat: "YYYY-[W]ww" }),
         [CALENDAR_FILE]: calendarSettings({ localeOverride: "en" }),
         "Work/2026-W01.md": "January 2026",
       }
@@ -496,7 +501,7 @@ describe("getPeriodicNote", () => {
     it("names the last week of a year after that year, although it ends in the next", async () => {
       const result = await readWeeklyNote(
         {
-          [PERIODIC_NOTES_FILE]: betaSettings("YYYY-[W]WW"),
+          [PERIODIC_NOTES_FILE]: betaSettings({ weekFormat: "YYYY-[W]WW" }),
           "Work/2026-W53.md": "The last week",
         },
         "2027-01-02",
@@ -514,7 +519,7 @@ describe("getPeriodicNote", () => {
 
     it("names the other possible week after the year it belongs to, not the year it starts in", async () => {
       const result = await readWeeklyNote(
-        { [PERIODIC_NOTES_FILE]: betaSettings("YYYY-[W]ww") },
+        { [PERIODIC_NOTES_FILE]: betaSettings({ weekFormat: "YYYY-[W]ww" }) },
         "2025-12-30",
       )
 
@@ -536,7 +541,7 @@ describe("getPeriodicNote", () => {
     it("names a week after its days when it belongs to a year that none of them is in", async () => {
       const result = await readWeeklyNote(
         {
-          [PERIODIC_NOTES_FILE]: betaSettings("YYYY-[W]ww"),
+          [PERIODIC_NOTES_FILE]: betaSettings({ weekFormat: "YYYY-[W]ww" }),
           [CALENDAR_FILE]: calendarSettings({ localeOverride: "en-gb", weekStart: "saturday" }),
         },
         "2027-01-05",
@@ -555,7 +560,7 @@ describe("getPeriodicNote", () => {
     it("finds a weekly note named from the day the user opened it", async () => {
       const result = await readWeeklyNote(
         {
-          [PERIODIC_NOTES_FILE]: betaSettings("YYYY-MM-DD-[w]ww"),
+          [PERIODIC_NOTES_FILE]: betaSettings({ weekFormat: "YYYY-MM-DD-[w]ww" }),
           "Work/2026-05-19-w21.md": "Opened on Tuesday",
           "Work/2026-05-26-w22.md": "The week after",
         },
@@ -580,7 +585,7 @@ describe("getPeriodicNote", () => {
     it("reads the note named from the week's first day when another day's exists too", async () => {
       const result = await readWeeklyNote(
         {
-          [PERIODIC_NOTES_FILE]: betaSettings("YYYY-MM-DD-[w]ww"),
+          [PERIODIC_NOTES_FILE]: betaSettings({ weekFormat: "YYYY-MM-DD-[w]ww" }),
           "Work/2026-05-17-w21.md": "Opened on Sunday",
           "Work/2026-05-19-w21.md": "Opened on Tuesday",
         },
@@ -619,7 +624,7 @@ describe("getPeriodicNote", () => {
   it("does not take a note named from another day for the released plugin's", async () => {
     const result = await readWeeklyNote(
       {
-        [PERIODIC_NOTES_FILE]: weeklySettings("YYYY-MM-DD-[w]ww"),
+        [PERIODIC_NOTES_FILE]: weeklySettings({ format: "YYYY-MM-DD-[w]ww" }),
         "P/2026-05-19-w21.md": "Named by hand",
       },
       "2026-05-22",
@@ -723,7 +728,9 @@ describe("getPeriodicNote", () => {
   it.skipIf(runsAsRoot)(
     "refuses settings it may not read, instead of counting the plugin as absent",
     async () => {
-      const vaultPath = await createVaultWithFiles({ [PERIODIC_NOTES_FILE]: weeklySettings("") })
+      const vaultPath = await createVaultWithFiles({
+        [PERIODIC_NOTES_FILE]: weeklySettings({ format: "" }),
+      })
       await chmod(join(vaultPath, PERIODIC_NOTES_FILE), 0o000)
 
       await expect(getPeriodicNote({ vaultPath, period: "weekly" }, logger)).rejects.toThrow(
@@ -738,7 +745,7 @@ describe("getPeriodicNote", () => {
   it("uses the default format in place of one too long to be real", async () => {
     const result = await readWeeklyNote(
       {
-        [PERIODIC_NOTES_FILE]: weeklySettings("YYYY".padEnd(501, "-")),
+        [PERIODIC_NOTES_FILE]: weeklySettings({ format: "YYYY".padEnd(501, "-") }),
         [CALENDAR_FILE]: calendarSettings({ localeOverride: "en" }),
       },
       "2026-05-20",
@@ -781,7 +788,7 @@ describe("getPeriodicNote", () => {
 
   it("refuses a day the calendar lacks", async () => {
     await expect(
-      readWeeklyNote({ [PERIODIC_NOTES_FILE]: weeklySettings("") }, "2026-02-30"),
+      readWeeklyNote({ [PERIODIC_NOTES_FILE]: weeklySettings({ format: "" }) }, "2026-02-30"),
     ).rejects.toThrow(
       new Error('"2026-02-30" is not a calendar date. Pass a real date in YYYY-MM-DD format.'),
     )

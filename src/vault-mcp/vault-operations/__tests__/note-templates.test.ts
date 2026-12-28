@@ -596,10 +596,12 @@ describe("noteTemplates.createNote", () => {
       const files = { ...PERIODIC_FILES, "Templates/Weekly.md": "{{date}}\n" }
       const vaultPath = await createVaultWithFiles(files)
 
-      for (const [path, periodStart] of [
-        ["Weekly/2027-W11.md", "2027-03-07"],
-        ["Weekly/2027-W10.md", "2027-03-08"],
-      ] as const) {
+      const weeks = [
+        { path: "Weekly/2027-W11.md", periodStart: "2027-03-07" },
+        { path: "Weekly/2027-W10.md", periodStart: "2027-03-08" },
+      ]
+
+      for (const { path, periodStart } of weeks) {
         await createNote({ vaultPath, path, templatePath: "Templates/Weekly.md", periodStart })
       }
 

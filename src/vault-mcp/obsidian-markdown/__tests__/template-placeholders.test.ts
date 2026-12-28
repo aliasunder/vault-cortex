@@ -314,16 +314,16 @@ describe("expandPeriodPlaceholders", () => {
   })
 
   it("fills in ten spaces between the parts and leaves eleven as written", () => {
-    const spaced = (spaces: string): string => {
+    const buildSpacedTemplate = (spaces: string): string => {
       return `{{${spaces}date${spaces}+1d${spaces}:YYYY-MM-DD}} {{${spaces}monday${spaces}:DD}}`
     }
 
-    expect(expandPeriodPlaceholders({ templateText: spaced(" ".repeat(10)), values: WEEK })).toBe(
-      "2026-12-21 21",
-    )
-    expect(expandPeriodPlaceholders({ templateText: spaced(" ".repeat(11)), values: WEEK })).toBe(
-      spaced(" ".repeat(11)),
-    )
+    expect(
+      expandPeriodPlaceholders({ templateText: buildSpacedTemplate(" ".repeat(10)), values: WEEK }),
+    ).toBe("2026-12-21 21")
+    expect(
+      expandPeriodPlaceholders({ templateText: buildSpacedTemplate(" ".repeat(11)), values: WEEK }),
+    ).toBe(buildSpacedTemplate(" ".repeat(11)))
   })
 
   it("fills in a format of 100 characters and leaves a longer one as written", () => {

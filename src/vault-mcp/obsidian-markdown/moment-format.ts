@@ -29,17 +29,18 @@ export const parseFormatSetting = (params: {
 
 /** How weeks are numbered, in the two values Moment keeps for it
  *  (https://momentjs.com/docs/#/customization/dow-doy/):
- *  - `dow` is the day a week starts on, where 0 is Sunday.
+ *  - `firstWeekday` is the day a week starts on, where 0 is Sunday. Moment calls it
+ *    `dow`.
  *  - `doy` sets which week is the year's first: the one that holds January
- *    `7 + dow - doy`. */
-export type WeekRule = Readonly<{ dow: number; doy: number }>
+ *    `7 + firstWeekday - doy`. */
+export type WeekRule = Readonly<{ firstWeekday: number; doy: number }>
 
 /** Weeks start on Sunday, and January 1 is in the first week. English Obsidian
  *  counts this way on a US system. */
-export const US_WEEK_RULE: WeekRule = { dow: 0, doy: 6 }
+export const US_WEEK_RULE: WeekRule = { firstWeekday: 0, doy: 6 }
 
 /** Weeks start on Monday, and January 4 is in the first week (ISO 8601). */
-export const ISO_WEEK_RULE: WeekRule = { dow: 1, doy: 4 }
+export const ISO_WEEK_RULE: WeekRule = { firstWeekday: 1, doy: 4 }
 
 /** Longer than every locale name Moment has. For a name it does not know, Moment
  *  looks for a file for each dash-separated part and remembers every miss, so a
@@ -56,7 +57,7 @@ export const findLocaleWeekRule = (localeName: string): WeekRule | null => {
   const isUnknownName = locale === moment.localeData() && !/^en(?:[-_]|$)/i.test(localeName)
 
   if (isUnknownName) return null
-  return { dow: locale.firstDayOfWeek(), doy: locale.firstDayOfYear() }
+  return { firstWeekday: locale.firstDayOfWeek(), doy: locale.firstDayOfYear() }
 }
 
 /** The locales getWeekRuleLocale has defined. Moment's own list also holds every
@@ -65,13 +66,13 @@ const definedWeekRuleLocales = new Set<string>()
 
 /** The name of an English locale that numbers weeks by the rule. Each rule's
  *  locale is defined once and kept, and there are only a few rules. */
-const getWeekRuleLocale = ({ dow, doy }: WeekRule): string => {
-  const localeName = `en-week-${dow}-${doy}`
+const getWeekRuleLocale = ({ firstWeekday, doy }: WeekRule): string => {
+  const localeName = `en-week-${firstWeekday}-${doy}`
 
   if (definedWeekRuleLocales.has(localeName)) return localeName
 
   const localeInUse = moment.locale()
-  moment.defineLocale(localeName, { parentLocale: "en", week: { dow, doy } })
+  moment.defineLocale(localeName, { parentLocale: "en", week: { dow: firstWeekday, doy } })
   // defineLocale also switches every later date to the new locale
   moment.locale(localeInUse)
   definedWeekRuleLocales.add(localeName)
@@ -230,11 +231,13 @@ export const usesOnlyIsoWeeks = (momentFormat: string): boolean => {
 }
 
 /** Whether the format can give the last days of a year the name of its first week.
- *  In US weeks, `YYYY-[W]ww` names both January 1 and December 31, 2026 `2026-W01`.
+ *  In US weeks, `YYYY-[W]ww` gives both January 1 and December 31, 2026 the name
+ *  `2026-W01`.
  *  - A month, a day of the month or year, a quarter or the week's own year (`gggg`)
- *    tells the two apart. A weekday does not: `YYYY-[W]ww-ddd` gives both days
- *    `2026-W01-Thu`.
- *  - A format without a year counts as false, because its names repeat every year. */
+ *    tells the two apart, and so does a localized token such as `L`. A weekday does
+ *    not: `YYYY-[W]ww-ddd` gives both days `2026-W01-Thu`.
+ *  - A format without a year counts as false, because its names repeat every year,
+ *    whichever day names the note. */
 export const repeatsNamesAtYearEnd = (momentFormat: string): boolean => {
   const formatOutsideLiterals = cutLiterals(momentFormat)
   return /y/i.test(formatOutsideLiterals) && !/[MDLlQgG]/.test(formatOutsideLiterals)

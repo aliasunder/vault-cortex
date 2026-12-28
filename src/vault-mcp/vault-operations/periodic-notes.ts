@@ -1,6 +1,7 @@
 /** Periodic notes: finds the weekly, monthly, quarterly or yearly note of a date,
  *  and what a period's template puts into a new one, from the settings of the
- *  Periodic Notes plugin. The week rule comes from those of the Calendar plugin. */
+ *  Periodic Notes plugin. The Calendar plugin's settings can say how the user's
+ *  weeks are numbered. */
 
 import { join, posix } from "node:path"
 import { DateTime } from "luxon"
@@ -199,7 +200,7 @@ const findPossibleWeekRules = (params: {
 
   // The Calendar plugin replaces the first weekday and leaves `doy` as it is
   const applyFirstWeekday = (rule: WeekRule): WeekRule => {
-    return firstWeekday === null ? rule : { ...rule, dow: firstWeekday }
+    return firstWeekday === null ? rule : { ...rule, firstWeekday }
   }
 
   if (localeRule) return [applyFirstWeekday(localeRule)]
@@ -235,7 +236,7 @@ const findPeriodStart = (params: {
   // Luxon's own weeks always start on Monday, so the first day is counted back by
   // hand. Luxon numbers Sunday 7, and the week rule numbers it 0.
   const weekday = date.weekday % 7
-  const daysIntoWeek = (weekday - weekRule.dow + 7) % 7
+  const daysIntoWeek = (weekday - weekRule.firstWeekday + 7) % 7
   return date.startOf("day").minus({ days: daysIntoWeek })
 }
 
@@ -254,6 +255,7 @@ const buildNotePath = (params: {
   return normalizePathSetting(`${toFolderPrefix(settings.folder)}${name}.md`)
 }
 
+/** The period that holds the date, which can be any day in it. */
 const findDatedPeriod = (params: {
   settings: PeriodSettings
   date: DateTime
@@ -307,6 +309,9 @@ const listNotePaths = (params: {
   const { settings, datedPeriod } = params
   const { firstDayPath, start, weekRule } = datedPeriod
 
+  // Only a week's other days are tried. In a longer period they could name a
+  // different note: with the format `YYYY-MM-DD`, a daily note would pass for the
+  // month's.
   if (!settings.namedFromAnyDay || settings.period !== "weekly") return [firstDayPath]
 
   const daysOfWeek = [0, 1, 2, 3, 4, 5, 6].map((dayIndex) => start.plus({ days: dayIndex }))
@@ -416,8 +421,8 @@ export const getPeriodicNote = async (
 
 // ── Notes made from a period's template ─────────────────────────
 
-/** The periods that are turned on and start their notes from the template. More
- *  than one can, because the plugin lets periods share a template. */
+/** The periods that are turned on and start their notes from the template. The
+ *  plugin lets periods share a template. */
 const listPeriodsUsingTemplate = (params: {
   pluginSettings: Readonly<Record<string, unknown>>
   canonicalTemplatePath: string
@@ -431,9 +436,12 @@ const listPeriodsUsingTemplate = (params: {
 }
 
 /** A period that holds the client's date, under one of the possible week rules.
- *  findPeriodTemplateValues picks the one the client means. */
+ *  choosePeriodCandidate picks the one the client means. */
 type PeriodCandidate = Readonly<{ settings: PeriodSettings; datedPeriod: DatedPeriod }>
 
+/** One candidate for each period and each week rule possible for it. The order
+ *  matters, because the first one is used when the note's path matches none: weeks
+ *  before longer periods, and US weeks before ISO weeks. */
 const listPeriodCandidates = (params: {
   periodsUsingTemplate: readonly PeriodSettings[]
   calendarSettings: CalendarWeekSettings
@@ -455,6 +463,25 @@ const describeFirstDays = (candidates: readonly PeriodCandidate[]): string => {
     return `${toPeriodDates(datedPeriod).period_start} (${settings.period})`
   })
   return [...new Set(firstDays)].join(" or ")
+}
+
+/** The candidate that starts on the client's day, or undefined when none does. */
+const choosePeriodCandidate = (params: {
+  candidates: readonly PeriodCandidate[]
+  startDay: DateTime
+  canonicalNotePath: string
+}): PeriodCandidate | undefined => {
+  const { candidates, startDay, canonicalNotePath } = params
+  const candidatesFromDay = candidates.filter(({ datedPeriod }) => {
+    return datedPeriod.start.hasSame(startDay, "day")
+  })
+  // Several periods can start on the client's day: periods that share the template,
+  // or the same week numbered by two rules. The note's path tells them apart. A
+  // note with a name of the user's own matches none and gets the first.
+  const candidateWithPath = candidatesFromDay.find((candidate) => {
+    return listNotePaths(candidate).includes(canonicalNotePath)
+  })
+  return candidateWithPath ?? candidatesFromDay[0]
 }
 
 /** The title the plugin gives a period's note: the note's path below the period's
@@ -506,16 +533,7 @@ export const findPeriodTemplateValues = async (
     calendarSettings,
     date: startDay,
   })
-  const candidatesFromDay = candidates.filter(({ datedPeriod }) => {
-    return datedPeriod.start.hasSame(startDay, "day")
-  })
-  // Several periods can start on the client's day: periods that share the template,
-  // or the same week numbered by two rules. The note's path tells them apart. A
-  // note with a name of the user's own matches none and gets the first: a week
-  // before a longer period, and US weeks before ISO weeks.
-  const chosenCandidate =
-    candidatesFromDay.find((candidate) => listNotePaths(candidate).includes(canonicalNotePath)) ??
-    candidatesFromDay[0]
+  const chosenCandidate = choosePeriodCandidate({ candidates, startDay, canonicalNotePath })
 
   if (!chosenCandidate) {
     throw new Error(

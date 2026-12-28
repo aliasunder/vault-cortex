@@ -61,8 +61,8 @@ const readTemplate = async (
   return templateText
 }
 
-/** The placeholder values for a note that is no week's, month's, quarter's or
- *  year's, as Obsidian gives them:
+/** The placeholder values for any note except a weekly, monthly, quarterly or yearly
+ *  one, as Obsidian gives them:
  *  - An ordinary note gets its file name as the title, and the Templates plugin's
  *    date and time formats.
  *  - A daily note, made from the template in the daily note settings, keeps the
@@ -70,7 +70,7 @@ const readTemplate = async (
  *    Obsidian's default formats, because the Daily notes plugin ignores the
  *    Templates plugin's.
  *  - `{{date}}` is always today, even in a daily note for another day. */
-const buildTemplateValues = (params: {
+const buildPlainNoteValues = (params: {
   dailyNotesConfig: DailyNotesConfig
   canonicalNotePath: string
   canonicalTemplatePath: string
@@ -103,8 +103,8 @@ type PlaceholderValues =
 /** Finds what the template's placeholders stand for. A call with `periodStart`
  *  makes a period's note. Throws when the template starts a period's notes and the
  *  call names no first day, because today's date would stand in for the period's.
- *  A note at a daily note's path needs none, because daily notes can start from
- *  the same template. */
+ *  A note at a daily note's path needs no first day, because daily notes can start
+ *  from the same template. */
 const resolvePlaceholderValues = async (
   params: {
     vaultPath: string
@@ -138,7 +138,7 @@ const resolvePlaceholderValues = async (
     )
   }
 
-  const values = buildTemplateValues({
+  const values = buildPlainNoteValues({
     dailyNotesConfig,
     canonicalNotePath,
     canonicalTemplatePath,

@@ -98,7 +98,8 @@ const WEEKDAY_NAMES = ["monday", "tuesday", "wednesday", "thursday", "friday", "
 
 // The parts of PERIOD_PLACEHOLDER_RE. Its comment gives the reason for the limits.
 const SPACES = String.raw`\s{0,10}`
-/** A sum, such as `+4d`. */
+/** An amount of time added to the date, such as `+4d`. The comments below call it a
+ *  sum. */
 const SUM = String.raw`(?<amount>[+-]\d{1,9})(?<unit>[yqmwdhs])`
 /** `date` or `time`, with a sum, a format, both or neither. */
 const DATE_OR_TIME = String.raw`(?<dateOrTime>date|time)(?:${SPACES}${SUM})?${SPACES}(?::(?<placeholderFormat>.{0,100}?))?`
