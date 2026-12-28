@@ -27,8 +27,9 @@ Links are relative to this file on GitHub, so `./deploy/local/README.md` is:
   install. One yes can cover a list of steps.
 - **Keep secrets out of the conversation.** The secrets are the server's token
   (`MCP_AUTH_TOKEN`), the secret of each other person who gets access to the vault, the
-  Obsidian password and two-factor code, and the vault's encryption password. The user
-  types each one into the page, form or prompt that asks for it.
+  Obsidian Sync token, the Obsidian password and two-factor code, and the vault's
+  encryption password. The user types each one into the page, form or prompt that asks
+  for it.
 - **Never run a command that shows you a secret:** `vault-cortex init` in any form but
   the one in section 3, step 3, `docker inspect`, `docker compose config`, `printenv` in
   the container, or anything that lists a Railway or Render service's variables.
@@ -42,8 +43,9 @@ Links are relative to this file on GitHub, so `./deploy/local/README.md` is:
   and change nothing in it.
 - **A step failed?** Stop and tell the user. Once the server has started, its log helps.
   On this computer, run `npx -y vault-cortex@latest logs --dir "<install folder>"` with
-  the install's folder. For a server anywhere else, the user opens its log and reads you
-  the line with the error. Then use **Troubleshooting** in the guide for that setup.
+  the install's folder. On the user's own server, the user runs the same command there.
+  On Railway or Render, the user opens the log on the site. The user then reads you the
+  line with the error. Then use **Troubleshooting** in the guide for that setup.
 
 ## 1. Ask
 
@@ -87,16 +89,14 @@ On Windows or in WSL, read [Windows](./deploy/local/README.md#windows-docker-des
 first.
 
 1. **Check what is on this computer.**
-   - **Docker:** run `docker info`. If it fails because Docker is missing, the user
-     installs it from [Docker](https://docs.docker.com/get-docker/). If Docker is
-     installed but not running, the user starts it.
+   - **Docker:** run `docker info`. If it fails, the user installs Docker from
+     [Docker](https://docs.docker.com/get-docker/), or starts it.
    - **Node.js:** run `node --version`. If Node.js is missing or older than 22.12, the
-     user installs it from [Node.js](https://nodejs.org/en/download). If they don't want
-     to, do step 2, then follow [Without Node.js](#without-nodejs) in place of steps 3
-     to 6.
-   - **Other installs** (skip this without Node.js): run
-     `npx -y vault-cortex@latest list`, which shows the Vault Cortex installs on this
-     computer. If it shows one, ask the user whose it is and which vault it serves:
+     user installs it from [Node.js](https://nodejs.org/en/download). Claude Desktop
+     needs it too. If they don't want to install it, do step 2, then follow
+     [Without Node.js](#without-nodejs) in place of steps 3 to 6.
+   - **Other installs:** run `npx -y vault-cortex@latest list`. If it shows an install,
+     ask the user whose it is and which vault it serves:
      - **The user's own, for this vault:** use it. Follow
        [An install that is already here](#an-install-that-is-already-here) in place of
        steps 2 to 6.
@@ -104,23 +104,21 @@ first.
        `--instance-name <new name> --port <free port>` after `--dir "<install folder>"`.
 2. **Find the vault folder.** Ask the user for it, or offer to look for folders that
    hold `.obsidian`. Go on when the user has confirmed the folder.
-3. **Create the install.** This step doesn't start the server.
+3. **Create the install.**
    - Pick the `<install folder>`: a folder that doesn't exist yet, outside the vault and
      outside any code project, such as `vault-cortex` in the user's home folder. Use its
      full path in every command.
-   - Put the vault folder from step 2 in place of `/path/to/vault`.
    - Run the whole command. Its second half hides the token in what `init` prints.
 
    ```bash
-   npx -y vault-cortex@latest init --yes --vault-path "/path/to/vault" --dir "<install folder>" 2>&1 | node -e "console.log(require('fs').readFileSync(0,'utf8').replace(/[0-9a-f]{64}/g,'(token hidden)'))"
+   npx -y vault-cortex@latest init --yes --vault-path "<vault folder>" --dir "<install folder>" 2>&1 | node -e "console.log(require('fs').readFileSync(0,'utf8').replace(/[0-9a-f]{64}/g,'(token hidden)'))"
    ```
 
    The output must say `Generated MCP auth token (saved to .env)`.
 
-4. **Apply the user's answers from section 1.** The command below is the settings
-   command, and later steps use it again. Settings go at its end, each as
-   `"NAME=value"`. It writes them into `.env`, then prints the main settings without the
-   token:
+4. **Apply the user's answers from section 1.** This is the settings command, which
+   later steps use again. It writes each `"NAME=value"` at its end into `.env`, then
+   prints the main settings without the token:
 
    ```bash
    node -e "const fs=require('fs'),[f,...sets]=process.argv.slice(1);let s=fs.readFileSync(f,'utf8');for(const x of sets){const k=x.split('=')[0],r=['','# ?'].map(p=>new RegExp('^'+p+k+'=.*','m')).find(r=>r.test(s));s=r?s.replace(r,()=>x):s+x+'\n'}if(sets.length)fs.writeFileSync(f,s);console.log(s.match(/^(TZ|READONLY_MODE|MEMORY_ENABLED|PORT|PUBLIC_URL|BIND_ADDRESS|TRUST_PROXY_HOPS|WINDOWS_MODE|UPLOAD_LINKS_ENABLED)=.*/gm))" "<install folder>/.env" "TZ=<the user's timezone, such as America/Toronto>"
@@ -130,12 +128,11 @@ first.
    - If the user wants no memory folder: add `"MEMORY_ENABLED=false"`.
    - In WSL, with the vault under `/mnt/`: add `"WINDOWS_MODE=true"`.
 
-   Go on only when the printed settings match the answers. A setting that isn't printed
-   has its default: the apps can change notes, and there is a memory folder.
+   Go on only when the printed settings match the answers.
 
 5. **Start the server.** First run `docker pull ghcr.io/aliasunder/vault-cortex:latest`,
-   or an old copy on this computer could start. The pull changes no server that is
-   already running. Then run this command. The two can take ten minutes together:
+   which changes no server that is already running. Then run this command. The two can
+   take ten minutes together:
 
    ```bash
    npx -y vault-cortex@latest start --dir "<install folder>"
@@ -152,17 +149,16 @@ first.
    the user that anyone on the internet can then open the server's consent page, which
    asks for the token, and wait for a yes. The user sets up one of these on this
    computer:
-   - [Tailscale Funnel](https://tailscale.com/kb/1223/funnel), which is free and needs
-     no domain. The user installs Tailscale, signs in with a free account, and runs
-     `tailscale funnel --bg 8000`. If the server has another port, they put it in place
-     of 8000. The first time, Tailscale asks them to allow Funnel. The command prints
-     the address.
-   - With a domain of their own: a Cloudflare Tunnel or a reverse proxy, as
+   - Without a domain: [Tailscale Funnel](https://tailscale.com/kb/1223/funnel), which
+     is free. The user installs Tailscale, signs in with a free account, and runs
+     `tailscale funnel --bg 8000`, with the server's own port if it isn't 8000. The
+     command prints the address.
+   - With a domain: a Cloudflare Tunnel or a reverse proxy, as
      [HTTPS access](./deploy/remote/README.md#https-access) shows.
 
    The address that the user gets is `<https address>` below. Run the settings command
-   with `"PUBLIC_URL=<https address>"` and `"TRUST_PROXY_HOPS=1"`. The address in
-   `PUBLIC_URL` has no path at its end. Then run
+   with `"PUBLIC_URL=<https address>"` and `"TRUST_PROXY_HOPS=1"`. Leave off any `/` or
+   path at the end of the address. Then run
    `npx -y vault-cortex@latest restart --dir "<install folder>"`, and check
    `<https address>/healthz` as in step 6. From now on, `<address>` is
    `<https address>/mcp` for every app.
@@ -177,23 +173,29 @@ first.
 
 ### An install that is already here
 
-1. If `list` shows the install as `data only`, the server was removed and only its data
-   is left. Do steps 2 to 6 above, with `--instance-name <its name>` added to `init` in
-   step 3. Skip the rest of this list.
-2. Otherwise, the folder that `list` shows for the install is the `<install folder>`.
-   Run the settings command with no setting at its end. It then prints the settings and
-   changes nothing. Offer to change each setting that doesn't match the user's answers.
-3. If you changed a setting, or `list` shows the install as `stopped`, run `restart` as
-   in step 7. If the `MANAGED BY` column of `list` says `compose`, run
-   `docker compose up -d` in the install's folder instead.
+For an install on the user's own server (section 5), the user runs these commands there
+and reads you what they print. None of them prints a secret.
+
+1. The folder that `list` shows for the install is the `<install folder>`. If `list`
+   shows the install as `data only`, its container was removed, and `list` shows no
+   folder. Ask the user for the folder that holds its `.env`. If that folder is gone,
+   make a new install with the steps of section 3 or 5, add `--instance-name <its name>`
+   to `init`, and skip the rest of this list.
+2. Run the settings command from section 3, step 4 with no setting at its end. It then
+   only prints the settings. Offer to change each one that doesn't match the user's
+   answers.
+3. If you changed a setting, or `list` shows the install as `stopped` or `data only`,
+   run `npx -y vault-cortex@latest restart --dir "<install folder>"`. If the
+   `MANAGED BY` column of `list` says `compose`, or a `data only` install has a
+   `docker-compose.yml` in its folder, run `docker compose up -d` in that folder
+   instead.
 4. `<address>` is the `PUBLIC_URL` that the settings command printed, with `/mcp` at its
-   end. Check the server as in step 6.
+   end. Check the server as in section 3, step 6.
 
 ### Without Node.js
 
-Commands that start with `npx` or `node` don't work without Node.js. Lead the user
-through **Manual setup** under [Setup](./deploy/local/README.md#setup) in the local
-guide instead, in this order:
+Lead the user through **Manual setup** under [Setup](./deploy/local/README.md#setup) in
+the local guide, in this order:
 
 1. You run `docker ps -a`. If its `IMAGE` column shows
    `ghcr.io/aliasunder/vault-cortex`, an install is already here. Ask the user whose it
@@ -204,45 +206,41 @@ guide instead, in this order:
      `INSTANCE_NAME` to a new name, `PORT` to a free port, and `PUBLIC_URL` to
      `http://localhost:` with that port.
 2. The user downloads the two files that Manual setup names into a new folder outside
-   the vault, and copies `.env.example` to `.env`. On Windows, the download command is
+   the vault, and makes `.env` as it shows. On Windows, the download command is
    `curl.exe`, not `curl`.
 3. In `.env`, the user sets `MCP_AUTH_TOKEN`, `VAULT_PATH`, and `TZ` to their timezone.
    They also set `READONLY_MODE=true` if the apps only read, `MEMORY_ENABLED=false` for
-   no memory folder, and `WINDOWS_MODE=true` on Windows. Ask them to read these settings
-   to you, all but the token.
+   no memory folder, and `WINDOWS_MODE=true` on Windows. A line that starts with `#` is
+   off, so they also delete that `#`. Ask them to read these settings to you, all but
+   the token.
 4. The user runs `docker compose pull` and then `docker compose up -d` in that folder.
    `<address>` is `http://localhost:8000/mcp`, or has their own port. Check the server
    as in step 6 above.
 
 Where step 7 or 8 above uses the settings command or `restart`, the user edits `.env`
-and runs `docker compose up -d` again instead. In section 6, they copy the token from
-`.env`. The log is `docker compose logs`.
+and runs `docker compose up -d` again instead. The log is `docker compose logs`.
 
 ## 4. One click on Railway or Render
 
-The user does the clicking, because the account, the payment and the passwords are
-theirs. Read the whole [Railway guide](./deploy/railway/README.md) or
-[Render guide](./deploy/render/README.md), then lead the user through it in the order
+The user does the clicking. Read the whole [Railway guide](./deploy/railway/README.md)
+or [Render guide](./deploy/render/README.md), then lead the user through it in the order
 below. Steps 1, 2, 3 and 5 carry the names of that guide's sections:
 
 1. **Prerequisites,** once the user agrees to the cost. On Railway, the paid plan has to
    be active before the deploy.
 2. **Deploy.** Give the user the link behind the guide's deploy button, and explain each
-   field of the form that the link opens. Among them:
+   field of the form that the link opens:
    - `VAULT_NAME` is the exact name of the vault in Obsidian Sync.
-   - `TZ` is the user's timezone.
-   - `OBSIDIAN_AUTH_TOKEN` stays empty, because the user signs in to Obsidian later, on
-     the server's setup page (step 5).
-3. **Your URL and token.** This section of the guide shows where the user finds both.
-   Ask the user for the address, which is `https://<host>` below. The user saves the
-   token, `MCP_AUTH_TOKEN`, in a safe place such as a password manager, because the
-   setup page and each app ask for it.
-4. **Read only, or no memory folder.** Skip this step if the user wants neither. For
-   read only, the user sets `READONLY_MODE` to `true`. For no memory folder, they set
-   `MEMORY_ENABLED` to `false`. Both are in the same place as the token: under
-   **Variables** on Railway, and under **Environment** on Render. The user deploys the
-   change and waits until it is live. Do this before step 5, because the server creates
-   the memory folder as soon as the user has signed in to Obsidian there.
+   - `OBSIDIAN_AUTH_TOKEN` stays empty, because the user signs in to Obsidian in step 5.
+3. **Your URL and token.** Ask the user for the address, which is `https://<host>`
+   below. The user saves the token, `MCP_AUTH_TOKEN`, in a safe place such as a password
+   manager, because the setup page and each app ask for it.
+4. **Read only, or no memory folder.** Skip this step if the user wants neither. In the
+   place where the token is, the user sets `READONLY_MODE` to `true` for read only, or
+   `MEMORY_ENABLED` to `false` for no memory folder. They add the setting if it isn't
+   there. Then they deploy the change and wait until it is live. Do this before step 5,
+   because the server creates the memory folder as soon as the user has signed in to
+   Obsidian there.
 5. **Sign in to Obsidian Sync.** The user opens the server's setup page,
    `https://<host>/setup`, and keeps it open until it says that the vault is ready.
 6. **Check the server.** `curl https://<host>/healthz` answers `{"ok":true}` once the
@@ -257,30 +255,28 @@ on that server, or in a shell on it that the user opened for you. Otherwise give
 command to the user. Steps 1 to 3 carry the names of sections in the
 [remote guide](./deploy/remote/README.md):
 
-1. **Prerequisites.** The command in step 3 also needs Node.js 22.12 or newer. To get
-   it, read the part **Don't have Node.js installed?** under **Setup**, or
-   [Node.js](https://nodejs.org/en/download) for another system. Then
-   `npx vault-cortex@latest list` shows the installs on the server. If you can't run it,
-   ask the user to read you its rows, which hold no secret. If there is an install, ask
-   whose it is and which vault it serves:
-   - The user's own, for this vault: use it. If a setting doesn't match the answers, the
-     user changes it with `npx vault-cortex@latest configure --dir "<its folder>"`. Ask
-     the user for its `https` address:
-     - If it has one, go on at step 5. If `list` shows it as `stopped`, the user starts
-       it first, with the command in step 4.
-     - If it has none, do steps 2 and 4. In step 4, the user also sets `PUBLIC_URL` to
-       the `https` address.
-   - Any other: leave it as it is. Pick a free port, and use it in place of 8000 in
-     step 2. In step 3, `init` asks for a new name and for that port.
-2. **HTTPS access.** The user picks one of these options and sets it up for port 8000:
+1. **Prerequisites.** The user also needs Node.js 22.12 or newer. See **Don't have
+   Node.js installed?** under **Setup**, or [Node.js](https://nodejs.org/en/download)
+   for another system. Then `npx vault-cortex@latest list` shows the installs on the
+   server. If you can't run it, ask the user to read you its rows, which hold no secret.
+   If there is an install, ask whose it is and which vault it serves:
+   - **The user's own, for this vault:** use it. Follow
+     [An install that is already here](#an-install-that-is-already-here), then go on at
+     step 5. If its `PUBLIC_URL` doesn't start with `https`, first do step 2 for its
+     port. Then add `"PUBLIC_URL=<https address>"` and the two settings of step 4 to the
+     settings command.
+   - **Any other:** leave it as it is. Pick a new name and a free port. Use that port in
+     place of 8000 in step 2, and add `--instance-name <new name> --port <free port>` to
+     the command in step 3.
+2. **HTTPS access.** The user sets up one of these for port 8000, and none of the
+   section's other options:
    - With a domain: a Cloudflare Tunnel or a reverse proxy.
    - Without a domain: Tailscale Funnel. Section 3, step 7 says how, and the user does
      it on the server.
 
-   Skip the other options under **HTTPS access** in the remote guide, because they leave
-   port 8000 open to the internet. If that section tells the user to change `.env`,
-   leave it for steps 3 and 4. Note the `https` address that the option gives, which is
-   `<https address>` below. It works only once the server runs.
+   If the section tells the user to change `.env`, leave it for steps 3 and 4. Note the
+   `https` address that the option gives, which is `<https address>` below. It works
+   only once the server runs.
 
 3. **Setup.** The user runs this command in a terminal on the server:
 
@@ -288,22 +284,19 @@ command to the user. Steps 1 to 3 carry the names of sections in the
    npx vault-cortex@latest init --mode remote
    ```
 
-   - `init` first asks for a folder. Ask the user for the full path of that folder,
-     which is the `<install folder>`.
-   - `init` then asks for the `https` address, and offers to sign in to Obsidian Sync.
-     The user signs in there and picks the vault.
-   - In the list of optional settings that `init` shows, the user picks **Timezone**. If
-     the apps only read, they also pick **Read-only mode** and turn it on. For no memory
-     folder, they also pick **Memory layer** and turn it off.
+   - `init` first asks for a folder. Ask the user for its full path, which is the
+     `<install folder>`.
+   - In the list of optional settings, the user picks **Timezone**. If the apps only
+     read, they also pick **Read-only mode** and turn it on. For no memory folder, they
+     also pick **Memory layer** and turn it off.
    - At the end, `init` offers to start the server. The user says no, because step 4
      comes first.
 
-4. **Close the port, then start.** The user sets `BIND_ADDRESS=127.0.0.1` and
-   `TRUST_PROXY_HOPS=1` in `<install folder>/.env`, then runs
-   `npx vault-cortex@latest start --dir "<install folder>"`. The server can then be
-   reached only through the `https` address. If the tunnel or proxy runs in a container
-   of its own, follow [Hardening](./deploy/remote/README.md#hardening-recommended) for
-   the address instead.
+4. **Close the port, then start.** The user runs the settings command from section 3,
+   step 4, with `"BIND_ADDRESS=127.0.0.1" "TRUST_PROXY_HOPS=1"`. Then they run
+   `npx vault-cortex@latest start --dir "<install folder>"`. If the tunnel or proxy runs
+   in a container of its own, they also connect it to the server's container, as **Close
+   port 8000** under [Hardening](./deploy/remote/README.md#hardening-recommended) says.
 5. **Check the server.** `curl <https address>/healthz` answers `{"ok":true}` once the
    vault is downloaded. If the answer has `"mode":"setup"`, the user still has to sign
    in to Obsidian at `<https address>/setup`. `<address>` in section 6 is
@@ -314,7 +307,7 @@ command to the user. Steps 1 to 3 carry the names of sections in the
 1. **Make sure the user has the token.**
    - After Railway or Render, the user has it already.
    - Otherwise the user opens `<install folder>/.env` themselves and copies what follows
-     `MCP_AUTH_TOKEN=`.
+     `MCP_AUTH_TOKEN=`. Most file managers hide a file with this name.
    - For an install on this computer, if it has Node.js, you can offer to put the token
      on the user's clipboard with the command below. It prints nothing. Its last word is
      `pbcopy`, for macOS. Put `clip` there on Windows, and `wl-copy` or
@@ -330,19 +323,18 @@ command to the user. Steps 1 to 3 carry the names of sections in the
    - `<name>` is `vault-cortex`. First look at the servers that the app has, with a
      command such as `claude mcp list` or `codex mcp list`. If one has that name at
      `<address>`, keep it, and go on to the next app. If it has that name at another
-     address, use another name, because an app such as Codex replaces the old server
-     without a warning.
+     address, use another name.
    - An app's settings file can hold keys for other servers, so never print the file.
      Change it with a script that prints only the names and addresses of its servers and
      keeps every other entry.
    - For an app on another computer, the user does what both columns of the table say,
-     on that computer. If `<address>` starts with `http:`, the app can't use the consent
-     page. The user then skips the sign-in and adds the token as a header,
+     on that computer. If `<address>` starts with `http:` there, the app can't use the
+     consent page. The user then skips the sign-in and adds the token as a header,
      `Authorization: Bearer <token>`.
      [Other computers on your network](./deploy/local/README.md#other-computers-on-your-network)
      shows how for Claude Code and Claude Desktop. For another app, look up how it takes
      a header.
-   - An app that can't sign in through a browser gets the same header.
+   - For an app that can't sign in through a browser, the user adds the same header.
 
    | App                                                                                                                | You                                                                                                                                                                                                                              | The user                                                                                                                                                                           |
    | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
