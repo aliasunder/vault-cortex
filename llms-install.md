@@ -56,12 +56,13 @@ Ask only what you can't find out yourself, and say why you ask.
    internet, even when the user opens claude.ai on this computer.
 2. **Do you have Obsidian Sync?** Ask this only when an app is on claude.ai, a phone or
    a computer outside the home. For those apps, the server usually runs on another
-   machine, which gets the vault through Obsidian Sync. If they don't have it, ask
-   whether the computer with the vault can stay on.
+   machine, which gets the vault through Obsidian Sync. If they don't have it, or don't
+   want to pay for hosting, ask whether the computer with the vault can stay on.
 3. **Do you have a server of your own, or should a hosting service run Vault Cortex?**
    Ask this only when the answer to question 2 is yes.
 4. **May the apps change your notes, or only read them?** By default they can change
-   them.
+   them. Read-only covers what goes through Vault Cortex. An app such as Claude Code can
+   still change files on this computer with its own tools.
 5. **May the server keep a memory folder in your vault?** By default the server creates
    the folder `About Me/` with starter notes, where the apps save what they learn about
    the user. Skip this question when the apps only read, because then the server creates
@@ -73,7 +74,7 @@ Ask only what you can't find out yourself, and say why you ask.
 | ----------------------------------------------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Only on this computer, such as Claude Code or Cursor              | Not needed         | [This computer](#3-this-computer)                                                                                                                                                                                                                                                                                            |
 | On this computer and on others in the same home                   | Not needed         | [This computer](#3-this-computer), if it holds the vault. If another computer does, the user starts you there. Apps on the other computers then change that one vault, while the computer that holds it is awake                                                                                                             |
-| claude.ai, a phone or computers elsewhere; the user has no server | They have it       | [One click on Railway or Render](#4-one-click-on-railway-or-render). Apps on this computer can use it too                                                                                                                                                                                                                    |
+| claude.ai, a phone or computers elsewhere; the user has no server | They have it       | [One click on Railway or Render](#4-one-click-on-railway-or-render), which costs money every month. Apps on this computer can use it too. If the user doesn't want to pay for that, offer [this computer](#3-this-computer) with an `https` address, as in the last row                                                      |
 | claude.ai, a phone or computers elsewhere; the user has a server  | They have it       | [Their own server](#5-their-own-server). Apps on this computer can use it too                                                                                                                                                                                                                                                |
 | claude.ai, a phone or computers elsewhere                         | They don't have it | The user picks one of two: get [Obsidian Sync](https://obsidian.md/sync) and take one of the two rows above, or use [this computer](#3-this-computer) with an `https` address. The second is free with Tailscale Funnel. It works only while this computer is awake, and the apps see the notes as they are on this computer |
 
@@ -121,7 +122,7 @@ first.
    prints the main settings without the token:
 
    ```bash
-   node -e "const fs=require('fs'),[f,...sets]=process.argv.slice(1);let s=fs.readFileSync(f,'utf8');for(const x of sets){const k=x.split('=')[0],r=['','# ?'].map(p=>new RegExp('^'+p+k+'=.*','m')).find(r=>r.test(s));s=r?s.replace(r,()=>x):s+x+'\n'}if(sets.length)fs.writeFileSync(f,s);console.log(s.match(/^(TZ|READONLY_MODE|MEMORY_ENABLED|PORT|PUBLIC_URL|BIND_ADDRESS|TRUST_PROXY_HOPS|WINDOWS_MODE|UPLOAD_LINKS_ENABLED)=.*/gm))" "<install folder>/.env" "TZ=<the user's timezone, such as America/Toronto>"
+   node -e "const fs=require('fs'),[f,...sets]=process.argv.slice(1);let s=fs.readFileSync(f,'utf8');for(const x of sets){const k=x.split('=')[0],r=['','# ?'].map(p=>new RegExp('^'+p+k+'=.*','m')).find(r=>r.test(s));s=r?s.replace(r,()=>x):s+x+'\n'}if(sets.length)fs.writeFileSync(f,s);console.log(s.match(/^(INSTANCE_NAME|VAULT_PATH|VAULT_NAME|TZ|READONLY_MODE|MEMORY_ENABLED|PORT|PUBLIC_URL|BIND_ADDRESS|TRUST_PROXY_HOPS|WINDOWS_MODE|UPLOAD_LINKS_ENABLED)=.*/gm))" "<install folder>/.env" "TZ=<the user's timezone, such as America/Toronto>"
    ```
 
    - If the apps only read: add `"READONLY_MODE=true"`.
@@ -151,8 +152,12 @@ first.
    computer:
    - Without a domain: [Tailscale Funnel](https://tailscale.com/kb/1223/funnel), which
      is free. The user installs Tailscale, signs in with a free account, and runs
-     `tailscale funnel --bg 8000`, with the server's own port if it isn't 8000. The
-     command prints the address.
+     `tailscale funnel --bg 8000`, with the server's own port if it isn't 8000. On
+     Linux, `tailscale` needs `sudo` in front. On Windows, it needs a terminal opened as
+     administrator. On a Mac, read that page and
+     [Tailscale's versions for the Mac](https://tailscale.com/kb/1065/macos-variants)
+     first, because not every version has Funnel. The command prints the address, which
+     can take ten minutes to work.
    - With a domain: a Cloudflare Tunnel or a reverse proxy, as
      [HTTPS access](./deploy/remote/README.md#https-access) shows.
 
@@ -169,7 +174,8 @@ first.
    settings command with `"BIND_ADDRESS=0.0.0.0"`, then run `restart` as in step 7. On
    the other computers, `<address>` is
    `http://<this computer's network address>:8000/mcp`, with the server's own port if it
-   isn't 8000.
+   isn't 8000. The user first opens that address there with `/healthz` in place of
+   `/mcp`.
 
 ### An install that is already here
 
@@ -182,8 +188,8 @@ and reads you what they print. None of them prints a secret.
    make a new install with the steps of section 3 or 5, add `--instance-name <its name>`
    to `init`, and skip the rest of this list.
 2. Run the settings command from section 3, step 4 with no setting at its end. It then
-   only prints the settings. Offer to change each one that doesn't match the user's
-   answers.
+   only prints the settings. The `INSTANCE_NAME` and the vault must be those of this
+   install. Offer to change each one that doesn't match the user's answers.
 3. If you changed a setting, or `list` shows the install as `stopped` or `data only`,
    run `npx -y vault-cortex@latest restart --dir "<install folder>"`. If the
    `MANAGED BY` column of `list` says `compose`, or a `data only` install has a
@@ -293,6 +299,7 @@ command to the user. Steps 1 to 3 carry the names of sections in the
 
 4. **Close the port, then start.** The user runs the settings command from section 3,
    step 4, with `"BIND_ADDRESS=127.0.0.1" "TRUST_PROXY_HOPS=1"`. Then they run
+   `docker pull ghcr.io/aliasunder/vault-cortex:remote` and
    `npx vault-cortex@latest start --dir "<install folder>"`. If the tunnel or proxy runs
    in a container of its own, they also connect it to the server's container, as **Close
    port 8000** under [Hardening](./deploy/remote/README.md#hardening-recommended) says.
