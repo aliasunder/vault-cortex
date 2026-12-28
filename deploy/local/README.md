@@ -145,15 +145,14 @@ npx vault-cortex@latest copy-auth-token
    `--scope user` registers it for every project; drop it to scope the server
    to the current directory only.
 
-2. Sign in. This opens the consent page in your browser, where you approve with
-   your `MCP_AUTH_TOKEN`:
+2. Sign in, and approve the consent page with your `MCP_AUTH_TOKEN`:
 
    ```bash
    claude mcp login vault-cortex
    ```
 
-   Set up with the CLI? Paste these two lines at once instead, from the folder you
-   ran `init` in. The token is then on your clipboard when the page opens:
+   Set up with the CLI? Paste both of these lines at once instead, so that the
+   token is on your clipboard:
 
    ```bash
    npx -y vault-cortex@latest copy-auth-token
