@@ -176,19 +176,22 @@ first.
 
 ### Set up Tailscale Funnel
 
-The user installs Tailscale, signs in with a free account, and runs two commands. On
-Linux, both need `sudo` in front. On Windows, both need a terminal opened as
-administrator. If a Mac's terminal doesn't find `tailscale`, the user writes
-`/Applications/Tailscale.app/Contents/MacOS/Tailscale` in its place.
+If the computer doesn't have Tailscale yet, the user installs it from
+[Tailscale's website](https://tailscale.com/download) and signs in with a free account.
+Then they run two commands. On Linux, both need `sudo` in front. On Windows, both need a
+terminal opened as administrator. If a Mac's terminal doesn't find `tailscale`, the user
+writes `/Applications/Tailscale.app/Contents/MacOS/Tailscale` in its place.
 
 1. `tailscale funnel status`. The user reads you what it prints, which holds no secret.
-   If an `https` address with no port number leads to anything but Vault Cortex's port,
-   don't go on to step 2, which would replace that entry or make it public. The user
-   chooses one:
+   If an `https` address with no port number leads to anything but the port of this
+   install, don't go on to step 2, which would replace that entry or make it public. The
+   user chooses one:
    - Stop sharing the other thing, or move it to another port with
-     [Tailscale Serve](https://tailscale.com/kb/1242/tailscale-serve). Then do step 2.
-     Vault Cortex can't take the other port, because claude.ai can't connect to it.
-   - Keep the entry, and use a domain or section 4 for Vault Cortex.
+     [Tailscale Serve](https://tailscale.com/kb/1242/tailscale-serve), which shares it
+     only with the user's own devices. Then do step 1 again. Vault Cortex can't take the
+     other port, because claude.ai can't connect to it.
+   - Keep the entry. Vault Cortex then needs a domain, or section 4, which needs
+     Obsidian Sync and costs money every month.
 2. `tailscale funnel --bg 8000`, with the server's own port if it isn't 8000. The first
    time, it prints a link and waits until the user opens the link and approves Funnel
    for their Tailscale account. Then it prints the address, which can take ten minutes
@@ -196,9 +199,9 @@ administrator. If a Mac's terminal doesn't find `tailscale`, the user writes
 
 If a command fails, offer to [update Tailscale](https://tailscale.com/kb/1067/update),
 because an old version may not have Funnel. If it still fails on a Mac, the user
-installs the app from [Tailscale's website](https://tailscale.com/download/mac) in place
-of the one they have. That app has Funnel, although some of Tailscale's pages say that
-the Mac apps don't.
+installs the app from [Tailscale's website](https://tailscale.com/download) in place of
+the one they have. That app has Funnel, although some of Tailscale's pages say that the
+Mac apps don't.
 
 ### An install that is already here
 
@@ -209,11 +212,12 @@ and reads you what they print. None of them prints a secret.
    shows the install as `data only`, its container was removed, and `list` shows no
    folder. Ask the user for the folder that holds its `.env`. If that folder is gone,
    make a new install with the steps of section 3 or 5, add `--instance-name <its name>`
-   to `init`, and skip the rest of this list.
+   right after `init`, and skip the rest of this list.
 2. Run the settings command from section 3, step 4 with no setting at its end. It then
    only prints the settings. The `INSTANCE_NAME` and the vault must be those of this
-   install. If no `INSTANCE_NAME` is printed, it is `vault-cortex`. Offer to change each
-   one that doesn't match the user's answers.
+   install. If they aren't, ask the user for the right folder. If no `INSTANCE_NAME` is
+   printed, it is `vault-cortex`. Offer to change each of the other settings that
+   doesn't match the user's answers.
 3. If you changed a setting, or `list` shows the install as `stopped` or `data only`,
    run `npx -y vault-cortex@latest restart --dir "<install folder>"`. If the
    `MANAGED BY` column of `list` says `compose`, or a `data only` install has a
@@ -230,8 +234,10 @@ the local guide, in this order:
 1. You run `docker ps -a`. If its `IMAGE` column shows
    `ghcr.io/aliasunder/vault-cortex`, an install is already here. Ask the user whose it
    is and which vault it serves:
-   - The user's own, for this vault: use it. Ask the user for its folder, skip step 2 of
-     this list, and leave its token and vault path as they are.
+   - The user's own, for this vault: use it. Ask the user for its folder and for its
+     settings in step 3 of this list, all but the token. They change only what doesn't
+     match their answers. Skip step 2, and the two commands of step 4 if nothing changed
+     and it is running.
    - Any other: leave it as it is. In step 3 of this list, the user also sets
      `INSTANCE_NAME` to a new name, `PORT` to a free port, and `PUBLIC_URL` to
      `http://localhost:` with that port.
@@ -299,8 +305,11 @@ command to the user. Steps 1 to 3 carry the names of sections in the
    - **Any other:** leave it as it is. Pick a new name and a free port. Use that port in
      place of 8000 in step 2, and add `--instance-name <new name> --port <free port>` to
      the command in step 3.
-2. **HTTPS access.** The user sets up one of these for port 8000, and none of the
-   section's other options:
+2. **HTTPS access.** For a new install, the user first runs `curl http://localhost:8000`
+   on the server. It must fail to connect, because this step puts whatever answers there
+   on the internet. If something answers, pick a free port, use it in place of 8000
+   here, and add `--port <free port>` to the command in step 3. Then the user sets up
+   one of these for the port, and none of the section's other options:
    - With a domain: a Cloudflare Tunnel or a reverse proxy.
    - Without a domain: Tailscale Funnel. The user follows
      [Set up Tailscale Funnel](#set-up-tailscale-funnel) on the server.
