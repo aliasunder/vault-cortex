@@ -1,14 +1,12 @@
 /** Hands over a secret that the CLI saves nowhere, so it is lost unless the user gets it now. */
 
-import type { Prompts } from "../adapters/prompts.js"
 import {
   describeSecretCopied,
   describeSecretNotCopied,
   describeShownSecret,
+  NOTHING_COPIED_OR_SHOWN,
 } from "../rules/messages.js"
-import type { SecretCopyDeps } from "./secret-copy.js"
-
-type UnsavedSecretDeps = SecretCopyDeps & { prompts: Prompts }
+import { secretCopy, type SecretCopyDeps } from "./secret-copy.js"
 
 type UnsavedSecretLabels = {
   /** What the question and the messages call the secret, such as "your Sync token". */
@@ -17,25 +15,21 @@ type UnsavedSecretLabels = {
   copyCommand: string
 }
 
-/** Whether the user agrees to see the secret. Output that is not a terminal has nobody to ask. */
-const askToShow = async (
-  labels: UnsavedSecretLabels,
-  deps: UnsavedSecretDeps,
-): Promise<boolean> => {
-  const { secretLabel, copyCommand } = labels
-  const { prompts, outputIsTerminal } = deps
+/** Whether the user agrees to see the secret. False after saying that they didn't get it. */
+const askToShow = async (labels: UnsavedSecretLabels, deps: SecretCopyDeps): Promise<boolean> => {
+  const { prompts } = deps
+  const outcome = await secretCopy.offerToShow(labels, deps)
 
-  if (!outputIsTerminal) {
-    prompts.error(describeSecretNotCopied({ outcome: "no-clipboard", secretLabel, copyCommand }))
-    return false
+  switch (outcome) {
+    case "to-show":
+      return true
+    case "declined":
+      prompts.error(NOTHING_COPIED_OR_SHOWN)
+      return false
+    case "no-clipboard":
+      prompts.error(describeSecretNotCopied({ outcome, ...labels }))
+      return false
   }
-  const showIt = await prompts.confirm(
-    `No clipboard here. Show ${secretLabel} on this screen?`,
-    false,
-  )
-
-  if (!showIt) prompts.error("Nothing copied or shown.")
-  return showIt
 }
 
 /**
@@ -48,7 +42,7 @@ const handOver = async (
     /** Returns undefined after reporting why there is no secret. */
     makeSecret: () => Promise<string | undefined>
   },
-  deps: UnsavedSecretDeps,
+  deps: SecretCopyDeps,
 ): Promise<boolean> => {
   const { secretLabel, show, makeSecret } = params
   const { prompts, clipboard } = deps

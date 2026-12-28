@@ -237,7 +237,9 @@ describe("init local", () => {
         send: "\r",
         label: "optional settings → skip",
       },
+      // The enter after "y" must not answer the question below.
       { match: "Start the server now", send: "y\r", label: "start → yes" },
+      { match: "Show your auth token on this screen", send: "y", label: "show → yes" },
     ]
 
     const result = await drivePty({
@@ -251,6 +253,7 @@ describe("init local", () => {
     expect(result.exitCode).toBe(0)
     expect(result.promptsAnswered).toBe(result.totalPrompts)
     expect(result.transcript).toContain("health check passed")
+    expect(result.transcript).toMatch(/Nothing copied\. Your auth token:\s+[0-9a-f]{64}\s/)
   })
 
   it("navigates optional settings with selections", async () => {
@@ -548,20 +551,30 @@ describe("get-auth-token", () => {
     },
   )
 
-  it("names --show when no clipboard program is found, and shows the token with it", async () => {
+  it("asks before it shows the token when no clipboard program is found, and --show skips the question", async () => {
     const { vaultDir, configDir } = createPtyWorkDir()
     seedEnv({ configDir, vaultDir })
+    const question = "No clipboard here. Show your auth token on this screen?"
 
-    const result = await drivePty({
+    const accepted = await drivePty({
       args: ["get-auth-token", "--dir", configDir],
       workDir: vaultDir,
-      prompts: [],
+      prompts: [{ match: question, send: "y", label: "show → yes" }],
+    })
+    const declined = await drivePty({
+      args: ["get-auth-token", "--dir", configDir],
+      workDir: vaultDir,
+      prompts: [{ match: question, send: "\r", label: "show → enter keeps no" }],
     })
 
-    expect(result.exitCode).toBe(1)
-    expect(result.transcript).toContain("Nothing copied: no clipboard here.")
-    expect(result.transcript).toContain(`get-auth-token --dir '${configDir}' --show`)
-    expect(result.transcript).not.toContain("test-token")
+    expect(accepted.exitCode).toBe(0)
+    expect(accepted.promptsAnswered).toBe(accepted.totalPrompts)
+    expect(accepted.transcript).toContain("test-token")
+    expect(declined.exitCode).toBe(1)
+    expect(declined.promptsAnswered).toBe(declined.totalPrompts)
+    expect(declined.transcript).toContain("Nothing copied or shown.")
+    expect(declined.transcript).toContain(`get-auth-token --dir '${configDir}' --show`)
+    expect(declined.transcript).not.toContain("test-token")
 
     const shownResult = await drivePty({
       args: ["get-auth-token", "--dir", configDir, "--show"],

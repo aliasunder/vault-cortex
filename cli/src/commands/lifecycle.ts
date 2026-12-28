@@ -200,8 +200,9 @@ export const runStart = async (flags: StartFlags, deps: StartDeps): Promise<numb
         log: "Started with the settings from .env.",
         outro: "Start complete.",
       },
-      handOverAuthToken: () => {
-        return obstacle ?? authTokenHandOver.copyAfterStart({ targetDir, flags }, deps)
+      handOverAuthToken: async () => {
+        if (obstacle) authTokenHandOver.print({ handOver: obstacle, targetDir }, prompts)
+        else await authTokenHandOver.copyAfterStart({ targetDir, flags }, deps)
       },
     },
     deps,

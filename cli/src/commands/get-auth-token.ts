@@ -1,4 +1,3 @@
-import type { Prompts } from "../adapters/prompts.js"
 import { readEnvAuthToken } from "../rules/env-values.js"
 import {
   AUTH_TOKEN_LABEL,
@@ -9,7 +8,7 @@ import {
   SHOW_NEEDS_TERMINAL,
 } from "../rules/messages.js"
 import { requireInitializedDir } from "../steps/deployment.js"
-import type { SecretCopyDeps } from "../steps/secret-copy.js"
+import { secretCopy, type SecretCopyDeps } from "../steps/secret-copy.js"
 
 export type GetAuthTokenFlags = {
   dir?: string
@@ -17,18 +16,16 @@ export type GetAuthTokenFlags = {
   show?: boolean
 }
 
-export type GetAuthTokenDeps = SecretCopyDeps & { prompts: Prompts }
-
 /**
  * Copies MCP_AUTH_TOKEN from an install's .env to the clipboard, or prints it
- * with --show. Without the flag it never prints the token, so an AI agent can
- * run it for the user. It needs no Docker and changes no file.
+ * with --show. Without the flag it prints the token only after a yes, so an AI
+ * agent can run it for the user. It needs no Docker and changes no file.
  */
 export const runGetAuthToken = async (
   flags: GetAuthTokenFlags,
-  deps: GetAuthTokenDeps,
+  deps: SecretCopyDeps,
 ): Promise<number> => {
-  const { prompts, clipboard, outputIsTerminal } = deps
+  const { prompts, outputIsTerminal } = deps
 
   prompts.intro("vault-cortex get-auth-token")
   if (flags.show && !outputIsTerminal) {
@@ -46,18 +43,21 @@ export const runGetAuthToken = async (
     prompts.error(describeEnvFix({ problem, targetDir }))
     return 1
   }
-  if (flags.show) {
-    prompts.print(describeShownSecret({ secretLabel: AUTH_TOKEN_LABEL, secret: authToken }))
+  const secretLabel = AUTH_TOKEN_LABEL
+  const outcome = flags.show
+    ? "to-show"
+    : await secretCopy.copyOrOffer({ secret: authToken, secretLabel }, deps)
+
+  if (outcome === "to-show") {
+    prompts.print(describeShownSecret({ secretLabel, secret: authToken }))
     prompts.outro("Done.")
     return 0
   }
-  const copied = clipboard.write(authToken)
-
-  if (!copied) {
-    prompts.error(describeAuthTokenHandOver({ handOver: "no-clipboard", targetDir }))
+  if (outcome !== "copied") {
+    prompts.error(describeAuthTokenHandOver({ handOver: outcome, targetDir }))
     return 1
   }
-  prompts.success(describeSecretCopied(AUTH_TOKEN_LABEL))
+  prompts.success(describeSecretCopied(secretLabel))
   prompts.outro("Done.")
   return 0
 }

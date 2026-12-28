@@ -45,6 +45,7 @@ import {
   describeUnreadMemberLine,
   MEMBER_SECRET_NEEDS_SERVER,
   memberOutcomeSucceeded,
+  memberSecretLabel,
   type ComposeEvidence,
   type MemberOutcome,
 } from "../rules/member-messages.js"
@@ -81,8 +82,6 @@ export type MemberListDeps = {
 }
 
 export type MemberAddDeps = MemberChangeDeps & SecretCopyDeps
-
-export type MemberGetSecretDeps = SecretCopyDeps & { prompts: Prompts }
 
 /** A CLI install, with the container holding its name when one does. */
 type CliInstall = InitializedDir & { kind: "cli"; container: InstallContainer | undefined }
@@ -324,7 +323,7 @@ const handOverComposeEntry = async (
   return 0
 }
 
-/** Prints a member's secret for --show, with the address to send. */
+/** Prints a member's secret for --show or after a yes, with the address to send. */
 const showMemberSecret = (
   params: { memberName: string; secret: string; install: InitializedDir },
   prompts: Prompts,
@@ -344,16 +343,23 @@ const showMemberSecret = (
   warnAboutLoopbackAddress({ mcpUrl, mode }, prompts)
 }
 
-/** Copies a new member's secret once the server runs with it, and says how that ended. */
-const copyNewMemberSecret = (
+/** Copies a new member's secret once the server runs with it, or shows it after a yes, and says how that ended. */
+const copyNewMemberSecret = async (
   params: { memberName: string; secret: string; install: InitializedDir; flags: MemberAddFlags },
   deps: MemberAddDeps,
-): void => {
+): Promise<void> => {
   const { memberName, secret, install, flags } = params
   const { prompts } = deps
   const { mode, targetDir } = install
   const mcpUrl = readMemberMcpUrl(install.envValues, mode)
-  const outcome = secretCopy.copyAtEnd({ secret, flags }, deps)
+  const secretLabel = memberSecretLabel(memberName)
+  const questionLead = `${memberName} is saved.`
+  const outcome = await secretCopy.copyAtEnd({ secret, secretLabel, questionLead, flags }, deps)
+
+  if (outcome === "to-show") {
+    showMemberSecret({ memberName, secret, install }, prompts)
+    return
+  }
   const message = describeMemberSecretHandOver({
     outcome,
     shownName: memberName,
@@ -375,7 +381,7 @@ const copyNewMemberSecret = (
  * once the server runs. Returns the exit code of the restart, because the
  * member is saved however the secret reaches the owner.
  */
-const finishAddition = (
+const finishAddition = async (
   params: {
     outcome: MemberOutcome
     memberName: string
@@ -384,14 +390,14 @@ const finishAddition = (
     flags: MemberAddFlags
   },
   deps: MemberAddDeps,
-): number => {
+): Promise<number> => {
   const { outcome, memberName, secret, install, flags } = params
   const { prompts } = deps
   const secretShown = Boolean(flags.show)
 
   if (outcome.kind === "running") {
     if (secretShown) showMemberSecret({ memberName, secret, install }, prompts)
-    else copyNewMemberSecret({ memberName, secret, install, flags }, deps)
+    else await copyNewMemberSecret({ memberName, secret, install, flags }, deps)
     prompts.outro("Member added.")
     return 0
   }
@@ -701,15 +707,15 @@ export const runMemberList = async (flags: MemberFlags, deps: MemberListDeps): P
 
 /**
  * Copies a member's saved secret, or prints it with --show, with the address to
- * send. Without the flag it never prints the secret, so an AI agent can run it
- * for the owner. It reads only the file, so it needs no Docker.
+ * send. Without the flag it prints the secret only after a yes, so an AI agent
+ * can run it for the owner. It reads only the file, so it needs no Docker.
  */
 export const runMemberGetSecret = async (
   name: string,
   flags: MemberGetSecretFlags,
-  deps: MemberGetSecretDeps,
+  deps: SecretCopyDeps,
 ): Promise<number> => {
-  const { prompts, clipboard, outputIsTerminal } = deps
+  const { prompts, outputIsTerminal } = deps
 
   prompts.intro("vault-cortex member get-secret")
   if (flags.show && !outputIsTerminal) {
@@ -747,19 +753,21 @@ export const runMemberGetSecret = async (
     )
     return 1
   }
-  if (flags.show) {
-    showMemberSecret({ memberName, secret: member.secret, install: initialized }, prompts)
+  const { secret } = member
+  const outcome = flags.show
+    ? "to-show"
+    : await secretCopy.copyOrOffer({ secret, secretLabel: memberSecretLabel(shownName) }, deps)
+
+  if (outcome === "to-show") {
+    showMemberSecret({ memberName, secret, install: initialized }, prompts)
     prompts.log(MEMBER_SECRET_NEEDS_SERVER)
     prompts.outro("Done.")
     return 0
   }
   const mcpUrl = readMemberMcpUrl(envValues, mode)
-  const copied = clipboard.write(member.secret)
 
-  if (!copied) {
-    prompts.error(
-      describeMemberSecretHandOver({ outcome: "no-clipboard", shownName, mcpUrl, targetDir }),
-    )
+  if (outcome !== "copied") {
+    prompts.error(describeMemberSecretHandOver({ outcome, shownName, mcpUrl, targetDir }))
     return 1
   }
   prompts.success(describeMemberSecretCopied({ shownName, mcpUrl, targetDir }))

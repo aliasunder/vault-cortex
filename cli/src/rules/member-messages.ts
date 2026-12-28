@@ -40,7 +40,8 @@ const memberSecretCommand = (params: {
   )
 }
 
-const memberSecretLabel = (shownName: string): string => `${shownName}'s secret`
+/** What the messages and the question call a member's secret. */
+export const memberSecretLabel = (shownName: string): string => `${shownName}'s secret`
 
 /** The last step where a member's secret doesn't work yet. Without a clipboard program the copy would fail, so the command shows it. */
 const describeGetSecretStep = (params: {
@@ -452,11 +453,12 @@ export const describeMemberSecretHandOver = (params: {
     case "not-copied":
     case "not-a-terminal":
     case "no-clipboard":
+    case "declined":
       return describeSecretNotCopied({ outcome, secretLabel, copyCommand })
   }
 }
 
-/** A member's secret for --show, with the address to send. */
+/** A member's secret for --show or after a yes, with the address to send. */
 export const describeShownMemberSecret = (params: {
   shownName: string
   secret: string

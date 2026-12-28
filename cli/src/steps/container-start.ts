@@ -34,7 +34,6 @@ import {
   describeOtherStorageRefusal,
   mcpUrlFor,
   vaultCortexCommand,
-  type AuthTokenHandOver,
   type StartStatus,
 } from "../rules/messages.js"
 import { findConflictingContainer, ownContainerHoldsPort, withoutBrackets } from "../rules/ports.js"
@@ -511,14 +510,18 @@ const recreate = async (
   params: {
     deployment: Deployment
     completionWhenRunning: { log: string; outro: string }
-    /** Runs once the server is up. Without it, the auth token is not copied. */
-    handOverAuthToken?: () => AuthTokenHandOver
+    /** Copies the auth token once the server is up, and says so. Without it, the token is not copied. */
+    handOverAuthToken?: () => Promise<void>
   },
   deps: ContainerStartDeps & { clipboard: Clipboard },
 ): Promise<number> => {
   const { deployment, completionWhenRunning, handOverAuthToken } = params
   const { prompts, clipboard } = deps
   const { mode, publicUrl, targetDir } = deployment
+  const sayNotCopied = (): void => {
+    const handOver = secretCopy.chooseUncopiedOutcome(clipboard)
+    authTokenHandOver.print({ handOver, targetDir }, prompts)
+  }
   const manager = resolveStartableManager(deployment, deps)
 
   if (!manager) return 1
@@ -526,21 +529,18 @@ const recreate = async (
   const startStatus = await start({ deployment, container: manager.container }, deps)
 
   switch (startStatus) {
-    case "running": {
-      const handOver = handOverAuthToken?.() ?? secretCopy.chooseUncopiedOutcome(clipboard)
+    case "running":
       prompts.log(`MCP address: ${mcpUrlFor({ mode, publicUrl })}`)
       prompts.log(completionWhenRunning.log)
-      authTokenHandOver.print({ handOver, targetDir }, prompts)
+
+      if (handOverAuthToken) await handOverAuthToken()
+      else sayNotCopied()
       prompts.outro(completionWhenRunning.outro)
       return 0
-    }
     case "setup":
       prompts.warn(buildSetupModeMessage({ publicUrl, targetDir }))
       // The sign-in page asks for the token too.
-      authTokenHandOver.print(
-        { handOver: secretCopy.chooseUncopiedOutcome(clipboard), targetDir },
-        prompts,
-      )
+      sayNotCopied()
       prompts.outro(SETUP_MODE_OUTRO)
       return 0
     case "restarting":

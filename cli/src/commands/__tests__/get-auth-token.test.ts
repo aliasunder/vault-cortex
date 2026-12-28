@@ -4,11 +4,14 @@ import { join } from "node:path"
 import { describe, expect, it, onTestFinished } from "vitest"
 
 import {
+  allOutput,
   authTokenTexts,
   createRecordingClipboard,
   createScriptedPrompts,
   failingClipboard,
   noClipboard,
+  showAuthTokenQuestion,
+  withoutInputTerminal,
   noEnvFoundMessage,
   showNeedsTerminal,
 } from "../../__tests__/command-stubs.js"
@@ -112,22 +115,61 @@ describe("runGetAuthToken", () => {
   it.each([
     { label: "no clipboard program is found", clipboard: noClipboard },
     { label: "the clipboard program takes nothing", clipboard: failingClipboard },
-  ])("exits 1 and names --show when $label", async ({ clipboard }) => {
+  ])("asks when $label, and shows the token after a yes", async ({ clipboard }) => {
     const targetDir = makeInstallFolder("MCP_AUTH_TOKEN=abc123deadbeef\n")
-    const scripted = createScriptedPrompts()
+    const scripted = createScriptedPrompts([true])
 
     const exitCode = await runGetAuthToken(
       { dir: targetDir },
       { prompts: scripted.prompts, clipboard, outputIsTerminal: true },
     )
 
-    expect(exitCode).toBe(1)
+    expect(exitCode).toBe(0)
+    expect(scripted.confirmCalls).toEqual([{ message: showAuthTokenQuestion, initialValue: false }])
     const { logs, successes, warnings, errors, prints, outros, spinnerMessages } = scripted
     expect({ logs, successes, warnings, errors, prints, outros, spinnerMessages }).toEqual({
       ...silentOutput,
-      errors: [authTokenTexts(targetDir).noClipboard],
+      prints: ["Nothing copied. Your auth token:\n  abc123deadbeef"],
+      outros: ["Done."],
     })
   })
+
+  it("shows no token after a no, exits 1 and names --show", async () => {
+    const targetDir = makeInstallFolder("MCP_AUTH_TOKEN=abc123deadbeef\n")
+    const scripted = createScriptedPrompts([false])
+
+    const exitCode = await runGetAuthToken(
+      { dir: targetDir },
+      { prompts: scripted.prompts, clipboard: noClipboard, outputIsTerminal: true },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([authTokenTexts(targetDir).declined])
+    expect(scripted.outros).toEqual([])
+    expect(allOutput(scripted)).not.toContain("abc123deadbeef")
+  })
+
+  it.each([
+    { label: "output", outputIsTerminal: false, inputIsTerminal: true },
+    { label: "input", outputIsTerminal: true, inputIsTerminal: false },
+  ])(
+    "asks nothing without a clipboard when its $label is not a terminal, exits 1 and names --show",
+    async ({ outputIsTerminal, inputIsTerminal }) => {
+      const targetDir = makeInstallFolder("MCP_AUTH_TOKEN=abc123deadbeef\n")
+      const scripted = createScriptedPrompts()
+      const prompts = inputIsTerminal ? scripted.prompts : withoutInputTerminal(scripted)
+
+      const exitCode = await runGetAuthToken(
+        { dir: targetDir },
+        { prompts, clipboard: noClipboard, outputIsTerminal },
+      )
+
+      expect(exitCode).toBe(1)
+      expect(scripted.asked).toEqual([])
+      expect(scripted.errors).toEqual([authTokenTexts(targetDir).noClipboard])
+      expect(allOutput(scripted)).not.toContain("abc123deadbeef")
+    },
+  )
 
   it.each([
     { label: "no MCP_AUTH_TOKEN line", envContent: "PUBLIC_URL=http://localhost:8000\n" },

@@ -95,6 +95,7 @@ export const createScriptedPrompts = (answers: ScriptedAnswer[] = []): ScriptedP
   }
 
   const prompts: Prompts = {
+    inputIsTerminal: () => true,
     intro: (message) => {
       intros.push(message)
     },
@@ -219,7 +220,13 @@ export const failingClipboard: Clipboard = { hasProgram: () => true, write: () =
 /** A computer where no clipboard program is found, such as a server over SSH. */
 export const noClipboard: Clipboard = { hasProgram: () => false, write: () => false }
 
-/** The init and start dependencies of a person at a terminal with no clipboard program. */
+/** The init and start dependencies of a person at a terminal whose clipboard works, for tests about something else. */
+export const terminalWithClipboard: { clipboard: Clipboard; outputIsTerminal: boolean } = {
+  clipboard: workingClipboard,
+  outputIsTerminal: true,
+}
+
+/** The same with no clipboard program, where a command that would copy a secret asks whether to show it. */
 export const terminalWithoutClipboard: { clipboard: Clipboard; outputIsTerminal: boolean } = {
   clipboard: noClipboard,
   outputIsTerminal: true,
@@ -543,10 +550,21 @@ export const authTokenTexts = (targetDir: string) => ({
   noClipboard:
     "Nothing copied: no clipboard here. To see your auth token, run this in your own terminal:\n" +
     `  npx vault-cortex@latest get-auth-token --dir '${targetDir}' --show`,
+  declined:
+    "Nothing copied or shown. To see your auth token, run this in your own terminal:\n" +
+    `  npx vault-cortex@latest get-auth-token --dir '${targetDir}' --show`,
   notATerminal:
     "Nothing copied: not a terminal. To copy your auth token:\n" +
     `  npx vault-cortex@latest get-auth-token --dir '${targetDir}'`,
 })
+
+/** The question a command asks where it has no clipboard to copy the auth token to. */
+export const showAuthTokenQuestion = "No clipboard here. Show your auth token on this screen?"
+
+/** Prompts of a command whose input is not a terminal, such as one run with </dev/null: a question would wait for nobody. */
+export const withoutInputTerminal = (scripted: ScriptedPrompts): Prompts => {
+  return { ...scripted.prompts, inputIsTerminal: () => false }
+}
 
 /** The refusal of --show when the output is not a terminal. */
 export const showNeedsTerminal =

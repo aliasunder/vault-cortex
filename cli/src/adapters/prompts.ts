@@ -17,6 +17,8 @@ type Spinner = {
  * that touches stdin.
  */
 export type Prompts = {
+  /** Whether standard input is a terminal, where someone can answer a question. */
+  inputIsTerminal: () => boolean
   intro: (message: string) => void
   outro: (message: string) => void
   /**
@@ -71,6 +73,7 @@ const exitOnCancel = <T>(value: T | typeof clack.CANCEL_SYMBOL): T => {
  * the flatter Prompts signatures that the commands and the test stub share.
  */
 export const createPrompts = (): Prompts => ({
+  inputIsTerminal: () => process.stdin.isTTY === true,
   intro: (message) => clack.intro(message),
   outro: (message) => clack.outro(message),
   // Leading + trailing newline sets the block off from the surrounding clack

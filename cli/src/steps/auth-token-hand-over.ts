@@ -5,7 +5,12 @@ import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { parseEnvValues, readEnvAuthToken, type EnvValues } from "../rules/env-values.js"
 import { parseMemberSecrets, readMemberSecretInputs } from "../rules/member-secrets.js"
-import { describeAuthTokenHandOver, type AuthTokenHandOver } from "../rules/messages.js"
+import {
+  AUTH_TOKEN_LABEL,
+  describeAuthTokenHandOver,
+  describeShownSecret,
+  type AuthTokenHandOver,
+} from "../rules/messages.js"
 import type { Deployment } from "./deployment.js"
 import { secretCopy, type AutoCopyFlags, type SecretCopyDeps } from "./secret-copy.js"
 
@@ -22,18 +27,6 @@ const readEnvValuesOnDisk = (targetDir: string): EnvValues => {
  */
 const readSavedAuthToken = (targetDir: string): string | undefined => {
   return readEnvAuthToken(readEnvValuesOnDisk(targetDir))
-}
-
-/** Copies the auth token once init or start has the server up, and says how that ended. */
-const copyAfterStart = (
-  params: { targetDir: string; flags: AutoCopyFlags },
-  deps: SecretCopyDeps,
-): AuthTokenHandOver => {
-  const { targetDir, flags } = params
-  const secret = readSavedAuthToken(targetDir)
-
-  if (!secret) return secretCopy.chooseUncopiedOutcome(deps.clipboard)
-  return secretCopy.copyAtEnd({ secret, flags }, deps)
 }
 
 /**
@@ -82,9 +75,32 @@ const print = (
   prompts.log(message)
 }
 
+/** Copies the auth token once init or start has the server up, or shows it after a yes, and says how that ended. */
+const copyAfterStart = async (
+  params: { targetDir: string; flags: AutoCopyFlags },
+  deps: SecretCopyDeps,
+): Promise<void> => {
+  const { targetDir, flags } = params
+  const { prompts, clipboard } = deps
+  const secret = readSavedAuthToken(targetDir)
+
+  if (!secret) {
+    print({ handOver: secretCopy.chooseUncopiedOutcome(clipboard), targetDir }, prompts)
+    return
+  }
+  const secretLabel = AUTH_TOKEN_LABEL
+  const outcome = await secretCopy.copyAtEnd({ secret, secretLabel, flags }, deps)
+
+  if (outcome === "to-show") {
+    prompts.print(describeShownSecret({ secretLabel, secret }))
+    return
+  }
+  print({ handOver: outcome, targetDir }, prompts)
+}
+
 export const authTokenHandOver = {
   readSavedAuthToken,
-  copyAfterStart,
   findStartObstacle,
   print,
+  copyAfterStart,
 }

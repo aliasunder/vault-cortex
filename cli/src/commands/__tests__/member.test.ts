@@ -531,13 +531,14 @@ describe("runMemberAdd on a running install", () => {
       showFlag: "",
     },
     {
-      label: "when no clipboard takes it",
+      label: "when no clipboard takes it and the answer is no",
       clipboard: failingClipboard,
-      text: "Nothing copied: no clipboard here. To see alex's secret, run this in your own terminal:",
+      answers: [false],
+      text: "Nothing copied or shown. To see alex's secret, run this in your own terminal:",
       showFlag: " --show",
     },
   ])("copies and shows nothing $label, and says how to get the secret", async (addCase) => {
-    const { outputIsTerminal, flags, clipboard, text, showFlag } = addCase
+    const { outputIsTerminal, flags, clipboard, answers, text, showFlag } = addCase
     const { docker } = createMemberDocker({ lookups: [runningCli] })
 
     const added = await runAdd({
@@ -546,6 +547,7 @@ describe("runMemberAdd on a running install", () => {
       outputIsTerminal,
       flags,
       clipboard,
+      answers,
     })
 
     expect(added.exitCode).toBe(0)
@@ -559,6 +561,32 @@ describe("runMemberAdd on a running install", () => {
     expect(added.scripted.outros).toEqual(["Member added."])
     expect(allOutput(added.scripted)).not.toContain(NEW_SECRET)
   })
+
+  it.each([
+    { label: "no clipboard program is found", clipboard: noClipboard },
+    { label: "the clipboard program takes nothing", clipboard: failingClipboard },
+  ])(
+    "asks after the restart when $label, and shows the secret after a yes",
+    async ({ clipboard }) => {
+      const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
+
+      const added = await runAdd({ docker, fetchFn: fetchOk, clipboard, answers: [true] })
+
+      expect(added.exitCode).toBe(0)
+      expect(calls).toEqual(["lookup:vault-cortex", "rm:vault-cortex", "run:vault-cortex"])
+      expect(added.scripted.confirmCalls).toEqual([
+        {
+          message: "alex is saved. No clipboard here. Show alex's secret on this screen?",
+          initialValue: false,
+        },
+      ])
+      expect(added.scripted.prints).toEqual([
+        `Nothing copied. alex's secret:\n  ${NEW_SECRET}\nSend it to alex with this address: http://localhost:8000/mcp`,
+      ])
+      expect(added.scripted.warnings).toEqual([LOOPBACK_NOTE])
+      expect(added.scripted.outros).toEqual(["Member added."])
+    },
+  )
 
   it("shows the secret once with --show, and copies nothing", async () => {
     const { docker } = createMemberDocker({ lookups: [runningCli] })
@@ -2848,12 +2876,13 @@ describe("runMemberGetSecret", () => {
       flags?: MemberGetSecretFlags
       clipboard?: Clipboard
       outputIsTerminal?: boolean
+      answers?: ScriptedAnswer[]
     } = {},
   ) => {
     const { name = "alex", flags, outputIsTerminal = true } = params
     const { envContent = localEnv(`MEMBER_SECRETS=sam:${SECRET_B},alex:${SECRET_A}`) } = params
     const { targetDir } = makeInstall(envContent)
-    const scripted = createScriptedPrompts()
+    const scripted = createScriptedPrompts(params.answers)
     const recording = createRecordingClipboard()
     const exitCode = await runMemberGetSecret(
       name,
@@ -2907,12 +2936,42 @@ describe("runMemberGetSecret", () => {
   it.each([
     { label: "no clipboard program is found", clipboard: noClipboard },
     { label: "the clipboard program takes nothing", clipboard: failingClipboard },
-  ])("exits 1 and names --show when $label", async ({ clipboard }) => {
-    const got = await runGet({ clipboard })
+  ])("asks when $label, and shows the secret after a yes", async ({ clipboard }) => {
+    const got = await runGet({ clipboard, answers: [true] })
+
+    expect(got.exitCode).toBe(0)
+    expect(got.scripted.confirmCalls).toEqual([
+      { message: "No clipboard here. Show alex's secret on this screen?", initialValue: false },
+    ])
+    expect(got.scripted.prints).toEqual([
+      `Nothing copied. alex's secret:\n  ${SECRET_A}\nSend it to alex with this address: http://localhost:8000/mcp`,
+    ])
+    expect(got.scripted.logs).toEqual(["The secret works once the server runs with this .env."])
+    expect(allOutput(got.scripted)).not.toContain(SECRET_B)
+  })
+
+  it.each([
+    {
+      label: "after a no",
+      answers: [false],
+      outputIsTerminal: true,
+      text: "Nothing copied or shown.",
+    },
+    {
+      label: "with redirected output, where nobody can answer",
+      answers: [],
+      outputIsTerminal: false,
+      text: "Nothing copied: no clipboard here.",
+    },
+  ])("shows no secret without a clipboard $label, exits 1 and names --show", async (getCase) => {
+    const { answers, outputIsTerminal, text } = getCase
+
+    const got = await runGet({ clipboard: noClipboard, answers, outputIsTerminal })
 
     expect(got.exitCode).toBe(1)
+    expect(got.scripted.confirmCalls.length).toBe(answers.length)
     expect(got.scripted.errors).toEqual([
-      "Nothing copied: no clipboard here. To see alex's secret, run this in your own terminal:\n" +
+      `${text} To see alex's secret, run this in your own terminal:\n` +
         `  npx vault-cortex@latest member get-secret 'alex' --dir '${got.targetDir}' --show`,
     ])
     expect(got.scripted.successes).toEqual([])

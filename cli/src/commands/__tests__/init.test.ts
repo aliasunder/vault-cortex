@@ -44,6 +44,8 @@ import {
   OTHER_FOLDER_HINT_TEXT,
   runOnFakeTimers,
   showNeedsTerminal,
+  showAuthTokenQuestion,
+  terminalWithClipboard,
   terminalWithoutClipboard,
   type ScriptedAnswer,
 } from "../../__tests__/command-stubs.js"
@@ -938,15 +940,47 @@ describe("the copy of the auth token when init has started the server", () => {
     expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir)[initCase.says])
   })
 
-  it("names get-auth-token --show, and shows no token, when the clipboard takes nothing", async () => {
+  it.each([
+    { label: "no clipboard program is found", clipboard: noClipboard },
+    { label: "the clipboard takes nothing", clipboard: failingClipboard },
+  ])("asks when $label, and shows the saved token after a yes", async ({ clipboard }) => {
     const targetDir = makeTargetDir()
-    const scripted = createScriptedPrompts(startOfferAnswers(true))
+    const scripted = createScriptedPrompts([...startOfferAnswers(true), true])
 
     const exitCode = await runInit(
       { mode: "local", vaultPath: makeVault(), dir: targetDir },
       {
         prompts: scripted.prompts,
-        clipboard: failingClipboard,
+        clipboard,
+        outputIsTerminal: true,
+        docker: dockerReadyEmptyHost,
+        fetchFn: fetchOk,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.confirmCalls.at(-1)).toEqual({
+      message: showAuthTokenQuestion,
+      initialValue: false,
+    })
+    const token = /^MCP_AUTH_TOKEN=(.+)$/m.exec(readFileSync(join(targetDir, ".env"), "utf8"))?.[1]
+    expect(token).toMatch(/^[0-9a-f]{64}$/)
+    expect(scripted.prints).toEqual([
+      expect.stringContaining("Connect your MCP client:"),
+      `Nothing copied. Your auth token:\n  ${token}`,
+    ])
+    expect(scripted.outros).toEqual(["Done."])
+  })
+
+  it("shows no token after a no, and names get-auth-token --show", async () => {
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts([...startOfferAnswers(true), false])
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        clipboard: noClipboard,
         outputIsTerminal: true,
         docker: dockerReadyEmptyHost,
         fetchFn: fetchOk,
@@ -955,7 +989,7 @@ describe("the copy of the auth token when init has started the server", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.successes).toEqual([])
-    expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir).noClipboard)
+    expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir).declined)
     expect(scripted.prints).toEqual([expect.not.stringMatching(/[0-9a-f]{64}/)])
   })
 
@@ -1483,7 +1517,7 @@ describe("runInit remote flow", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
+        ...terminalWithClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn,
       },
@@ -1584,7 +1618,7 @@ describe("runInit remote flow", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
+        ...terminalWithClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn,
       },
@@ -2228,7 +2262,7 @@ describe("runInit with a kept existing .env", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
+        ...terminalWithClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn: fetchRecorder,
       },
@@ -2288,7 +2322,7 @@ describe("runInit with a kept existing .env", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
+        ...terminalWithClipboard,
         docker: recording.docker,
         fetchFn: fetchHealthy,
       },
@@ -2359,7 +2393,7 @@ describe("runInit with a kept existing .env", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
+        ...terminalWithClipboard,
         docker: recording.docker,
         fetchFn: fetchRecorder,
       },
@@ -2390,7 +2424,7 @@ describe("runInit with a kept existing .env", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
+        ...terminalWithClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn: fetchHealthy,
       },
@@ -2532,7 +2566,7 @@ describe("runInit remote with a kept existing .env", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
+        ...terminalWithClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn,
       },
@@ -3689,7 +3723,7 @@ describe("runInit when the instance name is already in use", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
+        ...terminalWithClipboard,
         docker: recording.docker,
         fetchFn: fetchOk,
       },

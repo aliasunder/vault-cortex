@@ -2,7 +2,6 @@ import { dirname, join } from "node:path"
 
 import { folderHoldsComposeFile } from "../adapters/compose-file.js"
 import { envFile } from "../adapters/env-file.js"
-import type { Prompts } from "../adapters/prompts.js"
 import { applyEnvValues } from "../rules/env-edits.js"
 import { detectMode, parseEnvValues } from "../rules/env-values.js"
 import {
@@ -22,7 +21,7 @@ export type GetSyncTokenFlags = {
   show?: boolean
 }
 
-export type GetSyncTokenDeps = SecretCopyDeps & { prompts: Prompts; fetchFn: typeof fetch }
+export type GetSyncTokenDeps = SecretCopyDeps & { fetchFn: typeof fetch }
 
 const TOKEN_CAPTURE_FAILED = "Could not capture the Sync token."
 

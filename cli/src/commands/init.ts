@@ -24,7 +24,6 @@ import {
   describeUncheckedNameStart,
   SHOW_NEEDS_TERMINAL,
   vaultCortexCommand,
-  type AuthTokenHandOver,
   type StartOfferStatus,
 } from "../rules/messages.js"
 import { authTokenHandOver } from "../steps/auth-token-hand-over.js"
@@ -379,44 +378,40 @@ const offerDockerRun = async (
   )
 }
 
-/** What init did with the auth token, by how its start offer ended. */
-const handOverAuthToken = (
-  params: { targetDir: string; startStatus: StartOfferStatus; flags: InitFlags },
-  deps: InitDeps,
-): AuthTokenHandOver => {
-  const { targetDir, startStatus, flags } = params
-
-  switch (startStatus) {
-    case "running":
-      return authTokenHandOver.copyAfterStart({ targetDir, flags }, deps)
-    case "not-started":
-      return "not-started"
-    case "setup":
-    case "starting":
-    case "restarting":
-    case "refused":
-      return secretCopy.chooseUncopiedOutcome(deps.clipboard)
-  }
-}
-
 /**
  * Ends either flow with what happened to the auth token, below the long
  * connect message, where the user sees it: the token itself with --show, or
- * whether it was copied.
+ * whether it was copied, which init tries only when it started the server.
  */
-const finishWithAuthToken = (
+const finishWithAuthToken = async (
   params: { targetDir: string; startStatus: StartOfferStatus; flags: InitFlags },
   deps: InitDeps,
-): void => {
-  const { targetDir, flags } = params
-  const { prompts } = deps
+): Promise<void> => {
+  const { targetDir, startStatus, flags } = params
+  const { prompts, clipboard } = deps
   const shownToken = flags.show ? authTokenHandOver.readSavedAuthToken(targetDir) : undefined
 
   if (shownToken) {
     prompts.print(describeShownSecret({ secretLabel: AUTH_TOKEN_LABEL, secret: shownToken }))
     return
   }
-  authTokenHandOver.print({ handOver: handOverAuthToken(params, deps), targetDir }, prompts)
+
+  switch (startStatus) {
+    case "running":
+      await authTokenHandOver.copyAfterStart({ targetDir, flags }, deps)
+      return
+    case "not-started":
+      authTokenHandOver.print({ handOver: "not-started", targetDir }, prompts)
+      return
+    case "setup":
+    case "starting":
+    case "restarting":
+    case "refused": {
+      const handOver = secretCopy.chooseUncopiedOutcome(clipboard)
+      authTokenHandOver.print({ handOver, targetDir }, prompts)
+      return
+    }
+  }
 }
 
 // Local flow: resolve vault path → resolve target dir → generate token →
@@ -508,7 +503,7 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
   prompts.print(
     buildLocalConnectMessage({ targetDir, instanceName, clipboardFound, startStatus, publicUrl }),
   )
-  finishWithAuthToken({ targetDir, startStatus, flags }, deps)
+  await finishWithAuthToken({ targetDir, startStatus, flags }, deps)
   return 0
 }
 
@@ -616,7 +611,7 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
       hasObsidianToken,
     }),
   )
-  finishWithAuthToken({ targetDir, startStatus, flags }, deps)
+  await finishWithAuthToken({ targetDir, startStatus, flags }, deps)
   return 0
 }
 

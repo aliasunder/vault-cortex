@@ -16,6 +16,7 @@ import { envFile } from "../../adapters/env-file.js"
 import { runDown, runLogs, runRestart, runStart } from "../lifecycle.js"
 
 import {
+  allOutput,
   authTokenTexts,
   cliContainer,
   createRecordingClipboard,
@@ -34,7 +35,10 @@ import {
   notRunningGuidance,
   permissionDeniedGuidance,
   runOnFakeTimers,
+  showAuthTokenQuestion,
+  terminalWithClipboard,
   terminalWithoutClipboard,
+  withoutInputTerminal,
   workingClipboard,
   noEnvFoundMessage,
 } from "../../__tests__/command-stubs.js"
@@ -419,7 +423,7 @@ describe("runStart", () => {
       { dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
+        ...terminalWithClipboard,
         docker: dockerReady,
         fetchFn: fetchOk,
       },
@@ -436,8 +440,8 @@ describe("runStart", () => {
       "Starting container...",
       "MCP address: http://localhost:8000/mcp",
       "Started with the settings from .env.",
-      authTokenTexts(targetDir).noClipboard,
     ])
+    expect(scripted.successes).toEqual([authTokenTexts(targetDir).copied])
     expect(scripted.outros).toEqual(["Start complete."])
   })
 
@@ -708,16 +712,21 @@ describe("the copy of the auth token when start has the server up", () => {
     expect(recording.copiedTexts).toEqual(copiedTexts)
   })
 
-  it("names get-auth-token --show when the clipboard takes nothing", async () => {
+  it.each([
+    { label: "no clipboard program is found", clipboard: noClipboard },
+    { label: "the clipboard takes nothing", clipboard: failingClipboard },
+  ])("asks on a first start when $label, and shows the token after a yes", async (startCase) => {
     const targetDir = makeTempTargetDir("vault-cli-start-")
     writeLocalEnv(targetDir)
-    const scripted = createScriptedPrompts()
+    const scripted = createScriptedPrompts([true])
+    const logSpy = vi.spyOn(scripted.prompts, "log")
+    const confirmSpy = vi.spyOn(scripted.prompts, "confirm")
 
     const exitCode = await runStart(
       { dir: targetDir },
       {
         prompts: scripted.prompts,
-        clipboard: failingClipboard,
+        clipboard: startCase.clipboard,
         outputIsTerminal: true,
         docker: dockerReady,
         fetchFn: fetchOk,
@@ -725,7 +734,57 @@ describe("the copy of the auth token when start has the server up", () => {
     )
 
     expect(exitCode).toBe(0)
-    expect(scripted.successes).toEqual([])
+    expect(scripted.confirmCalls).toEqual([{ message: showAuthTokenQuestion, initialValue: false }])
+    // The result of the start stands above the question, so ctrl-C there hides nothing.
+    expect(scripted.logs).toEqual([
+      "Starting container...",
+      "MCP address: http://localhost:8000/mcp",
+      "Started with the settings from .env.",
+    ])
+    expect(logSpy).toHaveBeenCalledBefore(confirmSpy)
+    expect(logSpy).not.toHaveBeenCalledAfter(confirmSpy)
+    expect(scripted.prints).toEqual(["Nothing copied. Your auth token:\n  abc123"])
+    expect(scripted.outros).toEqual(["Start complete."])
+  })
+
+  it("shows no token on a first start after a no, and names get-auth-token --show", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-start-")
+    writeLocalEnv(targetDir)
+    const scripted = createScriptedPrompts([false])
+
+    const exitCode = await runStart(
+      { dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        ...terminalWithoutClipboard,
+        docker: dockerReady,
+        fetchFn: fetchOk,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.asked).toEqual([showAuthTokenQuestion])
+    expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir).declined)
+    expect(allOutput(scripted)).not.toContain("abc123")
+  })
+
+  it("asks nothing on a first start whose input is not a terminal, so a script never waits", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-start-")
+    writeLocalEnv(targetDir)
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runStart(
+      { dir: targetDir },
+      {
+        prompts: withoutInputTerminal(scripted),
+        ...terminalWithoutClipboard,
+        docker: dockerReady,
+        fetchFn: fetchOk,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.asked).toEqual([])
     expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir).noClipboard)
   })
 
@@ -1909,7 +1968,7 @@ describe("commands on an install with a custom INSTANCE_NAME", () => {
       { dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
+        ...terminalWithClipboard,
         docker: recording.docker,
         fetchFn: fetchOk,
       },
@@ -2173,7 +2232,7 @@ describe("the vault folder a local start mounts", () => {
       { dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
+        ...terminalWithClipboard,
         docker: recording.docker,
         fetchFn: fetchOk,
       },
@@ -2323,7 +2382,7 @@ describe("start and restart on an install the CLI does not run", () => {
       { dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
+        ...terminalWithClipboard,
         docker: {
           ...docker,
           dockerRun: (params) => {

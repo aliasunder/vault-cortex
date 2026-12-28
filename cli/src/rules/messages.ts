@@ -793,13 +793,22 @@ export const SHOW_NEEDS_TERMINAL =
   "--show puts a secret on the screen, so it needs a terminal. Nothing copied or shown."
 
 /**
- * How a command's copy of a secret ended:
+ * How a command's copy of a secret ended, when the secret is not on the screen:
  * - "copied": it is on the clipboard;
  * - "not-copied": the command chose not to, and a clipboard program is there;
  * - "no-clipboard": no clipboard program was found, or none took the secret;
+ * - "declined": the same, and the user said no to seeing the secret;
  * - "not-a-terminal": nobody would see that the clipboard changed.
  */
-export type SecretCopyOutcome = "copied" | "not-copied" | "no-clipboard" | "not-a-terminal"
+export type SecretCopyOutcome =
+  "copied" | "not-copied" | "no-clipboard" | "declined" | "not-a-terminal"
+
+/** The question every command asks where it has no clipboard to copy a secret to. */
+export const askToShowSecret = (secretLabel: string): string => {
+  return `No clipboard here. Show ${secretLabel} on this screen?`
+}
+
+export const NOTHING_COPIED_OR_SHOWN = "Nothing copied or shown."
 
 /** The command that gets a saved secret. Without a clipboard program the copy would fail, so the command shows the secret. */
 export const describeSecretCommand = (params: {
@@ -824,7 +833,7 @@ export const describeSecretNotCopied = (params: {
   const secretCommand = describeSecretCommand({
     secretLabel,
     copyCommand,
-    clipboardFound: outcome !== "no-clipboard",
+    clipboardFound: outcome !== "no-clipboard" && outcome !== "declined",
   })
 
   switch (outcome) {
@@ -834,10 +843,12 @@ export const describeSecretNotCopied = (params: {
       return `Nothing copied: not a terminal. ${secretCommand}`
     case "no-clipboard":
       return `Nothing copied: no clipboard here. ${secretCommand}`
+    case "declined":
+      return `${NOTHING_COPIED_OR_SHOWN} ${secretCommand}`
   }
 }
 
-/** A secret for --show, alone on its line, so selecting the line copies just the secret. */
+/** A secret for --show or after a yes, alone on its line, so selecting the line copies just the secret. */
 export const describeShownSecret = (params: { secretLabel: string; secret: string }): string => {
   return `Nothing copied. ${startSentenceWith(params.secretLabel)}:\n  ${paint("cyan", params.secret)}`
 }
@@ -872,6 +883,7 @@ export const describeAuthTokenHandOver = (params: {
     case "not-copied":
     case "not-a-terminal":
     case "no-clipboard":
+    case "declined":
       return describeSecretNotCopied({ outcome: handOver, secretLabel, copyCommand })
     case "members-listed":
       return (
