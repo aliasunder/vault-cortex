@@ -7,13 +7,15 @@ import { ipKeyGenerator, rateLimit } from "express-rate-limit"
 import type { InstallMethod } from "../config.js"
 import type { ClientIpResolver } from "../http/client-ip.js"
 import { allowMethods } from "../http/middleware/allow-methods.js"
-import { forbidCaching } from "../http/middleware/forbid-caching.js"
+import { forbidCachingAndRewriting } from "../http/middleware/forbid-caching-and-rewriting.js"
+import { ownerPageHeaders } from "../http/middleware/security-headers.js"
 import { isOtherSiteRequest } from "../http/utils/is-other-site-request.js"
 import { createAuthorizeHandler } from "./authorize-handler.js"
 import { createConsentDecisionHandler } from "./consent-decision-handler.js"
 import { createOAuthErrorHandler } from "./middleware/oauth-error-handler.js"
 import { createDiscoveryDocuments, createDiscoveryRoute } from "./discovery-routes.js"
 import type { OAuthProvider } from "./oauth-provider.js"
+import { renderRefusedRequestPage } from "./pages/refused-request-page.js"
 import { SIGN_INS_PAGE_PATH } from "./pages/sign-ins-page.js"
 import { createRegisterHandler } from "./register-handler.js"
 import { createSignInsPageHandlers } from "./sign-ins-page-handlers.js"
@@ -155,6 +157,7 @@ export const createOAuthRoutes = ({
     readableFromAnyOrigin,
     methods,
     limitedRequests,
+    renderRefusalPage,
     parseBody,
     handle,
   }: {
@@ -166,6 +169,9 @@ export const createOAuthRoutes = ({
     methods: ReadonlyArray<"GET" | "POST">
     /** What the 429 says there were too many of. */
     limitedRequests: string
+    /** The page a browser gets when `handle` refuses a request with an OAuthError. A
+     *  405 or a 429 comes earlier, as JSON. Left out where only apps send requests. */
+    renderRefusalPage?: (reason: string) => string
     parseBody: RequestHandler
     handle: RequestHandler
   }): void => {
@@ -187,7 +193,7 @@ export const createOAuthRoutes = ({
 
     // Every answer of a sign-in path can hold an authorization code, a token,
     // a client secret or a consent request's ID, so none is cached.
-    endpoint.use(forbidCaching)
+    endpoint.use(forbidCachingAndRewriting)
 
     // Ahead of allowMethods and the limiters, so a page can read their refusals
     // too. cors() also answers a preflight OPTIONS, which allowMethods would
@@ -202,7 +208,9 @@ export const createOAuthRoutes = ({
     endpoint.use(endpointLimiter)
     endpoint.use(parseBody)
     endpoint.all("/", handle)
-    endpoint.use(createOAuthErrorHandler({ resolveClientIp, logger: routeLogger }))
+    endpoint.use(
+      createOAuthErrorHandler({ renderRefusalPage, resolveClientIp, logger: routeLogger }),
+    )
     router.use(path, endpoint)
   }
 
@@ -212,6 +220,7 @@ export const createOAuthRoutes = ({
     readableFromAnyOrigin: false,
     methods: ["GET", "POST"],
     limitedRequests: "authorization requests",
+    renderRefusalPage: renderRefusedRequestPage,
     parseBody: express.urlencoded({ extended: false }),
     handle: createAuthorizeHandler({
       serverUrl,
@@ -248,13 +257,14 @@ export const createOAuthRoutes = ({
 
   // The consent form posts here without a sign-in, because the form itself
   // carries the token that approves the request.
-  // - A person reads its refusals in the browser, so it is not built with
-  //   mountEndpoint, which answers with OAuth JSON.
+  // - Only the server's own page posts here, so it is not built with mountEndpoint,
+  //   which lets other sites' pages send a few requests and answers a 429 with
+  //   OAuth JSON.
   // - The limiter runs before the form parser, so a refused token guess needs
   //   no parsing.
   // - Another site's page never posts this form, so its request is refused
   //   before it counts toward the limit.
-  router.use("/oauth/decide", forbidCaching)
+  router.use("/oauth/decide", forbidCachingAndRewriting)
   router.post(
     "/oauth/decide",
     refuseOtherSitePages,
@@ -289,7 +299,7 @@ export const createOAuthRoutes = ({
       message: signInsPage.tooManyWrongTokensPage,
     })
 
-    router.use(SIGN_INS_PAGE_PATH, forbidCaching)
+    router.use(SIGN_INS_PAGE_PATH, forbidCachingAndRewriting, ownerPageHeaders)
     // Not limited, so the token field always loads.
     router.get(SIGN_INS_PAGE_PATH, signInsPage.showTokenForm)
     router.post(

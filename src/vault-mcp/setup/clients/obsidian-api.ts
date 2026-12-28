@@ -14,7 +14,8 @@ import {
 import type { SupportedEncryptionVersion } from "../utils/vault-key.js"
 import { isRecord } from "../../../utils/is-record.js"
 
-const REQUEST_TIMEOUT_MS = 30_000
+/** How long each call waits for Obsidian. */
+export const REQUEST_TIMEOUT_MS = 30_000
 
 /** An error the API returned in its response body (HTTP 200 with an
  *  `error` field): a rejected password, a missing or wrong 2FA code. */
@@ -25,14 +26,14 @@ export class ObsidianApiError extends Error {
   }
 }
 
-/** The API's answers about the code itself all start "2FA code …" — a
+/** The API's answers about the code itself all contain "2FA code": a
  *  first sign-in without one, or a wrong one. The email and password were
  *  accepted, so the sign-in is worth another code. The wording is the
  *  API's contract, read from the pinned CLI. */
 export const isMfaCodeError = (error: unknown): error is ObsidianApiError =>
   error instanceof ObsidianApiError && error.message.includes("2FA code")
 
-/** "2FA code is incorrect" is a wrong code, not a request for one. */
+/** Any answer about the code asks for one, except "2FA code is incorrect". */
 export const isMfaRequiredError = (error: unknown): boolean =>
   isMfaCodeError(error) && !error.message.includes("2FA code is incorrect")
 
@@ -150,6 +151,7 @@ const remoteVaultsOf = (entries: unknown): RemoteVault[] => {
   if (!Array.isArray(entries)) return []
   return entries.filter(isRecord).flatMap((entry): RemoteVault[] => {
     if (typeof entry.name !== "string") return []
+
     // Same test as `ob sync-setup`. The API sends `password: ""` for an
     // end-to-end encrypted vault, and a missing field reads as encrypted too.
     const endToEndEncrypted = !entry.password
@@ -217,6 +219,7 @@ export const describeApiFailure = (error: unknown): string => {
   if (error instanceof Error && error.name === "TimeoutError") {
     return "Obsidian's servers did not answer in time — try again."
   }
+
   // The bare message, not the "[Name]: message" form that utils' describeError gives log lines — this string is shown on the page.
   const reason = error instanceof Error ? error.message : String(error)
   return `Could not reach Obsidian's servers (${reason}).`

@@ -187,12 +187,14 @@ These effects are by design:
 - `vault_write_file` lets any signed-in client create or replace a visible
   non-markdown file, as `vault_write_note` does a note. That includes an
   image or PDF whose bytes the client chooses, and a script a plugin runs
-  (Templater's user scripts, Dataview's `dv.view()`), just as a note's
-  `dataviewjs` block runs. A write checks only that an image's or PDF's
-  bytes match the extension's format. `vault_move_file` can rename a file to
-  any non-markdown extension with no format check; while
-  [upload links](#upload-links) are on, a large image or PDF keeps an image
-  or PDF extension.
+  ([Templater](https://community.obsidian.md/plugins/templater-obsidian)'s
+  user scripts,
+  [Dataview](https://blacksmithgu.github.io/obsidian-dataview/)'s
+  `dv.view()`), just as a note's `dataviewjs` block runs. A write checks only
+  that an image's or PDF's bytes match the extension's format.
+  `vault_move_file` can rename a file to any non-markdown extension with no
+  format check; while [upload links](#upload-links) are on, a large image or
+  PDF keeps an image or PDF extension.
 - A delete follows the vault's "Deleted files" setting, for notes and files
   alike. Under Obsidian Sync it is permanent on the server, and Sync's
   version history is the recovery path.
@@ -261,20 +263,48 @@ These effects are by design:
 
 ### Response headers
 
-The server, and the `:remote` image's setup mode, set these headers:
+The server, and the `:remote` image's setup mode, set these headers, and each
+page adds a content policy in its HTML:
 
 - **Framing** — every response carries `X-Frame-Options: DENY` and
-  `Content-Security-Policy: frame-ancestors 'none'`, so no other site can
-  frame the consent, sign-ins or setup pages. The server's 404 for a request
-  no route answers is Express's built-in page, which replaces that content
-  policy with its own; `X-Frame-Options` still applies there
+  `frame-ancestors 'none'` in its `Content-Security-Policy`, so no other site
+  can frame the consent, sign-ins or setup pages
+- **Injected markup** — every response also carries `base-uri 'none'` in its
+  `Content-Security-Policy`, so an injected `<base>` element can't send a page's
+  forms to another site. The sign-ins and setup pages add `form-action 'self'`,
+  so no form on them posts to another site. Both back up the escaping under
+  [Injection](#injection)
+- **Injected code** — every page also carries a content policy of its own, in a
+  `<meta>` tag rather than a header. It names the page's one script and one
+  style by their SHA-256 hash and refuses every other script and style, and
+  every frame and image, so a script that got past the escaping can't read a
+  typed token
+- **Opener** — the sign-ins and setup pages carry
+  `Cross-Origin-Opener-Policy: same-origin`, so another site that opened one in
+  a new tab can't later load a look-alike of its own in that tab. Browsers apply
+  the header only over `https` and on `localhost`
+- **Search engines** — every response carries `X-Robots-Tag: noindex`
 - **Content type and referrer** — every response carries
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`, and
   none carries `X-Powered-By`
-- **Caching** — every answer from `/authorize`, `/token`, `/register`,
-  `/revoke`, the consent form's `/oauth/decide` and the sign-ins page, the
-  server's `/setup` page and every setup-mode response send
-  `Cache-Control: no-store`
+- **Caching and rewriting** — every answer from `/authorize`, `/token`,
+  `/register`, `/revoke`, the consent form's `/oauth/decide` and the sign-ins
+  page, the server's `/setup` page and every setup-mode response send
+  `Cache-Control: no-store, no-transform`, which asks caches not to keep these
+  answers and proxies not to rewrite them
+
+These gaps are by design:
+
+- **The server sends no `Strict-Transport-Security`.** The header covers every port
+  of the host name, so the owner decides whether to
+  [set it at their proxy](./deploy/remote/README.md#hardening-recommended).
+- **The consent page carries neither `form-action` nor
+  `Cross-Origin-Opener-Policy`.** With either one, browsers would stop apps from
+  signing in. Without `form-action`, only the escaping stops an injected form
+  there, because the page's own content policy refuses scripts, not forms.
+- **The 404 for an address no route answers has Express's content policy,
+  `default-src 'none'`, in place of the server's.** It is Express's built-in page,
+  and the other headers still apply there.
 
 ### Data corruption prevention
 
@@ -447,9 +477,9 @@ other client with 503. The page has these protections:
   by its /56), the same limit as each OAuth endpoint
 - **Credentials are never stored or logged** — the Obsidian email and
   password go to Obsidian's API once; for a two-factor account they wait
-  in memory for the code (5-minute expiry, single use) and are never
-  rendered into a page. Log lines carry the error class and the API's
-  error text only
+  in memory for the code (5-minute expiry, single use). No page contains
+  the password, and the email appears only in the answer to a successful
+  sign-in. Log lines carry the error class and the API's error text only
 - **`VAULT_PASSWORD` leaves the server only as a key hash** — the page
   checks the password by sending Obsidian the same derived hash the Sync
   client sends (scrypt + HKDF over the vault's salt); the password, salt,
@@ -458,11 +488,10 @@ other client with 503. The page has these protections:
   copy (`<config home>/obsidian-headless/auth_token`, directory 0700,
   file 0600, owned by UID 1000) — the same file `ob login` writes
 - **No re-entry while the full server runs** — the full server answers
-  `/setup` with a static page. The form returns only on a later boot that
-  meets the conditions above, whether Obsidian rejected the saved token or
-  could not be reached. With
-  `OBSIDIAN_AUTH_TOKEN` set, a failed login stops the container and no
-  form is served; changing accounts goes through the same setting
+  `/setup` with a page that is the same on every install, and never reads
+  a form sent there. The sign-in form returns only on a later boot that
+  meets the conditions above. With `OBSIDIAN_AUTH_TOKEN` set, a failed
+  login stops the container and no form is served
 - **Plain-HTTP warning** — the page tells the owner when it was served
   without HTTPS from a non-local address, since the form carries a password
 
@@ -478,6 +507,7 @@ redirects on an error:
   owner approves a named destination, never a bare client ID. For a client with
   a metadata document it also names the document's host, and says when access
   goes to an app on the owner's own computer
+- **Approval buttons** — wait a moment after the page appears
 - **Expire** — after 10 minutes; each new request first removes the
   expired ones
 - **Size-capped** — a request that would take over 8 KB of JSON to hold is
@@ -490,10 +520,10 @@ redirects on an error:
   sign-in. The person whose request was dropped starts again from their app
 - **Errors never redirect** — a malformed authorization request (a wrong
   `response_type`, a missing PKCE challenge, a `resource` naming another
-  server, parameters over the cap) is answered with a 400 on the server,
-  and a denied consent or an unusable metadata document with a page, never
-  with a redirect to the address the client gave, so a link or form on this
-  server's domain cannot send a visitor to a site a client chose
+  server, parameters over the cap), a denied consent and an unusable metadata
+  document are each answered by this server, never with a redirect to the
+  address the client gave, so a link or form on this server's domain cannot
+  send a visitor to a site a client chose
 - **Approvals name the server** — the redirect that returns the code carries the
   server's `issuer`, as its OAuth metadata states it, in `iss`
   ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)). A client that checks it
@@ -538,6 +568,9 @@ address answers 404. Its protections:
 - **Wrong tokens are limited** — 5 per minute per client IP. A right token of 32
   characters or more is never refused
 - **A new secret is shown once** — neither saved nor logged
+
+By design, `MCP_AUTH_TOKEN` can sign out every app on the list, those approved
+with a member secret included.
 
 Signing an app out refuses its access and refresh tokens at once. By design it
 does not reach:

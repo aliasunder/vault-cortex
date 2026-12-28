@@ -3,7 +3,14 @@
 Run Vault Cortex on your machine against a local Obsidian vault. No cloud, no
 Obsidian Sync — just Docker and a folder of `.md` files.
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+Want an AI agent to lead you through this? Paste this into an agent that can run
+commands on your computer:
+
+```text
+Install Vault Cortex for me on this computer. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
+```
+
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [One folder](#point-the-server-at-one-folder) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -529,6 +536,24 @@ column in the [README tools table](https://github.com/aliasunder/vault-cortex#to
 It only ever takes tools away: it can't bring back one that read-only mode
 or another setting has already hidden.
 
+## Point the server at one folder
+
+Set `VAULT_PATH` in `.env` to one folder of your vault, such as
+`/Users/you/Documents/MyVault/Work`, then [re-create the container](#restart),
+and the agent can't read, search or change anything outside it. With
+`docker run`, put the folder after `source=` in the command instead.
+
+- **Links:** a move or rename doesn't update links in notes outside the folder,
+  or links written from the top of your vault, such as `[[Work/Plan]]`.
+- **Daily notes:** the server can't read Obsidian's settings from inside the
+  folder. If your daily notes are in it, set
+  [`DAILY_NOTES_FOLDER`](#daily-notes) to their path inside the folder (`Daily`,
+  not `Work/Daily`), and `DAILY_NOTES_FORMAT` if their names don't follow
+  `YYYY-MM-DD`.
+- **Deletes:** whatever Obsidian is set to, a deleted note or file goes to
+  `.trash` inside the folder and is removed after 30 days. To keep it, set
+  [`TRASH_RETENTION_DAYS=none`](#deleting-notes-and-files).
+
 ## Deleting notes and files
 
 Deletes honor the "Deleted files" setting in Obsidian (Settings → Files and
@@ -564,11 +589,12 @@ For any other note made from a [template](../../README.md#templates), the
 server reads the date and time formats in Obsidian's Templates options the same
 way, from `.obsidian/templates.json`.
 
-If you use the Periodic Notes plugin, whose settings `daily-notes.json`
-doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`, `Planner/Daily`, or `/`
-for the vault root), `DAILY_NOTES_FORMAT` (Obsidian's date format tokens,
-such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in `.env`; a set value
-wins over `daily-notes.json`.
+If you use the
+[Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugin,
+whose settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER`
+(`Journal`, `Planner/Daily`, or `/` for the vault root), `DAILY_NOTES_FORMAT`
+(Obsidian's date format tokens, such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or
+both in `.env`; a set value wins over `daily-notes.json`.
 
 The server writes dates as an English-language Obsidian does: month and weekday
 names (`MMMM`, `MMM`, `dddd`, `ddd`) in English, and weeks that start on Sunday
@@ -738,7 +764,8 @@ does so about every 6 hours).
 ## Sharing a vault with several people
 
 Give each person their own secret for the consent page, so removing one person
-signs out only them.
+signs out only them. Keep `MCP_AUTH_TOKEN` for yourself, because it can also sign
+everyone out on the [Signed-in apps](#signed-in-apps) page.
 
 A person on another computer needs an `https` address. Get one from a
 [tunnel or reverse proxy](../remote/#https-access), and set `PUBLIC_URL` in your
@@ -779,8 +806,8 @@ What the names do and don't do:
 
 ## Troubleshooting
 
-**"This sign-in can't continue", and the page says the server no longer has the
-client's registration.** Your MCP client saved login details the server no
+**"This sign-in can't continue", and the page says the server doesn't have the
+app's registration.** Your MCP client saved login details the server no
 longer has. Deleting the server's volumes (the **Stop and delete all volumes**
 commands under [Stop](#stop)) or starting a fresh install under a new name
 leaves the server without its record of connected clients, so the client's
@@ -807,15 +834,14 @@ make new sign-ins register the client instead:
 2. Remove the server from the client that can't sign in and add it again, with
    the steps in the entry above.
 
-**"Invalid token" on the consent page even with the correct token.** The
+**"Invalid token or secret" on the consent page even with the correct one.** The
 consent form removes every space and line break from what you paste before
-checking it, so a token that wrapped across lines in a terminal still works. If
-you still see this error, check that the whole secret was copied, because a
-missing or extra character is the usual cause:
+checking it, so a token or secret that wrapped across lines in a terminal still
+works. A missing or extra character is the usual cause, so copy it again:
 
 - your own sign-in: `MCP_AUTH_TOKEN` from your `.env`;
-- a person who shares the vault: their secret, the part after the colon in their
-  `MEMBER_SECRETS` entry.
+- a person or device with its own `MEMBER_SECRETS` entry: the part after the
+  colon in that entry.
 
 **"VAULT_PATH can't be used", "bind source path does not exist", or the server
 isn't running after a reboot.** One of two things stops the server:

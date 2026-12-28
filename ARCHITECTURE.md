@@ -312,7 +312,7 @@ Tag inputs share these rules:
 
 **Promoted properties:** Five frontmatter keys — `title`, `tags` (the first key so spelled in any letter case), `type`, `created`, `related` — get dedicated columns in the `notes` table for direct `WHERE`-clause filtering. The discovery tools return these as top-level fields, except that `vault_search` omits `related`. The others also return the remaining frontmatter keys under `additional_properties`, with any `title`, `type`, `created` or `tags` value that its column cannot fully hold. A `tags` value there is returned as written, so that a caller that writes it back keeps every entry.
 
-- **Title, type and created columns:** `title` and `type` hold text only; with any other value the title is the file name and the type is null. `created` takes an ISO date, with or without a time. A space may stand in for the `T` (`2024-03-02 10:00`), the form Templater writes by default and Obsidian reads as a date.
+- **Title, type and created columns:** `title` and `type` hold text only; with any other value the title is the file name and the type is null. `created` takes an ISO date, with or without a time. A space may stand in for the `T` (`2024-03-02 10:00`), the form [Templater](https://community.obsidian.md/plugins/templater-obsidian) writes by default and Obsidian reads as a date.
 - **Tags column:** holds the tags Obsidian's Tags view shows for the note, read by `obsidian-markdown/tags.ts` from the first key spelled `tags` in any letter case. A text value is one tag, so `tags: a, b` gives no tags, because a tag name cannot contain `,`. A list keeps its text entries. Each entry loses a leading `#` and a trailing `/`, and only names Obsidian accepts as tags are kept (no spaces, none of the punctuation Obsidian rejects such as `,`, `:` or `+`, and not digits only).
 - **Body tags column:** not a property, but stored beside them. `body_tags` holds every `#tag` written in the body, one entry per occurrence, as Obsidian's Tags view shows it (one trailing `/` removed, then the tags column's name test). Results return it as `body_tags` beside `tags`, each spelling once and absent when there are none, so a caller can tell the property, which `vault_update_properties` edits, from tags written in the text.
   - **Parser:** `obsidian-markdown/body-tags.ts` walks the tree that `obsidian-remark-parser.ts` builds: [remark-parse 8.0.3](https://github.com/remarkjs/remark/tree/remark-parse%408.0.3/packages/remark-parse), the parser Obsidian's metadata cache forked, with Obsidian's syntax (tags, wikilinks, highlights, `%%` comments, math, footnotes, callouts, block IDs) added as tokenizers. So a `#` inside code, a wikilink, a link destination, a URL or math is not a tag, while one in a Markdown link's text or right after another inline token is. remark-parse is pinned to that version; CONTRIBUTING.md → "Upgrading remark-parse" re-checks the parser against Obsidian's own.
@@ -1180,7 +1180,8 @@ limit that was reached before returning the 429.
 **Authorization errors:** an error never redirects to the address the client
 gave, because anyone can register or publish one:
 
-- **A malformed request** gets a 400 from `/authorize` itself.
+- **A request with a missing or wrong parameter** gets a 400 from `/authorize`
+  itself, as a page when a browser asks and as JSON otherwise.
 - **A denied consent** gets a page. The denial needs no token, so a link to
   `/authorize` and a click on Deny would otherwise send a visitor to any address.
 - **An unusable metadata document** gets a page that names its host. The reason
@@ -1380,7 +1381,7 @@ piece of the boot has one job in it:
 - **The sign-in** (`setup-routes.ts`) checks `MCP_AUTH_TOKEN` before
   anything else, so only the owner can sign the server in to an Obsidian
   account, then makes the same account API request `ob login` makes.
-- **`runVaultPreflight`** checks `VAULT_NAME` and `VAULT_PASSWORD` against
+- **`vault-preflight.ts`** checks `VAULT_NAME` and `VAULT_PASSWORD` against
   the account before the token is written, so the owner fixes a wrong value
   from the page rather than from a crash-looping container's log. A check
   that cannot reach Obsidian does not block the sign-in.
@@ -1390,6 +1391,9 @@ piece of the boot has one job in it:
   runs a normal boot with the token on the volume. The exit code is 1,
   because Railway's default policy treats 0 as finished and leaves the
   container down.
+- **The last page** (`setup-page.ts`) waits in the browser through the
+  restart. It asks `/healthz` until the full server answers, and offers the
+  sign-in again when the server comes back in setup mode.
 
 **When login keeps failing.** `init-obsidian-login` tries `ob login` five
 times over about 75 seconds, so a short Obsidian outage does not fail the
@@ -1401,11 +1405,13 @@ token, so the script retries both. After the fifth failure:
   var overrides.
 - **Token from the file** — the script keeps the file and publishes
   `SETUP_MODE=1` and `SETUP_REASON=login-failed`, and the sign-in page
-  tells the owner their saved login stopped working. The owner signs in
-  again, which overwrites the file, or restarts the container to retry
-  the kept token.
+  tells the owner that the server could not log in with the saved token.
+  The owner signs in again, which overwrites the file, or restarts the
+  container to retry the kept token.
 
-The full server answers `/setup` with a static "already set up" page.
+The full server answers `/setup` with a static "already set up" page. When a
+reload of the last page sends the sign-in form again, the server redirects the
+browser to `/setup`.
 Switching accounts requires setting `OBSIDIAN_AUTH_TOKEN`, which always
 wins over the file.
 

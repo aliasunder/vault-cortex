@@ -60,7 +60,7 @@ describe("/register methods, origins and limits", () => {
       status: 204,
       allowOrigin: "*",
       allowHeaders: "content-type",
-      cache: "no-store",
+      cache: "no-store, no-transform",
     })
   })
 
@@ -128,7 +128,7 @@ describe("/register metadata", () => {
     expect({
       allowOrigin: response.headers.get("access-control-allow-origin"),
       cache: response.headers.get("cache-control"),
-    }).toEqual({ allowOrigin: "*", cache: "no-store" })
+    }).toEqual({ allowOrigin: "*", cache: "no-store, no-transform" })
     expect(await readAnswer(response)).toEqual({
       status: 201,
       body: { ...metadata, ...GENERATED_CREDENTIALS },

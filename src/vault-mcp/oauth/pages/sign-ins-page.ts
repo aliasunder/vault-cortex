@@ -6,18 +6,23 @@ import { DateTime, Duration } from "luxon"
 import { escapeHtml } from "../../../utils/escape-html.js"
 import { MIN_UNGUESSABLE_TOKEN_LENGTH } from "../../config.js"
 import type { InstallMethod } from "../../config.js"
+import {
+  FORGET_FORM_SCRIPT,
+  renderPressedButtonScript,
+  SHOW_TOKEN_SCRIPT,
+} from "../../http/utils/form-scripts.js"
 import { renderPageShell, renderTokenInput } from "../../http/utils/page-html.js"
 import type { SignInDate } from "../db/sign-ins-store.js"
 import { ACCESS_TOKEN_TTL_S } from "../sign-ins/access-tokens.js"
 import type { ListedSignIn } from "../sign-ins/active-sign-ins.js"
 import { appNameToDisplayName } from "../utils/app-display-name.js"
-import { PRESSED_BUTTON_SCRIPT } from "../utils/pressed-button-script.js"
 
 /** Where the page is, and where every form on it posts to. */
 export const SIGN_INS_PAGE_PATH = "/oauth/sign-ins"
 
 const TITLE = "Signed-in apps"
 
+/** The text fields and the buttons are at least 44px high, so a finger hits them. */
 const STYLE = `
   *{box-sizing:border-box;margin:0;padding:0}
   :root{color-scheme:dark}
@@ -36,7 +41,7 @@ const STYLE = `
   .field-label{margin:.75rem 0 -.15rem}
   .hint{font-size:.875rem;line-height:1.45;color:#a1a1aa;margin-top:.35rem}
   a{color:#a5b4fc}
-  input[type=text],input[type=password]{width:100%;min-width:0;padding:.6rem .75rem;background:#0f1117;border:1px solid #3f3f4a;border-radius:6px;color:#fafafa;font-size:1rem}
+  input[type=text],input[type=password]{width:100%;min-width:0;min-height:44px;padding:.6rem .75rem;background:#0f1117;border:1px solid #3f3f4a;border-radius:6px;color:#fafafa;font-size:1rem}
   input:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid #818cf8;outline-offset:2px}
   .token-input{display:flex;gap:.5rem}
   .token-input input{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
@@ -64,18 +69,21 @@ const STYLE = `
   details ul,details ol{margin-top:.5rem}
 `
 
-/** Browser code that makes the tab forget the form that opened this page. A reload
- *  would otherwise send that form again: it would open the page with the token typed
- *  earlier, however long ago, or make another secret. Safari still sends it on a
- *  reload, but no longer when the person comes back to the page. */
-const FORGET_FORM_SCRIPT = `history.replaceState(null, '', location.pathname);`
-
-const renderShell = (bodyHtml: string): string => {
+/** A reload must not send the form that opened the page. It would open the list with a
+ *  token typed earlier, or make another secret. */
+const renderShell = ({
+  bodyHtml,
+  scripts,
+}: {
+  bodyHtml: string
+  /** Browser code, in the order it runs. */
+  scripts: ReadonlyArray<string>
+}): string => {
   return renderPageShell({
     title: TITLE,
     style: STYLE,
-    bodyHtml: `${bodyHtml}
-<script>${FORGET_FORM_SCRIPT}</script>`,
+    bodyHtml,
+    scripts: [FORGET_FORM_SCRIPT, ...scripts],
   })
 }
 
@@ -109,24 +117,29 @@ export const renderSignInsTokenPage = ({
   pageAddress: string
   error?: string
 }): string => {
-  return renderShell(`<h1>${TITLE}</h1>
+  return renderShell({
+    bodyHtml: `<h1>${TITLE}</h1>
 ${renderMessage(error ? { tone: "problem", text: error } : undefined)}
 <p>See which apps are signed in to this server, sign them out, and add a person or device.</p>
 <form method="POST" action="${SIGN_INS_PAGE_PATH}" data-page-address="${escapeHtml(pageAddress)}">
   <label class="label" for="token">MCP token</label>
-  ${renderTokenInput("MCP_AUTH_TOKEN")}
+  ${renderTokenInput({ placeholder: "MCP_AUTH_TOKEN", id: "token" })}
   <div class="hint">The <code>MCP_AUTH_TOKEN</code> value from your <code>.env</code> file or your host's settings.</div>
   <button type="submit" class="primary" data-pressed="Opening…">Open</button>
-</form>
-<script>${OWN_ADDRESS_SCRIPT}${PRESSED_BUTTON_SCRIPT}</script>`)
+</form>`,
+    scripts: [OWN_ADDRESS_SCRIPT, renderPressedButtonScript(), SHOW_TOKEN_SCRIPT],
+  })
 }
 
 /** Shown in place of the token field when a local server is opened under another
  *  host name. The server would refuse a form sent from there. */
 export const renderWrongAddressPage = (pageAddress: string): string => {
   const safeAddress = escapeHtml(pageAddress)
-  return renderShell(`<h1>Open this page at its own address</h1>
-<p>This server answers this page only at <a href="${safeAddress}">${safeAddress}</a>, on the computer it runs on.</p>`)
+  return renderShell({
+    bodyHtml: `<h1>Open this page at its own address</h1>
+<p>This server answers this page only at <a href="${safeAddress}">${safeAddress}</a>, on the computer it runs on.</p>`,
+    scripts: [],
+  })
 }
 
 /** The name to show for an app whose own name is missing or has no visible
@@ -358,7 +371,8 @@ export const renderNewSecretPage = ({
     memberNames.length > 0
       ? `Keep the entries already there (${escapeHtml(formatNames(memberNames))}, and any you haven't applied yet), with a comma between entries. Leaving one out signs that person out.`
       : `If the setting already has entries, keep them, with a comma between entries.`
-  return renderShell(`<h1>Secret for ${escapeHtml(name)}</h1>
+  return renderShell({
+    bodyHtml: `<h1>Secret for ${escapeHtml(name)}</h1>
 <p>You see it only now, because the server doesn't save it. If you lose it, make another.</p>
 <ol>
   <li>Add this to <code>MEMBER_SECRETS</code> ${placeHtml}.
@@ -376,8 +390,9 @@ export const renderNewSecretPage = ({
 <form method="POST" action="${SIGN_INS_PAGE_PATH}">
   ${renderPageIdField(pageId)}
   <button type="submit" name="action" value="show_list" class="primary">Done, back to the apps</button>
-</form>
-<script>${COPY_SCRIPT}</script>`)
+</form>`,
+    scripts: [COPY_SCRIPT],
+  })
 }
 
 type AddMemberParams = {
@@ -452,11 +467,13 @@ export const renderSignInsPage = ({
   installMethod,
   ...addMemberParams
 }: SignInsPageParams): string => {
-  return renderShell(`<h1>${TITLE}</h1>
+  return renderShell({
+    bodyHtml: `<h1>${TITLE}</h1>
 ${renderMessage(message)}
 <p><a href="#add">Add a person or device</a></p>
 ${renderLostDeviceHelp(installMethodToSettingSteps(installMethod))}
 ${renderSignIns(signIns, pageId)}
-${renderAddMember({ pageId, installMethod, ...addMemberParams })}
-<script>${LOCAL_TIMES_SCRIPT}${PRESSED_BUTTON_SCRIPT}</script>`)
+${renderAddMember({ pageId, installMethod, ...addMemberParams })}`,
+    scripts: [LOCAL_TIMES_SCRIPT, renderPressedButtonScript()],
+  })
 }

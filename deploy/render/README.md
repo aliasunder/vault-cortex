@@ -19,6 +19,13 @@ Prefer your own VPS? Use the [remote quickstart](../remote/) instead.
 Curious how the container is put together?
 [ARCHITECTURE.md →](../../ARCHITECTURE.md#container-startup).
 
+Want an AI agent to lead you through this? Paste this into an agent that can run
+commands on your computer:
+
+```text
+Install Vault Cortex for me on Render. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
+```
+
 **Contents** — [Prerequisites](#prerequisites) · [Deploy](#deploy) · [Your URL and token](#your-url-and-token) · [Sign in to Obsidian Sync](#sign-in-to-obsidian-sync) · [Security](#security) · [First start](#first-start) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Updating](#updating) · [Restart, stop, delete](#restart-stop-delete) · [Config](#configuration) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -75,6 +82,9 @@ the port, the storage layout — is set by the Blueprint.
 
 ## Sign in to Obsidian Sync
 
+**Keeping folders off the server?** Set [`SYNC_EXCLUDED_FOLDERS`](#configuration)
+before you sign in.
+
 When the service shows a green **Live** badge, sign in to Obsidian Sync
 through the setup page:
 
@@ -93,9 +103,13 @@ through the setup page:
 
 5. **Wait for "Your vault is ready."** The server signs in, validates your
    vault settings, writes the token, and restarts to download your vault
-   and build the search index. The page follows the progress automatically.
-   A vault of a few thousand notes takes two to three minutes; a large vault
-   can take longer.
+   and build the search index. A vault of a few thousand notes takes two to
+   three minutes; a large vault can take longer.
+
+   Keep the page open. It updates by itself when the server is ready. Until
+   then, a reload shows an error, but the setup goes on. If you close the
+   page, open `https://<host>/setup` later: it says "Already set up" once the
+   server is ready.
 
 Once the page shows your MCP URL, the server is live and ready to connect.
 
@@ -109,7 +123,8 @@ Once the page shows your MCP URL, the server is live and ready to connect.
 If you already have an Obsidian Sync token (from a previous deploy, from the
 CLI, or from a manual login), paste it into the `OBSIDIAN_AUTH_TOKEN` field
 on the Blueprint form — the container skips the setup page and starts
-syncing immediately.
+syncing immediately. The form has no field for `SYNC_EXCLUDED_FOLDERS`, so to
+keep folders off the server, leave the token empty and use the setup page.
 
 To generate a token from the command line:
 
@@ -279,7 +294,7 @@ tab (each change triggers a redeploy):
 | `UPLOAD_LINKS_ENABLED`  | `false`         | Set `true` to let an agent that can run `curl` save a large image, PDF or text file through a one-time link, without sending it through the conversation. This setting adds the `vault_get_upload_link` tool and the `/upload` route (see the remote quickstart's [Upload links](../remote/README.md#upload-links)). The tool is hidden while `FILE_TOOLS_ENABLED` is `false`, the server is read-only, or `DISABLED_TOOLS` lists `vault_write_file`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `SYNC_MODE`             | `bidirectional` | Sync direction: `bidirectional`, `pull-only` (the server receives changes and never uploads any), or `mirror-remote` (the same, and Obsidian Sync also undoes any change made to the server's copy by hand). In both one-way modes, every tool that changes the vault is hidden, whatever `READONLY_MODE` says. An invalid value stops the container at boot.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `CONFLICT_STRATEGY`     | `merge`         | Obsidian Sync conflict resolution: `merge` integrates changes automatically; `conflict` writes a separate conflict file. In two-way sync, a device holding an older copy of a note can still replace what the server just wrote. To get the server's version back, open the note's menu in Obsidian and choose **Open version history**.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `SYNC_EXCLUDED_FOLDERS` | _(empty)_       | Folders to leave out of sync, comma-separated — the same list as Obsidian's Sync → Excluded folders. Empty excludes nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `SYNC_EXCLUDED_FOLDERS` | _(empty)_       | Folders to leave out of sync, comma-separated and named exactly as in Obsidian — the same list as Obsidian's Sync → Excluded folders. Set it before you sign in (see [Keep folders off the server](../remote/README.md#keep-folders-off-the-server)). Empty excludes nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `SYNC_FILE_TYPES`       | _(empty)_       | Attachment types to sync, comma-separated — the same toggles as Obsidian's Sync → Selective sync. **Valid values:** `image`, `audio`, `video`, `pdf`, `unsupported`. **Empty (default):** `image,audio,video,pdf,unsupported`; a set value replaces the whole list. `unsupported` is Obsidian Sync's **Sync all other types**: the CSV, JSON, TXT, HTML, script and other UTF-8 files Vault Cortex reads and writes, plus archives and office files it stores but can't read; SVG syncs as `image`, and notes, canvases, and bases always sync. While this list includes `unsupported`, the server uploads these files in two-way sync, the ones an agent writes included. Other devices send and receive them only with **Sync all other types** turned on in their own Sync settings, so turn it on for every device that holds or should receive them. To stop syncing them, set `image,audio,video,pdf`; the copies already on the server stay. A value with an invalid entry is skipped whole, with a warning in the logs, and only `image,audio,video,pdf` sync. |
 | `LOG_DIR`               | derived         | Log files, kept 90 days on the disk — the platform's own log viewer keeps only the last 7 days on Hobby plans. Set `none` to keep logs in the platform viewer only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
@@ -300,9 +315,10 @@ Instance size and disk size are changed under **Settings** (Render can grow a
 disk, never shrink it).
 
 **Manual sync** on the Blueprint's page resets the instance size and the
-pre-filled settings (`READONLY_MODE=true` becomes `false`, and
-`SYNC_MODE=pull-only` becomes `bidirectional`), but keeps your token and the
-values you entered. Render lists the changes before you approve them.
+pre-filled settings (`READONLY_MODE=true` becomes `false`,
+`SYNC_MODE=pull-only` becomes `bidirectional`, and `SYNC_EXCLUDED_FOLDERS`
+becomes empty, so those folders download), but keeps your token and the values
+you entered. Render lists the changes before you approve them.
 
 ## Signed-in apps
 
@@ -332,7 +348,9 @@ in (an app in use does so about every 6 hours).
 ## Sharing a vault with several people
 
 Give each person their own secret for the consent page, so removing one person
-signs out only them. Every person has full access to the vault.
+signs out only them. Every person has full access to the vault. Keep
+`MCP_AUTH_TOKEN` for yourself, because it can also sign everyone out on the
+[Signed-in apps](#signed-in-apps) page.
 
 To add a person, type a name under **Add a person or device** on the
 [Signed-in apps](#signed-in-apps) page, press **Create secret** and follow the

@@ -15,6 +15,7 @@ import {
   startServer,
   freePort,
   readSecurityHeaders,
+  EXPECTED_OWNER_PAGE_HEADERS,
   EXPECTED_SECURITY_HEADERS,
   createTestClient,
   callTool,
@@ -460,7 +461,11 @@ describe("JSON parser placement", () => {
       status: response.status,
       cacheControl: response.headers.get("cache-control"),
       body: await response.text(),
-    }).toEqual({ status: 400, cacheControl: "no-store", body: "Invalid form submission." })
+    }).toEqual({
+      status: 400,
+      cacheControl: "no-store, no-transform",
+      body: "Invalid form submission.",
+    })
     await server.cleanup()
     expect(server.stderr()).not.toContain('"message":"unhandled_error"')
   })
@@ -469,19 +474,86 @@ describe("JSON parser placement", () => {
 // ── Consent page response headers ──────────────────────────────
 
 describe("consent page response headers", () => {
-  it("serves the consent page with the security headers, not cacheable and without X-Powered-By", async () => {
+  it.each([
+    { label: "a link", method: "GET" },
+    { label: "a posted form", method: "POST" },
+  ])(
+    "serves the consent page that $label opens with the security headers, not cacheable and without X-Powered-By",
+    async ({ method }) => {
+      const port = await freePort()
+      const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
+      onTestFinished(() => server.cleanup())
+      const client = await registerClient(port)
+      const challenge = base64Url(createHash("sha256").update("header-check").digest())
+      const authorizeUrl = buildAuthorizeUrl({ port, client, challenge, scope: "vault" })
+
+      const response =
+        method === "GET"
+          ? await fetch(authorizeUrl)
+          : await fetch(new URL("/authorize", authorizeUrl), {
+              method,
+              body: authorizeUrl.searchParams,
+            })
+
+      expect({
+        status: response.status,
+        heading: /<h1>([^<]*)<\/h1>/.exec(await response.text())?.[1],
+        headers: readSecurityHeaders(response),
+        cacheControl: response.headers.get("cache-control"),
+      }).toEqual({
+        status: 200,
+        heading: "Authorize access",
+        headers: EXPECTED_SECURITY_HEADERS,
+        cacheControl: "no-store, no-transform",
+      })
+    },
+  )
+
+  // The page comes again after a wrong token, and the next form is sent from there. An
+  // opener policy on the redirect alone would already cut an app's popup off from the app.
+  it("keeps the headers that stop a sign-in off the page after a wrong token and off the redirect to the app", async () => {
     const port = await freePort()
     const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
     onTestFinished(() => server.cleanup())
     const client = await registerClient(port)
     const challenge = base64Url(createHash("sha256").update("header-check").digest())
+    const consentPage = await fetch(buildAuthorizeUrl({ port, client, challenge, scope: "vault" }))
+    const requestId = /name="request_id"\s+value="([^"]+)"/.exec(await consentPage.text())?.[1]
+    const sendApproval = (token: string): Promise<Response> => {
+      return fetch(`http://127.0.0.1:${port}/oauth/decide`, {
+        method: "POST",
+        body: new URLSearchParams({ request_id: requestId ?? "", token, action: "approve" }),
+        redirect: "manual",
+      })
+    }
 
-    const response = await fetch(buildAuthorizeUrl({ port, client, challenge, scope: "vault" }))
+    const pageAfterWrongToken = await sendApproval("wrong")
+    const redirectToApp = await sendApproval(TOKEN_A)
 
-    expect(response.status).toBe(200)
-    expect(await response.text()).toContain("<h1>Authorize access</h1>")
-    expect(readSecurityHeaders(response)).toEqual(EXPECTED_SECURITY_HEADERS)
-    expect(response.headers.get("cache-control")).toBe("no-store")
+    const appAddress = URL.parse(redirectToApp.headers.get("location") ?? "")
+    expect({
+      pageAfterWrongToken: {
+        status: pageAfterWrongToken.status,
+        heading: /<h1>([^<]*)<\/h1>/.exec(await pageAfterWrongToken.text())?.[1],
+        headers: readSecurityHeaders(pageAfterWrongToken),
+      },
+      redirectToApp: {
+        status: redirectToApp.status,
+        address: `${appAddress?.origin}${appAddress?.pathname}`,
+        headers: readSecurityHeaders(redirectToApp),
+      },
+    }).toEqual({
+      pageAfterWrongToken: {
+        status: 200,
+        heading: "Authorize access",
+        headers: EXPECTED_SECURITY_HEADERS,
+      },
+      redirectToApp: {
+        status: 302,
+        address: REDIRECT_URI,
+        headers: EXPECTED_SECURITY_HEADERS,
+      },
+    })
   })
 
   it("answers an oversized consent form with a 413 that is not cacheable", async () => {
@@ -503,7 +575,7 @@ describe("consent page response headers", () => {
       body: await response.json(),
     }).toEqual({
       status: 413,
-      cacheControl: "no-store",
+      cacheControl: "no-store, no-transform",
       body: { error: "request body too large" },
     })
   })
@@ -579,19 +651,47 @@ describe("authorization errors answered directly", () => {
       }).toEqual({
         status: 400,
         location: null,
-        cacheControl: "no-store",
+        cacheControl: "no-store, no-transform",
         body,
       })
       expect(readSecurityHeaders(response)).toEqual(EXPECTED_SECURITY_HEADERS)
     },
   )
 
-  it("shows the recovery page when the client's registration is gone", async () => {
+  it("shows a browser a page for an address copied only in part", async () => {
+    const port = await freePort()
+    const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
+    onTestFinished(() => server.cleanup())
+
+    const response = await fetch(
+      `http://127.0.0.1:${port}/authorize?response_type=code&client_id=0a1b2c3d-11`,
+      { headers: { accept: "text/html,*/*;q=0.8" }, redirect: "manual" },
+    )
+
+    expect({
+      status: response.status,
+      contentType: response.headers.get("content-type"),
+      reason: /<code class="reason">([^<]*)<\/code>/.exec(await response.text())?.[1],
+    }).toEqual({
+      status: 400,
+      contentType: "text/html; charset=utf-8",
+      reason:
+        "invalid_request: Invalid or missing parameter: code_challenge, code_challenge_method",
+    })
+    expect(readSecurityHeaders(response)).toEqual(EXPECTED_SECURITY_HEADERS)
+  })
+
+  it("shows the recovery page when the app's registration is gone", async () => {
     const port = await freePort()
     const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
     onTestFinished(() => server.cleanup())
     const authorizeUrl = new URL(`http://127.0.0.1:${port}/authorize`)
-    authorizeUrl.search = new URLSearchParams({ client_id: "registration-swept" }).toString()
+    authorizeUrl.search = new URLSearchParams({
+      response_type: "code",
+      client_id: "registration-swept",
+      code_challenge: base64Url(randomBytes(32)),
+      code_challenge_method: "S256",
+    }).toString()
 
     const response = await fetch(authorizeUrl, { redirect: "manual" })
 
@@ -600,13 +700,15 @@ describe("authorization errors answered directly", () => {
       contentType: response.headers.get("content-type"),
       location: response.headers.get("location"),
       cacheControl: response.headers.get("cache-control"),
-      heading: /<h1>([^<]*)<\/h1>/.exec(await response.text())?.[1],
+      // The page for a refused request has the same heading, so the first sentence
+      // tells the two apart.
+      firstSentence: /<p>([^.]*\.)/.exec(await response.text())?.[1],
     }).toEqual({
       status: 400,
       contentType: "text/html; charset=utf-8",
       location: null,
-      cacheControl: "no-store",
-      heading: "This sign-in can't continue",
+      cacheControl: "no-store, no-transform",
+      firstSentence: "The server doesn't have this app's registration.",
     })
     expect(readSecurityHeaders(response)).toEqual(EXPECTED_SECURITY_HEADERS)
   })
@@ -1278,7 +1380,7 @@ describe("an app with a metadata document", () => {
       authMethods: metadataWithoutDocuments?.token_endpoint_auth_methods_supported,
     }).toEqual({ supported: undefined, authMethods: ["client_secret_post"] })
     expect(refusal.status).toBe(400)
-    expect(await refusal.text()).toContain("The server no longer has this client's registration.")
+    expect(await refusal.text()).toContain("The server doesn't have this app's registration.")
   }, 60_000)
 })
 
@@ -1390,8 +1492,8 @@ describe("the sign-ins page", () => {
         { status: 200, isOpenPage: true },
       ].map((answer) => ({
         ...answer,
-        headers: EXPECTED_SECURITY_HEADERS,
-        cacheControl: "no-store",
+        headers: EXPECTED_OWNER_PAGE_HEADERS,
+        cacheControl: "no-store, no-transform",
       })),
     )
   })

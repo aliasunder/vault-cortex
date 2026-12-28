@@ -4,10 +4,12 @@ import {
   renderDocumentNotLoadedPage,
   renderDocumentNotValidPage,
 } from "../pages/unusable-document-page.js"
+import { renderRefusedRequestPage } from "../pages/refused-request-page.js"
 import { renderUnknownClientPage } from "../pages/unknown-client-page.js"
 import { fetchPublicJson } from "../utils/fetch-public-json.js"
 import {
   authorizeParams,
+  BROWSER_ACCEPT,
   DOCUMENT_APP,
   DOCUMENT_URL,
   omitField,
@@ -79,7 +81,9 @@ describe("/authorize parameters", () => {
     const inQuery = await server.send({ path: "/authorize", method: "POST", query: params })
 
     expect(inBody.status).toBe(200)
-    expect(await readAnswer(inQuery)).toEqual(parameterRefusal("client_id"))
+    expect(await readAnswer(inQuery)).toEqual(
+      parameterRefusal("client_id, response_type, code_challenge, code_challenge_method"),
+    )
   })
 
   it.each([
@@ -128,6 +132,27 @@ describe("/authorize parameters", () => {
     { label: "a plain code_challenge_method", name: "code_challenge_method", value: "plain" },
     { label: "a resource that is not a URL", name: "resource", value: "mcp" },
     { label: "a redirect_uri that is not a URL", name: "redirect_uri", value: "callback" },
+    { label: "an empty client_id", name: "client_id", value: "" },
+    {
+      label: "a code_challenge that lacks its last character",
+      name: "code_challenge",
+      value: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-c",
+    },
+    {
+      label: "a code_challenge with one character too many",
+      name: "code_challenge",
+      value: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cMA",
+    },
+    {
+      label: "a code_challenge with base64 padding after it",
+      name: "code_challenge",
+      value: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM=",
+    },
+    {
+      label: "a code_challenge in base64 in place of base64url",
+      name: "code_challenge",
+      value: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw+cM",
+    },
   ])("refuses $label", async ({ name, value }) => {
     const server = await startOAuthServer()
     const params = authorizeParams(await server.registerClient())
@@ -151,6 +176,20 @@ describe("/authorize parameters", () => {
     expect(await readAnswer(twoMissing)).toEqual(parameterRefusal("response_type, code_challenge"))
   })
 
+  // A terminal shows the address over several lines, and the first often ends inside
+  // the app's ID.
+  it("reads an address cut inside a registered app's ID as incomplete, not as an unknown app", async () => {
+    const server = await startOAuthServer()
+    const { client_id: clientId } = await server.registerClient()
+
+    const cut = await server.send({
+      path: "/authorize",
+      query: { response_type: "code", client_id: clientId.slice(0, 20) },
+    })
+
+    expect(await readAnswer(cut)).toEqual(parameterRefusal("code_challenge, code_challenge_method"))
+  })
+
   it("answers a failed client lookup with a 500 that says nothing about the cause", async () => {
     const server = await startOAuthServer()
     const query = authorizeParams(await server.registerClient())
@@ -162,6 +201,88 @@ describe("/authorize parameters", () => {
       status: 500,
       body: { error: "internal server error" },
     })
+  })
+})
+
+describe("/authorize refusals in a browser", () => {
+  it.each([
+    {
+      label: "an address cut inside the app's ID",
+      changeParams: ({ client_id: clientId = "" }: Record<string, string>) => ({
+        response_type: "code",
+        client_id: clientId.slice(0, 20),
+      }),
+      reason:
+        "invalid_request: Invalid or missing parameter: code_challenge, code_challenge_method",
+    },
+    {
+      label: "an address cut inside the redirect address",
+      changeParams: (params: Record<string, string>) => ({
+        ...params,
+        redirect_uri: "http://localhost:9999/call",
+      }),
+      reason: "invalid_request: Unregistered redirect_uri",
+    },
+    {
+      label: "a resource that is another server",
+      changeParams: (params: Record<string, string>) => ({
+        ...params,
+        resource: "https://other.example/mcp",
+      }),
+      reason: "invalid_target: The resource parameter is not this server",
+    },
+  ])("shows the page for a refused request on $label", async ({ changeParams, reason }) => {
+    const server = await startOAuthServer()
+    const params = authorizeParams(await server.registerClient())
+
+    const response = await server.send({
+      path: "/authorize",
+      query: changeParams(params),
+      headers: { accept: BROWSER_ACCEPT },
+    })
+
+    expect({
+      status: response.status,
+      contentType: response.headers.get("content-type"),
+      cacheControl: response.headers.get("cache-control"),
+      location: response.headers.get("location"),
+      page: await response.text(),
+    }).toEqual({
+      status: 400,
+      contentType: "text/html; charset=utf-8",
+      cacheControl: "no-store, no-transform",
+      location: null,
+      page: renderRefusedRequestPage(reason),
+    })
+  })
+
+  it.each([
+    { path: "/token", content: { form: {} }, refusal: parameterRefusal("client_id") },
+    { path: "/revoke", content: { form: {} }, refusal: parameterRefusal("client_id") },
+    {
+      path: "/register",
+      content: { json: {} },
+      refusal: {
+        status: 400,
+        body: {
+          error: "invalid_client_metadata",
+          error_description: "Invalid or missing client metadata: redirect_uris",
+        },
+      },
+    },
+  ])("leaves $path to answer a browser as JSON", async ({ path, content, refusal }) => {
+    const server = await startOAuthServer()
+
+    const response = await server.send({
+      path,
+      ...content,
+      headers: { accept: BROWSER_ACCEPT },
+    })
+
+    expect({
+      contentType: response.headers.get("content-type"),
+      ...(await readAnswer(response)),
+    }).toEqual({ contentType: "application/json; charset=utf-8", ...refusal })
   })
 })
 
@@ -481,7 +602,7 @@ describe("/authorize for an app with a metadata document", () => {
       }).toEqual({
         status: httpStatus,
         contentType: "text/html; charset=utf-8",
-        cacheControl: "no-store",
+        cacheControl: "no-store, no-transform",
         location: null,
         page,
       })
@@ -517,6 +638,19 @@ describe("/authorize for an app with a metadata document", () => {
           "client_id can't be used as a metadata document address: it is on this server",
       },
     })
+    expect(fetchPublicJson).not.toHaveBeenCalled()
+  })
+
+  it("reads an address cut inside the document's address as incomplete, and downloads nothing", async () => {
+    vi.mocked(fetchPublicJson).mockClear()
+    const server = await startOAuthServer()
+
+    const cut = await server.send({
+      path: "/authorize",
+      query: { response_type: "code", client_id: "https://app.example/oauth/cli" },
+    })
+
+    expect(await readAnswer(cut)).toEqual(parameterRefusal("code_challenge, code_challenge_method"))
     expect(fetchPublicJson).not.toHaveBeenCalled()
   })
 
