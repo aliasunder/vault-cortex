@@ -7,6 +7,7 @@ import { runConfigure } from "../configure.js"
 import { type DockerRunner } from "../../adapters/docker.js"
 
 import {
+  authTokenTexts,
   cliContainer,
   createRecordingDocker,
   createRecordingDockerHolding,
@@ -331,8 +332,9 @@ describe("runConfigure with picked settings", () => {
     expect(scripted.logs).toEqual([
       `Updated PORT, PUBLIC_URL in ${targetDir}/.env.`,
       "Starting container...",
-      `MCP address: http://localhost:9100/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env\nCopy it:     npx vault-cortex@latest copy-auth-token --dir '${targetDir}'`,
+      "MCP address: http://localhost:9100/mcp",
       "Applied the current .env settings.",
+      authTokenTexts(targetDir).notCopied,
     ])
     expect(scripted.outros).toEqual(["Configure complete."])
   })

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
 
-import { runCopyAuthToken } from "../commands/copy-auth-token.js"
+import { runGetAuthToken } from "../commands/get-auth-token.js"
 import { runInit } from "../commands/init.js"
 import { runStart } from "../commands/lifecycle.js"
 import { runMemberAdd } from "../commands/member.js"
@@ -14,7 +14,7 @@ vi.mock("../commands/lifecycle.js", () => ({
   runLogs: vi.fn(async () => 0),
   runDown: vi.fn(async () => 0),
 }))
-vi.mock("../commands/copy-auth-token.js", () => ({ runCopyAuthToken: vi.fn(async () => 0) }))
+vi.mock("../commands/get-auth-token.js", () => ({ runGetAuthToken: vi.fn(async () => 0) }))
 vi.mock("../commands/member.js", () => ({
   runMemberAdd: vi.fn(async () => 0),
   runMemberRemove: vi.fn(async () => 0),
@@ -114,17 +114,18 @@ describe("run", () => {
     },
   )
 
-  it("gives copy-auth-token the clipboard", async () => {
-    await runCliWithStdout(["copy-auth-token", "--dir", "/srv/vc"], true)
+  it("gives get-auth-token the clipboard and tells it that stdout is a terminal", async () => {
+    await runCliWithStdout(["get-auth-token", "--dir", "/srv/vc"], true)
 
-    expect(runCopyAuthToken).toHaveBeenCalledTimes(1)
-    expect(runCopyAuthToken).toHaveBeenCalledWith(
+    expect(runGetAuthToken).toHaveBeenCalledTimes(1)
+    expect(runGetAuthToken).toHaveBeenCalledWith(
       { dir: "/srv/vc" },
       {
         prompts: expect.any(Object),
         docker: expect.any(Object),
         fetchFn: fetch,
         clipboard: clipboardShape,
+        outputIsTerminal: true,
       },
     )
   })

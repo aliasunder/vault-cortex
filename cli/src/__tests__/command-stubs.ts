@@ -497,3 +497,27 @@ export const fetchSigninSuccess = (token = "test-sync-token"): typeof fetch => {
 export const fetchApiError = (errorMessage: string): typeof fetch => {
   return async () => jsonResponse({ error: errorMessage })
 }
+
+/** What each command says about the auth token, by what happened to it. Owned by the tests. */
+export const authTokenTexts = (targetDir: string) => ({
+  copied:
+    "Your auth token is on your clipboard.\n" +
+    "Paste it on the consent page when you connect an app. To copy it again:\n" +
+    `  npx vault-cortex@latest get-auth-token --dir '${targetDir}'`,
+  notCopied:
+    "Nothing copied. To copy your auth token:\n" +
+    `  npx vault-cortex@latest get-auth-token --dir '${targetDir}'`,
+  notRunning:
+    "Nothing copied: the server isn't running. To start it:\n" +
+    `  npx vault-cortex@latest start --dir '${targetDir}'`,
+  noClipboard:
+    "Nothing copied: no clipboard here. To see your auth token, run this in your own terminal:\n" +
+    `  npx vault-cortex@latest get-auth-token --show --dir '${targetDir}'`,
+  notATerminal:
+    "Nothing copied: not a terminal. To copy your auth token:\n" +
+    `  npx vault-cortex@latest get-auth-token --dir '${targetDir}'`,
+})
+
+/** The refusal of --show when the output is not a terminal. */
+export const showNeedsTerminal =
+  "--show puts a secret on the screen, so it needs a terminal. Nothing copied or shown."

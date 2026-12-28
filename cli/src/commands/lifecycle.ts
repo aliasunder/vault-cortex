@@ -6,12 +6,18 @@ import {
   COMPOSE_START_AGAIN,
   describeComposeInstallRefusal,
   vaultCortexCommand,
+  type AuthTokenHandOver,
 } from "../rules/messages.js"
-import { authTokenCopy, type AutoCopyDeps, type AutoCopyFlags } from "../steps/auth-token-copy.js"
+import {
+  authTokenHandOver,
+  type AutoCopyFlags,
+  type HandOverDeps,
+} from "../steps/auth-token-hand-over.js"
 import { containerStart } from "../steps/container-start.js"
 import {
   requireInitializedDir,
   resolveDeployment,
+  type Deployment,
   type InitializedDir,
 } from "../steps/deployment.js"
 import { resolveInstallManager, type InstallManagerAnswer } from "../steps/install-manager.js"
@@ -48,7 +54,7 @@ export type RecreateDeps = {
   fetchFn: typeof fetch
 }
 
-export type StartDeps = RecreateDeps & AutoCopyDeps
+export type StartDeps = RecreateDeps & HandOverDeps
 
 /** The answers down and logs act on; the others end the command. */
 type StoppableManager = Exclude<
@@ -185,11 +191,12 @@ const runRecreateFromEnv = async (
     command: "start" | "restart"
     successLog: string
     outroMessage: string
-    copyAuthToken?: (targetDir: string) => boolean
+    /** Runs before the container starts, and returns what to do with the token once it runs. */
+    planHandOver?: (deployment: Deployment) => () => AuthTokenHandOver
   },
 ): Promise<number> => {
   const { prompts } = deps
-  const { command, successLog, outroMessage, copyAuthToken } = variant
+  const { command, successLog, outroMessage, planHandOver } = variant
 
   prompts.intro(`vault-cortex ${command}`)
 
@@ -201,7 +208,7 @@ const runRecreateFromEnv = async (
     {
       deployment,
       completionWhenRunning: { log: successLog, outro: outroMessage },
-      copyAuthToken,
+      handOverAuthToken: planHandOver?.(deployment),
     },
     deps,
   )
@@ -212,14 +219,21 @@ const runRecreateFromEnv = async (
  * when nothing is running yet (after `down`, or an init that skipped the
  * start offer). Same cycle as restart: if a container is already running it
  * is safely replaced, and `docker run` pulls the image when it's missing.
- * It copies the auth token, because the first app is often connected next.
+ * An install's first start copies the auth token, because an app is connected next.
  */
 export const runStart = async (flags: StartFlags, deps: StartDeps): Promise<number> => {
   return runRecreateFromEnv(flags, deps, {
     command: "start",
     successLog: "Started with the settings from .env.",
     outroMessage: "Start complete.",
-    copyAuthToken: (targetDir) => authTokenCopy.copyAfterStart({ targetDir, flags }, deps),
+    planHandOver: (deployment) => {
+      const mayCopy = authTokenHandOver.mayStartCopy(deployment, deps.docker)
+      const { targetDir } = deployment
+      return () => {
+        if (!mayCopy) return authTokenHandOver.leaveClipboardAlone(deps.clipboard)
+        return authTokenHandOver.copyAfterStart({ targetDir, flags }, deps)
+      }
+    },
   })
 }
 

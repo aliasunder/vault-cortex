@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 
 import { buildProgram } from "../program.js"
 import type { ConfigureFlags } from "../commands/configure.js"
-import type { CopyAuthTokenFlags } from "../commands/copy-auth-token.js"
+import type { GetAuthTokenFlags } from "../commands/get-auth-token.js"
 import type { GetSyncTokenFlags } from "../commands/get-sync-token.js"
 import type { InitFlags } from "../commands/init.js"
 import type { DownFlags, LogsFlags, RecreateFlags } from "../commands/lifecycle.js"
@@ -19,7 +19,7 @@ const buildCapturingProgram = () => {
   const logsCalls: LogsFlags[] = []
   const downCalls: DownFlags[] = []
   const getSyncTokenCalls: GetSyncTokenFlags[] = []
-  const copyAuthTokenCalls: CopyAuthTokenFlags[] = []
+  const getAuthTokenCalls: GetAuthTokenFlags[] = []
   const listCallCount = { value: 0 }
   const memberCalls: string[] = []
   const program = buildProgram({
@@ -60,8 +60,8 @@ const buildCapturingProgram = () => {
       getSyncTokenCalls.push(flags)
       return 0
     },
-    runCopyAuthToken: async (flags) => {
-      copyAuthTokenCalls.push(flags)
+    runGetAuthToken: async (flags) => {
+      getAuthTokenCalls.push(flags)
       return 0
     },
     runMemberAdd: async (name: string, flags: MemberFlags) => {
@@ -97,7 +97,7 @@ const buildCapturingProgram = () => {
     logsCalls,
     downCalls,
     getSyncTokenCalls,
-    copyAuthTokenCalls,
+    getAuthTokenCalls,
     listCallCount,
     memberCalls,
   }
@@ -176,13 +176,13 @@ describe("buildProgram list", () => {
   })
 })
 
-describe("buildProgram copy-auth-token", () => {
-  it("passes --dir through to runCopyAuthToken", async () => {
-    const { program, copyAuthTokenCalls } = buildCapturingProgram()
+describe("buildProgram get-auth-token", () => {
+  it("passes --dir and --show through to runGetAuthToken", async () => {
+    const { program, getAuthTokenCalls } = buildCapturingProgram()
 
-    await program.parseAsync(["copy-auth-token", "--dir", "/opt/work"], { from: "user" })
+    await program.parseAsync(["get-auth-token", "--dir", "/opt/work", "--show"], { from: "user" })
 
-    expect(copyAuthTokenCalls).toEqual([{ dir: "/opt/work" }])
+    expect(getAuthTokenCalls).toEqual([{ dir: "/opt/work", show: true }])
   })
 })
 
@@ -216,7 +216,7 @@ describe("buildProgram --dir help", () => {
       "member remove": installDirDescription,
       "member list": installDirDescription,
       "get-sync-token": "directory containing .env to update with the token",
-      "copy-auth-token": installDirDescription,
+      "get-auth-token": installDirDescription,
     })
   })
 })
@@ -239,6 +239,7 @@ describe("buildProgram init", () => {
         "--port",
         "8001",
         "--yes",
+        "--show",
         "--no-clipboard",
       ],
       {
@@ -254,6 +255,7 @@ describe("buildProgram init", () => {
         instanceName: "work",
         port: "8001",
         yes: true,
+        show: true,
         clipboard: false,
       },
     ])

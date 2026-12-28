@@ -21,6 +21,7 @@ import {
 import { parseEnvValues, readEnvInstanceName } from "../../rules/env-values.js"
 
 import {
+  authTokenTexts,
   COMPOSE_MANAGEMENT_LEAD,
   cliContainer,
   createRecordingClipboard,
@@ -41,6 +42,7 @@ import {
   notRunningGuidance,
   OTHER_FOLDER_HINT_TEXT,
   runOnFakeTimers,
+  showNeedsTerminal,
   terminalWithoutClipboard,
   type ScriptedAnswer,
 } from "../../__tests__/command-stubs.js"
@@ -239,6 +241,7 @@ describe("runInit .env write report", () => {
     expect(scripted.logs).toEqual([
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
+      authTokenTexts(targetDir).notRunning,
     ])
   })
 
@@ -294,6 +297,7 @@ describe("runInit .env write report", () => {
       `Found an existing deployment in ${targetDir}.`,
       `${targetDir}/.env — overwritten`,
       "Generated MCP auth token (saved to .env).",
+      authTokenTexts(targetDir).notRunning,
     ])
   })
 })
@@ -466,6 +470,7 @@ describe("runInit WINDOWS_MODE", () => {
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
       WINDOWS_MODE_LOG,
+      authTokenTexts(targetDir).notRunning,
     ])
   })
 
@@ -489,6 +494,7 @@ describe("runInit WINDOWS_MODE", () => {
     expect(scripted.logs).toEqual([
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
+      authTokenTexts(targetDir).notRunning,
     ])
   })
 
@@ -524,6 +530,7 @@ describe("runInit WINDOWS_MODE", () => {
     expect(scripted.logs).toEqual([
       `Found an existing deployment in ${targetDir}.`,
       `${targetDir}/.env — kept existing file (new content NOT written)`,
+      authTokenTexts(targetDir).notRunning,
     ])
   })
 })
@@ -557,7 +564,7 @@ describe("local connect message client routing", () => {
   })
 })
 
-describe("runInit auth token display", () => {
+describe("what init does with the auth token when it starts no server", () => {
   const localAnswers = (vaultDir: string, targetDir: string) => [
     "local",
     vaultDir,
@@ -592,93 +599,62 @@ describe("runInit auth token display", () => {
     const token = /^MCP_AUTH_TOKEN=(.+)$/m.exec(readFileSync(join(targetDir, ".env"), "utf8"))?.[1]
 
     if (!token) throw new Error("init saved no token")
-    const { logs, warnings, errors, prints, outros, spinnerMessages, asked } = scripted
-    const output = [logs, warnings, errors, prints, outros, spinnerMessages, asked]
+    const { logs, successes, warnings, errors, prints, outros, spinnerMessages, asked } = scripted
+    const output = [logs, successes, warnings, errors, prints, outros, spinnerMessages, asked]
       .flat()
       .join("\n")
-    return { exitCode, token, output }
+    return { exitCode, token, output, prints, lastLog: logs.at(-1) }
   }
 
-  it("shows a local install's token, alone on its line, at a terminal without a clipboard", async () => {
-    const vaultDir = makeVault()
-    const targetDir = makeTargetDir()
-
-    const { exitCode, token, output } = await initAndReadToken({
-      answers: localAnswers(vaultDir, targetDir),
-      flags: {},
-      targetDir,
-      ...terminalWithoutClipboard,
-    })
-
-    expect(exitCode).toBe(0)
-    expect(token).toMatch(/^[0-9a-f]{64}$/)
-    expect(output).toContain(`  Auth token:\n  ${token}\n\nAdd the URL above`)
-  })
-
-  it("shows a remote install's token, alone on its line, at a terminal without a clipboard", async () => {
-    const targetDir = makeTargetDir()
-
-    const { exitCode, token, output } = await initAndReadToken({
-      answers: remoteAnswers,
-      flags: { mode: "remote", dir: targetDir },
-      targetDir,
-      ...terminalWithoutClipboard,
-    })
-
-    expect(exitCode).toBe(0)
-    expect(token).toMatch(/^[0-9a-f]{64}$/)
-    expect(output).toContain(`  Auth token:\n  ${token}\n\nAdd the URL above`)
-  })
-
-  it("gives the copy command in place of the token when a clipboard program is found", async () => {
-    const vaultDir = makeVault()
+  it.each([
+    { label: "a local install at a terminal", mode: "local", outputIsTerminal: true },
+    { label: "a remote install at a terminal", mode: "remote", outputIsTerminal: true },
+    { label: "a local install with redirected output", mode: "local", outputIsTerminal: false },
+    { label: "a remote install with redirected output", mode: "remote", outputIsTerminal: false },
+  ])("copies and shows nothing, and says how to start the server: $label", async (initCase) => {
+    const { mode, outputIsTerminal } = initCase
     const targetDir = makeTargetDir()
     const { clipboard, copiedTexts } = createRecordingClipboard()
 
-    const { exitCode, token, output } = await initAndReadToken({
-      answers: localAnswers(vaultDir, targetDir),
+    const { exitCode, token, output, prints, lastLog } = await initAndReadToken({
+      answers: mode === "local" ? localAnswers(makeVault(), targetDir) : remoteAnswers,
+      flags: mode === "local" ? {} : { mode, dir: targetDir },
+      targetDir,
+      clipboard,
+      outputIsTerminal,
+    })
+
+    expect(exitCode).toBe(0)
+    expect(token).toMatch(/^[0-9a-f]{64}$/)
+    expect(copiedTexts).toEqual([])
+    expect(lastLog).toBe(authTokenTexts(targetDir).notRunning)
+    expect(prints).toEqual([
+      expect.stringContaining(
+        `  Auth token: MCP_AUTH_TOKEN in ${targetDir}/.env\n\nAdd the URL above`,
+      ),
+    ])
+    expect(output).not.toContain(token)
+  })
+
+  it("shows no token at a terminal without a clipboard, where get-auth-token --show does", async () => {
+    const targetDir = makeTargetDir()
+
+    const { exitCode, token, output, lastLog } = await initAndReadToken({
+      answers: localAnswers(makeVault(), targetDir),
       flags: {},
       targetDir,
-      clipboard,
-      outputIsTerminal: true,
+      ...terminalWithoutClipboard,
     })
 
     expect(exitCode).toBe(0)
-    expect(output).toContain(
-      `  Auth token: MCP_AUTH_TOKEN in ${targetDir}/.env\n` +
-        "  To copy it when an app asks for it, run:\n" +
-        `    npx vault-cortex@latest copy-auth-token --dir '${targetDir}'\n\nAdd the URL above`,
-    )
-    expect(output).not.toContain(token)
-    // The server isn't running, so no app asks for the token yet.
-    expect(copiedTexts).toEqual([])
-  })
-
-  it("gives a remote install the copy command too when a clipboard program is found", async () => {
-    const targetDir = makeTargetDir()
-    const { clipboard } = createRecordingClipboard()
-
-    const { exitCode, token, output } = await initAndReadToken({
-      answers: remoteAnswers,
-      flags: { mode: "remote", dir: targetDir },
-      targetDir,
-      clipboard,
-      outputIsTerminal: true,
-    })
-
-    expect(exitCode).toBe(0)
-    expect(output).toContain(
-      `  Auth token: MCP_AUTH_TOKEN in ${targetDir}/.env\n` +
-        "  To copy it when an app asks for it, run:\n" +
-        `    npx vault-cortex@latest copy-auth-token --dir '${targetDir}'\n\nAdd the URL above`,
-    )
+    expect(lastLog).toBe(authTokenTexts(targetDir).notRunning)
     expect(output).not.toContain(token)
   })
 
-  it("holds the token back with --yes at a terminal, which an agent can run", async () => {
+  it("shows no token with --yes at a terminal, which an agent can run", async () => {
     const targetDir = makeTargetDir()
 
-    const { exitCode, token, output } = await initAndReadToken({
+    const { exitCode, token, output, lastLog } = await initAndReadToken({
       answers: [],
       flags: { yes: true, vaultPath: makeVault(), dir: targetDir },
       targetDir,
@@ -686,47 +662,60 @@ describe("runInit auth token display", () => {
     })
 
     expect(exitCode).toBe(0)
-    expect(output).toContain(
-      `  Auth token: MCP_AUTH_TOKEN in ${targetDir}/.env\n\nAdd the URL above`,
-    )
+    expect(lastLog).toBe(authTokenTexts(targetDir).notRunning)
     expect(output).not.toContain(token)
   })
 
-  it("holds the token back when the questions were answered but the output is redirected", async () => {
-    const vaultDir = makeVault()
+  it.each([
+    { label: "a local install", mode: "local", yes: false },
+    { label: "a remote install", mode: "remote", yes: false },
+    { label: "a local install with --yes", mode: "local", yes: true },
+  ])("shows the saved token below the connect message with --show: $label", async (showCase) => {
+    const { mode, yes } = showCase
     const targetDir = makeTargetDir()
+    const vaultPath = makeVault()
+    const { clipboard, copiedTexts } = createRecordingClipboard()
+    const localQuestions: ScriptedAnswer[] = yes ? [] : [[]]
 
-    const { exitCode, token, output } = await initAndReadToken({
-      answers: localAnswers(vaultDir, targetDir),
-      flags: {},
+    const { exitCode, token, prints } = await initAndReadToken({
+      answers: mode === "local" ? localQuestions : remoteAnswers,
+      flags:
+        mode === "local"
+          ? { mode, vaultPath, dir: targetDir, yes, show: true }
+          : { mode, dir: targetDir, show: true },
       targetDir,
-      clipboard: noClipboard,
-      outputIsTerminal: false,
+      clipboard,
+      outputIsTerminal: true,
     })
 
     expect(exitCode).toBe(0)
-    expect(output).toContain(
-      `  Auth token: MCP_AUTH_TOKEN in ${targetDir}/.env\n\nAdd the URL above`,
-    )
-    expect(output).not.toContain(token)
+    expect(prints).toEqual([
+      expect.stringContaining("Connect your MCP client:"),
+      `Nothing copied. Your auth token:\n  ${token}`,
+    ])
+    expect(prints[0]).not.toContain(token)
+    expect(copiedTexts).toEqual([])
   })
 
-  it("holds a remote install's token back when its output is redirected", async () => {
+  it("refuses --show before it asks or writes anything when the output is redirected", async () => {
     const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts()
 
-    const { exitCode, token, output } = await initAndReadToken({
-      answers: remoteAnswers,
-      flags: { mode: "remote", dir: targetDir },
-      targetDir,
-      clipboard: noClipboard,
-      outputIsTerminal: false,
-    })
-
-    expect(exitCode).toBe(0)
-    expect(output).toContain(
-      `  Auth token: MCP_AUTH_TOKEN in ${targetDir}/.env\n\nAdd the URL above`,
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: targetDir, show: true },
+      {
+        prompts: scripted.prompts,
+        docker: dockerDown,
+        fetchFn: fetchNever,
+        clipboard: noClipboard,
+        outputIsTerminal: false,
+      },
     )
-    expect(output).not.toContain(token)
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([showNeedsTerminal])
+    expect(scripted.asked).toEqual([])
+    expect(existsSync(join(targetDir, ".env"))).toBe(false)
   })
 })
 
@@ -778,12 +767,7 @@ describe("the copy of the auth token when init has started the server", () => {
     const savedToken = readActiveLines(targetDir, "MCP_AUTH_TOKEN")[0]?.split("=")[1]
     expect(savedToken).toMatch(/^[0-9a-f]{64}$/)
     expect(copiedTexts).toEqual([savedToken])
-    expect(scripted.successes).toEqual([
-      "Auth token copied to your clipboard.\n" +
-        "Paste it on the consent page that opens when you connect an app.\n" +
-        "If you copy something else first, copy it again with:\n" +
-        `  npx vault-cortex@latest copy-auth-token --dir '${targetDir}'`,
-    ])
+    expect(scripted.successes).toEqual([authTokenTexts(targetDir).copied])
     expect(scripted.prints).toEqual([
       expect.stringContaining(
         `  Auth token: MCP_AUTH_TOKEN in ${targetDir}/.env\n\nAdd the URL above`,
@@ -813,12 +797,21 @@ describe("the copy of the auth token when init has started the server", () => {
     const savedToken = readActiveLines(targetDir, "MCP_AUTH_TOKEN")[0]?.split("=")[1]
     expect(savedToken).toMatch(/^[0-9a-f]{64}$/)
     expect(copiedTexts).toEqual([savedToken])
-    expect(scripted.successes).toEqual([
-      "Auth token copied to your clipboard.\n" +
-        "Paste it on the consent page that opens when you connect an app.\n" +
-        "If you copy something else first, copy it again with:\n" +
-        `  npx vault-cortex@latest copy-auth-token --dir '${targetDir}'`,
-    ])
+    expect(scripted.successes).toEqual([authTokenTexts(targetDir).copied])
+  })
+
+  it("shows the token of a running server with --show and leaves the clipboard alone", async () => {
+    const { exitCode, targetDir, copiedTexts, scripted } = await initWithDocker({
+      startNow: true,
+      flags: { show: true },
+    })
+
+    expect(exitCode).toBe(0)
+    const savedToken = readActiveLines(targetDir, "MCP_AUTH_TOKEN")[0]?.split("=")[1]
+    expect(savedToken).toMatch(/^[0-9a-f]{64}$/)
+    expect(scripted.prints[1]).toBe(`Nothing copied. Your auth token:\n  ${savedToken}`)
+    expect(copiedTexts).toEqual([])
+    expect(scripted.successes).toEqual([])
   })
 
   it("copies the token of a kept .env, not the one this run generated", async () => {
@@ -852,31 +845,35 @@ describe("the copy of the auth token when init has started the server", () => {
     expect(copiedTexts).toEqual(["existing"])
     expect(scripted.prints).toEqual([
       expect.stringContaining(
-        `  Auth token: use the existing MCP_AUTH_TOKEN in ${targetDir}/.env\n\nAdd the URL above`,
+        `  Auth token: MCP_AUTH_TOKEN in ${targetDir}/.env\n\nAdd the URL above`,
       ),
     ])
   })
 
   it.each([
-    { label: "when the start is declined", startNow: false },
-    { label: "with --no-clipboard", startNow: true, flags: { clipboard: false } },
-    { label: "when the output is not a terminal", startNow: true, outputIsTerminal: false },
-  ])("leaves the clipboard alone $label", async (initCase) => {
+    { label: "when the start is declined", startNow: false, says: "notRunning" as const },
+    {
+      label: "with --no-clipboard",
+      startNow: true,
+      flags: { clipboard: false },
+      says: "notCopied" as const,
+    },
+    {
+      label: "when the output is not a terminal",
+      startNow: true,
+      outputIsTerminal: false,
+      says: "notATerminal" as const,
+    },
+  ])("leaves the clipboard alone $label, and says so last", async (initCase) => {
     const { exitCode, targetDir, copiedTexts, scripted } = await initWithDocker(initCase)
 
     expect(exitCode).toBe(0)
     expect(copiedTexts).toEqual([])
     expect(scripted.successes).toEqual([])
-    expect(scripted.prints).toEqual([
-      expect.stringContaining(
-        `  Auth token: MCP_AUTH_TOKEN in ${targetDir}/.env\n` +
-          "  To copy it when an app asks for it, run:\n" +
-          `    npx vault-cortex@latest copy-auth-token --dir '${targetDir}'\n\nAdd the URL above`,
-      ),
-    ])
+    expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir)[initCase.says])
   })
 
-  it("gives the copy command, not the token, when the clipboard takes nothing", async () => {
+  it("names get-auth-token --show, and shows no token, when the clipboard takes nothing", async () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts(startOfferAnswers(true))
 
@@ -893,18 +890,12 @@ describe("the copy of the auth token when init has started the server", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.successes).toEqual([])
-    expect(scripted.prints).toEqual([
-      expect.stringContaining(
-        `  Auth token: MCP_AUTH_TOKEN in ${targetDir}/.env\n` +
-          "  To copy it when an app asks for it, run:\n" +
-          `    npx vault-cortex@latest copy-auth-token --dir '${targetDir}'\n\nAdd the URL above`,
-      ),
-    ])
-    expect(scripted.prints[0]).not.toMatch(/[0-9a-f]{64}/)
+    expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir).noClipboard)
+    expect(scripted.prints).toEqual([expect.not.stringMatching(/[0-9a-f]{64}/)])
   })
 
   it("copies nothing when the server does not answer", async () => {
-    const { exitCode, copiedTexts, scripted } = await runOnFakeTimers(() => {
+    const { exitCode, targetDir, copiedTexts, scripted } = await runOnFakeTimers(() => {
       return initWithDocker({
         startNow: true,
         fetchFn: async () => {
@@ -919,6 +910,7 @@ describe("the copy of the auth token when init has started the server", () => {
     )
     expect(copiedTexts).toEqual([])
     expect(scripted.successes).toEqual([])
+    expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir).notCopied)
   })
 
   it("copies nothing while a remote server waits at its Obsidian Sync sign-in page", async () => {
@@ -941,6 +933,7 @@ describe("the copy of the auth token when init has started the server", () => {
     expect(scripted.prints[0]).toContain("waiting at its Obsidian Sync sign-in page")
     expect(copiedTexts).toEqual([])
     expect(scripted.successes).toEqual([])
+    expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir).notCopied)
   })
 })
 
@@ -1324,6 +1317,7 @@ describe("runInit remote flow", () => {
         `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`,
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
+      authTokenTexts(targetDir).notRunning,
     ])
   })
 
@@ -1617,6 +1611,7 @@ describe("runInit remote flow", () => {
         "You can sign in to your Obsidian account now to generate one.",
       `${targetDir}/.env — overwritten`,
       "Generated MCP auth token (saved to .env).",
+      authTokenTexts(targetDir).notRunning,
     ])
     const envContent = readFileSync(join(targetDir, ".env"), "utf8")
     expect(envContent).toMatch(/^OBSIDIAN_AUTH_TOKEN=existing-token$/m)
@@ -1987,7 +1982,7 @@ describe("runInit with a kept existing .env", () => {
     expect(recording.runParams).toEqual([])
   })
 
-  it("points the connect message at the existing token instead of the unwritten one", async () => {
+  it("prints no token and claims to have generated none", async () => {
     const vaultDir = makeVault()
     const targetDir = makeTargetDir()
     mkdirSync(targetDir, { recursive: true })
@@ -2009,13 +2004,12 @@ describe("runInit with a kept existing .env", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.prints).toHaveLength(1)
-    expect(scripted.prints[0]).toContain(`use the existing MCP_AUTH_TOKEN in ${targetDir}/.env`)
     // The freshly generated (never saved) token must not appear anywhere.
     expect(scripted.prints[0]).not.toMatch(/[0-9a-f]{64}/)
     expect(scripted.logs).not.toContain("Generated MCP auth token (saved to .env).")
   })
 
-  it("adds the copy command for the existing token when a clipboard program is found", async () => {
+  it("shows the kept .env's token with --show, not the one this run generated", async () => {
     const vaultDir = makeVault()
     const targetDir = makeTargetDir()
     mkdirSync(targetDir, { recursive: true })
@@ -2024,14 +2018,12 @@ describe("runInit with a kept existing .env", () => {
       `MCP_AUTH_TOKEN=existing\nVAULT_PATH=${vaultDir}\nPUBLIC_URL=http://localhost:8000\n`,
     )
     const scripted = createScriptedPrompts(keepEnvAnswers(vaultDir, targetDir))
-    const { clipboard } = createRecordingClipboard()
 
     const exitCode = await runInit(
-      {},
+      { show: true },
       {
         prompts: scripted.prompts,
-        clipboard,
-        outputIsTerminal: true,
+        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
       },
@@ -2039,11 +2031,8 @@ describe("runInit with a kept existing .env", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.prints).toEqual([
-      expect.stringContaining(
-        `  Auth token: use the existing MCP_AUTH_TOKEN in ${targetDir}/.env\n` +
-          "  To copy it when an app asks for it, run:\n" +
-          `    npx vault-cortex@latest copy-auth-token --dir '${targetDir}'\n\nAdd the URL above`,
-      ),
+      expect.not.stringMatching(/[0-9a-f]{64}/),
+      "Nothing copied. Your auth token:\n  existing",
     ])
   })
 
@@ -2623,7 +2612,7 @@ describe("runInit remote with a kept existing .env", () => {
     ])
   })
 
-  it("points the connect message at the existing auth token instead of the unwritten one", async () => {
+  it("keeps the unwritten token of this run out of the connect message", async () => {
     const targetDir = makeTargetDir()
 
     const { exitCode, scripted } = await runInitCapturingTokenThenKeepingEnv({
@@ -2634,7 +2623,7 @@ describe("runInit remote with a kept existing .env", () => {
     expect(exitCode).toBe(0)
     expect(scripted.prints).toEqual([
       expect.stringContaining(
-        `  Auth token: use the existing MCP_AUTH_TOKEN in ${targetDir}/.env\n\nAdd the URL above`,
+        `  Auth token: MCP_AUTH_TOKEN in ${targetDir}/.env\n\nAdd the URL above`,
       ),
     ])
     // The token this run made was never saved, so it must not appear.
@@ -2679,6 +2668,7 @@ describe("runInit sync-token auto-capture fallback", () => {
         `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`,
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
+      authTokenTexts(targetDir).notRunning,
     ])
   })
 })
@@ -3517,6 +3507,7 @@ describe("runInit when the instance name is already in use", () => {
     expect(scripted.logs).toEqual([
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
+      authTokenTexts(targetDir).notRunning,
     ])
   })
 
@@ -3982,6 +3973,7 @@ describe("runInit --yes when the instance name is already in use", () => {
     expect(scripted.logs).toEqual([
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
+      authTokenTexts(targetDir).notRunning,
     ])
     expect(readIdentityLines(targetDir)).toEqual([
       "PUBLIC_URL=http://localhost:8001",
@@ -4013,6 +4005,7 @@ describe("runInit --yes when the instance name is already in use", () => {
       `Reusing the data of the existing "${instanceName}" install.`,
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
+      authTokenTexts(targetDir).notRunning,
     ])
     const envValues = parseEnvValues(readFileSync(join(targetDir, ".env"), "utf8"))
 
@@ -4049,6 +4042,7 @@ describe("runInit --yes when the instance name is already in use", () => {
         `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`,
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
+      authTokenTexts(targetDir).notRunning,
     ])
     expect(readIdentityLines(targetDir)).toEqual([
       "PUBLIC_URL=https://work.example.com",
@@ -4903,6 +4897,7 @@ describe("runInit names the installs already on the machine", () => {
         LOCAL_GUIDE_LINE,
       `${join(targetDir, ".env")} — created`,
       "Generated MCP auth token (saved to .env).",
+      authTokenTexts(targetDir).notRunning,
     ])
   })
 
@@ -4923,6 +4918,7 @@ describe("runInit names the installs already on the machine", () => {
     expect(scripted.logs).toEqual([
       `${join(targetDir, ".env")} — created`,
       "Generated MCP auth token (saved to .env).",
+      authTokenTexts(targetDir).notRunning,
     ])
   })
 
@@ -4955,6 +4951,7 @@ describe("runInit names the installs already on the machine", () => {
     expect(scripted.logs).toEqual([
       `${join(targetDir, ".env")} — created`,
       "Generated MCP auth token (saved to .env).",
+      authTokenTexts(targetDir).notRunning,
     ])
   })
 

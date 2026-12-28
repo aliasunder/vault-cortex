@@ -74,37 +74,30 @@ describe("init local", () => {
     expect(envContent.split("\n")).toContain(`VAULT_PATH=${vaultDir}`)
     const token = readAuthToken(configDir)
     expect(token).toMatch(/^[0-9a-f]{64}$/)
-    // No clipboard program is found here, so the user reads the token off the screen.
-    expect(result.transcript).toContain(token)
+    expect(result.transcript).toContain("Nothing copied: the server isn't running. To start it:")
+    expect(result.transcript).not.toContain(token)
+  })
+
+  it("shows the token below the connect message with --show", async () => {
+    const { vaultDir, configDir } = createPtyWorkDir()
+
+    const result = await drivePty({
+      args: ["init", "--mode", "local", "--vault-path", vaultDir, "--dir", configDir, "--show"],
+      workDir: vaultDir,
+      prompts: [
+        { match: "Any optional settings", send: "\r", label: "optional settings → skip" },
+        { match: "Start the server now", send: "n\r", label: "start → no" },
+      ],
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.promptsAnswered).toBe(result.totalPrompts)
+    const [, belowConnectMessage] = result.transcript.split("Full docs:")
+    expect(belowConnectMessage).toContain("Nothing copied. Your auth token:")
+    expect(belowConnectMessage).toContain(readAuthToken(configDir))
   })
 
   // The stand-in xclip is found through DISPLAY, which only Linux reads.
-  it.runIf(process.platform === "linux")(
-    "names the copy command in place of the token when a clipboard program is found",
-    async () => {
-      const { vaultDir, configDir } = createPtyWorkDir()
-      const clipboardFile = join(vaultDir, "clipboard.txt")
-
-      const result = await drivePty({
-        args: ["init", "--mode", "local", "--vault-path", vaultDir, "--dir", configDir],
-        workDir: vaultDir,
-        prompts: [
-          { match: "Any optional settings", send: "\r", label: "optional settings → skip" },
-          { match: "Start the server now", send: "n\r", label: "start → no" },
-        ],
-        env: { DISPLAY: ":0", XCLIP_SHIM_FILE: clipboardFile },
-      })
-
-      expect(result.exitCode).toBe(0)
-      expect(result.promptsAnswered).toBe(result.totalPrompts)
-      expect(result.transcript).toContain(
-        `npx vault-cortex@latest copy-auth-token --dir '${configDir}'`,
-      )
-      expect(result.transcript).not.toContain(readAuthToken(configDir))
-      expect(existsSync(clipboardFile)).toBe(false)
-    },
-  )
-
   it.runIf(process.platform === "linux")(
     "puts the token on the clipboard once the server is up, and says so below the connect message",
     async () => {
@@ -138,7 +131,7 @@ describe("init local", () => {
       expect(readFileSync(clipboardFile, "utf8")).toBe(token)
       expect(result.transcript).not.toContain(token)
       const [, belowConnectMessage] = result.transcript.split("Full docs:")
-      expect(belowConnectMessage).toContain("Auth token copied to your clipboard.")
+      expect(belowConnectMessage).toContain("Your auth token is on your clipboard.")
     },
   )
 
@@ -532,7 +525,7 @@ const startObsidianApiServer = (token: string): Promise<{ url: string; server: S
   })
 }
 
-describe("copy-auth-token", () => {
+describe("get-auth-token", () => {
   it.runIf(process.platform === "linux")(
     "puts exactly the token on the clipboard and shows it nowhere",
     async () => {
@@ -541,34 +534,44 @@ describe("copy-auth-token", () => {
       const clipboardFile = join(vaultDir, "clipboard.txt")
 
       const result = await drivePty({
-        args: ["copy-auth-token", "--dir", configDir],
+        args: ["get-auth-token", "--dir", configDir],
         workDir: vaultDir,
         prompts: [],
         env: { DISPLAY: ":0", XCLIP_SHIM_FILE: clipboardFile },
       })
 
       expect(result.exitCode).toBe(0)
-      expect(result.transcript).toContain("Auth token copied to your clipboard.")
+      expect(result.transcript).toContain("Your auth token is on your clipboard.")
       // seedEnv's token. The stand-in xclip prints it too, so this also shows that its output stays hidden.
       expect(result.transcript).not.toContain("test-token")
       expect(readFileSync(clipboardFile, "utf8")).toBe("test-token")
     },
   )
 
-  it("says where the token is when no clipboard program is found", async () => {
+  it("names --show when no clipboard program is found, and shows the token with it", async () => {
     const { vaultDir, configDir } = createPtyWorkDir()
     seedEnv({ configDir, vaultDir })
 
     const result = await drivePty({
-      args: ["copy-auth-token", "--dir", configDir],
+      args: ["get-auth-token", "--dir", configDir],
       workDir: vaultDir,
       prompts: [],
     })
 
     expect(result.exitCode).toBe(1)
-    expect(result.transcript).toContain("No clipboard could be used from here")
-    expect(result.transcript).toContain(`MCP_AUTH_TOKEN= in ${configDir}/.env.`)
+    expect(result.transcript).toContain("Nothing copied: no clipboard here.")
+    expect(result.transcript).toContain("get-auth-token --show")
     expect(result.transcript).not.toContain("test-token")
+
+    const shownResult = await drivePty({
+      args: ["get-auth-token", "--dir", configDir, "--show"],
+      workDir: vaultDir,
+      prompts: [],
+    })
+
+    expect(shownResult.exitCode).toBe(0)
+    expect(shownResult.transcript).toContain("Nothing copied. Your auth token:")
+    expect(shownResult.transcript).toContain("test-token")
   })
 })
 
@@ -720,13 +723,25 @@ describe("non-interactive commands", () => {
   })
 
   it.runIf(process.platform === "linux").each([
-    { label: "puts the token on the clipboard and says so", flags: [], copiedToken: "test-token" },
+    {
+      label: "puts the token on the clipboard on the first start and says so",
+      flags: [],
+      presentVolume: "other_mcp_data",
+      copiedToken: "test-token",
+    },
+    {
+      label: "leaves the clipboard alone on a later start",
+      flags: [],
+      presentVolume: "vault-cortex_mcp_data",
+      copiedToken: undefined,
+    },
     {
       label: "leaves the clipboard alone with --no-clipboard",
       flags: ["--no-clipboard"],
+      presentVolume: "other_mcp_data",
       copiedToken: undefined,
     },
-  ])("start $label", async ({ flags, copiedToken }) => {
+  ])("start $label", async ({ flags, presentVolume, copiedToken }) => {
     const { vaultDir, configDir } = createPtyWorkDir()
     const pidFile = join(configDir, "health-server.pid")
     onTestFinished(() => killHealthServer(pidFile))
@@ -742,6 +757,7 @@ describe("non-interactive commands", () => {
         DISPLAY: ":0",
         XCLIP_SHIM_FILE: clipboardFile,
         DOCKER_SHIM_PID_FILE: pidFile,
+        DOCKER_SHIM_PRESENT: presentVolume,
         DOCKER_SHIM_HEALTH_PORT: String(port),
       },
     })
@@ -752,8 +768,11 @@ describe("non-interactive commands", () => {
       ? readFileSync(clipboardFile, "utf8")
       : undefined
     expect(clipboardText).toBe(copiedToken)
-    expect(result.transcript.includes("Auth token copied to your clipboard.")).toBe(
+    expect(result.transcript.includes("Your auth token is on your clipboard.")).toBe(
       Boolean(copiedToken),
+    )
+    expect(result.transcript.includes("Nothing copied. To copy your auth token:")).toBe(
+      !copiedToken,
     )
     expect(result.transcript).not.toContain("test-token")
   })

@@ -16,6 +16,7 @@ import { envFile } from "../../adapters/env-file.js"
 import { runDown, runLogs, runRestart, runStart } from "../lifecycle.js"
 
 import {
+  authTokenTexts,
   cliContainer,
   createRecordingClipboard,
   createRecordingDocker,
@@ -431,8 +432,9 @@ describe("runStart", () => {
     ])
     expect(scripted.logs).toEqual([
       "Starting container...",
-      `MCP address: http://localhost:8000/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env\nCopy it:     npx vault-cortex@latest copy-auth-token --dir '${targetDir}'`,
+      "MCP address: http://localhost:8000/mcp",
       "Started with the settings from .env.",
+      authTokenTexts(targetDir).noClipboard,
     ])
     expect(scripted.outros).toEqual(["Start complete."])
   })
@@ -504,18 +506,8 @@ describe("runStart", () => {
   })
 })
 
-/** The notice below the server's address when start has copied the token. */
-const tokenCopiedNotice = (targetDir: string): string => {
-  return (
-    "Auth token copied to your clipboard.\n" +
-    "Paste it on the consent page that opens when you connect an app.\n" +
-    "If you copy something else first, copy it again with:\n" +
-    `  npx vault-cortex@latest copy-auth-token --dir '${targetDir}'`
-  )
-}
-
 describe("the copy of the auth token when start has the server up", () => {
-  it("copies the token and says so above the outro, without showing it", async () => {
+  it("copies the token on an install's first start and says so above the outro", async () => {
     const targetDir = makeTempTargetDir("vault-cli-start-")
     writeLocalEnv(targetDir)
     const scripted = createScriptedPrompts()
@@ -541,7 +533,7 @@ describe("the copy of the auth token when start has the server up", () => {
       "MCP address: http://localhost:8000/mcp",
       "Started with the settings from .env.",
     ])
-    expect(scripted.successes).toEqual([tokenCopiedNotice(targetDir)])
+    expect(scripted.successes).toEqual([authTokenTexts(targetDir).copied])
     expect(successSpy).toHaveBeenCalledBefore(outroSpy)
     expect(scripted.outros).toEqual(["Start complete."])
   })
@@ -551,27 +543,56 @@ describe("the copy of the auth token when start has the server up", () => {
       label: "with --no-clipboard",
       run: runStart,
       flags: { clipboard: false },
-      outputIsTerminal: true,
       successLog: "Started with the settings from .env.",
+      says: "notCopied" as const,
     },
     {
       label: "when its output is not a terminal, where nobody would see the notice",
       run: runStart,
-      flags: { clipboard: true },
       outputIsTerminal: false,
       successLog: "Started with the settings from .env.",
+      says: "notATerminal" as const,
     },
     {
-      label: "on restart, whose apps are signed in already",
-      run: runRestart,
-      flags: { clipboard: true },
-      outputIsTerminal: true,
-      successLog: "Applied the current .env settings.",
+      label: "on a later start, when the volume with the apps' sign-ins exists",
+      run: runStart,
+      volumeNames: ["other_mcp_data", "vault-cortex_mcp_data"],
+      successLog: "Started with the settings from .env.",
+      says: "notCopied" as const,
     },
-  ])("leaves the clipboard alone $label", async (startCase) => {
-    const { run, flags, outputIsTerminal, successLog } = startCase
+    {
+      label: "when Docker can't list its volumes",
+      run: runStart,
+      volumeNames: undefined,
+      successLog: "Started with the settings from .env.",
+      says: "notCopied" as const,
+    },
+    {
+      label: "on a first start with a member, whose secret the owner may be about to send",
+      run: runStart,
+      envLine: `MEMBER_SECRETS=alex:${"0123456789abcdef".repeat(4)}\n`,
+      successLog: "Started with the settings from .env.",
+      says: "notCopied" as const,
+    },
+    {
+      label: "on a first start with a member list the CLI can't read",
+      run: runStart,
+      envLine: "MEMBER_SECRETS=alex\n",
+      successLog: "Started with the settings from .env.",
+      says: "notCopied" as const,
+    },
+    {
+      label: "on restart",
+      run: runRestart,
+      successLog: "Applied the current .env settings.",
+      says: "notCopied" as const,
+    },
+  ])("leaves the clipboard alone $label, and says so", async (startCase) => {
+    const { run, flags, outputIsTerminal = true, envLine, successLog, says } = startCase
+    const volumeNames = "volumeNames" in startCase ? startCase.volumeNames : []
     const targetDir = makeTempTargetDir("vault-cli-start-")
     writeLocalEnv(targetDir)
+    if (envLine) appendFileSync(join(targetDir, ".env"), envLine)
     const scripted = createScriptedPrompts()
     const { clipboard, copiedTexts } = createRecordingClipboard()
 
@@ -581,7 +602,7 @@ describe("the copy of the auth token when start has the server up", () => {
         prompts: scripted.prompts,
         clipboard,
         outputIsTerminal,
-        docker: dockerReady,
+        docker: { ...dockerReady, listVolumeNames: () => volumeNames },
         fetchFn: fetchOk,
       },
     )
@@ -591,12 +612,43 @@ describe("the copy of the auth token when start has the server up", () => {
     expect(scripted.successes).toEqual([])
     expect(scripted.logs).toEqual([
       "Starting container...",
-      `MCP address: http://localhost:8000/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env\nCopy it:     npx vault-cortex@latest copy-auth-token --dir '${targetDir}'`,
+      "MCP address: http://localhost:8000/mcp",
       successLog,
+      authTokenTexts(targetDir)[says],
     ])
   })
 
-  it("says where the token is, not that it was copied, when the clipboard takes nothing", async () => {
+  it("asks for the volumes before the start creates one, so the first start still copies", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-start-")
+    writeLocalEnv(targetDir)
+    const scripted = createScriptedPrompts()
+    const { clipboard, copiedTexts } = createRecordingClipboard()
+    const volumeNames: string[] = []
+
+    const exitCode = await runStart(
+      { dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        clipboard,
+        outputIsTerminal: true,
+        docker: {
+          ...dockerReady,
+          listVolumeNames: () => [...volumeNames],
+          dockerRun: (params) => {
+            volumeNames.push("vault-cortex_mcp_data")
+            return dockerReady.dockerRun(params)
+          },
+        },
+        fetchFn: fetchOk,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(volumeNames).toEqual(["vault-cortex_mcp_data"])
+    expect(copiedTexts).toEqual(["abc123"])
+  })
+
+  it("names get-auth-token --show when the clipboard takes nothing", async () => {
     const targetDir = makeTempTargetDir("vault-cli-start-")
     writeLocalEnv(targetDir)
     const scripted = createScriptedPrompts()
@@ -614,11 +666,7 @@ describe("the copy of the auth token when start has the server up", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.successes).toEqual([])
-    expect(scripted.logs).toEqual([
-      "Starting container...",
-      `MCP address: http://localhost:8000/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env\nCopy it:     npx vault-cortex@latest copy-auth-token --dir '${targetDir}'`,
-      "Started with the settings from .env.",
-    ])
+    expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir).noClipboard)
   })
 
   it("copies nothing from a .env without a token", async () => {
@@ -905,8 +953,9 @@ describe("runRestart", () => {
     ])
     expect(scripted.logs).toEqual([
       "Starting container...",
-      `MCP address: http://localhost:8000/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env\nCopy it:     npx vault-cortex@latest copy-auth-token --dir '${targetDir}'`,
+      "MCP address: http://localhost:8000/mcp",
       "Applied the current .env settings.",
+      authTokenTexts(targetDir).notCopied,
     ])
     expect(scripted.outros).toEqual(["Restart complete."])
   })
@@ -1037,8 +1086,9 @@ describe("runRestart", () => {
     expect(exitCode).toBe(0)
     expect(scripted.logs).toEqual([
       "Starting container...",
-      `MCP address: https://vault.example.com/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env`,
+      "MCP address: https://vault.example.com/mcp",
       "Applied the current .env settings.",
+      authTokenTexts(targetDir).notCopied,
     ])
   })
 
@@ -1066,7 +1116,7 @@ describe("runRestart", () => {
         `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`,
     ])
     expect(scripted.outros).toEqual(["Started — waiting for Obsidian Sync sign-in."])
-    expect(scripted.logs).toEqual(["Starting container..."])
+    expect(scripted.logs).toEqual(["Starting container...", authTokenTexts(targetDir).notCopied])
     // The setup page answers on the public URL too, so a remote install in
     // setup mode still gets the public-URL check.
     expect(scripted.spinnerMessages).toEqual([

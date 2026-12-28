@@ -173,7 +173,8 @@ type CliCommand =
   | "logs"
   | "list"
   | "get-sync-token"
-  | "copy-auth-token"
+  | "get-auth-token"
+  | "get-auth-token --show"
   | `member add ${string}`
   | `member remove ${string}`
 
@@ -777,112 +778,55 @@ export const mcpUrlFor = (params: { mode: Mode; publicUrl: string }): string => 
   return `${publicUrlToOrigin(publicUrl)}/mcp`
 }
 
-/**
- * What start, restart, upgrade and configure print once the server answers.
- * - Only a local install gets the copy command, because a remote one normally
- *   runs on a server with no clipboard.
- * - It does not depend on a clipboard program being found, because
- *   copy-auth-token says where the token is when it can't copy.
- * - After a copy only the address is left, because
- *   describeAuthTokenCopiedAfterStart gives the copy command.
- */
-export const buildServerAddressMessage = (params: {
-  mode: Mode
-  publicUrl: string
-  targetDir: string
-  tokenCopied: boolean
-}): string => {
-  const { mode, targetDir, tokenCopied } = params
-  const addressLine = `MCP address: ${mcpUrlFor(params)}`
-
-  if (tokenCopied) return addressLine
-  const copyLine =
-    mode === "local" ? `\nCopy it:     ${vaultCortexCommand("copy-auth-token", targetDir)}` : ""
-  return `${addressLine}\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env${copyLine}`
-}
-
-/** Said by copy-auth-token when the clipboard took the token. */
+/** The first line of every text that says the auth token was copied. */
 export const describeAuthTokenCopied = (): string => {
-  return (
-    `${paint("green", "Auth token copied to your clipboard.")}\n` +
-    "Paste it on the consent page that opens when you connect an app."
-  )
+  return paint("green", "Your auth token is on your clipboard.")
 }
 
-/**
- * Said by init and start when they copied the token of the server they
- * started. The user often copies the server's address or a command next,
- * which replaces the token.
- */
-export const describeAuthTokenCopiedAfterStart = (targetDir: string): string => {
-  return (
-    `${describeAuthTokenCopied()}\n` +
-    "If you copy something else first, copy it again with:\n" +
-    `  ${vaultCortexCommand("copy-auth-token", targetDir)}`
-  )
-}
+/** The refusal of --show where the secret would land in a file or in an AI agent's chat. */
+export const SHOW_NEEDS_TERMINAL =
+  "--show puts a secret on the screen, so it needs a terminal. Nothing copied or shown."
 
 /**
- * The error of copy-auth-token when no clipboard took the token.
- * - The Linux advice names the programs adapters/clipboard.ts tries that a user
- *   can install, so a change to that list changes this text too.
- * - platform is a defaulted param so the Linux advice is testable.
+ * What a command that starts the server did with the auth token:
+ * - "copied": it is on the clipboard;
+ * - "not-copied": the command chose not to, and a clipboard program is there;
+ * - "not-running": the server has to be started first;
+ * - "no-clipboard": no clipboard program was found, or none took the token;
+ * - "not-a-terminal": nobody would see that the clipboard changed.
  */
-export const describeAuthTokenNotCopied = (params: {
+export type AuthTokenHandOver =
+  "copied" | "not-copied" | "not-running" | "no-clipboard" | "not-a-terminal"
+
+/**
+ * One line on what happened to the auth token, then the command for the user's
+ * next step. Every command that starts the server ends with it, so the user
+ * never has to guess what their clipboard holds.
+ */
+export const describeAuthTokenHandOver = (params: {
+  handOver: AuthTokenHandOver
   targetDir: string
-  platform?: NodeJS.Platform
 }): string => {
-  const { targetDir, platform = process.platform } = params
-  const linuxAdvice =
-    platform === "linux"
-      ? "\nOn Linux, this command needs a desktop session and one of these programs:\nxclip or xsel, or on Wayland wl-copy (package wl-clipboard)."
-      : ""
-  return (
-    "No clipboard could be used from here, so nothing was copied.\n" +
-    `The auth token is the text after MCP_AUTH_TOKEN= in ${targetDir}/.env.${linuxAdvice}`
-  )
-}
+  const { handOver, targetDir } = params
+  const getCommand = `  ${vaultCortexCommand("get-auth-token", targetDir)}`
 
-/**
- * How a connect message gives the user the auth token:
- * - "shown": the token itself;
- * - "saved": where this run saved it;
- * - "kept": where it is in an existing .env that this run left as it was. This
- *   run's own token was never saved, so signing in with it would fail.
- * The last two say what init knows of the clipboard: it found no program for
- * it, it found one to try, or it copied the token.
- */
-export type AuthTokenDisplay =
-  | { kind: "shown"; token: string }
-  | { kind: "saved" | "kept"; clipboard: "not-found" | "found" | "token-copied" }
-
-/** Whether copy-auth-token has a clipboard program to try where init runs. */
-const canCopyAuthToken = (authToken: AuthTokenDisplay): boolean => {
-  return authToken.kind !== "shown" && authToken.clipboard !== "not-found"
-}
-
-/**
- * Auth-token block shared by both modes. A shown token goes alone on its own
- * line so selecting that line copies just the token — no "Auth token: " prefix
- * to trim. After a copy the block leaves the copy command out, because
- * describeAuthTokenCopiedAfterStart gives it below the message.
- */
-const tokenBlock = (params: { targetDir: string; authToken: AuthTokenDisplay }): string => {
-  const { targetDir, authToken } = params
-  const label = paint("dim", "Auth token:")
-
-  if (authToken.kind === "shown") return `${label}\n  ${paint("cyan", authToken.token)}`
-  const copyLines =
-    authToken.clipboard === "found"
-      ? `\n  To copy it when an app asks for it, run:\n    ${vaultCortexCommand("copy-auth-token", targetDir)}`
-      : ""
-
-  switch (authToken.kind) {
-    case "saved":
-      return `${label} MCP_AUTH_TOKEN in ${targetDir}/.env${copyLines}`
-    case "kept":
-      return `${label} use the existing MCP_AUTH_TOKEN in ${targetDir}/.env${copyLines}`
+  switch (handOver) {
+    case "copied":
+      return `${describeAuthTokenCopied()}\nPaste it on the consent page when you connect an app. To copy it again:\n${getCommand}`
+    case "not-copied":
+      return `Nothing copied. To copy your auth token:\n${getCommand}`
+    case "not-running":
+      return `Nothing copied: the server isn't running. To start it:\n  ${vaultCortexCommand("start", targetDir)}`
+    case "no-clipboard":
+      return `Nothing copied: no clipboard here. To see your auth token, run this in your own terminal:\n  ${vaultCortexCommand("get-auth-token --show", targetDir)}`
+    case "not-a-terminal":
+      return `Nothing copied: not a terminal. To copy your auth token:\n${getCommand}`
   }
+}
+
+/** The auth token for --show, alone on its line, so selecting the line copies just the token. */
+export const describeShownAuthToken = (authToken: string): string => {
+  return `Nothing copied. Your auth token:\n  ${paint("cyan", authToken)}`
 }
 
 // ── Shared connect-message blocks ───────────────────────────────────────────
@@ -891,10 +835,10 @@ const tokenBlock = (params: { targetDir: string; authToken: AuthTokenDisplay }):
 // docs link) differ. Sharing these blocks keeps the two messages in lockstep.
 // `mcpUrl` is the full endpoint (`<base>/mcp`); `healthUrl` is `<base>/healthz`.
 
-const connectUrlBlock = (mcpUrl: string, authTokenBlock: string): string => {
+const connectUrlBlock = (mcpUrl: string, targetDir: string): string => {
   return `Connect your MCP client:
   ${paint("dim", "URL:")}        ${paint("cyan", mcpUrl)}
-  ${authTokenBlock}`
+  ${paint("dim", "Auth token:")} MCP_AUTH_TOKEN in ${targetDir}/.env`
 }
 
 // OAuth connect instruction + the Claude Code walkthrough — shared by every
@@ -908,16 +852,16 @@ const connectGuidance = (params: {
   mcpUrl: string
   instanceName: string
   targetDir: string
-  authToken: AuthTokenDisplay
+  clipboardFound: boolean
 }): string => {
-  const { mcpUrl, instanceName, targetDir, authToken } = params
+  const { mcpUrl, instanceName, targetDir, clipboardFound } = params
   const signInCommand = `claude mcp login ${instanceName}`
   // Copying step 1's command replaces the token on the clipboard, so step 2
   // puts it back before the page opens. Step 1 stays a paste of its own:
   // claude mcp add can read the lines pasted after it as its input.
-  const signInStep = canCopyAuthToken(authToken)
+  const signInStep = clipboardFound
     ? `copy the auth token and open the consent page (paste both lines at once):
-     ${vaultCortexCommandInBlock("copy-auth-token", targetDir)}
+     ${vaultCortexCommandInBlock("get-auth-token", targetDir)}
      ${signInCommand}`
     : signInCommand
 
@@ -1005,11 +949,12 @@ and mobile), opencode, Cursor — from any device.`
 export const buildLocalConnectMessage = (params: {
   targetDir: string
   instanceName: string
-  authToken: AuthTokenDisplay
+  /** Whether get-auth-token has a clipboard program to try where init runs. */
+  clipboardFound: boolean
   startStatus: StartOfferStatus
   publicUrl: string
 }): string => {
-  const { targetDir, instanceName, authToken, startStatus, publicUrl } = params
+  const { targetDir, instanceName, clipboardFound, startStatus, publicUrl } = params
 
   const baseUrl = publicUrlToOrigin(publicUrl)
   const mcpUrl = mcpUrlFor({ mode: "local", publicUrl })
@@ -1034,8 +979,6 @@ it with mcp-remote:
 
   const startLine = startStatusLine({ startStatus, instanceName, targetDir })
 
-  const authTokenBlock = tokenBlock({ targetDir, authToken })
-
   // Once the server is confirmed up, the smoke test is dropped — the CLI just
   // verified this exact URL, so re-printing it reads as leftover homework.
   // Assembled as a filtered list so the omission leaves no stray blank line.
@@ -1054,9 +997,9 @@ ${startLine}
 
 ${sectionRule("MCP client")}
 
-${connectUrlBlock(mcpUrl, authTokenBlock)}
+${connectUrlBlock(mcpUrl, targetDir)}
 
-${connectGuidance({ mcpUrl, instanceName, targetDir, authToken })}
+${connectGuidance({ mcpUrl, instanceName, targetDir, clipboardFound })}
 
 ${clientCaveat}
 
@@ -1079,12 +1022,14 @@ ${bottomRule()}`
 export const buildRemoteConnectMessage = (params: {
   targetDir: string
   instanceName: string
-  authToken: AuthTokenDisplay
+  /** Whether get-auth-token has a clipboard program to try where init runs. */
+  clipboardFound: boolean
   publicUrl: string
   startStatus: StartOfferStatus
   hasObsidianToken: boolean
 }): string => {
-  const { targetDir, instanceName, authToken, publicUrl, startStatus, hasObsidianToken } = params
+  const { targetDir, instanceName, clipboardFound, publicUrl, startStatus, hasObsidianToken } =
+    params
 
   const startLine = remoteStartLine({
     targetDir,
@@ -1094,7 +1039,6 @@ export const buildRemoteConnectMessage = (params: {
     hasObsidianToken,
   })
 
-  const authTokenBlock = tokenBlock({ targetDir, authToken })
   const mcpUrl = mcpUrlFor({ mode: "remote", publicUrl })
 
   // Over https every client converges — nothing to set up. Over http the Claude
@@ -1119,9 +1063,9 @@ ${startLine}
 
 ${sectionRule("MCP client")}
 
-${connectUrlBlock(mcpUrl, authTokenBlock)}
+${connectUrlBlock(mcpUrl, targetDir)}
 
-${connectGuidance({ mcpUrl, instanceName, targetDir, authToken })}
+${connectGuidance({ mcpUrl, instanceName, targetDir, clipboardFound })}
 
 ${clientCaveat}
 

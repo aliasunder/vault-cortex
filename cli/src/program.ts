@@ -1,7 +1,7 @@
 import { Command } from "commander"
 
 import type { ConfigureFlags } from "./commands/configure.js"
-import type { CopyAuthTokenFlags } from "./commands/copy-auth-token.js"
+import type { GetAuthTokenFlags } from "./commands/get-auth-token.js"
 import type { GetSyncTokenFlags } from "./commands/get-sync-token.js"
 import type { InitFlags } from "./commands/init.js"
 import type { MemberFlags } from "./commands/member.js"
@@ -14,6 +14,8 @@ const INSTALL_DIR_DESCRIPTION = "directory containing .env (default: ./vault-cor
 /** The --no-clipboard description of the commands that copy the auth token by themselves. */
 const NO_CLIPBOARD_DESCRIPTION =
   "don't copy the auth token to the clipboard when the server has started"
+
+const SHOW_AUTH_TOKEN_DESCRIPTION = "print the auth token in this terminal instead of copying it"
 
 export type ProgramOptions = {
   version: string
@@ -29,7 +31,7 @@ export type ProgramOptions = {
   runMemberRemove: (name: string, flags: MemberFlags) => Promise<number>
   runMemberList: (flags: MemberFlags) => Promise<number>
   runGetSyncToken: (flags: GetSyncTokenFlags) => Promise<number>
-  runCopyAuthToken: (flags: CopyAuthTokenFlags) => Promise<number>
+  runGetAuthToken: (flags: GetAuthTokenFlags) => Promise<number>
 }
 
 export const buildProgram = (options: ProgramOptions): Command => {
@@ -54,6 +56,7 @@ export const buildProgram = (options: ProgramOptions): Command => {
     )
     .option("--port <port>", "host port for this install (default: 8000)")
     .option("--yes", "non-interactive local setup with defaults; requires --vault-path")
+    .option("--show", SHOW_AUTH_TOKEN_DESCRIPTION)
     .option("--no-clipboard", NO_CLIPBOARD_DESCRIPTION)
     .action(async (flags: InitFlags) => {
       process.exitCode = await options.runInit(flags)
@@ -173,13 +176,14 @@ export const buildProgram = (options: ProgramOptions): Command => {
     })
 
   program
-    .command("copy-auth-token")
+    .command("get-auth-token")
     .description(
       "Copy the token your apps ask for (MCP_AUTH_TOKEN in .env) to the clipboard, without showing it",
     )
     .option("--dir <path>", INSTALL_DIR_DESCRIPTION)
-    .action(async (flags: CopyAuthTokenFlags) => {
-      process.exitCode = await options.runCopyAuthToken(flags)
+    .option("--show", SHOW_AUTH_TOKEN_DESCRIPTION)
+    .action(async (flags: GetAuthTokenFlags) => {
+      process.exitCode = await options.runGetAuthToken(flags)
     })
 
   program.action(() => {

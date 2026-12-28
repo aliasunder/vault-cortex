@@ -126,12 +126,12 @@ The server listens at `http://localhost:8000/mcp`.
   [Other computers on your network](#other-computers-on-your-network).
 
 Each app needs the server's token, `MCP_AUTH_TOKEN` in `.env`. If you set up
-with the CLI, `init` and `start` copy it to your clipboard. Copying anything
-else, such as a command from this page, replaces it. To copy it again, run this
-from the folder you ran `init` in:
+with the CLI, `init` or the first `start` copies it to your clipboard. Copying
+anything else, such as a command from this page, replaces it. To copy it again,
+run this from the folder you ran `init` in:
 
 ```bash
-npx vault-cortex@latest copy-auth-token
+npx vault-cortex@latest get-auth-token
 ```
 
 ### Claude Code
@@ -155,7 +155,7 @@ npx vault-cortex@latest copy-auth-token
    token is on your clipboard:
 
    ```bash
-   npx -y vault-cortex@latest copy-auth-token
+   npx -y vault-cortex@latest get-auth-token
    claude mcp login vault-cortex
    ```
 
@@ -850,7 +850,7 @@ checking it, so a token or secret that wrapped across lines in a terminal still
 works. A missing or extra character is the usual cause, so copy it again:
 
 - your own sign-in: `MCP_AUTH_TOKEN` from your `.env`, or run
-  `npx vault-cortex@latest copy-auth-token` if you set up with the CLI;
+  `npx vault-cortex@latest get-auth-token` if you set up with the CLI;
 - a person or device with its own `MEMBER_SECRETS` entry: the part after the
   colon in that entry.
 

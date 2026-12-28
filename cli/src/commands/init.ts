@@ -18,14 +18,19 @@ import {
   buildDaemonUnavailableMessage,
   buildLocalConnectMessage,
   buildRemoteConnectMessage,
-  describeAuthTokenCopiedAfterStart,
   describeComposeFileStart,
+  describeShownAuthToken,
   describeUncheckedNameStart,
+  SHOW_NEEDS_TERMINAL,
   vaultCortexCommand,
-  type AuthTokenDisplay,
+  type AuthTokenHandOver,
   type StartOfferStatus,
 } from "../rules/messages.js"
-import { authTokenCopy, type AutoCopyDeps, type AutoCopyFlags } from "../steps/auth-token-copy.js"
+import {
+  authTokenHandOver,
+  type AutoCopyFlags,
+  type HandOverDeps,
+} from "../steps/auth-token-hand-over.js"
 import { containerStart } from "../steps/container-start.js"
 import {
   DEFAULT_TARGET_DIR,
@@ -48,9 +53,11 @@ export type InitFlags = AutoCopyFlags & {
   /** Host PORT for this install. */
   port?: string
   yes?: boolean
+  /** Prints the auth token in place of copying it. */
+  show?: boolean
 }
 
-export type InitDeps = AutoCopyDeps & {
+export type InitDeps = HandOverDeps & {
   prompts: Prompts
   docker: DockerRunner
   fetchFn: typeof fetch
@@ -374,56 +381,44 @@ const offerDockerRun = async (
   )
 }
 
-/**
- * How the connect message gives the user the auth token. An AI agent that runs
- * init keeps what it prints, so the token itself is shown only when all three
- * hold:
- * - this run saved the token; a kept .env holds a different one;
- * - no clipboard program is found, as on a server over SSH, so copy-auth-token
- *   would have nothing to try;
- * - someone answered the questions at a terminal. An agent usually runs --yes
- *   or reads the output from a pipe.
- */
-const chooseAuthTokenDisplay = (
-  params: { token: string; envWritten: boolean; tokenCopied: boolean; flags: InitFlags },
+/** What init did with the auth token, by how its start offer ended. */
+const handOverAuthToken = (
+  params: { targetDir: string; startStatus: StartOfferStatus; flags: InitFlags },
   deps: InitDeps,
-): AuthTokenDisplay => {
-  const { token, envWritten, tokenCopied, flags } = params
-  const kind = envWritten ? "saved" : "kept"
+): AuthTokenHandOver => {
+  const { targetDir, startStatus, flags } = params
 
-  if (tokenCopied) return { kind, clipboard: "token-copied" }
-  if (deps.clipboard.hasProgram()) return { kind, clipboard: "found" }
-  const answeredAtTerminal = deps.outputIsTerminal && !flags.yes
-
-  if (envWritten && answeredAtTerminal) return { kind: "shown", token }
-  return { kind, clipboard: "not-found" }
+  switch (startStatus) {
+    case "running":
+      return authTokenHandOver.copyAfterStart({ targetDir, flags }, deps)
+    case "not-started":
+      return "not-running"
+    case "setup":
+    case "starting":
+    case "restarting":
+    case "refused":
+      return authTokenHandOver.leaveClipboardAlone(deps.clipboard)
+  }
 }
 
 /**
- * Ends either flow: copies the auth token when the server is running, prints
- * the connect message, and says last that the token was copied, so the user
- * sees it below the long message.
+ * Ends either flow with what happened to the auth token, below the long
+ * connect message, where the user sees it: the token itself with --show, or
+ * whether it was copied.
  */
-const copyTokenAndPrintConnectMessage = (
-  params: {
-    targetDir: string
-    startStatus: StartOfferStatus
-    token: string
-    envWritten: boolean
-    flags: InitFlags
-    buildMessage: (authToken: AuthTokenDisplay) => string
-  },
+const finishWithAuthToken = (
+  params: { targetDir: string; startStatus: StartOfferStatus; flags: InitFlags },
   deps: InitDeps,
 ): void => {
-  const { targetDir, startStatus, token, envWritten, flags, buildMessage } = params
+  const { targetDir, flags } = params
   const { prompts } = deps
-  const tokenCopied =
-    startStatus === "running" && authTokenCopy.copyAfterStart({ targetDir, flags }, deps)
-  prompts.print(
-    buildMessage(chooseAuthTokenDisplay({ token, envWritten, tokenCopied, flags }, deps)),
-  )
+  const shownToken = flags.show ? authTokenHandOver.readSavedAuthToken(targetDir) : undefined
 
-  if (tokenCopied) prompts.success(describeAuthTokenCopiedAfterStart(targetDir))
+  if (shownToken) {
+    prompts.print(describeShownAuthToken(shownToken))
+    return
+  }
+  authTokenHandOver.print({ handOver: handOverAuthToken(params, deps), targetDir }, prompts)
 }
 
 // Local flow: resolve vault path → resolve target dir → generate token →
@@ -511,18 +506,11 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
   const startStatus: StartOfferStatus = flags.yes
     ? "not-started"
     : await offerDockerRun({ deployment, nameChecked: identityResult.nameChecked }, deps)
-  copyTokenAndPrintConnectMessage(
-    {
-      targetDir,
-      startStatus,
-      token: mcpAuthToken,
-      envWritten,
-      flags,
-      buildMessage: (authToken) =>
-        buildLocalConnectMessage({ targetDir, instanceName, authToken, startStatus, publicUrl }),
-    },
-    deps,
+  const clipboardFound = deps.clipboard.hasProgram()
+  prompts.print(
+    buildLocalConnectMessage({ targetDir, instanceName, clipboardFound, startStatus, publicUrl }),
   )
+  finishWithAuthToken({ targetDir, startStatus, flags }, deps)
   return 0
 }
 
@@ -620,25 +608,17 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
   )
   // From the file, like PUBLIC_URL: a token captured this run is not in a kept .env.
   const hasObsidianToken = Boolean(readTargetObsidianToken(targetDir))
-  copyTokenAndPrintConnectMessage(
-    {
+  prompts.print(
+    buildRemoteConnectMessage({
       targetDir,
+      instanceName,
+      clipboardFound: deps.clipboard.hasProgram(),
+      publicUrl: effectivePublicUrl,
       startStatus,
-      token: mcpAuthToken,
-      envWritten,
-      flags,
-      buildMessage: (authToken) =>
-        buildRemoteConnectMessage({
-          targetDir,
-          instanceName,
-          authToken,
-          publicUrl: effectivePublicUrl,
-          startStatus,
-          hasObsidianToken,
-        }),
-    },
-    deps,
+      hasObsidianToken,
+    }),
   )
+  finishWithAuthToken({ targetDir, startStatus, flags }, deps)
   return 0
 }
 
@@ -655,6 +635,10 @@ export const runInit = async (flags: InitFlags, deps: InitDeps): Promise<number>
   }
   if (flags.yes && flags.vaultPath === undefined) {
     prompts.error("--yes requires --vault-path.")
+    return 1
+  }
+  if (flags.show && !deps.outputIsTerminal) {
+    prompts.error(SHOW_NEEDS_TERMINAL)
     return 1
   }
 

@@ -61,11 +61,11 @@
 npx vault-cortex@latest init
 ```
 
-That's it — the CLI asks for your vault path, writes the config files and the MCP token (`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server, copies the token to your clipboard, and prints the connection details for your MCP client ([CLI reference →](./cli/)). To copy the token again later, run `npx vault-cortex@latest copy-auth-token`.
+That's it — the CLI asks for your vault path, writes the config files and the MCP token (`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server, copies the token to your clipboard, and prints the connection details for your MCP client ([CLI reference →](./cli/)). To copy the token again later, run `npx vault-cortex@latest get-auth-token`.
 
 <p align="center"><img src="./assets/demo-cli-init.gif" width="720" alt="npx vault-cortex@latest init — the interactive setup wizard picks a mode, finds your vault, offers the optional settings, generates the config, and starts the server"></p>
 
-**Set up with the CLI?** It manages the server from here on — `configure`, `upgrade`, `start`, `restart`, `logs`, `down`, `list`, `member`, `copy-auth-token` ([CLI reference →](./cli/)).
+**Set up with the CLI?** It manages the server from here on — `configure`, `upgrade`, `start`, `restart`, `logs`, `down`, `list`, `member`, `get-auth-token` ([CLI reference →](./cli/)).
 
 <details>
 <summary><strong>Manual setup</strong> (no Node.js needed)</summary>
@@ -125,7 +125,7 @@ npx vault-cortex@latest init --mode remote
 
 That's it — the CLI asks its questions and starts the server ([CLI reference →](./cli/)).
 
-**Set up with the CLI?** It manages the server from here on — `configure`, `upgrade`, `start`, `restart`, `logs`, `down`, `list`, `member`, `copy-auth-token` ([CLI reference →](./cli/)).
+**Set up with the CLI?** It manages the server from here on — `configure`, `upgrade`, `start`, `restart`, `logs`, `down`, `list`, `member`, `get-auth-token` ([CLI reference →](./cli/)).
 
 <details>
 <summary><strong>Manual setup</strong> (no Node.js needed)</summary>

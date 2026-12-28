@@ -2,7 +2,7 @@ import { createClipboard } from "./adapters/clipboard.js"
 import { createDockerRunner } from "./adapters/docker.js"
 import { createPrompts } from "./adapters/prompts.js"
 import { runConfigure } from "./commands/configure.js"
-import { runCopyAuthToken } from "./commands/copy-auth-token.js"
+import { runGetAuthToken } from "./commands/get-auth-token.js"
 import { runGetSyncToken } from "./commands/get-sync-token.js"
 import { runInit } from "./commands/init.js"
 import { runDown, runLogs, runRestart, runStart } from "./commands/lifecycle.js"
@@ -14,8 +14,8 @@ import { buildProgram } from "./program.js"
 export const run = async (version: string): Promise<void> => {
   const deps = { prompts: createPrompts(), docker: createDockerRunner(), fetchFn: fetch }
   const clipboard = createClipboard()
-  // init and member add print a new secret, and init and start change the
-  // user's clipboard, only when standard output is a terminal.
+  // Only at a terminal does a command print a secret, or change the clipboard
+  // without having been asked to.
   const outputIsTerminal = process.stdout.isTTY === true
   const program = buildProgram({
     version,
@@ -31,7 +31,7 @@ export const run = async (version: string): Promise<void> => {
     runMemberRemove: (name, flags) => runMemberRemove(name, flags, deps),
     runMemberList: (flags) => runMemberList(flags, deps),
     runGetSyncToken: (flags) => runGetSyncToken(flags, deps),
-    runCopyAuthToken: (flags) => runCopyAuthToken(flags, { ...deps, clipboard }),
+    runGetAuthToken: (flags) => runGetAuthToken(flags, { ...deps, clipboard, outputIsTerminal }),
   })
   await program.parseAsync()
 }

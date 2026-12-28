@@ -8,6 +8,7 @@ import { hostPort } from "../../adapters/host-port.js"
 import { runUpgrade } from "../upgrade.js"
 
 import {
+  authTokenTexts,
   cliContainer,
   createRecordingDocker,
   createRecordingDockerHolding,
@@ -462,8 +463,9 @@ describe("runUpgrade", () => {
     ])
     expect(scripted.logs).toEqual([
       "Starting container...",
-      `MCP address: http://localhost:8000/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env\nCopy it:     npx vault-cortex@latest copy-auth-token --dir '${targetDir}'`,
+      "MCP address: http://localhost:8000/mcp",
       "Your vault data, search index, and settings are preserved.",
+      authTokenTexts(targetDir).notCopied,
     ])
     expect(scripted.outros).toEqual(["Upgrade complete."])
   })

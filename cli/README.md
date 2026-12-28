@@ -38,7 +38,7 @@ manages the container so you don't have to.
 - [`logs`](#logs) — show the server's logs, live or after the fact
 - [`down`](#down) — stop and remove the container; your data stays
 - [`list`](#list) — show every install on this machine, with its folder
-- [`copy-auth-token`](#copy-auth-token) — put the token your apps ask for on
+- [`get-auth-token`](#get-auth-token) — put the token your apps ask for on
   your clipboard
 - [`get-sync-token`](#get-sync-token) — generate an Obsidian Sync auth token
   for remote setups
@@ -64,9 +64,9 @@ What it does:
 3. Generates a `.env` file with a securely generated `MCP_AUTH_TOKEN`
 4. Optionally starts the container and waits for the health check
 5. Prints your connection details — the MCP URL and how to connect your client
-6. Copies your auth token to the clipboard once the server is running. Where there
-   is no clipboard, such as over SSH, it shows the token instead, except with
-   `--yes`
+6. Copies your auth token to the clipboard once the server is running. Where it
+   copies nothing, such as over SSH, it says so and gives the command that gets
+   the token
 
 **Remote setups:** init offers to sign in to your Obsidian account and
 generate your [Obsidian Sync token](#get-sync-token) during the flow.
@@ -124,8 +124,9 @@ Flags:
 - `--port <port>` — host port for this install (default `8000`); a port
   another container already publishes is refused
 - `--yes` — non-interactive local setup with defaults; requires `--vault-path`,
-  and `--instance-name` when the name is already in use. It never shows the
-  auth token, which is `MCP_AUTH_TOKEN` in the folder's `.env`
+  and `--instance-name` when the name is already in use
+- `--show` — show the auth token in the terminal instead of copying it. Leave it
+  out when an AI agent runs the command, or the token ends up in your chat
 - `--no-clipboard` — leave your clipboard as it is. The token gives full access
   to the server, and a clipboard history or a clipboard shared between your
   devices can keep a copy of it
@@ -230,8 +231,10 @@ started. It's the same cycle as [`restart`](#restart) under the name you'd
 look for: the install's existing container is replaced, and Docker pulls the
 server image automatically on a first start.
 
-In a terminal, `start` also copies your auth token to the clipboard once the
-server is running. To leave your clipboard as it is, add `--no-clipboard`.
+The first `start` of an install also copies your auth token to the clipboard, so
+you can connect an app next. It copies nothing if you have added a
+[member](#member), if its output isn't a terminal, or with `--no-clipboard`.
+Every `start` says whether it copied the token.
 
 `start` stops with an error, and leaves a running server alone, when:
 
@@ -312,21 +315,21 @@ A `data only` row is a CLI or Compose install's data volumes left without a
 container. It can also be another app's volume with a matching name, so check
 it with `docker volume inspect` before you remove it.
 
-## copy-auth-token
+## get-auth-token
 
 Put the token your apps ask for (`MCP_AUTH_TOKEN`) on your clipboard, ready to
 paste on the consent page:
 
 ```bash
-npx vault-cortex@latest copy-auth-token
+npx vault-cortex@latest get-auth-token
 ```
 
-The command never shows the token, so an AI agent can run it for you without
+The command doesn't show the token, so an AI agent can run it for you without
 the token ending up in your chat.
 
-On a Linux desktop, it needs `xclip` or `xsel`, or on Wayland `wl-copy` (from
-the `wl-clipboard` package). Where it can't reach a clipboard, such as over SSH,
-it copies nothing and tells you where the token is.
+Where there is no clipboard, such as over SSH, add `--show` to see the token in
+your terminal instead. A Linux desktop has one when `xclip` or `xsel` is
+installed, or on Wayland `wl-copy` (from the `wl-clipboard` package).
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
