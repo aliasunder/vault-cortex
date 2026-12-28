@@ -285,9 +285,9 @@ page adds a content policy in its HTML:
 - **Content type and referrer** — every response carries
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`, and
   none carries `X-Powered-By`
-- **Caching and rewriting** — every answer from `/authorize`, `/token`, `/register`,
-  `/revoke`, the consent form's `/oauth/decide` and the sign-ins page, the
-  server's `/setup` page and every setup-mode response send
+- **Caching and rewriting** — every answer from `/authorize`, `/token`,
+  `/register`, `/revoke`, the consent form's `/oauth/decide` and the sign-ins
+  page, the server's `/setup` page and every setup-mode response send
   `Cache-Control: no-store, no-transform`, which asks caches not to keep these
   answers and proxies not to rewrite them
 

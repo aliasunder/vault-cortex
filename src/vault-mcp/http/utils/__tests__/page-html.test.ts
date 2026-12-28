@@ -100,7 +100,8 @@ describe("every page", () => {
   })
 
   it.each(EVERY_PAGE)("has no code in a tag's attributes: $label", ({ html }) => {
-    const htmlOutsideCode = html.replace(CODE_BLOCK_PATTERN, "")
+    // A line break in place of each block keeps the text around it apart.
+    const htmlOutsideCode = html.replace(CODE_BLOCK_PATTERN, "\n")
 
     expect(htmlOutsideCode.match(TAG_WITH_CODE_PATTERN)).toBeNull()
   })
