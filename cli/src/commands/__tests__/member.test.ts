@@ -312,13 +312,15 @@ const savedNotReady = (params: {
   fix: string
   /** The command that applies the change, such as "restart --dir '/srv/vc'", or none. */
   fixCommand?: string
+  clipboardFound?: boolean
 }): string => {
-  const { targetDir, reason, fix, fixCommand } = params
+  const { targetDir, reason, fix, fixCommand, clipboardFound = true } = params
   const fixLines = fixCommand ? `${fix}:\n  npx vault-cortex@latest ${fixCommand}` : `${fix}.`
-  return (
-    `alex is saved. Nothing copied: ${reason}.\n${fixLines}\nThen copy alex's secret:\n` +
-    `  npx vault-cortex@latest member get-secret 'alex' --dir '${targetDir}'`
-  )
+  const getSecretCommand = `npx vault-cortex@latest member get-secret 'alex' --dir '${targetDir}'`
+  const getSecretStep = clipboardFound
+    ? `Then copy alex's secret:\n  ${getSecretCommand}`
+    : `Then, to see alex's secret, run this in your own terminal:\n  ${getSecretCommand} --show`
+  return `alex is saved. Nothing copied: ${reason}.\n${fixLines}\n${getSecretStep}`
 }
 
 /** The outcome of a restart that failed, with what is known of the old server. */
@@ -335,21 +337,33 @@ const OLD_SERVER_RUNS = "the restart failed, so the server still runs without th
 
 /** What `member add` tells the owner to do with the entry on a Compose install. */
 const composeSteps = (params: {
+  shownName?: string
   /** The name as the command quotes it, or its placeholder. */
   nameArgument?: string
   targetDir: string
   /** Only the folder's Compose file said Compose, which adds the CLI's start. */
   onlyComposeFile?: boolean
+  clipboardFound?: boolean
 }): string => {
-  const { nameArgument = "'alex'", targetDir, onlyComposeFile = false } = params
+  const {
+    shownName = "alex",
+    nameArgument = "'alex'",
+    targetDir,
+    onlyComposeFile = false,
+    clipboardFound = true,
+  } = params
+  const getSecretCommand = `npx vault-cortex@latest member get-secret ${nameArgument} --dir '${targetDir}'`
+  const getSecretStep = clipboardFound
+    ? `Then copy ${shownName}'s secret:\n  ${getSecretCommand}`
+    : `Then, to see ${shownName}'s secret, run this in your own terminal:\n  ${getSecretCommand} --show`
   const cliStart = onlyComposeFile
     ? "\nIf you run this install with the CLI instead (its folder holds a Compose file), start it, then run this command again:\n" +
       `  npx vault-cortex@latest start --dir '${targetDir}'`
     : ""
   return (
-    "Add it to MEMBER_SECRETS in the .env your Compose project reads, after a comma if others are listed. Then, with the Compose files and options you started it with:\n" +
+    "Add it to MEMBER_SECRETS in the .env your Compose project reads, after a comma if others are listed. Then apply it, with the Compose files and options you started it with:\n" +
     "  docker compose up -d\n" +
-    `  npx vault-cortex@latest member get-secret ${nameArgument} --dir '${targetDir}'` +
+    getSecretStep +
     cliStart
   )
 }
@@ -502,6 +516,13 @@ describe("runMemberAdd on a running install", () => {
       outputIsTerminal: false,
       text: "Nothing copied: not a terminal. To copy alex's secret:",
       showFlag: "",
+    },
+    {
+      label: "with redirected output and no clipboard program, where a copy command would fail",
+      outputIsTerminal: false,
+      clipboard: noClipboard,
+      text: "Nothing copied: no clipboard here. To see alex's secret, run this in your own terminal:",
+      showFlag: " --show",
     },
     {
       label: "with --no-clipboard",
@@ -1017,6 +1038,22 @@ describe("member add on a server that isn't running, then start, then member get
 })
 
 describe("runMemberAdd on an install that does not run", () => {
+  it("names --show for the secret when no clipboard program is found, as over SSH", async () => {
+    const { docker } = createMemberDocker({ lookups: [exitedCli] })
+
+    const added = await runAdd({ docker, clipboard: noClipboard })
+
+    expect(added.scripted.logs).toEqual([
+      savedNotReady({
+        targetDir: added.targetDir,
+        reason: "the server isn't running",
+        fix: "Start it",
+        fixCommand: `start --dir '${added.targetDir}'`,
+        clipboardFound: false,
+      }),
+    ])
+  })
+
   it("writes the entry, leaves a stopped container and copies nothing", async () => {
     const { docker, calls } = createMemberDocker({ lookups: [exitedCli] })
 
@@ -1323,9 +1360,9 @@ describe("runMemberAdd on a Docker Compose install", () => {
   })
 
   it.each([
-    { label: "no clipboard program is found", clipboard: noClipboard },
-    { label: "the clipboard takes nothing", clipboard: failingClipboard },
-  ])("asks before it shows the entry when $label", async ({ clipboard }) => {
+    { label: "no clipboard program is found", clipboard: noClipboard, clipboardFound: false },
+    { label: "the clipboard takes nothing", clipboard: failingClipboard, clipboardFound: true },
+  ])("asks before it shows the entry when $label", async ({ clipboard, clipboardFound }) => {
     const { docker } = createMemberDocker({ lookups: [runningCompose()] })
 
     const accepted = await runAdd({ docker, clipboard, answers: [true] })
@@ -1339,6 +1376,9 @@ describe("runMemberAdd on a Docker Compose install", () => {
     expect(accepted.exitCode).toBe(0)
     expect(accepted.scripted.prints).toEqual([
       `Nothing copied. alex's entry:\n  alex:${NEW_SECRET}`,
+    ])
+    expect(accepted.scripted.logs).toEqual([
+      composeSteps({ targetDir: accepted.targetDir, clipboardFound }),
     ])
     expect(declined.scripted.confirmCalls).toEqual([question])
     expect(declined.exitCode).toBe(1)
@@ -1383,6 +1423,25 @@ describe("runMemberAdd on a Docker Compose install", () => {
     expect(added.scripted.asked).toEqual([])
     expect(added.scripted.errors).toEqual([
       `MEMBER_SECRETS entry 1 has a secret shorter than 32 characters. Fix it in ${added.targetDir}/.env.`,
+    ])
+  })
+
+  it("refuses an auth token too short for any member before it asks whether to show the entry", async () => {
+    const { docker } = createMemberDocker({ lookups: [runningCompose()] })
+
+    const added = await runAdd({
+      envContent: localEnv().replace(
+        `MCP_AUTH_TOKEN=${AUTH_TOKEN}`,
+        "MCP_AUTH_TOKEN=local-dev-token",
+      ),
+      docker,
+      clipboard: noClipboard,
+    })
+
+    expect(added.exitCode).toBe(1)
+    expect(added.scripted.asked).toEqual([])
+    expect(added.scripted.errors).toEqual([
+      `MEMBER_SECRETS needs an MCP_AUTH_TOKEN of at least 32 characters. Fix it in ${added.targetDir}/.env.`,
     ])
   })
 
@@ -1544,7 +1603,7 @@ describe("runMemberAdd on a Docker Compose install", () => {
     expect(added.envUnchanged).toBe(true)
     expect(added.copiedTexts).toEqual([`'Bo':${NEW_SECRET}`])
     expect(added.scripted.logs).toEqual([
-      composeSteps({ nameArgument: "<name>", targetDir: added.targetDir }),
+      composeSteps({ shownName: "'Bo'", nameArgument: "<name>", targetDir: added.targetDir }),
     ])
   })
 
@@ -1645,7 +1704,7 @@ describe("runMemberAdd on a Docker Compose install", () => {
     expect(added.exitCode).toBe(0)
     expect(added.copiedTexts).toEqual([`O'Brien:${NEW_SECRET}`])
     expect(added.scripted.logs).toEqual([
-      composeSteps({ nameArgument: "<name>", targetDir: added.targetDir }),
+      composeSteps({ shownName: "O'Brien", nameArgument: "<name>", targetDir: added.targetDir }),
     ])
   })
 
@@ -1663,6 +1722,22 @@ describe("runMemberAdd on a Docker Compose install", () => {
 })
 
 describe("runMemberAdd while Docker does not answer", () => {
+  it("names --show for the secret when no clipboard program is found, as over SSH", async () => {
+    const { docker } = createUnansweredDocker()
+
+    const added = await runAdd({ envContent: localEnv(), docker, clipboard: noClipboard })
+
+    expect(added.scripted.warnings).toEqual([
+      savedNotReady({
+        targetDir: added.targetDir,
+        reason: "Docker did not answer",
+        fix: "Once Docker answers, restart the server (upgrade one older than 1.5.0; with Docker Compose, docker compose up -d)",
+        fixCommand: `restart --dir '${added.targetDir}'`,
+        clipboardFound: false,
+      }),
+    ])
+  })
+
   it("saves the entry, copies nothing and says how to apply it, reading no container", async () => {
     const { docker, calls } = createUnansweredDocker()
 

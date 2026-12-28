@@ -837,9 +837,9 @@ export type AuthTokenHandOver = SecretCopyOutcome | "not-started" | "members-lis
 
 /**
  * What happened to the auth token, then the command for the user's next step.
- * init always prints it, and start, restart, upgrade and configure print it
- * once the server is up, so the user never has to guess what their clipboard
- * holds.
+ * init prints it unless --show prints the token itself, and start, restart,
+ * upgrade and configure print it once the server is up, so the user never has
+ * to guess what their clipboard holds.
  */
 export const describeAuthTokenHandOver = (params: {
   handOver: AuthTokenHandOver

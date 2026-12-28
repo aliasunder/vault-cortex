@@ -7,7 +7,6 @@ import { applyEnvValues } from "../rules/env-edits.js"
 import { detectMode, parseEnvValues } from "../rules/env-values.js"
 import {
   buildNoEnvFoundMessage,
-  COMPOSE_START_AGAIN,
   SHOW_NEEDS_TERMINAL,
   startServerLine,
   vaultCortexCommand,
@@ -31,7 +30,8 @@ const TOKEN_CAPTURE_FAILED = "Could not capture the Sync token."
 const describeStartWithToken = (targetDir: string): string => {
   if (!folderHoldsComposeFile(targetDir)) return startServerLine(targetDir)
   return (
-    `Start the server:\n  Compose install: ${COMPOSE_START_AGAIN}\n` +
+    "When .env has all its values, start the server:\n" +
+    "  Compose install: docker compose up -d, with your Compose files and options\n" +
     `  CLI install:     ${vaultCortexCommand("start", targetDir)}`
   )
 }

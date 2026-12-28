@@ -41,6 +41,20 @@ const memberSecretCommand = (params: {
 
 const memberSecretLabel = (shownName: string): string => `${shownName}'s secret`
 
+/** The last step where a member's secret doesn't work yet. Without a clipboard program the copy would fail, so the command shows it. */
+const describeGetSecretStep = (params: {
+  shownName: string
+  targetDir: string
+  clipboardFound: boolean
+}): string => {
+  const { shownName, targetDir, clipboardFound } = params
+  const secretLabel = memberSecretLabel(shownName)
+  const copyCommand = memberSecretCommand({ shownName, targetDir })
+
+  if (clipboardFound) return `Then copy ${secretLabel}:\n  ${copyCommand}`
+  return `Then, to see ${secretLabel}, run this in your own terminal:\n  ${copyCommand} --show`
+}
+
 /** The guides' Restart section, whose note says how a Compose install applies a changed .env. */
 const RESTART_SECTION = "#restart"
 
@@ -180,13 +194,14 @@ export const describeComposeEntrySteps = (params: {
   shownName: string
   evidence: ComposeEvidence
   targetDir: string
+  clipboardFound: boolean
 }): string => {
-  const { shownName, evidence, targetDir } = params
+  const { evidence, targetDir } = params
   return (
-    "Add it to MEMBER_SECRETS in the .env your Compose project reads, after a comma if others are listed. Then, " +
+    "Add it to MEMBER_SECRETS in the .env your Compose project reads, after a comma if others are listed. Then apply it, " +
     `${WITH_COMPOSE_OPTIONS}:\n` +
     "  docker compose up -d\n" +
-    `  ${memberSecretCommand({ shownName, targetDir })}` +
+    describeGetSecretStep(params) +
     describeCliStartBeforeMemberChange({ evidence, targetDir })
   )
 }
@@ -510,6 +525,7 @@ export const describeAdditionNotReady = (params: {
   shownName: string
   targetDir: string
   secretShown: boolean
+  clipboardFound: boolean
 }): string => {
   const { cause, shownName, targetDir, secretShown } = params
   const { reason, fix, fixCommand } = chooseNotReadyText(cause, targetDir)
@@ -520,7 +536,7 @@ export const describeAdditionNotReady = (params: {
   }
   return (
     `${shownName} is saved. Nothing copied: ${reason}.\n${fixLines}\n` +
-    `Then copy ${memberSecretLabel(shownName)}:\n  ${memberSecretCommand({ shownName, targetDir })}`
+    describeGetSecretStep(params)
   )
 }
 

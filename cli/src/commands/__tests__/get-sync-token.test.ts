@@ -275,8 +275,8 @@ describe("runGetSyncToken with --dir", () => {
     expect(exitCode).toBe(0)
     expect(scripted.logs).toEqual([
       `Sync token written to ${join(targetDir, ".env")}\n\n` +
-        "Start the server:\n" +
-        "  Compose install: docker compose up -d, with the Compose files and options you started it with\n" +
+        "When .env has all its values, start the server:\n" +
+        "  Compose install: docker compose up -d, with your Compose files and options\n" +
         `  CLI install:     npx vault-cortex@latest start --dir '${targetDir}'`,
     ])
   })

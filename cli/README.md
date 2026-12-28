@@ -248,7 +248,7 @@ server image automatically on a first start.
 The first `start` of an install also copies your auth token to the clipboard, so
 you can connect an app next. It copies nothing if you have added a
 [member](#member), if its output isn't a terminal, or with `--no-clipboard`.
-Every `start` says whether it copied the token.
+Each successful `start` says whether it copied the token.
 
 `start` stops with an error, and leaves a running server alone, when:
 

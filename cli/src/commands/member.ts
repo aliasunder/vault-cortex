@@ -274,11 +274,6 @@ const handOverComposeEntry = async (
     )
     return 1
   }
-  // Said before the question whether to show the entry, which it would make pointless.
-  if (currentRead.kind === "invalid") {
-    prompts.error(describeMemberSecretsFix({ problem: currentRead.message, targetDir }))
-    return 1
-  }
   if (listedNames.includes(memberName)) {
     prompts.error(
       describeComposeMemberAlreadyListed({
@@ -296,22 +291,30 @@ const handOverComposeEntry = async (
     prompts.error(describeComposeNeedsShow({ shownName: memberName, evidence, targetDir }))
     return 1
   }
-  const makeSecret = async (): Promise<string | undefined> => {
-    const addition = prepareAddition({ memberName, install }, prompts)
-    return addition && formatMemberSecrets([{ name: memberName, secret: addition.secret }])
-  }
+  // Made before the question whether to show the entry, which a refusal would make pointless.
+  const addition = prepareAddition({ memberName, install }, prompts)
+
+  if (!addition) return 1
+  const entry = formatMemberSecrets([{ name: memberName, secret: addition.secret }])
   const handedOver = await unsavedSecret.handOver(
     {
       secretLabel: describeEntryLabel(memberName),
       copyCommand: composeEntryCommand({ shownName: memberName, targetDir }),
       show,
-      makeSecret,
+      makeSecret: async () => entry,
     },
     deps,
   )
 
   if (!handedOver) return 1
-  prompts.log(describeComposeEntrySteps({ shownName: memberName, evidence, targetDir }))
+  prompts.log(
+    describeComposeEntrySteps({
+      shownName: memberName,
+      evidence,
+      targetDir,
+      clipboardFound: deps.clipboard.hasProgram(),
+    }),
+  )
   prompts.outro("Nothing saved.")
   return 0
 }
@@ -393,6 +396,7 @@ const finishAddition = (
     shownName: memberName,
     targetDir: install.targetDir,
     secretShown,
+    clipboardFound: deps.clipboard.hasProgram(),
   })
 
   if (succeeded) prompts.log(notReady)
@@ -436,6 +440,7 @@ const addMemberWithoutDocker = (
       shownName: memberName,
       targetDir: install.targetDir,
       secretShown: Boolean(flags.show),
+      clipboardFound: deps.clipboard.hasProgram(),
     }),
   )
 

@@ -27,7 +27,7 @@ const copyAtEnd = (
   const { clipboard, outputIsTerminal } = deps
 
   if (flags.clipboard === false) return chooseUncopiedOutcome(clipboard)
-  if (!outputIsTerminal) return "not-a-terminal"
+  if (!outputIsTerminal) return clipboard.hasProgram() ? "not-a-terminal" : "no-clipboard"
   return clipboard.write(secret) ? "copied" : "no-clipboard"
 }
 

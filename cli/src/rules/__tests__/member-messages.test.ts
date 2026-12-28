@@ -135,6 +135,7 @@ describe("describeAdditionNotReady", () => {
         shownName: "alex",
         targetDir: "/srv/vault-cortex",
         secretShown: false,
+        clipboardFound: true,
       }),
     ).toBe(
       `alex is saved. Nothing copied: ${status}.\n` +
