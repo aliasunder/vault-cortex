@@ -1,8 +1,8 @@
 /** Puts text on this computer's clipboard through the program its system has for that. */
 
 import { spawnSync } from "node:child_process"
-import { accessSync, constants } from "node:fs"
-import { delimiter, join, win32 } from "node:path"
+import { accessSync, constants, statSync } from "node:fs"
+import { delimiter, isAbsolute, join, win32 } from "node:path"
 
 export type Clipboard = {
   /**
@@ -21,10 +21,11 @@ type Environment = Readonly<Record<string, string | undefined>>
 /** Long enough for a slow X or Wayland display. Without a limit, a display that never answers would hang the command. */
 const PROGRAM_TIMEOUT_MS = 5000
 
-const isExecutable = (filePath: string): boolean => {
+const isExecutableFile = (filePath: string): boolean => {
   try {
     accessSync(filePath, constants.X_OK)
-    return true
+    // A folder passes the check above too.
+    return statSync(filePath).isFile()
   } catch {
     // Most folders on PATH don't hold the program, which is no error.
     return false
@@ -36,8 +37,10 @@ const isExecutable = (filePath: string): boolean => {
  * is there, but would change the clipboard.
  */
 const findOnPath = (programName: string, env: Environment): string | undefined => {
-  const pathFolders = (env.PATH ?? "").split(delimiter).filter(Boolean)
-  return pathFolders.map((folder) => join(folder, programName)).find(isExecutable)
+  // An empty or relative entry leads to the current folder, where a planted
+  // program could be.
+  const pathFolders = (env.PATH ?? "").split(delimiter).filter(isAbsolute)
+  return pathFolders.map((folder) => join(folder, programName)).find(isExecutableFile)
 }
 
 /**
@@ -69,9 +72,9 @@ const listLinuxPrograms = (env: Environment): ClipboardProgram[] => {
  * - Over SSH, pbcopy and clip.exe would write the clipboard of a computer the
  *   user isn't sitting at, so neither is tried.
  * - Every program gets its full path, because a bare name can be looked up in
- *   the current folder (always on Windows, with an empty PATH entry on Linux),
- *   and a planted program there would receive the text. Without SystemRoot,
- *   which clip.exe's path starts from, Windows gets no program.
+ *   the current folder, and a planted program there would receive the text.
+ *   Without SystemRoot, which clip.exe's path starts from, Windows gets no
+ *   program.
  */
 const listPrograms = (platform: NodeJS.Platform, env: Environment): ClipboardProgram[] => {
   if (platform === "linux") return listLinuxPrograms(env)

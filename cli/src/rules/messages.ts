@@ -791,8 +791,8 @@ export const describeAuthTokenCopied = (targetDir: string): string => {
 
 /**
  * The error of copy-auth-token when no clipboard took the token.
- * - The Linux advice names the programs adapters/clipboard.ts tries, so a
- *   change to that list changes this text too.
+ * - The Linux advice names the programs adapters/clipboard.ts tries that a user
+ *   can install, so a change to that list changes this text too.
  * - platform is a defaulted param so the Linux advice is testable.
  */
 export const describeAuthTokenNotCopied = (params: {

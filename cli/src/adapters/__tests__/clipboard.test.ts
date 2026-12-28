@@ -1,7 +1,7 @@
 import { spawnSync, type SpawnSyncReturns } from "node:child_process"
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { delimiter, join } from "node:path"
+import { delimiter, join, relative } from "node:path"
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { createClipboard } from "../clipboard.js"
@@ -176,6 +176,37 @@ describe("clipboard programs on a Linux PATH", () => {
     })
 
     expect(clipboard.hasProgram()).toBe(false)
+  })
+
+  it("runs no program from a PATH folder that depends on the current folder", () => {
+    const relativeFolder = relative(process.cwd(), makePathFolder(["xclip"]))
+    const clipboard = createClipboard({
+      platform: "linux",
+      env: { PATH: relativeFolder, DISPLAY: ":0" },
+    })
+
+    expect(clipboard.hasProgram()).toBe(false)
+    expect(clipboard.write("token-text")).toBe(false)
+    expect(spawnSync).not.toHaveBeenCalled()
+  })
+
+  it("passes over a folder that has a program's name", () => {
+    vi.mocked(spawnSync).mockReturnValue(programExit(0))
+    const folderWithXclipFolder = makePathFolder([])
+    mkdirSync(join(folderWithXclipFolder, "xclip"))
+    const xclipFolder = makePathFolder(["xclip"])
+    const clipboard = createClipboard({
+      platform: "linux",
+      env: { PATH: [folderWithXclipFolder, xclipFolder].join(delimiter), DISPLAY: ":0" },
+    })
+
+    expect(clipboard.write("token-text")).toBe(true)
+    expect(spawnSync).toHaveBeenCalledTimes(1)
+    expect(spawnSync).toHaveBeenCalledWith(
+      join(xclipFolder, "xclip"),
+      ["-selection", "clipboard"],
+      expectedOptions("token-text"),
+    )
   })
 })
 
