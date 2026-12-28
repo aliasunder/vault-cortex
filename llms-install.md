@@ -100,7 +100,7 @@ first.
      ask the user whose it is and which vault it serves:
      - **The user's own, for this vault:** use it. Follow
        [An install that is already here](#an-install-that-is-already-here) in place of
-       steps 2 to 6.
+       steps 2 to 6, then go on at step 7.
      - **Any other:** leave it as it is, and make a new install. In step 3, add
        `--instance-name <new name> --port <free port>` after `--dir "<install folder>"`.
 2. **Find the vault folder.** Ask the user for it, or offer to look for folders that
@@ -153,20 +153,26 @@ first.
    - Without a domain: [Tailscale Funnel](https://tailscale.com/kb/1223/funnel), which
      is free. The user installs Tailscale and signs in with a free account. Then they
      run these commands, with `sudo` in front on Linux, and in a terminal opened as
-     administrator on Windows:
+     administrator on Windows. If a Mac's terminal doesn't find `tailscale`, they write
+     `/Applications/Tailscale.app/Contents/MacOS/Tailscale` in its place:
      1. `tailscale funnel status`. If it lists an `https` address with no port number,
         and that address leads to something other than this server, stop. The next
         command would replace it or make it public. Tell the user what is listed, and
         let them choose:
         - Free the address: they stop sharing the other thing, or share it at another
-          port. Vault Cortex can't take the other port, because Claude can't connect to
-          an address with a port number.
+          port with [Tailscale Serve](https://tailscale.com/kb/1242/tailscale-serve).
+          Vault Cortex can't take the other port, because Claude can't connect to an
+          address with a port number.
         - Leave it as it is, and use a domain or section 4 for Vault Cortex.
      2. `tailscale funnel --bg 8000`, with the server's own port if it isn't 8000. The
-        command prints the address, which can take ten minutes to work. On a Mac,
-        Tailscale's pages disagree on which versions have Funnel. If the command is
-        refused there, see
-        [Tailscale's versions for the Mac](https://tailscale.com/kb/1065/macos-variants).
+        first time, it prints a link and waits. The user opens the link and approves,
+        which turns Funnel on for their whole Tailscale account. Then the command prints
+        the address, which can take ten minutes to work.
+
+     If one of these commands fails, offer to
+     [update Tailscale](https://tailscale.com/kb/1067/update), because an old version
+     may not have Funnel. If it still fails on a Mac, see
+     [Tailscale's versions for the Mac](https://tailscale.com/kb/1065/macos-variants).
 
    - With a domain: a Cloudflare Tunnel or a reverse proxy, as
      [HTTPS access](./deploy/remote/README.md#https-access) shows.
