@@ -641,7 +641,8 @@ For each install:
     [Direct access](#direct-access-testing-only) describes.
 - **Connect it as its own server** in your MCP client, under its own name.
   For Claude Code:
-  `claude mcp add --scope user --transport http work <PUBLIC_URL>/mcp`.
+  `claude mcp add --scope user --transport http work <PUBLIC_URL>/mcp`, then
+  `claude mcp login work`.
 - **Update and restart it on its own:**
   - With the CLI: `npx vault-cortex@latest upgrade --dir ./vault-cortex-work`
     to update, or `npx vault-cortex@latest restart --dir ./vault-cortex-work`
@@ -1266,9 +1267,8 @@ sign-in was started more than an hour ago and never approved. That page lists
 these steps too. Clear the client's stored authorization for this server and
 reconnect so it registers fresh:
 
-- **Claude Code:** `claude mcp remove vault-cortex`, then run the
-  `claude mcp add` command under
-  [Connect your MCP client](#connect-your-mcp-client) again.
+- **Claude Code:** `claude mcp remove vault-cortex`, then run both Claude Code
+  commands under [Connect your MCP client](#connect-your-mcp-client) again.
 - **Claude Desktop, Claude Mobile and claude.ai:** remove the connector under
   Settings → Connectors, then add it again.
 - **mcp-remote without a `--header`:** delete the `.mcp-auth` folder in your

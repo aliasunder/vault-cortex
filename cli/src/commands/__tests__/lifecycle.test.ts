@@ -515,10 +515,12 @@ const tokenCopiedNotice = (targetDir: string): string => {
 }
 
 describe("the copy of the auth token when start has the server up", () => {
-  it("copies the token and says so without showing it", async () => {
+  it("copies the token and says so above the outro, without showing it", async () => {
     const targetDir = makeTempTargetDir("vault-cli-start-")
     writeLocalEnv(targetDir)
     const scripted = createScriptedPrompts()
+    const successSpy = vi.spyOn(scripted.prompts, "success")
+    const outroSpy = vi.spyOn(scripted.prompts, "outro")
     const { clipboard, copiedTexts } = createRecordingClipboard()
 
     const exitCode = await runStart(
@@ -540,6 +542,7 @@ describe("the copy of the auth token when start has the server up", () => {
       "Started with the settings from .env.",
     ])
     expect(scripted.successes).toEqual([tokenCopiedNotice(targetDir)])
+    expect(successSpy).toHaveBeenCalledBefore(outroSpy)
     expect(scripted.outros).toEqual(["Start complete."])
   })
 
@@ -549,20 +552,24 @@ describe("the copy of the auth token when start has the server up", () => {
       run: runStart,
       flags: { clipboard: false },
       outputIsTerminal: true,
+      successLog: "Started with the settings from .env.",
     },
     {
       label: "when its output is not a terminal, where nobody would see the notice",
       run: runStart,
       flags: { clipboard: true },
       outputIsTerminal: false,
+      successLog: "Started with the settings from .env.",
     },
     {
       label: "on restart, whose apps are signed in already",
       run: runRestart,
       flags: { clipboard: true },
       outputIsTerminal: true,
+      successLog: "Applied the current .env settings.",
     },
-  ])("leaves the clipboard alone $label", async ({ run, flags, outputIsTerminal }) => {
+  ])("leaves the clipboard alone $label", async (startCase) => {
+    const { run, flags, outputIsTerminal, successLog } = startCase
     const targetDir = makeTempTargetDir("vault-cli-start-")
     writeLocalEnv(targetDir)
     const scripted = createScriptedPrompts()
@@ -582,9 +589,11 @@ describe("the copy of the auth token when start has the server up", () => {
     expect(exitCode).toBe(0)
     expect(copiedTexts).toEqual([])
     expect(scripted.successes).toEqual([])
-    expect(scripted.logs).toContain(
+    expect(scripted.logs).toEqual([
+      "Starting container...",
       `MCP address: http://localhost:8000/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env\nCopy it:     npx vault-cortex@latest copy-auth-token --dir '${targetDir}'`,
-    )
+      successLog,
+    ])
   })
 
   it("says where the token is, not that it was copied, when the clipboard takes nothing", async () => {
@@ -605,9 +614,11 @@ describe("the copy of the auth token when start has the server up", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.successes).toEqual([])
-    expect(scripted.logs).toContain(
+    expect(scripted.logs).toEqual([
+      "Starting container...",
       `MCP address: http://localhost:8000/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env\nCopy it:     npx vault-cortex@latest copy-auth-token --dir '${targetDir}'`,
-    )
+      "Started with the settings from .env.",
+    ])
   })
 
   it("copies nothing from a .env without a token", async () => {

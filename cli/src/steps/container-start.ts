@@ -29,7 +29,7 @@ import {
   buildPortTakenMessage,
   buildServerAddressMessage,
   buildSetupModeMessage,
-  describeAuthTokenCopiedForServer,
+  describeAuthTokenCopiedAfterStart,
   describeComposeFileStart,
   describeComposeInstallRefusal,
   describeOtherStorageRefusal,
@@ -509,7 +509,7 @@ const recreate = async (
     deployment: Deployment
     completionWhenRunning: { log: string; outro: string }
     /** Runs once the server is up, and returns whether the clipboard took the token. */
-    copyAuthToken?: () => boolean
+    copyAuthToken?: (targetDir: string) => boolean
   },
   deps: ContainerStartDeps,
 ): Promise<number> => {
@@ -524,11 +524,11 @@ const recreate = async (
 
   switch (startStatus) {
     case "running": {
-      const tokenCopied = Boolean(copyAuthToken?.())
+      const tokenCopied = Boolean(copyAuthToken?.(targetDir))
       prompts.log(buildServerAddressMessage({ mode, publicUrl, targetDir, tokenCopied }))
       prompts.log(completionWhenRunning.log)
 
-      if (tokenCopied) prompts.success(describeAuthTokenCopiedForServer(targetDir))
+      if (tokenCopied) prompts.success(describeAuthTokenCopiedAfterStart(targetDir))
       prompts.outro(completionWhenRunning.outro)
       return 0
     }

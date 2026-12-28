@@ -219,11 +219,12 @@ export const quoteForShell = (params: {
  * What npx runs for a printed command, pinned to the latest release. These
  * lines are meant to be copy-pasted into a shell, so targetDir is quoted for it.
  */
-const latestCliCall = (
-  command: CliCommand,
-  targetDir: string | undefined,
-  platform: NodeJS.Platform,
-): string => {
+const latestCliCall = (params: {
+  command: CliCommand
+  targetDir: string | undefined
+  platform: NodeJS.Platform
+}): string => {
+  const { command, targetDir, platform } = params
   const dirOption = targetDir
     ? ` --dir ${quoteForShell({ text: targetDir, placeholder: INSTALL_FOLDER_PLACEHOLDER, platform })}`
     : ""
@@ -236,7 +237,7 @@ export const vaultCortexCommand = (
   targetDir?: string,
   platform: NodeJS.Platform = process.platform,
 ): string => {
-  return `npx ${latestCliCall(command, targetDir, platform)}`
+  return `npx ${latestCliCall({ command, targetDir, platform })}`
 }
 
 /**
@@ -244,7 +245,7 @@ export const vaultCortexCommand = (
  * npx can ask whether to install the package and take that line as the answer.
  */
 const vaultCortexCommandInBlock = (command: CliCommand, targetDir: string): string => {
-  return `npx -y ${latestCliCall(command, targetDir, process.platform)}`
+  return `npx -y ${latestCliCall({ command, targetDir, platform: process.platform })}`
 }
 
 /** Each mode's setup guide, which covers both CLI and Compose installs. */
@@ -783,7 +784,7 @@ export const mcpUrlFor = (params: { mode: Mode; publicUrl: string }): string => 
  * - It does not depend on a clipboard program being found, because
  *   copy-auth-token says where the token is when it can't copy.
  * - After a copy only the address is left, because
- *   describeAuthTokenCopiedForServer says the rest.
+ *   describeAuthTokenCopiedAfterStart gives the copy command.
  */
 export const buildServerAddressMessage = (params: {
   mode: Mode
@@ -801,18 +802,21 @@ export const buildServerAddressMessage = (params: {
 }
 
 /** Said by copy-auth-token when the clipboard took the token. */
-export const AUTH_TOKEN_COPIED =
-  "Auth token copied to your clipboard.\n" +
-  "Paste it on the consent page that opens when you connect an app."
+export const describeAuthTokenCopied = (): string => {
+  return (
+    `${paint("green", "Auth token copied to your clipboard.")}\n` +
+    "Paste it on the consent page that opens when you connect an app."
+  )
+}
 
 /**
  * Said by init and start when they copied the token of the server they
  * started. The user often copies the server's address or a command next,
  * which replaces the token.
  */
-export const describeAuthTokenCopiedForServer = (targetDir: string): string => {
+export const describeAuthTokenCopiedAfterStart = (targetDir: string): string => {
   return (
-    `${AUTH_TOKEN_COPIED}\n` +
+    `${describeAuthTokenCopied()}\n` +
     "If you copy something else first, copy it again with:\n" +
     `  ${vaultCortexCommand("copy-auth-token", targetDir)}`
   )
@@ -861,7 +865,7 @@ const canCopyAuthToken = (authToken: AuthTokenDisplay): boolean => {
  * Auth-token block shared by both modes. A shown token goes alone on its own
  * line so selecting that line copies just the token — no "Auth token: " prefix
  * to trim. After a copy the block leaves the copy command out, because
- * describeAuthTokenCopiedForServer gives it below the message.
+ * describeAuthTokenCopiedAfterStart gives it below the message.
  */
 const tokenBlock = (params: { targetDir: string; authToken: AuthTokenDisplay }): string => {
   const { targetDir, authToken } = params

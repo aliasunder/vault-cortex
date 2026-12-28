@@ -175,8 +175,8 @@ export const runLogs = async (flags: LogsFlags, deps: LogsDeps): Promise<number>
 /**
  * Shared start/restart cycle: re-create the container from the .env on disk
  * and verify health. One implementation, two command names: they differ in
- * their labels, phrased for the intent each name serves, and in that only
- * start copies the auth token.
+ * their labels, phrased for the intent each name serves, and only start copies
+ * the auth token.
  */
 const runRecreateFromEnv = async (
   flags: RecreateFlags,
@@ -201,7 +201,7 @@ const runRecreateFromEnv = async (
     {
       deployment,
       completionWhenRunning: { log: successLog, outro: outroMessage },
-      copyAuthToken: copyAuthToken && (() => copyAuthToken(deployment.targetDir)),
+      copyAuthToken,
     },
     deps,
   )
@@ -219,7 +219,7 @@ export const runStart = async (flags: StartFlags, deps: StartDeps): Promise<numb
     command: "start",
     successLog: "Started with the settings from .env.",
     outroMessage: "Start complete.",
-    copyAuthToken: (targetDir) => authTokenCopy.copyForNewServer({ targetDir, flags }, deps),
+    copyAuthToken: (targetDir) => authTokenCopy.copyAfterStart({ targetDir, flags }, deps),
   })
 }
 

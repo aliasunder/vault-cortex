@@ -692,7 +692,7 @@ ${expectedBottomRule()}`)
     const message = buildLocalConnectMessage(localDefaults)
 
     expect(message).toContain("claude mcp add")
-    expect(message).toContain("approve the consent page")
+    expect(message).toContain("  3. paste the auth token on the page and approve")
   })
 
   it("includes the curl guidance for non-OAuth clients", () => {
@@ -754,7 +754,8 @@ ${expectedBottomRule()}`)
 
     expect(message).toContain("check progress:\n  docker logs work\n")
     expect(message).toContain(
-      "claude mcp add --scope user --transport http work http://localhost:8001/mcp\n",
+      "  1. claude mcp add --scope user --transport http work http://localhost:8001/mcp\n" +
+        "  2. claude mcp login work\n",
     )
     expect(message).toContain('  "work": {\n')
     expect(message).not.toContain("docker logs vault-cortex")
@@ -891,7 +892,8 @@ ${expectedBottomRule()}`)
 
     expect(message).toContain("check progress:\n  docker logs work\n")
     expect(message).toContain(
-      "claude mcp add --scope user --transport http work https://vault.example.com/mcp\n",
+      "  1. claude mcp add --scope user --transport http work https://vault.example.com/mcp\n" +
+        "  2. claude mcp login work\n",
     )
     expect(message).not.toContain("docker logs vault-cortex")
     expect(message).not.toContain("transport http vault-cortex")
@@ -1095,7 +1097,7 @@ ${expectedBottomRule()}`)
     const message = buildRemoteConnectMessage(remoteDefaults)
 
     expect(message).toContain("claude mcp add")
-    expect(message).toContain("approve the consent page")
+    expect(message).toContain("  3. paste the auth token on the page and approve")
   })
 
   it("includes the curl guidance for non-OAuth clients", () => {

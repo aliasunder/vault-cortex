@@ -744,6 +744,8 @@ describe("the copy of the auth token when init has started the server", () => {
     const { startNow, flags = {}, outputIsTerminal = true, fetchFn = fetchOk } = params
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts(startOfferAnswers(startNow))
+    const printSpy = vi.spyOn(scripted.prompts, "print")
+    const successSpy = vi.spyOn(scripted.prompts, "success")
     const { clipboard, copiedTexts } = createRecordingClipboard()
     const exitCode = await runInit(
       { mode: "local", vaultPath: makeVault(), dir: targetDir, ...flags },
@@ -755,11 +757,22 @@ describe("the copy of the auth token when init has started the server", () => {
         fetchFn,
       },
     )
-    return { exitCode, targetDir, copiedTexts, scripted }
+    return { exitCode, targetDir, copiedTexts, scripted, printSpy, successSpy }
   }
 
+  /** Answers remote init's questions with no Sync token, then starts the server. */
+  const remoteStartAnswers: ScriptedAnswer[] = [
+    "https://vault.example.com", // public URL
+    false, // don't generate the token now
+    "MyVault", // vault name
+    false, // no end-to-end encryption
+    [], // no optional settings
+    true, // start the server now
+  ]
+
   it("copies the saved token and says so below the connect message", async () => {
-    const { exitCode, targetDir, copiedTexts, scripted } = await initWithDocker({ startNow: true })
+    const { exitCode, targetDir, copiedTexts, scripted, printSpy, successSpy } =
+      await initWithDocker({ startNow: true })
 
     expect(exitCode).toBe(0)
     const savedToken = readActiveLines(targetDir, "MCP_AUTH_TOKEN")[0]?.split("=")[1]
@@ -777,6 +790,35 @@ describe("the copy of the auth token when init has started the server", () => {
       ),
     ])
     expect(scripted.prints[0]).not.toContain(savedToken)
+    expect(successSpy).toHaveBeenCalledAfter(printSpy)
+  })
+
+  it("copies a remote install's saved token once its server answers", async () => {
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts(remoteStartAnswers)
+    const { clipboard, copiedTexts } = createRecordingClipboard()
+
+    const exitCode = await runInit(
+      { mode: "remote", dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        clipboard,
+        outputIsTerminal: true,
+        docker: dockerReadyEmptyHost,
+        fetchFn: fetchOk,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    const savedToken = readActiveLines(targetDir, "MCP_AUTH_TOKEN")[0]?.split("=")[1]
+    expect(savedToken).toMatch(/^[0-9a-f]{64}$/)
+    expect(copiedTexts).toEqual([savedToken])
+    expect(scripted.successes).toEqual([
+      "Auth token copied to your clipboard.\n" +
+        "Paste it on the consent page that opens when you connect an app.\n" +
+        "If you copy something else first, copy it again with:\n" +
+        `  npx vault-cortex@latest copy-auth-token --dir '${targetDir}'`,
+    ])
   })
 
   it("copies the token of a kept .env, not the one this run generated", async () => {
@@ -808,6 +850,11 @@ describe("the copy of the auth token when init has started the server", () => {
 
     expect(exitCode).toBe(0)
     expect(copiedTexts).toEqual(["existing"])
+    expect(scripted.prints).toEqual([
+      expect.stringContaining(
+        `  Auth token: use the existing MCP_AUTH_TOKEN in ${targetDir}/.env\n\nAdd the URL above`,
+      ),
+    ])
   })
 
   it.each([
@@ -847,21 +894,36 @@ describe("the copy of the auth token when init has started the server", () => {
     expect(exitCode).toBe(0)
     expect(scripted.successes).toEqual([])
     expect(scripted.prints).toEqual([
-      expect.stringContaining("  To copy it when an app asks for it, run:\n"),
+      expect.stringContaining(
+        `  Auth token: MCP_AUTH_TOKEN in ${targetDir}/.env\n` +
+          "  To copy it when an app asks for it, run:\n" +
+          `    npx vault-cortex@latest copy-auth-token --dir '${targetDir}'\n\nAdd the URL above`,
+      ),
     ])
     expect(scripted.prints[0]).not.toMatch(/[0-9a-f]{64}/)
   })
 
+  it("copies nothing when the server does not answer", async () => {
+    const { exitCode, copiedTexts, scripted } = await runOnFakeTimers(() => {
+      return initWithDocker({
+        startNow: true,
+        fetchFn: async () => {
+          throw new Error("connection refused")
+        },
+      })
+    })
+
+    expect(exitCode).toBe(0)
+    expect(scripted.spinnerMessages).toContain(
+      "stop: Server did not respond within 2 minutes — check: docker logs vault-cortex",
+    )
+    expect(copiedTexts).toEqual([])
+    expect(scripted.successes).toEqual([])
+  })
+
   it("copies nothing while a remote server waits at its Obsidian Sync sign-in page", async () => {
     const targetDir = makeTargetDir()
-    const scripted = createScriptedPrompts([
-      "https://vault.example.com", // public URL
-      false, // don't generate the token now
-      "MyVault", // vault name
-      false, // no end-to-end encryption
-      [], // no optional settings
-      true, // start the server now
-    ])
+    const scripted = createScriptedPrompts(remoteStartAnswers)
     const { clipboard, copiedTexts } = createRecordingClipboard()
 
     const exitCode = await runInit(

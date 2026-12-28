@@ -17,11 +17,11 @@ export type AutoCopyDeps = {
 }
 
 /**
- * Copies the auth token of a server that just came up, and returns whether
+ * Copies the auth token once init or start has the server up, and returns whether
  * the clipboard took it. It reads the token from the .env on disk, because a
  * .env that init kept holds another token than the one init generated.
  */
-const copyForNewServer = (
+const copyAfterStart = (
   params: { targetDir: string; flags: AutoCopyFlags },
   deps: AutoCopyDeps,
 ): boolean => {
@@ -36,4 +36,4 @@ const copyForNewServer = (
   return clipboard.write(authToken)
 }
 
-export const authTokenCopy = { copyForNewServer }
+export const authTokenCopy = { copyAfterStart }

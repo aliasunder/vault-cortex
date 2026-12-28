@@ -14,8 +14,8 @@ import { buildProgram } from "./program.js"
 export const run = async (version: string): Promise<void> => {
   const deps = { prompts: createPrompts(), docker: createDockerRunner(), fetchFn: fetch }
   const clipboard = createClipboard()
-  // Only at a terminal do init and member add print a new secret, and init and
-  // start change the user's clipboard.
+  // init and member add print a new secret, and init and start change the
+  // user's clipboard, only when standard output is a terminal.
   const outputIsTerminal = process.stdout.isTTY === true
   const program = buildProgram({
     version,

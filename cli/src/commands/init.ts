@@ -18,7 +18,7 @@ import {
   buildDaemonUnavailableMessage,
   buildLocalConnectMessage,
   buildRemoteConnectMessage,
-  describeAuthTokenCopiedForServer,
+  describeAuthTokenCopiedAfterStart,
   describeComposeFileStart,
   describeUncheckedNameStart,
   vaultCortexCommand,
@@ -404,7 +404,7 @@ const chooseAuthTokenDisplay = (
  * the connect message, and says last that the token was copied, so the user
  * sees it below the long message.
  */
-const finishWithConnectMessage = (
+const copyTokenAndPrintConnectMessage = (
   params: {
     targetDir: string
     startStatus: StartOfferStatus
@@ -418,12 +418,12 @@ const finishWithConnectMessage = (
   const { targetDir, startStatus, token, envWritten, flags, buildMessage } = params
   const { prompts } = deps
   const tokenCopied =
-    startStatus === "running" && authTokenCopy.copyForNewServer({ targetDir, flags }, deps)
+    startStatus === "running" && authTokenCopy.copyAfterStart({ targetDir, flags }, deps)
   prompts.print(
     buildMessage(chooseAuthTokenDisplay({ token, envWritten, tokenCopied, flags }, deps)),
   )
 
-  if (tokenCopied) prompts.success(describeAuthTokenCopiedForServer(targetDir))
+  if (tokenCopied) prompts.success(describeAuthTokenCopiedAfterStart(targetDir))
 }
 
 // Local flow: resolve vault path → resolve target dir → generate token →
@@ -511,7 +511,7 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
   const startStatus: StartOfferStatus = flags.yes
     ? "not-started"
     : await offerDockerRun({ deployment, nameChecked: identityResult.nameChecked }, deps)
-  finishWithConnectMessage(
+  copyTokenAndPrintConnectMessage(
     {
       targetDir,
       startStatus,
@@ -620,7 +620,7 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
   )
   // From the file, like PUBLIC_URL: a token captured this run is not in a kept .env.
   const hasObsidianToken = Boolean(readTargetObsidianToken(targetDir))
-  finishWithConnectMessage(
+  copyTokenAndPrintConnectMessage(
     {
       targetDir,
       startStatus,

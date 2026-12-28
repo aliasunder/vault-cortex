@@ -430,7 +430,8 @@ For each install:
 
 - **Connect it as its own server** in your MCP client, under its own name and
   port. For Claude Code:
-  `claude mcp add --scope user --transport http work http://localhost:8001/mcp`.
+  `claude mcp add --scope user --transport http work http://localhost:8001/mcp`,
+  then `claude mcp login work`.
 - **Update and restart it on its own:**
   - With the CLI: `npx vault-cortex@latest upgrade --dir ./vault-cortex-work`
     to update, or `npx vault-cortex@latest restart --dir ./vault-cortex-work`

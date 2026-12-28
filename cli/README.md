@@ -229,9 +229,10 @@ This is the command the CLI's own guidance points to whenever the server
 isn't running — after [`down`](#down), or an `init` where the server wasn't
 started. It's the same cycle as [`restart`](#restart) under the name you'd
 look for: the install's existing container is replaced, and Docker pulls the
-server image automatically on a first start. In a terminal, `start` also copies
-your auth token to the clipboard once the server is running. To leave your
-clipboard as it is, add `--no-clipboard`.
+server image automatically on a first start.
+
+In a terminal, `start` also copies your auth token to the clipboard once the
+server is running. To leave your clipboard as it is, add `--no-clipboard`.
 
 `start` stops with an error, and leaves a running server alone, when:
 
