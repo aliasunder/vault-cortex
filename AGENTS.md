@@ -1543,7 +1543,7 @@ Common changes:
 
 By file:
 
-- `README.md`: New deployment mode, new feature worth mentioning in the value prop, new required setting or a switch most installs change (its Configuration table). Add to the opening paragraph or the "What you get" list only what changes a reader's decision to try the server, because a wall of text there turns readers away, and work it into the item it belongs to before adding a new one; anything else goes in the feature's section
+- `README.md`: New deployment mode, new feature worth mentioning in the value prop, new required setting or a switch most installs change (its Configuration table). The opening and the "What you get" list take only what would change a reader's decision, worked into an existing item
 - `ARCHITECTURE.md`: New component, requirement, or design decision; component diagram changes. Write for scannability: bullet lists and numbered pipelines over dense prose.
 - `ROADMAP.md`: Direction genuinely changes — a priority shifts between Planned and Exploring, or a non-goal is decided. Refreshed in periodic passes that remove completed Planned entries; not updated per feature PR, and shipped items are never promoted into Delivered, a static foundations sketch
 - `server.json`: Description changes, and a new setting or changed default the `:latest` image reads (`templates.test.ts` compares only the names, with `deploy/local/.env.example`). `description` allows 100 code points, so em dashes are safe (CI guards it).
