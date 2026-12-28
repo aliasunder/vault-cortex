@@ -143,17 +143,18 @@ describe("formatObsidianDate", () => {
     })
     // New York reads 1:30 AM twice that night, first at -04:00, then at -05:00
     const secondHalfPastOne = DateTime.fromISO("2026-11-01T01:30:00-05:00")
-    expect(
-      formatObsidianDate({ dateTime: secondHalfPastOne, momentFormat: "YYYY-MM-DDTHH:mmZ" }),
-    ).toBe("2026-11-01T01:30-05:00")
+    const written = formatObsidianDate({
+      dateTime: secondHalfPastOne,
+      momentFormat: "YYYY-MM-DDTHH:mmZ",
+    })
+    expect(written).toBe("2026-11-01T01:30-05:00")
   })
 })
 
 describe("formatObsidianDate with an empty format", () => {
   it("writes no text", () => {
-    expect(
-      formatObsidianDate({ dateTime: DateTime.fromISO("2026-12-26T15:04:05"), momentFormat: "" }),
-    ).toBe("")
+    const dateTime = DateTime.fromISO("2026-12-26T15:04:05")
+    expect(formatObsidianDate({ dateTime, momentFormat: "" })).toBe("")
   })
 })
 
@@ -170,7 +171,7 @@ describe("formatObsidianDate on random formats", () => {
       ),
       { minLength: 1, maxLength: 20 },
     )
-    .map((pieces) => pieces.join(""))
+    .map((formatParts) => formatParts.join(""))
 
   it("writes the text Moment writes for the whole format", async () => {
     const dates = [
@@ -179,10 +180,9 @@ describe("formatObsidianDate on random formats", () => {
     ]
 
     await fc.assert(
-      fc.property(fc.constantFrom(...dates), randomFormat, (date, format) => {
-        expect(formatObsidianDate({ dateTime: date, momentFormat: format })).toBe(
-          moment(date.toMillis()).format(format),
-        )
+      fc.property(fc.constantFrom(...dates), randomFormat, (dateTime, momentFormat) => {
+        const momentText = moment(dateTime.toMillis()).format(momentFormat)
+        expect(formatObsidianDate({ dateTime, momentFormat })).toBe(momentText)
       }),
       fixedRuns(5_000),
     )
@@ -196,8 +196,8 @@ describe("formatObsidianDate on random formats", () => {
     const now = DateTime.fromISO("2026-12-26T15:04:05")
 
     await fc.assert(
-      fc.property(randomFormat, (format) => {
-        formatObsidianDate({ dateTime: now, momentFormat: format })
+      fc.property(randomFormat, (momentFormat) => {
+        formatObsidianDate({ dateTime: now, momentFormat })
       }),
       fixedRuns(5_000),
     )
@@ -314,7 +314,9 @@ describe("parseFormatSetting", () => {
     { label: "a missing one", setting: undefined, expected: "YYYY-MM-DD" },
     { label: "one that is not text", setting: 5, expected: "YYYY-MM-DD" },
   ])("reads $label", ({ setting, expected }) => {
-    expect(parseFormatSetting(setting, "YYYY-MM-DD")).toBe(expected)
+    expect(parseFormatSetting({ formatSetting: setting, defaultFormat: "YYYY-MM-DD" })).toBe(
+      expected,
+    )
   })
 })
 
@@ -370,14 +372,6 @@ describe("dailyNoteFormatToNameFormat", () => {
     expect(dailyNoteFormatToNameFormat("[Journal/]YYYY-MM-DD")).toEqual({
       momentFormat: "YYYY-MM-DD",
     })
-  })
-
-  it("trims a space at the end of the format, as Obsidian trims the file name", () => {
-    expect(dailyNoteFormatToNameFormat("YYYY-MM-DD ")).toEqual({ momentFormat: "YYYY-MM-DD" })
-  })
-
-  it("trims a space at the start of the format, as Obsidian trims the file name", () => {
-    expect(dailyNoteFormatToNameFormat(" YYYY-MM-DD")).toEqual({ momentFormat: "YYYY-MM-DD" })
   })
 
   it("accepts a year with a day of the year", () => {
@@ -469,6 +463,17 @@ describe("matchesDailyNoteName", () => {
       momentFormat: "YYYY-MM-DD dddd",
     },
     { label: "a format with a trailing space", name: "2026-10-07", momentFormat: "YYYY-MM-DD " },
+    { label: "a format with a leading space", name: "2026-10-07", momentFormat: " YYYY-MM-DD" },
+    {
+      label: "a format with a space inside brackets at its start",
+      name: "2026-10-07",
+      momentFormat: "[ ]YYYY-MM-DD",
+    },
+    {
+      label: "a format with a space inside brackets at its end",
+      name: "2026-10-07",
+      momentFormat: "YYYY-MM-DD[ ]",
+    },
     { label: "unpadded numbers under unpadded tokens", name: "2026-1-7", momentFormat: "YYYY-M-D" },
     { label: "a year in lowercase tokens", name: "2026-10-07", momentFormat: "yyyy-MM-DD" },
     { label: "a day of the year", name: "2026-280", momentFormat: "YYYY-DDDD" },

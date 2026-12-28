@@ -16,7 +16,14 @@ Docker. A hosting platform that allows only one volume runs the same image with
 everything on that volume, as **Single persistent volume** under
 [Setup](#setup) describes.
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Weekly Notes](#weekly-monthly-quarterly-and-yearly-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+Want an AI agent to lead you through this? Paste this into an agent that can run
+commands on your computer:
+
+```text
+Install Vault Cortex for me on my own server. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
+```
+
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Keep folders off](#keep-folders-off-the-server) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Weekly Notes](#weekly-monthly-quarterly-and-yearly-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -388,12 +395,16 @@ your password would cross the network unencrypted. Get a token as step 3 of
 
 4. **Wait for "Your vault is ready."** The server signs in, validates your
    vault settings, writes the token, and restarts to download your vault
-   and build the search index. The page follows the progress automatically.
-   A vault of a few thousand notes takes two to three minutes; a large
-   vault can take longer.
+   and build the search index. A vault of a few thousand notes takes two to
+   three minutes; a large vault can take longer.
 
-If the page shows an error instead, see **The `/setup` page shows an error**
-under [Troubleshooting](#troubleshooting).
+   Keep the page open. It updates by itself when the server is ready. Until
+   then, a reload shows an error, but the setup goes on. If you close the
+   page, open `<PUBLIC_URL>/setup` later: it says "Already set up" once the
+   server is ready.
+
+If the sign-in fails, see **The `/setup` page shows an error after signing
+in** under [Troubleshooting](#troubleshooting).
 
 Once the page shows your MCP URL, the server is live and ready to connect.
 
@@ -791,12 +802,39 @@ and `mirror-remote` (see [Configuration](#configuration)), even with
 `READONLY_MODE=false`. Nothing uploads in those modes, so Obsidian Sync could
 overwrite an agent's edits and keep no copy of them.
 
-Need finer control? `DISABLED_TOOLS` hides exactly the tools you name,
+**Want one agent to only read while others write?** Set up a second install of
+the same vault, as [Run more than one vault](#run-more-than-one-vault)
+describes, with its own volumes, the same `VAULT_NAME`, and
+`READONLY_MODE=true` in its `.env`. If `init` asks what the install should do,
+choose **Give this install its own name**. Connect that agent to the second
+install only.
+
+**Need finer control?** `DISABLED_TOOLS` hides exactly the tools you name,
 comma-separated — e.g. `DISABLED_TOOLS=vault_delete_note,vault_move_note`
 keeps writes on but removes deleting and moving notes. Names match the Tool
 column in the [README tools table](https://github.com/aliasunder/vault-cortex#tools).
 It only ever takes tools away: it can't bring back one that read-only mode
 or another setting has already hidden.
+
+## Keep folders off the server
+
+List the folders the agent must not see, separated by commas:
+`SYNC_EXCLUDED_FOLDERS=Journal,Work/Clients`. The server never downloads them,
+and your other devices keep syncing them. Spell each one exactly as in Obsidian,
+with no slash at the start or end, because a misspelled folder is downloaded
+without a warning.
+
+- **Set it before the first start,** because a folder already on the server
+  stays there until you delete all volumes and start again (see [Stop](#stop)).
+  The CLI's `init` doesn't ask for it, so answer no to **Start the server
+  now?**, edit `.env`, then run `npx vault-cortex@latest start`.
+- **To show the agent only one folder,** keep it in a vault of its own, because
+  every folder you don't list syncs, new ones included. A second synced vault
+  needs [Sync Plus](https://obsidian.md/help/sync/plans).
+- **Links:** a move or rename doesn't update links in the folders you list.
+- **Notes the agent puts there:** a new note never reaches your other devices,
+  and a moved one disappears from them. Restore the moved note in Obsidian under
+  Settings → Sync → **Deleted files**.
 
 ## Deleting notes and files
 
@@ -820,9 +858,10 @@ is on at both ends:
 - **Server side** — `SYNC_CONFIGS` defaults to
   `core-plugin-data,community-plugin-data,app`: the Daily notes and
   Templates options (Obsidian's **Core plugin settings**), community plugin
-  settings such as those of the Tasks and Periodic Notes plugins (**Installed
-  community plugins**), and the new-note location (**Main settings**); the
-  [Configuration](#configuration) row lists the other categories.
+  settings such as those of the [Tasks](https://publish.obsidian.md/tasks/) and
+  [Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugins
+  (**Installed community plugins**), and the new-note location (**Main
+  settings**); the [Configuration](#configuration) row lists the other categories.
 - **Desktop side** — Obsidian Settings → Sync → **Vault configuration sync**,
   per device; Obsidian pushes only the categories you turn on there.
 
@@ -868,21 +907,23 @@ the agent should find by date.
 ## Weekly, monthly, quarterly and yearly notes
 
 `vault_get_daily_note` also finds the notes of each period you turn on in the
-Periodic Notes plugin, and the agent can start a new one from the period's
-template, filled in as the plugin fills it. The settings of the Periodic Notes
-and Calendar plugins must sync to the server first: turn on **Installed community
-plugins** as [Daily notes](#daily-notes) describes. If your Obsidian isn't in
-English, read [Names and week numbers](#names-and-week-numbers) first.
+[Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugin, and
+the agent can start a new one from the period's template, filled in as the plugin
+fills it. The settings of the Periodic Notes and Calendar plugins must sync to the
+server first: turn on **Installed community plugins** as
+[Daily notes](#daily-notes) describes. If your Obsidian isn't in English, read
+[Names and week numbers](#names-and-week-numbers) first.
 
 For weekly notes, the US and most of Europe can give the same week different
 numbers, and the server can't see which numbering your Obsidian uses. Unless one of
 the settings below tells it, the server gives the agent both weeks, and the agent
 asks you which is yours. To settle it for good, do one of these:
 
-- **With the Calendar plugin** — choose your region under **Override locale**. If
-  a note's format uses month or weekday names, choose an English one, such as `en`
-  for US weeks or `en-gb` for ISO weeks: the choice also sets the language of names
-  in Obsidian, and the server writes them in English.
+- **With the [Calendar](https://community.obsidian.md/plugins/calendar) plugin** —
+  choose your region under **Override locale**. If a note's format uses month or
+  weekday names, choose an English one, such as `en` for US weeks or `en-gb` for
+  ISO weeks: the choice also sets the language of names in Obsidian, and the server
+  writes them in English.
 - **If your Obsidian counts ISO weeks** (they start on Monday, and week 1 is the one
   with January 4 in it) — in Periodic Notes, change `ww` to `WW` in the weekly
   format, and `gggg`, if it is there, to `GGGG`. The default, `gggg-[W]ww`, becomes
@@ -908,13 +949,14 @@ documents each one except `STORAGE_ROOT`. Apply `.env` edits as the
 | `MEMBER_SECRETS`            | none                                                        | Consent-page secrets for other people who share the vault, as `name:secret` entries separated by commas; each person types their own secret on the consent page (see [Sharing a vault with several people](#sharing-a-vault-with-several-people)). The server refuses to start on a repeated name or secret, a secret equal to `MCP_AUTH_TOKEN`, a secret shorter than 32 characters, or an `MCP_AUTH_TOKEN` shorter than 32 characters                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `AUTHOR_PROPERTY`           | none                                                        | Property set to a person's name when they create a note while signed in with their member secret and leave the property out                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `CIMD_ENABLED`              | `true`                                                      | Lets an MCP client sign in with the details its maker publishes at an `https` address (a [Client ID Metadata Document](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration)) instead of registering. Clients already signed in stay connected whether this is `true` or `false`. Set `false` when a sign-in keeps ending on a page that says the app's details couldn't be loaded, so that new sign-ins register the client instead                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `SIGN_INS_PAGE_ENABLED`     | `true`                                                      | Serves the page that lists the signed-in apps and signs them out. Set `false` to turn it off (see [Signed-in apps](#signed-in-apps))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `EMBEDDING_ENABLED`         | `true`                                                      | Set `false` for keyword-only search: no model download (~59MB), no vector index, and less memory                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `EMBEDDING_MODEL`           | `Xenova/bge-small-en-v1.5`                                  | The embedding model semantic search runs, as a Hugging Face id (`owner/name`). The default is trained on English (see [Search in another language](#search-in-another-language)). Changing it embeds the whole vault again                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `EMBEDDING_MODEL`           | `Xenova/bge-small-en-v1.5`                                  | The embedding model semantic search runs, as a Hugging Face id (`owner/name`, or `owner/name@commit` for one version). The default is trained on English (see [Search in another language](#search-in-another-language)). Changing it embeds the whole vault again                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `EMBEDDING_DIMENSIONS`      | `384`                                                       | How many dimensions the model's vectors have, from the model's page. With a wrong number, search falls back to keywords. Changing it embeds the whole vault again                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `EMBEDDING_QUERY_PREFIX`    | none                                                        | The words the model expects before a search, such as `query:`. The server adds the space after them                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `EMBEDDING_PASSAGE_PREFIX`  | none                                                        | The words the model expects before the text of a note, such as `passage:`. The server adds the space after them. Changing it embeds the whole vault again                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `RERANK_MODE`               | `blended`                                                   | `blended` reranks results with the cross-encoder, adding about 0.2 to 2 seconds per search on a two-core server; `none` skips reranking, for lower latency or for a vault in another language, because the default reranker is trained on English. Only takes effect when `EMBEDDING_ENABLED` is true                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `RERANKER_MODEL`            | `Xenova/ms-marco-MiniLM-L-6-v2`                             | The cross-encoder that reranks results, as a Hugging Face id (`owner/name`). The default is trained on English (see [Rerank in another language](#rerank-in-another-language)). Only takes effect when `RERANK_MODE` is `blended`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `RERANKER_MODEL`            | `Xenova/ms-marco-MiniLM-L-6-v2`                             | The cross-encoder that reranks results, as a Hugging Face id (`owner/name`, or `owner/name@commit` for one version). The default is trained on English (see [Rerank in another language](#rerank-in-another-language)). Only takes effect when `RERANK_MODE` is `blended`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `RERANKER_DTYPE`            | `q8`                                                        | The precision of the reranker's weights, which picks the file in the model's `onnx/` folder: `q8` is `model_quantized.onnx`, `fp32` is `model.onnx`, and the others are `model_<value>.onnx`. Use `fp32` when the model has no `model_quantized.onnx`. **Valid values:** `fp32`, `fp16`, `q8`, `int8`, `uint8`, `q4`, `bnb4`, `q4f16`. An invalid value stops the server at startup                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `MEMORY_ENABLED`            | `true`                                                      | Set `false` to hide the memory tools and skip creating the memory folder. `MEMORY_DIR` still supplies the defaults for `PROTECTED_PATHS` and `ORPHAN_EXCLUDE_FOLDERS`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `MEMORY_DIR`                | `About Me`                                                  | Vault folder for structured memory files. A memory folder missing at startup is created with starter templates, so rename the existing folder in Obsidian before you change this                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -929,7 +971,7 @@ documents each one except `STORAGE_ROOT`. Apply `.env` edits as the
 | `SYNC_CONFIGS`              | `core-plugin-data,community-plugin-data,app`                | Obsidian settings categories synced to the server, comma-separated (see [Daily notes](#daily-notes)). **Valid values:** `app`, `appearance`, `appearance-data`, `hotkey`, `core-plugin`, `core-plugin-data`, `community-plugin`, `community-plugin-data`; `none` syncs none                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `SYNC_MODE`                 | `bidirectional`                                             | Sync direction: `bidirectional`, `pull-only` (the server receives changes and never uploads any), or `mirror-remote` (the same, and Obsidian Sync also undoes any change made to the server's copy by hand). In both one-way modes, every tool that changes the vault is hidden, whatever `READONLY_MODE` says. An invalid value stops the container at boot                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `CONFLICT_STRATEGY`         | `merge`                                                     | Obsidian Sync conflict resolution: `merge` integrates changes automatically; `conflict` writes a separate conflict file. In two-way sync, a device holding an older copy of a note can still replace what the server just wrote. To get the server's version back, open the note's menu in Obsidian and choose **Open version history**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `SYNC_EXCLUDED_FOLDERS`     | _(empty)_                                                   | Folders to leave out of sync, comma-separated — the same list as Obsidian's Sync → Excluded folders. Empty excludes nothing                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `SYNC_EXCLUDED_FOLDERS`     | _(empty)_                                                   | Folders to leave out of sync, comma-separated — the same list as Obsidian's Sync → Excluded folders (see [Keep folders off the server](#keep-folders-off-the-server)). Empty excludes nothing                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `SYNC_FILE_TYPES`           | _(empty)_                                                   | Attachment types to sync, comma-separated — the same toggles as Obsidian's Sync → Selective sync. **Valid values:** `image`, `audio`, `video`, `pdf`, `unsupported`. **Empty (default):** `image,audio,video,pdf,unsupported`; a set value replaces the whole list. `unsupported` is Obsidian Sync's **Sync all other types**: the CSV, JSON, TXT, HTML, script and other UTF-8 files Vault Cortex reads and writes, plus archives and office files it stores but can't read; SVG syncs as `image`, and notes, canvases, and bases always sync. While this list includes `unsupported`, the server uploads these files in two-way sync, the ones an agent writes included. Other devices send and receive them only with **Sync all other types** turned on in their own Sync settings, so turn it on for every device that holds or should receive them. To stop syncing them, set `image,audio,video,pdf`; the copies already on the server stay. A value with an invalid entry is skipped whole, with a warning in the logs, and only `image,audio,video,pdf` sync |
 | `DEVICE_NAME`               | `vault-cortex`                                              | The device name that labels this container's changes in Obsidian's sync log                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `PUID`, `PGID`              | `1000`                                                      | User and group IDs the server and Obsidian Sync run as; at startup the container makes them the owner of the vault, search index and config folders                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -969,11 +1011,31 @@ sign-in pages are public. These optional measures add defense-in-depth:
     publishes, because Docker routes around them. Your hosting provider's
     firewall (such as AWS security groups) does close it.
 
+- **Keep browsers on HTTPS** — with a Cloudflare Tunnel or a reverse proxy, send
+  the `Strict-Transport-Security` header (HSTS). After one visit, a browser
+  refuses plain HTTP for that host name, on every port, until the header's
+  `max-age` runs out, so skip this if another service on the same host name
+  still needs plain HTTP.
+  - Cloudflare Tunnel: turn on
+    [HSTS](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/http-strict-transport-security/)
+    for the domain. It covers every host name of that domain that Cloudflare
+    proxies.
+  - Caddy: add `header Strict-Transport-Security "max-age=31536000"` (a year, in
+    seconds) to the server's site block.
+  - nginx: add
+    `add_header Strict-Transport-Security "max-age=31536000" always;` to the
+    HTTPS `server` block.
+  - To undo it sooner: send the header with `max-age=0` while HTTPS still works.
+
 - **Restrict SSH access** — limit SSH to a VPN or trusted IPs instead of the
   open internet. [Tailscale](https://tailscale.com/) (free for personal use)
   creates a private network between your devices: install it on the VPS and
   your laptop, verify SSH works through the Tailscale hostname, then close
   port 22 in your firewall.
+
+- **Give each device its own secret** — removing a lost device's secret then
+  signs out only that device, and [Signed-in apps](#signed-in-apps) shows which
+  device approved each app.
 
 - **Add a second auth layer** — the reference [AWS deployment](../../DEPLOY.md)
   validates tokens once at the network edge (API Gateway + Lambda authorizer)
@@ -1010,6 +1072,11 @@ another language, you can set one trained on that language or on many:
    that fits your language instead, see
    [Rerank in another language](#rerank-in-another-language).
 
+   The server keeps the embedding model version it first downloads. To choose it,
+   set `EMBEDDING_MODEL=owner/name@commit`, with the full commit hash from **Files
+   and versions**, then **History**, on the model's page. Changing it later embeds
+   the whole vault again.
+
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
    says. The server embeds the vault again in the background, and search finds
    a note by keyword only until its turn comes.
@@ -1044,6 +1111,11 @@ per search as the default, and 300 to 700 MB of memory. To use one:
 
    If the model has no `onnx/model_quantized.onnx`, add `RERANKER_DTYPE=fp32`.
 
+   To choose the model's version, set `RERANKER_MODEL=owner/name@commit`. Step 2
+   of [Search in another language](#search-in-another-language) says where to
+   find the commit. Changing the reranker or its version does not embed the
+   vault again.
+
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
    says.
 4. After the [server logs](#verify) show `embedding pass complete`, run a
@@ -1055,27 +1127,53 @@ With another reranker, `vault_memory_recall` can return more or fewer entries,
 because its cutoff is fixed for the default one's scores. It scores up to 200
 entries, so with a slow model it can take longer than your MCP client waits.
 
+## Signed-in apps
+
+To see which apps are signed in to your server, open
+`<PUBLIC_URL>/oauth/sign-ins` in a browser and enter your `MCP_AUTH_TOKEN`.
+The page shows who approved each app, when it signed in and when it last checked
+in (an app in use does so about every 6 hours).
+
+- **To sign an app out,** tick it and press **Sign out selected**. It loses
+  access at once, and the others stay connected. The connectors in claude.ai,
+  Claude Desktop and Claude Mobile share one sign-in, so they sign out together.
+- **Lost a device?** Sign its apps out, then follow the **Lost a device?** help
+  on the page. A token or secret saved on the device still lets an app in until
+  you change it in your `.env` and apply the edit: see **Changed `.env`?** under
+  [Restart](#restart).
+- **To tell your own devices apart,** give each an entry in `MEMBER_SECRETS`,
+  such as `alex-laptop`, and sign in on that device with its secret. The list
+  then shows that name, and removing the entry signs out only that device.
+  [Sharing a vault with several people](#sharing-a-vault-with-several-people)
+  has the steps.
+- **Not on the list:** an app that sends `MCP_AUTH_TOKEN` as a bearer token.
+  Only changing the token stops it.
+- **To turn the page off,** set `SIGN_INS_PAGE_ENABLED=false` in your `.env` and
+  apply the edit. No CLI command lists the signed-in apps or signs one out, so
+  turn the page on again if you lose a device.
+
 ## Sharing a vault with several people
 
 Give each person their own secret for the consent page, so removing one person
-signs out only them.
+signs out only them. Keep `MCP_AUTH_TOKEN` for yourself, because it can also sign
+everyone out on the [Signed-in apps](#signed-in-apps) page.
 
 **Set up with the CLI?** From the folder you ran `init` in, run
 `npx vault-cortex@latest member add alex`, and
-`npx vault-cortex@latest member remove alex` to sign them out; see
-[`member`](../../cli/#member).
+`npx vault-cortex@latest member remove alex` to sign them out. Both restart a
+running server; see [`member`](../../cli/#member).
 
 **Set up with Docker Compose or `docker run`?**
 
-1. Make a secret with `openssl rand -hex 32`, or, with Compose, run
-   `npx vault-cortex@latest member add alex --dir .` from the Compose folder,
-   which shows the entry to paste.
-2. List everyone on one line in your `.env`:
-   `MEMBER_SECRETS=alex:<secret>,sam:<secret>`. A name can't hold a comma or a
-   colon.
+1. On the [Signed-in apps](#signed-in-apps) page, type a name and press **Create
+   secret**. With the page off, make a secret the way you made `MCP_AUTH_TOKEN`.
+2. List everyone's entry on one line in your `.env`:
+   `MEMBER_SECRETS=alex:<secret>,sam:<secret>`.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).
 
-To remove a person, delete their entry and apply the edit the same way.
+To remove a person without the CLI, delete their entry and apply the edit the
+same way. Signing their apps out on the [Signed-in apps](#signed-in-apps) page
+isn't enough, because their secret still works.
 
 Send each person their secret and `<PUBLIC_URL>/mcp` by copy and paste. The
 address must be an [`https` address](#https-access) for them to sign in. They
@@ -1088,9 +1186,9 @@ What the names do and don't do:
 - Each person connects from their own AI account. Two people on one account
   share one sign-in under the name of whoever approved it last, so removing the
   other person leaves it signed in.
-- With `AUTHOR_PROPERTY=author`, a note a person's agent creates records their
-  name. Give yourself an entry too and sign your own clients in again with its
-  secret, so your notes get yours.
+- With `AUTHOR_PROPERTY=author`, a note a person's agent creates records the
+  name of the entry they signed in with. To get a name on your own notes too,
+  give yourself an entry and sign your own clients in again with its secret.
 
 ## Troubleshooting
 
@@ -1198,17 +1296,17 @@ the name. Remove it with `docker rm -f vault-cortex` (your data stays in its
 volumes), then run your command again. Setting up a second vault? Give it its
 own name instead — see [Run more than one vault](#run-more-than-one-vault).
 
-**`invalid_target` / "The resource parameter is not this server" in the
-browser when connecting.** Your MCP client is connecting through an address
-other than `PUBLIC_URL`, so the server refuses to issue it a token for that
-address. Set `PUBLIC_URL` to the `https` address clients use (the tunnel,
+**"This sign-in can't continue", and the page ends with "invalid_target: The
+resource parameter is not this server".** Your MCP client is connecting through
+an address other than `PUBLIC_URL`, so the server refuses to issue it a token
+for that address. Set `PUBLIC_URL` to the `https` address clients use (the tunnel,
 gateway or proxy URL), re-create the container, and connect again. The
 **Changed `.env`?** note under [Restart](#restart) gives the command for each
 setup method. With [direct access](#direct-access-testing-only), send your
 `MCP_AUTH_TOKEN` in a header instead of signing in.
 
-**"This sign-in can't continue", and the page says the server no longer has the
-client's registration.** Your MCP client saved login details the server no
+**"This sign-in can't continue", and the page says the server doesn't have the
+app's registration.** Your MCP client saved login details the server no
 longer has. That happens when the server's volumes were deleted, or when a
 sign-in was started more than an hour ago and never approved. That page lists
 these steps too. Clear the client's stored authorization for this server and
@@ -1235,15 +1333,14 @@ register the client instead:
 2. Remove the server from the client that can't sign in and add it again, with
    the steps in the entry above.
 
-**"Invalid token" on the consent page even with the correct token.** The
+**"Invalid token or secret" on the consent page even with the correct one.** The
 consent form removes every space and line break from what you paste before
-checking it, so a token that wrapped across lines in a terminal still works. If
-you still see this error, check that the whole secret was copied, because a
-missing or extra character is the usual cause:
+checking it, so a token or secret that wrapped across lines in a terminal still
+works. A missing or extra character is the usual cause, so copy it again:
 
 - your own sign-in: `MCP_AUTH_TOKEN` from your `.env`;
-- a person who shares the vault: their secret, the part after the colon in their
-  `MEMBER_SECRETS` entry.
+- a person or device with its own `MEMBER_SECRETS` entry: the part after the
+  colon in that entry.
 
 **"Too many requests, please try again later", or `too_many_requests`, while
 signing in.** The server accepts five sign-in requests a minute from one address.

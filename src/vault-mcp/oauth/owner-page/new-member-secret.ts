@@ -1,0 +1,40 @@
+/** Makes a secret for a new person or device. The server stores nothing: the owner
+ *  adds the entry to MEMBER_SECRETS, which is read when the server starts. */
+
+import { randomBytes } from "node:crypto"
+
+/** Matches a name of letters with their marks and digits of any script, spaces,
+ *  dots, underscores and hyphens.
+ *  - That leaves out what would change the setting: the comma between entries, the
+ *    colon after a name, and the `$`, `#` and quotes Docker Compose reads its own
+ *    way in a .env file.
+ *  - It also leaves out the invisible characters the server refuses to start with
+ *    (parseMemberSecretEntry in config.ts). */
+const ALLOWED_NAME = /^[\p{L}\p{M}\p{N} ._-]+$/u
+
+// 256 random bits, as every documented way to make a secret gives.
+const SECRET_BYTES = 32
+
+export type NewMemberSecret =
+  | { status: "created"; name: string; secret: string }
+  | { status: "name_missing" }
+  | { status: "name_not_allowed" }
+  /** MEMBER_SECRETS already has the name. The server refuses to start on a
+   *  repeated one. */
+  | { status: "name_listed"; name: string }
+
+export const createMemberSecret = ({
+  typedName,
+  memberNames,
+}: {
+  typedName: string
+  memberNames: ReadonlyArray<string>
+}): NewMemberSecret => {
+  // Trimmed as the server trims it, so "alex " counts as the listed "alex".
+  const name = typedName.trim()
+
+  if (!name) return { status: "name_missing" }
+  if (!ALLOWED_NAME.test(name)) return { status: "name_not_allowed" }
+  if (memberNames.includes(name)) return { status: "name_listed", name }
+  return { status: "created", name, secret: randomBytes(SECRET_BYTES).toString("hex") }
+}

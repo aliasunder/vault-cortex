@@ -27,7 +27,7 @@
 
 /** /authorize: checks a sign-in request and shows the consent page.
  *
- *  Every refusal is answered here and never by a redirect to the client's
+ *  This server answers every refusal itself, never with a redirect to the client's
  *  registered address. Anyone can register an address, so such a redirect
  *  would send a visitor from this server's domain to any site. RFC 9700
  *  §4.11.2 permits refusing to redirect. */
@@ -116,19 +116,19 @@ const resolveRedirectUri = ({
   return onlyUri
 }
 
-// A repeated parameter reaches these schemas as an array, so every parameter
-// is listed, even `scope`, which the server ignores, and an array is refused.
+/** Matches an S256 challenge, a SHA-256 hash in base64url without padding. A sign-in with
+ *  any other challenge could be approved and never finish.
+ *  https://www.rfc-editor.org/rfc/rfc7636#section-4.2 */
+const S256_CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/
 
-/** Read first: they decide who is asking and where the code would go. */
-const ClientParametersSchema = z.object({
-  client_id: z.string(),
+// A repeated parameter reaches this schema as an array, so every parameter is
+// listed, even `scope`, which the server ignores, and an array is refused.
+const AuthorizeParametersSchema = z.object({
+  client_id: z.string().min(1),
   // Not z.url(), which trims the address: it is compared and used as sent.
   redirect_uri: z.string().refine(URL.canParse).optional(),
-})
-
-const SignInParametersSchema = z.object({
   response_type: z.literal("code"),
-  code_challenge: z.string(),
+  code_challenge: z.string().regex(S256_CHALLENGE_RE),
   // The "plain" method would send the verifier itself through the browser.
   code_challenge_method: z.literal("S256"),
   scope: z.string().optional(),
@@ -155,19 +155,29 @@ export const createAuthorizeHandler = ({
 }): RequestHandler => {
   return async (req, res) => {
     const parameters: unknown = req.method === "POST" ? req.body : req.query
-    const { client_id: clientId, redirect_uri: requestedUri } = parseParameters(
-      ClientParametersSchema,
-      parameters,
-    )
+    // Every parameter is checked before the app is looked up, because an address
+    // copied only in part often ends inside client_id:
+    // - Looking that up would tell the person that the server doesn't know their
+    //   app, or that its document didn't load.
+    // - The cut also drops the parameters after client_id, so parseParameters
+    //   refuses the address first.
+    const {
+      client_id: clientId,
+      redirect_uri: requestedUri,
+      code_challenge: codeChallenge,
+      state,
+      resource,
+    } = parseParameters(AuthorizeParametersSchema, parameters)
     const lookup =
       cimdEnabled && isDocumentUrl(clientId)
         ? await findDocumentApp(clientId, serverUrl)
         : findRegisteredApp(oauthProvider, clientId)
 
-    // Only these refusals get a page, because the person can act on them or
-    // needs to know the app is at fault. Every other refusal is an OAuthError
-    // for a request the client built wrongly, which
-    // oauth/middleware/oauth-error-handler.ts answers as JSON.
+    // - A lookup is refused for an app the server doesn't know and for a metadata
+    //   document it can't load or use. Each has its own page, because the person can
+    //   act on it or needs to know the app is at fault.
+    // - Every other refusal, startAuthorization's included, is an OAuthError, which
+    //   oauth/middleware/oauth-error-handler.ts answers.
     if (lookup.status === "refused") {
       logger.warn("oauth_authorize_rejected", {
         clientIp: resolveClientIp(req),
@@ -181,15 +191,14 @@ export const createAuthorizeHandler = ({
       requestedUri,
       registeredUris: redirectUris,
     })
-    const signInParameters = parseParameters(SignInParametersSchema, parameters)
 
     const requestId = oauthProvider.startAuthorization({
       app,
       request: {
         redirectUri,
-        codeChallenge: signInParameters.code_challenge,
-        state: signInParameters.state,
-        resource: signInParameters.resource ? new URL(signInParameters.resource) : undefined,
+        codeChallenge,
+        state,
+        resource: resource ? new URL(resource) : undefined,
       },
     })
     res.type("html").send(

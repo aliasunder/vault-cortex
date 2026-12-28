@@ -769,7 +769,7 @@ describe("isDailyNotePath", () => {
   ])("is $expected for $label", ({ settings, path, expected }) => {
     const config = { ...settings, dedicatedFolder: null, templatePath: null }
 
-    expect(isDailyNotePath({ config, canonicalNotePath: path })).toBe(expected)
+    expect(isDailyNotePath({ dailyNotesConfig: config, canonicalNotePath: path })).toBe(expected)
   })
 })
 

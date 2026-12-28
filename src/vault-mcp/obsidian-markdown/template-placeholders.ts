@@ -32,38 +32,52 @@ const MAX_PLACEHOLDERS = 1_000
 /** Thrown for a template with more than MAX_PLACEHOLDERS placeholders. */
 export class TooManyPlaceholdersError extends Error {}
 
-const assertPlaceholderCount = (templateText: string, placeholderRe: RegExp): void => {
-  const placeholderCount = templateText.match(placeholderRe)?.length ?? 0
+const assertPlaceholderCount = (params: { templateText: string; placeholderRe: RegExp }): void => {
+  const placeholderCount = params.templateText.match(params.placeholderRe)?.length ?? 0
 
   if (placeholderCount > MAX_PLACEHOLDERS) {
     throw new TooManyPlaceholdersError(`more than ${MAX_PLACEHOLDERS} placeholders`)
   }
 }
 
-/** Replaces every placeholder in one pass, so a title that itself reads
- *  `{{date}}` stays as it is. A date placeholder anywhere counts, the
- *  properties block and code included, as in Obsidian. Throws
- *  TooManyPlaceholdersError past the limit. */
-export const expandTemplatePlaceholders = (
-  templateText: string,
-  values: TemplateValues,
-): string => {
-  assertPlaceholderCount(templateText, PLACEHOLDER_RE)
+/** The text one placeholder stands for.
+ *  - `dateOrTime` is the word in `{{date}}` or `{{time}}`, and undefined for
+ *    `{{title}}`.
+ *  - `placeholderFormat` is what follows the colon in `{{date:YYYY}}`, if any. */
+const resolvePlaceholder = (params: {
+  dateOrTime: string | undefined
+  placeholderFormat: string | undefined
+  values: TemplateValues
+}): string => {
+  const { dateOrTime, placeholderFormat, values } = params
 
-  const expandPlaceholder = (
-    _placeholder: string,
-    dateOrTime: string | undefined,
-    ownFormat: string | undefined,
-  ): string => {
-    if (!dateOrTime) return values.title
+  if (!dateOrTime) return values.title
 
-    const defaultFormat =
-      dateOrTime.toLowerCase() === "date" ? values.dateFormat : values.timeFormat
+  const defaultFormat = dateOrTime.toLowerCase() === "date" ? values.dateFormat : values.timeFormat
+  return formatObsidianDate({
+    dateTime: values.now,
     // `{{date:}}` has an empty format, which means the default one
-    return formatObsidianDate({ dateTime: values.now, momentFormat: ownFormat || defaultFormat })
-  }
+    momentFormat: placeholderFormat || defaultFormat,
+  })
+}
 
-  return templateText.replace(PLACEHOLDER_RE, expandPlaceholder)
+/** Replaces every placeholder in one pass, so a title that itself reads
+ *  `{{date}}` stays as it is. Placeholders in the properties block and in code are
+ *  replaced too, as in Obsidian. Throws TooManyPlaceholdersError past the limit. */
+export const expandTemplatePlaceholders = (params: {
+  templateText: string
+  values: TemplateValues
+}): string => {
+  const { templateText, values } = params
+  assertPlaceholderCount({ templateText, placeholderRe: PLACEHOLDER_RE })
+
+  return templateText.replace(
+    PLACEHOLDER_RE,
+    // String.replace passes the match, then the two groups of PLACEHOLDER_RE
+    (_placeholder, dateOrTime: string | undefined, placeholderFormat: string | undefined) => {
+      return resolvePlaceholder({ dateOrTime, placeholderFormat, values })
+    },
+  )
 }
 
 /** What the placeholders of a weekly, monthly, quarterly or yearly note's
@@ -87,7 +101,7 @@ const SPACES = String.raw`\s{0,10}`
 /** A sum, such as `+4d`. */
 const SUM = String.raw`(?<amount>[+-]\d{1,9})(?<unit>[yqmwdhs])`
 /** `date` or `time`, with a sum, a format, both or neither. */
-const DATE_OR_TIME = String.raw`(?<dateOrTime>date|time)(?:${SPACES}${SUM})?${SPACES}(?::(?<ownFormat>.{0,100}?))?`
+const DATE_OR_TIME = String.raw`(?<dateOrTime>date|time)(?:${SPACES}${SUM})?${SPACES}(?::(?<placeholderFormat>.{0,100}?))?`
 /** A weekday with a format that is not empty, such as `monday:YYYY-MM-DD`. */
 const WEEKDAY = String.raw`(?<weekday>${WEEKDAY_NAMES.join("|")})${SPACES}:(?!\}\})(?<weekdayFormat>.{1,100}?)`
 
@@ -105,8 +119,13 @@ const PERIOD_PLACEHOLDER_RE = new RegExp(
   "gi",
 )
 
+/** The named groups of PERIOD_PLACEHOLDER_RE for one placeholder. `{{date+4d:YYYY}}`
+ *  has the word `date`, the amount `+4`, the unit `d` and the format `YYYY`. */
 type PeriodPlaceholderParts = Partial<
-  Record<"dateOrTime" | "amount" | "unit" | "ownFormat" | "weekday" | "weekdayFormat", string>
+  Record<
+    "dateOrTime" | "amount" | "unit" | "placeholderFormat" | "weekday" | "weekdayFormat",
+    string
+  >
 >
 
 /** The units of a sum, in the letter cases Moment reads. `M` is a month and `m` a
@@ -140,6 +159,59 @@ const addToDate = (params: { date: DateTime; amount: string; unit: string }): Da
  *  Templates options. */
 const DEFAULT_TIME_FORMAT = "HH:mm"
 
+/** Writes the day a placeholder such as `{{sunday:YYYY-MM-DD}}` stands for: that
+ *  weekday in the week of the note. */
+const formatWeekday = (params: {
+  weekday: string
+  weekdayFormat: string
+  values: PeriodTemplateValues
+}): string => {
+  const { weekday, weekdayFormat, values } = params
+  // Luxon counts Monday as 1
+  const weekdayNumber = WEEKDAY_NAMES.indexOf(weekday.toLowerCase()) + 1
+  const daysFromStart = (weekdayNumber - values.start.weekday + 7) % 7
+  // The plugin gives a weekday no time of day, so `{{monday:HH:mm}}` is 00:00
+  const day = values.start.startOf("day").plus({ days: daysFromStart })
+  return formatObsidianDate({
+    dateTime: day,
+    momentFormat: weekdayFormat,
+    weekRule: values.weekRule,
+  })
+}
+
+/** The text one placeholder of a period's template stands for, or the placeholder
+ *  itself when it stands for nothing. */
+const resolvePeriodPlaceholder = (params: {
+  placeholder: string
+  parts: PeriodPlaceholderParts
+  values: PeriodTemplateValues
+}): string => {
+  const { placeholder, parts, values } = params
+  const { dateOrTime, amount, unit, weekday } = parts
+
+  if (weekday) {
+    const weekdayFormat = parts.weekdayFormat?.trim()
+
+    if (!values.isWeek || !weekdayFormat) return placeholder
+    return formatWeekday({ weekday, weekdayFormat, values })
+  }
+
+  if (!dateOrTime) return values.title
+
+  const date = amount && unit ? addToDate({ date: values.start, amount, unit }) : values.start
+
+  // A sum can leave the range of dates that exist
+  if (!date.isValid) return placeholder
+
+  const defaultFormat =
+    dateOrTime.toLowerCase() === "date" ? values.dateFormat : DEFAULT_TIME_FORMAT
+  return formatObsidianDate({
+    dateTime: date,
+    momentFormat: parts.placeholderFormat?.trim() || defaultFormat,
+    weekRule: values.weekRule,
+  })
+}
+
 /** Replaces every placeholder as the Periodic Notes plugin does when it makes a
  *  period's note, in one pass. Dates count from the period's first day. Throws
  *  TooManyPlaceholdersError past the limit.
@@ -149,48 +221,17 @@ const DEFAULT_TIME_FORMAT = "HH:mm"
  *  - `{{date:}}` and `{{time:}}` have an empty format, which means the default
  *    one; the plugin runs on to a later "}}".
  *  - `{{monday:}}` stays as written; the plugin writes an ISO timestamp. */
-export const expandPeriodPlaceholders = (
-  templateText: string,
-  values: PeriodTemplateValues,
-): string => {
-  const { title, start, dateFormat, weekRule, isWeek } = values
-  assertPlaceholderCount(templateText, PERIOD_PLACEHOLDER_RE)
-
-  const expandWeekday = (weekday: string, format: string): string => {
-    const weekdayNumber = WEEKDAY_NAMES.indexOf(weekday.toLowerCase()) + 1
-    const daysFromStart = (weekdayNumber - start.weekday + 7) % 7
-    // The plugin gives a weekday no time of day, so `{{monday:HH:mm}}` is 00:00
-    const day = start.startOf("day").plus({ days: daysFromStart })
-    return formatObsidianDate({ dateTime: day, momentFormat: format, weekRule })
-  }
-
-  const expandPlaceholder = (placeholder: string, parts: PeriodPlaceholderParts): string => {
-    const { dateOrTime, amount, unit, weekday } = parts
-
-    if (weekday) {
-      const weekdayFormat = parts.weekdayFormat?.trim()
-      return isWeek && weekdayFormat ? expandWeekday(weekday, weekdayFormat) : placeholder
-    }
-
-    if (!dateOrTime) return title
-
-    const date = amount && unit ? addToDate({ date: start, amount, unit }) : start
-
-    // A sum can leave the range of dates that exist
-    if (!date.isValid) return placeholder
-
-    const defaultFormat = dateOrTime.toLowerCase() === "date" ? dateFormat : DEFAULT_TIME_FORMAT
-    return formatObsidianDate({
-      dateTime: date,
-      momentFormat: parts.ownFormat?.trim() || defaultFormat,
-      weekRule,
-    })
-  }
+export const expandPeriodPlaceholders = (params: {
+  templateText: string
+  values: PeriodTemplateValues
+}): string => {
+  const { templateText, values } = params
+  assertPlaceholderCount({ templateText, placeholderRe: PERIOD_PLACEHOLDER_RE })
 
   return templateText.replace(PERIOD_PLACEHOLDER_RE, (placeholder: string, ...matchDetails) => {
-    // The named groups come last among replace's arguments
+    // String.replace passes the named groups last
     const parts: PeriodPlaceholderParts = matchDetails.at(-1)
-    return expandPlaceholder(placeholder, parts)
+    return resolvePeriodPlaceholder({ placeholder, parts, values })
   })
 }
 

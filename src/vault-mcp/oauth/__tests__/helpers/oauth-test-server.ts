@@ -14,7 +14,7 @@ import { OAuthClientInformationFullSchema, OAuthTokensSchema } from "@modelconte
 import { createClientIpResolver } from "../../../http/client-ip.js"
 import { createErrorHandler } from "../../../http/middleware/error-handler.js"
 import { logger } from "../../../../logger.js"
-import type { MemberSecret } from "../../../config.js"
+import type { InstallMethod, MemberSecret } from "../../../config.js"
 import { createOAuthProvider } from "../../oauth-provider.js"
 import { createOAuthRoutes } from "../../oauth-routes.js"
 import { fetchPublicJson } from "../../utils/fetch-public-json.js"
@@ -25,6 +25,9 @@ const AUTH_TOKEN = "local-dev-token"
 const LOCAL_SERVER_URL = new URL("http://localhost:8000")
 
 export const REDIRECT_URI = "http://localhost:9999/callback"
+
+/** What Firefox and Safari ask for when they open an address. */
+export const BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 
 /** Pulls the hidden request_id out of the rendered consent HTML. */
 const REQUEST_ID_PATTERN = /name="request_id"\s+value="([^"]+)"/
@@ -125,14 +128,20 @@ export const parameterRefusal = (name: string): { status: number; body: unknown 
 })
 
 export const startOAuthServer = async ({
+  authToken = AUTH_TOKEN,
   serverUrl = LOCAL_SERVER_URL,
   memberSecrets = [],
   cimdEnabled = true,
+  signInsPageEnabled = true,
+  installMethod,
   dbPath: existingDbPath,
 }: {
+  authToken?: string
   serverUrl?: URL
   memberSecrets?: ReadonlyArray<MemberSecret>
   cimdEnabled?: boolean
+  signInsPageEnabled?: boolean
+  installMethod?: InstallMethod | undefined
   /** The database of a server started earlier in the test, to start again on
    *  what it stored. */
   dbPath?: string
@@ -151,7 +160,7 @@ export const startOAuthServer = async ({
     createOAuthRoutes({
       serverUrl,
       oauthProvider: createOAuthProvider({
-        authToken: AUTH_TOKEN,
+        authToken,
         memberSecrets,
         dbPath,
         serverUrl,
@@ -159,6 +168,8 @@ export const startOAuthServer = async ({
       }),
       serviceDocumentationUrl: "https://example.com",
       cimdEnabled,
+      signInsPageEnabled,
+      installMethod,
       resolveClientIp,
       logger,
     }),
@@ -235,7 +246,7 @@ export const startOAuthServer = async ({
     if (!requestId) throw new Error("the answer is not a consent page")
     const decision = await send({
       path: "/oauth/decide",
-      form: { request_id: requestId, token: AUTH_TOKEN, action: "approve" },
+      form: { request_id: requestId, token: authToken, action: "approve" },
     })
     const location = decision.headers.get("location")
 
@@ -285,6 +296,7 @@ export const startOAuthServer = async ({
   }
 
   return {
+    baseUrl,
     dbPath,
     send,
     registerClient,

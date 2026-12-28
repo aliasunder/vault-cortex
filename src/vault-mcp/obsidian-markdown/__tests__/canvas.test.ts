@@ -523,7 +523,7 @@ describe("extractCanvasLinks", () => {
 
     expect(extractCanvasLinks(json)).toEqual({
       exactPaths: [],
-      textCardLinks: ["F.md", "A", "B", "C", "D", "E.png"],
+      textCardLinks: ["A", "B", "C", "D", "E.png", "F.md"],
     })
   })
 

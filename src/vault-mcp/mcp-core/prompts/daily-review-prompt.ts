@@ -53,7 +53,7 @@ const formatOutgoingLink = (link: OutgoingLinkEntry): string => {
 
 /** The review's first line: the note under review, or how to create the
  *  missing one. */
-const describeDailyNoteLead = (params: {
+const formatDailyNoteLine = (params: {
   dailyNote: DailyNoteResult
   canWriteNotes: boolean
 }): string => {
@@ -394,7 +394,7 @@ export const registerDailyReviewPrompt = ({
         const dailyReview = [
           "# Daily review",
           "",
-          describeDailyNoteLead({
+          formatDailyNoteLine({
             dailyNote,
             canWriteNotes: isToolEnabled("vault_write_note"),
           }),

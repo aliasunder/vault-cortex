@@ -19,21 +19,22 @@ type TemplateSettings = {
 }
 
 /** Obsidian's default formats for `{{date}}` and `{{time}}`. A note made from
- *  the daily template always uses them, whatever templates.json sets. */
+ *  the daily template, in the daily notes folder, always uses them, whatever
+ *  templates.json sets. */
 export const DEFAULT_TEMPLATE_FORMATS = { dateFormat: "YYYY-MM-DD", timeFormat: "HH:mm" } as const
 
 const DEFAULT_SETTINGS: TemplateSettings = { folder: "", ...DEFAULT_TEMPLATE_FORMATS }
 
 /** Reads the Templates settings on every call, so a change in Obsidian applies
  *  to the next note. A missing file gives Obsidian's defaults. So does one that
- *  cannot be read or parsed, with a `warn`: the settings only format dates and
- *  word one error. */
+ *  cannot be read or parsed, with a `warn`, because a wrong setting here only
+ *  changes how a date is written or which folder an error names. */
 export const readTemplateConfig = async (
-  vaultPath: string,
+  params: { vaultPath: string },
   logger: Logger,
 ): Promise<TemplateSettings> => {
   try {
-    const fileContent = await readFileOrNull(join(vaultPath, ".obsidian", "templates.json"))
+    const fileContent = await readFileOrNull(join(params.vaultPath, ".obsidian", "templates.json"))
 
     if (fileContent === null) return DEFAULT_SETTINGS
 
@@ -42,8 +43,14 @@ export const readTemplateConfig = async (
     const settings = isRecord(parsedConfig) ? parsedConfig : {}
     return {
       folder: typeof settings.folder === "string" ? normalizePathSetting(settings.folder) : "",
-      dateFormat: parseFormatSetting(settings.dateFormat, DEFAULT_SETTINGS.dateFormat),
-      timeFormat: parseFormatSetting(settings.timeFormat, DEFAULT_SETTINGS.timeFormat),
+      dateFormat: parseFormatSetting({
+        formatSetting: settings.dateFormat,
+        defaultFormat: DEFAULT_SETTINGS.dateFormat,
+      }),
+      timeFormat: parseFormatSetting({
+        formatSetting: settings.timeFormat,
+        defaultFormat: DEFAULT_SETTINGS.timeFormat,
+      }),
     }
   } catch (error) {
     logger.warn("cannot read templates config, using defaults", { error: describeError(error) })

@@ -86,17 +86,19 @@ const readPeriodicNotesFile = async (
  *  - The released plugin keeps a record for each period at the top of the file.
  *  - Its 1.0 beta keeps the records in calendar sets, of which the active one
  *    counts. Without an active set, every period is off. */
-const findPeriodSettings = (
-  file: Readonly<Record<string, unknown>>,
-  period: NotePeriod,
-): PeriodSettings | null => {
+const findPeriodSettings = (params: {
+  pluginSettings: Readonly<Record<string, unknown>>
+  period: NotePeriod
+}): PeriodSettings | null => {
+  const { pluginSettings, period } = params
   const { unit, defaultFormat } = PERIOD_DEFINITIONS[period]
-  const calendarSets = Array.isArray(file.calendarSets) ? file.calendarSets.filter(isRecord) : []
+  const { calendarSets: calendarSetList, activeCalendarSet } = pluginSettings
+  const calendarSets = Array.isArray(calendarSetList) ? calendarSetList.filter(isRecord) : []
   // The beta keeps the released version's keys beside its calendar sets, but no
   // longer reads them
   const isBetaFile = calendarSets.length > 0
-  const activeSet = calendarSets.find((calendarSet) => calendarSet.id === file.activeCalendarSet)
-  const settings = isBetaFile ? activeSet?.[unit] : file[period]
+  const activeSet = calendarSets.find((calendarSet) => calendarSet.id === activeCalendarSet)
+  const settings = isBetaFile ? activeSet?.[unit] : pluginSettings[period]
 
   if (!isRecord(settings) || settings.enabled !== true) return null
 
@@ -106,7 +108,7 @@ const findPeriodSettings = (
   return {
     period,
     folder: typeof folder === "string" ? normalizePathSetting(folder.trim()) : "",
-    format: parseFormatSetting(format, defaultFormat),
+    format: parseFormatSetting({ formatSetting: format, defaultFormat }),
     templatePath: typeof template === "string" ? parseTemplateSetting(template.trim()) : null,
     namedFromAnyDay: isBetaFile,
   }
@@ -119,11 +121,11 @@ const readPeriodSettings = async (params: {
   period: NotePeriod
 }): Promise<PeriodSettings> => {
   const { vaultPath, period } = params
-  const file = await readPeriodicNotesFile(vaultPath)
+  const pluginSettings = await readPeriodicNotesFile(vaultPath)
 
-  if (!file) throw new Error(`periodic notes settings not found: ${PERIODIC_NOTES_FILE}`)
+  if (!pluginSettings) throw new Error(`periodic notes settings not found: ${PERIODIC_NOTES_FILE}`)
 
-  const settings = findPeriodSettings(file, period)
+  const settings = findPeriodSettings({ pluginSettings, period })
 
   if (!settings) throw new Error(`${period} notes are not turned on in the Periodic Notes plugin`)
   return settings
@@ -149,12 +151,12 @@ const NO_CALENDAR_SETTINGS: CalendarWeekSettings = { localeRule: null, firstWeek
  *  first weekday. So does one that cannot be read or parsed, with a `warn`, and
  *  findPossibleWeekRules then gives both rules unless the format settles it. */
 const readCalendarWeekSettings = async (
-  vaultPath: string,
+  params: { vaultPath: string },
   logger: Logger,
 ): Promise<CalendarWeekSettings> => {
   try {
     const fileContent = await readFileOrNull(
-      join(vaultPath, ".obsidian", "plugins", "calendar", "data.json"),
+      join(params.vaultPath, ".obsidian", "plugins", "calendar", "data.json"),
     )
 
     if (fileContent === null) return NO_CALENDAR_SETTINGS
@@ -183,10 +185,13 @@ const readCalendarWeekSettings = async (
  *  - Otherwise two, because Obsidian takes the rule from the language and region
  *    of the user's system, which no file in the vault names. Both rules give the same
  *    month, quarter or year note when its format has no week tokens. */
-const findPossibleWeekRules = (
-  format: string,
-  { localeRule, firstWeekday }: CalendarWeekSettings,
-): readonly [WeekRule, ...WeekRule[]] => {
+const findPossibleWeekRules = (params: {
+  format: string
+  calendarSettings: CalendarWeekSettings
+}): readonly [WeekRule, ...WeekRule[]] => {
+  const { format, calendarSettings } = params
+  const { localeRule, firstWeekday } = calendarSettings
+
   if (usesOnlyIsoWeeks(format)) return [ISO_WEEK_RULE]
 
   // The Calendar plugin replaces the first weekday and leaves `doy` as it is
@@ -274,7 +279,7 @@ export type PeriodicNoteResult = NoteOfPeriod &
     template?: string
   }
 
-const describeDates = ({ start, end }: DatedPeriod): PeriodDates => {
+const toPeriodDates = ({ start, end }: DatedPeriod): PeriodDates => {
   return { period_start: start.toFormat("yyyy-MM-dd"), period_end: end.toFormat("yyyy-MM-dd") }
 }
 
@@ -352,8 +357,11 @@ export const getPeriodicNote = async (
   const { vaultPath, period } = params
   const date = parseNoteDate(params.date)
   const settings = await readPeriodSettings({ vaultPath, period })
-  const calendarSettings = await readCalendarWeekSettings(vaultPath, logger)
-  const [weekRule, otherWeekRule] = findPossibleWeekRules(settings.format, calendarSettings)
+  const calendarSettings = await readCalendarWeekSettings({ vaultPath }, logger)
+  const [weekRule, otherWeekRule] = findPossibleWeekRules({
+    format: settings.format,
+    calendarSettings,
+  })
   const datedPeriod = findDatedPeriod({ settings, date, weekRule })
   const otherPeriod = otherWeekRule && findDatedPeriod({ settings, date, weekRule: otherWeekRule })
   const rulesAgree =
@@ -364,11 +372,11 @@ export const getPeriodicNote = async (
   const note = await readFirstNote({ vaultPath, paths }, logger)
   const alternative = alternativePeriod && {
     path: await findNotePath({ vaultPath, settings, datedPeriod: alternativePeriod }, logger),
-    ...describeDates(alternativePeriod),
+    ...toPeriodDates(alternativePeriod),
   }
 
   const periodDetails = {
-    ...describeDates(datedPeriod),
+    ...toPeriodDates(datedPeriod),
     ...(settings.templatePath && { template: settings.templatePath }),
     ...(alternative && { alternative }),
   }
@@ -384,12 +392,14 @@ export const getPeriodicNote = async (
 
 /** The periods that are turned on and start their notes from the template. More
  *  than one can, because the plugin lets periods share a template. */
-const listPeriodsUsingTemplate = (
-  file: Readonly<Record<string, unknown>>,
-  canonicalTemplatePath: string,
-): PeriodSettings[] => {
+const listPeriodsUsingTemplate = (params: {
+  pluginSettings: Readonly<Record<string, unknown>>
+  canonicalTemplatePath: string
+}): PeriodSettings[] => {
+  const { pluginSettings, canonicalTemplatePath } = params
+
   return NOTE_PERIODS.flatMap((period) => {
-    const settings = findPeriodSettings(file, period)
+    const settings = findPeriodSettings({ pluginSettings, period })
     return settings?.templatePath === canonicalTemplatePath ? [settings] : []
   })
 }
@@ -405,7 +415,7 @@ const listPeriodCandidates = (params: {
   const { periodsUsingTemplate, calendarSettings, date } = params
 
   return periodsUsingTemplate.flatMap((settings) => {
-    return findPossibleWeekRules(settings.format, calendarSettings).map((weekRule) => {
+    return findPossibleWeekRules({ format: settings.format, calendarSettings }).map((weekRule) => {
       return { settings, datedPeriod: findDatedPeriod({ settings, date, weekRule }) }
     })
   })
@@ -414,14 +424,17 @@ const listPeriodCandidates = (params: {
 /** The candidates' first days, such as "2027-03-07 (weekly) or 2027-03-08 (weekly)". */
 const describeFirstDays = (candidates: readonly PeriodCandidate[]): string => {
   const firstDays = candidates.map(({ settings, datedPeriod }) => {
-    return `${describeDates(datedPeriod).period_start} (${settings.period})`
+    return `${toPeriodDates(datedPeriod).period_start} (${settings.period})`
   })
   return [...new Set(firstDays)].join(" or ")
 }
 
-const buildPeriodNoteTitle = (canonicalNotePath: string, folder: string): string => {
+/** The title the plugin gives a period's note: the note's path below the period's
+ *  folder, so a format with folders keeps them. A note the client puts outside that
+ *  folder gets its file name. */
+const buildPeriodNoteTitle = (params: { canonicalNotePath: string; folder: string }): string => {
+  const { canonicalNotePath, folder } = params
   const folderPrefix = toFolderPrefix(folder)
-  // The plugin's title keeps the folders of the format
   const titlePath = canonicalNotePath.startsWith(folderPrefix)
     ? canonicalNotePath.slice(folderPrefix.length)
     : posix.basename(canonicalNotePath)
@@ -444,11 +457,11 @@ export const findPeriodTemplateValues = async (
 ): Promise<PeriodTemplateValues> => {
   const { vaultPath, canonicalNotePath, canonicalTemplatePath, periodStart } = params
   const startDay = parseNoteDate(periodStart)
-  const file = await readPeriodicNotesFile(vaultPath)
+  const pluginSettings = await readPeriodicNotesFile(vaultPath)
 
-  if (!file) throw new Error(`periodic notes settings not found: ${PERIODIC_NOTES_FILE}`)
+  if (!pluginSettings) throw new Error(`periodic notes settings not found: ${PERIODIC_NOTES_FILE}`)
 
-  const periodsUsingTemplate = listPeriodsUsingTemplate(file, canonicalTemplatePath)
+  const periodsUsingTemplate = listPeriodsUsingTemplate({ pluginSettings, canonicalTemplatePath })
 
   if (periodsUsingTemplate.length === 0) {
     throw new Error(
@@ -456,7 +469,7 @@ export const findPeriodTemplateValues = async (
     )
   }
 
-  const calendarSettings = await readCalendarWeekSettings(vaultPath, logger)
+  const calendarSettings = await readCalendarWeekSettings({ vaultPath }, logger)
   const candidates = listPeriodCandidates({
     periodsUsingTemplate,
     calendarSettings,
@@ -468,20 +481,20 @@ export const findPeriodTemplateValues = async (
   // The path tells apart two periods that share the template, and two week rules
   // that start on one day. A note with a name of the user's own gets the first
   // candidate: a week before a longer period, and US weeks before ISO weeks.
-  const chosen =
+  const chosenCandidate =
     candidatesFromDay.find(({ datedPeriod }) => datedPeriod.path === canonicalNotePath) ??
     candidatesFromDay[0]
 
-  if (!chosen) {
+  if (!chosenCandidate) {
     throw new Error(
       `${periodStart} is not the first day of a period that uses "${canonicalTemplatePath}"; the first day is ${describeFirstDays(candidates)}`,
     )
   }
 
-  const { settings, datedPeriod } = chosen
+  const { settings, datedPeriod } = chosenCandidate
   const now = DateTime.now()
   return {
-    title: buildPeriodNoteTitle(canonicalNotePath, settings.folder),
+    title: buildPeriodNoteTitle({ canonicalNotePath, folder: settings.folder }),
     start: startDay.set({ hour: now.hour, minute: now.minute, second: now.second }),
     dateFormat: settings.format,
     weekRule: datedPeriod.weekRule,
@@ -499,10 +512,12 @@ export const findPeriodUsingTemplate = async (
   const { vaultPath, canonicalTemplatePath } = params
 
   try {
-    const file = await readPeriodicNotesFile(vaultPath)
+    const pluginSettings = await readPeriodicNotesFile(vaultPath)
 
-    if (!file) return null
-    return listPeriodsUsingTemplate(file, canonicalTemplatePath)[0]?.period ?? null
+    if (!pluginSettings) return null
+
+    const [firstPeriod] = listPeriodsUsingTemplate({ pluginSettings, canonicalTemplatePath })
+    return firstPeriod?.period ?? null
   } catch (error) {
     logger.warn("cannot tell whether the template belongs to a period", describeErrorForLog(error))
     return null

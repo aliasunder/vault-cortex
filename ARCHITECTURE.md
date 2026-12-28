@@ -314,7 +314,7 @@ Tag inputs share these rules:
 
 **Promoted properties:** Five frontmatter keys — `title`, `tags` (the first key so spelled in any letter case), `type`, `created`, `related` — get dedicated columns in the `notes` table for direct `WHERE`-clause filtering. The discovery tools return these as top-level fields, except that `vault_search` omits `related`. The others also return the remaining frontmatter keys under `additional_properties`, with any `title`, `type`, `created` or `tags` value that its column cannot fully hold. A `tags` value there is returned as written, so that a caller that writes it back keeps every entry.
 
-- **Title, type and created columns:** `title` and `type` hold text only; with any other value the title is the file name and the type is null. `created` takes an ISO date, with or without a time. A space may stand in for the `T` (`2024-03-02 10:00`), the form Templater writes by default and Obsidian reads as a date.
+- **Title, type and created columns:** `title` and `type` hold text only; with any other value the title is the file name and the type is null. `created` takes an ISO date, with or without a time. A space may stand in for the `T` (`2024-03-02 10:00`), the form [Templater](https://community.obsidian.md/plugins/templater-obsidian) writes by default and Obsidian reads as a date.
 - **Tags column:** holds the tags Obsidian's Tags view shows for the note, read by `obsidian-markdown/tags.ts` from the first key spelled `tags` in any letter case. A text value is one tag, so `tags: a, b` gives no tags, because a tag name cannot contain `,`. A list keeps its text entries. Each entry loses a leading `#` and a trailing `/`, and only names Obsidian accepts as tags are kept (no spaces, none of the punctuation Obsidian rejects such as `,`, `:` or `+`, and not digits only).
 - **Body tags column:** not a property, but stored beside them. `body_tags` holds every `#tag` written in the body, one entry per occurrence, as Obsidian's Tags view shows it (one trailing `/` removed, then the tags column's name test). Results return it as `body_tags` beside `tags`, each spelling once and absent when there are none, so a caller can tell the property, which `vault_update_properties` edits, from tags written in the text.
   - **Parser:** `obsidian-markdown/body-tags.ts` walks the tree that `obsidian-remark-parser.ts` builds: [remark-parse 8.0.3](https://github.com/remarkjs/remark/tree/remark-parse%408.0.3/packages/remark-parse), the parser Obsidian's metadata cache forked, with Obsidian's syntax (tags, wikilinks, highlights, `%%` comments, math, footnotes, callouts, block IDs) added as tokenizers. So a `#` inside code, a wikilink, a link destination, a URL or math is not a tag, while one in a Markdown link's text or right after another inline token is. remark-parse is pinned to that version; CONTRIBUTING.md → "Upgrading remark-parse" re-checks the parser against Obsidian's own.
@@ -420,11 +420,9 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
 
 Link queries use a `links` table populated during indexing:
 
-- **Sources in a note:** `[[wikilink]]` and `[text](target)` / `![alt](target)` markdown links in the note body (links inside code blocks, inline code and Templater `<% %>` expressions are skipped), plus `[[wikilink]]`s in frontmatter property values (e.g. `related:`). Markdown links to any vault target — notes (`.md`), images, PDFs, extensionless paths — are recognized:
-  - **Forms:** a destination in angle brackets (`[x](<My Note.md>)`) or bare (`[x](My%20Note.md)`), where a bare one may hold balanced or backslash-escaped parentheses (`[x](New%20(Draft).md)`), each with an optional title (`[x](Note.md "tip")`).
-  - **Inline code:** a code span hides any link whose `[` or `](` falls inside it, but a destination and its title keep their backticks, as Obsidian reads them: ``[x](<`draft`.md>)`` names `` `draft`.md ``. A wikilink's target keeps them too.
-  - **Wikilinks inside:** Obsidian reads a wikilink in a markdown link's destination or title as part of that link, so it is not stored as a link of its own, even when the markdown link names a URL or a heading in the same note.
-  - **Stored target:** each target is read the way Obsidian stores the link. Escape backslashes are dropped, character references decoded (`&amp;`), and percent escapes decoded like `decodeURI`, so reserved escapes such as `%26` stay encoded: `[x](Q%26A.md)` does not reach `Q&A.md`. A link with a malformed escape is skipped, while an embed (`![alt](100%.png)`) keeps its text undecoded. A link holding a `:` is skipped unless it starts with `./` or `../`, because Obsidian reads it as a URL.
+- **Sources in a note:** `[[wikilink]]` and `[text](target)` / `![alt](target)` links in the body, outside code and Templater `<% %>` expressions, plus `[[wikilink]]`s in property values (e.g. `related:`). Any vault target counts: a note, an image, a PDF, an extensionless path.
+  - **Grammar:** the body is read with Obsidian's link grammar, angle-bracket destinations and titles included. An image or a wikilink in a link's text is stored as its own link, and so is the link around it (`[![Changelog](badge.svg)](CHANGELOG.md)` names both files); one in a destination or a title is part of that link. A wikilink ends at its first `]]`, so a name can hold a lone `]`. Unlike Obsidian, the scan balances no other bracket pair in link text, so it reads no link in `[a [b] c](Note.md)`.
+  - **Stored target:** a markdown link's target is decoded as Obsidian decodes it, percent escapes like `decodeURI`, so a reserved escape stays encoded: `[x](Q%26A.md)` does not reach `Q&A.md`. A link with a malformed escape is skipped, while an embed keeps its text as written (`![alt](100%.png)`). A target holding a `:` is skipped unless it starts with `./` or `../`, because Obsidian reads it as a URL.
 - **Sources in a Canvas:** two kinds of link.
   - **File cards and group backgrounds:** each one within the [link-target limit](#note-content-parsers) is stored as the exact vault path it names.
   - **Text cards:** the links typed in them are read with the note-body grammar and resolved like a note's links.
@@ -645,7 +643,7 @@ Alongside tools, the server registers MCP **prompts** (`prompts/list` / `prompts
 
 Both models lazy-load on first use (~1–2 s cold start each, kept in memory after). The first load downloads each model in the table from a pinned Hugging Face commit, so every install that keeps the defaults runs the same weights. The files are kept in `models/` beside the search index, on the data volume, so a recreated container reuses them.
 
-Both models can be replaced, for a vault that is not in English. A replacement is not pinned: an install keeps the version it first downloaded from `main`.
+Both models can be replaced, for a vault that is not in English. A replacement downloads from the commit its setting names (`owner/name@commit`), or with no commit keeps the version it first downloaded from `main`. Each commit's files have a folder of their own under `models/`, so changing the commit keeps the earlier files.
 
 `EMBEDDING_MODEL` replaces the embedding model ([steps](./deploy/remote/README.md#search-in-another-language)):
 
@@ -770,7 +768,7 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 
 **Vector persistence:** vector tables survive restarts and rebuilds; only the source tables are reset. Pass 3 removes the chunks and vectors of deleted notes and files, then embeds only chunks whose content hash (SHA-256 of the chunk text) has no stored vector in the same note or file, so an edit near the top of a long note re-embeds only the chunks whose text changed. An embedding failure deletes no vectors: chunks embedded before it keep their new vectors and the rest keep their old ones until the next successful indexing.
 
-- **Changed embedding settings:** vectors made with different settings can't be compared, so the index records the model, width and passage prefix its vectors were made with. A start with different ones clears every stored vector and chunk, those of tasks and tags included, and the background passes embed the whole vault again.
+- **Changed embedding settings:** vectors made with different settings can't be compared, so the index records the model (with its commit, when the setting names one), width and passage prefix its vectors were made with. A start with different ones clears every stored vector and chunk, those of tasks and tags included, and the background passes embed the whole vault again.
 - **PDFs:** a restart keeps a PDF's chunks and vectors, so semantic search answers from them until the PDF pass re-embeds the chunks whose text changed. A PDF that changes while the server runs loses them until it is embedded again. One over `MAX_FILE_BYTES`, or whose first read or publication fails, is found by file name only.
 
 **Embedding freshness:** a background job that outlived its source writes nothing:
@@ -1080,7 +1078,9 @@ token and every refresh carry the same authority as the static token.
 - **A registration** holds a client's ID, secret and redirect addresses.
 - **A sign-in** is one approval of one client. Its random ID is the access
   token's `sub`. Several people or computers can use the same `client_id`, so
-  this row is what lets one sign-in end while the others stay connected.
+  this row is what lets one sign-in end while the others stay connected. It also
+  keeps the client's name and the time of the approval, which the sign-ins page
+  shows.
 
 **Tokens and codes:**
 
@@ -1098,14 +1098,30 @@ token and every refresh carry the same authority as the static token.
   [SECURITY.md → OAuth consent requests](./SECURITY.md#oauth-consent-requests)
   lists.
 
-**Ending a sign-in** happens when its client signs out, a used refresh token is
-replayed, or the member who approved it is removed:
+**The sign-ins page** (`/oauth/sign-ins`, `oauth/sign-ins-page-handlers.ts`) lists
+the sign-ins, ends the ones the owner picks, and makes a member secret.
+`SIGN_INS_PAGE_ENABLED=false` leaves it out.
+
+- **It is under `/oauth/`** because the reference deployment's API Gateway lets a
+  browser reach only those paths without a bearer token. The page asks for
+  `MCP_AUTH_TOKEN` itself
+  ([SECURITY.md → Sign-ins page](./SECURITY.md#sign-ins-page)).
+- **The list is read from the refresh tokens,** because a sign-in's row stays after
+  it ends. Each refresh token saved under an `MCP_AUTH_TOKEN` of 32 characters or
+  more stores a fingerprint of that value. The list leaves out tokens with an
+  earlier value's fingerprint, because they can never renew.
+- **Its steps for changing a setting fit the install.** Render and Railway set
+  variables of their own, and the compose files and the CLI set `INSTALL_METHOD`.
+
+**Ending a sign-in** happens when its client signs out or asks for a wider scope,
+the owner ends it, a used refresh token is replayed, or the member who approved it
+is removed:
 
 - Its refresh tokens are deleted, and a cutoff stored under its ID rejects every
   access token issued for it.
 - At `/revoke`, a client can end only its own sign-ins. A refresh token ends the
-  whole sign-in, even a used one, because someone else may have used it first.
-  An access token is revoked by itself.
+  whole sign-in, even a used one, because someone else may have used it first. An
+  access token is revoked by itself.
 - Revoked tokens and cutoffs are deleted once they are older than an access
   token can live, at boot and before each new one.
 
@@ -1119,10 +1135,15 @@ Expired rows are removed two ways:
   issued, so rows left by dormant clients or by an `MCP_AUTH_TOKEN`
   rotation never accumulate.
 
-**Rate limiting:** OAuth endpoints (`/token`, `/register`, `/authorize`,
-`/revoke`, `/oauth/decide`) each allow 5 requests a minute per client IP, an
-IPv6 client keyed by its /56; the setup page's own 5-per-minute limiter keys the
-same way.
+**Rate limiting:** every limit is kept per client IP, an IPv6 client keyed by its
+/56:
+
+- **The OAuth endpoints** (`/token`, `/register`, `/authorize`, `/revoke`,
+  `/oauth/decide`) each allow 5 requests a minute.
+- **The setup page** has a limiter of its own, also 5 a minute.
+- **The sign-ins page** counts wrong tokens and posts from a page that has
+  closed, 5 a minute, and lets the owner past the limit unless `MCP_AUTH_TOKEN`
+  is under 32 characters.
 
 A page on another site sends its requests from the address of the person who
 has it open, so it gets only a share of that person's limit:
@@ -1130,9 +1151,10 @@ has it open, so it gets only a share of that person's limit:
 - `/token`, `/register`, `/authorize` and `/revoke` let such requests take 2 of
   the 5. A limiter of their own counts them, so the ones it refuses use up none
   of the person's limit.
-- `/oauth/decide` refuses them, because only the server's own page posts there.
-- `http/utils/is-other-site-request.ts` tells them from the person's own by the
-  headers browsers add. [SECURITY.md → OAuth rate
+- `/oauth/decide` and `/oauth/sign-ins` refuse posts from such a page, because
+  only the server's own pages post there.
+- `http/utils/is-other-site-request.ts` tells such a page's requests from the
+  person's own by the headers browsers add. [SECURITY.md → OAuth rate
   limits](./SECURITY.md#oauth-rate-limits) says when such a page can still block
   a sign-in.
 
@@ -1171,7 +1193,8 @@ limit that was reached before returning the 429.
 **Authorization errors:** an error never redirects to the address the client
 gave, because anyone can register or publish one:
 
-- **A malformed request** gets a 400 from `/authorize` itself.
+- **A request with a missing or wrong parameter** gets a 400 from `/authorize`
+  itself, as a page when a browser asks and as JSON otherwise.
 - **A denied consent** gets a page. The denial needs no token, so a link to
   `/authorize` and a click on Deny would otherwise send a visitor to any address.
 - **An unusable metadata document** gets a page that names its host. The reason
@@ -1371,7 +1394,7 @@ piece of the boot has one job in it:
 - **The sign-in** (`setup-routes.ts`) checks `MCP_AUTH_TOKEN` before
   anything else, so only the owner can sign the server in to an Obsidian
   account, then makes the same account API request `ob login` makes.
-- **`runVaultPreflight`** checks `VAULT_NAME` and `VAULT_PASSWORD` against
+- **`vault-preflight.ts`** checks `VAULT_NAME` and `VAULT_PASSWORD` against
   the account before the token is written, so the owner fixes a wrong value
   from the page rather than from a crash-looping container's log. A check
   that cannot reach Obsidian does not block the sign-in.
@@ -1381,6 +1404,9 @@ piece of the boot has one job in it:
   runs a normal boot with the token on the volume. The exit code is 1,
   because Railway's default policy treats 0 as finished and leaves the
   container down.
+- **The last page** (`setup-page.ts`) waits in the browser through the
+  restart. It asks `/healthz` until the full server answers, and offers the
+  sign-in again when the server comes back in setup mode.
 
 **When login keeps failing.** `init-obsidian-login` tries `ob login` five
 times over about 75 seconds, so a short Obsidian outage does not fail the
@@ -1392,11 +1418,13 @@ token, so the script retries both. After the fifth failure:
   var overrides.
 - **Token from the file** — the script keeps the file and publishes
   `SETUP_MODE=1` and `SETUP_REASON=login-failed`, and the sign-in page
-  tells the owner their saved login stopped working. The owner signs in
-  again, which overwrites the file, or restarts the container to retry
-  the kept token.
+  tells the owner that the server could not log in with the saved token.
+  The owner signs in again, which overwrites the file, or restarts the
+  container to retry the kept token.
 
-The full server answers `/setup` with a static "already set up" page.
+The full server answers `/setup` with a static "already set up" page. When a
+reload of the last page sends the sign-in form again, the server redirects the
+browser to `/setup`.
 Switching accounts requires setting `OBSIDIAN_AUTH_TOKEN`, which always
 wins over the file.
 
@@ -1577,14 +1605,13 @@ Docker hardening, and durability seatbelts above.
   keep a move from losing content or links:
   - **The backlink set is settled first.** Under the lock, a move scans
     notes and Canvas files for backlinks the search index missed, because
-    the index can lag a recent write. New linking files join the lock set
-    and the scan repeats; a set still growing after 3 retries
-    (`MAX_BACKLINK_VERIFY_RETRIES`) aborts the move with nothing written.
-    The scan reads what it can: a file it cannot read, or a Canvas whose
-    JSON does not parse, is skipped with a warning and aborts the move only
-    when the index lists it as a backlink or as holding a link the move would
-    redirect, and a note whose properties block is not valid YAML is scanned
-    for its body links.
+    the index can lag a recent write and leaves out links inside Templater
+    expressions, which a move still rewrites. New linking files join the
+    lock set and the scan repeats; a set that keeps growing aborts the move
+    with nothing written. An unreadable file, or a Canvas whose JSON does
+    not parse, is skipped with a warning, and aborts the move only when the
+    index lists it as a backlink or as holding a link the move would
+    redirect.
   - **Nothing is written until everything is computed.** The move reads
     every affected file and computes every rewrite first, so a failed read
     mutates no file.

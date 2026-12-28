@@ -115,7 +115,10 @@ const readDailyNotesFile = async (vaultPath: string): Promise<DailyNotesFileSett
         : { kind: "blank" }
     return {
       folderSetting,
-      format: parseFormatSetting(settings.format, DEFAULT_DAILY_NOTES_FORMAT),
+      format: parseFormatSetting({
+        formatSetting: settings.format,
+        defaultFormat: DEFAULT_DAILY_NOTES_FORMAT,
+      }),
       templatePath: parseTemplateSetting(settings.template),
     }
   } catch (error) {
@@ -329,16 +332,15 @@ export const getDailyNotePath = (params: {
  *  - Both paths end in ".md" and are canonical, as resolveVaultRelativePath
  *    returns them. */
 export const findDailyNoteTitle = (params: {
-  config: DailyNotesConfig
+  dailyNotesConfig: DailyNotesConfig
   canonicalNotePath: string
   canonicalTemplatePath: string
 }): string | null => {
-  const { config, canonicalNotePath, canonicalTemplatePath } = params
-  const { folder, templatePath } = config
+  const { dailyNotesConfig, canonicalNotePath, canonicalTemplatePath } = params
 
-  if (canonicalTemplatePath !== templatePath) return null
+  if (canonicalTemplatePath !== dailyNotesConfig.templatePath) return null
 
-  const folderPrefix = folder ? `${folder}/` : ""
+  const folderPrefix = dailyNotesConfig.folder ? `${dailyNotesConfig.folder}/` : ""
 
   if (!canonicalNotePath.startsWith(folderPrefix)) return null
   return canonicalNotePath.slice(folderPrefix.length, -".md".length)
@@ -351,11 +353,11 @@ export const findDailyNoteTitle = (params: {
  *  - When the format's names cannot be read back as a date, every note in the
  *    folder counts. */
 export const isDailyNotePath = (params: {
-  config: DailyNotesConfig
+  dailyNotesConfig: DailyNotesConfig
   canonicalNotePath: string
 }): boolean => {
-  const { config, canonicalNotePath } = params
-  const { folder, format } = config
+  const { dailyNotesConfig, canonicalNotePath } = params
+  const { folder, format } = dailyNotesConfig
 
   if (folder && !canonicalNotePath.startsWith(`${folder}/`)) return false
 

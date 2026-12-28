@@ -4088,7 +4088,7 @@ describe("file tool handlers", () => {
         properties: { status: "new" },
         newNoteProperties: { author: "alice" },
         windowsBindMount: false,
-        template: "Templates/Meeting.md",
+        templatePath: "Templates/Meeting.md",
         periodStart: "2027-03-08",
         dailyNotesEnvSettings: { folder: "Journal", format: "DD-MM-YYYY" },
       },

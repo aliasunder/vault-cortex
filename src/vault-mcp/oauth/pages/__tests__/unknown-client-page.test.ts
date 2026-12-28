@@ -1,12 +1,12 @@
 import { describe, it, expect } from "vitest"
 import { renderUnknownClientPage } from "../unknown-client-page.js"
 
-/** Each list item's bold client name and the text after it, in page order. */
-const CLIENT_STEP_PATTERN = /<li><strong>([^<]*)<\/strong> (.*?)<\/li>/g
+/** Each list item's bold app name and the text after it, in page order. */
+const APP_STEP_PATTERN = /<li><strong>([^<]*)<\/strong> (.*?)<\/li>/g
 
-const readClientSteps = (html: string): Array<{ client: string; step: string }> => {
-  return [...html.matchAll(CLIENT_STEP_PATTERN)].map((match) => ({
-    client: match[1] ?? "",
+const readAppSteps = (html: string): Array<{ app: string; step: string }> => {
+  return [...html.matchAll(APP_STEP_PATTERN)].map((match) => ({
+    app: match[1] ?? "",
     step: match[2] ?? "",
   }))
 }
@@ -31,32 +31,28 @@ describe("unknown client page", () => {
     })
   })
 
-  it("explains why the registration is gone and that the client must register again", () => {
+  it("explains why there is no registration and that the app must register again", () => {
     const html = renderUnknownClientPage()
 
     expect([...html.matchAll(PARAGRAPH_PATTERN)].map((match) => match[1])).toEqual([
-      "The server no longer has this client's registration. That happens when the server's data was reset, or when a sign-in was started but never finished.",
-      "To reconnect, remove the server from your client and add it again, so the client registers afresh:",
+      "The server doesn't have this app's registration. That usually means that the server's data was reset, or that a sign-in was started but never finished.",
+      "To reconnect, remove the server from your app and add it again, so the app registers afresh. How to do that in some apps:",
     ])
   })
 
-  it("names the recovery step for each supported client, in order", () => {
-    expect(readClientSteps(renderUnknownClientPage())).toEqual([
+  it("names the recovery step for the apps that need their own, in order", () => {
+    expect(readAppSteps(renderUnknownClientPage())).toEqual([
       {
-        client: "Claude Code:",
+        app: "Claude Code:",
         step: "<code>claude mcp remove &lt;name&gt;</code>, then <code>claude mcp add</code> with the same address.",
       },
       {
-        client: "A connector in claude.ai, Claude Desktop or the mobile apps:",
+        app: "A connector in claude.ai, Claude Desktop or the mobile apps:",
         step: "remove it under Settings → Connectors, then add it again.",
       },
       {
-        client: "A client set up through mcp-remote, such as Claude Desktop on a local server:",
-        step: "delete <code>~/.mcp-auth</code> and restart the client.",
-      },
-      {
-        client: "Other clients:",
-        step: "remove the server and add it again.",
+        app: "An app set up through mcp-remote, such as Claude Desktop on a local server:",
+        step: "delete <code>~/.mcp-auth</code> and restart the app.",
       },
     ])
   })

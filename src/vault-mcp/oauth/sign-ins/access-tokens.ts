@@ -197,9 +197,9 @@ export const createAccessTokens = ({
    *    refuses one minted before the cutoff, so the cutoff is the next second. No
    *    later token meets it: an ended sign-in gets no more, and signing in again
    *    makes a new one.
-   *  - It does not purge expired revocations as revokeAccessToken does, because it
-   *    runs inside endSignIn's transaction. The boot cleanup (oauth-provider.ts)
-   *    and active-sign-ins.ts both purge before they end a sign-in. */
+   *  - It does not purge expired revocations as revokeAccessToken does, because one
+   *    request can end several sign-ins. The boot cleanup (oauth-provider.ts) and
+   *    active-sign-ins.ts both purge once before they end any. */
   const revokeAccessTokensOfSignIn = (signInId: string): void => {
     revocations.setSignInCutoff(signInId, DateTime.now().toUnixInteger() + 1)
   }

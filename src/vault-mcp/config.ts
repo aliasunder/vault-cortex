@@ -1,5 +1,5 @@
-/** The settings the tool surface and data layer read, validated and typed
- *  once by loadConfig, and the MEMBER_SECRETS and PUBLIC_URL parsers. The entry
+/** The settings the rest of the server reads, validated and typed once by
+ *  loadConfig, and the MEMBER_SECRETS and PUBLIC_URL parsers. The entry
  *  points, server.ts and setup-server.ts, read their own connection settings
  *  and apply those parsers to them. */
 
@@ -21,8 +21,10 @@ import { isToolName } from "./mcp-core/tool-registry.js"
 import type { ToolName } from "./mcp-core/tool-registry.js"
 import { DEFAULT_EMBEDDER_SETTINGS } from "./search/embedder.js"
 import type { EmbedderSettings } from "./search/embedder.js"
+import type { ModelSource } from "./search/model-loader.js"
 import { DEFAULT_RERANKER_SETTINGS, RERANKER_DTYPES } from "./search/reranker.js"
 import type { RerankerSettings } from "./search/reranker.js"
+import type { HostingPlatform } from "./setup/pages/setup-page.js"
 
 // ── Validation ─────────────────────────────────────────────────
 
@@ -122,23 +124,28 @@ const readBlankAsUnset = (env: Record<string, string | undefined>, name: string)
   return envVar.from({ [name]: env[name]?.trim() || undefined }).get(name)
 }
 
-/** Matches a Hugging Face model id, `owner/name`. Neither part can start with a dot, so the id,
- *  which names a folder in the model cache, can't lead out of it. */
-const HUGGING_FACE_MODEL_ID_RE = /^\w[\w.-]*\/\w[\w.-]*$/
+/** Matches a Hugging Face model id, `owner/name`, alone or followed by `@` and a commit.
+ *  - Neither part of the id can start with a dot, so the id, which names a folder in the model
+ *    cache, can't lead out of it.
+ *  - The commit is a full hash. Downloaded files are never checked again, so a branch or a tag,
+ *    which can move, would not fix the model's version. */
+const HUGGING_FACE_MODEL_RE = /^(?<model>\w[\w.-]*\/\w[\w.-]*)(?:@(?<commit>[0-9a-f]{40}))?$/
 
-/** Reads a setting that names a Hugging Face model. A blank setting means `defaultModel`. */
-const parseModelId = (
+/** Reads a setting that names a Hugging Face model. A blank setting means `defaultModel` with no
+ *  `commit`, and that model then downloads from its pinned commit (search-models.ts). */
+const parseModelSource = (
   env: Record<string, string | undefined>,
   { name, defaultModel }: { name: string; defaultModel: string },
-): string => {
-  const model = readBlankAsUnset(env, name).default(defaultModel).asString()
+): ModelSource => {
+  const setting = readBlankAsUnset(env, name).default(defaultModel).asString()
+  const { model, commit } = HUGGING_FACE_MODEL_RE.exec(setting)?.groups ?? {}
 
-  if (!HUGGING_FACE_MODEL_ID_RE.test(model)) {
+  if (!model) {
     throw new Error(
-      `env-var: "${name}" must be a Hugging Face model id in the form owner/name, got "${model}"`,
+      `env-var: "${name}" must be a Hugging Face model id in the form owner/name, or owner/name@commit with the full 40-character commit hash, got "${setting}"`,
     )
   }
-  return model
+  return { model, commit }
 }
 
 /** Parses the four EMBEDDING_* settings that choose the model.
@@ -148,7 +155,7 @@ const parseModelId = (
  *  - Prefixes are trimmed because launchers disagree on whether a trailing space survives; the
  *    embedder adds the space. */
 const parseEmbedderSettings = (env: Record<string, string | undefined>): EmbedderSettings => {
-  const model = parseModelId(env, {
+  const modelSource = parseModelSource(env, {
     name: "EMBEDDING_MODEL",
     defaultModel: DEFAULT_EMBEDDER_SETTINGS.model,
   })
@@ -160,7 +167,7 @@ const parseEmbedderSettings = (env: Record<string, string | undefined>): Embedde
   )
 
   return {
-    model,
+    ...modelSource,
     dimensions,
     queryPrefix: readBlankAsUnset(env, "EMBEDDING_QUERY_PREFIX")
       .default(DEFAULT_EMBEDDER_SETTINGS.queryPrefix)
@@ -175,7 +182,7 @@ const parseEmbedderSettings = (env: Record<string, string | undefined>): Embedde
  *  file can pass both settings through without repeating the default values. */
 const parseRerankerSettings = (env: Record<string, string | undefined>): RerankerSettings => {
   return {
-    model: parseModelId(env, {
+    ...parseModelSource(env, {
       name: "RERANKER_MODEL",
       defaultModel: DEFAULT_RERANKER_SETTINGS.model,
     }),
@@ -214,6 +221,32 @@ const isOneWaySync = (syncMode: SyncMode | undefined): boolean => {
 // path generates 256 random bits: 64 hex characters, or 44 in base64. Length
 // stands in for randomness, which the server cannot measure.
 export const MIN_UNGUESSABLE_TOKEN_LENGTH = 32
+
+/** Whether MCP_AUTH_TOKEN is short enough to guess. */
+export const isGuessableToken = (authToken: string): boolean => {
+  return authToken.length < MIN_UNGUESSABLE_TOKEN_LENGTH
+}
+
+/** What starts a container outside a hosting platform. Each one names itself in
+ *  INSTALL_METHOD: the reference deployment's compose file, the CLI, and the compose
+ *  files in deploy/. */
+const SELF_HOSTED_INSTALL_METHODS = ["aws", "cli", "compose"] as const
+
+export type InstallMethod = HostingPlatform | (typeof SELF_HOSTED_INSTALL_METHODS)[number]
+
+/** How the server was installed, which decides the steps its pages give for changing
+ *  a setting. Undefined when nothing says so: a `docker run` command, or a compose
+ *  file or CLI from before INSTALL_METHOD. */
+const readInstallMethod = (env: Record<string, string | undefined>): InstallMethod | undefined => {
+  // Each hosting platform sets one of these variables on its services. The order matches
+  // the PUBLIC_URL derivation in rootfs/etc/s6-overlay/scripts/print-derived-env, so a
+  // page never names a different platform than the one the URL came from.
+  if (env.RENDER_EXTERNAL_URL?.trim()) return "render"
+  if (env.RAILWAY_PUBLIC_DOMAIN?.trim()) return "railway"
+
+  // An unknown value counts as unset, so a newer CLI can start an older server.
+  return SELF_HOSTED_INSTALL_METHODS.find((method) => method === env.INSTALL_METHOD)
+}
 
 /** One member's entry in MEMBER_SECRETS: the label the server records for
  *  their sign-ins, and the secret that approves their consent. */
@@ -293,8 +326,7 @@ export const parseMemberSecrets = ({
     return parseMemberSecretEntry(entry, index + 1)
   })
 
-  const authTokenTooShortForMembers =
-    memberSecrets.length > 0 && authToken.length < MIN_UNGUESSABLE_TOKEN_LENGTH
+  const authTokenTooShortForMembers = memberSecrets.length > 0 && isGuessableToken(authToken)
 
   if (authTokenTooShortForMembers) {
     throw new Error(
@@ -437,6 +469,11 @@ export type VaultConfig = Readonly<{
    *  the app sends. When false, a new sign-in registers the app. Sign-ins
    *  already made keep working either way. Set via CIMD_ENABLED. */
   cimdEnabled: boolean
+  /** When false, /oauth/sign-ins answers 404, so nobody can list the signed-in apps,
+   *  sign one out or make a member secret in a browser. Signing in works the same
+   *  either way. Set via SIGN_INS_PAGE_ENABLED. */
+  signInsPageEnabled: boolean
+  installMethod: InstallMethod | undefined
   /** Number of proxy hops trusted when deriving the client IP from
    *  X-Forwarded-For (Express `trust proxy`). With 0 — the default — req.ip
    *  is the socket peer and injected forwarding headers are ignored. Set to
@@ -505,8 +542,8 @@ export type VaultConfig = Readonly<{
   rerankMode: "none" | "blended"
   /** The cross-encoder model and the precision of the model's weights, set via RERANKER_MODEL and
    *  RERANKER_DTYPE.
-   *  - Changing either setting re-embeds nothing. The next search downloads the weights file, unless
-   *    the model folder already holds that file.
+   *  - Changing either setting re-embeds nothing. The next search downloads the files the new value
+   *    needs that are not on disk yet. Each commit has its own files.
    *  - The settings only take effect when rerankMode is "blended" and embeddingEnabled is true, but
    *    both settings are always parsed. */
   rerankerSettings: RerankerSettings
@@ -592,6 +629,8 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
   const readOnlyMode = readOnlySetting || isOneWaySync(syncMode)
 
   const cimdEnabled = envVar.from(env).get("CIMD_ENABLED").default("true").asBool()
+
+  const signInsPageEnabled = envVar.from(env).get("SIGN_INS_PAGE_ENABLED").default("true").asBool()
 
   const uploadLinksEnabled = envVar.from(env).get("UPLOAD_LINKS_ENABLED").default("false").asBool()
 
@@ -700,6 +739,8 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     disabledTools,
     uploadLinksEnabled,
     cimdEnabled,
+    signInsPageEnabled,
+    installMethod: readInstallMethod(env),
     trustProxyHops,
     trustForwardedHops,
     trustCdnClientIpHeader,

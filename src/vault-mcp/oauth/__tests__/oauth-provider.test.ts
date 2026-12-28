@@ -463,6 +463,7 @@ describe("OAuth refresh token schema migration", () => {
       "client_id",
       "scopes",
       "expires_at",
+      "server_token_fingerprint",
     ])
   })
 
@@ -1152,12 +1153,12 @@ const FIVE_MINUTES_MS = 5 * 60 * 1000
 const TEN_MINUTES_MS = 10 * 60 * 1000
 
 /** Freezes the clock at the returned start time; Luxon reads Date.now. */
-const freezeClock = (): number => {
+const freezeClock = (startIso = "2026-11-02T12:00:00Z"): number => {
   vi.useFakeTimers({ toFake: ["Date"] })
   onTestFinished(() => {
     vi.useRealTimers()
   })
-  const startedAt = DateTime.fromISO("2026-11-02T12:00:00Z").toMillis()
+  const startedAt = DateTime.fromISO(startIso).toMillis()
   vi.setSystemTime(startedAt)
   return startedAt
 }
@@ -2381,20 +2382,23 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
     ).toThrow(new OAuthError("invalid_scope", "Requested scope exceeds the granted scope"))
   })
 
-  it("consumes the token on scope widening but does not trigger reuse detection on retry", async () => {
+  it("ends the sign-in on scope widening, so a retry is a plain miss", async () => {
     const { oauth, db, client } = await createKeyedStorageTest()
-    const refreshToken = issuedRefreshToken(oauth, client)
+    const { access_token: accessToken, refresh_token: refreshToken } = issueTokens(oauth, client)
+
+    if (!refreshToken) throw new Error("no refresh token issued")
 
     expect(() =>
       exchangeRefreshToken(oauth, client, refreshToken, { scopes: ["vault", "admin"] }),
     ).toThrow(new OAuthError("invalid_scope", "Requested scope exceeds the granted scope"))
 
-    // Token is burned — retry is a plain miss, not a reuse signal
+    await expect(oauth.verifyAccessToken(accessToken)).rejects.toStrictEqual(
+      new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked"),
+    )
     expect(storedRefreshTokenKeys(db)).toEqual([])
     expect(() => exchangeRefreshToken(oauth, client, refreshToken)).toThrow(
       new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
-    expect(storedRevokedClients(db)).toEqual([])
   })
 
   it("issues the stored scope when a refresh requests none", async () => {
@@ -3539,13 +3543,18 @@ describe("OAuth sign-ins", () => {
     dbPath: string,
     {
       memberSecrets = [ALICE, BOB],
+      authToken = AUTH_TOKEN,
       providerLogger = logger,
-    }: { memberSecrets?: ReadonlyArray<typeof ALICE>; providerLogger?: Logger } = {},
+    }: {
+      memberSecrets?: ReadonlyArray<typeof ALICE>
+      authToken?: string
+      providerLogger?: Logger
+    } = {},
   ): OAuthProvider => {
     return createOAuthProvider({
       ...TEST_URLS,
       memberSecrets,
-      authToken: AUTH_TOKEN,
+      authToken,
       dbPath,
       logger: providerLogger,
     })
@@ -3650,6 +3659,23 @@ describe("OAuth sign-ins", () => {
     return Object.fromEntries(await Promise.all(probes))
   }
 
+  // 32 characters, the shortest token that gets a fingerprint.
+  const LONG_AUTH_TOKEN = "long-token".padEnd(32, "x")
+  const OTHER_LONG_AUTH_TOKEN = "other-token".padEnd(32, "x")
+
+  // Mirrors the provider's derivation, so a change to what is stored shows up here.
+  const serverTokenFingerprint = (authToken: string): string => {
+    return createHmac("sha256", authToken).update("server-token").digest("hex")
+  }
+
+  /** The list with each date as an ISO string in UTC. */
+  const readList = (oauth: OAuthProvider): unknown[] => {
+    return oauth.listSignIns().map(({ lastRenewedAt, ...signedIn }) => ({
+      ...signedIn,
+      lastRenewedAt: lastRenewedAt.toUTC().toISO(),
+    }))
+  }
+
   const WORKS = { access: true, refresh: true }
   const ENDED = { access: false, refresh: false }
 
@@ -3674,6 +3700,7 @@ describe("OAuth sign-ins", () => {
     }
 
     it("stores each sign-in as a row of its own, with the app and who approved it", async () => {
+      const startedAt = freezeClock()
       const dbPath = await createOAuthDbPath()
       const oauth = bootProvider(dbPath)
       const app = createApp(oauth)
@@ -3687,7 +3714,11 @@ describe("OAuth sign-ins", () => {
            FROM clients WHERE client_id <> ? ORDER BY rowid`,
         )
         .all(app.id)
-      const data = JSON.stringify({ app_id: app.id })
+      const data = JSON.stringify({
+        app_id: app.id,
+        app_name: app.name,
+        started_at: Math.floor(startedAt / 1000),
+      })
       expect(signInRows).toEqual([
         { client_id: aliceSignIn.signInId, data, signed_in: 1, approved_by: "alice" },
         { client_id: ownerSignIn.signInId, data, signed_in: 1, approved_by: null },
@@ -4133,6 +4164,228 @@ describe("OAuth sign-ins", () => {
     expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey("its-token")])
   })
 
+  describe("on the owner's list", () => {
+    const readListedIds = (oauth: OAuthProvider): string[] => {
+      return oauth.listSignIns().map(({ id }) => id)
+    }
+
+    it("shows the app, who approved it, the day it signed in and its last renewal", async () => {
+      const startedAt = freezeClock("2026-03-01T09:00:00Z")
+      const oauth = bootProvider(await createOAuthDbPath())
+      const registeredApp = registerApp(oauth)
+      const aliceSignIn = signIn(oauth, registeredApp, ALICE.secret)
+      const ownerSignIn = signIn(oauth, DOCUMENT_APP)
+
+      vi.setSystemTime(startedAt + 6 * 60 * 60 * 1000)
+      refreshSignIn(oauth, aliceSignIn)
+
+      const signedInAt = { event: "signed_in", unixSeconds: startedAt / 1000 }
+      expect(readList(oauth)).toEqual([
+        {
+          id: aliceSignIn.signInId,
+          appId: registeredApp.id,
+          appName: "Registered App",
+          date: signedInAt,
+          approvedBy: "alice",
+          lastRenewedAt: "2026-03-01T15:00:00.000Z",
+          signInCount: 1,
+        },
+        {
+          id: ownerSignIn.signInId,
+          appId: DOCUMENT_APP.id,
+          appName: "Example App",
+          date: signedInAt,
+          approvedBy: undefined,
+          lastRenewedAt: "2026-03-01T09:00:00.000Z",
+          signInCount: 1,
+        },
+      ])
+    })
+
+    it("leaves out ended and expired sign-ins, and apps that never signed in", async () => {
+      const startedAt = freezeClock()
+      const oauth = bootProvider(await createOAuthDbPath())
+      registerApp(oauth)
+      const ended = signIn(oauth, DOCUMENT_APP)
+      signIn(oauth, OTHER_DOCUMENT_APP)
+      oauth.revokeToken({ appId: DOCUMENT_APP.id, token: ended.refreshToken })
+      const SIXTY_DAYS_MS = 60 * 24 * 60 * 60 * 1000
+
+      vi.setSystemTime(startedAt + SIXTY_DAYS_MS)
+      const signedInToday = signIn(oauth, DOCUMENT_APP)
+      const listedOnTheLastDay = oauth.listSignIns().map(({ appName }) => appName)
+      vi.setSystemTime(startedAt + SIXTY_DAYS_MS + 1000)
+
+      expect(listedOnTheLastDay).toEqual(["Example App", "Other App"])
+      expect(readListedIds(oauth)).toEqual([signedInToday.signInId])
+    })
+
+    it("leaves out a sign-in refused for asking a wider scope", async () => {
+      const oauth = bootProvider(await createOAuthDbPath())
+      const { app, refreshToken } = signIn(oauth, DOCUMENT_APP)
+      const kept = signIn(oauth, OTHER_DOCUMENT_APP)
+
+      expect(() => {
+        return oauth.exchangeRefreshToken({
+          appId: app.id,
+          refreshToken,
+          scopes: ["vault", "admin"],
+          resource: undefined,
+        })
+      }).toThrow(new OAuthError("invalid_scope", "Requested scope exceeds the granted scope"))
+
+      expect(readListedIds(oauth)).toEqual([kept.signInId])
+    })
+
+    it("leaves out the owner's sign-ins made before MCP_AUTH_TOKEN changed", async () => {
+      const dbPath = await createOAuthDbPath()
+      signIn(bootProvider(dbPath, { authToken: LONG_AUTH_TOKEN }), DOCUMENT_APP, LONG_AUTH_TOKEN)
+
+      const oauth = bootProvider(dbPath, { authToken: OTHER_LONG_AUTH_TOKEN })
+      const signedInAgain = signIn(oauth, DOCUMENT_APP, OTHER_LONG_AUTH_TOKEN)
+
+      expect(readListedIds(oauth)).toEqual([signedInAgain.signInId])
+      const oauthWithShortToken = bootProvider(dbPath)
+      expect(readListedIds(oauthWithShortToken)).toEqual([])
+    })
+
+    it("lists a sign-in saved without a fingerprint under any token, until a renewal adds one", async () => {
+      const dbPath = await createOAuthDbPath()
+      const oauth = bootProvider(dbPath, { authToken: LONG_AUTH_TOKEN })
+      const signedIn = signIn(oauth, DOCUMENT_APP, LONG_AUTH_TOKEN)
+      openDb(dbPath).exec("UPDATE refresh_tokens SET server_token_fingerprint = NULL")
+      const oauthWithOtherToken = bootProvider(dbPath, { authToken: OTHER_LONG_AUTH_TOKEN })
+      expect(readListedIds(oauthWithOtherToken)).toEqual([signedIn.signInId])
+
+      refreshSignIn(oauth, signedIn)
+
+      expect(readListedIds(oauth)).toEqual([signedIn.signInId])
+      expect(readListedIds(oauthWithOtherToken)).toEqual([])
+    })
+
+    it.each([
+      { label: "no fingerprint", tokenLength: 31, fingerprint: null },
+      {
+        label: "a fingerprint",
+        tokenLength: 32,
+        fingerprint: serverTokenFingerprint("x".repeat(32)),
+      },
+    ])("saves $label when MCP_AUTH_TOKEN has $tokenLength characters", async (testCase) => {
+      const { tokenLength, fingerprint } = testCase
+      const authToken = "x".repeat(tokenLength)
+      const dbPath = await createOAuthDbPath()
+      const oauth = bootProvider(dbPath, { authToken })
+
+      signIn(oauth, DOCUMENT_APP, authToken)
+
+      const refreshTokenRows = openDb(dbPath)
+        .prepare("SELECT server_token_fingerprint AS fingerprint FROM refresh_tokens")
+        .all()
+      expect(refreshTokenRows).toEqual([{ fingerprint }])
+    })
+
+    it("leaves out a sign-in whose row names no app", async () => {
+      const dbPath = await createOAuthDbPath()
+      const oauth = bootProvider(dbPath)
+      const intact = signIn(oauth, DOCUMENT_APP)
+      const db = openDb(dbPath)
+      seedClientData(db, "row-without-app", {})
+      seedRefreshToken(db, "its-token", "row-without-app", ["vault"], SIXTY_DAYS_AHEAD)
+
+      expect(readListedIds(oauth)).toEqual([intact.signInId])
+    })
+
+    describe("signed out", () => {
+      it("ends the chosen sign-ins at once and no other", async () => {
+        const logs: LogCall[] = []
+        const dbPath = await createOAuthDbPath()
+        const oauth = bootProvider(dbPath)
+        const app = registerApp(oauth)
+        const laptop = signIn(oauth, app)
+        const phone = signIn(oauth, app)
+        const tablet = signIn(oauth, app)
+
+        const signedOut = oauth.signOut(
+          [laptop.signInId, phone.signInId, "made-up"],
+          recordingLogger(logs),
+        )
+
+        expect(signedOut.map(({ id }) => id).toSorted()).toEqual(
+          [laptop.signInId, phone.signInId].toSorted(),
+        )
+        expect(await probeAll(oauth, { laptop, phone, tablet })).toEqual({
+          laptop: ENDED,
+          phone: ENDED,
+          tablet: WORKS,
+        })
+        expect(storedRevokedClients(openDb(dbPath)).map((cutoff) => cutoff.client_id)).toEqual(
+          [laptop.signInId, phone.signInId].toSorted(),
+        )
+        expect(logs.filter((log) => log.message === "oauth_signed_out_by_owner")).toEqual([
+          {
+            level: "info",
+            message: "oauth_signed_out_by_owner",
+            data: { signInIds: signedOut.map(({ id }) => id) },
+          },
+        ])
+      })
+
+      it("changes no table for an ID that is not listed", async () => {
+        const dbPath = await createOAuthDbPath()
+        const oauth = bootProvider(dbPath)
+        const ended = signIn(oauth, DOCUMENT_APP)
+        signIn(oauth, OTHER_DOCUMENT_APP)
+        oauth.signOut([ended.signInId], logger)
+        const db = openDb(dbPath)
+        const readTables = (): unknown[] => {
+          return [
+            "clients",
+            "refresh_tokens",
+            "consumed_refresh_tokens",
+            "revoked_clients",
+            "revoked_tokens",
+          ].map((table) => db.prepare(`SELECT * FROM ${table}`).all())
+        }
+        const tablesBefore = readTables()
+
+        expect(oauth.signOut([ended.signInId, "made-up"], logger)).toEqual([])
+
+        expect(readTables()).toEqual(tablesBefore)
+      })
+
+      it("logs nothing when no chosen sign-in is listed", async () => {
+        const logs: LogCall[] = []
+        const oauth = bootProvider(await createOAuthDbPath())
+        const signedIn = signIn(oauth, DOCUMENT_APP)
+        const signOutLogger = recordingLogger(logs)
+
+        oauth.signOut(["made-up"], signOutLogger)
+        const logsOfMadeUpId = [...logs]
+        oauth.signOut([signedIn.signInId], signOutLogger)
+
+        expect(logsOfMadeUpId).toEqual([])
+        expect(logs.map((log) => log.message)).toEqual(["oauth_signed_out_by_owner"])
+      })
+
+      it("purges old cutoffs when it ends a sign-in", async () => {
+        const dbPath = await createOAuthDbPath()
+        const oauth = bootProvider(dbPath)
+        const signedIn = signIn(oauth, DOCUMENT_APP)
+        const db = openDb(dbPath)
+        db.prepare("INSERT INTO revoked_clients (client_id, revoked_at) VALUES (?, ?)").run(
+          "ended-seven-hours-ago",
+          DateTime.now().minus({ hours: 7 }).toUnixInteger(),
+        )
+
+        oauth.signOut([signedIn.signInId], logger)
+
+        expect(storedRevokedClients(db).map((cutoff) => cutoff.client_id)).toEqual([
+          signedIn.signInId,
+        ])
+      })
+    })
+  })
+
   it("lets no app use the tokens of a sign-in whose row is gone", async () => {
     const dbPath = await createOAuthDbPath()
     const oauth = bootProvider(dbPath)
@@ -4342,6 +4595,43 @@ describe("OAuth sign-ins", () => {
       ])
     })
 
+    it("ends the registration when the token shown was the last that could renew", async () => {
+      const { dbPath, db } = await setUpEarlierSignIns()
+      const oauth = bootProvider(dbPath)
+      const laptopNow = refreshSignIn(oauth, laptop)
+      const phoneNow = refreshSignIn(oauth, phone)
+      const newSignIn = signIn(oauth, EARLIER_APP)
+
+      oauth.revokeToken({ appId: EARLIER_APP.id, token: laptopNow.refreshToken })
+      const laptopAccessWhilePhoneCanRenew = await accessTokenWorks(oauth, laptopNow.accessToken)
+      oauth.revokeToken({ appId: EARLIER_APP.id, token: phoneNow.refreshToken })
+
+      expect(laptopAccessWhilePhoneCanRenew).toBe(true)
+      expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(newSignIn.refreshToken)])
+      await expect(oauth.verifyAccessToken(laptopNow.accessToken)).rejects.toStrictEqual(
+        TOKEN_REVOKED,
+      )
+      await expect(oauth.verifyAccessToken(phoneNow.accessToken)).rejects.toStrictEqual(
+        TOKEN_REVOKED,
+      )
+      expect(await probeSignIn(oauth, newSignIn)).toEqual(WORKS)
+    })
+
+    it("keeps the last refresh token when the registration's cutoff cannot be written", async () => {
+      const { dbPath, db } = await setUpEarlierSignIns()
+      const oauth = bootProvider(dbPath)
+      oauth.revokeToken({ appId: EARLIER_APP.id, token: phone.refreshToken })
+      db.exec(`
+        CREATE TRIGGER block_cutoff BEFORE INSERT ON revoked_clients
+        BEGIN SELECT RAISE(ABORT, 'cutoff blocked'); END;
+      `)
+
+      expect(() => {
+        oauth.revokeToken({ appId: EARLIER_APP.id, token: laptop.refreshToken })
+      }).toThrow(new Database.SqliteError("cutoff blocked", "SQLITE_CONSTRAINT_TRIGGER"))
+      expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(laptop.refreshToken)])
+    })
+
     it("signs nothing out when the refresh token shown was already used", async () => {
       const { dbPath, logs, providerLogger } = await setUpEarlierSignIns()
       const oauth = bootProvider(dbPath, { providerLogger })
@@ -4380,6 +4670,193 @@ describe("OAuth sign-ins", () => {
       expect(() => refreshSignIn(oauth, laptop)).toThrow(INVALID_REFRESH_TOKEN)
 
       expect(await probeSignIn(oauth, renewed)).toEqual(ENDED)
+    })
+
+    it("keeps the registration's other sign-in when one asks for a wider scope", async () => {
+      const { dbPath, db } = await setUpEarlierSignIns()
+      const oauth = bootProvider(dbPath)
+      const phoneNow = refreshSignIn(oauth, phone)
+
+      expect(() => {
+        return oauth.exchangeRefreshToken({
+          appId: EARLIER_APP.id,
+          refreshToken: laptop.refreshToken,
+          scopes: ["vault", "admin"],
+          resource: undefined,
+        })
+      }).toThrow(new OAuthError("invalid_scope", "Requested scope exceeds the granted scope"))
+
+      expect(() => refreshSignIn(oauth, laptop)).toThrow(INVALID_REFRESH_TOKEN)
+      expect(storedRevokedClients(db)).toEqual([])
+      expect(await probeSignIn(oauth, phoneNow)).toEqual(WORKS)
+    })
+
+    it("ends the registration when its last sign-in asks for a wider scope", async () => {
+      const { dbPath } = await setUpEarlierSignIns()
+      const oauth = bootProvider(dbPath)
+      const laptopNow = refreshSignIn(oauth, laptop)
+      oauth.revokeToken({ appId: EARLIER_APP.id, token: phone.refreshToken })
+      expect(await accessTokenWorks(oauth, laptopNow.accessToken)).toBe(true)
+
+      expect(() => {
+        return oauth.exchangeRefreshToken({
+          appId: EARLIER_APP.id,
+          refreshToken: laptopNow.refreshToken,
+          scopes: ["vault", "admin"],
+          resource: undefined,
+        })
+      }).toThrow(new OAuthError("invalid_scope", "Requested scope exceeds the granted scope"))
+
+      await expect(oauth.verifyAccessToken(laptopNow.accessToken)).rejects.toStrictEqual(
+        TOKEN_REVOKED,
+      )
+    })
+
+    describe("on the owner's list", () => {
+      const REGISTERED_AT = DateTime.fromISO("2026-01-05T12:00:00Z").toUnixInteger()
+
+      /** A registration made on REGISTERED_AT, with the given refresh tokens. */
+      const setUpRegistration = async (refreshTokens: Readonly<Record<string, number>>) => {
+        const dbPath = await createOAuthDbPath()
+        bootProvider(dbPath)
+        const db = openDb(dbPath)
+        seedClientData(db, EARLIER_APP.id, {
+          client_name: "Earlier App",
+          client_id_issued_at: REGISTERED_AT,
+          client_secret: "test-secret",
+        })
+        stampSignedIn(db, EARLIER_APP.id, REGISTERED_AT)
+
+        for (const [token, expiresAt] of Object.entries(refreshTokens)) {
+          seedRefreshToken(db, token, EARLIER_APP.id, ["vault"], expiresAt)
+        }
+        return { dbPath, db }
+      }
+
+      it("shows a registration once, with how many sign-ins it holds and its newest renewal", async () => {
+        freezeClock("2026-03-01T09:00:00Z")
+        const { dbPath } = await setUpRegistration({
+          "laptop-token": DateTime.fromISO("2026-04-10T08:00:00Z").toUnixInteger(),
+          "phone-token": DateTime.fromISO("2026-04-20T08:00:00Z").toUnixInteger(),
+        })
+        const oauth = bootProvider(dbPath)
+
+        expect(readList(oauth)).toEqual([
+          {
+            id: EARLIER_APP.id,
+            appId: EARLIER_APP.id,
+            appName: "Earlier App",
+            date: { event: "app_registered", unixSeconds: REGISTERED_AT },
+            approvedBy: undefined,
+            // 60 days before the phone's token expires.
+            lastRenewedAt: "2026-02-19T08:00:00.000Z",
+            signInCount: 2,
+          },
+        ])
+      })
+
+      it("keeps its last renewal when the same app signs in anew", async () => {
+        freezeClock("2026-03-01T09:00:00Z")
+        const { dbPath } = await setUpRegistration({
+          "laptop-token": DateTime.fromISO("2026-04-10T08:00:00Z").toUnixInteger(),
+        })
+        const oauth = bootProvider(dbPath)
+
+        const newSignIn = signIn(oauth, EARLIER_APP)
+
+        const renewals = oauth.listSignIns().map(({ id, lastRenewedAt }) => ({
+          id,
+          lastRenewedAt: lastRenewedAt.toUTC().toISO(),
+        }))
+        expect(renewals).toEqual([
+          { id: newSignIn.signInId, lastRenewedAt: "2026-03-01T09:00:00.000Z" },
+          { id: EARLIER_APP.id, lastRenewedAt: "2026-02-09T08:00:00.000Z" },
+        ])
+      })
+
+      it("gives sign-ins stored without a date their app's registration date, and says so", async () => {
+        const startedAt = freezeClock("2026-03-01T09:00:00Z")
+        const { dbPath, db } = await setUpRegistration({})
+        const oauth = bootProvider(dbPath)
+        const DAY_MS = 24 * 60 * 60 * 1000
+        const laptopNow = signIn(oauth, EARLIER_APP)
+        vi.setSystemTime(startedAt + DAY_MS)
+        const phoneNow = signIn(oauth, EARLIER_APP)
+        vi.setSystemTime(startedAt + 2 * DAY_MS)
+        const documentSignIn = signIn(oauth, DOCUMENT_APP)
+        // What the versions before this one stored for a sign-in.
+        db.exec(`
+          UPDATE clients SET data = json_object('app_id', data ->> '$.app_id')
+          WHERE data ->> '$.app_id' IS NOT NULL
+        `)
+
+        const listed = oauth.listSignIns().map(({ id, appName, date }) => ({ id, appName, date }))
+
+        const registered = { event: "app_registered", unixSeconds: REGISTERED_AT }
+        expect(listed).toEqual([
+          { id: documentSignIn.signInId, appName: undefined, date: undefined },
+          { id: phoneNow.signInId, appName: "Earlier App", date: registered },
+          { id: laptopNow.signInId, appName: "Earlier App", date: registered },
+        ])
+      })
+
+      it("lists a registration SQLite cannot read", async () => {
+        const { dbPath, db } = await setUpRegistration({ "laptop-token": SIXTY_DAYS_AHEAD })
+        const unreadable = {
+          client_name: "Nested App",
+          client_secret: "test-secret",
+          jwks: nestedArrays(1000),
+        }
+        db.prepare("UPDATE clients SET data = ?").run(JSON.stringify(unreadable))
+
+        const listedNames = bootProvider(dbPath)
+          .listSignIns()
+          .map(({ appName }) => appName)
+
+        expect(listedNames).toEqual(["Nested App"])
+      })
+
+      it("counts a registration's sign-ins, except one saved under another MCP_AUTH_TOKEN", async () => {
+        const { dbPath, db } = await setUpRegistration({
+          "unmarked-token": SIXTY_DAYS_AHEAD,
+          "current-token": SIXTY_DAYS_AHEAD,
+          "token-under-another": SIXTY_DAYS_AHEAD,
+        })
+        const setFingerprintStmt = db.prepare(
+          "UPDATE refresh_tokens SET server_token_fingerprint = ? WHERE token = ?",
+        )
+        setFingerprintStmt.run(
+          serverTokenFingerprint(LONG_AUTH_TOKEN),
+          refreshTokenKey("current-token"),
+        )
+        setFingerprintStmt.run(
+          serverTokenFingerprint(OTHER_LONG_AUTH_TOKEN),
+          refreshTokenKey("token-under-another"),
+        )
+
+        const listed = bootProvider(dbPath, { authToken: LONG_AUTH_TOKEN }).listSignIns()
+
+        expect(listed.map(({ id, signInCount }) => ({ id, signInCount }))).toEqual([
+          { id: EARLIER_APP.id, signInCount: 2 },
+        ])
+      })
+
+      it("signs out every sign-in the registration holds", async () => {
+        const { dbPath } = await setUpRegistration({
+          "laptop-token": SIXTY_DAYS_AHEAD,
+          "phone-token": SIXTY_DAYS_AHEAD,
+        })
+        const oauth = bootProvider(dbPath)
+        const laptopNow = refreshSignIn(oauth, laptop)
+        const phoneNow = refreshSignIn(oauth, phone)
+
+        oauth.signOut([EARLIER_APP.id], logger)
+
+        expect(await probeAll(oauth, { laptopNow, phoneNow })).toEqual({
+          laptopNow: ENDED,
+          phoneNow: ENDED,
+        })
+      })
     })
 
     it("ends both earlier sign-ins when the member who approved them is removed", async () => {

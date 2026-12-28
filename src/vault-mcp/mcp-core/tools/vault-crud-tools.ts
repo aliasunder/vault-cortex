@@ -624,7 +624,7 @@ Returns: "Wrote <path>".`,
             return noteTemplates.createNote(
               {
                 ...writeParams,
-                template,
+                templatePath: template,
                 periodStart: period_start,
                 dailyNotesEnvSettings: {
                   folder: config.dailyNotesFolder,

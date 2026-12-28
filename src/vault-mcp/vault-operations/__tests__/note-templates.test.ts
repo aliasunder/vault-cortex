@@ -19,7 +19,7 @@ const stopClock = (): void => {
 type CreateNoteParams = Parameters<typeof noteTemplates.createNote>[0]
 
 const createNote = (
-  params: Pick<CreateNoteParams, "vaultPath" | "path" | "template"> & Partial<CreateNoteParams>,
+  params: Pick<CreateNoteParams, "vaultPath" | "path" | "templatePath"> & Partial<CreateNoteParams>,
 ): ReturnType<typeof noteTemplates.createNote> => {
   return noteTemplates.createNote(
     { body: "", dailyNotesEnvSettings: {}, windowsBindMount: false, ...params },
@@ -27,8 +27,8 @@ const createNote = (
   )
 }
 
-const readVaultFile = (vaultPath: string, path: string): Promise<string> => {
-  return readFile(join(vaultPath, path), "utf8")
+const readVaultFile = (params: { vaultPath: string; path: string }): Promise<string> => {
+  return readFile(join(params.vaultPath, params.path), "utf8")
 }
 
 describe("noteTemplates.createNote", () => {
@@ -42,11 +42,11 @@ describe("noteTemplates.createNote", () => {
     const result = await createNote({
       vaultPath,
       path: "Work/Meetings/Kickoff.md",
-      template: "Templates/Meeting.md",
+      templatePath: "Templates/Meeting.md",
     })
 
     expect(result).toEqual({ advisories: [] })
-    expect(await readVaultFile(vaultPath, "Work/Meetings/Kickoff.md")).toBe(
+    expect(await readVaultFile({ vaultPath, path: "Work/Meetings/Kickoff.md" })).toBe(
       "# Kickoff\n26.12.2026 2:08 PM\n",
     )
   })
@@ -55,17 +55,17 @@ describe("noteTemplates.createNote", () => {
     const template = "---\r\ntags:  [a]  # keep\r\n---\r\n# Notes\r\n"
     const vaultPath = await createVaultWithFiles({ "Templates/Plain.md": template })
 
-    await createNote({ vaultPath, path: "New.md", template: "Templates/Plain.md" })
+    await createNote({ vaultPath, path: "New.md", templatePath: "Templates/Plain.md" })
 
-    expect(await readVaultFile(vaultPath, "New.md")).toBe(template)
+    expect(await readVaultFile({ vaultPath, path: "New.md" })).toBe(template)
   })
 
   it("ends the note with a line break when the template has none and there is no body", async () => {
     const vaultPath = await createVaultWithFiles({ "Templates/Plain.md": "# Notes" })
 
-    await createNote({ vaultPath, path: "New.md", template: "Templates/Plain.md" })
+    await createNote({ vaultPath, path: "New.md", templatePath: "Templates/Plain.md" })
 
-    expect(await readVaultFile(vaultPath, "New.md")).toBe("# Notes\n")
+    expect(await readVaultFile({ vaultPath, path: "New.md" })).toBe("# Notes\n")
   })
 
   it("merges properties into the template's block: the caller's, then the defaults, then the template's", async () => {
@@ -77,12 +77,12 @@ describe("noteTemplates.createNote", () => {
     await createNote({
       vaultPath,
       path: "Kickoff.md",
-      template: "Templates/Meeting.md",
+      templatePath: "Templates/Meeting.md",
       properties: { type: "call", room: null, project: "Alpha" },
       newNoteProperties: { author: "Sam", type: "default" },
     })
 
-    expect(await readVaultFile(vaultPath, "Kickoff.md")).toBe(
+    expect(await readVaultFile({ vaultPath, path: "Kickoff.md" })).toBe(
       "---\nstatus: new # keep\nauthor: Sam\ntype: call\nproject: Alpha\n---\n# Kickoff\n",
     )
   })
@@ -93,12 +93,14 @@ describe("noteTemplates.createNote", () => {
     await createNote({
       vaultPath,
       path: "Kickoff.md",
-      template: "Templates/Plain.md",
+      templatePath: "Templates/Plain.md",
       properties: { status: "new", author: null },
       newNoteProperties: { author: "Sam" },
     })
 
-    expect(await readVaultFile(vaultPath, "Kickoff.md")).toBe("---\nstatus: new\n---\n# Kickoff\n")
+    expect(await readVaultFile({ vaultPath, path: "Kickoff.md" })).toBe(
+      "---\nstatus: new\n---\n# Kickoff\n",
+    )
   })
 
   it.each([
@@ -119,11 +121,11 @@ describe("noteTemplates.createNote", () => {
     await createNote({
       vaultPath,
       path: "Log.md",
-      template: "Templates/Log.md",
+      templatePath: "Templates/Log.md",
       body: "First entry\n",
     })
 
-    expect(await readVaultFile(vaultPath, "Log.md")).toBe(expected)
+    expect(await readVaultFile({ vaultPath, path: "Log.md" })).toBe(expected)
   })
 
   it.each([
@@ -144,12 +146,12 @@ describe("noteTemplates.createNote", () => {
     await createNote({
       vaultPath,
       path: "Log.md",
-      template: "Templates/Log.md",
+      templatePath: "Templates/Log.md",
       body,
       properties: { status: "new" },
     })
 
-    expect(await readVaultFile(vaultPath, "Log.md")).toBe(
+    expect(await readVaultFile({ vaultPath, path: "Log.md" })).toBe(
       "---\ntype: log\nstatus: new\n---\nFirst entry\n",
     )
   })
@@ -162,11 +164,11 @@ describe("noteTemplates.createNote", () => {
     await createNote({
       vaultPath,
       path: "Kickoff.md",
-      template: "Templates/Meeting.md",
+      templatePath: "Templates/Meeting.md",
       properties: { tags: ["launch"] },
     })
 
-    expect(await readVaultFile(vaultPath, "Kickoff.md")).toBe(
+    expect(await readVaultFile({ vaultPath, path: "Kickoff.md" })).toBe(
       "---\nTags:\n  - launch\nstatus: new\n---\n# Kickoff\n",
     )
   })
@@ -179,7 +181,7 @@ describe("noteTemplates.createNote", () => {
     const result = await createNote({
       vaultPath,
       path: "Today.md",
-      template: "Templates/Daily.md",
+      templatePath: "Templates/Daily.md",
     })
 
     expect(result).toEqual({
@@ -187,7 +189,9 @@ describe("noteTemplates.createNote", () => {
         "The template's Templater commands (<% %>) were written as they are, because the server does not run them. Replace them in the new note.",
       ],
     })
-    expect(await readVaultFile(vaultPath, "Today.md")).toBe("# <% tp.file.title %> Today\n")
+    expect(await readVaultFile({ vaultPath, path: "Today.md" })).toBe(
+      "# <% tp.file.title %> Today\n",
+    )
   })
 
   it("says nothing about Templater commands that only the body holds", async () => {
@@ -196,12 +200,14 @@ describe("noteTemplates.createNote", () => {
     const result = await createNote({
       vaultPath,
       path: "Today.md",
-      template: "Templates/Plain.md",
+      templatePath: "Templates/Plain.md",
       body: "<% tp.file.title %>\n",
     })
 
     expect(result).toEqual({ advisories: [] })
-    expect(await readVaultFile(vaultPath, "Today.md")).toBe("# Today\n<% tp.file.title %>\n")
+    expect(await readVaultFile({ vaultPath, path: "Today.md" })).toBe(
+      "# Today\n<% tp.file.title %>\n",
+    )
   })
 
   it("passes on what a write says about the new note's name", async () => {
@@ -210,7 +216,7 @@ describe("noteTemplates.createNote", () => {
     const result = await createNote({
       vaultPath,
       path: "C# notes.md",
-      template: "Templates/Plain.md",
+      templatePath: "Templates/Plain.md",
     })
 
     expect(result).toEqual({
@@ -229,18 +235,18 @@ describe("noteTemplates.createNote", () => {
     }
 
     it.each([
-      { label: "the path the daily-note tool returns", template: "Templates/Daily.md" },
-      { label: "a path with ./", template: "./Templates/Daily.md" },
-      { label: "a path with a backslash", template: "Templates\\Daily.md" },
+      { label: "the path the daily-note tool returns", templatePath: "Templates/Daily.md" },
+      { label: "a path with ./", templatePath: "./Templates/Daily.md" },
+      { label: "a path with a backslash", templatePath: "Templates\\Daily.md" },
     ])(
       "keeps the format's folders in the title and Obsidian's default formats, for $label",
-      async ({ template }) => {
+      async ({ templatePath }) => {
         stopClock()
         const vaultPath = await createVaultWithFiles(DAILY_VAULT)
 
-        await createNote({ vaultPath, path: "Daily/2026/03/2026-03-05.md", template })
+        await createNote({ vaultPath, path: "Daily/2026/03/2026-03-05.md", templatePath })
 
-        expect(await readVaultFile(vaultPath, "Daily/2026/03/2026-03-05.md")).toBe(
+        expect(await readVaultFile({ vaultPath, path: "Daily/2026/03/2026-03-05.md" })).toBe(
           "2026/03/2026-03-05 | 2026-12-26 | 14:08\n",
         )
       },
@@ -253,11 +259,11 @@ describe("noteTemplates.createNote", () => {
       await createNote({
         vaultPath,
         path: "Journal/2026-03-05.md",
-        template: "Templates/Daily.md",
+        templatePath: "Templates/Daily.md",
         dailyNotesEnvSettings: { folder: "Journal" },
       })
 
-      expect(await readVaultFile(vaultPath, "Journal/2026-03-05.md")).toBe(
+      expect(await readVaultFile({ vaultPath, path: "Journal/2026-03-05.md" })).toBe(
         "2026-03-05 | 2026-12-26 | 14:08\n",
       )
     })
@@ -269,11 +275,11 @@ describe("noteTemplates.createNote", () => {
       await createNote({
         vaultPath,
         path: "2026/03-05.md",
-        template: "Templates/Daily.md",
+        templatePath: "Templates/Daily.md",
         dailyNotesEnvSettings: { folder: "" },
       })
 
-      expect(await readVaultFile(vaultPath, "2026/03-05.md")).toBe(
+      expect(await readVaultFile({ vaultPath, path: "2026/03-05.md" })).toBe(
         "2026/03-05 | 2026-12-26 | 14:08\n",
       )
     })
@@ -285,22 +291,25 @@ describe("noteTemplates.createNote", () => {
         folder: "",
         path: "Inbox/2026/03-05.md",
       },
-    ])("keeps the format's folders in the title when the daily folder is $label", async (daily) => {
-      stopClock()
-      const vaultPath = await createVaultWithFiles({
-        ...DAILY_VAULT,
-        ".obsidian/daily-notes.json": JSON.stringify({
-          folder: daily.folder,
-          format: "YYYY/MM-DD",
-          template: "Templates/Daily",
-        }),
-        ".obsidian/app.json": '{"newFileLocation":"folder","newFileFolderPath":"Inbox"}',
-      })
+    ])(
+      "keeps the format's folders in the title when the daily folder is $label",
+      async ({ folder, path }) => {
+        stopClock()
+        const vaultPath = await createVaultWithFiles({
+          ...DAILY_VAULT,
+          ".obsidian/daily-notes.json": JSON.stringify({
+            folder,
+            format: "YYYY/MM-DD",
+            template: "Templates/Daily",
+          }),
+          ".obsidian/app.json": '{"newFileLocation":"folder","newFileFolderPath":"Inbox"}',
+        })
 
-      await createNote({ vaultPath, path: daily.path, template: "Templates/Daily.md" })
+        await createNote({ vaultPath, path, templatePath: "Templates/Daily.md" })
 
-      expect(await readVaultFile(vaultPath, daily.path)).toBe("2026/03-05 | 2026-12-26 | 14:08\n")
-    })
+        expect(await readVaultFile({ vaultPath, path })).toBe("2026/03-05 | 2026-12-26 | 14:08\n")
+      },
+    )
 
     it.each([
       { label: "in another folder", path: "Work/Log.md" },
@@ -309,9 +318,9 @@ describe("noteTemplates.createNote", () => {
       stopClock()
       const vaultPath = await createVaultWithFiles(DAILY_VAULT)
 
-      await createNote({ vaultPath, path, template: "Templates/Daily.md" })
+      await createNote({ vaultPath, path, templatePath: "Templates/Daily.md" })
 
-      expect(await readVaultFile(vaultPath, path)).toBe("Log | 26.12.2026 | 2:08 PM\n")
+      expect(await readVaultFile({ vaultPath, path })).toBe("Log | 26.12.2026 | 2:08 PM\n")
     })
 
     it("treats a note in the daily folder from another template as an ordinary one", async () => {
@@ -324,10 +333,10 @@ describe("noteTemplates.createNote", () => {
       await createNote({
         vaultPath,
         path: "Daily/2026/03/2026-03-05.md",
-        template: "Templates/Other.md",
+        templatePath: "Templates/Other.md",
       })
 
-      expect(await readVaultFile(vaultPath, "Daily/2026/03/2026-03-05.md")).toBe(
+      expect(await readVaultFile({ vaultPath, path: "Daily/2026/03/2026-03-05.md" })).toBe(
         "2026-03-05 | 26.12.2026\n",
       )
     })
@@ -341,9 +350,9 @@ describe("noteTemplates.createNote", () => {
       })
 
       await expect(
-        createNote({ vaultPath, path: "Kept.md", template: "Templates/Plain.md" }),
+        createNote({ vaultPath, path: "Kept.md", templatePath: "Templates/Plain.md" }),
       ).rejects.toThrow(new Error('note already exists: "Kept.md"'))
-      expect(await readVaultFile(vaultPath, "Kept.md")).toBe("kept\n")
+      expect(await readVaultFile({ vaultPath, path: "Kept.md" })).toBe("kept\n")
     })
 
     it("names the vault's template folder when the template does not exist", async () => {
@@ -352,7 +361,7 @@ describe("noteTemplates.createNote", () => {
       })
 
       await expect(
-        createNote({ vaultPath, path: "New.md", template: "Templates/Meeting.md" }),
+        createNote({ vaultPath, path: "New.md", templatePath: "Templates/Meeting.md" }),
       ).rejects.toThrow(
         new Error(
           'template not found: "Templates/Meeting.md" (the vault\'s template folder is "Meta/Templates")',
@@ -364,7 +373,7 @@ describe("noteTemplates.createNote", () => {
       const vaultPath = await createVaultWithFiles({})
 
       await expect(
-        createNote({ vaultPath, path: "New.md", template: "Templates/Meeting.md" }),
+        createNote({ vaultPath, path: "New.md", templatePath: "Templates/Meeting.md" }),
       ).rejects.toThrow(new Error('template not found: "Templates/Meeting.md"'))
     })
 
@@ -388,7 +397,7 @@ describe("noteTemplates.createNote", () => {
           createNote({
             vaultPath,
             path: "New folder/Today.md",
-            template: "Templates/Daily.md",
+            templatePath: "Templates/Daily.md",
             properties,
           }),
         ).rejects.toThrow(new Error(`template "Templates/Daily.md" cannot start a note: ${reason}`))
@@ -407,7 +416,7 @@ describe("noteTemplates.createNote", () => {
         createNote({
           vaultPath,
           path: "Kickoff.md",
-          template: "Templates/Meeting.md",
+          templatePath: "Templates/Meeting.md",
           properties: { tags: ["launch"] },
         }),
       ).rejects.toThrow(
@@ -429,12 +438,12 @@ describe("noteTemplates.createNote", () => {
         position: 11,
       },
       { label: "the body", template: "# {{title}}\n", body: "a\f\n", source: "body", position: 1 },
-    ])("names $label as the source of a control character", async (controlCase) => {
-      const { template, body, source, position } = controlCase
+    ])("names $label as the source of a control character", async (controlCharacterCase) => {
+      const { template, body, source, position } = controlCharacterCase
       const vaultPath = await createVaultWithFiles({ "Templates/Plain.md": template })
 
       await expect(
-        createNote({ vaultPath, path: "New.md", template: "Templates/Plain.md", body }),
+        createNote({ vaultPath, path: "New.md", templatePath: "Templates/Plain.md", body }),
       ).rejects.toThrow(
         new Error(
           `${source} contains a control character (U+000C at position ${position}) — control characters other than tab, LF, and CR are not allowed`,
@@ -449,7 +458,7 @@ describe("noteTemplates.createNote", () => {
       })
 
       await expect(
-        createNote({ vaultPath, path: "New.md", template: "Templates/Huge.md" }),
+        createNote({ vaultPath, path: "New.md", templatePath: "Templates/Huge.md" }),
       ).rejects.toThrow(
         new Error('template "Templates/Huge.md" cannot start a note: more than 1000 placeholders'),
       )
@@ -465,7 +474,7 @@ describe("noteTemplates.createNote", () => {
       })
 
       await expect(
-        createNote({ vaultPath, path: "New.md", template: "Templates/Huge.md" }),
+        createNote({ vaultPath, path: "New.md", templatePath: "Templates/Huge.md" }),
       ).rejects.toThrow(
         new Error('template "Templates/Huge.md" cannot start a note: it is over 5 MB'),
       )
@@ -479,16 +488,16 @@ describe("noteTemplates.createNote", () => {
     it("writes a note of exactly 5 MB", async () => {
       const vaultPath = await createVaultWithFiles({ "Templates/Large.md": LARGEST_TEXT })
 
-      await createNote({ vaultPath, path: "New.md", template: "Templates/Large.md" })
+      await createNote({ vaultPath, path: "New.md", templatePath: "Templates/Large.md" })
 
-      expect(await readVaultFile(vaultPath, "New.md")).toBe(LARGEST_TEXT)
+      expect(await readVaultFile({ vaultPath, path: "New.md" })).toBe(LARGEST_TEXT)
     })
 
     it("refuses a note that the body takes over 5 MB", async () => {
       const vaultPath = await createVaultWithFiles({ "Templates/Large.md": LARGEST_TEXT })
 
       await expect(
-        createNote({ vaultPath, path: "New.md", template: "Templates/Large.md", body: "b" }),
+        createNote({ vaultPath, path: "New.md", templatePath: "Templates/Large.md", body: "b" }),
       ).rejects.toThrow(
         new Error(
           'template "Templates/Large.md" cannot start a note: the new note would be over 5 MB',
@@ -501,7 +510,7 @@ describe("noteTemplates.createNote", () => {
       const vaultPath = await createVaultWithFiles({})
 
       await expect(
-        createNote({ vaultPath, path: "New.md", template: "../secret.md" }),
+        createNote({ vaultPath, path: "New.md", templatePath: "../secret.md" }),
       ).rejects.toThrow(new Error('path traversal blocked: "../secret.md" escapes vault root'))
     })
 
@@ -509,7 +518,7 @@ describe("noteTemplates.createNote", () => {
       const vaultPath = await createVaultWithFiles({ ".obsidian/secret.md": "secret\n" })
 
       await expect(
-        createNote({ vaultPath, path: "New.md", template: ".obsidian/secret.md" }),
+        createNote({ vaultPath, path: "New.md", templatePath: ".obsidian/secret.md" }),
       ).rejects.toThrow(
         new Error('hidden path blocked: ".obsidian/secret.md" targets a hidden file or folder'),
       )
@@ -517,12 +526,12 @@ describe("noteTemplates.createNote", () => {
     })
 
     it.each([
-      { path: "New", template: "Templates/Plain.md", received: "New" },
-      { path: "New.md", template: "Templates/Plain", received: "Templates/Plain" },
-    ])('refuses "$received" without .md', async ({ path, template, received }) => {
+      { path: "New", templatePath: "Templates/Plain.md", received: "New" },
+      { path: "New.md", templatePath: "Templates/Plain", received: "Templates/Plain" },
+    ])('refuses "$received" without .md', async ({ path, templatePath, received }) => {
       const vaultPath = await createVaultWithFiles({ "Templates/Plain.md": "text\n" })
 
-      await expect(createNote({ vaultPath, path, template })).rejects.toThrow(
+      await expect(createNote({ vaultPath, path, templatePath })).rejects.toThrow(
         new Error(`path must end in ".md" (received "${received}")`),
       )
     })
@@ -578,9 +587,9 @@ describe("noteTemplates.createNote", () => {
       stopClock()
       const vaultPath = await createVaultWithFiles(PERIODIC_FILES)
 
-      await createNote({ vaultPath, path, template: "Templates/Weekly.md", periodStart })
+      await createNote({ vaultPath, path, templatePath: "Templates/Weekly.md", periodStart })
 
-      expect(await readVaultFile(vaultPath, path)).toBe(expected)
+      expect(await readVaultFile({ vaultPath, path })).toBe(expected)
     })
 
     it("numbers a week in the text by the rule that names the note", async () => {
@@ -591,11 +600,11 @@ describe("noteTemplates.createNote", () => {
         ["Weekly/2027-W11.md", "2027-03-07"],
         ["Weekly/2027-W10.md", "2027-03-08"],
       ] as const) {
-        await createNote({ vaultPath, path, template: "Templates/Weekly.md", periodStart })
+        await createNote({ vaultPath, path, templatePath: "Templates/Weekly.md", periodStart })
       }
 
-      expect(await readVaultFile(vaultPath, "Weekly/2027-W11.md")).toBe("2027-W11\n")
-      expect(await readVaultFile(vaultPath, "Weekly/2027-W10.md")).toBe("2027-W10\n")
+      expect(await readVaultFile({ vaultPath, path: "Weekly/2027-W11.md" })).toBe("2027-W11\n")
+      expect(await readVaultFile({ vaultPath, path: "Weekly/2027-W10.md" })).toBe("2027-W10\n")
     })
 
     it("gives a quarter its own format and leaves weekdays as written", async () => {
@@ -604,11 +613,11 @@ describe("noteTemplates.createNote", () => {
       await createNote({
         vaultPath,
         path: "Journal/2027/Q2.md",
-        template: "Templates/Quarterly.md",
+        templatePath: "Templates/Quarterly.md",
         periodStart: "2027-04-01",
       })
 
-      expect(await readVaultFile(vaultPath, "Journal/2027/Q2.md")).toBe(
+      expect(await readVaultFile({ vaultPath, path: "Journal/2027/Q2.md" })).toBe(
         "2027/Q2 2027/Q2 May {{monday:DD}}\n",
       )
     })
@@ -623,23 +632,29 @@ describe("noteTemplates.createNote", () => {
         }),
         "Templates/Shared.md": "{{date}}\n",
       })
-      const createSharedNote = (path: string, periodStart: string): Promise<unknown> => {
-        return createNote({ vaultPath, path, template: "Templates/Shared.md", periodStart })
+      const createSharedNote = ({
+        path,
+        periodStart,
+      }: {
+        path: string
+        periodStart: string
+      }): Promise<unknown> => {
+        return createNote({ vaultPath, path, templatePath: "Templates/Shared.md", periodStart })
       }
 
-      await createSharedNote("P/2027-02.md", "2027-02-01")
-      await createSharedNote("P/2028.md", "2028-01-01")
-      await createSharedNote("P/2028-01.md", "2028-01-01")
+      await createSharedNote({ path: "P/2027-02.md", periodStart: "2027-02-01" })
+      await createSharedNote({ path: "P/2028.md", periodStart: "2028-01-01" })
+      await createSharedNote({ path: "P/2028-01.md", periodStart: "2028-01-01" })
 
-      expect(await readVaultFile(vaultPath, "P/2027-02.md")).toBe("2027-02\n")
-      expect(await readVaultFile(vaultPath, "P/2028.md")).toBe("2028\n")
-      expect(await readVaultFile(vaultPath, "P/2028-01.md")).toBe("2028-01\n")
+      expect(await readVaultFile({ vaultPath, path: "P/2027-02.md" })).toBe("2027-02\n")
+      expect(await readVaultFile({ vaultPath, path: "P/2028.md" })).toBe("2028\n")
+      expect(await readVaultFile({ vaultPath, path: "P/2028-01.md" })).toBe("2028-01\n")
     })
 
     it.each([
       {
         label: "without the first day",
-        params: { path: "Weekly/2027-W11.md", template: "Templates/Weekly.md" },
+        params: { path: "Weekly/2027-W11.md", templatePath: "Templates/Weekly.md" },
         message:
           '"Templates/Weekly.md" is the template of the weekly notes, so it needs the first day of the note\'s period',
       },
@@ -647,7 +662,7 @@ describe("noteTemplates.createNote", () => {
         label: "for a day that no week starts on",
         params: {
           path: "Weekly/2027-W11.md",
-          template: "Templates/Weekly.md",
+          templatePath: "Templates/Weekly.md",
           periodStart: "2027-03-10",
         },
         message:
@@ -657,7 +672,7 @@ describe("noteTemplates.createNote", () => {
         label: "for a day in the middle of a quarter, naming the quarter's one first day",
         params: {
           path: "Journal/2027/Q2.md",
-          template: "Templates/Quarterly.md",
+          templatePath: "Templates/Quarterly.md",
           periodStart: "2027-05-01",
         },
         message:
@@ -665,13 +680,17 @@ describe("noteTemplates.createNote", () => {
       },
       {
         label: "when the first day comes with a template no period uses",
-        params: { path: "Plain.md", template: "Templates/Plain.md", periodStart: "2027-03-07" },
+        params: { path: "Plain.md", templatePath: "Templates/Plain.md", periodStart: "2027-03-07" },
         message:
           '"Templates/Plain.md" is not the template of a period that is turned on in the Periodic Notes plugin',
       },
       {
         label: "when the period is turned off",
-        params: { path: "2027-03.md", template: "Templates/Monthly.md", periodStart: "2027-03-01" },
+        params: {
+          path: "2027-03.md",
+          templatePath: "Templates/Monthly.md",
+          periodStart: "2027-03-01",
+        },
         message:
           '"Templates/Monthly.md" is not the template of a period that is turned on in the Periodic Notes plugin',
       },
@@ -679,7 +698,7 @@ describe("noteTemplates.createNote", () => {
         label: "when the first day is not a date",
         params: {
           path: "Weekly/2027-W11.md",
-          template: "Templates/Weekly.md",
+          templatePath: "Templates/Weekly.md",
           periodStart: "March 7",
         },
         message: 'invalid date "March 7" — use YYYY-MM-DD format (e.g. "2026-05-13")',
@@ -698,7 +717,7 @@ describe("noteTemplates.createNote", () => {
         createNote({
           vaultPath,
           path: "Weekly/2027-W11.md",
-          template: "Templates/Weekly.md",
+          templatePath: "Templates/Weekly.md",
           periodStart: "2027-03-07",
         }),
       ).rejects.toThrow(
@@ -720,7 +739,7 @@ describe("noteTemplates.createNote", () => {
           createNote({
             vaultPath,
             path: "Weekly/2027-W11.md",
-            template: "Templates/Weekly.md",
+            templatePath: "Templates/Weekly.md",
             periodStart: "2027-03-07",
           }),
         ).rejects.toThrow(
@@ -737,9 +756,11 @@ describe("noteTemplates.createNote", () => {
         onTestFinished(() => warnSpy.mockRestore())
         const vaultPath = await createVaultWithFiles(BROKEN_FILES)
 
-        await createNote({ vaultPath, path: "Note.md", template: "Templates/Weekly.md" })
+        await createNote({ vaultPath, path: "Note.md", templatePath: "Templates/Weekly.md" })
 
-        expect(await readVaultFile(vaultPath, "Note.md")).toBe("2026-12-26 {{monday:DD}}\n")
+        expect(await readVaultFile({ vaultPath, path: "Note.md" })).toBe(
+          "2026-12-26 {{monday:DD}}\n",
+        )
         expect(warnSpy).toHaveBeenCalledWith(
           "cannot tell whether the template belongs to a period",
           {
@@ -760,31 +781,33 @@ describe("noteTemplates.createNote", () => {
         }),
         "Templates/Shared.md": "{{title}} {{date}}\n",
       }
-      const template = "Templates/Shared.md"
+      const templatePath = "Templates/Shared.md"
 
       it("fills in a daily note without a first day, and a weekly one with it", async () => {
         stopClock()
         const vaultPath = await createVaultWithFiles(SHARED_FILES)
 
-        await createNote({ vaultPath, path: "Journal/2026-12-30.md", template })
+        await createNote({ vaultPath, path: "Journal/2026-12-30.md", templatePath })
         await createNote({
           vaultPath,
           path: "Journal/2027-W11.md",
-          template,
+          templatePath,
           periodStart: "2027-03-07",
         })
 
-        expect(await readVaultFile(vaultPath, "Journal/2026-12-30.md")).toBe(
+        expect(await readVaultFile({ vaultPath, path: "Journal/2026-12-30.md" })).toBe(
           "2026-12-30 2026-12-26\n",
         )
-        expect(await readVaultFile(vaultPath, "Journal/2027-W11.md")).toBe("2027-W11 2027-W11\n")
+        expect(await readVaultFile({ vaultPath, path: "Journal/2027-W11.md" })).toBe(
+          "2027-W11 2027-W11\n",
+        )
       })
 
       it("refuses a weekly note without a first day, although it is in the daily folder", async () => {
         const vaultPath = await createVaultWithFiles(SHARED_FILES)
 
         await expect(
-          createNote({ vaultPath, path: "Journal/2027-W11.md", template }),
+          createNote({ vaultPath, path: "Journal/2027-W11.md", templatePath }),
         ).rejects.toThrow(
           new Error(
             '"Templates/Shared.md" is the template of the weekly notes, so it needs the first day of the note\'s period',
@@ -802,11 +825,11 @@ describe("noteTemplates.createNote", () => {
         await createNote({
           vaultPath,
           path: "Planner/2026-12-30-Wednesday.md",
-          template,
+          templatePath,
           dailyNotesEnvSettings: { folder: "Planner", format: "YYYY-MM-DD-dddd" },
         })
 
-        expect(await readVaultFile(vaultPath, "Planner/2026-12-30-Wednesday.md")).toBe(
+        expect(await readVaultFile({ vaultPath, path: "Planner/2026-12-30-Wednesday.md" })).toBe(
           "2026-12-30-Wednesday 26.12.2026\n",
         )
       })

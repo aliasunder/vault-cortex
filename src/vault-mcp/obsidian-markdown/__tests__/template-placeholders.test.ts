@@ -71,7 +71,7 @@ describe("expandTemplatePlaceholders", () => {
       expected: "New note\r\n2026-12-26\r\nend",
     },
   ])("fills in $label", ({ template, expected }) => {
-    expect(expandTemplatePlaceholders(template, VALUES)).toBe(expected)
+    expect(expandTemplatePlaceholders({ templateText: template, values: VALUES })).toBe(expected)
   })
 
   it.each([
@@ -83,41 +83,44 @@ describe("expandTemplatePlaceholders", () => {
     { label: "a Templater command", template: "<% tp.file.title %>" },
     { label: "a placeholder that never closes", template: "{{title}\n{{date:YYYY}" },
   ])("leaves $label as written", ({ template }) => {
-    expect(expandTemplatePlaceholders(template, VALUES)).toBe(template)
+    expect(expandTemplatePlaceholders({ templateText: template, values: VALUES })).toBe(template)
   })
 
   it("uses the given default formats", () => {
-    const expanded = expandTemplatePlaceholders("{{date}} {{time}} {{date:YYYY}}", {
-      ...VALUES,
-      dateFormat: "DD.MM.YYYY",
-      timeFormat: "h:mm A",
+    const expanded = expandTemplatePlaceholders({
+      templateText: "{{date}} {{time}} {{date:YYYY}}",
+      values: { ...VALUES, dateFormat: "DD.MM.YYYY", timeFormat: "h:mm A" },
     })
     expect(expanded).toBe("26.12.2026 2:08 PM 2026")
   })
 
   it("does not fill in a placeholder that the title itself holds", () => {
-    expect(expandTemplatePlaceholders("# {{title}}", { ...VALUES, title: "{{date}} $& $1" })).toBe(
-      "# {{date}} $& $1",
-    )
+    const expanded = expandTemplatePlaceholders({
+      templateText: "# {{title}}",
+      values: { ...VALUES, title: "{{date}} $& $1" },
+    })
+    expect(expanded).toBe("# {{date}} $& $1")
   })
 
   it("fills in a format of 100 characters and leaves a longer one as written", () => {
     const longestFormat = `[${"x".repeat(94)}]YYYY`
-    const tooLong = `{{date:[${"x".repeat(95)}]YYYY}}`
+    const placeholderWithTooLongFormat = `{{date:[${"x".repeat(95)}]YYYY}}`
 
-    expect(expandTemplatePlaceholders(`{{date:${longestFormat}}}`, VALUES)).toBe(
-      `${"x".repeat(94)}2026`,
-    )
-    expect(expandTemplatePlaceholders(tooLong, VALUES)).toBe(tooLong)
+    expect(
+      expandTemplatePlaceholders({ templateText: `{{date:${longestFormat}}}`, values: VALUES }),
+    ).toBe(`${"x".repeat(94)}2026`)
+    expect(
+      expandTemplatePlaceholders({ templateText: placeholderWithTooLongFormat, values: VALUES }),
+    ).toBe(placeholderWithTooLongFormat)
   })
 
   it("fills in 1,000 placeholders and refuses one more", () => {
-    expect(expandTemplatePlaceholders("{{title}}".repeat(1_000), VALUES)).toBe(
-      "New note".repeat(1_000),
-    )
-    expect(() => expandTemplatePlaceholders("{{title}}".repeat(1_001), VALUES)).toThrow(
-      new TooManyPlaceholdersError("more than 1000 placeholders"),
-    )
+    expect(
+      expandTemplatePlaceholders({ templateText: "{{title}}".repeat(1_000), values: VALUES }),
+    ).toBe("New note".repeat(1_000))
+    expect(() =>
+      expandTemplatePlaceholders({ templateText: "{{title}}".repeat(1_001), values: VALUES }),
+    ).toThrow(new TooManyPlaceholdersError("more than 1000 placeholders"))
   })
 
   it("reads a line of unclosed placeholders in linear time", () => {
@@ -128,7 +131,9 @@ describe("expandTemplatePlaceholders", () => {
         const template = `{{title}}${"{{date:".repeat(size)}`
         const expected = `New note${"{{date:".repeat(size)}`
         return () => {
-          expect(expandTemplatePlaceholders(template, VALUES) === expected).toBe(true)
+          expect(
+            expandTemplatePlaceholders({ templateText: template, values: VALUES }) === expected,
+          ).toBe(true)
         }
       },
     })
@@ -200,11 +205,13 @@ describe("expandPeriodPlaceholders", () => {
     },
     { label: "a sum of ten thousand days", template: "{{date+10000d:YYYY}}", expected: "2054" },
   ])("fills in $label", ({ template, expected }) => {
-    expect(expandPeriodPlaceholders(template, WEEK)).toBe(expected)
+    expect(expandPeriodPlaceholders({ templateText: template, values: WEEK })).toBe(expected)
   })
 
   it("adds nothing for D, which Moment reads as the day of the month", () => {
-    expect(expandPeriodPlaceholders("{{date+4D:YYYY-MM-DD}}", WEEK)).toBe("2026-12-20")
+    expect(expandPeriodPlaceholders({ templateText: "{{date+4D:YYYY-MM-DD}}", values: WEEK })).toBe(
+      "2026-12-20",
+    )
   })
 
   // Every expected text is what Moment itself gives for the sum
@@ -222,7 +229,12 @@ describe("expandPeriodPlaceholders", () => {
     { unit: "s", expected: "2026-12-20 13:45:32" },
     { unit: "S", expected: "2026-12-20 13:45:32" },
   ])("adds two of the unit $unit", ({ unit, expected }) => {
-    expect(expandPeriodPlaceholders(`{{date+2${unit}:YYYY-MM-DD HH:mm:ss}}`, WEEK)).toBe(expected)
+    expect(
+      expandPeriodPlaceholders({
+        templateText: `{{date+2${unit}:YYYY-MM-DD HH:mm:ss}}`,
+        values: WEEK,
+      }),
+    ).toBe(expected)
   })
 
   it("counts weekdays and week numbers by the week rule", () => {
@@ -234,16 +246,18 @@ describe("expandPeriodPlaceholders", () => {
     }
 
     expect(
-      expandPeriodPlaceholders(
-        "{{date}} {{monday:YYYY-MM-DD}} {{sunday:YYYY-MM-DD}} {{date-7d:gggg-[W]ww}}",
-        isoWeek,
-      ),
+      expandPeriodPlaceholders({
+        templateText: "{{date}} {{monday:YYYY-MM-DD}} {{sunday:YYYY-MM-DD}} {{date-7d:gggg-[W]ww}}",
+        values: isoWeek,
+      }),
     ).toBe("2026-W53 2026-12-28 2027-01-03 2026-W52")
   })
 
   // The timestamp recorded for "{{monday:}}" ends in T00:00:00
   it("gives a weekday midnight as its time of day, as the plugin does", () => {
-    expect(expandPeriodPlaceholders("{{monday:YYYY-MM-DD HH:mm}}", WEEK)).toBe("2026-12-21 00:00")
+    expect(
+      expandPeriodPlaceholders({ templateText: "{{monday:YYYY-MM-DD HH:mm}}", values: WEEK }),
+    ).toBe("2026-12-21 00:00")
   })
 
   it("leaves weekdays as written in the note of another period", () => {
@@ -255,17 +269,20 @@ describe("expandPeriodPlaceholders", () => {
       isWeek: false,
     }
 
-    expect(expandPeriodPlaceholders("{{date}} {{monday:YYYY-MM-DD}}", quarter)).toBe(
-      "2026-Q2 {{monday:YYYY-MM-DD}}",
-    )
+    expect(
+      expandPeriodPlaceholders({ templateText: "{{date}} {{monday:YYYY-MM-DD}}", values: quarter }),
+    ).toBe("2026-Q2 {{monday:YYYY-MM-DD}}")
   })
 
   // For these the plugin writes text no user can want: the note's name for the
   // time, the text up to a later "}}", and an ISO timestamp
   it("writes the time of day, and the default format for an empty one", () => {
-    expect(expandPeriodPlaceholders("{{time}} {{ time }} {{time:}} {{date:}}", WEEK)).toBe(
-      "13:45 13:45 13:45 2026-W52",
-    )
+    expect(
+      expandPeriodPlaceholders({
+        templateText: "{{time}} {{ time }} {{time:}} {{date:}}",
+        values: WEEK,
+      }),
+    ).toBe("13:45 13:45 13:45 2026-W52")
   })
 
   it.each([
@@ -284,13 +301,16 @@ describe("expandPeriodPlaceholders", () => {
     { label: "more than ten spaces in one place", template: `{{${" ".repeat(11)}date}}` },
     { label: "a Templater command", template: "<% tp.file.title %>" },
   ])("leaves $label as written", ({ template }) => {
-    expect(expandPeriodPlaceholders(template, WEEK)).toBe(template)
+    expect(expandPeriodPlaceholders({ templateText: template, values: WEEK })).toBe(template)
   })
 
   it("does not fill in a placeholder that the title itself holds", () => {
-    expect(expandPeriodPlaceholders("{{title}}", { ...WEEK, title: "{{date}} $& $1" })).toBe(
-      "{{date}} $& $1",
-    )
+    expect(
+      expandPeriodPlaceholders({
+        templateText: "{{title}}",
+        values: { ...WEEK, title: "{{date}} $& $1" },
+      }),
+    ).toBe("{{date}} $& $1")
   })
 
   it("fills in ten spaces between the parts and leaves eleven as written", () => {
@@ -298,8 +318,12 @@ describe("expandPeriodPlaceholders", () => {
       return `{{${spaces}date${spaces}+1d${spaces}:YYYY-MM-DD}} {{${spaces}monday${spaces}:DD}}`
     }
 
-    expect(expandPeriodPlaceholders(spaced(" ".repeat(10)), WEEK)).toBe("2026-12-21 21")
-    expect(expandPeriodPlaceholders(spaced(" ".repeat(11)), WEEK)).toBe(spaced(" ".repeat(11)))
+    expect(expandPeriodPlaceholders({ templateText: spaced(" ".repeat(10)), values: WEEK })).toBe(
+      "2026-12-21 21",
+    )
+    expect(expandPeriodPlaceholders({ templateText: spaced(" ".repeat(11)), values: WEEK })).toBe(
+      spaced(" ".repeat(11)),
+    )
   })
 
   it("fills in a format of 100 characters and leaves a longer one as written", () => {
@@ -307,16 +331,21 @@ describe("expandPeriodPlaceholders", () => {
     const tooLong = `{{date:[${"x".repeat(95)}]YYYY}} {{monday:[${"x".repeat(95)}]YYYY}}`
 
     expect(
-      expandPeriodPlaceholders(`{{date:${longestFormat}}} {{monday:${longestFormat}}}`, WEEK),
+      expandPeriodPlaceholders({
+        templateText: `{{date:${longestFormat}}} {{monday:${longestFormat}}}`,
+        values: WEEK,
+      }),
     ).toBe(`${"x".repeat(94)}2026 ${"x".repeat(94)}2026`)
-    expect(expandPeriodPlaceholders(tooLong, WEEK)).toBe(tooLong)
+    expect(expandPeriodPlaceholders({ templateText: tooLong, values: WEEK })).toBe(tooLong)
   })
 
   it("fills in 1,000 placeholders and refuses one more", () => {
-    expect(expandPeriodPlaceholders("{{title}}".repeat(1_000), WEEK)).toBe("2026-W52".repeat(1_000))
-    expect(() => expandPeriodPlaceholders("{{title}}".repeat(1_001), WEEK)).toThrow(
-      new TooManyPlaceholdersError("more than 1000 placeholders"),
-    )
+    expect(
+      expandPeriodPlaceholders({ templateText: "{{title}}".repeat(1_000), values: WEEK }),
+    ).toBe("2026-W52".repeat(1_000))
+    expect(() =>
+      expandPeriodPlaceholders({ templateText: "{{title}}".repeat(1_001), values: WEEK }),
+    ).toThrow(new TooManyPlaceholdersError("more than 1000 placeholders"))
   })
 
   it.each([
@@ -332,7 +361,9 @@ describe("expandPeriodPlaceholders", () => {
         const template = `{{title}}${unclosedText}`
         const expected = `2026-W52${unclosedText}`
         return () => {
-          expect(expandPeriodPlaceholders(template, WEEK) === expected).toBe(true)
+          expect(
+            expandPeriodPlaceholders({ templateText: template, values: WEEK }) === expected,
+          ).toBe(true)
         }
       },
     })
@@ -353,7 +384,9 @@ describe("expandPeriodPlaceholders", () => {
         const template = `{{title}}\n${unclosedText}`
         const expected = `2026-W52\n${unclosedText}`
         return () => {
-          expect(expandPeriodPlaceholders(template, WEEK) === expected).toBe(true)
+          expect(
+            expandPeriodPlaceholders({ templateText: template, values: WEEK }) === expected,
+          ).toBe(true)
         }
       },
     })

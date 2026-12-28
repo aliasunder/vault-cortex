@@ -26,7 +26,7 @@ describe("readTemplateConfig", () => {
       }),
     )
 
-    expect(await readTemplateConfig(vaultPath, logger)).toEqual({
+    expect(await readTemplateConfig({ vaultPath }, logger)).toEqual({
       folder: "Meta/Templates",
       dateFormat: "DD.MM.YYYY",
       timeFormat: "h:mm A",
@@ -36,7 +36,7 @@ describe("readTemplateConfig", () => {
   it("gives Obsidian's defaults when the file is missing", async () => {
     const vaultPath = await createTempVault("template-config-test-")
 
-    expect(await readTemplateConfig(vaultPath, logger)).toEqual(DEFAULTS)
+    expect(await readTemplateConfig({ vaultPath }, logger)).toEqual(DEFAULTS)
   })
 
   it.each([
@@ -53,7 +53,7 @@ describe("readTemplateConfig", () => {
   ])("gives the defaults for $label", async ({ fileContent }) => {
     const vaultPath = await createVaultWithTemplatesFile(fileContent)
 
-    expect(await readTemplateConfig(vaultPath, logger)).toEqual(DEFAULTS)
+    expect(await readTemplateConfig({ vaultPath }, logger)).toEqual(DEFAULTS)
   })
 
   it("warns and gives the defaults when the file is not valid JSON", async () => {
@@ -61,7 +61,7 @@ describe("readTemplateConfig", () => {
     const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
     onTestFinished(() => warnSpy.mockRestore())
 
-    expect(await readTemplateConfig(vaultPath, logger)).toEqual(DEFAULTS)
+    expect(await readTemplateConfig({ vaultPath }, logger)).toEqual(DEFAULTS)
     expect(warnSpy).toHaveBeenCalledTimes(1)
     expect(warnSpy).toHaveBeenCalledWith("cannot read templates config, using defaults", {
       error: `[SyntaxError]: ${jsonParseFailureMessage("{ broken")}`,
