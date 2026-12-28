@@ -538,21 +538,15 @@ or another setting has already hidden.
 
 ## Point the server at one folder
 
-To give the agent one folder instead of the whole vault, set `VAULT_PATH` in your
-`.env` to that folder, then apply the edit as the **Changed `.env`?** note under
-[Restart](#restart) says. With `docker run`, put the folder after `source=` in
-the command instead. The agent can't read, search or change anything outside it.
+Set `VAULT_PATH` to one folder of your vault, and the agent can't read, search or
+change anything outside it. With `docker run`, put the folder after `source=` in
+the command instead.
 
-For a new install, give `init` the folder as your vault path. It says that the
-folder has no `.obsidian` folder; choose to use it anyway.
-
-The server no longer sees the rest of your vault, so three things change:
-
-- **Links:** a link to a note outside the folder counts as broken, and so does
-  one written from the top of your vault, such as `[[Work/Plan]]`.
-- **Obsidian's settings:** the server can't read them. For daily notes in the
-  folder, set `DAILY_NOTES_FOLDER` (see [Daily notes](#daily-notes)).
-- **Memory:** the [memory folder](#memory) is created inside the folder.
+- **Links:** a move or rename doesn't update links in notes outside the folder,
+  or links written from the top of your vault, such as `[[Work/Plan]]`.
+- **Daily notes:** if they are in the folder, set
+  [`DAILY_NOTES_FOLDER`](#daily-notes), because the server can't read Obsidian's
+  settings.
 
 ## Deleting notes and files
 
