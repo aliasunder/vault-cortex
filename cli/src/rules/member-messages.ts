@@ -6,6 +6,7 @@ import type { ComposeFormProblem } from "./compose-env-form.js"
 import {
   SETUP_GUIDE_URLS,
   buildContainerRemovalFailedMessage,
+  describeSecretCommand,
   describeSecretCopied,
   describeSecretNotCopied,
   describeShownSecret,
@@ -152,11 +153,16 @@ export const describeComposeMemberAlreadyListed = (params: {
   evidence: ComposeEvidence
   targetDir: string
   mode: Mode
+  clipboardFound: boolean
 }): string => {
-  const { shownName, evidence, targetDir, mode } = params
+  const { shownName, evidence, targetDir, mode, clipboardFound } = params
+  const secretCommand = describeSecretCommand({
+    secretLabel: "their secret",
+    copyCommand: memberSecretCommand({ shownName, targetDir }),
+    clipboardFound,
+  })
   return (
-    `"${shownName}" already has an entry in MEMBER_SECRETS in ${targetDir}/.env. To copy their secret:\n` +
-    `  ${memberSecretCommand({ shownName, targetDir })}\n` +
+    `"${shownName}" already has an entry in MEMBER_SECRETS in ${targetDir}/.env. ${secretCommand}\n` +
     `To give them a new one, delete their entry where your Compose project reads it, apply that with docker compose up -d, then run member add again, as the setup guide shows:\n` +
     `  ${SETUP_GUIDE_URLS[mode]}${RESTART_SECTION}` +
     describeCliStartBeforeMemberChange({ evidence, targetDir })
@@ -172,7 +178,7 @@ export const composeEntryCommand = (params: { shownName: string; targetDir: stri
   return vaultCortexCommand(`member add ${quoteMemberName(shownName)}`, targetDir)
 }
 
-/** The refusal of --no-clipboard on a Compose install, before any secret is made. */
+/** The refusal of --no-clipboard on a Compose install, before any secret is copied or shown. */
 export const describeComposeNeedsShow = (params: {
   shownName: string
   evidence: ComposeEvidence
@@ -340,13 +346,18 @@ export const describeImageBeforeMemberSecrets = (params: {
 export const describeMemberAlreadyListed = (params: {
   shownName: string
   targetDir: string
+  clipboardFound: boolean
   platform?: NodeJS.Platform
 }): string => {
-  const { shownName, targetDir, platform = process.platform } = params
+  const { shownName, targetDir, clipboardFound, platform = process.platform } = params
   const nameArgument = quoteMemberName(shownName, platform)
+  const secretCommand = describeSecretCommand({
+    secretLabel: "it",
+    copyCommand: memberSecretCommand({ shownName, targetDir, platform }),
+    clipboardFound,
+  })
   return (
-    `"${shownName}" already has a member secret in ${targetDir}/.env. To copy it:\n` +
-    `  ${memberSecretCommand({ shownName, targetDir, platform })}\n` +
+    `"${shownName}" already has a member secret in ${targetDir}/.env. ${secretCommand}\n` +
     "To give them a new one:\n" +
     `  ${vaultCortexCommand(`member remove ${nameArgument}`, targetDir, platform)}\n` +
     `  ${vaultCortexCommand(`member add ${nameArgument}`, targetDir, platform)}`

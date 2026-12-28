@@ -1233,6 +1233,25 @@ describe("runMemberAdd refusals", () => {
     })
   })
 
+  it("names --show for a listed name's secret when no clipboard program is found, as over SSH", async () => {
+    const { docker } = createMemberDocker({ lookups: [runningCli] })
+
+    const added = await runAdd({
+      envContent: localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`),
+      docker,
+      clipboard: noClipboard,
+    })
+
+    expect(added.exitCode).toBe(1)
+    expect(added.scripted.errors).toEqual([
+      `"alex" already has a member secret in ${added.targetDir}/.env. To see it, run this in your own terminal:\n` +
+        `  npx vault-cortex@latest member get-secret 'alex' --dir '${added.targetDir}' --show\n` +
+        "To give them a new one:\n" +
+        `  npx vault-cortex@latest member remove 'alex' --dir '${added.targetDir}'\n` +
+        `  npx vault-cortex@latest member add 'alex' --dir '${added.targetDir}'`,
+    ])
+  })
+
   it("refuses a name with a comma before touching Docker", async () => {
     const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
 
@@ -1458,6 +1477,32 @@ describe("runMemberAdd on a Docker Compose install", () => {
         `  npx vault-cortex@latest start --dir '${added.targetDir}'`,
     ])
   })
+
+  it.each([
+    {
+      label: "a list the server would refuse",
+      envContent: localEnv("MEMBER_SECRETS=sam:short"),
+      problem: "MEMBER_SECRETS entry 1 has a secret shorter than 32 characters.",
+    },
+    {
+      label: "an auth token too short for any member",
+      envContent: localEnv().replace(
+        `MCP_AUTH_TOKEN=${AUTH_TOKEN}`,
+        "MCP_AUTH_TOKEN=local-dev-token",
+      ),
+      problem: "MEMBER_SECRETS needs an MCP_AUTH_TOKEN of at least 32 characters.",
+    },
+  ])(
+    "names $label with --no-clipboard, not the --show command it would refuse",
+    async ({ envContent, problem }) => {
+      const { docker } = createMemberDocker({ lookups: [runningCompose()] })
+
+      const added = await runAdd({ envContent, docker, flags: { clipboard: false } })
+
+      expect(added.exitCode).toBe(1)
+      expect(added.scripted.errors).toEqual([`${problem} Fix it in ${added.targetDir}/.env.`])
+    },
+  )
 
   it("names --show when --no-clipboard leaves nowhere to put the entry", async () => {
     const { docker } = createMemberDocker({ lookups: [runningCompose()] })
@@ -1694,6 +1739,23 @@ describe("runMemberAdd on a Docker Compose install", () => {
         "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#restart",
     ])
     expect(allOutput(added.scripted).includes(NEW_SECRET)).toBe(false)
+  })
+
+  it("names --show for a listed name's secret when no clipboard program is found, as over SSH", async () => {
+    const { docker } = createMemberDocker({ lookups: [runningCompose()] })
+
+    const added = await runAdd({
+      envContent: localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`),
+      docker,
+      clipboard: noClipboard,
+    })
+
+    expect(added.scripted.errors).toEqual([
+      `"alex" already has an entry in MEMBER_SECRETS in ${added.targetDir}/.env. To see their secret, run this in your own terminal:\n` +
+        `  npx vault-cortex@latest member get-secret 'alex' --dir '${added.targetDir}' --show\n` +
+        `To give them a new one, delete their entry where your Compose project reads it, apply that with docker compose up -d, then run member add again, as the setup guide shows:\n` +
+        "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#restart",
+    ])
   })
 
   it("accepts a name with a quote inside it, which Compose reads as written", async () => {

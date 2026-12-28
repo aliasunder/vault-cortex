@@ -801,6 +801,18 @@ export const SHOW_NEEDS_TERMINAL =
  */
 export type SecretCopyOutcome = "copied" | "not-copied" | "no-clipboard" | "not-a-terminal"
 
+/** The command that gets a saved secret. Without a clipboard program the copy would fail, so the command shows the secret. */
+export const describeSecretCommand = (params: {
+  secretLabel: string
+  copyCommand: string
+  clipboardFound: boolean
+}): string => {
+  const { secretLabel, copyCommand, clipboardFound } = params
+
+  if (clipboardFound) return `To copy ${secretLabel}:\n  ${copyCommand}`
+  return `To see ${secretLabel}, run this in your own terminal:\n  ${copyCommand} --show`
+}
+
 /** Says that a secret was not copied, then gives the command that gets it. */
 export const describeSecretNotCopied = (params: {
   outcome: Exclude<SecretCopyOutcome, "copied">
@@ -809,14 +821,19 @@ export const describeSecretNotCopied = (params: {
   copyCommand: string
 }): string => {
   const { outcome, secretLabel, copyCommand } = params
+  const secretCommand = describeSecretCommand({
+    secretLabel,
+    copyCommand,
+    clipboardFound: outcome !== "no-clipboard",
+  })
 
   switch (outcome) {
     case "not-copied":
-      return `Nothing copied. To copy ${secretLabel}:\n  ${copyCommand}`
+      return `Nothing copied. ${secretCommand}`
     case "not-a-terminal":
-      return `Nothing copied: not a terminal. To copy ${secretLabel}:\n  ${copyCommand}`
+      return `Nothing copied: not a terminal. ${secretCommand}`
     case "no-clipboard":
-      return `Nothing copied: no clipboard here. To see ${secretLabel}, run this in your own terminal:\n  ${copyCommand} --show`
+      return `Nothing copied: no clipboard here. ${secretCommand}`
   }
 }
 

@@ -13,6 +13,7 @@ describe("describeMemberAlreadyListed", () => {
       describeMemberAlreadyListed({
         shownName: "María García",
         targetDir: "/home/me/vault-cortex",
+        clipboardFound: true,
         platform: "linux",
       }),
     ).toBe(
@@ -29,6 +30,7 @@ describe("describeMemberAlreadyListed", () => {
       describeMemberAlreadyListed({
         shownName: "O'Brien",
         targetDir: "/home/me/vault-cortex",
+        clipboardFound: true,
         platform: "linux",
       }),
     ).toBe(
@@ -45,6 +47,7 @@ describe("describeMemberAlreadyListed", () => {
       describeMemberAlreadyListed({
         shownName: "María García",
         targetDir: "C:\\Users\\me\\vault-cortex",
+        clipboardFound: true,
         platform: "win32",
       }),
     ).toBe(
@@ -58,6 +61,7 @@ describe("describeMemberAlreadyListed", () => {
       describeMemberAlreadyListed({
         shownName: "O'Brien",
         targetDir: "C:\\Users\\me\\vault-cortex",
+        clipboardFound: true,
         platform: "win32",
       }),
     ).toBe(

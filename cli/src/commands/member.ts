@@ -218,16 +218,21 @@ const describeMemberSecretsFix = (params: { problem: string; targetDir: string }
  */
 const prepareAddition = (
   params: { memberName: string; install: InitializedDir },
-  prompts: Prompts,
+  deps: Pick<MemberAddDeps, "prompts" | "clipboard">,
 ): { secret: string; envContent: string } | undefined => {
   const { memberName, install } = params
+  const { prompts, clipboard } = deps
   const secret = generateToken()
   const addition = addMemberToEnv({ envContent: install.envContent, memberName, secret })
 
   switch (addition.kind) {
     case "listed":
       prompts.error(
-        describeMemberAlreadyListed({ shownName: memberName, targetDir: install.targetDir }),
+        describeMemberAlreadyListed({
+          shownName: memberName,
+          targetDir: install.targetDir,
+          clipboardFound: clipboard.hasProgram(),
+        }),
       )
       return undefined
     case "invalid":
@@ -281,20 +286,20 @@ const handOverComposeEntry = async (
         evidence: install.evidence,
         targetDir: install.targetDir,
         mode: install.mode,
+        clipboardFound: deps.clipboard.hasProgram(),
       }),
     )
     return 1
   }
   const show = Boolean(flags.show)
+  // Made before the --show command and the question below, which a refusal would make pointless.
+  const addition = prepareAddition({ memberName, install }, deps)
 
+  if (!addition) return 1
   if (flags.clipboard === false && !show) {
     prompts.error(describeComposeNeedsShow({ shownName: memberName, evidence, targetDir }))
     return 1
   }
-  // Made before the question whether to show the entry, which a refusal would make pointless.
-  const addition = prepareAddition({ memberName, install }, prompts)
-
-  if (!addition) return 1
   const entry = formatMemberSecrets([{ name: memberName, secret: addition.secret }])
   const handedOver = await unsavedSecret.handOver(
     {
@@ -419,7 +424,7 @@ const addMemberWithoutDocker = (
 ): number => {
   const { memberName, install, flags } = params
   const { prompts } = deps
-  const addition = prepareAddition({ memberName, install }, prompts)
+  const addition = prepareAddition({ memberName, install }, deps)
 
   if (!addition) return 1
   const composeFormRefused = refuseComposeFormProblem(
@@ -468,7 +473,7 @@ const addMemberToCliInstall = async (
     prompts.error(describeImageBeforeMemberSecrets({ createdAt, targetDir: install.targetDir }))
     return 1
   }
-  const addition = prepareAddition({ memberName, install }, prompts)
+  const addition = prepareAddition({ memberName, install }, deps)
 
   if (!addition) return 1
   const composeFormRefused = refuseComposeFormProblem(
