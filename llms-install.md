@@ -195,8 +195,10 @@ administrator. If a Mac's terminal doesn't find `tailscale`, the user writes
    to work.
 
 If a command fails, offer to [update Tailscale](https://tailscale.com/kb/1067/update),
-because an old version may not have Funnel. Some of Tailscale's pages say that its Mac
-apps have no Funnel, but the app from Tailscale's website has it.
+because an old version may not have Funnel. If it still fails on a Mac, the user
+installs the app from [Tailscale's website](https://tailscale.com/download/mac) in place
+of the one they have. That app has Funnel, although some of Tailscale's pages say that
+the Mac apps don't.
 
 ### An install that is already here
 
@@ -334,15 +336,16 @@ command to the user. Steps 1 to 3 carry the names of sections in the
 
 ## 6. Connect the AI apps
 
-1. **Make sure the user has the token.**
+1. **Make sure the user has the token.** They copy it only when they are about to paste
+   it, for example once the consent page is open. Copying anything after it, such as
+   `<address>`, replaces it.
    - After Railway or Render, the user has it already.
    - Otherwise the user opens `<install folder>/.env` themselves and copies what follows
      `MCP_AUTH_TOKEN=`. Most file managers hide a file with this name.
    - For an install on this computer, if it has Node.js, you can offer to put the token
-     on the user's clipboard with the command below. It prints nothing. The user runs it
-     once the consent page is open, because copying anything after it, such as
-     `<address>`, replaces the token. Its last word is `pbcopy`, for macOS. Put `clip`
-     there on Windows, and `wl-copy` or `xclip -selection clipboard` on Linux.
+     on the user's clipboard at that moment. You run the command below, which prints
+     nothing. Its last word is `pbcopy`, for macOS. Put `clip` there on Windows, and
+     `wl-copy` or `xclip -selection clipboard` on Linux.
 
    ```bash
    node -e "const [f,c]=process.argv.slice(1);require('child_process').execSync(c,{input:require('fs').readFileSync(f,'utf8').match(/^MCP_AUTH_TOKEN=(.*)/m)[1].trim(),stdio:['pipe','ignore','ignore']})" "<install folder>/.env" "pbcopy"
