@@ -539,20 +539,26 @@ or another setting has already hidden.
 ## Point the server at one folder
 
 To give the agent one folder instead of the whole vault, set `VAULT_PATH` in your
-`.env` to that folder. The agent can't read, search or change anything outside it.
-`init` accepts the folder too: it says that the folder has no `.obsidian` folder
-and asks whether to use it anyway.
+`.env` to that folder, then apply the edit as the **Changed `.env`?** note under
+[Restart](#restart) says. With `docker run`, put the folder after `source=` in
+the command instead. The agent can't read, search or change anything outside it.
+
+For a new install, give `init` the folder as your vault path. It says that the
+folder has no `.obsidian` folder; choose to use it anyway.
 
 The server no longer sees the rest of your vault, so three things change:
 
-- **Links:** a link to a note outside the folder counts as broken. When the
-  agent moves or renames a note, notes outside the folder keep linking to its
-  old path.
-- **Obsidian's settings:** the server can't read them, so it uses its defaults
-  for daily notes, tasks and deleted files. If your daily notes are in the
-  folder, set `DAILY_NOTES_FOLDER`, as a path inside it, and
-  `DAILY_NOTES_FORMAT` (see [Daily notes](#daily-notes)).
-- **Memory:** the server creates the memory folder inside that folder. To
+- **Links:** a link counts as broken when its note is outside the folder, or
+  when it is written from the top of your vault, such as `[[Work/Plan]]` with the
+  server pointed at `Work`. When the agent moves or renames a note, those links
+  keep its old path, and so do the links in notes outside the folder.
+- **Obsidian's settings:** the server can't read them, so it uses its defaults.
+  - If your daily notes are in the folder, set `DAILY_NOTES_FOLDER`, as a path
+    inside it, and `DAILY_NOTES_FORMAT` (see [Daily notes](#daily-notes)).
+  - A note the agent deletes goes to a `.trash` folder inside the folder for 30
+    days, whatever Obsidian is set to (see
+    [Deleting notes and files](#deleting-notes-and-files)).
+- **Memory:** the server creates the memory folder inside the folder. To
   prevent that, turn memory off (see [Memory](#memory)).
 
 ## Deleting notes and files
@@ -586,8 +592,9 @@ there is nothing to set up; a change in Obsidian applies on the next call. When
 for new notes**. Daily notes kept there or in the vault root are not protected
 by default ([Data Integrity](../../README.md#data-integrity) says why).
 
-If you use the Periodic Notes plugin, whose settings `daily-notes.json`
-doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`, `Planner/Daily`, or `/`
+If you use the
+[Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugin,
+whose settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`, `Planner/Daily`, or `/`
 for the vault root), `DAILY_NOTES_FORMAT` (Obsidian's date format tokens,
 such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in `.env`; a set value
 wins over `daily-notes.json`.

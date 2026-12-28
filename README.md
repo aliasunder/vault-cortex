@@ -18,7 +18,7 @@
 
 **Vault Cortex** is a standalone MCP server that gives any AI agent **hybrid search, task management, structured memory, and read/write access** to your [Obsidian](https://obsidian.md) vault, from your laptop or your phone. Your vault becomes a persistent workspace where agents search your notes, reason over them, and write back what they learn. No plugins, no running Obsidian, no separate bridge. Run it on a remote server with Obsidian Sync, and the same vault is accessible from your phone, claude.ai, or any remote MCP client, secured with OAuth 2.1. Deploy it with one click or self-host it; either way, the vault is always yours.
 
-**Contents** — [What you get](#what-you-get) · [Quick Start](#quick-start) · [One-click Deploy](#remote-access-from-anywhere) · [How It Works](#how-it-works) · [Hybrid Search](#hybrid-search) · [Memory](#memory) · [Tasks](#tasks) · [Files](#files) · [Tools](#tools) · [Prompts](#prompts) · [Properties](#properties) · [Configuration](#configuration) · [Daily Notes](#daily-notes) · [Data Integrity](#data-integrity) · [Authentication](#authentication) · [Deployment Options](#deployment-options) · [Community Deployments](#community-deployments)
+**Contents** — [What you get](#what-you-get) · [Quick Start](#quick-start) · [One-click Deploy](#remote-access-from-anywhere) · [Set Up With Your AI Agent](#let-your-ai-agent-set-it-up) · [How It Works](#how-it-works) · [Hybrid Search](#hybrid-search) · [Memory](#memory) · [Tasks](#tasks) · [Files](#files) · [Tools](#tools) · [Prompts](#prompts) · [Properties](#properties) · [Configuration](#configuration) · [Daily Notes](#daily-notes) · [Data Integrity](#data-integrity) · [Authentication](#authentication) · [Deployment Options](#deployment-options) · [Community Deployments](#community-deployments)
 
 ## What you get
 
@@ -52,6 +52,8 @@
 ---
 
 ## Quick Start
+
+**Want an AI agent to lead you through this?** [Give one line](#let-your-ai-agent-set-it-up) to Claude Code, Cursor, or any agent that can run commands on your computer, and it suggests the setup that fits your apps and devices.
 
 ### Local (2 minutes — Docker + your vault folder)
 
@@ -418,7 +420,7 @@ The server finds your daily notes the way Obsidian does, by the folder and filen
 - **Links to days not yet written** — a link to next week's daily note, or any day's that doesn't exist yet, is flagged as a daily note not created yet rather than counted as a broken link.
 - **Protected by default** — the daily notes folder is protected (no deletes, no moves in or out) and left out of orphan detection, except when your daily notes sit in the vault root or the **Default location for new notes** folder ([Data Integrity](#data-integrity) says why).
 
-In remote mode, turn on Obsidian Settings → Sync → **Vault configuration sync** on each device so the Daily notes settings reach the server. The [local](./deploy/local/README.md#daily-notes) and [remote](./deploy/remote/README.md#daily-notes) guides' Daily notes sections cover the Periodic Notes plugin, the `DAILY_NOTES_FOLDER` and `DAILY_NOTES_FORMAT` overrides, and the date format tokens the server can't reproduce.
+In remote mode, turn on Obsidian Settings → Sync → **Vault configuration sync** on each device so the Daily notes settings reach the server. The [local](./deploy/local/README.md#daily-notes) and [remote](./deploy/remote/README.md#daily-notes) guides' Daily notes sections cover the [Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugin, the `DAILY_NOTES_FOLDER` and `DAILY_NOTES_FORMAT` overrides, and the date format tokens the server can't reproduce.
 
 ---
 
@@ -427,7 +429,9 @@ In remote mode, turn on Obsidian Settings → Sync → **Vault configuration syn
 Vault Cortex writes to personal notes. You decide what the agent may see and change, and the file safety layer is built to prevent corruption, not just errors.
 
 - **Read-only mode** — `READONLY_MODE=true` hides every tool that changes the vault, so a connected client can read and search but never change a note or file.
-- **Only part of the vault** — a local server can be [pointed at one folder](./deploy/local/README.md#point-the-server-at-one-folder), and the agent can't reach anything outside it. A remote server syncs the whole vault except the [folders you keep off it](./deploy/remote/README.md#keep-folders-off-the-server) with `SYNC_EXCLUDED_FOLDERS`, set before its first start, and the agent can't read or search those.
+- **Only part of the vault** — how to limit what the agent sees depends on where the server runs:
+  - **Local:** [point the server at one folder](./deploy/local/README.md#point-the-server-at-one-folder), and the agent can't reach anything outside it.
+  - **Remote:** the server syncs the whole vault except the [folders you keep off it](./deploy/remote/README.md#keep-folders-off-the-server) with `SYNC_EXCLUDED_FOLDERS`, and the agent can't read or search those. Set it before the server first downloads your vault.
 - **Protected folders** — notes and files in `PROTECTED_PATHS`, by default the memory folder and the daily notes folder, can't be deleted, and no note or file moves out of or into them. The default does not protect daily notes kept in the vault root, or in the **Default location for new notes** folder when the Daily notes **New file location** is empty, because protecting that folder would protect every other note in it.
 - **Deletes are recoverable by default** — without Obsidian Sync, the default "Deleted files" setting keeps a note or file the agent deletes restorable from the vault's `.trash/` folder for `TRASH_RETENTION_DAYS`; with Sync a delete is permanent on every device, and recovery is Sync's version history ([Files → Delete](#files) has both cases).
 - **Hidden paths are off-limits** — hidden files and folders (`.obsidian/`, `.trash/`) never appear in listings or search and can't be targeted, matching Obsidian, so plugin configs and their API keys stay out of reach unless a visible symlink in the vault leads to them.

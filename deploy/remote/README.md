@@ -819,25 +819,35 @@ or another setting has already hidden.
 ## Keep folders off the server
 
 List the folders the agent must not see in `SYNC_EXCLUDED_FOLDERS` in your
-`.env`, such as `SYNC_EXCLUDED_FOLDERS=Journal,Work/Clients`. The server never
-downloads them, so the agent can't read or search their notes. Your other
-devices keep syncing them.
+`.env`, such as `SYNC_EXCLUDED_FOLDERS=Journal,Work/Clients`. Write each path
+from the top of the vault, spelled exactly as in Obsidian, with no slash at the
+start or end. The server never downloads those folders, so the agent can't read
+or search what is in them. Your other devices keep syncing them.
 
-**Set it before the first start.** A folder the server has already downloaded
-stays there when you add it later. To remove it, add it to the setting, then
-delete all volumes and start the container again, as [Stop](#stop) says. The
-server then downloads the vault without that folder.
+**Set it before the first start.** With the CLI, answer no to **Start the server
+now?**, set it in the new `.env`, then run `npx vault-cortex@latest start`.
 
-**Want the agent to see only one folder?** Keep that folder's notes in a small
-vault of their own, because every folder you don't list syncs to the server,
-the ones you create later included.
+**Is the folder already on the server?** It stays there when you list it later.
+To remove it, list it, then delete all volumes and start again, as
+[Stop](#stop) says. On Render or Railway, start over as the last step
+of **This install is set up to sync a different vault** says in the
+[Render](../render/#troubleshooting) or [Railway](../railway/#troubleshooting)
+guide.
 
-Two things change for the folders you leave out:
+**Want the agent to see only one folder?** Keep its notes in a small vault of
+their own, because every folder you don't list syncs to the server, the ones you
+create later included. Syncing a second vault needs
+[Sync Plus](https://obsidian.md/help/sync/plans).
+
+Three things change for the folders you leave out:
 
 - **Links:** a link to one of their notes counts as broken. When the agent moves
   or renames a note, notes in those folders keep linking to its old path.
-- **New notes:** a note the agent creates in one of those folders stays on the
+- **New notes and files:** one the agent creates in those folders stays on the
   server and never reaches your other devices.
+- **Moved notes and files:** one the agent moves into those folders disappears
+  from your other devices. To get it back there, restore it in Obsidian under
+  Settings → Sync → **Deleted files**.
 
 ## Deleting notes and files
 
@@ -860,7 +870,8 @@ which reaches the server only when settings sync is on at both ends:
 - **Server side** — `SYNC_CONFIGS` defaults to
   `core-plugin-data,community-plugin-data,app`: the Daily notes options
   (Obsidian's **Core plugin settings**), community plugin settings such as
-  the Tasks plugin's format (**Installed community plugins**), and the
+  the [Tasks plugin](https://publish.obsidian.md/tasks/)'s format (**Installed
+  community plugins**), and the
   new-note location (**Main settings**); the
   [Configuration](#configuration) row lists the other categories.
 - **Desktop side** — Obsidian Settings → Sync → **Vault configuration sync**,
@@ -878,7 +889,8 @@ and the vault root until then. Daily notes kept there or in the vault root
 are not protected by default
 ([Data Integrity](../../README.md#data-integrity) says why).
 
-If the settings can't sync, or you use the Periodic Notes plugin, whose
+If the settings can't sync, or you use the
+[Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugin, whose
 settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`,
 `Planner/Daily`, or `/` for the vault root), `DAILY_NOTES_FORMAT` (Obsidian's
 date format tokens, such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in
