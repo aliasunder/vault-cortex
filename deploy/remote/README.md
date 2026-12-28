@@ -54,7 +54,7 @@ also asks for the password. It then offers the optional settings, including
 the sync direction. The CLI writes the config files and the MCP token
 (`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server and
 prints the connection details for your MCP client
-([CLI reference →](../../cli/)). Over SSH, they include the token.
+([CLI reference →](../../cli/)). Over SSH, they normally include the token.
 
 <details>
 <summary><strong>Don't have Node.js installed?</strong></summary>
