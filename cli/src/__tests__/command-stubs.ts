@@ -219,7 +219,7 @@ export const failingClipboard: Clipboard = { hasProgram: () => true, write: () =
 /** A computer where no clipboard program is found, such as a server over SSH. */
 export const noClipboard: Clipboard = { hasProgram: () => false, write: () => false }
 
-/** The init and start dependencies of a person at a terminal with no clipboard program, where init shows the token. */
+/** The init and start dependencies of a person at a terminal with no clipboard program. */
 export const terminalWithoutClipboard: { clipboard: Clipboard; outputIsTerminal: boolean } = {
   clipboard: noClipboard,
   outputIsTerminal: true,

@@ -996,6 +996,38 @@ describe("the copy of the auth token when init has started the server", () => {
     expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir).noClipboard)
   })
 
+  it("copies nothing when the new container keeps restarting, and still names get-auth-token", async () => {
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts(startOfferAnswers(true))
+    const { clipboard, copiedTexts } = createRecordingClipboard()
+
+    const exitCode = await runOnFakeTimers(() => {
+      return runInit(
+        { mode: "local", vaultPath: makeVault(), dir: targetDir },
+        {
+          prompts: scripted.prompts,
+          clipboard,
+          outputIsTerminal: true,
+          docker: {
+            ...dockerReadyEmptyHost,
+            containerState: async () => ({
+              running: false,
+              restartCount: 2,
+              startedAt: "2026-12-21T20:00:00Z",
+              finishedAt: "2026-12-21T20:00:05Z",
+            }),
+            earlierRunLogLines: async () => ["boot failed"],
+          },
+          fetchFn: fetchNever,
+        },
+      )
+    })
+
+    expect(exitCode).toBe(0)
+    expect(copiedTexts).toEqual([])
+    expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir).notCopied)
+  })
+
   it("copies nothing while a remote server waits at its Obsidian Sync sign-in page", async () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts(remoteStartAnswers)
