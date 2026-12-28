@@ -313,6 +313,15 @@ describe("consent page token field", () => {
     })
   })
 
+  // The field has the code font for the token. The placeholder is a sentence.
+  it("shows the placeholder in the page's font, not the field's code font", () => {
+    const fonts = readDeclarations(renderConsentPage(baseParams), /^font-family:/)
+
+    expect(fonts.filter((font) => font.includes("::placeholder"))).toEqual([
+      "input::placeholder font-family:system-ui,-apple-system,sans-serif",
+    ])
+  })
+
   it("renders the token field masked by default", () => {
     const html = renderConsentPage(baseParams)
     // The token is a credential — it must start hidden, not in plaintext.
