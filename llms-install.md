@@ -145,8 +145,8 @@ first.
 
 6. **Check the server.** `start` prints the server's address, such as
    `http://localhost:8000/mcp`. Section 6 calls this address `<address>`. Run `curl` on
-   the address with `/healthz` in place of `/mcp`. The answer must be `{"ok":true}`.
-   After `docker compose up -d`, it can take a few seconds to come.
+   the address with `/healthz` in place of `/mcp`. The answer must be `{"ok":true}`. The
+   server can take a few seconds to answer after it starts.
 
 7. **Only for claude.ai, a phone or computers elsewhere: get an `https` address.** Skip
    this step if `<address>` already starts with `https`. Tell the user that anyone on
@@ -188,8 +188,8 @@ writes `/Applications/Tailscale.app/Contents/MacOS/Tailscale` in its place.
    user chooses one:
    - Stop sharing the other thing, or move it to another port with
      [Tailscale Serve](https://tailscale.com/kb/1242/tailscale-serve), which shares it
-     only with the user's own devices. Then do step 1 again. Vault Cortex can't take the
-     other port, because claude.ai can't connect to it.
+     only with the user's own devices. Then do step 1 again. Vault Cortex itself can't
+     use another port, because claude.ai can't connect to one.
    - Keep the entry. Vault Cortex then needs a domain, or section 4, which needs
      Obsidian Sync and costs money every month. If they pick section 4, offer to stop
      this install.
@@ -238,7 +238,7 @@ the local guide, in this order:
    - The user's own, for this vault: use it. Ask the user for its folder and for its
      settings in step 3 of this list, all but the token. They change only what doesn't
      match their answers, and never the token. Skip step 2, and the two commands of step
-     4 if nothing changed and it is running.
+     4 if nothing changed and the server is running.
    - Any other: leave it as it is. In step 3 of this list, the user also sets
      `INSTANCE_NAME` to a new name, `PORT` to a free port, and `PUBLIC_URL` to
      `http://localhost:` with that port.
