@@ -538,15 +538,17 @@ or another setting has already hidden.
 
 ## Point the server at one folder
 
-Set `VAULT_PATH` to one folder of your vault, and the agent can't read, search or
-change anything outside it. With `docker run`, put the folder after `source=` in
-the command instead.
+Set `VAULT_PATH` to one folder of your vault, such as
+`/Users/you/Documents/MyVault/Work`, and the agent can't read, search or change
+anything outside it. With `docker run`, put the folder after `source=` in the
+command instead.
 
 - **Links:** a move or rename doesn't update links in notes outside the folder,
   or links written from the top of your vault, such as `[[Work/Plan]]`.
-- **Daily notes:** if they are in the folder, set
-  [`DAILY_NOTES_FOLDER`](#daily-notes), because the server can't read Obsidian's
-  settings.
+- **Daily notes:** the server can't read Obsidian's settings from inside the
+  folder. If your daily notes are in it, set
+  [`DAILY_NOTES_FOLDER`](#daily-notes) to their path inside the folder (`Daily`,
+  not `Work/Daily`).
 
 ## Deleting notes and files
 
@@ -581,10 +583,10 @@ by default ([Data Integrity](../../README.md#data-integrity) says why).
 
 If you use the
 [Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugin,
-whose settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`, `Planner/Daily`, or `/`
-for the vault root), `DAILY_NOTES_FORMAT` (Obsidian's date format tokens,
-such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in `.env`; a set value
-wins over `daily-notes.json`.
+whose settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER`
+(`Journal`, `Planner/Daily`, or `/` for the vault root), `DAILY_NOTES_FORMAT`
+(Obsidian's date format tokens, such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or
+both in `.env`; a set value wins over `daily-notes.json`.
 
 `vault_get_daily_note` returns an error when the date format uses one of the
 unsupported tokens below. Change the format in Obsidian to one without them. If
