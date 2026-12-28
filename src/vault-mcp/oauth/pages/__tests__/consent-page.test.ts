@@ -427,14 +427,14 @@ const createDecisionButton = ({
 
   if (!buttonHtml) throw new Error("Decision button missing")
   const attributes = new Map<string, string>()
-  return {
+  return Object.assign(new EventTarget(), {
     value,
     textContent: text,
     disabled: buttonHtml.includes(" disabled"),
     dataset: { pressed: PRESSED_TEXT_PATTERN.exec(buttonHtml)?.[1] },
     setAttribute: (name: string, attributeValue: string) => attributes.set(name, attributeValue),
     getAttribute: (name: string) => attributes.get(name) ?? null,
-  }
+  })
 }
 
 /** Runs the page's script against a stand-in for its form and buttons. */
@@ -463,7 +463,7 @@ const loadPageScript = ({
   const harness = createFormScriptHarness({
     feedbackReset: FEEDBACK_RESET_PATTERN.exec(html)?.[1],
   })
-  const { form, formClasses, pageWindow, press } = harness
+  const { form, formClasses, pageWindow } = harness
   Object.assign(form, {
     querySelectorAll: (selector: string) => (selector === ".actions button" ? [approve, deny] : []),
     querySelector: (selector: string) => (selector === '[role="status"]' ? message : null),
@@ -480,6 +480,12 @@ const loadPageScript = ({
     setTimeout,
     clearTimeout,
   })
+
+  /** Clicks a button and then submits the form, in a browser's order. */
+  const press = (button: EventTarget): boolean => {
+    button.dispatchEvent(new Event("click"))
+    return harness.press(button)
+  }
 
   const readPage = () => ({
     approveText: approve.textContent,
@@ -501,6 +507,24 @@ const loadReadyPageScript = () => {
   vi.advanceTimersByTime(600)
   return page
 }
+
+/** Whether the first press after `startWait` is sent when it comes `delayMs` later. Every
+ *  call needs a page of its own, because a press during the wait starts the wait again. */
+const isFirstPressSent = ({
+  startWait,
+  delayMs,
+  button = "approve",
+}: {
+  startWait: () => ReturnType<typeof loadPageScript>
+  delayMs: number
+  button?: "approve" | "deny"
+}): boolean => {
+  const page = startWait()
+  vi.advanceTimersByTime(delayMs)
+  return page.press(page[button])
+}
+
+const EARLY_PRESS_MESSAGE = "Check the app, wait a moment, then choose again."
 
 describe("consent page interactions", () => {
   beforeEach(() => {
@@ -583,30 +607,10 @@ describe("consent page interactions", () => {
     { button: "approve", approveText: "Approving…", denyText: "Deny" },
     { button: "deny", approveText: "Approve", denyText: "Denying…" },
   ] as const)(
-    "waits 600 milliseconds before accepting $button",
+    "accepts $button once 600 milliseconds are over",
     ({ button, approveText, denyText }) => {
       const page = loadPageScript()
-      const atStart = page.press(page[button])
-      vi.advanceTimersByTime(150)
-      const at150 = page.press(page[button])
-      vi.advanceTimersByTime(250)
-      const at400 = page.press(page[button])
-      vi.advanceTimersByTime(199)
-      const at599 = page.press(page[button])
-
-      expect([atStart, at150, at400, at599]).toEqual([false, false, false, false])
-      expect(page.readPage()).toEqual({
-        approveText: "Approve",
-        denyText: "Deny",
-        formClasses: ["waiting"],
-      })
-      expect(page.readReadiness()).toEqual({
-        waiting: true,
-        approveUnavailable: "true",
-        denyUnavailable: "true",
-        message: "Please wait a moment. Check the app, then choose again.",
-      })
-      vi.advanceTimersByTime(1)
+      vi.advanceTimersByTime(600)
 
       expect(page.readReadiness()).toEqual({
         waiting: false,
@@ -616,6 +620,54 @@ describe("consent page interactions", () => {
       })
       expect(page.press(page[button])).toBe(true)
       expect(page.readPage()).toEqual({ approveText, denyText, formClasses: ["sent"] })
+    },
+  )
+
+  it.each([{ button: "approve" }, { button: "deny" }] as const)(
+    "refuses $button a millisecond earlier and says what to do",
+    ({ button }) => {
+      const page = loadPageScript()
+      vi.advanceTimersByTime(599)
+
+      expect(page.press(page[button])).toBe(false)
+      expect(page.readPage()).toEqual({
+        approveText: "Approve",
+        denyText: "Deny",
+        formClasses: ["waiting"],
+      })
+      expect(page.readReadiness()).toEqual({
+        waiting: true,
+        approveUnavailable: "true",
+        denyUnavailable: "true",
+        message: EARLY_PRESS_MESSAGE,
+      })
+    },
+  )
+
+  it("starts the wait again at every press that comes too early", () => {
+    const page = loadPageScript()
+
+    const arePressesSent = [0, 150, 250, 599, 599, 600].map((delayMs) => {
+      vi.advanceTimersByTime(delayMs)
+      return page.press(page.approve)
+    })
+
+    expect(arePressesSent).toEqual([false, false, false, false, false, true])
+  })
+
+  // The browser submits no form while a required field is empty.
+  it.each([{ button: "approve" }, { button: "deny" }] as const)(
+    "starts the wait again when a press on $button submits no form",
+    ({ button }) => {
+      const startWait = () => {
+        const page = loadPageScript()
+        vi.advanceTimersByTime(400)
+        page[button].dispatchEvent(new Event("click"))
+        return page
+      }
+
+      expect(isFirstPressSent({ startWait, delayMs: 599 })).toBe(false)
+      expect(isFirstPressSent({ startWait, delayMs: 600 })).toBe(true)
     },
   )
 
@@ -633,25 +685,25 @@ describe("consent page interactions", () => {
       event: "visibilitychange",
     },
   ] as const)("does not count time while initially $label", ({ initial, target, event }) => {
-    const page = loadPageScript(initial)
-    vi.advanceTimersByTime(5_000)
+    const startWait = () => {
+      const page = loadPageScript(initial)
+      vi.advanceTimersByTime(5_000)
 
-    expect(page.press(page.approve)).toBe(false)
-    expect(page.readReadiness()).toEqual({
-      waiting: true,
-      approveUnavailable: "true",
-      denyUnavailable: "true",
-      message: "",
-    })
-    page.activity.focused = true
-    page.activity.visibility = "visible"
-    page[target].dispatchEvent(new Event(event))
-    vi.advanceTimersByTime(599)
+      expect(page.press(page.approve)).toBe(false)
+      expect(page.readReadiness()).toEqual({
+        waiting: true,
+        approveUnavailable: "true",
+        denyUnavailable: "true",
+        message: "",
+      })
+      page.activity.focused = true
+      page.activity.visibility = "visible"
+      page[target].dispatchEvent(new Event(event))
+      return page
+    }
 
-    expect(page.press(page.approve)).toBe(false)
-    vi.advanceTimersByTime(1)
-
-    expect(page.press(page.approve)).toBe(true)
+    expect(isFirstPressSent({ startWait, delayMs: 599 })).toBe(false)
+    expect(isFirstPressSent({ startWait, delayMs: 600 })).toBe(true)
   })
 
   it.each([
@@ -677,26 +729,26 @@ describe("consent page interactions", () => {
       returnEvent: "pageshow",
     },
   ] as const)("starts a new wait when $label", ({ inactive, target, leaveEvent, returnEvent }) => {
-    const page = loadReadyPageScript()
-    Object.assign(page.activity, inactive)
-    page[target].dispatchEvent(new Event(leaveEvent))
-    vi.advanceTimersByTime(5_000)
+    const startWait = () => {
+      const page = loadReadyPageScript()
+      Object.assign(page.activity, inactive)
+      page[target].dispatchEvent(new Event(leaveEvent))
+      vi.advanceTimersByTime(5_000)
 
-    expect(page.readReadiness()).toEqual({
-      waiting: true,
-      approveUnavailable: "true",
-      denyUnavailable: "true",
-      message: "",
-    })
-    page.activity.focused = true
-    page.activity.visibility = "visible"
-    page[target].dispatchEvent(new Event(returnEvent))
-    vi.advanceTimersByTime(599)
+      expect(page.readReadiness()).toEqual({
+        waiting: true,
+        approveUnavailable: "true",
+        denyUnavailable: "true",
+        message: "",
+      })
+      page.activity.focused = true
+      page.activity.visibility = "visible"
+      page[target].dispatchEvent(new Event(returnEvent))
+      return page
+    }
 
-    expect(page.press(page.deny)).toBe(false)
-    vi.advanceTimersByTime(1)
-
-    expect(page.press(page.deny)).toBe(true)
+    expect(isFirstPressSent({ startWait, delayMs: 599, button: "deny" })).toBe(false)
+    expect(isFirstPressSent({ startWait, delayMs: 600, button: "deny" })).toBe(true)
   })
 
   it.each([
@@ -724,34 +776,22 @@ describe("consent page interactions", () => {
   ] as const)(
     "replaces a pending wait when $label",
     ({ inactive, target, leaveEvent, returnEvent }) => {
-      const page = loadPageScript()
-      vi.advanceTimersByTime(400)
-      Object.assign(page.activity, inactive)
-      page[target].dispatchEvent(new Event(leaveEvent))
-      vi.advanceTimersByTime(100)
-      page.activity.focused = true
-      page.activity.visibility = "visible"
-      page[target].dispatchEvent(new Event(returnEvent))
-      vi.advanceTimersByTime(100)
+      const startWait = () => {
+        const page = loadPageScript()
+        vi.advanceTimersByTime(400)
+        Object.assign(page.activity, inactive)
+        page[target].dispatchEvent(new Event(leaveEvent))
+        vi.advanceTimersByTime(100)
+        page.activity.focused = true
+        page.activity.visibility = "visible"
+        page[target].dispatchEvent(new Event(returnEvent))
+        return page
+      }
 
-      expect(page.press(page.approve)).toBe(false)
-      expect(page.readReadiness()).toEqual({
-        waiting: true,
-        approveUnavailable: "true",
-        denyUnavailable: "true",
-        message: "Please wait a moment. Check the app, then choose again.",
-      })
-      vi.advanceTimersByTime(499)
-
-      expect(page.press(page.approve)).toBe(false)
-      vi.advanceTimersByTime(1)
-
-      expect(page.press(page.approve)).toBe(true)
-      expect(page.readPage()).toEqual({
-        approveText: "Approving…",
-        denyText: "Deny",
-        formClasses: ["sent"],
-      })
+      // The first wait would end 100 milliseconds after the return.
+      expect(isFirstPressSent({ startWait, delayMs: 100 })).toBe(false)
+      expect(isFirstPressSent({ startWait, delayMs: 599 })).toBe(false)
+      expect(isFirstPressSent({ startWait, delayMs: 600 })).toBe(true)
     },
   )
 
@@ -766,17 +806,18 @@ describe("consent page interactions", () => {
   })
 
   it("recovers when the expiry recheck sees an inactive page", () => {
-    const page = loadPageScript()
-    page.activity.focused = false
-    vi.advanceTimersByTime(600)
-    page.activity.focused = true
+    const startWait = () => {
+      const page = loadPageScript()
+      page.activity.focused = false
+      vi.advanceTimersByTime(600)
+      page.activity.focused = true
 
-    expect(page.press(page.approve)).toBe(false)
-    vi.advanceTimersByTime(599)
-    expect(page.press(page.approve)).toBe(false)
-    vi.advanceTimersByTime(1)
+      expect(page.press(page.approve)).toBe(false)
+      return page
+    }
 
-    expect(page.press(page.approve)).toBe(true)
+    expect(isFirstPressSent({ startWait, delayMs: 599 })).toBe(false)
+    expect(isFirstPressSent({ startWait, delayMs: 600 })).toBe(true)
   })
 
   it("loses readiness when a submit recheck sees an inactive page", () => {
@@ -827,22 +868,23 @@ describe("consent page interactions", () => {
   })
 
   it("restores feedback on departure and waits again on return", () => {
-    const page = loadReadyPageScript()
-    expect(page.press(page.approve)).toBe(true)
-    page.pageWindow.dispatchEvent(new Event("pagehide"))
+    const startWait = () => {
+      const page = loadReadyPageScript()
 
-    expect(page.readPage()).toEqual({
-      approveText: "Approve",
-      denyText: "Deny",
-      formClasses: ["waiting"],
-    })
-    page.pageWindow.dispatchEvent(new Event("pageshow"))
-    vi.advanceTimersByTime(400)
+      expect(page.press(page.approve)).toBe(true)
+      page.pageWindow.dispatchEvent(new Event("pagehide"))
 
-    expect(page.press(page.deny)).toBe(false)
-    vi.advanceTimersByTime(200)
+      expect(page.readPage()).toEqual({
+        approveText: "Approve",
+        denyText: "Deny",
+        formClasses: ["waiting"],
+      })
+      page.pageWindow.dispatchEvent(new Event("pageshow"))
+      return page
+    }
 
-    expect(page.press(page.deny)).toBe(true)
+    expect(isFirstPressSent({ startWait, delayMs: 599, button: "deny" })).toBe(false)
+    expect(isFirstPressSent({ startWait, delayMs: 600, button: "deny" })).toBe(true)
   })
 })
 

@@ -162,6 +162,13 @@ const DECISION_READY_SCRIPT = `
   window.addEventListener('focus', restartWait);
   window.addEventListener('pageshow', restartWait);
   document.addEventListener('visibilitychange', restartWait);
+  // A press during the wait starts it again. The browser raises the click before it checks
+  // the required fields, so a press counts here while the token field is still empty.
+  for (const button of buttons) {
+    button.addEventListener('click', () => {
+      if (readiness === 'waiting') restartWait();
+    });
+  }
   form.addEventListener('submit', (event) => {
     if (form.classList.contains('sent')) {
       event.preventDefault();
@@ -177,7 +184,7 @@ const DECISION_READY_SCRIPT = `
     event.preventDefault();
 
     if (readiness === 'inactive') restartWait();
-    message.textContent = 'Please wait a moment. Check the app, then choose again.';
+    message.textContent = 'Check the app, wait a moment, then choose again.';
   });
   restartWait();
 })();
