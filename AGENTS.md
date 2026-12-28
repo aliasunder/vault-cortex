@@ -744,7 +744,9 @@ The rest are the author's responsibility at write time.
   policy into `src/utils/`.
 - A migration that drops a table filled from the vault, or changes a stored
   column's format, calls `markEveryFileUnread` (`vault-comparison.ts`). A new
-  column's default means "not known yet".
+  column's default means "not known yet", because old rows hold it until the
+  re-read pass. A parser change needs nothing: that pass reaches every file
+  ([Indexing](./ARCHITECTURE.md#indexing)).
 - Prepared statements at factory scope, compiled once; filter inside the
   query before any `LIMIT`/`k` window.
 - SQL with branching logic (CASE, EXISTS subqueries) gets a comment
