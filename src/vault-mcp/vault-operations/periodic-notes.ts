@@ -85,7 +85,8 @@ const readPeriodicNotesFile = async (
  *  file has one of two shapes:
  *  - The released plugin keeps a record for each period at the top of the file.
  *  - Its 1.0 beta keeps the records in calendar sets, of which the active one
- *    counts. Without an active set, every period is off. */
+ *    counts, and calls the template `templatePath`. Without an active set, every
+ *    period is off. A file with an empty list of sets is the released plugin's. */
 const findPeriodSettings = (params: {
   pluginSettings: Readonly<Record<string, unknown>>
   period: NotePeriod
@@ -98,12 +99,12 @@ const findPeriodSettings = (params: {
   // longer reads them
   const isBetaFile = calendarSets.length > 0
   const activeSet = calendarSets.find((calendarSet) => calendarSet.id === activeCalendarSet)
-  const settings = isBetaFile ? activeSet?.[unit] : pluginSettings[period]
+  const periodRecord = isBetaFile ? activeSet?.[unit] : pluginSettings[period]
 
-  if (!isRecord(settings) || settings.enabled !== true) return null
+  if (!isRecord(periodRecord) || periodRecord.enabled !== true) return null
 
-  const { folder, format } = settings
-  const template = isBetaFile ? settings.templatePath : settings.template
+  const { folder, format } = periodRecord
+  const template = isBetaFile ? periodRecord.templatePath : periodRecord.template
   // The plugin trims the folder and the template path, but not the format
   return {
     period,
@@ -177,11 +178,13 @@ const readCalendarWeekSettings = async (
   }
 }
 
-/** The week rules the user's Obsidian may follow for the format. US weeks come
- *  first, so a result's `path` follows them and its `alternative` ISO weeks.
+/** The one or two week rules the user's Obsidian may follow for the format. US
+ *  weeks come first, so in a PeriodicNoteResult `path` follows them and
+ *  `alternative` follows ISO weeks.
  *  - One rule when the vault's files settle it. A format with ISO week tokens
- *    alone does: where weeks start on Sunday, the plugin names such a note after
- *    the ISO week before and cannot open it a second time.
+ *    alone does, because the plugin works with it only where weeks start on
+ *    Monday. Where they start on Sunday, it names the note after the ISO week
+ *    before and cannot open it a second time.
  *  - Otherwise two, because Obsidian takes the rule from the language and region
  *    of the user's system, which no file in the vault names. Both rules give the same
  *    month, quarter or year note when its format has no week tokens. */
@@ -200,17 +203,23 @@ const findPossibleWeekRules = (params: {
   }
 
   if (localeRule) return [applyFirstWeekday(localeRule)]
+
+  // With a first weekday set, both weeks start on the same day and can still have
+  // different numbers
   return [applyFirstWeekday(US_WEEK_RULE), applyFirstWeekday(ISO_WEEK_RULE)]
 }
 
 // ── A period and its note ───────────────────────────────────────
 
-/** One week, month, quarter or year under a week rule, and the path of the note
- *  named from its first day. */
+/** One week, month, quarter or year under a week rule, such as the US week from
+ *  March 7 to 13, 2027. */
 type DatedPeriod = Readonly<{
-  path: string
   start: DateTime
+  /** The last day of the period. */
   end: DateTime
+  /** The path of a note named from the first day, as the released plugin names
+   *  one. listNotePaths gives every path the note may have. */
+  firstDayPath: string
   weekRule: WeekRule
 }>
 
@@ -254,9 +263,9 @@ const findDatedPeriod = (params: {
   const { period } = settings
   const start = findPeriodStart({ date, period, weekRule })
   return {
-    path: buildNotePath({ settings, day: start, weekRule }),
     start,
     end: start.plus({ [PERIOD_DEFINITIONS[period].unit]: 1 }).minus({ days: 1 }),
+    firstDayPath: buildNotePath({ settings, day: start, weekRule }),
     weekRule,
   }
 }
@@ -287,17 +296,18 @@ const toPeriodDates = ({ start, end }: DatedPeriod): PeriodDates => {
  *  1.0 beta names a weekly note from the day the user opened it, so each day of
  *  the week can give another path:
  *  - In most formats, such as `YYYY-MM-DD-[w]ww`, every day counts.
- *  - Where names repeat at a year's end, as in `YYYY-[W]ww`, only the days in the
- *    year the week belongs to count. The last days of December 2026 are in week 1
- *    of 2027, and their `2026-W01` is the name of a week in January 2026. */
+ *  - A format such as `YYYY-[W]ww` gives the last days of a year the name of a
+ *    week in its January. In US weeks, the last days of December 2026 are in week
+ *    1 of 2027, and their `2026-W01` is a week in January 2026. So only the days
+ *    in the year the week belongs to count. */
 const listNotePaths = (params: {
   settings: PeriodSettings
   datedPeriod: DatedPeriod
 }): readonly [string, ...string[]] => {
   const { settings, datedPeriod } = params
-  const { path, start, weekRule } = datedPeriod
+  const { firstDayPath, start, weekRule } = datedPeriod
 
-  if (!settings.namedFromAnyDay || settings.period !== "weekly") return [path]
+  if (!settings.namedFromAnyDay || settings.period !== "weekly") return [firstDayPath]
 
   const daysOfWeek = [0, 1, 2, 3, 4, 5, 6].map((dayIndex) => start.plus({ days: dayIndex }))
   const weekYear = formatObsidianDate({ dateTime: start, momentFormat: "gggg", weekRule })
@@ -309,7 +319,7 @@ const listNotePaths = (params: {
   // The week's own year may hold none of its days: with weeks from Saturday and
   // the ISO `doy`, January 2 to 8, 2027 is the last week of 2026. The first
   // day names the note then.
-  const [firstPath = path, ...otherPaths] = new Set(paths)
+  const [firstPath = firstDayPath, ...otherPaths] = new Set(paths)
   return [firstPath, ...otherPaths]
 }
 
@@ -347,6 +357,25 @@ const findNotePath = async (
   return note?.path ?? firstPath
 }
 
+/** The date's period under the other week rule, or null when there is no other rule
+ *  or it gives the same path and the same days. */
+const findAlternativePeriod = (params: {
+  settings: PeriodSettings
+  date: DateTime
+  datedPeriod: DatedPeriod
+  otherWeekRule: WeekRule | undefined
+}): DatedPeriod | null => {
+  const { settings, date, datedPeriod, otherWeekRule } = params
+
+  if (!otherWeekRule) return null
+
+  const otherPeriod = findDatedPeriod({ settings, date, weekRule: otherWeekRule })
+  const isSamePeriod =
+    otherPeriod.firstDayPath === datedPeriod.firstDayPath &&
+    otherPeriod.start.equals(datedPeriod.start)
+  return isSamePeriod ? null : otherPeriod
+}
+
 /** Reads the weekly, monthly, quarterly or yearly note of a date, or of today
  *  without a date. Throws when the Periodic Notes plugin's settings do not say
  *  where that period's notes are. */
@@ -363,10 +392,7 @@ export const getPeriodicNote = async (
     calendarSettings,
   })
   const datedPeriod = findDatedPeriod({ settings, date, weekRule })
-  const otherPeriod = otherWeekRule && findDatedPeriod({ settings, date, weekRule: otherWeekRule })
-  const rulesAgree =
-    otherPeriod?.path === datedPeriod.path && otherPeriod.start.equals(datedPeriod.start)
-  const alternativePeriod = rulesAgree ? undefined : otherPeriod
+  const alternativePeriod = findAlternativePeriod({ settings, date, datedPeriod, otherWeekRule })
 
   const paths = listNotePaths({ settings, datedPeriod })
   const note = await readFirstNote({ vaultPath, paths }, logger)
@@ -404,7 +430,8 @@ const listPeriodsUsingTemplate = (params: {
   })
 }
 
-/** A period that holds the date, under one of the possible week rules. */
+/** A period that holds the client's date, under one of the possible week rules.
+ *  findPeriodTemplateValues picks the one the client means. */
 type PeriodCandidate = Readonly<{ settings: PeriodSettings; datedPeriod: DatedPeriod }>
 
 const listPeriodCandidates = (params: {
@@ -415,7 +442,8 @@ const listPeriodCandidates = (params: {
   const { periodsUsingTemplate, calendarSettings, date } = params
 
   return periodsUsingTemplate.flatMap((settings) => {
-    return findPossibleWeekRules({ format: settings.format, calendarSettings }).map((weekRule) => {
+    const weekRules = findPossibleWeekRules({ format: settings.format, calendarSettings })
+    return weekRules.map((weekRule) => {
       return { settings, datedPeriod: findDatedPeriod({ settings, date, weekRule }) }
     })
   })
@@ -441,10 +469,13 @@ const buildPeriodNoteTitle = (params: { canonicalNotePath: string; folder: strin
   return titlePath.slice(0, -".md".length)
 }
 
-/** What the placeholders stand for in a note made from a period's template.
- *  Where the vault does not settle the week rule, the first day does, because the
- *  client chose it with the note. Throws when the template starts no period's
- *  note, or when the date is not the first day of such a period. */
+/** What the placeholders stand for in a note made from a period's template. The
+ *  client names the period by its first day and the note's path, which also settle
+ *  the week rule where the vault does not. Throws when:
+ *  - the plugin's settings are missing or cannot be read, unlike
+ *    findPeriodUsingTemplate
+ *  - the template starts no period's notes
+ *  - the date is not the first day of a period that uses the template */
 export const findPeriodTemplateValues = async (
   params: {
     vaultPath: string
@@ -478,11 +509,12 @@ export const findPeriodTemplateValues = async (
   const candidatesFromDay = candidates.filter(({ datedPeriod }) => {
     return datedPeriod.start.hasSame(startDay, "day")
   })
-  // The path tells apart two periods that share the template, and two week rules
-  // that start on one day. A note with a name of the user's own gets the first
-  // candidate: a week before a longer period, and US weeks before ISO weeks.
+  // Several periods can start on the client's day: periods that share the template,
+  // or the same week numbered by two rules. The note's path tells them apart. A
+  // note with a name of the user's own matches none and gets the first: a week
+  // before a longer period, and US weeks before ISO weeks.
   const chosenCandidate =
-    candidatesFromDay.find(({ datedPeriod }) => datedPeriod.path === canonicalNotePath) ??
+    candidatesFromDay.find((candidate) => listNotePaths(candidate).includes(canonicalNotePath)) ??
     candidatesFromDay[0]
 
   if (!chosenCandidate) {
@@ -502,9 +534,10 @@ export const findPeriodTemplateValues = async (
   }
 }
 
-/** The first period whose template this is, or null. Settings that cannot be read
- *  count as none, with a `warn`, because every note from a template asks this, and
- *  an error would also refuse the templates no period uses. */
+/** The first period whose template this is, or null. Unlike in
+ *  findPeriodTemplateValues, settings that cannot be read count as none, with a
+ *  `warn`: every note from a template asks this, and an error would also refuse the
+ *  templates no period uses. */
 export const findPeriodUsingTemplate = async (
   params: { vaultPath: string; canonicalTemplatePath: string },
   logger: Logger,

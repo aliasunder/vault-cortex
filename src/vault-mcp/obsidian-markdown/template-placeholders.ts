@@ -129,7 +129,7 @@ type PeriodPlaceholderParts = Partial<
 >
 
 /** The units of a sum, in the letter cases Moment reads. `M` is a month and `m` a
- *  minute. */
+ *  minute. `q` and `D` are left out on purpose (see addToDate). */
 const SUM_UNITS: Readonly<Record<string, DurationUnit>> = {
   y: "years",
   Y: "years",
@@ -167,7 +167,8 @@ const formatWeekday = (params: {
   values: PeriodTemplateValues
 }): string => {
   const { weekday, weekdayFormat, values } = params
-  // Luxon counts Monday as 1
+  // `start` is the week's first day, so every weekday is 0 to 6 days after it.
+  // Luxon counts Monday as 1.
   const weekdayNumber = WEEKDAY_NAMES.indexOf(weekday.toLowerCase()) + 1
   const daysFromStart = (weekdayNumber - values.start.weekday + 7) % 7
   // The plugin gives a weekday no time of day, so `{{monday:HH:mm}}` is 00:00

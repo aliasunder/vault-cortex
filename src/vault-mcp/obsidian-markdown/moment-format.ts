@@ -30,7 +30,8 @@ export const parseFormatSetting = (params: {
 /** How weeks are numbered, in the two values Moment keeps for it
  *  (https://momentjs.com/docs/#/customization/dow-doy/):
  *  - `dow` is the day a week starts on, where 0 is Sunday.
- *  - `doy` decides, together with `dow`, which week is the year's first. */
+ *  - `doy` sets which week is the year's first: the one that holds January
+ *    `7 + dow - doy`. */
 export type WeekRule = Readonly<{ dow: number; doy: number }>
 
 /** Weeks start on Sunday, and January 1 is in the first week. English Obsidian

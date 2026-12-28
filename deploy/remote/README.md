@@ -909,8 +909,9 @@ the agent should find by date.
 `vault_get_daily_note` also finds the notes of each period you turn on in the
 [Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugin, and
 the agent can start a new one from the period's template, filled in as the plugin
-fills it. The settings of the Periodic Notes and Calendar plugins must sync to the
-server first: turn on **Installed community plugins** as
+fills it. The settings of that plugin, and of the
+[Calendar](https://community.obsidian.md/plugins/calendar) plugin if you use it,
+must sync to the server first: turn on **Installed community plugins** as
 [Daily notes](#daily-notes) describes. If your Obsidian isn't in English, read
 [Names and week numbers](#names-and-week-numbers) first.
 
@@ -919,11 +920,10 @@ numbers, and the server can't see which numbering your Obsidian uses. Unless one
 the settings below tells it, the server gives the agent both weeks, and the agent
 asks you which is yours. To settle it for good, do one of these:
 
-- **With the [Calendar](https://community.obsidian.md/plugins/calendar) plugin** —
-  choose your region under **Override locale**. If a note's format uses month or
-  weekday names, choose an English one, such as `en` for US weeks or `en-gb` for
-  ISO weeks: the choice also sets the language of names in Obsidian, and the server
-  writes them in English.
+- **With the Calendar plugin** — choose your region under **Override locale**. If
+  a note's format uses month or weekday names, choose an English one, such as `en`
+  for US weeks or `en-gb` for ISO weeks: the choice also sets the language of names
+  in Obsidian, and the server writes them in English.
 - **If your Obsidian counts ISO weeks** (they start on Monday, and week 1 is the one
   with January 4 in it) — in Periodic Notes, change `ww` to `WW` in the weekly
   format, and `gggg`, if it is there, to `GGGG`. The default, `gggg-[W]ww`, becomes
