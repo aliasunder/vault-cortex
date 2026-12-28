@@ -71,8 +71,8 @@ The constraints that shaped every decision below:
 
 Each rule below holds everywhere in the server, as a deliberate absence or a bound that every path respects. The linked section carries the mechanism that keeps it.
 
-- **The vault is the source of truth and the index is derived data.** A content edit over MCP writes a vault file, never the index; the watcher and the startup code derive SQLite from the files, so the index can be deleted and built again at any time ([Indexing](#indexing)).
-- **Vault content is indexed only by the startup code and the watcher.** A tool's own vault write reaches the index as a watcher event, so startup can hold back the watcher's events while it reads the vault. Records the tools write to the database directly, such as trash records, live in the same database but are not vault content ([Indexing](#indexing), [Data integrity](#data-integrity)).
+- **The vault is the source of truth and the index is derived data.** A content edit over MCP writes a vault file, never the index; startup indexing and the watcher derive SQLite from the files, so the index can be deleted and built again at any time ([Indexing](#indexing)).
+- **Only startup indexing and the watcher write vault content to the index.** A tool's own vault write reaches the index as a watcher event, so startup can hold back the watcher's events while it reads the vault. Records the tools write to the database directly, such as trash records, live in the same database but are not vault content ([Indexing](#indexing), [Data integrity](#data-integrity)).
 - **`READONLY_MODE` and `DISABLED_TOOLS` never touch search, indexing or the file watcher.** They decide only which tools are served, and the index database sits outside the vault, so it is written in every mode. The group toggles do reach indexing. `FILE_TOOLS_ENABLED=false` stops file-content indexing, and `MEMORY_ENABLED=false` stops memory-entry indexing ([MCP Tools](#mcp-tools), [Files](#files)).
 - **A tool that is not served is never advertised.** A gated tool is absent from the served set rather than rejected at call time, and every cross-reference to it disappears with it, so a client never sees a tool it cannot call ([MCP Tools](#mcp-tools)).
 - **The file tools stay a bounded set.** At most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool and `vault_get_upload_link`, whose one-time link saves, with `vault_write_file`'s checks, a file too large to send inline; the partial-edit, properties and search tools have no file twin, because their mechanisms are markdown ([Files](#files)).
@@ -513,7 +513,7 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content and gives every ot
 
 - **Deep parts** (`file_content_deep_fts`, `search/search-row-text.ts`) are at most 100 KiB each and have their own FTS table, because BM25 takes its statistics from the whole table and parts beside the search rows would change the rank of every search-row match. They are searched only when no file's search row matches, and a part matches only when every query term falls within 30 words of the others. A file's parts are written with its search row. Two kinds come later: a PDF's later pages, and at startup the large files in the other text formats (the background passes under [Indexing](#indexing)). The reranker scores a deep-only file on its title and a 64-word snippet of its best part.
 - **HTML extraction** (`obsidian-markdown/html.ts`) runs htmlparser2's tokenizer without an element stack, so unclosed tags cost no more than closed ones, and a hidden element ends only at a closing tag with its own name, so a stray closing tag never shows hidden text. Extraction stops at 4 MiB of visible text, runs on the main thread, and the 16 MiB page limit keeps its measured worst case under 2 seconds.
-- **SVG extraction** (`extractSvgText`, the same module) reads an SVG file as SVG rather than HTML, so a self-closing element closes and CDATA is text. It keeps the file's titles and descriptions, the names its author gave the image, which HTML extraction drops inside an inline `<svg>`. `readFileSearchText` (`search/search-row-text.ts`) extracts an SVG's text as it reads the file, so a start holds only the text.
+- **SVG extraction** (`extractSvgText`, the same module) reads an SVG file as SVG rather than HTML, so a self-closing element closes and CDATA is text. It keeps the file's titles and descriptions, the names its author gave the image, which HTML extraction drops inside an inline `<svg>`. `readFileSearchText` (`search/search-row-text.ts`) extracts an SVG's text as it reads the file, so indexing holds only the text.
 - **HTML pages and scripts are read as bytes** and indexed only when `utils/decode-text-buffer.ts` accepts them, the test `vault_read_file` applies, so search never holds text a read refuses as binary or as not UTF-8. That test needs the whole file, so indexing reads a page or script whole and skips one over 16 MiB, which bounds one read's memory. Search finds such a file by name, even when `vault_read_file` would refuse it.
 - **Name-only rows** hold a file's title (its name without the extension), size and modified time, with no text, chunks or vectors:
   - A query matches the row only when every term is in the title, and the reranker scores it on that title.
@@ -551,7 +551,7 @@ A `tasks` table in the same SQLite database stores checkbox task lines, parsed b
 - **Fences, comments, and NON_TASK skipped** — task lines inside fenced code blocks and `%%` comment blocks are ignored, and an inline `%%note%%` hides nothing, as in Obsidian. Headings and memory entries use the same pass (`findLineKinds` in `lines.ts`), so the three agree on which lines are hidden. Checkboxes the Tasks plugin's status registry classifies as NON_TASK are also excluded — they are not tasks in the plugin's model.
 - **Sub-task depth** — an indent stack during extraction gives each task a `depth` (0 for top-level, 1+ for sub-tasks) and a `parent_block_id` (the parent's block_id, when it has one). Blockquote markers are stripped before measuring indent; a plain list item at a task's indent closes that task's sub-task scope (a task nested under a non-task bullet is top-level); depth resets at heading boundaries.
 
-Each row carries its attribution — note path, full parent folder, 1-based file line number, and the nearest heading when the task sits under one (the Kanban lane on a board) — so no follow-up reads are needed to locate a task. Rows are replaced per note inside `upsertNote`, and deleted in `removeNote` — the same lifecycle as the FTS rows.
+Each row carries its attribution — note path, full parent folder, 1-based file line number, and the nearest heading when the task sits under one (the Kanban lane on a board) — so no follow-up reads are needed to locate a task. Rows are replaced per note inside `upsertNote` and deleted in `removeNote` — the same lifecycle as the FTS rows.
 
 `vault_list_tasks` queries the table with structured filters, sort keys and an optional topic:
 
@@ -587,7 +587,7 @@ Both tools refuse a `block_id` found at the end of more than one task line, as t
 
 Both tools parse the written line back (`diffTaskRoundTrip` in `tasks.ts`) and return an advisory, not an error, for each field that does not read back as the call intended. Description or checklist text that ends in a signifier is read back according to that field's value grammar: a trailing `🔁` reads any following words as its recurrence rule, while `📅` followed by words that are not a `YYYY-MM-DD` date stays description text.
 
-`vault_create_task` and `vault_update_task` read the Tasks plugin's format and date toggles on every write, so a change in Obsidian applies to the next write; when the plugin's settings file is absent, the format is emoji signifiers (`task-format-config.ts`). The plugin's status registry is read once at boot, so a status-type change needs a restart. The two write tools then use it at once, and `vault_list_tasks` once the re-read pass (under [Indexing](#indexing)) reaches the note.
+`vault_create_task` and `vault_update_task` read the Tasks plugin's format and date toggles on every write, so a change in Obsidian applies to the next write; when the plugin's settings file is absent, the format is emoji signifiers (`task-format-config.ts`). The plugin's status registry is read once at boot, so a status-type change needs a restart. After it, the two write tools use the new registry at once, and `vault_list_tasks` shows it for an unchanged note once the re-read pass ([Indexing](#indexing)) reaches that note.
 
 ## MCP Prompts
 
@@ -721,25 +721,25 @@ better-sqlite3 queries are synchronous, so on the main thread a search over a la
 
 ### Indexing
 
-**Indexing at startup:** the index survives a restart. `updateFromVault` (`search/search-index.ts`) handles every file that is new, changed or gone before the server listens, and a pass that runs once the server listens reads the other files again.
+**Indexing at startup:** the index survives a restart, so a start reads only the files that differ before the server listens. `updateFromVault` (`search/search-index.ts`) indexes every new or changed file and removes what is stored for files that are gone; a pass that runs once the server listens reads the other files again.
 
 Before the server listens:
 
-1. **Compare** — list the vault and compare each file's modified time and size with the stored ones. The memory folder's notes always count as changed. A failed listing stops the start with the index untouched.
+1. **Compare** — list the vault and compare each file's modified time and size with the stored ones. A failed listing stops the start with the index untouched.
 2. **Remove** — delete everything stored for files that are gone.
 3. **Read what differs** — read the new and changed files and write their rows, with every link resolved against the vault's listing. A PDF gets its file-name row now and its text in the PDF pass.
 
 In the background:
 
-1. **The files read above** are embedded, and their body tags are parsed in the body-tag worker thread (see **Body tags column**). Until a note's vectors exist, search finds it by keyword only.
-2. **Re-read pass (after the server listens)** — read the rest of each large text file among the files above into [deep parts](#files), then read every unchanged file but the PDFs again and rewrite its rows, body tags and vectors.
-   - A release that reads notes in a new way reaches an unchanged file only here. An edit that kept both the size and the modified time is found here, not in the comparison.
-   - The log line `vault re-read pass complete` marks its end; body tags follow until the last `body-tag pass complete`.
+1. **Embedding and body tags** — embed the files read above and parse their body tags in the body-tag worker thread (see **Body tags column**). Until a note's vectors exist, search finds it by keyword only.
+2. **Re-read pass (after the server listens)** — read the rest of each large text file among the files above into [deep parts](#files), then read every unchanged file but the PDFs again and rewrite its rows, pausing for running tool calls. Body tags and vectors follow once every row is written.
+   - A release's parser change reaches an unchanged file only here, and so does an edit that kept both the size and the modified time.
+   - The log line `vault re-read pass complete` marks the last row written, and the last `body-tag pass complete` the last body tags.
 3. **PDF pass (after the server listens)** — read the PDFs in the PDF child (see [Files](#files)), new and changed ones first, while search answers; publish each first read when the file is still the version that was read, then embed the published PDFs while their later pages are read into [deep parts](#files). An unchanged PDF is found by its stored text meanwhile.
 
 **Startup order:** `watchVaultAndUpdateIndex` (`search/file-watcher.ts`) starts the file watcher before `updateFromVault` reads the vault, so a change that lands meanwhile is neither missed nor replaced by an older read:
 
-1. **The watcher starts holding.** It records each path chokidar reports as changed instead of indexing it, and startup waits for chokidar's initial scan. A tool's vault write reaches the index as a watcher event, so nothing else indexes a vault change meanwhile.
+1. **The watcher starts holding.** It records each path chokidar reports as changed instead of indexing it, and startup waits for chokidar's initial scan. A tool's vault write reaches the index as a watcher event, so nothing else indexes a vault change while `updateFromVault` runs.
 2. **`updateFromVault` runs.**
 3. **The watcher goes live** (`applyHeldChanges`). In the same step it removes each held path whose latest event was a deletion, and marks every held path so the step 4 batch drops its own read of a path that a live change then indexes.
 4. **One batch re-reads the held paths** from disk, 16 at a time (`INDEXING_FILE_READ_CONCURRENCY` in `search-index.ts`). Each held PDF gets its file-name row and joins the PDF pass's queue.
@@ -751,7 +751,7 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 **Vector persistence:** embedding calls the model only for chunks whose content hash (SHA-256 of the chunk text) has no stored vector in the same note or file, so an edit near the top of a long note re-embeds only the chunks whose text changed. An embedding failure deletes no vectors: chunks embedded before it keep their new vectors and the rest keep their old ones until the next successful indexing.
 
 - **Changed embedding settings:** vectors made with different settings can't be compared, so the index records the model (with its commit, when the setting names one), width and passage prefix its vectors were made with. A start with different ones clears every stored vector and chunk, those of tasks and tags included, and the background passes embed the whole vault again.
-- **PDFs:** the PDF pass re-embeds only the chunks whose text changed. A PDF that changes while the server runs loses its chunks and vectors until it is embedded again. One over `MAX_FILE_BYTES`, or a new or changed one whose first read or publication fails, is found by file name only.
+- **PDFs:** a PDF that changed while the server was stopped keeps its chunks and vectors until the PDF pass publishes its new text; one that changes while the server runs loses them until it is embedded again. One over `MAX_FILE_BYTES`, or a new or changed one whose first read or publication fails, is found by file name only.
 
 **Embedding freshness:** a background job that outlived its source writes nothing:
 
@@ -794,7 +794,7 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 flowchart TD
     VF[Vault Files] --> CMP[updateFromVault\ncompare times and sizes]
     CMP --> |gone| RSR[Remove stored rows]
-    CMP --> |new or changed| RD[Read in groups\nFTS5 + metadata + links]
+    CMP --> |new or changed| RD[Read and write rows\nFTS5 + metadata + links]
     RD --> P3[Embed Notes and Files\nchunk → hash → embed → store]
     RD --> BTP[Body-Tag Pass\nparse in worker → write changed tags]
     RD --> PG[After HTTP Listen]
