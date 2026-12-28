@@ -172,9 +172,7 @@ type DailyNoteNameFormat = { momentFormat: string }
  *  day, since no name can then be read back as a date. The folder part is not
  *  checked, because the names matched here carry no folder. */
 export const dailyNoteFormatToNameFormat = (momentFormat: string): DailyNoteNameFormat | null => {
-  // Obsidian trims the formatted date before naming the file, so a format
-  // with a space at either end still names "2026-05-13.md".
-  const fileNameFormat = findFileNameFormat(momentFormat).trim()
+  const fileNameFormat = findFileNameFormat(momentFormat)
 
   if (!namesCompleteDate(fileNameFormat)) return null
   return { momentFormat: fileNameFormat }
@@ -212,6 +210,8 @@ export const matchesDailyNoteName = (params: {
 
   // Moment parses "2026-01-07" under "YYYY-M-D", but Obsidian names that day
   // "2026-1-7", so only the date's own text is its daily note's name.
-  const dailyNoteName = formatWithoutCaching({ date: parsedDate, momentFormat })
+  // Trimmed because Obsidian trims it before naming the file, so a format with a
+  // space at either end still names "2026-05-13".
+  const dailyNoteName = formatWithoutCaching({ date: parsedDate, momentFormat }).trim()
   return dailyNoteName.toLowerCase() === lowercaseName
 }

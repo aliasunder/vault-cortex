@@ -232,14 +232,6 @@ describe("dailyNoteFormatToNameFormat", () => {
     })
   })
 
-  it("trims a space at the end of the format, as Obsidian trims the file name", () => {
-    expect(dailyNoteFormatToNameFormat("YYYY-MM-DD ")).toEqual({ momentFormat: "YYYY-MM-DD" })
-  })
-
-  it("trims a space at the start of the format, as Obsidian trims the file name", () => {
-    expect(dailyNoteFormatToNameFormat(" YYYY-MM-DD")).toEqual({ momentFormat: "YYYY-MM-DD" })
-  })
-
   it("accepts a year with a day of the year", () => {
     expect(dailyNoteFormatToNameFormat("YYYY-DDDD")).toEqual({ momentFormat: "YYYY-DDDD" })
   })
@@ -329,6 +321,17 @@ describe("matchesDailyNoteName", () => {
       momentFormat: "YYYY-MM-DD dddd",
     },
     { label: "a format with a trailing space", name: "2026-10-07", momentFormat: "YYYY-MM-DD " },
+    { label: "a format with a leading space", name: "2026-10-07", momentFormat: " YYYY-MM-DD" },
+    {
+      label: "a format with a space inside brackets at its start",
+      name: "2026-10-07",
+      momentFormat: "[ ]YYYY-MM-DD",
+    },
+    {
+      label: "a format with a space inside brackets at its end",
+      name: "2026-10-07",
+      momentFormat: "YYYY-MM-DD[ ]",
+    },
     { label: "unpadded numbers under unpadded tokens", name: "2026-1-7", momentFormat: "YYYY-M-D" },
     { label: "a year in lowercase tokens", name: "2026-10-07", momentFormat: "yyyy-MM-DD" },
     { label: "a day of the year", name: "2026-280", momentFormat: "YYYY-DDDD" },
