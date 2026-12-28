@@ -1,6 +1,7 @@
 /** Minimal HTML consent page for OAuth authorization flow, and the page a
  *  denied sign-in ends on. */
 
+import { hash } from "node:crypto"
 import { escapeHtml } from "../../../utils/escape-html.js"
 import { isLoopbackHostname } from "../../../utils/is-loopback-hostname.js"
 import { renderPressedButtonScript, SHOW_TOKEN_SCRIPT } from "../../http/utils/form-scripts.js"
@@ -73,9 +74,9 @@ const renderDocumentAppParts = ({
 }
 
 /** These sizes keep the page usable on a phone:
- *  - The token field and the buttons are at least 44px high, so a finger hits them.
- *  - The token field's text is 1rem (16px), because Safari on an iPhone zooms in on a
- *    field with smaller text.
+ *  - The fields and the buttons are at least 44px high, so a finger hits them.
+ *  - The fields' text is 1rem (16px), because Safari on an iPhone zooms in on a field
+ *    with smaller text.
  *  - The status row reserves two lines, so its message does not move the buttons. */
 const STYLE = `
   *{box-sizing:border-box;margin:0;padding:0}
@@ -90,8 +91,9 @@ const STYLE = `
   .note,.hint{font-size:.85rem;color:#a1a1aa;line-height:1.4;margin-top:.25rem}
   code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8rem;color:#e4e4e7}
   .token-input{display:flex;gap:.5rem;margin-top:.25rem}
-  .token-input input{flex:1;min-width:0;min-height:44px;padding:.6rem .75rem;background:#0f1117;border:1px solid #2e2e38;border-radius:6px;color:#fafafa;font-size:1rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-  .token-input input:focus{outline:none;border-color:#6366f1}
+  .token-input input,.typed-number input{flex:1;min-width:0;min-height:44px;padding:.6rem .75rem;background:#0f1117;border:1px solid #2e2e38;border-radius:6px;color:#fafafa;font-size:1rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .token-input input:focus,.typed-number input:focus{outline:none;border-color:#6366f1}
+  .typed-number input{width:100%;margin-top:.25rem}
   .reveal{flex:0 0 auto;padding:0 .75rem;background:#27272a;border:1px solid #2e2e38;border-radius:6px;color:#a1a1aa;font-size:.8rem;cursor:pointer}
   .reveal:hover{background:#2e2e38;color:#e4e4e7}
   .actions{display:flex;flex-direction:row-reverse;gap:.75rem;margin-top:1.5rem}
@@ -114,6 +116,26 @@ const TOKEN_HINT = `<div class="hint">Use the secret this server's owner gave yo
  *  first submit button. `row-reverse` on `.actions` then shows Deny on the left. */
 const DECISION_BUTTONS = `<button type="submit" name="action" value="approve" class="approve" data-pressed="Approving…">Approve</button>
       <button type="submit" name="action" value="deny" class="deny" data-pressed="Denying…" formnovalidate>Deny</button>`
+
+/** The number a request's approval page asks for, from 1000 to 9999. It comes from the
+ *  request's ID, so the page shown again after a wrong token has the same number. */
+const requestIdToShownNumber = (requestId: string): string => {
+  const hashStart = hash("sha256", requestId).slice(0, 8)
+  return String(1000 + (Number.parseInt(hashStart, 16) % 9000))
+}
+
+/** The field that stands in for the wait of DECISION_READY_SCRIPT until that script has run.
+ *  - The browser compares the number before it sends Approve. The field has no name, so
+ *    the server never gets it.
+ *  - The script takes the field away. It stays where the browser does not run the script. */
+const renderNumberField = (shownNumber: string): string => {
+  const caption = `Type ${shownNumber} to approve`
+  return `<div class="field typed-number">
+      <div class="label">${caption}</div>
+      <input type="text" aria-label="${caption}" title="${caption}" pattern="${shownNumber}" required inputmode="numeric" autocomplete="off">
+      <div class="hint">This page's script has not run in your browser, so Approve needs this number too.</div>
+    </div>`
+}
 
 // A sub-second pause gives the person a moment to see the page.
 const APPEARANCE_WAIT_MS = 600
@@ -187,6 +209,8 @@ const DECISION_READY_SCRIPT = `
     message.textContent = 'Check the app, wait a moment, then choose again.';
   });
   restartWait();
+  // Last, so the number field stays when anything above fails.
+  form.querySelector('.typed-number').remove();
 })();
 `
 
@@ -233,6 +257,7 @@ export const renderConsentPage = ({
       ${renderTokenInput({ placeholder: "Paste it here", ariaLabel: TOKEN_CAPTION })}
       ${TOKEN_HINT}
     </div>
+    ${renderNumberField(requestIdToShownNumber(requestId))}
     <div class="actions">
       ${DECISION_BUTTONS}
     </div>

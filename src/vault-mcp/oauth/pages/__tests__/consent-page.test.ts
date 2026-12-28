@@ -294,7 +294,7 @@ describe("consent page token field", () => {
   // A finger needs 44 pixels, and Safari on a phone zooms the page in on a field whose
   // text is under 16. Every height on the page is listed, because a height on one button's
   // own rule would replace the 44 pixels.
-  it("makes the field and every button big enough for a phone", () => {
+  it("makes both fields and every button big enough for a phone", () => {
     const html = renderConsentPage(baseParams)
 
     expect({
@@ -305,11 +305,11 @@ describe("consent page token field", () => {
     }).toEqual({
       heights: [
         "body min-height:100vh",
-        ".token-input input min-height:44px",
+        ".token-input input,.typed-number input min-height:44px",
         "button min-height:44px",
         ".decision-status min-height:2.8em",
       ],
-      fieldTextSizes: [".token-input input font-size:1rem"],
+      fieldTextSizes: [".token-input input,.typed-number input font-size:1rem"],
     })
   })
 
@@ -341,9 +341,54 @@ describe("consent page token field", () => {
       { kind: "input", focusAttribute: "none" },
       { kind: "input", focusAttribute: "none" },
       { kind: "button", focusAttribute: "none" },
+      { kind: "input", focusAttribute: "none" },
       { kind: "button", focusAttribute: "none" },
       { kind: "button", focusAttribute: "none" },
     ])
+  })
+})
+
+/** Matches the number field with its caption and the line below, capturing the caption, the
+ *  field's attributes and the line. */
+const NUMBER_FIELD_PATTERN =
+  /<div class="field typed-number">\s*<div class="label">([^<]*)<\/div>\s*<input ([^>]*)>\s*<div class="hint">([^<]*)<\/div>/
+
+describe("consent page number field", () => {
+  it("asks for the number it shows, and says why", () => {
+    const [, caption, attributes, hint] =
+      NUMBER_FIELD_PATTERN.exec(renderConsentPage(baseParams)) ?? []
+
+    expect({ caption, attributes, hint }).toEqual({
+      caption: "Type 8255 to approve",
+      attributes:
+        'type="text" aria-label="Type 8255 to approve" title="Type 8255 to approve" pattern="8255" required inputmode="numeric" autocomplete="off"',
+      hint: "This page's script has not run in your browser, so Approve needs this number too.",
+    })
+  })
+
+  it("shows the same number on the page after a wrong token", () => {
+    const [firstPage, pageAfterWrongToken] = [
+      renderConsentPage(baseParams),
+      renderConsentPage({ ...baseParams, error: "Invalid token or secret." }),
+    ].map((html) => NUMBER_FIELD_PATTERN.exec(html)?.[1])
+
+    expect(firstPage).toBe("Type 8255 to approve")
+    expect(pageAfterWrongToken).toBe(firstPage)
+  })
+
+  it("shows a number of its own for each request", () => {
+    const html = renderConsentPage({ ...baseParams, requestId: "req-xyz" })
+
+    expect(NUMBER_FIELD_PATTERN.exec(html)?.[1]).toBe("Type 3928 to approve")
+  })
+
+  it("always shows four digits, and never a zero first", () => {
+    const captions = Array.from({ length: 200 }, (_, index) => {
+      const html = renderConsentPage({ ...baseParams, requestId: `request ${index}` })
+      return NUMBER_FIELD_PATTERN.exec(html)?.[1] ?? "no number field"
+    })
+
+    expect(captions.filter((caption) => !/^Type [1-9]\d{3} to approve$/.test(caption))).toEqual([])
   })
 })
 
@@ -352,6 +397,9 @@ const DENY_BUTTON_PATTERN = /<button[^>]*value="deny"[^>]*>/
 
 /** Matches the opening tag of the Approve submit button. */
 const APPROVE_BUTTON_PATTERN = /<button[^>]*value="approve"[^>]*>/
+
+/** Matches the form's opening tag. */
+const FORM_TAG_PATTERN = /<form[^>]*>/
 
 /** Matches the form, capturing what is inside it. */
 const FORM_PATTERN = /<form method="POST" action="\/oauth\/decide"[^>]*>(.*?)<\/form>/s
@@ -374,6 +422,7 @@ describe("consent page actions", () => {
       { type: "hidden", name: "request_id", value: "req-abc" },
       { type: "password", name: "token" },
       { type: "button" },
+      { type: "text" },
       { type: "submit", name: "action", value: "approve" },
       { type: "submit", name: "action", value: "deny" },
     ])
@@ -387,16 +436,20 @@ describe("consent page actions", () => {
       <button type="submit" name="action" value="approve"`)
   })
 
-  it("lets Deny submit without a token while Approve requires one", () => {
+  it("lets Deny submit with empty fields while Approve requires both", () => {
     const html = renderConsentPage(baseParams)
 
-    // The token field is required, so the browser blocks a submit button that
-    // does not skip validation. A person must be able to deny without the token.
+    // Both fields are required, so the browser blocks a submit button that does not
+    // skip validation. A person must be able to deny without typing anything.
     expect({
+      formTag: FORM_TAG_PATTERN.exec(html)?.[0],
+      numberRequired: / required /.test(NUMBER_FIELD_PATTERN.exec(html)?.[2] ?? ""),
       tokenRequired: html.includes('name="token" placeholder="Paste it here" required'),
       denyButton: DENY_BUTTON_PATTERN.exec(html)?.[0],
       approveButton: APPROVE_BUTTON_PATTERN.exec(html)?.[0],
     }).toEqual({
+      formTag: '<form method="POST" action="/oauth/decide" data-feedback-reset="departure">',
+      numberRequired: true,
       tokenRequired: true,
       denyButton:
         '<button type="submit" name="action" value="deny" class="deny" data-pressed="Denying…" formnovalidate>',
@@ -464,9 +517,15 @@ const loadPageScript = ({
     feedbackReset: FEEDBACK_RESET_PATTERN.exec(html)?.[1],
   })
   const { form, formClasses, pageWindow } = harness
+  // The form's classes each time the script takes the number field away.
+  const numberFieldRemovals: string[][] = []
+  const numberField = { remove: () => numberFieldRemovals.push([...formClasses]) }
+  const formParts = new Map<string, object>([['[role="status"]', message]])
+
+  if (NUMBER_FIELD_PATTERN.test(html)) formParts.set(".typed-number", numberField)
   Object.assign(form, {
     querySelectorAll: (selector: string) => (selector === ".actions button" ? [approve, deny] : []),
-    querySelector: (selector: string) => (selector === '[role="status"]' ? message : null),
+    querySelector: (selector: string) => formParts.get(selector) ?? null,
   })
   const pageDocument = Object.defineProperties(harness.pageDocument, {
     visibilityState: { get: () => activity.visibility },
@@ -499,7 +558,17 @@ const loadPageScript = ({
     denyUnavailable: deny.getAttribute("aria-disabled"),
     message: message.textContent,
   })
-  return { approve, deny, activity, pageWindow, pageDocument, press, readPage, readReadiness }
+  return {
+    approve,
+    deny,
+    activity,
+    numberFieldRemovals,
+    pageWindow,
+    pageDocument,
+    press,
+    readPage,
+    readReadiness,
+  }
 }
 
 const loadReadyPageScript = () => {
@@ -532,6 +601,12 @@ describe("consent page interactions", () => {
   })
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it("takes the number field away once the wait has started", () => {
+    const page = loadPageScript()
+
+    expect(page.numberFieldRemovals).toEqual([["waiting"]])
   })
 
   it.each([
