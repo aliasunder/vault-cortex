@@ -78,7 +78,10 @@ ${bodyHtml}
  *    to the field, and `ariaLabel` when the page has no such label.
  *  - The consent page passes no `id`, so that no link can put the focus in its field.
  *  - The parameters go in as they are, so each page passes fixed text.
- *  - Each page styles its classes, `token-input` and `reveal`. */
+ *  - Each page styles its classes, `token-input` and `reveal`.
+ *  - Each page also sets the placeholder's colour, because Chrome's own grey is hard to
+ *    read on the dark field. The `opacity:1` beside it is for older Firefox versions, which
+ *    fade every placeholder. */
 export const renderTokenInput = ({
   placeholder,
   ...labelSource
