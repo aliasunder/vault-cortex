@@ -428,7 +428,7 @@ const renderAddMember = ({
     : ""
   const cliNote =
     installMethod === "cli"
-      ? `<p class="muted">You can also use the CLI: in the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest member add alex-laptop</code>. ${CLI_DIR_NOTE} The command saves the entry, restarts the server and shows the secret.</p>`
+      ? `<p class="muted">You can also use the CLI: in the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest member add alex-laptop</code>. ${CLI_DIR_NOTE} The command saves the entry, restarts the server and gives you the secret.</p>`
       : ""
   return `${heading}
 <p>Each gets a secret to approve their own apps with, in place of your MCP token. They get full access to the vault.</p>

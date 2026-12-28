@@ -480,7 +480,7 @@ describe("the parts of the list page that depend on the install", () => {
     })
 
     const cliLine =
-      '<p class="muted">You can also use the CLI: in the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest member add alex-laptop</code>. If <code>init</code> put its files in a folder other than <code>./vault-cortex</code>, add <code>--dir</code> with that folder. The command saves the entry, restarts the server and shows the secret.</p>'
+      '<p class="muted">You can also use the CLI: in the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest member add alex-laptop</code>. If <code>init</code> put its files in a folder other than <code>./vault-cortex</code>, add <code>--dir</code> with that folder. The command saves the entry, restarts the server and gives you the secret.</p>'
     expect(commandLines).toEqual([
       { installMethod: "render", lines: [] },
       { installMethod: "railway", lines: [] },
