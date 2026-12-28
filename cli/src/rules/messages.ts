@@ -731,8 +731,9 @@ const remoteStartLine = (params: {
 }
 
 /**
- * What start, restart, upgrade and configure print when the server came up
- * in setup mode: the sign-in steps, which say that the auth token is in .env.
+ * What start, restart, upgrade, configure, member add and member remove print
+ * when the server came up in setup mode: the sign-in steps, which say that the
+ * auth token is in .env.
  */
 export const buildSetupModeMessage = (params: { publicUrl: string; targetDir: string }): string => {
   const { publicUrl, targetDir } = params
