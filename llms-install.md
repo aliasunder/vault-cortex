@@ -191,7 +191,8 @@ writes `/Applications/Tailscale.app/Contents/MacOS/Tailscale` in its place.
      only with the user's own devices. Then do step 1 again. Vault Cortex can't take the
      other port, because claude.ai can't connect to it.
    - Keep the entry. Vault Cortex then needs a domain, or section 4, which needs
-     Obsidian Sync and costs money every month.
+     Obsidian Sync and costs money every month. If they pick section 4, offer to stop
+     this install.
 2. `tailscale funnel --bg 8000`, with the server's own port if it isn't 8000. The first
    time, it prints a link and waits until the user opens the link and approves Funnel
    for their Tailscale account. Then it prints the address, which can take ten minutes
@@ -236,8 +237,8 @@ the local guide, in this order:
    is and which vault it serves:
    - The user's own, for this vault: use it. Ask the user for its folder and for its
      settings in step 3 of this list, all but the token. They change only what doesn't
-     match their answers. Skip step 2, and the two commands of step 4 if nothing changed
-     and it is running.
+     match their answers, and never the token. Skip step 2, and the two commands of step
+     4 if nothing changed and it is running.
    - Any other: leave it as it is. In step 3 of this list, the user also sets
      `INSTANCE_NAME` to a new name, `PORT` to a free port, and `PUBLIC_URL` to
      `http://localhost:` with that port.
