@@ -591,8 +591,10 @@ describe("runInit auth token display", () => {
     const token = /^MCP_AUTH_TOKEN=(.+)$/m.exec(readFileSync(join(targetDir, ".env"), "utf8"))?.[1]
 
     if (!token) throw new Error("init saved no token")
-    const { logs, warnings, errors, prints, outros, asked } = scripted
-    const output = [logs, warnings, errors, prints, outros, asked].flat().join("\n")
+    const { logs, warnings, errors, prints, outros, spinnerMessages, asked } = scripted
+    const output = [logs, warnings, errors, prints, outros, spinnerMessages, asked]
+      .flat()
+      .join("\n")
     return { exitCode, token, output }
   }
 
@@ -665,7 +667,9 @@ describe("runInit auth token display", () => {
 
     expect(exitCode).toBe(0)
     expect(output).toContain(
-      `    npx vault-cortex@latest copy-auth-token --dir '${targetDir}'\n\nAdd the URL above`,
+      `  Auth token: MCP_AUTH_TOKEN in ${targetDir}/.env\n` +
+        "  To copy it when an app asks for it, run:\n" +
+        `    npx vault-cortex@latest copy-auth-token --dir '${targetDir}'\n\nAdd the URL above`,
     )
     expect(output).not.toContain(token)
   })
@@ -694,6 +698,24 @@ describe("runInit auth token display", () => {
     const { exitCode, token, output } = await initAndReadToken({
       answers: localAnswers(vaultDir, targetDir),
       flags: {},
+      targetDir,
+      clipboard: noClipboard,
+      outputIsTerminal: false,
+    })
+
+    expect(exitCode).toBe(0)
+    expect(output).toContain(
+      `  Auth token: MCP_AUTH_TOKEN in ${targetDir}/.env\n\nAdd the URL above`,
+    )
+    expect(output).not.toContain(token)
+  })
+
+  it("holds a remote install's token back when its output is redirected", async () => {
+    const targetDir = makeTargetDir()
+
+    const { exitCode, token, output } = await initAndReadToken({
+      answers: remoteAnswers,
+      flags: { mode: "remote", dir: targetDir },
       targetDir,
       clipboard: noClipboard,
       outputIsTerminal: false,
@@ -1801,12 +1823,13 @@ describe("runInit with a kept existing .env", () => {
     )
 
     expect(exitCode).toBe(0)
-    expect(scripted.prints).toHaveLength(1)
-    expect(scripted.prints[0]).toContain(
-      `  Auth token: use the existing MCP_AUTH_TOKEN in ${targetDir}/.env\n` +
-        "  To copy it when an app asks for it, run:\n" +
-        `    npx vault-cortex@latest copy-auth-token --dir '${targetDir}'\n`,
-    )
+    expect(scripted.prints).toEqual([
+      expect.stringContaining(
+        `  Auth token: use the existing MCP_AUTH_TOKEN in ${targetDir}/.env\n` +
+          "  To copy it when an app asks for it, run:\n" +
+          `    npx vault-cortex@latest copy-auth-token --dir '${targetDir}'\n\nAdd the URL above`,
+      ),
+    ])
   })
 
   it("gives no PUBLIC_URL warning for a picked port that was not written", async () => {
@@ -2253,10 +2276,12 @@ describe("runInit remote with a kept existing .env", () => {
     expect(scripted.warnings).toEqual([])
   })
 
-  /** Captures a Sync token this run, then keeps an existing .env that has none, and starts. */
-  const runInitCapturingTokenThenKeepingEnv = async (
-    targetDir: string,
-  ): Promise<{ exitCode: number; scripted: ReturnType<typeof createScriptedPrompts> }> => {
+  /** Captures a Sync token this run, then keeps an existing .env that has none, and starts or not. */
+  const runInitCapturingTokenThenKeepingEnv = async (params: {
+    targetDir: string
+    startsServer: boolean
+  }): Promise<{ exitCode: number; scripted: ReturnType<typeof createScriptedPrompts> }> => {
+    const { targetDir, startsServer } = params
     mkdirSync(targetDir, { recursive: true })
     writeFileSync(
       join(targetDir, ".env"),
@@ -2278,7 +2303,7 @@ describe("runInit remote with a kept existing .env", () => {
       "0", // pick MyVault, the only listed vault
       [], // no optional settings
       false, // .env differs — keep the existing file
-      true, // start the server now
+      startsServer, // start the server now
     ])
     const exitCode = await runInit(
       { mode: "remote", dir: targetDir },
@@ -2295,7 +2320,10 @@ describe("runInit remote with a kept existing .env", () => {
   it("warns that this run's Sync token wasn't saved when the existing .env is kept", async () => {
     const targetDir = makeTargetDir()
 
-    const { exitCode, scripted } = await runInitCapturingTokenThenKeepingEnv(targetDir)
+    const { exitCode, scripted } = await runInitCapturingTokenThenKeepingEnv({
+      targetDir,
+      startsServer: true,
+    })
 
     expect(exitCode).toBe(0)
     expect(scripted.warnings).toEqual([
@@ -2307,7 +2335,10 @@ describe("runInit remote with a kept existing .env", () => {
   it("points at the sign-in page when the kept file has no Sync token, despite this run's capture", async () => {
     const targetDir = makeTargetDir()
 
-    const { exitCode, scripted } = await runInitCapturingTokenThenKeepingEnv(targetDir)
+    const { exitCode, scripted } = await runInitCapturingTokenThenKeepingEnv({
+      targetDir,
+      startsServer: true,
+    })
 
     expect(exitCode).toBe(0)
     expect(readFileSync(join(targetDir, ".env"), "utf8").split("\n")).toContain(
@@ -2323,6 +2354,76 @@ describe("runInit remote with a kept existing .env", () => {
         "Or sign in from this terminal:\n" +
         `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'\n\n`,
     )
+  })
+
+  it("follows the start command with the sign-in steps when the kept file has no Sync token, despite this run's capture", async () => {
+    const targetDir = makeTargetDir()
+
+    const { exitCode, scripted } = await runInitCapturingTokenThenKeepingEnv({
+      targetDir,
+      startsServer: false,
+    })
+
+    expect(exitCode).toBe(0)
+    expect(scripted.prints).toEqual([
+      expect.stringContaining(
+        `Start the server:\n  npx vault-cortex@latest start --dir '${targetDir}'\n` +
+          "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n",
+      ),
+    ])
+  })
+
+  it("gives the start command without sign-in steps when the kept file has a Sync token", async () => {
+    const targetDir = makeTargetDir()
+    mkdirSync(targetDir, { recursive: true })
+    writeFileSync(
+      join(targetDir, ".env"),
+      "MCP_AUTH_TOKEN=existing\nOBSIDIAN_AUTH_TOKEN=sync-token\nVAULT_NAME=MyVault\nPUBLIC_URL=https://vault.example.com\n",
+    )
+    const scripted = createScriptedPrompts([
+      true, // re-run setup anyway
+      "https://vault.example.com", // public URL
+      false, // don't generate a new token
+      "0", // pick MyVault, the only listed vault
+      [], // no optional settings
+      false, // keep the existing file
+      false, // don't start now
+    ])
+
+    const exitCode = await runInit(
+      { mode: "remote", dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        ...terminalWithoutClipboard,
+        docker: dockerReadyEmptyHost,
+        fetchFn: createObsidianAccountFetch("unused-sign-in-token").fetchFn,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.prints).toEqual([
+      expect.stringContaining(
+        `Start the server:\n  npx vault-cortex@latest start --dir '${targetDir}'\n\n`,
+      ),
+    ])
+  })
+
+  it("points the connect message at the existing auth token instead of the unwritten one", async () => {
+    const targetDir = makeTargetDir()
+
+    const { exitCode, scripted } = await runInitCapturingTokenThenKeepingEnv({
+      targetDir,
+      startsServer: false,
+    })
+
+    expect(exitCode).toBe(0)
+    expect(scripted.prints).toEqual([
+      expect.stringContaining(
+        `  Auth token: use the existing MCP_AUTH_TOKEN in ${targetDir}/.env\n\nAdd the URL above`,
+      ),
+    ])
+    // The token this run made was never saved, so it must not appear.
+    expect(scripted.prints).toEqual([expect.not.stringMatching(/[0-9a-f]{64}/)])
   })
 })
 
