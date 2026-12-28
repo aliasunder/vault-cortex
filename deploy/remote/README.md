@@ -857,7 +857,8 @@ which reaches the server only when settings sync is on at both ends:
 - **Server side** — `SYNC_CONFIGS` defaults to
   `core-plugin-data,community-plugin-data,app`: the Daily notes options
   (Obsidian's **Core plugin settings**), community plugin settings such as
-  the Tasks plugin's format (**Installed community plugins**), and the
+  the [Tasks plugin](https://publish.obsidian.md/tasks/)'s format (**Installed
+  community plugins**), and the
   new-note location (**Main settings**); the
   [Configuration](#configuration) row lists the other categories.
 - **Desktop side** — Obsidian Settings → Sync → **Vault configuration sync**,
