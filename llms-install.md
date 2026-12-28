@@ -189,7 +189,8 @@ and reads you what they print. None of them prints a secret.
    to `init`, and skip the rest of this list.
 2. Run the settings command from section 3, step 4 with no setting at its end. It then
    only prints the settings. The `INSTANCE_NAME` and the vault must be those of this
-   install. Offer to change each one that doesn't match the user's answers.
+   install. If no `INSTANCE_NAME` is printed, it is `vault-cortex`. Offer to change each
+   one that doesn't match the user's answers.
 3. If you changed a setting, or `list` shows the install as `stopped` or `data only`,
    run `npx -y vault-cortex@latest restart --dir "<install folder>"`. If the
    `MANAGED BY` column of `list` says `compose`, or a `data only` install has a
@@ -243,9 +244,9 @@ below. Steps 1, 2, 3 and 5 carry the names of that guide's sections:
    manager, because the setup page and each app ask for it.
 4. **Read only, or no memory folder.** Skip this step if the user wants neither. In the
    place where the token is, the user sets `READONLY_MODE` to `true` for read only, or
-   `MEMORY_ENABLED` to `false` for no memory folder, and adds the setting if it isn't
-   there. They deploy the change. Wait until it is live before step 5, because the
-   server creates the memory folder once the user has signed in there.
+   `MEMORY_ENABLED` to `false` for no memory folder. They deploy the change. Wait until
+   it is live before step 5, because the server creates the memory folder once the user
+   has signed in there.
 5. **Sign in to Obsidian Sync.** The user opens the server's setup page,
    `https://<host>/setup`, and keeps it open until it says that the vault is ready.
 6. **Check the server.** `curl https://<host>/healthz` answers `{"ok":true}` once the
@@ -267,9 +268,10 @@ command to the user. Steps 1 to 3 carry the names of sections in the
    If there is an install, ask whose it is and which vault it serves:
    - **The user's own, for this vault:** use it. Follow
      [An install that is already here](#an-install-that-is-already-here), then go on at
-     step 5. If its `PUBLIC_URL` doesn't start with `https`, first do step 2 for its
-     port. Then add `"PUBLIC_URL=<https address>"` and the two settings of step 4 to the
-     settings command.
+     step 5. If item 2 of that list prints a `PUBLIC_URL` that doesn't start with
+     `https`, do step 2 below for the server's port before item 3. Then the user runs
+     the settings command with `"PUBLIC_URL=<https address>"` and the two settings of
+     step 4, and you go on with item 3.
    - **Any other:** leave it as it is. Pick a new name and a free port. Use that port in
      place of 8000 in step 2, and add `--instance-name <new name> --port <free port>` to
      the command in step 3.
