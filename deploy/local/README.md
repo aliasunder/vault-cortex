@@ -798,11 +798,15 @@ A person on another computer needs an `https` address. Get one from a
 `.env` to it. Your own OAuth clients then connect there too. The person can
 connect only while this computer is on.
 
-**Set up with the CLI?** From the folder you ran `init` in, run
-`npx vault-cortex@latest member add alex`. It restarts a running server and copies
-alex's secret to your clipboard. `member get-secret alex` copies the secret
-again, and `member remove alex` signs them out, which also
-restarts the server; see [`member`](../../cli/#member).
+**Set up with the CLI?** Run these from the folder you ran `init` in:
+
+- `npx vault-cortex@latest member add alex` makes alex's secret and copies it to
+  your clipboard.
+- `npx vault-cortex@latest member get-secret alex` copies it again.
+- `npx vault-cortex@latest member remove alex` signs alex out.
+
+Adding or removing a person restarts a running server; see
+[`member`](../../cli/#member).
 
 **Set up with Docker Compose or `docker run`?**
 
@@ -869,7 +873,8 @@ works. A missing or extra character is the usual cause, so copy it again:
 - your own sign-in: `MCP_AUTH_TOKEN` from your `.env`, or run
   `npx vault-cortex@latest get-auth-token` if you set up with the CLI;
 - a person or device with its own `MEMBER_SECRETS` entry: the part after the
-  colon in that entry.
+  colon in that entry, or run `npx vault-cortex@latest member get-secret <name>`
+  if you set up with the CLI.
 
 **"VAULT_PATH can't be used", "bind source path does not exist", or the server
 isn't running after a reboot.** One of two things stops the server:

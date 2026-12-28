@@ -46,9 +46,12 @@ manages the container so you don't have to.
 Run `npx vault-cortex@latest <command> --help` for all flags.
 
 **Tokens and secrets:** the CLI copies a secret to your clipboard and never shows
-it, unless you add `--show` or say yes when it asks. Each command says what it
-copied, or that it copied nothing. So an AI agent can run these commands for you
-without a secret ending up in your chat, as long as it leaves `--show` out.
+it, unless you add `--show` or say yes when it asks. Each command says whether it
+copied something.
+
+An AI agent can run these commands for you without a secret ending up in your
+chat, as long as it leaves `--show` out. Run `get-sync-token` and
+`init --mode remote` yourself, because they ask for your Obsidian password.
 
 ## init
 
@@ -167,7 +170,6 @@ Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
 Give each person who shares your vault their own secret for the consent page;
 removing one signs out only them. Every person has full access to the vault.
-Adding or removing a person restarts a running server.
 
 ```bash
 npx vault-cortex@latest member add alex
@@ -176,11 +178,13 @@ npx vault-cortex@latest member remove alex
 npx vault-cortex@latest member list
 ```
 
-- `member add` makes the secret, and copies it to your clipboard once the server
-  runs with it. Send it to the person before you copy anything else.
-- `member get-secret` copies it again at any time.
-- `--show` on either shows the secret in the terminal instead of copying it.
-- `--no-clipboard` on `member add` leaves your clipboard as it is.
+`member add` and `member remove` restart a running server. `member add` then
+copies the new secret to your clipboard, and `member get-secret` copies it again.
+
+Flags:
+
+- `--show` — show the secret in the terminal instead (`add` and `get-secret`)
+- `--no-clipboard` — leave your clipboard as it is (`add`)
 
 A person on another computer needs an `https` address. The setup guide's
 "Sharing a vault with several people"

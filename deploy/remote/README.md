@@ -102,6 +102,9 @@ Obsidian account and saves the token as `OBSIDIAN_AUTH_TOKEN` in that `.env`:
 npx vault-cortex@latest get-sync-token --dir .
 ```
 
+If `init` set up your install, give its folder in place of `.`; it is
+`./vault-cortex` by default.
+
 Otherwise, run the helper in a throwaway container — it prints the token
 for you to paste into `.env` and exits; nothing stays running:
 
@@ -387,8 +390,8 @@ your password would cross the network unencrypted. Get a token as step 4 of
 1. **Open the setup page**: visit your `PUBLIC_URL` in a browser — the
    server sends your browser straight to the sign-in page. (Adding
    `/setup` to the address goes to the same place.)
-2. **Paste your `MCP_AUTH_TOKEN`** from `.env`, or from the CLI's output, in
-   the token field.
+2. **Paste your `MCP_AUTH_TOKEN`** from `.env` in the token field. If you set up
+   with the CLI, `npx vault-cortex@latest get-auth-token --show` shows it too.
 3. **Enter your Obsidian account email and password.** If you use
    two-factor authentication, the page asks for the code on the next step.
 
@@ -429,12 +432,12 @@ For Claude Code, add the server, then sign in, which opens the consent page:
 claude mcp add --scope user --transport http vault-cortex <PUBLIC_URL>/mcp
 ```
 
-`--scope user` registers the server for every project; omit it to scope it to the
-current directory only.
-
 ```bash
 claude mcp login vault-cortex
 ```
+
+`--scope user` registers the server for every project; omit it to scope it to the
+current directory only.
 
 ### Static bearer token (CLI tools, curl)
 
@@ -1130,11 +1133,15 @@ Give each person their own secret for the consent page, so removing one person
 signs out only them. Keep `MCP_AUTH_TOKEN` for yourself, because it can also sign
 everyone out on the [Signed-in apps](#signed-in-apps) page.
 
-**Set up with the CLI?** From the folder you ran `init` in, run
-`npx vault-cortex@latest member add alex`. It restarts a running server and copies
-alex's secret to your clipboard. Over SSH, add `--show` to see it. `member get-secret alex` copies the secret
-again, and `member remove alex` signs them out, which also
-restarts the server; see [`member`](../../cli/#member).
+**Set up with the CLI?** Run these from the folder you ran `init` in:
+
+- `npx vault-cortex@latest member add alex` makes alex's secret and copies it to
+  your clipboard.
+- `npx vault-cortex@latest member get-secret alex` copies it again.
+- `npx vault-cortex@latest member remove alex` signs alex out.
+
+Over SSH, add `--show` to the first two to see the secret instead. Adding or
+removing a person restarts a running server; see [`member`](../../cli/#member).
 
 **Set up with Docker Compose or `docker run`?**
 
@@ -1309,9 +1316,12 @@ consent form removes every space and line break from what you paste before
 checking it, so a token or secret that wrapped across lines in a terminal still
 works. A missing or extra character is the usual cause, so copy it again:
 
-- your own sign-in: `MCP_AUTH_TOKEN` from your `.env`;
+- your own sign-in: `MCP_AUTH_TOKEN` from your `.env`, or run
+  `npx vault-cortex@latest get-auth-token --show` if you set up with the CLI;
 - a person or device with its own `MEMBER_SECRETS` entry: the part after the
-  colon in that entry.
+  colon in that entry, or run
+  `npx vault-cortex@latest member get-secret <name> --show` if you set up with
+  the CLI.
 
 **"Too many requests, please try again later", or `too_many_requests`, while
 signing in.** The server accepts five sign-in requests a minute from one address.
