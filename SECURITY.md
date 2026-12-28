@@ -190,11 +190,11 @@ These effects are by design:
   ([Templater](https://community.obsidian.md/plugins/templater-obsidian)'s
   user scripts,
   [Dataview](https://blacksmithgu.github.io/obsidian-dataview/)'s
-  `dv.view()`), just as a note's `dataviewjs` block runs. A write checks only that an image's or PDF's
-  bytes match the extension's format. `vault_move_file` can rename a file to
-  any non-markdown extension with no format check; while
-  [upload links](#upload-links) are on, a large image or PDF keeps an image
-  or PDF extension.
+  `dv.view()`), just as a note's `dataviewjs` block runs. A write checks only
+  that an image's or PDF's bytes match the extension's format.
+  `vault_move_file` can rename a file to any non-markdown extension with no
+  format check; while [upload links](#upload-links) are on, a large image or
+  PDF keeps an image or PDF extension.
 - A delete follows the vault's "Deleted files" setting, for notes and files
   alike. Under Obsidian Sync it is permanent on the server, and Sync's
   version history is the recovery path.

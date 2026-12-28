@@ -1535,15 +1535,15 @@ Common changes:
 
 - A new tool in an existing category updates the tool tables in `README.md`
   and `ARCHITECTURE.md`, `DOCKERHUB.md` (regenerated), the Tool Reference page
-  in `.devin/wiki.json`, and the tool-surface snapshot. A new file tool also joins each `FILE_TOOLS_ENABLED` tool
-  list (`git grep vault_move_file`).
+  in `.devin/wiki.json`, and the tool-surface snapshot. A new file tool also
+  joins each `FILE_TOOLS_ENABLED` tool list (`git grep vault_move_file`).
 - A module rename updates `.devin/wiki.json` and `ARCHITECTURE.md`.
 - A new CLI command updates `cli/README.md` (its command list and section), the
   README's two "Set up with the CLI?" lines, and every guide step it replaces.
 
 By file:
 
-- `README.md`: New deployment mode, new feature worth mentioning in the value prop, new required setting or a switch most installs change (its Configuration table). An addition to the opening paragraph or the "What you get" list must change a reader's decision to try the server; otherwise it goes in the feature's section, because a wall of text there turns readers away
+- `README.md`: New deployment mode, new feature worth mentioning in the value prop, new required setting or a switch most installs change (its Configuration table). Add to the opening paragraph or the "What you get" list only what changes a reader's decision to try the server, because a wall of text there turns readers away, and work it into the item it belongs to before adding a new one; anything else goes in the feature's section
 - `ARCHITECTURE.md`: New component, requirement, or design decision; component diagram changes. Write for scannability: bullet lists and numbered pipelines over dense prose.
 - `ROADMAP.md`: Direction genuinely changes — a priority shifts between Planned and Exploring, or a non-goal is decided. Refreshed in periodic passes that remove completed Planned entries; not updated per feature PR, and shipped items are never promoted into Delivered, a static foundations sketch
 - `server.json`: Description changes, and a new setting or changed default the `:latest` image reads (`templates.test.ts` compares only the names, with `deploy/local/.env.example`). `description` allows 100 code points, so em dashes are safe (CI guards it).
